@@ -129,6 +129,7 @@ from ..inference.multiplier import (
 )
 from ..inference.replicate import replicate_estimates
 from ..inference.results import (
+    _DEFAULT_DIFFERENCE,
     estimate_covariance,
     estimate_curves,
     reported_status,
@@ -2634,7 +2635,7 @@ class BlipProjectionResult:
         names: Sequence[str],
         *,
         name: str | None = None,
-        scale: Scale = "difference",
+        scale: Scale = _DEFAULT_DIFFERENCE,
         gradient: Callable[[FloatArray], FloatArray] | None = None,
         transform: Transform | None = None,
     ) -> ParameterEstimate:
@@ -2650,6 +2651,8 @@ class BlipProjectionResult:
             The name of the derived estimate.
         scale : str
             The reported scale.
+            Omitting the scale uses difference inference. Forest plots then say
+            "Contrast" unless the estimate records the two means it subtracts.
         gradient : callable or None
             The analytic gradient.  ``None`` uses central differences.
         transform : Transform or None

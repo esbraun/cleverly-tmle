@@ -947,9 +947,12 @@ at the edge of the rank check, with terms whose sizes differ by about 1e8, a com
 coefficients that pass can still read the empty cell.
 
 For a modifier with two levels that is centred at its mean, the intercept reads both levels, and one
-empty cell withholds it. The curve at a level that both arms hold keeps its interval. A working model
-has an equation for each arm, so a direction that only the empty cell informs has no row, and the
-estimates that read it are withheld. The directions are read from the designs of the rows themselves,
+empty cell withholds it. The curve at a level that both arms hold keeps its interval. A longitudinal
+working model has an equation for each regimen, so a direction that only the empty cell informs has
+no row, and the estimates that read it are withheld. A point-treatment `msm=` with such a direction is
+refused before any learner
+([the rule](msm-projections.md#rows-that-identify-a-point-treatment-model)), so what follows on empty
+cells reads a longitudinal model or a projection of a contrast. The directions are read from the designs of the rows themselves,
 so a modifier far from 0, such as a temperature, does not hide one.
 
 A projection of a contrast pools the two arms in one equation. Its empty cells are found
@@ -962,8 +965,8 @@ A cell counts only the rows that inform the fluctuation:
 those with an outcome, and at its own level of the intermediate for a controlled direct effect. A fit
 that solves its equations in each stratum looks for empty cells in each of them. Under
 `targeting_scheme="fold"` a projection counts the folds together, because an arm that one random fold
-lacks is missing by chance. A working model on that scheme has equations for each arm in each fold, so
-a thin feature can be withheld there although both arms hold it.
+lacks is missing by chance. A point-treatment `msm=` on that scheme has equations for each arm in each
+fold, so a fold in which one arm lacks a thin feature is refused although both arms hold it in the sample.
 
 A longitudinal working model has a second kind of cell that shows no variance: one that is silent,
 because every outcome observed in it is the same, such as one with no event of the cause. A cell is one
@@ -2656,9 +2659,17 @@ inference scale. A bounded difference with eligible components uses MOVER instea
 The transform row is `ci(contrast = list(f, f_inv, h, fh_grad))` of R `drtmle` 1.1.2
 (`R/confint.R`, lines 146 to 167). `drtmle` takes the gradient of $f \circ h$. This package takes
 $\nabla h$ and $f'$ and applies the chain rule. The limits are sorted after the inverse map, so a
-decreasing $f$ gives an ordered interval. `drtmle` does not sort them. `Transform.log()` and
-`scale="ratio"` give the same standard error and interval, and the same p-value at a common positive null. A `Transform` built
+decreasing $f$ gives an ordered interval. `drtmle` does not sort them. A `Transform` built
 from lambdas does not pickle. A fit never stores a transformed estimate.
+
+For the same positive quotient $h=x/y$ and analytic gradient $(1/y,-x/y^2)$,
+`Transform.log()` and `scale="ratio"` both apply the log slope $1/h$. Their standard
+errors and intervals agree. Their p-values agree at a common positive null.
+For the [risk ratio example](../user-guide/inference.md#ratios-differences-and-tests-of-estimates),
+compare `ratio.wald_test(null=1).pvalue` with `logged.wald_test(null=1).pvalue`.
+
+Only the ratio defaults to 1. The log of the transformed contrast's default null, 0,
+is undefined, so its default test raises an error and its table shows no p-value.
 
 For an ordinary Wald interval, `estimate.wald_test(null=c)` reports the statistic
 $(\tilde\psi - \tilde c)/se$ and the two-sided tail probability under the same reference.
@@ -3104,6 +3115,7 @@ measures the longitudinal intervals and their derived contrasts.
 | the resampled unit | a row, or with `id=` a whole cluster (`bootstrap_resampling="auto"`; `"iid"` or `"cluster"` overrides it). Each drawn occurrence of a cluster gets its own code, so two draws of one source cluster are two clusters in the replicate |
 | weights | resampled with their rows and renormalized within the replicate. They are not derived again, so on weights from a fitted selection or calibration model the bootstrap interval conditions on that fit, as the influence-curve interval does |
 | a replicate that cannot run | dropped, not drawn again, and counted in `n_failed`. The interval is conditional on the replicates that ran. Under a rare arm the dropped replicates are those in which the arm is rarest, so the surviving spread can be narrower than the unconditional one |
+| a replicate whose rows do not identify the working model of a point-treatment `msm=` or `effect_modification=` fit | dropped as above, and also counted in `BootstrapResult.n_unidentified`. When these are more than half of the requested replicates, the standard error and limits are `nan`, `BootstrapResult.withheld_reason` and the support reason say why, and `bootstrap_band` raises. At exactly half the interval is reported. The threshold is a reporting policy: the replicates left are those whose resample held the rare feature, and no result says how many may be lost |
 | the standard error | the sample standard deviation of the finite replicate estimates |
 | the percentile interval, `bootstrap_interval="percentile"` (the default) | `np.quantile` of the finite draws at $\alpha/2$ and $1 - \alpha/2$ |
 | the BCa interval, `bootstrap_interval="bca"` | the bias-corrected and accelerated limits below. `LTMLE`, `SDR`, `IPSI` and `ContinuousSurvivalTMLE` admit it. A point-treatment fit and the sequential baselines refuse it ([engine settings on a method object](scope-and-refusals.md#engine-settings-on-a-method-object)), and `SurvivalCTMLE` and `SurvivalDRTMLE` refuse any bootstrap |

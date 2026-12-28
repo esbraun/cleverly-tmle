@@ -526,7 +526,6 @@ class AdaptiveTMLEResult(Mapping[str, ParameterEstimate]):
             cluster=None,
             alpha=self.method.inference.alpha,
             name=name,
-            scale="difference",
             gradient=gradient,
             transform=transform,
         )

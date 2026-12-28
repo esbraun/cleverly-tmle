@@ -4234,6 +4234,15 @@ DERIVATIVE_SOURCES: Final[Mapping[str, str]] = MappingProxyType(
 IPTW_FORMS: Final[Mapping[str, str]] = MappingProxyType(
     {"targeted": "targeted", "one_step": "one-step"}
 )
+#: Which treatment probabilities enter the reported estimate.
+IPTW_ESTIMATE: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "targeted": "The estimate is the weighted mean using the treatment model "
+        "after the last round.",
+        "one_step": "The one-step estimate corrects the initial weighted mean using "
+        "the initial treatment model and the initial reduced outcome regression.",
+    }
+)
 #: Why the Adaptive IPTW weight adjustment stopped, keyed by ``stop``.
 IPTW_STOPS: Final[Mapping[str, str]] = MappingProxyType(
     {"tolerance": "converged", "cap": "round limit"}
@@ -4414,6 +4423,8 @@ T1_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "levels_separate": "note",
         "null_scale": "note",
         "bootstrap_failed": "warning",
+        "bootstrap_unidentified": "warning",
+        "bootstrap_withheld": "warning",
         "bootstrap_describes": "note",
         "split_spread": "note",
         "spread_missing": "note",
@@ -4460,6 +4471,11 @@ T1_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "those were the resamples where a treatment group was rarest, the remaining "
             "spread, and any interval from it, can be too narrow."
         ),
+        "bootstrap_unidentified": (
+            "In {count} of the {requested} resamples the rows did not identify the working "
+            "model's terms, because a feature was too rare."
+        ),
+        "bootstrap_withheld": "{reason}",
         "bootstrap_describes": (
             "These numbers describe the replicate estimates. The fitted result's summary "
             "says whether they give a confidence interval for this fit."

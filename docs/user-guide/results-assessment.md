@@ -63,7 +63,8 @@ in `point.support.reason` ([read the support label](reading-output.md#read-the-s
 When you export percentile bootstrap limits, keep `bootstrap_support` and
 `bootstrap_support_reason` with each row. In the same fit, the percentile interval for the
 average treatment effect can be supported while the intervals for the two arm means are
-experimental.
+experimental. The limits are missing when more than half of the resamples could not estimate a model
+of how the effect varies, and `bootstrap_support_reason` then says so.
 
 A fit that withholds its interval, such as a collaborative fit with the default `"greedy"` strategy,
 keeps its point estimate and refuses `std_error`, `ci` and `pvalue` with `CapabilityError`. The

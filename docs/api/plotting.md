@@ -42,6 +42,10 @@ fig = forest(result, title="Effect of the offer", xlabel="Change in score", lege
 fig.savefig("effect.png", bbox_inches="tight")
 ```
 
+When comparing fits, `forest` uses each method's short name by default. Pass `labels=`
+to supply your own. A panel with a custom function of unspecified meaning reads
+`Contrast`. Use `xlabel=` to describe what your function computes.
+
 On simulated data, pass the known true values as `truth=` to `forest` or `curve`. Each is drawn
 as a cross beside its estimate, or as a line along a conditional effect curve, and the key names
 it "True value (simulated data only)".

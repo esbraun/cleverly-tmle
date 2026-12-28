@@ -63,7 +63,9 @@ library, as [Two fold layers](methods-learners.md#two-fold-layers) describes.
 
 `rank_exposures` fits one model set per candidate exposure. `rank_exposures_plan`,
 called with the same arguments apart from `keep_fits`, counts those fits in the same way, with each
-row labelled by its candidate ([rank candidate exposures](rank-exposures.md)).
+row labelled by its candidate. Memory predictions cover individual candidates and exclude
+joint adjustment and accumulated results ([rank candidate exposures](rank-exposures.md)).
+
 `result.diagnostics.planned_refits(...)`, called with the arguments you would pass to `refute()`,
 counts the refits a refutation would make ([count the
 refits](refutation.md#count-the-refits-before-a-long-test)).
@@ -82,7 +84,7 @@ There, an LTMLE fit over 5 time points at 100,000 rows and 100 covariates had no
 Incremental treatment-policy (IPSI) and discrete-time survival fits of the same size behaved
 the same way: no result after 5 hours with the default learners, about an hour with CatBoost.
 
-In 0.2.11, `planned_fits` counts the candidate fits but cannot estimate the default
+With the empty price table shipped in 0.2.11, `planned_fits` counts the candidate fits but cannot estimate the default
 library's CPU time. The cost model failed its holdout check. Read `plan.unpriced_members`
 for the learners without a price and `plan.unpriced_fits` for their fit count.
 `plan.default_core_hours` returns `None`. A fit can take hours without triggering a
@@ -158,7 +160,10 @@ ensemble, so each of these is a lever:
   grid of width 1, so the cost grows linearly again. The fit then targets the risk on that grid,
   an approximation of the continuous-time risk, and its label says so
   ([coarsened times](../technical-reference/continuous-time-longitudinal.md#coarsened-times)).
-  A `ContinuousSurvivalTMLE` fit of a treatment at baseline grows the same way: at 100,000
+  For a treatment at baseline, each pass of `ContinuousSurvivalTMLE` visits every
+  person at each grid time for each cause. At fixed cause count this grows linearly
+  with people on a fixed grid and quadratically if the grid grows in proportion.
+  The number of passes can vary. At 100,000
   people with 100 covariates each pass of its walk took 35 to 46 minutes on one core, and more
   `n_jobs` do not shorten it. Its warning names the binned-time route,
   `TimeToEvent(grid=...)`, which targets the risk on that grid
@@ -195,14 +200,53 @@ result = effect.estimate(n_jobs=4, threads_per_fit=1)
 The default learner library also gives its random forests and its cross-validated lasso
 `threads_per_fit` threads when you set a number. A learner you configure yourself keeps its own
 thread setting (a forest's `n_jobs`, CatBoost's `thread_count`); `threads_per_fit` limits only the
-libraries underneath it. CatBoost and LightGBM run their own thread pools, which it cannot reach:
-they use all cores (LightGBM all physical cores) unless you set CatBoost's `thread_count` or
-LightGBM's `n_jobs` yourself. With a number set, the estimates are the same, to the last digit, at
+numerical libraries underneath it. LightGBM runs its own thread pool, which it cannot reach: it uses
+all physical cores unless you set LightGBM's `n_jobs` yourself. With a number set, the estimates are the same, to the last digit, at
 any `n_jobs`, unless one of your learners sets its own thread count. With `None`, the thread count
 follows the machine, which can move the last digits;
 the result's provenance records the setting.
 
-To set the count for a whole session, or around fits you call yourself:
+For binary treatment, set CatBoost's training and prediction limits separately.
+In CatBoost 1.2.10, `CatBoostClassifier(thread_count=1)` limits training, while
+`predict_proba` defaults to `thread_count=-1` and can use all cores. The fold calls
+`predict_proba` with just the data. Pass this adapter as your treatment learner to
+set both limits while keeping `threads_per_fit=1` for the numerical libraries.
+It needs CatBoost installed when you fit. Each fold gets a fresh model.
+`CatBoostRegressor.predict` has the same default, so an outcome regressor needs a similar adapter.
+
+```python
+from sklearn.base import BaseEstimator, ClassifierMixin
+
+
+class BinaryCatBoost(ClassifierMixin, BaseEstimator):
+    def __init__(self, training_threads=1, prediction_threads=1, random_state=0):
+        self.training_threads = training_threads
+        self.prediction_threads = prediction_threads
+        self.random_state = random_state
+
+    def fit(self, X, y, sample_weight=None):
+        from catboost import CatBoostClassifier
+
+        self.model_ = CatBoostClassifier(
+            thread_count=self.training_threads,
+            random_seed=self.random_state,
+            allow_writing_files=False,
+            verbose=False,
+        )
+        self.model_.fit(X, y, sample_weight=sample_weight)
+        self.classes_ = self.model_.classes_
+        return self
+
+    def predict_proba(self, X):
+        if self.prediction_threads is None:
+            return self.model_.predict_proba(X)
+        return self.model_.predict_proba(X, thread_count=self.prediction_threads)
+
+
+treatment_learner = BinaryCatBoost(training_threads=1, prediction_threads=1)
+```
+
+To set the numerical library limit for a whole session or around individual fits:
 
 ```python
 from cleverly.learners import set_thread_limit, thread_limit
@@ -224,9 +268,9 @@ Python and `cleverly` before its first job, a fixed cost of roughly 200 MB per w
 
 A learner that starts its own threads, such as CatBoost (`thread_count`), LightGBM or XGBoost
 (`n_jobs`), gains little from `n_jobs`. In a 2026 measurement on 4 cores with 100,000 rows, 100
-covariates and CatBoost at 500 iterations, four CatBoost threads with `n_jobs=1` took 191 s and
-held 0.6 GB above the data; one CatBoost thread with `n_jobs=4` took 184 s and held 3.0 GB.
-Give such a learner the cores through its own thread setting and leave `n_jobs` at 1.
+covariates and CatBoost at 500 iterations, four CatBoost training threads with `n_jobs=1` took 191 s and
+held 0.6 GB above the data; one CatBoost training thread with `n_jobs=4` took 184 s and held 3.0 GB.
+Give such a learner the cores through its own training and prediction settings and leave `n_jobs` at 1.
 
 When you do want several jobs and your learners run their heavy work outside Python's global
 lock, as these gradient-boosting libraries do, you can run the jobs as threads of your own
@@ -296,7 +340,7 @@ read it.
 | --- | --- | --- |
 | a single treatment, `TMLE` | the check before the first model, which counts the copies of the covariates each fold fit trains on (one per fit running at once), a whole missingness or intermediate design, the kept predictions, the coefficients of an effect curve or a working model, the simultaneous band, the bootstrap and jackknife refits, and the worker processes `n_jobs=` starts beyond those already running; on a continuous dose, under a policy or for a model of the effect over the dose, it also counts the binned density's table, or the classifier's stacked copies of the data, for each fold fit running at once; `planned_fits` shows the figure | [memory](../technical-reference/point-treatment-tmle.md#memory) |
 | the Riesz-representer TMLE, `RieszTMLEMethod` | the single-treatment or over-time check, which on the default learned representer (`DirectRiesz`) adds its fit: one training fold at a time, its matrices grow with the square of the dictionary's columns and with the treatment's levels; the check sizes the dictionary first, so a dictionary over 4,096 columns is refused for its size, never for memory. With `tuning="appendix"` the fit can also keep the dictionary's values for every row, which it does only within a quarter of the limit, at most 2 GiB. When a stage's matrix is singular the fit solves a small linear program, which the check reserves up to 8 MiB for; a larger one is checked against the limit when it runs, during the fit | [memory](../technical-reference/riesz-tmle.md#memory) |
-| treatments over time | the check before the first model | [over time](longitudinal.md); [memory](../technical-reference/longitudinal-tmle.md#memory) |
+| treatments over time | the check before the first model, including a fixed allowance for parallel folds where the memory formula specifies one | [over time](longitudinal.md); [memory](../technical-reference/longitudinal-tmle.md#memory) |
 | sequential g-computation, sequential IPW and the parametric g-formula | the check before the first model, from the units, nodes, history columns, regimens, causes, horizons, draws, bootstrap refits and worker processes; in sequential g-computation and IPW with few covariates the simultaneous band often sets the peak, and `simultaneous=False` removes it | [memory](../technical-reference/sequential-baselines.md#memory) |
 | a structural nested mean model, set with `StructuralNestedMean(max_memory_bytes=...)` | the check before the first model, from the units, nodes, history columns, blip coefficients, folds, repeats, regimens and fold workers; the simultaneous band often sets the peak, and `simultaneous=False` removes it | [memory](../technical-reference/structural-dynamic-effects.md#memory) |
 | a blip projection, set with `BlipProjection(max_memory_bytes=...)` | the check before the first model, from the units, declared nodes, history columns, levels, slots and features of each node, folds, workers and the simultaneous band | [memory](../technical-reference/blip-projections.md#memory) |
@@ -304,7 +348,7 @@ read it.
 | exact event times | the check, and how much of the data it keeps in memory between passes | [exact event times](survival-exact-times.md#exact-event-times-without-a-grid); [memory](../technical-reference/continuous-time-survival.md#memory) |
 | treatments over time with exact event times, set with `ContinuousLongitudinalTMLE(max_memory_bytes=...)` | the check, and how many blocks of rows it keeps between passes | [memory](../technical-reference/continuous-time-longitudinal.md#cost-and-memory) |
 | a simple model of the effect over a continuous dose, `MSMProjection(MSM.linear(doses=...))` | the single-treatment check, which adds the arrays the fit holds at every dose where it evaluates the model; the fit grows with the number of rows and with `nodes_per_piece` and `density_bins` | [marginal structural models](estimands.md#marginal-structural-models); [memory](../technical-reference/msm-projections.md#the-algorithm-as-implemented) |
-| the smoothed dose-response curve, `DoseResponseCurve` | the check after the folds are drawn and before the first model, which counts the binned density's table for each fold fit running at once and, after it, the node predictions with the fitted density; the fit grows with the number of rows, `density_bins`, the pairs and `nodes_per_piece` | [dose-response curves](../technical-reference/dose-response.md) |
+| the smoothed dose-response curve, `DoseResponseCurve` | the check after the folds are drawn and before the first model, which counts the binned density's table for each fold fit running at once and, after it, the node predictions with the fitted density; fewer `density_bins` can lower both counts but change the density model. Fewer pairs or fewer `nodes_per_piece` can help only the later pass | [dose-response curves](../technical-reference/dose-response.md) |
 | a targeting curve, which checks how well a score sorts people by their effect | how many of its random draws it holds in memory at once, set by its own `max_memory_bytes=` keyword | [targeting curves](../technical-reference/conditional-effects.md#targeting-curves) |
 
 Each check counts the arrays the fit itself holds. A learner's own working memory, the default

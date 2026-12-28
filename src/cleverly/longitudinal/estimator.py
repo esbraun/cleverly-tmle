@@ -288,6 +288,7 @@ from ..inference.replicate import (
 )
 from ..inference.replicate import POLICY_WEIGHTED_REFUSAL as REPLICATE_POLICY_WEIGHTED_REFUSAL
 from ..inference.results import (
+    _DEFAULT_DIFFERENCE,
     RatioKind,
     _named_draw,
     as_reported,
@@ -2852,7 +2853,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         names: Sequence[str],
         *,
         name: str | None = None,
-        scale: Scale = "difference",
+        scale: Scale = _DEFAULT_DIFFERENCE,
         gradient: Callable[[FloatArray], FloatArray] | None = None,
         transform: Transform | None = None,
     ) -> ParameterEstimate:
@@ -2869,6 +2870,8 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         scale : str
             Reported scale of the derived estimate. With ``transform=`` it must be
             ``"level"`` or ``"difference"``.
+            Omitting the scale uses difference inference. Forest plots then say
+            "Contrast" unless the estimate records the two means it subtracts.
         gradient : callable or None
             Analytic gradient. ``None`` uses central differences.
         transform : Transform or None
@@ -4212,7 +4215,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     "baseline" if bool(np.all(self.msm.design[:, :, column] == 1.0)) else ratio
                 )
                 rows.append(row)
-        return self.data.frame_like({key: [row[key] for row in rows] for key in rows[0]})
+        return self.data.frame_like(columns_of(rows))
 
     def plot(self, **kwargs: Any) -> Any:
         """Plot the fit: its curve over time, or its estimates when it has no curve.
@@ -7127,6 +7130,8 @@ class _SequentialEstimator:
     #: :class:`LTMLE` whose curve is not the plain LTMLE curve declares, or ``None``. Every
     #: other estimator is keyed by :attr:`_estimator` (:meth:`_boundary_reach`).
     _boundary_kind: ClassVar[str | None] = None
+    #: A subclass that refuses data-dependent policies checks their inputs without fitting.
+    _fits_tuned_policies: ClassVar[bool] = True
     #: The survival model, the hazard targeting algorithm, its first step and the isotonic
     #: projection.  Only :class:`LTMLE` takes them, so every other estimator keeps the
     #: iterated-mean recursion and reports its curve unprojected.
@@ -9162,6 +9167,9 @@ class _SequentialEstimator:
             # below read the four static plans whose followers the fold regressions need.
             plans: tuple[Plan, ...] | None = (learned_plan(learned, prepared),)
         elif declares_data_dependent(regimens):
+            has_tuned_cap = any(
+                tuned_maps(node) for regimen in regimens for node in getattr(regimen, "plan", ())
+            )
             if self.repeats > 1 and declares_fold_average(regimens):
                 # R75-4: the population target is one parameter, which each split estimates
                 # (X75 part (g)); a fold-average target is a parameter of its split.
@@ -9173,11 +9181,7 @@ class _SequentialEstimator:
                     alternative=(
                         "Set repeats=1, or declare target='population' with a "
                         "finite-dimensional tuner."
-                        if any(
-                            tuned_maps(node)
-                            for regimen in regimens
-                            for node in getattr(regimen, "plan", ())
-                        )
+                        if has_tuned_cap
                         else "Set repeats=1: a fitted policy has the fold-average target only."
                     ),
                 )
@@ -9185,7 +9189,12 @@ class _SequentialEstimator:
             # well as on every row at risk, so the split is drawn first (X40 part (e)).
             draws = self._draws(prepared)
             tuned_folds = draws[0][0]
-            if preview:
+            if not self._fits_tuned_policies:
+                plan_tuned_fits(regimens, prepared, tuned_folds)
+                if declares_fold_average(regimens):
+                    self._refuse_fold_average_compositions(tuned=has_tuned_cap)
+                plans = None
+            elif preview:
                 # The preview fits no tuner, so it stops before the checks that read the
                 # tuned plans; :meth:`_planned_fits` names them in ``unpreviewed``.
                 plans = None
@@ -9203,7 +9212,8 @@ class _SequentialEstimator:
                     plan.regimen if plan.fold_average else declared
                     for declared, plan in zip(regimens, plans, strict=True)
                 )
-                self._refuse_fold_average_compositions(plans)
+                if any(plan.fold_average for plan in plans):
+                    self._refuse_fold_average_compositions(tuned=any(plan.tuning for plan in plans))
         else:
             plans = resolve_plans(regimens, prepared, allow_set_dose=self._allow_set_dose)
         # An odds tilt node reads the mechanism, so each estimator decides here, before any
@@ -12056,7 +12066,7 @@ class _SequentialEstimator:
         )
         return next((key for key, applies in checks if applies), None)
 
-    def _refuse_fold_average_compositions(self, plans: Sequence[Plan]) -> None:
+    def _refuse_fold_average_compositions(self, *, tuned: bool) -> None:
         """Refuse a fold-average target with a working model or the bootstrap.
 
         Each outer fold's map is fitted on that fold's training rows, so the target depends
@@ -12065,8 +12075,6 @@ class _SequentialEstimator:
         declared stopping rule, step bound and iterate apply to each fold's own walk (X75
         part (f), :func:`~cleverly.longitudinal.sequential._fold_fluctuations`).
         """
-        if not any(plan.fold_average for plan in plans):
-            return
         if self.msm is not None:
             raise CapabilityError(
                 "target='fold_average' is not combined with msm=: each fold's map is fitted "
@@ -12076,7 +12084,7 @@ class _SequentialEstimator:
                 alternative=(
                     "Fit the fold-average target without msm=, or tune the map with a "
                     "finite-dimensional tuner and declare target='population'."
-                    if any(plan.tuning for plan in plans)
+                    if tuned
                     else "Fit the fitted policy without msm=: it has the fold-average target only."
                 ),
             )
@@ -12408,13 +12416,15 @@ class LTMLE(_SequentialEstimator):
         ``n_iter`` and the warning, and it moves the estimate by the part of the last Newton
         step it skips.  Under ``survival_model="hazard"`` the rule judges the score vector of
         each horizon (``targeting="iterative"``) or of every target (``"one_step"``), with
-        each target's influence curve as its contribution.
+        each target's influence curve as its contribution.  Under ``msm=`` a rule is asked of
+        every combination of the coefficients' scores at once.
     step_bound : float or None
         The longest step of one iteration of a node's targeting, in the units of the
         fluctuation coefficient.  ``None`` takes the full Newton step.  A positive number takes
         the ``tmle3`` constrained step: the node's single coefficient moves by ``sign(s)`` times
         a length in ``(0, step_bound]``, where ``s`` is the node's score.  A bounded node may
         stop short of ``tol``, and then it warns and reports ``converged=False``.  Under
+        ``msm=`` the direction and the length are measured in the design's own scale.  Under
         ``survival_model="hazard"`` and ``targeting="iterative"`` each horizon steps along
         ``s / ||s||``, with ``s`` its score vector.  The one-step hazard walk takes its steps
         in ``step_size``, so a step bound beside it raises
