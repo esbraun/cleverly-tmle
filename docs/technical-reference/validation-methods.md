@@ -2152,8 +2152,8 @@ that the covariate has in the population.
 
 **What a licensed limit covers.** The study's band for a 95% limit is 0.92 to 0.98, so a licensed
 limit can cover a little less than its level. Each row's sentence gives the lowest coverage its cells
-measured. That is 93.9% for the ATC of a plain cross-fitted
-fit with a binary outcome, and 94.1% with a continuous one. It is about 94.2% or more for every other rule.
+measured. That is 93.9% for the ATC of a plain cross-fitted fit with a binary outcome, and 94.1% with
+a continuous one. It is about 94.2% or more for every other rule.
 The pages of [the default-level study](method-evidence/ovb-limit-default-level.md#result) and of [the
 study of plain fits](method-evidence/ovb-limit-plain.md#result) name each end that falls short and say why.
 

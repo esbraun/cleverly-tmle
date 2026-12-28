@@ -216,6 +216,9 @@ class TestTheEstimateByHand:
         assert np.isnan(copied.pvalue)
         notes = {item.code: item for item in estimates_table(result.estimates, level=0.95)[1]}
         assert "regret_copied" in notes
+        # The full summary says it once, not again as the learned rule's own note.
+        codes = {item.code for item in result.summary().notes}
+        assert "regret_copied" in codes and "copied_comparator" not in codes
         assert f"{VALUE} 0, unsettled on 100% of the rows" in str(notes["regret_allowance"])
         alone = _fit(outcome_learner=support.CovariatesOnly(max_iter=1000))
         assert alone[VALUE].std_error > 0.0

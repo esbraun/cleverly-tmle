@@ -240,7 +240,8 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "not a support row, records the compositions the study licenses."
     ),
     "learned-rule-optimal-value": (
-        "It measured the interval of the value of the optimal rule at one law with clear effects. "
+        "It measured the interval of the value of the optimal rule at one law with clear effects, "
+        "before the interval counted the covariance between folds and the learned rules' regret. "
         "Where effects are small the interval can miss more often than its level allows, and no "
         "number of a fit shows it, so no fit of the optimal value has a row."
     ),

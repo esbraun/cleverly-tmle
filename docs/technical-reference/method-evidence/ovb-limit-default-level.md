@@ -40,11 +40,11 @@ rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). 
 phase on both versions moves the multiplier of an interval by at most 8e-5 relative, and ten
 replicates of the primary phase change no coverage flag, so the result stands.
 
-This page states the labels at the run. Since X332 every fit of the learned rule's own
-value reads `experimental`
-([the label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)), and a limit cannot read
-better than its estimate. So of the learned-rule rows only that of S7, the value of the optimal rule,
-licenses a limit now. The others keep what this study measured.
+This page states the labels at the run. Every fit of the learned rule's own value
+([its label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)) and of the value of the
+optimal rule ([its label](../point-treatment-tmle.md#the-value-of-the-optimal-rule)) now reads
+`experimental`, and a limit cannot read better than its estimate. So no learned-rule row licenses a
+limit now. The rows keep what this study measured.
 
 `omitted_variable_bounds` reports one-sided confidence limits, at `level=0.95` unless the caller
 names another. [Omitted-variable bound limit coverage](ovb-limit-coverage.md) and [learned-rule

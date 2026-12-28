@@ -2960,7 +2960,8 @@ share of rows on which a fold's rule could go either way
 
 **The label.** Every fit of the optimal value reads experimental, its contrasts, compositions and the
 in-sample fit included. Where the effects are about one standard error or smaller, the interval can
-miss more often than its level allows. A learner that selects variables, or that gives every row the
+miss more often than its level allows, because $\hat R$ is itself an estimate and runs low there. A
+learner that selects variables, or that gives every row the
 same effect, gives folds that agree, and then both $\hat R$ and the [covariance between the
 folds](#the-covariance-between-the-folds) can be too small. No number of the fit tells a
 user that they are in this case. A label that read $U$, $\hat R$ or the size of the effects would be

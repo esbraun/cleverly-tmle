@@ -454,6 +454,20 @@ def cluster_population_note(estimates: Mapping[str, Any]) -> Note | None:
     return note("cluster_population", " ".join(sentences))
 
 
+def copies_with_no_allowance(estimate: Any) -> bool:
+    """Whether a contrast of the optimal rule's value is 0 with an interval of ``[0, 0]``.
+
+    Every learned rule then gave the comparator's treatment to every row, and no fold's effect
+    left an allowance.
+    """
+    return bool(
+        estimate.regret is not None
+        and estimate.regret.total == 0.0
+        and estimate.std_error == 0.0
+        and estimate.psi == 0.0
+    )
+
+
 def _regret_note(estimates: Mapping[str, Any]) -> Note:
     """The note of what intervals add for the regret of the learned rules.
 
@@ -818,13 +832,7 @@ def estimates_table(
     if allowed:
         notes.append(_regret_note(allowed))
     copied = [
-        name
-        for name, estimate in items
-        if inferential[name]
-        and estimate.regret is not None
-        and estimate.regret.total == 0.0
-        and estimate.std_error == 0.0
-        and estimate.psi == 0.0
+        name for name, estimate in items if inferential[name] and copies_with_no_allowance(estimate)
     ]
     if copied:
         notes.append(

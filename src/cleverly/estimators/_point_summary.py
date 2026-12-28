@@ -57,6 +57,7 @@ from .._summary import (
 from .._summary._estimates import (
     additional_support_reason,
     band_coverage_note,
+    copies_with_no_allowance,
     estimates_table,
     without_roadmap,
 )
@@ -969,7 +970,8 @@ def _copied_comparator_notes(result: TMLEResult) -> list[Note]:
     The densities the fit stored are compared row by row in every split, on the rows the
     contrast reads. An estimate near 0 is no evidence that the two treatments agree. The natural
     course gets no note: it is the mean of the observed outcomes, so a rule that repeats the
-    observed treatment in every row still leaves a difference.
+    observed treatment in every row still leaves a difference. A contrast of the optimal rule's value
+    whose allowance and standard error are both 0 gets the longer ``regret_copied`` note instead.
     """
     from ..sensitivity._rule_bound import NATURAL_COURSE_CODE
     from ..sensitivity.omitted_variable import axis_parameters
@@ -982,7 +984,7 @@ def _copied_comparator_notes(result: TMLEResult) -> list[Note]:
         if parameter.versus is None:
             continue
         code = parameter.versus or parameter.arm
-        if code == NATURAL_COURSE_CODE:
+        if code == NATURAL_COURSE_CODE or copies_with_no_allowance(result.estimates[name]):
             continue
         differs = np.zeros(data.n, dtype=bool)
         for repeat in result.repeats:
@@ -996,7 +998,11 @@ def _copied_comparator_notes(result: TMLEResult) -> list[Note]:
             continue
         for stratum in range(data.n_strata):
             alias = stratum_alias(name, data.stratum_label(stratum))
-            if alias in result.estimates and not differs[data.strata == stratum].any():
+            if (
+                alias in result.estimates
+                and not differs[data.strata == stratum].any()
+                and not copies_with_no_allowance(result.estimates[alias])
+            ):
                 within.append(alias)
     return [
         note("copied_comparator", vocabulary.NOTE_TEXTS[key].format(names=_listed(names)))
