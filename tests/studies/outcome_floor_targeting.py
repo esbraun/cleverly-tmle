@@ -872,7 +872,7 @@ STUDY = StudyRecord(
     properties_module="tests.studies.outcome_floor_targeting_properties",
     property_cells=PROPERTY_CELLS,
     property_artifacts=(GATES_FILE, READINGS_FILE),
-    publication_policy="gated",
+    publication_policy="reporting",
 )
 
 CONFIGURATION: Final[Mapping[str, Any]] = {
