@@ -2243,9 +2243,37 @@ means of a binary fit read `arm_mean`, an ATT reads `att`, and the always and ne
 but below that entry, the estimate takes the parameter status `"few_cluster_estimand_plugin"`. An
 estimate whose kind has no entry, such as a four-arm mean, reads 40 and takes `"unmeasured_estimand_plugin"` below it. So does any estimate on a design no floor
 study measured, a magnitude or follow share outside the measured range (`MEASURED_FOLLOW_SHARES`,
-`MEASURED_SHIFT_BOUNDS`, `MEASURED_MODEL_PLANS`), and an estimate derived after the fit. Both labels show the interval on
+`MEASURED_SHIFT_BOUNDS`, `MEASURED_MODEL_PLANS`), a coefficient of a working model that the study did
+not cover, and an estimate derived after the fit. Both labels show the interval on
 $t_{\max(K_{df}-2,1)}$ under the experimental label, and the fit's measured contrast keeps the ordinary
 status.
+
+**Working-model and projection coefficients of a point fit.** `few-cluster-point-estimands` ran one
+working model, $(1, a, W_1, a W_1)$, and one projection of a contrast, on $(1, W_1)$. Both had two
+arms, equal projection weights and a covariate that varies within clusters. An `msm`,
+`cate_projection` or `log_crr_projection` coefficient reads its entry only when these conditions
+hold, and otherwise 40 with the reason `"outside the measured magnitudes"`:
+
+- The model has the measured number of terms, four, or two for a projection, and the fit reports no
+  stratum coefficients beside them.
+- The treatment has two arms.
+- The projection weights are equal, to a relative $10^{-12}$, over the arms and the rows of positive
+  observation weight.
+- No combination of the terms, taken over both arms together, varies only between clusters. A
+  site-level covariate fails this for the whole model, and so does a modifier whose difference
+  between the arms varies only by site. A part smaller than about $10^{-8}$ of a term's spread counts
+  as rounding.
+- The clusters that decide the coefficient number at least 0.75 of those that the observation
+  weights hold. This condition applies to one coefficient at a time. Both counts are
+  $(\sum_g p_g)^2 / \sum_g p_g^2$, with $p_g$ the sum of a cluster's squared least-squares loadings
+  or squared weights.
+
+The last condition is a screen on the design, taken from `LTMLE`. It catches a skewed covariate whose
+extreme rows sit in few clusters. It does not promise coverage above 0.75: it says nothing about
+effects that differ between clusters. The conditions name no form for the terms, so
+$(1, a, W, W^2)$ reads the entry as an extrapolation. They change the floor, its reason and the
+status, and never the estimate, its standard error or its interval. When few rows also decide the
+coefficient, the summary states both facts.
 
 `result.estimand_floors` gives each estimate's floor, and
 `result.estimand_floor_reasons` says why an estimate reads 40: one of `UNMEASURED_REASONS`, such
@@ -2357,7 +2385,7 @@ page](method-evidence/few-cluster-longitudinal-msm.md#entries-raised-after-the-r
 
 **Working-model coefficients.** An `msm_*` entry covers a model with the number of terms that the study
 ran, five on an end-of-study design and six on a curve, and with the same projection weight on every
-plan and row. Every plan of the model must be inside the measured range, because each coefficient reads
+plan and row of positive observation weight. Every plan of the model must be inside the measured range, because each coefficient reads
 all of them. A static plan always is. A known rule or stochastic plan needs a follow share of at least
 its bound in `MEASURED_MODEL_PLANS`, with the same limit on the probabilities as above, and a `Shift`
 needs the classifier ratio route and a size within its bound. Any other model reads 40 with the reason
@@ -2366,7 +2394,8 @@ needs the classifier ratio route and a size within its bound. Any other model re
 More conditions keep a coefficient off its entry:
 
 - A combination of the terms varies only between clusters, such as a site-level covariate. Its
-  coefficient is learned from one point per cluster, and its interval covers too little.
+  coefficient is learned from one point per cluster, and its interval covers too little. The check
+  reads one plan at a time, and [point fits](#few-clusters) share it.
 - Too few clusters decide the coefficient, such as one of a subgroup that two of ten clusters hold. The
   clusters that decide it must number at least 0.75 of the fit's effective clusters.
 - On a curve, the clusters that follow the plans it reads number fewer than 0.4 of the fit's.
