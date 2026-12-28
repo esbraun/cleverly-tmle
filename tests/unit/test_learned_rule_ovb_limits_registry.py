@@ -25,6 +25,7 @@ from cleverly.validation import _interpretation as interpretation
 from cleverly.validation._interpretation import (
     VERDICT_EVIDENCE,
     FitConfiguration,
+    LimitCauses,
     VerdictEvidence,
     event_count,
     fit_configuration,
@@ -296,8 +297,9 @@ def test_the_optimal_row_covers_a_known_mechanism_only() -> None:
 
 
 def test_the_rows_pin_the_rule_learner_and_no_nuisance_learner() -> None:
-    """X129 PR 4: a row keeps the rule learner, which picks the rule the estimand values, and
-    pins no nuisance learner. Another outcome, treatment or intermediate learner is covered."""
+    """A row keeps the rule learner, which picks the rule the estimand values, and names no
+    nuisance learner (X129 PR 4). It asks for a column count of the models whose error its limits
+    carry, and covers any learner for the others (X341)."""
     for row in _rows():
         assert row.scope.rule_learners == {"plug_in"}
         assert row.scope.weighted == {False}
@@ -310,6 +312,15 @@ def test_the_rows_pin_the_rule_learner_and_no_nuisance_learner() -> None:
             intermediate_learner="RandomForestClassifier()",
         )
         assert row.scope.mismatch(other) is None, row.rule
+        counted = {
+            "learned_rule+optimal_rule": {"outcome"},
+            "intermediate+learned_rule": {"treatment", "intermediate"},
+        }.get(row.rule, {"treatment"})
+        assert row.scope.counted_models == counted, row.rule
+        for model in ("outcome", "treatment", "response", "intermediate"):
+            flexible = replace(other, uncounted_models=frozenset({model}))
+            expected = [f"no column count for the {model} model"] if model in counted else []
+            assert row.scope.mismatches(flexible) == expected, (row.rule, model)
 
 
 @cache
@@ -391,15 +402,20 @@ def test_a_fresh_fit_that_no_cell_ran_prints_descriptive_limits(change: str, nam
     assert any(item.startswith(named) for item in found), found
 
 
-def test_a_fresh_fit_with_a_forest_intermediate_is_covered() -> None:
-    """X129 PR 4: the cross-fitted forest intermediate no cell ran reads the row's limits."""
+def test_a_fresh_fit_with_a_forest_intermediate_is_descriptive() -> None:
+    """The representer holds the intermediate's model, and a forest has no column count (X341)."""
     result, name = _variant("intermediate_learner")
     bounds = ov.omitted_variable_bounds(result, name, cf_y=0.3, cf_d=0.2, rho=1.0, level=LEVEL)
     features = "+".join(bounds.features)
     row = next(row for row in _rows() if row.rule == features)
     configuration = replace(fit_configuration(result, name), strength=0.1, level=LEVEL)
     assert not configuration.in_sample_adaptive
-    assert row.scope.mismatches(configuration) == []
+    assert row.scope.mismatches(configuration) == ["no column count for the intermediate model"]
+    assert bounds.limit_reading is not None
+    assert bounds.limit_reading.causes == LimitCauses(crowding="flexible_intermediate")
+    # Mutation control: a row that names the treatment model alone covers the fit.
+    fewer = replace(row.scope, counted_models=frozenset({"treatment"}))
+    assert fewer.covers(configuration)
 
 
 @pytest.mark.parametrize(("cf_d", "licensed"), [(0.195, True), (0.205, False)])

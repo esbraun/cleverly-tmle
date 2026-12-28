@@ -265,6 +265,7 @@ AXIS_WORDS = (
     ("covariates per row ", "covariates"),
     ("squared covariates per row ", "covariates for this number of rows"),
     ("squared fitted columns per row ", "columns for this number of rows"),
+    ("no column count for the ", "no column count"),
     ("minimum event count ", "events"),
     ("cluster count ", "clusters"),
     ("cause count ", "event types"),
@@ -323,6 +324,8 @@ def _scopes() -> list[CalibrationScope]:
         {"covariates_per_row": 0.9},
         {"fitted_columns": 900.0},
         {"fitted_columns": float("inf")},
+        {"uncounted_models": frozenset({"treatment"})},
+        {"uncounted_models": frozenset({"outcome", "treatment", "response", "intermediate"})},
         # A fit with no variance rule is not named on that axis, so one case sets a rule.
         {"variance": "influence_curve", "causes": 1, "event_share": 0.1},
         # The axes of the learned-rule ovb_limit rows (X11 (n2)).

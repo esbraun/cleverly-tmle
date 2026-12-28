@@ -33,7 +33,7 @@ from typing import Any, ClassVar, Literal
 import numpy as np
 
 from .._inference_status import precedent_status
-from .._planned_fits import Count, FitCounter, PlanBuilder, PlanItem
+from .._planned_fits import FitCounter, PlanBuilder, PlanItem
 from .._support import Preflight, riesz_policy_form
 from .._typing import BoolArray, FloatArray, IntArray
 from ..data.causal_data import CausalData
@@ -60,8 +60,14 @@ from .diagnostics import (
     warn_extreme_tails,
 )
 from .dictionary import dictionary_kind, history_kinds
-from .direct import DirectRepresenter, fit_point, history_columns, plan_dictionaries, point_history
-from .min_distance import APPENDIX_GRID, GRID
+from .direct import (
+    DirectRepresenter,
+    _plan_solves,
+    fit_point,
+    history_columns,
+    plan_dictionaries,
+    point_history,
+)
 from .representers import AnalyticRepresenter, Component, DirectRiesz, Representer
 from .result import RieszResult, RieszStageFit
 from .targeting import StageName, check_direction, route_failure, solve_stage
@@ -598,11 +604,8 @@ class RieszTMLE(TMLE):
     ) -> list[PlanItem]:
         """A direct fit's minimum-distance solves: per member and outer fold (plan 3.3).
 
-        Each solve is a Lasso along the penalty grid. With ``penalty="cv"`` a fold runs the
-        grid on each inner fold and once more on its training rows: ``6 x 5 + 6`` solves at
-        the defaults, ``4 x 5 + 4`` under ``tuning="appendix"``, whose loading passes each
-        count as one solve. An oversized dictionary, default or declared, refuses here
-        (R-D4), as the fit does.
+        Count optimizer attempts separately from penalty slots. An oversized
+        dictionary refuses here before any learner, as it does at fit time.
         """
         del seed, counter, builder, config, level
         strategy = self._direct
@@ -611,16 +614,8 @@ class RieszTMLE(TMLE):
         # R-D4 refuses the plan as it refuses the fit, before any learner.
         names, observed, declared = history_columns(data, policy=bool(self.policies))
         plan_dictionaries(names, observed, declared, folds, strategy, metadata_only=True)
-        grid = APPENDIX_GRID if strategy.tuning == "appendix" else GRID
-        searched = len(grid) if strategy.penalty == "cv" else 1
-        inner = int(strategy.inner_folds) * searched if strategy.penalty == "cv" else 0
         members = len(self.policies) if self.policies else len(data.arm_codes)
-        count = Count(fits=members * folds.n_folds * (inner + searched))
-        what = (
-            "minimum-distance Lasso solves of the direct representer: each member's penalty "
-            "path on every inner fold and on each outer training fold"
-        )
-        return [PlanItem("representer", what, "minimum-distance Lasso", count)]
+        return [_plan_solves(strategy, members * folds.n_folds, "member")]
 
     def _warn_on_positivity(
         self,

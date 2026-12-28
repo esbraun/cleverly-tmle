@@ -377,9 +377,16 @@ probabilities are known, as in a trial
 [methods and learners guide](../user-guide/methods-learners.md#one-treatment-outcome-measured-once) lists the
 methods for this design and what each is for.
 
-Riesz-representer TMLE (`riesz_tmle`) learns the weight of the update directly instead of from a
-treatment model. No validation study covers it yet, so its results read experimental
-([capabilities](../user-guide/capabilities.md)).
+Riesz-representer TMLE (`riesz_tmle`) learns the weights for the correction directly, without
+a treatment model. With one round of cross-fitting and no sampling weights or clusters, the
+default fit for a yes/no outcome can match [a validation study](../technical-reference/riesz-tmle.md#catalog-refusals-and-evidence).
+Both arm means, the ATE, the risk ratio and the odds ratio still read `experimental`
+(`sparse_arm_plugin`), whether outcomes are complete or missing at random.
+Without treatment probabilities, the fit cannot [check how many rows effectively support each treatment group](../user-guide/inference.md#treatment-groups-with-few-effective-rows).
+It reports intervals without adjusting for the influence of those rows.
+
+A [smooth treatment policy matching study row RZ03](../technical-reference/riesz-tmle.md#catalog-refusals-and-evidence)
+for a continuous outcome with declared bounds reads `supported` (`influence_curve`).
 
 ## Choose the next path
 

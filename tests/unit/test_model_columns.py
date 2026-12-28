@@ -314,6 +314,25 @@ def test_a_panel_fit_counts_products_in_the_model_that_builds_them() -> None:
     assert _widest([design for design in designs if design.shape[1] > 8]) - 1 == 28 + 7
 
 
+def test_a_repeated_panel_fit_with_no_censoring_learner_stays_licensed() -> None:
+    """Its first split is read, and the treatment learner that fits its censoring is counted."""
+    settings = {"n_folds": 10, "repeats": 2, "censoring_learner": None}
+    fit = _panel_fit(settings)
+    assert len(fit.repeats) == 2
+    for name, clock in survival_diagnostics._path_clocks(fit).items():
+        read = path_calibration_configuration(fit, clock, step=False)
+        assert read.fitted_columns == 7
+        # The fit is small for its speed. At the size of the study's cells it is inside the row.
+        at = replace(read, n=2_000, covariates_per_row=7 / 2_000)
+        (row,) = [
+            row
+            for row in VERDICT_EVIDENCE
+            if (row.instrument, row.rule) == ("path_pit", name) and row.scope.methods == {"LTMLE"}
+        ]
+        assert row.scope.mismatches(at) == []
+        assert not row.scope.covers(replace(at, fitted_columns=8.0))
+
+
 def test_an_unset_censoring_learner_reads_the_treatment_learner() -> None:
     data = _panel_fit({}).data
     estimator = path_study.ltmle(path_study.CELLS["LF1"], 3)
@@ -526,7 +545,7 @@ def test_a_dose_with_a_continuous_part_reads_infinite() -> None:
         frame, outcome="Y", treatment="A", covariates=["W0", "W1"], treatment_kind="continuous"
     )
     assert plain.is_continuous_treatment
-    assert model_columns(estimator, plain, "density") == math.inf
+    assert model_columns(estimator, plain, "density")[0] == math.inf
     mixed = frame.assign(A=np.where(frame["W0"] == 1.0, 0.0, frame["A"]))
     held = CausalData.from_frame(
         mixed,
@@ -535,7 +554,7 @@ def test_a_dose_with_a_continuous_part_reads_infinite() -> None:
         covariates=["W0", "W1"],
         treatment_kind="continuous",
     ).with_dose_declarations(dose_atoms=(0.0,))
-    assert model_columns(estimator, held, "density") == math.inf
+    assert model_columns(estimator, held, "density")[0] == math.inf
     whole = CausalData.from_frame(
         _dose_frame(4),
         outcome="Y",
@@ -543,9 +562,14 @@ def test_a_dose_with_a_continuous_part_reads_infinite() -> None:
         covariates=["W0", "W1"],
         treatment_kind="continuous",
     ).with_dose_declarations(dose_atoms=tuple(np.linspace(0, 3, 4)))
-    assert model_columns(estimator, whole, "density") == 2
-    assert model_columns(estimator, whole, "classifier") == math.inf
-    assert model_columns(estimator, whole, None) == math.inf
+    assert model_columns(estimator, whole, "density")[0] == 2
+    assert model_columns(estimator, whole, "classifier")[0] == math.inf
+    assert model_columns(estimator, whole, None)[0] == math.inf
+    # A tree has no count, and the row of the dose bound asks for that of the mechanism.
+    tree = TMLE(outcome_learner=_logistic(), treatment_learner=RandomForestClassifier())
+    assert model_columns(tree, whole, "density") == (2, {"treatment"})
+    (row,) = [row for row in VERDICT_EVIDENCE if row.rule == "shift"]
+    assert row.scope.counted_models == {"treatment"}
 
 
 def test_a_wide_outcome_model_beside_a_narrow_dose_model_reads_descriptive() -> None:
@@ -561,7 +585,7 @@ def test_a_wide_outcome_model_beside_a_narrow_dose_model_reads_descriptive() -> 
     counts = [
         model_columns(
             TMLE(outcome_learner=_logistic(degree), treatment_learner=_logistic()), data, "density"
-        )
+        )[0]
         for degree in (1, 3)
     ]
     assert counts == [6, 104]
