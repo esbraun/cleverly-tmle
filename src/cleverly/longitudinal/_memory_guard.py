@@ -2854,6 +2854,11 @@ def _record_bytes(
                 total += 8 * width * (n if variable else 1)
     # Hazard scores need one column per node. Held arms share both scores
     # and predictions. A path prediction has a column per possible level.
+    if family == "hazard_separable":
+        # Shared at-risk mask, two event masks, two targeted hazards and
+        # bounded and raw level mechanisms. The fitted hazards supply the
+        # initial factors and the signed numerators are read on demand.
+        total += n * (data.n_times * (3 + 4 * 8 * widths[0]) + 8) + 4 * data.n_times * widths[0]
     if family.startswith("hazard"):
         if family == "hazard_separable" or (
             getattr(estimator, "_drift_phase", False) and tuple(estimator.guard) == ("Q", "g")

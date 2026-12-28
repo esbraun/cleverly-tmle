@@ -4,12 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray
 from .delta import reference_quantile
 from .node_variance import hazard_bound
+
+if TYPE_CHECKING:
+    from ..longitudinal.separable import _FactorRecord
 
 
 @dataclass(frozen=True, eq=False)
@@ -41,6 +45,14 @@ class PolicyRecord:
     orders: tuple[tuple[FloatArray, FloatArray, bool], ...] = ()
     splits: tuple[PolicyRecord, ...] = ()
     factor_levels: tuple[int, ...] = ()
+    factors: _FactorRecord | None = None
+
+    def _factor_pair(self, other: PolicyRecord) -> bool:
+        return (
+            self.factors is not None
+            and other.factors is not None
+            and (len(set(self.factor_levels)) > 1 or len(set(other.factor_levels)) > 1)
+        )
 
     def compatible(self, other: PolicyRecord) -> bool:
         if self.splits or other.splits:
@@ -55,6 +67,13 @@ class PolicyRecord:
     def shared(self, other: PolicyRecord) -> bool:
         if self.splits and other.splits:
             return any(a.shared(b) for a, b in zip(self.splits, other.splits, strict=False))
+
+        if self._factor_pair(other) and self.compatible(other):
+            common = set(self.factor_levels).intersection(other.factor_levels)
+            p = self.population
+            return bool(
+                common and np.any((p.weights > 0) & np.isin(p.nodes[0].taken, tuple(common)))
+            )
 
         def followers(record: PolicyRecord) -> list[IntArray]:
             p = record.population
@@ -71,6 +90,8 @@ class PolicyRecord:
         )
 
     def identical(self, other: PolicyRecord) -> bool:
+        if self._factor_pair(other) and self.compatible(other):
+            return not any(np.any(gap) for _, _, gap in _factor_gaps(self, other))
         if self.factor_levels != other.factor_levels or not self.compatible(other):
             return False
         if self.splits:
@@ -179,6 +200,69 @@ def _cuts(
     )
 
 
+def _factor_gaps(one: PolicyRecord, zero: PolicyRecord) -> list[tuple[int, int, FloatArray]]:
+    """Combine signed numerators only where the factor reads the same level."""
+    assert one.factors is not None and zero.factors is not None
+    gaps = []
+    for j, (x, y) in enumerate(
+        zip(one.factors.numerators(), zero.factors.numerators(), strict=True)
+    ):
+        a, b = one.factor_levels[j], zero.factor_levels[j]
+        if a == b:
+            gap = np.where(abs(x - y) <= 1e-12 * np.maximum(abs(x), abs(y)), 0.0, x - y)
+            gaps.append((j, a, gap))
+        else:
+            gaps.extend(((j, a, x), (j, b, -y)))
+    return gaps
+
+
+def _factor_groups(
+    one: PolicyRecord, zero: PolicyRecord, alpha: float
+) -> list[tuple[int, int, FloatArray, float]]:
+    """Use visit trials for cuts and sum residuals within person for credit."""
+    assert one.factors is not None
+    trials = one.factors.trials
+    p = one.population
+    t = p.target[0]
+    death, event = trials.targeted
+    total = p.weights.sum()
+    z = reference_quantile(alpha)
+    groups = []
+    for j, level, gap in _factor_gaps(one, zero):
+        if not np.any(gap):
+            continue
+        d = death[:, :t, level]
+        before = np.ones_like(d)
+        before[:, 1:] = np.cumprod((1.0 - d[:, :-1]) * (1.0 - event[:, : t - 1, level]), axis=1)
+        at = (p.nodes[0].taken == level)[:, None] & trials.at_risk[:, :t]
+        if j:
+            before *= 1.0 - d
+            at &= ~trials.events[0][:, :t]
+        y = trials.events[j][:, :t]
+        residual = y - trials.targeted[j][:, :t, level]
+        prediction = trials.initial(level, t)[j]
+        denom = trials.bounded[level][:, :t] * before
+        for sign in (1, -1):
+            mass = p.weights[:, None] * np.maximum(sign * gap, 0.0)
+            use = mass > 0
+            if not use.any():
+                continue
+            with np.errstate(divide="ignore", invalid="ignore"):
+                weight = np.divide(mass, denom, out=np.zeros_like(mass), where=use)
+                raw = mass[use] / (trials.raw[level][:, :t] * before)[use]
+            outcomes = np.where(at[use], y[use], np.nan)
+            reach = max(
+                _cuts(weight[use], mass[use], outcomes, prediction[use], alpha),
+                _reach(raw, mass[use], outcomes, alpha),
+            )
+            contribution = np.multiply(
+                weight, residual, out=np.zeros_like(weight), where=at & (denom > 0)
+            )
+            e = contribution.sum(axis=1)
+            groups.append((j, sign, e, float((reach / total / z) ** 2)))
+    return groups
+
+
 def _groups(
     one: PolicyRecord, zero: PolicyRecord, alpha: float
 ) -> list[tuple[int, int, FloatArray, float]]:
@@ -186,6 +270,8 @@ def _groups(
     p = one.population
     if not one.compatible(zero):
         return []
+    if one._factor_pair(zero):
+        return _factor_groups(one, zero, alpha)
     total = p.weights.sum()
     share = p.weights.copy()
     groups: list[tuple[int, int, FloatArray, float]] = []
@@ -259,7 +345,7 @@ def hidden_variance(one: PolicyRecord, zero: PolicyRecord, alpha: float) -> floa
     credit = np.minimum(
         1.0, np.divide(combined**2, squares, out=np.ones_like(share), where=squares > 0)
     )
-    parts = np.zeros(len(p.nodes))
+    parts = np.zeros(2 if one._factor_pair(zero) else len(p.nodes))
     for k, _, e, bound in groups:
         parts[k] += max(0.0, bound - np.sum(credit * e**2) / total**2)
     return float(np.sqrt(parts).sum() ** 2)

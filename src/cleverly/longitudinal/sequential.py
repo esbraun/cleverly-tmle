@@ -220,6 +220,7 @@ from .regimen import DynamicRegimen, Plan, Regimen, RegimenSpec
 if TYPE_CHECKING:
     from ..inference.node_variance import NodeLoadings
     from .hazard import HazardFit
+    from .separable import _FactorRecord
 
 __all__ = [
     "BOUND_EXCLUDES_DATA",
@@ -1264,6 +1265,7 @@ class RegimenFit:
     hazard: HazardFit | None = None
     _hazard_predictions: tuple[FloatArray, ...] = field(default=(), repr=False, kw_only=True)
     _hazard_residuals: tuple[FloatArray, ...] = field(default=(), repr=False, kw_only=True)
+    _factors: _FactorRecord | None = field(default=None, repr=False, kw_only=True)
     _factor_levels: tuple[int, ...] = field(default=(), repr=False, kw_only=True)
     #: ``(n, horizon)`` the hazard fit's clever weight at each node up to the horizon, at
     #: the observed level: :math:`q_r(A) / (g(A) G_k(A))` on the rows at risk at the node,

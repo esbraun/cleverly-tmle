@@ -612,16 +612,20 @@ class SeparableState:
         a_d, a_y = levels
         lam_d = self.lam_d[:, :, a_d]
         h_y = self.h_y[:, :, a_y]
-        survival = np.cumprod((1.0 - h_y) * (1.0 - lam_d), axis=1)
-        before = np.concatenate([np.ones_like(survival[:, :1]), survival[:, :-1]], axis=1)
-        incidence = np.stack(
-            [
-                np.cumsum(before * lam_d, axis=1),
-                np.cumsum(before * (h_y * (1.0 - lam_d)), axis=1),
-            ],
-            axis=2,
-        )
-        return survival, before, incidence
+        return _composed(lam_d, h_y)
+
+
+def _composed(lam_d: FloatArray, h_y: FloatArray) -> tuple[FloatArray, FloatArray, FloatArray]:
+    survival = np.cumprod((1.0 - h_y) * (1.0 - lam_d), axis=1)
+    before = np.concatenate([np.ones_like(survival[:, :1]), survival[:, :-1]], axis=1)
+    incidence = np.stack(
+        [
+            np.cumsum(before * lam_d, axis=1),
+            np.cumsum(before * (h_y * (1.0 - lam_d)), axis=1),
+        ],
+        axis=2,
+    )
+    return survival, before, incidence
 
 
 @dataclass(frozen=True)
@@ -727,6 +731,59 @@ def _level_block(
     return state.cache[key]
 
 
+def _coefficients(
+    survival: FloatArray, incidence: FloatArray, t: int, j: int
+) -> tuple[FloatArray, FloatArray]:
+    remaining = _per(incidence[:, t - 1, j][:, None] - incidence[:, :, j], survival)
+    c_d = (1.0 if j == 0 else 0.0) - remaining
+    c_y = (1.0 if j == 1 else 0.0) - remaining
+    return c_d, c_y
+
+
+@dataclass(frozen=True, eq=False)
+class _FactorTrials:
+    """Trials shared by the two causes, every plan and every reported horizon."""
+
+    at_risk: BoolArray
+    events: tuple[BoolArray, BoolArray]
+    targeted: tuple[FloatArray, FloatArray]
+    bounded: tuple[FloatArray, ...]
+    raw: tuple[FloatArray, ...]
+    hazards: FloatArray
+    first: int
+    bounds: tuple[float, float]
+    held: tuple[BoolArray, BoolArray, BoolArray, BoolArray]
+
+    def initial(self, level: int, t: int) -> tuple[FloatArray, FloatArray]:
+        """Recover the clipped and held factors from the fitted hazard columns."""
+        d, f, y, g = self.held
+        col = slice(level, level + 1)
+        start = SeparableState.from_hazards(
+            self.hazards[:, :t, col, :],
+            self.first,
+            self.bounds,
+            (d[:t, col], f[:t, col], y[:t, col], g[:t, col]),
+        )
+        return start.lam_d[:, :, 0], start.h_y[:, :, 0]
+
+
+@dataclass(frozen=True, eq=False)
+class _FactorRecord:
+    """Read signed covariate numerators from the shared targeted hazards."""
+
+    trials: _FactorTrials
+    target: SeparableTarget
+
+    def numerators(self) -> tuple[FloatArray, FloatArray]:
+        t = self.target.horizon
+        a, b = self.target.levels
+        d, h = self.trials.targeted
+        death, event = d[:, :t, a], h[:, :t, b]
+        survival, before, incidence = _composed(death, event)
+        c_d, c_y = _coefficients(survival, incidence, t, FACTORS.index(self.target.role))
+        return before * (c_d - event * c_y), before * (1.0 - death) * c_y
+
+
 def _covariates(
     state: SeparableState, inputs: SeparableInputs, target: SeparableTarget
 ) -> tuple[FloatArray, FloatArray, FloatArray]:
@@ -744,9 +801,7 @@ def _covariates(
     survival, incidence, weight_y, weight_d = _level_block(state, inputs, target.levels)
     t = target.horizon
     j = 0 if target.role == FACTORS[0] else 1
-    remaining = _per(incidence[:, t - 1, j][:, None] - incidence[:, :, j], survival)
-    c_d = (1.0 if j == 0 else 0.0) - remaining
-    c_y = (1.0 if j == 1 else 0.0) - remaining
+    c_d, c_y = _coefficients(survival, incidence, t, j)
     h_event = weight_y * c_y
     h_competing = weight_d * (c_d - state.h_y[:, :, target.levels[1]] * c_y)
     h_event[:, t:] = 0.0
@@ -1370,6 +1425,7 @@ def target_separable(
     separables: Sequence[SeparablePlan],
     hazards: FloatArray,
     cumulative: Sequence[FloatArray],
+    unbounded: Sequence[FloatArray],
     observed_cumulative: tuple[FloatArray, FloatArray],
     *,
     horizons: Sequence[int],
@@ -1394,6 +1450,8 @@ def target_separable(
         ``(n, T, L, 2)`` initial cause-specific hazards fitted in the declared order.
     cumulative : sequence of FloatArray
         One ``(n, T)`` bounded :math:`g G_k` per level.
+    unbounded : sequence of FloatArray
+        The same columns before bounding.
     observed_cumulative : tuple of FloatArray
         The unbounded and bounded ``(n, T)`` :math:`g G_k` at each unit's observed level.
     horizons : sequence of int
@@ -1481,6 +1539,18 @@ def target_separable(
         tol=tol,
     )
     levels_out, curves = influence(state, inputs, targets)
+    trials = _FactorTrials(
+        at_risk,
+        (inputs.event_d.astype(bool), inputs.event_y.astype(bool)),
+        (state.lam_d, state.h_y),
+        tuple(cumulative),
+        tuple(b if np.array_equal(a, b) else a for a, b in zip(unbounded, cumulative, strict=True)),
+        hazards,
+        first,
+        inputs.bounds,
+        held,
+    )
+    assignment = np.broadcast_to(observed[:, None].astype(float), (data.n, data.n_times))
     by_label = {label: spec for label, _, spec in regimens}
     out: dict[tuple[str, str | None, int], RegimenFit] = {}
     # The clever weight reads only the level pair and the final state, so the targets of one
@@ -1513,6 +1583,8 @@ def target_separable(
         # A view would pin both roles at every visit for this single column.
         risk = initial.composed(target.levels)[2][:, target.horizon - 1, role_index, None].copy()
         hd, hy, _ = _covariates(state, inputs, target)
+        # This target is reported only once. Do not retain its full score matrices.
+        state.cache.pop(("target", target), None)
         rd, ry = _residuals(state, inputs)
         score = np.where((observed == target.levels[0])[:, None], hd * rd, 0.0) + np.where(
             (observed == target.levels[1])[:, None], hy * ry, 0.0
@@ -1526,11 +1598,12 @@ def target_separable(
             steps=(),
             cumulative_unbounded=observed_cumulative[0],
             cumulative=observed_cumulative[1],
-            assignment=np.repeat(observed[:, None].astype(float), data.n_times, axis=1),
+            assignment=assignment,
             obs_weights=weights,
             policy=(),
             hazard=record,
             _factor_levels=target.levels,
+            _factors=_FactorRecord(trials, target),
             _hazard_predictions=(risk,) * target.horizon,
             _hazard_residuals=tuple(
                 (score[:, : target.horizon] * observed_cumulative[1][:, : target.horizon]).T

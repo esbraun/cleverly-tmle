@@ -169,6 +169,23 @@ split, average the square roots and square the average. A shared row in any
 split counts. The policies are indistinguishable only if they agree in every
 split. A median over splits has no component means and keeps its interval.
 
+For a separable effect, a trial is one person's hazard of one cause at one
+visit. Treat a static comparator at level $a$ as the pair $(a,a)$. Group
+trials by cause, level and sign of the difference between the two signed
+hazard covariate numerators. A plan contributes zero at levels it does not
+use for that cause. Two plans that use the same level can still give the
+hazard different weights.
+
+Multiply the absolute difference by the observation weight. Order this mass
+divided by $g(a)G_k(a)S(k-1 \mid a)$, using both the raw and bounded
+$g(a)G_k(a)$. For the second cause, also include the probability of escaping
+the first cause at that visit in the denominator. Count only trials at risk
+at that level and, for the second cause, free of the first. Scan the initial
+hazard against the event at that visit. Each trial ends there, so there is
+no full-path scan. Divide reach by total weight over people. Sum weighted
+residuals over each person's visits before computing credit. Add group
+variances within each cause, then add the two standard deviations and square.
+
 The supplement stays fixed at the fitted confidence level. It changes neither
 correlation nor skewness. A difference of differences has no such supplement.
 

@@ -4875,6 +4875,7 @@ def _run_hazard(
             separable,
             initial.hazards,
             [pair[1] for pair in pairs],
+            [pair[0] for pair in pairs],
             (unbounded, bounded),
             horizons=horizons,
             alpha=alpha,
@@ -6247,6 +6248,7 @@ def _regimen_record(
         fit._hazard_residuals if fit._hazard_predictions else _StepResiduals(fit.steps),
         tuple(orders),
         factor_levels=fit._factor_levels,
+        factors=fit._factors,
     )
 
 
