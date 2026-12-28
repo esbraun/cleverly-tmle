@@ -100,6 +100,8 @@ ONCE: frozenset[str] = frozenset(
         "blip_projection_design",
         "blip_projection_run",
         "boundary_node_study_design",
+        "calibration_columns_design",
+        "calibration_columns_registry",
         "canonical_regenerate",
         "canonical_resume",
         "case_control_known_prevalence_design",
@@ -461,6 +463,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
     {
         "binary_band_family",
         "fit_record",
+        "model_columns",
         "missingness_tilt_targeted",
         "sensitivity_limit_causes",
         "sensitivity_summaries",

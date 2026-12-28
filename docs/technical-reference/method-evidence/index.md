@@ -346,6 +346,7 @@ variable-importance
 :caption: Sensitivity, refutation and diagnostics
 :maxdepth: 1
 
+calibration-columns
 calibration-slope-warning
 evalue-limit-coverage
 inverse-weight-calibration

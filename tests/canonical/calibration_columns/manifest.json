@@ -1,0 +1,565 @@
+{
+  "schema_version": 2,
+  "study": "global calibration tests with many columns",
+  "slug": "calibration-columns",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-calibration-columns",
+      "cleverly_version": "0.2.12",
+      "cleverly_commit": "009bf1f92468f09a3477853ea8580dce89b787fb",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null,
+    "shards": [
+      {
+        "shard": "1/3",
+        "commit": "009bf1f92468f09a3477853ea8580dce89b787fb",
+        "seconds": 11809.2,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "2/3",
+        "commit": "009bf1f92468f09a3477853ea8580dce89b787fb",
+        "seconds": 17219.0,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.80GHz"
+        }
+      },
+      {
+        "shard": "3/3",
+        "commit": "009bf1f92468f09a3477853ea8580dce89b787fb",
+        "seconds": 12610.5,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      }
+    ]
+  },
+  "configuration": {
+    "replicates": 1000,
+    "n": 2000,
+    "seed": 2026122821,
+    "resampling_seed": 2026122822,
+    "publication_policy": "reporting",
+    "failure_bound": {
+      "cleverly-calibration-columns": 0.01
+    },
+    "scenarios": {
+      "C": [
+        "ate_regimen[1 vs 0 @ t=1.29545]"
+      ]
+    },
+    "folds": 10,
+    "bins": 10,
+    "merge_events": 10,
+    "level": 0.05,
+    "libraries": {
+      "main": [
+        "CoxHazard('main')"
+      ],
+      "interaction": [
+        "CoxHazard('interaction')"
+      ],
+      "default": [
+        "CoxHazard('treatment')",
+        "CoxHazard('main')",
+        "CoxHazard('interaction')"
+      ]
+    },
+    "fit": "the nuisance phase only",
+    "cells": {
+      "S1": {
+        "law": "C",
+        "n": 2000,
+        "covariates": 8,
+        "noise": 5,
+        "functions": 0,
+        "library": "interaction",
+        "columns": 16,
+        "switch": null,
+        "target_time": 1.295446,
+        "roles": {
+          "survival": "size",
+          "censoring": "size"
+        },
+        "replicates": 3000
+      },
+      "S2": {
+        "law": "Cc",
+        "n": 2000,
+        "covariates": 8,
+        "noise": 5,
+        "functions": 0,
+        "library": "interaction",
+        "columns": 16,
+        "switch": null,
+        "target_time": 1.011657,
+        "roles": {
+          "survival": "size",
+          "censoring": "size"
+        },
+        "replicates": 3000
+      },
+      "S3": {
+        "law": "Ch",
+        "n": 2000,
+        "covariates": 8,
+        "noise": 5,
+        "functions": 0,
+        "library": "interaction",
+        "columns": 16,
+        "switch": null,
+        "target_time": 0.761002,
+        "roles": {
+          "survival": "size",
+          "censoring": "size"
+        },
+        "replicates": 3000
+      },
+      "S4": {
+        "law": "C",
+        "n": 2000,
+        "covariates": 16,
+        "noise": 0,
+        "functions": 13,
+        "library": "main",
+        "columns": 16,
+        "switch": null,
+        "target_time": 1.295446,
+        "roles": {
+          "survival": "size",
+          "censoring": "size"
+        },
+        "replicates": 3000
+      },
+      "S5": {
+        "law": "C",
+        "n": 8000,
+        "covariates": 16,
+        "noise": 13,
+        "functions": 0,
+        "library": "interaction",
+        "columns": 32,
+        "switch": null,
+        "target_time": 1.295446,
+        "roles": {
+          "survival": "size",
+          "censoring": "size"
+        },
+        "replicates": 3000
+      },
+      "D1": {
+        "law": "C",
+        "n": 2000,
+        "covariates": 8,
+        "noise": 5,
+        "functions": 0,
+        "library": "default",
+        "columns": 16,
+        "switch": null,
+        "target_time": 1.295446,
+        "roles": {
+          "survival": "size",
+          "censoring": "size"
+        },
+        "replicates": 3000
+      },
+      "D2": {
+        "law": "Cc",
+        "n": 2000,
+        "covariates": 8,
+        "noise": 5,
+        "functions": 0,
+        "library": "default",
+        "columns": 16,
+        "switch": null,
+        "target_time": 1.011657,
+        "roles": {
+          "survival": "size",
+          "censoring": "size"
+        },
+        "replicates": 3000
+      },
+      "D3": {
+        "law": "Ch",
+        "n": 2000,
+        "covariates": 8,
+        "noise": 5,
+        "functions": 0,
+        "library": "default",
+        "columns": 16,
+        "switch": null,
+        "target_time": 0.761002,
+        "roles": {
+          "survival": "size",
+          "censoring": "size"
+        },
+        "replicates": 3000
+      },
+      "P1": {
+        "law": "NPH",
+        "n": 2000,
+        "covariates": 8,
+        "noise": 5,
+        "functions": 0,
+        "library": "interaction",
+        "columns": 16,
+        "switch": 0.8,
+        "target_time": 1.146181,
+        "roles": {
+          "survival": "power"
+        },
+        "replicates": 1000
+      },
+      "P2": {
+        "law": "NPHc",
+        "n": 2000,
+        "covariates": 8,
+        "noise": 5,
+        "functions": 0,
+        "library": "interaction",
+        "columns": 16,
+        "switch": 1.2,
+        "target_time": 0.886313,
+        "roles": {
+          "survival": "power"
+        },
+        "replicates": 1000
+      },
+      "P3": {
+        "law": "CW",
+        "n": 2000,
+        "covariates": 8,
+        "noise": 5,
+        "functions": 0,
+        "library": "interaction",
+        "columns": 16,
+        "switch": 1.3,
+        "target_time": 1.039213,
+        "roles": {
+          "censoring": "power"
+        },
+        "replicates": 1000
+      },
+      "P4": {
+        "law": "CWc",
+        "n": 2000,
+        "covariates": 8,
+        "noise": 5,
+        "functions": 0,
+        "library": "interaction",
+        "columns": 16,
+        "switch": 1.5,
+        "target_time": 0.831448,
+        "roles": {
+          "censoring": "power"
+        },
+        "replicates": 1000
+      },
+      "R1": {
+        "law": "NPH",
+        "n": 2000,
+        "covariates": 8,
+        "noise": 5,
+        "functions": 0,
+        "library": "default",
+        "columns": 16,
+        "switch": 0.8,
+        "target_time": 1.146181,
+        "roles": {},
+        "replicates": 1000
+      },
+      "R2": {
+        "law": "NPHc",
+        "n": 2000,
+        "covariates": 8,
+        "noise": 5,
+        "functions": 0,
+        "library": "default",
+        "columns": 16,
+        "switch": 1.2,
+        "target_time": 0.886313,
+        "roles": {},
+        "replicates": 1000
+      },
+      "R3": {
+        "law": "CW",
+        "n": 2000,
+        "covariates": 8,
+        "noise": 5,
+        "functions": 0,
+        "library": "default",
+        "columns": 16,
+        "switch": 1.1,
+        "target_time": 1.081536,
+        "roles": {},
+        "replicates": 1000
+      },
+      "R4": {
+        "law": "CWc",
+        "n": 2000,
+        "covariates": 8,
+        "noise": 5,
+        "functions": 0,
+        "library": "default",
+        "columns": 16,
+        "switch": 1.2,
+        "target_time": 0.875467,
+        "roles": {},
+        "replicates": 1000
+      },
+      "R5": {
+        "law": "NPH",
+        "n": 2000,
+        "covariates": 8,
+        "noise": 5,
+        "functions": 0,
+        "library": "default",
+        "columns": 16,
+        "switch": 0.8,
+        "target_time": 1.146181,
+        "roles": {},
+        "replicates": 1000
+      },
+      "R6": {
+        "law": "NPHc",
+        "n": 2000,
+        "covariates": 8,
+        "noise": 5,
+        "functions": 0,
+        "library": "default",
+        "columns": 16,
+        "switch": 1.2,
+        "target_time": 0.886313,
+        "roles": {},
+        "replicates": 1000
+      },
+      "R7": {
+        "law": "CW",
+        "n": 2000,
+        "covariates": 8,
+        "noise": 5,
+        "functions": 0,
+        "library": "default",
+        "columns": 16,
+        "switch": 1.3,
+        "target_time": 1.039213,
+        "roles": {},
+        "replicates": 1000
+      },
+      "R8": {
+        "law": "CWc",
+        "n": 2000,
+        "covariates": 8,
+        "noise": 5,
+        "functions": 0,
+        "library": "default",
+        "columns": 16,
+        "switch": 1.5,
+        "target_time": 0.831448,
+        "roles": {},
+        "replicates": 1000
+      },
+      "K1": {
+        "law": "C",
+        "n": 2000,
+        "covariates": 45,
+        "noise": 0,
+        "functions": 42,
+        "library": "main",
+        "columns": 45,
+        "switch": null,
+        "target_time": 1.295446,
+        "roles": {
+          "survival": "control",
+          "censoring": "control"
+        },
+        "replicates": 1000
+      },
+      "T1": {
+        "law": "CT",
+        "n": 2000,
+        "covariates": 3,
+        "noise": 0,
+        "functions": 0,
+        "library": "interaction",
+        "columns": 14,
+        "switch": null,
+        "target_time": 20.0,
+        "roles": {
+          "survival": "size",
+          "censoring": "size"
+        },
+        "replicates": 3000
+      },
+      "T2": {
+        "law": "CTn-d",
+        "n": 4000,
+        "covariates": 3,
+        "noise": 0,
+        "functions": 0,
+        "library": "interaction",
+        "columns": 14,
+        "switch": null,
+        "target_time": 20.0,
+        "roles": {
+          "survival": "power"
+        },
+        "replicates": 1000
+      },
+      "T3": {
+        "law": "CTn-c",
+        "n": 8000,
+        "covariates": 3,
+        "noise": 0,
+        "functions": 0,
+        "library": "interaction",
+        "columns": 14,
+        "switch": null,
+        "target_time": 20.0,
+        "roles": {
+          "censoring": "power"
+        },
+        "replicates": 1000
+      },
+      "T4": {
+        "law": "CT",
+        "n": 2000,
+        "covariates": 3,
+        "noise": 0,
+        "functions": 0,
+        "library": "default",
+        "columns": 14,
+        "switch": null,
+        "target_time": 20.0,
+        "roles": {
+          "survival": "size",
+          "censoring": "size"
+        },
+        "replicates": 3000
+      },
+      "K2": {
+        "law": "CT",
+        "n": 2000,
+        "covariates": 41,
+        "noise": 38,
+        "functions": 0,
+        "library": "main",
+        "columns": 45,
+        "switch": null,
+        "target_time": 20.0,
+        "roles": {
+          "survival": "control",
+          "censoring": "control"
+        },
+        "replicates": 1000
+      }
+    },
+    "size_gate": "95% Wilson upper limit <= 0.075",
+    "power_gate": "95% Wilson lower limit >= 0.75",
+    "control_gate": "95% Wilson lower limit > 0.075",
+    "withheld": "a rejection in a size reading and on a correct model, none elsewhere",
+    "primary": "sanity row: 1000 full fits of D1, ate_regimen[1 vs 0 @ t=1.29545]",
+    "streams": {
+      "S1": "x344-S1",
+      "S2": "x344-S2",
+      "S3": "x344-S3",
+      "S4": "x344-S4",
+      "S5": "x344-S5",
+      "D1": "x344-D1",
+      "D2": "x344-D2",
+      "D3": "x344-D3",
+      "P1": "x344-P1",
+      "P2": "x344-P2",
+      "P3": "x344-P3",
+      "P4": "x344-P4",
+      "R1": "x344-R1",
+      "R2": "x344-R2",
+      "R3": "x344-R3",
+      "R4": "x344-R4",
+      "R5": "x344-R5",
+      "R6": "x344-R6",
+      "R7": "x344-R7",
+      "R8": "x344-R8",
+      "K1": "x344-K1",
+      "T1": "x344-T1",
+      "T2": "x344-T2",
+      "T3": "x344-T3",
+      "T4": "x344-T4",
+      "K2": "x344-K2"
+    },
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/calibration_columns.py": "bb19216cbc2082ae19156b12fe1ad57a99033980b940e9302b6077252f29b284",
+    "tests/studies/calibration_columns_properties.py": "eb56ee9ae7ede9f9204daf2b565f3a481c1e8516c6cc27d701216d0a7e38e169",
+    "tests/studies/survival_calibration_continuous.py": "fc292a47f11ded9495fa4b969ad9c74b98226451f85f32b9bd18abc065d7cfbf",
+    "tests/studies/_survival_calibration_laws.py": "2dd162a20a4fa213a9edeb7fe84327406c3e0214ba4a6980b7418c704b3403b2",
+    "tests/studies/longitudinal_calibration.py": "70cf96c6ecd70e2b993f5e26e2a7fd1a350e86db01f7eab952498efccad1e4b2",
+    "tests/studies/_longitudinal_calibration_laws.py": "2f21dafc8fed74233ce7b0a1c68081a10c7fdf503ebf70162b5797964a7be697",
+    "tests/studies/continuous_time_longitudinal_law.py": "97dcd0c5a8b1451ea1fa2dd435d387df4746ecf8f629c0b2b9bec743992d2d4e",
+    "tests/studies/evidence/properties.py": "0ddee0ea9d30bf72b5c2715f3afcc11e1c6e22a872454386d45344053100dcdd",
+    "tests/studies/evidence/property_verdicts.py": "2843fd1f094bd010f89757c4f6e441c5aa0b009ea035aa031296b4bab388e4ee",
+    "tests/studies/evidence/schema.py": "f2b33975a3d2ddcad70259b6a1176e959d3dbf7f935283aced3f2172eb2c259c",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "4a505e6bfdbb3f88a78d3e5f3fd1963894894f323e384f1b998560e1fb8667b8",
+    "summary.csv": "bbecac25beee78c8171c5a19fd7c7e9e0fffb7eadacc8f10c5f88e0e95793469",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "7a3c2f271396dbca4e227dd41c5536dfaf8b0132274bc9a7193c08582d90acfa",
+    "property-replicates.parquet": "49a997c70769bbf610de1f7385d3eda34fa460052adbbb74cbb5b7a84bf5479c",
+    "properties.csv": "a2989a3e04282551b08f1a623cf31bc04654dba8a4cbf7ca69633203d346368b",
+    "gates.csv": "4874994c3c7c3c9a0b90e24274ab4a6902ae7f431ae9c5b45413f7bd71a21259"
+  }
+}

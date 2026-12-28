@@ -95,7 +95,7 @@ import numpy as np
 from joblib import effective_n_jobs
 
 from .._cost_check import cost_checked, fit_threads, nested
-from .._design_width import arm_model_columns
+from .._design_width import model_columns
 from .._inference_status import (
     CONSTANT_ARM_CELL_STATUS,
     COUNTED_RULE_ROWS,
@@ -5408,7 +5408,9 @@ class TMLE:
                     ),
                 ),
             }
-        columns, uncounted = arm_model_columns(self, data)
+        columns, uncounted = model_columns(
+            self, data, None if config.ratio_route is None else config.ratio_route.route
+        )
         result = TMLEResult(
             estimates=estimates,
             repeats=tuple(repeats),

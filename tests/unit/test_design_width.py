@@ -1360,11 +1360,11 @@ def _swapping(models: list[Any]) -> Any:
             make_pipeline(MinMaxScaler(), PolynomialFeatures(2), LogisticRegression()),
             14.0,
         ),
-        # Six products of the covariates and four with the treatment, and no treatment column.
+        # Products from the second degree on leave out the treatment column that a count subtracts.
         (
             make_pipeline(PolynomialFeatures((2, 2), interaction_only=True), LogisticRegression()),
             LogisticRegression(),
-            10.0,
+            float("inf"),
         ),
         (LogisticRegression(), _hidden(LogisticRegression()), float("inf")),
         (LogisticRegression(), _hidden(SGDClassifier()), float("inf")),

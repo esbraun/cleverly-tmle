@@ -636,16 +636,29 @@ def ct_data(estimator: ContinuousLongitudinalTMLE, frame: pd.DataFrame) -> Any:
     return ContinuousLongitudinalData.from_frame(frame, causes=estimator.causes, **laws.CT_COLUMNS)
 
 
-def _standin(data: Any, estimator: Any, clocks: Any, caps: tuple[int, ...], cross_fit: bool) -> Any:
+def _standin(
+    data: Any,
+    estimator: Any,
+    clocks: Any,
+    caps: tuple[int, ...],
+    cross_fit: bool,
+    records: dict[str, Any],
+) -> Any:
     """A result-shaped object that the shipped readings read as they read a continuous-time
-    fit: its data, its estimator's seed, its clock rows and its caps."""
+    fit: its data, its estimator's seed, its clock rows, its caps and its models' columns."""
     return SimpleNamespace(
         assessment_family=CONTINUOUS_LONGITUDINAL_FAMILY,
         data=data,
         n=int(data.n),
         horizons=tuple(CT_HORIZONS),
         estimator=estimator,
-        record=SimpleNamespace(clocks=clocks, caps=caps, cross_fitted=cross_fit),
+        record=SimpleNamespace(
+            clocks=clocks,
+            caps=caps,
+            cross_fitted=cross_fit,
+            hazard_columns=records["hazard_columns"],
+            censoring_columns=records["censoring_columns"],
+        ),
     )
 
 
@@ -661,8 +674,9 @@ def ct_fit(cell: Cell, frame: pd.DataFrame, seed: int) -> Any:
         warnings.simplefilter("ignore")
         fit = _Fit(estimator, data)
         cap_fits = fit._cap_fits()
-        rows = fit._clock_rows(cap_fits[max(fit.caps)])
-    return _standin(data, estimator, rows, tuple(fit.caps), estimator.cross_fit)
+        largest = cap_fits[max(fit.caps)]
+        rows = fit._clock_rows(largest)
+    return _standin(data, estimator, rows, tuple(fit.caps), estimator.cross_fit, largest.records)
 
 
 def ct_standin_matches(frame: pd.DataFrame, seed: int, cell_name: str = "CF1") -> bool:

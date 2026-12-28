@@ -424,6 +424,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "fit's survival and censoring curves. A verdict on a nuisance curve is no estimate, and "
         "VERDICT_EVIDENCE, not a support row, records what the study licenses."
     ),
+    "calibration-columns": (
+        "It measures the size and power of the global calibration tests of a continuous-time "
+        "survival or longitudinal fit's hazards under models with many columns. A verdict on a "
+        "nuisance hazard is no estimate, and VERDICT_EVIDENCE, not a support row, records what "
+        "the study licenses."
+    ),
     "survival-calibration-local": (
         "It measures the size and power of the local calibration test of a continuous-time "
         "survival fit's survival and censoring curves. A verdict on a nuisance curve is no "

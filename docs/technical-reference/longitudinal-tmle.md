@@ -1918,7 +1918,13 @@ a step of the censoring clock. The registered study
 [`longitudinal-calibration`](method-evidence/longitudinal-calibration.md) licenses a verdict on
 both clocks of a ten-fold cross-fitted `LTMLE` hazard fit with $n \ge 2000$ on a six-node survival
 panel whose treatment is decided at baseline, with unit weights, no clusters and no declared
-censoring node, inside the burden its size cells ran. Every other reading, a competing-risk,
+censoring node, inside the burden its size cells ran. The global reading also needs at most 7
+covariates and models of at most 7 columns beside the treatment at 2,000 rows, and more only as the
+square root of $n$, because [a correct model with many columns can
+fail](validation-methods.md#covariates-and-columns-against-the-rows). The count is that of the clock's
+own learner at its widest node, and a rejection past the cap is no verdict. A learner with no column
+count, such as a tree or the default library, answers to the covariate cap alone. One whose columns
+`cleverly` cannot read is outside the row. Every other reading, a competing-risk,
 `SurvivalCTMLE`, SDR or IPSI fit's included, prints its p-value with `passed=None` and a reason:
 no power cell ran them.
 
