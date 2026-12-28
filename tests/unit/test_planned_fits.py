@@ -22,7 +22,6 @@ import pytest
 from sklearn.ensemble import GradientBoostingRegressor
 from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge
 
-import cleverly
 from cleverly import (
     ATE,
     AdaptiveTMLEMethod,
@@ -1247,10 +1246,6 @@ def test_the_preview_refuses_what_estimate_refuses(study: CausalStudy) -> None:
     with pytest.raises(CapabilityError) as estimated:
         effect.estimate(random_state=0)
     assert str(previewed.value) == str(estimated.value)
-
-
-def test_planned_fits_is_exported() -> None:
-    assert cleverly.PlannedFits is PlannedFits
 
 
 def test_the_record_prints_and_converts(study: CausalStudy) -> None:

@@ -98,8 +98,7 @@ method's name and the words "refuse", "interval", "experimental" and "has not ru
 `python -m tests.prose` reports an `unlinked-claim` row for a sentence on a reader page that says
 a study has not run, or that the package refuses, withholds or labels something for every, all,
 any or only some case, in a paragraph with no link to the technical reference or the roadmap. Add
-the link, or record why the sentence needs none, for example because it reads the page's own
-stored output. The rule cannot tell whether the claim is true.
+the link, unless the sentence reads the page's own stored output. The rule cannot tell whether the claim is true.
 
 ## Library words and their plain replacements
 

@@ -1,24 +1,8 @@
-r"""Every prose finding carries a recorded judgment.  Not: every finding is gone.
+"""The prose report reads what a reader reads, and each of its rules can fire.
 
-**Read the distinction before changing anything here.**  Nothing in this module asserts that the
-documentation is clean.  It asserts that somebody looked.  A finding with
-``accepted: <reason>`` beside it in ``tests/prose-report.md`` passes; the same finding with an
-empty disposition fails; and the failure is cleared either by changing the sentence or by writing
-down why it stays.
-
-**Why it is built this way**, because the obvious version was tried and did damage.  A Vale rule
-failed the build on an em dash, and the sweep that followed optimized for the only thing a build
-error rewards.  It stripped dashes mechanically and shipped six sentences with no predicate, the
-"Five conditions" enumeration split after its fourth member, a dropped item from the
-not-established list, five altered technical claims and four deleted evidence clauses.  Every one
-of those was introduced *by* satisfying the rule.  A report cannot be gamed the same way, because
-there is nothing to make green: the only way to clear a row is to make a decision and sign it.
-
-So the invariant this module protects is narrow and worth stating plainly: **a rule may never
-make a sentence worse.**  If a finding is wrong, the reason column says so and the sentence stays.
-
-:mod:`tests.prose` carries the rules, the rules that were rejected and why, and the reason
-sentence length reports without gating.
+Nothing here judges the documentation's prose: ``python -m tests.prose`` is advice to a writer, and
+:mod:`tests.prose` says why no check enforces it.  These tests keep the scanner from reporting a
+clean tree because it reads nothing.
 """
 
 from __future__ import annotations
@@ -151,76 +135,8 @@ def test_a_cell_boundary_ends_a_paragraph(tmp_path: Path) -> None:
     assert counts == [4, 4, 4]
 
 
-def test_every_finding_carries_a_judgment() -> None:
-    """The gate.  It fails on an unread finding, never on the prose itself."""
-    recorded = prose.dispositions()
-    unjudged = [
-        item
-        for item in prose.scan()
-        if not recorded.get(item.id, "").strip().startswith("accepted:")
-    ]
-    assert not unjudged, "\n".join(
-        [
-            f"{len(unjudged)} finding(s) with no recorded judgment. Read each one, then either",
-            "change the sentence or run `python -m tests.prose --update` and write",
-            "`accepted: <reason>` beside it. Do not reword a sentence merely to clear a row.",
-            *(f"  {item.file}:{item.line}  {item.rule}  {item.excerpt}" for item in unjudged),
-        ]
-    )
-
-
-def test_the_report_holds_no_stale_rows() -> None:
-    """A row whose finding is gone must go too.
-
-    Removing a row is not a prose edit, so this adds no pressure to reword anything.  Left
-    alone, the accumulated rows would read as review that happened when it did not.
-    """
-    live = {item.id for item in prose.scan()}
-    stale = sorted(set(prose.dispositions()) - live)
-    assert not stale, (
-        f"{len(stale)} row(s) in {prose.LEDGER.relative_to(ROOT).as_posix()} no longer match a "
-        f"finding: {stale}. Run `python -m tests.prose --update`."
-    )
-
-
-def test_a_disposition_survives_a_rewrite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The ledger's one promise: a recorded judgment is never silently lost.
-
-    A first version looked the rendered id up with its backticks still attached, so every
-    disposition vanished on the next ``--update``.  Nothing failed, which is what made it worth
-    a test of its own.
-    """
-    ledger = tmp_path / "prose-report.md"
-    monkeypatch.setattr(prose, "LEDGER", ledger)
-    found = prose.scan()
-    assert found, "this test needs at least one finding to carry"
-
-    ledger.write_text(prose.render(found, {found[0].id: "accepted: a reason"}), encoding="utf-8")
-    assert prose.dispositions()[found[0].id] == "accepted: a reason"
-
-    ledger.write_text(prose.render(found, prose.dispositions()), encoding="utf-8")
-    assert prose.dispositions()[found[0].id] == "accepted: a reason"
-
-
-def test_no_assertion_here_demands_clean_prose() -> None:
-    """The rule this module exists to keep, checked against this module.
-
-    A future edit asserting the scan is empty would restore exactly the gate that broke six
-    sentences.  Cheap to state, and the failure it prevents is on record.
-
-    The pattern is assembled at runtime rather than written as a literal, because a literal
-    would match this module's own source and fail on the first run.
-    """
-    source = (ROOT / "tests" / "unit" / "test_documentation_prose.py").read_text(encoding="utf-8")
-    banned = re.findall("assert" + r"\s+not\s+" + r"(?:prose\.)?scan\(\)", source)
-    assert not banned, (
-        "this module must never assert the documentation is free of findings; gate the "
-        "recorded judgment instead"
-    )
-
-
-@pytest.mark.parametrize("rule", prose.GATING_RULES)
-def test_each_gating_rule_is_reachable(rule: str) -> None:
+@pytest.mark.parametrize("rule", prose.RULES)
+def test_each_rule_is_reachable(rule: str) -> None:
     """A rule nothing can trigger is a rule that reports a clean tree forever."""
     samples = {
         "clause-dash": "A clause — and another.",

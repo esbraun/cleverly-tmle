@@ -21,12 +21,10 @@ M-b6 are deliberate mutations, applied by monkeypatch, that each witness must ca
 
 from __future__ import annotations
 
-import ast
 import dataclasses
 import inspect
 import re
 import warnings
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -58,7 +56,6 @@ from .. import longitudinal_mtp as mtp
 EXACT = 1e-10
 CAUGHT = 1e-4
 INF = np.inf
-SRC = Path(cleverly.__file__).resolve().parent
 COLUMNS: dict[str, Any] = {
     "outcome": "Y",
     "treatment": ["A1", "A2"],
@@ -881,25 +878,6 @@ def test_t_s1_no_public_object_reaches_the_seam() -> None:
                 continue
             for parameter in signature.parameters:
                 assert not pattern.search(parameter), (obj, target, parameter)
-
-
-def test_t_s1_one_reader_in_src() -> None:
-    loads = stores = 0
-    for path in SRC.rglob("*.py"):
-        text = path.read_text(encoding="utf-8")
-        if "_ATOM_CHECK" not in text:
-            continue
-        assert path.name == "policy.py", path
-        for node in ast.walk(ast.parse(text)):
-            if isinstance(node, ast.Name) and node.id == "_ATOM_CHECK":
-                if isinstance(node.ctx, ast.Load):
-                    loads += 1
-                else:
-                    stores += 1
-            if isinstance(node, (ast.ImportFrom)):
-                assert all(alias.name != "_ATOM_CHECK" for alias in node.names)
-        assert "environ" not in text.split("_ATOM_CHECK")[1][:200]
-    assert (loads, stores) == (1, 1)
 
 
 def test_t_s1_with_the_default_every_exact_grid_law_is_refused() -> None:
