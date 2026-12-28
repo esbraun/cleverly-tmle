@@ -716,6 +716,42 @@ def test_an_upper_bound_that_clips_one_arm_of_a_random_plan_leaves_no_reach() ->
     assert fit.omission_error_scaled == np.inf
 
 
+@pytest.mark.parametrize("engine", ["iterated", "hazard"])
+def test_the_retention_at_each_arm_holds_the_eliminated_competing_factor(engine: str) -> None:
+    """At the arm that a row took it is the retention of the row: both factors, multiplied."""
+    rng = np.random.default_rng(8)
+    n = 4_000
+    w = rng.binomial(1, 0.5, n)
+    a = rng.binomial(1, 0.4, n)
+    c = rng.binomial(1, np.where(a == 1, 0.7, 0.9))
+    d = np.where(c == 1, rng.binomial(1, np.where(a == 1, 0.3, 0.1)), np.nan)
+    y = np.where((c == 1) & (d == 0), rng.binomial(1, 0.3 + 0.2 * w), np.where(d == 1, 0, np.nan))
+    frame = pd.DataFrame({"W": w, "A": a, "C": c, "D": d, "Y": y}).astype(float)
+    estimator = LTMLE(
+        {"coin": (_coin(0.6),)},
+        g_bounds=(0.3, 1.0),
+        n_folds=1,
+        outcome_learner=CellProbabilities(),
+        treatment_learner=CellProbabilities(),
+        censoring_learner=CellProbabilities(),
+        simultaneous=False,
+        random_state=1,
+        **({"survival_model": "hazard"} if engine == "hazard" else {"pseudo_learner": CellMeans()}),
+    )
+    columns: dict[str, Any] = {
+        "outcome": {"event": ["Y"], "death": ["D"]},
+        "treatment": ["A"],
+        "censoring": ["C"],
+        "baseline": ["W"],
+        "time_varying": [[]],
+        "eliminate": ["death"],
+    }
+    mechanism = _quiet(lambda: estimator.fit(frame, **columns)).repeats[0].mechanism
+    (arms,), (observed,) = mechanism.retention_by_arm, mechanism.censoring_observed
+    np.testing.assert_allclose(arms[np.arange(n), a], observed, rtol=1e-12)
+    assert np.mean(arms[:, 1]) == pytest.approx(0.7 * 0.7, abs=0.05)
+
+
 # -------------------------------------------------------- where the ratio decides alone
 
 
@@ -915,6 +951,13 @@ def test_a_repeated_fit_reports_the_draw_that_withholds_it() -> None:
     assert (shown.bound_ratio, shown.omission_reach) == (0.2, 0.1)
 
 
+def test_a_repeated_fit_holds_the_largest_error_of_its_draws() -> None:
+    frame = _groups(4, 4_000)
+    result = _one_node(frame, 0.1, folds=3, q_bounds=(-11.0, 11.0), repeats=3)
+    errors = [draw.estimates[ALWAYS].omission_error for draw in result.repeats]
+    assert min(errors) < max(errors) == result[ALWAYS].omission_error
+
+
 def test_a_change_of_scale_keeps_the_reach() -> None:
     from cleverly.inference.delta import Transform
     from cleverly.inference.results import transform_estimate
@@ -924,6 +967,13 @@ def test_a_change_of_scale_keeps_the_reach() -> None:
     mapped = transform_estimate(always, twice)
     assert mapped.omission_reach == always.omission_reach
     assert mapped.omission_error == pytest.approx(2.0 * always.omission_error)
+    # A function of a mapped estimate reads the error on the scale of its curve, once.
+    from cleverly.inference.results import smooth_contrast
+
+    half = smooth_contrast({"m": mapped}, lambda x: x[0] / 2.0, ["m"], name="h", n=always.n)
+    shrunk = np.std(half.influence_curve) / np.std(always.influence_curve)
+    assert half.omission_error == pytest.approx(shrunk * always.omission_error, rel=1e-5)
+    assert half.omission_reach == pytest.approx(always.omission_reach, rel=1e-5)
     # A falling scale has a negative slope, and the error keeps its size.
     turned = transform_estimate(
         always, Transform("turned", lambda x: -x, lambda x: -x, lambda x: -1.0)
