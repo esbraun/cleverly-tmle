@@ -2381,3 +2381,50 @@ def test_only_a_bare_table_free_learner_takes_the_tablefree_route() -> None:
 
     # A subclass may hold more than the calibrated learner, so it is not counted as one.
     assert route(Subclass()) == ""
+
+
+def test_ipsi_worker_examples() -> None:
+    text = REFERENCE.read_text(encoding="utf8")
+    for folds, jobs, refits, w, m, mib in [
+        (10, 4, 0, 0.7, 1, 453),
+        (3, 4, 0, 0.388, 1.497, 0),
+        (4, 4, 0, 0.4725, 1.2485, 51),
+        (10, 1, 0, 0.7, 1, 453),
+        (1, 4, 0, 0.388, 1.497, 0),
+        (10, 12, 12, 0.7, 1, 453),
+    ]:
+        counts = FitCounts(
+            "ipsi",
+            "ipsi",
+            10000,
+            5,
+            3,
+            (5,),
+            1,
+            folds,
+            155,
+            0,
+            False,
+            1,
+            0,
+            jobs,
+            8080000,
+            simultaneous=True,
+            censored=True,
+            refits=refits,
+        )
+        result = _memory_guard.predict(counts)
+        draw = result.draw
+        started = (240 * jobs + 64) * 2**20
+        workers = (
+            (m - 1 + min(jobs, folds) * w) * draw + mib * 2**20 + started
+            if min(jobs, folds) > 1
+            else 0
+        )
+        replicas = min(refits, jobs) * (draw + counts.panel_bytes) + started if refits else 0
+        assert result.workers == pytest.approx(workers)
+        assert result.predicted == math.ceil(
+            1.35 * (draw + max(workers, replicas) + result.band + result.learner)
+        )
+        if jobs == 4 and folds in (3, 10):
+            assert f"{result.predicted:,}" in text

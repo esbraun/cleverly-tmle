@@ -201,7 +201,10 @@ and treatment predictions, are refit on every round of the loop that solves thos
 cross-fitted fit each fold refits its own reduced regressions so that the fold's own data never
 reach them (`reduced_crossfit="foldwise"`, the default).
 [Reduced-regression cross-fitting](../technical-reference/dr-tmle/targeting.md#reduced-regression-cross-fitting)
-states the fold rule.
+states the fold rule. With two sampling units per stratum in balanced repeated
+replication, leaving out two folds leaves no training rows. Adding rows within those
+units cannot help. With `reduced_crossfit="pooled"`, a fold can influence the
+predictions used to train its own reduced regressions.
 
 `DRTMLEMethod` takes `guard=` (which extra equations to solve), `reduction=`, `update_order=` and
 `randomized=`, with learners for its reduced regressions
