@@ -1227,6 +1227,7 @@ class TestTheWorkingModelScope:
         *,
         family: str | None = None,
         frame: pd.DataFrame | None = None,
+        weights: str | None = None,
         **overrides: Any,
     ) -> Any:
         design = law.DESIGNS_BY_NAME[name]
@@ -1244,7 +1245,7 @@ class TestTheWorkingModelScope:
             nodes["baseline"] = [*nodes["baseline"], "V"]
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            return estimator.fit(frame, outcome=outcome, id=law.ID, **nodes)
+            return estimator.fit(frame, outcome=outcome, id=law.ID, weights=weights, **nodes)
 
     def ship(self, monkeypatch: pytest.MonkeyPatch, name: str, **bounds: float) -> None:
         key = (self.FAMILY, law.DESIGNS_BY_NAME[name].package)
@@ -1292,6 +1293,25 @@ class TestTheWorkingModelScope:
             result = self.fit(name, plans, self.saturated(tuple(plans), weights=weight))
             want = (self.ENTRY, None) if measured else (FEW_CLUSTER_THRESHOLD, self.OUTSIDE)
             assert self.reads(result) == want, form
+
+    def test_a_row_of_no_weight_does_not_count(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """An unequal projection weight on a row of observation weight zero changes nothing that
+        the fit reads, so the model keeps its entry (X339)."""
+        name = "k2_l2_none_end"
+        self.ship(monkeypatch, name)
+        plans = {"never": 0, "always": 1}
+        frame = law.draw(law.DESIGNS_BY_NAME[name], 14, "equal40", 3)
+        frame["V"], frame["omega"] = 0.5 * frame["W1"], 1.0
+        frame.loc[frame.index[[3, 300]], ["W1", "omega"]] = (9.0, 0.0)
+        model = self.saturated(
+            tuple(plans), weights=lambda label, horizon, w: 1.0 + 4.0 * (w["W1"].to_numpy() > 8.0)
+        )
+        weighted = self.fit(name, plans, model, frame=frame, weights="omega")
+        assert self.reads(weighted) == (self.ENTRY, None)
+        assert self.reads(self.fit(name, plans, model, frame=frame)) == (
+            FEW_CLUSTER_THRESHOLD,
+            self.OUTSIDE,
+        )
 
     def test_a_rule_needs_its_follow_share(self, monkeypatch: pytest.MonkeyPatch) -> None:
         name = "k2_l2_none_end"
@@ -1351,12 +1371,12 @@ class TestTheWorkingModelScope:
         clipped = "truncated_cumulative_plugin"
         assert (means["ey_regimen[always]"].inference == clipped) == (not measured)
 
-    @pytest.mark.parametrize("form", ["row", "cluster", "combined"])
+    @pytest.mark.parametrize("form", ["row", "cluster", "combined", "nearly collinear"])
     def test_a_term_between_clusters_reads_no_entry(
         self, monkeypatch: pytest.MonkeyPatch, form: str
     ) -> None:
         """A covariate with one value per cluster is learned from the clusters alone, also where
-        only a difference of two terms has one value per cluster."""
+        only a difference of two terms has one value per cluster, however small it is."""
         from cleverly.msm import MSM
 
         name = "k2_l2_none_end"
@@ -1368,7 +1388,9 @@ class TestTheWorkingModelScope:
         else:
             codes = frame[law.ID].astype("category").cat.codes
             frame["V"] = generator.standard_normal(14)[codes]
-            if form == "combined":
+            if form == "nearly collinear":
+                frame["V"] *= 3e-5
+            if form != "cluster":
                 frame["V"] += frame["W1"]
 
         def design(label: Any, horizon: int, w: pd.DataFrame) -> np.ndarray:
@@ -2091,7 +2113,7 @@ class TestThePointModelScope:
         self.check(labelled, lost="all")
         monkeypatch.setattr(module, "point_model_scope", lambda *args: PointModelScope.unread())
         plain, second = numbers()
-        self.check(plain)
+        assert {read[:2] for read in self.reads(plain).values()} == {self.IN[:2]}
         for left, right in zip(first, second, strict=True):
             np.testing.assert_array_equal(np.asarray(left, float), np.asarray(right, float))
 
@@ -2154,6 +2176,14 @@ class TestTheSharedModelChecks:
         assert fires(one, shift + scale * site)
         assert fires(one, moved, moved + scale * site)
         assert not _model_scope.between_cluster_direction(np.column_stack([one, site]), None, one)
+
+    def test_an_exact_copy_is_no_direction(self) -> None:
+        """Two contrasts within two clusters leave only the site as a further direction, so a copy
+        read as one would be a term that varies only between clusters."""
+        cluster = np.array([0, 0, 1, 1])
+        first, second = np.array([1.0, -1.0, 0.0, 0.0]), np.array([0.0, 0.0, 1.0, -1.0])
+        values = np.column_stack([first, second, first])
+        assert not _model_scope.between_cluster_direction(values, cluster, np.ones(4))
 
     def test_a_row_of_no_weight_is_no_variation(self) -> None:
         cluster = np.repeat(np.arange(4), 3)
