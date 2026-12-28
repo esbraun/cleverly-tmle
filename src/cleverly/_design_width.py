@@ -29,7 +29,7 @@ import numpy as np
 from .utils.text import distinct_texts
 
 if TYPE_CHECKING:
-    from ._support import Classification, Kind, TargetInterval
+    from ._support import Classification, Descriptor, Kind, Target, TargetInterval
     from ._typing import BoolArray, FloatArray
 
 __all__ = [
@@ -1222,13 +1222,57 @@ def design_width_reason(classification: Classification, kind: Kind) -> str | Non
     )
 
 
+@dataclass(frozen=True)
+class G14Scope:
+    """Identity and complete-read checks for one three-arm estimate."""
+
+    target: Target
+    plans: tuple[Descriptor, ...]
+    labels: tuple[str, ...]
+    mates: bool
+
+    def answers(self, item: RegressionWidth, kind: str, interval: str) -> bool:
+        """Match only a terminal read of the scored difference or its reverse."""
+        from ._studied_widths import G14_TERMINAL
+
+        t = self.target
+        pair = G14_TERMINAL.get(item.unit)
+        return (
+            self.mates
+            and item.row == "G14.three_arm"
+            and (kind, interval) == ("wald", "wald")
+            and (t.statistic, t.visit, t.cause) == ("difference", 3, 0)
+            and t.regimens in (("2", "0"), ("0", "2"))
+            and self.plans == t.regimens
+            and item.plan in self.labels
+            and item.cause is None
+            and item.role == "outcome"
+            and item.shared is False
+            and item.visit == 3
+            and item.horizon == 3
+            and item.unread is None
+            and not item.lower_bound
+            and isinstance(item.columns, int)
+            and item.columns > 0
+            and math.isfinite(item.units)
+            and pair is not None
+            and _answers(pair, item.columns, item.units)
+            and (item.unit != "events" or item.units >= 4 * item.columns)
+        )
+
+
 def open_regressions(
-    items: Iterable[RegressionWidth], kind: Kind, interval: TargetInterval
+    items: Iterable[RegressionWidth],
+    kind: Kind,
+    interval: TargetInterval,
+    scope: G14Scope | None = None,
 ) -> tuple[RegressionWidth, ...]:
     """The ratios of an estimate that no studied design of the fit's row answers.
 
     Parameters
     ----------
+    scope : G14Scope or None
+        Verified contributor identity for the terminal three-arm exception.
     items : iterable of RegressionWidth
         The ratios past their limits.
     kind : str
@@ -1249,7 +1293,8 @@ def open_regressions(
     return tuple(
         item
         for item in items
-        if not any(
+        if not (scope and scope.answers(item, kind, interval))
+        and not any(
             pair.answers(item, kind, interval) for pair in STUDIED_DESIGNS.get(item.row or "", ())
         )
     )

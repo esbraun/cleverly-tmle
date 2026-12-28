@@ -24,6 +24,23 @@ exact standard deviation of the efficient influence function over the law's supp
 The study pairs each fit with R `survtmle` 1.1.1, `method = "mean"` (Benkeser, Carone and Gilbert
 2018), on the same samples.
 
+## Three-arm width limits
+
+For the visit-3 risk difference, arms 2 and 0 are the third and the first treatment level in the
+data's order. With Wald inference in either direction, each separate terminal outcome regression
+may use up to 31 columns with at least 348 effective plan rows and 41 effective events or
+non-events, whichever is fewer. The regressions at visits 1 and 2 keep their
+[tighter limits](../inference.md#width-of-a-longitudinal-regression).
+
+Every fit in the study had 31 columns at visit 3. No smaller width was tested, and no fit was at
+both limits at once. Both limits come from arm 2. Arm 0 never had fewer than 443 plan rows or
+63 events. The opposite direction is the same number with its sign changed, and was not studied
+separately.
+
+The limits were set so that all but eight of the 1,600 fits qualify. They apply to the difference
+alone. The study used an earlier interval calculation. You choose and validate your nuisance
+fits with the assessment tools.
+
 ## What was compared
 
 | setting | `cleverly` | R `survtmle` |

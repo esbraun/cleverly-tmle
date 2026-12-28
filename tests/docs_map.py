@@ -863,6 +863,7 @@ AREAS: tuple[Area, ...] = (
             "tests/unit/test_curve_levels_masks.py",
             "tests/unit/test_curve_levels_confidence.py",
             "tests/unit/test_curve_levels_recount.py",
+            "tests/unit/test_g14_width.py",
             "tests/unit/test_curve_levels_replay.py",
             "tests/unit/test_curve_levels_resume.py",
             "tests/unit/test_design_width_studies.py",

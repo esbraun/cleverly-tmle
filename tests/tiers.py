@@ -108,6 +108,7 @@ ONCE: frozenset[str] = frozenset(
         "curve_levels_properties",
         "curve_levels_confidence",
         "curve_levels_recount",
+        "g14_width",
         "curve_levels_replay",
         "curve_levels_resume",
         "declared_run",

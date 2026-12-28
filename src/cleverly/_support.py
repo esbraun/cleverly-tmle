@@ -39,6 +39,7 @@ import numpy as np
 
 from ._design_width import (
     DesignWidth,
+    G14Scope,
     RegressionWidth,
     design_width,
     design_width_reason,
@@ -282,6 +283,8 @@ class WidthLayer:
         The :data:`Kind` the sentence was written for.
     interval : str
         The :data:`TargetInterval` the estimate shows, ``"point"`` for one that shows none.
+    scope : G14Scope or None
+        Resolved three-arm target and original mate check.
     base : Support or None
         The record without the width sentence, or ``None`` when no sentence was written.
     """
@@ -290,6 +293,7 @@ class WidthLayer:
     kind: Kind
     interval: TargetInterval
     base: Support | None = None
+    scope: G14Scope | None = None
 
 
 #: The support of an estimate built outside a classified fit.
@@ -307,7 +311,11 @@ def without_width(record: Support) -> Support:
 
 
 def with_width(
-    record: Support, ratios: Sequence[RegressionWidth], kind: Kind, interval: TargetInterval
+    record: Support,
+    ratios: Sequence[RegressionWidth],
+    kind: Kind,
+    interval: TargetInterval,
+    scope: G14Scope | None = None,
 ) -> Support:
     """``record``, experimental when the estimate reads a regression too wide for its rows.
 
@@ -319,6 +327,8 @@ def with_width(
     ----------
     record : Support
         The record of the estimate, after every other condition.
+    scope : G14Scope or None
+        Scope of this estimate only.
     ratios : sequence of RegressionWidth
         The ratios past their limits that the estimate reads.
     kind : str
@@ -336,8 +346,10 @@ def with_width(
     record = without_width(record)
     if not ratios:
         return record
-    layer = WidthLayer(tuple(ratios), kind, interval)
-    unanswered = open_regressions(ratios, kind, interval)
+    if record.row != "G14.three_arm":
+        scope = None
+    layer = WidthLayer(tuple(ratios), kind, interval, scope=scope)
+    unanswered = open_regressions(ratios, kind, interval, scope)
     if not unanswered:
         return replace(record, width=layer)
     sentence = regression_width_reason(unanswered, kind, interval)
@@ -371,7 +383,7 @@ def under_width(
         if layer is None:
             return step(record, *args, **kwargs)
         changed = step(without_width(record), *args, **kwargs)
-        return with_width(changed, layer.ratios, layer.kind, layer.interval)
+        return with_width(changed, layer.ratios, layer.kind, layer.interval, layer.scope)
 
     return run
 
