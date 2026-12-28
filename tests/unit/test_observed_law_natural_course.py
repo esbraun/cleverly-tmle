@@ -347,11 +347,18 @@ def test_stratified_natural_course_keeps_its_stratum_rows() -> None:
 
 
 @pytest.mark.parametrize(
-    "case",
-    ["intermediate", "missing_treatment", "two_phase", "case_control"],
+    ("case", "refusal"),
+    [
+        ("intermediate", "do not yet support intermediate="),
+        ("missing_treatment", r"A is missing on \d+ row\(s\)"),
+        ("two_phase", "the two-phase augmentation cannot be read off it"),
+        ("case_control", "the two-phase augmentation cannot be read off it"),
+    ],
 )
-def test_other_natural_course_compositions_never_reach_the_learner_free_route(case: str) -> None:
-    """Each composition the gate excludes is refused by name before any learner runs.
+def test_other_natural_course_compositions_never_reach_the_learner_free_route(
+    case: str, refusal: str
+) -> None:
+    """Each composition the gate excludes is refused before any learner runs.
 
     The gate's own conditions guard the route if one of these refusals is lifted; until
     then the refusal, not a learner-free estimate, is the contract.
@@ -380,7 +387,7 @@ def test_other_natural_course_compositions_never_reach_the_learner_free_route(ca
         cross_fit=False,
         random_state=1,
     )
-    with pytest.raises(CapabilityError):
+    with pytest.raises(CapabilityError, match=refusal):
         estimator.fit(frame, outcome="Y", treatment="A", covariates=list(COVARIATES), **options)
 
 

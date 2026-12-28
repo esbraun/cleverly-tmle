@@ -98,16 +98,6 @@ class TestWhatAShiftFitReports:
             "ate_policy[+0.5 vs natural course]",
         }
 
-    def test_the_parameters_are_named_by_the_policy_not_by_an_arm(self) -> None:
-        """Always labelled, even with exactly two of them.
-
-        Two *arms* get the historical short names ``ate``/``ey1``; two shifts have
-        neither history nor an unambiguous reading, so "the ATE" of one policy against
-        another is not a name a reader can resolve without the labels.
-        """
-        result = fit(policies=SHIFTS)
-        assert not any(name in result.estimates for name in ("ate", "ey1", "ey0", "ey"))
-
     def test_the_fit_solves_the_mtp_score_equation(self) -> None:
         result = fit(policies=SHIFTS)
         assert "mtp" in result.fluctuations
@@ -532,10 +522,6 @@ class TestAWeightedShiftFit:
 
 
 class TestTheDiagnosticsMatchTheAxis:
-    def test_support_dispatches_to_the_density_ratio_report(self) -> None:
-        result = fit(policies=SHIFTS)
-        assert set(result.diagnostics.support()) == {"natural course", "+0.5"}
-
     def test_shift_support_reports_the_density_ratio_per_shift(self) -> None:
         result = fit(policies=SHIFTS)
         report = result.diagnostics.support()

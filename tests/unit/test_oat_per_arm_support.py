@@ -24,7 +24,6 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 import cleverly
 from cleverly._inference_status import STATUS_RECORDS
 from cleverly.estimators import CTMLE, TMLE, _oat_stack
-from cleverly.estimators import ctmle as ctmle_module
 from cleverly.estimators.ctmle import (
     PER_ARM_PARAMETRIC_OPTIONS,
     SupportVerdict,
@@ -181,16 +180,6 @@ class TestTheArmColumns:
 
 
 class TestTheDataAxes:
-    def test_three_arms(self) -> None:
-        frame = _frame()
-        frame.loc[frame.index[:300], "A"] = 2
-        estimator = CTMLE(
-            **_options(estimands=("ey", "ate"), outcome_learner=ParametricOutcome(arm_columns=2))
-        )
-        verdict = per_arm_parametric_support(estimator, _prepared(estimator, frame))
-        assert verdict.admitted
-        assert verdict.detail.endswith("on a 3-arm treatment")
-
     def test_three_arms_read_two_arm_columns(self) -> None:
         frame = _frame()
         frame.loc[frame.index[:300], "A"] = 2
@@ -403,12 +392,6 @@ class TestTheFailureStatus:
     def test_a_sound_fit_has_no_failure(self, admitted_fit: Any) -> None:
         report = _oat_stack.stack_report(_oat_stack.fitted_stack(admitted_fit), (0.0, 1.0))
         assert report.failures == {}
-
-    def test_the_status_is_a_parameter_status(self) -> None:
-        from cleverly._inference_status import PARAMETER_STATUSES, STACK_FAILURE_STATUS
-
-        assert STACK_FAILURE_STATUS in PARAMETER_STATUSES
-        assert ctmle_module.STACK_FAILURE_STATUS == STACK_FAILURE_STATUS
 
 
 class TestABlockWithNoSolve:

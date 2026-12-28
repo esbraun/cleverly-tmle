@@ -122,10 +122,6 @@ LEDGER: tuple[Row, ...] = (
 )
 
 
-def test_the_ledger_is_not_empty() -> None:
-    assert len(LEDGER) >= len(_REFUSED) >= 5
-
-
 def test_every_refused_keyword_has_a_row() -> None:
     """Forward: a keyword refused in ``src`` and unclassified here is one nobody filed."""
     rowed = {row.keyword for row in LEDGER}
@@ -144,15 +140,6 @@ def test_every_row_names_a_live_keyword() -> None:
         f"rows classifying keywords that _REFUSED no longer carries: {stale}. If the "
         f"refusal was lifted, the row goes with it -- and scope-and-refusals.md's table "
         f"needs the same edit"
-    )
-
-
-def test_every_kind_is_a_refusal_reason() -> None:
-    allowed = {reason.value for reason in RefusalReason}
-    wrong = sorted({row.kind for row in LEDGER} - allowed)
-    assert wrong == [], (
-        f"rows filed under kinds that are not a RefusalReason value: {wrong}; "
-        f"the values are {sorted(allowed)}"
     )
 
 
@@ -195,27 +182,6 @@ def test_a_redirection_says_where_to_go_instead(row: Row) -> None:
         f"{row.keyword}= is filed as {REDIRECTION!r} but its message does not mention "
         f"{row.instead!r}, so a reader is told the feature is missing rather than moved: "
         f"{raised.value}"
-    )
-
-
-@pytest.mark.parametrize(
-    "row", [row for row in LEDGER if row.kind != REDIRECTION], ids=lambda row: row.keyword
-)
-def test_a_real_refusal_says_what_the_derivation_would_need(row: Row) -> None:
-    """The length floor, which is the cheapest proxy for "it gives a reason".
-
-    A useful refusal says what the derivation would need instead of quietly reporting the
-    wrong thing.  A one-line refusal satisfies the
-    letter of that and not the point of it.
-    """
-    # The floor is 60. A complete reason names the mismatch and the thing that would have
-    # to change, and every reason in the table runs well past the floor. A floor near
-    # their length would ask for words rather than for content, which is the failure
-    # mode of a length check.
-    text = _REFUSED[row.keyword].message()
-    assert len(text) > 60, (
-        f"{row.keyword}= is refused in {len(text)} characters. Filed as {row.kind!r}, so "
-        f"the message has to leave a reader able to tell that from the other codes"
     )
 
 

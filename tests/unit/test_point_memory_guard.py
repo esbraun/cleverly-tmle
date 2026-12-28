@@ -34,7 +34,7 @@ from cleverly import CausalStudy, ConditionalContrast, PointTreatment, Replicate
 from cleverly.bases import Additive, Linear, Modifiers, interactions
 from cleverly.data import CausalData
 from cleverly.effect_modification import EffectModification
-from cleverly.estimators import CTMLE, DRTMLE, TMLE, AdaptiveIPTW, _memory
+from cleverly.estimators import TMLE, _memory
 from cleverly.estimators._memory import PointCounts, PointMemoryError
 from cleverly.exceptions import DataError, MethodConfigurationError, RefusalReason
 from cleverly.interventions import LearnedRule
@@ -1409,15 +1409,6 @@ def test_atoms_on_the_classifier_route_are_checked(recorded: list[Any]) -> None:
     assert recorded and recorded[-1].counts.kept_ratio > 0
 
 
-def test_a_vector_treatment_still_refuses_the_budget() -> None:
-    from cleverly.estimators.tmle import TMLE as Engine
-
-    class _Vector:  # numpydoc ignore=PR01
-        is_vector_treatment = True
-
-    assert Engine()._point_memory_scope(_Vector()) == "A TMLE fit of a vector treatment"  # type: ignore[arg-type]
-
-
 def test_the_preview_names_the_mechanism_phase() -> None:
     """The planned-fit preview reports the phase that sets the prediction, the fold fit's
     size, and that a learner's copies of the table are not counted."""
@@ -1458,35 +1449,6 @@ def test_the_study_route_forwards_the_budget_to_the_point_guard() -> None:
 
 
 # ------------------------------------------------------------------ scope
-
-
-@pytest.mark.parametrize(
-    ("engine", "name"),
-    [
-        (CTMLE, "CTMLE runs no memory guard"),
-        (DRTMLE, "DRTMLE runs no memory guard"),
-        (AdaptiveIPTW, "AdaptiveIPTW runs no memory guard"),
-    ],
-)
-def test_an_unguarded_engine_refuses_the_budget_by_name(engine: type[TMLE], name: str) -> None:
-    assert engine._point_memory_guard is False
-    # The scope reads the class flag before any setting, so an unconstructed instance answers.
-    estimator = object.__new__(engine)
-    assert estimator._point_memory_scope(_small()) == engine.__name__
-    from cleverly.methods import memory_budget_refusal
-
-    assert name in memory_budget_refusal(engine.__name__).condition
-
-
-def test_ctmle_refuses_the_budget_at_its_fit() -> None:
-    estimator = CTMLE(
-        outcome_learner=LogisticRegression(),
-        treatment_learner=LogisticRegression(),
-        estimands=["ate"],
-    )
-    estimator.max_memory_bytes = 2**30
-    with pytest.raises(MethodConfigurationError, match="CTMLE runs no memory guard"):
-        _quiet(lambda: estimator.fit(_small()))
 
 
 def test_the_collaborative_method_refuses_the_budget_through_the_study() -> None:

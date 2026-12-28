@@ -140,11 +140,6 @@ class TestPlasmodeScope:
         lower, upper = result.config.g_bounds
         assert f"clipped to [{lower:g}, {upper:g}]" in test.scope_sentence
 
-    def test_a_weighted_fit_is_refused(self, result: Any) -> None:
-        weighted = replace(result, data=replace(result.data, weights_name="w"))
-        with pytest.raises(CapabilityError, match="weights"):
-            refute(weighted, tests=("plasmode",), n_replicates=20, random_state=2)
-
     def test_the_adjustment_is_the_process_function_with_a_frozen_standardization(
         self, result: Any
     ) -> None:

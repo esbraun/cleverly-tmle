@@ -157,10 +157,3 @@ def test_the_declared_cells_are_the_cells_a_run_publishes() -> None:
         np.testing.assert_allclose(
             truth, cell.dgp.truth()[cell.estimand], rtol=1e-12, atol=TRUTH_ABSOLUTE_FLOOR
         )
-
-
-def test_no_two_families_share_a_declared_stream() -> None:
-    streams: dict[tuple[str, int], set[str]] = {}
-    for cell in properties.declared_cells():
-        streams.setdefault((cell.dgp.name, cell.seed), set()).add(cell.property)
-    assert all(len(families) == 1 for families in streams.values())

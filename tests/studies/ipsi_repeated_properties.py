@@ -1515,35 +1515,6 @@ def property_n_rule_fires(biases: Mapping[str, float], pilot_replicates: int, fa
     )
 
 
-def declared_sizes() -> dict[str, Any]:
-    """Every size and rule verdict that the pilot tables give, for the fast test to compare."""
-    sizes = property_replicates(PROPERTY_PILOT_BIASES, PROPERTY_PILOT_REPLICATES)
-    calibration = calibration_size(
-        CALIBRATION_PILOT_RATIOS,
-        CALIBRATION_PILOT_BIASES,
-        CALIBRATION_PILOT_REPLICATES,
-        CALIBRATION_PILOT_JOINT_COVERAGE,
-    )
-    return {
-        "primary_replicates": primary_replicates(
-            PRIMARY_PILOT_COVERED, PRIMARY_PILOT_BIASES, PRIMARY_PILOT_REPLICATES
-        ),
-        "calibration_replicates": calibration.replicates,
-        "calibration_budget_met": calibration.budget_met,
-        "single_robustness": sizes["single_robustness"],
-        "repeated_outcome_necessity": sizes["repeated_outcome_necessity"],
-        "outcome_history_necessity": sizes["outcome_history_necessity"],
-        "primary_n_rule": primary_n_rule_fires(PRIMARY_PILOT_BIASES, PRIMARY_PILOT_REPLICATES),
-        "c6_n_rule": c6_rule_fires(CALIBRATION_PILOT_BIASES, CALIBRATION_PILOT_REPLICATES),
-        "n1_n_rule": property_n_rule_fires(
-            PROPERTY_PILOT_BIASES, PROPERTY_PILOT_REPLICATES, "repeated_outcome_necessity"
-        ),
-        "n2_n_rule": property_n_rule_fires(
-            PROPERTY_PILOT_BIASES, PROPERTY_PILOT_REPLICATES, "outcome_history_necessity"
-        ),
-    }
-
-
 # ---------------------------------------------------------------------------- pilots
 #
 # Every pilot draws from ``stream_seed(STUDY, "pilot", ...)``, which no published cell reads.

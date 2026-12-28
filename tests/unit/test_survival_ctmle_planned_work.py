@@ -10,7 +10,6 @@ realized solves and Newton fits must fall inside the planned ranges.
 from __future__ import annotations
 
 import re
-import time
 import warnings
 from collections.abc import Callable, Iterator
 from typing import Any
@@ -220,13 +219,18 @@ def test_search_work_reads_in_the_summary() -> None:
     read_planned_fits(plan, str(plan.summary()))
 
 
-def test_planned_work_stays_quick_at_the_widest_design() -> None:
+def test_planned_work_of_the_widest_design_runs_no_search(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The R0 design's counts (w = 100, 20 horizons) come from the design, not a search."""
+
+    def searched(*args: Any) -> Any:
+        pytest.fail("the preview ran the greedy search")
+
+    monkeypatch.setattr(module, "greedy_rule", searched)
     data = _panel(100, 20, -3.0, n=20_000)
     estimator = _estimator(ARMS, None, 5, 2)
-    start = time.perf_counter()
     (work,) = estimator._planned_fits(data).search_work
-    assert time.perf_counter() - start < 2.0
     assert work.pairs == 2 * 20 * 6 * (1 + 201 * 202 // 2)
     assert work.solves == (work.pairs, 2 * 20 * 6 * (1 + 201 * 202))
 

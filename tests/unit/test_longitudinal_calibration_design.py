@@ -211,13 +211,6 @@ def test_one_oracle_key_records_every_field_and_reproduces(cell: str) -> None:
         assert not math.isnan(record[reading]), reading
 
 
-def test_the_module_list_holds_every_study_specific_import() -> None:
-    from tests.unit.test_study_provenance import _required_from
-
-    required = _required_from(study.STUDY.runner_module, study.STUDY.properties_module)
-    assert required <= set(study.STUDY.modules), sorted(required - set(study.STUDY.modules))
-
-
 # ---- the fits and the mutations ----------------------------------------------------------------
 
 

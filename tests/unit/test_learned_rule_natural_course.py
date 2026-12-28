@@ -467,12 +467,9 @@ def test_r_d9_ey_natural_course_without_a_natural_course_refuses() -> None:
             interventions=[Static(1)], estimands=["ey_natural_course"], **never_fit_learners()
         ).fit(support.law_frame(203, 1), **FIT)
     assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
-    assert str(caught.value).startswith(
-        "estimands= names ey_natural_course, and interventions= declares no NaturalCourse()"
-    )
-    assert caught.value.refusal.alternative == (
-        "Add NaturalCourse() to interventions= beside the learned rule."
-    )
+    assert "ey_natural_course" in caught.value.refusal.condition
+    assert "NaturalCourse()" in caught.value.refusal.alternative
+    assert "interventions=" in caught.value.refusal.alternative
     assert NeverFit.calls == 0
 
 

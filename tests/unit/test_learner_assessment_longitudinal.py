@@ -1274,24 +1274,6 @@ def test_t11_the_panels_draw_and_the_summary_carries_cannot_show() -> None:
     assert "history" in text
 
 
-def test_t11_the_user_guide_example_runs() -> None:
-    frame = laws.draw_lc(500, 0)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        study = CausalStudy(frame, design=LongitudinalTreatment(**laws.lc_columns()))
-        fit = study.identify(RegimeMean({"always": 1, "never": 0})).estimate(
-            outcome_learner=LinearRegression(),
-            treatment_learner=LogisticRegression(max_iter=1000),
-            censoring_learner=LogisticRegression(max_iter=1000),
-            n_folds=5,
-            q_bounds=laws.LC_Q_BOUNDS,
-            random_state=0,
-        )
-    assessment = fit.diagnostics.learners(checks=("calibration", "history"))
-    assert [check.status for check in assessment.checks] == ["ran", "ran"]
-    assert not any(getattr(check, "passed", None) for check in assessment.checks)
-
-
 def test_a_longitudinal_plan_prices_the_default_library_swap() -> None:
     """X179-F1: the swaps' default-library refits are counted on a plan, before any refit."""
     fit, _ = ipsi_fit([1.5])

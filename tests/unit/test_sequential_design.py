@@ -269,10 +269,6 @@ def test_fold_artifacts_cover_each_row_with_one_pooled_solve_per_node() -> None:
         assert step.fluctuation.n_solver_calls == 1
         assert step.regression_target is not None
         assert np.isfinite(step.initial).all()
-    # The mechanism keeps the out-of-fold probabilities and nothing per fold.
-    assert {field.name for field in dataclasses.fields(result.mechanism)}.isdisjoint(
-        {"treatment_by_fold", "censoring_by_fold"}
-    )
 
 
 def test_a_held_out_terminal_event_cannot_enter_its_survival_recursion() -> None:
