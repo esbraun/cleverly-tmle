@@ -1,5 +1,13 @@
 # Riesz TMLE direct representer beside a sieve outcome fit
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). A paired screen of the first five draws of each cell at both
+versions moves each estimate by less than 0.0001 standard errors and a cell's average standard error
+by less than 0.01 percent, and changes the coverage of no interval, so the result stands. The
+[recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures `RieszTMLE` (`method="riesz_tmle"`) with the direct representer, learned on
 the default cosine dictionary and tuning, beside an adaptive outcome fit
 ([Riesz-representer TMLE](../riesz-tmle.md#the-direct-representer)). It gates the bias of the

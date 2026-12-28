@@ -9,6 +9,12 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired screen of the first ten draws of each cell
+at both versions moves each estimate by less than 0.0001 standard errors and a cell's average
+standard error by less than 0.01 percent, and changes the coverage of no interval, so the result
+stands.
+
 This study validates the interval of `LearnedRuleValue` with the declared logistic outcome learner.
 The engine spells the estimator `TMLE(learned_rule=LearnedRule())`. The fit learns the plug-in
 rule of each fold's outcome regression on that fold's training rows. It targets the rules with

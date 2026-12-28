@@ -9,6 +9,11 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired screen of the first six draws of each cell
+at both versions moves an estimate by at most 0.0031 standard errors and a cell's average standard
+error by at most 0.04 percent, and changes the coverage of no interval, so the result stands.
+
 This study validates the pointwise interval that `LTMLE(isotonic=True)` reports at a projected
 level of a survival curve, on a law where the projection moves a level. The projection replaces
 the fitted risks by their isotonic regression across horizons and keeps every standard error as
