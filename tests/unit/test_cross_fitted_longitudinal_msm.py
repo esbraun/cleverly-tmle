@@ -980,6 +980,17 @@ def test_the_ratio_view_of_a_log_link_exponentiates_the_coefficients() -> None:
         assert row.psi == pytest.approx(np.exp(result[row.estimand].psi), rel=1e-12)
 
 
+@pytest.mark.parametrize("scale", ["link", "ratio"])
+def test_the_coefficient_table_holds_a_withheld_interval(scale: str) -> None:
+    result = fit_dose(msm=dose_msm("log"))
+    first, *others = result.estimates
+    result.estimates[first] = dataclasses.replace(
+        result.estimates[first], inference="few_deciding_units_plugin"
+    )
+    table = result.coefficients(scale=scale)
+    assert table["std_err"].isna().tolist() == [True, *[False] * len(others)]
+
+
 # --------------------------------------------------------------------------------------
 # T13: what is still refused, and what no longer is.
 # --------------------------------------------------------------------------------------

@@ -3731,9 +3731,9 @@ before the first learner. A refit, a bootstrap replicate, a cluster-jackknife or
 refit, a refuter's or a learner check's refit and the replay slot of `assessment.replayability`
 never run it, so no refusal can turn into a failed refit. The targeting curve's own ATE fit does
 not run it either: the curve's `max_memory_bytes=` sets that diagnostic's budget, and its own
-check reads it. It sits outside the configuration preflight, reads only counts, and draws no random
-number, so an admitted fit returns what it returned before the check existed. `planned_fits`
-carries the prediction as a note and never refuses.
+check reads it. For a conditional contrast the check evaluates the basis and checks its rank
+before comparing the budget. The budget cannot prevent this first allocation. The check
+draws no random number. `planned_fits` shows the prediction without enforcing the budget.
 
 ### What the prediction counts
 
@@ -3742,7 +3742,7 @@ design $[A \mid (Z) \mid W]$ and the treatment-mechanism covariates), $r$ the ro
 training fold ($n(F-1)/F$ with $F$ folds, $n$ in sample or with clusters, whose folds are unequal),
 $k = \min(j, F)$ the fold fits running at once on $j$ workers (1 in sample), and $c$ the kept
 vectors of $n$ doubles (twice each predicted key, three times each reported estimate, per draw,
-plus 16, and for $p$ coefficients of a projection or a working model on $q$ terms
+plus 16, and for $p$ coefficients of a marginal structural model on $q$ terms
 $3p + \lceil p(q+1)/2 \rceil$ more, or $3p + p(q+1)$ with clusters, for the design, both curves and the
 record of the rows that decide each coefficient), the prediction is $\text{MARGIN}$ times the largest phase less $m$, plus $m$:
 
@@ -3791,13 +3791,77 @@ workers already alive in loky's reusable executor are outside the available memo
 they are not counted again, and neither is the helper while they run. Both $s$ and $\omega$ are 0
 under `joblib.parallel_config(backend="threading")`.
 
-The band is the multiplier buffer, twice `block x n` doubles (about 64 MiB from 16,000 to a
+Outside conditional contrasts the band is the multiplier buffer, twice `block x n` doubles (about 64 MiB from 16,000 to a
 million rows), counted whenever the fit may build a band. $m$ is a continuous-dose MSM's quadrature arrays
 ([memory](msm-projections.md#the-algorithm-as-implemented)) times the draws and the bootstrap
 replicates running at once, added to every phase because the fit keeps them to the end. It is an
 upper bound of its own (it counts the held arrays and one 64 MiB row tile above them), so the margin
 does not multiply it.
 A controlled direct effect that shares its nuisances across levels counts both levels' estimates.
+
+**Conditional contrasts.** The forecast uses the resolved basis width $p$ for coefficient
+storage and counts the target itself once per stratum and level in the generic vectors.
+Each draw keeps one $n \times p$ design across intermediate levels. With leverage correction,
+each reported block adds two curves per coefficient and a $p \times p$ matrix of coefficient
+directions. Each row in the block stores the smaller of two factors of length $p$ and
+the $p(p+1)/2$ entries of a triangle. A clustered fit also keeps one triangle per cluster.
+Without replicate weights, a cluster count that rules out inference leaves just one
+curve per coefficient and no such record.
+
+With linearized replicate weights, the fit keeps the correction even when the cluster
+count alone would rule out inference. Each block of $G$ sampling units and $R$ replicate
+columns keeps a factor of size $G \times \min(G,R)$, $G$ weights and three $p \times p$
+matrices. Each of the two score pieces also keeps a unit code and three $p \times p$
+matrices per unit. For a marginal difference, the first piece counts a unit once per
+stratum it enters. A marginal log ratio counts it once across all strata.
+
+The check allows for gathering the replicate columns, centring the unit means and
+transforming the score matrices. A stratum also copies its rows of the replicate weights.
+The fit reads one coefficient at a time to find its degrees of freedom. The check
+compares that workspace with the space needed to build the correction.
+
+The check compares basis construction and rank testing, fold fits, targeting, blocked
+coefficient solves, leverage correction, bands and concurrent refits. It includes earlier
+draws and levels while the next one runs.
+
+For each baseline stratum, targeting builds one observed matrix and one matrix per
+treatment arm, each with $n$ rows and $p$ columns. The original matrices, their scaled
+copies and the combined matrices coexist with the marginal model. A log ratio can also
+keep the previous combined matrices and the designs on each stratum's rows. Without strata,
+a log ratio keeps the previous observed and treatment-arm matrices while it builds
+the next set.
+
+The correction packs whole clusters into blocks. The row arrays depend on the number
+of rows in a block. The variance and pull sums need one matrix per cluster in that
+block, split by targeting group. The matrix roots use one group at a time and can
+overlap the previous group's roots and maps.
+
+A cluster bootstrap draws $J$ clusters with replacement from the $J$ observed clusters.
+Let $m_j$ be their sizes, $M$ the largest size and $S$ the row count of one sample.
+For any $a>0$, the Chernoff bound gives
+$P(S \ge t) \le e^{-at} (J^{-1} \sum_j e^{a m_j})^J$.
+
+Let $B$ count the requested replicates across all intermediate levels.
+Repeats and baseline strata share each sample. For $a=10^{k/12-3}/M$ with
+$k=0,\ldots,60$, the check takes the smallest value of
+$(\log(10^6 B) + J \log(J^{-1} \sum_j e^{a m_j}))/a$.
+It rounds up to whole rows and caps the count at $JM$.
+The chance that any sample exceeds this count is at most $10^{-6}$.
+
+Each active worker uses this row count for the sample, training arrays and projection.
+The check draws no samples. Row resampling keeps $n$ rows.
+
+A band spans the coefficients and strata of one level. Repeated fits build bands in
+sequence. Normal multipliers use the covariance and
+Gaussian draws. Mammen and Rademacher multipliers use a block of draws over rows or clusters
+and temporary arrays for generating and scoring them. A disabled band costs nothing.
+
+With replicate weights, the fit skips the automatic band because the estimates use a
+$t$ reference. The check excludes a separate call to `simultaneous_bands()` after fitting.
+
+The same 1.35 margin applies to the largest phase. These projection estimates have no
+calibrated upper ratio to observed memory. A band reserved before fitting can turn out
+to be unavailable once the fit checks individual coefficients.
 
 `MARGIN` = 1.35, the longitudinal guard's ratio of the cold resident set to the traced peak, which
 covers every reading below. `FACTOR` = 2.0, the largest margined prediction over a reading rounded
