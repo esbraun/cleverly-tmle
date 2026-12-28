@@ -316,9 +316,9 @@ not 0.005, because its margin uses the estimated SD. In a replay of the first ru
 cell's own corrected variance, 3 of 32,066 cells turn from fail to pass. Each lies below a higher
 red of its key, so no floor moves. 93 cells pass at a neighbouring look, and 6 need a later look
 than their fit reached and pass there. With the variance that normal errors give, one cell turns
-from pass to fail, the cross-fitted `msm_logit` of `k3_l2_none_end` at 6 clusters, below that key's
-floor of 10. The replay left out 420 cells that a second run decided, and each of those fails
-another test.
+from pass to fail, the cross-fitted `msm_logit` of `k3_l2_none_end` at 6 clusters, below its
+first-run floor of 10. The replay left out 420 cells that a resolution run decided, and each of
+those fails another test.
 
 A verdict comes from the first look that decides the cell and its figures come from the
 configuration's last look, as in [S-l2](few-cluster-longitudinal-designs.md#two-replicate-counts).
@@ -337,9 +337,9 @@ each one with its draws and the red that decided its key, and the [key table](#t
 counts them.
 
 On `k2_l2_none_survival` the pilot's red at 10 clusters came from refused fits, and passed in the
-run. That left 420 cells at 4 to 10 clusters with neither a verdict nor a standing red. A second run
-on the same declaration and seeds decided all of them, all red, and the floors of that design are 11
-or 12.
+run. That left 420 cells at 4 to 10 clusters with neither a verdict nor a standing red. A resolution
+run on the same declaration and seeds decided all of them, all red, and the floors of that design
+are 11 or 12.
 
 ## The first control clause
 

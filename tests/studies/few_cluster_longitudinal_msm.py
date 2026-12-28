@@ -310,8 +310,11 @@ PRIMARY_N: Final[int] = law.CLUSTER_SIZE * PRIMARY_CLUSTERS
 
 #: The commit the committed property record's shards ran at.
 PROPERTY_RUN_COMMIT: Final[str] = "e5c227d3f537193dc0a74cd1540916cc70b0762f"
-#: The commit of the rerun whose configurations replaced the run's, with X319 in the package.
-PROPERTY_RERUN_COMMIT: Final[str] = "54a175bc1513982ff132ae654584789a8c20b3d3"
+#: The commits of the reruns whose configurations replaced the run's, with X319 in the package.
+PROPERTY_RERUN_COMMITS: Final[tuple[str, ...]] = (
+    "54a175bc1513982ff132ae654584789a8c20b3d3",
+    "3bfad3c251a3a097cfe9a181a655f14524a8ced3",
+)
 
 
 STUDY: Final[StudyRecord] = StudyRecord(
@@ -372,9 +375,9 @@ CONFIGURATION: Final[dict[str, Any]] = {
     "record_kind": "moments",
     "primary": f"{SCENARIO}: {PRIMARY_FIT}, {PRIMARY_ESTIMAND}, {PRIMARY_CLUSTERS} clusters",
     # The commits the property shards ran at; ``property-run.json`` holds each run's own stamp and
-    # the configurations of the rerun.
+    # the configurations of the reruns.
     "property_run_commit": PROPERTY_RUN_COMMIT,
-    "property_rerun_commit": PROPERTY_RERUN_COMMIT,
+    "property_rerun_commits": list(PROPERTY_RERUN_COMMITS),
 }
 
 

@@ -587,10 +587,32 @@ def test_a_rerun_replaces_its_configurations_and_no_other(run, rerun) -> None:
         assert set(stems[1]) == set(stems[0])
     stamp = json.loads((rerun.here / record.RUN).read_text())
     design = run.settings["spec"].designs[0]
-    assert stamp["commit"] == "a" * 40 and stamp["rerun"]["commit"] == "b" * 40
-    assert stamp["rerun"]["configurations"] == [
+    (named,) = stamp["reruns"]
+    assert stamp["commit"] == "a" * 40 and named["commit"] == "b" * 40
+    assert named["configurations"] == [
         f"{rerun.fit}-{design}__equal40__j{clusters}" for clusters in (5, 6)
     ]
+
+
+@pytest.mark.parametrize("run", ["s-l2"], indirect=True)
+def test_a_second_rerun_joins_the_first(run, rerun, tmp_path: Path) -> None:
+    """The third estimate reads red at 7 clusters in the second rerun alone."""
+
+    def chosen(cells: pd.DataFrame) -> pd.Series:
+        counts = (cells["clusters"] == 7) & (cells["sizes"] == "equal40")
+        return (cells["fit"] == rerun.fit) & counts
+
+    own = _rerun(run.settings, chosen, rerun.here, tmp_path)
+    assert record.record_differences(own.here, **run.settings) == []
+    kind = run.settings["spec"].estimands(run.settings["spec"].designs[0])[2].kind
+    floors = pd.read_csv(own.here / record.FLOORS).set_index(["family", "kind"])["floor"]
+    assert floors["ltmle_cross_fitted", kind] > 7
+    stamp = json.loads((own.here / record.RUN).read_text())
+    assert [len(named["configurations"]) for named in stamp["reruns"]] == [2, 1]
+    stamp["reruns"][1]["configurations"] = stamp["reruns"][0]["configurations"][:1]
+    (own.here / record.RUN).write_text(json.dumps(stamp))
+    differences = record.record_differences(own.here, replayed=[], **run.settings)
+    assert "two reruns name one configuration" in " ".join(differences)
 
 
 def test_a_reruns_reds_raise_the_floor(run, rerun) -> None:
@@ -619,7 +641,7 @@ def test_a_rerun_that_does_not_fit_the_record_is_refused(run, rerun, tmp_path: P
 
     name = run.settings["spec"].designs[0]
     labels = [designs.key_label((name, "equal40", clusters)) for clusters in (5, 6)]
-    refused(lambda _: None, "a rerun already", first=rerun.here)
+    refused(lambda _: None, "an earlier rerun ran", first=rerun.here)
     refused(lambda more: (more / labels[0] / "done").unlink(), "unfinished keys")
     refused(lambda more: shutil.copytree(more / labels[0], more / "other"), r"unknown \['other")
     refused(lambda more: _restamp(more / labels[0], commit="c" * 40), "another stamp")
@@ -660,7 +682,7 @@ def test_a_damaged_rerun_stamp_is_caught(run, rerun, tmp_path: Path, change, nam
     here = tmp_path / "record"
     shutil.copytree(rerun.here, here)
     stamp = json.loads((here / record.RUN).read_text())
-    stamp["rerun"] |= change
+    stamp["reruns"][0] |= change
     (here / record.RUN).write_text(json.dumps(stamp))
     assert names in " ".join(record.record_differences(here, replayed=[], **run.settings))
 

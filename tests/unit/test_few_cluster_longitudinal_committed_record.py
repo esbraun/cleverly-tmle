@@ -7,6 +7,7 @@ constructed record that it catches a damaged one.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 
@@ -280,12 +281,22 @@ def _names() -> list[tuple[str, str, str]]:
     return list(table[["family", "design", "kind"]].itertuples(index=False, name=None))
 
 
+#: How many configurations each rerun was declared with, and the digest of their sorted names.
+RERUN_CONFIGURATIONS: Final = [
+    (1_842, "37cbad69fe0bdd3bb42bf412613c4e91f6235ba20501b56eeb51483e2fbdefde"),
+    (2_896, "8d73743b179627b9ae54b99ce14570bb5aaf182b99d5bc03a90f75a331938e1c"),
+]
+
+
 def test_the_manifests_commits_are_the_records() -> None:
-    """The property run's commit, and the rerun's, are the ones the record's stamp names."""
+    """The property run's commit, and each rerun's, are the ones the record's stamp names, and
+    the reruns hold the configurations they were declared with."""
     stamp = json.loads(msm.STUDY.artifact(record.RUN).read_text())
     assert stamp["commit"] == msm.PROPERTY_RUN_COMMIT
-    assert stamp["rerun"]["commit"] == msm.PROPERTY_RERUN_COMMIT
-    assert len(stamp["rerun"]["configurations"]) == 1_842
+    assert tuple(rerun["commit"] for rerun in stamp["reruns"]) == msm.PROPERTY_RERUN_COMMITS
+    named = [rerun["configurations"] for rerun in stamp["reruns"]]
+    digests = [hashlib.sha256("\n".join(names).encode()).hexdigest() for names in named]
+    assert list(zip(map(len, named), digests, strict=True)) == RERUN_CONFIGURATIONS
 
 
 def test_the_moment_files_are_the_records() -> None:

@@ -22,8 +22,8 @@ first run's (``property-timing.csv`` holds the CPU of the runs the record keeps)
 names the cells it was for (``resolved``).
 
 A later run of some configurations on another commit (:func:`add_rerun`) replaces them the same way.
-The stamp's ``rerun`` holds that run's commit, versions and configurations, and every other
-configuration rests on the first commit.
+The stamp's ``reruns`` holds the commit, versions and configurations of each such run, and every
+other configuration rests on the first commit.
 
 The verdict rule is the sequential one of plan 5.8 (:func:`~tests.studies.few_cluster_sequential.decide`):
 clauses 1 and 2 are normal bounds on the log ratio with the moments' delta-method standard error,
@@ -877,7 +877,7 @@ CONFIGURATION: Final[tuple[str, ...]] = ("fit", "design", "sizes", "clusters")
 
 
 def _configurations(frame: pd.DataFrame) -> pd.Series:
-    """The name of each row's configuration, as the stamp's ``rerun`` lists it."""
+    """The name of each row's configuration, as the stamp's ``reruns`` list it."""
     fit, design, sizes, clusters = (frame[name].astype(str) for name in CONFIGURATION)
     return fit + "-" + design + "__" + sizes + "__j" + clusters
 
@@ -917,16 +917,14 @@ def add_rerun(
     RuntimeError
         When the rerun lacks a key, or holds an unknown one.
     ValueError
-        When the record has a rerun already; when ``held`` names a deferred or unknown cell, or a
-        configuration in part; when the rerun's keys ran under different stamps, or under another
+        When ``held`` names a deferred or unknown cell, a configuration in part, or one that an
+        earlier rerun ran; when the rerun's keys ran under different stamps, or under another
         study, look sequence, propensity bound or declaration; when a key's stored decisions are not
         its moments'; or when its verdicts change which cells the first run left to its resolution.
         Also as :func:`combine` does.
     """
     here = Path(artifacts)
     stamp = json.loads((here / RUN).read_text())
-    if stamp.get("rerun"):
-        raise ValueError(f"{here} holds a rerun already")
     everything = list(keys or looks_.property_keys(spec, table))
     cells = looks_.study_cells(spec, table, everything)
     mine = cells.loc[cells["estimate_cell"].isin(held)]
@@ -934,6 +932,9 @@ def add_rerun(
     whole = cells.loc[_configurations(cells).isin(configurations), "estimate_cell"]
     if not held or set(whole) != held or mine["deferred"].any():
         raise ValueError("the rerun must hold open whole configurations with no deferred cell")
+    earlier = stamp.get("reruns", [])
+    if again := configurations.intersection(_named(earlier)):
+        raise ValueError(f"an earlier rerun ran {len(again)} of them, e.g. {min(again)}")
     known = {designs.key_label(key): key for key in everything}
     labels = sorted(path.parent.name for path in Path(rerun).glob("*/done"))
     if labels != sorted(known):
@@ -992,7 +993,7 @@ def add_rerun(
     out = _tables(parts, cells, looks_.verdicts_of(pd.concat(parts[LOOKS], ignore_index=True)))
     if looks_.left_by_run(cells, out[LOOKS]) != set(stamp["resolved"]):
         raise ValueError("the rerun's verdicts change which cells the first run left unresolved")
-    stamp["rerun"] = later | {"configurations": sorted(configurations)}
+    stamp["reruns"] = [*earlier, later | {"configurations": sorted(configurations)}]
     there = Path(output)
     _write_tables(out, stamp, there, spec=spec, table=table)
     del first, parts, out  # the audit rows need the memory
@@ -1010,17 +1011,24 @@ def add_rerun(
     _write_audit(((label, audit(label)) for label in sorted(known)), there / AUDIT)
 
 
+def _named(reruns: Iterable[Mapping[str, Any]]) -> list[str]:
+    """Every configuration that ``reruns`` name, once for each that names it."""
+    return [name for rerun in reruns for name in rerun.get("configurations") or []]
+
+
 def _rerun_differences(stamp: Mapping[str, Any], timing: pd.DataFrame) -> list[str]:
-    """What is wrong with the stamp's ``rerun``, if it names one."""
-    if "rerun" not in stamp:
-        return []
-    rerun = stamp["rerun"]
+    """What is wrong with the stamp's ``reruns``, if it names any."""
+    reruns = stamp.get("reruns", [])
+    held = set(_configurations(timing))
     out = []
-    if str(rerun.get("commit", "+changes")).endswith("+changes") or not rerun.get("versions"):
-        out.append("the rerun names no clean commit or no versions")
-    named = rerun.get("configurations") or []
-    if not named or named != sorted(set(named)) or set(named) - set(_configurations(timing)):
-        out.append("the rerun names no configurations, or some that the record does not hold")
+    for rerun in reruns:
+        if str(rerun.get("commit", "+changes")).endswith("+changes") or not rerun.get("versions"):
+            out.append("a rerun names no clean commit or no versions")
+        named = rerun.get("configurations") or []
+        if not named or named != sorted(set(named)) or set(named) - held:
+            out.append("a rerun names no configurations, or some that the record does not hold")
+    if len(every := _named(reruns)) != len(set(every)):
+        out.append("two reruns name one configuration")
     return out
 
 

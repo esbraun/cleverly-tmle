@@ -1783,7 +1783,7 @@ configurations are those of the first run, and [`recorded-before.md`](recorded-b
 they stand.
 
 Draws 0 and 1 of the rerun's keys with audit rows were fitted again at `9055fced`, the commit its
-registration starts from: 18,376 rows of 320 keys. The estimate, standard error, IID standard error,
+registration starts from: 18,456 rows of 322 keys. The estimate, standard error, IID standard error,
 degrees of freedom, truth, trigger and kind are equal with no tolerance. The declared primary ran
 again on the registration branch, at the commit that the manifest names.
 
