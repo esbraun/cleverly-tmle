@@ -1,0 +1,346 @@
+"""The declared design of ``calibration-columns`` (X344), before any run.
+
+The cells that support a cap must fit its width on every fold, the nuisance phase must give the
+public reading, and every outcome of the study must lead to the caps that the declaration names.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import itertools
+import json
+import math
+from collections.abc import Mapping
+from functools import cache
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from tests.studies import _survival_calibration_laws as laws
+from tests.studies import calibration_columns as study
+from tests.studies import calibration_columns_pilot as pilot
+from tests.studies import calibration_columns_properties as properties
+from tests.studies import longitudinal_calibration as path_study
+from tests.studies import survival_calibration_continuous as pit_study
+from tests.studies.evidence.seeds import replicate_seed
+
+pytestmark = pytest.mark.xdist_group("calibration_columns_design")
+
+SUPPORT = {
+    name: support
+    for (_, curve), support in study.ROWS.items()
+    for name in (*support.size, *support.power)
+}
+
+
+@cache
+def _record(name: str, n: int = 800) -> Mapping[str, Any]:
+    """One smoke key of a cell at few rows."""
+    cell = dataclasses.replace(study.CELLS[name], n=n)
+    return study.key_record(cell, 0, study.SMOKE_STREAM)
+
+
+# ---- the cells ---------------------------------------------------------------------------------
+
+
+def _fits_its_width(name: str) -> bool:
+    record, cell = _record(name), study.CELLS[name]
+    return all(
+        record[f"{clock}_columns_min"] == record[f"{clock}_columns_max"] == cell.columns
+        for clock in cell.clocks
+    )
+
+
+@pytest.mark.parametrize("name", [*SUPPORT, "K1", "K2"])
+def test_a_cell_fits_the_width_it_claims_on_every_fold(name: str) -> None:
+    assert _fits_its_width(name)
+    # Ten folds, and one model for each cause in each.
+    record = _record(name)
+    causes = 2 if study.CELLS[name].law in ("Cc", "NPHc", "CWc", "CT", "CTn-d", "CTn-c") else 1
+    assert (record["survival_models"], record["censoring_models"]) == (10 * causes, 10)
+
+
+def test_control_a_default_library_does_not_fit_its_width() -> None:
+    """It chooses one member per fold, and mostly the narrower one on a correct law."""
+    assert not _fits_its_width("D1")
+    assert _record("D1")["survival_columns_min"] == 8 < study.CELLS["D1"].columns == 16
+
+
+def test_the_widths_are_those_of_the_caps() -> None:
+    """Sixteen columns at 2,000 rows and the same share at 8,000, and fourteen on the paths."""
+    for (instrument, curve), support in study.ROWS.items():
+        caps = {
+            role: max(study.CELLS[name].columns ** 2 / study.CELLS[name].n for name in names)
+            for role, names in (("size", support.size), ("power", support.power))
+        }
+        n = {"survival": 4000, "censoring": 8000}[curve]
+        expected = 16**2 / 2000 if instrument == "censored_pit" else 14**2 / n
+        assert min(caps.values()) == expected, (instrument, curve)
+        for name in support.default:
+            assert study.CELLS[name].library == "default"
+        # The cited cells carry the gate that their place in the row needs.
+        for name in (*support.size, *support.default):
+            assert study.CELLS[name].role(curve) == study.SIZE and study.CELLS[name].null(curve)
+        for name in support.power:
+            assert study.CELLS[name].role(curve) == study.POWER
+            assert not study.CELLS[name].null(curve)
+        assert set(study.CELLS[support.control].roles.values()) == {study.CONTROL}
+
+
+def test_the_nuisance_phase_gives_the_reading_of_the_full_fit() -> None:
+    """Twenty samples of each estimator, statistic, degrees of freedom and p-value bit for bit."""
+    for name, n in (("D2", 300), ("T1", 150)):
+        cell = dataclasses.replace(study.CELLS[name], n=n)
+        for index in range(20):
+            frame = study.draw(cell, study.sample_seed(study.SMOKE_STREAM, "match", index))
+            seed = study.fit_seed(study.SMOKE_STREAM, "match", index)
+            assert study.matches_the_full_fit(cell, frame, seed), (name, index)
+
+
+# ---- the draws ---------------------------------------------------------------------------------
+
+
+def test_an_added_covariate_leaves_the_law_of_the_registered_study() -> None:
+    for name, base in (
+        ("S2", laws.draw("Cc", 500, 11)),
+        ("K2", path_study.draw("CT", 500, 11).frame.reset_index(drop=True)),
+    ):
+        cell = dataclasses.replace(study.CELLS[name], n=500)
+        frame = study.draw(cell, 11)
+        pd.testing.assert_frame_equal(frame[list(base.columns)], base)
+        added = frame[list(cell.added)]
+        assert added.shape[1] == cell.covariates - 3
+        # One value per unit, and a new one for the next unit.
+        unit = frame["id"] if cell.paths else frame.index
+        assert (added.groupby(np.asarray(unit)).nunique() == 1).all(axis=None)
+        assert added.iloc[:, 0].nunique() == unit.nunique()
+
+
+def test_a_bounded_function_reads_the_covariates_of_the_law() -> None:
+    cell = dataclasses.replace(study.CELLS["K1"], n=4000)
+    frame = study.draw(cell, 5)
+    added = frame[list(cell.added)].to_numpy()
+    assert np.abs(added).max() <= 1.0
+    # Rows with nearly equal covariates have nearly equal functions, which noise would not.
+    base = frame[list(laws.COVARIATES)].to_numpy()
+    twin = base[:, 2] == base[0, 2]
+    order = np.argsort(np.linalg.norm(base[twin] - base[0], axis=1))[:2]
+    assert np.array_equal(added[twin][order[0]], added[0])
+    design = np.hstack([np.ones((4000, 1)), base, added])
+    assert np.linalg.matrix_rank(design) == 46
+
+
+def test_a_raised_switch_moves_the_law_and_its_target_time() -> None:
+    for name in ("P1", "P2", "P3", "P4", "R5", "R6", "R7", "R8"):
+        cell = study.CELLS[name]
+        assert cell.raised == study.RAISED[cell.law]
+        law = dataclasses.replace(laws.LAWS[cell.law], size=cell.switch)
+        assert laws.t80(law) == pytest.approx(cell.target_time, abs=2e-6)
+        small = dataclasses.replace(cell, n=200)
+        expected = laws.draw(law, 200, 3)
+        pd.testing.assert_frame_equal(study.draw(small, 3)[list(expected.columns)], expected)
+    for name in ("R1", "R2", "R3", "R4"):
+        cell = study.CELLS[name]
+        assert cell.switch == laws.SWITCH[cell.law]
+        assert cell.target_time == pit_study.TARGET_TIME[cell.law]
+
+
+# ---- the step-up rule --------------------------------------------------------------------------
+
+
+def test_the_switches_are_those_of_the_step_up_rule() -> None:
+    found = json.loads(study.PILOT_ARTIFACT.read_text(encoding="utf-8"))
+    assert set(found) == set(study.BROKEN) == set(study.RAISED)
+    for law, steps in found.items():
+        for index, step in enumerate(steps):
+            cell = pilot.step_cell(law, index)
+            assert (step["switch"], step["target_time"]) == cell.raised
+            assert step["rate"] == step["rejections"] / step["fits"]
+            assert step["fits"] == pilot.FITS
+            # The rule stops at the first step that passes, and at no other.
+            assert pilot.settled(steps[: index + 1]) == (index == len(steps) - 1)
+        assert pilot.chosen(steps) == study.RAISED[law]
+
+
+def test_the_rule_gives_up_after_ten_raises() -> None:
+    low, high = {"rate": 0.849}, {"rate": 0.85, "switch": 2.2, "target_time": 1.0}
+    assert not pilot.settled([]) and not pilot.settled([low] * 10)
+    assert pilot.settled([low] * 11) and pilot.chosen([low] * 11) is None
+    assert pilot.settled([low, high]) and pilot.chosen([low, high]) == (2.2, 1.0)
+
+
+# ---- the gates and their outcomes --------------------------------------------------------------
+
+
+def _gated() -> dict[str, bool]:
+    return {f"{cell.name}__{clock}": True for cell, clock, _ in study.gated_readings()}
+
+
+def test_all_passing_cells_give_every_row_its_new_caps() -> None:
+    assert set(study.outcome(_gated()).values()) == {study.NEW}
+    # Every gated reading decides some row: the study gates nothing that no row reads.
+    for name in _gated():
+        assert set(study.outcome(_gated() | {name: False}).values()) != {study.NEW}, name
+
+
+@pytest.mark.parametrize(
+    ("red", "expected"),
+    [
+        ("S5__survival", {("censored_pit", "survival")}),
+        ("S4__censoring", {("censored_pit", "censoring")}),
+        ("D3__survival", {("censored_pit", "survival")}),
+        ("P2__survival", {("censored_pit", "survival")}),
+        ("P3__censoring", {("censored_pit", "censoring")}),
+        ("T1__censoring", {("path_pit", "censoring")}),
+        ("T2__survival", {("path_pit", "survival")}),
+        ("T4__censoring", {("path_pit", "censoring")}),
+    ],
+)
+def test_a_red_cell_gives_its_row_the_committed_caps(
+    red: str, expected: set[tuple[str, str]]
+) -> None:
+    found = study.outcome(_gated() | {red: False})
+    assert {row for row, result in found.items() if result == study.COMMITTED} == expected
+    assert study.STOP not in found.values()
+
+
+@pytest.mark.parametrize(("control", "test"), [("K1", "censored_pit"), ("K2", "path_pit")])
+@pytest.mark.parametrize("curve", study.CURVES)
+@pytest.mark.parametrize("beside", [None, "S1__survival", "T2__survival"])
+def test_a_control_that_fails_on_one_curve_stops_both(
+    control: str, test: str, curve: str, beside: str | None
+) -> None:
+    red = {f"{control}__{curve}": False} | ({beside: False} if beside else {})
+    found = study.outcome(_gated() | red)
+    assert {row for row, result in found.items() if result == study.STOP} == {
+        (test, other) for other in study.CURVES
+    }
+
+
+def test_the_gates_read_the_wilson_limits() -> None:
+    size, power, control = study.CELLS["S1"], study.CELLS["P1"], study.CELLS["K1"]
+    assert study.reading_verdict(size, "survival", 190, 3000)["verdict"] == "pass"
+    assert study.reading_verdict(size, "survival", 200, 3000)["verdict"] == "red"
+    assert study.reading_verdict(power, "survival", 780, 1000)["verdict"] == "pass"
+    assert study.reading_verdict(power, "survival", 770, 1000)["verdict"] == "red"
+    assert study.reading_verdict(control, "survival", 95, 1000)["verdict"] == "pass"
+    assert study.reading_verdict(control, "survival", 75, 1000)["verdict"] == "red"
+    # The censoring model of P1 is correct, so many rejections there suggest a defect.
+    assert study.reading_verdict(power, "censoring", 100, 1000)["verdict"] == "defect suspect"
+    assert study.reading_verdict(power, "censoring", 60, 1000)["verdict"] == "reading"
+    # The visit reading of the wide control may over-reject, as the control does.
+    assert study.reading_verdict(study.CELLS["K2"], "visit", 300, 1000)["verdict"] == "reading"
+
+
+def test_a_withheld_test_counts_against_its_gate() -> None:
+    withheld = {
+        (name, clock): study.rejects(math.nan, study.CELLS[name], clock)
+        for name in ("S1", "P1", "K1", "R1")
+        for clock in study.CURVES
+    }
+    assert withheld == {
+        ("S1", "survival"): True,
+        ("S1", "censoring"): True,
+        ("P1", "survival"): False,
+        ("P1", "censoring"): True,
+        ("K1", "survival"): False,
+        ("K1", "censoring"): False,
+        ("R1", "survival"): False,
+        ("R1", "censoring"): True,
+    }
+
+
+def _rates(size: float, power: float, k1: float, k2: float) -> dict[tuple[str, str], float]:
+    value = {study.SIZE: size, study.POWER: power}
+    return {
+        (cell.name, clock): value.get(role, k1 if cell.name == "K1" else k2)
+        for cell, clock, role in study.gated_readings()
+    }
+
+
+def test_the_joint_pass_probability_clears_ninety_percent() -> None:
+    roles = [role for _, _, role in study.gated_readings()]
+    assert [roles.count(r) for r in (study.SIZE, study.POWER, study.CONTROL)] == [20, 6, 4]
+    assumed = _rates(0.05, 0.85, 0.15, 0.33)
+    assert study.joint_pass_probability(assumed) == pytest.approx(0.998, abs=1e-3)
+    piloted = json.loads(study.PILOT_ARTIFACT.read_text(encoding="utf-8"))
+    for index, law in enumerate(study.BROKEN, start=1):
+        assumed[f"P{index}", study.BROKEN[law]] = piloted[law][-1]["rate"]
+    assert study.joint_pass_probability(assumed) > 0.99
+    worse = assumed | {
+        ("S3", "survival"): 0.055,
+        ("S5", "censoring"): 0.055,
+        ("P4", "censoring"): 0.80,
+    }
+    assert study.joint_pass_probability(worse) == pytest.approx(0.95, abs=5e-3)
+    assert study.pass_probability(study.CONTROL, 1000, 0.13) > 0.999
+
+
+# ---- keys, seeds and the record ----------------------------------------------------------------
+
+
+def test_every_sample_seed_is_distinct() -> None:
+    seeds = [
+        study.sample_seed(stream, cell, index) for cell, index, _, stream in properties.payloads()
+    ]
+    assert len(seeds) == study.fits()
+    for law, step in itertools.product(study.BROKEN, range(pilot.STEPS + 1)):
+        name = pilot.step_cell(law, step).name
+        seeds += [study.sample_seed(study.PILOT_STREAM, name, i) for i in range(pilot.FITS)]
+    seeds += [
+        study.sample_seed(study.SMOKE_STREAM, name, i) for name in study.CELLS for i in range(20)
+    ]
+    seeds += [
+        replicate_seed(study.STUDY, study.PRIMARY_SCENARIO, i)
+        for i in range(study.PRIMARY_REPLICATES)
+    ]
+    assert len(set(seeds)) == len(seeds)
+    assert {key[3] for key in properties.payloads(3)} == {study.SMOKE_STREAM}
+
+
+def test_the_shards_hold_every_key_once() -> None:
+    every = properties.payloads()
+    shards = [properties.shard_payloads((index, 4)) for index in range(1, 5)]
+    assert sorted(key for shard in shards for key in shard) == sorted(every)
+    written = {cell for key in every for cell in properties._cells_of(key)}
+    assert written == {f"{study.FAMILY}/{name}" for name in study.PROPERTY_CELLS[study.FAMILY]}
+
+
+def test_a_key_writes_its_record_and_the_summary_reads_the_gates_table() -> None:
+    """The verdicts of ``properties.csv`` and of ``gates.csv`` are the same function of the rows."""
+    keys = [("S1", index, 40, study.SMOKE_STREAM) for index in range(2)]
+    template = pd.DataFrame(
+        [row for key in keys for row in properties._fit_key(key, properties._draw(key))]
+    )
+    record = properties.fit_records(template)
+    assert list(record.columns) == list(study.RECORD_COLUMNS)
+    assert record["survival_columns_max"].tolist() == [16.0, 16.0]
+    for count, verdict in ((0, "pass"), (200, "red")):
+        rows = pd.concat(
+            [template.assign(replicate=2 * i + template["replicate"]) for i in range(200)]
+        )
+        rejected = rows["replicate"] < count
+        rows["rejected"], rows["covered"] = rejected.astype(int), (~rejected).astype(int)
+        rows["requested_replicates"] = 400
+        rows["record_replicate"] = rows["replicate"]
+        for curve in study.CURVES:
+            rows[f"record_{curve}_p"] = np.where(rejected, 0.01, 0.5)
+        gates = study.gate_verdicts(properties.fit_records(rows)).set_index("reading")
+        summary = properties.summarize_properties(rows).set_index("cell")
+        for curve in study.CURVES:
+            assert gates.loc[curve, "rejections"] == count
+            assert gates.loc[curve, "verdict"] == verdict
+            assert summary.loc[f"S1__{curve}", "passed"] == (verdict == "pass")
+
+
+def test_the_record_declares_the_run() -> None:
+    record = study.STUDY
+    assert record.n == study.PRIMARY_N == 2000
+    assert record.replicates == study.PRIMARY_REPLICATES
+    assert record.properties_module == properties.__name__
+    frame, truth = study.draw_from_seed("C", 50, 7)
+    assert len(frame) == 50 and len(frame.columns) == 11
+    assert truth == {study.PRIMARY_ESTIMAND: pit_study.primary_truth()}
+    assert study.CELLS[study.PRIMARY_CELL].library == "default"

@@ -15,7 +15,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
 from joblib import Parallel, delayed
@@ -61,12 +61,12 @@ def run_step(law: str, step: int, jobs: int) -> dict[str, Any]:
     }
 
 
-def settled(steps: list[Mapping[str, Any]]) -> bool:
+def settled(steps: Sequence[Mapping[str, Any]]) -> bool:
     """Whether the rule stops after these steps."""
     return bool(steps) and (steps[-1]["rate"] >= FLOOR or len(steps) > STEPS)
 
 
-def chosen(steps: list[Mapping[str, Any]]) -> tuple[float, float] | None:
+def chosen(steps: Sequence[Mapping[str, Any]]) -> tuple[float, float] | None:
     """The switch and the target time that the rule sets, or ``None`` when no switch passed."""
     last = steps[-1]
     return (last["switch"], last["target_time"]) if last["rate"] >= FLOOR else None

@@ -99,6 +99,7 @@ ONCE: frozenset[str] = frozenset(
         "blip_projection_design",
         "blip_projection_run",
         "boundary_node_study_design",
+        "calibration_columns_design",
         "canonical_regenerate",
         "canonical_resume",
         "case_control_known_prevalence_design",

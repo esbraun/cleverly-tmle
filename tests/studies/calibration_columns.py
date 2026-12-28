@@ -50,6 +50,17 @@ fit 400 samples of the cell on seeds of their own, and raise the switch by 0.1 w
 less than 0.85, at most ten times. Each step recomputes the target time of the law.
 :mod:`tests.studies.calibration_columns_pilot` runs it, and :data:`PILOT_ARTIFACT` holds every step.
 
+=====  ==================  ======================================  ==============
+law    registered switch   share rejected, by switch               declared switch
+=====  ==================  ======================================  ==============
+NPH    0.8                 .950                                    0.8
+NPHc   1.2                 .928                                    1.2
+CW     1.1                 .588, .750, .898                        1.3
+CWc    1.2                 .513, .733, .808, .885                  1.5
+=====  ==================  ======================================  ==============
+
+NPH and NPHc passed at the registered switch, so R5 and R6 repeat R1 and R2 on seeds of their own.
+
 **Gates.** Size: the 95% Wilson upper limit is at most 0.075. Power: the lower limit is at least
 0.75. Control: the lower limit is above 0.075, so the study can see the failure that the caps guard
 against. A withheld test counts on the unfavourable side of its gate.
@@ -102,12 +113,15 @@ SEED: Final[int] = 2026122821
 RESAMPLING_SEED: Final[int] = 2026122822
 
 #: Why a declared run is refused, or ``""`` once the pre-run decisions are made.
-DECLARATION_PENDING: Final[str] = "the step-up pilots have not set the switches of P1 to P4"
+DECLARATION_PENDING: Final[str] = ""
 
 #: The switch of each power cell's law and the target time at it (:func:`laws.t80`), as the step-up
 #: rule set them.
 RAISED: Final[Mapping[str, tuple[float, float]]] = {
-    law: (laws.SWITCH[law], pit_study.TARGET_TIME[law]) for law in ("NPH", "NPHc", "CW", "CWc")
+    "NPH": (0.8, 1.146181),
+    "NPHc": (1.2, 0.886313),
+    "CW": (1.3, 1.039213),
+    "CWc": (1.5, 0.831448),
 }
 #: Every step of the rule (:mod:`tests.studies.calibration_columns_pilot`).
 PILOT_ARTIFACT: Final[Path] = Path(__file__).with_name("calibration_columns_pilot.json")
