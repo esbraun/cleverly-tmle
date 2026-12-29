@@ -63,7 +63,7 @@ limits stay.
   is not centred where the rules settle.
 
 P1 and P2 may read conservative, which is red as well. The chance that they read calibrated is 0.96
-and 0.90.
+and 0.90. At a true ratio of 1.10 the chance to read conservative is 0.011 in P1 and near zero in P2.
 
 The study cannot establish that the fit used the right probabilities on the
 rare treatment law. An independent regression calculation checks those probabilities.
