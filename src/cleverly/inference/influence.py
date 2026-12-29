@@ -120,6 +120,7 @@ from ._projection_leverage import (
     sparse_rows_note,
     working_model_piece,
 )
+from ._silent_outcomes import OutcomeRows, received_block
 from .cluster import (
     FOLD_PARTITION_REFUSAL,
     ArmTotals,
@@ -2429,8 +2430,10 @@ class ParameterEstimate:
     components : tuple of ParameterEstimate or None
         The two bounded means ``(minuend, subtrahend)`` of one fit that a bounded difference
         is the difference of, when its builder records them, and ``None`` otherwise. A
-        difference with components uses its own skew-widened t for shared rows or correlation
-        above 0.3, except when the policies agree throughout. Otherwise it uses the means'
+        longitudinal contrast keeps each copy's own sparse-history label, including on
+        replay. An eligible difference uses its own skew-widened t for shared rows or
+        correlation above 0.3, except when the policies agree throughout. Otherwise
+        correlated MOVER combines the means'
         logit-scale intervals (:func:`~cleverly.inference.mover_ci`), with the correlation
         implied by the three variances (:func:`~cleverly.inference.implied_correlation`).
         A builder records them only where the difference's influence curve is the difference
@@ -2808,6 +2811,8 @@ class ParameterEstimate:
         object.__setattr__(self, "acceleration", self._acceleration())
         if self.components is None or self.scale != "difference" or self.bounds != (-1.0, 1.0):
             return
+        if not self.supplies_inference:
+            return
         one, zero = (arm._record for arm in self.components)
         skew = self._difference_arms() is not None and self._mover_arms() is None
         if skew and not np.any(self.influence_curve):
@@ -2821,7 +2826,7 @@ class ParameterEstimate:
                 "No row of this sample tells the two policies apart. The interval and its "
                 "p-value give no evidence of no effect."
             )
-        elif skew and self.supplies_inference:
+        elif skew:
             bound = hidden_variance(one, zero, self.alpha)
             existing = 0.0 if self.node is None else self.node.node_variance
             object.__setattr__(self, "_added", max(0.0, bound - existing))
@@ -7054,6 +7059,7 @@ def msm_coefficients(
     arms: Sequence[float] | None = None,
     initial: FloatArray | None = None,
     leverage: PointLeverage | None = None,
+    received: tuple[FloatArray, FloatArray] | None = None,
 ) -> dict[float, ArmMean]:
     r"""A working model's coefficients and their influence curves, keyed by coefficient.
 
@@ -7139,6 +7145,10 @@ def msm_coefficients(
         How the fluctuation was solved.  Given, the curves carry the leverage correction of
         :mod:`cleverly.inference._projection_leverage`, and each coefficient the record of the
         units that decide it.  ``None`` gives the first-order curves.
+    received : tuple of FloatArray or None
+        The ``(n, p)`` design and ``(n,)`` projection weights at the treatment each row received
+        (:meth:`~cleverly.msm.MSMSet.received`).  Given with ``leverage``, the record also finds
+        the coefficients that rows of one outcome value decide.
 
     Both arrays are passed plainly rather than as a
     :class:`~cleverly.msm.MSMSet`, on the same terms as ``regimes`` and ``policies``: the
@@ -7230,7 +7240,21 @@ def msm_coefficients(
         ),
         _msm_projection_piece(phi, h, targeted, levels, w, scaler, spec, beta),
     ]
-    return _corrected_coefficients(beta, influence, offsets, pieces, fit.jacobian, leverage)
+    outcomes: tuple[OutcomeRows, ...] = ()
+    if received is not None:
+        outcomes = (
+            received_block(
+                submodel.observed,
+                *received,
+                w,
+                scaler.unscale_influence(outcome),
+                residual,
+                observed,
+            ),
+        )
+    return _corrected_coefficients(
+        beta, influence, offsets, pieces, fit.jacobian, leverage, outcomes=outcomes
+    )
 
 
 def _msm_projection_piece(
@@ -7283,6 +7307,7 @@ def _corrected_coefficients(
     leverage: PointLeverage,
     fixed: FloatArray | None = None,
     unread: tuple[Unread, ...] = (),
+    outcomes: tuple[OutcomeRows, ...] = (),
 ) -> dict[float, ArmMean]:
     """The coefficients with their corrected curves and what decides each of them.
 
@@ -7297,6 +7322,7 @@ def _corrected_coefficients(
         centring=leverage.centring,
         fixed=fixed,
         unread=unread,
+        outcomes=outcomes,
         cross_fitted=leverage.cross_fitted,
         replicates=leverage.replicates,
     )
@@ -7394,7 +7420,7 @@ def effect_modification_coefficients(
     treatment : ndarray or None
         ``(n,)`` treatment codes.  Given with ``leverage``, a coefficient of a saturated basis
         that reads a cell in which no row of a contrasted arm informs the fluctuation has no
-        interval.
+        interval, and neither has one that rows of one outcome value decide.
 
     Returns
     -------
@@ -7486,6 +7512,7 @@ def effect_modification_coefficients(
         reduced = scaler.unscale_influence(correction_pair[0] - correction_pair[1])
         fixed = np.linalg.solve(fit.jacobian, (-w[:, None] * reduced).T).T
     unread: tuple[Unread, ...] = ()
+    outcomes: tuple[OutcomeRows, ...] = ()
     if treatment is not None:
         # A row with no covariate, such as one at another level of an intermediate, solves nothing.
         informs = (w > 0.0) & np.any(submodel.observed != 0.0, axis=1)
@@ -7493,8 +7520,29 @@ def effect_modification_coefficients(
             informs = informs & np.asarray(observed, dtype=bool)
         received = np.where(informs, treatment, np.nan)
         unread = empty_cells(phi, w > 0.0, received, model.pair, block=leverage.stratum)
+        treated = received == model.pair[0]
+        factor = np.where(treated, 1.0, -1.0) if difference else np.where(treated, e - 1.0, e)
+        block = received_block(
+            submodel.observed,
+            phi,
+            factor,
+            w,
+            scaler.unscale_influence(outcome),
+            residual,
+            observed,
+            arms=(treated, received == model.pair[1]),
+        )
+        outcomes = (block.mapped(loading),)
     return _corrected_coefficients(
-        beta, influence, np.zeros(model.n_terms), pieces, fit.jacobian, leverage, fixed, unread
+        beta,
+        influence,
+        np.zeros(model.n_terms),
+        pieces,
+        fit.jacobian,
+        leverage,
+        fixed,
+        unread,
+        outcomes,
     )
 
 

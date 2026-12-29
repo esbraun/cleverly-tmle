@@ -264,7 +264,8 @@ the simultaneous bands. With `id=` the variance sums the curve within clusters.
 A blip coefficient rests on the rows where its feature varies among those at risk at the node. Its
 curve carries the [leverage correction](inference.md#leverage-of-a-projection-coefficient) of those rows,
 with one piece for each later node and one for the projection. The interval reads a Student $t$ on
-their number when it is below 40, and fewer than 3 withhold it. Under replicate weights the sampling
+their number when it is below 40, and fewer than 3 withhold it. [Rows of one outcome
+value](inference.md#rows-of-one-outcome-value) at the stage that fits the node withhold it too. Under replicate weights the sampling
 units are counted.
 
 A contrast of two nodes'

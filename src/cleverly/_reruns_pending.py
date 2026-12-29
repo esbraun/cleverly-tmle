@@ -18,7 +18,6 @@ from typing import Final
 __all__ = [
     "DECIDING_UNITS",
     "RERUNS_PENDING",
-    "SPARSE_ARM_VARIANCE",
     "WINDOW_FIT",
     "pending_limits",
 ]
@@ -26,11 +25,6 @@ __all__ = [
 #: The change of Fix-21, as a clause.
 WINDOW_FIT: Final[str] = (
     "the change that fits every continuous-time hazard only up to the last target time"
-)
-
-#: The change of X151's F5 and F18, as a clause.
-SPARSE_ARM_VARIANCE: Final[str] = (
-    "the smaller sparse-arm leverage correction and the calibrated variance propensity"
 )
 
 #: X319's leverage correction and its count of the units that decide a coefficient, as a clause.
@@ -43,7 +37,6 @@ DECIDING_UNITS: Final[str] = (
 RERUNS_PENDING: Final[Mapping[str, str]] = MappingProxyType(
     {
         "few-cluster-longitudinal-msm": DECIDING_UNITS,
-        "few-cluster-point-estimands": SPARSE_ARM_VARIANCE,
     }
 )
 

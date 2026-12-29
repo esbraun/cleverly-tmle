@@ -526,7 +526,8 @@ def test_the_band_pilots_are_the_property_phases_fits(monkeypatch: pytest.Monkey
     """The rev 4.2 band pilot is the property phase's ``ic_band`` row; ``band_boot`` its band row.
 
     Both pilots draw one sample.  The sup-t band reads B = 199 resamples; the test cuts that to
-    30 so that the check stays in the fast tier.
+    30 so that the check stays in the fast tier.  At 2,000 units 26 of the 30 resamples give
+    some estimate a standard error of 0, and the fit reports no band.
     """
     import dataclasses
     import warnings
@@ -537,8 +538,8 @@ def test_the_band_pilots_are_the_property_phases_fits(monkeypatch: pytest.Monkey
     monkeypatch.setattr(D, "B_GATE", 30)
     stream = next(s for s in D.streams() if s.family == "band" and s.name.startswith("S2"))
     boot = next(s for s in D.bootstrap_streams() if s.family == "band_boot" and "S2" in s.name)
-    small = dataclasses.replace(stream, n=2_000)
-    small_boot = dataclasses.replace(boot, n=2_000)
+    small = dataclasses.replace(stream, n=4_000)
+    small_boot = dataclasses.replace(boot, n=4_000)
     drawn = P._draw(small, (0, 11))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -547,7 +548,7 @@ def test_the_band_pilots_are_the_property_phases_fits(monkeypatch: pytest.Monkey
         fit_set = properties.fit_sets("S2")[
             [f.family for f in properties.fit_sets("S2")].index("simultaneous_coverage")
         ]
-        rows = properties.fit_key(("S2", fit_set.name, 0, 1, 2_000), drawn)
+        rows = properties.fit_key(("S2", fit_set.name, 0, 1, 4_000), drawn)
     band_cell, control_cell = joint_cells("k5")
     by_cell = {row["cell"]: row for row in rows}
     ic = by_cell[properties.ic_band_cell("k5")]
@@ -567,7 +568,7 @@ def test_the_band_pilots_are_the_property_phases_fits(monkeypatch: pytest.Monkey
     assert row["covered"] == by_cell[band_cell]["covered"]
     assert row["ic_covered"] == ic["covered"]
     assert row["ic_critical"] == pytest.approx(ic["std_error"])
-    assert row["std_error"] == pytest.approx(by_cell[band_cell]["std_error"], nan_ok=True)
+    assert row["std_error"] == pytest.approx(by_cell[band_cell]["std_error"])
     assert row["pointwise_covered"] == by_cell[control_cell]["covered"]
     # The bootstrap critical value is the band's own: it is not the IC band's.
     if math.isfinite(row["std_error"]):

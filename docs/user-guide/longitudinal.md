@@ -455,13 +455,21 @@ every fold must hold at least two clinics;
 [Cluster jackknife](../technical-reference/inference.md#cluster-jackknife) lists every setting it
 refuses.
 
+With observation weights, a plan needs at least one person of positive weight following
+it at each visit through the last time you ask for. This also applies to each training
+sample and each [replicate](../technical-reference/inference.md#replicate-weights).
+If everyone following a plan has already had the event, ask for an earlier time or fit
+the other plans on their own.
+
 A plan that few people followed from start to finish rests on those few. When the weights of its
 followers amount to fewer than 20 equally weighted people, an `LTMLE`, `SDR` or `IPSI` estimate that
 reads the plan keeps its interval and reads `experimental`
 ([arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)). A coefficient of
 a working model (`msm=`) rests on the people who share its modifier values, and its interval widens
 when they are few ([how they are
-counted](../technical-reference/inference.md#leverage-of-a-projection-coefficient)). Without
+counted](../technical-reference/inference.md#leverage-of-a-projection-coefficient)). It has no interval when
+those people [show too little variation in the
+outcome](../technical-reference/inference.md#rows-of-one-outcome-value), such as a small group without an event. Without
 cross-fitting, the outcome model also needs
 [enough rows and events for its columns](longitudinal-plans.md#count-the-rows-behind-each-plan).
 

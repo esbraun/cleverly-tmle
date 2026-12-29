@@ -328,6 +328,9 @@ class FitCounts:
         Storage for the working model’s reported coefficient names in one refit.
     coefficients : int
         The coefficients of that model, over the causes; 0 without one.
+    outcome_blocks : int
+        The pairs of a cause and a node that shows that model an outcome, whose rows the record
+        of the coefficients holds (:class:`~cleverly.inference._silent_outcomes.OutcomeRows`).
     repeats : int
         Draws, every one kept by the result.
     bootstrap : int
@@ -427,6 +430,7 @@ class FitCounts:
     table_free_density: bool = False
     coefficients: int = 0
     record_bytes: int = 0
+    outcome_blocks: int = 0
     bootstrap_clusters: int = 0
     coefficient_name_bytes: int = 0
 
@@ -1551,9 +1555,11 @@ def draw_bytes(counts: FitCounts) -> float:
         constants.get(name, 0.0) * term(counts) for name, term in TERMS.items()
     )
     # A working model keeps a corrected curve for each coefficient, and the triangle of a
-    # ``p x p`` matrix a row that records which rows decide them.
+    # ``p x p`` matrix a row that records which rows decide them.  Each block of rows that show it
+    # an outcome holds their loadings, the parts along silent directions, a weight, a code and a
+    # squared residual, and at most one row number and one outcome value a row.
     p = counts.coefficients
-    total += 8.0 * counts.n * (p + p * (p + 1) / 2.0)
+    total += 8.0 * counts.n * (p + p * (p + 1) / 2.0 + counts.outcome_blocks * (2 * p + 5))
     if counts.paths is not None:
         from .hazard import path_peak
 
@@ -3004,6 +3010,9 @@ def fit_counts(
         name_bytes = sum(
             getsizeof(f"msm_regimen[{term}{suffix}]") for term in terms for suffix in suffixes
         )
+    causes = len(data.cause_labels) if data.cause_labels else 1
+    # Every node of a survival panel shows its event; another panel shows one outcome a horizon.
+    shown = max(horizons, default=0) if data.is_survival else len(horizons)
     return FitCounts(
         estimator=type(estimator).__name__,
         family=family,
@@ -3011,7 +3020,7 @@ def fit_counts(
         n_times=n_times,
         plans=int(plans),
         horizons=tuple(int(h) for h in horizons),
-        causes=len(data.cause_labels) if data.cause_labels else 1,
+        causes=causes,
         folds=int(folds),
         width=width,
         bins=bins,
@@ -3024,7 +3033,8 @@ def fit_counts(
             and getattr(estimator, "bootstrap_resampling", "auto") != "iid"
             else 0
         ),
-        coefficients=len(terms) * (len(data.cause_labels) if data.cause_labels else 1),
+        coefficients=len(terms) * causes,
+        outcome_blocks=int(shown) * causes if terms else 0,
         repeats=int(repeats),
         bootstrap=bootstrap,
         jobs=effective_jobs(getattr(estimator, "n_jobs", 1)),

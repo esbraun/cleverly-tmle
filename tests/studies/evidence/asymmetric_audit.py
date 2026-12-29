@@ -235,7 +235,7 @@ CURRENT: dict[str, str] = {
     "; the limits of a binary mean changed in #1310, see recorded-before.md",
     "ovb-limit-plain": "run under the shipped intervals (X326 declared run at d533fa17)",
     "few-cluster-point-estimands": "run under the shipped intervals (X54 (l) S-l1 declared runs: "
-    "the primary at fda49c30c reads each estimate's shipped interval; the property cells read "
+    "the primary at 871dbf76fbf reads each estimate's shipped interval; the property cells read "
     "the study's own reference intervals from the moments)",
     "few-cluster-longitudinal-designs": "run under the shipped intervals (X54 (l) S-l2 declared "
     "runs: the primary reads the estimate's shipped interval; the property cells read the study's "
@@ -279,11 +279,13 @@ CURRENT: dict[str, str] = {
     "structural-nested-mean-repeated": "run under the shipped intervals (X165-F10b declared "
     "run at caaa4a2f)",
     "dose-response-near-floor": "run under the shipped intervals (X290 declared run at 0a173895)",
-    "projection-thin-cells": "run under the shipped intervals (X319 declared run at b5268477)",
+    "projection-thin-cells": "run under the shipped intervals (X319 declared run at b5268477; its "
+    "two four-visit hazard cells, X343 rerun at 363cc3d8)",
     "outcome-floor-targeting": "run under the shipped intervals (X337 declared run at 12fe60a9)",
     "learned-rule-fold-covariance": "run under the shipped intervals (X332 declared run at 98b6dd88)",
     "learned-rule-optimal-regret": "run under the shipped intervals (X331 declared run at 7245d8dd)",
     "replicate-thin-projections": "run under the shipped intervals (X336 declared run at 89fd4bbc)",
+    "working-model-few-events": "run under the shipped intervals (X343 declared run at 363cc3d8)",
     "snmm-clustered-thin": "run under the shipped intervals (X318 declared run at b19edeba)",
     "snmm-few-rows": "run under the shipped intervals (X327 declared run at de96b5af)",
     "clustered-arm-reference": "run under the shipped intervals (X313 declared run at 4a5c1f63)",

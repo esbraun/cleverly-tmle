@@ -162,7 +162,7 @@ from .estimator import (
     _reference_df,
     refuse_unsupported,
 )
-from .msm import cell_outcomes, cell_terms, node_pieces
+from .msm import cell_outcomes, cell_terms, node_pieces, outcome_rows
 from .regimen import _same_label
 
 if TYPE_CHECKING:
@@ -886,6 +886,11 @@ def _corrected(
             projection = replace(projection, offset=bracket[rows] - plain)
             left = np.where(rows[:, None], 0.0, bracket).reshape(data.n, count, p)
             gone = np.linalg.solve(gram, left.reshape(-1, p).T).T.reshape(data.n, -1)
+        # Stage A fits the levels as regimens of one model, whose scores the loading maps.
+        outcomes = tuple(
+            block.mapped(restored * loading)
+            for block in outcome_rows(fit.data, msm_fit.model, msm_fit.fits, fit.scaler)
+        )
         out.append(
             correct_working_model(
                 [*pieces, projection],
@@ -893,6 +898,7 @@ def _corrected(
                 data,
                 fixed=gone,
                 unread=_constant_levels(node, phi, observation * weight, [slots[k] for k in own]),
+                outcomes=outcomes,
                 cross_fitted=cross_fitted,
             )
         )

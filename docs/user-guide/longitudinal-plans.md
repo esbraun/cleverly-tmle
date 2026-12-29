@@ -124,6 +124,11 @@ learned pair of rules from the data to the conclusion.
 
 ## Declare a stochastic policy
 
+Check who received each treatment the policy might assign. If it can assign a treatment
+to anyone still at risk with positive weight, at least one person of positive weight
+following the policy must have received it at that visit in each training sample.
+See [survey weights](longitudinal.md#clustered-units-and-survey-weights).
+
 A node can draw its arm from a known distribution. Write the node as a `Stochastic` node with
 `density_kind="known"`, inside a `DynamicRegimen`. The density function receives the history and
 the earlier treatments, and it returns one column per treatment level, in sorted level order.
@@ -209,10 +214,22 @@ policy from `fit` and use only the rows it receives.
 Each group of held-out rows (a fold) gets the policy chosen on the other rows. Both `LTMLE`
 and `SDR` give each fold's mean the same weight, even when folds differ in size.
 For a policy that raises a dose at random, each fold uses its own chance of raising the dose.
-Give the plans distinct names even after the fit adds `, fold average`. The dose balance
-check then averages each function over the stored choices without calling `fit` again.
-If a visit combines a dose with categories and you use a density model, check that each
-combination of categories seen among people still at risk has positive total weight.
+The dose balance check averages each function over the stored choices without calling
+`fit` again.
+
+Both the preview and the fit check that the reported plan names are distinct before
+fitting any policy or learner. A fitted policy or a cap with `target="fold_average"`
+turns the plan name `raise` into `raise, fold average`. A fixed plan called
+`raise, fold average` would have the same name. Call it `raise, fixed` instead.
+
+If there are several problems, both calls first check whether you can use a fold
+average with your settings and whether each validation fold has positive weight.
+The preview can also report a problem such as missing outcome bounds before it checks
+the names. The fit checks the names before it calls your policy.
+
+If a visit combines a dose with categories, the density model keeps a column for each
+combination seen among people still at risk. Only people with positive weight contribute
+to the balance check.
 [Data-tuned caps and fitted policies](../technical-reference/longitudinal-tmle.md#data-tuned-caps-and-fitted-policies)
 gives the conditions for an interval.
 
@@ -531,6 +548,11 @@ do is the slope the effect of one more treated time point. If the model lets the
 trait that few people have, that coefficient's interval widens to match, and with fewer than 3 such
 people it has none ([the rows behind a
 coefficient](conditional-effects.md#a-modifier-value-that-few-rows-have)).
+
+It also has no interval when too few of those people have an event to show how uncertain the
+coefficient is. In a survival fit one visit without an event in the group can be enough. You can use
+fewer visits or longer time intervals, join the group with a similar one, or report the estimate
+without an interval.
 
 ```python
 import numpy as np

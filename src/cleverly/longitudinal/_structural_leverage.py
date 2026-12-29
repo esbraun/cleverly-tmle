@@ -49,6 +49,7 @@ import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray
 from ..inference._projection_leverage import ZERO_VARIANCE, _unit_roots
+from ..inference._silent_outcomes import one_value_directions
 
 __all__ = [
     "BLOCK_BYTES",
@@ -69,10 +70,6 @@ BLOCK_BYTES = 16 * 2**20
 #: The eigenvalue of the working covariance, relative to its largest, at or below which a
 #: direction of the node residuals holds no variance.
 _NO_VARIANCE = 1e-12
-
-#: An eigenvalue above one minus this says that the rows of one outcome value alone read a
-#: direction of the design.
-_ALONE = 1e-10
 
 #: The part of a row's design, relative to its length, above which the row reads a direction.
 _READS = 1e-6
@@ -385,32 +382,14 @@ def one_value_rows(design: FloatArray, weights: FloatArray, values: FloatArray) 
         The ``(n,)`` flags.
     """
     out = np.zeros(weights.shape[0], dtype=bool)
-    kept = np.flatnonzero(weights > 0.0)
-    codes = np.unique(np.asarray(values)[kept], return_inverse=True)[1].reshape(-1)
-    shared = np.flatnonzero(np.bincount(codes) > 1)
-    if not shared.size:
+    found = one_value_directions(design, weights, values)
+    if found is None:
         return out
-    held_rows = design if kept.size == design.shape[0] else design[kept]
-    length = np.linalg.norm(held_rows, axis=0)
-    length = np.where(length > 0.0, length, 1.0)
-    # The map to orthonormal columns, from the triangular factor alone to save a copy.
-    _, singular, right = np.linalg.svd(np.linalg.qr(held_rows / length, mode="r"))
-    full = singular > _ALONE * singular[0]
-    whiten = right[full].T / singular[full] / length[:, None]
-    order = np.argsort(codes, kind="stable")
-    ends = np.cumsum(np.bincount(codes))
-    for value in shared.tolist():
-        rows = order[(ends[value - 1] if value else 0) : ends[value]]
-        own = held_rows[rows] @ whiten
-        # The trace bounds the largest eigenvalue.
-        if np.vdot(own, own) <= 1.0 - _ALONE:
-            continue
-        held, vectors = np.linalg.eigh(own.T @ own)
-        alone = vectors[:, held > 1.0 - _ALONE]
-        if alone.shape[1]:
-            out[kept[rows]] = np.linalg.norm(own @ alone, axis=1) > (
-                _READS * np.linalg.norm(own, axis=1)
-            )
+    for rows, alone in found.groups:
+        own = design[found.kept[rows]] @ found.whiten
+        out[found.kept[rows]] = np.linalg.norm(own @ alone, axis=1) > (
+            _READS * np.linalg.norm(own, axis=1)
+        )
     return out
 
 

@@ -238,10 +238,33 @@ class TestTheRefits:
         )
         assert not np.array_equal(redrawn.assignment, full[keep])
 
+    def test_weighted_jackknife_keeps_the_sparse_history_on_its_own_side(self) -> None:
+        from tests.unit._history_components import check_components
+
+        frame = panel(10)
+        frame["weight"] = 1 + np.arange(len(frame)) % 5 / 10
+        frame.loc[(frame.A1 == 1) & (frame.A2 == 1) & (frame.index % 10 != 0), "A2"] = 0
+        result = LTMLE(
+            REGIMENS,
+            reference="never",
+            **longitudinal_learners(n_folds=5, cluster_variance="jackknife"),
+        ).fit(frame, id="cluster", weights="weight", **COLUMNS)
+        check_components(
+            result,
+            "ate_regimen[always vs never]",
+            ["ey_regimen[always]", "ey_regimen[never]"],
+            "ey_regimen[always]",
+        )
+
     def test_longitudinal_leave_one_out_values_are_independent_fits(self) -> None:
         frame = panel(10)
         result = fit_longitudinal(
             frame, **longitudinal_learners(n_folds=5, cluster_variance="jackknife")
+        )
+        from tests.unit._history_components import check_components
+
+        check_components(
+            result, "ate_regimen[always vs never]", ["ey_regimen[always]", "ey_regimen[never]"]
         )
         name = "ate_regimen[always vs never]"
         record = result[name].jackknife

@@ -318,8 +318,8 @@ def package_floor(package_family: str, kind: str, design: str | None = None) -> 
 
 
 def over_package(row: Any) -> bool:
-    """Whether a floor-table row's recorded floor exceeds the package's entry (the X151
-    over-width keys of ``few-cluster-point-estimands``, owned by ``X313-few-cluster-width``)."""
+    """Whether a floor-table row's recorded floor exceeds the package's entry. No owner takes such
+    a key: the package raises its entry instead."""
     return int(row.floor) > package_floor(str(row.package_family), str(row.kind), _design(row))
 
 
@@ -954,8 +954,8 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
     )
     # The other point estimates' floor study (X54 (l) S-l1), a moments record: one ledger row
     # per floor key that holds a red cell, owned by its route (``moment_key_rows``;
-    # ``test_few_cluster_point_estimands_record`` recomputes the routes). The keys whose
-    # recorded floor exceeds the package's entry are X313-few-cluster-width's (over-width, below).
+    # ``test_few_cluster_point_estimands_record`` recomputes the routes). A key whose recorded
+    # floor exceeds the package's entry has no owner, so the ledger fails until the entry rises.
     + _keys(
         "few-cluster-point-estimands",
         "property",
@@ -1243,6 +1243,23 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "property",
         "clustered_arm_calibration/site24__att__shipped",
     ),
+    # Declared before their rerun: the rule on rows of one outcome value withholds more than 1% of the
+    # attempts at 60 thin rows over four visits, and the fits it keeps run wide with two causes.
+    "X343-event-free-visits": _keys(
+        "projection-thin-cells",
+        "property",
+        *(
+            f"thin_projection_calibration/{cell}__corrected"
+            for cell in (
+                "rows_hazard__V",
+                "rows_hazard__a_V",
+                "rows_competing__V_1",
+                "rows_competing__a_V_1",
+                "rows_competing__V_2",
+                "rows_competing__a_V_2",
+            )
+        ),
+    ),
     # The training-floor limit of the centred fold cluster variance (X54 part (e)): the positive
     # cells at 2 training clusters, below the floor of 4, under the reading ``declared_route``
     # returns from the committed summary (the design test recomputes it).
@@ -1258,25 +1275,6 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "few-cluster-fold-variance",
         "property",
         "fold_variance_calibration/cluster_covariate__v2_j4__t_reference",
-    ),
-    # The exact leverage factor, read on clusters, widens a few-cluster interval.  The 0.2.12
-    # factor lowers the count of these rows without closing them; X313 carries the width.
-    "X313-few-cluster-width": (
-        *_keys(
-            "few-cluster-point-estimands",
-            "truth",
-            "cleverly/point_estimands_unequal_share_j10/att",
-        ),
-        # The keys the X151 regeneration raises above the package's entry on the IID controls
-        # of over-wide positives alone (``test_every_raise_over_the_package_tables_is_over_width``).
-        *_keys(
-            "few-cluster-point-estimands",
-            "property",
-            *moment_floor_keys(
-                ROOT / "tests" / "canonical" / "few_cluster_point_estimands" / MOMENT_FLOOR_TABLE,
-                raised=True,
-            ),
-        ),
     ),
     # The declaration's own reading of this pattern is the number of events, not the floor
     # (``tests/studies/outcome_floor_targeting.py``, "Red reading"), and the diagnosis in

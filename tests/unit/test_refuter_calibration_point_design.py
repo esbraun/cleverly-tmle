@@ -206,3 +206,20 @@ class TestMutations:
         mutated = study.rescaled_subset(original.rho, 2.0)
         assert mutated.statistic == pytest.approx(doubled.rho, rel=1e-12)
         assert mutated.pvalue == pytest.approx(doubled.pvalue, rel=1e-10)
+
+
+def test_trial_configuration_round_trip() -> None:
+    from tests.unit._refuter_configuration import check_trial
+
+    check_trial(properties, "T1")
+
+
+def test_configuration_sets_have_a_stable_representation() -> None:
+    encode = properties.configuration_json
+    for collection in (set, frozenset):
+        for values in ([], ["z", "a"], ["a", "z"]):
+            payload = {"models": [{"names": collection(values)}], "active": True}
+            expected = {"active": True, "models": [{"names": sorted(values)}]}
+            assert encode(payload) == json.dumps(expected, sort_keys=True)
+    with pytest.raises(TypeError):
+        encode({"other": object()})

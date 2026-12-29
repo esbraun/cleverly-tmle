@@ -127,6 +127,18 @@ HEAVY: dict[str, int] = {
     "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
     "test_paper_property_verdicts_are_recomputed_from_the_replication_rows"
     "[ovb-limit-default-level]": 1840,
+    # One pair of readings in four of the study, 2.2 million property rows, on the CI runner.
+    "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
+    "test_paper_property_verdicts_are_recomputed_from_the_replication_rows"
+    "[projection-thin-cells]": 1948,
+    # The 1.6 million property rows of the study, whose gates are judged again; 1,721 and 1,790 MiB
+    # on two CI runs.
+    "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
+    "test_no_property_row_publishes_another_row_s_verdict[working-model-few-events]": 1790,
+    # The same rows, read whole to recompute the verdicts.
+    "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
+    "test_paper_property_verdicts_are_recomputed_from_the_replication_rows"
+    "[working-model-few-events]": 1590,
     # The 5.4 million property rows of the study, read whole to recompute its verdicts and its
     # failure accounting, on a 4-core cloud machine.
     "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
@@ -148,6 +160,9 @@ HEAVY: dict[str, int] = {
     # 4-core cloud machine.
     "tests/unit/test_projection_thin_cells_design.py::"
     "test_the_committed_run_kept_the_declared_fits_and_its_tables_recompute": 1877,
+    # The paths of the study's 1.9 million checkpoints, on the CI runner.
+    "tests/unit/test_projection_thin_cells_design.py::"
+    "test_the_rerun_fits_the_selected_keys_and_no_other": 1635,
     # The longitudinal floor study's summary, looks and moments, read whole, and its audit rows in
     # batches; 1,681 MiB on a 4-core cloud machine.
     "tests/unit/test_few_cluster_longitudinal_committed_record.py::"

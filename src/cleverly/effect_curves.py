@@ -33,6 +33,7 @@ from scipy.stats import f as f_distribution
 from ._assessment_cache import AssessmentCache
 from ._inference_status import (
     CONSTANT_ARM_CELL_STATUS,
+    CONSTANT_OUTCOME_REASON,
     FEW_CLUSTER_THRESHOLD,
     FEW_DECIDING_UNITS_STATUS,
     MINIMUM_T_REFERENCE_CLUSTERS,
@@ -80,7 +81,6 @@ from .exceptions import CapabilityError, DataError, RefusalReason, refuse_infere
 from .fluctuation._score import StopContext, rule_ratio_at
 from .inference._joint_reference import JointPValue, joint_p_value
 from .inference._projection_leverage import (
-    UNESTIMABLE_SHARE,
     Corrected,
     DecidingCombination,
     PointLeverage,
@@ -89,6 +89,13 @@ from .inference._projection_leverage import (
     correct,
     empty_cells,
     pooled_covariance,
+)
+from .inference._silent_outcomes import (
+    LABELLED_SHARE,
+    WITHHELD_SHARE,
+    OutcomeRows,
+    one_value_parts,
+    outcome_block,
 )
 from .inference.cluster import (
     carrying_rows,
@@ -498,12 +505,15 @@ class PointReferences(NamedTuple):
 
     ``df`` is the degrees of freedom of the units that decide the point, or ``inf`` where at least
     40 do; ``withheld`` marks a point with fewer than 3 or that the data cannot estimate; and
-    ``sparse`` marks one whose count of rows is under the support floor.
+    ``sparse`` marks one whose count of rows is under the support floor.  ``silent`` is the share
+    of its variance that rows of one outcome value may leave out, whose larger values are among
+    the withheld points.
     """
 
     df: FloatArray
     withheld: BoolArray
     sparse: BoolArray
+    silent: FloatArray
 
 
 @dataclass(frozen=True)
@@ -616,22 +626,21 @@ class ProjectionCurve:
         points = phi.shape[0]
         own = np.full(points, math.inf)
         sparse = np.zeros(points, dtype=bool)
+        silent = np.zeros(points)
         # Repeated points, such as the cells of a categorical modifier, are read once.
         unique, back = np.unique(phi, axis=0, return_inverse=True)
         for split in self.deciding if points else ():
             design = split[0].design
             combined = unique @ np.stack([part.coefficients for part in split])
-            df = np.where(
-                design.unestimable_shares(combined) > UNESTIMABLE_SHARE,
-                0.0,
-                design.deciding_dfs(combined),
-            )
+            share = design.silent_shares(combined)
+            df = np.where(design.withheld(combined, share), 0.0, design.deciding_dfs(combined))
             # A repeated fit reads the draw in which the fewest units decide the point.
             own = np.minimum(own, df[back.reshape(-1)])
             sparse |= design.sparse(combined)[back.reshape(-1)]
+            silent = np.maximum(silent, share[back.reshape(-1)])
         withheld = own + 1.0 < MINIMUM_T_REFERENCE_CLUSTERS
         thin = np.array([0 <= rounded_clusters(d + 1.0) < FEW_CLUSTER_THRESHOLD for d in own])
-        return PointReferences(np.where(thin, own, math.inf), withheld, sparse)
+        return PointReferences(np.where(thin, own, math.inf), withheld, sparse, silent)
 
     def point_supports(self, frame: Any) -> tuple[Support, ...]:
         """The support of the curve at each row of ``frame``.
@@ -644,8 +653,8 @@ class ProjectionCurve:
         Returns
         -------
         tuple of Support
-            One record per row, from the kind of reference the row reads and its count of
-            deciding rows.
+            One record per row, from the kind of reference the row reads, its count of
+            deciding rows and the share of its variance in rows of one outcome value.
         """
         if not self.supports:
             return ()
@@ -653,12 +662,17 @@ class ProjectionCurve:
         t = self.reference_df is not None
         plain = combine_support(self.supports)
         thin = plain if t else combine_support(self.supports, kind="wald_t", interval="wald")
-        sparse = experimental_for(thin, SPARSE_ROWS_REASON)
         reason = STATUS_RECORDS[FEW_DECIDING_UNITS_STATUS].reason
         withheld = experimental_for(plain, reason)
+
+        def shown(df: float, few: bool, silent: bool) -> Support:
+            own = thin if few or math.isfinite(df) else plain
+            reasons = [SPARSE_ROWS_REASON] * few + [CONSTANT_OUTCOME_REASON] * silent
+            return experimental_for(own, " ".join(reasons)) if reasons else own
+
         return tuple(
-            withheld if gone else sparse if few else thin if math.isfinite(df) else plain
-            for df, gone, few in zip(read.df, read.withheld, read.sparse, strict=True)
+            withheld if gone else shown(df, bool(few), bool(share > LABELLED_SHARE))
+            for df, gone, few, share in zip(*read, strict=True)
         )
 
     def band_refusal(self, grid: Any) -> str | None:
@@ -679,6 +693,22 @@ class ProjectionCurve:
         thin = np.flatnonzero(read.withheld | (np.isfinite(read.df) & (not self.replicate)))
         if not thin.size:
             return None
+        silent = thin[read.silent[thin] > WITHHELD_SHARE]
+        if silent.size:
+            at = ", ".join(str(int(i)) for i in silent[:5]) + (", ..." if silent.size > 5 else "")
+            text = (
+                "Rows that all have one outcome value, as with no event, decide the curve at grid "
+                f"point {at} (counted from 0), so its variance cannot be read there."
+            )
+            others = np.setdiff1d(thin, silent)
+            if others.size:
+                at = ", ".join(map(str, others[:5].tolist())) + ", ..." * (others.size > 5)
+                text += (
+                    f" Few rows or clusters decide it at grid point {at}, which rules out a band."
+                )
+            if thin.size == read.df.size:
+                return f"{text} No other grid point is left for a band."
+            return f"{text} Leave such points out of the grid to get a band over the others."
         shown = ", ".join(str(int(i)) for i in thin[:5]) + (", ..." if thin.size > 5 else "")
         dense = thin.size < read.df.size
         if self.replicate:
@@ -1536,6 +1566,11 @@ SCORE_REASONS: Final[Mapping[str, str]] = {
     "few_deciding": (
         f"a t reference, because fewer than {FEW_CLUSTER_THRESHOLD} rows or clusters decide the "
         "estimate, which no study of the score assessment measures"
+    ),
+    "silent_outcome": (
+        "rows that all have one outcome value, as with no event, carry an estimate or a part of "
+        "its variance: the interval is withheld above a tenth of the variance, and below that no "
+        "study of the score assessment measures it"
     ),
     "constant_cell": (
         "an arm whose rows show one outcome value at a value of the score, which leaves the "
@@ -2676,7 +2711,9 @@ def score_assessment(
             few = [
                 label
                 for label, item in estimates.items()
-                if item.deciding and deciding_reference(item.deciding) != (None, None)
+                if item.deciding
+                and not any(part.silent for part in item.deciding)
+                and deciding_reference(item.deciding) != (None, None)
             ]
             if few:
                 named = {*codes, *score_assessment_codes(**configuration, few_deciding=True)[0]}
@@ -2686,6 +2723,10 @@ def score_assessment(
                     thin = with_cluster_condition(thin)
                 for label in few:
                     estimates[label] = replace(estimates[label], support=thin)
+            for label, item in estimates.items():
+                if any(part.silent for part in item.deciding) and not item.supplies_inference:
+                    reason = _sentence(SCORE_REASONS["silent_outcome"])
+                    estimates[label] = replace(item, support=experimental_for(item.support, reason))
             estimates = label_sparse_rows(estimates)
         if data.replicates is not None:
             # A replicate design replaces the clustered variance of every centred curve.
@@ -2710,8 +2751,15 @@ def score_assessment(
             if constant or (label != block[0][0] and float(column - 1) in read):
                 estimates[label] = _withheld(estimates[label], CONSTANT_ARM_CELL_STATUS)
         held = {item.inference for item in estimates.values()}
+        read_rows = [part for item in estimates.values() for part in item.deciding]
         flags = {
-            "few_deciding": FEW_DECIDING_UNITS_STATUS in held,
+            # A silent share withholds under the same status and has a reason of its own.
+            "few_deciding": any(
+                item.inference == FEW_DECIDING_UNITS_STATUS
+                and not any(part.silent for part in item.deciding)
+                for item in estimates.values()
+            ),
+            "silent_outcome": any(part.silent or part.silent_label for part in read_rows),
             "constant_cell": CONSTANT_ARM_CELL_STATUS in held,
         }
         codes = tuple(code for code in SCORE_REASONS if code in codes or flags.get(code, False))
@@ -2798,6 +2846,7 @@ def _corrected_scores(
     ]
     jacobian, whole = np.eye(3 * count), np.eye(3 * count)
     unread: list[Unread] = []
+    outcome = _score_outcomes(pooled, weights, loadings, arm, loading, observed)
     for index, item in enumerate(loadings):
         own = slice(3 * index + 1, 3 * index + 3)
         jacobian[own, own] = item.jacobian
@@ -2833,10 +2882,64 @@ def _corrected_scores(
         jacobian,
         weights.size,
         unread=tuple(unread),
+        outcomes=(outcome,),
         cluster=data.cluster,
         centring=data.weights if data.is_weighted else None,
         cross_fitted=bool(getattr(fit.config, "cross_fit", True)),
         replicates=data.replicates,
+    )
+
+
+def _score_outcomes(
+    pooled: PooledFit,
+    weights: FloatArray,
+    loadings: Sequence[_ScoreLoading],
+    arm: FloatArray,
+    loading: FloatArray,
+    observed: BoolArray,
+) -> OutcomeRows:
+    """The rows that show the calibrations of :func:`_corrected_scores` their outcome.
+
+    Parameters
+    ----------
+    pooled, weights, loadings, arm
+        As in :func:`_corrected_scores`.
+    loading : ndarray
+        The ``(3 K, q)`` map from the solved numerators to the equations of the scores.
+    observed : ndarray of bool
+        ``(n,)`` the outcome-observation mask.
+
+    Returns
+    -------
+    OutcomeRows
+        One block.  The risk columns load on nothing: :class:`_SilentScores` reads them.
+    """
+    inverse = pooled.weight_t + pooled.weight_r
+    solved = (
+        pooled.numerators_t * pooled.weight_t[:, None]
+        + pooled.numerators_r * pooled.weight_r[:, None]
+    ) @ loading.T
+    solved[:, ::3] = 0.0
+    rows = (weights > 0.0) & (inverse > 0.0) & observed
+    parts = np.zeros(solved.shape)
+    for index, item in enumerate(loadings):
+        own = slice(3 * index + 1, 3 * index + 3)
+        for code, slopes in zip((1.0, 0.0), item.slopes, strict=True):
+            at = np.flatnonzero(rows & (arm == code))
+            found = one_value_parts(item.phi[at], pooled.y[at]) if at.size else None
+            if found is not None:
+                # The numerators are the design times one factor, which the intercept shows.
+                factor = item.sign * weights[at] * inverse[at] * slopes[at, 0]
+                parts[at, own] = factor[:, None] * found
+    squares = np.where(pooled.weight_t > 0.0, pooled.y - pooled.q_t, pooled.y - pooled.q_r) ** 2
+    return outcome_block(
+        weights[:, None] * solved,
+        weights * inverse,
+        pooled.y,
+        squares,
+        float(np.mean(squares[rows])),
+        parts,
+        rows,
     )
 
 

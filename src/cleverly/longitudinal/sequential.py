@@ -1338,6 +1338,8 @@ class RegimenFit:
     #: its rows, for the boundary-node supplement (:func:`boundary_cells`).  Empty on an
     #: iterated-mean fit.
     hazard_boundary: tuple[BoundaryCell, ...] = ()
+    #: A declared hazard bound excludes the limit of this target's followers.
+    hazard_limit_excluded: bool = False
     #: On every fit of a separable run, the treatment level codes its target reads:
     #: ``(a,)`` for a static arm and ``(a_D, a_Y)`` for a mixed target.  Such a fit holds
     #: the observed arm as :attr:`assignment`, so :func:`at_risk_positivity` reads the rows
@@ -3838,7 +3840,7 @@ def _check_policy_arm_support(
     *,
     outer_fold: int | None,
 ) -> None:
-    """Refuse a policy level that has policy mass at risk and no row to fit it on.
+    """Check positive-weight demand at risk against positive-weight training recipients.
 
     The residuals of the influence curve read the observed arms only, so they cannot see
     the bias of a prediction at a level no fitted row received.  This check is the only
@@ -3846,6 +3848,9 @@ def _check_policy_arm_support(
     """
     if not plan.is_policy_node(time) or data.node_kind(time) != "categorical":
         return
+    positive = data.weights > 0
+    at_risk = at_risk & positive
+    fitted_on = fitted_on & positive
     density = plan.policy_at(time)
     observed = plan.arm(time)
     for code, level in enumerate(data.treatment_levels[time - 1]):
@@ -3854,6 +3859,8 @@ def _check_policy_arm_support(
         if np.any(fitted_on & (observed == float(code))):
             continue
         where = "" if outer_fold is None else f" in outer training fold {outer_fold + 1}"
+        if data.weights_name is not None or not positive.all():
+            where = " of positive weight" + where
         raise LongitudinalError(
             f"regimen {plan.label!r} puts probability on {level!r} at time {time}, but no "
             f"unit{where} that remains on the policy through time {time} received "
@@ -3877,20 +3884,25 @@ def _require_regimen_followers(
     *,
     outer_fold: int | None,
 ) -> None:
-    """Refuse an empty regimen training set with the recursion's diagnostic."""
-    if fitted_on.any():
+    """Require a positive-weight follower in the sample or training complement."""
+    positive = data.weights > 0
+    if (fitted_on & positive).any():
         return
+    at_risk = at_risk & positive
     where = (
         "while remaining in the study"
         if outer_fold is None
         else f"in outer training fold {outer_fold + 1}"
     )
+    unit = (
+        "unit of positive weight" if data.weights_name is not None or not positive.all() else "unit"
+    )
     opening = (
-        f"no unit's observed treatment history through time {time} has positive "
+        f"no {unit}'s observed treatment history through time {time} has positive "
         f"probability under regimen {plan.label!r} {where}, so no unit there can be "
         "regressed on or weighted. The policy is not supported by this sample."
         if plan.has_policy
-        else f"no unit followed regimen {plan.label!r} through time {time} {where}, so "
+        else f"no {unit} followed regimen {plan.label!r} through time {time} {where}, so "
         "no unit there can be regressed on or weighted. The regimen is not "
         "supported by this sample."
     )
@@ -6999,15 +7011,20 @@ def _risk_set_hint(data: LongitudinalData, plan: Plan, time: int) -> str:
         return ""
     masks = plan.masks(data)
     reached = masks.uncensored[:, time - 1] & masks.followed[:, time - 1]
+    reached = reached & (data.weights > 0)
     if not reached.any():
         return ""
     failed = int(np.sum(reached & ~data.event_free_through(time - 1)))
     if failed < int(reached.sum()):
         return ""
+    qualifier = (
+        " of positive weight" if data.weights_name is not None or np.any(data.weights == 0) else ""
+    )
     return (
-        f" All {failed} unit(s) that reached time {time} on this regimen had already had "
-        "the event, so the risk set is empty rather than unsupported: the curve is "
-        f"estimable only up to a horizon before {time}."
+        f" All {failed} unit(s){qualifier} that reached time {time} on this regimen "
+        "had already had the event, so the risk set is empty rather than unsupported: the curve is "
+        f"estimable only up to a horizon before {time}. "
+        "Ask for that earlier horizon or fit the other regimens alone."
     )
 
 
@@ -7025,6 +7042,8 @@ def _rule_hint(plan: Plan, data: LongitudinalData, at_risk: BoolArray, time: int
     about and on a two-armed node reads as though only one arm existed.
     """
     if isinstance(plan.regimen, Regimen):
+        return ""
+    if isinstance(plan.regimen, DynamicRegimen) and time > plan.regimen.n_times:
         return ""
     if not plan.regimen.is_rule(time):
         return ""

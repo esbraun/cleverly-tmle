@@ -4117,8 +4117,10 @@ training fold ($n(F-1)/F$ with $F$ folds, $n$ in sample or with clusters, whose 
 $k = \min(j, F)$ the fold fits running at once on $j$ workers (1 in sample), and $c$ the kept
 vectors of $n$ doubles (twice each predicted key, three times each reported estimate, per draw,
 plus 16, and for $p$ coefficients of a marginal structural model on $q$ terms
-$3p + \lceil p(q+1)/2 \rceil$ more, or $3p + p(q+1)$ with clusters, for the design, both curves and the
-record of the rows that decide each coefficient), the prediction is $\text{MARGIN}$ times the largest phase less $m$, plus $m$:
+$3p + \lceil p(q+1)/2 \rceil + 2p + 5\lceil p/q \rceil$ more, with $p(q+1)$ in place of its half with
+clusters, for the design, both curves, the record of the rows that decide each coefficient, and the
+loadings, weights, outcomes and residuals of the [rows that show an
+outcome](inference.md#rows-of-one-outcome-value)), the prediction is $\text{MARGIN}$ times the largest phase less $m$, plus $m$:
 
 | phase | bytes |
 | --- | --- |
