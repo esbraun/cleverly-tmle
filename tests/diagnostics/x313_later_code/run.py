@@ -29,7 +29,8 @@ judges each cell from its refitted draws and writes ``reading.csv``:
 
 ``tasks`` prints one ``refit`` line for each of these fits from the package's entry up. ``read`` stops
 when a fit is missing, and exits with an error when a cell does not stand. A fit whose cell fails is
-refitted with more draws, up to 8,000::
+refitted with more draws, up to 8,000. ``DIR/before`` may hold refits of the same draws by the code
+before X337, and they then replace the 100 audit draws in the pairing::
 
     python -m tests.diagnostics.x313_later_code.run tasks
     python -m tests.diagnostics.x313_later_code.run refit DIR FIT LAW OPTION CLUSTERS DRAWS
@@ -129,13 +130,22 @@ def _covers(rows: pd.DataFrame) -> pd.Series:
     return (rows["estimate"] - rows["truth"]).abs() <= half
 
 
-def _paired(rows: pd.DataFrame, key: str) -> tuple[dict[str, int], float]:
-    """The refitted positive rows of a cell against its committed audit rows, draw by draw, and the
+def _before(path: Path, key: str) -> pd.DataFrame:
+    """The cell's rows on the earlier code: ``before/`` beside the refits, else the audit block."""
+    earlier = path.parent / "before" / path.name
+    if earlier.exists():
+        rows = pd.read_parquet(earlier, filters=[("cell", "==", key + POSITIVE)])
+    else:
+        rows = pd.read_parquet(
+            study.STUDY.artifacts / "property-audit-rows.parquet",
+            filters=[("estimate_cell", "==", key)],
+        )
+    return rows.set_index("replicate")
+
+
+def _paired(rows: pd.DataFrame, audit: pd.DataFrame) -> tuple[dict[str, int], float]:
+    """The refitted positive rows of a cell against the same draws on the earlier code, and the
     upper 99% end of the ratio of their mean standard errors."""
-    audit = pd.read_parquet(
-        study.STUDY.artifacts / "property-audit-rows.parquet",
-        filters=[("estimate_cell", "==", key)],
-    ).set_index("replicate")
     now = rows.set_index("replicate").loc[audit.index]
     both = (now["withheld"] == 0) & (audit["trigger"].fillna("") == "")
     was_hit, hit = _covers(audit), _covers(now)
@@ -174,7 +184,7 @@ def _read_fit(
         ceiling = was_control["paired_positive_se_ratio_ci_upper"]
         # The record divides by the spread of the shown estimates, which withholding changes.
         spread = mine["estimate"].std() / mine.loc[shown.index, "estimate"].std()
-        paired, paired_change = _paired(mine, key)
+        paired, paired_change = _paired(mine, _before(path, key))
         change_upper = min(change + Z99 * error, paired_change)
         width = min(
             now_control["paired_positive_se_ratio_ci_upper"],
