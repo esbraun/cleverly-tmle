@@ -1095,6 +1095,11 @@ An estimate therefore loses its interval when more than a tenth of its variance 
 The rule covers every fit in the table at the head of [this section](#leverage-of-a-projection-coefficient),
 every link and outcome type, and contrasts, curve points and groups of the coefficients.
 
+A group can meet two rules. When it has its own column in the model and all its rows have the lowest or the highest
+outcome, such as no event or no cost, the logistic targeting step has no finite solution. Its coefficient then reads
+[`separated_score_plugin`](#inference-status), which comes before the status of this section. A dose, a hazard, a sequentially doubly robust fit and a linear targeting step have no such
+separation, and there this rule alone withholds the interval.
+
 **The loading.** At a node $t$ the influence curve of an estimate holds $\eta_{it}r_{it}$, with $r_{it}$ the
 outcome residual of row $i$. The *loading* $\eta_{it}$ holds the row's weights, its clever covariate and the
 estimate's combination of the coefficients. For the hazard walk it is a linear map of all causes'
@@ -1169,7 +1174,8 @@ share is under 0.01, as with the label of few rows. `src/cleverly/inference/_sil
 
 **Evidence.** The registered, gated [study of such rows](method-evidence/working-model-few-events.md) passes all of its
 gates. On 18 laws with 24 to 60 deciding rows the intervals that the rule keeps cover 0.980 to 0.999, where the same
-fits without the rule cover 0.795 to 0.921. No interval was lost among the samples of these laws whose outcomes vary.
+fits without the rule cover 0.795 to 0.921. The run predates `separated_score_plugin`, which now withholds the samples
+without an event or a cost in some of its cells with a rare group before this rule does. No interval was lost among the samples of these laws whose outcomes vary.
 
 **What it costs.** The rule sees that no variation was observed, and not whether the interval misses. Good
 intervals are lost with the bad ones. The figures below come from simulations of 100 to 3,000 fits for each law,

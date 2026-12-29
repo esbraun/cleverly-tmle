@@ -20,7 +20,12 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly
 from cleverly import CausalStudy, ConditionalContrast, PointTreatment, plotting
-from cleverly._inference_status import CONSTANT_OUTCOME_REASON, SPARSE_ROWS_REASON
+from cleverly._inference_status import (
+    CONSTANT_OUTCOME_REASON,
+    SEPARATED_SCORE_STATUS,
+    SPARSE_ROWS_REASON,
+    TRUNCATED_CUMULATIVE_STATUS,
+)
 from cleverly._summary import vocabulary
 from cleverly._summary._estimates import plain_status_reason
 from cleverly.bases import Linear, Modifiers
@@ -224,11 +229,24 @@ def slope(route: str, data: pd.DataFrame) -> Any:
 def test_each_route_withholds_what_rows_of_one_value_decide(route: str, law: str) -> None:
     size, dose = int("".join(filter(str.isdigit, law))), "dose" in law
     silent = slope(route, frame(size, events=False, dose=dose))
-    assert (silent.inference, silent.supplies_inference) == (FEW, False)
+    # A group of its own column has no finite logistic targeting step, and that status comes first.
+    first = route in ("LTMLE", "survival", "working model") and not dose
+    status = SEPARATED_SCORE_STATUS if first else FEW
+    assert (silent.inference, silent.supplies_inference) == (status, False)
     assert silent.deciding[0].silent
     varying = slope(route, frame(size, events=True, dose=dose))
     assert varying.supplies_inference
     assert varying.deciding[0].silent_share < LABELLED_SHARE
+
+
+def test_a_clipped_bound_leaves_the_status_of_a_silent_coefficient() -> None:
+    """The clipped bound hides the plan means of this fit, and a coefficient has no such status."""
+    data = frame(40, events=False, dose=True)
+    means = sequential(data, msm=None, g_bounds=0.4).estimates.values()
+    assert any(item.inference == TRUNCATED_CUMULATIVE_STATUS for item in means)
+    clipped = sequential(data, g_bounds=0.4).estimates["msm_regimen[v]"]
+    assert (clipped.inference, clipped.supplies_inference) == (FEW, False)
+    assert clipped.deciding[0].silent
 
 
 # ------------------------------------------------------------------ the loadings
@@ -851,7 +869,9 @@ def test_a_continuous_dose_is_read_at_the_doses_received() -> None:
     data, silent = _doses(24, events=False)
     name = next(n for n in silent.estimates if "[V]" in n)
     estimate = silent.estimates[name]
-    assert estimate.inference == FEW
+    # The group has no finite logistic targeting step, and that status comes first.
+    assert (estimate.inference, estimate.supplies_inference) == (SEPARATED_SCORE_STATUS, False)
+    assert estimate.deciding[0].silent
     (block,) = estimate.deciding[0].design.outcomes
     dose = data["A1"].to_numpy()
     assert block.codes.size == np.sum((dose >= 0.1) & (dose <= 0.9))
@@ -882,11 +902,14 @@ def test_the_slope_of_a_score_names_the_rows_of_one_value(law: str) -> None:
     assert "one outcome value" not in both.support.reason
 
 
-def test_a_log_ratio_score_without_an_event_stops_before_the_rule() -> None:
+def test_a_log_ratio_score_without_an_event_loses_its_slope_or_stops() -> None:
     from cleverly.exceptions import CleverlyError
 
+    found = score(frame(48, events=False, dose=True), "log_ratio").estimates["calibration[S]"]
+    assert (found.inference, found.supplies_inference) == (FEW, False)
+    # A group of its own column has no finite targeting step at all.
     with pytest.raises(CleverlyError) as caught:
-        score(frame(48, events=False, dose=True), "log_ratio")
+        score(frame(24, events=False), "log_ratio")
     assert "separation" in repr(caught.value.refusal) + str(caught.value)
 
 

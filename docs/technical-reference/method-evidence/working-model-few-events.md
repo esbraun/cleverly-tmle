@@ -1,5 +1,15 @@
 # Working models whose deciding rows show one outcome value
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting resolves from the
+outcome (X337), and its status `separated_score_plugin`. That status now withholds some silent samples of the cells
+with a rare group before this rule reads them, so the control describes the library before both changes. The first
+100 draws of each cell were fitted again. In every cell but `survival_early`, each kept interval comes from the same
+sample, and its estimate moves by at most 0.1 standard errors. In `survival_early`, 7 of the 100 draws keep a later
+sample. Eight more samples lose their interval there, and all are silent samples, which the rule is meant to
+withhold. No varying sample is newly withheld, so the result stands. The
+[recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study checks the rule that withholds the interval of a working-model or projection coefficient when
 [the rows that decide it show one outcome value](../inference.md#rows-of-one-outcome-value). In a sample
 of 1,000, a rare group can hold 40 rows and no event. The fit then sees no noise in those rows, its
