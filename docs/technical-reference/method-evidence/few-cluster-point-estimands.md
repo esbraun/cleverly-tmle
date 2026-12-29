@@ -1,13 +1,16 @@
 # The clustered interval floors of the other point estimates
 
-**Recorded before** four later changes. A working-model or projection coefficient reads the clusters
+**Recorded before** five later changes. A working-model or projection coefficient reads the clusters
 that decide it (X319, X336): its interval is wider on average, and is [withheld where fewer than three
 clusters decide](../inference.md#leverage-of-a-projection-coefficient), which this study counts as a
 miss. The log-ratio projection runs to a tighter solution (X333), which moves a few estimates at 9 and
-10 clusters, and a learned rule's variance adds the [covariance between the
-folds](../point-treatment-tmle.md#the-covariance-between-the-folds) (X332). Every floor stands when
-these estimates are [read again on the shipped code](#read-again-on-the-shipped-code), though below a
-floor some recorded passes of a coefficient may now fail. The [recorded-before
+10 clusters. A learned rule's variance adds the [covariance between the
+folds](../point-treatment-tmle.md#the-covariance-between-the-folds) (X332). The [outcome
+floor](../point-treatment-tmle.md#the-outcome-floor) that targeting resolves from the outcome (X337)
+moves many `DRTMLE` fits, and a `TMLE` fit by about 0.0001 standard errors except in a stratum that
+is nearly degenerate at 6 or 7 clusters. Every floor stands when these estimates are [read again on the
+later code](#read-again-on-the-later-code), though below a floor some recorded passes may now fail. The
+[recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run, and names one change that no verdict reads (X339).
 
@@ -134,18 +137,24 @@ experimental label pass here.
 At and above the entries, the only red cells are IID controls on a law that does not license the
 first control clause for the estimate ([the declared route](#the-declared-route)).
 
-## Read again on the shipped code
+## Read again on the later code
 
-Four later changes move some coefficients and learned rules of this study. Every fit of one with a
-cell at or above its floor was therefore fitted again on the shipped code, on the first NDRAWS
-committed draws or more: 411 fits with NCELLS cells. The other estimates give the recorded numbers.
+Five later changes move the coefficients, the learned rules and the `DRTMLE` fits of this study. Every
+such fit with a cell at or above its floor was therefore fitted again on the later code, on the first
+NDRAWS committed draws or more: 487 fits with NCELLS cells. The `TMLE` fits ran before X337, which
+moves them by about 0.0001 standard errors, and the `DRTMLE` fits ran after it. Apart from that shift,
+the other estimates give the recorded numbers.
 
-- **Coefficients.** A cell passes when its lower coverage limit on the new draws is at least 0.90, or
-  its recorded limit less the upper 99% limit of the withheld share is. A cell too close to that line
-  was read on more draws, most of them on all 8,000 by the study's own rule. The intervals that are shown are wider on average and
-  not in every draw: of PAIRED paired draws, LOST lose a hit and GAINED gain one.
+- **Coverage.** A cell passes when its lower coverage limit on the new draws is at least 0.90, or its
+  recorded limit less the upper 99% limit of the withheld share is. A cell too close to that line was
+  read on more draws, most coefficients of a `TMLE` on all 8,000 by the study's own rule. The shown
+  intervals of a coefficient are wider on average and not in every draw. Of PAIRED paired draws of all
+  cells, LOST lose a hit and GAINED gain one.
 - **Learned rules.** The added covariance is never negative, so no interval shortens. No paired draw
   loses a hit.
+- **`DRTMLE`.** One fit costs one to two seconds, so these cells have DRFEW to DRMANY draws. A cell
+  whose width was too close to the limit was fitted by the code before X337 as well, and the two
+  codes were compared draw by draw.
 - **Controls.** The SE-ratio limit holds in every cell, and so does each licensed first control
   clause.
 
@@ -155,7 +164,7 @@ Every cell passes. The largest withheld share is MAXHID, and the lowest coverage
 and `tests/diagnostics/x313_later_code/run.py` writes it.
 
 No cell below its floor was read again. More intervals are withheld at lower counts, so a recorded
-pass of a coefficient there describes the earlier interval. Those counts carry the experimental label.
+pass there describes the earlier interval. Those counts carry the experimental label.
 
 ## What was fitted
 
