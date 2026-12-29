@@ -3292,8 +3292,13 @@ default="greedy"
 
         Raises
         ------
+        CapabilityError
+            If the missing-outcome model needs a nonrespondent and no recorded
+            treatment has a missing outcome. Cross-fitting with missing treatment
+            is refused before this check.
         ValueError
-            If some stratum, arm, factor and training complement cannot be fitted.
+            If a training complement alone lacks a recorded nonrespondent, or
+            some stratum, arm or factor cannot be fitted on a complement.
         """
         from ..learners.super_learner import SuperLearner
         from ._strata import refuse_untrainable_stratum_folds

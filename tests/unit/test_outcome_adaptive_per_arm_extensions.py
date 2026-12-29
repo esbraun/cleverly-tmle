@@ -1627,11 +1627,25 @@ def test_nonrespondent_training_complement() -> None:
     lone = frame.copy()
     lone.loc[lone.Delta == 0, "Y"] = 0.0
     lone["Delta"] = 1.0
+    # A declared indicator with every outcome observed needs no response model.
+    model._planned_fits(lone, outcome="Y", treatment="A", delta="Delta")
     lone.loc[0, ["Delta", "Y"]] = [0.0, np.nan]
     for call in (model._planned_fits, model.fit):
         with pytest.raises(ValueError, match="cross_fit=False") as caught:
             call(lone, outcome="Y", treatment="A", delta="Delta")
         assert type(caught.value) is ValueError
     result = model.fit(frame, outcome="Y", treatment="A", delta="Delta").single()
-    for estimate in result.estimates.values():
+    # Reference fit on the same split before the sample preflight. Allow solver drift.
+    reference = {
+        "ate": (0.06286056, 0.20861969, -0.28441302, 0.39626145),
+        "ey1": (0.51544768, 0.20610495, 0.17428374, 0.84279689),
+        "ey0": (0.45258712, 0.03569549, 0.38399873, 0.52302462),
+    }
+    assert result.estimates.keys() == reference.keys()
+    for name, estimate in result.estimates.items():
         assert np.isfinite([estimate.psi, *estimate.plugin_interval]).all()
+        np.testing.assert_allclose(
+            [estimate.psi, estimate.plugin_std_error, *estimate.plugin_interval],
+            reference[name],
+            atol=1e-5,
+        )
