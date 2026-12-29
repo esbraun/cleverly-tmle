@@ -392,7 +392,8 @@ events each cause gets its own coefficients, as the subsection "A working model 
 curve" of
 [hazard-based survival targeting](../technical-reference/longitudinal-tmle.md#hazard-based-survival-targeting)
 explains. A coefficient that few people decide gets a wider interval or none, as for
-[an effect curve](conditional-effects.md#a-modifier-value-that-few-rows-have).
+[an effect curve](conditional-effects.md#a-modifier-value-that-few-rows-have). In a model with a term
+for a small group, one check time without an event in that group can be enough for none.
 
 The hazard model refuses a trend line under the default `targeting="iterative"`, beside a plan
 that changes each person's dose, and on a design with a covariate measured after baseline.

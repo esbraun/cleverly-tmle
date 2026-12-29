@@ -1646,6 +1646,32 @@ class MSMSet:
         """The arm codes the projection sums over."""
         return self.arms[: self.coarse]
 
+    def received(self, treatment: FloatArray) -> tuple[FloatArray, FloatArray]:
+        """The design and the projection weight at the treatment each row received.
+
+        Parameters
+        ----------
+        treatment : ndarray
+            The ``(n,)`` treatment codes, read on a discrete treatment.  A continuous dose has
+            its own row (:attr:`observed_design`) and not that of a quadrature node.
+
+        Returns
+        -------
+        tuple of ndarray
+            ``(n, p)`` and ``(n,)``, 0 on a row whose arm the model does not read.
+        """
+        if self.observed_design is not None:
+            assert self.observed_weights is not None
+            return np.asarray(self.observed_design), np.asarray(self.observed_weights)
+        codes = np.asarray(treatment, dtype=float).reshape(-1)
+        design = np.zeros((codes.size, len(self.terms)))
+        weights = np.zeros(codes.size)
+        for column, arm in enumerate(self.coarse_arms):
+            rows = np.flatnonzero(codes == arm)
+            design[rows] = self.coarse_design[rows, column]
+            weights[rows] = self.coarse_weights[rows, column]
+        return design, weights
+
     @property
     def fine_arms(self) -> tuple[float, ...]:
         """The doubled rule's arm codes, empty off a continuous dose."""

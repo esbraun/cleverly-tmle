@@ -177,6 +177,7 @@ _WALD_CALIBRATION_FAMILIES = frozenset(
         # Its red row reads a normal interval of a hazard fit.
         "outcome_floor",
         "replicate_projection_calibration",
+        "thin_hazard_calibration",
     }
 )
 
@@ -1634,6 +1635,29 @@ _X337: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] 
     ),
 )
 
+#: The two hazard cells of ``projection-thin-cells`` that lose more intervals than its gate allows (X343). They
+#: are working models of a hazard ``LTMLE``, which no row licenses. The row named is the one that lists the study.
+_X343: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = tuple(
+    (
+        "projection-thin-cells",
+        "property",
+        f"thin_projection_calibration/{cell}__{target}__corrected",
+        "T49.known",
+        (kind,),
+        EXPERIMENTAL,
+        "",
+        "",
+    )
+    for cell, target, kind in (
+        ("rows_hazard", "V", "wald_t"),
+        ("rows_hazard", "a_V", "wald"),
+        ("rows_competing", "V_1", "wald_t"),
+        ("rows_competing", "a_V_1", "wald"),
+        ("rows_competing", "V_2", "wald_t"),
+        ("rows_competing", "a_V_2", "wald"),
+    )
+)
+
 #: The committed decisions, one per positive red row.
 DISPOSITIONS: Mapping[RedKey, Disposition] = {
     RedKey(slug, kind, key): Disposition(row, kinds, disposition, limit, flag)
@@ -1649,6 +1673,7 @@ DISPOSITIONS: Mapping[RedKey, Disposition] = {
         *_X238,
         *_X313,
         *_X337,
+        *_X343,
     )
 }
 
@@ -1718,6 +1743,12 @@ NO_SHORTFALL: Mapping[RedKey, str] = {
         "so it measures no shortfall of the row; the row's calibration cells carry its interval"
         for key in DISPOSITIONS
         if key.slug == "longitudinal-mtp" and key.key.startswith("crossfit_overfitting/")
+    },
+    **{
+        key: "the cell is a working model of a hazard LTMLE, outside the configuration of the row, which "
+        "is a point-treatment projection"
+        for key in DISPOSITIONS
+        if key.slug == "projection-thin-cells"
     },
     **{
         key: "the cell measures a hypothesis test, and the label has no test kind; the row's "

@@ -144,6 +144,7 @@ from ..inference._projection_leverage import (
     in_block,
     working_model_piece,
 )
+from ..inference._silent_outcomes import OutcomeRows, outcome_block
 from ..interventions.policy import declares_fitted
 from ..learners._keeping import kept_as
 from ..learners.crossfit import Folds
@@ -152,7 +153,7 @@ from ..utils.bounds import OutcomeFloor, combined_floor, resolve_hazard_floors
 from ._fit_cache import frozen
 from ._node_widths import width_log
 from .data import LongitudinalData, PlanRows
-from .msm import MSMRegimenFit, RegimenMSM, read_constant_cells
+from .msm import MSMRegimenFit, RegimenMSM, read_constant_cells, silent_cell_parts
 from .pooled_hazards import refuse_pooled_designs, stacked_design
 from .ratio_trim import TrimmedWeights, trimmed_level_weights
 from .regimen import Plan, RegimenSpec, declares_data_dependent
@@ -4605,7 +4606,12 @@ class MSMTargets:
         )
 
     def _walk_design(
-        self, state: HazardState, inputs: HazardInputs, horizons: Sequence[int]
+        self,
+        state: HazardState,
+        inputs: HazardInputs,
+        horizons: Sequence[int],
+        design: FloatArray | None = None,
+        shows: BoolArray | None = None,
     ) -> tuple[FloatArray, FloatArray]:
         r"""The two parts of the covariate that multiplies each residual in the solved scores.
 
@@ -4623,12 +4629,27 @@ class MSMTargets:
         and :math:`\omega` is the weight of :func:`_score_block` and :func:`_path_score_block`.
         A held design has one such slot, the observed level.
 
+        Parameters
+        ----------
+        state : HazardState
+            The hazards.
+        inputs : HazardInputs
+            The targeting inputs.
+        horizons : sequence of int
+            The walk's horizons, counted from one.
+        design : FloatArray or None, default None
+            ``(n, C, p)`` rows read in place of the working model's design.
+        shows : BoolArray or None, default None
+            ``(n, C, T)``: the nodes at which each cell is read.  ``None`` reads every node up to
+            its horizon.
+
         Returns
         -------
         tuple of FloatArray
             ``(n, T, p)`` and ``(n, T, J, p)``, zero off the risk set.
         """
         model = self.model
+        design = model.design if design is None else design
         same = np.zeros((inputs.n, inputs.n_times, model.n_terms))
         every = np.zeros((inputs.n, inputs.n_times, inputs.n_causes, model.n_terms))
         for start, stop in _row_blocks(inputs.n):
@@ -4652,8 +4673,10 @@ class MSMTargets:
                 for c in np.flatnonzero(self.regimen == r):
                     t = horizons[self.horizon[c]]
                     read = weight * (np.arange(inputs.n_times) < t)[None, :, None]
+                    if shows is not None:
+                        read = read * shows[start:stop, c, :, None]
                     left = _per_survivor(incidence[:, t - 1, None] - incidence, survival[..., None])
-                    cell = model.weights[start:stop, c, None] * model.design[start:stop, c]
+                    cell = model.weights[start:stop, c, None] * design[start:stop, c]
                     same[start:stop] += read.sum(axis=2)[:, :, None] * cell[:, None, :]
                     every[start:stop] += (
                         np.einsum("nku,nkuj->nkj", read, left)[..., None] * cell[:, None, None, :]
@@ -4771,6 +4794,90 @@ class MSMTargets:
             np.eye(causes * self.model.n_terms),
             rows=np.arange(n),
         )
+
+    def outcome_rows(
+        self,
+        state: HazardState,
+        inputs: HazardInputs,
+        horizons: Sequence[int],
+        piece: ScorePiece,
+        data: LongitudinalData,
+        fits: Sequence[Sequence[RegimenFit]],
+    ) -> tuple[OutcomeRows, ...]:
+        """The rows at risk at each node with the event of each cause, one block for each pair.
+
+        The walk solves every node and cause together, so a coefficient of one cause has a
+        loading on the residuals of the others too.  The loadings are those of the walk
+        (:meth:`_walk_design`) and not the clever weights of the cells, in which two cells can
+        cancel.
+
+        Parameters
+        ----------
+        state : HazardState
+            The targeted hazards.
+        inputs : HazardInputs
+            The targeting inputs.
+        horizons : sequence of int
+            The walk's horizons, counted from one.
+        piece : ScorePiece
+            :meth:`walk_piece` at the same hazards.
+        data : LongitudinalData
+            The fitted container.
+        fits : sequence of sequence of RegimenFit
+            The fit of each cell, cause by cause.
+
+        Returns
+        -------
+        tuple of OutcomeRows
+            Loadings in the ``J p`` scores of the walk, cause by cause.
+        """
+        n, times, causes = inputs.events.shape
+        weights = np.asarray(inputs.weights, dtype=float)
+        terms = self.model.n_terms
+        same, every = self._walk_design(state, inputs, horizons)
+        residual = np.asarray(piece.residual, dtype=float).reshape(n, times, causes)
+        clever = np.zeros((n, times))
+        # A cell of projection weight 0 has no loading, so it adds no row.
+        for cell, fit in enumerate(fits[0]):
+            read = np.asarray(self.model.weights[:, cell], dtype=float) > 0.0
+            for node in fit.scored_nodes:
+                at = node.time - 1
+                own = np.abs(node.clever) * (node.trained_on & read)
+                clever[:, at] = np.maximum(clever[:, at], own)
+        gone = np.column_stack(
+            [np.asarray(data.event_by(time), dtype=float) > 0.0 for time in range(1, times + 1)]
+        )
+        ends = np.array([fit.horizon for fit in fits[0]])[:, None] == np.arange(1, times + 1)
+        shows = gone[:, None, :] | ends[None]
+
+        def loading(own: FloatArray, others: FloatArray, time: int, cause: int) -> FloatArray:
+            out = -others[:, time].reshape(n, causes * terms)
+            out[:, cause * terms : (cause + 1) * terms] += own[:, time]
+            return np.asarray(weights[:, None] * out, dtype=float)
+
+        blocks = []
+        for cause in range(causes):
+            parts = silent_cell_parts(data, self.model, fits[cause])
+            silent = None
+            if parts is not None:
+                silent = self._walk_design(state, inputs, horizons, parts, shows)
+            for time in range(times):
+                rows = (clever[:, time] > 0.0) & (weights > 0.0)
+                if not rows.any():
+                    continue
+                blocks.append(
+                    outcome_block(
+                        loading(same, every, time, cause),
+                        weights * clever[:, time],
+                        np.asarray(data.event_by(time + 1, fits[cause][0].cause), dtype=float),
+                        residual[:, time, cause] ** 2,
+                        float(np.mean(residual[rows, time, cause] ** 2)),
+                        None if silent is None else loading(*silent, time, cause),
+                        rows,
+                        cause=cause,
+                    )
+                )
+        return tuple(blocks)
 
     def projection_piece(
         self, projected: Sequence[tuple[FloatArray, ProjectionFit]], weights: FloatArray
@@ -6098,9 +6205,10 @@ def target_hazard_msm(
     by_cause = [
         tuple(fits[(cell.label, cause, cell.horizon)] for cell in model.cells) for cause in causes
     ]
+    walked = combination.walk_piece(state, inputs, horizons)
     corrected = correct_working_model(
         [
-            combination.walk_piece(state, inputs, horizons),
+            walked,
             combination.projection_piece(projected, weights),
         ],
         block_diag(*(projection.jacobian for _, projection in projected)),
@@ -6110,6 +6218,7 @@ def target_hazard_msm(
             for j, cells in enumerate(by_cause)
             for entry in in_block(read_constant_cells(data, model, cells), j, len(causes))
         ),
+        outcomes=combination.outcome_rows(state, inputs, horizons, walked, data, by_cause),
         cross_fitted=cross_fitted,
     )
     for j, cause in enumerate(causes):

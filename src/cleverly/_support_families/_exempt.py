@@ -548,6 +548,11 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "cleverly.exposure_ranking.exposure_ranking_support, not a support row, records the "
         "configurations the study licenses."
     ),
+    "working-model-few-events": (
+        "It measures the rule that withholds the interval of a coefficient when the rows that "
+        "decide it show one outcome value (X343). The withheld status follows from the fit and "
+        "from no support row, so the study licenses none and moves no label."
+    ),
     "cumulative-bound-omission": (
         "It measures when the cumulative bound of LTMLE and SDR makes an interval too narrow, and "
         "whether the bound_ratio and the omission_reach of an estimate withhold it (X340). The "

@@ -305,6 +305,11 @@ class _Projection:
             blocks * (2 * n * p + p * p)
             + rows * min(2 * p, triangle)
             + units * triangle
+            # The rows that show the outcome: their loadings, the parts along silent directions,
+            # a weight, a code, a squared residual, at most one row number and one value a row, and
+            # the reported covariance.
+            + rows * (2 * p + 5)
+            + blocks * p * p
             + self.replicate_record(p)
         )
 
@@ -347,7 +352,10 @@ class _Projection:
                 # tile holds pull, spread and the selected rows in _totals
                 # beside the previous piece's pull. Roots use unit counts.
                 tile = b * (8 * p + 4 * p * p)
-            correction = n * p + totals + max(tile, roots, self.replicate_workspace(n, p))
+            # The loadings before the inverse Jacobian stay beside those of the record.
+            correction = (
+                n * p + n * (2 * p + 5) + totals + max(tile, roots, self.replicate_workspace(n, p))
+            )
         # Targeting precedes the current level's record. During the LU solve
         # only the first-order matrix of the pooled block has been allocated.
         level = self.retained(n, p, resampled=resampled)
@@ -608,7 +616,9 @@ def coefficient_vectors(counts: PointCounts) -> int:
     For a working model each coefficient keeps its design column and two curves. The
     record of the rows that decide the coefficients holds the triangle of a ``p x p`` matrix a
     row, and a second one a cluster on a clustered fit
-    (:class:`~cleverly.inference._projection_leverage.DecidingDesign`).
+    (:class:`~cleverly.inference._projection_leverage.DecidingDesign`).  It also holds the rows
+    that show the outcome, at most ``2 p + 5`` numbers a row for each model
+    (:class:`~cleverly.inference._silent_outcomes.OutcomeRows`).
 
     Parameters
     ----------
@@ -628,7 +638,9 @@ def coefficient_vectors(counts: PointCounts) -> int:
     if not counts.coefficients:
         return 0
     triangle = (counts.terms + 1) * (2 if counts.clustered else 1)
-    return counts.coefficients * 3 + math.ceil(counts.coefficients * triangle / 2)
+    models = math.ceil(counts.coefficients / counts.terms)
+    outcomes = 2 * counts.coefficients + 5 * models
+    return counts.coefficients * 3 + math.ceil(counts.coefficients * triangle / 2) + outcomes
 
 
 def fold_jobs(counts: PointCounts) -> int:

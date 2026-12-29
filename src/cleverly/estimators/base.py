@@ -2404,7 +2404,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             for name in names
             if self.estimates[name].supplies_inference
             and deciding_reference(self.estimates[name].deciding) == (None, None)
-            and not any(part.sparse for part in self.estimates[name].deciding)
+            and not any(part.sparse or part.silent_label for part in self.estimates[name].deciding)
         ] or list(names)
         supports = tuple(dict.fromkeys(self.estimates[name].support for name in dense))
         curve = ProjectionCurve(

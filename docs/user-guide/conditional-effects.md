@@ -139,6 +139,11 @@ Below about 24 such rows with cross-fitting, or 40 without it, the estimate is l
 `experimental`. Below 3 it has no interval, and the other groups keep theirs. The band over a grid is
 left out when a grid point rests on few rows.
 
+The rows also have to show some variation in the outcome. If a small group has no event at all, or
+none among its treated patients, the data cannot show how uncertain its estimate is. The estimate is
+then reported without an interval ([rows of one outcome
+value](../technical-reference/inference.md#rows-of-one-outcome-value)).
+
 If everyone in a group got the same treatment, no data show the effect there. The coefficients and
 points that read that group then have no interval, however large the group is. The check needs a
 model with one term for each group, such as `Indicators`. A line through three or more groups is not
