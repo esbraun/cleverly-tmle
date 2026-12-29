@@ -19,8 +19,9 @@ from sklearn.linear_model import LogisticRegression
 
 from cleverly.datasets import make_point_survival
 from cleverly.longitudinal import LTMLE
-from cleverly.longitudinal.hazard import HazardState, hazard_inputs, walk_curve, walk_loss
+from cleverly.longitudinal.hazard import HazardState, walk_curve, walk_loss
 from cleverly.longitudinal.sequential import constant_nodes
+from tests.unit._hazard_walk_support import fitted_walk_inputs
 
 COLUMNS = {
     "outcome": [f"Y{k}" for k in range(1, 6)],
@@ -53,17 +54,8 @@ def one_step() -> Any:
     return _fit("one_step")
 
 
-def _inputs(result: Any) -> Any:
-    recipe = result.replay_recipe
-    cumulative = [
-        result.mechanism.cumulative(result.data, level, result.config.g_bounds)
-        for level in recipe.hazard.levels
-    ]
-    return hazard_inputs(result.data, recipe.plans, cumulative, alpha=recipe.alpha)
-
-
 def test_the_witness_cell_is_the_one_empty_cell(one_step: Any) -> None:
-    inputs = _inputs(one_step)
+    inputs = fitted_walk_inputs(one_step)
     arm = int(np.flatnonzero(np.asarray(one_step.data.treatment_levels[0]) == 1)[0])
     expected = np.zeros_like(inputs.empty)
     expected[2, arm, 0] = True
@@ -74,7 +66,7 @@ def test_the_witness_cell_is_the_one_empty_cell(one_step: Any) -> None:
 def test_the_walk_converges_with_the_cell_held_at_zero(one_step: Any) -> None:
     record = next(iter(one_step.fits.values())).hazard
     assert record.converged
-    inputs = _inputs(one_step)
+    inputs = fitted_walk_inputs(one_step)
     start = HazardState.from_hazards(one_step.initial_hazards.hazards, inputs.bounds, inputs.empty)
     assert np.all(start.hazards[:, inputs.empty] == 0.0)
     assert np.isfinite(walk_loss(start, inputs))
@@ -84,7 +76,7 @@ def test_the_walk_converges_with_the_cell_held_at_zero(one_step: Any) -> None:
 
 def test_m_a_clipped_cell_stalls_the_walk(one_step: Any) -> None:
     """Deliberate mutation: clip the empty cell at the floor instead of holding it."""
-    inputs = _inputs(one_step)
+    inputs = fitted_walk_inputs(one_step)
     record = next(iter(one_step.fits.values())).hazard
     clipped = HazardState.from_hazards(one_step.initial_hazards.hazards, inputs.bounds)
     budget = 4 * record.n_iter

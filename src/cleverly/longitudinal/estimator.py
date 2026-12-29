@@ -97,6 +97,7 @@ from .._inference_status import (
     DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
     KIND_RANGES,
     PARAMETER_STATUSES,
+    SEPARATED_SCORE_STATUS,
     SPARSE_ARM_STATUS,
     TRIMMED_RATIO_STATUS,
     TRUNCATED_CUMULATIVE_STATUS,
@@ -140,6 +141,9 @@ from .._support import (
     band_support,
     classify_longitudinal_fit,
     declares_targets,
+    few_event_reason,
+    floor_reason,
+    for_estimate,
     kept_conditions,
     longitudinal_bound_reason,
     longitudinal_score_reason,
@@ -151,7 +155,9 @@ from .._support import (
     resolved_fold_covariance,
     support_for,
     under_width,
+    with_floor_condition,
     with_score_condition,
+    with_separation_condition,
     with_width,
     without_width,
 )
@@ -392,6 +398,7 @@ from ..provenance import build as provenance_build
 from ..targets.base import parameter_name
 from ..utils.bounds import (
     CUMULATIVE_BOUND_CAP,
+    OutcomeFloor,
     OutcomeScaler,
     policy_scale_refusal,
     resolve_cumulative_g_bounds,
@@ -1862,7 +1869,8 @@ class _HazardReplay:
     levels: tuple[Plan, ...]
     algorithm: HazardAlgorithm
     step_size: float
-    alpha: float
+    #: The ``alpha`` of the fit, a number or ``"auto"``, resolved again at each replay.
+    alpha: float | str
     max_iter: int
     tol: float
     #: The separable interventions of the fit, empty on a fit without one.
@@ -1877,8 +1885,8 @@ class _LongitudinalReplayRecipe:
     outcome_learner: Learner | None
     pseudo_learner: Learner | None
     #: The targeting settings of a TMLE fit.  ``None`` on an SDR fit, which fits no
-    #: fluctuation.
-    alpha: float | None
+    #: fluctuation.  ``alpha`` is a number or ``"auto"``, which a replay resolves again.
+    alpha: float | str | None
     max_iter: int | None
     tol: float | None
     n_jobs: int
@@ -1994,7 +2002,7 @@ def _replay_recipe(
     outcome_learner: Learner,
     pseudo_learner: Learner,
     *,
-    alpha: float | None,
+    alpha: float | str | None,
     max_iter: int | None,
     tol: float | None,
     n_jobs: int,
@@ -4418,7 +4426,7 @@ def _run_recursion(
     folds: Folds,
     scaler: OutcomeScaler,
     g_bounds: tuple[float, float],
-    alpha: float | None,
+    alpha: float | str | None,
     max_iter: int | None,
     tol: float | None,
     n_jobs: int,
@@ -4669,7 +4677,7 @@ def _run_hazard(
     *,
     horizons: Sequence[int],
     g_bounds: tuple[float, float],
-    alpha: float,
+    alpha: float | str,
     algorithm: HazardAlgorithm,
     max_iter: int,
     tol: float,
@@ -4704,7 +4712,7 @@ def _run_hazard(
         The reported horizons.
     g_bounds : tuple of float
         Truncation applied to each cumulative mechanism probability.
-    alpha : float
+    alpha : float or "auto"
         The probability bound of every hazard.
     algorithm : {"per_horizon", "one_step"}
         The targeting algorithm.
@@ -4839,6 +4847,7 @@ def _run_hazard(
                 cumulative,
                 node_ratio=node_ratios(data, plan, mechanism),
                 horizons=horizons,
+                alpha=alpha,
                 algorithm=algorithm,
                 max_iter=max_iter,
                 tol=tol,
@@ -6798,15 +6807,84 @@ def _support_of(
     reference_df: float | None,
     *,
     policy: bool = False,
+    name: str | None = None,
 ) -> Support:
     """The support of one estimate: the default without a classification, else the computed one.
+
+    ``name`` is the estimate's reported name. Without it the estimate takes a few-events
+    condition that any solve of the fit raised (:func:`~cleverly._support.for_estimate`).
 
     ``policy`` says the estimate reads ``variance="policy_weighted"``, so a row must license
     the ``wald_policy`` kind for its interval.
     """
     if classification is None:
         return UNCLASSIFIED
-    return support_for(classification, status, reference_df, policy=policy)
+    return support_for(for_estimate(classification, name), status, reference_df, policy=policy)
+
+
+def _solve_floors(fits: Iterable[RegimenFit]) -> list[OutcomeFloor]:
+    """The outcome floor of every solve of ``fits`` that has one."""
+    return [
+        record.outcome_floor
+        for fit in fits
+        for record in (fit.hazard, *(step.fluctuation for step in fit.steps))
+        if record is not None and record.outcome_floor is not None
+    ]
+
+
+def _with_enough_events(
+    rows: Iterable[Any], contributors: Sequence[Mapping[str, tuple[RegimenFit, ...]]]
+) -> frozenset[str]:
+    """The estimates that read no solve with few events in any draw.
+
+    None is named when a score row has few events and belongs to no fit in ``contributors``,
+    because the estimates that read that solve are then unknown.
+    """
+    if not contributors:
+        return frozenset()
+    known = {
+        id(floor)
+        for draw in contributors
+        for fits in draw.values()
+        for floor in _solve_floors(fits)
+    }
+    floors = (getattr(row, "outcome_floor", None) for row in rows)
+    if any(floor is not None and floor.few_events and id(floor) not in known for floor in floors):
+        return frozenset()
+    return frozenset(
+        name
+        for name in set.intersection(*map(set, contributors))
+        if not any(floor.few_events for draw in contributors for floor in _solve_floors(draw[name]))
+    )
+
+
+def _label_reads(
+    contributors: Mapping[str, tuple[RegimenFit, ...]],
+    fits: Iterable[RegimenFit],
+    *,
+    model: bool,
+    isotonic: bool,
+) -> dict[str, tuple[RegimenFit, ...]]:
+    """The fits whose few events label each estimate, from the fits that build it.
+
+    A working model takes one label over all its causes. The hazard walk solves the causes
+    together. The backward recursion projects each cause by itself, so one label can hold back
+    a coefficient there that reads no solve with few events. An isotonic projection averages the
+    horizons of one regimen and cause, so a projected level reads all of them. Any other estimate
+    reads the fits that build it.
+    """
+    fits = tuple(fits)
+    if model:
+        return dict.fromkeys(contributors, fits)
+    if not isotonic:
+        return dict(contributors)
+    curves: dict[tuple[str, str | None], list[RegimenFit]] = {}
+    for fit in fits:
+        curves.setdefault((fit.regimen.label, fit.cause), []).append(fit)
+    return {
+        name: tuple(other for fit in read for other in curves[fit.regimen.label, fit.cause])
+        for name, read in contributors.items()
+    }
 
 
 def _with_score_verdict(
@@ -6819,6 +6897,7 @@ def _with_score_verdict(
     unprojected: dict[str, ParameterEstimate] | None,
     *,
     policy: bool,
+    contributors: Sequence[Mapping[str, tuple[RegimenFit, ...]]] = (),
 ) -> tuple[
     Classification | None,
     tuple[LongitudinalRepeat, ...],
@@ -6826,17 +6905,19 @@ def _with_score_verdict(
 ]:
     """The classification and the draws' estimates with the score condition of the fit.
 
-    A fit with an unsolved score row in any draw (:func:`~cleverly._support._unsolved_row`:
-    a relative score above the report's tolerance, or under a declared rule a rule ratio
-    above one) reads experimental and names the unsolved nodes (X182-F10, the longitudinal
-    analogue of X150-F6). The label reads the score alone, not the row's ``passed``, which
-    also asks the node to have converged. One verdict over every draw labels the fit, as the
-    report reads every draw, so the median over draws carries it. Each draw's estimates and the
-    unprojected levels are stamped again from the new classification, so every record equals
-    what a later :func:`~cleverly._support.support_for` call builds, and the band, the
-    bootstrap, the replicate variance and :func:`~cleverly._support.record_fit` read it. The
-    report is the one ``diagnostics.score_equations()`` builds, so a fit whose report cannot
-    be built raises here rather than keeping a label nothing checked.
+    A fit with an unsolved score row in any draw (:func:`~cleverly._support._unsolved_row`: a
+    relative score above the report's tolerance, or under a declared rule a rule ratio above one)
+    reads experimental and names the unsolved nodes (X182-F10, the longitudinal analogue of
+    X150-F6). So does an estimate with few events behind the predictions near an end of the outcome
+    range (:func:`~cleverly._support.floor_reason`), read from the solves of its own regimens,
+    cause and horizon in every draw. The score label reads the score alone, not the row's
+    ``passed``, which also asks the node to have converged. One verdict over every draw labels the
+    fit, as the report reads every draw, so the median over draws carries it. Each draw's estimates
+    and the unprojected levels are stamped again from the new classification, so every record equals
+    what a later :func:`~cleverly._support.support_for` call builds, and the band, the bootstrap,
+    the replicate variance and :func:`~cleverly._support.record_fit` read it. The report is the one
+    ``diagnostics.score_equations()`` builds, so a fit whose report cannot be built raises here
+    rather than keeping a label nothing checked.
 
     Parameters
     ----------
@@ -6857,6 +6938,9 @@ def _with_score_verdict(
         The first draw's levels before the isotonic projection.
     policy : bool
         Whether the draws' estimates read ``variance="policy_weighted"``.
+    contributors : sequence of mapping, default ()
+        Each draw's fits behind each reported name. An estimate that is not named takes the
+        few-events label of any solve of the fit.
 
     Returns
     -------
@@ -6869,10 +6953,22 @@ def _with_score_verdict(
     from ..validation.longitudinal import _fitted_scores
     from ..validation.score import DEFAULT_TOLERANCE
 
-    reason = longitudinal_score_reason(
-        _fitted_scores(data, scaler, model, repeats, tolerance=DEFAULT_TOLERANCE)
+    check = _fitted_scores(data, scaler, model, repeats, tolerance=DEFAULT_TOLERANCE)
+    few = floor_reason(check)
+    enough = frozenset() if few is None else _with_enough_events(check.rows, contributors)
+    updated = with_floor_condition(classification, few, enough)
+    # A regimen's node has one coefficient, so its status covers it.  A working model can keep
+    # a coefficient beside one that has no solution.
+    updated = with_separation_condition(
+        updated,
+        any(
+            node.separation is not None and not np.all(node.separation.columns)
+            for repeat in repeats
+            for fit in repeat.msm_fits
+            for node in fit.nodes
+        ),
     )
-    updated = with_score_condition(classification, reason)
+    updated = with_score_condition(updated, longitudinal_score_reason(check))
     if repeats and repeats[0].learned_regimen is not None:
         resolved = resolved_fold_covariance(updated, repeats[0].fits.values())
         assert resolved is not None
@@ -6890,7 +6986,13 @@ def _with_score_verdict(
             )
         return replace(
             estimate,
-            support=_support_of(updated, estimate.inference, estimate.stamped_df, policy=policy),
+            support=_support_of(
+                updated,
+                estimate.inference,
+                estimate.stamped_df,
+                policy=policy,
+                name=estimate.name,
+            ),
             components=components,
         )
 
@@ -6960,11 +7062,40 @@ def _parameter_status(
     Outside it, the parameter, and a contrast that reads it, take
     :data:`~cleverly._inference_status.CONSTANT_NODE_STATUS`.  A fit status that withholds
     inference already, such as ``"few_cluster_plugin"``, comes first in the table and so
-    stays.  This is the one fitted quantity a status reads.
+    stays.  A node whose targeting has no finite solution gives
+    :data:`~cleverly._inference_status.SEPARATED_SCORE_STATUS`.
     """
     if any(constant_nodes(fit) for fit in read) and not supplemented:
         return precedent_status((inference, CONSTANT_NODE_STATUS))
+    if any(_separated(fit) for fit in read):
+        return precedent_status((inference, SEPARATED_SCORE_STATUS))
     return inference
+
+
+def _separated(fit: RegimenFit) -> bool:
+    """Whether a node of ``fit`` was targeted by a score equation without a finite solution.
+
+    A constant node is excluded: its status and its supplement already describe it.
+    """
+    constant = set(constant_nodes(fit))
+    return any(
+        step.fluctuation is not None and not step.fluctuation.rooted and step.time not in constant
+        for step in fit.steps
+    )
+
+
+def _unsolved_terms(fit: MSMRegimenFit) -> BoolArray:
+    """The coefficients of a working model that some node leaves without a finite solution.
+
+    The pooled fluctuation of a node has one column per term, so a coefficient whose column
+    the separated rows leave open takes the status
+    (:func:`~cleverly.fluctuation._score.separated_columns`).
+    """
+    unsolved = np.zeros(len(fit.model.terms), dtype=bool)
+    for node in fit.nodes:
+        if node.separation is not None:
+            unsolved |= node.separation.columns
+    return unsolved
 
 
 #: The most parameter names a constant-node warning lists.  A default day-level grid can flag
@@ -7338,6 +7469,7 @@ def _msm_estimates(
             else _Omission(None, 1.0, 0.0, 0.0)
         )
         admits = [_admits_small(fit) for fit in msm_fit.fits]
+        unsolved = _unsolved_terms(msm_fit)
         for column, term in enumerate(msm_fit.model.terms):
             first_order = msm_fit.influence_curves[:, column]
             # A coefficient carries no truncation status, so a truncation that would withhold a
@@ -7398,7 +7530,11 @@ def _msm_estimates(
                 cluster=data.cluster,
                 scale="level",
                 alpha=alpha_sig,
-                inference=inference,
+                inference=(
+                    precedent_status((inference, SEPARATED_SCORE_STATUS))
+                    if unsolved[column]
+                    else inference
+                ),
                 reference_df=reference_df,
                 support=_support_of(classification, inference, reference_df),
                 outcome_family=family_of(data),
@@ -7638,7 +7774,7 @@ class _SequentialEstimator:
             raise ValueError(
                 f"alpha_sig must lie in (0, 0.5); got {self.alpha_sig}. It is the "
                 "significance level of the reported intervals; alpha= is the "
-                "probability shrink applied before the logit, and defaults to 0.9995"
+                "probability bound of the targeting, and defaults to 'auto'"
             )
         check_band_draws(self.n_multiplier, self.alpha_sig, draws="n_multiplier", level="alpha_sig")
         self._validate_targeting()
@@ -7979,8 +8115,8 @@ class _SequentialEstimator:
             estimates,
             refits,
             rw,
-            support_of=lambda _, status, df: _support_of(
-                classification, cast(InferenceStatus, status), df
+            support_of=lambda name, status, df: _support_of(
+                classification, cast(InferenceStatus, status), df, name=name
             ),
             floor=None,
             weights=np.asarray(data.weights, dtype=float),
@@ -8088,7 +8224,9 @@ class _SequentialEstimator:
         out = jackknife_estimates(
             estimates,
             refits,
-            support_of=lambda _, status: support_for(classification, status, kind=None),
+            support_of=lambda name, status: _support_of(
+                classification, cast(InferenceStatus, status), None, name=name
+            ),
         )
         failed = sorted(
             {
@@ -9016,6 +9154,15 @@ class _SequentialEstimator:
             repeats,
             unprojected,
             policy=self.variance == "policy_weighted" and model is None,
+            contributors=[
+                _label_reads(
+                    outcome.reported.contributors,
+                    outcome.draw.fits.values(),
+                    model=model is not None,
+                    isotonic=self.isotonic,
+                )
+                for outcome in outcomes
+            ],
         )
 
         if self._estimator not in ("gcomp", "parametric_gformula"):
@@ -9111,8 +9258,8 @@ class _SequentialEstimator:
                 return replicate_estimates(
                     items,
                     rw,
-                    support_of=lambda _, status, df: _support_of(
-                        classification, cast(InferenceStatus, status), df
+                    support_of=lambda name, status, df: _support_of(
+                        classification, cast(InferenceStatus, status), df, name=name
                     ),
                     weights=np.asarray(prepared.weights, dtype=float),
                     psu_floor=DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
@@ -10940,7 +11087,7 @@ class _SequentialEstimator:
                             outcome_learner,
                             pseudo_learner,
                             # Only LTMLE reaches the stack, and it carries ``alpha``.
-                            float(cast(Any, self).alpha),
+                            cast(Any, self).alpha,
                         )
                         if self.joint_initial == "stack"
                         else None
@@ -12779,9 +12926,11 @@ class LTMLE(_SequentialEstimator):
         The bounds that map a continuous outcome onto the ``[0, 1]`` scale of the
         recursion.  ``None`` widens the observed range by 10 % on each side.  Above one fold, a
         continuous outcome must declare them, and a binary outcome refuses them.
-    alpha : float
-        Predicted probabilities are bounded into ``[1 - alpha, alpha]`` before the logit
-        is taken, as for :class:`~cleverly.TMLE`.
+    alpha : float or "auto"
+        The bound on the predictions the targeting starts from, as for
+        :class:`~cleverly.TMLE`.  ``"auto"`` resolves one interval per node from the node's
+        outcome, or one per horizon on a hazard fit.  A number gives the fixed interval
+        ``[1 - alpha, alpha]``.
     alpha_sig : float
         Significance level for confidence intervals, as for :class:`~cleverly.TMLE`.
         The two ``alpha``\\ s mean what they mean there and not the other way round: this
@@ -13086,7 +13235,7 @@ class LTMLE(_SequentialEstimator):
         learner_folds: int = 5,
         g_bounds: CumulativeGBounds = "auto",
         q_bounds: tuple[float, float] | None = None,
-        alpha: float = 0.9995,
+        alpha: float | str = "auto",
         alpha_sig: float = 0.05,
         simultaneous: bool = True,
         n_multiplier: int = DEFAULT_N_REPLICATES,
@@ -13186,10 +13335,12 @@ class LTMLE(_SequentialEstimator):
 
     def _validate_targeting(self) -> None:
         """Refuse a shrink outside ``(0.5, 1)`` and an iteration limit below one."""
-        if not 0.5 < self.alpha < 1.0:
+        if self.alpha != "auto" and not (
+            isinstance(self.alpha, numbers.Real) and 0.5 < float(self.alpha) < 1.0
+        ):
             raise ValueError(
-                f"alpha must lie in (0.5, 1); got {self.alpha}. Predicted probabilities "
-                "are bounded into [1 - alpha, alpha]; alpha_sig= is the significance "
+                f"alpha must be 'auto' or lie in (0.5, 1); got {self.alpha!r}. A number bounds "
+                "predicted probabilities into [1 - alpha, alpha]; alpha_sig= is the significance "
                 "level, and defaults to 0.05"
             )
         if self.max_iter < 1:
@@ -15570,9 +15721,21 @@ def _refit_bound(
         row: _replay_truncation(result, recipe.estimator, bounds, row)
         for row in {estimate.support.row for estimate in fitted.values()}
     }
+    # Each estimate reads the floors of its own solves, as the fit's label does.
+    read = _label_reads(
+        contributors,
+        fits.values(),
+        model=result.msm is not None,
+        isotonic=result.config.isotonic,
+    )
+    few = {name: few_event_reason(_solve_floors(own)) for name, own in read.items()}
     estimates = {
         name: _with_support_of(
-            replayed[name], source, reasons[source.support.row], result.restricted_weights
+            replayed[name],
+            source,
+            reasons[source.support.row],
+            result.restricted_weights,
+            few=few,
         )
         for name, source in fitted.items()
     }
@@ -15666,17 +15829,21 @@ def _with_support_of(
     fitted: ParameterEstimate,
     truncation: str | None = None,
     restricted: Container[str] = (),
+    *,
+    few: Mapping[str, str | None],
 ) -> ParameterEstimate:
     """``replayed`` under ``fitted``'s support record, and its components under theirs.
 
     A replay is built outside the classified fit, so its estimates and the levels a contrast
     records as :attr:`~ParameterEstimate.components` carry no classification until they take
     the fitted estimate's, with the truncation sentence of the replayed bound
-    (:func:`~cleverly._support.replay_support`). ``restricted`` names the restricted means.
+    (:func:`~cleverly._support.replay_support`) and the few-events sentence of its own solves,
+    which ``few`` holds by name. ``restricted`` names the restricted means.
     """
 
     def taken(own: ParameterEstimate, source: ParameterEstimate) -> ParameterEstimate:
-        support = replay_support(source.support, truncation)
+        # A component without an entry takes the sentence of the contrast that reads it.
+        support = replay_support(source.support, truncation, few.get(own.name, few[replayed.name]))
         if support.width is not None:
             # A replay can show an interval that the fit withheld, so the width is read for the
             # interval of the replay. A restricted mean keeps its kind, which the interval does

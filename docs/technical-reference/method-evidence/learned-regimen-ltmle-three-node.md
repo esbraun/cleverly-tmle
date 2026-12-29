@@ -1,12 +1,19 @@
 # Learned three-node regimens
 
-**Recorded before** X335. The [ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md) identifies the run.
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). A paired probe of 234 committed draws of each cell that the screen
+marked, at both versions, moves a cell's mean estimate by at most 0.001 standard errors, one
+estimate by 0.01, and a cell's average standard error by less than 0.01 percent, and changes the
+coverage of no interval; the committed rows, shifted by the probe's changes, keep every verdict, so
+the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
 
-X335 adds the estimated covariance between folds. This study measured the curve interval
-on a law where the rules settle. The estimate and curve are unchanged. The design calculations
-project a 4% to 6% increase in standard error that leaves the calibration and shrunken-error
-controls on their respective sides of the band. The [new study](../learned-regimen-fold-covariance.md)
-addresses small effects separately.
+The run also predates X335, which adds the estimated covariance between folds. This study
+measured the curve interval on a law where the rules settle. The estimate and curve are unchanged.
+The design calculations project a 4% to 6% increase in standard error, which leaves the calibration
+and shrunken-error controls on their respective sides of the band. The
+[new study](../learned-regimen-fold-covariance.md) addresses small effects separately.
 
 This study validates the interval of the cross-validated longitudinal TMLE of a learned regimen
 at three decision nodes, `LTMLE(LearnedRegimen(), n_folds=10)`, on a censored panel with a binary

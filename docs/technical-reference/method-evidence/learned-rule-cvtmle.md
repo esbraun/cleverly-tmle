@@ -9,6 +9,12 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired screen of the first ten draws of each cell
+at both versions moves each estimate by less than 0.0001 standard errors and a cell's average
+standard error by less than 0.01 percent, and changes the coverage of no interval, so the result
+stands.
+
 The study licensed support rows when it ran. They were withdrawn, and every fit of the learned rule's
 own value now reads `experimental`, whatever this page measured ([the
 label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)).

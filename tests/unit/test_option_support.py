@@ -233,6 +233,12 @@ def test_a_longitudinal_stopping_rule_sets_the_label(rule: str, label: str) -> N
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         result = longitudinal.competing(rule)
-    assert {e.support.label for e in result.estimates.values()} == {label}
+    # The death risk at time 2 rests on three events or fewer, which labels it at any rule.
+    held = [
+        e.support
+        for e in result.estimates.values()
+        if not (e.support.reason or "").startswith("Few events")
+    ]
+    assert len(held) >= 9 and {support.label for support in held} == {label}
     if label == "experimental":
         assert {e.support.row for e in result.estimates.values()} == {None}

@@ -463,6 +463,7 @@ def test_an_unsolved_node_score_keeps_the_t_reference_of_each_estimate(
     module = importlib.import_module("cleverly.longitudinal.estimator")
     scores = importlib.import_module("cleverly.validation.longitudinal")
     monkeypatch.setattr(scores, "_fitted_scores", lambda *args, **settings: None)
+    monkeypatch.setattr(module, "floor_reason", lambda check: None)
     monkeypatch.setattr(module, "longitudinal_score_reason", lambda check: "A score is unsolved.")
     row = next(row for row in registered_rows() if row.id == "G01")
     # About 31 rows decide this one: enough for no label, and it still reads a t reference.

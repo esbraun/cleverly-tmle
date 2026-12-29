@@ -329,7 +329,6 @@ class _Witness:
             None,
             trials.whole_start,
             trials.horizon,
-            trials.weights,
             0,
         )
 
@@ -576,7 +575,7 @@ def test_a_pass_whose_winner_scores_another_risk_is_scored_by_its_positions(
         begin(self, *args)
 
     def spy(self: Any, plan: Any, branch: str, train: Any, terms: Any, *rest: Any) -> Any:
-        move, _, horizon, _, n_steps = rest
+        move, _, horizon, n_steps = rest
         built.append((plan.label, horizon, branch, terms, move, n_steps))
         return position(self, plan, branch, train, terms, *rest)
 
@@ -599,18 +598,17 @@ def test_a_trial_holds_no_array_of_every_level_and_node() -> None:
     data = _panel(4000, 40, 3, w=3, censoring=-4.0)
     selector = _selector(data, Pick((0, 1), 4))
     plan = _plan(selector, "a1")
-    trials = module._Trials(selector, plan, 5, "full", None, data.weights)
+    begun, start = selector.begin(plan, 5, "full", None)
+    trials = module._Trials(selector, plan, 5, "full", None, begun, start)
     none: tuple[str, ...] = ()
     terms = [(none, ("W0",)), (none, ("W1",)), (none, ("W2",))]
     # Every mechanism fit is made and cached first, and numpy's one-time allocations with it.
-    trials.begin(selector.start, (none, none))
+    trials.begin(start, (none, none))
     for pair in terms:
         trials.score(pair)
-        position = selector.position(
-            plan, "full", None, pair, None, selector.start, 5, data.weights, 0
-        )
+        position = selector.position(plan, "full", None, pair, None, start, 5, 0)
     del position
-    trials = module._Trials(selector, plan, 5, "full", None, data.weights)
+    trials = module._Trials(selector, plan, 5, "full", None, begun, start)
 
     def peak(run: Callable[[], Any]) -> int:
         tracemalloc.start()
@@ -623,14 +621,10 @@ def test_a_trial_holds_no_array_of_every_level_and_node() -> None:
             tracemalloc.stop()
         return found
 
-    whole = peak(
-        lambda: selector.position(
-            plan, "full", None, terms[1], None, selector.start, 5, data.weights, 0
-        )
-    )
+    whole = peak(lambda: selector.position(plan, "full", None, terms[1], None, start, 5, 0))
 
     def first() -> Any:
-        trials.begin(selector.start, (none, none))
+        trials.begin(start, (none, none))
         return trials.score(terms[0])
 
     assert peak(first) < whole / 2

@@ -382,21 +382,21 @@ now counts such a skipped band as not covered, with the refused-band sentinel, a
 The edit is result-neutral for every committed record: the new branch runs only
 where the old code raised, and a run that raised wrote no record.
 
-## The plain-form `longitudinal-mtp` regeneration (Fix-9)
+## The plain-form `longitudinal-mtp` regeneration (X337)
 
 `longitudinal-mtp` is a planned study of the band wave, so `band_rerun.REGENERATED` holds its
-Fix-9 regeneration to a full run at the listed commit `58538bfa`. Its driver has only the plain
-form, which writes the artifacts into the study directory before `write_manifest` reads
-`git status`. Its manifest therefore records `cleverly_worktree_clean: false`, as every plain-form
-manifest does. `band_rerun.PLAIN_FORM` accepts that flag for this study alone, and only while every
-hash in its `study_module_sha256` and `reference_sha256` equals the file at `58538bfa`. All 27 do.
-Witness: on Linux, replicates 0 and 1 of each of the 20 fit sets and the band (48 rows) were
-refit at `58538bfa` and compared with the committed `property-replicates.parquet`, which Windows
-wrote. 46 rows agree within 1e-12 standard errors in estimate and standard error. The two
-`crossfit_overfitting/in_sample_control` rows, which interpolate with in-sample extra-trees, differ
-by 0.067 and 0.007 standard errors. Every `covered` is equal. A code change on a path these 48 fits run would have moved those
-rows; a change on a path they do not reach would not show here. The hash check reads git history,
-so it runs locally; CI's shallow checkout skips it, as it skips the ancestry check.
+regeneration to a full run at the listed commit `e699880e`. Its driver has only the plain form,
+which writes the artifacts into the study directory before `write_manifest` reads `git status`. Its
+manifest therefore records `cleverly_worktree_clean: false`, as every plain-form manifest does.
+`band_rerun.PLAIN_FORM` accepts that flag for this study alone, and only while every hash in its
+`study_module_sha256` and `reference_sha256` equals the file at `e699880e`. All 28 do.
+Witness: replicates 0 and 1 of each fit set and of the band (76 rows, the calibration controls
+included) were refit at `e699880e` and compared with the committed `property-replicates.parquet`.
+All agree within 1e-12 standard errors in estimate and standard error, and every `covered` is
+equal. A code change on a path these fits run would have moved those rows; a change on a path they
+do not reach would not show here. The hash check reads git history, so it runs locally; CI's
+shallow checkout skips it, as it skips the ancestry check. This run replaces the Fix-9 run at
+`58538bfa`.
 
 ## Completed manifest provenance
 

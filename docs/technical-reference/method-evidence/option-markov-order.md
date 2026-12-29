@@ -9,6 +9,12 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired screen of the first nine draws of each
+cell at both versions moves an estimate by at most 0.0002 standard errors and a cell's average
+standard error by less than 0.01 percent, and changes the coverage of no interval, so the result
+stands.
+
 This study validates `LTMLE` fitted on `LongitudinalData.with_markov_order(k)`, where every
 outcome regression and every treatment and censoring mechanism at node $t$ reads the baseline
 covariates $W$ and only the last $k + 1$ nodes of the history. The

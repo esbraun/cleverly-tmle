@@ -516,7 +516,11 @@ def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
             row = replace(
                 row,
                 kinds=row.kinds | {"wald_policy"},
-                evidence=tuple(dict.fromkeys((*row.evidence, POLICY_STUDY))),
+                evidence=tuple(
+                    dict.fromkeys(
+                        (*row.evidence, *(c.partition(":")[0] for c in POLICY_CELLS[row.id]))
+                    )
+                ),
                 cells=tuple(dict.fromkeys((*row.cells, *POLICY_CELLS[row.id]))),
             )
         if T_BAND_CELLS.get(row.id):

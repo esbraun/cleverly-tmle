@@ -296,11 +296,15 @@ def test_the_learned_rule_design_is_its_studies() -> None:
 #: Longitudinal studies whose primary takes a minute here. No counted draw of them passes a limit.
 SLOW_LONGITUDINAL = frozenset({"mtp-boundaries", "survival-ctmle"})
 
+#: The study whose primary fits pass the bound of its R comparator. No row covers a number, so the
+#: count gives those fits no row. Its property fits are at the default.
+NUMBERED_LONGITUDINAL = frozenset({"longitudinal-repeated-outcome"})
+
 
 def longitudinal_studies() -> list[str]:
     """The registered studies whose primary scores an in-sample longitudinal row."""
     named = {slug for slug, cell in counts.scored() if cell.startswith("primary/")}
-    return sorted(named - SLOW_LONGITUDINAL)
+    return sorted(named - SLOW_LONGITUDINAL - NUMBERED_LONGITUDINAL)
 
 
 def designs_of(row: str, kind: str, interval: str) -> list[counts.Design]:

@@ -46,7 +46,7 @@ import numpy as np
 from .._typing import BoolArray, FloatArray
 from .._warnings import warn as _warn
 from ..exceptions import ConvergenceWarning
-from ..utils.bounds import expit, logit, shrink_probabilities
+from ..utils.bounds import OutcomeFloor, expit, logit
 from . import iterative as _iterative
 from ._score import quasi_loglik
 from .iterative import (
@@ -158,7 +158,7 @@ def solve_stacked(
     observed: BoolArray,
     names: Sequence[str],
     *,
-    alpha: float = 0.9995,
+    floor: OutcomeFloor,
     max_iter: int = 20,
     tol: float = 1e-10,
     warn: bool = True,
@@ -184,8 +184,9 @@ def solve_stacked(
         The units whose outcome is observed, shared by the components.
     names : sequence of str
         The name of each component's ``epsilon``.
-    alpha : float
-        The probability shrink before each logit.
+    floor : OutcomeFloor
+        The interval the predictions are clipped into at the start and after each step.  Its
+        ``every_step`` must be true: the blip prefix keeps its own fixed margin.
     max_iter : int
         The outer iterations.
     tol : float
@@ -225,10 +226,12 @@ def solve_stacked(
         raise ValueError(f"one name per component: {r} components, {len(names)} names")
     if not mask.any():
         raise ValueError("no observed outcomes: the fluctuation has nothing to fit")
+    if not floor.every_step:
+        raise ValueError("a stacked fluctuation takes a fixed floor, applied at every step")
     weights = np.broadcast_to(w, (r, n))
     flat_weights = np.tile(w[mask], r)
 
-    current = shrink_probabilities(start, alpha)
+    current = floor.start(start)
     epsilon = np.zeros(r)
     scale = _sequential_sums(np.broadcast_to(np.where(mask, np.abs(w), 0.0), (r, n))) / (r * n)
     score_before = _score(y, current, weights, mask)
@@ -241,7 +244,7 @@ def solve_stacked(
             y[:, mask], logit(current[:, mask]), flat_weights, tol=min(tol, 1e-12)
         )
         epsilon = epsilon + step
-        current = shrink_probabilities(expit(logit(current) + step[:, None]), alpha)
+        current = floor.step(expit(logit(current) + step[:, None]))
         score = _score(y, current, weights, mask)
         trace.append(_relative(score, scale))
         if trace[-1] <= tol or (step_converged and np.max(np.abs(step)) <= tol):
@@ -255,7 +258,7 @@ def solve_stacked(
     failure = (
         None
         if converged
-        else _classify(epsilon, targeted, detail, alpha, iterations, max_iter, np.tile(mask, r))
+        else _classify(epsilon, targeted, detail, floor, iterations, max_iter, np.tile(mask, r))
     )
     if not converged and warn:
         _warn(
@@ -283,4 +286,5 @@ def solve_stacked(
         epsilon_std_error=detail.epsilon_std_error,
         loglik=detail.loglik,
         absolute_score_weights=None,
+        outcome_floor=floor,
     )

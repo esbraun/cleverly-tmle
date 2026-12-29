@@ -159,6 +159,8 @@ from ..fluctuation.iterative import (
     Fluctuation,
     FoldFluctuation,
     InitialFit,
+    joined_floor,
+    joined_separation,
     solve_fluctuation,
 )
 from ..fluctuation.submodel import Submodel
@@ -202,7 +204,14 @@ from ..learners.density import (
 )
 from ..learners.density_ratio import classifier_ratio
 from ..learners.super_learner import SuperLearnerDiagnostics
-from ..utils.bounds import CUMULATIVE_BOUND_CAP, OutcomeScaler, bound, resolve_g_bounds
+from ..utils.bounds import (
+    CUMULATIVE_BOUND_CAP,
+    OutcomeFloor,
+    OutcomeScaler,
+    bound,
+    resolve_g_bounds,
+    resolve_outcome_floor,
+)
 from ..utils.parallel import map_parallel
 from ..utils.phases import (
     PhaseProfile,
@@ -4692,6 +4701,62 @@ def _counterfactual_weight(
     return np.where(at_risk, numerator / denominator, 0.0)
 
 
+def node_floor(
+    alpha: float | str,
+    node: NodeInputs,
+    weights: FloatArray,
+    drawn: FloatArray | None,
+    *,
+    rows: BoolArray | None = None,
+    bound: NodeBound | None = None,
+    levels: Sequence[BoolArray] = (),
+) -> OutcomeFloor:
+    """The outcome floor of one node's fluctuation, from the followers' own outcomes.
+
+    The group is the set of rows that carries the node's reported mean: the followers, and
+    under a policy the followers weighted by their cumulative policy probability.  No
+    inverse probability enters (:func:`~cleverly.utils.bounds.resolve_outcome_floor`).
+
+    Parameters
+    ----------
+    alpha : float or "auto"
+        The ``alpha`` of the fit.
+    node : NodeInputs
+        The node.
+    weights : ndarray
+        ``(n,)`` the observation weights.
+    drawn : ndarray or None
+        ``(n, T)`` the probability with which the plan draws the observed path
+        (:meth:`~cleverly.longitudinal.regimen.Plan.drawn_probability`).
+    rows : ndarray of bool, optional
+        A subset of the followers that is solved alone, such as an outer fold.
+    bound : NodeBound, optional
+        The node's declared outcome bound, whose scale the floor is then on.
+    levels : sequence of ndarray of bool, optional
+        The levels of a discrete modifier, each of which has a reported mean.
+
+    Returns
+    -------
+    OutcomeFloor
+        The interval of the solve.
+    """
+    scored = np.asarray(node.fitted_on, dtype=bool)
+    if rows is not None:
+        scored = scored & rows
+    index = np.flatnonzero(scored)
+    outcome, initial = node.pseudo_outcome[index], node.initial[index]
+    if bound is not None:
+        outcome, initial = bound.scale(outcome), bound.scale(initial)
+    share = np.ones(index.size) if drawn is None else drawn[index, node.time - 1]
+    return resolve_outcome_floor(
+        alpha,
+        outcome,
+        initial,
+        np.asarray(weights, dtype=float)[index],
+        groups=[share, *(share * level[index] for level in levels)],
+    )
+
+
 def _fluctuate_node(
     pseudo_outcome: FloatArray,
     initial: FloatArray,
@@ -4700,7 +4765,7 @@ def _fluctuate_node(
     *,
     label: str,
     time: int,
-    alpha: float,
+    floor: OutcomeFloor,
     max_iter: int,
     tol: float,
     arms: FloatArray | None = None,
@@ -4734,8 +4799,9 @@ def _fluctuate_node(
         Regimen label, used to name the coefficient.
     time : int
         One-based node index, used to name the coefficient.
-    alpha : float
-        Probability bound of the logistic submodel.
+    floor : OutcomeFloor
+        The interval of the logistic submodel (:func:`node_floor`).  At a node with a declared
+        bound it is on the scale of the bound.
     max_iter : int
         Largest number of Newton iterations.
     tol : float
@@ -4782,7 +4848,7 @@ def _fluctuate_node(
             bound=bound,
             label=label,
             time=time,
-            alpha=alpha,
+            floor=floor,
             max_iter=max_iter,
             tol=tol,
             arms=arms,
@@ -4801,7 +4867,7 @@ def _fluctuate_node(
             fitted_on,
             label=label,
             time=time,
-            alpha=alpha,
+            floor=floor,
             max_iter=max_iter,
             tol=tol,
             arms=arms,
@@ -4852,7 +4918,7 @@ def _fluctuate_node(
         ),
         loss_weights,
         fitted_on,
-        alpha=alpha,
+        floor=floor,
         max_iter=max_iter,
         tol=tol,
     )
@@ -4876,7 +4942,7 @@ def _fluctuate_node_bounded(
     bound: NodeBound,
     label: str,
     time: int,
-    alpha: float,
+    floor: OutcomeFloor,
     max_iter: int,
     tol: float,
     arms: FloatArray | None,
@@ -4907,7 +4973,7 @@ def _fluctuate_node_bounded(
 
     Parameters
     ----------
-    pseudo_outcome, initial, loss_weights, fitted_on, label, time, alpha, max_iter, tol, arms
+    pseudo_outcome, initial, loss_weights, fitted_on, label, time, floor, max_iter, tol, arms
         As :func:`_fluctuate_node` reads them, on the ``[0, 1]`` outcome scale.
     bound : NodeBound
         The node's bound.
@@ -4971,7 +5037,7 @@ def _fluctuate_node_bounded(
         fitted_on,
         label=label,
         time=time,
-        alpha=alpha,
+        floor=floor,
         max_iter=max_iter,
         tol=tol,
         arms=None if arms is None else bound.scale(arms),
@@ -4999,7 +5065,7 @@ def _fluctuate_node_ruled(
     *,
     label: str,
     time: int,
-    alpha: float,
+    floor: OutcomeFloor,
     max_iter: int,
     tol: float,
     arms: FloatArray | None,
@@ -5031,7 +5097,7 @@ def _fluctuate_node_ruled(
 
     Parameters
     ----------
-    pseudo_outcome, initial, loss_weights, fitted_on, label, time, alpha, max_iter, tol, arms
+    pseudo_outcome, initial, loss_weights, fitted_on, label, time, floor, max_iter, tol, arms
         As :func:`_fluctuate_node` reads them.
     stopping : {"relative", "scaled_var", "sample_size"}
         The rule.
@@ -5103,7 +5169,7 @@ def _fluctuate_node_ruled(
         ),
         loss_weights,
         fitted_on,
-        alpha=alpha,
+        floor=floor,
         max_iter=max_iter,
         tol=tol,
         stopping=stopping,
@@ -5661,7 +5727,7 @@ def fit_regimen(
     g_bounds: tuple[float, float],
     horizon: int | None = None,
     cause: str | None = None,
-    alpha: float = 0.9995,
+    alpha: float | str = "auto",
     max_iter: int = 20,
     tol: float = 1e-10,
     n_jobs: int = 1,
@@ -5788,7 +5854,9 @@ def fit_regimen(
                 node.fitted_on,
                 label=plan.label,
                 time=time,
-                alpha=alpha,
+                floor=node_floor(
+                    alpha, node, data.weights, plan.drawn_probability(data), bound=bounds.get(time)
+                ),
                 max_iter=max_iter,
                 tol=tol,
                 arms=node.initial_by_arm,
@@ -6470,7 +6538,7 @@ def _fit_regimen_crossfit(
     g_bounds: tuple[float, float],
     horizon: int,
     cause: str | None,
-    alpha: float,
+    alpha: float | str,
     max_iter: int,
     tol: float,
     n_jobs: int,
@@ -6517,7 +6585,7 @@ def _fit_regimen_crossfit(
         The node the parameter is indexed by.
     cause : str or None
         The absorbing cause, on a competing-risk fit.
-    alpha : float
+    alpha : float or "auto"
         Probability bound of the logistic submodel.
     max_iter : int
         Largest number of Newton iterations per node.
@@ -6603,7 +6671,7 @@ def _pooled_targeting(
     scaler: OutcomeScaler,
     horizon: int,
     cause: str | None,
-    alpha: float,
+    alpha: float | str,
     max_iter: int,
     tol: float,
     stopping: str = "relative",
@@ -6648,7 +6716,7 @@ def _pooled_targeting(
         The node the parameter is indexed by.
     cause : str or None
         The absorbing cause, on a competing-risk fit.
-    alpha : float
+    alpha : float or "auto"
         Probability bound of the logistic submodel.
     max_iter : int
         Largest number of Newton iterations per node.
@@ -6681,6 +6749,7 @@ def _pooled_targeting(
         )
         # One phase entry per node, as on a single-fold fit, and always in the parent.
         fold_epsilon: tuple[float, ...] = ()
+        bound = None if node_bounds is None else node_bounds.get(time)
         with phase("fluctuation"):
             if plan.fold_average:
                 fluctuation, fold_epsilon = _fold_fluctuations(
@@ -6696,7 +6765,7 @@ def _pooled_targeting(
                     step_bound=step_bound,
                     step_search=step_search,
                     iterate=iterate,
-                    bound=None if node_bounds is None else node_bounds.get(time),
+                    bound=bound,
                 )
             else:
                 fluctuation = _fluctuate_node(
@@ -6706,7 +6775,9 @@ def _pooled_targeting(
                     node.fitted_on,
                     label=plan.label,
                     time=time,
-                    alpha=alpha,
+                    floor=node_floor(
+                        alpha, node, data.weights, plan.drawn_probability(data), bound=bound
+                    ),
                     max_iter=max_iter,
                     tol=tol,
                     arms=node.initial_by_arm,
@@ -6716,7 +6787,7 @@ def _pooled_targeting(
                     step_search=step_search,
                     iterate=iterate,
                     stop=stop,
-                    bound=None if node_bounds is None else node_bounds.get(time),
+                    bound=bound,
                 )
         step = _targeted_step(
             node,
@@ -6738,7 +6809,7 @@ def _fold_fluctuations(
     node: NodeInputs,
     *,
     time: int,
-    alpha: float,
+    alpha: float | str,
     max_iter: int,
     tol: float,
     stopping: str = "relative",
@@ -6779,7 +6850,9 @@ def _fold_fluctuations(
             node.fitted_on & rows,
             label=f"{plan.label}, fold {k + 1}",
             time=time,
-            alpha=alpha,
+            floor=node_floor(
+                alpha, node, data.weights, plan.drawn_probability(data), rows=rows, bound=bound
+            ),
             max_iter=max_iter,
             tol=tol,
             arms=node.initial_by_arm,
@@ -6803,6 +6876,12 @@ def _fold_fluctuations(
                 n_iter=int(solve.n_iter),
                 trace=tuple(solve.trace),
                 score_scale=solve.score_scale,
+                outcome_floor=solve.outcome_floor,
+                separation=(
+                    None
+                    if solve.separation is None
+                    else replace(solve.separation, rows=solve.separation.rows[rows])
+                ),
             )
         )
         masses.append(float(data.weights[rows & node.fitted_on].sum()))
@@ -6827,6 +6906,8 @@ def _fold_fluctuations(
         names=(f"epsilon[{plan.label}, t={time}]",),
         folds=tuple(records),
         n_solver_calls=len(solves),
+        outcome_floor=joined_floor(records),
+        separation=joined_separation(records, data.n),
     )
     return combined, epsilon
 

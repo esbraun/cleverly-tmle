@@ -363,7 +363,7 @@ def fit_fold_rule(
     fold: int | None = None,
     modifiers: Modifiers | None = None,
     sieve: Sieve | None = None,
-    alpha: float | None = None,
+    alpha: float | str | None = None,
 ) -> FoldRule:
     """Fit the rule learner of one outer fold on its training rows.
 
@@ -394,7 +394,7 @@ def fit_fold_rule(
     sieve : Sieve or None
         For ``loss="ep"``, the declared sieve, or ``None`` for
         ``Sieve.default(modifiers)`` with its size chosen by cross-validation.
-    alpha : float or None
+    alpha : float, "auto" or None
         For ``loss="ep"``, the fit's outcome shrinkage (``TMLE(alpha=...)``), which keeps the
         debiasing offset finite.
 
@@ -501,7 +501,7 @@ def ep_fold_curve(
     learner: Any,
     fit_inner: InnerFit,
     g_bounds: tuple[float, float],
-    alpha: float,
+    alpha: float | str,
     seed: int,
     fold: int | None = None,
 ) -> tuple[Any, EPRuleRecord]:
@@ -537,7 +537,7 @@ def ep_fold_curve(
         The inner nuisance fit (:data:`InnerFit`).
     g_bounds : tuple of float
         The fit's truncation bounds of the treatment mechanism.
-    alpha : float
+    alpha : float or "auto"
         The fit's outcome shrinkage.
     seed : int
         The fold's inner seed.
@@ -705,7 +705,7 @@ def rule_learner_treat(
     seed: int,
     modifiers: Modifiers | None = None,
     sieve: Sieve | None = None,
-    alpha: float | None = None,
+    alpha: float | str | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, FoldSpread | None]:
     """Return the rule of every row, from the rule learner of the row's outer fold.
 
@@ -731,7 +731,7 @@ def rule_learner_treat(
         For ``loss="ep"``, the declared modifiers.
     sieve : Sieve or None
         For ``loss="ep"``, the declared sieve, or ``None`` for the default.
-    alpha : float or None
+    alpha : float, "auto" or None
         For ``loss="ep"``, the fit's outcome shrinkage.
 
     Returns
@@ -814,7 +814,7 @@ def rule_learner_pairs(
     seed: int,
     modifiers: Modifiers | None = None,
     sieve: Sieve | None = None,
-    alpha: float | None = None,
+    alpha: float | str | None = None,
 ) -> np.ndarray:
     """Return the rule learned without each pair of outer folds, at the rows of the two folds.
 
@@ -843,7 +843,7 @@ def rule_learner_pairs(
         For ``loss="ep"``, the declared modifiers.
     sieve : Sieve or None
         For ``loss="ep"``, the declared sieve, or ``None`` for the default.
-    alpha : float or None
+    alpha : float, "auto" or None
         For ``loss="ep"``, the fit's outcome shrinkage.
 
     Returns
