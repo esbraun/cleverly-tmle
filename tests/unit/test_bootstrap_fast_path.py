@@ -140,6 +140,33 @@ def pair(request: pytest.FixtureRequest, module_patch: pytest.MonkeyPatch) -> tu
     return fast, slow
 
 
+@pytest.mark.parametrize("engine", ["LTMLE", "SDR"])
+def test_sparse_bootstrap_components_on_both_paths(
+    monkeypatch: pytest.MonkeyPatch, engine: str
+) -> None:
+    from tests.unit._history_components import check_components
+
+    for fast in (True, False):
+        fitted = _fit(
+            monkeypatch,
+            engine,
+            2,
+            fast=fast,
+            frame=_frame(2).iloc[:300],
+            n_bootstrap=4,
+            simultaneous=True,
+            outcome_learner=LinearRegression(),
+            pseudo_learner=LinearRegression(),
+        )
+        assert (fitted.replicate is not None) == fast
+        check_components(
+            fitted.result,
+            "ate_regimen[switch vs low]",
+            ["ey_regimen[switch]", "ey_regimen[low]"],
+            "ey_regimen[switch]",
+        )
+
+
 class TestTheFastPathEqualsTheMaterializedRefit:
     def test_every_draw_and_standard_error_agree(self, pair: tuple[Fitted, Fitted]) -> None:
         fast, slow = pair
@@ -149,6 +176,20 @@ class TestTheFastPathEqualsTheMaterializedRefit:
         kinds = {type(regimen).__name__ for regimen in fast.result.config.regimens}
         assert kinds == {"Regimen", "DynamicRegimen"}
         assert not np.all(fast.result.data.uncensored)
+        assert [e.support for e in fast.result.estimates.values()] == [
+            e.support for e in slow.result.estimates.values()
+        ]
+        from tests.unit._history_components import check_components
+
+        for fitted in (fast, slow):
+            three_arms = np.unique(fitted.result.data.node_codes(1)).size == 3
+            for plan in PLANS[1:]:
+                check_components(
+                    fitted.result,
+                    f"ate_regimen[{plan} vs low]",
+                    [f"ey_regimen[{plan}]", "ey_regimen[low]"],
+                    "ey_regimen[high]" if three_arms and plan == "high" else None,
+                )
         a, b = fast.result.bootstrap, slow.result.bootstrap
         assert a.n_failed == b.n_failed
         assert set(a.draws) == set(b.draws) == set(fast.result.estimates)

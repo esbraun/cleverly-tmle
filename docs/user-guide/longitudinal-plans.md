@@ -209,10 +209,22 @@ policy from `fit` and use only the rows it receives.
 Each group of held-out rows (a fold) gets the policy chosen on the other rows. Both `LTMLE`
 and `SDR` give each fold's mean the same weight, even when folds differ in size.
 For a policy that raises a dose at random, each fold uses its own chance of raising the dose.
-Give the plans distinct names even after the fit adds `, fold average`. The dose balance
-check then averages each function over the stored choices without calling `fit` again.
-If a visit combines a dose with categories and you use a density model, check that each
-combination of categories seen among people still at risk has positive total weight.
+The dose balance check averages each function over the stored choices without calling
+`fit` again.
+
+Both the preview and the fit check that the reported plan names are distinct before
+fitting any policy or learner. A fitted policy or a cap with `target="fold_average"`
+turns the plan name `raise` into `raise, fold average`. A fixed plan called
+`raise, fold average` would have the same name. Call it `raise, fixed` instead.
+
+If there are several problems, both calls first check whether you can use a fold
+average with your settings and whether each validation fold has positive weight.
+The preview can also report a problem such as missing outcome bounds before it checks
+the names. The fit checks the names before it calls your policy.
+
+If a visit combines a dose with categories, the density model keeps a column for each
+combination seen among people still at risk. Only people with positive weight contribute
+to the balance check.
 [Data-tuned caps and fitted policies](../technical-reference/longitudinal-tmle.md#data-tuned-caps-and-fitted-policies)
 gives the conditions for an interval.
 

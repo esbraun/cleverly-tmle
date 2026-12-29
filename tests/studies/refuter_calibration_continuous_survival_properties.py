@@ -40,6 +40,7 @@ from tests.studies.evidence.inference import clopper_pearson
 from tests.studies.evidence.properties import REPLICATE_COLUMNS, PropertyCell
 from tests.studies.evidence.property_verdicts import apply_shared_verdicts, finish
 from tests.studies.evidence.replication import (
+    configuration_json,
     fit_properties,
     fit_replicates,
     splat_draw,
@@ -182,7 +183,7 @@ def _draw(group: str, trial: int) -> Any:
 
 
 def _configuration(group: str, configurations: dict[str, dict[str, Any]], key: str) -> str:
-    return json.dumps({"law": GROUPS[group][1], **configurations[key]}, sort_keys=True)
+    return configuration_json({"law": GROUPS[group][1], **configurations[key]})
 
 
 def _replicate(group: str, trial: int, drawn: Any) -> list[dict[str, Any]]:
