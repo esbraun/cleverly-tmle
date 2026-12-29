@@ -777,12 +777,11 @@ def _withheld_diagnostic(estimate: Any, status: str) -> None:
     assert np.isfinite(estimate.plugin_std_error) and estimate.plugin_std_error > 0.0
 
 
-def _restricted_diagnostics(result: Any, level: str, difference: str, status: str) -> None:
-    for name in (level, difference):
+def _restricted_diagnostics(result: Any, status: str, *names: str) -> None:
+    for name in names:
         _, weights = result.restricted_weights[name]
         assert any(abs(w) > 0 and result[k].inference == status for k, w in weights.items())
-        if name == difference:
-            assert any(abs(w) > 0 and result[k].supplies_inference for k, w in weights.items())
+        assert any(abs(w) > 0 and result[k].supplies_inference for k, w in weights.items())
         _withheld_diagnostic(result[name], status)
 
 
@@ -792,28 +791,17 @@ def test_a_function_of_a_withheld_and_a_shown_risk_keeps_a_diagnostic(route: str
     frame = group_law(1_500)
     columns, options = _refit_design(frame, route)
     data = LongitudinalData.from_frame(frame, **GROUP_COLUMNS, **columns)
-    result = _quiet(
-        lambda: LTMLE(
-            {"always": 1, "never": 0},
-            reference="never",
-            restricted_horizons=[2],
-            g_bounds=(0.2, 1.0),
-            outcome_learner=LogisticRegression(),
-            treatment_learner=LogisticRegression(),
-            pseudo_learner=LinearRegression(),
-            n_folds=1,
-            simultaneous=False,
-            random_state=0,
-            **options,
-        ).fit(data)
-    )
+    result = _truncation_fit(data, options, 2)
     risks = [name for name in result.estimates if name.startswith("risk_regimen[")]
     withheld = [name for name in risks if result[name].inference == TRUNCATED]
     shown = [name for name in risks if result[name].supplies_inference]
     assert withheld and shown
-    _restricted_diagnostics(
-        result, "rmst_regimen[never @ t=2]", "rmst_regimen[always vs never @ t=2]", TRUNCATED
-    )
+    level = "rmst_regimen[never @ t=2]"
+    difference = "rmst_regimen[always vs never @ t=2]"
+    assert result.restricted_weights[level][1] == {"risk_regimen[never @ t=1]": -1.0}
+    assert result["risk_regimen[never @ t=1]"].inference == TRUNCATED
+    _withheld_diagnostic(result[level], TRUNCATED)
+    _restricted_diagnostics(result, TRUNCATED, difference)
     pair = ["risk_regimen[always @ t=2]", "risk_regimen[always @ t=1]"]
     assert pair[0] in withheld and pair[1] in shown
     assert result[pair[1]].inference == "influence_curve"
@@ -824,6 +812,41 @@ def test_a_function_of_a_withheld_and_a_shown_risk_keeps_a_diagnostic(route: str
         both = result.contrast(lambda p: p[0] - p[1], shown[:2])
         record = both.jackknife if route == "jackknife" else both.replicate.covariance
         assert record is not None
+
+
+def _truncation_fit(data: LongitudinalData, options: dict[str, Any], horizon: int) -> Any:
+    return _quiet(
+        lambda: LTMLE(
+            {"always": 1, "never": 0},
+            reference="never",
+            restricted_horizons=[horizon],
+            g_bounds=(0.2, 1.0),
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(),
+            pseudo_learner=LinearRegression(),
+            n_folds=1,
+            simultaneous=False,
+            random_state=0,
+            **options,
+        ).fit(data)
+    )
+
+
+@pytest.mark.parametrize("route", ["jackknife", "refit"])
+def test_truncated_and_shown_risks_enter_the_same_mean(route: str) -> None:
+    frame = group_law(1_500)
+    # A third visit gives both earlier risks positive integration time.
+    rng = np.random.default_rng(0)
+    frame["A3"] = np.where(frame.Y2 == 0, rng.binomial(1, 0.5, len(frame)), np.nan)
+    frame["Y3"] = np.maximum(frame.Y2, rng.binomial(1, 0.18, len(frame)))
+    columns, options = _refit_design(frame, route)
+    data = LongitudinalData.from_frame(
+        frame, outcome=["Y1", "Y2", "Y3"], treatment=["A1", "A2", "A3"], baseline=["W"], **columns
+    )
+    result = _truncation_fit(data, options, 3)
+    _restricted_diagnostics(
+        result, TRUNCATED, "rmst_regimen[always @ t=3]", "rmst_regimen[always vs never @ t=3]"
+    )
 
 
 def test_the_status_warning_prints_the_ratio_under_five_percent_clipped() -> None:
@@ -878,7 +901,7 @@ def test_a_boundary_risk_keeps_derived_diagnostics(route: str, isotonic: bool, s
     )
     result = _quiet(lambda: estimator.fit(data))
     _restricted_diagnostics(
-        result, "rmst_regimen[control @ t=4]", "rmst_regimen[control vs treated @ t=4]", status
+        result, status, "rmst_regimen[control @ t=4]", "rmst_regimen[control vs treated @ t=4]"
     )
     withheld = "risk_regimen[control @ t=1]"
     shown = ["risk_regimen[treated @ t=1]", "risk_regimen[treated @ t=2]"]
@@ -893,3 +916,6 @@ def test_a_boundary_risk_keeps_derived_diagnostics(route: str, isotonic: bool, s
     both = result.contrast(lambda p: p[0] - p[1], shown)
     record = both.jackknife if route == "jackknife" else both.replicate
     assert record is not None and record.covariance is not None
+    for key in shown:
+        source = result[key].jackknife if route == "jackknife" else result[key].replicate
+        assert record.covariance.same_as(source.covariance)
