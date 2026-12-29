@@ -11,8 +11,8 @@ For one row the estimating functions are
 * mechanism of arm ``a``: ``phi(q_a) (R_a - G_a)``, with ``q_a = expit(x_a' beta)``,
   ``R_a = 1{A = a}`` and ``G_a = expit(phi(q_a)' gamma_a)``;
 * fluctuation of arm ``a``: ``R_a H_a (Y - Q*_a)``, with ``H_a = 1 / clip(G_a, lo, hi)``
-  and ``Q*_a = clip(expit(logit(clip(q_a, 1 - alpha, alpha)) + eps_a H_a), 1 - alpha,
-  alpha)``;
+  and ``Q*_a = expit(logit(clip(q_a, lower, upper)) + eps_a H_a)``, where the pair is the
+  outcome floor. An explicit ``submodel_alpha`` clips ``Q*_a`` into the pair as well;
 * arm mean: ``Q*_a - psi_a``.
 
 A fit cross-fitted over ``V`` folds solves the exact ``V``-fold system (X58 plan, 13.3):
@@ -45,6 +45,7 @@ import numpy as np
 from scipy.special import expit, logit
 
 from .._typing import FloatArray, IntArray
+from ..utils.bounds import OutcomeFloor
 
 __all__ = [
     "MAX_TARGETED_GAP",
@@ -160,9 +161,9 @@ class FoldStackProblem:
         ``(n,)``, the outcome on the fitted ``[0, 1]`` scale.
     arms : sequence of ArmDesign
         One design per arm, in the order of the arm means.
-    alpha : float
-        The shrinkage bound of the fluctuation: predictions are kept in
-        ``[1 - alpha, alpha]``.
+    floor : OutcomeFloor
+        The outcome floor of the fluctuation.  Its dependence on the sample is not in the
+        Jacobian: that term is of smaller order than the standard error.
     folds : ndarray of int, optional
         ``(n,)``, the held-out fold ``v(i)`` of each row, in ``0..V-1``, each fold
         nonempty. ``None`` is the in-sample fit, ``V = 1``, whose training and held-out
@@ -185,14 +186,14 @@ class FoldStackProblem:
         features: FloatArray,
         outcome: FloatArray,
         arms: Sequence[ArmDesign],
-        alpha: float,
+        floor: OutcomeFloor,
         folds: IntArray | None = None,
         mass: FloatArray | None = None,
     ) -> None:
         self.features = np.asarray(features, dtype=float)
         self.outcome = np.asarray(outcome, dtype=float).reshape(-1)
         self.arms = tuple(arms)
-        self.alpha = float(alpha)
+        self.floor = floor
         self.n, self.p = self.features.shape
         if mass is None:
             self.mass = np.full(self.n, 1.0 / self.n)
@@ -349,12 +350,14 @@ class FoldStackProblem:
         lo, hi = arm.bounds
         inside_bounds = ((mechanism > lo) & (mechanism < hi)).astype(float)
         clever = 1.0 / np.clip(mechanism, lo, hi)
-        edge = 1.0 - self.alpha
-        inside_alpha = ((q > edge) & (q < self.alpha)).astype(float)
-        level = logit(np.clip(q, edge, self.alpha))
-        raw = expit(level + eps * clever)
-        inside_outer = ((raw > edge) & (raw < self.alpha)).astype(float)
-        targeted = np.clip(raw, edge, self.alpha)
+        lower, upper = self.floor.lower, self.floor.upper
+        inside_alpha = ((q > lower) & (q < upper)).astype(float)
+        level = logit(self.floor.start(q))
+        targeted = expit(level + eps * clever)
+        inside_outer = np.ones_like(targeted)
+        if self.floor.every_step:
+            inside_outer = ((targeted > lower) & (targeted < upper)).astype(float)
+            targeted = self.floor.step(targeted)
         return _ArmState(
             q=q,
             phi=phi,
@@ -469,7 +472,8 @@ class FoldStackProblem:
                 dh = -state.inside_bounds * state.clever**2
                 dh_dgamma = dh[:, None] * dg_dgamma
                 dh_db = dh[:, None] * dg_db
-                # Q* = clip(expit(level + eps H)): its derivative carries the outer indicator.
+                # Q* = expit(level + eps H). An explicit bound clips it again, which the
+                # outer indicator carries.
                 slope = state.targeted * (1.0 - state.targeted) * state.inside_outer
                 dlevel_db = state.inside_alpha[:, None] * xa
                 dq_db = slope[:, None] * (dlevel_db + eps * dh_db)
@@ -538,8 +542,8 @@ class StackProblem(FoldStackProblem):
         ``(n,)``, the outcome on the fitted ``[0, 1]`` scale.
     arms : sequence of ArmDesign
         One design per arm, in the order of the arm means.
-    alpha : float
-        The shrinkage bound of the fluctuation.
+    floor : OutcomeFloor
+        The outcome floor of the fluctuation.
     mass : ndarray, optional
         ``(n,)``, nonnegative row masses of the measure that replaces ``P_n``. ``None`` is
         the empirical measure.
@@ -550,10 +554,10 @@ class StackProblem(FoldStackProblem):
         features: FloatArray,
         outcome: FloatArray,
         arms: Sequence[ArmDesign],
-        alpha: float,
+        floor: OutcomeFloor,
         mass: FloatArray | None = None,
     ) -> None:
-        super().__init__(features, outcome, arms, alpha, folds=None, mass=mass)
+        super().__init__(features, outcome, arms, floor, folds=None, mass=mass)
 
 
 def _equilibrated_rcond(block: FloatArray) -> float:
@@ -808,7 +812,6 @@ def stack_from_fit(
     fluctuation: Any,
     clever: FloatArray,
     bounds: tuple[float, float],
-    alpha: float,
 ) -> FittedStack:
     """Read the stack of a per-arm OAT fit from its parts. Nothing is refitted.
 
@@ -835,8 +838,6 @@ def stack_from_fit(
         mechanism the targeting read.
     bounds : tuple of float
         The resolved ``g_bounds``.
-    alpha : float
-        The shrinkage bound.
 
     Returns
     -------
@@ -883,7 +884,7 @@ def stack_from_fit(
         outcome_learner.design_matrix(data.treatment_design()),
         scaled,
         designs,
-        float(alpha),
+        fluctuation.outcome_floor,
         folds=None if folds.is_single else np.asarray(folds.assignment),
         mass=weights if data.is_weighted else None,
     )
@@ -1048,5 +1049,4 @@ def fitted_stack(result: Any, draw: int | None = None) -> FittedStack:
         repeat.fluctuations["mean"],
         np.column_stack([submodel.column_for(arm) for arm in arms]),
         (bounds[0], bounds[1]),
-        float(estimator.alpha),
     )

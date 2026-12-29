@@ -37,6 +37,7 @@ from ..longitudinal.sequential import (
     at_risk_threshold,
     constant_target,
 )
+from ..utils.bounds import OutcomeFloor
 from ..utils.frames import emit_frame
 from ..utils.records import sentinel_equality
 from .nuisance import (
@@ -49,6 +50,7 @@ from .nuisance import (
     _metric_names,
     _spread_rows,
 )
+from .score import floor_columns
 
 __all__ = [
     "LONGITUDINAL_CENSORING_NOT_FITTED",
@@ -487,6 +489,10 @@ class LongitudinalScoreRow:
     ``rule_ratio`` is, under a declared stopping rule (``scaled_var``, ``sample_size``), the
     largest score over the threshold the walk stopped at; the rule is met when it is at most
     one.  ``None`` under ``stopping="relative"``.
+
+    ``outcome_floor`` is the interval the node's predictions started in, on the ``[0, 1]``
+    scale, with the smallest effective number of events and the share of scored rows it moved.
+    ``None`` for a node that was not targeted.
     """
 
     regimen: str | None
@@ -503,6 +509,7 @@ class LongitudinalScoreRow:
     failure: str | None
     draw: int | None = None
     rule_ratio: float | None = None
+    outcome_floor: OutcomeFloor | None = None
 
 
 @dataclass(frozen=True)
@@ -573,6 +580,7 @@ class LongitudinalScoreDiagnostics:
                 "passed": [row.passed for row in self.rows],
                 "n_iter": [row.n_iter for row in self.rows],
                 "failure": [row.failure for row in self.rows],
+                **floor_columns(row.outcome_floor for row in self.rows),
             },
             data,
             backend=self.backend,
@@ -1277,6 +1285,7 @@ def _msm_score_rows(
                         fluctuation.failure,
                         draw,
                         getattr(fluctuation, "rule_ratio", None),
+                        getattr(fluctuation, "outcome_floor", None),
                     )
                 )
     return rows
@@ -1314,6 +1323,7 @@ def _hazard_msm_score_rows(
                 record.failure,
                 draw,
                 getattr(record, "rule_ratio", None),
+                getattr(record, "outcome_floor", None),
             )
         )
     return rows
@@ -1378,6 +1388,7 @@ def _hazard_score_row(result: Any, fit: Any, *, tolerance: float) -> Longitudina
         int(record.n_iter),
         record.failure,
         rule_ratio=getattr(record, "rule_ratio", None),
+        outcome_floor=getattr(record, "outcome_floor", None),
     )
 
 
@@ -1469,6 +1480,7 @@ def _score_rows(
                     fluctuation.failure,
                     draw,
                     getattr(fluctuation, "rule_ratio", None),
+                    getattr(fluctuation, "outcome_floor", None),
                 )
             )
     return rows

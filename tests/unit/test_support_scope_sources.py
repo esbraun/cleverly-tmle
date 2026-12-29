@@ -52,6 +52,7 @@ from tests.studies import _design_width_law, support_cases
 from tests.studies.evidence import replication, simultaneous
 from tests.studies.evidence.registry import registered
 from tests.studies.longitudinal_width_counts import BOOTSTRAP_BAND
+from tests.unit._recorded_floor import without_fixed_number
 
 pytestmark = pytest.mark.xdist_group("support_scope_sources")
 
@@ -129,8 +130,11 @@ class _Complete(BaseException):
 
 
 @contextmanager
-def watching() -> Iterator[Callable[[], Seen]]:
-    """Record each classification and band of the fits inside; the call returns a fresh record."""
+def watching(slug: str = "") -> Iterator[Callable[[], Seen]]:
+    """Record each classification and band of the fits inside; the call returns a fresh record.
+
+    A fit of ``slug`` at that study's declared number is read at the default limit.
+    """
     current = [Seen()]
     classify_key, band_support = _support.classify_key, _support.band_support
     point_maps, width_of, observe = (
@@ -139,8 +143,8 @@ def watching() -> Iterator[Callable[[], Seen]]:
         simultaneous._observe,
     )
 
-    def classified(*args: Any, **kwargs: Any) -> Classification:
-        found = classify_key(*args, **kwargs)
+    def classified(key: Any, *args: Any, **kwargs: Any) -> Classification:
+        found = classify_key(without_fixed_number(slug, key), *args, **kwargs)
         current[0].fits.append(found)
         return found
 
@@ -264,7 +268,7 @@ def _loop(
 def study_fits(slug: str, wanted: frozenset[str]) -> Mapping[str, Seen]:
     """One fit of each wanted ``property/cell`` of a study, by the study's own code."""
     module = importlib.import_module(str(STUDIES[slug].properties_module))
-    with watching() as restart:
+    with watching(slug) as restart:
         found, error = _loop(module, wanted, restart)
     if found.keys() != wanted:
         raise LookupError(f"{slug} fitted no {sorted(wanted - found.keys())}") from error
@@ -615,10 +619,13 @@ def derived_families(rows: Mapping[str, SupportRow]) -> Differences:
 
 def policy_cells(table: Cells) -> Differences:
     """``POLICY_CELLS``, against the passing option cells and the rows that their fits read."""
-    slug = _support_rows.POLICY_STUDY
-    fits = study_fits(slug, passing(slug, "__option$"))
     measured = {
-        f"{slug}:{cell}": frozenset(row_of(fit) for fit in seen.fits) for cell, seen in fits.items()
+        f"{slug}:{cell}": frozenset(row_of(fit) for fit in seen.fits)
+        for slug, pattern in (
+            (_support_rows.POLICY_STUDY, "__option$"),
+            ("outcome-floor-targeting", r"/pricing_\d+__(ey|ate)__auto$"),
+        )
+        for cell, seen in study_fits(slug, passing(slug, pattern)).items()
     }
     return differences(_stated_cells(table), measured)
 

@@ -9,6 +9,13 @@ It also predates X151's F5 and F18, the smaller sparse-arm leverage correction a
 variance propensity, and X313, the arm interval of a clustered estimate: a reporting study that
 licenses no support row or label (X129).
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired probe of 300 committed draws of each cell
+that the screen marked, at both versions, moves a cell's mean estimate by at most 0.003 standard
+errors, one estimate by 0.28, and a cell's average standard error by at most 3.82 percent, and
+changes whether one of 3,600 intervals covers; the committed rows, shifted by the probe's changes,
+keep every verdict, so the result stands.
+
 This study measures the clustered interval on $t_{J-2}$ ([few clusters](../inference.md#few-clusters))
 when every nuisance is fitted by the default learner library: histogram gradient boosting, a
 random forest and an L1 logistic or lasso regression, stacked by a Super Learner with grouped

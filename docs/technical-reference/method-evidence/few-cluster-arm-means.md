@@ -8,6 +8,15 @@ result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired probe of 100 committed draws of each cell
+that the screen marked, at both versions, moves a cell's mean estimate by at most 0.039 standard
+errors, one estimate by 2.17, and a cell's average standard error by at most 6.01 percent, and
+changes whether 95 of 75,195 intervals cover. One sample of four clusters without an event now
+withholds its estimates as `constant_arm_cell_plugin`; the committed rows, shifted by the probe's
+changes, keep every verdict in 20 resamples of the draws, except for four cells close to a limit,
+whose verdict changes in at most 30 percent of them, so the result stands.
+
 This study sets the clustered interval floors of the two arm means of each point floor family and
 of in-sample `LTMLE`: `ey1` and `ey0` of a point fit, and `ey_regimen[always]` and
 `ey_regimen[never]` of an `LTMLE` fit on its measured design. A floor is the smallest

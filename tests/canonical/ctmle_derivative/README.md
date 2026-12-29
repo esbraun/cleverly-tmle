@@ -4,7 +4,7 @@ This directory holds the repeated-sampling evidence for `CTMLE(strategy="derivat
 comparator is R [`ctmle`](https://github.com/jucheng1992/ctmle)
 `ctmleGlmnet(ctmletype = 3)` at commit `18de559`. The committed results are the Python primary
 phase, the R phase and the property phase. `equivalence.csv` has one paired row for each
-scenario, and all three read `equivalent`. The R image is the
+scenario. `binary_constant_q` reads `superior` and the other two read `equivalent`. The R image is the
 selector study's image, built from `../ctmle_selector/Dockerfile`. `manifest.json` records the
 package commit, the source hashes, the configuration, the result hashes and the package
 versions.

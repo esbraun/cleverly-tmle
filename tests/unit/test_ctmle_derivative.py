@@ -37,6 +37,7 @@ from cleverly.estimators.targeting import TargetingSpec, solve_submodel
 from cleverly.exceptions import CapabilityError
 from cleverly.fluctuation.iterative import InitialFit
 from cleverly.fluctuation.submodel import Submodel, derivative_columns, mean_submodel
+from cleverly.utils.bounds import OutcomeFloor
 
 BOUNDS = (0.025, 0.975)
 SPEC = TargetingSpec(alpha=0.995)
@@ -108,6 +109,7 @@ def _update(law: dict[str, Any], spec: TargetingSpec = SPEC, **overrides: Any) -
         "observed": law["observed"],
         "weights": law["weights"],
         "spec": spec,
+        "floor": OutcomeFloor.fixed(0.9995),
     }
     arguments.update(overrides)
     return derivative_update(**arguments)
@@ -130,7 +132,14 @@ def _derivative_scores(law: dict[str, Any], targeted: InitialFit) -> np.ndarray:
 
 def _plain(law: dict[str, Any], spec: TargetingSpec = SPEC) -> Any:
     return solve_submodel(
-        law["y"], law["initial"], _base(law), law["weights"], law["observed"], spec, warn=False
+        law["y"],
+        law["initial"],
+        _base(law),
+        law["weights"],
+        law["observed"],
+        spec,
+        warn=False,
+        floor=OutcomeFloor.fixed(0.9995),
     )
 
 
@@ -260,7 +269,14 @@ def test_w3_rescaling_a_derivative_column_changes_nothing(
     multiplier = np.array([1.0, 1.0, *factors])
     rescaled = submodel.map_arms(lambda values: values * multiplier)
     fluctuation = solve_submodel(
-        law["y"], law["initial"], rescaled, law["weights"], law["observed"], SPEC, warn=False
+        law["y"],
+        law["initial"],
+        rescaled,
+        law["weights"],
+        law["observed"],
+        SPEC,
+        warn=False,
+        floor=OutcomeFloor.fixed(0.9995),
     )
     for level in law["arms"]:
         np.testing.assert_allclose(
@@ -300,7 +316,14 @@ def test_w5_three_arms_need_one_derivative_column_each() -> None:
         dict(submodel.arm_columns),
     )
     fluctuation = solve_submodel(
-        law["y"], law["initial"], shared, law["weights"], law["observed"], SPEC, warn=False
+        law["y"],
+        law["initial"],
+        shared,
+        law["weights"],
+        law["observed"],
+        SPEC,
+        warn=False,
+        floor=OutcomeFloor.fixed(0.9995),
     )
     assert np.max(np.abs(_derivative_scores(law, fluctuation.targeted))) > 1e-2
 

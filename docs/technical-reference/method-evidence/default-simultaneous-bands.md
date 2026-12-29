@@ -7,6 +7,12 @@ rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired screen of the first five draws of each
+cell at both versions moves an estimate by at most 0.0004 standard errors and a cell's average
+standard error by less than 0.01 percent, and changes the coverage of no interval, so the result
+stands.
+
 This study measures the default simultaneous band of 25 shipped fit shapes. `TMLE` and `LTMLE`
 default to `simultaneous=True`. A fit that reports two or more inferential estimates then
 publishes a max-t multiplier band over all of them. The

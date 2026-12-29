@@ -309,12 +309,14 @@ def pricing_fit(
     *,
     variance: Variance,
     treatment_learner: Any = None,
+    alpha: float | str = pricing.PRIMARY_ALPHA,
 ) -> Any:
     """:func:`canonical_mtp_pricing.fit`'s primary model with the variance option.
 
     Primary learners (a quasibinomial GLM at the last node, least squares before it), the exact
     ratio on the classifier route unless ``treatment_learner`` names another, and ``LTMLE``'s
-    submodel bound :data:`~tests.studies.canonical_mtp_pricing.PRIMARY_ALPHA`.
+    submodel bound :data:`~tests.studies.canonical_mtp_pricing.PRIMARY_ALPHA` unless ``alpha``
+    gives another, as ``outcome-floor-targeting`` does.
     """
     settings: dict[str, Any] = {
         "reference": P_REF,
@@ -332,9 +334,7 @@ def pricing_fit(
     }
     regimens = law_p.regimens(labels, tau)
     if estimator == "ltmle":
-        model: Any = LTMLE(
-            regimens, max_iter=100, tol=1e-10, alpha=pricing.PRIMARY_ALPHA, **settings
-        )
+        model: Any = LTMLE(regimens, max_iter=100, tol=1e-10, alpha=alpha, **settings)
     elif estimator == "sdr":
         model = SDR(regimens, **settings)
     else:

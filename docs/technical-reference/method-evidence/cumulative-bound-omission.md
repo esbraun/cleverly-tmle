@@ -1,5 +1,13 @@
 # Intervals that a cumulative bound makes too narrow
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). A paired screen of the first five draws of each cell at both
+versions moves each estimate by less than 0.0001 standard errors and a cell's average standard error
+by less than 0.01 percent, and changes the coverage of no interval, so the result stands. The
+[recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study checks when {class}`~cleverly.longitudinal.LTMLE` and
 {class}`~cleverly.longitudinal.SDR` withhold an interval because their cumulative bound clips rows. An
 estimate reports no interval when its bound ratio is below 0.95 and its omission reach is at least

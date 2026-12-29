@@ -6,6 +6,11 @@ Carlo error, so no verdict is projected to flip and the result stands. The [reco
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired screen of the first 25 draws of each cell
+at both versions moves an estimate by at most 0.0010 standard errors and a cell's average standard
+error by less than 0.01 percent, and changes the coverage of no interval, so the result stands.
+
 This study measures the interval of `TMLE` for a point additive shift of a continuous dose when the
 dose's conditional density is learned on the binned density route. The registered shift studies,
 [continuous modified treatment policies](continuous-modified-treatment-policies.md) and

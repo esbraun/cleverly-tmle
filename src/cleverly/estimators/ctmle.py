@@ -382,7 +382,7 @@ from ..learners.crossfit import _POST_DRAW_REMEDY, Folds, check_integrity, make_
 from ..learners.parametric import ParametricMechanism, ParametricOutcome
 from ..learners.super_learner import resolve_learner
 from ..targets.base import READS_SINK, parameter_name
-from ..utils.bounds import OutcomeScaler, resolve_g_bounds
+from ..utils.bounds import OutcomeFloor, OutcomeScaler, resolve_g_bounds
 from ..utils.parallel import map_parallel
 from ._ctmle_derivative import (
     DERIVATIVE_ONE_STEP_REFUSAL,
@@ -409,6 +409,7 @@ from ._oat_stack import (
     stack_from_fit,
     stack_report,
 )
+from ._outcome_floor import floor_source
 from .base import MEAN_GROUP_ESTIMANDS, TMLEConfig, resolve_estimands
 from .targeting import build_submodel, solve_submodel
 from .tmle import TMLE
@@ -2419,7 +2420,6 @@ default="greedy"
                 fluctuation,
                 np.column_stack([submodel.column_for(arm) for arm in arms]),
                 (float(bounds[0]), float(bounds[1])),
-                float(self.alpha),
             )
         except StackRecordError as exc:
             reason = f"the fit does not carry the parametric coefficients the stack reads ({exc})"
@@ -4490,12 +4490,20 @@ default="greedy"
                 missingness=kwargs.get("missingness"),
                 stop=self._stop_context(data, nuisance),
             )
-            working = replace(nuisance, outcome=update.targeted, targeting_outcome=None)
+            # The reported solve starts at the targeted fit: it keeps the floor of this update.
+            working = replace(
+                nuisance,
+                outcome=update.targeted,
+                targeting_outcome=None,
+                floor_outcome=nuisance.outcome,
+            )
             return super()._retarget_detailed(data, working, **kwargs)
         initial = nuisance.targeting_outcome
         if initial is None:
             return super()._retarget_detailed(data, nuisance, **kwargs)
-        working = replace(nuisance, outcome=initial, targeting_outcome=None)
+        working = replace(
+            nuisance, outcome=initial, targeting_outcome=None, floor_outcome=nuisance.outcome
+        )
         return super()._retarget_detailed(data, working, **kwargs)
 
     def _configured_for_refit(self, data: CausalData) -> CTMLE:
@@ -4778,6 +4786,8 @@ class _Selector:
         #: `target` hands each candidate solve `stop.restrict(rows)`. `None` under `relative`.
         self.stop = estimator._stop_context(data, base)
         self._cache: dict[tuple[Any, ...], FloatArray] = {}
+        #: The outcome floor of each set of rows the branch solves on.
+        self._floors: dict[bytes, OutcomeFloor] = {}
         self._active: dict[tuple[Any, ...], tuple[str, ...]] = {}
         #: The work this branch did, for :attr:`CTMLESelection.candidate_fits`,
         #: :attr:`~CTMLESelection.mechanism_fits` and :attr:`~CTMLESelection.target_solves`.
@@ -4931,6 +4941,7 @@ class _Selector:
         an ``epsilon`` fit on training rows and evaluated on held-out ones.
         """
         self.work.target_solves += 1
+        floor = self.floor(rows, initial)
         fluctuation = solve_submodel(
             self.scaled[rows],
             _restrict_fit(initial, rows),
@@ -4938,12 +4949,34 @@ class _Selector:
             self.data.weights[rows],
             self.data.observed[rows],
             self.spec,
+            floor=floor,
             warn=False,
             stop=None if self.stop is None else self.stop.restrict(rows),
         )
-        return self.apply(initial, submodel, fluctuation.epsilon), fluctuation.epsilon
+        return self.apply(initial, submodel, fluctuation.epsilon, floor), fluctuation.epsilon
 
-    def apply(self, initial: InitialFit, submodel: Submodel, epsilon: FloatArray) -> InitialFit:
+    def floor(self, rows: IntArray, initial: InitialFit) -> OutcomeFloor:
+        """The outcome floor of a solve on ``rows`` that starts at ``initial``.
+
+        One pair per search branch, resolved from the branch's own rows and the base outcome
+        fit.  Every candidate of the branch uses it.  A later link of a chain starts at a
+        targeted fit, so it does not clip its start again.
+        """
+        key = rows.tobytes()
+        pair = self._floors.get(key)
+        if pair is None:
+            pair = self._floors[key] = floor_source(
+                self.data,
+                self.base,
+                "mean",
+                self.est.alpha,
+                intermediate_value=self.intermediate_value,
+            ).at(rows)
+        return pair if initial is self.base.outcome else pair.continued()
+
+    def apply(
+        self, initial: InitialFit, submodel: Submodel, epsilon: FloatArray, floor: OutcomeFloor
+    ) -> InitialFit:
         """Move the predictions along the submodel by a fitted ``epsilon``."""
         est = self.est
         moved = fitting_form(submodel, self.data.weights, target_weights=est.target_weights)[0]
@@ -4956,7 +4989,7 @@ class _Selector:
                     for level, values in initial.arms.items()
                 },
             )
-        return apply_logistic(initial.shrunk(est.alpha), moved, epsilon, est.alpha)
+        return apply_logistic(initial.started(floor), moved, epsilon, floor)
 
     # --------------------------------------------------------------------- loss
 
@@ -5255,7 +5288,7 @@ class _Selector:
 
         def rebuild(candidate: _Candidate, initial: InitialFit) -> _Candidate:
             submodel = self.submodel(_propensity(candidate))
-            targeted = self.apply(initial, submodel, candidate.epsilon)
+            targeted = self.apply(initial, submodel, candidate.epsilon, self.floor(rows, initial))
             return replace(candidate, submodel=submodel, targeted=targeted)
 
         return _indexed_path_iter(len(propensities), self.base.outcome, fluctuate, rebuild)

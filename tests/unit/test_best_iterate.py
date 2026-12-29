@@ -50,6 +50,7 @@ from cleverly.interventions import Incremental
 from cleverly.longitudinal import IPSI, LTMLE, SDR
 from cleverly.longitudinal.sequential import _fluctuate_node
 from cleverly.methods import IPSI_NO_FLUCTUATION, IPSIMethod, sdr_no_fluctuation_refusal
+from cleverly.utils.bounds import OutcomeFloor
 from tests.conftest import linear_in_sample
 from tests.unit import test_step_bound as bounded
 from tests.unit import test_stopping_rule_engines as engines
@@ -187,7 +188,14 @@ class TestTheBestIterateIsAReplayOfKStarSteps:
         initial = InitialFit(np.full(n, 0.4), {0.0: np.full(n, 0.4), 1.0: np.full(n, 0.4)})
         submodel = mean_submodel(np.tile([0.0, 1.0], n // 2), np.full(n, 0.5))
         fit = solve_fluctuation(
-            y, initial, submodel, np.ones(n), None, step_bound=0.1, iterate="best"
+            y,
+            initial,
+            submodel,
+            np.ones(n),
+            None,
+            step_bound=0.1,
+            iterate="best",
+            floor=OutcomeFloor.fixed(0.9995),
         )
         assert fit.n_iter == 0 and fit.converged and fit.best_iterate == 0
         np.testing.assert_array_equal(fit.epsilon, np.zeros(2))
@@ -235,6 +243,7 @@ class TestConvergedIsJudgedAtTheReportedIterate:
                 step_bound=self.DELTA,
                 step_search=False,
                 iterate="best",
+                floor=OutcomeFloor.fixed(0.9995),
             )
         # The walk stopped at the same iterate; the report is iterate A, where the rule is missed.
         assert best.n_iter == self.B and len(best.trace) == self.B + 1
@@ -255,6 +264,7 @@ class TestConvergedIsJudgedAtTheReportedIterate:
                 submodel,
                 s["ones"],
                 None,
+                floor=OutcomeFloor.fixed(0.9995),
                 max_iter=kwargs.pop("max_iter", 12),
                 warn=False,
                 step_bound=0.05,
@@ -324,6 +334,7 @@ class TestTheNewtonWalk:
             ),
         )
         kwargs: dict[str, Any] = {
+            "floor": OutcomeFloor.fixed(0.9995),
             "max_iter": 9,
             "warn": False,
             "step_bound": 0.1,
@@ -358,6 +369,7 @@ class TestTheNewtonWalk:
                 None,
                 kind="linear",
                 iterate="best",
+                floor=OutcomeFloor.fixed(0.9995),
             )
 
 
@@ -384,6 +396,7 @@ def one_step_fit(*, iterate: str, steps: int = 2, **kwargs: Any) -> Any:
         mean_submodel(s["a"], s["g1"]),
         s["ones"],
         None,
+        floor=OutcomeFloor.fixed(0.9995),
         max_steps=steps,
         step_size=1e-3,
         warn=False,
@@ -400,7 +413,13 @@ EQUAL_NORM_STEPS = [(3.0, 4.0), (4.0, 3.0), (3.0, 4.0)]
 class TestTheOneStepWalk:
     def test_a_real_walk_reports_its_last_iterate_and_the_fit_is_the_default_fit(self) -> None:
         s = bounded.setting()
-        kwargs: dict[str, Any] = {"max_steps": 400, "step_size": 5e-3, "tol": 1e-3, "warn": False}
+        kwargs: dict[str, Any] = {
+            "floor": OutcomeFloor.fixed(0.9995),
+            "max_steps": 400,
+            "step_size": 5e-3,
+            "tol": 1e-3,
+            "warn": False,
+        }
         args = (s["y"], s["initial"], mean_submodel(s["a"], s["g1"]), s["ones"], None)
         last = solve_one_step(*args, **kwargs)
         best = solve_one_step(*args, iterate="best", **kwargs)
@@ -420,6 +439,7 @@ class TestTheOneStepWalk:
             None,
             tol=10.0,
             iterate="best",
+            floor=OutcomeFloor.fixed(0.9995),
         )
         assert fit.n_iter == 0 and fit.best_iterate == 0 and fit.converged
 
@@ -668,7 +688,14 @@ class TestPlumbing:
 
         def solve() -> Any:
             return solve_submodel(
-                s["y"], s["initial"], submodel, s["ones"], observed, spec, warn=False
+                s["y"],
+                s["initial"],
+                submodel,
+                s["ones"],
+                observed,
+                spec,
+                warn=False,
+                floor=OutcomeFloor.fixed(0.9995),
             )
 
         assert solve().best_iterate == 2
@@ -688,7 +715,14 @@ class TestPlumbing:
             targeting="one_step", max_iter=20, step_size=5e-3, tol=1e-2, iterate="best"
         )
         fit = solve_submodel(
-            s["y"], s["initial"], submodel, s["ones"], np.ones(s["n"], dtype=bool), spec, warn=False
+            s["y"],
+            s["initial"],
+            submodel,
+            s["ones"],
+            np.ones(s["n"], dtype=bool),
+            spec,
+            warn=False,
+            floor=OutcomeFloor.fixed(0.9995),
         )
         assert fit.method == "one_step" and fit.best_iterate == fit.n_iter
 
@@ -1064,6 +1098,7 @@ def assert_node_best(result: Any, delta: float, search: bool) -> int:
             search,
             fluctuation.n_iter + 1,
             mask=trained,
+            floor=fluctuation.outcome_floor,
         )
         norms = [
             float(np.linalg.norm(record["score"])) for record in walk[: fluctuation.n_iter + 1]

@@ -73,6 +73,7 @@ import pytest
 from scipy.stats import norm
 
 from cleverly.exceptions import DataError
+from cleverly.longitudinal import hazard as hazard_module
 from cleverly.validation._failures import recordable
 from tests.studies import canonical_survival_node_bounds as study
 from tests.studies import survival_node_bounds_law as law
@@ -511,6 +512,20 @@ def test_the_root_pilot_and_the_positive_arm() -> None:
     bias, error = NECESSITY_POSITIVE_BIAS
     root = np.sqrt(properties.NECESSITY_REPLICATES)
     assert norm.cdf(root * (0.25 - (bias + 2.0 * error)) - Z) >= 0.99
+
+
+@pytest.mark.parametrize("replicate", [16, 37])
+def test_the_likelihood_check_accepts_the_solution_at_a_bound(
+    replicate: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The quasi-binomial loss of these draws rises past the limit on the way to the solution."""
+    frame = properties._draw((("calibration", "calibration", replicate, 2000, 7200),))
+    checked = study.fit("hazard_model", frame)
+    assert all(fit.hazard.converged for fit in checked.fits.values())
+    monkeypatch.setattr(hazard_module, "loss_limit", lambda initial, **_: np.inf)
+    free = study.fit("hazard_model", frame)
+    for name, estimate in free.estimates.items():
+        assert checked.estimates[name].psi == estimate.psi
 
 
 def test_the_reference_convergence_counts_one_fit_per_horizon(tmp_path: Any) -> None:

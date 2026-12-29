@@ -549,10 +549,10 @@ column, and a $2K$ solve that does not converge. An array entry refuses cross-fi
 bootstrap, and every refit, because it describes one fit on the original rows and columns.
 
 **Evidence.** The registered study [C-TMLE0 derivative covariate](method-evidence/ctmle-derivative.md)
-used `alpha=0.995` in the engine. Set `submodel_alpha=0.995` on `CollaborativeTMLEMethod`
-to match the logistic update in the derivative studies (C10). Omitting it selects 0.9995 and
-makes the logistic fit experimental. A linear update ignores the bound and remains experimental
-because those studies used logistic updates.
+measures the default `submodel_alpha="auto"` in its property cells, which the support rows (C10)
+cite. Its comparison with R sets 0.995, the number of R `ctmle`, so it is not evidence for the
+default. A logistic fit that sets a number is experimental. A linear update ignores the setting
+and is experimental because the study used logistic updates.
 The Python lasso and learner sequences (C09) used 0.9995 for their point estimates.
 Their R comparator and fixed replay used 0.995, which gives no support for a Python sequence
 fit at that bound.
@@ -1193,10 +1193,11 @@ Jacobian takes one side of the kink on each such row. The sign of the solved $\e
 which side, and that value is zero only to the solver tolerance.
 
 The effect scales with $\alpha(1 - \alpha)$, the slope of $Q^*_a$ on the logit scale at the bound.
-At the default $\alpha = 0.9995$ the factor is about $5 \times 10^{-4}$, and the effect is
-negligible. For a user value such as $\alpha = 0.9$ the factor is 0.09, and the effect is not
-negligible. The registered study runs the default $\alpha$ only, so no cell measures a user
-$\alpha$.
+At $\alpha = 0.9995$ the factor is about $5 \times 10^{-4}$, and the effect is negligible. For a user
+value such as $\alpha = 0.9$ the factor is 0.09, and the effect is not negligible. The registered
+study runs $\alpha = 0.9995$ only, so no cell measures another $\alpha$. The default `"auto"` clips the
+start alone and never $Q^*_a$, so it has no outer kink. The stack then reads the resolved
+[outcome floor](point-treatment-tmle.md#the-outcome-floor) as a constant of the fit, as it reads $lo_n$.
 
 **The V-fold stack.** A cross-fitted fit is one Z-estimator over every fold. Each fold $k$ has
 its own outcome coefficients $\beta_k$ and its own mechanism coefficients $\gamma_{a,k}$. Each arm
