@@ -152,6 +152,9 @@ HEAVY: dict[str, int] = {
     # 4-core cloud machine.
     "tests/unit/test_projection_thin_cells_design.py::"
     "test_the_committed_run_kept_the_declared_fits_and_its_tables_recompute": 1877,
+    # The paths of the study's 1.9 million checkpoints, on the CI runner.
+    "tests/unit/test_projection_thin_cells_design.py::"
+    "test_the_rerun_fits_the_selected_keys_and_no_other": 1635,
     # The longitudinal floor study's summary, looks and moments, read whole, and its audit rows in
     # batches; 1,681 MiB on a 4-core cloud machine.
     "tests/unit/test_few_cluster_longitudinal_committed_record.py::"

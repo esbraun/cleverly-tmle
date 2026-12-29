@@ -463,9 +463,10 @@ def decisions(rows: pd.DataFrame, case: str) -> np.ndarray:
     """Whether the rule withheld each fit of a class that showed its interval before, in stream order.
 
     ``rows`` are the kept rows of one target in the order of the replicates. The attempts of a
-    replicate end with its kept fit, so the withheld ones come first.
+    replicate end with its kept fit, so the withheld ones come first. A count below 0, which only a
+    perturbed table holds, counts as 0.
     """
-    withheld = rows[f"withheld_{case}"].to_numpy(int)
+    withheld = np.maximum(rows[f"withheld_{case}"].to_numpy(int), 0)
     shown = (rows["case"] == CLASSES.index(case)).to_numpy(int)
     pattern = np.tile([1, 0], len(rows))
     return np.repeat(pattern, np.column_stack([withheld, shown]).ravel())
