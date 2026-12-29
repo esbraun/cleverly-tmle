@@ -1755,12 +1755,63 @@ def test_a_working_model_adds_exactly_its_term() -> None:
     without = _previewed(LTMLE(regimens, **_learners()), frame, **ROLES)
     assert (with_msm.msm, without.msm) == (True, False)
     term = 8 * with_msm.n * _memory_guard.CONSTANTS["ltmle"]["RS_msm"]
-    # Two coefficients keep two corrected curves and the triangle of a 2 x 2 matrix a row.
+    # Two coefficients keep two corrected curves and the triangle of a 2 x 2 matrix a row.  The one
+    # node that shows an outcome keeps two loadings, two silent parts and five numbers a row.
     assert (with_msm.coefficients, without.coefficients) == (2, 0)
-    record = 8 * with_msm.n * (2 + 3)
+    assert (with_msm.outcome_blocks, without.outcome_blocks) == (1, 0)
+    record = 8 * with_msm.n * (2 + 3 + 9)
     assert _memory_guard.draw_bytes(with_msm) - _memory_guard.draw_bytes(without) == (
         pytest.approx(term * with_msm.plans * with_msm.steps + record, rel=1e-12)
     )
+
+
+def test_the_prediction_holds_the_rows_that_show_a_working_model_its_outcome() -> None:
+    """Eight coefficients over three nodes of an event, 100,000 rows: the largest such record."""
+    rng = np.random.default_rng(0)
+    n, names = 100_000, [f"W{k}" for k in range(6)]
+    frame = pd.DataFrame(rng.normal(size=(n, 6)), columns=names)
+    gone = np.zeros(n, dtype=bool)
+    for t in (1, 2, 3):
+        frame[f"A{t}"] = np.where(gone, np.nan, rng.integers(0, 2, n))
+        frame[f"Y{t}"] = np.where(gone, np.nan, rng.random(n) < 0.1)
+        gone |= frame[f"Y{t}"].to_numpy() == 1.0
+
+    def design(label: Any, horizon: int, rows: Any) -> np.ndarray:
+        return np.column_stack([_arm_design(label, horizon, rows), np.asarray(rows[names])])
+
+    estimator = LTMLE(
+        {"always": 1, "never": 0},
+        msm=MSM(design=cast(Any, design), terms=tuple("abcdefgh"), design_kind="known"),
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+        n_folds=1,
+        random_state=0,
+    )
+    data = LongitudinalData.from_frame(
+        frame, outcome=["Y1", "Y2", "Y3"], treatment=["A1", "A2", "A3"], baseline=names
+    )
+    counts = _memory_guard.fit_counts(
+        estimator,
+        data,
+        plans=2,
+        horizons=(1, 2, 3),
+        folds=1,
+        repeats=1,
+        paths=None,
+        multinode=True,
+        later=False,
+    )
+    assert (counts.coefficients, counts.outcome_blocks) == (8, 3)
+    tracemalloc.start()
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            estimator.fit(data)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    predicted = _memory_guard.predict(counts).predicted
+    assert peak < predicted < 2 * peak
 
 
 def test_a_separable_fit_is_its_own_family() -> None:
@@ -2428,3 +2479,53 @@ def test_ipsi_worker_examples() -> None:
         )
         if jobs == 4 and folds in (3, 10):
             assert f"{result.predicted:,}" in text
+
+
+def test_longitudinal_working_model_records() -> None:
+    frame = _two_node()
+    model = MSM(design=cast(Any, _arm_design), terms=("intercept", "always"), design_kind="known")
+
+    def make(msm: MSM, budget: int) -> Any:
+        return LTMLE(
+            {"always": 1, "never": 0},
+            msm=msm,
+            **_learners(n_bootstrap=5, n_jobs=1, max_memory_bytes=budget, **_untouched()),
+        )
+
+    counts = _previewed(make(model, 2**40), frame, **ROLES)
+    for jobs in (1, 2):
+        for width in (2, 8):
+            base = replace(
+                counts,
+                jobs=jobs,
+                coefficients=width,
+                coefficient_name_bytes=counts.coefficient_name_bytes * width // 2,
+            )
+            more = replace(base, bootstrap=15)
+            assert _memory_guard.predict(more).bootstrap - _memory_guard.predict(
+                base
+            ).bootstrap >= 10 * (1024 + 320 * width)
+    clustered = _previewed(
+        make(model, 2**40), frame.assign(group=np.arange(len(frame)) // 2), id="group", **ROLES
+    )
+    assert clustered.bootstrap_clusters == len(frame) // 2
+    assert (
+        _memory_guard.predict(clustered).bootstrap
+        - _memory_guard.predict(replace(clustered, bootstrap_clusters=0)).bootstrap
+        > len(frame) * np.dtype(np.int64).itemsize
+    )
+    long = replace(model, terms=("intercept", "always" + "x" * 4096))
+    larger = _previewed(make(long, 2**40), frame, **ROLES)
+    assert (
+        _memory_guard.predict(larger).bootstrap - _memory_guard.predict(counts).bootstrap
+        >= 5 * 4096
+    )
+    budget = _memory_guard.predicted_bytes(counts)
+    short = make(model, budget - 1)
+    for call in (short._planned_fits, short.fit):
+        with pytest.raises(LongitudinalMemoryError):
+            call(frame, **ROLES)
+    exact = make(model, budget)
+    exact._planned_fits(frame, **ROLES)
+    with pytest.raises(_Touched):
+        exact.fit(frame, **ROLES)

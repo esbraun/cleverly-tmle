@@ -6685,12 +6685,26 @@ class TMLE:
         mechanism, reading, kept_density, kept_ratio = self._mechanism_memory(
             data, estimands, [folds for folds, _ in draws], draws[0][1]
         )
+        name_bytes = 0
+        if bootstrap and self.msm is not None:
+            from sys import getsizeof
+
+            suffixes = [""] + [f"[{data.stratum_label(code)}]" for code in range(strata - 1)]
+            name_bytes = max(1, int(levels)) * sum(
+                getsizeof(f"msm[{term}]{suffix}") for term in self.msm.terms for suffix in suffixes
+            )
         counts = point_memory.PointCounts(
             n=int(data.n),
             width=width,
             folds=n_folds,
             keys=keys,
             estimates=estimates,
+            coefficient_name_bytes=name_bytes,
+            bootstrap_clusters=(
+                data.n_clusters
+                if name_bytes and data.cluster is not None and self.bootstrap_resampling != "iid"
+                else 0
+            ),
             coefficients=terms * strata * max(1, int(levels)),
             terms=terms,
             projection=projection,
@@ -11774,6 +11788,7 @@ class TMLE:
             msm_weights=None if msm is None else msm.coarse_weights,
             msm_arms=None if msm is None else msm.coarse_arms,
             msm_initial=msm_initial,
+            msm_received=None if msm is None else msm.received(treatment),
             msm_link="identity" if msm is None else str(msm.link),
             effect_modification=contrast,
             always_label=(

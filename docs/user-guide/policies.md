@@ -131,7 +131,13 @@ regression of the dose on the named covariates, so the cap varies by row. `DoseQ
 A tuned cap needs `target=`, and the fit refuses one without it. `target="population"` estimates
 the mean under the cap that the whole population would give, and the interval includes the error
 of estimating that cap. It needs an outcome model that is accurate near the cap.
-`target="fold_average"` averages the means under each fold's own cap. The [tuned-cap study](../technical-reference/method-evidence/mtp-tuning.md) checks the
+`target="fold_average"` averages the means under each fold's own cap. If you use weights,
+each held-out fold needs positive total weight after the fit scales the weights to sum
+to the sample size. Very small weights can round to zero. If a fold has no weight left,
+try fewer folds or check the range of the weights. With `strata=`, each fold also needs
+weight in every stratum, and merging small strata can help.
+
+The [tuned-cap study](../technical-reference/method-evidence/mtp-tuning.md) checks the
 population target over two decisions. The [point tuned-cap study](../technical-reference/method-evidence/point-mtp-tuning.md)
 checks a tuned cap at one decision, alone and with each of the settings below, and a fitted
 policy on the fold-average target. Over two decisions, the

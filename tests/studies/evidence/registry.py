@@ -973,6 +973,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.two_phase_tmle import STUDY as TWO_PHASE_TMLE
     from tests.studies.two_phase_tmle_small import STUDY as TWO_PHASE_TMLE_SMALL
     from tests.studies.variable_importance import STUDY as VARIABLE_IMPORTANCE
+    from tests.studies.working_model_few_events import STUDY as WORKING_MODEL_FEW_EVENTS
 
     return (
         CANONICAL_TMLE,
@@ -1045,6 +1046,7 @@ def registered() -> tuple[StudyRecord, ...]:
         PROJECTION_THIN_CELLS,
         OUTCOME_FLOOR_TARGETING,
         REPLICATE_THIN_PROJECTIONS,
+        WORKING_MODEL_FEW_EVENTS,
         EP_CATE,
         EP_CRR,
         EP_OUTCOME_TYPES,

@@ -211,6 +211,10 @@ policy from `fit` and use only the rows it receives.
 Each group of held-out rows (a fold) gets the policy chosen on the other rows. Both `LTMLE`
 and `SDR` give each fold's mean the same weight, even when folds differ in size.
 For a policy that raises a dose at random, each fold uses its own chance of raising the dose.
+Give the plans distinct names even after the fit adds `, fold average`. The dose balance
+check then averages each function over the stored choices without calling `fit` again.
+If a visit combines a dose with categories and you use a density model, check that each
+combination of categories seen among people still at risk has positive total weight.
 [Data-tuned caps and fitted policies](../technical-reference/longitudinal-tmle.md#data-tuned-caps-and-fitted-policies)
 gives the conditions for an interval.
 
@@ -529,6 +533,11 @@ do is the slope the effect of one more treated time point. If the model lets the
 trait that few people have, that coefficient's interval widens to match, and with fewer than 3 such
 people it has none ([the rows behind a
 coefficient](conditional-effects.md#a-modifier-value-that-few-rows-have)).
+
+It also has no interval when too few of those people have an event to show how uncertain the
+coefficient is. In a survival fit one visit without an event in the group can be enough. You can use
+fewer visits or longer time intervals, join the group with a similar one, or report the estimate
+without an interval.
 
 ```python
 import numpy as np

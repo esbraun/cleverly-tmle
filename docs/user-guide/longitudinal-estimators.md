@@ -18,7 +18,8 @@ With `n_folds > 1`, each group of held-out rows (a fold) gets predictions from r
 trained on the other rows. At each visit, `LTMLE` usually corrects the predictions across
 folds in one step. With [a policy chosen from the data](longitudinal-plans.md#choose-a-policy-from-the-data)
 and `target="fold_average"`, it corrects each fold separately under that fold's policy.
-The fit stores the fold assignments in `result.folds`.
+Each fold needs positive total weight after the fit scales the weights to sum to the
+sample size. The fit stores the fold assignments in `result.folds`.
 [Cross-fitting the recursion](../technical-reference/longitudinal-tmle.md#cross-fitting-the-recursion)
 gives the steps and the published result they follow.
 
@@ -494,7 +495,8 @@ An in-sample fit, a competing-risk or repeated outcome, `eliminate=`, clusters a
 weights read `experimental`. [Status](../technical-reference/blip-projections.md#status) lists the
 settings.
 A coefficient whose feature few people share gets a wider interval, or none when fewer than 3 people
-or clusters decide it ([the rows behind a
+or clusters decide it, or when those people show too little variation in the outcome, such as a small
+group without an event ([the rows behind a
 coefficient](conditional-effects.md#a-modifier-value-that-few-rows-have)).
 [Blip projections](../technical-reference/blip-projections.md) gives the estimand, the curve and
 each refusal.

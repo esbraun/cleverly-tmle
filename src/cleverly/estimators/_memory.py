@@ -41,8 +41,9 @@ fold fits running at once on ``j`` workers (1 in sample) and ``vec = 8 n c`` the
 - ``band = band_bytes + vec + msm + R kept``: the simultaneous band's buffer, after the
   nuisances.
 - ``bootstrap = min(j, B) (D + max(k gather + kept, mechanism_bytes(k))) + R kept + workers +
-  vec + msm``: ``B`` replicates, each a resampled copy of the data refitting its mechanism and
-  then ``k`` outcome folds at once.
+  vec + msm + records``: working models keep the design and coefficient records of all
+  ``B`` replicates. Each concurrent refit uses a resampled copy of the data to fit its
+  mechanism and then ``k`` outcome folds at once.
 - ``jackknife = min(j, G) (D + max(gather + kept, mechanism_bytes(1))) + R kept + workers + vec
   + msm`` over ``G`` clusters, and the replicate refits the same over their ``R`` weight
   columns; each refit runs one worker.
@@ -76,6 +77,7 @@ from numpy.typing import NDArray
 
 from ..exceptions import MethodConfigurationError, RefusalReason
 from ..inference._projection_leverage import _block_rows, _unit_blocks
+from ..inference.bootstrap import _working_model_records
 from ..inference.influence import _INFLUENCE_BLOCK
 from ..inference.multiplier import DEFAULT_N_REPLICATES, _block_size
 
@@ -303,6 +305,11 @@ class _Projection:
             blocks * (2 * n * p + p * p)
             + rows * min(2 * p, triangle)
             + units * triangle
+            # The rows that show the outcome: their loadings, the parts along silent directions,
+            # a weight, a code, a squared residual, at most one row number and one value a row, and
+            # the reported covariance.
+            + rows * (2 * p + 5)
+            + blocks * p * p
             + self.replicate_record(p)
         )
 
@@ -345,7 +352,10 @@ class _Projection:
                 # tile holds pull, spread and the selected rows in _totals
                 # beside the previous piece's pull. Roots use unit counts.
                 tile = b * (8 * p + 4 * p * p)
-            correction = n * p + totals + max(tile, roots, self.replicate_workspace(n, p))
+            # The loadings before the inverse Jacobian stay beside those of the record.
+            correction = (
+                n * p + n * (2 * p + 5) + totals + max(tile, roots, self.replicate_workspace(n, p))
+            )
         # Targeting precedes the current level's record. During the LU solve
         # only the first-order matrix of the pooled block has been allocated.
         level = self.retained(n, p, resampled=resampled)
@@ -392,6 +402,10 @@ class PointCounts:
         Predicted vectors per draw (:func:`vector_count`).
     estimates : int
         Reported estimates, every stratum's included.
+    bootstrap_clusters : int
+        Cluster member arrays retained by a working-model bootstrap, zero for IID.
+    coefficient_name_bytes : int
+        Storage for the working model’s reported coefficient names in one refit.
     coefficients : int
         The coefficients of a projection or a working model, over the strata and the levels that
         :attr:`estimates` counts, each with a corrected curve and a share of the record of the
@@ -451,6 +465,8 @@ class PointCounts:
     estimates: int
     repeats: int = 1
     coefficients: int = 0
+    bootstrap_clusters: int = 0
+    coefficient_name_bytes: int = 0
     terms: int = 0
     held: bool = False
     jobs: int = 1
@@ -600,7 +616,9 @@ def coefficient_vectors(counts: PointCounts) -> int:
     For a working model each coefficient keeps its design column and two curves. The
     record of the rows that decide the coefficients holds the triangle of a ``p x p`` matrix a
     row, and a second one a cluster on a clustered fit
-    (:class:`~cleverly.inference._projection_leverage.DecidingDesign`).
+    (:class:`~cleverly.inference._projection_leverage.DecidingDesign`).  It also holds the rows
+    that show the outcome, at most ``2 p + 5`` numbers a row for each model
+    (:class:`~cleverly.inference._silent_outcomes.OutcomeRows`).
 
     Parameters
     ----------
@@ -620,7 +638,9 @@ def coefficient_vectors(counts: PointCounts) -> int:
     if not counts.coefficients:
         return 0
     triangle = (counts.terms + 1) * (2 if counts.clustered else 1)
-    return counts.coefficients * 3 + math.ceil(counts.coefficients * triangle / 2)
+    models = math.ceil(counts.coefficients / counts.terms)
+    outcomes = 2 * counts.coefficients + 5 * models
+    return counts.coefficients * 3 + math.ceil(counts.coefficients * triangle / 2) + outcomes
 
 
 def fold_jobs(counts: PointCounts) -> int:
@@ -876,7 +896,10 @@ def predict(counts: PointCounts) -> PointPrediction:
         running = min(jobs, c.bootstrap)
         parallel = parallel or running > 1
         bootstrap = (
-            running * (design + max(k * gather + kept, mechanism_bytes(c, k)))
+            _working_model_records(
+                c.bootstrap, c.coefficients, c.coefficient_name_bytes, c.n, c.bootstrap_clusters
+            )
+            + running * (design + max(k * gather + kept, mechanism_bytes(c, k)))
             + draws_kept
             + (started if running > 1 else 0.0)
             + vec

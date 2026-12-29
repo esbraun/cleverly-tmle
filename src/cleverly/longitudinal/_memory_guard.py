@@ -25,6 +25,8 @@ by :func:`share` along with w and m. The replicate term is
 ``bootstrap = min(j, B) (draw + panel) + j WORKER + HELPER`` for ``B``
 parallel replicates; at one worker a replicate adds one ``draw``.  A pooled fit's worker and
 replicate terms take ``max(draw, pooled)`` for ``draw``, because each rebuilds the stacks.
+Working models also retain the bootstrap design and coefficient records of all draws once
+in the parent, at any worker count.
 A joint learner (``joint_learner=``, X167-F1) fits its networks before the recursion, so the
 call peaks at ``max(joint, recursion)`` in place of the kept draws and the worker term:
 ``joint = (repeats - 1) draw +`` :func:`joint_bytes` and ``recursion`` the kept draws and the
@@ -64,6 +66,7 @@ import numpy as np
 from ..estimators import _memory as _shared
 from ..estimators._memory import HELPER_BYTES, WORKER_BYTES
 from ..exceptions import MethodConfigurationError, RefusalReason
+from ..inference.bootstrap import _working_model_records
 from ..inference.multiplier import DEFAULT_N_REPLICATES
 from ..learners.glm import _block_rows
 
@@ -319,8 +322,15 @@ class FitCounts:
         (:func:`refined_bins`), 0 without them or on the classifier route.
     msm : bool
         Whether the fit projects on a regimen working model.
+    bootstrap_clusters : int
+        Cluster member arrays retained by a working-model bootstrap, zero for IID.
+    coefficient_name_bytes : int
+        Storage for the working model’s reported coefficient names in one refit.
     coefficients : int
         The coefficients of that model, over the causes; 0 without one.
+    outcome_blocks : int
+        The pairs of a cause and a node that shows that model an outcome, whose rows the record
+        of the coefficients holds (:class:`~cleverly.inference._silent_outcomes.OutcomeRows`).
     repeats : int
         Draws, every one kept by the result.
     bootstrap : int
@@ -421,6 +431,9 @@ class FitCounts:
     joint: JointCounts | None = None
     table_free_density: bool = False
     coefficients: int = 0
+    outcome_blocks: int = 0
+    bootstrap_clusters: int = 0
+    coefficient_name_bytes: int = 0
 
     @property
     def steps(self) -> int:
@@ -1540,9 +1553,11 @@ def draw_bytes(counts: FitCounts) -> float:
         constants.get(name, 0.0) * term(counts) for name, term in TERMS.items()
     )
     # A working model keeps a corrected curve for each coefficient, and the triangle of a
-    # ``p x p`` matrix a row that records which rows decide them.
+    # ``p x p`` matrix a row that records which rows decide them.  Each block of rows that show it
+    # an outcome holds their loadings, the parts along silent directions, a weight, a code and a
+    # squared residual, and at most one row number and one outcome value a row.
     p = counts.coefficients
-    total += 8.0 * counts.n * (p + p * (p + 1) / 2.0)
+    total += 8.0 * counts.n * (p + p * (p + 1) / 2.0 + counts.outcome_blocks * (2 * p + 5))
     if counts.paths is not None:
         from .hazard import path_peak
 
@@ -2126,6 +2141,14 @@ def predict(counts: FitCounts) -> Prediction:
         bootstrap = (
             whole if jobs == 1 else min(jobs, replicates) * (whole + counts.panel_bytes) + started
         )
+        if counts.msm:
+            bootstrap += _working_model_records(
+                counts.bootstrap,
+                counts.coefficients,
+                counts.coefficient_name_bytes,
+                counts.n,
+                counts.bootstrap_clusters,
+            )
     band = band_bytes(counts)
     # The learner's memory: once in the parent, and once in each worker that fits.
     fitting = 0
@@ -2900,6 +2923,19 @@ def fit_counts(
         regimen = learned_regimen_in(estimator.regimens)
         if regimen is not None and regimen.fold_covariance:
             learned_pairs = folds * (folds - 1) // 2
+    bootstrap = int(getattr(estimator, "n_bootstrap", 0) or 0)
+    terms = getattr(getattr(estimator, "msm", None), "terms", ())
+    name_bytes = 0
+    if bootstrap and terms:
+        from sys import getsizeof
+
+        suffixes = [f", {cause}" for cause in data.cause_labels] if data.cause_labels else [""]
+        name_bytes = sum(
+            getsizeof(f"msm_regimen[{term}{suffix}]") for term in terms for suffix in suffixes
+        )
+    causes = len(data.cause_labels) if data.cause_labels else 1
+    # Every node of a survival panel shows its event; another panel shows one outcome a horizon.
+    shown = max(horizons, default=0) if data.is_survival else len(horizons)
     return FitCounts(
         estimator=type(estimator).__name__,
         learned_pairs=learned_pairs,
@@ -2908,15 +2944,23 @@ def fit_counts(
         n_times=n_times,
         plans=int(plans),
         horizons=tuple(int(h) for h in horizons),
-        causes=len(data.cause_labels) if data.cause_labels else 1,
+        causes=causes,
         folds=int(folds),
         width=width,
         bins=bins,
         msm=getattr(estimator, "msm", None) is not None,
-        coefficients=len(getattr(getattr(estimator, "msm", None), "terms", ()))
-        * (len(data.cause_labels) if data.cause_labels else 1),
+        coefficient_name_bytes=name_bytes,
+        bootstrap_clusters=(
+            data.n_clusters
+            if name_bytes
+            and data.cluster is not None
+            and getattr(estimator, "bootstrap_resampling", "auto") != "iid"
+            else 0
+        ),
+        coefficients=len(terms) * causes,
+        outcome_blocks=int(shown) * causes if terms else 0,
         repeats=int(repeats),
-        bootstrap=int(getattr(estimator, "n_bootstrap", 0) or 0),
+        bootstrap=bootstrap,
         jobs=effective_jobs(getattr(estimator, "n_jobs", 1)),
         panel_bytes=panel_bytes(data),
         paths=paths,

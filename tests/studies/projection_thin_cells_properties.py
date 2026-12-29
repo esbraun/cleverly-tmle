@@ -17,7 +17,7 @@ and the rows that decide the target, the fewest thin rows on one regimen, and wh
 from __future__ import annotations
 
 import functools
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -58,11 +58,11 @@ SIDE_COLUMNS: Final[tuple[str, ...]] = (
 COLUMNS: Final[tuple[str, ...]] = (*REPLICATE_COLUMNS, *SIDE_COLUMNS)
 
 
-def payloads(budget: int | None = None) -> list[Key]:
-    """Every key, one fit set after another: the declared run, or a smoke capped at ``budget``."""
+def payloads(budget: int | None = None, cells: Sequence[str] = tuple(study.CELLS)) -> list[Key]:
+    """The keys of ``cells``, one fit set after another: the declared run, or a smoke capped at ``budget``."""
     root = study.SMOKE_SEED if budget else study.PROPERTY_SEED
     keys: list[Key] = []
-    for cell in study.CELLS.values():
+    for cell in (study.CELLS[name] for name in cells):
         kept = min(budget, cell.kept) if budget else cell.kept
         keys += [(cell.name, index, kept, root) for index in range(kept)]
     return keys
@@ -140,8 +140,13 @@ def _rows(keys: list[Key], n_jobs: int) -> pd.DataFrame:
     )
 
 
-def shard_checkpoints(shard: tuple[int, int] | None, *, budget: int | None = None) -> list[Path]:
-    """The checkpoint of every property key of the run, or of one shard of it.
+def shard_checkpoints(
+    shard: tuple[int, int] | None,
+    *,
+    budget: int | None = None,
+    cells: Sequence[str] = tuple(study.CELLS),
+) -> list[Path]:
+    """The checkpoint of every property key of ``cells`` in the run, or in one shard of it.
 
     Shard ``i`` of ``k`` holds every replicate ``r`` with ``r % k == i - 1`` of every fit set
     (:func:`~tests.studies.evidence.replication.in_shard`), so the shards take the same time.
@@ -150,15 +155,22 @@ def shard_checkpoints(shard: tuple[int, int] | None, *, budget: int | None = Non
         replication.checkpoint_file(
             STUDY.implementation, PROPERTIES_LABEL, _cell_of(key), _replicate_of(key)
         )
-        for key in payloads(budget)
+        for key in payloads(budget, cells)
         if replication.in_shard(_replicate_of(key), shard)
     ]
 
 
-def fit_shard(shard: tuple[int, int], *, n_jobs: int, budget: int | None = None) -> None:
+def fit_shard(
+    shard: tuple[int, int],
+    *,
+    n_jobs: int,
+    budget: int | None = None,
+    cells: Sequence[str] = tuple(study.CELLS),
+) -> None:
     """Fit one shard's property keys into the run's checkpoints (``tests/canonical/primary_shards.py``)."""
     _rows(
-        [key for key in payloads(budget) if replication.in_shard(_replicate_of(key), shard)], n_jobs
+        [key for key in payloads(budget, cells) if replication.in_shard(_replicate_of(key), shard)],
+        n_jobs,
     )
 
 
@@ -184,16 +196,21 @@ def generate_property_rows(*, n_jobs: int = STUDY_JOBS, budget: int | None = Non
     return rows
 
 
+def tables(rows: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """The gates, the attempts and the counts of the property rows."""
+    return {
+        study.GATES_FILE: study.gate_table(rows),
+        study.ATTEMPTS_FILE: study.attempt_table(rows),
+        study.COUNTS_FILE: study.count_table(rows),
+    }
+
+
 def generate_property_artifacts(
     *, n_jobs: int = STUDY_JOBS, budget: int | None = None
 ) -> tuple[pd.DataFrame, dict[str, pd.DataFrame]]:
     """The property rows and, from the same fits, the gates, the attempts and the counts."""
     rows = generate_property_rows(n_jobs=n_jobs, budget=budget)
-    return rows, {
-        study.GATES_FILE: study.gate_table(rows),
-        study.ATTEMPTS_FILE: study.attempt_table(rows),
-        study.COUNTS_FILE: study.count_table(rows),
-    }
+    return rows, tables(rows)
 
 
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
@@ -319,4 +336,5 @@ __all__ = [
     "generate_property_rows",
     "payloads",
     "summarize_properties",
+    "tables",
 ]

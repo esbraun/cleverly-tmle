@@ -1613,8 +1613,10 @@ def measured(row: Any) -> str:
         "few_rows_calibration",
         "clustered_arm_calibration",
         *projections,
+        "thin_hazard_calibration",
+        "silent_outcome_rule",
     ):
-        # X231, X318, X327, X313, X319, X336: the gated SE ratio is a root mean square and is in ``gates.csv``; this row prints
+        # X231, X318, X327, X313, X319, X336, X343: the gated SE ratio is a root mean square and is in ``gates.csv``; this row prints
         # the coverage it gates and the mean-SE ratio every study publishes.
         return (
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "

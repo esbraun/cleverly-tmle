@@ -328,6 +328,12 @@ It still keeps the matrices that show which sampling units determine each coeffi
 More replicate columns can also increase the memory needed during the fit.
 
 Each baseline stratum adds arrays as long as the full data during targeting.
+When you fit a working model with `msm=`, reducing `n_jobs` can save memory by running
+fewer refits at once. The fit also keeps a record of every bootstrap draw, including
+coefficient names and values. Reducing `n_bootstrap` shrinks that part of the forecast.
+If you resample whole clusters, the fit also keeps one list of row numbers per cluster
+for all draws.
+
 When clusters differ in size, a bootstrap sample can have more rows than your data.
 The check uses the cluster sizes to set a row count for each worker. The chance that
 any sample in the fit exceeds that count is at most one in a million.

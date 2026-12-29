@@ -98,6 +98,11 @@ exactly 200 refits at 95% confidence. All 200 must succeed and give a finite val
 estimate. More refits can improve precision, but the studies did not check coverage at those
 counts.
 
+If you call `bootstrapped.bootstrap.interval("ate")` again, the result keeps the fit's
+warnings about a diagnostic or withheld interval, a boundary node or too few clusters.
+Changing the interval method can change the limits. Read the attached summary for the
+evidence behind the method you fitted.
+
 The bootstrap interval has its own label in `bootstrapped["ate"].bootstrap.support`.
 The [full-refit bootstrap study](../technical-reference/method-evidence/full-refit-bootstrap-and-derived-contrasts.md)
 checked the average treatment effect (ATE) for a yes/no treatment and a yes/no outcome.
@@ -284,7 +289,8 @@ no clusters. If only 6 of 250 clinics
 have patients who stopped treatment, the effect of stopping rests on those 6, and its interval uses
 a t distribution sized for them. The count gives less credit when one clinic holds most of those
 patients, so three uneven clinics can count as fewer than 3. The coefficients of an effect curve or a
-working model use the same count, of rows where the data have no clusters. Below 3, that estimate reports no
+working model use the same count, of rows where the data have no clusters. Below 3, or when all the rows behind
+it [have the same outcome](../technical-reference/inference.md#rows-of-one-outcome-value), that estimate reports no
 interval, and the other estimates of the fit keep theirs ([how the units are
 counted](../technical-reference/structural-dynamic-effects.md#deciding-rows-and-clusters)).
 

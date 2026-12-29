@@ -1,0 +1,3 @@
+cell,kept,attempts,share_kept,se_kept,share_floor,se_floor,share_training_fold,se_training_fold,share_missing_level,se_missing_level,share_separation,se_separation,share_unclassified,se_unclassified,share_withheld,se_withheld
+hazard_140,60000,60045,0.9992505620784412,0.00011167773786580861,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0007494379215588309,0.00011167773786581143
+competing_200,60000,60043,0.9992838465766201,0.0001091732597927112,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0007161534233799111,0.00010917325979270903
