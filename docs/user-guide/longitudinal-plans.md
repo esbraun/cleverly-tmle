@@ -211,8 +211,9 @@ and `SDR` give each fold's mean the same weight, even when folds differ in size.
 For a policy that raises a dose at random, each fold uses its own chance of raising the dose.
 Give the plans distinct names even after the fit adds `, fold average`. The dose balance
 check then averages each function over the stored choices without calling `fit` again.
-If a visit combines a dose with categories and you use a density model, check that each
-combination of categories seen among people still at risk has positive total weight.
+If a visit combines a dose with categories, the density model keeps a column for each
+combination seen among people still at risk. Only people with positive weight contribute
+to the balance check.
 [Data-tuned caps and fitted policies](../technical-reference/longitudinal-tmle.md#data-tuned-caps-and-fitted-policies)
 gives the conditions for an interval.
 

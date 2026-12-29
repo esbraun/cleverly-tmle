@@ -1044,10 +1044,19 @@ def mixed_frame(n: int, seed: int, *, square: bool = False) -> pd.DataFrame:
     return pd.DataFrame(frame).astype(float)
 
 
-def mixed_fit(frame: pd.DataFrame, *, ratio: str = "density", atoms: Any = None) -> Any:
-    """An LTMLE fit of :func:`mixed_frame` under a dose shift at node 2."""
+def mixed_fit(
+    frame: pd.DataFrame,
+    *,
+    ratio: str = "density",
+    atoms: Any = None,
+    engine: str = "LTMLE",
+    flags: tuple[str, ...] = ("F2",),
+    settings: Any = None,
+    **columns: Any,
+) -> Any:
+    """A longitudinal fit of :func:`mixed_frame` under a dose shift at node 2."""
     from cleverly.interventions import JointPolicy, Shift
-    from cleverly.longitudinal import LTMLE, DynamicRegimen
+    from cleverly.longitudinal import LTMLE, SDR, DynamicRegimen
 
     def plan(label: str, shifted: bool) -> Any:
         nodes = tuple(
@@ -1062,7 +1071,7 @@ def mixed_fit(frame: pd.DataFrame, *, ratio: str = "density", atoms: Any = None)
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return LTMLE(
+        return {"LTMLE": LTMLE, "SDR": SDR}[engine](
             {"natural": plan("natural", False), "dose up": plan("dose up", True)},
             reference="natural",
             outcome_learner=LinearRegression(),
@@ -1073,10 +1082,12 @@ def mixed_fit(frame: pd.DataFrame, *, ratio: str = "density", atoms: Any = None)
             simultaneous=False,
             q_bounds=(-10.0, 10.0),
             ratio=ratio,
+            **(settings or {}),
         ).fit(
             frame,
             outcome="Y",
-            treatment=[["F1", "D1"], ["F2", "D2"]],
+            treatment=[["F1", "D1"], [*flags, "D2"]],
+            **columns,
             baseline=["W"],
             time_varying=[[], ["L2"]],
             continuous_treatment=["D1", "D2"],
@@ -1285,3 +1296,63 @@ def test_a_longitudinal_plan_prices_the_default_library_swap() -> None:
     assert swaps.values["default_library_fits"] > 0
     assert "candidate fits of the default learner library" in swaps.reading
     assert planned.cost is not None
+
+
+def weightless_cell(engine: str, cells: int, **settings: Any) -> Any:
+    frame = mixed_frame(600, 3)
+    if cells == 3:
+        frame.loc[:70, "F2"] = 2
+    index = np.arange(len(frame))
+    frame["weight"] = np.where(frame.F2 == 1, 0, 1 + index % 5 / 10)
+    frame["cluster"] = index % 30
+    return mixed_fit(frame, engine=engine, weights="weight", id="cluster", settings=settings)
+
+
+@pytest.mark.parametrize("engine", ["LTMLE", "SDR"])
+@pytest.mark.parametrize("cells", [2, 3])
+def test_mixed_ratios_keep_a_weightless_cell(engine: str, cells: int) -> None:
+    from cleverly.estimators.serialize import dumps, loads
+
+    result = weightless_cell(engine, cells)
+    for fit in (result, loads(dumps(result))):
+        data = fit.data
+        rows = data.weights > 0
+        column = data.node_values(2)[rows, 0].astype(int)
+        assert set(column) == set(range(cells)) - {1}
+        probabilities = fit.mechanism.treatment_observed[1]
+        assert probabilities.shape == (data.n, cells)
+        numerator = fit.mechanism.policy_numerators["dose up"][2]
+        expected = numerator[rows] / probabilities[rows, column]
+        assert np.max(np.abs(expected - 1)) > 0.1
+        np.testing.assert_array_equal(ll.node_ratio(fit, "dose up", 2)[rows], expected)
+        np.testing.assert_allclose(ll.node_ratio(fit, "natural", 2)[rows], 1.0)
+        assert ll.balance_components(fit)
+
+
+@pytest.mark.parametrize("engine", ["LTMLE", "SDR"])
+def test_only_at_risk_tuples_define_mixed_columns(engine: str) -> None:
+    frame = mixed_frame(600, 3)
+    index = np.arange(len(frame))
+    # (0, 0) occurs only as the zero fill for the missing second visit.
+    frame["B2"] = ((frame.F2 == 0) | (index % 2 == 0)).astype(float)
+    frame["weight"] = np.where((frame.F2 == 1) & (frame.B2 == 0), 0, 1 + index % 5 / 10)
+    frame["cluster"] = index % 30
+    frame["C1"] = (index % 11 != 0).astype(float)
+    frame["C2"] = 1.0
+    frame.loc[frame.C1 == 0, ["L2", "F2", "B2", "D2", "C2", "Y"]] = np.nan
+    fit = mixed_fit(
+        frame,
+        engine=engine,
+        flags=("F2", "B2"),
+        weights="weight",
+        id="cluster",
+        censoring=["C1", "C2"],
+        settings={"censoring_learner": LogisticRegression(max_iter=1000)},
+    )
+    rows = (frame.C1 == 1) & (frame.weight > 0)
+    columns = np.where(frame.F2[rows] == 0, 0, 2)
+    probabilities = fit.mechanism.treatment_observed[1]
+    assert probabilities.shape == (len(frame), 3)
+    numerator = fit.mechanism.policy_numerators["dose up"][2]
+    expected = numerator[rows] / probabilities[rows, columns]
+    np.testing.assert_array_equal(ll.node_ratio(fit, "dose up", 2)[rows], expected)

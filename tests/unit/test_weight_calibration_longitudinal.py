@@ -932,3 +932,42 @@ def test_the_first_missing_factor_gives_the_reason() -> None:
     reading = wl.longitudinal_members(result, slopes=0, statistics=False)
     (cumulative,) = (x for x in reading.tests if x.mechanism == "cumulative")
     assert cumulative.omission == wl.IW_MIXED_NODE
+
+
+@pytest.mark.parametrize("engine", ["LTMLE", "SDR"])
+@pytest.mark.parametrize("cells", [2, 3])
+def test_calibration_keeps_fitted_columns_but_only_positive_rows(
+    monkeypatch: pytest.MonkeyPatch, engine: str, cells: int
+) -> None:
+    from tests.unit.test_learner_assessment_longitudinal import weightless_cell
+
+    result = weightless_cell(engine, cells)
+    rows = result.data.weights > 0
+    flag = result.data.node_values(2)[rows, 0]
+    scores = result.mechanism.treatment_observed[1][rows]
+    seen = set()
+    original = wl.member
+
+    def capture(
+        name: str,
+        mechanism: str,
+        level: str,
+        role: str,
+        d: Any,
+        s: Any,
+        w: Any,
+        *args: Any,
+        **kw: Any,
+    ) -> Any:
+        if "treatment[2] cell" in name:
+            column = int(level.split()[-1])
+            seen.add(column)
+            np.testing.assert_array_equal(d, flag == column)
+            np.testing.assert_array_equal(s, scores[:, column])
+            np.testing.assert_array_equal(w, result.data.weights[rows])
+            assert np.sum(w * s) == np.sum(result.data.weights[rows] * scores[:, column])
+        return original(name, mechanism, level, role, d, s, w, *args, **kw)
+
+    monkeypatch.setattr(wl, "member", capture)
+    wl.longitudinal_members(result, slopes=2, statistics=False)
+    assert seen == set(range(cells))
