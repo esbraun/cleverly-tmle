@@ -10,14 +10,12 @@ the former trigger showed. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
-**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
-resolves from the outcome (X337). A paired probe of 100 committed draws of each cell that the screen
-marked, at both versions, moves a cell's mean estimate by at most 0.001 standard errors, one
-estimate by 0.01, and a cell's average standard error by less than 0.01 percent, and changes the
+The run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that
+targeting resolves from the outcome (X337). A paired probe of 100 committed draws of each cell that
+the screen marked, at both versions, moves a cell's mean estimate by at most 0.001 standard errors,
+one estimate by 0.01, and a cell's average standard error by less than 0.01 percent, and changes the
 coverage of no interval; the committed rows, shifted by the probe's changes, keep every verdict, so
-the result stands. The [recorded-before
-ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
-identifies the recorded run.
+the result stands.
 
 This study checks the shipped default `g_bounds="auto"` of
 {class}`~cleverly.longitudinal.LTMLE` and {class}`~cleverly.longitudinal.SDR`, described in

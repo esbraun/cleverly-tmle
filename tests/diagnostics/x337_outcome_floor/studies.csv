@@ -203,6 +203,7 @@ clustered-arm-reference,gated,screen,"every tried floor is at the cap, so only t
 blip-projection,gated,named probe,stages under the cap,6,17,2.6e-05,14
 blip-projection-ladder,reporting,screen,a tried fit has a floor under the cap,2,10,9.3e-05,4.9
 parametric-gformula,reporting,not reached,no tried fit runs a logistic targeting step,6,0,,3.2
+cumulative-bound-omission,gated,screen,a tried fit has a floor under the cap,130,60,1e-12,3.3
 cumulative-bound-rate,gated,named probe,large weights in nested stages,6,90,3e-06,39
 ctmle-oat-per-arm,reporting,screen,"every tried floor is at the cap, so only the clip after a step can move it",6,2,0.0005,0.4
 ctmle-oat-per-arm-parametric,gated,screen,"every tried floor is at the cap, so only the clip after a step can move it",6,1,0.0005,0.05
