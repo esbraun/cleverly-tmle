@@ -11474,7 +11474,9 @@ class _SequentialEstimator:
                     [np.asarray(draws[risk], dtype=float) for risk in combination]
                 )
                 draws[name] = constant + matrix @ np.asarray(list(combination.values()))
-            bootstrap = replace(bootstrap, draws=draws)
+            bootstrap = replace(bootstrap, draws=draws)._with_marks(
+                {name: estimate.bootstrap for name, estimate in built.items()}
+            )
         return replace(stored, estimates=estimates, repeats=repeats, bootstrap=bootstrap)
 
     def _refit_template(self) -> _SequentialEstimator:

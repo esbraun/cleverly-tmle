@@ -2819,4 +2819,7 @@ def attach_bootstrap(
         )
         for name, estimate in result.estimates.items()
     }
+    bootstrap = bootstrap._with_marks(
+        {name: estimate.bootstrap for name, estimate in estimates.items()}
+    )
     return replace(result, estimates=estimates, bootstrap=bootstrap)  # type: ignore[type-var]
