@@ -94,12 +94,15 @@ STUDY = StudyRecord(
 
 def disposition(name, coverage, ratio, bias_ok, *, missing, fallback, second=False):
     """Return all red legs and the strictest action after diagnosis."""
+    if name.startswith("S"):
+        # A reported cell gates nothing. Its counts stand beside its readings.
+        return {"red": [], "diagnose_first": False, "after_diagnosis": "reported"}
     red = []
     actions = []
     if missing > 0.02:
         red.append("without interval")
         actions.append("wait")
-    if not name.startswith("S") and fallback > 0.02:
+    if fallback > 0.02:
         red.append("pair fallback")
         actions.append("wait")
     if name.startswith("N"):
@@ -147,9 +150,7 @@ def disposition(name, coverage, ratio, bias_ok, *, missing, fallback, second=Fal
         "limit with owner",
         "conservative by up to about 10%, shortfall with owner",
     )
-    action = next(
-        (x for x in priority if x in actions), "reported" if name.startswith("S") else "pass"
-    )
+    action = next((x for x in priority if x in actions), "pass")
     return {"red": red, "diagnose_first": bool(red), "after_diagnosis": action}
 
 

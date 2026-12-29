@@ -128,6 +128,7 @@ def _parts(result, frame, columns, train, kind):
         "only1",
         "only2",
         "bounds",
+        "clipped",
         "known",
         "uncensored",
         "trim",
@@ -160,8 +161,14 @@ def test_longhand(kind, monkeypatch):
         settings["ratio_trim"] = 0.95
     if kind == "bounds":
         settings["node_bounds"] = {1: (0.35, 0.65)}
+    if kind == "clipped":
+        settings["g_bounds"] = (0.25, 1.0)
     result = LTMLE(LearnedRegimen(), **settings).fit(frame, **(columns | extra))
     estimate = result[NAME]
+    if kind == "clipped":
+        # The bound binds, so a pair that ignored it would move by other amounts.
+        fitted = next(iter(result.fits.values()))
+        assert np.mean(fitted.cumulative != fitted.cumulative_unbounded) > 0.1
     if kind == "constant":
         assert estimate.inference == "constant_node_plugin" and estimate.node is None
     if kind == "trim":
@@ -565,6 +572,39 @@ def test_disposition(name, coverage, ratio, action):
     )
     assert verdict["after_diagnosis"] == action
     assert verdict["diagnose_first"] == bool(verdict["red"])
+
+
+def _pilot(ratio, size=4000):
+    """Pilot rows of a cell whose reported standard error is ``ratio`` times the error's SD."""
+    rng = np.random.default_rng(7)
+    error = rng.standard_normal(size)
+    se = ratio * (1 + 0.1 * rng.standard_normal(size))
+    return [
+        {"shown": True, "estimate": e, "truth": 0.0, "se": s, "covered": bool(abs(e) <= 1.96 * s)}
+        for e, s in zip(error, se, strict=True)
+    ]
+
+
+def test_sizing_is_the_smallest_step_that_reaches_the_share_and_never_exceeds_the_cap():
+    from tests.diagnostics.x335_fold_covariance import run
+
+    rows = _pilot(1.0)
+    size, probability = run.recommend("U1", rows, 1000, share=0.02)
+    assert 1 - probability <= 0.02
+    assert 1 - run.chance("U1", rows, size - run.STEP)[0] > 0.02
+    # At the edge of the band no size reaches the share: the recommendation stops at the cap.
+    size, probability = run.recommend("U1", _pilot(0.935), 8000, share=0.02)
+    assert size <= run.MOST and 1 - probability > 0.02
+
+
+def test_reported_cells_wait_for_nothing():
+    from tests.studies.evidence.inference import Interval
+    from tests.studies.learned_regimen_fold_covariance import disposition
+
+    verdict = disposition(
+        "S7", Interval(0.8, 0.9), Interval(0.8, 0.9), True, missing=0.5, fallback=0.5
+    )
+    assert verdict == {"red": [], "diagnose_first": False, "after_diagnosis": "reported"}
 
 
 def test_attempts():

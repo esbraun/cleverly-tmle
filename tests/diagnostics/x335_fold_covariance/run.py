@@ -3,8 +3,9 @@
 python -m tests.diagnostics.x335_fold_covariance.run study OUT --smoke
 python -m tests.diagnostics.x335_fold_covariance.run sizing OUT --smoke
 
-Run one cell per process. Each process restores the law after each fit. The sizing
-mode writes recommendations only. Final counts need a separate declaration.
+``--jobs`` spreads the draws of one cell over processes, each of which restores the law after
+each fit. The draws do not depend on it. Run the same command again to resume. The sizing mode
+writes recommendations only. Final counts need a separate declaration.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
+from joblib import Parallel, delayed
 from scipy.special import logit
 from scipy.stats import binom
 from sklearn.base import BaseEstimator, RegressorMixin
@@ -257,7 +259,31 @@ def chance(name, rows, size, *, smoke=False):
     return float(np.mean(cover & (inside | (name == "U8")))), float(relative)
 
 
-def run_cell(folder, name, mode, smoke):
+#: The step of a recommended size and its largest value, the largest pilot of a cell as well.
+STEP, MOST = 1000, 64000
+
+
+def recommend(name, rows, size, *, share):
+    """The smallest size, in steps of ``STEP``, whose chance to miss is at most ``share``.
+
+    A pilot whose reading leaves no such size gets ``MOST``. More pilot draws, not more study
+    draws, then raise the chance.
+    """
+    grid = range(size, MOST + 1, STEP)
+    low, high = 0, len(grid) - 1
+    probability = chance(name, rows, grid[high])[0]
+    if 1 - probability > share:
+        return grid[high], probability
+    while low < high:
+        middle = (low + high) // 2
+        if 1 - chance(name, rows, grid[middle])[0] <= share:
+            high = middle
+        else:
+            low = middle + 1
+    return grid[high], chance(name, rows, grid[high])[0]
+
+
+def run_cell(folder, name, mode, smoke, jobs=1):
     sizing = mode == "sizing"
     stream = f"smoke-{mode}" if smoke else mode
     path = folder / f"{stream}-{name}.jsonl"
@@ -267,11 +293,14 @@ def run_cell(folder, name, mode, smoke):
     size = CELLS[name].provisional
     target = 2 if smoke else size // 2 if sizing else size
     while True:
-        with path.open("a", encoding="utf-8") as file:
-            for i in range(len(rows), target):
-                row = draw(name, stream, i)
-                print(json.dumps(row, default=float), file=file, flush=True)
-                rows.append(row)
+        # A chunk is written whole, so a stopped run resumes after its last full chunk.
+        with path.open("a", encoding="utf-8") as file, Parallel(n_jobs=jobs) as pool:
+            while len(rows) < target:
+                chunk = range(len(rows), min(len(rows) + 16 * jobs, target))
+                new = pool(delayed(draw)(name, stream, i) for i in chunk)
+                file.write("".join(json.dumps(row, default=float) + "\n" for row in new))
+                file.flush()
+                rows.extend(new)
         if not sizing:
             return summarize(name, rows) if not smoke else dict(counts(rows), smoke=True)
         report = counts(rows)
@@ -280,16 +309,11 @@ def run_cell(folder, name, mode, smoke):
             return dict(report, diagnose_first=True)
         size = CELLS[name].provisional
         probability, spread = chance(name, rows, size, smoke=smoke)
-        # Split the aggregate miss budget evenly for sizing. When another
-        # doubling no longer helps, improve the pilot reading instead.
+        # Split the aggregate miss budget evenly for sizing.
         share = 0.10 / len(GATED)
-        while not smoke and 1 - probability > share:
-            larger, _ = chance(name, rows, 2 * size)
-            if larger <= probability:
-                break
-            size *= 2
-            probability = larger
-        if smoke or 1 - probability <= share or target >= 64000:
+        if not smoke:
+            size, probability = recommend(name, rows, size, share=share)
+        if smoke or 1 - probability <= share or target >= MOST:
             return dict(
                 report,
                 provisional=size,
@@ -297,7 +321,7 @@ def run_cell(folder, name, mode, smoke):
                 relative_spread=spread,
                 smoke=smoke,
             )
-        target = min(2 * target, 64000)
+        target = min(2 * target, MOST)
 
 
 def main():
@@ -306,6 +330,7 @@ def main():
     parser.add_argument("folder", type=Path)
     parser.add_argument("--cell", choices=CELLS)
     parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--jobs", type=int, default=1, help="processes over the draws of a cell")
     args = parser.parse_args()
     args.folder.mkdir(parents=True, exist_ok=True)
     names = GATED if args.mode == "sizing" else tuple(CELLS)
@@ -315,7 +340,7 @@ def main():
         names = (args.cell,)
     results = {}
     for name in names:
-        result = run_cell(args.folder, name, args.mode, args.smoke)
+        result = run_cell(args.folder, name, args.mode, args.smoke, args.jobs)
         results[name] = result
         print(name, result, flush=True)
         stem = ("smoke-" if args.smoke else "") + args.mode + "-" + name
@@ -325,4 +350,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    # Worker processes import ``draw`` by name, which ``__main__`` does not have.
+    from tests.diagnostics.x335_fold_covariance import run
+
+    run.main()

@@ -87,6 +87,12 @@ print(learned_value.ci, learned_value.support.label)
 print(learned.learned_regimen.describe())
 ```
 
+Had everyone followed the learned rules, the average outcome would be between 0.730 and 0.815. The
+description says how the rules behave. By fold, they treat 97% to 100% of the people still
+following them at the first time point and 94% to 100% at the second. Across folds, the rules
+disagree on 3% of rows at the first time point and 14% at the second. Rules that treat almost
+everyone should be worth about as much as treating always, and `truth` gives 0.780 for that plan.
+
 Every learned plan reads `experimental`. When the treatments make little difference, small
 changes in the training rows can change the rules for many people at once. The interval can
 then miss the value of the learned rules too often, especially if few people took one of the
