@@ -346,7 +346,7 @@ def test_a_confounded_sample_without_a_thin_group_keeps_its_intervals() -> None:
 # ---- the readings --------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", ["ltmle_group", "survival_late", "hazard_causes", "score_slope"])
+@pytest.mark.parametrize("name", ["ltmle_dose", "survival_late", "hazard_causes", "score_slope"])
 def test_the_control_is_the_shipped_fit_without_the_rule(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
