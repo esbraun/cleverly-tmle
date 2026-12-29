@@ -1055,7 +1055,9 @@ def test_a_density_ratio_estimand_has_no_arm_to_correct_or_label() -> None:
 def test_a_sparse_copy_keeps_an_independent_reason() -> None:
     from dataclasses import replace
 
-    from cleverly.longitudinal.estimator import _component_support
+    from cleverly._inference_status import STATUS_RECORDS
+    from cleverly.estimators._arm_leverage import uncorrected_arm_note
+    from cleverly.longitudinal.estimator import _HISTORY_ROWS, _component_support
 
     result = _ltmle_fit(_longitudinal(0.8))
     name = "ate_regimen[never vs always]"
@@ -1072,5 +1074,8 @@ def test_a_sparse_copy_keeps_an_independent_reason() -> None:
     _component_support(prior, estimates, {left.name: 1.0})
     updated, dense = estimates[name].components
     assert independent.reason in updated.support.reason
-    assert updated.support.evidence
+    status = STATUS_RECORDS[SPARSE_ARM_STATUS]
+    note = uncorrected_arm_note(1.0, ARM_SUPPORT_FLOOR, _HISTORY_ROWS)
+    assert updated.support.evidence == (status.reopened_by,)
+    assert updated.support.reason == f"{independent.reason} {status.shown_reason} {note}"
     assert dense.support == right.support

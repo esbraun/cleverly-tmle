@@ -580,7 +580,7 @@ def test_a_replay_takes_the_sparse_history_label_of_its_own_bound(repeats) -> No
                     else:
                         assert parts is None
                 if bound == result.config.g_bounds:
-                    assert report[contrast].support.evidence == result[contrast].support.evidence
+                    assert report[contrast].support == result[contrast].support
     # The public curve of each fit runs, which first proves that the replay equals the fit.
     for fitted in (wide_fit, narrow_fit):
         curve = longitudinal_truncation_curve(fitted, [wide_fit.config.g_bounds, narrow])
@@ -1552,4 +1552,5 @@ def test_draw_components_follow_and_release_the_report(monkeypatch: Any, lift: b
             assert left == own[0]
             assert own[1].label == "supported"
             assert right.label == ("experimental" if lift else "supported")
+            assert right == (fitted["ey_regimen[never]"].support if lift else own[1])
             assert records(longitudinal_estimator._own_estimates(draw)) == own

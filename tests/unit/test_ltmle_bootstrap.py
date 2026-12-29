@@ -838,11 +838,19 @@ def test_a_cluster_floor_still_withholds_inference_at_200_refits() -> None:
 
 
 def test_bootstrap_keeps_the_support_of_each_risk(bootstrapped: Any) -> None:
-    for report in (bootstrapped, *bootstrapped.repeats):
-        copies = [x for e in report.estimates.values() for x in e.components or ()]
-        assert copies
-        for x in copies:
-            assert x.support.label == report.estimates[x.name].support.label
+    from tests.unit._history_components import check_components
+
+    frame, _ = make_longitudinal_survival(n=140, seed=17)
+    sparse = _estimator(n_bootstrap=4).fit(frame, **COLUMNS)
+    for result in (bootstrapped, sparse):
+        for time in (1, 2):
+            names = [f"risk_regimen[{arm} @ t={time}]" for arm in ("never", "always")]
+            check_components(
+                result,
+                f"ate_regimen[never vs always @ t={time}]",
+                names,
+                names[0] if result is sparse and time == 2 else None,
+            )
 
 
 def test_each_cause_and_history_labels_its_own_copy() -> None:
@@ -853,6 +861,17 @@ def test_each_cause_and_history_labels_its_own_copy() -> None:
     estimator, frame, columns = study_fit(next(c for c in CASES if c.row == "G13.in_sample"))
     result = estimator.fit(frame, **columns)
     for report in (result, *result.repeats):
+        expected = {
+            f"ate_regimen[{arm} vs never, {cause} @ t={time}]": [
+                f"cif_regimen[{side}, {cause} @ t={time}]" for side in (arm, "never")
+            ]
+            for arm in ("always", "continue_if_l2")
+            for cause in ("relapse", "death")
+            for time in (1, 2)
+        }
+        assert {
+            k: [x.name for x in e.components] for k, e in report.estimates.items() if e.components
+        } == expected
         labels = set()
         for contrast in report.estimates.values():
             if contrast.components is None:

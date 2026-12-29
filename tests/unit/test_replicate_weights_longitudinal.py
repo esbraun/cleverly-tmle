@@ -252,10 +252,15 @@ def test_t23_psu_balanced_folds_and_the_median_record() -> None:
         assert estimate.variance_source == "replicate"
     for repeat in result.repeats:
         folds = repeat.folds
-        copies = [x for e in repeat.estimates.values() for x in e.components or ()]
-        assert copies
-        for x in copies:
-            assert x.support.label == repeat.estimates[x.name].support.label
+        parts = repeat.estimates["ate_regimen[never vs always]"].components
+        assert [x.name for x in parts] == ["ey_regimen[never]", "ey_regimen[always]"]
+        for x in parts:
+            level = repeat.estimates[x.name]
+            assert x.support.label == level.support.label == "experimental"
+            assert x.support.evidence == level.support.evidence == ("F28",)
+            assert "Student t reference" in x.support.reason
+            assert level.inference == CONCENTRATED_PSU_STATUS
+            assert "concentrated weight mass" in level.support.reason
         # V = min(5, 2) folds, one PSU of each stratum in each fold.
         assert folds.n_folds == 2
         for h in range(8):
@@ -289,15 +294,57 @@ def _glm_ltmle(**kwargs: Any) -> LTMLE:
     )
 
 
+def _check_refit_components(result: Any, *, sparse: bool = False, failed: bool = False) -> None:
+    from cleverly._inference_status import ARM_SUPPORT_FLOOR
+    from cleverly.estimators._arm_leverage import uncorrected_arm_note
+    from cleverly.longitudinal.estimator import _HISTORY_ROWS
+
+    contrast = "ate_regimen[never vs always]"
+    (draw,) = result.repeats
+    # Even the failed BRR example has a sparse side. Withholding the
+    # interval takes precedence over adding the sparse reason there.
+    assert (result.fits["always"].effective_n < ARM_SUPPORT_FLOOR) == (sparse or failed)
+    assert result.fits["never"].effective_n >= ARM_SUPPORT_FLOOR
+    for report in (result, draw):
+        parts = report.estimates[contrast].components
+        assert [x.name for x in parts] == ["ey_regimen[never]", "ey_regimen[always]"]
+        for arm, part in zip(("never", "always"), parts, strict=True):
+            level = report.estimates[part.name]
+            own = draw.estimates[part.name]
+            assert part.support.label == level.support.label == "experimental"
+            if sparse and arm == "always" and report is result:
+                assert part.support == level.support
+                assert part.support.evidence == ("F44",)
+                note = uncorrected_arm_note(
+                    result.fits[arm].effective_n, ARM_SUPPORT_FLOOR, _HISTORY_ROWS
+                )
+                assert note and note in part.support.reason
+                continue
+            # The copy keeps its in-sample width warning. The final level alone
+            # reads the refit failures or the concentration of PSU weights.
+            assert part.support == own.support
+            assert f'plan "{arm}"' in part.support.reason
+            assert part.support.evidence == (("F28",) if failed and arm == "always" else ())
+            if report is result:
+                assert level.inference == (
+                    REPLICATE_REFIT_STATUS if failed else CONCENTRATED_PSU_STATUS
+                )
+                assert level.support.evidence == (() if failed else ("F28",))
+
+
+def test_jk1_sparse_history_after_refitting() -> None:
+    frame, design = _jk1_frame(J=7, per=40)
+    frame.loc[(frame.a1 == 1) & (frame.a2 == 1) & (frame.index % 5 != 0), "a2"] = 0
+    data = LongitudinalData.from_frame(frame, replicates=design, **KW)
+    result = _fit(_glm_ltmle(replicate_variance="refit"), data)
+    _check_refit_components(result, sparse=True)
+
+
 def test_t24_jk1_refits_are_the_delete_one_psu_refits() -> None:
     frame, design = _jk1_frame(J=7, per=40)
     data = LongitudinalData.from_frame(frame, replicates=design, **KW)
     result = _fit(_glm_ltmle(replicate_variance="refit"), data)
-    for report in (result, *result.repeats):
-        copies = [x for e in report.estimates.values() for x in e.components or ()]
-        assert copies
-        for x in copies:
-            assert x.support.label == report.estimates[x.name].support.label
+    _check_refit_components(result)
     record = next(iter(result.values())).replicate
     assert record.route == "refit"
     covariance = record.covariance
@@ -334,6 +381,7 @@ def test_t24_a_failed_replicate_withholds_and_is_not_dropped() -> None:
     data = LongitudinalData.from_frame(frame, replicates=design, **KW)
     with pytest.warns(DataWarning, match=r"replicate column\(s\) \['brr0'"):
         result = _glm_ltmle(replicate_variance="refit").fit(data)
+    _check_refit_components(result, failed=True)
     withheld = [item for item in result.values() if item.inference == REPLICATE_REFIT_STATUS]
     assert withheld
     for item in withheld:
