@@ -533,6 +533,28 @@ class Folds:
         """Return whether this object contains one fold."""
         return self.n_folds == 1
 
+    def _check_validation_mass(
+        self, weights: FloatArray, rows: BoolArray | None = None, stratum: str = ""
+    ) -> None:
+        """Each validation mean in a fold-average target needs positive weight.
+
+        ``rows`` restricts the check to the baseline stratum that ``stratum`` names.
+        """
+        owner = self.assignment if rows is None else self.assignment[rows]
+        mass = np.bincount(
+            owner, weights=weights if rows is None else weights[rows], minlength=self.n_folds
+        )
+        empty = np.flatnonzero(mass == 0)
+        if empty.size:
+            where = f" of stratum {stratum}" if stratum else ""
+            merge = ", merge strata" if stratum else ""
+            raise DataError(
+                f"fold-average target: weights in validation folds {empty.tolist()}{where} "
+                "sum to zero after scaling to the sample size",
+                reason=RefusalReason.INVALID_DECLARATION,
+                alternative=f"Use fewer folds{merge} or check the range of the weights.",
+            )
+
 
 @dataclass(frozen=True, repr=False)
 class SplitPlan:

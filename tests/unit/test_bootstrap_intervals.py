@@ -856,3 +856,49 @@ class TestClusterResampling:
             assert row.bca_acceleration == pytest.approx(
                 result.estimates[row.name].bootstrap.acceleration, abs=1e-14
             )
+
+
+@pytest.mark.parametrize("interval", ["percentile", "bca"])
+def test_attached_marks_by_name(interval: Any, tmp_path: Path) -> None:
+    from cleverly.inference.results import attach_bootstrap
+
+    plain = _binary_ate(0, estimands=("ey0", "ey1"))
+    estimates = dict(plain.estimates)
+    estimates["ey0"] = replace(estimates["ey0"], inference="truncated_cumulative_plugin")
+    plain = replace(plain, estimates=estimates)
+    raw = BootstrapResult(
+        {name: e.psi + np.linspace(-0.08, 0.08, 100) for name, e in estimates.items()},
+        100,
+        0,
+        "iid",
+    )
+    result = attach_bootstrap(plain, raw, interval=interval)
+    path = tmp_path / "marks.joblib"
+    result.save(path)
+    for fitted in (result, load(path)):
+        for name, e in fitted.estimates.items():
+            args = {
+                "interval": interval,
+                "estimate": e.psi,
+                "acceleration": bca_acceleration(e.influence_curve),
+            }
+            original = raw.interval(name, **args)
+            summary = fitted.bootstrap.interval(name, **args)
+            assert not original.diagnostic and not original.withheld
+            assert summary.diagnostic == summary.withheld == e.bootstrap.withheld == (name == "ey0")
+            assert summary.ci == original.ci == e.bootstrap.ci
+            assert summary.std_error == original.std_error == e.bootstrap.std_error
+            assert summary.support == original.support
+            other = {**args, "interval": "bca" if interval == "percentile" else "percentile"}
+            changed = fitted.bootstrap.interval(name, alpha=0.1, **other)
+            reference = raw.interval(name, alpha=0.1, **other)
+            assert changed.diagnostic == changed.withheld == (name == "ey0")
+            assert changed.ci == reference.ci
+            assert changed.support == reference.support
+        for sparse in (
+            replace(fitted.bootstrap, n_unidentified=51),
+            replace(fitted.bootstrap, draws={"ey0": np.array([0.1])}),
+        ):
+            held = sparse.interval("ey0")
+            assert held.diagnostic and held.withheld
+            assert np.isnan(held.ci).all()

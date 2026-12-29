@@ -767,7 +767,9 @@ def attach_bootstrap(
         )
         return replace(
             result,
-            bootstrap=bootstrap,
+            bootstrap=replace(
+                bootstrap, _marks={name: {"diagnostic": True, "withheld": True} for name in names}
+            ),
             bootstrap_status="bootstrap_unstable",
             bootstrap_failures=failures,
             bootstrap_jump_bounded=jump_bounded,
