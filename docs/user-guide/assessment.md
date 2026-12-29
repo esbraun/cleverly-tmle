@@ -521,6 +521,10 @@ continuous-time survival or continuous-time longitudinal fit, only that call and
 check of `diagnostics.learners()` hold the test: there `nuisance_models()` carries no reading of
 its own.
 
+On a treatment plan that includes a dose, the report omits the check of the cumulative
+weight. The dose model gives a ratio at the observed dose, while the check needs the chances
+of all possible treatment levels. Read `ratio_balance` in the learner report for the dose.
+
 No result says a model passed: agreement within groups is necessary for correct weights, not
 enough. A fit without cross-fitting reads its fitted models without a test, because a model read on
 the rows it was fitted to looks better than it is. The test reads the predictions before the cap
