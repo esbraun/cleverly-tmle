@@ -340,6 +340,8 @@ def declared_cells() -> tuple[DeclaredCell, ...]:
 
 #: The differential's replicate cap: a cell keeps its shape at this size.
 DIFFERENTIAL_BUDGET = 50
+#: Each kind judges the 142 gates again, 0.23 s for 4,000 rows, so the 4,800 kinds share four groups.
+DIFFERENTIAL_COST_FACTOR = 4
 
 
 def differential_cells() -> tuple[str, ...]:
