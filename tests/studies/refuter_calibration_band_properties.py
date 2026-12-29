@@ -33,7 +33,12 @@ from tests.studies.evidence import property_verdicts
 from tests.studies.evidence.inference import clopper_pearson
 from tests.studies.evidence.properties import REPLICATE_COLUMNS
 from tests.studies.evidence.property_verdicts import apply_shared_verdicts, finish
-from tests.studies.evidence.replication import fit_properties, splat_draw, splat_drawn
+from tests.studies.evidence.replication import (
+    configuration_json,
+    fit_properties,
+    splat_draw,
+    splat_drawn,
+)
 from tests.studies.refuter_calibration_band import (
     CELLS,
     POWER_FAMILY,
@@ -141,7 +146,7 @@ def _replicate(name: str, trial: int, drawn: Any) -> list[dict[str, Any]]:
     cell = CELLS[name]
     result = trial_readings(name, drawn, trial, power=trial < POWER_TRIALS)
     readings = result.readings
-    configuration = json.dumps(result.configuration, sort_keys=True)
+    configuration = configuration_json(result.configuration)
     rows = [
         _row(
             SIZE_FAMILY,

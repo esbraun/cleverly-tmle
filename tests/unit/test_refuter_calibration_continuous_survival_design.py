@@ -485,3 +485,17 @@ class TestConfiguration:
         assert row["causes"] == 2
         assert row["estimand_kind"] == "continuous:ate_regimen"
         assert 0.0 < row["event_share"] <= 1.0
+
+
+def test_trial_configuration_round_trip() -> None:
+    from tests.unit._refuter_configuration import check_trial
+
+    check_trial(properties, "size")
+
+
+def test_a_small_fit_keeps_its_law_and_models(small: Any) -> None:
+    key = RD.format(cause=1, t=2.0)
+    fit = study.trial_configuration(small, key)
+    decoded = json.loads(properties._configuration("size", {key: fit}, key))
+    assert decoded["law"] == properties.GROUPS["size"][1]
+    assert decoded["uncounted_models"] == sorted(fit["uncounted_models"])
