@@ -121,9 +121,10 @@ def test_one_repeat_is_bit_for_bit_today(design: str) -> None:
     """``repeats=1`` reproduces the record captured at ``300df99`` before the refactor.
 
     The record is older than the leverage correction, so the working model reads its first-order
-    curve.
+    curve, and older than the outcome floor, so the fit clips at the fixed margin of its time.
     """
-    result, warned = support.fit_recording(design)
+    pinned = {} if design in ("ipsi", "sdr") else {"alpha": 0.9995}
+    result, warned = support.fit_recording(design, **pinned)
     record = GOLDEN[design]
     numbers = support.numbers(result)
     assert sorted(numbers) == sorted(record["numbers"])
@@ -395,8 +396,11 @@ def test_read_through_fields_are_draw_zero() -> None:
 
 
 def test_converged_reads_every_draw() -> None:
-    """``max_iter=1`` at ``tol=1e-6``: draw 0 converges and draw 2 does not."""
-    result = _fit("ltmle", repeats=3, max_iter=1, tol=1e-6, random_state=3)
+    """``max_iter=1`` at ``tol=1e-6``: draw 0 converges and draw 2 does not.
+
+    A fixed bound clips the one step, which leaves draw 2's score open.
+    """
+    result = _fit("ltmle", repeats=3, max_iter=1, tol=1e-6, random_state=3, alpha=0.9995)
     per_draw = [all(fit.converged for fit in draw.fits.values()) for draw in result.repeats]
     assert per_draw == [True, True, False]
     assert not result.converged
@@ -1590,10 +1594,12 @@ def test_a_later_draw_truncation_reaches_the_warning_and_assess() -> None:
     messages = [str(w.message) for w in caught]
     truncation = [text for text in messages if text.startswith("Cumulative mechanism truncation")]
     assert truncation and all("in draw(s) 3 of 3" in text for text in truncation), truncation
-    # The breach in one draw withholds the interval of the estimates that read the regimen.
-    assert any("take the 'truncated_cumulative_plugin' status" in text for text in messages)
-    assert result.estimates["ey_regimen[always]"].inference == "truncated_cumulative_plugin"
-    assert result.estimates["ey_regimen[never]"].inference == "influence_curve"
+    # The estimate reports that draw's ratio and reach, and the reach is too small to withhold it.
+    # ``test_a_repeated_fit_reports_its_smallest_ratio`` has a draw that withholds.
+    late, always = result.repeats[2].estimates["ey_regimen[always]"], "ey_regimen[always]"
+    assert result[always].bound_ratio == late.bound_ratio < 0.95
+    assert result[always].omission_reach == late.omission_reach < 0.65
+    assert {value.inference for value in result.estimates.values()} == {"influence_curve"}
     item = next(i for i in result.validate().items if i.name == "support")
     assert item.status.value == "warning"
     assert "exceeds 5% at one or more nodes in draw 3 of 3" in item.detail

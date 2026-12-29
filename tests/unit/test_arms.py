@@ -33,6 +33,7 @@ from cleverly.fluctuation.iterative import (
     solve_fluctuation,
 )
 from cleverly.fluctuation.submodel import Submodel, mean_submodel, restrict, weighted_form
+from cleverly.utils.bounds import OutcomeFloor
 from tests.conftest import binary_mean_parts, binary_means
 
 LEVELS = (0.0, 1.0, 2.0)
@@ -63,7 +64,7 @@ class TestThreeArms:
     """The containers and their helpers must not count arms."""
 
     def test_shrinking_preserves_every_arm(self) -> None:
-        shrunk = _three_arm_fit().shrunk(0.9995)
+        shrunk = _three_arm_fit().started(OutcomeFloor.fixed(0.9995))
         assert shrunk.levels == LEVELS
         for level in LEVELS:
             assert shrunk.arms[level].shape == (12,)
@@ -92,7 +93,9 @@ class TestThreeArms:
 
     def test_fluctuating_moves_all_three_arms(self) -> None:
         fit, submodel = _three_arm_fit(), _three_arm_submodel()
-        moved = apply_logistic(fit, submodel, np.array([0.1, -0.2, 0.05]), 0.9995)
+        moved = apply_logistic(
+            fit, submodel, np.array([0.1, -0.2, 0.05]), OutcomeFloor.fixed(0.9995)
+        )
         assert moved.levels == LEVELS
         for level in LEVELS:
             assert not np.allclose(moved.arms[level], fit.arms[level])
@@ -143,7 +146,7 @@ class TestValidation:
         with pytest.raises(ValueError, match="must describe the same ones"):
             check_matching_arms(fit, submodel)
         with pytest.raises(ValueError, match="must describe the same ones"):
-            apply_logistic(fit, submodel, np.zeros(1), 0.9995)
+            apply_logistic(fit, submodel, np.zeros(1), OutcomeFloor.fixed(0.9995))
 
 
 class TestArmColumns:
@@ -233,7 +236,9 @@ class TestTargetingStillSolvesTheScore:
         y = (rng.random(n) < 0.3 + 0.3 * a).astype(float)
         submodel = mean_submodel(a, g1)
         fit = InitialFit(np.full(n, 0.5), {0.0: np.full(n, 0.5), 1.0: np.full(n, 0.5)})
-        fluctuation = solve_fluctuation(y, fit, submodel, np.ones(n))
+        fluctuation = solve_fluctuation(
+            y, fit, submodel, np.ones(n), floor=OutcomeFloor.fixed(0.9995)
+        )
         assert fluctuation.converged
         assert fluctuation.relative_score_norm < 1e-10
         assert fluctuation.targeted.levels == (0.0, 1.0)

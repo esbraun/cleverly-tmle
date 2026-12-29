@@ -174,6 +174,8 @@ _WALD_CALIBRATION_FAMILIES = frozenset(
         "clustered_thin_calibration",
         "clustered_arm_calibration",
         "thin_projection_calibration",
+        # Its red row reads a normal interval of a hazard fit.
+        "outcome_floor",
         "replicate_projection_calibration",
         "thin_hazard_calibration",
     }
@@ -1604,6 +1606,35 @@ _X313: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] 
     ),
 )
 
+#: The risk by the first visit in ``outcome-floor-targeting``: a short interval on about 20 events,
+#: worth 13 under the inverse probability weights. Its pooled hazard fit matches no row, and the study
+#: licenses only the two LTMLE price rows, so the entry stands on one of those.
+#:
+#: The cross-fitted cell of the overfitting pair in ``longitudinal-mtp`` passes its own rule. It is red
+#: because the in-sample control of its family no longer fails.
+_X337: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = (
+    (
+        "outcome-floor-targeting",
+        "property",
+        "outcome_floor/hazard_fitted__ey0_t1__auto",
+        "G39.ltmle.tau5",
+        ("wald",),
+        EXPERIMENTAL,
+        "",
+        "",
+    ),
+    (
+        "longitudinal-mtp",
+        "property",
+        "crossfit_overfitting/cross_fitted_mtp_ltmle",
+        "G10.continuous_cross_fitted",
+        ("wald",),
+        EXPERIMENTAL,
+        "",
+        "",
+    ),
+)
+
 #: The committed decisions, one per positive red row.
 DISPOSITIONS: Mapping[RedKey, Disposition] = {
     RedKey(slug, kind, key): Disposition(row, kinds, disposition, limit, flag)
@@ -1618,6 +1649,7 @@ DISPOSITIONS: Mapping[RedKey, Disposition] = {
         *_X151_F5,
         *_X238,
         *_X313,
+        *_X337,
     )
 }
 
@@ -1677,6 +1709,18 @@ NO_SHORTFALL: Mapping[RedKey, str] = {
         if key.slug == "clustered-arm-reference"
     },
     **{
+        key: "the cell fits one pooled hazard over six visits, outside the configuration of the "
+        "row: the row holds a five-node price policy, and the hazard fit matches no row"
+        for key in DISPOSITIONS
+        if key.slug == "outcome-floor-targeting"
+    },
+    **{
+        key: "the cell passes its own rule and is red through the in-sample control of its family, "
+        "so it measures no shortfall of the row; the row's calibration cells carry its interval"
+        for key in DISPOSITIONS
+        if key.slug == "longitudinal-mtp" and key.key.startswith("crossfit_overfitting/")
+    },
+    **{
         key: "the cell measures a hypothesis test, and the label has no test kind; the row's "
         "coverage cells carry its interval limit"
         for key, entry in DISPOSITIONS.items()
@@ -1727,7 +1771,8 @@ def kinds_of(positive: PositiveRow) -> tuple[str, ...]:
         return ("point", "wald")
     if family in _POINT_FAMILIES:
         return ("point",)
-    if family in ("type_i_error", "power"):
+    # The overfitting pair compares the coverage and the SE ratio of a cross-fitted Wald interval.
+    if family in ("type_i_error", "power", "crossfit_overfitting"):
         return ("wald",)
     return ()
 

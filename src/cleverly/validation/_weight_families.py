@@ -19,6 +19,7 @@ from typing import Any, Final
 import numpy as np
 
 from .._typing import FloatArray, IntArray
+from ..estimators._mediation_targeting import mechanism_margin
 from ._weight_calibration import (
     IW_FLOOR,
     IW_IN_SAMPLE,
@@ -400,10 +401,11 @@ def mediation_weight_reading(
             bound,
         )
     else:
-        # The offsets are shrunk into [1 - alpha, alpha] (R's tmle convention).
-        alpha = float(getattr(result.estimator, "submodel_alpha", 0.9995))
+        # The offsets of ``g`` are shrunk into [1 - alpha, alpha] (R's tmle convention). The
+        # outcome sets the interval of the outcome fits only, so "auto" keeps 0.0005 here.
+        margin = mechanism_margin(getattr(result.estimator, "submodel_alpha", "auto"))
         g1 = g[:, 1]
-        notes.append(IW_MEDIATION_TILT.format(low=1.0 - alpha, high=alpha))
+        notes.append(IW_MEDIATION_TILT.format(low=margin.lower, high=margin.upper))
         for delta in _mediation_deltas(result):
             shift = delta * g1 + 1.0 - g1
             word = f"{delta:g}"
@@ -421,7 +423,7 @@ def mediation_weight_reading(
                     cluster=None,
                     clipped=np.zeros(n, dtype=bool),
                 ),
-                (1.0 - alpha, alpha),
+                (margin.lower, margin.upper),
             )
             tilted = np.column_stack([(1.0 - g1) / shift, delta * g1 / shift])
             for arm in (0, 1):

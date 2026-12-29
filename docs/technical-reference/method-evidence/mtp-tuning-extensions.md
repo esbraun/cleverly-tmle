@@ -1,5 +1,13 @@
 # Tuned caps at a dose with atoms, fitted policies, stopping rules and repeated splits
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). A paired screen of the first seven draws of each cell at both
+versions moves an estimate by at most 0.0002 standard errors and a cell's average standard error by
+less than 0.01 percent, and changes the coverage of no interval, so the result stands. The
+[recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study extends [`mtp-tuning`](mtp-tuning.md) to the compositions of a tuned cap that a
 longitudinal fit accepts beyond the shipped ones. They are a cap tuned at a dose with declared
 atoms on both targets, a fitted policy and a declared stopping rule on the fold-average target,

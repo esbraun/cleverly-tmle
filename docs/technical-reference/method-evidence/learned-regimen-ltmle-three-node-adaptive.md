@@ -1,5 +1,14 @@
 # Learned three-node regimens with adaptive nuisances
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). A paired probe of 300 committed draws of each cell that the screen
+marked, at both versions, moves a cell's mean estimate by at most 0.001 standard errors, one
+estimate by 0.01, and a cell's average standard error by less than 0.01 percent, and changes the
+coverage of no interval; the committed rows, shifted by the probe's changes, keep every verdict, so
+the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures the interval of `LTMLE(LearnedRegimen(), n_folds=10)` at three decision nodes
 when every nuisance is fitted by a data-adaptive sieve. The fit, the law, the size, the folds, the
 estimand and the truth harness are those of the

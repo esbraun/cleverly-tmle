@@ -583,7 +583,7 @@ def test_the_two_alphas_cannot_be_swapped_silently() -> None:
     """
     with pytest.raises(ValueError, match="alpha_sig= is the significance level"):
         LTMLE({"always": 1}, alpha=0.05)
-    with pytest.raises(ValueError, match="alpha= is the probability shrink"):
+    with pytest.raises(ValueError, match="alpha= is the probability bound"):
         LTMLE({"always": 1}, alpha_sig=0.9995)
 
 

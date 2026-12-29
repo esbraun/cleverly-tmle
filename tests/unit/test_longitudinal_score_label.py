@@ -164,7 +164,7 @@ def test_the_verdict_reads_every_draw(monkeypatch: pytest.MonkeyPatch) -> None:
     assert {row.draw for row in report.rows if row.relative_score > report.tolerance} == {2}
     frame = result.to_frame()
     assert (frame["support"] == "experimental").all()
-    assert frame["support_reason"].str.startswith(SCORE_OPENING).all()
+    assert frame["support_reason"].str.contains(SCORE_OPENING).all()
     assert frame["support_reason"].str.contains("split 2").all()
 
     # Deliberate mutation: a verdict on the first draw alone misses the unsolved score.

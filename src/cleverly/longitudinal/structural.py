@@ -52,6 +52,7 @@ from .._inference_status import (
     PARAMETER_STATUSES,
     SPARSE_ARM_STATUS,
     SPARSE_ROWS_REASON,
+    TRUNCATED_CUMULATIVE_STATUS,
     InferenceStatus,
     precedent_status,
     status_record,
@@ -194,6 +195,7 @@ from .estimator import (
     _cluster_reference,
     _effective,
     _reference_df,
+    clips_materially,
     refuse_unsupported,
     with_target_check,
 )
@@ -5309,6 +5311,7 @@ class StructuralNestedMeanResult:
                     f"the model check refits both estimators on {len(splits) - 1} further "
                     f"fold splits, and split {index + 1} failed: {error}"
                 ) from error
+            clipped = clips_materially(fit)
             for name in names:
                 own_status = structural_fit.estimates[name].inference
                 if not supplies_inference(own_status):
@@ -5321,13 +5324,16 @@ class StructuralNestedMeanResult:
                         alternative=status_record(own_status).alternative
                         or "Drop the regimen that rests on few rows.",
                     )
-                if not fit[name].supplies_inference:
+                if clipped or not fit[name].supplies_inference:
+                    status = TRUNCATED_CUMULATIVE_STATUS if clipped else fit[name].inference
                     raise CapabilityError(
-                        f"the nonparametric fit takes the {fit[name].inference!r} status, so "
+                        f"the nonparametric fit takes the {status!r} status, so "
                         "its curve supplies no interval to compare with.",
                         reason=RefusalReason.INFERENCE_GAP,
                         alternative=(
-                            "Fit LTMLE with more clusters, or compare the point estimates."
+                            "Compare the point estimates."
+                            if clipped
+                            else "Fit LTMLE with more clusters, or compare the point estimates."
                         ),
                     )
             if index == 0:
@@ -5452,6 +5458,9 @@ class StructuralNestedMeanResult:
         )
         # The split is the structural fit's own, so both estimators hold out the same rows.
         nonparametric_fit._folds = lambda _data, _seed=None: folds  # type: ignore[assignment]
+        # The test reads curves and not intervals, so the bound ratio marks no estimate here.
+        # ``clips_materially`` refuses for the bound, and every other status stays visible.
+        nonparametric_fit._truncation_mode = lambda: "off"  # type: ignore[method-assign]
         with _suppressed():
             return nonparametric_fit.fit(self.data)
 

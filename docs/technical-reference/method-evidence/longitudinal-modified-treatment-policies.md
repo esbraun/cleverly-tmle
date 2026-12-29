@@ -1,18 +1,11 @@
 # Longitudinal modified treatment policies
 
-**Recorded before** the [few-row correction](../inference.md#leverage-of-a-projection-coefficient)
-of the working-model coefficients (X319). A paired probe of the committed draws at both versions
-(200 intervals) moves the median standard error of a cell by at most 0.2 percent, moves no point
-estimate and changes the coverage of no interval. Rescaling the committed standard error ratios by
-that shift leaves every verdict as it is, so the result stands. Some of these fits now carry the
-`sparse_arm_plugin` label. The [recorded-before
-ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
-identifies the recorded run.
-
-The run also predates a count of the rows behind a Student $t$ that skips curve values of
+**Recorded before** a count of the rows behind a Student $t$ that skips curve values of
 rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
 phase on both versions moves the multiplier of an interval by at most 2e-5 relative, and ten
-replicates of the primary phase change no coverage flag, so the result stands.
+replicates of the primary phase change no coverage flag, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
 
 This study validates longitudinal TMLE under modified treatment policies at its nodes. The main
 law has two nodes, a dose at each node, a covariate between them, and a binary outcome. The
@@ -101,7 +94,7 @@ Comparator-backed: a paired comparison with `lmtp` on the same samples. Each row
 
 | law | estimand | what was compared | paired difference | share of margin used | RMSE ratio bound | coverage difference | comparison kind | calibration resolution | result |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| two-node law with six integer treatment levels at both nodes | `ate_regimen[gated vs natural]` | difference in mean outcome between the plans "lower the second level by one where L2 equals one" against "leave the observed dose unchanged at both times" | -1.412e-12 | 2.061e-09 | 1.0000 | 0 | matching implementation | 3.612e-10 vs 0.0500 | equivalent |
+| two-node law with six integer treatment levels at both nodes | `ate_regimen[gated vs natural]` | difference in mean outcome between the plans "lower the second level by one where L2 equals one" against "leave the observed dose unchanged at both times" | -1.413e-12 | 2.061e-09 | 1.0000 | 0 | matching implementation | 3.612e-10 vs 0.0500 | equivalent |
 | two-node law with six integer treatment levels at both nodes | `ate_regimen[minus one vs natural]` | difference in mean outcome between the plans "lower the level by one at both times wherever it stays at least one" against "leave the observed dose unchanged at both times" | -1.196e-10 | 8.052e-08 | 1.0000 | -0.0010 | matching implementation | 1.324e-09 vs 0.0500 | equivalent |
 | two-node law with six integer treatment levels at both nodes | `ey_regimen[gated]` | mean outcome under the plan lower the second level by one where L2 equals one | 1.181e-12 | 6.508e-10 | 1.0000 | 0 | matching implementation | 7.578e-11 vs 0.0500 | equivalent |
 | two-node law with six integer treatment levels at both nodes | `ey_regimen[minus one]` | mean outcome under the plan lower the level by one at both times wherever it stays at least one | -1.170e-10 | 5.294e-08 | 1.0000 | 0.0010 | matching implementation | 7.665e-10 vs 0.0500 | equivalent |
@@ -121,7 +114,7 @@ Comparator-backed: a paired comparison with `lmtp` on the same samples. Each row
 | the two-node continuous-dose law, cross-fitted over five folds | `ey_regimen[up then history]` | mean outcome under the plan add 0.5 to the first dose, then add 0.5 to the second where the first exceeds 3 | -0.000041 | 0.0203 | 1.0032 | 0.0010 | different estimator | 0.0034 vs 0.0500 | equivalent |
 | the two-node continuous-dose law, cross-fitted over five folds | `ey_regimen[up]` | mean outcome under the plan add 0.5 to the dose at both times, capped at 5.5 | -0.000038 | 0.0183 | 1.0028 | -0.0020 | different estimator | 0.0029 vs 0.0500 | equivalent |
 | two-node law with a binary treatment at both nodes | `ate_regimen[rr 0.25 vs natural]` | difference in mean outcome between the plans "keep each treated unit treated with probability 0.25 at both times" against "leave the observed dose unchanged at both times" | -1.735e-11 | 8.713e-09 | 1.0000 | 0.0030 | matching implementation | 9.760e-10 vs 0.0500 | equivalent |
-| two-node law with a binary treatment at both nodes | `ey_regimen[natural]` | mean outcome under the plan leave the observed dose unchanged at both times | -6.071e-13 | 3.622e-10 | 1.0000 | -0.0040 | matching implementation | 7.463e-11 vs 0.0500 | equivalent |
+| two-node law with a binary treatment at both nodes | `ey_regimen[natural]` | mean outcome under the plan leave the observed dose unchanged at both times | -6.072e-13 | 3.622e-10 | 1.0000 | -0.0040 | matching implementation | 7.463e-11 vs 0.0500 | equivalent |
 | two-node law with a binary treatment at both nodes | `ey_regimen[rr 0.25]` | mean outcome under the plan keep each treated unit treated with probability 0.25 at both times | -1.796e-11 | 7.226e-09 | 1.0000 | 0.0060 | matching implementation | 1.140e-09 vs 0.0500 | equivalent |
 <!-- /generated -->
 
@@ -131,7 +124,7 @@ Comparator-backed: a paired comparison with `lmtp` on the same samples. Each row
 | property | cell | role | what was tested | what must hold | measured | result |
 | --- | --- | --- | --- | --- | --- | --- |
 | `crossfit_overfitting` | `cross_fitted_mtp_ltmle` | positive | five-fold policy LTMLE with interpolating extra-trees outcome learners | SE ratio clears the overfitting floor and stays inside the sanity band | SE ratio 1.1420 to 1.1834 | pass |
-| `crossfit_overfitting` | `in_sample_control` | control | the same flexible learner fitted in sample, with no cross-fitting | SE ratio must fall below the overfitting ceiling | SE ratio 0.6655 to 0.6908 | pass |
+| `crossfit_overfitting` | `in_sample_control` | control | the same flexible learner fitted in sample, with no cross-fitting | SE ratio must fall below the overfitting ceiling | SE ratio 1.1774 to 1.2214 | **fail** |
 | `double_robustness` | `up__both_correct` | positive | the contrast of the shift up at both nodes against the natural course: both the outcome regression and the treatment mechanism are correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.000522 to 0.000894, margin 0.0022, SE ratio 1.0031 | pass |
 | `double_robustness` | `up__both_wrong` | control | the contrast of the shift up at both nodes against the natural course: both nuisances are misspecified | bias interval must fall entirely outside the margin, with the reported standard error still on the scale of the empirical spread | bias 0.0339 to 0.0359, margin 0.0030, SE ratio 1.1390 | pass |
 | `double_robustness` | `up__mechanism_correct` | positive | the contrast of the shift up at both nodes against the natural course: only the mechanisms are correctly specified, read from 320 oracle bins so the binned density's own first-order error stays below the margin | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.000898 to 0.000677, margin 0.0024, SE ratio 0.9559 | pass |
@@ -142,9 +135,9 @@ Comparator-backed: a paired comparison with `lmtp` on the same samples. Each row
 | `interval_calibration` | `classifier_route__correctly_specified` | positive | the primary policy contrast, its ratio estimated by a classifier on the true log ratio: both nuisances are correctly specified with an independently computed efficiency bound | SE ratio and coverage intervals both inside their calibration bands, with both efficiency-ratio intervals inside their bands | coverage 0.9244 to 0.9524, SE ratio 0.9312 to 1.0108, empirical efficiency ratio 0.9887 to 1.0730, reported efficiency ratio 0.9954 to 1.0034 | pass |
 | `interval_calibration` | `classifier_route__noise_control` | control | the primary policy contrast, its ratio estimated by a classifier on the true log ratio: one efficiency-bound unit of independent noise is added to each estimate | the empirical efficiency ratio must rise above the band | coverage 0.7864 to 0.8321, SE ratio 0.6529 to 0.7083, empirical efficiency ratio 1.4118 to 1.5297, reported efficiency ratio 0.9956 to 1.0033 | pass |
 | `interval_calibration` | `classifier_route__shrunken_se_control` | control | the primary policy contrast, its ratio estimated by a classifier on the true log ratio: the reported standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.7896 to 0.8349, SE ratio 0.6521 to 0.7065, empirical efficiency ratio 0.9905 to 1.0729, reported efficiency ratio 0.6968 to 0.7025 | pass |
-| `interval_calibration` | `msm_mtp__correctly_specified` | positive | the dose coefficient of a working model over three continuous plans: both nuisances are correctly specified with an independently computed efficiency bound | SE ratio and coverage intervals both inside their calibration bands, with both efficiency-ratio intervals inside their bands | coverage 0.9300 to 0.9569, SE ratio 0.9638 to 1.0462, empirical efficiency ratio 0.9541 to 1.0356, reported efficiency ratio 0.9941 to 1.0029 | pass |
-| `interval_calibration` | `msm_mtp__noise_control` | control | the dose coefficient of a working model over three continuous plans: one efficiency-bound unit of independent noise is added to each estimate | the empirical efficiency ratio must rise above the band | coverage 0.8147 to 0.8577, SE ratio 0.6843 to 0.7430, empirical efficiency ratio 1.3436 to 1.4585, reported efficiency ratio 0.9939 to 1.0027 | pass |
-| `interval_calibration` | `msm_mtp__shrunken_se_control` | control | the dose coefficient of a working model over three continuous plans: the reported standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.7990 to 0.8435, SE ratio 0.6755 to 0.7323, empirical efficiency ratio 0.9551 to 1.0340, reported efficiency ratio 0.6958 to 0.7018 | pass |
+| `interval_calibration` | `msm_mtp__correctly_specified` | positive | the dose coefficient of a working model over three continuous plans: both nuisances are correctly specified with an independently computed efficiency bound | SE ratio and coverage intervals both inside their calibration bands, with both efficiency-ratio intervals inside their bands | coverage 0.9300 to 0.9569, SE ratio 0.9636 to 1.0459, empirical efficiency ratio 0.9541 to 1.0356, reported efficiency ratio 0.9938 to 1.0024 | pass |
+| `interval_calibration` | `msm_mtp__noise_control` | control | the dose coefficient of a working model over three continuous plans: one efficiency-bound unit of independent noise is added to each estimate | the empirical efficiency ratio must rise above the band | coverage 0.8136 to 0.8568, SE ratio 0.6841 to 0.7428, empirical efficiency ratio 1.3436 to 1.4585, reported efficiency ratio 0.9937 to 1.0024 | pass |
+| `interval_calibration` | `msm_mtp__shrunken_se_control` | control | the dose coefficient of a working model over three continuous plans: the reported standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8005 to 0.8449, SE ratio 0.6755 to 0.7319, empirical efficiency ratio 0.9551 to 1.0340, reported efficiency ratio 0.6956 to 0.7016 | pass |
 | `interval_calibration` | `randomized_mtp__correctly_specified` | positive | the contrast of a randomized node-2 shift against the natural course: both nuisances are correctly specified with an independently computed efficiency bound | SE ratio and coverage intervals both inside their calibration bands, with both efficiency-ratio intervals inside their bands | coverage 0.9355 to 0.9613, SE ratio 0.9539 to 1.0333, empirical efficiency ratio 0.9676 to 1.0479, reported efficiency ratio 0.9973 to 1.0021 | pass |
 | `interval_calibration` | `randomized_mtp__noise_control` | control | the contrast of a randomized node-2 shift against the natural course: one efficiency-bound unit of independent noise is added to each estimate | the empirical efficiency ratio must rise above the band | coverage 0.8189 to 0.8615, SE ratio 0.6871 to 0.7443, empirical efficiency ratio 1.3433 to 1.4550, reported efficiency ratio 0.9973 to 1.0021 | pass |
 | `interval_calibration` | `randomized_mtp__shrunken_se_control` | control | the contrast of a randomized node-2 shift against the natural course: the reported standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8005 to 0.8449, SE ratio 0.6667 to 0.7230, empirical efficiency ratio 0.9684 to 1.0491, reported efficiency ratio 0.6981 to 0.7016 | pass |
@@ -188,8 +181,9 @@ the true log ratio, so the classifier is correctly specified. `inverse_necessity
 history` twice on one sample. The positive arm reads Equation (3) at the declared inverse, and
 the control reads it at the dose itself.
 
-One property cell fails its own rule, and the diagnosis finds no defect. The owner row
-`mtp-longitudinal-limits` holds it.
+Three property cells are red. The owner row `mtp-longitudinal-limits` holds the calibration cell
+below, whose diagnosis finds no defect. The owner row `X337-overfitting-control` holds the two cells
+of the overfitting pair, described after it.
 
 | cell | measured | reading |
 | --- | --- | --- |
@@ -214,23 +208,39 @@ the same directory). A wrong bound or an inefficient curve would keep its excess
 
 The empirical ratio, 1.107 and 1.052 on the diagnostic's draws, is too noisy to show this alone.
 It reads the same estimates as an NPMLE, which is efficient at this bound. The cell read the same
-in runs 2 and 3.
+in runs 2, 3 and 4.
 
 **The overfitting pair.** Run 2 published the pair red. A single fully grown tree returns one
 training outcome at a shifted dose, so the in-sample curve kept the outcome noise, and the
-control could not reach its margins. Run 3 fits an interpolating extra-trees ensemble in both
-arms, with the margins unchanged. The control reads an SE ratio of 0.678 and the cross-fitted arm
-1.162, and the pair passes. The pre-run probe and the design screen are in
+control could not reach its margins. Run 3 fitted an interpolating extra-trees ensemble in both
+arms, with the margins unchanged, and the pair passed: the control's SE ratio was 0.678 and its
+coverage 0.652. The pre-run probe and the design screen are in
 [`tests/diagnostics/longitudinal_mtp_overfit_design/`](https://github.com/esbraun/cleverly-tmle/tree/main/tests/diagnostics/longitudinal_mtp_overfit_design).
 
-Part of the control's coverage loss comes from its bias, about 0.88 of its empirical SD, because
-the in-sample fit is the ensemble's plug-in. The SE-ratio clause measures the understated
-standard error directly.
+Run 4 publishes the pair red again. It fits the same declaration with the [outcome
+floor](../point-treatment-tmle.md#the-outcome-floor) that targeting resolves from the outcome
+(X337), and only the control moves. Its SE ratio is 1.199 against a ceiling of 0.75, and it covers
+0.9604. The gain in coverage of the cross-fitted fit is 0.009 to 0.020 against a floor of 0.15. The
+cross-fitted arm reads what it read in run 3 and passes its own rule. The joint clause of the family
+fails with the control, so both cells are red.
+
+The control had failed because of the old clip and not because of overfitting. In sample the
+ensemble reproduces every outcome, so each residual is zero and targeting has nothing to solve. The
+fixed clip at 0.0005 moved those predictions off the outcomes. Targeting then followed the false
+residuals, which widened the spread of the estimate by about 75%.
+
+For such a perfect fit the resolved floor is $10^{-12}$, the smallest it can be. Targeting then does
+not move, and the estimate is the ensemble's plug-in. Its bias is -0.55 of its empirical SD, and the
+interval is wide enough to cover it on this law. That is no evidence that an in-sample fit with such
+a learner is valid.
+
+So the pair no longer shows why cross-fitting is needed here. The `X337-overfitting-control` owner
+holds both cells until a new in-sample control is declared. No support row rests on the pair.
 
 Before the run, the probe put the cross-fitted arm's pass probability at about 0.23, or about 0.4
 with the screen's draws. Its SE ratio sits near the top of the 0.8 to 1.2 band, and more
 replications cannot move a structurally conservative ratio. The declaration routed a red there
-to `reporting`. The run read 1.162, inside the band.
+to `reporting`. Runs 3 and 4 read 1.162, inside the band.
 
 A fully grown tree cannot learn the dose hazard of the pair. On two draws, trees with leaves of 5
 to 200 rows gave cross-fitted standard errors of 1e17 or more, and a tree with leaves of one row
@@ -254,13 +264,13 @@ the committed results and checked at the precision printed.
 | `independent_tests_total` | 44 | truth tests reported |
 | `paired_tests_passed` | 22 | paired comparisons passing |
 | `paired_tests_total` | 22 | paired comparisons reported |
-| `property_cells_passed` | 39 | property cells passing |
+| `property_cells_passed` | 37 | property cells passing |
 | `property_cells_total` | 40 | property cells reported |
 | `max_standardized_bias` | 0.0680 | largest primary standardized bias |
 | `min_coverage` | 0.9380 | lowest primary coverage |
 | `max_margin_utilization` | 0.0209 | largest paired similarity-margin share |
 | `properties[crossfit_overfitting/cross_fitted_mtp_ltmle]:coverage` | 0.9747 | cross-fitted tree coverage |
-| `properties[crossfit_overfitting/in_sample_control]:coverage` | 0.6520 | in-sample tree coverage |
+| `properties[crossfit_overfitting/in_sample_control]:coverage` | 0.9604 | in-sample tree coverage |
 | `margin:confidence_level` | 0.9900 | Monte Carlo confidence level |
 | `margin:standardized_bias` | 0.2500 | standardized-bias margin |
 | `margin:coverage_floor` | 0.9000 | primary coverage floor |
@@ -306,6 +316,6 @@ the committed results and checked at the precision printed.
 | one continuous law, one categorical law and one binary law, each with two nodes | the evidence covers these laws with policies fixed before the run |
 | the density is an oracle | a continuous node reads the generating density through a bin count that grows with $n$. The default estimated density is not tested here |
 | the cross-fitted pairs compare two constructions | `lmtp` 1.5.4 fluctuates on the training rows of each fold. The pairs pass, but they are not exactness checks |
-| one property cell is red under `reporting` | a finite-sample categorical calibration cell with sparse cells. The `mtp-longitudinal-limits` owner holds it |
+| three property cells are red under `reporting` | a finite-sample categorical calibration cell with sparse cells, which the `mtp-longitudinal-limits` owner holds, and the two cells of the overfitting pair, whose in-sample control no longer fails. The `X337-overfitting-control` owner holds the pair |
 | the tilt pairing copies each unit four times | the pairing needs every branch weight on a grid of one quarter |
 | a policy must be known and fixed | a policy learned from the sample, or one that depends on the law, is outside this evidence |

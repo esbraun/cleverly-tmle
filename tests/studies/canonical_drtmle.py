@@ -350,10 +350,12 @@ def fit_cleverly(
     *,
     update_order: str = CONFIGURATION["update_order"],
     simultaneous: bool = False,
+    alpha: float | str = "auto",
 ) -> Any:
     """The registered fit, at one nuisance regime.
 
-    ``update_order`` is the only setting a caller may vary, and it is here so the
+    ``alpha`` is the outcome floor.  The RM19 diagnostic passes the fixed pair of the recorded
+    rows.  ``update_order`` is the only other setting a caller may vary, and it is here so the
     update-order comparison `docs/technical-reference/dr-tmle/targeting.md` publishes is a call to *this* function rather
     than a second copy of the construction beside it.  A copy is how two routes come to be
     compared at settings that differ in more than the route, which is the one thing that
@@ -378,6 +380,7 @@ def fit_cleverly(
             max_outer=MAX_OUTER,
             max_iter=CONFIGURATION["max_iter"],
             tol=1e-10,
+            alpha=alpha,
             random_state=0,
             guard=tuple(CONFIGURATION["guard"]),
             reduction=CONFIGURATION["reduction"],

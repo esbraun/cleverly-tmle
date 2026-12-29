@@ -31,6 +31,7 @@ from tests.discrete_law_point_survival import (
     known,
     static,
 )
+from tests.unit._hazard_walk_support import fitted_walk_inputs
 from tests.unit.test_hazard_survival_law import (
     POLICY,
     STEP,
@@ -429,7 +430,7 @@ def _metric_ratios(monkeypatch: pytest.MonkeyPatch) -> np.ndarray:
 
     monkeypatch.setattr(hazard_module, "direction", spy)
     result = _fit(ONE, "one_step")
-    inputs = _inputs(result)
+    inputs = fitted_walk_inputs(result)
     start = HazardState.from_hazards(result.initial_hazards.hazards, inputs.bounds, inputs.empty)
     _, curves = hazard_module.influence(start, inputs, (1, 2))
     sigma = np.maximum(np.mean(curves**2, axis=-1), hazard_module.SIGMA_FLOOR)
@@ -456,15 +457,6 @@ def test_m14_a_metric_re_estimated_at_every_step_fails_the_metric_check(
     """The mutated walk steps in a moving metric, which the spy reads off the coefficients."""
     monkeypatch.setattr(hazard_module, "walk_curve", _moving_metric_walk)
     assert np.max(_metric_ratios(monkeypatch)) > 1e-6
-
-
-def _inputs(result: Any) -> HazardInputs:
-    recipe = result.replay_recipe
-    cumulative = [
-        result.mechanism.cumulative(result.data, level, result.config.g_bounds)
-        for level in recipe.hazard.levels
-    ]
-    return hazard_module.hazard_inputs(result.data, recipe.plans, cumulative, alpha=recipe.alpha)
 
 
 # ------------------------------------------------------------- M15 clip, then renormalise

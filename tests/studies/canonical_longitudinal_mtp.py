@@ -130,6 +130,14 @@ longitudinal_mtp_categorical_efficiency`` refitted it on 300 fresh draws per siz
 efficiency ratio falls from 1.103 at n = 2,000 to 1.023 at n = 8,000 in sample, and from 1.389
 to 1.048 at five folds.  So the excess is a finite-sample cost of the sparse saturated cells, and
 the cell stays under ``reporting`` with its declared owner.
+
+**Run 4.**  X337 replaced the fixed clip of targeting, 0.0005, by a floor that it resolves
+from the outcome.  A paired probe of 300 committed draws projected a failure of the overfitting
+control, so the study ran again with no change of declaration (HEAD ``e699880e``, the committed
+``lmtp`` rows reused).  The control reads an SE ratio of 1.199 and covers 0.9604, so the pair is
+red, with owner ``X337-overfitting-control``.  The ensemble reproduces every outcome in sample.
+The old clip turned that perfect fit into false residuals, which targeting followed, and this
+alone made the control fail.  Every other verdict is that of run 3.
 """
 
 from __future__ import annotations

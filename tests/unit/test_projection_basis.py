@@ -32,12 +32,13 @@ from cleverly.estimators import CTMLE, DRTMLE, TMLE, targeting
 from cleverly.exceptions import ConvergenceWarning
 from cleverly.fluctuation import _basis, _score, iterative, one_step, submodel
 from cleverly.fluctuation._basis import FreeBasis, Whitening
-from cleverly.fluctuation._score import StopContext, joint_rule_ratio
+from cleverly.fluctuation._score import NO_ROOT_WARNING, StopContext, joint_rule_ratio
 from cleverly.fluctuation.iterative import InitialFit, solve_fluctuation
 from cleverly.fluctuation.one_step import solve_one_step
 from cleverly.fluctuation.submodel import Submodel, restrict, stitch, stratify
 from cleverly.learners.crossfit import random_partition
 from cleverly.msm import MSM
+from cleverly.utils.bounds import OutcomeFloor
 from cleverly.validation.score import score_check
 from tests.unit._source_mutation import mutate
 
@@ -46,6 +47,7 @@ tmle = importlib.import_module("cleverly.estimators.tmle")
 
 RULES = ("scaled_var", "sample_size")
 ALPHA = 0.9995
+FLOOR = OutcomeFloor.fixed(ALPHA)
 
 
 # ---- Laws and solvers on arrays -----------------------------------------------------------------
@@ -113,19 +115,19 @@ MIXED = np.array([[1.0, 50.0, -1.1], [0.0, 10.0, 0.7], [0.3, 0.0, 3.4]])
 
 
 def walk(at: Law, coding: Any = None, *, free: bool = True, **options: Any) -> Any:
-    options = {"warn": False, **options}
+    options = {"warn": False, "floor": FLOOR, **options}
     return solve_one_step(at.y, at.initial, at.submodel(coding, free=free), at.weights, **options)
 
 
 def bounded(at: Law, coding: Any = None, *, free: bool = True, **options: Any) -> Any:
-    options = {"warn": False, "step_bound": 0.05, "max_iter": 2000, **options}
+    options = {"warn": False, "floor": FLOOR, "step_bound": 0.05, "max_iter": 2000, **options}
     return solve_fluctuation(
         at.y, at.initial, at.submodel(coding, free=free), at.weights, **options
     )
 
 
 def newton(at: Law, coding: Any = None, *, free: bool = True, **options: Any) -> Any:
-    options = {"warn": False, **options}
+    options = {"warn": False, "floor": FLOOR, **options}
     return solve_fluctuation(
         at.y, at.initial, at.submodel(coding, free=free), at.weights, **options
     )
@@ -158,6 +160,60 @@ def gram(at: Law, x: np.ndarray) -> np.ndarray:
 
 def raw_score(at: Law, x: np.ndarray, q: np.ndarray) -> np.ndarray:
     return np.asarray(x.T @ (at.weights * (at.y - q)) / at.n)
+
+
+# ---- A score equation without a finite solution --------------------------------------------------
+
+
+def separated_law() -> Law:
+    """Rows of small weight whose feature drives their predictions to zero without end."""
+    n = 600
+    at = np.arange(1, 49, 2)
+    a = (np.arange(n) % 2).astype(float)
+    feature = np.zeros(n)
+    feature[at] = np.linspace(0.5, 1.0, at.size)
+    y, q = np.where(a == 1, 0.5, 0.2), np.where(a == 1, 0.45, 0.200001)
+    y[at], q[at] = 0.0, 1e-7
+    weights = np.ones(n)
+    weights[at] = 5e-4
+    return Law(y, q, np.column_stack([np.ones(n), feature]), np.full(n, 0.5), a, weights)
+
+
+RULE = {"stopping": "sample_size", "stop": StopContext(np.arange(600), 1.0)}
+
+NO_ROOT: dict[str, tuple[Callable[..., Any], dict[str, Any]]] = {
+    "one_step": (walk, {}),
+    "bounded": (bounded, {}),
+    "ruled": (newton, RULE),
+    "newton": (newton, {}),
+    # The walks of a submodel whose columns are not a basis that the user codes.
+    "plain_one_step": (walk, {"free": False, "tol": 1e-5}),
+    "plain_ruled_one_step": (walk, {"free": False, **RULE}),
+}
+
+
+@pytest.mark.parametrize(
+    ("solver", "shift"),
+    [
+        (solver, shift)
+        for solver, (_, options) in NO_ROOT.items()
+        # A plain submodel's columns are not coded by a user, so nothing shifts them.
+        for shift in ((0.0, 10.0, 1000.0) if options.get("free", True) else (0.0,))
+    ],
+)
+def test_a_shifted_feature_does_not_hide_a_missing_solution(solver: str, shift: float) -> None:
+    """The shift makes the separated direction small beside the others, and a solve can drop it."""
+    solve, options = NO_ROOT[solver]
+    coding = np.array([[1.0, shift], [0.0, 1.0]])
+    floor = OutcomeFloor(1e-8, 1.0 - 5e-4)
+    with pytest.warns(ConvergenceWarning) as caught:
+        fit = solve(separated_law(), coding, floor=floor, **{**options, "warn": True})
+    assert not fit.converged
+    assert fit.failure == "separation_suspected"
+    assert fit.separation.rows.sum() == 24
+    # The score meets the tolerance, so the warning names the cause and not a missed tolerance.
+    expected = NO_ROOT_WARNING.format(rows=24)
+    assert [str(w.message).startswith(expected) for w in caught] == [True]
 
 
 # ---- The metric, against a reference in numpy ---------------------------------------------------
@@ -528,7 +584,7 @@ def test_a_newton_solve_ranks_its_iterates_by_the_whitened_score(
     monkeypatch.setattr(iterative.BestIterate, "offer", spy)
     at = law("overlap")
     alpha = 0.8
-    newton(at, MIXED, iterate="best", alpha=alpha, max_iter=8)
+    newton(at, MIXED, iterate="best", floor=OutcomeFloor.fixed(alpha), max_iter=8)
     at.q = at.q.clip(1 - alpha, alpha)
     assert len(offered) == 8
     np.testing.assert_allclose(
@@ -542,7 +598,11 @@ def check_failure_labels() -> None:
     small = 1e-6 * np.eye(3)
     for solve, options, label in (
         (bounded, {"step_search": False, "max_iter": 3}, "max_iter_reached"),
-        (newton, {"iterate": "best", "alpha": 0.8, "max_iter": 2}, "bounds_pinned"),
+        (
+            newton,
+            {"iterate": "best", "floor": OutcomeFloor.fixed(0.8), "max_iter": 2},
+            "bounds_pinned",
+        ),
     ):
         for coding in (None, small):
             fit = solve(at, coding, **options)
@@ -684,7 +744,7 @@ def check_newton_weighted_form() -> None:
         fits = []
         for unit in (1.0, 1e-4):
             at, columns = cells(unit, seed=1)
-            settings = {"target_weights": True, "warn": False, **options}
+            settings = {"target_weights": True, "warn": False, "floor": FLOOR, **options}
             fits.append(solve_fluctuation(at.y, at.initial, columns, at.weights, **settings))
             assert fits[-1].converged
             same_fit(fits[0], fits[-1], atol=1e-14)
@@ -791,7 +851,7 @@ def check_units_of_the_weighted_form() -> None:
         fits = []
         for unit in (1.0, 0.1, 10.0):
             at, columns = cells(unit)
-            settings = {"target_weights": True, "warn": False, **options}
+            settings = {"target_weights": True, "warn": False, "floor": FLOOR, **options}
             fits.append(solve_one_step(at.y, at.initial, columns, at.weights, **settings))
             assert fits[-1].converged
             same_fit(fits[0], fits[-1])
@@ -818,7 +878,15 @@ def check_unscored_rows() -> None:
     grown = columns.observed * np.where(seen, 1.0, 1.0 + 5.0 * at.a)[:, None]
     fits = [
         solve_one_step(
-            at.y, at.initial, moved, at.weights, seen, target_weights=True, warn=False, max_steps=20
+            at.y,
+            at.initial,
+            moved,
+            at.weights,
+            seen,
+            target_weights=True,
+            warn=False,
+            max_steps=20,
+            floor=FLOOR,
         )
         for moved in (columns, dataclasses.replace(columns, observed=grown))
     ]
@@ -1295,3 +1363,29 @@ def test_a_flag_lost_on_a_dose_model_is_caught(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(tmle, "build_submodel", targeting.build_submodel)
     with pytest.raises(AssertionError):
         check_dose()
+
+
+# ---- A score equation without a finite solution -------------------------------------------------
+
+
+@pytest.mark.parametrize("solver", [*SOLVERS, "newton"])
+def test_a_separated_direction_is_not_converged_at_any_coding(solver: str) -> None:
+    """A lone row with an outcome of one pulls its own direction without end (X337).
+
+    The start-only clip of ``submodel_alpha="auto"`` lets that row's fit reach its outcome, where
+    its score is zero to working precision and would read as solved.
+    """
+    solve = newton if solver == "newton" else SOLVERS[solver]
+    options: dict[str, Any] = {"floor": OutcomeFloor(1e-7, 1.0 - 1e-7), "tol": 1e-3}
+    if solver == "newton":
+        options["iterate"] = "best"
+    if solver == "one_step":
+        options["step_size"] = 0.05
+    at = law("lone")
+    assert solve(at, **options).separation is None
+    at.y[7] = 1.0
+    for coding in (None, MIXED):
+        fit = solve(at, coding, **options)
+        assert fit.separation is not None and not fit.converged
+        assert fit.failure == "separation_suspected"
+        np.testing.assert_array_equal(np.flatnonzero(fit.separation.rows), [7])

@@ -132,6 +132,8 @@ def fit(name: str) -> Any:
     if kind != "continuous":
         learners["outcome_learner"] = GLM(family="binomial")
     options: dict[str, Any] = {"n_folds": 3, "random_state": 7, "estimands": ("ate",)}
+    # The file was recorded at this bound, which was the default until the outcome floor of X337.
+    options["alpha"] = 0.9995
     if settings["strategy"] != "oat":
         options["selection_folds"] = 3
     with warnings.catch_warnings():

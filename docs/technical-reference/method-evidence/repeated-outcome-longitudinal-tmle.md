@@ -9,6 +9,13 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired probe of 300 committed draws of each cell
+that the screen marked, at both versions, moves a cell's mean estimate by at most 0.001 standard
+errors, one estimate by 0.01, and a cell's average standard error by less than 0.01 percent, and
+changes the coverage of no interval; the committed rows, shifted by the probe's changes, keep every
+verdict, so the result stands.
+
 This study validates `LTMLE` with `outcome=Repeated(["Y1", "Y2", "Y3"])`. A repeated outcome is
 measured at every node and is not absorbing. The parameter is the mean $E[Y_h^d]$ for each plan $d$
 and horizon $h$. The section [repeated outcomes](../longitudinal-tmle.md#repeated-outcomes) states

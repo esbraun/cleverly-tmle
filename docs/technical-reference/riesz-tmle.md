@@ -103,7 +103,9 @@ D = w * ( P*_{J-1} + sum_j omega_observed[j] * 1(R_j) * (Z*_j - Q*_j) - psi* )
 has empirical mean zero up to the solver's tolerance, and the reported standard error reads it
 (D5). A residual is set to zero off $R_j$ before it is multiplied. Before each solve the engine
 raises `CleverlyError` (D8) when a column of $\omega$ is non-finite or zero on $R_j$, or when the
-clipped logistic score has no root. A solve that stops at its iteration limit warns as a shipped
+logistic score has no root. The solve and this check read one [outcome floor](point-treatment-tmle.md#the-outcome-floor),
+resolved per stage. The groups are the arms on a point fit, the followers on a regimen fit, and on a
+nested functional the residual rows with a positive and with a negative representer. A solve that stops at its iteration limit warns as a shipped
 TMLE does and withholds the interval under `riesz_score_unsolved` (D19).
 
 ## The direct representer
@@ -446,7 +448,7 @@ A longitudinal Riesz key names the representer, submodel, dictionary, tuning and
 a regimen fit on any other configuration reads experimental. The analytic weighted fit is the
 exact twin of `LTMLE` and takes the shipped row, and with it the
 [`truncated_cumulative_plugin`](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm)
-status when its cumulative bound clips or its admitted weights are sparse. A direct fit divides by
+status when its cumulative bound leaves too much out or its admitted weights are sparse. A direct fit divides by
 no cumulative mechanism and never takes that status.
 
 On point and regimen keys alike, the default tuning means `penalty="cv"`, `c2=0.1` and

@@ -69,6 +69,7 @@ from abc import ABCMeta, abstractmethod
 from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field, fields, is_dataclass, replace
+from decimal import ROUND_FLOOR, Decimal
 from itertools import pairwise
 from types import MappingProxyType
 from typing import (
@@ -96,6 +97,7 @@ from .._inference_status import (
     DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
     KIND_RANGES,
     PARAMETER_STATUSES,
+    SEPARATED_SCORE_STATUS,
     SPARSE_ARM_STATUS,
     TRIMMED_RATIO_STATUS,
     TRUNCATED_CUMULATIVE_STATUS,
@@ -138,8 +140,10 @@ from .._support import (
     band_shape,
     band_support,
     classify_longitudinal_fit,
-    combine_support,
     declares_targets,
+    few_event_reason,
+    floor_reason,
+    for_estimate,
     kept_conditions,
     longitudinal_bound_reason,
     longitudinal_score_reason,
@@ -150,7 +154,9 @@ from .._support import (
     replay_support,
     support_for,
     under_width,
+    with_floor_condition,
     with_score_condition,
+    with_separation_condition,
     with_width,
     without_width,
 )
@@ -219,7 +225,6 @@ from ..inference.cluster import (
     cluster_inference_status,
     cluster_reference_df,
     effective_clusters,
-    influence_covariance,
     influence_variance,
     unmeasured_estimand_status,
 )
@@ -246,12 +251,16 @@ from ..inference.influence import (
     ParameterEstimate,
     Scale,
     bars_default_band,
+    bound_hides,
     bounded_status,
     carry_support,
+    combined_omission,
     family_of,
     has_t_reference,
     make_estimate,
     median_estimates,
+    omission_reach,
+    omitted_ratio,
     parameter_bounds,
     restamp_cluster_reference,
     spread_name,
@@ -301,7 +310,6 @@ from ..inference.results import (
     estimand_floors,
     estimate_covariance,
     estimate_curves,
-    inference_status,
     linear_function,
     linear_functional,
     median_covariance,
@@ -390,6 +398,7 @@ from ..provenance import build as provenance_build
 from ..targets.base import parameter_name
 from ..utils.bounds import (
     CUMULATIVE_BOUND_CAP,
+    OutcomeFloor,
     OutcomeScaler,
     policy_scale_refusal,
     resolve_cumulative_g_bounds,
@@ -407,6 +416,7 @@ from ._estimand_kinds import (
 )
 from ._fit_cache import in_fit_cache
 from ._node_widths import NodeWidths, WidthLog, logging_widths
+from ._omission import with_omission_errors
 from ._target_descriptors import fit_descriptors, reported_targets
 from .baselines import (
     IPW_NORMALIZATIONS,
@@ -1859,7 +1869,8 @@ class _HazardReplay:
     levels: tuple[Plan, ...]
     algorithm: HazardAlgorithm
     step_size: float
-    alpha: float
+    #: The ``alpha`` of the fit, a number or ``"auto"``, resolved again at each replay.
+    alpha: float | str
     max_iter: int
     tol: float
     #: The separable interventions of the fit, empty on a fit without one.
@@ -1874,8 +1885,8 @@ class _LongitudinalReplayRecipe:
     outcome_learner: Learner | None
     pseudo_learner: Learner | None
     #: The targeting settings of a TMLE fit.  ``None`` on an SDR fit, which fits no
-    #: fluctuation.
-    alpha: float | None
+    #: fluctuation.  ``alpha`` is a number or ``"auto"``, which a replay resolves again.
+    alpha: float | str | None
     max_iter: int | None
     tol: float | None
     n_jobs: int
@@ -1991,7 +2002,7 @@ def _replay_recipe(
     outcome_learner: Learner,
     pseudo_learner: Learner,
     *,
-    alpha: float | None,
+    alpha: float | str | None,
     max_iter: int | None,
     tol: float | None,
     n_jobs: int,
@@ -3822,47 +3833,23 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     f"cif_regimen[{_index(regimen.label, cause, horizon, True)}]"
                     for cause in self.config.causes
                 ]
-                if self.n_repeats > 1 or self.data.replicates is not None:
-                    # The sum in every draw, combined by the median rule: the total of the
-                    # median incidences is not a median of anything.  A replicate design's
-                    # total reads the replicate records, or the refit stack, through the
-                    # same derived-estimate route, never the PSU cluster variance (X2).
-                    combined = self._linear(
-                        dict.fromkeys(names, 1.0), name="incidence_total", scale="level"
-                    )
-                    totals.append(
-                        (
-                            regimen.label,
-                            self._time_of(int(horizon)),
-                            combined.psi,
-                            combined.plugin_std_error,
-                            combined.inference,
-                            combined.support.label,
-                        )
-                    )
-                    continue
-                total = float(sum(self[name].psi for name in names))
-                curve = np.sum(
-                    np.column_stack([self[name].influence_curve for name in names]), axis=1
+                # A derived estimate, so the total reads its own omitted curve: two incidences
+                # that keep their interval can have a sum that does not.  With repeated folds
+                # the sum is taken in every draw and combined by the median rule, because the
+                # total of the median incidences is not a median of anything.  A replicate
+                # design's total reads the replicate records, or the refit stack, never the
+                # PSU cluster variance (X2).
+                combined = self._linear(
+                    dict.fromkeys(names, 1.0), name="incidence_total", scale="level"
                 )
-                variance = influence_covariance(
-                    curve.reshape(-1, 1),
-                    cluster=self.data.cluster,
-                    centring=self.data.weights if self.data.is_weighted else None,
-                )
-                own_status = inference_status(self.estimates, names)
                 totals.append(
                     (
                         regimen.label,
                         self._time_of(int(horizon)),
-                        total,
-                        float(np.sqrt(variance[0, 0])),
-                        own_status,
-                        combine_support(
-                            [self[name].support for name in names],
-                            kind="derived",
-                            interval="wald" if supplies_inference(own_status) else "point",
-                        ).label,
+                        combined.psi,
+                        combined.plugin_std_error,
+                        combined.inference,
+                        combined.support.label,
                     )
                 )
         flagged = [row[4] for row in totals if not supplies_inference(row[4])]
@@ -4439,7 +4426,7 @@ def _run_recursion(
     folds: Folds,
     scaler: OutcomeScaler,
     g_bounds: tuple[float, float],
-    alpha: float | None,
+    alpha: float | str | None,
     max_iter: int | None,
     tol: float | None,
     n_jobs: int,
@@ -4690,7 +4677,7 @@ def _run_hazard(
     *,
     horizons: Sequence[int],
     g_bounds: tuple[float, float],
-    alpha: float,
+    alpha: float | str,
     algorithm: HazardAlgorithm,
     max_iter: int,
     tol: float,
@@ -4725,7 +4712,7 @@ def _run_hazard(
         The reported horizons.
     g_bounds : tuple of float
         Truncation applied to each cumulative mechanism probability.
-    alpha : float
+    alpha : float or "auto"
         The probability bound of every hazard.
     algorithm : {"per_horizon", "one_step"}
         The targeting algorithm.
@@ -4860,6 +4847,7 @@ def _run_hazard(
                 cumulative,
                 node_ratio=node_ratios(data, plan, mechanism),
                 horizons=horizons,
+                alpha=alpha,
                 algorithm=algorithm,
                 max_iter=max_iter,
                 tol=tol,
@@ -5983,12 +5971,12 @@ def _reference_df(data: LongitudinalData, inference: InferenceStatus) -> float |
     return cluster_reference_df(effective)
 
 
-def _cumulative_truncation(fit: RegimenFit) -> tuple[bool, bool]:
-    """Whether a regimen's cumulative bound binds materially, and whether it admits small g.
+def _admits_small(fit: RegimenFit) -> bool:
+    """Whether a regimen's bound admits a scored cumulative probability below 0.01.
 
-    The two per-regimen inputs of
-    :data:`~cleverly._inference_status.TRUNCATED_CUMULATIVE_STATUS`, both read on the scored
-    rows of the out-of-fold mechanism the fit retained, the one its targeting divided by.
+    A per-regimen input of :data:`~cleverly._inference_status.TRUNCATED_CUMULATIVE_STATUS`,
+    read on the scored rows of the out-of-fold mechanism the fit retained, the one its
+    targeting divided by.
 
     Parameters
     ----------
@@ -5997,30 +5985,77 @@ def _cumulative_truncation(fit: RegimenFit) -> tuple[bool, bool]:
 
     Returns
     -------
-    tuple of (bool, bool)
-        Whether more than ``_TRUNCATION_WARN_FRACTION`` (5%) of a scored node's rows had
-        their cumulative prefix replaced by the bound, the share
-        :meth:`LongitudinalResult._max_truncated` reports and :meth:`LTMLE._warn_on_truncation`
-        warns at; and whether a scored row keeps a bounded cumulative probability below
+    bool
+        Whether a scored row keeps a bounded cumulative probability below
         :data:`~cleverly.utils.bounds.CUMULATIVE_BOUND_CAP`, a weight the studied bound
         ``(0.01, 1)`` would have clipped.
     """
-    clipped = False
-    admits = False
     for node in fit.scored_nodes:
-        rows = _clipped_prefix(fit.cumulative_unbounded, fit.cumulative, node.time, node.trained_on)
-        if rows.size and float(np.mean(rows)) > _TRUNCATION_WARN_FRACTION:
-            clipped = True
         bounded = fit.cumulative[:, node.time - 1][node.trained_on]
         if bounded.size and float(np.min(bounded)) < CUMULATIVE_BOUND_CAP:
-            admits = True
-    return clipped, admits
+            return True
+    return False
+
+
+def _omission_text(estimate: ParameterEstimate) -> str:
+    """The two numbers of the bound's rule for the warning, the second where it is defined.
+
+    Both are rounded down, so that a printed number lies on the side of its cut that the rule read.
+    """
+
+    def down(value: float) -> str:
+        # Of the shortest decimal of the float: 100 * 0.57 is a little under 57.
+        return str(Decimal(repr(float(value))).quantize(Decimal("0.01"), ROUND_FLOOR))
+
+    assert estimate.bound_ratio is not None
+    text = f"bound_ratio {down(estimate.bound_ratio)}"
+    reach = estimate.omission_reach
+    return text if reach is None or np.isinf(reach) else f"{text}, omission_reach {down(reach)}"
+
+
+def _omitted_of(
+    scaler: OutcomeScaler, fit: RegimenFit, base: RegimenFit | None = None
+) -> FloatArray | None:
+    """The omitted curve of a level, or of the contrast ``fit - base``, on the outcome scale.
+
+    ``None`` when the bound clips no scored row of a fit it reads.
+
+    Raises
+    ------
+    AssertionError
+        When a fit clips a scored row and files no omitted curve, or files no omission error.
+    """
+    curves = []
+    for read in (fit,) if base is None else (fit, base):
+        curve = read.omitted_curve_scaled
+        if curve is None and any(
+            _clipped_prefix(
+                read.cumulative_unbounded, read.cumulative, node.time, node.trained_on
+            ).any()
+            for node in read.scored_nodes
+        ):
+            raise AssertionError(
+                f"the bound clips a scored row of regimen {read.regimen.label!r} "
+                f"({'hazard' if read.hazard is not None else 'iterated-mean'} fit), and the "
+                "engine filed no omitted curve"
+            )
+        if read.omission_error_scaled is None:
+            raise AssertionError(
+                f"with_omission_errors did not run on the fit of regimen {read.regimen.label!r}"
+            )
+        curves.append(curve)
+    signed = [
+        sign * curve for sign, curve in zip((1.0, -1.0), curves, strict=False) if curve is not None
+    ]
+    omitted = combined_omission(signed)
+    return None if omitted is None else scaler.unscale_influence(omitted)
 
 
 def _truncation_status(
     status: InferenceStatus,
     curve: FloatArray,
-    flags: Sequence[tuple[bool, bool]],
+    omission: _Omission,
+    admits: Sequence[bool],
     *,
     truncation: str,
     name: str,
@@ -6028,10 +6063,10 @@ def _truncation_status(
 ) -> InferenceStatus:
     """``status``, or :data:`~cleverly._inference_status.TRUNCATED_CUMULATIVE_STATUS`.
 
-    The status takes the parameter when a regimen it reads meets T1 (its bound clips more
-    than 5% of a scored node's rows, under any bound source), or under ``truncation="auto"``
-    meets T2: the regimen admits a scored cumulative probability below 0.01 and the
-    estimate's influence curve has ``variance_rel_sd`` above
+    The status takes the parameter when it meets T1,
+    :func:`~cleverly.inference.influence.bound_hides` under any bound source, or under
+    ``truncation="auto"`` T2: a regimen it reads admits a scored cumulative probability below
+    0.01 and the estimate's influence curve has ``variance_rel_sd`` above
     :data:`~cleverly.inference.sparse.SPARSE_INFLUENCE_THRESHOLD`.  T2 reads only the
     rate-based default, the one configuration that admits weights the shipped ``(0.01, 1)``
     clipped; a bound the user set below 0.01 keeps the status it had.  A status that withholds
@@ -6044,8 +6079,10 @@ def _truncation_status(
         The parameter's status before this check.
     curve : FloatArray
         ``(n,)`` influence curve of the estimate.
-    flags : sequence of tuple of (bool, bool)
-        :func:`_cumulative_truncation` of each regimen the parameter reads.
+    omission : _Omission
+        What the bound leaves out of the estimate (:func:`_omission`).
+    admits : sequence of bool
+        :func:`_admits_small` of each regimen the parameter reads.
     truncation : {"off", "fixed", "auto"}
         ``"off"`` outside LTMLE and SDR, ``"fixed"`` under a numeric bound, ``"auto"``
         under ``g_bounds="auto"``.
@@ -6059,15 +6096,95 @@ def _truncation_status(
     str
         The parameter's status.
     """
-    if truncation == "off" or not flags:
+    if truncation == "off":
         return status
-    flagged = any(clipped for clipped, _ in flags)
-    if not flagged and truncation == "auto" and any(admits for _, admits in flags):
+    assert omission.bound_ratio is not None and omission.omission_reach is not None
+    flagged = bound_hides(omission.bound_ratio, omission.omission_reach)
+    if not flagged and truncation == "auto" and any(admits):
         row = influence_row(name, np.asarray(curve, dtype=float), cluster=cluster)
         flagged = bool(row.variance_rel_sd > SPARSE_INFLUENCE_THRESHOLD)
     if not flagged:
         return status
     return precedent_status((status, TRUNCATED_CUMULATIVE_STATUS))
+
+
+def clips_materially(result: LongitudinalResult) -> bool:
+    """Whether the bound clips more than 5% of a scored node's rows, or T2 holds, in a fit.
+
+    The condition under which the structural model check
+    (:meth:`~cleverly.longitudinal.StructuralNestedMeanResult.check_model`) was measured.  The
+    check reads the curves of an LTMLE fit and not its intervals, so a bound ratio below its cut
+    does not stop it.  Its fit files no such status, and this function reads the bound itself.
+
+    Parameters
+    ----------
+    result : LongitudinalResult
+        An unrepeated LTMLE fit of regimen means and their contrasts with the reference.
+
+    Returns
+    -------
+    bool
+        Whether any regimen or contrast of the fit meets the condition.
+    """
+    fits = list(result.fits.values())
+    if any(result._max_truncated(fit)[0] > _TRUNCATION_WARN_FRACTION for fit in fits):
+        return True
+    if not isinstance(result.config.g_bounds_spec, str):
+        return False
+    admits = {fit.regimen.label: _admits_small(fit) for fit in fits}
+    if not any(admits.values()):
+        return False
+    base = result.config.reference
+    reads: list[tuple[str, ...]] = [(fit.regimen.label,) for fit in fits]
+    reads += [(fit.regimen.label, base) for fit in fits if fit.regimen.label != base]
+    return any(
+        any(admits[label] for label in labels)
+        and influence_row(
+            name, np.asarray(estimate.influence_curve, dtype=float), cluster=result.data.cluster
+        ).variance_rel_sd
+        > SPARSE_INFLUENCE_THRESHOLD
+        for labels, (name, estimate) in zip(reads, result.estimates.items(), strict=True)
+    )
+
+
+class _Omission(NamedTuple):
+    """What the cumulative bound leaves out of an estimate, as ``make_estimate`` files it."""
+
+    omitted_curve: FloatArray | None
+    bound_ratio: float | None
+    omission_error: float | None
+    omission_reach: float | None
+
+
+def _omission(
+    data: LongitudinalData,
+    scaler: OutcomeScaler,
+    truncation: str,
+    curve: FloatArray,
+    fit: RegimenFit,
+    base: RegimenFit | None = None,
+) -> _Omission:
+    """The omission of a level, or of the contrast ``fit - base``, with the influence ``curve``.
+
+    Every entry is ``None`` where the rule does not run (``truncation="off"``).
+    """
+    if truncation == "off":
+        return _Omission(None, None, None, None)
+    centring = data.weights if data.is_weighted else None
+    omitted = _omitted_of(scaler, fit, base)
+    errors = [
+        read.omission_error_scaled
+        for read in (fit, base)
+        if read is not None and read.omission_error_scaled is not None
+    ]
+    # `_omitted_of` refuses a fit without one, so a contrast adds the errors of both levels.
+    error = float(sum(errors)) * float(scaler.range)
+    return _Omission(
+        omitted,
+        omitted_ratio(curve, omitted, data.cluster, centring),
+        error,
+        omission_reach(error, curve, data.cluster, centring),
+    )
 
 
 def _estimates(
@@ -6225,12 +6342,9 @@ def _estimates(
                 reads = True
         return {"node": node, "node_gradient": gradient} if reads else {}
 
-    # Each regimen's T1 and admitted-weight flags, read once and shared by its level and
-    # every contrast that reads it.
-    truncated = {
-        id(fit): (_cumulative_truncation(fit) if truncation != "off" else (False, False))
-        for fit in fits.values()
-    }
+    # Each regimen's admitted-weight flag, read once and shared by its level and every
+    # contrast that reads it.
+    admits = {id(fit): truncation != "off" and _admits_small(fit) for fit in fits.values()}
     for fit in fits.values():
         name = level_name[id(fit)]
         index[name] = (fit.regimen.label, fit.cause, fit.horizon)
@@ -6244,12 +6358,14 @@ def _estimates(
         own_level, floor, why = floor_status(kind, reason, follow, effective_of[name])
         floor_records[name] = (floor, why)
         level_curve = scaler.unscale_influence(fit.influence_curve_scaled)
+        omission = _omission(data, scaler, truncation, level_curve, fit)
         status = _truncation_status(
             bounded_status(
                 _parameter_status(own_level, fit, supplemented=supplemented), level, bounds
             ),
             level_curve,
-            (truncated[id(fit)],),
+            omission,
+            (admits[id(fit)],),
             truncation=truncation,
             name=name,
             cluster=cluster,
@@ -6269,6 +6385,7 @@ def _estimates(
             bounds=bounds,
             outcome_family=family_of(data),
             rule_widened=_rule_widened(fit),
+            **omission._asdict(),
         )
         level_of[id(fit)] = estimates[name]
     for fit in fits.values():
@@ -6312,6 +6429,7 @@ def _estimates(
         contrast_curve = scaler.unscale_influence(
             fit.influence_curve_scaled - base.influence_curve_scaled
         )
+        omission = _omission(data, scaler, truncation, contrast_curve, fit, base)
         status = _truncation_status(
             bounded_status(
                 precedent_status(
@@ -6324,7 +6442,8 @@ def _estimates(
                 bounds,
             ),
             contrast_curve,
-            (truncated[id(fit)], truncated[id(base)]),
+            omission,
+            (admits[id(fit)], admits[id(base)]),
             truncation=truncation,
             name=name,
             cluster=cluster,
@@ -6344,6 +6463,7 @@ def _estimates(
             bounds=bounds,
             outcome_family=family_of(data),
             rule_widened=_rule_widened(fit) or _rule_widened(base),
+            **omission._asdict(),
         )
         # A bounded contrast is the difference of the two levels in its estimate and its
         # curve, so its interval reads them (correlated MOVER on their logit intervals).
@@ -6557,20 +6677,19 @@ def _policy_estimates(
 
     positions = {id(fit): position for position, fit in enumerate(ordered)}
     level_of: dict[int, ParameterEstimate] = {}
-    truncated = {
-        id(fit): (_cumulative_truncation(fit) if truncation != "off" else (False, False))
-        for fit in ordered
-    }
+    admits = {id(fit): truncation != "off" and _admits_small(fit) for fit in ordered}
     for fit, name in zip(ordered, level_names, strict=True):
         index[name] = (fit.regimen.label, fit.cause, fit.horizon)
         contributors[name] = (fit,)
         level = scaler.unscale_level(fit.psi_scaled)
         bounds = parameter_bounds("mean", data.family)
         level_curve = scaler.unscale_influence(fit.influence_curve_scaled)
+        omission = _omission(data, scaler, truncation, level_curve, fit)
         status = _truncation_status(
             bounded_status(_parameter_status(inference, fit), level, bounds),
             level_curve,
-            (truncated[id(fit)],),
+            omission,
+            (admits[id(fit)],),
             truncation=truncation,
             name=name,
             cluster=data.cluster,
@@ -6590,6 +6709,7 @@ def _policy_estimates(
             bounds=bounds,
             outcome_family=family_of(data),
             rule_widened=_rule_widened(fit),
+            **omission._asdict(),
         )
         level_of[id(fit)] = estimates[name]
     for fit in fits.values():
@@ -6609,6 +6729,7 @@ def _policy_estimates(
         contrast_curve = scaler.unscale_influence(
             fit.influence_curve_scaled - base.influence_curve_scaled
         )
+        omission = _omission(data, scaler, truncation, contrast_curve, fit, base)
         status = _truncation_status(
             bounded_status(
                 precedent_status(
@@ -6622,7 +6743,8 @@ def _policy_estimates(
                 bounds,
             ),
             contrast_curve,
-            (truncated[id(fit)], truncated[id(base)]),
+            omission,
+            (admits[id(fit)], admits[id(base)]),
             truncation=truncation,
             name=name,
             cluster=data.cluster,
@@ -6642,6 +6764,7 @@ def _policy_estimates(
             bounds=bounds,
             outcome_family=family_of(data),
             rule_widened=_rule_widened(fit) or _rule_widened(base),
+            **omission._asdict(),
         )
         # As in _estimates: the contrast's interval reads its two levels by MOVER, on their
         # influence-curve spreads, joined with the normal interval at its policy-weighted SE.
@@ -6683,15 +6806,84 @@ def _support_of(
     reference_df: float | None,
     *,
     policy: bool = False,
+    name: str | None = None,
 ) -> Support:
     """The support of one estimate: the default without a classification, else the computed one.
+
+    ``name`` is the estimate's reported name. Without it the estimate takes a few-events
+    condition that any solve of the fit raised (:func:`~cleverly._support.for_estimate`).
 
     ``policy`` says the estimate reads ``variance="policy_weighted"``, so a row must license
     the ``wald_policy`` kind for its interval.
     """
     if classification is None:
         return UNCLASSIFIED
-    return support_for(classification, status, reference_df, policy=policy)
+    return support_for(for_estimate(classification, name), status, reference_df, policy=policy)
+
+
+def _solve_floors(fits: Iterable[RegimenFit]) -> list[OutcomeFloor]:
+    """The outcome floor of every solve of ``fits`` that has one."""
+    return [
+        record.outcome_floor
+        for fit in fits
+        for record in (fit.hazard, *(step.fluctuation for step in fit.steps))
+        if record is not None and record.outcome_floor is not None
+    ]
+
+
+def _with_enough_events(
+    rows: Iterable[Any], contributors: Sequence[Mapping[str, tuple[RegimenFit, ...]]]
+) -> frozenset[str]:
+    """The estimates that read no solve with few events in any draw.
+
+    None is named when a score row has few events and belongs to no fit in ``contributors``,
+    because the estimates that read that solve are then unknown.
+    """
+    if not contributors:
+        return frozenset()
+    known = {
+        id(floor)
+        for draw in contributors
+        for fits in draw.values()
+        for floor in _solve_floors(fits)
+    }
+    floors = (getattr(row, "outcome_floor", None) for row in rows)
+    if any(floor is not None and floor.few_events and id(floor) not in known for floor in floors):
+        return frozenset()
+    return frozenset(
+        name
+        for name in set.intersection(*map(set, contributors))
+        if not any(floor.few_events for draw in contributors for floor in _solve_floors(draw[name]))
+    )
+
+
+def _label_reads(
+    contributors: Mapping[str, tuple[RegimenFit, ...]],
+    fits: Iterable[RegimenFit],
+    *,
+    model: bool,
+    isotonic: bool,
+) -> dict[str, tuple[RegimenFit, ...]]:
+    """The fits whose few events label each estimate, from the fits that build it.
+
+    A working model takes one label over all its causes. The hazard walk solves the causes
+    together. The backward recursion projects each cause by itself, so one label can hold back
+    a coefficient there that reads no solve with few events. An isotonic projection averages the
+    horizons of one regimen and cause, so a projected level reads all of them. Any other estimate
+    reads the fits that build it.
+    """
+    fits = tuple(fits)
+    if model:
+        return dict.fromkeys(contributors, fits)
+    if not isotonic:
+        return dict(contributors)
+    curves: dict[tuple[str, str | None], list[RegimenFit]] = {}
+    for fit in fits:
+        curves.setdefault((fit.regimen.label, fit.cause), []).append(fit)
+    return {
+        name: tuple(other for fit in read for other in curves[fit.regimen.label, fit.cause])
+        for name, read in contributors.items()
+    }
 
 
 def _with_score_verdict(
@@ -6704,6 +6896,7 @@ def _with_score_verdict(
     unprojected: dict[str, ParameterEstimate] | None,
     *,
     policy: bool,
+    contributors: Sequence[Mapping[str, tuple[RegimenFit, ...]]] = (),
 ) -> tuple[
     Classification | None,
     tuple[LongitudinalRepeat, ...],
@@ -6711,17 +6904,19 @@ def _with_score_verdict(
 ]:
     """The classification and the draws' estimates with the score condition of the fit.
 
-    A fit with an unsolved score row in any draw (:func:`~cleverly._support._unsolved_row`:
-    a relative score above the report's tolerance, or under a declared rule a rule ratio
-    above one) reads experimental and names the unsolved nodes (X182-F10, the longitudinal
-    analogue of X150-F6). The label reads the score alone, not the row's ``passed``, which
-    also asks the node to have converged. One verdict over every draw labels the fit, as the
-    report reads every draw, so the median over draws carries it. Each draw's estimates and the
-    unprojected levels are stamped again from the new classification, so every record equals
-    what a later :func:`~cleverly._support.support_for` call builds, and the band, the
-    bootstrap, the replicate variance and :func:`~cleverly._support.record_fit` read it. The
-    report is the one ``diagnostics.score_equations()`` builds, so a fit whose report cannot
-    be built raises here rather than keeping a label nothing checked.
+    A fit with an unsolved score row in any draw (:func:`~cleverly._support._unsolved_row`: a
+    relative score above the report's tolerance, or under a declared rule a rule ratio above one)
+    reads experimental and names the unsolved nodes (X182-F10, the longitudinal analogue of
+    X150-F6). So does an estimate with few events behind the predictions near an end of the outcome
+    range (:func:`~cleverly._support.floor_reason`), read from the solves of its own regimens,
+    cause and horizon in every draw. The score label reads the score alone, not the row's
+    ``passed``, which also asks the node to have converged. One verdict over every draw labels the
+    fit, as the report reads every draw, so the median over draws carries it. Each draw's estimates
+    and the unprojected levels are stamped again from the new classification, so every record equals
+    what a later :func:`~cleverly._support.support_for` call builds, and the band, the bootstrap,
+    the replicate variance and :func:`~cleverly._support.record_fit` read it. The report is the one
+    ``diagnostics.score_equations()`` builds, so a fit whose report cannot be built raises here
+    rather than keeping a label nothing checked.
 
     Parameters
     ----------
@@ -6742,6 +6937,9 @@ def _with_score_verdict(
         The first draw's levels before the isotonic projection.
     policy : bool
         Whether the draws' estimates read ``variance="policy_weighted"``.
+    contributors : sequence of mapping, default ()
+        Each draw's fits behind each reported name. An estimate that is not named takes the
+        few-events label of any solve of the fit.
 
     Returns
     -------
@@ -6754,10 +6952,22 @@ def _with_score_verdict(
     from ..validation.longitudinal import _fitted_scores
     from ..validation.score import DEFAULT_TOLERANCE
 
-    reason = longitudinal_score_reason(
-        _fitted_scores(data, scaler, model, repeats, tolerance=DEFAULT_TOLERANCE)
+    check = _fitted_scores(data, scaler, model, repeats, tolerance=DEFAULT_TOLERANCE)
+    few = floor_reason(check)
+    enough = frozenset() if few is None else _with_enough_events(check.rows, contributors)
+    updated = with_floor_condition(classification, few, enough)
+    # A regimen's node has one coefficient, so its status covers it.  A working model can keep
+    # a coefficient beside one that has no solution.
+    updated = with_separation_condition(
+        updated,
+        any(
+            node.separation is not None and not np.all(node.separation.columns)
+            for repeat in repeats
+            for fit in repeat.msm_fits
+            for node in fit.nodes
+        ),
     )
-    updated = with_score_condition(classification, reason)
+    updated = with_score_condition(updated, longitudinal_score_reason(check))
     if updated == classification:
         return classification, repeats, unprojected
 
@@ -6771,7 +6981,13 @@ def _with_score_verdict(
             )
         return replace(
             estimate,
-            support=_support_of(updated, estimate.inference, estimate.stamped_df, policy=policy),
+            support=_support_of(
+                updated,
+                estimate.inference,
+                estimate.stamped_df,
+                policy=policy,
+                name=estimate.name,
+            ),
             components=components,
         )
 
@@ -6841,11 +7057,40 @@ def _parameter_status(
     Outside it, the parameter, and a contrast that reads it, take
     :data:`~cleverly._inference_status.CONSTANT_NODE_STATUS`.  A fit status that withholds
     inference already, such as ``"few_cluster_plugin"``, comes first in the table and so
-    stays.  This is the one fitted quantity a status reads.
+    stays.  A node whose targeting has no finite solution gives
+    :data:`~cleverly._inference_status.SEPARATED_SCORE_STATUS`.
     """
     if any(constant_nodes(fit) for fit in read) and not supplemented:
         return precedent_status((inference, CONSTANT_NODE_STATUS))
+    if any(_separated(fit) for fit in read):
+        return precedent_status((inference, SEPARATED_SCORE_STATUS))
     return inference
+
+
+def _separated(fit: RegimenFit) -> bool:
+    """Whether a node of ``fit`` was targeted by a score equation without a finite solution.
+
+    A constant node is excluded: its status and its supplement already describe it.
+    """
+    constant = set(constant_nodes(fit))
+    return any(
+        step.fluctuation is not None and not step.fluctuation.rooted and step.time not in constant
+        for step in fit.steps
+    )
+
+
+def _unsolved_terms(fit: MSMRegimenFit) -> BoolArray:
+    """The coefficients of a working model that some node leaves without a finite solution.
+
+    The pooled fluctuation of a node has one column per term, so a coefficient whose column
+    the separated rows leave open takes the status
+    (:func:`~cleverly.fluctuation._score.separated_columns`).
+    """
+    unsolved = np.zeros(len(fit.model.terms), dtype=bool)
+    for node in fit.nodes:
+        if node.separation is not None:
+            unsolved |= node.separation.columns
+    return unsolved
 
 
 #: The most parameter names a constant-node warning lists.  A default day-level grid can flag
@@ -6987,8 +7232,9 @@ def _warn_parameter_statuses(
     r"""Warn once per parameter status of the fit, with a count and the first names.
 
     The text after the names is the status record's reason, as ``summary()`` prints it.  A
-    constant-node warning names the kind of fit that keeps the status (``boundary_reach``), and
-    the warning on unseen treatment histories the largest one of each regimen of ``fits``.
+    constant-node warning names the kind of fit that keeps the status (``boundary_reach``), a
+    truncation warning gives each estimate's bound ratio, and the warning on unseen treatment
+    histories the largest one of each regimen of ``fits``.
     Estimates with the boundary-node supplement get one warning of their own, with each flagged
     node's unit count :math:`m_t` and hazard bound :math:`\hat h_U`.
     """
@@ -7002,6 +7248,13 @@ def _warn_parameter_statuses(
         if not names:
             continue
         shown = ", ".join(names[:_WARNED_NAMES])
+        if status == TRUNCATED_CUMULATIVE_STATUS:
+            shown = ", ".join(
+                f"{name} ({_omission_text(estimates[name])})"
+                if estimates[name].bound_ratio is not None
+                else name
+                for name in names[:_WARNED_NAMES]
+            )
         more = f", and {len(names) - _WARNED_NAMES} more" if len(names) > _WARNED_NAMES else ""
         if status != CONSTANT_NODE_STATUS:
             # Something other than the data's outcome values withholds this interval, so the
@@ -7154,8 +7407,9 @@ def _msm_estimates(
         (:data:`~cleverly._inference_status.KIND_RANGES`) and the floor study covers its plans,
         terms and weights
         (:meth:`~cleverly.longitudinal._estimand_kinds.FloorScope.read_model`), and no kind
-        otherwise. A coefficient takes no truncation status, so one that meets a trigger of
-        :func:`_truncation_status` under any bound reads no kind either.
+        otherwise. A coefficient takes no truncation status, so one whose
+        cells clip more than 5% of a node's scored rows, or that meets T2 of
+        :func:`_truncation_status` under any bound, reads no kind either.
     corrected : bool, default True
         Whether the coefficients take the curve with the leverage correction
         (:mod:`cleverly.inference._projection_leverage`).  ``False`` under a cluster jackknife and
@@ -7202,7 +7456,19 @@ def _msm_estimates(
         if terms == measured_terms:
             kinds = scope.read_model(f"msm_{msm_fit.model.link}", msm_fit.model, msm_fit.fits, data)
             reads = cells_read(msm_fit.model, data)
-        flags = [_cumulative_truncation(fit) for fit in msm_fit.fits]
+        # The floor study's cells clipped no row, so a cell past the line that the positivity
+        # warning uses is outside it.  No coefficient has a bound ratio yet.
+        clipped = any(
+            LongitudinalResult._max_truncated(fit)[0] > _TRUNCATION_WARN_FRACTION
+            for fit in msm_fit.fits
+        )
+        past_line = (
+            _Omission(None, 0.0, float("inf"), float("inf"))
+            if clipped
+            else _Omission(None, 1.0, 0.0, 0.0)
+        )
+        admits = [_admits_small(fit) for fit in msm_fit.fits]
+        unsolved = _unsolved_terms(msm_fit)
         for column, term in enumerate(msm_fit.model.terms):
             first_order = msm_fit.influence_curves[:, column]
             # A coefficient carries no truncation status, so a truncation that would withhold a
@@ -7210,7 +7476,8 @@ def _msm_estimates(
             truncated = _truncation_status(
                 "influence_curve",
                 first_order,
-                flags,
+                past_line,
+                admits,
                 truncation="auto",
                 name=term,
                 cluster=data.cluster,
@@ -7262,7 +7529,11 @@ def _msm_estimates(
                 cluster=data.cluster,
                 scale="level",
                 alpha=alpha_sig,
-                inference=inference,
+                inference=(
+                    precedent_status((inference, SEPARATED_SCORE_STATUS))
+                    if unsolved[column]
+                    else inference
+                ),
                 reference_df=reference_df,
                 support=_support_of(classification, inference, reference_df),
                 outcome_family=family_of(data),
@@ -7502,7 +7773,7 @@ class _SequentialEstimator:
             raise ValueError(
                 f"alpha_sig must lie in (0, 0.5); got {self.alpha_sig}. It is the "
                 "significance level of the reported intervals; alpha= is the "
-                "probability shrink applied before the logit, and defaults to 0.9995"
+                "probability bound of the targeting, and defaults to 'auto'"
             )
         check_band_draws(self.n_multiplier, self.alpha_sig, draws="n_multiplier", level="alpha_sig")
         self._validate_targeting()
@@ -7843,8 +8114,8 @@ class _SequentialEstimator:
             estimates,
             refits,
             rw,
-            support_of=lambda _, status, df: _support_of(
-                classification, cast(InferenceStatus, status), df
+            support_of=lambda name, status, df: _support_of(
+                classification, cast(InferenceStatus, status), df, name=name
             ),
             floor=None,
             weights=np.asarray(data.weights, dtype=float),
@@ -7952,7 +8223,9 @@ class _SequentialEstimator:
         out = jackknife_estimates(
             estimates,
             refits,
-            support_of=lambda _, status: support_for(classification, status, kind=None),
+            support_of=lambda name, status: _support_of(
+                classification, cast(InferenceStatus, status), None, name=name
+            ),
         )
         failed = sorted(
             {
@@ -8306,6 +8579,7 @@ class _SequentialEstimator:
             hazard_pooling=self.hazard_pooling,
             shifted_ratios=self.variance == "policy_weighted",
             supplied=supplied,
+            arm_retention=self._truncation_mode() != "off",
         )
 
     def _parametric(
@@ -8879,14 +9153,20 @@ class _SequentialEstimator:
             repeats,
             unprojected,
             policy=self.variance == "policy_weighted" and model is None,
+            contributors=[
+                _label_reads(
+                    outcome.reported.contributors,
+                    outcome.draw.fits.values(),
+                    model=model is not None,
+                    isotonic=self.isotonic,
+                )
+                for outcome in outcomes
+            ],
         )
 
         if self._estimator not in ("gcomp", "parametric_gformula"):
             # A g-computation estimate divides by no mechanism, so a bound moves none of it.
-            self._warn_on_truncation(
-                [repeat.fits for repeat in repeats],
-                withholds=self._truncation_mode() != "off",
-            )
+            self._warn_on_truncation([repeat.fits for repeat in repeats])
         # Not a bound but the data: a g-computation estimate extrapolates for those units too.
         g_bounds_spec: Literal["auto"] | tuple[float, float] = (
             "auto" if self.g_bounds == "auto" else bounds
@@ -8977,8 +9257,8 @@ class _SequentialEstimator:
                 return replicate_estimates(
                     items,
                     rw,
-                    support_of=lambda _, status, df: _support_of(
-                        classification, cast(InferenceStatus, status), df
+                    support_of=lambda name, status, df: _support_of(
+                        classification, cast(InferenceStatus, status), df, name=name
                     ),
                     weights=np.asarray(prepared.weights, dtype=float),
                     psu_floor=DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
@@ -10806,7 +11086,7 @@ class _SequentialEstimator:
                             outcome_learner,
                             pseudo_learner,
                             # Only LTMLE reaches the stack, and it carries ``alpha``.
-                            float(cast(Any, self).alpha),
+                            cast(Any, self).alpha,
                         )
                         if self.joint_initial == "stack"
                         else None
@@ -10939,6 +11219,9 @@ class _SequentialEstimator:
             measured_curve=self.survival_model == "iterated_mean" and not self.isotonic,
             measured_bounds=measured_cumulative_bounds(prepared, bounds),
         )
+        truncation = self._truncation_mode()
+        if truncation != "off":
+            fits = with_omission_errors(prepared, fits, plans, mechanism, bounds)
         unprojected_fits = fits
         moves: tuple[tuple[str, str | None, int, float, float], ...] = ()
         if self.isotonic:
@@ -10949,7 +11232,6 @@ class _SequentialEstimator:
             if self.variance == "policy_weighted"
             else None
         )
-        truncation = self._truncation_mode()
         with phase("influence_curve"):
             reported = (
                 _estimates(
@@ -11811,17 +12093,15 @@ class _SequentialEstimator:
 
     @staticmethod
     def _warn_on_truncation(
-        draws: Sequence[Mapping[str, RegimenFit]], *, withholds: bool = False
+        draws: Sequence[Mapping[str, RegimenFit]],
     ) -> None:
         """Warn once with every regimen/node whose scored rows are materially clipped.
 
         Of the out-of-fold mechanism, for the reason
         :meth:`LongitudinalResult._max_truncated` gives: this says how much of the mechanism
         the fit divided by the bounds moved.  On a repeated fit the share is the largest
-        over the draws, and the warning names the draws that exceeded it.  Under
-        ``withholds`` (LTMLE and SDR) the warning also says that the estimates reading these
-        regimens take :data:`~cleverly._inference_status.TRUNCATED_CUMULATIVE_STATUS`, whose
-        5% threshold is this one.
+        over the draws, and the warning names the draws that exceeded it.  The share decides no
+        interval: the warning of the status names the estimates that lose theirs.
         """
         found: dict[tuple[str, int], tuple[float, bool]] = {}
         exceeded: dict[tuple[str, int], set[int]] = {}
@@ -11874,13 +12154,7 @@ class _SequentialEstimator:
             "material truncation can trade reduced weight extremes for truncation bias and "
             "can make plug-in "
             "influence-curve inference unreliable."
-            + (
-                f" The estimates that read these regimens take the "
-                f"{TRUNCATED_CUMULATIVE_STATUS!r} status and report no interval."
-                if withholds
-                else ""
-            )
-            + " Inspect "
+            " Inspect "
             "res.diagnostics.support().to_frame(), report "
             "the configured bounds, and refit the full backward recursion under "
             "substantively justified alternatives.",
@@ -12638,17 +12912,22 @@ class LTMLE(_SequentialEstimator):
         weights is this package's extension, and a censored panel resolves at all its units
         rather than at its observed outcomes.  A bootstrap replicate, a refit,
         a truncation-curve replay and a derived contrast keep the resolved pair.  A scalar
-        ``b`` means ``(b, 1)``, and a pair is used as given.  A regimen whose bound clips more
-        than 5% of a scored node's rows, or, under ``"auto"``, admits a cumulative probability
-        below 0.01 on a sparse influence curve, gives its estimates the
-        ``"truncated_cumulative_plugin"`` status, with no interval.
+        ``b`` means ``(b, 1)``, and a pair is used as given.  An estimate takes
+        the ``"truncated_cumulative_plugin"`` status, with no interval, when its
+        :attr:`~cleverly.inference.ParameterEstimate.bound_ratio` is below 0.95 and its
+        :attr:`~cleverly.inference.ParameterEstimate.omission_reach` at least 0.65: the bound then
+        leaves too much out of its standard error or its value.  Under ``"auto"`` it also takes
+        it when a regimen it reads admits a cumulative probability below 0.01 and its influence
+        curve is sparse.  A contrast takes it with either of its levels.
     q_bounds : tuple of float or None
         The bounds that map a continuous outcome onto the ``[0, 1]`` scale of the
         recursion.  ``None`` widens the observed range by 10 % on each side.  Above one fold, a
         continuous outcome must declare them, and a binary outcome refuses them.
-    alpha : float
-        Predicted probabilities are bounded into ``[1 - alpha, alpha]`` before the logit
-        is taken, as for :class:`~cleverly.TMLE`.
+    alpha : float or "auto"
+        The bound on the predictions the targeting starts from, as for
+        :class:`~cleverly.TMLE`.  ``"auto"`` resolves one interval per node from the node's
+        outcome, or one per horizon on a hazard fit.  A number gives the fixed interval
+        ``[1 - alpha, alpha]``.
     alpha_sig : float
         Significance level for confidence intervals, as for :class:`~cleverly.TMLE`.
         The two ``alpha``\\ s mean what they mean there and not the other way round: this
@@ -12953,7 +13232,7 @@ class LTMLE(_SequentialEstimator):
         learner_folds: int = 5,
         g_bounds: CumulativeGBounds = "auto",
         q_bounds: tuple[float, float] | None = None,
-        alpha: float = 0.9995,
+        alpha: float | str = "auto",
         alpha_sig: float = 0.05,
         simultaneous: bool = True,
         n_multiplier: int = DEFAULT_N_REPLICATES,
@@ -13053,10 +13332,12 @@ class LTMLE(_SequentialEstimator):
 
     def _validate_targeting(self) -> None:
         """Refuse a shrink outside ``(0.5, 1)`` and an iteration limit below one."""
-        if not 0.5 < self.alpha < 1.0:
+        if self.alpha != "auto" and not (
+            isinstance(self.alpha, numbers.Real) and 0.5 < float(self.alpha) < 1.0
+        ):
             raise ValueError(
-                f"alpha must lie in (0.5, 1); got {self.alpha}. Predicted probabilities "
-                "are bounded into [1 - alpha, alpha]; alpha_sig= is the significance "
+                f"alpha must be 'auto' or lie in (0.5, 1); got {self.alpha!r}. A number bounds "
+                "predicted probabilities into [1 - alpha, alpha]; alpha_sig= is the significance "
                 "level, and defaults to 0.05"
             )
         if self.max_iter < 1:
@@ -15373,6 +15654,8 @@ def _refit_bound(
         reference = next(
             plan.regimen for plan in recipe.plans if plan.label == result.config.reference
         )
+        if truncation != "off":
+            fits = with_omission_errors(result.data, fits, recipe.plans, draw.mechanism, bounds)
         reported = _estimates(
             result.data,
             fits,
@@ -15435,9 +15718,21 @@ def _refit_bound(
         row: _replay_truncation(result, recipe.estimator, bounds, row)
         for row in {estimate.support.row for estimate in fitted.values()}
     }
+    # Each estimate reads the floors of its own solves, as the fit's label does.
+    read = _label_reads(
+        contributors,
+        fits.values(),
+        model=result.msm is not None,
+        isotonic=result.config.isotonic,
+    )
+    few = {name: few_event_reason(_solve_floors(own)) for name, own in read.items()}
     estimates = {
         name: _with_support_of(
-            replayed[name], source, reasons[source.support.row], result.restricted_weights
+            replayed[name],
+            source,
+            reasons[source.support.row],
+            result.restricted_weights,
+            few=few,
         )
         for name, source in fitted.items()
     }
@@ -15531,17 +15826,21 @@ def _with_support_of(
     fitted: ParameterEstimate,
     truncation: str | None = None,
     restricted: Container[str] = (),
+    *,
+    few: Mapping[str, str | None],
 ) -> ParameterEstimate:
     """``replayed`` under ``fitted``'s support record, and its components under theirs.
 
     A replay is built outside the classified fit, so its estimates and the levels a contrast
     records as :attr:`~ParameterEstimate.components` carry no classification until they take
     the fitted estimate's, with the truncation sentence of the replayed bound
-    (:func:`~cleverly._support.replay_support`). ``restricted`` names the restricted means.
+    (:func:`~cleverly._support.replay_support`) and the few-events sentence of its own solves,
+    which ``few`` holds by name. ``restricted`` names the restricted means.
     """
 
     def taken(own: ParameterEstimate, source: ParameterEstimate) -> ParameterEstimate:
-        support = replay_support(source.support, truncation)
+        # A component without an entry takes the sentence of the contrast that reads it.
+        support = replay_support(source.support, truncation, few.get(own.name, few[replayed.name]))
         if support.width is not None:
             # A replay can show an interval that the fit withheld, so the width is read for the
             # interval of the replay. A restricted mean keeps its kind, which the interval does

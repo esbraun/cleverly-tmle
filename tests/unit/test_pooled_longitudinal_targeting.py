@@ -54,6 +54,7 @@ from cleverly.exceptions import PositivityWarning
 from cleverly.learners._fitting import predict_mean, predict_probabilities
 from cleverly.longitudinal import LTMLE, DynamicRegimen, LongitudinalResult, sequential
 from cleverly.longitudinal.sequential import Mechanism, RegimenFit
+from cleverly.utils.bounds import OutcomeFloor
 from cleverly.validation.longitudinal import _longitudinal_nuisances, _longitudinal_scores
 from tests.unit.test_sequential_design import multivalue_panel
 
@@ -784,7 +785,7 @@ def test_a_misplaced_fold_fails_the_longhand_but_not_the_solver_row() -> None:
         step.trained_on,
         label="always",
         time=1,
-        alpha=0.9995,
+        floor=OutcomeFloor.fixed(0.9995),
         max_iter=20,
         tol=TOL,
     )

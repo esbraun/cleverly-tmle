@@ -89,6 +89,7 @@ import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from functools import partial
+from numbers import Real
 from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, cast, get_args
 
 import numpy as np
@@ -105,9 +106,11 @@ from .._inference_status import (
     OUT_OF_RANGE_STATUS,
     PROPENSITY_CALIBRATION_MIN_TREATED,
     REPLICATE_DF_FLOOR,
+    SEPARATED_SCORE_STATUS,
     InferenceStatus,
     cluster_interval_floor,
     estimand_interval_floor,
+    precedent_status,
     supplies_inference,
 )
 from .._planned_fits import Count, FitCounter, PlanBuilder, PlanItem, PlannedFits, point_shapes
@@ -131,6 +134,7 @@ from .._support import (
     classify_point_fit,
     density_learner_kind,
     experimental_for,
+    floor_reason,
     outcome_conditions,
     point_fit_floor_family,
     point_interval_floor,
@@ -141,8 +145,10 @@ from .._support import (
     resolved_policy_maps,
     score_reason,
     support_for,
+    with_floor_condition,
     with_rule_condition,
     with_score_condition,
+    with_separation_condition,
     without_truncation,
 )
 from .._typing import (
@@ -210,12 +216,15 @@ from ..fluctuation._score import (
     relative_score,
     score_columns,
     score_scale,
+    separated_columns,
 )
 from ..fluctuation.iterative import (
     Fluctuation,
     FoldFluctuation,
     InitialFit,
     dominant_failure,
+    joined_floor,
+    joined_separation,
 )
 from ..fluctuation.mechanism import mechanism_covariate, needs_mechanism
 from ..fluctuation.node_arms import is_lazy, stitch_lazy
@@ -431,6 +440,7 @@ from ..targets.population_intervention import (
 )
 from ..utils.bounds import (
     CONDITIONAL_GROUPS,
+    OutcomeFloor,
     OutcomeScaler,
     auto_g_bounds_saturated,
     g_bounds_for,
@@ -473,6 +483,7 @@ from ._nuisance import (
     screened_learner,
 )
 from ._option_support import point_option_conditions
+from ._outcome_floor import constant_arm_rows, floor_source
 from ._projection_rank import (
     ProjectionRows,
     dependent_columns,
@@ -524,7 +535,7 @@ from .composite import (
     missing_treatment_refusal,
     unidentified_targets,
 )
-from .direct_effect import check_level
+from .direct_effect import check_level, targeted_rows
 from .targeting import (
     DEFAULT_MAX_OUTER,
     REPORTED_GROUP,
@@ -1499,8 +1510,11 @@ def score_verdict_support(
     """``result`` and ``classification`` with the score condition of the fit's own check.
 
     A fit whose ``score_check()`` fails at the default tolerance reads experimental and names
-    the unsolved equations (X150-F6). A fit with a constant arm cell is left to its
-    ``constant_arm_cell_plugin`` status, which is the documented handling of that case. The
+    the unsolved equations (X150-F6). So does a fit whose predictions near an end of the
+    outcome range rest on few events (:func:`~cleverly._support.floor_reason`), and a fit
+    whose targeting has no finite solution on rows outside a constant arm. The score of a
+    fit with a constant arm cell is left to its ``constant_arm_cell_plugin`` status, which is
+    the documented handling of that case. The
     estimates, the draws' projections and the fold-level reports are stamped again from the
     new classification, so every record equals what a later
     :func:`~cleverly._support.support_for` call builds. A check that refuses or fails to run
@@ -1518,19 +1532,26 @@ def score_verdict_support(
     tuple of TMLEResult and Classification or None
         Both, unchanged when the check passes.
     """
-    if classification is None or any(
-        estimate.inference == CONSTANT_ARM_CELL_STATUS for estimate in result.estimates.values()
-    ):
-        # A constant arm cell leaves its arm's equation unsolvable by construction, and its
-        # status already withholds the intervals that read the cell and keeps the others.
+    if classification is None:
         return result, classification
     try:
         from ..validation.score import score_check
 
-        reason = score_reason(score_check(result))
+        check = score_check(result)
+        few = floor_reason(check)
+        separated = _separated_outside_constant_arms(result)
+        # A constant arm cell leaves its arm's equation unsolvable by construction, and its
+        # status already withholds the intervals that read the cell and keeps the others.
+        constant = any(
+            estimate.inference == CONSTANT_ARM_CELL_STATUS for estimate in result.estimates.values()
+        )
+        reason = None if constant else score_reason(check)
     except Exception:
         return result, classification
-    updated = with_score_condition(classification, reason)
+    updated = with_floor_condition(classification, few)
+    updated = with_separation_condition(updated, separated)
+    if not constant:
+        updated = with_score_condition(updated, reason)
     if updated == classification:
         return result, classification
     repeats = tuple(
@@ -1554,6 +1575,36 @@ def score_verdict_support(
         config=replace(result.config, support_conditions=updated.conditions),
     )
     return result, updated
+
+
+def _separated_outside_constant_arms(result: TMLEResult) -> bool:
+    """Whether a targeting step has no finite solution on a row outside a constant arm.
+
+    A constant arm of a yes/no outcome is left to its status, which withholds every estimate
+    that averages its rows (:func:`~cleverly.estimators._outcome_floor.constant_arm_rows`).
+    Elsewhere an estimate can keep its interval and still average such rows, as a mean over
+    the whole sample does when one stratum of its arm has no events.
+
+    Parameters
+    ----------
+    result : TMLEResult
+        The fit's report.
+
+    Returns
+    -------
+    bool
+        ``True`` when some draw has such a row.
+    """
+    rows = np.zeros(result.data.n, dtype=bool)
+    for repeat in result.repeats:
+        for fluctuation in repeat.fluctuations.values():
+            if fluctuation.separation is not None:
+                rows |= fluctuation.separation.rows
+    if not rows.any():
+        return False
+    scored = np.asarray(targeted_rows(result.data, result.intermediate_value), dtype=bool)
+    constant = constant_arm_rows(result.data, scored)
+    return bool(np.any(rows if constant is None else rows & ~constant))
 
 
 def _carry_support(result: TMLEResult) -> TMLEResult:
@@ -2266,7 +2317,7 @@ class TMLE:
         g_bounds: GBounds = "auto",
         calibrate_propensity: bool = True,
         q_bounds: tuple[float, float] | None = None,
-        alpha: float = 0.9995,
+        alpha: float | Literal["auto"] = "auto",
         nuisance_bound: float = DEFAULT_NUISANCE_BOUND,
         target_weights: bool = False,
         screen_treatment: bool = False,
@@ -2710,11 +2761,13 @@ class TMLE:
                 reason=RefusalReason.INVALID_DECLARATION,
             )
         check_band_draws(self.n_multiplier, self.alpha_sig, draws="n_multiplier", level="alpha_sig")
-        if not 0.5 < self.alpha < 1.0:
+        if self.alpha != "auto" and not (
+            isinstance(self.alpha, Real) and 0.5 < float(self.alpha) < 1.0
+        ):
             raise MethodConfigurationError(
-                f"alpha must lie in (0.5, 1); got {self.alpha}. It is Targeting.submodel_alpha "
-                "(the submodel_alpha= shortcut), which bounds predicted probabilities into "
-                "[1 - alpha, alpha].",
+                f"alpha must be 'auto' or lie in (0.5, 1); got {self.alpha!r}. It is "
+                "Targeting.submodel_alpha (the submodel_alpha= shortcut), which bounds "
+                "predicted probabilities into [1 - alpha, alpha].",
                 reason=RefusalReason.INVALID_DECLARATION,
             )
         if self.g_bounds is None or (isinstance(self.g_bounds, str) and self.g_bounds != "auto"):
@@ -10084,7 +10137,13 @@ class TMLE:
                     if data.has_strata
                     else submodel
                 )
-                _, fluctuation = self._solve(data, nuisance, targeting_submodel, stop=stop)
+                _, fluctuation = self._solve(
+                    data,
+                    nuisance,
+                    targeting_submodel,
+                    stop=stop,
+                    intermediate_value=intermediate_value,
+                )
                 if variance is not None and group in _CALIBRATED_GROUPS:
                     # Every reader below takes the curve from these and the point from the
                     # targeted fit, so swapping them after the solve moves the interval only.
@@ -10962,6 +11021,7 @@ class TMLE:
         nuisance: NuisanceEstimates,
         submodel: Submodel,
         stop: StopContext | None = None,
+        intermediate_value: float | None = None,
     ) -> tuple[Submodel, Fluctuation]:
         """Solve the fluctuation, pooled over folds or one fluctuation per fold.
 
@@ -10975,6 +11035,9 @@ class TMLE:
         receives ``stop.restrict(test)``, so its threshold counts the fold's own units.
         """
         scaled = nuisance.scaler.scale(data.outcome)
+        floors = floor_source(
+            data, nuisance, submodel.group, self.alpha, intermediate_value=intermediate_value
+        )
         if self.targeting_scheme == "fold" and self.cross_fit:
             if not nuisance.folds.is_single:
                 projects = nuisance.msm is not None or nuisance.effect_modification is not None
@@ -10992,6 +11055,7 @@ class TMLE:
                         along,
                         weights,
                         observed,
+                        floor=floors.at(test),
                         warn=False,
                         stop=None if stop is None else stop.restrict(test),
                     )
@@ -11019,6 +11083,7 @@ class TMLE:
             submodel,
             self._validation_weights(data, nuisance),
             data.observed,
+            floor=floors.at(),
             stop=stop,
         )
 
@@ -11276,6 +11341,7 @@ class TMLE:
         weights: FloatArray,
         observed: BoolArray,
         *,
+        floor: OutcomeFloor,
         warn: bool = True,
         stop: StopContext | None = None,
     ) -> Fluctuation:
@@ -11286,6 +11352,7 @@ class TMLE:
             weights,
             observed,
             self.targeting_spec(),
+            floor=floor,
             warn=warn,
             stop=stop,
         )
@@ -11409,6 +11476,8 @@ class TMLE:
                     thresholds=fold_fluctuation.thresholds,
                     rule_ratio=fold_fluctuation.rule_ratio,
                     best_iterate=fold_fluctuation.best_iterate,
+                    outcome_floor=fold_fluctuation.outcome_floor,
+                    separation=fold_fluctuation.separation,
                 )
             )
             masses.append(float(data.weights[test].sum()))
@@ -11440,6 +11509,7 @@ class TMLE:
         # score is near zero on its own rows and the failures average out. Report the
         # count once, naming the modes.
         failed = [i for i, record in enumerate(fold_records) if not record.converged]
+        separation = joined_separation(fold_records, n)
         modes = sorted({reasons[i] for i in failed})
         if failed:
             _warn(
@@ -11460,7 +11530,7 @@ class TMLE:
             # ruler no fold used.  The same holds for a walk whose test does not read how the
             # columns are coded: the relative score of the pooled columns would.
             converged=(
-                bool(relative_score(score, scale) <= self.tol)
+                separation is None and bool(relative_score(score, scale) <= self.tol)
                 if self.stopping == "relative"
                 and not (
                     submodel.free_basis
@@ -11489,6 +11559,8 @@ class TMLE:
             # needed by the concentration diagnostic, while column order is shared by the
             # stitched submodels and checked above.
             absolute_score_weights=np.vstack(absolute_score_weight_parts),
+            outcome_floor=joined_floor(fold_records),
+            separation=separation,
             stopping=self.stopping,
             # The largest fold ratio. The thresholds differ by fold (each counts its own
             # units) and live on `folds`, so the pooled record holds none.
@@ -11639,11 +11711,7 @@ class TMLE:
         msm_initial = (
             None
             if msm is None or not data.is_continuous_treatment
-            else (
-                nuisance.outcome
-                if self.fluctuation == "linear"
-                else nuisance.outcome.shrunk(self.alpha)
-            ).observed
+            else fluctuation.start_from(nuisance.outcome)
         )
         if index is not None:
             scaled = scaled[index]
@@ -11753,8 +11821,11 @@ class TMLE:
         arm_reads: dict[float, frozenset[float]] | None = None
         # The withheld statuses read the arms of a binary outcome on the rows the estimate
         # reads; a fold-evaluated call (``cell_rows`` None) takes them from the whole-sample
-        # estimates instead (``_carry_cell_status``).
-        checks_cells = cell_rows is not None and data.family == "binomial"
+        # estimates instead (``_carry_cell_status``). A score equation without a finite
+        # solution asks the same question of a bounded continuous outcome.
+        checks_cells = cell_rows is not None and (
+            data.family == "binomial" or not fluctuation.rooted
+        )
         if checks_cells:
             keep = (np.asarray(weights) > 0.0) & np.asarray(observed, dtype=bool)
             arm_reads = _arms_read_by_code(
@@ -11847,6 +11918,25 @@ class TMLE:
                 # subsample; anything else failing is a bug and must not be swallowed.
                 if not (drop_undefined and target.undefined_when):
                     raise
+        if fluctuation.separation is not None:
+            unsolved = _unsolved_codes(context, fluctuation, index)
+            out = {
+                name: (
+                    replace(
+                        estimate,
+                        inference=precedent_status([estimate.inference, SEPARATED_SCORE_STATUS]),
+                    )
+                    # The natural-course mean records no arm, and its fluctuation has one column.
+                    if unsolved
+                    and (
+                        group == "natural_course"
+                        or context.reads.get(name) is None
+                        or unsolved & context.reads[name]
+                    )
+                    else estimate
+                )
+                for name, estimate in out.items()
+            }
         if data.family == "binomial":
             out = _with_arm_components(out, context, data.family)
         sink = READS_SINK.get()
@@ -12548,6 +12638,53 @@ def _second_moment_over_n_squared(curve: FloatArray) -> float:
     return float(np.sum(np.square(values)) / values.size**2)
 
 
+def _unsolved_codes(
+    context: TargetContext, fluctuation: Fluctuation, index: IntArray | None
+) -> frozenset[float]:
+    """The codes of the means or coefficients whose own score has no finite solution.
+
+    Parameters
+    ----------
+    context : TargetContext
+        The fit on the rows the estimates read.
+    fluctuation : Fluctuation
+        The step's solves, at least one without a finite solution.  A fold-specific step has
+        one coefficient per fold, so a code counts when one fold leaves it open.
+    index : ndarray or None
+        The rows of ``context`` in the sample, or ``None`` for every row.
+
+    Returns
+    -------
+    frozenset of float
+        The codes of :attr:`~cleverly.targets.TargetContext.reads`.  An estimate that reads
+        one takes ``"separated_score_plugin"``.
+    """
+    submodel = context.submodel
+    separation = fluctuation.separation
+    assert separation is not None
+    separated = separation.rows
+    scored = np.asarray(context.observed, dtype=bool) & (np.asarray(context.weights) > 0.0)
+    solves = [np.ones(separated.size, dtype=bool)]
+    if fluctuation.folds:
+        solves = []
+        for record in fluctuation.folds:
+            if record.separation is not None:
+                solves.append(np.zeros(separated.size, dtype=bool))
+                solves[-1][record.index] = True
+    if index is not None:
+        separated = separated[index]
+        solves = [rows[index] for rows in solves]
+    columns = np.zeros(submodel.dim, dtype=bool)
+    for rows in solves:
+        columns |= separated_columns(submodel.observed, scored & rows, separated)
+    codes = tuple(context.arms)
+    if submodel.dim == len(codes):
+        position = submodel.arm_columns or {code: at for at, code in enumerate(codes)}
+        return frozenset(code for code in codes if columns[position[code]])
+    # The columns are not the parameters one by one, as for the effect among the treated.
+    return frozenset(codes) if np.any(columns) else frozenset()
+
+
 def _with_arm_components(
     estimates: dict[str, ParameterEstimate], context: TargetContext, family: str
 ) -> dict[str, ParameterEstimate]:
@@ -12850,12 +12987,12 @@ def _carry_cell_status(
     estimates: Mapping[str, ParameterEstimate],
     pooled: Mapping[str, ParameterEstimate],
 ) -> dict[str, ParameterEstimate]:
-    """Fold-evaluated estimates with the whole-sample constant cell and their own range check.
+    """Fold-evaluated estimates with the whole-sample cell statuses and their own range check.
 
     A fold-evaluated estimate reads the rows of its stratum, or of the whole sample, so it
-    takes ``"constant_arm_cell_plugin"`` when the estimate of the same name built on those rows
-    has it, and ``"out_of_range_plugin"`` when its own value lies on or outside its bounds or
-    when that estimate inherited the status from a mean it reads
+    takes ``"constant_arm_cell_plugin"`` or ``"separated_score_plugin"`` when the estimate of
+    the same name built on those rows has it, and ``"out_of_range_plugin"`` when its own value
+    lies on or outside its bounds or when that estimate inherited the status from a mean it reads
     (:func:`~cleverly.inference.influence.bounded_status`). No fold's own rows set a status.
     It also keeps the outcome family of that estimate.
 
@@ -12875,6 +13012,7 @@ def _carry_cell_status(
     for name, estimate in estimates.items():
         source = pooled.get(name)
         constant = source is not None and source.inference == CONSTANT_ARM_CELL_STATUS
+        separated = source is not None and source.inference == SEPARATED_SCORE_STATUS
         # A whole-sample contrast or ratio that inherited the range status from a mean it
         # reads, rather than taking it from its own value, passes it on.
         inherited = (
@@ -12885,7 +13023,9 @@ def _carry_cell_status(
         out[name] = replace(
             estimate,
             inference=bounded_status(
-                estimate.inference,
+                precedent_status([estimate.inference, SEPARATED_SCORE_STATUS])
+                if separated
+                else estimate.inference,
                 estimate.psi,
                 estimate.bounds,
                 constant_cell=constant,

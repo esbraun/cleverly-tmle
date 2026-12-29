@@ -1,5 +1,13 @@
 # Outcome-adaptive per-arm C-TMLE
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). A paired screen of the first five draws of each cell at both
+versions moves an estimate by at most 0.0017 standard errors and a cell's average standard error by
+at most 0.05 percent, and changes the coverage of no interval, so the result stands. The
+[recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures `CTMLE(strategy="oat")` with the default `oat_design="per_arm"`. For each arm
 $a$, the fit regresses $1\{A = a\}$ on the one column $\bar Q_n(a, W)$. The section
 [the per-arm outcome-adaptive design](../collaborative-tmle.md#the-per-arm-outcome-adaptive-design)

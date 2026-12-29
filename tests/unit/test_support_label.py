@@ -477,7 +477,7 @@ class TestTheLabelAtEverySurface:
         )
         assert set(probe.incidence_total()["support"]) == {"experimental"}
         monkeypatch.setattr(
-            longitudinal_estimator, "combine_support", lambda supports, **_: supports[0]
+            results_module, "combine_support", lambda supports, **_: next(iter(supports))
         )
         assert set(probe.incidence_total()["support"]) == {"supported"}
 
@@ -913,12 +913,17 @@ def test_binary_submodel_alpha_changes_interval_and_support() -> None:
     assert default["ate"].support.label == "supported"
     assert default["ate"].support.row == "T01.binary"
     assert "canonical-tmle" in default["ate"].support.evidence
-    nested = TMLEMethod(targeting=Targeting(submodel_alpha=0.9995))
-    for same in (fit(submodel_alpha=0.9995), fit(method=nested)):
+    nested = TMLEMethod(targeting=Targeting(submodel_alpha="auto"))
+    for same in (fit(submodel_alpha="auto"), fit(method=nested)):
         assert same.config.support_key == default.config.support_key
         assert same["ate"].support == default["ate"].support
         assert same["ate"].ci == default["ate"].ci
         assert same["ate"].psi == default["ate"].psi
+
+    # No prediction reaches .9995, so the fixed number changes the label alone.
+    fixed = fit(submodel_alpha=0.9995)["ate"]
+    assert fixed.ci == default["ate"].ci and fixed.psi == default["ate"].psi
+    assert fixed.support.label == "experimental" and "submodel_alpha" in fixed.support.reason
 
     assert clipped.config.targeting_spec.alpha == 0.65
     initial = clipped.nuisance.outcome.observed
@@ -970,7 +975,7 @@ def test_public_derivative_submodel_alpha(fluctuation: Any) -> None:
     study = CausalStudy(
         frame(500), design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
     ).identify(ATE(reference=0))
-    bounds = (0.995, 0.9995) if fluctuation == "logistic" else (0.995, 0.65)
+    bounds = ("auto", 0.995, 0.9995) if fluctuation == "logistic" else ("auto", 0.995, 0.65)
     for alpha in bounds:
         result = study.estimate(
             method=CollaborativeTMLEMethod(
@@ -985,11 +990,11 @@ def test_public_derivative_submodel_alpha(fluctuation: Any) -> None:
             random_state=0,
         )
         record = result["ate"].support
-        mismatch = fluctuation == "logistic" and alpha != 0.995
+        mismatch = fluctuation == "logistic" and alpha != "auto"
         if fluctuation == "linear":
             assert record.label == "experimental" and record.row is None and not record.evidence
             assert "fluctuation" in record.reason and "submodel_alpha" not in record.reason
-        elif alpha == 0.995:
+        elif alpha == "auto":
             assert record.label == "supported" and record.row == "C10.in_sample"
             assert "ctmle-derivative" in record.evidence
         else:

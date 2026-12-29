@@ -52,6 +52,7 @@ from cleverly.fluctuation.mechanism import (
 )
 from cleverly.fluctuation.submodel import Submodel
 from cleverly.learners.crossfit import Folds
+from cleverly.utils.bounds import OutcomeFloor
 from tests.studies.canonical_drtmle import ColumnLogistic
 
 #: The runner's settings (``run_drtmle.R:33-54``) and R's defaults that it leaves alone.
@@ -517,7 +518,7 @@ def cleverly_outcome(
         submodel,
         np.ones_like(y),
         None,
-        alpha=ALPHA,
+        floor=OutcomeFloor.fixed(ALPHA),
         max_iter=OUTCOME_MAX_ITER,
         tol=CLEVERLY_TOL,
         warn=False,

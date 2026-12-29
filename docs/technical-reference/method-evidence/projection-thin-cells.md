@@ -10,6 +10,11 @@ or event outcome were drawn again, and none has such a set of deciding rows, so 
 [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the
+[outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting resolves from the outcome (X337). A paired screen of the first five draws of each cell at both
+versions moves each estimate by less than 0.0001 standard errors and a cell's average standard error
+by less than 0.01 percent, and changes the coverage of no interval, so the result stands.
+
 This study checks the 95% intervals of projection coefficients, and of the curve and joint test they
 give, where a few rows or clusters decide them. A fit can hold 2,000 rows while the coefficient of a
 rare feature rests on 30. The influence curve of each estimate carries a

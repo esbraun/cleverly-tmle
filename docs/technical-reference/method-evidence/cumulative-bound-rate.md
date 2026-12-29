@@ -1,5 +1,22 @@
 # Rate-based cumulative bound
 
+**Recorded before** the [bound ratio and the omission
+reach](../longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) (X340), which
+replaced the first trigger T1 of this page, more than 5% of a scored row set clipped. Estimates,
+plug-in errors, bias and plug-in coverage do not depend on the trigger, so the gates that read them
+stand. The `trigger` and `floor` gates measured the former trigger. On 400 replayed draws of `c1`
+under `auto`, in sample and cross-fitted, the new rule withholds no `LTMLE` or `SDR` interval that
+the former trigger showed. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
+The run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that
+targeting resolves from the outcome (X337). A paired probe of 100 committed draws of each cell that
+the screen marked, at both versions, moves a cell's mean estimate by at most 0.001 standard errors,
+one estimate by 0.01, and a cell's average standard error by less than 0.01 percent, and changes the
+coverage of no interval; the committed rows, shifted by the probe's changes, keep every verdict, so
+the result stands.
+
 This study checks the shipped default `g_bounds="auto"` of
 {class}`~cleverly.longitudinal.LTMLE` and {class}`~cleverly.longitudinal.SDR`, described in
 [the cumulative bound](../longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm). Under `"auto"` the

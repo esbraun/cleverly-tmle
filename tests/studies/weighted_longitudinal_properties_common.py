@@ -414,7 +414,7 @@ def _fit_drawn(
                     requested=requested,
                     truth=truth,
                     estimate=plug_in,
-                    standard_error=float(result[name].std_error),
+                    standard_error=float(result[name].plugin_std_error),
                     critical=float(norm.ppf(1.0 - record.margins.alpha / 2.0)),
                 )
             )
@@ -457,7 +457,7 @@ def _fit_drawn(
                     requested=requested,
                     truth=truth,
                     estimate=plug_in,
-                    standard_error=float(result[name].std_error),
+                    standard_error=float(result[name].plugin_std_error),
                     critical=critical,
                 )
             )

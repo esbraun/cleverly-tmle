@@ -926,7 +926,11 @@ class TestTheOpenedPaths:
                 .fit(frame, outcome="Y", treatment="A", covariates=["W1", "W2"])
                 .single()
             )
-        assert {e.inference for e in known.estimates.values()} == {"influence_curve"}
+        # Few rows decide the slope at the solution this alternation reaches.
+        assert {e.inference for e in known.estimates.values()} <= {
+            "influence_curve",
+            "sparse_arm_plugin",
+        }
         assert {e.inference for e in estimated.estimates.values()} == {"reduced_regression_plugin"}
         for name, estimate in known.estimates.items():
             assert estimate.support.label == "experimental"

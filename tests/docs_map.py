@@ -374,7 +374,12 @@ AREAS: tuple[Area, ...] = (
     ),
     _area(
         "targeting step",
-        (S + "fluctuation/*", S + "estimators/targeting.py", S + "utils/bounds.py"),
+        (
+            S + "fluctuation/*",
+            S + "estimators/targeting.py",
+            S + "estimators/_outcome_floor.py",
+            S + "utils/bounds.py",
+        ),
         (TR + "point-treatment-tmle.md",),
         see=(UG + "settings.md", API + "results-assessment.md"),
     ),
@@ -540,6 +545,7 @@ AREAS: tuple[Area, ...] = (
         (
             S + "longitudinal/estimator.py",
             S + "longitudinal/sequential.py",
+            S + "longitudinal/_omission.py",
             S + "longitudinal/regimen.py",
             S + "longitudinal/data.py",
             S + "longitudinal/panel.py",

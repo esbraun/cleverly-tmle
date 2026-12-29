@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+from types import SimpleNamespace
 from typing import Any
 
 from cleverly import NaturalCourseMean
@@ -45,6 +46,21 @@ def warned_every_category() -> Any:
     """A fit that recorded one warning of each named category."""
     records = tuple(FitWarning(name, f"Recorded {name} text.") for name in _WARNING_CATEGORIES)
     return dataclasses.replace(point_tmle.single_ate(), fit_warnings=records)
+
+
+@functools.cache
+def unsolved_score() -> Any:
+    """A fit whose own check reports an unsolved score equation, which no fixture fit leaves."""
+    result = dataclasses.replace(point_tmle.single_ate())
+    result.__dict__["score_verdict"] = SimpleNamespace(
+        rows=(),
+        declared=False,
+        passed=False,
+        failures=(SimpleNamespace(name="ate"),),
+        rule_failures=(),
+        alpha_sig=0.05,
+    )
+    return result
 
 
 @functools.cache
@@ -449,6 +465,7 @@ def benchmark_clipped() -> Any:
 
 FIXTURES = {
     "warned_every_category": warned_every_category,
+    "unsolved_score": unsolved_score,
     "one_sided_learned_rule": one_sided_learned_rule,
     "optimal_rule_allowance": optimal_rule_allowance,
     "optimal_rule_copies_comparator": optimal_rule_copies_comparator,

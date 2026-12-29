@@ -243,6 +243,7 @@ def clip_fit() -> Any:
         quad.sample(CLIP_LAW, 2000, 7),
         features="arm_interactions_no_intercept",
         g_bounds=(0.3, 0.7),
+        alpha=0.9995,
     )
 
 
@@ -310,7 +311,7 @@ def _replicated(fit: quad.PopulationFit, shares: np.ndarray) -> tuple[FoldStackP
         np.tile(problem.features, (folds, 1)),
         np.tile(problem.outcome, folds),
         arms,
-        problem.alpha,
+        problem.floor,
         folds=labels,
         mass=np.concatenate([share * fit.grid.mass for share in shares]),
     )
@@ -398,7 +399,7 @@ class TestCW3InSampleReduction:
             problem.features,
             problem.outcome,
             problem.arms,
-            problem.alpha,
+            problem.floor,
             folds=np.zeros(problem.n, dtype=int),
         )
         return problem, labelled, stack.theta
@@ -429,7 +430,7 @@ class TestCW3InSampleReduction:
             problem.features,
             problem.outcome,
             problem.arms,
-            problem.alpha,
+            problem.floor,
             folds=np.zeros(problem.n, dtype=int),
         )
         labelled.training = 1.0 - labelled.held

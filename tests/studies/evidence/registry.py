@@ -659,6 +659,9 @@ def registered() -> tuple[StudyRecord, ...]:
     )
     from tests.studies.canonical_ctmle_selector import STUDY as CANONICAL_CTMLE_SELECTOR
     from tests.studies.canonical_ctmle_sequences import STUDY as CANONICAL_CTMLE_SEQUENCES
+    from tests.studies.canonical_cumulative_bound_omission import (
+        STUDY as CUMULATIVE_BOUND_OMISSION,
+    )
     from tests.studies.canonical_cvtmle import STUDY as CANONICAL_CVTMLE
     from tests.studies.canonical_deterministic_regimes import (
         STUDY as CANONICAL_DETERMINISTIC_REGIMES,
@@ -914,6 +917,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.omitted_variable_bound_plugin import (
         STUDY as OMITTED_VARIABLE_BOUND_PLUGIN_SE,
     )
+    from tests.studies.outcome_floor_targeting import STUDY as OUTCOME_FLOOR_TARGETING
     from tests.studies.ovb_limit_coverage import STUDY as OVB_LIMIT_COVERAGE
     from tests.studies.ovb_limit_default_level import STUDY as OVB_LIMIT_DEFAULT_LEVEL
     from tests.studies.ovb_limit_plain import STUDY as OVB_LIMIT_PLAIN
@@ -1033,6 +1037,7 @@ def registered() -> tuple[StudyRecord, ...]:
         PROJECTION_EVIDENCE,
         PROJECTION_METHODS,
         PROJECTION_THIN_CELLS,
+        OUTCOME_FLOOR_TARGETING,
         REPLICATE_THIN_PROJECTIONS,
         WORKING_MODEL_FEW_EVENTS,
         EP_CATE,
@@ -1170,6 +1175,7 @@ def registered() -> tuple[StudyRecord, ...]:
         BLIP_PROJECTION,
         BLIP_PROJECTION_LADDER,
         PARAMETRIC_GFORMULA,
+        CUMULATIVE_BOUND_OMISSION,
         CUMULATIVE_BOUND_RATE,
         CTMLE_OAT_PER_ARM,
         CTMLE_OAT_PER_ARM_PARAMETRIC,

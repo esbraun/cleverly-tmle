@@ -1,4 +1,7 @@
-"""The reading of the red cell of ``longitudinal-mtp``, owner ``mtp-longitudinal-limits``.
+"""The readings of the red cells of ``longitudinal-mtp``.
+
+``mtp-longitudinal-limits`` owns the categorical cell and ``X337-overfitting-control`` the
+overfitting pair.
 
 Each test rebuilds a reading's numbers from committed rows, so the reading cannot drift from the
 evidence.
@@ -20,8 +23,12 @@ from tests.studies.evidence.property_verdicts import (
 
 pytestmark = pytest.mark.xdist_group("longitudinal_mtp_design")
 
-#: The cells the owner holds.
-OWNED = {("interval_calibration", "categorical_mtp__correctly_specified")}
+#: The cells the two owners hold.
+OWNED = {
+    ("interval_calibration", "categorical_mtp__correctly_specified"),
+    ("crossfit_overfitting", "cross_fitted_mtp_ltmle"),
+    ("crossfit_overfitting", "in_sample_control"),
+}
 CATEGORICAL = ("interval_calibration", "categorical_mtp__correctly_specified")
 
 
@@ -68,11 +75,16 @@ def test_the_efficiency_excess_shrinks_with_n_on_fresh_draws() -> None:
     assert abs(_reported_efficiency("in_sample", 2_000) - registered) < 0.01
 
 
-def test_the_redesigned_overfitting_pair_passes() -> None:
-    """Run 3's interpolating ensemble: the control clears its ceiling and the gain its floor."""
+def test_the_overfitting_pair_is_red_through_its_control_alone() -> None:
+    """Run 4: the in-sample control misses both margins, and the cross-fitted cell keeps its own.
+
+    The control's intervals clear the ceiling and the floor on the wrong side, so the miss is no
+    Monte Carlo excursion.  The cross-fitted cell fails only the joint clause of its family.
+    """
     summary = _summary()
     control = summary.loc[("crossfit_overfitting", "in_sample_control")]
     positive = summary.loc[("crossfit_overfitting", "cross_fitted_mtp_ltmle")]
-    assert float(control["se_ratio_ci_upper"]) < OVERFIT_SE_CONTROL_CEILING
-    assert float(control["coverage_gain_ci_lower"]) > OVERFIT_COVERAGE_GAIN
-    assert bool(positive["property_passed"]) and bool(control["property_passed"])
+    assert float(control["se_ratio_ci_lower"]) > OVERFIT_SE_CONTROL_CEILING
+    assert float(control["coverage_gain_ci_upper"]) < OVERFIT_COVERAGE_GAIN
+    assert not bool(control["passed"])
+    assert bool(positive["passed"]) and not bool(positive["property_passed"])

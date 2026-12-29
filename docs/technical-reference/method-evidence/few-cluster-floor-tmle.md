@@ -8,6 +8,19 @@ result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired probe of 100 committed draws of each cell
+that the screen marked, at both versions, moves a cell's mean estimate by at most 0.028 standard
+errors, one estimate by 2.25, and a cell's average standard error by at most 37.84 percent, and
+changes whether 94 of 26,744 intervals cover. The change withholds the `DRTMLE` interval as
+`separated_score_plugin` on 10 of the 600 probed draws at 4 to 6 clusters, five of the 100 on
+`equal10` at 4 clusters, and the study counts a withheld interval as a miss. So
+`drtmle_known__equal10__j4__t_reference` would likely fail its coverage bound of 0.90 in a new run.
+The count of 4 already fails on `unequal_informative`, and the shipped floor of `DRTMLE` is 9, so no
+floor changes. The committed rows, shifted by the probe's changes, keep every other verdict in 20
+resamples of the draws, except for three cells close to a limit, whose verdict changes in at most 10
+percent of them, so the result stands.
+
 This study sets the clustered interval floor of each point-treatment fit family and of in-sample
 `LTMLE`: the smallest positive-mass cluster count from which the interval on $t_{J-2}$ carries no
 experimental label ([few clusters](../inference.md#few-clusters)). It measures every count of a
