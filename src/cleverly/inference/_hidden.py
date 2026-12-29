@@ -70,6 +70,7 @@ class PolicyRecord:
     factor_levels: tuple[int, ...] = ()
     factors: _FactorRecord | None = None
     fold_scale: FloatArray | None = None
+    representer: FloatArray | None = None
 
     def _policy(self, k: int) -> FloatArray:
         """Read the policy without the fold's share of the estimate."""
@@ -324,6 +325,22 @@ def _groups(
                 mass = np.where(node.active, share * np.maximum(sign * gap, 0.0), 0.0)
                 use = mass > 0
                 if not use.any():
+                    continue
+                if policy.representer is not None:
+                    # Direct static arms have one signed coefficient per row.
+                    # Its sign affects the curve, never membership in a cut.
+                    follower = (node.taken == level) & np.isfinite(p.outcome)
+                    weight = mass * policy.representer
+                    e = np.where(follower, weight * policy.residuals[k], 0.0)
+                    y = np.where(follower, p.outcome, np.nan)
+                    reach = _cuts(
+                        np.abs(weight[use]),
+                        mass[use],
+                        y[use],
+                        policy.predictions[k][use, level],
+                        alpha,
+                    )
+                    groups.append((k, sign, e, float((reach / total / z) ** 2)))
                     continue
                 c = np.divide(mass, node.bounded[:, level], out=np.zeros_like(mass), where=use)
                 h = np.where(node.taken == level, c, 0.0)

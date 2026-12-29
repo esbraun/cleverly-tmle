@@ -179,6 +179,13 @@ inherit this factor through the preceding weights. Use the original
 probabilities or ratios to decide whether the policies share a row or
 differ on it.
 
+For a direct Riesz fit, order each arm's people once, by the size of the
+observation weight times the fitted representer, which already holds the
+observation probability. A representer can be negative. That person still
+follows the arm, and the residual contribution keeps the sign. With
+`calibrate_propensity=True`, read the calibrated propensity, as the
+influence curve does.
+
 For a separable effect, a trial is one person's hazard of one cause at one
 visit. Treat a static comparator at level $a$ as the pair $(a,a)$. Group
 trials by cause, level and sign of the difference between the two signed

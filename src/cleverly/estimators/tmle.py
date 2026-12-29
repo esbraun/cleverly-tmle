@@ -12732,6 +12732,31 @@ def _point_records(
             )
             for code in context.arms
         }
+    if nuisance.riesz is not None:
+        # The direct representer includes the response mechanism. The
+        # ordinary inverse-probability factors are therefore both one.
+        members = nuisance.riesz.members
+        taken = np.full(n, -1, dtype=np.int64)
+        arm_columns = []
+        for j, member in enumerate(members):
+            taken[context.treatment == member.level] = j
+            column = nuisance.outcome.arms[member.level]
+            arm_columns.append(column if index is None else column[index])
+        predictions_by_arm = PointPredictions(tuple(arm_columns))
+        unit = np.broadcast_to(1.0, (n, len(members)))
+        node = Node(taken, unit, unit, np.ones(n, bool))
+        population = Population(rows, context.weights, y, (1, None), (node,))
+        static = np.eye(len(members))
+        return {
+            member.level: PolicyRecord(
+                population,
+                (np.broadcast_to(static[j], unit.shape),),
+                predictions_by_arm,
+                (residual,),
+                representer=member.alpha_star if index is None else member.alpha_star[index],
+            )
+            for j, member in enumerate(members)
+        }
     if not nuisance.fits_treatment:
         return {}
     levels = nuisance.propensity.arms

@@ -2815,11 +2815,6 @@ class ParameterEstimate:
             object.__setattr__(self, "acceleration", 0.0)
         reason = ""
         if one is None or zero is None or not one.compatible(zero):
-            # A direct arm representer can be negative. There is no positive
-            # inverse chance to order here. Preserve the registered arm rows
-            # pending a definition of the check for signed representers.
-            if one is None and zero is None and self.support.row in ("RZ01", "RZ02"):
-                return
             reason = "Missing or incompatible policy records prevent checking for hidden variance."
         elif one.identical(zero):
             reason = (
