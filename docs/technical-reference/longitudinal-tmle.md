@@ -328,7 +328,8 @@ at the final node, the smallest over the regimens the estimate reads and the dra
 fit is not applied to a regimen mean, because it is not derived for a sequential recursion ([arm
 leverage correction](inference.md#arm-leverage-correction)). A coefficient of a working model (`msm=`)
 does carry a [leverage correction](inference.md#leverage-of-a-projection-coefficient), derived for
-the solved scores of each node, and a reference for the rows or clusters that decide it.
+the solved scores of each node, and a reference for the rows or clusters that decide it. It has no
+interval when those rows [show one outcome value](inference.md#rows-of-one-outcome-value) at too much of its variance.
 
 You choose and validate the nuisance learners for your data. A support label does not certify
 them. The [learner checks](nuisance-learners.md#checks-of-one-fits-learners) help locate errors

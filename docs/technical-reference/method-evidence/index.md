@@ -243,6 +243,7 @@ projection-evidence
 projection-methods
 projection-thin-cells
 replicate-thin-projections
+working-model-few-events
 score-assessment
 score-assessment-compositions
 targeting-curves

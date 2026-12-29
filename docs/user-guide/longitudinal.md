@@ -461,7 +461,9 @@ reads the plan keeps its interval and reads `experimental`
 ([arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)). A coefficient of
 a working model (`msm=`) rests on the people who share its modifier values, and its interval widens
 when they are few ([how they are
-counted](../technical-reference/inference.md#leverage-of-a-projection-coefficient)). Without
+counted](../technical-reference/inference.md#leverage-of-a-projection-coefficient)). It has no interval when
+those people [show too little variation in the
+outcome](../technical-reference/inference.md#rows-of-one-outcome-value), such as a small group without an event. Without
 cross-fitting, the outcome model also needs
 [enough rows and events for its columns](longitudinal-plans.md#count-the-rows-behind-each-plan).
 

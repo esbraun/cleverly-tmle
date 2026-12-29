@@ -519,7 +519,7 @@ def test_the_decision_gate_sees_each_part_of_the_rule(monkeypatch: pytest.Monkey
     rows = []
     for shown in (False, True):
         if shown:
-            silent = property(lambda own: own.silent > structural._WITHHELD_SHARE)
+            silent = property(lambda own: own.silent > structural.WITHHELD_SHARE)
             monkeypatch.setattr(structural._Decided, "withheld", silent)
         for replicate in range(12):
             kept = study.kept_fit(

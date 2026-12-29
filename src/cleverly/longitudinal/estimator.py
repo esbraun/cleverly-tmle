@@ -210,6 +210,7 @@ from ..fluctuation._score import (
     check_step_bound,
     check_stopping_rule,
 )
+from ..inference._projection_leverage import Corrected
 from ..inference.bootstrap import (
     BootstrapBand,
     BootstrapInterval,
@@ -7434,6 +7435,7 @@ def _msm_estimates(
     follow_bound = cast(float, KIND_RANGES["msm_curve_follower_share"])
     floor_records: dict[str, tuple[int | None, str | None]] = {}
     decides = data.replicates is not None or supplies_inference(fit_status)
+    kept: dict[int, Corrected] = {}
     for msm_fit in msm_fits:
         terms = len(msm_fit.model.terms)
         measured_terms = KIND_RANGES[
@@ -7441,12 +7443,15 @@ def _msm_estimates(
         ]
         record = msm_fit.corrected if decides else None
         if record is not None and not corrected:
-            # The record spans the coefficients of every cause, and this cause's are read.
-            own = np.array(record.curve)
-            own[:, msm_fit.corrected_from : msm_fit.corrected_from + terms] = (
-                msm_fit.influence_curves
-            )
-            record = record.keeping(own, data.replicates)
+            # One record spans the coefficients of every cause, so a contrast of two reads it.
+            if id(record) not in kept:
+                own = np.array(record.curve)
+                for other in msm_fits:
+                    if other.corrected is record:
+                        first = other.corrected_from
+                        own[:, first : first + len(other.model.terms)] = other.influence_curves
+                kept[id(record)] = record.keeping(own, data.replicates)
+            record = kept[id(record)]
         outside: tuple[str | None, str | None] = (None, "outside the measured magnitudes")
         kinds = [outside] * terms
         if terms == measured_terms:
