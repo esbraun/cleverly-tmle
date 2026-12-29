@@ -22,6 +22,8 @@ from scipy.stats import binom
 from tests.studies._learned_regimen_fold_covariance_law import draw
 from tests.studies.learned_regimen_fold_covariance import CELLS, GATED, counts, summarize
 
+CONTROLS = ("N1", "N2")
+
 
 def chance(
     name: str, rows: list[dict[str, Any]], size: int, *, smoke: bool = False
@@ -50,9 +52,15 @@ def pass_chance(
     p = np.clip(c + np.sqrt(c * (1 - c) / m) * rng.standard_normal(draws), 0, 1)
     hits = rng.binomial(size, p)
     # Invert the same two exact binomial tails without a size-long grid.
-    cover = binom.sf(hits - 1, size, 0.92) <= 0.005
+    if name == "N1":
+        return float(np.mean(binom.cdf(hits, size, 0.92) <= 0.005))
+    cover = binom.sf(hits - 1, size, 0.90 if name == "primary" else 0.92) <= 0.005
     seen = r * (1 + relative / np.sqrt(size) * rng.standard_normal(draws))
     half = 2.5758 * relative / np.sqrt(size) * seen
+    if name == "N2":
+        return float(np.mean(seen - half > 1.07))
+    if name == "primary":
+        return float(np.mean(cover & (seen - half >= 0.80) & (seen + half <= 1.20)))
     inside = (seen - half >= 0.93) & (seen + half <= 1.07)
     if name.startswith("P"):
         cover &= binom.cdf(hits, size, 0.98) <= 0.005
@@ -107,6 +115,10 @@ def run_cell(folder: Path, name: str, mode: str, smoke: bool, jobs: int = 1) -> 
         if not sizing:
             return summarize(name, rows) if not smoke else dict(counts(rows), smoke=True)
         report = counts(rows)
+        if name in CONTROLS:
+            # A control keeps its declared size. The design test counts its chance to fail.
+            probability, spread = chance(name, rows, size, smoke=smoke)
+            return dict(report, provisional=size, pass_chance=probability, relative_spread=spread)
         readings = [r["covered"] for r in rows if r["shown"]]
         if not smoke and (not readings or np.mean(readings) < 0.927):
             return dict(report, diagnose_first=True)
@@ -138,7 +150,7 @@ def main() -> None:
     args.folder.mkdir(parents=True, exist_ok=True)
     names = GATED if args.mode == "sizing" else tuple(CELLS)
     if args.cell:
-        if args.cell not in names:
+        if args.cell not in (*names, *CONTROLS):
             parser.error("cell outside sizing pilot")
         names = (args.cell,)
     results = {}

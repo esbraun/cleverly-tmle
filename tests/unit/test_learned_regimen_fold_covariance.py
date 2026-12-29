@@ -572,6 +572,8 @@ def test_disposition(name, coverage, ratio, action):
     )
     assert verdict["after_diagnosis"] == action
     assert verdict["diagnose_first"] == bool(verdict["red"])
+    # A conservative reading keeps the band rule's verdict: the row is red and listed.
+    assert verdict["red"], "every case here misses a gate"
 
 
 def _pilot(ratio, size=4000):

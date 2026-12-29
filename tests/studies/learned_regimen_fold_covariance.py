@@ -165,6 +165,8 @@ def disposition(
                 )
                 == "conservative"
             ):
+                # The band rule keeps the verdict, so a conservative row is a listed red cell.
+                red.append("SE ratio")
                 actions.append("conservative by up to about 10%, shortfall with owner")
             else:
                 red.append("SE ratio")

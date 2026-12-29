@@ -12,14 +12,12 @@ from scipy.special import expit
 from scipy.stats import norm
 
 from cleverly.inference.fold_covariance import FoldTransfer
-from tests.diagnostics.x335_fold_covariance.run import pass_chance
+from tests.diagnostics.x335_fold_covariance.run import CONTROLS, pass_chance
 from tests.studies import _learned_regimen_fold_covariance_law as law
 from tests.studies import learned_regimen_fold_covariance as study
 from tests.studies import learned_regimen_fold_covariance_properties as props
-from tests.studies import learned_rule_fold_covariance as rule
 from tests.studies.evidence.inference import se_ratio_for_coverage
 from tests.studies.evidence.registry import pending
-from tests.studies.learned_rule_fold_covariance_pilot import chance_to_pass
 
 PILOT = pd.read_csv(
     Path(study.__file__).with_name("learned_regimen_fold_covariance_pilot.csv")
@@ -37,42 +35,33 @@ def test_declaration() -> None:
     )
 
 
-def test_chance_to_pass_together() -> None:
-    misses = 0.0
-    for name in study.GATED:
-        row = PILOT.loc[name]
-        misses += 1 - pass_chance(
-            name, row.coverage, row.ratio, row.relative, int(row.sizing), int(row.study)
-        )
-    assert misses <= 0.10
-
-
-@pytest.mark.parametrize("name", ["N1", "N2"])
-def test_control_power(name: str) -> None:
-    # The plan gives only squared-transfer coverage. Its constant-SE
-    # normal equivalent is a provisional sensitivity calculation.
-    row = PILOT.loc[name]
-    squared = name == "N2"
-    ratio = row.ratio
-    if squared and pd.isna(ratio):
+def _chance(name: str) -> float:
+    # The primary has U1's law. The plan's pilots give N2's coverage and no SE ratio, so its
+    # constant-SE equivalent stands in until the sizing pilot measures the ratio.
+    row = PILOT.loc["U1" if name == "primary" else name]
+    ratio, relative = row.ratio, row.relative
+    if pd.isna(ratio):
         ratio = se_ratio_for_coverage(row.coverage, alpha=study.STUDY.margins.alpha)
-    pilot = pd.Series(
-        {
-            "property": rule.NECESSITY,
-            "cell": rule.SQUARED_TRANSFERS if squared else rule.CURVE_ALONE,
-            "covered": round(row.coverage * row.sizing),
-            "draws": row.sizing,
-            "se_ratio": ratio,
-            "log_ratio_sd": row.relative,
-        }
+    if pd.isna(relative):
+        relative = PILOT.loc["U1", "relative"]
+    return pass_chance(
+        name, row.coverage, ratio, relative, int(row.sizing), int(PILOT.loc[name, "study"])
     )
-    power = chance_to_pass(pilot, int(row.study))
-    boundary = pilot.copy()
-    if squared:
-        boundary["se_ratio"] = study.STUDY.margins.calibration_se_ratio[1]
-    else:
-        boundary["covered"] = round(study.STUDY.margins.calibration_coverage[0] * row.sizing)
-    assert chance_to_pass(boundary, int(row.study)) < power <= 1
+
+
+def test_every_verdict_holds_together() -> None:
+    """The misses of the primary, the gated cells and the controls sum to at most 0.10."""
+    assert sum(1 - _chance(name) for name in ("primary", *study.GATED, *CONTROLS)) <= 0.10
+
+
+@pytest.mark.parametrize(
+    ("name", "coverage", "ratio"), [("N1", 0.9486, 0.8), ("N2", 0.95, 1.0115), ("primary", 0.88, 1)]
+)
+def test_a_design_without_its_effect_has_no_chance(
+    name: str, coverage: float, ratio: float
+) -> None:
+    """A control that reads like U1, or a primary below its floor, clears no gate."""
+    assert pass_chance(name, coverage, ratio, 0.7071, 8000, study.CELLS[name].provisional) < 0.01
 
 
 def test_o1_truth_by_normal_quadrature() -> None:
