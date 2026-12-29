@@ -790,6 +790,15 @@ def _bootstrap_draw(
     return index, occurrence_codes
 
 
+def _working_model_records(replicates: int, coefficients: int, name_bytes: int) -> int:
+    """Parent storage retained across all refits, independent of worker concurrency."""
+    if not coefficients:
+        return 0
+    # Draw design and row containers, then both sets of pairs and numbers, the two
+    # output arrays and the fresh coefficient keys returned by each fit.
+    return replicates * (1024 + 320 * coefficients + name_bytes)
+
+
 def _bootstrap_design(
     data: Resamplable,
     *,

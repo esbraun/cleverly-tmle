@@ -3991,6 +3991,11 @@ checks each count against its own mechanism at such a bound.
 
 ## Memory
 
+For a working model (`msm=`), full-refit bootstrap memory includes the workspace of
+concurrent refits and the records the parent keeps for all replicates. Before the margin,
+each replicate adds 1,024 bytes for the resampling design and containers, 320 bytes per
+coefficient for values, pairs and arrays, and the size of the reported coefficient names across strata.
+
 A point-treatment `TMLE` fit predicts the peak memory of its arrays before any learner, and
 refuses a fit whose prediction exceeds its budget with `PointMemoryError`
 (`cleverly.estimators._memory`), a `MethodConfigurationError` with code `invalid_declaration`. The
@@ -4023,9 +4028,11 @@ record of the rows that decide each coefficient), the prediction is $\text{MARGI
 | --- | --- |
 | nuisance fits | $h D + 8 k r w + s + \omega + 8nc + m$ |
 | simultaneous band | $\text{band} + 8nc + m$ |
-| bootstrap | $\min(j, B)(D + 8 k r w) + \omega + 8nc + m$ |
+| bootstrap | $\min(j, B)(D + 8 k r w) + \omega + 8nc + m + B L$ |
 | cluster jackknife, replicate refits | $\min(j, G)(D + 8 r w) + \omega + 8nc + m$ over $G$ clusters or weight columns |
 | treatment mechanism (a continuous dose) | $\max(k M, \rho + 2K_d + K_r) + (R - 1) K + s + \omega + 8nc$ |
+
+Here $L$ is the per-replicate storage above for a working model and zero otherwise.
 
 On a continuous dose the treatment mechanism has a phase of its own, and the other phases change
 with it (X142 part 3). $M$ is the largest single fold fit of the mechanism over every draw's

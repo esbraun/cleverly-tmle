@@ -6633,12 +6633,21 @@ class TMLE:
         mechanism, reading, kept_density, kept_ratio = self._mechanism_memory(
             data, estimands, [folds for folds, _ in draws], draws[0][1]
         )
+        name_bytes = 0
+        if bootstrap and self.msm is not None:
+            from sys import getsizeof
+
+            suffixes = [""] + [f"[{data.stratum_label(code)}]" for code in range(strata - 1)]
+            name_bytes = max(1, int(levels)) * sum(
+                getsizeof(f"msm[{term}]{suffix}") for term in self.msm.terms for suffix in suffixes
+            )
         counts = point_memory.PointCounts(
             n=int(data.n),
             width=width,
             folds=n_folds,
             keys=keys,
             estimates=estimates,
+            coefficient_name_bytes=name_bytes,
             coefficients=terms * strata * max(1, int(levels)),
             terms=terms,
             projection=projection,

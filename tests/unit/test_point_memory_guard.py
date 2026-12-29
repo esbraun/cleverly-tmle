@@ -1594,3 +1594,41 @@ def test_the_refusal_and_the_preview_share_the_learner_sentence() -> None:
     assert "n_jobs=1" in str(error.refusal.alternative)
     assert dataclasses.asdict(counts)["jobs"] == 4
     assert json.dumps(dataclasses.asdict(counts))
+
+
+def test_point_working_model_records(recorded: list[Any]) -> None:
+    from cleverly.msm import MSM
+
+    data = _small(120)
+    model = MSM.linear()
+    long = dataclasses.replace(model, terms=(model.terms[0], model.terms[1] + "x" * 4096))
+
+    def make(msm: MSM, budget: int) -> TMLE:
+        return _counting(
+            msm=msm, n_bootstrap=5, n_jobs=1, simultaneous=False, max_memory_bytes=budget
+        )
+
+    make(model, 2**40)._planned_fits(data)
+    prediction = recorded[-1]
+    counts = prediction.counts
+    for jobs in (1, 2):
+        for width in (2, 8):
+            base = dataclasses.replace(counts, jobs=jobs, coefficients=width, terms=width)
+            more = dataclasses.replace(base, bootstrap=15)
+            assert _memory.predict(more).bootstrap - _memory.predict(base).bootstrap >= 10 * (
+                1024 + 320 * width
+            )
+    make(long, 2**40)._planned_fits(data)
+    assert recorded[-1].bootstrap - prediction.bootstrap >= 5 * 4096
+    budget = prediction.predicted
+    _Counting.fits = 0
+    short = make(model, budget - 1)
+    plan = short._planned_fits(data)
+    assert _memory.preview_note(prediction) in plan.notes
+    with pytest.raises(PointMemoryError):
+        short.fit(data)
+    assert _Counting.fits == 0
+    exact = make(model, budget)
+    exact._planned_fits(data)
+    _quiet(lambda: exact.fit(data))
+    assert _Counting.fits > 0
