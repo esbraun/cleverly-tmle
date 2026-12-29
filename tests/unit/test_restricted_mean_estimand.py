@@ -1479,3 +1479,58 @@ def test_a_unit_grid_restriction_time_past_the_last_grid_time_reports_its_time(
     # The stored value is tau minus the four risks, each with unit weight.
     risks = sum(result.estimates[f"risk_regimen[one @ t={k}]"].psi for k in range(1, 5))
     assert result.estimates[name].psi == pytest.approx(5.0 - risks, abs=1e-12)
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+def test_restricted_bootstrap_marks(four_nodes: Any, tmp_path: Any, mixed: bool) -> None:
+    from cleverly.inference.bootstrap import BootstrapResult
+    from cleverly.inference.results import attach_bootstrap
+    from tests.studies import full_refit_bootstrap_properties as boot
+
+    result, _ = four_nodes
+    raw = BootstrapResult(
+        {
+            name: e.psi + np.linspace(-0.001, 0.001, 20) * (i + 1)
+            for i, (name, e) in enumerate(result.estimates.items())
+        },
+        20,
+        0,
+        "iid",
+    )
+    attached = attach_bootstrap(result, raw, diagnostic=not mixed)
+    if mixed:
+        marked = "risk_regimen[always @ t=1]"
+        e = attached.estimates[marked]
+        attached = replace(
+            attached,
+            estimates={
+                **attached.estimates,
+                marked: replace(e, bootstrap=replace(e.bootstrap, diagnostic=True)),
+            },
+        )
+
+    def lost(arm: str) -> np.ndarray:
+        return np.sum([raw.draws[f"risk_regimen[{arm} @ t={k}]"] for k in range(1, 4)], axis=0)
+
+    engine = LTMLE(boot.GRID_REGIMENS, reference="never", restricted_horizons=(4,))
+    stored = engine._with_restricted(attached)
+    path = tmp_path / "restricted.joblib"
+    stored.save(path)
+    for fit in (stored, cleverly.load(path)):
+        for name, (arm, versus, _, _, measure) in fit.restricted_index.items():
+            expected = lost(arm)
+            if versus:
+                expected -= lost(versus)
+            if measure == "rmst":
+                expected = (0 if versus else 4) - expected
+            np.testing.assert_allclose(fit.bootstrap.draws[name], expected, atol=1e-14)
+            summary = fit.estimates[name].bootstrap
+            assert summary.diagnostic == (not mixed or "always" in (arm, versus))
+            reread = fit.bootstrap.interval(name)
+            assert reread.diagnostic == summary.diagnostic and reread.withheld == summary.withheld
+            # Stored draws sum the risks in a separate matrix product.
+            raw_interval = BootstrapResult(fit.bootstrap.draws, 20, 0, "iid").interval(name)
+            assert reread.ci == raw_interval.ci
+            assert reread.std_error == raw_interval.std_error
+            assert summary.ci == stored.estimates[name].bootstrap.ci
+            assert summary.std_error == stored.estimates[name].bootstrap.std_error

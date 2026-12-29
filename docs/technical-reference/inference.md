@@ -3150,6 +3150,11 @@ These fit shapes publish no default band.
 
 ## Bootstrap
 
+Recomputing an interval with `result.bootstrap.interval(name)` retains the fitted estimate's
+`diagnostic`, `withheld`, `boundary_node`, `below_floor` and `cluster_floor` values, including
+for stored restricted means and differences. The fitted summary carries the support decision
+for its interval method. A new calculation from draws does not transfer that support.
+
 `n_bootstrap=B` adds a full-refit bootstrap beside the influence-curve interval. Each replicate
 draws the units with replacement and reruns the whole estimator on them: the split, every nuisance
 fit and the targeting. Holding the nuisance fits fixed would leave their estimation out of the

@@ -493,8 +493,11 @@ the failure share. When more than 1% of the
 $B$ refits fail (`BOOTSTRAP_FAILURE_SHARE`), the fit warns with `ConvergenceWarning`, names each
 reason with its count, withholds every bootstrap interval and the band, and keeps the Wald
 intervals; `result.bootstrap_status` reads `"bootstrap_unstable"` and `result.bootstrap_failures`
-lists the reasons. Kept replicates alone would condition on the resamples that fit. At or below
-1%, every bootstrap interval and the band read the refits that fit, with no warning;
+lists the reasons. Using only successful refits would condition on which resamples fit.
+Even when enough refits remain to compute limits, `result.bootstrap.interval(name)` marks
+the interval as diagnostic and withheld.
+
+At or below 1%, every bootstrap interval and the band read the refits that fit, with no warning;
 `result.bootstrap.n_failed` and `result.bootstrap_failures` say how many did not and why. The
 summary's bootstrap note gives the same counts, and `to_dict()` records `n_requested`, `n_failed`
 and `n_kept`, also when every refit failed.
