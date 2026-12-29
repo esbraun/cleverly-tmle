@@ -9809,7 +9809,7 @@ class _SequentialEstimator:
         )
         from ..interventions.tuning import fit_tuner
         from .data import LongitudinalData as Panel
-        from .regimen import _guarded, _resolve_tuned_plan
+        from .regimen import _guarded
         from .sequential import _check_policy_arm_support, _require_regimen_followers
 
         cls = type(self)
@@ -9824,7 +9824,6 @@ class _SequentialEstimator:
             _per_row,
         ]
         checks: list[Any] = [
-            _resolve_tuned_plan,
             *(tuner_checks if tuned else ()),
             cls._refuse_fold_average_compositions,
             cls._resolve_tilts,

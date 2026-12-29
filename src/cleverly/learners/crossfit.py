@@ -533,6 +533,17 @@ class Folds:
         """Return whether this object contains one fold."""
         return self.n_folds == 1
 
+    def _check_validation_mass(self, weights: FloatArray | None) -> None:
+        """Each validation mean in a fold-average target needs positive weight."""
+        mass = np.bincount(self.assignment, weights=weights, minlength=self.n_folds)
+        empty = np.flatnonzero(mass == 0)
+        if empty.size:
+            raise DataError(
+                f"fold-average target has zero total weight in validation folds {empty.tolist()}",
+                reason=RefusalReason.INVALID_DECLARATION,
+                alternative="Use fewer folds or remove zero-weight units.",
+            )
+
 
 @dataclass(frozen=True, repr=False)
 class SplitPlan:

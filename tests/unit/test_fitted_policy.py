@@ -899,3 +899,91 @@ def test_balance_shift(balanced: pd.DataFrame, estimator: type) -> None:
     ).fit(frame, treatment=["A", "D"], baseline=["W"], continuous_treatment=["D"], outcome="Y")
     ((_, _, columns, _),) = balance_components(result, {"dose": lambda a, h, t: a})
     np.testing.assert_allclose(columns.right[:, -1], frame.D + np.asarray(shifts)[frame.fold])
+
+
+@pytest.mark.parametrize("estimator", [TMLE, LTMLE, SDR])
+@pytest.mark.parametrize("case", ["fitted", "cap", "population"])
+@pytest.mark.parametrize("operation", ["_planned_fits", "fit"])
+def test_weightless_fold(
+    monkeypatch: pytest.MonkeyPatch, estimator: type, case: str, operation: str
+) -> None:
+    from cleverly.exceptions import DataError
+
+    n = 180
+    rng = np.random.default_rng(0)
+    owner = np.arange(n) % 3
+    frame = pd.DataFrame(
+        {
+            "W": rng.normal(size=n),
+            "A": rng.normal(size=n),
+            "Y": rng.uniform(size=n),
+            "w": (owner != 1).astype(float),
+            "id": np.arange(n) % 30,
+        }
+    )
+    folds = Folds(assignment=owner, n_folds=3)
+    monkeypatch.setattr(estimator, "_folds", lambda self, data, seed=None: folds)
+    population = case == "population"
+    policy: Any = (
+        FittedPolicy("p", fit=_never, target="fold_average")
+        if case == "fitted"
+        else Shift(
+            0.2, cap=DoseQuantile(0.9), target="population" if population else "fold_average"
+        )
+    )
+    options = {} if population else {"outcome_learner": _Raises(), "treatment_learner": _Raises()}
+    columns: dict[str, Any] = {"outcome": "Y", "weights": "w"}
+    if estimator is TMLE:
+        model = estimator(policies=[policy], **_point_settings(**options))
+        columns.update(treatment="A", covariates=["W"], treatment_kind="continuous")
+    else:
+        model = estimator([DynamicRegimen("q", (policy,))], **_long_settings(**options))
+        columns.update(treatment=["A"], baseline=["W"], continuous_treatment=["A"])
+        if case == "fitted":
+            columns["id"] = "id"
+    if population:
+        getattr(model, operation)(frame, **columns)
+    else:
+        with pytest.raises(DataError, match=r"\[1\]") as caught:
+            getattr(model, operation)(frame, **columns)
+        assert caught.value.refusal.alternative
+
+
+@pytest.mark.parametrize("estimator", [LTMLE, SDR])
+@pytest.mark.parametrize("operation", ["_planned_fits", "fit"])
+@pytest.mark.parametrize("invalid", ["outcome", "mixed", "none"])
+def test_weightless_later_regimen(
+    panel: pd.DataFrame,
+    monkeypatch: pytest.MonkeyPatch,
+    estimator: type,
+    operation: str,
+    invalid: str,
+) -> None:
+    from cleverly.exceptions import DataError
+    from cleverly.interventions import LinearQuantileRegression, SupportBoundary
+
+    owner = np.arange(len(panel)) % 3
+    folds = Folds(assignment=owner, n_folds=3)
+    monkeypatch.setattr(estimator, "_folds", lambda self, data, seed=None: folds)
+    first = FittedPolicy("p", fit=_never, target="fold_average")
+    fixed = Shift(0.0, cap=None)
+    cap = (
+        SupportBoundary(LinearQuantileRegression(["W", "Y"]), 0.5)
+        if invalid == "outcome"
+        else DoseQuantile(0.9)
+    )
+    later = Shift(0.2, cap=cap, target="population" if invalid == "mixed" else "fold_average")
+    plans = [
+        DynamicRegimen("early", (fixed, fixed) if invalid == "none" else (first, fixed)),
+        DynamicRegimen("late", (first if invalid == "mixed" else fixed, later)),
+    ]
+    model = estimator(plans, **_long_settings(outcome_learner=_Raises()))
+    with pytest.raises(DataError if invalid == "none" else CapabilityError) as caught:
+        getattr(model, operation)(
+            panel.assign(w=(owner != 1).astype(float)), weights="w", **LONG_COLUMNS
+        )
+    assert caught.value.refusal.reason == (
+        RefusalReason.IMPLEMENTATION_GAP
+        if invalid == "outcome"
+        else RefusalReason.INVALID_DECLARATION
+    )

@@ -872,6 +872,8 @@ def check_point_tunings(policies: Sequence[object], data: CausalData, folds: Fol
     CapabilityError
         R-e3 for a tuner that reads the outcome, and R-e4 for the fold-average target on
         one fold.
+    DataError
+        A fold-average target has a validation fold with zero weight.
     """
     declared = tuple(policies)
     refuse_outcome_tuners(
@@ -882,9 +884,13 @@ def check_point_tunings(policies: Sequence[object], data: CausalData, folds: Fol
         ],
         (str(data.outcome_name),),
     )
-    if any(_policy_target(policy) == "fold_average" for policy in declared) and folds.is_single:
+    targets = {_policy_target(policy) for policy in declared}
+    if "fold_average" not in targets:
+        return
+    if folds.is_single:
         one_fold = FOLD_AVERAGE_ONE_FOLD if declares_tuned(declared) else FITTED_ONE_FOLD
         raise CapabilityError(one_fold, reason=RefusalReason.INVALID_DECLARATION)
+    folds._check_validation_mass(data.weights)
 
 
 def expanded_branches(policies: Sequence[object], folds: Folds) -> int:

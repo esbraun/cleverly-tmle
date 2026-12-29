@@ -1107,7 +1107,7 @@ A `Shift` or `Scale` may take its cap from the data through a tuner, `DoseQuanti
 ([data-tuned caps and fitted policies](longitudinal-tmle.md#data-tuned-caps-and-fitted-policies),
 evidence in [`mtp-tuning`](method-evidence/mtp-tuning.md)). A `FittedPolicy` takes a fitting
 step in place of a policy and has the fold-average target. Every refusal below raises
-`CapabilityError`, except R75-3, a `DataError`. The first table applies to every tuned map and
+`CapabilityError`, except R75-3 and zero validation weight, which raise `DataError`. The first table applies to every tuned map and
 fitted policy, at a point treatment or at a longitudinal node.
 
 | declaration | code | roadmap | what to do |
@@ -1116,6 +1116,7 @@ fitted policy, at a point treatment or at a longitudinal node.
 | `target="population"` with a `SupportBoundary` whose learner has no finite-dimensional parameter (R-e2) | `inference_gap` | | declare `target="fold_average"`, or tune with `DoseQuantile` or `LinearQuantileRegression` |
 | a tuner that reads the outcome (R-e3) | `implementation_gap` | [X11](../roadmap.md#x11-learned-policy-follow-ups) | tune on the treatment law only, or pass the choice as a `FittedPolicy` with `target="fold_average"`; a map chosen to optimize the outcome is a learned policy |
 | `target="fold_average"` or a `FittedPolicy` with one fold (R-e4) | `invalid_declaration` | | use at least 2 folds, or a finite-dimensional tuner with `target="population"` |
+| a validation fold with zero total weight for a fold-average target | `invalid_declaration` | | use fewer folds or remove zero-weight units. Each fold contributes a weighted mean, which requires positive total weight |
 | two targets on the tuned maps of one policy, or a regimen that mixes a `FittedPolicy` node with a population-target tuned node | `invalid_declaration` | | declare one target per policy or regimen |
 | a tuned cap at a node or component that is not a continuous dose | `invalid_declaration` | | tune a continuous dose, or a continuous component of a `JointPolicy` |
 | `repeats` above 1 on the fold-average target (R75-4) | `different_estimand` | | set `repeats=1`; each split defines its own fold-average parameter. The population target takes `repeats`, and each split refits the tuner |

@@ -705,7 +705,6 @@ PINNED: dict[str, frozenset[str]] = {
     **{
         f"longitudinal {method}": _POLICY_CHECKS
         | {
-            "_resolve_tuned_plan",
             "_guarded",
             f"{owner}._resolve_tilts",
             "_SequentialEstimator._refuse_fold_average_compositions",

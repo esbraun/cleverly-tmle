@@ -1420,6 +1420,38 @@ def _regimen_target(regimen: DynamicRegimen) -> str | None:
     return next(iter(targets)) if targets else None
 
 
+def _check_tuned_declarations(
+    regimens: Sequence[RegimenSpec], data: LongitudinalData, folds: Folds, *, realized: bool
+) -> None:
+    """Finish declaration refusals for every regimen before inspecting the split."""
+    fold_average = False
+    for regimen in regimens:
+        if not _data_dependent(regimen):
+            continue
+        assert isinstance(regimen, DynamicRegimen)
+        target = _regimen_target(regimen)
+        tuned_nodes = [
+            (time, node, component, tuned)
+            for time, node in enumerate(regimen.plan, start=1)
+            for component, tuned, _ in tuned_maps(node)
+        ]
+        refuse_outcome_tuners(
+            [
+                (tuned.name, cast(DoseQuantile | SupportBoundary, tuned.cap))
+                for _, _, _, tuned in tuned_nodes
+            ],
+            _outcome_columns(data),
+        )
+        if target == "fold_average" and folds.is_single:
+            raise CapabilityError(
+                FOLD_AVERAGE_ONE_FOLD if tuned_nodes else FITTED_ONE_FOLD,
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+        fold_average |= target == "fold_average"
+    if realized and fold_average:
+        folds._check_validation_mass(data.weights)
+
+
 def resolve_tuned_plans(
     regimens: Sequence[RegimenSpec],
     data: LongitudinalData,
@@ -1459,7 +1491,10 @@ def resolve_tuned_plans(
         one fold, a tuned cap at a node that does not hold one dose or a dose component, and
         the joint compositions of
         :func:`~cleverly.interventions.policy.tuned_components`.
+    DataError
+        A fold-average target has a validation fold with zero weight.
     """
+    _check_tuned_declarations(regimens, data, folds, realized=True)
     plans = []
     for regimen in regimens:
         if not _data_dependent(regimen):
@@ -1505,28 +1540,16 @@ def plan_tuned_fits(
     from ..interventions.tuning import tuner_fit_inputs
 
     count = Count()
+    _check_tuned_declarations(regimens, data, folds, realized=nominal_folds is None)
     for regimen in regimens:
         if not _data_dependent(regimen):
             continue
         assert isinstance(regimen, DynamicRegimen)
-        target = _regimen_target(regimen)
         tuned_nodes = [
             (time, node, component, tuned)
             for time, node in enumerate(regimen.plan, start=1)
             for component, tuned, _ in tuned_maps(node)
         ]
-        refuse_outcome_tuners(
-            [
-                (tuned.name, cast(DoseQuantile | SupportBoundary, tuned.cap))
-                for _, _, _, tuned in tuned_nodes
-            ],
-            _outcome_columns(data),
-        )
-        if target == "fold_average" and folds.is_single:
-            raise CapabilityError(
-                FOLD_AVERAGE_ONE_FOLD if tuned_nodes else FITTED_ONE_FOLD,
-                reason=RefusalReason.INVALID_DECLARATION,
-            )
         for time, node, component, tuned in tuned_nodes:
             cap = tuned.cap
             if not (isinstance(cap, SupportBoundary) and not cap.finite_dimensional):
@@ -1573,18 +1596,6 @@ def _resolve_tuned_plan(regimen: DynamicRegimen, data: LongitudinalData, folds: 
         for time, node in enumerate(regimen.plan, start=1)
         for component, tuned, slots in tuned_maps(node)
     ]
-    refuse_outcome_tuners(
-        [
-            (tuned.name, cast(DoseQuantile | SupportBoundary, tuned.cap))
-            for _, _, _, tuned, _ in tuned_nodes
-        ],
-        _outcome_columns(data),
-    )
-    if target == "fold_average" and folds.is_single:
-        raise CapabilityError(
-            FOLD_AVERAGE_ONE_FOLD if tuned_nodes else FITTED_ONE_FOLD,
-            reason=RefusalReason.INVALID_DECLARATION,
-        )
     sources = {
         (time, component): _tuner_source(regimen, data, time, node, component)
         for time, node, component, _, _ in tuned_nodes
