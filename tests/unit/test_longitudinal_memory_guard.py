@@ -2444,11 +2444,25 @@ def test_longitudinal_working_model_records() -> None:
     counts = _previewed(make(model, 2**40), frame, **ROLES)
     for jobs in (1, 2):
         for width in (2, 8):
-            base = replace(counts, jobs=jobs, coefficients=width)
+            base = replace(
+                counts,
+                jobs=jobs,
+                coefficients=width,
+                coefficient_name_bytes=counts.coefficient_name_bytes * width // 2,
+            )
             more = replace(base, bootstrap=15)
             assert _memory_guard.predict(more).bootstrap - _memory_guard.predict(
                 base
             ).bootstrap >= 10 * (1024 + 320 * width)
+    clustered = _previewed(
+        make(model, 2**40), frame.assign(group=np.arange(len(frame)) // 2), id="group", **ROLES
+    )
+    assert clustered.bootstrap_clusters == len(frame) // 2
+    assert (
+        _memory_guard.predict(clustered).bootstrap
+        - _memory_guard.predict(replace(clustered, bootstrap_clusters=0)).bootstrap
+        > len(frame) * np.dtype(np.int64).itemsize
+    )
     long = replace(model, terms=("intercept", "always" + "x" * 4096))
     larger = _previewed(make(long, 2**40), frame, **ROLES)
     assert (

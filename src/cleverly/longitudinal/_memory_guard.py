@@ -322,6 +322,8 @@ class FitCounts:
         (:func:`refined_bins`), 0 without them or on the classifier route.
     msm : bool
         Whether the fit projects on a regimen working model.
+    bootstrap_clusters : int
+        Cluster member arrays retained by a working-model bootstrap, zero for IID.
     coefficient_name_bytes : int
         Storage for the working model’s reported coefficient names in one refit.
     coefficients : int
@@ -422,6 +424,7 @@ class FitCounts:
     joint: JointCounts | None = None
     table_free_density: bool = False
     coefficients: int = 0
+    bootstrap_clusters: int = 0
     coefficient_name_bytes: int = 0
 
     @property
@@ -2124,7 +2127,11 @@ def predict(counts: FitCounts) -> Prediction:
         )
         if counts.msm:
             bootstrap += _working_model_records(
-                counts.bootstrap, counts.coefficients, counts.coefficient_name_bytes
+                counts.bootstrap,
+                counts.coefficients,
+                counts.coefficient_name_bytes,
+                counts.n,
+                counts.bootstrap_clusters,
             )
     band = band_bytes(counts)
     # The learner's memory: once in the parent, and once in each worker that fits.
@@ -2916,6 +2923,13 @@ def fit_counts(
         bins=bins,
         msm=getattr(estimator, "msm", None) is not None,
         coefficient_name_bytes=name_bytes,
+        bootstrap_clusters=(
+            data.n_clusters
+            if name_bytes
+            and data.cluster is not None
+            and getattr(estimator, "bootstrap_resampling", "auto") != "iid"
+            else 0
+        ),
         coefficients=len(terms) * (len(data.cause_labels) if data.cause_labels else 1),
         repeats=int(repeats),
         bootstrap=bootstrap,

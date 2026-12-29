@@ -790,13 +790,23 @@ def _bootstrap_draw(
     return index, occurrence_codes
 
 
-def _working_model_records(replicates: int, coefficients: int, name_bytes: int) -> int:
+def _working_model_records(
+    replicates: int, coefficients: int, name_bytes: int, rows: int, clusters: int
+) -> int:
     """Parent storage retained across all refits, independent of worker concurrency."""
-    if not coefficients:
+    if not replicates or not coefficients:
         return 0
-    # Draw design and row containers, then both sets of pairs and numbers, the two
-    # output arrays and the fresh coefficient keys returned by each fit.
-    return replicates * (1024 + 320 * coefficients + name_bytes)
+    # One design and collection workspace. Only a cluster design keeps row
+    # indices between draws, in one owned int64 array per tuple entry.
+    design = 8192
+    if clusters:
+        from sys import getsizeof
+
+        design += rows * 8 + clusters * (
+            getsizeof(np.empty(0, dtype=np.int64)) + np.dtype(np.intp).itemsize
+        )
+    # Each draw keeps its seed, containers, pairs, output columns and fresh keys.
+    return design + replicates * (1024 + 320 * coefficients + name_bytes)
 
 
 def _bootstrap_design(

@@ -6648,6 +6648,11 @@ class TMLE:
             keys=keys,
             estimates=estimates,
             coefficient_name_bytes=name_bytes,
+            bootstrap_clusters=(
+                data.n_clusters
+                if name_bytes and data.cluster is not None and self.bootstrap_resampling != "iid"
+                else 0
+            ),
             coefficients=terms * strata * max(1, int(levels)),
             terms=terms,
             projection=projection,

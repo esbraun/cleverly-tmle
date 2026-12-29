@@ -394,6 +394,8 @@ class PointCounts:
         Predicted vectors per draw (:func:`vector_count`).
     estimates : int
         Reported estimates, every stratum's included.
+    bootstrap_clusters : int
+        Cluster member arrays retained by a working-model bootstrap, zero for IID.
     coefficient_name_bytes : int
         Storage for the working model’s reported coefficient names in one refit.
     coefficients : int
@@ -455,6 +457,7 @@ class PointCounts:
     estimates: int
     repeats: int = 1
     coefficients: int = 0
+    bootstrap_clusters: int = 0
     coefficient_name_bytes: int = 0
     terms: int = 0
     held: bool = False
@@ -881,7 +884,9 @@ def predict(counts: PointCounts) -> PointPrediction:
         running = min(jobs, c.bootstrap)
         parallel = parallel or running > 1
         bootstrap = (
-            _working_model_records(c.bootstrap, c.coefficients, c.coefficient_name_bytes)
+            _working_model_records(
+                c.bootstrap, c.coefficients, c.coefficient_name_bytes, c.n, c.bootstrap_clusters
+            )
             + running * (design + max(k * gather + kept, mechanism_bytes(c, k)))
             + draws_kept
             + (started if running > 1 else 0.0)

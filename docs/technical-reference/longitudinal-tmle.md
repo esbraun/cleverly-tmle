@@ -4292,8 +4292,11 @@ value minus that mean. Source: `test_the_fitted_natural_course_is_the_sample_mea
 
 For a working model (`msm=`), full-refit bootstrap memory includes the workspace of
 concurrent refits and the records the parent keeps for all replicates. Before the margin,
-each replicate adds 1,024 bytes for the resampling design and containers, 320 bytes per
+each replicate adds 1,024 bytes for its seed and containers, 320 bytes per
 coefficient for values, pairs and arrays, and the size of the reported coefficient names across causes.
+The parent also reserves 8 KiB once for the design and collection. Cluster resampling
+keeps one 8-byte index per original row plus an array header and a tuple slot per
+cluster. Independent row resampling keeps no index arrays between draws.
 
 `LTMLE`, `SDR` and `IPSI` predict the peak memory of the whole call before any learner, and
 refuse a call whose prediction exceeds its budget with `LongitudinalMemoryError`, a
@@ -4364,13 +4367,13 @@ With $j$ the worker count `n_jobs` resolves to (`joblib.effective_n_jobs`) and $
 $$
 \begin{aligned}
 \text{workers} &= (m(F) - 1)\,\text{draw} + \min(j, F)\, w(F)\, \text{draw} + c(F) + j \cdot 240\ \text{MiB} + 64\ \text{MiB} && (j > 1,\ F > 1), \\
-\text{bootstrap} &= \text{draw} + b L && (j = 1,\ b > 0), \\
-\text{bootstrap} &= b L + \min(j, b)\,(\text{draw} + \text{panel}) + j \cdot 240\ \text{MiB} + 64\ \text{MiB} && (j > 1,\ b > 0),
+\text{bootstrap} &= \text{draw} + H + b L && (j = 1,\ b > 0), \\
+\text{bootstrap} &= H + b L + \min(j, b)\,(\text{draw} + \text{panel}) + j \cdot 240\ \text{MiB} + 64\ \text{MiB} && (j > 1,\ b > 0),
 \end{aligned}
 $$
 
-and each term is 0 otherwise. Here $L$ is the per-replicate storage above for a working model
-and zero otherwise.
+and each term is 0 otherwise. Here $L$ is the per-replicate storage and $H$ the shared design allowance for a working model, both
+zero otherwise.
 
 The panel term is the bytes of the prepared panel's arrays, which a
 parallel replicate copies. The 240 MiB is the resident set of a started loky worker (213 to 238 MiB
