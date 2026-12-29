@@ -488,6 +488,15 @@ def test_five_percent_stratum_and_separate_strata():
     def difference(first, second):
         return fit.contrast(lambda p: p[0] - p[1], [first, second])
 
+    import inspect
+    import pickle
+
+    arm = fit["ey[1][S=1]"]
+    assert "_record" not in inspect.signature(type(arm)).parameters
+    assert replace(arm)._record is arm._record
+    restored = pickle.loads(pickle.dumps(arm))
+    np.testing.assert_array_equal(restored._record.population.rows, np.flatnonzero(frame.S))
+    np.testing.assert_array_equal(restored._record.chances[0], arm._record.chances[0])
     mixed = difference("ey[1]", "ey[1][S=1]")
     assert mixed.components is not None
     assert implied_correlation(mixed.variance, *(arm.variance for arm in mixed.components)) <= 0.3
@@ -612,7 +621,8 @@ def _records(item):
 
 
 @pytest.mark.parametrize("route", ["in sample", "stacked CV-TMLE", "fold-evaluated"])
-def test_response_order_and_tilt(route):
+@pytest.mark.parametrize("calibrate", [False, True])
+def test_response_order_and_tilt(route, calibrate):
     from tests.unit.test_missingness_tilt_targeted import (
         CONSTRUCTIONS,
         _fit,
@@ -620,7 +630,7 @@ def test_response_order_and_tilt(route):
         targeted_tilt_estimates,
     )
 
-    result = _fit(**CONSTRUCTIONS[route])
+    result = _fit(calibrate_propensity=calibrate, **CONSTRUCTIONS[route])
     if route == "fold-evaluated":
         assert result["ate"].components is None
         one = result["ey1"]._record
@@ -630,7 +640,9 @@ def test_response_order_and_tilt(route):
     repeat = result.repeats[0]
     nuisance = repeat.nuisance
     rows = one.population.rows
-    raw = nuisance.propensity.values[rows] * nuisance.missingness[rows]
+    mechanism = result.fluctuations["mean"].variance_mechanism
+    propensity = mechanism.unbounded_mean if calibrate else nuisance.propensity.values
+    raw = propensity[rows] * nuisance.missingness[rows]
     assert not np.allclose(nuisance.missingness[:, 0], nuisance.missingness[:, 1])
     np.testing.assert_allclose(one.orders[0][1], raw)
     estimates, ok = targeted_tilt_estimates(
@@ -645,21 +657,25 @@ def test_response_order_and_tilt(route):
         _records(estimates["ate"])
 
 
-def test_weighted_bound_replay():
+@pytest.mark.parametrize("calibrate", [False, True])
+def test_weighted_bound_replay(calibrate):
     from tests.unit.test_point_contrast_support import _fit, _frame
 
     frame = _frame()
     frame["weights"] = 1.0 + (frame.W > 0)
-    fit = _fit(True, frame=frame, weights="weights")
+    fit = _fit(True, frame=frame, weights="weights", calibrate_propensity=calibrate)
     one, _ = _records(fit["ate"])
     assert np.ptp(one.population.weights) > 0
     repeat = fit.repeats[0]
-    estimates, _ = fit.estimator.retarget(
+    estimates, fluctuations = fit.estimator.retarget(
         fit.data, repeat.nuisance, estimands=("ate",), g_bounds=(0.2, 0.8)
     )
     after, _ = _records(estimates["ate"])
     np.testing.assert_allclose(
-        after.population.nodes[0].bounded, repeat.nuisance.propensity.bounded((0.2, 0.8))
+        after.population.nodes[0].bounded,
+        fluctuations["mean"].variance_mechanism.mean
+        if calibrate
+        else repeat.nuisance.propensity.bounded((0.2, 0.8)),
     )
     assert np.any(one.population.nodes[0].bounded < 0.2)
 
@@ -803,6 +819,9 @@ def test_two_phase_records():
     a, b = _records(result["ate"])
     assert len(a.population.rows) == len(b.population.rows) == len(data)
     assert np.count_nonzero(a.population.weights) == data.C.sum()
+    for mean, record in zip(result["ate"].components, (a, b), strict=True):
+        assert replace(mean)._record is record
+        np.testing.assert_array_equal(record.population.weights > 0, data.C == 1)
 
 
 def test_stochastic_last_node_uses_follower_weights():

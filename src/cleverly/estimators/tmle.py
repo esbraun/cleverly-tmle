@@ -11886,6 +11886,9 @@ class TMLE:
                         None,
                         None,
                     ),
+                    fluctuation.variance_mechanism
+                    if group == "mean" and raw_submodel is not None
+                    else None,
                 )
             out = _with_arm_components(out, context, data.family, records)
         sink = READS_SINK.get()
@@ -12593,6 +12596,7 @@ def _point_records(
     index: IntArray | None,
     intermediate: FloatArray | None,
     settings: tuple[tuple[float, float], float, float | None, FloatArray | None],
+    variance: VarianceMechanism | None = None,
 ) -> dict[float, Any]:
     """Retain the initial predictions and the residual at the fitted fluctuation."""
     from ..inference._hidden import Node, PolicyRecord, Population
@@ -12647,8 +12651,14 @@ def _point_records(
         for j, a in enumerate(levels):
             if a in nuisance.outcome.arms:
                 initial[:, j] = nuisance.outcome.arms[a][rows]
-    raw = nuisance.propensity.values[rows]
-    bounded = nuisance.propensity.bounded(bounds)[rows]
+    if variance is None:
+        raw = nuisance.propensity.values[rows]
+        bounded = nuisance.propensity.bounded(bounds)[rows]
+    else:
+        # The score alignment shifts the curve's mean. Its residual
+        # coefficient reads the calibrated level propensity.
+        bounded = variance.mean[rows]
+        raw = bounded if variance.unbounded_mean is variance.mean else variance.unbounded_mean[rows]
     if maps is not None and nuisance.policies is not None:
         from ..interventions.policy import induced_probabilities
 

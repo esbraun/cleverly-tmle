@@ -282,6 +282,10 @@ def test_static_parts(folds, cv, calibrate):
     idx = a.population.rows
     np.testing.assert_allclose(a.population.weights, expected[idx])
     node = a.population.nodes[0]
+    if calibrate:
+        mechanism = result.fluctuations["mean"].variance_mechanism
+        np.testing.assert_allclose(node.bounded, mechanism.mean[idx])
+        np.testing.assert_allclose(node.raw, mechanism.unbounded_mean[idx])
     g = node.bounded[np.arange(N), node.taken]
     np.testing.assert_allclose(
         _signed(a, b), expected[idx] * (2 * node.taken - 1) * a.residuals[0] / g, atol=1e-14, rtol=0
@@ -304,4 +308,115 @@ def test_incremental_parts():
     direction = np.sign(a.chances[0][0, 1] - b.chances[0][0, 1])
     np.testing.assert_allclose(
         _signed(a, b), direction * 0.5 * (2 * taken - 1) * a.residuals[0], atol=1e-14, rtol=0
+    )
+
+
+@pytest.mark.parametrize(
+    "route", ["single", "stacked", "fold", "strata", "fold_strata", "missing", "numeric", "three"]
+)
+def test_calibrated_residuals(monkeypatch, route):
+    rng = np.random.default_rng(334)
+    w = rng.normal(size=1800)
+    a = rng.binomial(1, 1 / (1 + np.exp(-2 * w)))
+    if route == "three":
+        a[::4] = 2
+    frame = pd.DataFrame(
+        {
+            "W": w,
+            "A": a,
+            "S": np.arange(len(w)) % 2,
+            "Y": rng.binomial(1, 0.35, len(w)).astype(float),
+        }
+    )
+    kwargs = {}
+    if route == "missing":
+        frame.loc[::6, "Y"] = np.nan
+        frame["Delta"] = frame.Y.notna().astype(int)
+        kwargs["missingness_learner"] = LogisticRegression()
+    tmle = import_module("cleverly.estimators.tmle")
+    original = tmle._point_records
+    sizes = set()
+
+    def capture(ctx, *args):
+        records = original(ctx, *args)
+        if ctx.raw_submodel is not None:
+            sizes.add(ctx.n)
+            one, zero = records[1.0], records[0.0]
+            unshifted = replace(ctx, raw_submodel=None)
+            plugin = replace(unshifted, scaled=ctx.targeted.observed).means
+
+            def difference(means):
+                return means[1.0].influence_curve - means[0.0].influence_curve
+
+            score = _signed(one, zero)
+            np.testing.assert_allclose(
+                score, difference(unshifted.means) - difference(plugin), atol=1e-12, rtol=0
+            )
+            target = replace(unshifted, submodel=ctx.raw_submodel)
+            np.testing.assert_allclose(
+                ctx.aligned(score + difference(plugin), difference(target.means)),
+                difference(ctx.means),
+                atol=1e-12,
+                rtol=0,
+            )
+            if route == "numeric":
+                node = one.population.nodes[0]
+                assert np.any(node.raw != node.bounded)
+                np.testing.assert_allclose(node.bounded, np.clip(node.raw, 0.2, 0.8))
+        return records
+
+    monkeypatch.setattr(tmle, "_point_records", capture)
+    TMLE(
+        estimands=["ey", "ate"],
+        outcome_learner=LogisticRegression(),
+        treatment_learner=LogisticRegression(),
+        n_folds=3,
+        cross_fit=route != "single",
+        cv_evaluation=route.startswith("fold"),
+        g_bounds=(0.2, 0.8) if route == "numeric" else "auto",
+        calibrate_propensity=True,
+        random_state=1,
+        simultaneous=False,
+        **kwargs,
+    ).fit(
+        frame,
+        treatment="A",
+        outcome="Y",
+        covariates=["W", "S"],
+        delta="Delta" if route == "missing" else None,
+        strata="S" if "strata" in route else None,
+    )
+    assert sizes
+    if "strata" in route:
+        assert 900 in sizes
+
+
+def test_calibrated_tilt_parts(monkeypatch):
+    from tests.unit.test_missingness_tilt_targeted import _fit, _tilt_targets, tilt_module
+
+    result = _fit(calibrate_propensity=True, estimands=("ey1", "ey0", "ate"))
+    original = tilt_module.arm_mean_curves
+    residuals = []
+
+    def capture(solve, scaled, observed, received, weights, propensity, gamma):
+        psi, curves = original(solve, scaled, observed, received, weights, propensity, gamma)
+        # At zero tilt the regression is the targeted outcome. The second
+        # call uses the variance propensity before the centring adjustment.
+        plugin = weights[:, None] * (solve.outcome - psi)
+        residuals.append(curves - plugin)
+        return psi, curves
+
+    monkeypatch.setattr(tilt_module, "arm_mean_curves", capture)
+    tilted, ok = tilt_module.targeted_tilt_estimates(
+        result,
+        result.repeats[0],
+        list(_tilt_targets(result).values()),
+        0.0,
+        dict.fromkeys(result.data.arm_codes, 1.0),
+    )
+    assert ok and len(residuals) == 2
+    assert not np.allclose(*residuals)
+    one, zero = (arm._record for arm in tilted["ate"].components)
+    np.testing.assert_allclose(
+        _signed(one, zero), residuals[1][:, 1] - residuals[1][:, 0], atol=1e-12, rtol=0
     )

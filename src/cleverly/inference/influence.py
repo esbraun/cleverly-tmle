@@ -50,6 +50,7 @@ statement of :math:`\Psi(P_w)`.
 
 from __future__ import annotations
 
+import inspect
 import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
@@ -2716,7 +2717,7 @@ class ParameterEstimate:
     components: tuple[ParameterEstimate, ParameterEstimate] | None = field(
         default=None, compare=False, repr=False
     )
-    _record: PolicyRecord | None = field(default=None, compare=False, repr=False)
+    _record: PolicyRecord | None = field(default=None, compare=False, repr=False, kw_only=True)
     _added: float = field(init=False, default=0.0, repr=False)
     range_interval: bool = False
     switched: SwitchedVariance | None = None
@@ -4059,6 +4060,14 @@ class ParameterEstimate:
 
     def _repr_html_(self) -> str:
         return self.summary().as_html()
+
+
+# replace() must pass the private record to the generated initializer. Keep
+# that keyword out of the signature presented to callers and documentation.
+_estimate_signature = inspect.signature(ParameterEstimate)
+cast(Any, ParameterEstimate).__signature__ = _estimate_signature.replace(
+    parameters=[p for p in _estimate_signature.parameters.values() if p.name != "_record"]
+)
 
 
 def support_column(estimates: Mapping[str, ParameterEstimate]) -> list[str] | None:
