@@ -62,6 +62,10 @@ or, with clusters, about the
 the band has its own label. After loading a saved fit, read the same condition
 in `point.support.reason` ([read the support label](reading-output.md#read-the-support-label)).
 
+After loading a result, `result.bootstrap.interval(name)` still tells you whether the range
+is for diagnosis only or the fit withheld the interval. A pair of numbers can have either
+warning.
+
 When you export percentile bootstrap limits, keep `bootstrap_support` and
 `bootstrap_support_reason` with each row. In the same fit, the percentile interval for the
 average treatment effect can be supported while the intervals for the two arm means are

@@ -873,6 +873,12 @@ def _collect(result: Any, *, floor: float, prefix: str) -> _Collected:
         moved_by_plan[plan.label] = np.asarray(raw != bounded, dtype=bool)
 
     cumulative_omission: dict[str, str] = {}
+
+    def block_cumulative(label: str, reason: str) -> None:
+        # A categorical map still allows descriptive moments until a factor is missing.
+        if cumulative_omission.get(label) in (None, IW_MTP):
+            cumulative_omission[label] = reason
+
     censoring_rows: dict[int, BoolArray] = {}
     censoring_moved: dict[int, BoolArray] = {}
     for t in range(1, int(data.n_times) + 1):
@@ -881,10 +887,11 @@ def _collect(result: Any, *, floor: float, prefix: str) -> _Collected:
         known = t in mechanism.known_treatment_nodes
         role: Role = "declared" if known else learned_role
         omission = None if known else learned
+        has_cells = False
         if held:
             omissions.append(f"treatment[{t}] {IW_HELD}.")
         elif kind == "mixed":
-            _mixed_members(result, t, add, part_a, role, omission, obs)
+            has_cells = _mixed_members(result, t, add, part_a, role, omission, obs)
         elif kind == "continuous":
             omissions.append(f"treatment[{t}]: {IW_CONTINUOUS_NODE}.")
         for plan in plans:
@@ -906,15 +913,18 @@ def _collect(result: Any, *, floor: float, prefix: str) -> _Collected:
                 continue
             label = plan.label
             if kind != "categorical":
-                cumulative_omission.setdefault(
-                    label, IW_MIXED_NODE if kind == "mixed" else IW_CONTINUOUS_NODE
-                )
+                block_cumulative(label, IW_MIXED_NODE if has_cells else IW_CONTINUOUS_NODE)
                 continue
             if plan.is_tilt_node(t):
                 factors = np.asarray(plan.tilt_factors(t), dtype=float)
+                # An exact identity also drops out of cumulative_rows. A nearly
+                # constant tilt still needs its matrix for that product.
+                if np.ptp(factors) == 0.0:
+                    omissions.append(f"treatment[{t}] tilt ({label}): {IW_TILT_ONE}.")
+                    continue
                 g = scores.matrix(t)
                 if g.ndim != 2 or g.shape[1] == 0:
-                    cumulative_omission.setdefault(label, IW_NO_LEVELS)
+                    block_cumulative(label, IW_NO_LEVELS)
                     continue
                 if np.allclose(factors, factors[0]):
                     omissions.append(f"treatment[{t}] tilt ({label}): {IW_TILT_ONE}.")
@@ -966,7 +976,7 @@ def _collect(result: Any, *, floor: float, prefix: str) -> _Collected:
             if plan.is_policy_node(t) or plan.is_mtp_node(t):
                 g = scores.matrix(t)
                 if g.ndim != 2 or g.shape[1] == 0:
-                    cumulative_omission.setdefault(label, IW_NO_LEVELS)
+                    block_cumulative(label, IW_NO_LEVELS)
                     continue
                 mtp = plan.is_mtp_node(t)
                 q = _mtp_probabilities(plan, t, g) if mtp else np.asarray(plan.policy_at(t))
@@ -1118,7 +1128,12 @@ def _collect(result: Any, *, floor: float, prefix: str) -> _Collected:
     )
     for plan in plans:
         if one_step:
-            omissions.append(f"cumulative ({plan.label}) {IW_ONE_STEP}.")
+            reason = (
+                IW_ONE_STEP
+                if data.node_kind(1) == "categorical"
+                else cumulative_omission[plan.label]
+            )
+            omissions.append(f"cumulative ({plan.label}) {reason}.")
             continue
         build = _cumulative_builder(
             result,
@@ -1482,7 +1497,7 @@ def _mixed_members(
     role: Role,
     omission: str | None,
     obs: FloatArray,
-) -> None:
+) -> bool:
     r"""A mixed node on the density route: one member per observed cell of its categorical
     factor :math:`g_C(c \mid H_t)`, which the bounded denominator divides by (R-B6). The
     classifier route fits no such factor; the node's doses are the ratio checks'."""
@@ -1492,7 +1507,7 @@ def _mixed_members(
     rows = _at_risk(data, time)
     factor = _mixed_factor(result, time, rows, f"treatment[{time}]", None)
     if factor.probabilities is None or factor.labels is None:
-        return
+        return False
     probabilities = np.asarray(factor.probabilities, dtype=float)
     labels = np.asarray(factor.labels)
     nothing = np.zeros(data.n, dtype=bool)
@@ -1515,6 +1530,7 @@ def _mixed_members(
             build,
             lambda labels_, t=time, c=cell: f"treatment[{t}] cell {c}",
         )
+    return probabilities.shape[1] > 0
 
 
 def bernoulli_law(score: FloatArray) -> tuple[FloatArray, FloatArray]:

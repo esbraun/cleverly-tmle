@@ -781,3 +781,154 @@ def test_a_cross_fitted_fit_cuts_every_learned_group_within_folds(
     assert seen and all(fold is not None for fold in seen)
     units = set(np.unique(np.asarray(fit.folds.assignment)))
     assert all(set(np.unique(fold)) <= units for fold in seen)
+
+
+def _visit_fit(method: str, folds: int, case: str) -> Any:
+    import pandas as pd
+
+    from cleverly.interventions import JointPolicy, ModifiedPolicy, Shift, Stochastic
+    from cleverly.longitudinal import LTMLE, SDR, DynamicRegimen
+
+    rng = np.random.default_rng(0)
+    n = 180
+    d = pd.DataFrame(
+        {"W": rng.normal(size=n), "A": rng.integers(0, 2, n), "F": rng.integers(0, 2, n)}
+    )
+    d["D"] = rng.normal(size=n) + 0.3 * d.W
+    d["Y"] = d.A + d.D + rng.normal(size=n)
+    d["E"] = rng.normal(size=n)
+    keep = ModifiedPolicy("keep", apply=lambda a, h: np.asarray(a), policy_kind="known")
+    zero = ModifiedPolicy("zero", apply=lambda a, h: np.zeros_like(a), policy_kind="known")
+    draw = Stochastic(lambda h: np.tile([0.5, 0.5], (len(h), 1)), "draw", density_kind="known")
+    shift = Shift(0.2, cap=None)
+    joint = JointPolicy("joint", {"D": shift}, policy_kind="known")
+    cases: dict[str, Any] = {
+        "dose": ((shift,), ["D"]),
+        "move": ((zero, keep), ["A", "F"]),
+        "map": ((keep, shift), ["A", "D"]),
+        "draw": ((draw, shift), ["A", "D"]),
+        "fixed": ((1, shift), ["A", "D"]),
+        "reverse": ((shift, keep), ["D", "A"]),
+        "density": ((keep, joint), ["A", ["F", "D"]]),
+        "classifier": ((keep, joint), ["A", ["F", "D"]]),
+        "identity": ((keep, keep), ["A", "F"]),
+        "zero": ((keep, zero), ["A", "F"]),
+        "cells_first": ((joint, keep, shift), [["F", "D"], "A", "E"]),
+    }
+    plan, treatment = cases[case]
+    dose = case not in ("identity", "zero", "move")
+    classifier = case == "classifier"
+    estimator = LTMLE if method == "ltmle" else SDR
+    return estimator(
+        [DynamicRegimen("q", plan)],
+        outcome_learner=LinearRegression(),
+        pseudo_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+        n_folds=folds,
+        q_bounds=(-8.0, 9.0),
+        random_state=0,
+        simultaneous=False,
+        ratio="classifier" if classifier else "density",
+        density_bins=8 if dose and not classifier else None,
+    ).fit(
+        d,
+        outcome="Y",
+        treatment=treatment,
+        baseline=["W"],
+        continuous_treatment=(["D", "E"] if "E" in treatment else ["D"]) if dose else [],
+    )
+
+
+@pytest.mark.parametrize("method", ["ltmle", "sdr"])
+@pytest.mark.parametrize("folds", [1, 4])
+@pytest.mark.parametrize(
+    "case", ["map", "draw", "fixed", "reverse", "density", "classifier", "identity", "zero"]
+)
+def test_cumulative_visits(
+    monkeypatch: pytest.MonkeyPatch, method: str, folds: int, case: str
+) -> None:
+    result = _visit_fit(method, folds, case)
+    categorical = case in ("identity", "zero")
+    if not categorical:
+        monkeypatch.setattr(wl, "cumulative_rows", lambda *args: pytest.fail("missing law"))
+    reading = wl.longitudinal_members(result, slopes=0, statistics=categorical)
+    (cumulative,) = (x for x in reading.tests if x.mechanism == "cumulative")
+    cells = [x.level for x in reading.tests if x.level.startswith("cell ")]
+    assert sorted(cells) == (["cell 0", "cell 1"] if case == "density" else [])
+    if categorical:
+        assert cumulative.omission == wl.IW_MTP
+        if case == "identity":
+            assert not cumulative.groups
+        else:
+            assert any(abs(g.moment) > 1e-8 for g in cumulative.groups)
+    else:
+        assert cumulative.omission == (wl.IW_MIXED_NODE if cells else wl.IW_CONTINUOUS_NODE)
+        assert not cumulative.groups
+    if case == "map":
+        result.diagnostics.learners(checks=("calibration",))
+        result.diagnostics.nuisance_models()
+        result.diagnostics.run_all()
+
+
+@pytest.mark.parametrize("tilt", [True, False])
+def test_missing_matrix_after_map(monkeypatch: pytest.MonkeyPatch, tilt: bool) -> None:
+    result = _visit_fit("ltmle", 1, "identity")
+    plan = wl._plans(result)[0]
+    if tilt:
+        monkeypatch.setattr(type(plan), "is_tilt_node", lambda self, t: t == 2)
+        monkeypatch.setattr(type(plan), "tilt_factors", lambda self, t: np.array([1.0, 2.0]))
+    original = wl._Scores.matrix
+    monkeypatch.setattr(
+        wl._Scores,
+        "matrix",
+        lambda self, t: original(self, t) if t == 1 else np.empty((result.data.n, 0)),
+    )
+    monkeypatch.setattr(wl, "cumulative_rows", lambda *args: pytest.fail("missing matrix"))
+    reading = wl.longitudinal_members(result, slopes=0, statistics=False)
+    (cumulative,) = (x for x in reading.tests if x.mechanism == "cumulative")
+    assert cumulative.omission == wl.IW_NO_LEVELS
+
+
+@pytest.mark.parametrize("method", ["ltmle", "sdr"])
+def test_one_dose_has_no_arm_member(method: str) -> None:
+    result = _visit_fit(method, 1, "dose")
+    reading = wl.longitudinal_members(result, slopes=0, statistics=False)
+    (reason,) = (s for s in reading.omissions if "cumulative" in s)
+    assert wl.IW_CONTINUOUS_NODE in reason
+
+
+def test_identity_tilt_needs_no_matrix(monkeypatch: pytest.MonkeyPatch) -> None:
+    result = _visit_fit("ltmle", 1, "move")
+    plan = wl._plans(result)[0]
+    monkeypatch.setattr(type(plan), "is_tilt_node", lambda self, t: t == 2)
+    monkeypatch.setattr(type(plan), "tilt_factors", lambda self, t: np.ones(2))
+    original = wl._Scores.matrix
+    monkeypatch.setattr(
+        wl._Scores,
+        "matrix",
+        lambda self, t: original(self, t) if t == 1 else np.empty((result.data.n, 0)),
+    )
+    reading = wl.longitudinal_members(result, slopes=0, statistics=True)
+    assert any(wl.IW_TILT_ONE in reason for reason in reading.omissions)
+    (product,) = (x for x in reading.tests if x.mechanism == "cumulative")
+    assert product.omission == wl.IW_MTP
+    assert any(abs(g.moment) > 1e-8 for g in product.groups)
+
+
+def test_held_mixed_visit(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Isolate the reader's held branch on a visit with fitted, positive-mass cells.
+    result = _visit_fit("ltmle", 1, "density")
+    monkeypatch.setattr(type(result.data), "is_held_node", lambda self, t: t == 2)
+    monkeypatch.setattr(wl, "_mixed_members", lambda *args: pytest.fail("held cell"))
+    reading = wl.longitudinal_members(result, slopes=0, statistics=False)
+    assert any(f"treatment[2] {wl.IW_HELD}" in reason for reason in reading.omissions)
+    assert not any(x.level.startswith("cell ") for x in reading.tests)
+    (product,) = (x for x in reading.tests if x.mechanism == "cumulative")
+    assert product.omission == wl.IW_MTP
+
+
+def test_the_first_missing_factor_gives_the_reason() -> None:
+    result = _visit_fit("ltmle", 1, "cells_first")
+    reading = wl.longitudinal_members(result, slopes=0, statistics=False)
+    (cumulative,) = (x for x in reading.tests if x.mechanism == "cumulative")
+    assert cumulative.omission == wl.IW_MIXED_NODE
