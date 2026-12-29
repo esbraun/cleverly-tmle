@@ -71,8 +71,9 @@ the event questions.
 
 ## The causal question
 
-`study.identify(question)` checks that the design can pose the question and prints a summary before
-any model is fitted; whether the answer is causal still rests on the conditions it lists. The heading names the question with a short code in brackets, such as
+Run `effect = study.identify(question)` to check that the design can pose the question.
+Then run `print(effect.summary())` before fitting a model. A causal answer still depends
+on the listed conditions. The heading names the question with a short code in brackets, such as
 `Causal question (ate)` for an average effect or `(ey_regime)` for the mean outcome under each
 treatment plan over time.
 
@@ -84,10 +85,14 @@ treatment plan over time.
 | Conditions the answer rests on | each condition in plain words, and in the `checkable` column whether the data can check it. `no` means only your knowledge of the study can support it; `partly` means a check after the fit can find a problem but cannot prove the condition |
 | Methods | the estimators that can fit this question, by the name you pass as `method=` |
 
-The methods table lists the methods that fit the question, and a note says how many others cannot;
-`summary(detail="full")` gives each reason. A method whose default settings refuse your data reads
-`yes, see note`, and a note names the setting it needs, such as
-`q_bounds=(lower, upper) or cross_fit=False` for a continuous outcome.
+The Methods table shows `method` and `name`. Notes give the settings some methods need
+and count the methods that cannot fit. Run `print(effect.summary(detail="full"))` to read
+each reason under “Why a method does not fit”.
+
+For all methods, run `print(effect.available_methods().summary())`. In “Estimation methods”,
+the `fits` column reads `yes, see note` when you need to change a setting. On the
+[quickstart](../getting-started/quickstart.md) score, TMLE needs known outcome limits
+(`q_bounds=(lower, upper)`) or a fit without cross-fitting (`cross_fit=False`).
 
 The tutorials use `tmle`, targeted maximum likelihood
 estimation. It fits a model of the outcome and a model of who got the treatment, then corrects the

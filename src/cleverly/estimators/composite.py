@@ -479,6 +479,10 @@ def _message(
     )
 
 
+def _composite_needs_in_sample(data: CausalData, method: str | None) -> bool:
+    return data.has_missing_treatment and method != "adaptive_iptw"
+
+
 def missing_treatment_refusal(
     estimator: Any, data: CausalData, estimands: tuple[str, ...] | None
 ) -> CapabilityError | None:
@@ -555,7 +559,7 @@ def missing_treatment_refusal(
         )
     # An AdaptiveIPTW fit cross-fits the composite: its out-of-fold factor fits give the
     # mechanism of the reduced data, and the fit reports point estimates only.
-    if getattr(estimator, "cross_fit", False) and method != "adaptive_iptw":
+    if getattr(estimator, "cross_fit", False) and _composite_needs_in_sample(data, method):
         if per_arm_oat:
             open_row = "F19"
             reason = (

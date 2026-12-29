@@ -313,7 +313,7 @@ def result_rows(
     rows = []
     for name in ESTIMANDS[scenario]:
         estimate = result[name]
-        low, high = estimate.ci
+        low, high = estimate.plugin_interval
         reference = float(truth[name])
         rows.append(
             {
@@ -325,7 +325,7 @@ def result_rows(
                 "truth": reference,
                 "estimate": float(estimate.psi),
                 "inference_estimate": float(estimate.psi),
-                "std_error": float(estimate.std_error),
+                "std_error": float(estimate.plugin_std_error),
                 "ci_lower": float(low),
                 "ci_upper": float(high),
                 "inference_scale": "identity",

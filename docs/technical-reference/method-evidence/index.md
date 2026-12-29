@@ -257,6 +257,7 @@ cross-fitted-categorical-longitudinal-tmle
 cross-fitted-end-of-study-longitudinal-tmle
 cross-fitted-longitudinal-msm-projection
 cross-fitted-weighted-end-of-study-longitudinal-tmle
+cumulative-bound-omission
 cumulative-bound-rate
 in-sample-design-width-longitudinal
 known-node-mechanisms-ltmle

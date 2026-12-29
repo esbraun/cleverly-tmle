@@ -1528,6 +1528,14 @@ def measured(row: Any) -> str:
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
         )
+    if family == "cumulative_bound_omission":
+        # X340: the plug-in coverage and SE ratio of all draws of one arm.  The verdict is read
+        # from ``gates.csv``, which also pairs the arms and reads the draws that keep an interval.
+        return (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"SE ratio {render(float(row.se_ratio))}, "
+            f"standardized bias {render(float(row.standardized_bias))}"
+        )
     if family == "cumulative_bound_rate":
         # X164-F5: one arm's plug-in coverage, SE ratio and bias in one cell; the verdict is
         # read from ``gates.csv``, which compares arms, so the row prints the arm's own numbers.

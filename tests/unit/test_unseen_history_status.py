@@ -6,6 +6,7 @@ The share itself is tested in ``test_unseen_history_share.py``.
 from __future__ import annotations
 
 import warnings
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -18,6 +19,7 @@ import cleverly
 from cleverly import ReplicateDesign
 from cleverly.exceptions import CapabilityError, PositivityWarning
 from cleverly.inference.replicate import linearized_variance
+from cleverly.inference.results import _judged_unseen
 from cleverly.interventions import Incremental
 from cleverly.longitudinal import (
     IPSI,
@@ -557,6 +559,27 @@ def test_a_truncated_level_still_reaches_its_contrast() -> None:
     contrast = result["ate_regimen[q vs far]"]
     before = contrast.design_status if contrast.inference == UNSEEN else contrast.inference
     assert before == "truncated_cumulative_plugin"
+
+
+@pytest.mark.parametrize(
+    ("ratio", "reach", "before"),
+    [(0.5, 2.0, "truncated_cumulative_plugin"), (0.5, 0.1, "influence_curve")],
+)
+def test_a_function_keeps_a_truncation_of_its_own_as_its_earlier_status(
+    twins: Any, ratio: float, reach: float, before: str
+) -> None:
+    """Two means that a bound leaves alone can have a contrast that it does not."""
+    levels = [
+        replace(item, inference=UNSEEN, design_status="influence_curve")
+        for item in twins.estimates.values()
+        if item.components is None
+    ][:2]
+    contrast = replace(
+        levels[0], unseen=None, design_status=None, bound_ratio=ratio, omission_reach=reach
+    )
+    judged = _judged_unseen(contrast, levels, [1.0, -1.0], lambda status: contrast.support)
+    assert judged.inference == UNSEEN
+    assert judged.design_status == before
 
 
 def test_a_pooled_level_that_is_withheld_stays_out_of_the_band() -> None:

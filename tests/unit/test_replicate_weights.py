@@ -2295,3 +2295,41 @@ def test_t11_ratio_of_two_means_reads_the_replicate_covariance() -> None:
     # The mutation: the PSU cluster variance of the same curve is another number.
     clustered = np.sqrt(influence_variance(ratio.influence_curve, frame["psu"].to_numpy()))
     assert _relative(float(clustered), ratio.std_error) > MUTATION_FLOOR
+
+
+def test_live_psu_counts_and_fold_draws() -> None:
+    from cleverly.learners.crossfit import _psu_layout
+
+    paired = np.arange(16000)
+    assert _psu_layout(paired, paired // 2, 10, None)[-2:] == ([2] * 8000, 2)
+    rng = np.random.default_rng(117)
+    for seed in range(64):
+        layers = np.repeat(np.arange(-7, 8, 3), rng.integers(3, 13, 5))
+        groups = rng.permutation(np.repeat(np.arange(len(layers)), rng.integers(1, 5, len(layers))))
+        strata = layers[groups]
+        positive = rng.random(len(groups)) > 0.3
+        if seed % 4 == 0:
+            positive[strata == 2] = False
+        requested = int(rng.integers(2, 11))
+        ordered, sizes, resolved = _psu_layout(groups, strata, requested, positive)[-3:]
+        np.testing.assert_array_equal(ordered, np.unique(strata))
+        live = np.isin(np.arange(len(layers)), groups[positive])
+        assert sizes == [int(np.count_nonzero(live & (layers == h))) for h in ordered]
+        assert resolved == min(requested, min(sizes))
+        if resolved < 2:
+            with pytest.raises(CapabilityError) as exc:
+                psu_balanced_folds(groups, strata, requested, seed, positive=positive)
+            assert f"design stratum {ordered[np.argmin(sizes)]} " in str(exc.value)
+            continue
+        draw = np.random.RandomState(seed)
+        expected = np.empty_like(groups)
+        for h in ordered:
+            for status in (True, False):
+                members = np.flatnonzero((layers == h) & (live == status))
+                if members.size:
+                    order = draw.permutation(members)
+                    start = draw.randint(resolved)
+                    for i, group in enumerate(order):
+                        expected[groups == group] = (start + i) % resolved
+        folds = psu_balanced_folds(groups, strata, requested, seed, positive=positive)
+        np.testing.assert_array_equal(folds.assignment, expected)

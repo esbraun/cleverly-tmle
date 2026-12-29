@@ -69,7 +69,7 @@ with ``failure="cell_separated"``, as separation stops a logistic fit.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 import numpy as np
@@ -83,7 +83,15 @@ from ..fluctuation._score import relative_score
 from ..fluctuation.iterative import TargetingFailure
 from ._fit_cache import frozen
 from .data import LongitudinalData
-from .hazard import SIGMA_FLOOR, HazardFit, event_indicators, is_multinode
+from .hazard import (
+    SIGMA_FLOOR,
+    HazardFit,
+    ObservedCumulative,
+    event_indicators,
+    excess_share,
+    filed_omitted,
+    is_multinode,
+)
 from .regimen import Plan, Regimen, Separable
 from .sequential import RegimenFit
 
@@ -943,6 +951,38 @@ def influence(
     return np.asarray(levels, dtype=float), np.asarray(curves * inputs.weights, dtype=float)
 
 
+def omitted_curves(
+    state: SeparableState,
+    inputs: SeparableInputs,
+    targets: Sequence[SeparableTarget],
+    share: FloatArray,
+) -> FloatArray:
+    """``(M, n)`` what the cumulative bound leaves out of each target's influence curve.
+
+    The factor terms are linear in the inverse weight, so they are read at the weight times
+    ``share`` (:func:`~cleverly.longitudinal.hazard.excess_share`).
+
+    Parameters
+    ----------
+    state : SeparableState
+        The reported factors.
+    inputs : SeparableInputs
+        The targeting inputs.
+    targets : sequence of SeparableTarget
+        The targets, in report order.
+    share : FloatArray
+        ``(n, T)`` the relative excess of the raw weight over the bounded one.
+
+    Returns
+    -------
+    FloatArray
+        The curves on the scale of :func:`influence`.
+    """
+    excess = replace(inputs, inverse=inputs.inverse * share[:, :, None])
+    terms, _, _ = _terms(state, excess, targets)
+    return np.asarray((terms[0::2] + terms[1::2]) * inputs.weights, dtype=float)
+
+
 def separable_direction(
     state: SeparableState,
     inputs: SeparableInputs,
@@ -1426,7 +1466,7 @@ def target_separable(
     hazards: FloatArray,
     cumulative: Sequence[FloatArray],
     unbounded: Sequence[FloatArray],
-    observed_cumulative: tuple[FloatArray, FloatArray],
+    observed_cumulative: ObservedCumulative,
     *,
     horizons: Sequence[int],
     alpha: float,
@@ -1539,6 +1579,8 @@ def target_separable(
         tol=tol,
     )
     levels_out, curves = influence(state, inputs, targets)
+    share = excess_share(*observed_cumulative)
+    omitted = omitted_curves(state, inputs, targets, share) if share.any() else None
     trials = _FactorTrials(
         at_risk,
         (inputs.event_d.astype(bool), inputs.event_y.astype(bool)),
@@ -1613,6 +1655,9 @@ def target_separable(
             # The assignment above is the observed arm, so the at-risk positivity check
             # reads each level's static arm instead: ``(a,)`` or ``(a_D, a_Y)``.
             at_risk_levels=tuple(dict.fromkeys(target.levels)),
+            omitted_curve_scaled=filed_omitted(
+                None if omitted is None else omitted[m], clever, observed_cumulative, weights
+            ),
         )
     return out
 
