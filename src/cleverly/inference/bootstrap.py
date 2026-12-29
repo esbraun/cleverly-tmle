@@ -629,14 +629,19 @@ def studentized_critical_value(
     -------
     tuple
         The critical value, and the number of replicates it read. A replicate with a
-        missing estimate or a standard error that is not positive is not read. The value
+        missing estimate, missing or negative standard error is skipped. A zero standard
+        error gives infinite deviation, even at the original estimate. The value
         is ``nan`` when the order statistic lies beyond the replicates read.
     """
     psi = np.asarray(estimates, dtype=float).reshape(1, -1)
     values = np.asarray(draws, dtype=float)
     scale = np.asarray(std_errors, dtype=float)
-    usable = np.all(np.isfinite(values) & np.isfinite(scale) & (scale > 0.0), axis=1)
-    maxima = np.sort(np.max(np.abs(values[usable] - psi) / scale[usable], axis=1))
+    usable = np.all(np.isfinite(values) & np.isfinite(scale) & (scale >= 0.0), axis=1)
+    errors = scale[usable]
+    deviations = np.divide(
+        np.abs(values[usable] - psi), errors, out=np.full_like(errors, np.inf), where=errors > 0
+    )
+    maxima = np.sort(np.max(deviations, axis=1))
     rank = _upper_rank((1.0 - alpha) * (maxima.size + 1))
     if maxima.size == 0 or rank > maxima.size:
         return float("nan"), int(maxima.size)
@@ -650,7 +655,7 @@ def bootstrap_band(
     *,
     alpha: float,
     support: Support = UNCLASSIFIED,
-) -> BootstrapBand:
+) -> BootstrapBand | None:
     """The studentized bootstrap sup-t band over ``estimates``.
 
     Parameters
@@ -670,8 +675,10 @@ def bootstrap_band(
 
     Returns
     -------
-    BootstrapBand
-        One joint interval per alias.
+    BootstrapBand or None
+        One joint interval per alias. If too few usable draws remain for the rank,
+        the critical value and limits are NaN. An infinite critical value gives
+        a warning and no band.
 
     Raises
     ------
@@ -685,6 +692,13 @@ def bootstrap_band(
     scale = np.column_stack([bootstrap.std_errors[name] for name in names])
     centre = np.array([estimates[name] for name in names], dtype=float)
     critical, used = studentized_critical_value(centre, draws, scale, alpha)
+    if np.isinf(critical):
+        _warn(
+            "No bootstrap band because too many draws have a standard error of 0 for an estimate.",
+            UserWarning,
+            stacklevel=2,
+        )
+        return None
     bands = {
         name: (
             float(estimates[name] - critical * std_errors[name]),

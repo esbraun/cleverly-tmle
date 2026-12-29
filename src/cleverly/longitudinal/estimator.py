@@ -4993,7 +4993,8 @@ def _project_fits(
     (Westling, van der Laan and Carone 2020, Section 2.1).  Only the level moves: the
     influence curve, and so every standard error, is the fit's own.  A pooled level is the
     average of its horizons' levels, so its possible shift from unseen treatment histories is
-    the average of theirs.
+    the average of theirs. An excluded hazard limit leaves the projection and can only
+    be raised to the largest preceding risk.
 
     Parameters
     ----------
@@ -5014,13 +5015,24 @@ def _project_fits(
     for (label, cause), keys in curves.items():
         keys = sorted(keys, key=lambda key: fits[key].horizon)
         values = np.array([fits[key].psi_scaled for key in keys])
-        projected = project_curves(values[None, :])[0]
+        ordinary = np.array([not fits[key].hazard_limit_excluded for key in keys])
+        if ordinary.all():
+            projected = project_curves(values[None, :])[0]
+        else:
+            projected = values.copy()
+            if ordinary.any():
+                projected[ordinary] = project_curves(values[None, ordinary])[0]
+            projected[~ordinary] = np.maximum.accumulate(projected)[~ordinary]
         for key, before, after in zip(keys, values, projected, strict=True):
             if after != before:
                 out[key] = replace(fits[key], psi_scaled=float(after))
                 moves.append((label, cause, fits[key].horizon, float(before), float(after)))
-        for level in np.unique(projected[projected != values]):
-            block = [key for key, after in zip(keys, projected, strict=True) if after == level]
+        for level in np.unique(projected[ordinary & (projected != values)]):
+            block = [
+                key
+                for key, after in zip(keys, projected, strict=True)
+                if after == level and not fits[key].hazard_limit_excluded
+            ]
             records = [fits[key].unseen_history for key in block]
             shift = float(np.mean([0.0 if item is None else item.shift for item in records]))
             for key, record in zip(block, records, strict=True):
@@ -7069,8 +7081,11 @@ def _parameter_status(
 def _separated(fit: RegimenFit) -> bool:
     """Whether a node of ``fit`` was targeted by a score equation without a finite solution.
 
-    A constant node is excluded: its status and its supplement already describe it.
+    A bound excluding a follower limit also withholds inference here. Constant nodes
+    have their own status and supplement.
     """
+    if fit.hazard_limit_excluded:
+        return True
     constant = set(constant_nodes(fit))
     return any(
         step.fluctuation is not None and not step.fluctuation.rooted and step.time not in constant
@@ -7238,6 +7253,26 @@ def _warn_parameter_statuses(
     node's unit count :math:`m_t` and hazard bound :math:`\hat h_U`.
     """
     _warn_boundary_nodes(estimates)
+    fits = tuple(fits)
+    for fit in fits:
+        if fit.hazard is None:
+            continue
+        for label, cause, horizon, value in fit.hazard.limit_targets:
+            if (label, cause, horizon) != (fit.regimen.label, fit.cause, fit.horizon):
+                continue
+            limit = value if isinstance(value, int) else value.limit
+            event = "the event" if cause is None else f"the event of cause {cause!r}"
+            detail = (
+                f"none of its followers had {event} through horizon {horizon}"
+                if not limit
+                else f"all its followers at risk had {event} at a node through horizon {horizon}"
+            )
+            _warn(
+                f"Regimen {label!r} has no interval because {detail}. "
+                "A later horizon may give an interval.",
+                DataWarning,
+                stacklevel=3,
+            )
     for status in sorted(PARAMETER_STATUSES):
         if status_record(status).interval == "shown":
             # A shown parameter status labels its interval, as a fit-level cluster status does,
@@ -10578,6 +10613,7 @@ class _SequentialEstimator:
                 folds=folds,
                 horizons=state.horizons,
                 counter=counter,
+                bounded=bool(state.resolved_bounds),
             )
             add("outcome", "initial hazard by node and cause", hazards)
             add(

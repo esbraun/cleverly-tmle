@@ -37,6 +37,10 @@ horizon on its own, so its curve can dip slightly. Two options prevent that.
 | `survival_model="hazard", targeting="one_step"` | fits the hazard at every time point and corrects one set of hazards for every horizon together | one treatment at baseline, held over every time point, or a treatment with categories at each time point. A baseline treatment can also be a dose under a plan that changes each person's dose. A covariate measured after baseline needs `targeting="one_step"` |
 | `isotonic=True` | projects each fitted curve and its band limits onto a curve that never decreases | a longitudinal TMLE (`LTMLE`) survival or competing-risk fit without `msm=`. The other longitudinal estimators have no `isotonic=` |
 
+A [risk at a limit](../technical-reference/longitudinal-tmle.md#a-hazard-cell-with-no-event)
+gets no interval. If a bound you set excludes that limit, `isotonic=True` fits the
+increasing curve without that point and raises the point if it falls below an earlier risk.
+
 Pass the hazard learner as `outcome_learner`. A hazard fit uses `pseudo_learner` only when the
 design has a covariate measured after baseline, as the next section explains.
 

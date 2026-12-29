@@ -1929,10 +1929,55 @@ zero for every unit when its followers exist and none has an event of that cause
 maximum-likelihood value, and no fluctuation moves it.
 
 The hold replaces the learner's prediction for every unit in the cell, whatever the learner.
-A zero that holds only within a stratum of $W$ is not a held cell. The fit clips its logit to the
+A zero that holds only within a stratum of $W$ is not a held cell. A whole regimen can
+still be at a limit when its followers share that zero across strata. The fit clips its logit to the
 [floor](#the-outcome-floor-over-time), and the fluctuation then moves it. At the default the
 floor falls with the event rate. A fixed `alpha=0.9995` holds every hazard above $5 \times 10^{-4}$, which
 biases a fit whose true per-node hazards lie below it.
+
+For a direct hazard risk without a working model, the fit also checks each regimen, cause
+and horizon. At each node a follower is a person at risk with positive observation weight
+whose treatment history has positive probability under the plan. A modified policy uses
+a positive cumulative density ratio. The check reads only followers, even when a rule
+assigns some people a treatment that none of them received.
+
+| Observed among followers through the horizon | Risk when the bounds allow it |
+| --- | --- |
+| No event of the cause | 0 |
+| Everyone at risk has an event at some one node and nobody has a competing event through the horizon | 1 |
+
+With no event, the single-cause score has one sign at every positive hazard. A numerical
+floor can stop the update with a tiny standard error. With competing causes a score can
+vanish even at an interior estimate, but the data still supply no variation at the decisive
+node. Both algorithms remove the target from the update, keep its initial prediction in
+`initial_levels` and record it in `HazardFit.limit_targets` with a zero score. The estimate
+has a zero influence curve and no interval. A contrast or restricted mean that reads it
+also loses its interval.
+
+The [boundary supplement](#a-node-with-no-event) remains diagnostic. Keep the held cells
+through the horizon. At each decisive node where they do not cover all followers for this
+cause, replace that node's cells by one cell of followers. Every node is decisive for zero,
+and the full nodes are decisive for one. A later horizon with a first event can have an
+ordinary interval.
+
+A positive lower bound on the cause through the horizon excludes zero. The fit sets its
+hazard to the lower bound at each node, zero where free. One is excluded if no full node
+allows one or a competing cause has a positive lower bound through the first full node
+that allows one. The fit puts the cause at its upper bound at a full node and the others
+at their lower bounds. Earlier partial nodes use the last ordinary horizon's hazards
+for that regimen and cause, or the current update if there is no such horizon.
+
+An excluded target keeps the plug-in and its curve without an interval. Isotonic regression
+leaves it out and then raises its value to at least the largest preceding risk. With covariates
+after baseline, a separate backward pass supplies the bounded estimate and curve. The floor
+can put this value above the bound (for example, 0.0119 for a lower bound of 0.01).
+The target record gives that pass's convergence and step count. A bound that conflicts
+with a varying outcome can still yield a narrow interval. The limit check cannot verify
+the declared bounds.
+
+Two ordinary targets can still have no joint solution, for example when two regimens
+share their only events or two horizons have no intervening event. Check convergence
+even when neither target is at a limit. See `tests/unit/test_hazard_limit_targets.py`.
 
 A cell whose followers all have an event is *full*. The fit holds the all-cause hazard of a full
 cell at exactly one, its maximum-likelihood value. The survival after a full cell is zero, and each ratio over that survival is zero there.
@@ -1987,7 +2032,7 @@ logits of the [contract table](#hazard-based-survival-targeting).
 | loss | the quasi-binomial loss of $(dN_j - l_j) / s_j$ with mean $\operatorname{expit}(\theta_j)$. Its derivative in $\epsilon_m$ is $h^m_j (dN_j - \lambda_j)$, the hazard score of the influence curve. So both algorithms solve the shipped score equations |
 | information | $\sum_j (s_j h_j)^2 p_j (1 - p_j)$ at a bounded node, with $p_j = \operatorname{expit}(\theta_j)$ and no cross-cause term |
 | initial hazards | the shipped pseudo-hazards, clipped into $[l_j + f s_j, l_j + c s_j]$. `HazardFit.share_clipped` holds the clipped share of `(unit, level)` cells per bounded node and cause |
-| held cells | an empty cell is held at zero only when $l_j = 0$. Any other empty cell, and every full cell, is an ordinary cell that the clip pins. `HazardFit.bound_excludes_data` lists such cells, the fit warns with `ConvergenceWarning`, and the cells take no `constant_node_plugin` status. An unconverged horizon reports `failure="bound_excludes_data"` only when such a cell lies at a node at or before the horizon. Otherwise the failure reads the step count |
+| held cells | the regimen limit rule above applies across levels. Within a level, an empty cell is held at zero only when $l_j = 0$. Any other empty cell, and every full cell, is an ordinary cell that the clip pins. `HazardFit.bound_excludes_data` lists such cells, the fit warns with `ConvergenceWarning`, and the cells take no `constant_node_plugin` status. An unconverged horizon reports `failure="bound_excludes_data"` only when such a cell lies at a node at or before the horizon. Otherwise the failure reads the step count |
 | report | `res.summary(detail="full")` prints the declared bounds on the hazard scale under Settings, and the largest clipped share |
 
 The fixed scale is a choice. `survtmle` uses $\min(u_j, 1 - \sum_{i \ne j} \lambda_i) - l_j$ and
@@ -2138,7 +2183,7 @@ policy is a `Shift`, `Scale`, `ModifiedPolicy` or `JointPolicy`, deterministic o
 | submodel | the fluctuation of the logits along $\kappa$ under the $\omega$-weighted log-likelihood. Its derivative is $P_n \sum_k \omega_k \sum_l \kappa^l R_k (dN_l - \lambda_l)$, the hazard part of $P_n D_{d,j,t}$, so a walk that solves the weighted scores solves the influence-curve equation. This is the weighted fluctuation Díaz et al. (2023) use for a modified treatment policy on the iterated-mean path. The estimate is the substitution estimator $P_n \sum_b p_b F^*_j(t \mid d_b(A, W), W)$ |
 | walks | the weights of two policies differ, so each modified treatment policy regimen is targeted by its own walk, over every horizon and cause of that regimen. A static arm, rule or known stochastic policy of the same fit keeps the shared unweighted walk. A contrast across walks takes the difference of the two substitution estimators and of their influence curves. Each one-step walk reports a non-decreasing curve, by the argument of "Monotonicity" in [hazard-based survival targeting](#hazard-based-survival-targeting), applied to its own state |
 | state | at a categorical node, the shipped state over treatment levels, with the policy's per-unit mixture over levels in place of $q$. At a continuous or mixed node, $1 + B$ slots per unit: slot 0 at the observed treatment, which carries the residual, and slot $b$ at the treatment branch $b$ assigns, which carries the plug-in. The hazard learner predicts each slot from its own design. At a mixed node, slot $b$'s design is the node-1 design with the observed treatment block replaced by `component_design(1, values=...)` at the branch's assignment |
-| held cells | at a categorical node, the shipped empty and full cells of node, level and cause, applied to every unit through the level its slot takes. At a continuous node the cell is (node, cause) with no dose in the key: when no follower at risk has an event of cause $j$ at node $k$, every slot is held at that node. At a mixed node the cell is (node, values of the categorical components, cause) and holds every slot whose categorical values match. A vector with no categorical component has the one cell (node, cause), as a continuous node. The holds then apply as "A hazard cell with no event" in [hazard-based survival targeting](#hazard-based-survival-targeting) states them |
+| held cells | an excluded regimen limit sets both the observed and assigned slots to the endpoint. At a categorical node, the shipped empty and full cells of node, level and cause, applied to every unit through the level its slot takes. At a continuous node the cell is (node, cause) with no dose in the key: when no follower at risk has an event of cause $j$ at node $k$, every slot is held at that node. At a mixed node the cell is (node, values of the categorical components, cause) and holds every slot whose categorical values match. A vector with no categorical component has the one cell (node, cause), as a continuous node. The holds then apply as "A hazard cell with no event" in [hazard-based survival targeting](#hazard-based-survival-targeting) states them |
 | remainder | a sum over nodes of products of the hazard error and the error of $r / G$, which is second order. The plug-in averages over the empirical law of $(A, W)$, so no term in the error of that law remains. The variance estimate is consistent when both the mechanism and the hazards are (Díaz Muñoz and van der Laan 2012, Section 4.3). No regression is fitted on an estimated index |
 | settings | competing causes, cross-fitting, and `targeting="iterative"`, whose Newton step and maximum-likelihood fallback read the weighted loss. With `n_folds > 1` the slot predictions are out of fold. Observation weights enter $\omega$. `node_bounds=`, clusters, the declared `stopping=` rules, `step_bound=` and `iterate=` pass to each walk as to the shared one |
 | refused | a tuned cap (H16), `msm=` beside a policy (H19), a `Separable` regimen beside a policy (H20), `hazard_pooling="pooled"` beside a policy (H24), and `truncation_curve()` or any other hazard replay of a fit with a policy (H25) ([hazard and isotonic refusals](scope-and-refusals.md#hazard-and-isotonic-survival-refusals)) |

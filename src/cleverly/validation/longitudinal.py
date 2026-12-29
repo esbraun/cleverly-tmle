@@ -1357,6 +1357,26 @@ def _hazard_score_row(result: Any, fit: Any, *, tolerance: float) -> Longitudina
             )
         key = (owners.pop(), fit.cause, fit.horizon)
         indices = [i for i, entry in enumerate(record.targets) if tuple(entry[:3]) == key]
+    for label, cause, horizon, value in record.limit_targets:
+        if (label, cause, horizon) != key:
+            continue
+        separate = not isinstance(value, int)
+        kind = "at a bound, from a separate pass" if separate else f"at limit {value}, not solved"
+        ok = value.converged if separate else True
+        return LongitudinalScoreRow(
+            fit.regimen.label,
+            fit.cause,
+            fit.horizon,
+            fit.horizon,
+            kind,
+            "solver",
+            0.0,
+            0.0,
+            ok,
+            ok,
+            value.n_iter if separate else 0,
+            value.failure if separate else None,
+        )
     scores = [abs(float(record.score[i])) for i in indices]
     relatives = [
         score / max(float(record.score_scale[i]), 1e-300)

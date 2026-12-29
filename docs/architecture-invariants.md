@@ -322,7 +322,8 @@ score column, or one it reads, has no finite solution (`separated_columns` in
 `cleverly.fluctuation._score`). `constant_arm_cell_plugin` and `out_of_range_plugin`
 are set by `bounded_status` in `cleverly.inference.influence` and described after the table.
 `_estimates` stamps `constant_node_plugin` through `_parameter_status`, in the fit
-and in `_refit_bound` alike, on a fit outside the reach of the node-variance supplement. `_parameter_status` reads one fitted quantity, `constant_nodes(fit)`:
+and in `_refit_bound` alike, on a fit outside the reach of the node-variance supplement. `_parameter_status` also checks `_separated`, including `hazard_limit_excluded`.
+The constant status reads `constant_nodes(fit)`,
 the nodes whose regression read a constant 0 or 1 over the whole sample. A level takes the status
 when its own fit has such a node, and a contrast when its fit or its reference fit has one. A fit
 status that withholds inference comes first in `STATUS_RECORDS`, so it stays.
@@ -1048,6 +1049,12 @@ The method `HazardState.levels` holds that reduction. Rounding to nearest is mon
 order keeps each curve non-decreasing. `tests/unit/test_survival_monotone.py` pins the
 monotonicity with no tolerance.
 *Reconsider when* the plug-in moves to a reduction whose order changes between horizons.
+
+Direct hazard targets additionally count positive-weight followers across levels for each
+cause and horizon. A limit leaves the score vector with a zero entry, so the other targets
+can move alone. The [limit rule](technical-reference/longitudinal-tmle.md#a-hazard-cell-with-no-event)
+also applies to the backward pass. The policy support check counts demand on all
+positive-weight rows at risk and supply on positive-weight training followers.
 
 A hazard cell with followers at risk and no event of its cause is held at exactly zero. The
 fluctuation never moves it, and each parameter that reads it takes the `constant_node_plugin`

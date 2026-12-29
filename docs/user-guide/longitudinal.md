@@ -455,6 +455,12 @@ every fold must hold at least two clinics;
 [Cluster jackknife](../technical-reference/inference.md#cluster-jackknife) lists every setting it
 refuses.
 
+With observation weights, a plan needs at least one person of positive weight following
+it at each visit through the last time you ask for. This also applies to each training
+sample and each [replicate](../technical-reference/inference.md#replicate-weights).
+If everyone following a plan has already had the event, ask for an earlier time or fit
+the other plans on their own.
+
 A plan that few people followed from start to finish rests on those few. When the weights of its
 followers amount to fewer than 20 equally weighted people, an `LTMLE`, `SDR` or `IPSI` estimate that
 reads the plan keeps its interval and reads `experimental`

@@ -4489,6 +4489,8 @@ def _narrow_bootstrap_band(result: Any, retained: Mapping[str, Any]) -> Any:
         {name: estimate.plugin_std_error for name, estimate in family.items()},
         alpha=band.alpha,
     )
+    if narrowed is None:
+        return None
     return replace(
         narrowed,
         support=combine_support(
