@@ -2001,6 +2001,40 @@ class TestPublishedVerdicts:
                         expected = expected and row.coverage_ci_upper <= 0.98
                 assert bool(row.passed) is bool(expected), f"{row.property}/{row.cell}"
 
+        # ``correlated-contrast-interval`` (X334): each gate of a cell, read from the limit in its
+        # own column. A blank column is a gate that the cell's description does not name.
+        contrast_interval = published["property"] == "contrast_interval"
+        if contrast_interval.any():
+            assert study.slug == "correlated-contrast-interval", (
+                f"{study.slug} reuses a family name of X334, which only the rule below checks; "
+                f"give it its own per-row rule"
+            )
+            for row in published.loc[contrast_interval].itertuples():
+                assert row.role == "positive", row.cell
+                expected = row.floor == row.coverage_ci_lower and row.floor >= 0.92
+                if pd.notna(row.none):
+                    # The draws must show the defect that the supplement repairs.
+                    expected = expected and row.none < 0.92
+                    expected = expected and not (row.mover >= 0.92 or row.plain >= 0.92)
+                else:
+                    expected = expected and row.ceiling == row.coverage_ci_upper
+                    expected = (
+                        expected and row.ceiling <= 0.98 and max(row.below, row.above) <= 0.04
+                    )
+                    expected = expected and not row.mover <= 0.04
+                if pd.notna(row.length):
+                    expected = (
+                        expected
+                        and {
+                            "hidden_side": row.length <= 1.5,
+                            "small_tilt": row.length > 1.5,
+                            "two_ways": row.length <= 1.03,
+                        }[row.cell]
+                    )
+                if row.cell == "thin_tilt":
+                    expected = expected and row.wald_above > 0.015 and row.reverse_above > 0.01
+                assert bool(row.passed) is bool(expected), row.cell
+
         # ``learned-rule-fold-covariance`` (X332): the coverage floor of every gated row, the band
         # of a settled law, the SE-ratio band where the row's description names it, and the two
         # kinds of control, each against the interval on its own row.
@@ -3916,6 +3950,7 @@ FOLD_COVARIANCE_PROPERTIES = frozenset(
 #: family, and its rows answer to the coverage floor, the bias, the variance ratio, the shown
 #: coverage, the paired non-inferiority and the IID-control SE ratios.
 GATED_IN_STUDY: dict[str, frozenset[str]] = {
+    "correlated-contrast-interval": frozenset({"contrast_interval"}),
     "few-cluster-adaptive-learners": frozenset({"adaptive_learners"}),
 }
 
@@ -6421,7 +6456,6 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
 
 #: The property modules with no committed rows, which declare their cells but publish none.
 UNCOMMITTED_MODULES: tuple[str, ...] = (
-    "tests.studies.correlated_contrast_interval",
     "tests.studies.mtp_density_tails_properties",
     "tests.studies.replicate_weight_tmle_properties",
     "tests.studies.variable_importance_properties",

@@ -8,6 +8,10 @@ canonical-ltmle-survival,root_n_and_efficiency,coverage resolves,fixed at size
 canonical-ltmle,root_n_and_efficiency,coverage resolves,fixed at size
 cde-tmle,root_n_and_efficiency,coverage resolves,fixed at size
 composite-missing-drtmle,root_n_and_efficiency,coverage resolves,fixed at size
+correlated-contrast-interval,contrast_interval,above,same module as: tests.studies.correlated_contrast_interval
+correlated-contrast-interval,contrast_interval,below,same module as: tests.studies.correlated_contrast_interval
+correlated-contrast-interval,contrast_interval,reverse_above,same module as: tests.studies.correlated_contrast_interval
+correlated-contrast-interval,contrast_interval,wald_above,same module as: tests.studies.correlated_contrast_interval
 deterministic-regimes,root_n_and_efficiency,coverage resolves,fixed at size
 dose-response,double_robustness,targeting gain,implied by: targeting gain past truth
 incremental-interventions,root_n_and_efficiency,coverage resolves,fixed at size

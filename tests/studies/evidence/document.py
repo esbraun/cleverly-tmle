@@ -1587,6 +1587,32 @@ def measured(row: Any) -> str:
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {render(float(row.se_ratio))}"
         )
+    if family == "contrast_interval":
+        # ``correlated-contrast-interval`` (X334): every statistic that a gate of the cell reads.
+        readings = [f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}"]
+        if pd.notna(row.none):
+            controls = {"none": "without the supplement", "mover": "MOVER", "plain": "plain sum"}
+            readings += [
+                f"{label} at least {render(float(getattr(row, name)))}"
+                for name, label in controls.items()
+                if pd.notna(getattr(row, name))
+            ]
+        else:
+            tails = {
+                "below": "misses below",
+                "above": "misses above",
+                "mover": "MOVER's heavy tail",
+                "wald_above": "gain over the normal interval",
+                "reverse_above": "gain over the reversed skew",
+            }
+            readings += [
+                f"{label} at least {render(float(getattr(row, name)))}"
+                for name, label in tails.items()
+                if pd.notna(getattr(row, name))
+            ]
+        if pd.notna(row.length):
+            readings.append(f"length ratio {render(float(row.length))}")
+        return ", ".join(readings)
     if family in _FOLD_COVARIANCE_FAMILIES:
         # ``learned-rule-fold-covariance`` (X332): both statistics its gates and readings use.
         return (

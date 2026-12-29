@@ -103,9 +103,10 @@ from tests.studies.evidence.registry import ROOT, StudyRecord, registered
 DIFFERENTIAL_BOOTSTRAP = property_failures.DIFFERENTIAL_BOOTSTRAP
 
 #: The property modules that run on :func:`synthetic_rows`: each module with no committed rows
-#: (``mtp_density_tails_properties``, ``variable_importance_properties``), and
+#: (``mtp_density_tails_properties``, ``variable_importance_properties``),
 #: ``longitudinal_sdr_properties``, whose committed rows leave the clause ``P_D large-size bias
-#: bound under the small`` without a binding witness. The three X40 studies (``mtp-boundaries``,
+#: bound under the small`` without a binding witness, and ``correlated_contrast_interval``, whose
+#: committed rows leave its four tail clauses without one. The three X40 studies (``mtp-boundaries``,
 #: ``mtp-pricing`` and ``mtp-tuning``), the three X39 long-horizon studies,
 #: ``boundary-node-ltmle``, ``few-cluster-fold-variance``, the five few-cluster floor and
 #: arm-mean studies, ``few-cluster-adaptive-learners``, ``adaptive-iptw-regime-missing-crossfit``

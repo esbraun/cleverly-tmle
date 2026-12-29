@@ -550,6 +550,12 @@ continuous-time-survival,interval_calibration,efficiency empirical in efficiency
 continuous-time-survival,interval_calibration,efficiency reported in efficiency band,two_point/1.06/1.05
 continuous-time-survival,interval_calibration,se ratio below band,se_high
 continuous-time-survival,interval_calibration,se ratio in calibration band,se/0.9
+correlated-contrast-interval,contrast_interval,ceiling,se_high
+correlated-contrast-interval,contrast_interval,floor,se_low
+correlated-contrast-interval,contrast_interval,length,extra|length|contrast_interval|hidden_side|scale
+correlated-contrast-interval,contrast_interval,mover,extra|mover_covered|contrast_interval|low_correlation|scale
+correlated-contrast-interval,contrast_interval,none,extra|none_covered|contrast_interval|empty_side|scale
+correlated-contrast-interval,contrast_interval,plain,extra|plain_covered|contrast_interval|two_stochastic|scale
 cross-fitted-longitudinal-msm,crossfit_overfitting,control se ratio under its ceiling,pair_collapse
 cross-fitted-longitudinal-msm,crossfit_overfitting,coverage gain,shift/3
 cross-fitted-longitudinal-msm,crossfit_overfitting,cross-fit se ratio honest,se_low

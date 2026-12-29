@@ -339,6 +339,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "skew-widened t), across fits. An interval rule is no fit configuration, and each fit's "
         "support row keeps citing the studies of that fit, so no row names it."
     ),
+    "correlated-contrast-interval": (
+        "It measures the interval the shipped default reads for a bounded difference of two "
+        "correlated means: the skew-widened t with the hidden-variance supplement. An interval "
+        "rule is no fit configuration, and each fit's support row keeps citing the studies of "
+        "that fit, so no row names it."
+    ),
     "dose-response": (
         "It measures the kernel-smoothed dose-response curve of DoseResponseTMLE, fitted "
         "directly or through CausalStudy, which is no Target and no fit of a point row. "

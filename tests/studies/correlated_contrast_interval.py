@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import warnings
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
@@ -414,13 +415,24 @@ def _cell(key):
     return f"contrast_interval/{key[0]}"
 
 
+@dataclass(frozen=True)
+class Law:
+    """The law of one cell, with the truth in the direction that its fit reports."""
+
+    name: str
+
+    def truth(self):
+        _, truth, reverse, *_ = _sample(self.name, 10, 0)
+        return {"difference": -truth if isinstance(reverse, str) else truth}
+
+
 def declared_cells():
     """Every property law and its replication budget, including the synthetic differential."""
     return tuple(
         PropertyCell(
             property="contrast_interval",
             cell=cell,
-            dgp=cell,
+            dgp=Law(cell),
             outcome_learner=lambda: None,
             treatment_learner=lambda: None,
             n=SIZES[cell],
@@ -608,7 +620,7 @@ def _clause(name):
         # The declared loss convention is already in the published statistic.
         return [("lost fits counted by gate", read(ctx, row))]
 
-    statistic = "S7" if name.endswith("_above") else "S9m" if name == "length" else "S2"
+    statistic = "S10" if name.endswith("_above") else "S9m" if name == "length" else "S2"
     return pf.Clause(name, statistic, applies, read, candidates, imputation=pf.SUPPORT)
 
 

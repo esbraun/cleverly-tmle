@@ -339,6 +339,7 @@ asymmetric-wald-intervals
 band-t-reference
 band-t-reference-held-out
 band-t-reference-stochastic
+correlated-contrast-interval
 default-simultaneous-bands
 full-refit-bootstrap-and-derived-contrasts
 small-sample-wald-intervals

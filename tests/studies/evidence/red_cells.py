@@ -1340,6 +1340,7 @@ EXCLUDED_HOOKS: dict[str, str] = {
     "mtp-pricing": "the lmtp exactness witnesses of every scenario",
     "structural-nested-mean": "the EconML DynamicDML exactness witnesses of the paired cells",
     "adaptive-tmle-trial": "the control and efficiency verdicts of controls.csv",
+    "correlated-contrast-interval": "the four primary gates of primary-gates.csv, which pass",
     "adaptive-tmle-selective": "the K6 control verdicts of controls.csv, which pass",
     "survival-ctmle": "the RMSE ratio gate against hazard LTMLE with the full treatment model",
     "mtp-policy-variance": "the coverage-floor controls of the tail-size twins in coverage-controls.csv",

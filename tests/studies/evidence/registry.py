@@ -827,6 +827,7 @@ def registered() -> tuple[StudyRecord, ...]:
     )
     from tests.studies.continuous_survival_variance import STUDY as CONTINUOUS_SURVIVAL_VARIANCE
     from tests.studies.continuous_time_longitudinal import STUDY as CONTINUOUS_TIME_LONGITUDINAL
+    from tests.studies.correlated_contrast_interval import STUDY as CORRELATED_CONTRAST_INTERVAL
     from tests.studies.cumulative_bound_rate import STUDY as CUMULATIVE_BOUND_RATE
     from tests.studies.deep_ltmle_stack import STUDY as DEEP_LTMLE_STACK
     from tests.studies.default_bands import STUDY as DEFAULT_SIMULTANEOUS_BANDS
@@ -1076,6 +1077,7 @@ def registered() -> tuple[StudyRecord, ...]:
         ISOTONIC_BINDING,
         SMALL_SAMPLE_WALD,
         ASYMMETRIC_WALD,
+        CORRELATED_CONTRAST_INTERVAL,
         DOSE_RESPONSE,
         MISSINGNESS_TILT_INFERENCE,
         DOSE_RESPONSE_NEAR_FLOOR,

@@ -18595,6 +18595,103 @@ def _lcal_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
 
 STUDY_CELLS.update(_lcal_cells())
 
+#: ``correlated-contrast-interval`` (X334): the interval of a bounded difference whose two means
+#: share rows. The laws, cells and gates are those of
+#: ``tests/studies/correlated_contrast_interval.py``, which this module does not import.
+_CCI_SLUG = "correlated-contrast-interval"
+IMPLEMENTATIONS["cleverly-correlated-contrast-interval"] = (
+    "`cleverly` in-sample TMLE of two incremental policies, with the skew-widened t interval of "
+    "their difference and its hidden-variance supplement"
+)
+STUDY_SCENARIOS[(_CCI_SLUG, "primary")] = (
+    "a coin-flip treatment with risks 0.045 under treatment and 0.0045 without, n = 4,000"
+)
+STUDY_ESTIMANDS[(_CCI_SLUG, "difference")] = (
+    "the mean outcome when the odds of treatment double minus the mean under the natural course"
+)
+PROPERTIES["contrast_interval"] = (
+    "the interval of a difference of two correlated bounded means covers where the policies "
+    "differ on few rows, on one side, or in a part of the sample that shows no variation, and an "
+    "interval without the matching term of the rule fails on the same draws"
+)
+_CCI_BAND = (
+    "the 99% coverage interval inside 0.92 to 0.98, and each tail's 99% lower limit at most 0.040"
+)
+_CCI_FLOOR = (
+    "the 99% lower limit of coverage at least 0.92, and below 0.92 for the interval without the "
+    "supplement"
+)
+_CCI_CELLS = {
+    "rare_tilt": (
+        "a doubling of the treatment odds under rare outcomes, n = 4,000, on its own draws",
+        f"{_CCI_BAND}; the truth lies below MOVER's interval at a rate with a 99% lower limit above 0.040",
+    ),
+    "rare_tilt_down": (
+        "a halving of the treatment odds under rarer outcomes, n = 20,000",
+        f"{_CCI_BAND}; the truth lies above MOVER's interval at a rate with a 99% lower limit above 0.040",
+    ),
+    "small_tilt": (
+        "a change of the treatment odds by 1.05 under common outcomes, n = 1,000",
+        f"{_CCI_BAND}; MOVER's mean length above 1.5 times the reported one",
+    ),
+    "thin_tilt": (
+        "a change of the treatment odds by 1.25 with 5% treated, n = 4,000",
+        f"{_CCI_BAND}; the paired excess of misses with the truth above the interval has a 99% lower limit above 0.015 "
+        "for the normal interval and above 0.010 for the skew widening with its sign reversed",
+    ),
+    "subset_pair": (
+        "treat everyone against treat all but a tenth of the rows, n = 1,000",
+        _CCI_BAND,
+    ),
+    "static_pair": (
+        "treat everyone against treat no one with treatment effects in one stratum, n = 2,000",
+        _CCI_BAND,
+    ),
+    "policy_pair": (
+        "always treat against a rule that reads a time-varying covariate, two decisions, n = 3,000",
+        _CCI_BAND,
+    ),
+    "two_ways": (
+        "two rules that differ in both directions on 42% of the rows, n = 2,000",
+        f"{_CCI_BAND}; the mean of the per-fit length ratios to the interval without the "
+        "supplement at most 1.03",
+    ),
+    "hidden_side": (
+        "treat everyone against treat all but a tenth of the rows, with few treated there and a "
+        "rare outcome, n = 6,000",
+        f"{_CCI_FLOOR}; the mean of the per-fit length ratios between the two at most 1.5",
+    ),
+    "graded_pair": (
+        "the law of `hidden_side`, with a rule that treats the other rows with probability 0.99",
+        _CCI_FLOOR,
+    ),
+    "empty_side": (
+        "treat everyone against treat all but 0.8% of the rows, n = 6,000",
+        _CCI_FLOOR,
+    ),
+    "two_parts": (
+        "the policies differ on two small parts with different risks and treatment probabilities, "
+        "n = 6,000",
+        _CCI_FLOOR,
+    ),
+    "tied_parts": (
+        "the policies differ on two small parts that share one treatment probability, n = 6,000",
+        _CCI_FLOOR,
+    ),
+    "low_correlation": (
+        "a rule against a course that treats 5% of the rows, whose two means share rows at a low "
+        "correlation, n = 4,000",
+        f"{_CCI_FLOOR} and for MOVER",
+    ),
+    "two_stochastic": (
+        "two stochastic plans that treat with different probabilities at two decisions, n = 3,000",
+        f"{_CCI_FLOOR} and for the supplement that sums plain residual squares",
+    ),
+}
+STUDY_CELLS.update(
+    {(_CCI_SLUG, "contrast_interval", cell): text for cell, text in _CCI_CELLS.items()}
+)
+
 #: ``calibration-columns`` (X344): the two global calibration tests of continuous-time hazards under
 #: models with many columns. The laws, cells and gates are those of
 #: ``tests/studies/calibration_columns.py``, which this module does not import.
