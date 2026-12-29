@@ -380,7 +380,7 @@ def _primary(key, drawn):
     return [_row(key[0], key[1], drawn)]
 
 
-def draw_and_fit(*, replicates, n, n_jobs=STUDY_JOBS):
+def draw_and_fit(*, replicates, n, n_jobs=STUDY_JOBS) -> replication.PhaseResult:
     outcomes = replication.fit_primary(
         [("primary", rep, n) for rep in range(replicates)],
         _primary,
