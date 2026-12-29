@@ -7,7 +7,7 @@ The committed run predates five changes:
 - X333 iterates the log-ratio projection to a tighter solution, which moves a few estimates.
 - X332 adds the covariance between folds to a learned rule's variance.
 - X337 lets targeting's outcome limit follow the observed outcomes. It moves some ``DRTMLE`` fits, and
-  a ``TMLE`` fit by about 0.0001 standard errors.
+  a ``TMLE`` fit by about 0.0001 standard errors on average.
 
 The script screens each cell at a count from the package's entry up for a reason to believe that its
 recorded pass is false on the later code. This is the bar of ``tests/canonical/recorded-before.md``.

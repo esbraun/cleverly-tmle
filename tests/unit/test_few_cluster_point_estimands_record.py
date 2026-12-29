@@ -40,6 +40,7 @@ import pytest
 
 from cleverly import _inference_status as status
 from cleverly.estimators import _estimand_kinds
+from tests.diagnostics.x313_later_code import run as later_code
 from tests.studies import few_cluster_floor as floor
 from tests.studies import few_cluster_moments as fm
 from tests.studies import few_cluster_point_estimands as study
@@ -289,7 +290,7 @@ def _counts(values: np.ndarray) -> bool:
 def test_the_audit_block_rebuilds_its_moments(moments: pd.DataFrame, summary: pd.DataFrame) -> None:
     """Check 3: on every 400th estimate cell, the arm rows rebuilt from the audit block give the
     committed block-0 moments exactly; every cell's replicate checksums are those of the
-    requested draws less the lost ones; every declared cell appears once in the summary."""
+    requested draws less the lost ones, and its audit rows are the first ones of them; every declared cell appears once in the summary."""
     audit = pd.read_parquet(ARTIFACTS / "property-audit-rows.parquet")
     block0 = moments.loc[moments["block"] == 0].set_index("cell")
     sample = sorted(block0.index)[::AUDIT_STRIDE]
@@ -323,11 +324,25 @@ def test_the_audit_block_rebuilds_its_moments(moments: pd.DataFrame, summary: pd
         gone = lost.get(name, [])
         assert int(row["rid1"]) == full[0] - sum(gone), name
         assert int(row["rid2"]) == full[1] - sum(r * r for r in gone), name
+    held = audit.groupby("estimate_cell")["replicate"].agg(sorted)
+    block = range(study.AUDIT_REPLICATES)
+    wanted = {name: [r for r in block if r not in set(lost.get(name, []))] for name in whole.index}
+    assert held.to_dict() == {name: draws for name, draws in wanted.items() if draws}
     names = summary.loc[summary["property"] == "few_cluster_reference", "cell"]
     assert not names.duplicated().any()
     assert set(names.str.rsplit("__", n=1).str[0]) == set(whole.index)
     declared = study.declared_cells()
     assert len(whole) == len(declared) == len(declared.drop_duplicates())
+
+
+def test_the_screen_on_later_code_reads_every_cell_it_judges() -> None:
+    """The screen behind the study's row in ``recorded-before.md`` holds one row for each cell from
+    the package's entry up that a later change moves, and each stands."""
+    reading = pd.read_csv(later_code.HERE / "reading.csv")
+    judged = {cell.removesuffix(later_code.POSITIVE) for cell in later_code._judged()}
+    assert not reading["cell"].duplicated().any()
+    assert set(reading["cell"]) == judged
+    assert reading["stands"].all()
 
 
 def _lost_replicates() -> dict[str, list[int]]:

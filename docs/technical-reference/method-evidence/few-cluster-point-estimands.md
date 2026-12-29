@@ -7,8 +7,8 @@ miss. The log-ratio projection runs to a tighter solution (X333), which moves a 
 10 clusters. A learned rule's variance adds the [covariance between the
 folds](../point-treatment-tmle.md#the-covariance-between-the-folds) (X332). The [outcome
 floor](../point-treatment-tmle.md#the-outcome-floor) that targeting resolves from the outcome (X337)
-moves many `DRTMLE` fits, and a `TMLE` fit by about 0.0001 standard errors except in a stratum that
-is nearly degenerate at 6 or 7 clusters. The result stands, because a [screen of these estimates on the
+moves many `DRTMLE` fits, and a `TMLE` fit by about 0.0001 standard errors on average, with more in a
+log-ratio projection at 9 and 10 clusters and in a nearly degenerate stratum at 6 and 7. The result stands, because a [screen of these estimates on the
 later code](#screened-on-the-later-code) gives no reason to believe that a pass at or above a floor is
 now false. Below a floor some recorded passes may fail. The
 [recorded-before
@@ -144,8 +144,10 @@ first control clause for the estimate ([the declared route](#the-declared-route)
 Five later changes move the coefficients, the learned rules and the `DRTMLE` fits of this study. Every
 such fit with a cell at or above its floor was therefore fitted again on the later code, on the first
 200 committed draws or more: 487 fits with 1,719 cells. The `TMLE` fits ran before X337, which
-moves them by about 0.0001 standard errors, and the `DRTMLE` fits ran after it. Apart from that shift,
-the other estimates give the recorded numbers.
+moves them by about 0.0001 standard errors on average, and the `DRTMLE` fits ran after it. The
+largest such move is in the log-ratio projections at 9 and 10 clusters: up to 0.006 standard errors in
+the estimate, and up to 1.6 percent in the standard error. Apart from that shift, the other estimates
+give the recorded numbers.
 
 This is a screen, and not a new run of the study's gates. It asks whether the later code gives a reason
 to believe that a recorded pass is false:
@@ -196,6 +198,8 @@ bound is replaced, for the `DRTMLE` fits only, by a draw from a declared sub-str
 times. 726 draws were replaced, each recorded in `property-replacements.csv`. The `DRTMLE` floors
 therefore hold for data whose propensities lie inside the bound; outside it the interval is not
 measured.
+They are also measured for one setup alone: the default guard, foldwise linear and logistic reduced
+regressions, and the fold count of the study. Of these the label checks only that the reductions are foldwise.
 
 ## Accuracy against known truth
 
