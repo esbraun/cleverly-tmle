@@ -750,10 +750,8 @@ def test_a_cluster_jackknife_keeps_the_status() -> None:
 # ------------------------------------------------------------------------- what a user reads
 
 
-@pytest.mark.parametrize("route", ["jackknife", "refit"])
-def test_a_function_of_a_withheld_and_a_shown_risk_keeps_a_diagnostic(route: str) -> None:
-    """The withheld risk has no covariance over the refits, and the fit must not stop at that."""
-    frame, groups = group_law(1_500), 25
+def _refit_design(frame: pd.DataFrame, route: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    groups = 25
     group = np.arange(len(frame)) % groups
     options: dict[str, Any] = {"cluster_variance": "jackknife"}
     if route == "jackknife":
@@ -766,6 +764,33 @@ def test_a_function_of_a_withheld_and_a_shown_risk_keeps_a_diagnostic(route: str
         frame["wt"] = 1.0
         design = ReplicateDesign(columns=names, type="JK1")
         columns, options = {"replicates": design, "weights": "wt"}, {"replicate_variance": "refit"}
+    return columns, options
+
+
+def _withheld_diagnostic(estimate: Any, status: str) -> None:
+    from cleverly.exceptions import CapabilityError
+
+    assert estimate.inference == status
+    assert not estimate.supplies_inference
+    with pytest.raises(CapabilityError):
+        _ = estimate.ci
+    assert np.isfinite(estimate.plugin_std_error) and estimate.plugin_std_error > 0.0
+
+
+def _restricted_diagnostics(result: Any, level: str, difference: str, status: str) -> None:
+    for name in (level, difference):
+        _, weights = result.restricted_weights[name]
+        assert any(abs(w) > 0 and result[k].inference == status for k, w in weights.items())
+        if name == difference:
+            assert any(abs(w) > 0 and result[k].supplies_inference for k, w in weights.items())
+        _withheld_diagnostic(result[name], status)
+
+
+@pytest.mark.parametrize("route", ["jackknife", "refit"])
+def test_a_function_of_a_withheld_and_a_shown_risk_keeps_a_diagnostic(route: str) -> None:
+    """The withheld risk has no covariance over the refits, and the fit must not stop at that."""
+    frame = group_law(1_500)
+    columns, options = _refit_design(frame, route)
     data = LongitudinalData.from_frame(frame, **GROUP_COLUMNS, **columns)
     result = _quiet(
         lambda: LTMLE(
@@ -786,10 +811,14 @@ def test_a_function_of_a_withheld_and_a_shown_risk_keeps_a_diagnostic(route: str
     withheld = [name for name in risks if result[name].inference == TRUNCATED]
     shown = [name for name in risks if result[name].supplies_inference]
     assert withheld and shown
-    pair = [withheld[0], shown[0]]
+    _restricted_diagnostics(
+        result, "rmst_regimen[never @ t=2]", "rmst_regimen[always vs never @ t=2]", TRUNCATED
+    )
+    pair = ["risk_regimen[always @ t=2]", "risk_regimen[always @ t=1]"]
+    assert pair[0] in withheld and pair[1] in shown
+    assert result[pair[1]].inference == "influence_curve"
     for estimate in (result.contrast(lambda p: p[0] - p[1], pair), result.ratio(*pair)):
-        assert estimate.inference == TRUNCATED
-        assert np.isfinite(estimate.plugin_std_error) and estimate.plugin_std_error > 0.0
+        _withheld_diagnostic(estimate, TRUNCATED)
     # Two shown risks still read the refits.
     if len(shown) > 1:
         both = result.contrast(lambda p: p[0] - p[1], shown[:2])
@@ -824,3 +853,43 @@ def test_an_estimator_without_the_status_files_no_ratio() -> None:
     fit = next(iter(result.fits.values()))
     omission = estimator_module._omission(result.data, result.scaler, "off", np.ones(3), fit)
     assert set(omission) == {None}
+
+
+@pytest.mark.parametrize("route", ["jackknife", "refit"])
+@pytest.mark.parametrize(
+    "isotonic,status", [(True, "constant_node_plugin"), (False, "out_of_range_plugin")]
+)
+def test_a_boundary_risk_keeps_derived_diagnostics(route: str, isotonic: bool, status: str) -> None:
+    from tests.unit import test_event_free_node as boundary
+
+    frame = boundary._event_frame()
+    columns, options = _refit_design(frame, route)
+    data = LongitudinalData.from_time_to_event(
+        frame,
+        time="time",
+        event="event",
+        treatment="A",
+        baseline=["W"],
+        grid=[1, 2, 3, 4],
+        **columns,
+    )
+    estimator = boundary._estimator(
+        n_folds=1, simultaneous=False, restricted_horizons=[4], isotonic=isotonic, **options
+    )
+    result = _quiet(lambda: estimator.fit(data))
+    _restricted_diagnostics(
+        result, "rmst_regimen[control @ t=4]", "rmst_regimen[control vs treated @ t=4]", status
+    )
+    withheld = "risk_regimen[control @ t=1]"
+    shown = ["risk_regimen[treated @ t=1]", "risk_regimen[treated @ t=2]"]
+    assert result[withheld].inference == status
+    for key in shown:
+        assert result[key].supplies_inference
+        assert result[key].inference == (
+            "unmeasured_estimand_plugin" if route == "jackknife" else "influence_curve"
+        )
+    mixed = result.contrast(lambda p: p[0] - p[1], [withheld, shown[0]])
+    _withheld_diagnostic(mixed, status)
+    both = result.contrast(lambda p: p[0] - p[1], shown)
+    record = both.jackknife if route == "jackknife" else both.replicate
+    assert record is not None and record.covariance is not None
