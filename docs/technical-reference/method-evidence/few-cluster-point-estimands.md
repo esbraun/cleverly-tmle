@@ -8,8 +8,9 @@ miss. The log-ratio projection runs to a tighter solution (X333), which moves a 
 folds](../point-treatment-tmle.md#the-covariance-between-the-folds) (X332). The [outcome
 floor](../point-treatment-tmle.md#the-outcome-floor) that targeting resolves from the outcome (X337)
 moves many `DRTMLE` fits, and a `TMLE` fit by about 0.0001 standard errors except in a stratum that
-is nearly degenerate at 6 or 7 clusters. Every floor stands when these estimates are [read again on the
-later code](#read-again-on-the-later-code), though below a floor some recorded passes may now fail. The
+is nearly degenerate at 6 or 7 clusters. The result stands, because a [screen of these estimates on the
+later code](#screened-on-the-later-code) gives no reason to believe that a pass at or above a floor is
+now false. Below a floor some recorded passes may fail. The
 [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run, and names one change that no verdict reads (X339).
@@ -138,7 +139,7 @@ experimental label pass here.
 At and above the entries, the only red cells are IID controls on a law that does not license the
 first control clause for the estimate ([the declared route](#the-declared-route)).
 
-## Read again on the later code
+## Screened on the later code
 
 Five later changes move the coefficients, the learned rules and the `DRTMLE` fits of this study. Every
 such fit with a cell at or above its floor was therefore fitted again on the later code, on the first
@@ -146,27 +147,34 @@ such fit with a cell at or above its floor was therefore fitted again on the lat
 moves them by about 0.0001 standard errors, and the `DRTMLE` fits ran after it. Apart from that shift,
 the other estimates give the recorded numbers.
 
-- **The rule.** A cell passes when its lower coverage limit on the new draws is at least 0.90, or its
-  recorded limit less the upper 99% limit of the withheld share is. The SE-ratio limit and each
-  licensed first control clause must hold too. A cell too close to a line was read on more draws, and
-  on all 8,000 by the study's own rule.
-- **Coefficients of a `TMLE`.** The shown intervals are wider on average and not in every draw. Of
-  103,600 paired draws, 7 lose a hit and 739 gain one.
-- **Learned rules.** The added covariance is never negative, so no interval shortens. Of 3,200
-  paired draws, none loses a hit and 98 gain one.
-- **`DRTMLE`.** One fit costs one to two seconds, so most of these 651 cells have 200 draws. That
-  many cannot show a small change in the coverage of one cell. The pairs of all cells together can:
-  of 91,100, 98 lose a hit and 143 gain one. No cell loses more than two hits net.
-  A few draws carry a very large standard error, so three fits need all 8,000 to settle
-  the width.
+This is a screen, and not a new run of the study's gates. It asks whether the later code gives a reason
+to believe that a recorded pass is false:
 
-Every cell passes but three `DRTMLE` cells whose width 600 draws leave open; they are being read on all
-8,000. The largest withheld share is 0.047, and the lowest coverage of a cell read on
-8,000 draws is 0.921. The table is
+- **Coverage.** The recorded lower limit, less the net share of paired draws that lose their hit, is
+  at least 0.90, or the lower limit of the new draws alone is. A withheld interval is a miss.
+- **Width.** The recorded SE-ratio limit, scaled by the change of the mean standard error and of the
+  spread of the estimates, stays within 1.20, or the limit of the new draws alone does.
+- **First control clause.** The IID control of a licensed law still fails where it has to.
+
+A fit with a cell that did not pass on a few hundred draws was read on more. 92 cells have all 8,000
+draws, and each of them passes the study's own coverage, bias and width rules. The lowest coverage among
+them is 0.921. All 1,719 cells pass the screen, and the largest withheld share is 0.047.
+
+Most `DRTMLE` cells have 200 draws, because one fit costs one to two seconds. That many cannot
+show a small change in the coverage of one cell. The counts over all cells describe the change, and
+decide no cell, because the cells share draws:
+
+| estimates | cells | paired draws | hits lost | hits gained |
+| --- | --- | --- | --- | --- |
+| coefficients of a `TMLE` | 1,036 | 103,600 | 124 | 739 |
+| learned rules | 32 | 3,200 | 0 | 98 |
+| `DRTMLE` | 651 | 84,100 | 113 | 132 |
+
+The table of the screen is
 [`reading.csv`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x313_later_code/reading.csv),
 and `tests/diagnostics/x313_later_code/run.py` writes it.
 
-No cell below its floor was read again. More intervals are withheld at lower counts, so a recorded
+No cell below its floor was screened. More intervals are withheld at lower counts, so a recorded
 pass there describes the earlier interval. Those counts carry the experimental label.
 
 ## What was fitted

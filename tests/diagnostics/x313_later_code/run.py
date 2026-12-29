@@ -9,28 +9,31 @@ The committed run predates five changes:
 - X337 lets targeting's outcome limit follow the observed outcomes. It moves some ``DRTMLE`` fits, and
   a ``TMLE`` fit by about 0.0001 standard errors.
 
-So this script asks whether each cell at a count from the package's entry up still passes.
+The script screens each cell at a count from the package's entry up for a reason to believe that its
+recorded pass is false on the later code. This is the bar of ``tests/canonical/recorded-before.md``.
+It does not replace the study's gates.
 
 ``refit`` fits one configuration of one key on the committed seeds of the property stream. ``read``
 judges each cell from its refitted draws and writes ``reading.csv``:
 
-- A cell with all 8,000 draws passes when the study's own summary passes its positive.
-- A cell with fewer draws passes when the lower coverage bound of its refitted draws is at least the
-  study's floor of 0.90, or when its committed bound is, less the 99% Jeffreys upper end of the
-  withheld share. The shown intervals are wider on average and not in every draw, so ``hits_lost``
-  and ``hits_gained`` count the draws of the committed audit block whose shown interval stopped or
-  started to cover. ``estimates_moved`` counts the audit draws with another estimate. The bias is
-  read again only at 8,000 draws.
-- X332 adds a covariance that is cut at zero from below, so a learned rule's interval cannot shorten.
-  Its cell passes when the record passes and no refitted draw is withheld or loses a hit.
-- In all, the SE ratio's upper end stays at or below the study's ceiling where the record met it,
-  and the IID control's paired ratio stays below the first clause's limit where the record did. The
-  second reading counts only on a law that licenses the clause for the estimate, as in the study.
+- With all 8,000 draws, a cell stands when the study's own summary passes its positive, and the
+  control's own SE-ratio upper end is at or below the study's ceiling.
+- With fewer draws, the paired change is added to the record, as method benchmarking asks of a
+  probe. The committed lower coverage bound, less the net share of paired draws that lose their hit,
+  must be at least the study's floor of 0.90, or the refitted draws' own lower bound must be. A
+  withheld interval is a miss on both sides. ``estimates_moved`` counts the paired draws with another
+  estimate. The bias is read again only at 8,000 draws.
+- With fewer draws, the SE ratio's committed upper end is scaled by the change of the mean standard
+  error and of the spread of the estimates. It must stay at or below the ceiling where the record met
+  it, or the refitted draws' own upper end must.
+- The IID control's paired ratio stays below the first clause's limit where the record did. This
+  counts only on a law that licenses the clause for the estimate, as in the study.
 
 ``tasks`` prints one ``refit`` line for each of these fits from the package's entry up. ``read`` stops
-when a fit is missing, and exits with an error when a cell does not stand. A fit whose cell fails is
-refitted with more draws, up to 8,000. ``DIR/before`` may hold refits of the same draws by the code
-before X337, and they then replace the 100 audit draws in the pairing::
+when a fit, a cell or a draw is missing, and exits with an error when a cell does not stand. A fit
+whose cell fails is refitted with more draws, up to 8,000. Start an empty ``DIR`` for each version of
+the code, because ``refit`` resumes from the blocks it finds there. ``DIR/before`` may hold refits of
+the same draws by the code before X337, which then replace the 100 audit draws in the pairing::
 
     python -m tests.diagnostics.x313_later_code.run tasks
     python -m tests.diagnostics.x313_later_code.run refit DIR FIT LAW OPTION CLUSTERS DRAWS
@@ -49,7 +52,6 @@ from joblib import Parallel, delayed
 from scipy import stats
 
 from cleverly._inference_status import CLUSTER_INTERVAL_FLOORS, POINT_ESTIMAND_FLOORS
-from cleverly.utils.quantiles import beta_quantile
 from tests.studies import few_cluster_floor as floor
 from tests.studies import few_cluster_point_estimands as study
 from tests.studies import few_cluster_point_estimands_pilot as pilot
@@ -149,23 +151,26 @@ def _before(path: Path, key: str) -> pd.DataFrame:
     return rows.set_index("replicate")
 
 
-def _paired(rows: pd.DataFrame, audit: pd.DataFrame) -> tuple[dict[str, int], float]:
-    """The refitted positive rows of a cell against the same draws on the earlier code, and the
-    upper 99% end of the ratio of their mean standard errors."""
-    now = rows.set_index("replicate").loc[audit.index]
-    both = (now["withheld"] == 0) & (audit["trigger"].fillna("") == "")
-    was_hit, hit = _covers(audit), _covers(now)
-    moved = ~np.isclose(now["estimate"], audit["estimate"], rtol=1e-6, atol=1e-6)
-    new, old = now["std_error"][both], audit["std_error"][both]
+def _paired(rows: pd.DataFrame, earlier: pd.DataFrame) -> tuple[dict[str, int], float, float]:
+    """The refitted positive rows of a cell against the same draws on the earlier code: the counts,
+    the upper 99% end of the ratio of the mean standard errors, and the ratio of the spreads of the
+    estimates. A withheld interval is a miss on both sides."""
+    now = rows.set_index("replicate").loc[earlier.index]
+    was_shown, shown = earlier["trigger"].fillna("") == "", now["withheld"] == 0
+    both = shown & was_shown
+    was_hit, hit = _covers(earlier) & was_shown, _covers(now) & shown
+    moved = ~np.isclose(now["estimate"], earlier["estimate"], rtol=1e-6, atol=1e-6)
+    new, old = now["std_error"][both], earlier["std_error"][both]
     ratio = new.mean() / old.mean()
     upper = ratio + Z99 * (new - ratio * old).std() / np.sqrt(both.sum()) / old.mean()
     counts = {
-        "paired": len(audit),
+        "paired": len(earlier),
         "estimates_moved": int(moved.sum()),
-        "hits_lost": int((both & was_hit & ~hit).sum()),
-        "hits_gained": int((both & ~was_hit & hit).sum()),
+        "hits_lost": int((was_hit & ~hit).sum()),
+        "hits_gained": int((~was_hit & hit).sum()),
     }
-    return counts, float(upper)
+    spread = now["estimate"][both].std() / earlier["estimate"][both].std()
+    return counts, float(upper), float(spread)
 
 
 def _checked(rows: pd.DataFrame, draws: int, cells: set[str], audit: pd.DataFrame) -> None:
@@ -212,23 +217,21 @@ def _read_fit(
         mine = rows[rows["cell"] == cell]
         shown = mine[mine["withheld"] == 0]["std_error"]
         withheld = draws - len(shown)
-        upper = float(beta_quantile(0.995, withheld + 0.5, draws - withheld + 0.5))
         change = shown.mean() / was["mean_std_error"]
         error = shown.std() / np.sqrt(draws) / was["mean_std_error"]
         ceiling = was_control["paired_positive_se_ratio_ci_upper"]
         # The record divides by the spread of the shown estimates, which withholding changes.
         spread = mine["estimate"].std() / mine.loc[shown.index, "estimate"].std()
-        paired, paired_change = _paired(mine, _before(path, key))
+        paired, paired_change, moved_spread = _paired(mine, _before(path, key))
         change_upper = min(change + Z99 * error, paired_change)
         own_width = now_control["paired_positive_se_ratio_ci_upper"]
-        scaled_width = ceiling * change_upper * spread
+        scaled_width = ceiling * change_upper * spread / moved_spread
         width = own_width if draws == DRAWS else min(own_width, scaled_width)
         if draws == DRAWS:
             covers = bool(now["passed"])
-        elif "-learned_rule-" in key:
-            covers = bool(was["passed"]) and withheld == paired["hits_lost"] == 0
         else:
-            lower = max(was["all_draw_ci_lower"] - upper, now["all_draw_ci_lower"])
+            net_loss = max(paired["hits_lost"] - paired["hits_gained"], 0) / paired["paired"]
+            lower = max(was["all_draw_ci_lower"] - net_loss, now["all_draw_ci_lower"])
             covers = lower >= floor.G1_FLOOR
         narrow = width <= floor.CLAUSE_TWO_CEILING or ceiling > floor.CLAUSE_TWO_CEILING
         before, after = (c["paired_se_ratio_ci_upper"] for c in (was_control, now_control))
@@ -239,7 +242,6 @@ def _read_fit(
                 "clusters": int(now["clusters"]),
                 "draws": draws,
                 "withheld": withheld / draws,
-                "withheld_upper": upper,
                 "coverage": now["all_draw_coverage"],
                 "committed_coverage": was["all_draw_coverage"],
                 **paired,
