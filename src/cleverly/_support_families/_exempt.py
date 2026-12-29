@@ -239,6 +239,15 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "no Target and no fit of a point row. cleverly.effect_curves.SCORE_COMPOSITIONS_MEASURED, "
         "not a support row, records the compositions the study licenses."
     ),
+    **dict.fromkeys(
+        (
+            "learned-regimen-ltmle",
+            "learned-regimen-ltmle-three-node",
+            "learned-regimen-ltmle-three-node-adaptive",
+        ),
+        "The learned regimen's interval can miss too often where effects are small, "
+        "and the fit cannot tell whether they are small.",
+    ),
     "learned-rule-cvtmle": (
         "It measured the interval of the value of a learned rule, before the interval counted the "
         "covariance between folds. Where effects are small the interval can miss more often than "

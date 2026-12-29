@@ -180,7 +180,6 @@ END_OF_STUDY_CONTROLS = {
     "G41.ltmle": 1,
     "G41.ltmle_cross_fitted_classifier": 1,
     "G44.law_c": 3,
-    "G47": 1,
     "G56.ltmle.in_sample": 1,
 }
 SUPPORTED |= END_OF_STUDY
@@ -406,6 +405,16 @@ def _one_hot(code: int, arms: int) -> Stochastic:
 
 class TestPlans:
     """A plan is what it assigns through a visit, not its label or its declaration."""
+
+    def test_a_learned_plan_remains_recognized_without_a_support_row(self) -> None:
+        from cleverly.longitudinal import LearnedRegimen
+        from cleverly.longitudinal.learned import learned_plan
+        from tests.unit.test_longitudinal_learned_regimen import fit
+
+        result = fit()
+        plan = learned_plan(LearnedRegimen(), result.data)
+        assert plan_descriptors(plan, result.data) == ("learned", "learned")
+        assert _supported(result) == set()
 
     def test_swapped_labels_do_not_move_the_supported_targets(self) -> None:
         swapped = _fit("G55.scaled_var.survival", regimens={"arm0": 1, "arm1": 0})
@@ -858,16 +867,6 @@ def _codes_of_simulated_rules(patch: pytest.MonkeyPatch) -> None:
     )
 
 
-def _unrecognized_learned(patch: pytest.MonkeyPatch) -> None:
-    exact = descriptors_module.plan_descriptors
-
-    def unrecognized(plan: Any, data: Any, **settings: Any) -> Any:
-        found = exact(plan, data, **settings)
-        return tuple(UNRECOGNIZED if item == "learned" else item for item in found)
-
-    patch.setattr(descriptors_module, "plan_descriptors", unrecognized)
-
-
 def _interval_as(kind: str, other: str) -> Callable[[pytest.MonkeyPatch], None]:
     """Read an interval of ``kind`` as one of ``other``."""
     exact = estimator_module.qualify_target
@@ -1059,11 +1058,6 @@ MUTATIONS: dict[str, tuple[Callable[[pytest.MonkeyPatch], None], Callable[[], st
         _renamed("rr", "rr0.25"),
         _label("G10.rr_tilt", "ey_regimen[half]", **_HALF),
         "experimental",
-    ),
-    "learned_unrecognized": (
-        _unrecognized_learned,
-        _label("G47", "ey_regimen[learned regimen]"),
-        "supported",
     ),
     "policy_interval_as_wald": (
         _interval_as("policy", "wald"),
