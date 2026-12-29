@@ -107,7 +107,7 @@ def test_the_variance_stack_reads_the_pair_of_the_solver() -> None:
         CTMLE,
         q_bounds=RANGE,
         outcome_learner=ParametricOutcome("arm_interactions"),
-        treatment_learner=ParametricMechanism(),
+        treatment_learner=ParametricMechanism(degree=1),
         strategy="oat",
         simultaneous=False,
     )
