@@ -1,10 +1,13 @@
 # Projection coefficients with few deciding rows
 
-**Recorded before** a count of the rows behind a Student $t$ that skips curve values of
+**Recorded before** two changes, except for `rows_hazard` and `rows_competing`, which were fitted again on
+the code that ships. The first is a count of the rows behind a Student $t$ that skips curve values of
 rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
 phase on both versions moves the multiplier of an interval by at most 1e-5 relative, and ten
-replicates of the primary phase change no coverage flag, so the result stands. The [recorded-before
-ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+replicates of the primary phase change no coverage flag. The second is the rule on [rows of one outcome
+value](../inference.md#rows-of-one-outcome-value) (X343). The kept samples of every other cell with a yes/no
+or event outcome were drawn again, and none has such a set of deciding rows, so the result stands. The
+[recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
 This study checks the 95% intervals of projection coefficients, and of the curve and joint test they
@@ -336,7 +339,9 @@ The row of a joint test prints its rejection rate.
 
 ## Result
 
-All 261 gates pass. The thin estimates cover 0.9456 to 0.9612 and the dense ones 0.9411 to 0.9501.
+252 of the 261 gates pass. The other nine lie in `rows_hazard` and `rows_competing`, where the library now
+withholds many intervals, as [declared before their rerun](#hazard-cells-that-lose-intervals). In the other cells
+the thin estimates cover 0.9456 to 0.9612 and the dense ones 0.9411 to 0.9501.
 Without the correction, and at the reference of the whole fit, the packed estimates cover 0.8340 to
 0.8927 on the same fits, so every control fails as declared. The four gated joint tests reject 4.9%
 to 5.2% of the time at 5%, where the first-order chi-square test rejects 10.1% to 17.8% in the three
@@ -351,14 +356,13 @@ model rests on the thin rows of one arm, so its count is below the number of thi
 
 **Where the label is `experimental`.** A coefficient of a cross-fitted fit reads `experimental` below
 24 deciding rows. On a fit in sample the limit is a count that rounds below 40. Most intervals for V in
-the hazard cells therefore carry the label: 75% in `rows_hazard`, and 88% and 90% in `rows_competing`.
+the hazard cells therefore carry the label: 76% in `rows_hazard`, and 89% and 91% in `rows_competing`.
 
 **Below 24 deciding rows.** Coverage there depends on the family, and it can be far below 95%.
 Coverage given a low count is not the coverage of the interval, because a low count is itself a
 feature of the sample. These are the cells with the most such fits, or the worst coverage in them:
 
 - `rows_binary`: 0.786 on the 6% of the fits below 24, and 0.961 on the others.
-- `rows_competing`: 0.30 for A V on the 0.2% to 0.3% below 24, and 0.953 and 0.957 on the others.
 - `packed_msm`: 0.837 for V on the 1.6% below 24, and 0.947 on the others.
 - `rows_ratio_32`: 0.857 on the 11% below 24, and 0.999 on the others.
 - `rows_msm`: 0.900 for V on the 8% below 24, and 0.958 on the others.
@@ -375,11 +379,6 @@ It covered 0.931 at counts of
 24 to 26 and 0.974 at 26 to 28. Only 13 of the 60,000 fits had more than 30. Between 30 and 40 the $t$ rests on the theory and on the
 other cells.
 
-**Hazard models with rare events.** With two causes, the coefficient of A V has the lowest SE ratio of
-the study, 0.960. In 0.05% of the attempts no treated thin row had an event of one cause. The library
-[withholds](../inference.md#leverage-of-a-projection-coefficient) such a coefficient, and the attempt
-counts as withheld.
-
 Seventeen cells carry no gate:
 
 - **Nuisance models fitted in sample.** Coverage is 0.9395 to 0.9477 at 24 and 40 thin rows, and 0.9417
@@ -391,6 +390,28 @@ Seventeen cells carry no gate:
 - **A regimen without thin followers.** In `regimen_gap`, 14% of the kept fits have one. The coefficient
   of duration times V covers 0.924 over all fits and 0.904 on those, and 2.4% of the attempts are
   withheld. V and duration times V always fall below 24 there, so they read `experimental`.
+
+### Hazard cells that lose intervals
+
+With 60 thin rows over four visits, about 24 thin rows are treated, and at some visit often none of the rows that
+decide a coefficient has an event. The library then [withholds the
+interval](../inference.md#rows-of-one-outcome-value). That happens in 8.5% of the attempts of `rows_hazard` and in
+22.3% of those of `rows_competing`, where the gate allows 1%, so all six gated coefficients read red.
+
+| cell | coefficient | coverage | RMS SE ratio | red gates |
+| --- | --- | --- | --- | --- |
+| `rows_hazard` | V | 0.9537 | 0.994 | withheld |
+| `rows_hazard` | A V | 0.9549 | 1.027 | withheld |
+| `rows_competing` | V, cause 1 | 0.9595 | 0.998 | withheld |
+| `rows_competing` | A V, cause 1 | 0.9680 | 1.070 | withheld, SE ratio |
+| `rows_competing` | V, cause 2 | 0.9634 | 1.012 | withheld |
+| `rows_competing` | A V, cause 2 | 0.9724 | 1.122 | withheld, coverage, SE ratio |
+
+The kept fits are the ones with more events, so their intervals run wide with two causes. No interval is short.
+Before the rule the same six coefficients covered 0.946 to 0.959, so on these two laws the rule loses intervals that are
+right on average. It cannot tell these samples from those of the laws on which such intervals miss. With 140 and
+200 thin rows, [the same laws](working-model-few-events.md) lose fewer than 0.1% of their intervals and pass every gate.
+The red cells are a [standing record](../../roadmap.md#red-cell-owners) of that limit.
 
 ## Fitting failures
 

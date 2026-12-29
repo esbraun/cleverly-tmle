@@ -1073,8 +1073,8 @@ its 56 gated property cells and its two primary tests, and the registered
 gated property cells and its two primary tests, and the registered
 [projection-methods study](method-evidence/projection-methods.md), under the `reporting`
 policy, passed every one of its 21 gated property cells and its primary test. The registered
-[study of few deciding rows](method-evidence/projection-thin-cells.md) passed all of its gates on thin
-modifiers, and adds the Student $t$ to `T49.known`. Their support rows `T49` (the CATE projection,
+[study of few deciding rows](method-evidence/projection-thin-cells.md), under the `reporting` policy,
+passed all of its gates on thin modifiers of a conditional contrast, and adds the Student $t$ to `T49.known`. Their support rows `T49` (the CATE projection,
 family `P13`) and `T50` (the log-CRR projection, `P14`) label a fit `supported` when its key is
 one a study measured, with binary outcome and treatment, and, except on the `.pooled`, `.drtmle` and `.ctmle_oat` rows, one
 outcome regression per arm (`outcome_by_arm=True`):

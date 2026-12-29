@@ -838,7 +838,8 @@ STUDY = StudyRecord(
     properties_module="tests.studies.projection_thin_cells_properties",
     property_cells=PROPERTY_CELLS,
     property_artifacts=(GATES_FILE, ATTEMPTS_FILE, COUNTS_FILE),
-    publication_policy="gated",
+    # ``rows_hazard`` and ``rows_competing`` read red since X343, as declared before their rerun.
+    publication_policy="reporting",
 )
 
 CONFIGURATION: Final[Mapping[str, Any]] = {
