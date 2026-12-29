@@ -61,7 +61,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
-from typing import TYPE_CHECKING, Any, TypeAlias, cast
+from typing import TYPE_CHECKING, Any, TypeAlias, TypeVar, cast
 
 import numpy as np
 
@@ -1450,6 +1450,63 @@ def _regimen_target(regimen: DynamicRegimen) -> str | None:
     return next(iter(targets)) if targets else None
 
 
+def _check_tuned_declarations(
+    regimens: Sequence[RegimenSpec], data: LongitudinalData, folds: Folds
+) -> bool:
+    """Check sources and inputs in resolution order, returning whether fold means are needed."""
+    from ..interventions.tuning import tuner_fit_inputs
+
+    fold_average = False
+    for regimen in regimens:
+        if isinstance(regimen, Regimen):
+            refuse_continuous_assignments(regimen, data)
+            data.encode_assignment(regimen.assignment(data), regimen.label)
+            continue
+        target = _regimen_target(regimen)
+        tuned_nodes = [
+            (time, node, component, tuned)
+            for time, node in enumerate(regimen.plan, start=1)
+            for component, tuned, _ in tuned_maps(node)
+        ]
+        refuse_outcome_tuners(
+            [
+                (tuned.name, cast(DoseQuantile | SupportBoundary, tuned.cap))
+                for _, _, _, tuned in tuned_nodes
+            ],
+            _outcome_columns(data),
+        )
+        if target == "fold_average" and folds.is_single:
+            raise CapabilityError(
+                FOLD_AVERAGE_ONE_FOLD if tuned_nodes else FITTED_ONE_FOLD,
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+        if target == "fold_average":
+            fold_average = True
+            regimen = replace(regimen, label=f"{regimen.label}{FOLD_AVERAGE_SUFFIX}")
+        # Resolution reads every source before fitting the first cap. Keep that order
+        # even for quantiles, which contribute no learner fits to the preview.
+        sources = [
+            _tuner_source(regimen, data, time, node, component)
+            for time, node, component, _ in tuned_nodes
+        ]
+        for (time, _, _, tuned), (_, frame) in zip(tuned_nodes, sources, strict=True):
+            cap = cast(DoseQuantile | SupportBoundary, tuned.cap)
+            reachable = data.uncensored_through(time - 1) & data.event_free_through(time - 1)
+            _guarded(regimen, time, frame, partial(tuner_fit_inputs, cap, frame, reachable, data.n))
+            if not folds.is_single:
+                for k in range(folds.n_folds):
+                    training = reachable & (folds.assignment != k)
+                    if not training.any():
+                        tuner_fit_inputs(cap, frame, training, data.n)
+        # A fitted policy may return a joint policy. Its shape and a rule's
+        # assignments are only known once the user function runs.
+        if not any(isinstance(node, FittedPolicy) for node in regimen.plan):
+            refuse_continuous_assignments(regimen, data)
+        if not regimen.has_rule:
+            data.encode_assignment(regimen.assignment(data), regimen.label)
+    return fold_average
+
+
 def resolve_tuned_plans(
     regimens: Sequence[RegimenSpec],
     data: LongitudinalData,
@@ -1485,8 +1542,7 @@ def resolve_tuned_plans(
     Raises
     ------
     CapabilityError
-        R-e3 for a tuner that reads an outcome column, R-e4 for the fold-average target on
-        one fold, a tuned cap at a node that does not hold one dose or a dose component, and
+        A tuned cap at a node that does not hold one dose or a dose component, or
         the joint compositions of
         :func:`~cleverly.interventions.policy.tuned_components`.
     """
@@ -1539,24 +1595,11 @@ def plan_tuned_fits(
         if not _data_dependent(regimen):
             continue
         assert isinstance(regimen, DynamicRegimen)
-        target = _regimen_target(regimen)
         tuned_nodes = [
             (time, node, component, tuned)
             for time, node in enumerate(regimen.plan, start=1)
             for component, tuned, _ in tuned_maps(node)
         ]
-        refuse_outcome_tuners(
-            [
-                (tuned.name, cast(DoseQuantile | SupportBoundary, tuned.cap))
-                for _, _, _, tuned in tuned_nodes
-            ],
-            _outcome_columns(data),
-        )
-        if target == "fold_average" and folds.is_single:
-            raise CapabilityError(
-                FOLD_AVERAGE_ONE_FOLD if tuned_nodes else FITTED_ONE_FOLD,
-                reason=RefusalReason.INVALID_DECLARATION,
-            )
         for time, node, component, tuned in tuned_nodes:
             cap = tuned.cap
             if not (isinstance(cap, SupportBoundary) and not cap.finite_dimensional):
@@ -1603,18 +1646,6 @@ def _resolve_tuned_plan(regimen: DynamicRegimen, data: LongitudinalData, folds: 
         for time, node in enumerate(regimen.plan, start=1)
         for component, tuned, slots in tuned_maps(node)
     ]
-    refuse_outcome_tuners(
-        [
-            (tuned.name, cast(DoseQuantile | SupportBoundary, tuned.cap))
-            for _, _, _, tuned, _ in tuned_nodes
-        ],
-        _outcome_columns(data),
-    )
-    if target == "fold_average" and folds.is_single:
-        raise CapabilityError(
-            FOLD_AVERAGE_ONE_FOLD if tuned_nodes else FITTED_ONE_FOLD,
-            reason=RefusalReason.INVALID_DECLARATION,
-        )
     sources = {
         (time, component): _tuner_source(regimen, data, time, node, component)
         for time, node, component, _, _ in tuned_nodes
@@ -1834,10 +1865,11 @@ def _tuner_source(
     return doses, lazy_frame(partial(data.policy_frame, time))
 
 
-def _guarded(
-    regimen: DynamicRegimen, time: int, frame: Any, fit: Callable[[], FittedTuner]
-) -> FittedTuner:
-    """Fit a tuner, and refuse a tuner that reads a component its map may not read."""
+_T = TypeVar("_T")
+
+
+def _guarded(regimen: DynamicRegimen, time: int, frame: Any, fit: Callable[[], _T]) -> _T:
+    """Check or fit a tuner, and refuse a tuner that reads a component its map may not read."""
     try:
         fitted = fit()
         check = getattr(frame, "check", None)

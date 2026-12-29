@@ -41,8 +41,9 @@ fold fits running at once on ``j`` workers (1 in sample) and ``vec = 8 n c`` the
 - ``band = band_bytes + vec + msm + R kept``: the simultaneous band's buffer, after the
   nuisances.
 - ``bootstrap = min(j, B) (D + max(k gather + kept, mechanism_bytes(k))) + R kept + workers +
-  vec + msm``: ``B`` replicates, each a resampled copy of the data refitting its mechanism and
-  then ``k`` outcome folds at once.
+  vec + msm + records``: working models keep the design and coefficient records of all
+  ``B`` replicates. Each concurrent refit uses a resampled copy of the data to fit its
+  mechanism and then ``k`` outcome folds at once.
 - ``jackknife = min(j, G) (D + max(gather + kept, mechanism_bytes(1))) + R kept + workers + vec
   + msm`` over ``G`` clusters, and the replicate refits the same over their ``R`` weight
   columns; each refit runs one worker.
@@ -76,6 +77,7 @@ from numpy.typing import NDArray
 
 from ..exceptions import MethodConfigurationError, RefusalReason
 from ..inference._projection_leverage import _block_rows, _unit_blocks
+from ..inference.bootstrap import _working_model_records
 from ..inference.influence import _INFLUENCE_BLOCK
 from ..inference.multiplier import DEFAULT_N_REPLICATES, _block_size
 
@@ -400,6 +402,10 @@ class PointCounts:
         Predicted vectors per draw (:func:`vector_count`).
     estimates : int
         Reported estimates, every stratum's included.
+    bootstrap_clusters : int
+        Cluster member arrays retained by a working-model bootstrap, zero for IID.
+    coefficient_name_bytes : int
+        Storage for the working model’s reported coefficient names in one refit.
     coefficients : int
         The coefficients of a projection or a working model, over the strata and the levels that
         :attr:`estimates` counts, each with a corrected curve and a share of the record of the
@@ -459,6 +465,8 @@ class PointCounts:
     estimates: int
     repeats: int = 1
     coefficients: int = 0
+    bootstrap_clusters: int = 0
+    coefficient_name_bytes: int = 0
     terms: int = 0
     held: bool = False
     jobs: int = 1
@@ -888,7 +896,10 @@ def predict(counts: PointCounts) -> PointPrediction:
         running = min(jobs, c.bootstrap)
         parallel = parallel or running > 1
         bootstrap = (
-            running * (design + max(k * gather + kept, mechanism_bytes(c, k)))
+            _working_model_records(
+                c.bootstrap, c.coefficients, c.coefficient_name_bytes, c.n, c.bootstrap_clusters
+            )
+            + running * (design + max(k * gather + kept, mechanism_bytes(c, k)))
             + draws_kept
             + (started if running > 1 else 0.0)
             + vec

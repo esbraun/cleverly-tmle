@@ -1598,3 +1598,122 @@ def test_the_refusal_and_the_preview_share_the_learner_sentence() -> None:
     assert "n_jobs=1" in str(error.refusal.alternative)
     assert dataclasses.asdict(counts)["jobs"] == 4
     assert json.dumps(dataclasses.asdict(counts))
+
+
+def test_point_working_model_records(recorded: list[Any]) -> None:
+    from cleverly.msm import MSM
+
+    data = _small(120)
+    model = MSM.linear()
+    long = dataclasses.replace(model, terms=(model.terms[0], model.terms[1] + "x" * 4096))
+
+    def make(msm: MSM, budget: int) -> TMLE:
+        return _counting(
+            msm=msm, n_bootstrap=5, n_jobs=1, simultaneous=False, max_memory_bytes=budget
+        )
+
+    make(model, 2**40)._planned_fits(data)
+    prediction = recorded[-1]
+    counts = prediction.counts
+    for jobs in (1, 2):
+        for width in (2, 8):
+            base = dataclasses.replace(
+                counts,
+                jobs=jobs,
+                coefficients=width,
+                terms=width,
+                coefficient_name_bytes=counts.coefficient_name_bytes * width // 2,
+            )
+            more = dataclasses.replace(base, bootstrap=15)
+            assert _memory.predict(more).bootstrap - _memory.predict(base).bootstrap >= 10 * (
+                1024 + 320 * width
+            )
+    clustered = dataclasses.replace(data, cluster=np.arange(data.n))
+    make(model, 2**40)._planned_fits(clustered)
+    by_cluster = recorded[-1]
+    assert by_cluster.counts.bootstrap_clusters == data.n
+    iid = make(model, 2**40)
+    iid.bootstrap_resampling = "iid"
+    iid._planned_fits(clustered)
+    assert recorded[-1].counts.bootstrap_clusters == 0
+    assert by_cluster.bootstrap - recorded[-1].bootstrap > clustered.cluster.nbytes
+    make(long, 2**40)._planned_fits(data)
+    assert recorded[-1].bootstrap - prediction.bootstrap >= 5 * 4096
+    budget = prediction.predicted
+    _Counting.fits = 0
+    short = make(model, budget - 1)
+    plan = short._planned_fits(data)
+    assert _memory.preview_note(prediction) in plan.notes
+    with pytest.raises(PointMemoryError):
+        short.fit(data)
+    assert _Counting.fits == 0
+    exact = make(model, budget)
+    exact._planned_fits(data)
+    _quiet(lambda: exact.fit(data))
+    assert _Counting.fits > 0
+
+
+@pytest.mark.parametrize(
+    "width, suffix", [(2, ""), (16, ""), (2, "λ" * 2048)], ids=["pair", "wide", "unicode"]
+)
+def test_retained_bootstrap_records(
+    monkeypatch: pytest.MonkeyPatch, width: int, suffix: str
+) -> None:
+    import gc
+    import sys
+    import tracemalloc
+    from types import SimpleNamespace
+
+    from cleverly.inference import bootstrap as boot
+
+    data = SimpleNamespace(cluster=None)
+    result = boot.BootstrapResult
+    kept = 0
+
+    def measure(**kwargs: Any) -> Any:
+        # Both dictionary lists, design and final arrays are still live here.
+        nonlocal kept
+        kept = tracemalloc.get_traced_memory()[0]
+        return result(**kwargs)
+
+    def record(draw: Any) -> dict[str, tuple[float, float]]:
+        return {f"term{i}{suffix}": (float(draw.seed), float(i)) for i in range(width)}
+
+    def collect(n: int) -> None:
+        design = boot._bootstrap_design(data, n_replicates=n, resampling="iid", random_state=0)
+        boot._run_draws(design, record, n, 1, None)
+
+    monkeypatch.setattr(boot, "BootstrapResult", measure)
+    collect(5)
+    names = sum(sys.getsizeof(f"term{i}{suffix}") for i in range(width))
+    gc.collect()
+    tracemalloc.start()
+    try:
+        collect(2)
+        small = kept
+        collect(300)
+    finally:
+        tracemalloc.stop()
+    assert small <= boot._working_model_records(2, width, names, 120, 0)
+    allowance = boot._working_model_records(300, width, names, 120, 0)
+    assert kept <= allowance <= 2 * kept
+
+
+def test_cluster_member_storage() -> None:
+    import sys
+    from types import SimpleNamespace
+
+    from cleverly.inference import bootstrap as boot
+
+    for rows, groups in ((10_000, 10_000), (100_000, 10)):
+        data = SimpleNamespace(cluster=np.arange(rows) % groups)
+        design = boot._bootstrap_design(
+            data, n_replicates=500, resampling="cluster", random_state=0
+        )
+        assert design.members is not None
+        retained = sys.getsizeof(design.members) + sum(map(sys.getsizeof, design.members))
+        for n in (500, 2000):
+            extra = boot._working_model_records(
+                n, 2, 104, rows, groups
+            ) - boot._working_model_records(n, 2, 104, rows, 0)
+            assert retained - sys.getsizeof(()) == extra

@@ -394,7 +394,9 @@ states the conditions, and [scope and refusals](../technical-reference/scope-and
 lists the refused compositions.
 
 With a missing treatment, collaborative TMLE with `strategy="oat"` (`CollaborativeTMLEMethod`)
-also gives in-sample point estimates of the arm means and their contrasts. Its treatment model reads only the outcome
+also gives in-sample point estimates of the arm means and their contrasts. If outcomes are
+missing too, at least one person with a recorded treatment must have a missing outcome for
+the fit to estimate the chance of observing the outcome. Its treatment model reads only the outcome
 model's prediction for each arm, so these estimates are on target only when the outcome model
 is right. They come with no interval
 ([collaborative TMLE](../technical-reference/collaborative-tmle.md), section "Baseline strata and

@@ -18,7 +18,8 @@ With `n_folds > 1`, each group of held-out rows (a fold) gets predictions from r
 trained on the other rows. At each visit, `LTMLE` usually corrects the predictions across
 folds in one step. With [a policy chosen from the data](longitudinal-plans.md#choose-a-policy-from-the-data)
 and `target="fold_average"`, it corrects each fold separately under that fold's policy.
-The fit stores the fold assignments in `result.folds`.
+Each fold needs positive total weight after the fit scales the weights to sum to the
+sample size. The fit stores the fold assignments in `result.folds`.
 [Cross-fitting the recursion](../technical-reference/longitudinal-tmle.md#cross-fitting-the-recursion)
 gives the steps and the published result they follow.
 

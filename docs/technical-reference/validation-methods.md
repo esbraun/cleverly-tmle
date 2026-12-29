@@ -912,8 +912,18 @@ earlier ratios. Its moment is a sum of martingale differences, so each step's la
 from its fitted law with the earlier weight held, which is conservative where the node scores
 approach 0 or 1. The slopes of [the longitudinal calibration check](#calibration-slope-rule) and
 the tested members share one family, counted label-free. On SDR and IPSI the members read each
-fold mechanism's held-out predictions. A continuous node has no member (its weight is a density
-ratio, read by `ratio_balance`), and a modified treatment policy's members are numbers only.
+fold mechanism's held-out predictions.
+
+A continuous node has no member (its weight is a density
+ratio, read by `ratio_balance`), and a categorical modified treatment policy gives descriptive
+moments only. The cumulative calculation requires distinct final regimen labels and
+a level matrix for each factor that reads one. An exactly constant tilt and a held
+treatment each contribute one without reading a matrix. A dose factor precludes the
+descriptive product because the observed ratio cannot supply the law across labels.
+
+At a mixed visit with a fitted treatment model, the density route checks categorical
+cells separately when each cell observed at risk has positive total weight. The
+classifier route fits no such factor.
 
 A blip projection tests each node fit's members, named by the node, and the pre-node retention
 $1/\hat{\bar\pi}_{t-1}$ the projection divides by: its censoring and competing factors before the
@@ -5083,7 +5093,16 @@ family's $M$ follows the family size as above. Part B's balance identity holds p
 rows at risk [derivation]: with the policy's node ratio $r_t$ evaluated at the observed history,
 $E[r_t(A_t, H_t) h(A_t, H_t) \mid \text{at risk}] = E[h(d_t(A_t, H_t), H_t) \mid \text{at risk}]$
 for every bounded $h$, read with the node's ratio from `policy_numerators` and its dose from the
-policy's carried targets. The cumulative ratio's Hill tail index is printed per node: Díaz et al.
+policy's carried targets.
+
+When the final regimen labels are distinct, a fitted policy uses each held-out row's stored
+fold map on the right. Randomization averages $h$ over the mapped values with that row's
+branch probabilities. For a population-target cap the stored map uses the full sample,
+even if a classifier trained on assignments from fold-specific caps. At a mixed density
+node, the ratio requires positive weight in every categorical cell observed at risk.
+Categorical visits contribute mapped arm probabilities to calibration and have no dose balance row.
+
+The cumulative ratio's Hill tail index is printed per node: Díaz et al.
 (2023) Theorem 3 (p. 853) and Theorem 4 (p. 854) assume ratios bounded by one constant, and a
 low index says the largest cumulative ratios dominate. On an incremental fit no weight reading is
 printed: the tilt's node factor is at most $\max(\delta, 1/\delta)$ by construction, and

@@ -42,7 +42,7 @@ import math
 import numbers
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict, TypeVar
 
 import numpy as np
 
@@ -152,6 +152,14 @@ class _BootstrapDesign:
         return replace(sample, cluster=occurrence_codes)
 
 
+class _IntervalMarks(TypedDict, total=False):
+    diagnostic: bool
+    withheld: bool
+    boundary_node: bool
+    below_floor: bool
+    cluster_floor: int | None
+
+
 @dataclass(frozen=True)
 class BootstrapResult:
     """Bootstrap draws for every estimand, plus how many replicates failed.
@@ -185,6 +193,8 @@ class BootstrapResult:
         (:attr:`withheld_reason`).
     _first_success : frozenset of str or None, default=None
         Original band candidates before padding missing percentile targets.
+    _marks : dict, optional
+        Reporting flags from the fitted summaries, keyed by estimand.
     """
 
     draws: dict[str, FloatArray]
@@ -194,6 +204,20 @@ class BootstrapResult:
     std_errors: dict[str, FloatArray] = field(default_factory=dict)
     n_unidentified: int = 0
     _first_success: frozenset[str] | None = None
+    _marks: dict[str, _IntervalMarks] = field(default_factory=dict, repr=False)
+
+    def _with_marks(self, summaries: Mapping[str, BootstrapSummary | None]) -> BootstrapResult:
+        marks = self._marks.copy()
+        for name, summary in summaries.items():
+            if summary is not None:
+                marks[name] = _IntervalMarks(
+                    diagnostic=summary.diagnostic,
+                    withheld=summary.withheld,
+                    boundary_node=summary.boundary_node,
+                    below_floor=summary.below_floor,
+                    cluster_floor=summary.cluster_floor,
+                )
+        return replace(self, _marks=marks)
 
     @property
     def withheld_reason(self) -> str | None:
@@ -335,6 +359,9 @@ class BootstrapResult:
         away. The BCa interval (:func:`bca_interval`) also corrects the median bias and
         the skew of the draws. The limits and the standard error are ``nan`` with fewer than
         two finite draws, and when :attr:`withheld_reason` states a reason.
+        On a fitted result the interval retains the estimand's diagnostic, withholding,
+        boundary and cluster-floor flags. Read the attached summary for the support of
+        the interval method used in the fit.
 
         Parameters
         ----------
@@ -368,6 +395,7 @@ class BootstrapResult:
             raise ValueError(f"interval must be 'percentile' or 'bca'; got {interval!r}")
         if interval == "bca" and (estimate is None or acceleration is None):
             raise ValueError("a BCa interval needs the full-sample estimate and acceleration")
+        marks = self._marks.get(name, _IntervalMarks())
         draws = self.draws[name]
         finite = draws[np.isfinite(draws)]
         nan = float("nan")
@@ -385,6 +413,7 @@ class BootstrapResult:
                 draws=finite,
                 interval=interval,
                 withheld_reason=self.withheld_reason,
+                **marks,
             )
         spread = float(np.std(finite, ddof=1))
         if interval == "bca":
@@ -406,6 +435,7 @@ class BootstrapResult:
                 interval="bca",
                 z0=z0,
                 acceleration=float(acceleration),
+                **marks,
             )
         low, high = np.quantile(finite, [alpha / 2.0, 1.0 - alpha / 2.0])
         return BootstrapSummary(
@@ -419,6 +449,7 @@ class BootstrapResult:
             level=1.0 - float(alpha),
             n_failed=self.n_failed,
             draws=finite,
+            **marks,
         )
 
 
@@ -757,6 +788,25 @@ def _bootstrap_draw(
         [group.size for group in selected],
     )
     return index, occurrence_codes
+
+
+def _working_model_records(
+    replicates: int, coefficients: int, name_bytes: int, rows: int, clusters: int
+) -> int:
+    """Parent storage retained across all refits, independent of worker concurrency."""
+    if not replicates or not coefficients:
+        return 0
+    # One design and collection workspace. Only a cluster design keeps row
+    # indices between draws, in one owned int64 array per tuple entry.
+    design = 8192
+    if clusters:
+        from sys import getsizeof
+
+        design += rows * 8 + clusters * (
+            getsizeof(np.empty(0, dtype=np.int64)) + np.dtype(np.intp).itemsize
+        )
+    # Each draw keeps its seed, containers, pairs, output columns and fresh keys.
+    return design + replicates * (1024 + 320 * coefficients + name_bytes)
 
 
 def _bootstrap_design(

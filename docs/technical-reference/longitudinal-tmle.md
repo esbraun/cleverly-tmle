@@ -4440,6 +4440,14 @@ value minus that mean. Source: `test_the_fitted_natural_course_is_the_sample_mea
 
 ## Memory
 
+For a working model (`msm=`), full-refit bootstrap memory includes the workspace of
+concurrent refits and the records the parent keeps for all replicates. Before the margin,
+each replicate adds 1,024 bytes for its seed and containers, 320 bytes per
+coefficient for values, pairs and arrays, and the size of the reported coefficient names across causes.
+The parent also reserves 8 KiB once for the design and collection. Cluster resampling
+keeps one 8-byte index per original row plus an array header and a tuple slot per
+cluster. Independent row resampling keeps no index arrays between draws.
+
 `LTMLE`, `SDR` and `IPSI` predict the peak memory of the whole call before any learner, and
 refuse a call whose prediction exceeds its budget with `LongitudinalMemoryError`, a
 `MethodConfigurationError` with code `invalid_declaration`. The check reads counts that are known
@@ -4509,18 +4517,22 @@ With $j$ the worker count `n_jobs` resolves to (`joblib.effective_n_jobs`) and $
 $$
 \begin{aligned}
 \text{workers} &= (m(F) - 1)\,\text{draw} + \min(j, F)\, w(F)\, \text{draw} + c(F) + j \cdot 240\ \text{MiB} + 64\ \text{MiB} && (j > 1,\ F > 1), \\
-\text{bootstrap} &= \text{draw} && (j = 1,\ b > 0), \\
-\text{bootstrap} &= \min(j, b)\,(\text{draw} + \text{panel}) + j \cdot 240\ \text{MiB} + 64\ \text{MiB} && (j > 1,\ b > 0),
+\text{bootstrap} &= \text{draw} + H + b L && (j = 1,\ b > 0), \\
+\text{bootstrap} &= H + b L + \min(j, b)\,(\text{draw} + \text{panel}) + j \cdot 240\ \text{MiB} + 64\ \text{MiB} && (j > 1,\ b > 0),
 \end{aligned}
 $$
 
-and each term is 0 otherwise. Here panel is the bytes of the prepared panel's arrays, which a
+and each term is 0 otherwise. Here $L$ is the per-replicate storage and $H$ the shared design allowance for a working model, both
+zero otherwise.
+
+The panel term is the bytes of the prepared panel's arrays, which a
 parallel replicate copies. The 240 MiB is the resident set of a started loky worker (213 to 238 MiB
 measured after the light fits), and the 64 MiB covers loky's two helper processes (14 and 39 MiB
 measured). loky starts all $j$ workers on the first parallel submit, however many tasks there are,
 so the term counts $j$ workers, not $\min(j, F)$. $w(F)$ is the share of a draw a fold worker holds
 and $m(F)$ the multiple of a draw the parent holds. Add the fixed allowance $c(F)$ once,
 converting the interpolated table value from MiB to bytes by multiplying by $2^{20}$.
+
 For example, take IPSI with 10,000 units, five nodes, three regimens, one final horizon,
 155 design columns, one draw, the default simultaneous band, four jobs and no refits.
 At ten folds the 453 MiB allowance brings the prediction to 2,965,049,359 bytes.
