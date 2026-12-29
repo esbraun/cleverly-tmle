@@ -1,11 +1,16 @@
 # The clustered interval floors of the other point estimates
 
-**Rerun pending** for the working-model and projection coefficients. The run predates a change to
-their intervals (X319), and the [rerun
-ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md) names
-it. No estimate moves. An interval that [fewer than three clusters
-decide](../inference.md#leverage-of-a-projection-coefficient) is now withheld, which this study
-counts as a miss, so some counts no longer pass. RAISED_SENTENCE
+**Recorded before** two changes to an interval, neither of which moves an estimate. A working-model
+or projection coefficient reads the clusters that decide it (X319, X336): its interval widens, and is
+[withheld where fewer than three clusters
+decide](../inference.md#leverage-of-a-projection-coefficient), which this study counts as a miss. A
+learned rule's variance adds the [covariance between the
+folds](../point-treatment-tmle.md#the-covariance-between-the-folds) (X332). Every floor stands when
+these estimates are [read again on the shipped code](#read-again-on-the-shipped-code), though below a
+floor some recorded passes of a coefficient would now fail. X339 moves the recorded package kind of
+some coefficients, which no verdict reads. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
 
 This study sets the clustered interval floor of every other estimate a point-treatment fit
 reports: the ATT and ATC, the risk ratio and odds ratio, the observed-treatment mean and the
@@ -129,6 +134,26 @@ experimental label pass here.
 
 At and above the entries, the only red cells are IID controls on a law that does not license the
 first control clause for the estimate ([the declared route](#the-declared-route)).
+
+## Read again on the shipped code
+
+The first 400 to 1,000 committed draws of every coefficient fit at or above its floor were fitted
+again on the shipped code, 385 fits with 1,078 cells. A cell passed when its recorded lower coverage
+limit, less the upper 99% limit of the withheld share, was at least 0.90, and its two control
+readings held. A close cell was read on more draws, up to all 8,000.
+
+Every cell passes. The largest withheld share is 4.7%, and the lowest coverage of a cell read on 8,000
+draws is 0.921. The table is
+[`reading.csv`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x313_later_code/reading.csv),
+and `tests/diagnostics/x313_later_code/run.py` writes it.
+
+For the learned rules, 30 committed draws of each cell at or above its floor were fitted again. The
+standard error grows by 2% to 24%, so coverage can only rise. The SE-ratio limit still holds, and the
+one fit near it passes on 1,000 draws.
+
+Below its floor, a coefficient's recorded result describes the earlier interval. At 6 clusters 7% of
+these intervals are now withheld, and up to 47% for one coefficient, so many recorded passes there
+would fail. Those counts carry the experimental label already.
 
 ## What was fitted
 
