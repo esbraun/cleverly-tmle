@@ -6,6 +6,13 @@ turns red when the committed rows are rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired probe of 300 committed draws of each cell
+that the screen marked, at both versions, moves a cell's mean estimate by at most 0.004 standard
+errors, one estimate by 0.50, and a cell's average standard error by at most 0.07 percent, and
+changes whether 2 of 300 intervals cover; the committed rows, shifted by the probe's changes, keep
+every verdict, so the result stands.
+
 This study measures the cross-fitted `DRTMLE` with `reduced_crossfit="foldwise"`, the shipped
 default, at n = 1,500 on the binary paper law. Two cells of
 [`canonical-drtmle`](canonical-dr-tmle.md), `double_robustness/outcome_correct` and

@@ -103,6 +103,7 @@ class TestKinds:
             ("generated_design/ate", ("point",)),
             ("type_i_error/sharp_null", ("wald",)),
             ("power/alternative", ("wald",)),
+            ("crossfit_overfitting/cross_fitted", ("wald",)),
             ("unknown_family/cell", ()),
         ],
     )

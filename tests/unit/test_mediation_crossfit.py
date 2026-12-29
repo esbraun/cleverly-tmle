@@ -27,7 +27,7 @@ from cleverly.estimators._mediation_nuisance import (
 from cleverly.estimators._mediation_targeting import StaticTargeting, _Clever
 from cleverly.estimators.mediation import MediationResult, MediationTMLE
 from cleverly.fluctuation._score import relative_score, score_columns, score_scale
-from cleverly.utils.bounds import expit, logit, shrink_probabilities
+from cleverly.utils.bounds import OutcomeFloor, expit, logit
 from tests.unit import _capability_sweep_support as sweep
 from tests.unit._source_mutation import mutate
 
@@ -166,7 +166,7 @@ def _out_of_fold_q_score(result: MediationResult) -> float:
     index = treatment.astype(int)
     rows = np.arange(data.n)
     clever = _Clever(nuisance.oof, nuisance.oof_du, result.targeting.bound, True)
-    offset = logit(shrink_probabilities(nuisance.oof.q[rows, index], 0.9995))
+    offset = logit(OutcomeFloor.fixed(0.9995).start(nuisance.oof.q[rows, index]))
     weights = np.asarray(data.weights, dtype=float)
     mask = np.ones(data.n, dtype=bool)
     z = np.asarray(data.confounder, dtype=float)

@@ -67,7 +67,7 @@ The hazards are held as softmax logits :math:`\eta_l = \log(\lambda_l / \lambda_
 :math:`\lambda_0` the probability of no event.  The fluctuation is the multinomial
 logistic submodel :math:`\eta_l(\epsilon) = \eta_l + \sum_m \epsilon_m h^m_l`, which at one
 cause is Moore's (10).  Each logit is clipped into
-:math:`[\operatorname{logit}(1 - \alpha), \operatorname{logit}(\alpha)]` after every
+the walk's interval (:func:`hazard_floors`) on the logit scale after every
 update, so :math:`\sum_l \lambda_l < 1` always holds and nothing is renormalised.
 
 Two algorithms target the hazards.
@@ -104,7 +104,7 @@ tolerance, and ``tests/unit/test_survival_monotone.py`` pins it.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import Any, Literal, NamedTuple
@@ -116,6 +116,7 @@ from scipy.special import expit, xlogy
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
 from ..estimators._nuisance import Design, cross_fit_predictions
+from ..estimators._outcome_floor import design_levels
 from ..exceptions import (
     CapabilityError,
     ConvergenceWarning,
@@ -147,6 +148,7 @@ from ..interventions.policy import declares_fitted
 from ..learners._keeping import kept_as
 from ..learners.crossfit import Folds
 from ..msm import ProjectionFit, link_for, solve_projection
+from ..utils.bounds import OutcomeFloor, combined_floor, resolve_hazard_floors
 from ._fit_cache import frozen
 from ._node_widths import width_log
 from .data import LongitudinalData, PlanRows
@@ -181,6 +183,7 @@ __all__ = [
     "hazard_bounds",
     "hazard_declared_mechanism_refusal",
     "hazard_first_node_mtp_refusal",
+    "hazard_floors",
     "hazard_inputs",
     "hazard_later_mtp_refusal",
     "hazard_msm_mtp_refusal",
@@ -381,6 +384,18 @@ _NEWTON_ITER = 50
 
 #: The logit increment of the forward differences behind a per-horizon Newton step.
 _DIFFERENCE = 1e-6
+
+#: The relative rise above the loss of its start that a hazard walk may take.  A root near a
+#: start that was already targeted, as in a later collaborative link, can lie slightly above it,
+#: and a refused step would leave only the slow maximum-likelihood fallback.  A run to a hazard
+#: of one raises the loss many times over.
+_LOSS_SLACK = 1e-3
+
+#: The same rise when a node is bounded.  The fluctuation there follows the quasi-binomial loss,
+#: so the likelihood can rise on the way to the right root: by up to 1.7% in simulated samples
+#: under tight bounds, against several times its start for a run to a hazard of one.  The
+#: maximum-likelihood fallback of :func:`solve_per_horizon` is not held to it.
+_BOUNDED_LOSS_SLACK = 5e-2
 
 #: The shortest one-step step before the walk gives up, as in ``solve_one_step``.
 _MIN_STEP = 1e-14
@@ -594,9 +609,10 @@ class HazardInputs:
         ``(R, n, L)`` intervention probability :math:`q_r(a \\mid W)` of each regimen.
     weights : FloatArray
         ``(n,)`` observation weights, mean one.
-    alpha : float
-        The probability bound; each softmax logit is clipped into
-        ``[logit(1 - alpha), logit(alpha)]``.
+    floor : OutcomeFloor or None
+        The interval of the walk (:func:`hazard_floors`); each softmax logit is clipped into
+        its logits after every step.  ``None`` until the caller has resolved it, under
+        ``alpha="auto"``.
     empty : BoolArray
         ``(T, L, J)`` cells whose rows at risk with that observed level, of positive weight,
         exist and hold no event of that cause.  The hazard there is held at zero.
@@ -658,7 +674,7 @@ class HazardInputs:
     inverse: FloatArray
     q: FloatArray
     weights: FloatArray
-    alpha: float
+    floor: OutcomeFloor | None
     empty: BoolArray
     full: BoolArray
     node_bounds: HazardBounds | None = None
@@ -695,8 +711,9 @@ class HazardInputs:
     @property
     def bounds(self) -> tuple[float, float]:
         """The clip interval of every softmax logit."""
-        upper = float(np.log(self.alpha / (1.0 - self.alpha)))
-        return -upper, upper
+        if self.floor is None:
+            raise RuntimeError("the walk's floor is not resolved; see hazard_floors")
+        return self.floor.logits
 
     @property
     def rows(self) -> IntArray:
@@ -1339,7 +1356,8 @@ class HazardState:
         among the causes down to the lower bound.  No fluctuation moves either hold.
         At a node of ``node_bounds`` the logit is
         :math:`\\operatorname{logit}((\\lambda_j - l_j) / s_j)`, clipped into ``bounds``, so the
-        hazard lies in :math:`[l_j + (1 - \\alpha) s_j, u_j - (1 - \\alpha) s_j]`.
+        hazard lies in :math:`[l_j + \\delta s_j, l_j + \\upsilon s_j]`, with
+        :math:`(\\delta, \\upsilon)` the interval of the walk.
         """
         lam = np.asarray(hazards, dtype=float)
         low, high = bounds
@@ -1370,6 +1388,22 @@ class HazardState:
         # In place on the one new array, element for element the shipped
         # ``np.where(isneginf(logits), -inf, clip_logits(logits + delta))`` (X137 part 2b).
         return self._settled(np.add(self.logits, delta), bounds)
+
+    def reclipped(self, bounds: tuple[float, float]) -> HazardState:
+        """The state clipped into narrower ``bounds``, as if it were built at them.
+
+        Parameters
+        ----------
+        bounds : tuple of float
+            The clip interval, inside the one the state was built at.
+
+        Returns
+        -------
+        HazardState
+            The clipped state, or this one when no logit moves.
+        """
+        state = self._settled(np.array(self.logits, copy=True), bounds)
+        return self if np.array_equal(state.logits, self.logits) else state
 
     def moved_into(self, delta: FloatArray, bounds: tuple[float, float]) -> HazardState:
         """:meth:`moved`, with the new logits written over ``delta``, which the caller owns.
@@ -1495,6 +1529,8 @@ class HazardFit:
         The summed score of a stalled node is divided by the scale summed over every node and
         can cancel against another node's, so :attr:`relative_score` reads the largest node
         relative score instead.  Empty on every other fit.
+    outcome_floor : OutcomeFloor or None
+        The interval the walk clipped its hazards into, ``None`` on an untargeted record.
     """
 
     algorithm: HazardAlgorithm
@@ -1522,6 +1558,7 @@ class HazardFit:
     share_clipped: tuple[tuple[int, int, float], ...] = ()
     phase: Literal["walk", "iterative", "jacobian"] | None = None
     nodes: tuple[HazardFit, ...] = ()
+    outcome_floor: OutcomeFloor | None = None
 
     @property
     def relative_score(self) -> float:
@@ -2050,12 +2087,108 @@ def _fit_pooled_hazards(
     return InitialHazards(hazards, tuple(sorted(no_events)), diagnostics)
 
 
+def _given_floor(alpha: float | str) -> OutcomeFloor | None:
+    """The fixed interval of a number, ``None`` under ``"auto"``, which reads the hazards."""
+    return None if alpha == "auto" else OutcomeFloor.fixed(float(alpha))
+
+
+def hazard_floors(
+    alpha: float | str,
+    inputs: HazardInputs,
+    hazards: FloatArray,
+    horizons: Sequence[int],
+    *,
+    drawn: FloatArray | None = None,
+    levels: Sequence[BoolArray] = (),
+) -> dict[int, OutcomeFloor]:
+    """The interval of the walk of each horizon.
+
+    A group is a set of person-visits whose risk is reported: the followers of each regimen,
+    weighted by its probability of the observed treatment path, and the units at each
+    observed baseline level that a regimen reads.  Each group runs up to the horizon, so a
+    rare early risk sets its own floor (:func:`~cleverly.utils.bounds.resolve_hazard_floors`).
+
+    Parameters
+    ----------
+    alpha : float or "auto"
+        The ``alpha`` of the fit.
+    inputs : HazardInputs
+        The targeting inputs.  Their inverse probabilities are not read.
+    hazards : FloatArray
+        ``(n, T, L, J)`` the initial hazards at each slot, before any clip.
+    horizons : sequence of int
+        The reported horizons, counted from one.
+    drawn : FloatArray or None
+        ``(n, T)`` the probability with which a policy draws the observed path, on a walk of
+        one policy (:meth:`~cleverly.longitudinal.regimen.Plan.drawn_probability`).
+    levels : sequence of BoolArray
+        ``(n,)`` masks of the levels of a discrete modifier, each of which splits each group.
+
+    Returns
+    -------
+    dict
+        One interval per horizon.
+    """
+    if drawn is not None:
+        shares = [np.asarray(drawn, dtype=float)]
+    elif inputs.observed_match is not None:
+        shares = [
+            np.einsum("nu,nku->nk", inputs.q[r], inputs.observed_match)
+            for r in range(inputs.n_regimens)
+        ]
+    else:
+        shares = [
+            np.broadcast_to(row[:, None], inputs.at_risk.shape) for row in inputs.q_observed()
+        ]
+    if inputs.prefix is None and inputs.cells is None:
+        read = np.any([share > 0.0 for share in shares], axis=0)
+        shares += [read * (inputs.observed == level)[:, None] for level in range(inputs.n_levels)]
+    visits = np.where(inputs.at_risk, inputs.weights[:, None], 0.0)
+    groups = [visits * share for share in shares]
+    groups += [group * level[:, None] for group in groups for level in levels]
+    floors = resolve_hazard_floors(
+        alpha,
+        inputs.events,
+        inputs.at_observed(np.asarray(hazards, dtype=float)),
+        groups,
+        horizons,
+    )
+    return dict(zip(horizons, floors, strict=True))
+
+
+def walk_floor(
+    floors: Mapping[int, OutcomeFloor], inputs: HazardInputs, hazards: FloatArray
+) -> OutcomeFloor:
+    """The interval of one walk over every horizon: the widest over the horizons.
+
+    Parameters
+    ----------
+    floors : mapping of int to OutcomeFloor
+        The interval of each horizon, from :func:`hazard_floors`.
+    inputs : HazardInputs
+        The targeting inputs.
+    hazards : FloatArray
+        ``(n, T, L, J)`` the initial hazards, before any clip.
+
+    Returns
+    -------
+    OutcomeFloor
+        The interval, with the share of the person-visits at risk that it moves.
+    """
+    widest = combined_floor(list(floors.values()), [1] * len(floors))
+    visits = inputs.at_risk & (inputs.weights > 0.0)[:, None]
+    visits = visits & (np.arange(inputs.n_times) < max(floors))[None, :]
+    at = inputs.at_observed(np.asarray(hazards, dtype=float))[visits]
+    outside = ((at < widest.lower) | (at > widest.upper)).any(axis=-1)
+    return replace(widest, moved=float(np.mean(outside)) if outside.size else 0.0)
+
+
 def hazard_inputs(
     data: LongitudinalData,
     plans: Sequence[Plan],
     cumulative: Sequence[FloatArray],
     *,
-    alpha: float,
+    alpha: float | str,
     node_bounds: HazardBounds | None = None,
 ) -> HazardInputs:
     """Assemble the targeting inputs from the panel, the plans and the bounded mechanism.
@@ -2075,7 +2208,7 @@ def hazard_inputs(
         The regimens' plans, in report order.
     cumulative : sequence of FloatArray
         One ``(n, T)`` bounded cumulative :math:`g(a \\mid W) G_k(a, W)` per level.
-    alpha : float
+    alpha : float or "auto"
         The probability bound.
     node_bounds : HazardBounds or None
         The bounded nodes.
@@ -2106,7 +2239,7 @@ def hazard_inputs(
         inverse=inverse,
         q=regimen_weights(data, plans),
         weights=weights,
-        alpha=alpha,
+        floor=_given_floor(alpha),
         empty=empty,
         full=full,
         node_bounds=node_bounds,
@@ -2121,7 +2254,7 @@ def _path_inputs(
     at_risk: BoolArray,
     events: FloatArray,
     *,
-    alpha: float,
+    alpha: float | str,
     node_bounds: HazardBounds | None,
 ) -> HazardInputs:
     """The targeting inputs of a design with a treatment at several nodes (X70 part (a)).
@@ -2146,7 +2279,7 @@ def _path_inputs(
         q=slots.q,
         _paths=tuple(p.values for p in slots.plans),
         weights=weights,
-        alpha=alpha,
+        floor=_given_floor(alpha),
         empty=empty,
         full=full,
         node_bounds=node_bounds,
@@ -2293,7 +2426,7 @@ def mtp_inputs(
     cumulative: FloatArray,
     level_cumulative: Sequence[FloatArray],
     *,
-    alpha: float,
+    alpha: float | str,
     node_bounds: HazardBounds | None = None,
 ) -> HazardInputs:
     r"""The weighted targeting inputs of one modified treatment policy regimen.
@@ -2323,7 +2456,7 @@ def mtp_inputs(
     level_cumulative : sequence of FloatArray
         One ``(n, T)`` bounded :math:`g G_k` per level at a categorical node, empty
         elsewhere.  Only the cells are read from it.
-    alpha : float
+    alpha : float or "auto"
         The probability bound.
     node_bounds : HazardBounds or None
         The bounded nodes.
@@ -2365,7 +2498,7 @@ def mtp_inputs(
         inverse=np.repeat(ratio[:, :, None], n_slots, axis=2),
         q=q,
         weights=weights,
-        alpha=alpha,
+        floor=_given_floor(alpha),
         empty=empty,
         full=full,
         node_bounds=node_bounds,
@@ -3489,7 +3622,65 @@ def walk_cells(
     :func:`walk_loss` is minus its sum.  Parameters are those of :func:`walk_loss`.
     """
     counted, base = _walk_weights(inputs, last_node=last_node)
-    return np.asarray(np.where(counted, base * _walk_terms(state, inputs), 0.0), dtype=float)
+    terms = _walk_terms(state, inputs)
+    # Only the counted cells are multiplied: elsewhere a weight of zero can meet an infinite term.
+    return np.multiply(base, terms, out=np.zeros(terms.shape), where=counted)
+
+
+def event_loss(state: HazardState, inputs: HazardInputs) -> float:
+    """The loss that :func:`loss_limit` bounds: minus the log-likelihood of the hazards.
+
+    It is :func:`walk_loss` without a bounded node.  At a bounded node the walk loss is
+    quasi-binomial on the scale of the bounds.  It can take either sign, and it can change by
+    much as a hazard nears its bound, although the hazard itself hardly moves.  A right step that
+    puts more units on the bound can then raise it past the limit.  This loss reads the hazard
+    :math:`l + s p` itself.
+
+    Parameters
+    ----------
+    state : HazardState
+        The current hazards.
+    inputs : HazardInputs
+        The targeting inputs.
+
+    Returns
+    -------
+    float
+        The loss.
+    """
+    bounds = state.node_bounds
+    if bounds is None or not bounds.active:
+        return walk_loss(state, inputs)
+    counted, base = _walk_weights(inputs)
+    terms = np.empty(inputs.at_risk.shape)
+    for start, stop in _row_blocks(inputs.n):
+        block = inputs.block(start, stop)
+        terms[start:stop] = _event_terms(state.block(start, stop), block)
+    return -float(np.sum(np.where(counted, base * np.where(counted, terms, 0.0), 0.0)))
+
+
+def loss_limit(initial: float, *, bounded: bool = False) -> float:
+    """The largest loss a hazard walk may reach: the loss of its start, with a small slack.
+
+    Parameters
+    ----------
+    initial : float
+        The :func:`event_loss` of the initial hazards.
+    bounded : bool, default=False
+        Whether a node is bounded, which allows the wider :data:`_BOUNDED_LOSS_SLACK`.
+
+    Returns
+    -------
+    float
+        The limit.
+    """
+    return initial + (_BOUNDED_LOSS_SLACK if bounded else _LOSS_SLACK) * abs(initial)
+
+
+def _start_limit(state: HazardState, inputs: HazardInputs) -> float:
+    """:func:`loss_limit` of a walk that starts at ``state``."""
+    bounds = state.node_bounds
+    return loss_limit(event_loss(state, inputs), bounded=bounds is not None and bounds.active)
 
 
 def _walk_weights(
@@ -3537,13 +3728,19 @@ def _walk_terms(state: HazardState, inputs: HazardInputs) -> FloatArray:
     return terms
 
 
-def _walk_terms_block(state: HazardState, inputs: HazardInputs) -> FloatArray:
-    """:func:`_walk_terms` of one row block, from the block's state and inputs."""
+def _event_terms(state: HazardState, inputs: HazardInputs) -> FloatArray:
+    """The multinomial log-likelihood term of each person-node of one row block."""
     hazards = inputs.at_observed(state.hazards)
     none = 1.0 - hazards.sum(axis=-1)
-    terms = xlogy(inputs.events, hazards).sum(axis=-1) + xlogy(
-        1.0 - inputs.events.sum(axis=-1), none
+    return np.asarray(
+        xlogy(inputs.events, hazards).sum(axis=-1) + xlogy(1.0 - inputs.events.sum(axis=-1), none),
+        dtype=float,
     )
+
+
+def _walk_terms_block(state: HazardState, inputs: HazardInputs) -> FloatArray:
+    """:func:`_walk_terms` of one row block, from the block's state and inputs."""
+    terms = _event_terms(state, inputs)
     bounds = state.node_bounds
     if bounds is not None and bounds.active:
         terms[:, bounds.bounded] = _quasi_terms(
@@ -3793,9 +3990,11 @@ def solve_per_horizon(
     Each outer iteration moves every level's hazards along the current clever covariates
     by :math:`\\epsilon \\in \\mathbb R^{RJ}`, then rebuilds :math:`h`.  The step is a
     Newton step on the scores themselves (:func:`_secant_step`).  When that step does not
-    reduce the scores, the iteration takes the maximum-likelihood fluctuation with
-    :math:`h` held fixed instead (Moore and van der Laan 2009, (13)).  It stops when every
-    target's relative score is at most ``tol``, or after ``max_iter`` iterations.
+    reduce the scores, or takes the loss past :func:`loss_limit`, the iteration takes the
+    maximum-likelihood fluctuation with :math:`h` held fixed instead (Moore and van der Laan
+    2009, (13)).  That fluctuation has no limit of its own.  Without a bounded node it cannot raise
+    the loss.  With one it can take the loss past the limit, also at a solution.  The loop stops
+    when every target's relative score is at most ``tol``, or after ``max_iter`` iterations.
 
     Under a declared ``stopping`` rule the loop stops when the largest score over its
     threshold is at most one (:func:`~cleverly.fluctuation._score.rule_ratio_at`), and the
@@ -3804,8 +4003,8 @@ def solve_per_horizon(
     loop also stops when the logits return to a state it has visited, since the step is a
     function of the state and the loop would repeat the cycle.  Under
     ``iterate="best"`` the fit reports the iterate ``k >= 1`` with the smallest raw score
-    2-norm, the first of tied iterates, and judges ``converged``, ``failure`` and the rule
-    ratio there.
+    2-norm, the first of tied iterates, or the start when no step was taken, and judges
+    ``converged``, ``failure`` and the rule ratio there.
 
     Parameters
     ----------
@@ -3850,6 +4049,7 @@ def solve_per_horizon(
     trace = [relative_score(score.reshape(-1), scale.reshape(-1))]
     initial_levels = state.levels(inputs.q, inputs.weights)[:, :, horizon - 1].reshape(-1)
     iterations = 0
+    limit = _start_limit(state, inputs)
     shape = (inputs.n_regimens, inputs.n_causes, 1)
     thresholds: FloatArray | None = None
     ratio: float | None = None
@@ -3880,7 +4080,7 @@ def solve_per_horizon(
             if moved is None:
                 break
         else:
-            moved = _secant_step(state, inputs, horizons, basis, score, scale)
+            moved = _secant_step(state, inputs, horizons, basis, score, scale, limit)
         if moved is None:
             # The score equations did not move toward zero along the Newton step, so fall
             # back to the maximum-likelihood fluctuation with h held fixed (Moore (13)).
@@ -3890,6 +4090,9 @@ def solve_per_horizon(
             if not np.all(np.isfinite(epsilon)):
                 break
             moved = state.moved(np.tensordot(epsilon, basis, axes=1), bounds)
+            if np.array_equal(moved.logits, state.logits):
+                # The step is a function of the state, so every later iteration would repeat it.
+                break
         state = moved
         iterations += 1
         score, scale = scores(state, inputs, horizons)
@@ -3940,6 +4143,7 @@ def solve_per_horizon(
         thresholds=thresholds,
         rule_ratio=ratio,
         best_iterate=reported,
+        outcome_floor=inputs.floor,
     )
 
 
@@ -3950,6 +4154,7 @@ def _secant_step(
     basis: FloatArray,
     score: FloatArray,
     scale: FloatArray,
+    limit: float = np.inf,
 ) -> HazardState | None:
     r"""One Newton step on every target's score along the current clever covariates.
 
@@ -3961,6 +4166,14 @@ def _secant_step(
     held fixed.  That fit is the fallback, :func:`_newton`, and both endpoints solve the
     same score equations.  The step is halved until the scaled score norm
     falls, and ``None`` comes back when no halving makes it fall.
+
+    A hazard driven to one also has a small score, so a small score is no evidence of the
+    right root.  Each maximum-likelihood step lowers :func:`walk_loss`, so the iterated
+    maximum-likelihood fit ends at or below that loss of the initial hazards.  A step whose
+    :func:`event_loss` is above ``limit`` (:func:`loss_limit`) is therefore taken to head for
+    another root of the same scores, and ``None`` comes back so that the fallback runs.  At a
+    bounded node the two losses differ and the argument is only approximate, so the limit is
+    wider there.
     """
     bounds = inputs.bounds
     current = (score / scale).reshape(-1)
@@ -3979,7 +4192,7 @@ def _secant_step(
         candidate = state.moved(np.tensordot(length * step, basis, axes=1), bounds)
         moved, _ = scores(candidate, inputs, horizons)
         if float(np.linalg.norm((moved / scale).reshape(-1))) < norm:
-            return candidate
+            return None if event_loss(candidate, inputs) > limit else candidate
         length *= 0.5
     return None
 
@@ -4714,7 +4927,8 @@ def walk_curve(
 ) -> tuple[HazardState, HazardFit]:
     """Walk the universal least favorable submodel over every target (part (b)).
 
-    The walk accepts a step only when the :math:`\\Sigma`-norm of the score does not rise.
+    The walk accepts a step only when the :math:`\\Sigma`-norm of the score does not rise and
+    :func:`event_loss` stays within the limit set by the initial hazards (:func:`loss_limit`).
     Under a declared ``stopping`` rule it stops when the largest score over its threshold,
     over every target, is at most one.  With ``combination`` the largest is over every
     combination of the coefficients, and the metric's ridge follows the basis
@@ -4790,6 +5004,9 @@ def walk_curve(
     trace = [relative_score(score.reshape(-1), scale.reshape(-1))]
     norms = [norm]
     losses = [walk_loss(state, inputs)]
+    limit = _start_limit(state, inputs)
+    # Whether a node is bounded, where the recorded walk loss is not the loss of the check.
+    tied = state.node_bounds is not None and state.node_bounds.active
     thresholds: FloatArray | None = None
     ratio: float | None = None
 
@@ -4826,7 +5043,8 @@ def walk_curve(
         del step
         candidate_score, candidate_scale = _walk_scores(candidate, inputs, horizons, combination)
         candidate_norm = _metric_norm(candidate_score, sigma, metric)
-        if candidate_norm > norm:
+        candidate_loss = np.inf if candidate_norm > norm else event_loss(candidate, inputs)
+        if candidate_norm > norm or candidate_loss > limit:
             # A rejected candidate is released before the next is built, so the walk holds
             # two states at a time, not three (X137 part 2b).
             del candidate, candidate_score, candidate_scale
@@ -4838,7 +5056,7 @@ def walk_curve(
         steps += 1
         trace.append(relative_score(score.reshape(-1), scale.reshape(-1)))
         norms.append(norm)
-        losses.append(walk_loss(state, inputs))
+        losses.append(walk_loss(state, inputs) if tied else candidate_loss)
         if declared:
             thresholds, ratio = judged()
         if best is not None:
@@ -4884,6 +5102,7 @@ def walk_curve(
         thresholds=thresholds,
         rule_ratio=ratio,
         best_iterate=reported,
+        outcome_floor=inputs.floor,
     )
 
 
@@ -4930,11 +5149,14 @@ HAZARD_BOUND_EXCLUDES_DATA = (
 )
 
 
-def clipped_shares(hazards: FloatArray, inputs: HazardInputs) -> tuple[tuple[int, int, float], ...]:
+def clipped_shares(
+    hazards: FloatArray, inputs: HazardInputs, floor: OutcomeFloor
+) -> tuple[tuple[int, int, float], ...]:
     """The share of initial hazards that the bound clips, at every bounded node and cause.
 
     At a bounded node the clipped logit keeps the hazard of cause :math:`j` in
-    :math:`[l_j + (1 - \\alpha) s_j, u_j - (1 - \\alpha) s_j]`.  The share counts the
+    :math:`[l_j + \\delta s_j, l_j + \\upsilon s_j]`, with :math:`(\\delta, \\upsilon)` the
+    interval of the walk.  The share counts the
     ``(unit, level)`` initial hazards outside that interval.  A cell held at zero is not
     clipped and is left out of both counts.
 
@@ -4944,6 +5166,8 @@ def clipped_shares(hazards: FloatArray, inputs: HazardInputs) -> tuple[tuple[int
         ``(n, T, L, J)`` initial hazards.
     inputs : HazardInputs
         The targeting inputs of a bounded fit.
+    floor : OutcomeFloor
+        The interval of the walk.
 
     Returns
     -------
@@ -4955,11 +5179,10 @@ def clipped_shares(hazards: FloatArray, inputs: HazardInputs) -> tuple[tuple[int
     if bounds is None or not bounds.active:
         return ()
     out: list[tuple[int, int, float]] = []
-    alpha = inputs.alpha
     for k in np.flatnonzero(bounds.bounded):
         for j in range(inputs.n_causes):
-            lower = bounds.lower[k, j] + (1.0 - alpha) * bounds.scale[k, j]
-            upper = bounds.lower[k, j] + alpha * bounds.scale[k, j]
+            lower = bounds.lower[k, j] + floor.lower * bounds.scale[k, j]
+            upper = bounds.lower[k, j] + floor.upper * bounds.scale[k, j]
             values = np.asarray(hazards[:, k, :, j], dtype=float)
             held = inputs.empty[k, :, j]
             # A slot state reads the hold of each slot's cell key.
@@ -4982,8 +5205,10 @@ def _bounded_records(
     inputs: HazardInputs,
     data: LongitudinalData,
 ) -> dict[int, tuple[_Report, HazardFit]]:
-    """Stamp the clipped shares and the excluded cells on every record, and warn once."""
-    shares = clipped_shares(hazards, inputs)
+    """Stamp the clipped shares and the excluded cells on every record, and warn once.
+
+    Each record reads the interval of its own walk.
+    """
     excluded: tuple[tuple[int, int, int], ...] = ()
     if inputs.excluded is not None:
         excluded = tuple(
@@ -5002,8 +5227,11 @@ def _bounded_records(
     out: dict[int, tuple[_Report, HazardFit]] = {}
     for t, (report, record) in reports.items():
         if id(record) not in stamped:
+            assert record.outcome_floor is not None
             stamped[id(record)] = replace(
-                record, bound_excludes_data=excluded, share_clipped=shares
+                record,
+                bound_excludes_data=excluded,
+                share_clipped=clipped_shares(hazards, inputs, record.outcome_floor),
             )
         out[t] = (report, stamped[id(record)])
     return out
@@ -5018,7 +5246,7 @@ def target_regimens(
     *,
     horizons: Sequence[int],
     algorithm: HazardAlgorithm,
-    alpha: float,
+    alpha: float | str,
     max_iter: int,
     tol: float,
     step_size: float,
@@ -5054,7 +5282,7 @@ def target_regimens(
         The reported horizons, counted from one.
     algorithm : {"per_horizon", "one_step"}
         The targeting algorithm.
-    alpha : float
+    alpha : float or "auto"
         The probability bound.
     max_iter : int
         Outer iterations per horizon of a per-horizon fit.
@@ -5090,6 +5318,9 @@ def target_regimens(
     cumulative.clear()
     if trimmed is not None:
         inputs = replace(inputs, weight=trimmed.weight)
+    horizons = tuple(horizons)
+    floors = hazard_floors(alpha, inputs, initial.hazards, horizons)
+    inputs = replace(inputs, floor=walk_floor(floors, inputs, initial.hazards))
     if inputs.multinode:
         empty, full = inputs.held_cells()
         start = HazardState.from_hazards(
@@ -5099,7 +5330,6 @@ def target_regimens(
         start = HazardState.from_hazards(
             initial.hazards, inputs.bounds, inputs.empty, inputs.full, node_bounds
         )
-    horizons = tuple(horizons)
     # Handed over in a list that ``_target`` empties, so the walk holds the only reference
     # and the start state is released at its first accepted step.
     handoff = [start]
@@ -5109,7 +5339,7 @@ def target_regimens(
         [plan.label for plan in plans],
         handoff,
         inputs,
-        horizons,
+        floors,
         share=_fit_share(inputs, observed_cumulative, trimmed),
         algorithm=algorithm,
         max_iter=max_iter,
@@ -5140,7 +5370,7 @@ def _target(
     labels: Sequence[str],
     handoff: list[HazardState],
     inputs: HazardInputs,
-    horizons: tuple[int, ...],
+    floors: Mapping[int, OutcomeFloor],
     *,
     share: FloatArray | None,
     algorithm: HazardAlgorithm,
@@ -5160,7 +5390,12 @@ def _target(
     own horizon's slice, so the targeted states of earlier horizons are released as the loop
     moves on rather than held until every horizon is solved.  With ``share``
     (:func:`_fit_share`) a report also holds the omitted curves of the same state.
+
+    ``floors`` holds the reported horizons with the interval of each one's own walk.  The
+    start is built at the widest of them, the interval of ``inputs``, and a per-horizon fit
+    clips it again into its own.
     """
+    horizons = tuple(floors)
     causes: tuple[str | None, ...] = data.cause_labels or (None,)
     reports: dict[int, tuple[_Report, HazardFit]] = {}
     if algorithm == "one_step":
@@ -5186,9 +5421,10 @@ def _target(
     start = handoff.pop()
     for t in horizons:
         targets = tuple((label, cause, t) for label in labels for cause in causes)
+        own_inputs = replace(inputs, floor=floors[t])
         state, record = solve_per_horizon(
-            start,
-            inputs,
+            start.reclipped(own_inputs.bounds),
+            own_inputs,
             t,
             targets,
             max_iter=max_iter,
@@ -5297,6 +5533,7 @@ def target_mtp(
     *,
     node_ratio: FloatArray | None,
     horizons: Sequence[int],
+    alpha: float | str,
     algorithm: HazardAlgorithm,
     max_iter: int,
     tol: float,
@@ -5334,6 +5571,8 @@ def target_mtp(
         The plan's raw per-node ratio, for the diagnostics.
     horizons : sequence of int
         The reported horizons, counted from one.
+    alpha : float or "auto"
+        The probability bound.
     algorithm : {"per_horizon", "one_step"}
         The targeting algorithm.
     max_iter : int
@@ -5361,8 +5600,10 @@ def target_mtp(
     """
     hazards = initial.hazards if inputs.cells is None else initial.slots[plan.label]
     empty, full = inputs.held_cells()
-    start = HazardState.from_hazards(hazards, inputs.bounds, empty, full, inputs.node_bounds)
     horizons = tuple(horizons)
+    floors = hazard_floors(alpha, inputs, hazards, horizons, drawn=plan.drawn_probability(data))
+    inputs = replace(inputs, floor=walk_floor(floors, inputs, hazards))
+    start = HazardState.from_hazards(hazards, inputs.bounds, empty, full, inputs.node_bounds)
     handoff = [start]
     del start
     reports = _target(
@@ -5370,7 +5611,7 @@ def target_mtp(
         [plan.label],
         handoff,
         inputs,
-        horizons,
+        floors,
         share=_fit_share(inputs, observed_cumulative, None),
         algorithm=algorithm,
         max_iter=max_iter,
@@ -5642,7 +5883,7 @@ def target_hazard_msm(
     model: RegimenMSM,
     *,
     horizons: Sequence[int],
-    alpha: float,
+    alpha: float | str,
     tol: float,
     step_size: float,
     stopping: str = "relative",
@@ -5685,7 +5926,7 @@ def target_hazard_msm(
         The working model, evaluated at every ``(regimen, horizon)`` cell.
     horizons : sequence of int
         The reported horizons, counted from one.
-    alpha : float
+    alpha : float or "auto"
         The probability bound.
     tol : float
         Relative-score tolerance.
@@ -5716,6 +5957,15 @@ def target_hazard_msm(
     inputs = hazard_inputs(data, plans, cumulative, alpha=alpha)
     if trimmed is not None:
         inputs = replace(inputs, weight=trimmed.weight)
+    horizons = tuple(horizons)
+    floors = hazard_floors(
+        alpha,
+        inputs,
+        initial.hazards,
+        horizons,
+        levels=design_levels(model.fluctuation_design),
+    )
+    inputs = replace(inputs, floor=walk_floor(floors, inputs, initial.hazards))
     if inputs.multinode:
         empty, full = inputs.held_cells()
         start = HazardState.from_hazards(
@@ -5724,7 +5974,6 @@ def target_hazard_msm(
     else:
         start = HazardState.from_hazards(initial.hazards, inputs.bounds, inputs.empty, inputs.full)
     causes: tuple[str | None, ...] = data.cause_labels or (None,)
-    horizons = tuple(horizons)
     combination = MSMTargets.of(model, [plan.label for plan in plans], horizons)
     targets = tuple((term, cause) for cause in causes for term in model.terms)
     shared = walk_curve(

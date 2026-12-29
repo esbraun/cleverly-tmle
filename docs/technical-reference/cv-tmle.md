@@ -51,6 +51,8 @@ different estimators.
 
 **Stacked CV-TMLE is the default.** It stacks all out-of-fold predictions and fits one targeting
 regression over the validation rows. It then evaluates the plug-in parameter on the whole sample.
+The [outcome floor](point-treatment-tmle.md#the-outcome-floor) of a stacked fit reads the stacked out-of-fold
+predictions, and a fold-specific fluctuation reads its own fold's rows.
 Zheng and van der Laan (2011) supplies the original cross-validated TMLE framework. Levy (2018)
 identifies this stacked construction. The pinned `tmle3` `cvtmle=TRUE` source and its `sl3`
 fold-and-full prediction dependency corroborate the engineering semantics.

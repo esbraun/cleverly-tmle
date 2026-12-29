@@ -72,7 +72,7 @@ import numpy as np
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from ..estimators._nuisance import cross_fit_predictions
 from ..learners.crossfit import Folds
-from ..utils.bounds import OutcomeScaler
+from ..utils.bounds import OutcomeScaler, resolve_outcome_floor
 from .data import LongitudinalData, PlanRows
 from .regimen import Plan
 from .sdr import node_factors, partial_weights
@@ -279,6 +279,8 @@ class _Node:
 class _PlanInputs:
     plan: Plan
     nodes: Mapping[int, _Node]
+    #: ``(m, T)`` :meth:`~cleverly.longitudinal.regimen.Plan.drawn_probability`.
+    drawn: FloatArray | None = None
 
 
 @dataclass(frozen=True)
@@ -418,7 +420,7 @@ class FrequencyReplicate:
                     clever=clever,
                     partial=partial,
                 )
-            inputs.append(_PlanInputs(plan=plan, nodes=nodes))
+            inputs.append(_PlanInputs(plan=plan, nodes=nodes, drawn=plan.drawn_probability(data)))
         return cls(
             data=data,
             inverse=inverse,
@@ -590,6 +592,16 @@ class FrequencyReplicate:
                 node, target, counts, present, rows, plan, clip=(0.0, 1.0)
             )
             fitted = self._fit_rows(node, present)[rows]
+            share = np.ones(rows.size) if inputs.drawn is None else inputs.drawn[rows, time - 1]
+            # The counts are frequencies: a refit on repeated rows resolves the same floor.
+            floor = resolve_outcome_floor(
+                self.targeting["alpha"],
+                target[rows][fitted],
+                initial[fitted],
+                np.ones(int(np.sum(fitted))),
+                groups=[share[fitted]],
+                counts=counts[rows][fitted],
+            )
             fluctuation = _fluctuate_node(
                 target[rows],
                 initial,
@@ -597,7 +609,7 @@ class FrequencyReplicate:
                 fitted,
                 label=plan.label,
                 time=time,
-                alpha=self.targeting["alpha"],
+                floor=floor,
                 max_iter=self.targeting["max_iter"],
                 tol=self.targeting["tol"],
                 arms=by_arm,

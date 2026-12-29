@@ -1,5 +1,14 @@
 # Learned three-node regimens
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). A paired probe of 234 committed draws of each cell that the screen
+marked, at both versions, moves a cell's mean estimate by at most 0.001 standard errors, one
+estimate by 0.01, and a cell's average standard error by less than 0.01 percent, and changes the
+coverage of no interval; the committed rows, shifted by the probe's changes, keep every verdict, so
+the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the interval of the cross-validated longitudinal TMLE of a learned regimen
 at three decision nodes, `LTMLE(LearnedRegimen(), n_folds=10)`, on a censored panel with a binary
 treatment at each node and an end-of-study binary outcome. Each training fold $v$ learns its rule

@@ -416,7 +416,7 @@ def _check_refutation(namespace: dict[str, Any]) -> None:
     assert round(float(np.mean(placebo.standard_errors) / values.std(ddof=1)), 4) == 0.9134
     # A placebo that kept the offers would return the original estimate, far from the null.
     assert abs(values.mean()) < 0.1 * original
-    # The subset reading: "0.0034151 against 0.0034905 ... ratio 0.97841 (p = 0.98)".  X151-F5: the
+    # The subset reading: "0.0034151 against 0.0034905 ... ratio 0.97840 (p = 0.98)".  X151-F5: the
     # reference reads the fit's leverage-corrected standard error, so it is about 2% wider than the
     # 0.0034171 it was before the correction.
     subset = tests["subset"]
@@ -424,11 +424,11 @@ def _check_refutation(namespace: dict[str, Any]) -> None:
     n = len(namespace["frame"])
     reference = float(fitted["ate"].std_error * np.sqrt((n / 2800 - 1) * n / (n - 1)))
     assert round(scatter, 7) == 0.0034151 and round(reference, 7) == 0.0034905
-    assert round(scatter / reference, 5) == 0.97841
+    assert round(scatter / reference, 5) == 0.9784
     assert round(float(subset.statistic_pvalue), 3) == 0.98
-    # The random-common-cause reading: "+0.04431 standard errors, spread 0.08721".
+    # The random-common-cause reading: "+0.04430 standard errors, spread 0.08721".
     shift = (np.asarray(tests["random_common_cause"].values) - original) / fitted["ate"].std_error
-    assert round(float(shift.mean()), 5) == 0.04431
+    assert round(float(shift.mean()), 5) == 0.0443
     assert round(float(shift.std(ddof=1)), 5) == 0.08721
     assert 0.0 < abs(shift.mean()) < 1.0
 

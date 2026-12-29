@@ -917,6 +917,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.omitted_variable_bound_plugin import (
         STUDY as OMITTED_VARIABLE_BOUND_PLUGIN_SE,
     )
+    from tests.studies.outcome_floor_targeting import STUDY as OUTCOME_FLOOR_TARGETING
     from tests.studies.ovb_limit_coverage import STUDY as OVB_LIMIT_COVERAGE
     from tests.studies.ovb_limit_default_level import STUDY as OVB_LIMIT_DEFAULT_LEVEL
     from tests.studies.ovb_limit_plain import STUDY as OVB_LIMIT_PLAIN
@@ -1035,6 +1036,7 @@ def registered() -> tuple[StudyRecord, ...]:
         PROJECTION_EVIDENCE,
         PROJECTION_METHODS,
         PROJECTION_THIN_CELLS,
+        OUTCOME_FLOOR_TARGETING,
         REPLICATE_THIN_PROJECTIONS,
         EP_CATE,
         EP_CRR,

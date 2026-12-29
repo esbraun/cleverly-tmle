@@ -19,6 +19,7 @@ import numpy as np
 from .._typing import BoolArray, FloatArray, IntArray
 from .._warnings import warn as _warn
 from ..exceptions import PositivityWarning
+from ..utils.bounds import OutcomeFloor
 from ._moments import block_rows, row_blocks
 from .dictionary import DictionaryKind
 from .direct import DirectRepresenter, _columns
@@ -172,7 +173,7 @@ class Clipping:
     ----------
     observed : float
         The share of targeted predictions at the observed state on the residual rows at the
-        solver's clip ``[1 - a, a]``.
+        ends of the solver's interval or beyond.
     plugin : float
         The share of targeted plug-ins at the intervention state at the clip.
     outcome : float
@@ -189,7 +190,7 @@ def clipping(
     targeted_plugin: FloatArray,
     outcome: FloatArray,
     rows: BoolArray,
-    clip: float,
+    floor: OutcomeFloor,
 ) -> Clipping:
     """The clipping shares of one stage.
 
@@ -203,8 +204,8 @@ def clipping(
         The residual source on the ``[0, 1]`` scale.
     rows : ndarray of bool
         The residual rows.
-    clip : float
-        The solver's ``a``.
+    floor : OutcomeFloor
+        The interval of the solve.
 
     Returns
     -------
@@ -212,7 +213,7 @@ def clipping(
         The three shares.
     """
     mask = np.asarray(rows, dtype=bool)
-    low, high = 1.0 - clip, clip
+    low, high = floor.lower, floor.upper
 
     def at_clip(values: FloatArray) -> float:
         array = np.asarray(values, dtype=float)

@@ -1,5 +1,13 @@
 # The case-control TMLE with a known prevalence at 500 cases
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). A paired screen of the first 25 draws of each cell at both
+versions moves each estimate by less than 0.0001 standard errors and a cell's average standard error
+by less than 0.01 percent, and changes the coverage of no interval, so the result stands. The
+[recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This record repeats the primary checks of the [2,000-case study](case-control-known-prevalence.md)
 at 500 cases per sample, with the same population and three sampling settings but
 its own seeds. It uses the `reporting` policy and declares no property cells. It adds no

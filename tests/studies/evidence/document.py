@@ -533,6 +533,43 @@ def _isotonic_measured(row: Any) -> str:
     return measured
 
 
+#: What each gate of ``outcome-floor-targeting`` reads, as its row prints it.
+_OUTCOME_FLOOR_GATES = {
+    "se_ratio": "mean-SE ratio",
+    "policy_se_ratio": "mean-SE ratio",
+    "policy_ratio_control": "mean-SE ratio",
+    "coverage": "coverage",
+    "policy_coverage": "coverage",
+    "policy_coverage_control": "coverage",
+    "policy_wald_control": "coverage",
+    "bias": "standardized bias",
+    "bias_control": "standardized bias",
+    "policy_bias": "standardized bias",
+    "runaway": "runaway rate",
+    "converged_runaway": "converged runaway rate",
+    "converged_share": "converged share minus that at the fixed floor",
+    "mean_difference": "mean difference from the fixed floor, in SDs",
+    "start_control": "mean difference from the fixed floor, in SDs",
+    "bias_difference": "mean difference from the fixed floor, in SDs",
+    "spread": "SD ratio to the fixed floor",
+    "spread_control": "SD ratio to the fixed floor",
+}
+
+
+@functools.cache
+def _outcome_floor_gates() -> dict[str, str]:
+    """The interval of each gate of ``outcome-floor-targeting``, by property cell."""
+    from tests.studies.outcome_floor_targeting import STUDY
+
+    out: dict[str, list[str]] = {}
+    for gate in pd.read_csv(STUDY.artifact("gates.csv")).itertuples(index=False):
+        # ``policy_nominal`` reads the interval that ``policy_coverage`` prints.
+        if gate.gate != "policy_nominal":
+            words = f"{_OUTCOME_FLOOR_GATES[gate.gate]} {_interval(gate.ci_lower, gate.ci_upper)}"
+            out.setdefault(str(gate.cell), []).append(words)
+    return {cell: ", ".join(parts) for cell, parts in out.items()}
+
+
 def measured(row: Any) -> str:
     """The endpoint a cell's own verdict was read from, named and valued.
 
@@ -1582,6 +1619,20 @@ def measured(row: Any) -> str:
         return (
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"mean-SE ratio {render(float(row.se_ratio))}"
+        )
+    if family == "outcome_floor":
+        # X337: a gated row prints the interval of each of its gates, and another its coverage or bias.
+        gates = _outcome_floor_gates().get(str(row.cell))
+        if gates is not None:
+            return gates
+        if str(row.cell).split("__")[0] in {"pricing_2", "visits_fixed"}:
+            return (
+                f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+                f"mean-SE ratio {render(float(row.se_ratio))}"
+            )
+        spread = float(row.empirical_se)
+        return (
+            f"standardized bias {_interval(row.bias_ci_lower / spread, row.bias_ci_upper / spread)}"
         )
     if family == "slow_g_coverage":
         # X5 (IPSI): a slow-g rung, gated on its coverage's lower end or read; its bias is

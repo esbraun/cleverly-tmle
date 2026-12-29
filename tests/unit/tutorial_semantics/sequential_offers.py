@@ -392,10 +392,10 @@ def _check_fits(namespace: dict[str, Any]) -> None:
     assert (
         "plan shipping through time 3 to [0.01, 1] for 0.2%" in summary.note("weights_capped").text
     )
-    # "The simultaneous bands are wider intervals (2.429 standard errors each way instead of
+    # "The simultaneous bands are wider intervals (2.428 standard errors each way instead of
     # 1.96)."
     assert result.simultaneous is not None
-    assert round(result.simultaneous.critical_value, 3) == 2.429
+    assert round(result.simultaneous.critical_value, 3) == 2.428
     assert round(result.simultaneous.pointwise_critical_value, 3) == 1.960
     # "The bands of discount, win-back, and win-back then ship exclude zero. The band of shipping
     # contains it." The simultaneous bands are a printed table of the summary.
@@ -705,12 +705,12 @@ def check_refits(namespace: dict[str, Any]) -> None:
     # the full summary says this fit differs on its treatment.
     compared = refutation.summary(detail="full").section(vocabulary.SECTION_COMPARED).lines
     assert any("another kind of treatment (discrete)" in line for line in compared)
-    # The placebo reading: "-0.0023826 ... spread 0.01815 ... t -0.5872 (p = 0.564) ... 1.15".
+    # The placebo reading: "-0.0023825 ... spread 0.01815 ... t -0.5871 (p = 0.564) ... 1.15".
     placebo = tests["placebo"]
     values = np.asarray(placebo.values)
-    assert round(float(values.mean()), 7) == -0.0023826
+    assert round(float(values.mean()), 7) == -0.0023825
     assert round(float(values.std(ddof=1)), 5) == 0.01815
-    assert round(float(placebo.statistic), 4) == -0.5872
+    assert round(float(placebo.statistic), 4) == -0.5871
     assert round(float(placebo.statistic_pvalue), 3) == 0.564
     assert round(float(np.mean(placebo.standard_errors) / values.std(ddof=1)), 2) == 1.15
     # A nonzero witness: a placebo that kept the observed offers would return the original
@@ -725,11 +725,11 @@ def check_refits(namespace: dict[str, Any]) -> None:
     # The random-common-cause reading: the paired shift is nonzero and small.
     noise = tests["random_common_cause"]
     shift = (np.asarray(noise.values) - original) / result[estimand].std_error
-    assert 0.0 < abs(shift.mean()) < 0.05 and round(float(shift.mean()), 6) == -0.012488
+    assert 0.0 < abs(shift.mean()) < 0.05 and round(float(shift.mean()), 6) == -0.012471
     assert round(float(np.std(shift, ddof=1)), 5) == 0.06524
-    # The stability reading: "-5.321e-05 ... spread 0.01597".
+    # The stability reading: "-5.262e-05 ... spread 0.01597".
     stability = tests["bootstrap_stability"]
-    assert round(float(np.mean(stability.values)) - original, 8) == -5.321e-05
+    assert round(float(np.mean(stability.values)) - original, 8) == -5.262e-05
     assert round(float(np.std(stability.values, ddof=1)), 5) == 0.01597
 
 

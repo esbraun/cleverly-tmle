@@ -103,7 +103,9 @@ D = w * ( P*_{J-1} + sum_j omega_observed[j] * 1(R_j) * (Z*_j - Q*_j) - psi* )
 has empirical mean zero up to the solver's tolerance, and the reported standard error reads it
 (D5). A residual is set to zero off $R_j$ before it is multiplied. Before each solve the engine
 raises `CleverlyError` (D8) when a column of $\omega$ is non-finite or zero on $R_j$, or when the
-clipped logistic score has no root. A solve that stops at its iteration limit warns as a shipped
+logistic score has no root. The solve and this check read one [outcome floor](point-treatment-tmle.md#the-outcome-floor),
+resolved per stage. The groups are the arms on a point fit, the followers on a regimen fit, and on a
+nested functional the residual rows with a positive and with a negative representer. A solve that stops at its iteration limit warns as a shipped
 TMLE does and withholds the interval under `riesz_score_unsolved` (D19).
 
 ## The direct representer

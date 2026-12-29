@@ -1,5 +1,13 @@
 # The centred fold cluster variance at few clusters per fold
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). A paired screen of the first five draws of each cell at both
+versions moves an estimate by at most 0.0003 standard errors and a cell's average standard error by
+less than 0.01 percent, and changes the coverage of no interval, so the result stands. The
+[recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the interval of a fold-evaluated `TMLE` (`cv_evaluation=True`) fitted with
 `id=`. Its variance centres the cluster totals of the curve inside each validation fold and pools
 them, and its interval takes $t_{J-V}$ ([few clusters](../inference.md#few-clusters)). The study

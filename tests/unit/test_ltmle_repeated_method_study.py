@@ -1069,10 +1069,10 @@ def test_the_bias_checks_fail_under_each_deliberate_mutation() -> None:
 
 
 def test_the_study_fit_clips_probabilities_where_ltmle_does() -> None:
-    """``alpha`` is the upper clip, so 0.9999 matches R's ``[0.0001, 0.9999]`` and not 0.9995."""
+    """``alpha`` is the upper clip, so 0.9999 matches R's ``[0.0001, 0.9999]``."""
     assert pytest.approx(1.0 - 1e-4) == study.PROBABILITY_BOUND
     # The library default is not the study's choice, and the study does not change it.
-    assert inspect.signature(LTMLE).parameters["alpha"].default == 0.9995
+    assert inspect.signature(LTMLE).parameters["alpha"].default == "auto"
     seen: dict[str, Any] = {}
     real = study.LTMLE
 

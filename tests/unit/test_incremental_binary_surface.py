@@ -36,6 +36,7 @@ from tests.studies import canonical_incremental_interventions as primary
 from tests.studies import canonical_stratified_incremental_msm as stratified
 from tests.studies.evidence.manifest import read_rows
 from tests.unit import _categorical_incremental_support as sup
+from tests.unit._recorded_floor import recorded_limit
 
 REPLICATES = 5
 #: An absolute floor for a value that may be zero.
@@ -66,13 +67,15 @@ class TestT16TheCommittedBinaryStudiesReplay:
     @pytest.mark.parametrize("replicate", range(REPLICATES))
     def test_the_unstratified_study_rows_come_back(self, replicate: int) -> None:
         frame, _ = primary.draw_scenario(primary.SCENARIO, 2000, replicate)
-        result = primary.fit_cleverly(frame)
+        with recorded_limit():
+            result = primary.fit_cleverly(frame)
         _agree(result, _committed(primary.STUDY.implementation, replicate))
 
     @pytest.mark.parametrize("replicate", range(REPLICATES))
     def test_the_stratified_study_rows_come_back(self, replicate: int) -> None:
         frame, _ = stratified.draw_scenario(stratified.SCENARIO, 2000, replicate)
-        result = stratified.fit_cleverly(frame)
+        with recorded_limit():
+            result = stratified.fit_cleverly(frame)
         _agree(result, _committed(stratified.STUDY.implementation, replicate))
 
 

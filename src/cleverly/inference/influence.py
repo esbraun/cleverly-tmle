@@ -1485,7 +1485,11 @@ def stamp_inference(
             if estimate.deciding:
                 changes["design_df"] = reference.design_df(name, read)
             withheld = reference.withheld_status(name)
-            if withheld is not None:
+            if withheld is not None and estimate.inference in UNREPORTED_INTERVAL_STATUSES:
+                # Its standard error leaves the variance of some rows out, so a status that
+                # shows the plug-in interval may not replace it.
+                changes["reference_df"] = None
+            elif withheld is not None:
                 changes["design_status"] = changes.get("inference", estimate.inference)
                 changes.update(inference=withheld, reference_df=None)
             else:

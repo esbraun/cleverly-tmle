@@ -82,7 +82,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -94,6 +94,7 @@ from ..exceptions import ConvergenceWarning, Refusal, RefusalReason
 from ..fluctuation._score import relative_score
 from ..learners._keeping import file_constant, held_out, kept_as
 from ..learners.crossfit import Folds
+from ..utils.bounds import combined_floor
 from ._fit_cache import frozen
 from ._node_widths import width_log
 from .data import LongitudinalData, RegimenMasks
@@ -111,10 +112,12 @@ from .hazard import (
     excess_share,
     filed_omitted,
     fit_hazards,
+    hazard_floors,
     influence,
     is_multinode,
     scores,
     walk_curve,
+    walk_floor,
 )
 from .regimen import Plan
 from .sequential import Mechanism, RegimenFit, _clever_covariate, node_ratios, outcome_design
@@ -619,8 +622,9 @@ def node_panel(
     rows: BoolArray,
     following: BoolArray | None,
     horizons: Sequence[int],
-    alpha: float,
+    alpha: float | str,
     node_bounds: HazardBounds | None,
+    drawn: FloatArray | None = None,
 ) -> NodePanel:
     """The node panel of 2.5.4 on the rows entering the node.
 
@@ -656,10 +660,13 @@ def node_panel(
         ``(n,)`` the regimen's rows entering the next node, ``None`` at the last node.
     horizons : sequence of int
         The reported horizons.
-    alpha : float
+    alpha : float or "auto"
         The probability bound.
     node_bounds : HazardBounds or None
         The data's bounded nodes.
+    drawn : FloatArray or None
+        ``(n,)`` the probability with which a policy draws the observed path through the node
+        (:meth:`~cleverly.longitudinal.regimen.Plan.drawn_probability`), ``None`` without one.
 
     Returns
     -------
@@ -717,7 +724,7 @@ def node_panel(
         inverse=np.repeat(inverse[:, :, None], slots.n_slots, axis=2),
         q=slots.q[index][None],
         weights=weights,
-        alpha=alpha,
+        floor=None,
         empty=empty,
         full=full,
         node_bounds=panel_bounds,
@@ -725,10 +732,17 @@ def node_panel(
         loss_weight=loss_weight,
         cells=cells,
     )
+    reported = tuple(t for t in horizons if t >= k)
+    # One interval per panel, from the followers: a row counts by the part of it still at
+    # risk, and by its policy probability.  The inverse weight in ``loss_weight`` stays out.
+    through = tuple(t - k + 1 for t in reported)
+    remaining = np.divide(inverse, h[:, None], out=np.zeros_like(inverse), where=(h > 0.0)[:, None])
+    share = remaining if drawn is None else remaining * drawn[index][:, None]
+    floors = hazard_floors(alpha, inputs, hazards, through, drawn=share)
+    inputs = replace(inputs, floor=walk_floor(floors, inputs, hazards))
     held_empty, held_full = inputs.held_cells()
     initial = HazardState.from_hazards(hazards, inputs.bounds, held_empty, held_full, panel_bounds)
-    reported = tuple(t for t in horizons if t >= k)
-    return NodePanel(k, index, inputs, initial, tuple(t - k + 1 for t in reported), reported)
+    return NodePanel(k, index, inputs, initial, through, reported)
 
 
 def pseudo_distribution(state: HazardState, q: FloatArray, rows: IntArray, n: int) -> FloatArray:
@@ -1001,7 +1015,7 @@ def backward_pass(
     continuation: ContinuationSource,
     *,
     horizons: Sequence[int],
-    alpha: float,
+    alpha: float | str,
     tol: float,
     step_size: float,
     max_steps: int = 20_000,
@@ -1036,7 +1050,7 @@ def backward_pass(
         pass reads the stitched untargeted fits.
     horizons : sequence of int
         The reported horizons.
-    alpha : float
+    alpha : float or "auto"
         The probability bound.
     tol : float
         The relative-score tolerance of each node walk.
@@ -1064,6 +1078,7 @@ def backward_pass(
     t_max = max(horizons)
     causes: tuple[str | None, ...] = data.cause_labels or (None,)
     masks = plan.masks(data)
+    drawn = plan.drawn_probability(data)
     n = data.n
     panels: list[NodePanel] = []
     states: list[HazardState] = []
@@ -1083,6 +1098,7 @@ def backward_pass(
             horizons=horizons,
             alpha=alpha,
             node_bounds=node_bounds,
+            drawn=None if drawn is None else drawn[:, k - 1],
         )
         targets = tuple((plan.label, cause, t) for cause in causes for t in panel.reported)
         state, fit = _walked(
@@ -1159,6 +1175,10 @@ def _assemble(
         nodes=tuple(fits),
         share_clipped=shares,
         bound_excludes_data=excluded,
+        outcome_floor=combined_floor(
+            [panel.inputs.floor for panel in panels if panel.inputs.floor is not None],
+            [panel.rows.size for panel in panels],
+        ),
     )
     return BackwardFit(levels, curves, record, tuple(panels), tuple(states))
 
@@ -1179,9 +1199,11 @@ def _bound_stamps(
         inputs = panel.inputs
         if inputs.node_bounds is None or not inputs.node_bounds.active:
             continue
+        panel_floor = inputs.floor
+        assert panel_floor is not None
         shares.extend(
             (panel.node, j, share)
-            for sub, j, share in clipped_shares(panel.initial.hazards, inputs)
+            for sub, j, share in clipped_shares(panel.initial.hazards, inputs, panel_floor)
             if sub == 1
         )
         if inputs.excluded is not None:
@@ -1232,7 +1254,9 @@ def fold_hazards(
     """Each outer fold's node hazards on its training rows, and their held-out stitch.
 
     Fold :math:`f`'s hazards are fitted on its training rows and predicted on every row, so its
-    untargeted backward pass reads no held-out row (Díaz et al. 2023, Section 5.2, Steps 1-4).
+    untargeted backward pass fits on no held-out row (Díaz et al. 2023, Section 5.2, Steps 1-4).
+    Two things read every follower: the interval of the walk, one scalar per node, and the cells
+    held at zero or one.
     The stitch takes each row from the fold that held it out, which is the out-of-fold fit of
     :func:`~cleverly.longitudinal.hazard.fit_hazards`.
 
@@ -1356,7 +1380,7 @@ def target_time_varying(
     folds: Folds,
     horizons: Sequence[int],
     g_bounds: tuple[float, float],
-    alpha: float,
+    alpha: float | str,
     tol: float,
     step_size: float,
     iterate: str = "last",
@@ -1605,7 +1629,7 @@ def _stitched_continuations(
     fitted: Callable[..., FloatArray],
     *,
     horizons: tuple[int, ...],
-    alpha: float,
+    alpha: float | str,
     node_bounds: HazardBounds | None,
     slots: MTPSlots | None,
 ) -> dict[int, FloatArray]:
