@@ -12,7 +12,10 @@ is explained. The sections after them, from
 [immutable configuration](#immutable-configuration) on, apply to every method.
 
 `effect.available_methods()` lists every method for your question, with the reason for each one
-that cannot fit, so call it before fitting when method availability matters. The
+that cannot fit. Check the `only` field for required settings. Try them with
+`effect.planned_fits()` before fitting. For example, on clustered data, pass
+`method=CollaborativeTMLEMethod(strategy="derivative")` if the list offers it.
+The
 [settings reference](settings.md) lists every option of each method object.
 
 ## One treatment, outcome measured once

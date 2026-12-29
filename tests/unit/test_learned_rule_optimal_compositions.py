@@ -329,7 +329,9 @@ class TestWf3IdIdentity:
             b = optimal.estimates[_optimal_name(key)]
             assert a.psi == b.psi, key
             assert a.variance == b.variance, key
-            assert a.ci == b.ci, key
+            support.assert_only_the_allowance_differs(
+                a, b, estimated=name != "in_sample" and "known_regime" not in key
+            )
             np.testing.assert_array_equal(a.influence_curve, b.influence_curve)
         record_a, record_b = learned.extra["learned_rule"], optimal.extra["learned_rule"]
         assert record_b == replace(record_a, estimand=OPTIMAL_RULE_TARGET)
@@ -343,8 +345,8 @@ class TestWf3IdIdentity:
         assert replace(key_b, family=key_a.family) == key_a
 
     @pytest.mark.parametrize("name", list(PAIRS))
-    def test_every_composition_without_a_known_g_reads_experimental(self, name: str) -> None:
-        """Every row ``T57`` needs ``known_mechanism``, which these fits do not key."""
+    def test_every_composition_reads_experimental(self, name: str) -> None:
+        """No row declares the family ``P12`` (X331)."""
         _, optimal = _pairs(name)
         for estimate in optimal.estimates.values():
             assert estimate.support.label == "experimental"
@@ -697,7 +699,7 @@ class TestWf3cTheContrast:
     def test_the_summary_names_the_contrast_target(self) -> None:
         _, optimal = _pairs("known_regimes")
         line = optimal.extra["learned_rule"].describe()
-        assert "Each contrast ate_optimal_rule[...] targets the optimal value minus" in line
+        assert "Each contrast ate_optimal_rule[...] targets the difference, in the order" in line
 
 
 # ===================================================================== W-f3z

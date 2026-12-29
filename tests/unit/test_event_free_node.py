@@ -25,6 +25,7 @@ from cleverly._summary import vocabulary
 from cleverly.datasets import make_longitudinal
 from cleverly.estimators import _nuisance
 from cleverly.exceptions import CapabilityError, DataWarning
+from cleverly.inference import results as results_module
 from cleverly.longitudinal import LTMLE, SDR, LongitudinalData
 from cleverly.longitudinal import sequential as sequential_module
 from cleverly.longitudinal.estimator import constant_node_parameters
@@ -316,13 +317,9 @@ def test_a_total_of_constant_node_incidences_reports_no_standard_error() -> None
 
 def test_a_total_without_the_row_status_reports_zero(monkeypatch: pytest.MonkeyPatch) -> None:
     """Mutation control: without the per-row status the total publishes a zero SE."""
-    from cleverly.longitudinal import estimator as estimator_module
-
-    monkeypatch.setattr(
-        estimator_module, "inference_status", lambda estimates, names: "influence_curve"
-    )
     with pytest.warns(DataWarning):
         result = _withholding(n_folds=1).fit(_competing_data())
+    monkeypatch.setattr(results_module, "inference_status", lambda *_: "influence_curve")
     totals = result.incidence_total()
     assert "inference" not in totals.columns
     zero = totals[(totals["regimen"] == "control") & (totals["time"] <= 2.0)]

@@ -1528,6 +1528,14 @@ def measured(row: Any) -> str:
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
         )
+    if family == "cumulative_bound_omission":
+        # X340: the plug-in coverage and SE ratio of all draws of one arm.  The verdict is read
+        # from ``gates.csv``, which also pairs the arms and reads the draws that keep an interval.
+        return (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"SE ratio {render(float(row.se_ratio))}, "
+            f"standardized bias {render(float(row.standardized_bias))}"
+        )
     if family == "cumulative_bound_rate":
         # X164-F5: one arm's plug-in coverage, SE ratio and bias in one cell; the verdict is
         # read from ``gates.csv``, which compares arms, so the row prints the arm's own numbers.
@@ -1547,6 +1555,13 @@ def measured(row: Any) -> str:
         return (
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
+        )
+    if family in _REGRET_FAMILIES:
+        # ``learned-rule-optimal-regret`` (X331): the coverage its gates read, and the coverage of
+        # the same fits without the allowance.
+        return (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"without the allowance {render(float(row.coverage_without))}"
         )
     projections = ("thin_projection_calibration", "replicate_projection_calibration")
     if family in projections and str(row.cell).split("__")[1] == "joint":
@@ -1578,6 +1593,17 @@ def measured(row: Any) -> str:
         )
     return f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
 
+
+#: The families of ``learned-rule-optimal-regret`` (X331).
+_REGRET_FAMILIES = frozenset(
+    {
+        "regret_coverage",
+        "regret_large_sample",
+        "allowance_necessity",
+        "regret_compositions",
+        "regret_limits",
+    }
+)
 
 #: The families of ``learned-rule-fold-covariance`` (X332).
 _FOLD_COVARIANCE_FAMILIES = frozenset(

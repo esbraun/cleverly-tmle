@@ -1,0 +1,85 @@
+cell,gate,draws,reading,line,verdict
+c1,decision,6000,unexplained 0.0000,unexplained = 0,pass
+c1,reference,6000,open 0.9432; open_low 0.9350,open_low >= 0.925,pass
+c1,control,6000,bounded 0.5578; bounded_high 0.5744; difference -0.3853; difference_high -0.3693,"bounded_high < 0.9, difference_high <= -0.03",pass
+c1,withheld,6000,withheld 1.0000; below_cut 1.0000,"withheld >= 0.99, below_cut >= 0.99",pass
+c1,old_line,6000,old_shown 1.0000,old_shown >= 0.99,pass
+c2,decision,6000,unexplained 0.0000,unexplained = 0,pass
+c2,reference,6000,open 0.9508; open_low 0.9432,open_low >= 0.925,pass
+c2,control,6000,bounded 0.5817; bounded_high 0.5981; difference -0.3692; difference_high -0.3533,"bounded_high < 0.9, difference_high <= -0.03",pass
+c2,withheld,6000,withheld 1.0000; below_cut 1.0000,"withheld >= 0.99, below_cut >= 0.99",pass
+c2,old_line,6000,old_shown 1.0000,old_shown >= 0.99,pass
+c3,decision,6000,unexplained 0.0000,unexplained = 0,pass
+c3,reference,6000,open 0.9492; open_low 0.9414,open_low >= 0.925,pass
+c3,control,6000,bounded 0.5768; bounded_high 0.5933; difference -0.3723; difference_high -0.3564,"bounded_high < 0.9, difference_high <= -0.03",pass
+c3,withheld,6000,withheld 1.0000; below_cut 1.0000,"withheld >= 0.99, below_cut >= 0.99",pass
+c3,old_line,6000,old_shown 1.0000,old_shown >= 0.99,pass
+c4,decision,6000,unexplained 0.0000,unexplained = 0,pass
+c4,reference,6000,open 0.9493; open_low 0.9416,open_low >= 0.925,pass
+c4,control,6000,bounded 0.8382; bounded_high 0.8502; difference -0.1112; difference_high -0.1011,"bounded_high < 0.9, difference_high <= -0.03",pass
+c4,withheld,6000,withheld 1.0000; below_cut 1.0000,"withheld >= 0.99, below_cut >= 0.99",pass
+c5,decision,6000,unexplained 0.0000,unexplained = 0,pass
+c5,reference,6000,open 0.9412; open_low 0.9329,open_low >= 0.925,pass
+c5,control,6000,bounded 0.3997; bounded_high 0.4161; difference -0.5415; difference_high -0.5237,"bounded_high < 0.9, difference_high <= -0.03",pass
+c5,withheld,6000,withheld 1.0000; below_cut 1.0000,"withheld >= 0.99, below_cut >= 0.99",pass
+c5,old_line,6000,old_shown 1.0000,old_shown >= 0.99,pass
+c6,decision,6000,unexplained 0.0000,unexplained = 0,pass
+c6,reference,6000,open 0.9500; open_low 0.9423,open_low >= 0.925,pass
+c6,control,6000,bounded 0.5993; bounded_high 0.6156; difference -0.3507; difference_high -0.3350,"bounded_high < 0.9, difference_high <= -0.03",pass
+c6,withheld,6000,withheld 1.0000; below_cut 1.0000,"withheld >= 0.99, below_cut >= 0.99",pass
+k1,decision,9000,unexplained 0.0000,unexplained = 0,pass
+k1,reference,9000,open 0.9517; open_low 0.9455,open_low >= 0.925,pass
+k1,old_line,9000,old_withheld 0.9932,old_withheld >= 0.9,pass
+k1,kept,9000,shown 0.9924,shown >= 0.95,pass
+k1,shown,8932,shown 0.9457; shown_low 0.9392; open 0.9517; difference -0.0060; difference_low -0.0086,"shown_low >= 0.925, difference_low >= -0.015",pass
+k2,decision,9000,unexplained 0.0000,unexplained = 0,pass
+k2,reference,9000,open 0.9487; open_low 0.9424,open_low >= 0.925,pass
+k2,kept,9000,shown 0.9962,shown >= 0.95,pass
+k2,shown,8966,shown 0.9476; shown_low 0.9412; open 0.9487; difference -0.0011; difference_low -0.0025,"shown_low >= 0.925, difference_low >= -0.015",pass
+k3,decision,9000,unexplained 0.0000,unexplained = 0,pass
+k3,reference,9000,open 0.9480; open_low 0.9417,open_low >= 0.925,pass
+k3,kept,9000,shown 0.9966,shown >= 0.95,pass
+k3,shown,8969,shown 0.9436; shown_low 0.9370; open 0.9479; difference -0.0043; difference_low -0.0065,"shown_low >= 0.925, difference_low >= -0.015",pass
+e1,decision,30000,unexplained 0.0000,unexplained = 0,pass
+e1,reference,30000,open 0.9495; open_low 0.9462,open_low >= 0.925,pass
+e1,shown,12315,shown 0.9389; shown_low 0.9331; open 0.9470; difference -0.0081; difference_low -0.0105,"shown_low >= 0.925, difference_low >= -0.015",pass
+e1,selection,30000,shown 0.4105,0.15 <= shown <= 0.85,pass
+e2,decision,30000,unexplained 0.0000,unexplained = 0,pass
+e2,reference,30000,open 0.9477; open_low 0.9443,open_low >= 0.925,pass
+e2,shown,23998,shown 0.9384; shown_low 0.9343; open 0.9462; difference -0.0078; difference_low -0.0100,"shown_low >= 0.925, difference_low >= -0.015",pass
+e2,selection,30000,shown 0.7999,0.15 <= shown <= 0.85,pass
+k4,decision,9000,unexplained 0.0000,unexplained = 0,pass
+k4,reference,9000,open 0.9382; open_low 0.9314,open_low >= 0.9,pass
+k4,kept,9000,shown 0.9999,shown >= 0.95,pass
+k4,shown,8999,shown 0.9374; shown_low 0.9306; open 0.9382; difference -0.0008; difference_low -0.0025,"shown_low >= 0.9, difference_low >= -0.015",pass
+k4,added,1753,added 0.9601; added_low 0.9464; open 0.9629,added_low >= 0.9,pass
+s1,decision,6000,unexplained 0.0000,unexplained = 0,pass
+s1,reference,6000,open 0.9815; open_low 0.9765,open_low >= 0.925,pass
+s1,control,6000,bounded 0.0340; bounded_high 0.0405; difference -0.9475; difference_high -0.9391,"bounded_high < 0.9, difference_high <= -0.03",pass
+s1,withheld,6000,withheld 1.0000; below_cut 1.0000,"withheld >= 0.99, below_cut >= 0.99",pass
+s1,old_line,6000,old_shown 1.0000,old_shown >= 0.99,pass
+p1,decision,6000,unexplained 0.0000,unexplained = 0,pass
+p1,reference,6000,open 0.9518; open_low 0.9443,open_low >= 0.925,pass
+p1,control,6000,bounded 0.4792; bounded_high 0.4959; difference -0.4727; difference_high -0.4561,"bounded_high < 0.9, difference_high <= -0.03",pass
+p1,withheld,6000,withheld 1.0000; below_cut 1.0000,"withheld >= 0.99, below_cut >= 0.99",pass
+p1,old_line,6000,old_shown 1.0000,old_shown >= 0.99,pass
+b1,decision,30000,unexplained 0.0000,unexplained = 0,pass
+b1,added,10485,added 0.9169; added_low 0.9097; open 0.9584,added_low >= 0.9,pass
+b1,price,11207,price 0.9191; price_low 0.9122; open 0.9591,price_low >= 0.9,pass
+b1,selection,30000,shown 0.3736,0.15 <= shown <= 0.85,pass
+a1_8k_never,decision,2000,unexplained 0.0000,unexplained = 0,pass
+a1_8k_never,withheld,2000,withheld 1.0000; below_cut 0.9985,"withheld >= 0.9, below_cut >= 0.9",pass
+a1_8k_contrast,decision,2000,unexplained 0.0000,unexplained = 0,pass
+a1_8k_contrast,withheld,2000,withheld 1.0000; below_cut 0.9995,"withheld >= 0.9, below_cut >= 0.9",pass
+a1_32k_never,decision,2000,unexplained 0.0000,unexplained = 0,pass
+a1_32k_never,withheld,2000,withheld 1.0000; below_cut 1.0000,"withheld >= 0.9, below_cut >= 0.9",pass
+a1_32k_contrast,decision,2000,unexplained 0.0000,unexplained = 0,pass
+a1_32k_contrast,withheld,2000,withheld 1.0000; below_cut 1.0000,"withheld >= 0.9, below_cut >= 0.9",pass
+z1,decision,6000,unexplained 0.0000,unexplained = 0,pass
+z1,reference,6000,open 0.9590; open_low 0.9519,open_low >= 0.925,pass
+z1,control,6000,bounded 0.8330; bounded_high 0.8452; difference -0.1260; difference_high -0.1130,"bounded_high < 0.9, difference_high <= -0.03",pass
+z1,withheld,6000,withheld 1.0000; below_cut 1.0000,"withheld >= 0.99, below_cut >= 0.99",pass
+z1,old_line,6000,old_shown 0.9997,old_shown >= 0.99,pass
+d1,decision,6000,unexplained 0.0000,unexplained = 0,pass
+d1,derived_control,5296,bounded 0.7866; bounded_high 0.8010; difference -0.1477; difference_high -0.1355,"bounded_high < 0.9, difference_high <= -0.03",pass
+d1,derived,5296,withheld 1.0000; past_cuts 1.0000,"withheld >= 0.99, past_cuts >= 0.99",pass

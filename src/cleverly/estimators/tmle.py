@@ -294,6 +294,7 @@ from ..inference.multiplier import (
     out_of_range,
     simultaneous_bands,
 )
+from ..inference.regret import mean_regret
 from ..inference.replicate import BOOTSTRAP_REFUSAL as REPLICATE_BOOTSTRAP_REFUSAL
 from ..inference.replicate import (
     CROSS_FIT_REFIT_REFUSAL,
@@ -341,7 +342,6 @@ from ..interventions.learned import (
     _learned_rule_regimes,
     _unweighted_member,
     check_fold_rules,
-    ep_rule_condition,
     frozen_level_refusal,
     in_sample_learner_condition,
     learned_rule_configuration_refusal,
@@ -959,6 +959,11 @@ def _is_joint_natural_course(data: CausalData, estimands: tuple[str, ...]) -> bo
         and bool({NATURAL_COURSE_TARGET, *POPULATION_INTERVENTION_TARGETS} & set(estimands))
         and tuple(estimands) != (NATURAL_COURSE_TARGET,)
     )
+
+
+def _natural_course_needs_bounds(data: CausalData, bounds: object) -> bool:
+    """Require declared bounds even in sample on the missing natural-course route."""
+    return data.family != "binomial" and bounds is None
 
 
 def _reads_natural_course(data: CausalData, estimands: tuple[str, ...]) -> bool:
@@ -1584,6 +1589,40 @@ def _carry_support(result: TMLEResult) -> TMLEResult:
             fold_evaluated=carry_support(detail.fold_evaluated, result.estimates),
         )
     return replace(result, repeats=repeats, extra=extra)
+
+
+def _incremental_pool_refusal(data: CausalData) -> Refusal | None:
+    if data.treatment_covariate_names is not None:
+        names = ", ".join(data.treatment_adjustment_sources or ())
+        return Refusal(
+            RefusalReason.DIFFERENT_ESTIMAND,
+            "incremental= shifts the fitted propensity score, so a mechanism on "
+            f"{{{names}}} defines the shift on {{{names}}} and changes the estimand.",
+            alternative="Omit treatment_adjustment=, or treatment_covariates= in TMLE.fit.",
+        )
+    return None
+
+
+def _adaptive_replicate_refusal(data: CausalData, method: str) -> Refusal | None:
+    """Redirect adaptive IPTW when the design supplies replicate weights."""
+    if data.replicates is not None and method == "adaptive_iptw":
+        return baseline_refusal("AdaptiveIPTW")
+    return None
+
+
+def _needs_scale(data: CausalData, cross_fit: bool, bounds: object) -> bool:
+    """Decide the refusal of cross-fitting without a fixed outcome scale."""
+    return cross_fit and data.family != "binomial" and bounds is None
+
+
+def _missing_off_contract(data: CausalData, method: str, cross_fit: bool, axis: str) -> bool:
+    """Identify missing-outcome requests outside both cross-fitted contracts."""
+    return (
+        method == "tmle"
+        and cross_fit
+        and data.has_missing_outcome
+        and (axis not in ("arm", "effect_modification") or data.has_intermediate)
+    )
 
 
 class TMLE:
@@ -2563,8 +2602,8 @@ class TMLE:
         """
         if data.replicates is None:
             return None
-        if self._assessment_method == "adaptive_iptw":
-            return baseline_refusal("AdaptiveIPTW")
+        if refusal := _adaptive_replicate_refusal(data, self._assessment_method):
+            return refusal
         if self.cluster_variance == "jackknife":
             return jackknife_beside_replicates()
         if self.n_bootstrap:
@@ -6953,11 +6992,6 @@ class TMLE:
         learned = in_sample_learner_condition(self, data)
         if learned is not None:
             conditions.append(learned)
-        # A cross-fitted EP rule fit of the optimal value with a declared final learner runs;
-        # the registered study measured it without a verdict, and F42 keeps its claim.
-        curve = ep_rule_condition(self)
-        if curve is not None:
-            conditions.append(curve)
         return Preflight(estimands, tuple(conditions))
 
     def _fold_policy_refusal(self) -> Refusal | None:
@@ -7056,9 +7090,7 @@ class TMLE:
         arm-axis only, and its contract refuses ``intermediate=``, so it cannot reach the
         check below.
         """
-        if not (self._assessment_method == "tmle" and self.cross_fit and data.has_missing_outcome):
-            return
-        if self._axis in ("arm", "effect_modification") and not data.has_intermediate:
+        if not _missing_off_contract(data, self._assessment_method, self.cross_fit, self._axis):
             return
         parts = []
         if self._axis != "arm":
@@ -7099,7 +7131,7 @@ class TMLE:
             The refusal, or ``None`` when the fit is in sample, the outcome is binary, or
             ``q_bounds`` is declared.
         """
-        if not self.cross_fit or data.family == "binomial" or self.q_bounds is not None:
+        if not _needs_scale(data, self.cross_fit, self.q_bounds):
             return None
         return Refusal(
             RefusalReason.INVALID_DECLARATION,
@@ -7515,7 +7547,7 @@ class TMLE:
                     code=RefusalReason.IMPLEMENTATION_GAP,
                     roadmap="X53",
                 )
-            if self.q_bounds is None:
+            if _natural_course_needs_bounds(data, self.q_bounds):
                 refuse(
                     "Continuous outcomes require fixed, analyst-declared q_bounds.",
                     "Declare q_bounds equal to the known outcome support.",
@@ -8304,14 +8336,8 @@ class TMLE:
         """
         if not self.incremental:
             return
-        if data.treatment_covariate_names is not None:
-            names = ", ".join(data.treatment_adjustment_sources or ())
-            raise CapabilityError(
-                "incremental= shifts the fitted propensity score, so a mechanism on "
-                f"{{{names}}} defines the shift on {{{names}}} and changes the estimand.",
-                reason=RefusalReason.DIFFERENT_ESTIMAND,
-                alternative="Omit treatment_adjustment=, or treatment_covariates= in TMLE.fit.",
-            )
+        if refusal := _incremental_pool_refusal(data):
+            raise CapabilityError.from_refusal(refusal)
         refuse_continuous_tilt(data)
         for item in self.incremental:
             # R1 and R2 are declaration refusals: resolve every factor now, before a learner.
@@ -8956,6 +8982,11 @@ class TMLE:
             outcome_by_arm=self.outcome_by_arm,
             fit_outcome=fit_outcome,
             fold_plug_in_rules=self._reads_fold_plug_in_rules(),
+            fold_effect_spread=(
+                self._reads_fold_plug_in_rules()
+                and self._allows_for_regret(data)
+                and not folds.is_single
+            ),
         )
         if tuned is not None:
             assert estimates.policies is not None
@@ -9024,6 +9055,8 @@ class TMLE:
             effect_modification=contrast,
             fold_plug_in_rules=None,
             fold_plug_in_rules_by_level={},
+            fold_effect_spread=None,
+            fold_effect_spread_by_level={},
         )
 
     def _tuned_policies(self, data: CausalData, folds: Folds) -> PointTunedPolicies | None:
@@ -9065,6 +9098,14 @@ class TMLE:
         return (
             rule is not None and rule.loss == "plug_in" and not isinstance(rule, FrozenLearnedRule)
         )
+
+    def _allows_for_regret(self, data: CausalData) -> bool:
+        """Whether the fit's intervals allow for the regret of its learned rules (X331).
+
+        A fit of the value of the optimal rule on two arms.  With more arms the regret has no
+        estimate, and the value of the learned rules has no regret to allow for.
+        """
+        return optimal_rule_requested(self) and data.n_arms == 2
 
     def _plug_in_pairs(
         self, data: CausalData, estimates: NuisanceEstimates, seed: int | None
@@ -9157,7 +9198,7 @@ class TMLE:
                 "seed": 0 if seed is None else int(seed),
                 "alpha": self.alpha,
             }
-            treat, margin, fold_rules = learned_rule_treat(
+            treat, margin, fold_rules, spread = learned_rule_treat(
                 data, estimates, self.learned_rule, **learning
             )
             if fold_rules is not None:
@@ -9185,6 +9226,7 @@ class TMLE:
                 known=known,
                 reference=self._reference_learned(),
                 n_arms=data.n_arms,
+                spread=spread if self._allows_for_regret(data) else None,
                 pair_rules=pairs,
             )
         if not self.interventions:
@@ -11695,6 +11737,7 @@ class TMLE:
                 else str(natural.name)
             ),
             natural_course_flip=self._natural_course_flip(),
+            fold_spread=getattr(regimes, "spread", None),
             fold_transfer=fold_transfer,
         )
         # One context per fluctuation, shared by every target in the group: the
@@ -12060,6 +12103,7 @@ class TMLE:
                     # The embedding keeps the curve's mean, so the mean it carries by
                     # construction is the stratum's own.
                     score_offset=estimate.score_offset,
+                    regret=estimate.regret,
                     # The record holds the stratum's own fold weights, so it embeds unchanged.
                     folds=estimate.folds,
                 )
@@ -13005,6 +13049,7 @@ def _average_over_folds(
             # The aggregate curve's mean is the folds' equal average of their means, so the
             # mean each fold's curve carries by construction averages the same way.
             score_offset=float(np.mean([part.score_offset for part in parts])),
+            regret=mean_regret([part.regret for part in parts]),
         )
 
     if left_out:

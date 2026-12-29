@@ -350,12 +350,15 @@ class MethodAvailability:
     refusal : Refusal or None
         The record of the refusal when ``available`` is false: its reason code, the failed
         condition and the alternative. :attr:`reason` is its text, and a selection of the
-        method raises the same record.
+        method can add the method and estimand names to the condition.
     only : str or None, default=None
         When ``available`` is true but the method's default configuration refuses, the
-        setting it needs, such as ``"strategy='derivative'"``, or
-        ``"q_bounds=(lower, upper) or cross_fit=False"`` for a cross-fitted fit of an outcome
-        that is not binary. ``None`` when the default fits.
+        setting it needs. Pass strategy options on a method object, such as
+        ``CollaborativeTMLEMethod(strategy='derivative')``. Ordinary TMLE generally needs
+        ``q_bounds=(lower, upper)`` for cross-fitting a continuous outcome. With missing
+        continuous outcomes, the natural-course mean and attributable risk need bounds
+        even with ``cross_fit=False``. A continuous conditional log ratio requires a
+        nonnegative outcome and a lower bound of zero. ``None`` when the default fits.
     """
 
     name: str

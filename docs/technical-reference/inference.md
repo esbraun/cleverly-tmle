@@ -151,6 +151,19 @@ $\max(\nu, 5)$ (`to_frame()` and `to_dict()` carry it as `effective_df`), `inter
 above that. A working-model coefficient, the working model's level means and an effect-curve row
 of a continuous outcome take it too, from the curve of each.
 
+**The allowance for regret.** An estimate that reads the
+[value of the optimal rule](point-treatment-tmle.md#learned-rules) moves one end of its interval
+out by an estimate of the regret of its fold rules, after the rules above and on the reported scale.
+The end stays in the parameter's range. `ParameterEstimate.regret` holds the amounts, and
+`interval_scale`, `std_error` and `effective_df` do not change. The p-value is the one without the
+allowance at the value of $[h - \hat R_{\rm above},\ h + \hat R_{\rm below}]$ nearest
+$\hat\psi$, with $h$ the null, so it is below $\alpha$ exactly when $h$ lies outside the interval,
+wherever the interval without the allowance grows with its level. With an allowance above 0, a null
+outside the parameter's range has p-value 0.
+The statistic is the one at that value, and 0 when the range holds $\hat\psi$. `to_dict()` and
+`to_frame()` add `regret_below`, `regret_above` and `unsettled_share`. The median over repeated
+splits refuses such an estimate, because a learned-rule fit combines its splits by the mean.
+
 What the evidence covers differs by target. The containment of the t interval holds for every one of them, on every sample. The tail
 clause below was measured on stratified TMLE level means and stratum effects, with one
 identity-MSM coefficient reported, and $K$ is the polynomial of a studentized mean; for a
@@ -1235,9 +1248,9 @@ training residuals. These uses were not measured:
 - fits of more than 8,000 rows
 
 **Learned rules.** A rule that is chosen and scored on the same rows has a value that reads too
-high, and the formula says nothing about bias. The in-sample value of the learned rule reads
-experimental at every size, and the row of the optimal rule's in-sample value, `T57.in_sample`, stops at
-the size its study ran: 6 columns on at least 2,000 rows. A yes-or-no outcome
+high, and the formula says nothing about bias. Every such fit, and the in-sample value of the optimal
+rule, reads experimental at every size. A fit past the size that the studies ran, 6 columns on at
+least 2,000 rows, says so beside that label. A yes-or-no outcome
 must also have the 12.5 events per column.
 
 **Other intervals.** A bootstrap interval, or a replicate variance that refits the learners, does not
@@ -1611,7 +1624,7 @@ status. A shown status returns the plug-in interval and the estimate carries the
 | `"estimated_weight_plugin"` | a `DRTMLE` fit with a non-empty `guard` and varying weights declared estimated (`weights_estimated=True`). A fit with `guard=()` keeps `"influence_curve"`. Constant weights fit the unweighted estimator, so they keep it too. A per-arm `CTMLE` fit that `per_arm_parametric_support` admits takes it too with weights declared estimated, because its stacked curve conditions on the weights. That curve equals the fixed-weight curve, and no registered cell measures estimated weights. A `SequentialGComputation` or `SequentialIPW` fit with weights declared estimated takes it too, for the same reason. A `StructuralNestedMean` fit with weights declared estimated takes it too. An `AdaptiveIPTW` fit with a known treatment mechanism and weights declared estimated takes it too, because its curve rests on the reduced regression of the weighted law and holds the weights fixed. [DR-TMLE supported estimands](dr-tmle/supported-estimands.md#refused-by-name) gives the reason | shown: return the plug-in values under the experimental label. The interval conditions on the weights | `std. error` |  [X50](../roadmap.md#x50-further-dr-tmle-compositions) |
 | `"unseen_history_plugin"` | a longitudinal estimate whose policy or odds tilt sends units to a treatment level that no unit following the plan received after the same earlier treatments, where an error of one outcome standard deviation in those histories could move it by at least half its standard error. Each mean, contrast, ratio, restricted mean and working-model coefficient is judged by its own shift. The other parameters of the fit keep their status. [Histories that no unit has](longitudinal-tmle.md#histories-that-no-unit-has) gives the rule | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F46](../roadmap.md#f46-inference-for-histories-that-no-unit-has) |
 | `"trimmed_ratio_plugin"` | an `LTMLE` or `SDR` fit with `ratio_trim=`, on either survival model, whose trim moves a positive per-node density ratio of any regimen. A trim that moves no ratio keeps the fit status. [Ratio trimming](longitudinal-tmle.md#ratio-trimming) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F30](../roadmap.md#f30-inference-after-quantile-ratio-trimming) |
-| `"truncated_cumulative_plugin"` | an `LTMLE` or `SDR` fit, on either survival model, or a `SurvivalDRTMLE(guard=())` fit, whose resolved cumulative bound (`g_bounds=`) clips more than 5% of a scored node's rows of a regimen, or, under `g_bounds="auto"`, admits a cumulative probability below 0.01 while a few rows carry the influence curve (relative SD of the variance above 0.125). The status reaches every estimate that reads the regimen. [Finite-sample choices](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F33](../roadmap.md#f33-other-intervention-and-design-compositions) |
+| `"truncated_cumulative_plugin"` | an `LTMLE` or `SDR` fit, on either survival model, or a `SurvivalDRTMLE(guard=())` fit, whose bound ratio (`estimate.bound_ratio`) is below 0.95 while its omission reach (`estimate.omission_reach`) is at least 0.65, so that the cumulative bound (`g_bounds=`) leaves too much out, or which, under `g_bounds="auto"`, admits a cumulative probability below 0.01 while a few rows carry the influence curve (relative SD of the variance above 0.125). A contrast has its own ratio and reach and also takes the status of a regimen it reads. [Finite-sample choices](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F33](../roadmap.md#f33-other-intervention-and-design-compositions) |
 | `"adaptive_baseline_plugin"` | a `SequentialGComputation`, `SequentialIPW` or `ParametricGFormula` fit that reads a model fitted by a learner other than `GLM`. A g-computation fit reads its outcome regressions, an IPW fit reads its treatment and censoring models, and a parametric g-formula fit reads its covariate, outcome, hazard and natural-treatment models. [Sequential baselines](sequential-baselines.md#inference) and [parametric g-formula](parametric-gformula.md#status) give the reason. A `StructuralNestedMean` fit with `n_folds=1` and a learner other than `GLM` takes it too. [Structural dynamic effects](structural-dynamic-effects.md#status) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | none; fit `LTMLE` or `SDR` |
 | `"no_cluster_variance_plugin"` | a `TMLE`, `DRTMLE`, `AdaptiveIPTW` or `CTMLE(strategy="derivative")` fit with `id=` and fewer than 3 effective clusters $K$ in the fit or one reported baseline stratum, or an `LTMLE` fit with fewer than 3. A Student t reference with $K - 2$ degrees of freedom has none left. [Clusters](#clusters) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"few_deciding_units_plugin"` | an estimate that fewer than 3 clusters decide (rows, on data without clusters, and sampling units under replicate weights), although the fit holds more: a coefficient, contrast, curve point or fitted level of a projection or a working model, such as one whose feature is on in two rows, and an estimate of a `StructuralNestedMean` fit. An estimate with more than 1% of its variance in directions that one unit alone sets takes it too, and so does one that reads a cell where no row received one of the arms, or a risk row of a [score assessment](conditional-effects.md#external-scores) that such a cell could move by more than 0.25 standard errors, or one of a longitudinal working model that only cells with one outcome value set. An estimate of a `StructuralNestedMean` fit takes it with fewer than half an event behind it, or with more than 10% of its variance in cells whose outcome never varies ([rare events](structural-dynamic-effects.md#rare-events-and-constant-cells)). A parameter status: the other estimates of the fit keep their status and their intervals. [Leverage of a projection coefficient](#leverage-of-a-projection-coefficient) and [deciding units of a structural model](structural-dynamic-effects.md#deciding-rows-and-clusters) give the counts | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
@@ -2333,7 +2346,9 @@ pages list all of them, 448 for the
 [plan means and contrasts](method-evidence/few-cluster-longitudinal-designs.md#the-floors) and 180
 for the [working-model coefficients](method-evidence/few-cluster-longitudinal-msm.md#the-floors). The
 entries of 40 for a mean or a contrast are all on panels of three nodes with three levels each, where
-few rows follow a plan at every node. They are measured failures, not missing studies.
+few rows follow a plan at every node. They are measured failures, not missing studies. Three of them,
+for a stochastic mean, follow from the [withheld intervals of a clipped
+plan](method-evidence/few-cluster-longitudinal-designs.md#entries-raised-after-the-run).
 
 `panel_design` names the design from the prepared data: the number of treatment nodes (1 to 3), the
 number of levels (2 or 3 at every node, or a continuous dose at one uncensored node or two censored
@@ -2397,8 +2412,8 @@ truncation. A fixed lower bound under the one `"auto"` resolves to therefore rea
 `treatment_probabilities=` and `censoring_probabilities=` declare every factor. A learner that returns
 the true probabilities is not a declaration, and neither is `mechanism_law="sample"` beside weights,
 where the fit estimates the tilt. A larger fixed bound keeps the entries of a mean or a contrast,
-because the truncation status already withholds an interval whose bound clips more than 5% of a
-node's rows. A
+because the truncation status already withholds an interval whose bound leaves too much out
+(`bound_ratio`). A
 truncation curve reads the status at each bound it replays, and a refit at the bound it kept.
 
 The entries are measured on the default interval from the influence curve. A fit with
@@ -2425,8 +2440,8 @@ More conditions keep a coefficient off its entry:
 - Too few clusters decide the coefficient, such as one of a subgroup that two of ten clusters hold. The
   clusters that decide it must number at least 0.75 of the fit's effective clusters.
 - On a curve, the clusters that follow the plans it reads number fewer than 0.4 of the fit's.
-- The truncation of a plan would give that plan's mean the status `"truncated_cumulative_plugin"`. A
-  coefficient takes no truncation status of its own.
+- The cumulative bound clips more than 5% of a node's scored rows, or meets the sparse-weight trigger of
+  the status `"truncated_cumulative_plugin"`. A coefficient takes no truncation status of its own.
 - The coefficient reads two rules or stochastic plans and no static plan. It is then their contrast, which
   reads 40 with the reason `"two non-static regimens"`.
 

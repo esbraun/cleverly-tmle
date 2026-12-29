@@ -1352,6 +1352,7 @@ class TestPublishedVerdicts:
             - BIAS_GATED_PROPERTIES
             - ENDPOINT_GATED_PROPERTIES
             - FOLD_COVARIANCE_PROPERTIES
+            - REGRET_PROPERTIES
             - GATED_IN_STUDY.get(study.slug, frozenset())
             - diagnostic
         )
@@ -1854,6 +1855,30 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own rule"
                 )
 
+        # ``cumulative-bound-omission`` (X340): a positive cell passes when each of its own gates
+        # passes. The gates are recomputed from the committed rows and held to ``gates.csv``.
+        omission = published["property"] == "cumulative_bound_omission"
+        if omission.any():
+            assert study.slug == "cumulative-bound-omission", (
+                f"{study.slug} reuses the cumulative_bound_omission family name, which only X340's "
+                f"rule below checks; give it its own per-row rule"
+            )
+            declared = study.runner()
+            rows = read_rows(study.artifact("property-replicates.parquet"))
+            keys = ["cell", "gate", "verdict"]
+            recomputed = declared.design.gate_table(study.properties().fit_records(rows))[keys]
+            committed = pd.read_csv(study.artifact(declared.GATES_ARTIFACT))[keys]
+            assert recomputed.to_numpy().tolist() == committed.to_numpy().tolist(), (
+                "gates.csv is not the gate table its committed rows render"
+            )
+            expected_cells = study.properties().cell_verdicts(rows)
+            for row in published.loc[omission].itertuples():
+                gated = row.role != property_verdicts.DIAGNOSTIC_ROLE
+                assert (row.cell in expected_cells) is gated, f"{row.cell} has the wrong role"
+                assert bool(row.passed) is expected_cells.get(row.cell, True), (
+                    f"{row.cell} publishes passed={row.passed} against its own gates"
+                )
+
         # ``cumulative-bound-rate`` (X164-F5): a positive cell passes when every gate that
         # reads it passes. The gates are recomputed here from the committed rows by the study's
         # own gate table and held to ``gates.csv``; a cell no gate reads is diagnostic.
@@ -1956,6 +1981,25 @@ class TestPublishedVerdicts:
                 assert bool(row.passed) is bool(decided[row.cell]), row.cell
             reported = published.loc[few_rows & (published["role"] == "diagnostic")]
             assert reported["passed"].all()
+
+        # ``learned-rule-optimal-regret`` (X331): coverage alone, against the band, the floor or,
+        # for the two controls, the floor from below.
+        regret = published["property"].isin(REGRET_PROPERTIES)
+        if regret.any():
+            assert study.slug == "learned-rule-optimal-regret", (
+                f"{study.slug} reuses a family name of X331, which only the rule below checks; "
+                f"give it its own per-row rule"
+            )
+            for row in published.loc[regret].itertuples():
+                if row.property == "allowance_necessity":
+                    assert row.role == "control", row.cell
+                    expected = row.coverage_ci_upper < 0.92
+                else:
+                    assert row.role == "positive", row.cell
+                    expected = row.coverage_ci_lower >= 0.92
+                    if row.property == "regret_coverage":
+                        expected = expected and row.coverage_ci_upper <= 0.98
+                assert bool(row.passed) is bool(expected), f"{row.property}/{row.cell}"
 
         # ``learned-rule-fold-covariance`` (X332): the coverage floor of every gated row, the band
         # of a settled law, the SE-ratio band where the row's description names it, and the two
@@ -3406,6 +3450,9 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # row by row above.
         "g_targeting_necessity",
         "slow_g_coverage",
+        # ``cumulative-bound-omission`` (X340): a positive cell answers to each declared gate of its
+        # arm, recomputed from the committed rows. Checked row by row above.
+        "cumulative_bound_omission",
         # ``cumulative-bound-rate`` (X164-F5): a positive cell answers to every declared gate
         # that reads it (the absolute and paired-relative lines, the controls, the
         # near-violation floor, the identity and the trigger reconstruction), recomputed from
@@ -3819,8 +3866,15 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         # learners and samples where the interval still misses.
         "composition_contrasts",
         "coverage_limits",
+        # ``learned-rule-optimal-regret`` (X331): the compositions, and the laws and learners where
+        # the interval can still miss.
+        "regret_compositions",
+        "regret_limits",
     }
 )
+
+#: The gated families of ``learned-rule-optimal-regret`` (X331), checked row by row above.
+REGRET_PROPERTIES = frozenset({"regret_coverage", "regret_large_sample", "allowance_necessity"})
 
 #: The gated families of ``learned-rule-fold-covariance`` (X332), checked row by row above.
 FOLD_COVARIANCE_PROPERTIES = frozenset(
@@ -4303,6 +4357,11 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "tests/unit/test_inverse_weight_calibration_longitudinal_design.py::"
         "test_every_committed_property_truth_is_declared binds every committed row"
     ),
+    "cumulative-bound-omission": (
+        "a declared cell names a law of its own and an arm, not a DGP; "
+        "tests/unit/test_cumulative_bound_omission_design.py::"
+        "test_every_committed_truth_is_its_law_s_own binds every committed row"
+    ),
     "cumulative-bound-rate": (
         "a declared cell names a group and an arm, not a DGP, and both of its laws share one "
         "exact (quadrature) truth; tests/unit/test_cumulative_bound_rate_design.py::"
@@ -4599,6 +4658,10 @@ STREAM_SEEDED_STUDIES: dict[str, str] = {
     ),
     "snmm-near-floor": (
         "tests/unit/test_snmm_near_floor_design.py::test_a_smoke_never_draws_a_declared_sample"
+    ),
+    "cumulative-bound-omission": (
+        "tests/unit/test_cumulative_bound_omission_design.py::"
+        "test_the_run_the_smoke_and_the_pilot_draw_apart"
     ),
     "cumulative-bound-rate": (
         "tests/unit/test_cumulative_bound_rate_design.py::"
@@ -6288,6 +6351,12 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         ("reassignment_rules", "B5 L2-1000 on L2-1000-P-qg__false_alarm"),
         ("reassignment_rules", "c1 L2-4000 on L2-4000-P-mis-main__c1"),
         ("reassignment_rules", "S6 on L1-1000-P-ins__below"),
+        # cumulative-bound-omission (X340): each gate pairs the two fits of a draw or reads the
+        # draws that the rule withholds, so a lost pair has no candidate value to defend.
+        (
+            "cumulative_bound_omission",
+            "the declared gates of cumulative-bound-omission on the cell",
+        ),
         # cumulative-bound-rate (X164-F5): each gate reads a paired metric across arms, a
         # control's metric, a floor over the fits that show an interval, an exact identity or a
         # trigger count, and a lost fit has no candidate value the study can defend.

@@ -1,0 +1,187 @@
+{
+  "schema_version": 2,
+  "study": "Regret allowance of the optimal rule",
+  "slug": "learned-rule-optimal-regret",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-learned-rule-optimal-regret",
+      "cleverly_version": "0.2.12",
+      "cleverly_commit": "7245d8ddc15d28f5d2ef45040bd836be3059805a",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null,
+    "shards": [
+      {
+        "shard": "1/3",
+        "commit": "7245d8ddc15d28f5d2ef45040bd836be3059805a",
+        "seconds": 10996.4,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "2/3",
+        "commit": "7245d8ddc15d28f5d2ef45040bd836be3059805a",
+        "seconds": 10076.7,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "3/3",
+        "commit": "7245d8ddc15d28f5d2ef45040bd836be3059805a",
+        "seconds": 15724.8,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      }
+    ]
+  },
+  "configuration": {
+    "replicates": 2000,
+    "n": 2000,
+    "seed": 20331281,
+    "resampling_seed": 20331282,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-learned-rule-optimal-regret": 0.01
+    },
+    "scenarios": {
+      "non_exceptional": [
+        "ey_optimal_rule[learned rule]"
+      ]
+    },
+    "fit": "TMLE(learned_rule=<rule>, estimands=['ey_optimal_rule'] plus 'ate_optimal_rule' against Static(1) and Static(0) where the setting reads contrasts, n_folds=<folds>, cv_evaluation=True, targeting_scheme='pooled', g_bounds='auto', random_state=<fold seed>), every other setting the constructor's default; treatment_probabilities=<the law's>",
+    "settings": {
+      "covariates_2": "Cell(sample=Cell(law='non_exceptional', n=2000, folds=10, covariates=2, learner='treatment_products', rule='plug_in', composition=None, clusters=0, regimes=False), contrasts=False, reference_learned=False)",
+      "covariates_20": "Cell(sample=Cell(law='non_exceptional', n=2000, folds=10, covariates=20, learner='treatment_products', rule='plug_in', composition=None, clusters=0, regimes=False), contrasts=False, reference_learned=False)",
+      "covariates_30": "Cell(sample=Cell(law='non_exceptional', n=2000, folds=10, covariates=30, learner='treatment_products', rule='plug_in', composition=None, clusters=0, regimes=False), contrasts=False, reference_learned=False)",
+      "covariates_20_5_folds": "Cell(sample=Cell(law='non_exceptional', n=2000, folds=5, covariates=20, learner='treatment_products', rule='plug_in', composition=None, clusters=0, regimes=False), contrasts=False, reference_learned=False)",
+      "covariates_10_500_rows": "Cell(sample=Cell(law='non_exceptional', n=500, folds=10, covariates=10, learner='treatment_products', rule='plug_in', composition=None, clusters=0, regimes=False), contrasts=False, reference_learned=False)",
+      "covariates_40_10000_rows": "Cell(sample=Cell(law='non_exceptional', n=10000, folds=10, covariates=40, learner='treatment_products', rule='plug_in', composition=None, clusters=0, regimes=False), contrasts=False, reference_learned=False)",
+      "weights": "Cell(sample=Cell(law='non_exceptional', n=2000, folds=10, covariates=20, learner='treatment_products', rule='plug_in', composition='weights', clusters=0, regimes=False), contrasts=False, reference_learned=False)",
+      "strata": "Cell(sample=Cell(law='non_exceptional', n=2000, folds=10, covariates=20, learner='treatment_products', rule='plug_in', composition='strata', clusters=0, regimes=False), contrasts=False, reference_learned=False)",
+      "contrasts": "Cell(sample=Cell(law='non_exceptional', n=2000, folds=10, covariates=20, learner='treatment_products', rule='plug_in', composition=None, clusters=0, regimes=False), contrasts=True, reference_learned=False)",
+      "contrasts_reversed": "Cell(sample=Cell(law='non_exceptional', n=2000, folds=10, covariates=20, learner='treatment_products', rule='plug_in', composition=None, clusters=0, regimes=False), contrasts=True, reference_learned=True)",
+      "levels": "Cell(sample=Cell(law='non_exceptional', n=2000, folds=10, covariates=20, learner='treatment_products', rule='plug_in', composition='levels', clusters=0, regimes=False), contrasts=False, reference_learned=False)",
+      "ep_learner": "Cell(sample=Cell(law='non_exceptional', n=2000, folds=10, covariates=2, learner='all_products', rule='ep', composition=None, clusters=0, regimes=False), contrasts=False, reference_learned=False)",
+      "weak_effect": "Cell(sample=Cell(law='weak_blip', n=2000, folds=10, covariates=2, learner='treatment_products', rule='plug_in', composition=None, clusters=0, regimes=False), contrasts=True, reference_learned=False)",
+      "small_constant_effect": "Cell(sample=Cell(law='constant_15', n=2000, folds=10, covariates=2, learner='treatment_products', rule='plug_in', composition=None, clusters=0, regimes=False), contrasts=True, reference_learned=False)",
+      "very_weak_effect": "Cell(sample=Cell(law='weaker_blip', n=2000, folds=10, covariates=2, learner='treatment_products', rule='plug_in', composition=None, clusters=0, regimes=False), contrasts=True, reference_learned=False)",
+      "very_small_constant_effect": "Cell(sample=Cell(law='constant_05', n=2000, folds=10, covariates=2, learner='treatment_products', rule='plug_in', composition=None, clusters=0, regimes=False), contrasts=True, reference_learned=False)",
+      "bic_learner": "Cell(sample=Cell(law='constant_20', n=2000, folds=5, covariates=2, learner='bic', rule='plug_in', composition=None, clusters=0, regimes=False), contrasts=True, reference_learned=False)",
+      "ridge_learner": "Cell(sample=Cell(law='non_exceptional', n=2000, folds=10, covariates=20, learner='ridge', rule='plug_in', composition=None, clusters=0, regimes=False), contrasts=False, reference_learned=False)",
+      "no_effect": "Cell(sample=Cell(law='exceptional', n=2000, folds=10, covariates=20, learner='treatment_products', rule='plug_in', composition=None, clusters=0, regimes=False), contrasts=False, reference_learned=False)"
+    },
+    "cell_replicates": {
+      "covariates_2": 8000,
+      "covariates_20": 8000,
+      "covariates_30": 8000,
+      "covariates_20_5_folds": 8000,
+      "covariates_10_500_rows": 8000,
+      "covariates_40_10000_rows": 8000,
+      "weights": 4000,
+      "strata": 4000,
+      "contrasts": 4000,
+      "contrasts_reversed": 4000,
+      "levels": 4000,
+      "ep_learner": 4000,
+      "weak_effect": 4000,
+      "small_constant_effect": 4000,
+      "very_weak_effect": 4000,
+      "very_small_constant_effect": 4000,
+      "bic_learner": 4000,
+      "ridge_learner": 2000,
+      "no_effect": 2000
+    },
+    "truth": "the value of the rule that treats where the law's effect is positive, by the trapezoid rule on 4001 points of W1 for each W2; a contrast subtracts the known regime's value",
+    "learned_truth": "per replication: refit each fold's rule through the package, require the stored fold rule on every row, integrate its value and average over the folds",
+    "allowance_necessity": "covariates_20's draws: the reported interval with the allowance removed, and with it on the other end; each coverage interval must lie below 0.92",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/learned_rule_optimal_regret.py": "494c79378deaf819cebd02b5f7a9713a17e8261450be27e0f9c4af201330c5ab",
+    "tests/studies/learned_rule_optimal_regret_properties.py": "fb7840c112ac41e47cdd288f8cc6b9b80ead48999ecbc296953faac364153a8e",
+    "tests/studies/_learned_rule_optimal_regret_law.py": "1c5891741c4bf36ca628abf1f5ea7568c0a06fcc31ca741c75fff62f96f220bf",
+    "tests/studies/_learned_rule_fold_covariance_law.py": "4bf79b083630be3078e0a590edc6871b81713a2ffcece0b32b03aaec68358671",
+    "tests/studies/_learned_rule_law.py": "6b80c9d430eee835e06358e594a2d3942526888d72346a9910dc1a0fcb46b7ac",
+    "tests/studies/_learned_rule_compositions_law.py": "e902d710039f83906540a22363e07de32a10ecaaaeac7d20063c9bc49bb681d3",
+    "tests/studies/_learned_rule_ep_law.py": "c1d59ac68d2a2922e8b48b6962563f59cefebb40fbdc5c39916f71a0c99c84e7",
+    "tests/studies/_learned_rule_intermediate_law.py": "bf2ed96ddedb22a4683571068c700cabf95f933fe5a44646c3faecbe7d524dc7",
+    "tests/studies/_learned_rule_learners_law.py": "b5849f4e556f6b6516a9c4d85d51f5546598c0167ce74ed6a76ced86c0199189",
+    "tests/studies/_learned_rule_optimal_law.py": "c3f19cd0f97834cf3a04ae69c5f3b7aa1e5679b98d6fc5759fefc82fcf2cb711",
+    "tests/studies/_learned_rule_split_mean_law.py": "8ddaa94db417b41839028693f1e173e2b09771b6b49634fd22fa73aea72e0e74",
+    "src/cleverly/estimators/tmle.py": "49914903d98482633e6c726da9857361caeca39d5d0fdaf7822bc22adf3bd239",
+    "src/cleverly/estimators/_nuisance.py": "9066603d645c71762a0a67a93b789e443dd565a810f5d760bd3c43dcf0d30589",
+    "src/cleverly/inference/fold_covariance.py": "66ae189bc5f7186abe0b35ef822450b5ad0709ccde2d78bba3b232609d793615",
+    "src/cleverly/inference/influence.py": "691622b06b802992c213f5576d45321f85d9adda98e5f1887d8f2b46b58ebb23",
+    "src/cleverly/inference/regret.py": "519b006ba325f4af734df24256e2da0215ca31a1d4ca5f2eb2bdcdbb8b08ae2d",
+    "src/cleverly/inference/results.py": "f720ee0bd0071bcdef4ef76357cb3c1c967132ab5efd6616e185058097d3758a",
+    "src/cleverly/interventions/learned.py": "d61079d3f84ed69376c792c68bf526c1c7e07d68e7226a01393c6f53079fb54b",
+    "src/cleverly/interventions/_rule_learners.py": "82970e5401864992fa94065a52f28949011d3b89f02b8fc1d1a1b801e2f170be",
+    "src/cleverly/targets/builtin.py": "ece37572e72cc5616c9af42fdd897c733b3a5882c5a4c87f95cfb303679795dc",
+    "src/cleverly/learners/crossfit.py": "64c4012b20087952da130b718efc876bb90057379b446d54d6a6ee2b8d4ca15c",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "0ddee0ea9d30bf72b5c2715f3afcc11e1c6e22a872454386d45344053100dcdd",
+    "tests/studies/evidence/property_verdicts.py": "2843fd1f094bd010f89757c4f6e441c5aa0b009ea035aa031296b4bab388e4ee",
+    "tests/studies/evidence/schema.py": "f2b33975a3d2ddcad70259b6a1176e959d3dbf7f935283aced3f2172eb2c259c",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "6963ffc294d822eefff40a1051f3f8c355acb5c36e677b2b56e889e7a83ae6fa",
+    "summary.csv": "241d1d79502de38de6dec62ac597c046db72beb41898eaf0f22261f292b100d7",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "15164d4c29777daf984646addb2df40d0e2c74c0817a4261b6058d7f254325a2",
+    "property-replicates.parquet": "1b0a8e3e25490e16402c324f63f2d0edd805f642ecec27d3ac1c793aee94c349",
+    "properties.csv": "f5d47a414e1d745454242309bd72ed80b05b2ccdc1cb9222e85b11f9ad1847e2",
+    "harness.csv.gz": "62fa60340f599ead3e1335c7c1ab933c2d6b1877e18bef885951b256deaf614e"
+  }
+}

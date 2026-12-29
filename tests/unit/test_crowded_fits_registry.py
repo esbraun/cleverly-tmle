@@ -593,7 +593,11 @@ OPTIMAL = "ey_optimal_rule[learned rule]"
 
 @cache
 def _optimal(covariates: int, products: bool = False, boosted: bool = False) -> Any:
-    """The value of the optimal rule at n = 8,000 on the study's law, with noise covariates."""
+    """The value of the optimal rule at n = 8,000 on the study's law, with noise covariates.
+
+    No fit of that value reads ``supported`` (X331), and the label alone would make every limit
+    descriptive. The estimate is relabeled ``supported``, so the caps alone decide.
+    """
     n = 8_000
     frame = rule_law.draw("non_exceptional", n, 328)
     names = [f"X{index}" for index in range(covariates - 2)]
@@ -624,8 +628,13 @@ def _optimal(covariates: int, products: bool = False, boosted: bool = False) -> 
             covariates=["W1", "W2", *names],
             treatment_probabilities=np.column_stack([1 - g, g]),
         ).single()
-    assert fit[OPTIMAL].support.label == "supported"
-    return fit
+    estimate = fit[OPTIMAL]
+    assert estimate.support.label == "experimental"
+    reading = ov.omitted_variable_bounds(fit, OPTIMAL).limit_reading
+    assert reading is not None and not reading.licensed
+    fit.assessment_cache.clear()
+    supported = replace(estimate, support=replace(estimate.support, label="supported", reason=""))
+    return replace(fit, estimates={**fit.estimates, OPTIMAL: supported})
 
 
 def _optimal_licences(fit: Any) -> tuple[bool, ...]:

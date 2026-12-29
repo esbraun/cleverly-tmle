@@ -9,9 +9,10 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
-The study licensed two support rows when it ran. X332 withdrew the learned rule's row, and every fit
-of the learned rule's own value now reads `experimental`, whatever this page measured ([the
-label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)).
+The study licensed two support rows when it ran, and both were withdrawn. Every fit of the learned
+rule's own value ([its label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)) and of
+the value of the optimal rule ([its label](../point-treatment-tmle.md#the-value-of-the-optimal-rule))
+now reads `experimental`, whatever this page measured.
 
 It also predates X332, which adds the [covariance between the
 folds](../point-treatment-tmle.md#the-covariance-between-the-folds) to the variance of the learned
@@ -22,6 +23,14 @@ passing verdict red, so the result stands. At the exceptional law it takes cover
 about 0.957, so that reading describes the interval without the term. The [refitted
 readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x332_fold_covariance/forecast.csv)
 give each cell.
+
+It also predates the [allowance for the regret](../point-treatment-tmle.md#learned-rules),
+which X331 added to the upper end of the interval of the optimal value. On 100 new draws of the
+optimal cell at n = 2,000 the allowance averages 0.35 standard errors ([paired
+readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x331_regret_allowance/reading.csv)).
+The recorded cell is at n = 16,000, where no run measured the interval with the allowance. It never
+lowers a coverage. By the normal approximation an allowance of that size would add less than 0.02 to
+the recorded coverage of 0.947, which is short of the ceiling of 0.98, so the result stands.
 
 This study validates the interval of `LearnedRuleValue` when the EP curve sets each fold's rule.
 The estimator is `TMLE(learned_rule=LearnedRule(loss="ep", modifiers=Modifiers(["W1", "W2"],
@@ -378,7 +387,7 @@ the committed results and checked at the precision printed.
 | The exceptional law under-covers | At a law with no effect, or with an effect zero on a set of positive probability, the fold curves have no fixed sign and condition C3 fails. At the RM30 `exceptional` law the coverage is 0.901 and the SE ratio 0.833 at n = 2,000. No check detects such a law, and the rows make no claim there |
 | One sieve and one final stage | The study fits the default sieve with its size chosen by cross-validation and least squares. The [declared-curve study](learned-rule-ep-declared.md) measures a declared sieve and a declared final learner |
 | Two laws and two modifiers | The study fits RM30 `non_exceptional` and `misspecified_limit` with the main-terms outcome learner and both adjustment columns as modifiers. Another law or modifier set rests on the theory alone |
-| The optimal value is measured with $g_0$ known at one law | The interval covers $\Psi_{d_0}$ up to the regret of the EP limit rule, which is 0.005 SE at `non_exceptional`. An estimated treatment mechanism reads experimental |
+| The optimal value is measured with $g_0$ known at one law | The interval covers $\Psi_{d_0}$ up to the regret of the EP limit rule, which is 0.005 SE at `non_exceptional`. Every fit of the optimal value reads experimental ([its label](../point-treatment-tmle.md#learned-rules)) |
 | The fold-locality control resolves a gross violation only | It shows that a curve fitted on the validation rows reads far below the band. The subtle leaks rest on the unit witnesses W-c2 and W-c3 |
 | The value gain is descriptive | No verdict reads it. The study does not claim that the EP rule improves the value, only that its interval is calibrated at n = 16,000 |
 | Rows only, pooled targeting, one split | Weights, fold targeting, clusters and `repeats` above 1 were not measured |

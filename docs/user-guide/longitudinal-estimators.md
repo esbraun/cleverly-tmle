@@ -614,10 +614,26 @@ last time point. The memory check before the fit counts them
 
 `LTMLE(g_bounds=...)` sets the lower bound on each cumulative treatment and censoring probability.
 The default `"auto"` resolves once per fit to 0.01, or to a smaller value from about 3,700 effective
-rows, and the settings line prints the pair it chose. An `LTMLE` or `SDR` estimate whose bound clips
-many rows, or whose admitted weights rest on a few rows, reports no interval under the status
-`truncated_cumulative_plugin`. The rule was tuned in the literature for a single treatment
-decision. `cleverly`'s own
+rows, and the settings line prints the pair it chose.
+
+An `LTMLE` or `SDR` estimate reports no
+interval, under the status `truncated_cumulative_plugin`, when the bound hides too much of its
+error or when a few rows carry its weights. The fit warning prints two numbers of each such
+estimate. `bound_ratio` is its standard error divided by the error it would have without the bound.
+`omission_reach` is the error that the bound could hide, in standard errors, given how much of the
+population it affects. The interval is withheld when the first is below 0.95 and the second at least
+0.65, even if the bound moved few rows. A smaller lower bound can bring the interval back.
+
+An interval shown with a `bound_ratio` below 0.95 can cover about 90% in place of 95%, and less when
+a dozen or fewer people or clusters carry the affected weight. A
+[simulation study](../technical-reference/method-evidence/cumulative-bound-omission.md) checks the
+rule and lists its limits.
+
+A `bound_ratio` of 0 means that a learner gave a probability of 0 to what some unit did. A smaller
+bound changes nothing then, and a smoother learner helps.
+
+The rule behind `"auto"` was tuned
+in the literature for a single treatment decision. `cleverly`'s own
 [simulation study](../technical-reference/method-evidence/cumulative-bound-rate.md) checks it over
 five time points on one family of simulated data, for `LTMLE` and `SDR`, and at 2,000 rows its
 intervals cover less often than the stated 95%.
