@@ -607,6 +607,13 @@ def property_record_files(record: StudyRecord) -> tuple[str, ...]:
     return ("property-replicates.parquet",)
 
 
+def pending() -> tuple[StudyRecord, ...]:
+    """Studies awaiting declaration, kept apart from published evidence."""
+    from tests.studies.learned_regimen_fold_covariance import STUDY
+
+    return (STUDY,)
+
+
 def registered() -> tuple[StudyRecord, ...]:
     """Every registered study, in registration order.
 
