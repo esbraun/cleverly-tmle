@@ -12,7 +12,10 @@ is explained. The sections after them, from
 [immutable configuration](#immutable-configuration) on, apply to every method.
 
 `effect.available_methods()` lists every method for your question, with the reason for each one
-that cannot fit, so call it before fitting when method availability matters. The
+that cannot fit. Check the `only` field for required settings. Try them with
+`effect.planned_fits()` before fitting. For example, on clustered data, pass
+`method=CollaborativeTMLEMethod(strategy="derivative")` if the list offers it.
+The
 [settings reference](settings.md) lists every option of each method object.
 
 ## One treatment, outcome measured once
@@ -570,8 +573,18 @@ follow the plan and are still observed ([how to count them](longitudinal-plans.m
 
 Past the limit, cross-fit, or choose fewer covariates before you look at the outcomes. A class of your own
 that builds its own terms should state how many: define `cleverly_design_columns(self, inputs)`,
-which returns the number of fitted columns for a given number of input columns. `cleverly` also asks it
-about the inputs without the treatment columns, so it must answer for smaller numbers too.
+which returns the number of fitted columns for a given number of input columns. Count one column for
+the treatment, or one for each group beyond the first, also when your class fits products of the
+treatment and leaves the treatment itself out. `cleverly` also asks it about the inputs without the
+treatment columns, so it must answer for smaller numbers too.
+
+The same method serves a class of your own that models the event or dropout rate in
+[a fit with exact event times](survival-exact-times.md). There the
+[test of the fitted curves](../technical-reference/continuous-time-survival.md#calibration-of-the-fitted-curves)
+reports a failure only when it can count the columns of your model. Your class must also set the class
+attribute `cleverly_learner_family`, for example to `"parametric"`
+([which value to declare](../technical-reference/nuisance-learners.md)). Without both, the test
+prints its p-value and no verdict.
 
 Before you report, check your learners on your data with these tools:
 

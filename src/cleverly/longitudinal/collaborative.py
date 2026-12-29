@@ -388,7 +388,7 @@ def all_censored_refusal(node: int, time: float) -> Refusal:
 def survival_design_refusal(data: LongitudinalData, regimens: Any) -> Refusal | None:
     """The refusal a prepared panel and its regimens meet, or ``None`` when SurvivalCTMLE fits them.
 
-    One function for the estimator and for ``CausalStudy.available_methods()``, so the listing
+    One function for the estimator and for ``IdentifiedEffect.available_methods()``, so the listing
     and the fit name one reason.
 
     Parameters
@@ -2420,6 +2420,10 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
             max_memory_bytes=max_memory_bytes,
             **refused,
         )
+
+    def _curve_columns(self, data: LongitudinalData) -> tuple[float, float]:
+        """Infinite: the censoring model is selected with the treatment model at each horizon."""
+        return float("inf"), float("inf")
 
     def _memory_check(self, prepared: LongitudinalData, **counts: Any) -> Any:
         """Check the selection's own memory model, in place of the guard of :class:`LTMLE`.

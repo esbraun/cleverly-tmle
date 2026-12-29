@@ -308,6 +308,22 @@ def curve_tools_refusal(fitted_method: Any) -> Refusal | None:
     return None
 
 
+def _log_ratio_support_refusal(data: CausalData, scale: str) -> Refusal | None:
+    """Check whether any admissible bounds can cover the observed outcome."""
+    if (
+        scale == "log_ratio"
+        and data.family != "binomial"
+        and np.any(data.outcome[data.observed] < 0)
+    ):
+        return Refusal(
+            RefusalReason.INVALID_DECLARATION,
+            "The log ratio needs a lower outcome bound of zero, but observed "
+            "outcomes include negative values.",
+            alternative="A contrast on scale='difference' answers a different question.",
+        )
+    return None
+
+
 def log_ratio_scale_refusal(
     data: CausalData, scale: str, q_bounds: tuple[float, float] | None
 ) -> Refusal | None:

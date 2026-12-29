@@ -23,11 +23,18 @@ takes to about 1.02, so the result stands. The [refitted
 readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x332_fold_covariance/forecast.csv)
 give each cell.
 
-This page states the labels at the run. Since X332 every fit of the learned rule's own
-value reads `experimental`
-([the label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)), and a limit cannot read
-better than its estimate. So of the learned-rule rows only that of S7, the value of the optimal rule,
-licenses a limit now. The others keep what this study measured.
+It also predates the [allowance for the regret](../point-treatment-tmle.md#learned-rules),
+which X331 added to the upper limit of the optimal value (S7). It averages about 0.10 standard
+errors there ([paired
+readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x331_regret_allowance/reading.csv)).
+No run measured the limit with it. It never lowers a coverage, and that end has the lowest one of
+the study, so an allowance of that size leaves it short of its ceiling and the result stands.
+
+This page states the labels at the run. Every fit of the learned rule's own value
+([its label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)) and of the value of the
+optimal rule ([its label](../point-treatment-tmle.md#the-value-of-the-optimal-rule)) now reads
+`experimental`, and a limit cannot read better than its estimate. So no learned-rule row licenses a
+limit now. The rows keep what this study measured.
 
 The study measures the one-sided confidence limits of the omitted-variable bound of a learned-rule
 value, of its strata, levels and contrasts, and of the value of the optimal rule.
@@ -356,7 +363,8 @@ The registry gains one `ovb_limit` row for each feature rule a gated cell reads:
 `learned_rule+split_mean` (S3), `learned_rule+stratum+fold_evaluated_strata` and
 `learned_rule+fold_evaluated_strata` (S4), `intermediate+learned_rule` (S5),
 `learned_rule+rule_contrast` (S6's two contrasts) and `learned_rule+optimal_rule` (S7, with the
-treatment mechanism known).
+treatment mechanism known). S7's estimate read `supported` when the study ran. Every fit of the
+value of the optimal rule now reads `experimental`, so the last row licenses no limit.
 
 Each row keys what its cells ran: TMLE at $n \ge 2000$ on two arms,
 the cell's estimand names and fold count, the plug-in rule, an intermediate at S5 and none
@@ -510,7 +518,7 @@ from the committed results and checked at the precision printed.
 | The scope names the measured parameters | Another comparator than `Static(0)` or the natural course, another stratum coding, or the optimal value with an estimated $g$ is outside the rows |
 | The split-mean row covers five splits only | S3 measured `repeats=5`, so a `learned_rule+split_mean` limit at another `repeats` prints the descriptive sentence |
 | The fold-norm scale is not told from the point scale | At these laws the gap $\bar\nu_n/\nu_n - 1$ is at most about 3%, so a limit on the point scale would also pass; the unit witnesses in `tests/unit/test_learned_rule_bound_limits.py` carry the scale choice |
-| Three arms, the optimal value with an estimated $g$ and the in-sample optimal value report only | S8 to S10 add no row: their estimates read experimental, and a limit cannot read better than its estimate |
+| Three arms, the optimal value with an estimated $g$ and the in-sample optimal value report only | S8 to S10 add no row: their estimates read experimental, and a limit cannot read better than its estimate. S7's row licenses no limit for the same reason, since its estimate now reads experimental too |
 | S5 refuses about 5% of its limits at $z = 0$ | The refused fits keep their point bound; the licensed coverage is that of the fits that report limits |
 
 ## Sizing

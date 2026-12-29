@@ -594,8 +594,9 @@ of the all-cause survival curve and of the censoring curve the fit used, out of 
 cross-fitted fit, with a Wald test of the bin masses
 ([calibration of the fitted curves](continuous-time-survival.md#calibration-of-the-fitted-curves)).
 It reads one fit's curves and refits nothing. The registered
-[study](method-evidence/survival-calibration-continuous.md) licenses its verdict on ten-fold
-cross-fitted fits inside the scope it measured; any other reading prints its p-value with
+[study](method-evidence/survival-calibration-continuous.md) and a second one, of [models with many
+columns](method-evidence/calibration-columns.md), license its verdict on ten-fold
+cross-fitted fits inside the scope they measured; any other reading prints its p-value with
 `passed=None`. A rejection says the fitted curves are miscalibrated; a non-rejection does not
 certify a learner, because the test is global over the covariates and blind to heavy early
 censoring. `risk_calibration` sets the predicted risk at each target time beside an IPCW observed

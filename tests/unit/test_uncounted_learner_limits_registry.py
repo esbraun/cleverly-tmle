@@ -56,8 +56,14 @@ from tests.unit.test_crowded_fits_registry import _inside
 pytestmark = pytest.mark.xdist_group("uncounted_learner_limits_registry")
 
 MODELS = ("treatment", "intermediate", "outcome", "response")
-#: The rows with a cap on columns.
-CAPPED = [row for row in VERDICT_EVIDENCE if row.scope.columns_squared_per_row_max is not None]
+#: The intervals with a cap on columns. The global calibration tests cap them too, and there the
+#: covariate caps answer for a model with no count.
+CAPPED = [
+    row
+    for row in VERDICT_EVIDENCE
+    if row.scope.columns_squared_per_row_max is not None
+    and row.instrument in ("ovb_limit", "missingness_tilt_interval")
+]
 
 
 def _named(row: VerdictEvidence) -> set[str]:
@@ -91,11 +97,11 @@ def test_every_row_that_caps_columns_names_its_models() -> None:
     counts: dict[str, int] = {}
     for row in CAPPED:
         counts[row.instrument] = counts.get(row.instrument, 0) + 1
-    # Three plain rows, the plug-in row, eight learned rules and four in-sample features; 17 tilts.
-    assert counts == {"ovb_limit": 16, "missingness_tilt_interval": 17}
+    # Three plain rows, the plug-in row, eight learned rules and five in-sample features; 17 tilts.
+    assert counts == {"ovb_limit": 17, "missingness_tilt_interval": 17}
     assert _faults(CAPPED) == []
     assert all(row.scope.counted_models is None for row in VERDICT_EVIDENCE if row not in CAPPED), (
-        "a row with no cap on columns has nothing to count"
+        "no other row asks for a count"
     )
     for row in CAPPED:
         for models in (None, frozenset(MODELS) - _named(row)):

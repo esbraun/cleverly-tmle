@@ -46,12 +46,14 @@ from .influence import (
     with_components,
 )
 from .multiplier import SimultaneousBands, multiplier_critical_value, simultaneous_bands
+from .regret import RegretAllowance
 
 __all__ = [
     "BootstrapResult",
     "BootstrapSummary",
     "IntervalReference",
     "ParameterEstimate",
+    "RegretAllowance",
     "SimultaneousBands",
     "Transform",
     "WaldTest",

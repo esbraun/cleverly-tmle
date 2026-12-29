@@ -54,7 +54,7 @@ import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple, cast
 
 import numpy as np
 from scipy.linalg.lapack import dgetrf, dgetrs
@@ -71,6 +71,7 @@ from .._inference_status import (
     MINIMUM_T_REFERENCE_CLUSTERS,
     OUT_OF_RANGE_STATUS,
     PARAMETER_STATUSES,
+    TRUNCATED_CUMULATIVE_STATUS,
     UNREPORTED_INTERVAL_STATUSES,
     UNSEEN_HISTORY_STATUS,
     InferenceStatus,
@@ -162,6 +163,7 @@ from .delta import (
 from .fold_covariance import FoldTransfer
 from .node_variance import NodeLoadings, NodeVariance
 from .policy import PolicyCovariance, PolicyVariance, VarianceSource
+from .regret import RegretAllowance
 from .replicate import (
     POLICY_WEIGHTED_REFUSAL,
     SECOND_MOMENT_REFUSAL,
@@ -211,6 +213,8 @@ __all__ = [
     "missing_outcome_correction_parts",
     "msm_coefficients",
     "natural_course_mean",
+    "omission_reach",
+    "omitted_ratio",
     "parameter_bounds",
     "policy_means",
     "ratio_estimates",
@@ -662,6 +666,13 @@ class WaldTest:
         the level ``1 - alpha`` interval, and the statistic is ``Phi^-1(1 - p/2)`` with the
         sign of the estimate minus the null. The p-value's floor of ``1e-15`` caps that
         statistic at about 8.03, so far from the null read the p-value, not the statistic.
+
+    Notes
+    -----
+    An estimate with an allowance for regret (:attr:`ParameterEstimate.regret`) is tested at
+    the null value moved toward the estimate by the allowance, so that the test inverts its
+    interval. ``null`` and ``null_inference_value`` keep the caller's value. The statistic is
+    the one at the moved value, and 0 with p-value 1 when the allowance reaches the estimate.
     """
 
     name: str
@@ -1304,8 +1315,9 @@ def restamp_cluster_reference(
     unclustered fit too. An estimate that still shows an interval then takes the variance of
     :meth:`ClusterReference.variance` on its centring mass (when that mass is not one per row) and
     the degrees of freedom of :meth:`ClusterReference.reference_df` read with its curve. An
-    estimate withheld for its few deciding units takes that variance and mass too, because a
-    function of it can rest on many and reads them. Every other estimate is returned as built.
+    estimate withheld for its few deciding units or by the cumulative bound's rule takes that
+    variance and mass too, because a function of it can rest on many units and reads them. Every
+    other estimate is returned as built.
 
     Parameters
     ----------
@@ -1343,6 +1355,9 @@ def restamp_cluster_reference(
     for name, built in estimates.items():
         estimate = replace(built, sampled_clusters=reference.sampled(name))
         if not supplies_inference(estimate.inference):
+            if estimate.inference == TRUNCATED_CUMULATIVE_STATUS:
+                # The bound's rule moves no standard error: a contrast of the estimate reads it.
+                estimate = replace(estimate, **_restamped_variances(estimate, reference))
             out[name] = estimate
             continue
         curve = np.asarray(estimate.influence_curve, dtype=float).reshape(-1)
@@ -2526,6 +2541,14 @@ class ParameterEstimate:
         coefficients, whose curve reads the initial residual while the fluctuation solved its
         score at the targeted one (:func:`msm_coefficients`). The ``"centered"`` rule, the only
         one those coefficients use, takes the mean off the variance either way.
+    regret : RegretAllowance or None
+        On an estimate that reads the value of the optimal rule, what :attr:`ci`,
+        :attr:`plugin_interval` and a simultaneous band add at each end, on the reported scale,
+        for the estimated regret of the learned rules
+        (:class:`~cleverly.inference.RegretAllowance`). The ends move on the reported scale and
+        stay inside :attr:`bounds`, and :attr:`pvalue` inverts the moved interval.
+        :attr:`psi` and :attr:`std_error` do not read it. ``None`` on every other estimate, and
+        on a fit that gives no estimate of the regret.
 
     deciding : tuple of DecidingCombination
         On a coefficient of a projection, or a function of some, the working variance that each
@@ -2545,6 +2568,32 @@ class ParameterEstimate:
         withheld it. A contrast that more units decide reads it. On an estimate of
         ``"unseen_history_plugin"``, the status before that rule, which a refit's variance reads.
         ``None`` on every other estimate.
+    omitted_curve : ndarray or None
+        On an estimate of a longitudinal fit whose cumulative bound clips a row that the
+        estimate reads, what the bound leaves out of :attr:`influence_curve`, on its scale: the
+        curve at the raw weights with the same residuals is the sum of the two. A derived
+        estimate combines the omitted curves of its inputs as it combines their curves.
+        ``None`` on every other estimate.
+    bound_ratio : float or None
+        The estimate's own :func:`omitted_ratio`: its standard error, over the error that the
+        same residuals give at the raw weights. It is 1 when the cumulative bound clips no row
+        that the estimate reads, and 0 when a unit that it reads has a raw probability of
+        exactly 0. An estimate below :data:`BOUND_RATIO_CUT` whose :attr:`omission_reach` is
+        at least :data:`REACH_CUT` takes the ``"truncated_cumulative_plugin"`` status. Any
+        other can still take that status, from a level that it reads or from a few large
+        weights under ``g_bounds="auto"``. A fit with ``repeats`` above 1 holds the ratio and
+        the reach of one draw (:func:`deciding_draw`). ``None`` where the rule does not run.
+    omission_error : float or None
+        The size of the error that the cumulative bound could hide in the estimate, on the
+        scale of :attr:`influence_curve`: the clipped mass of the population at each node times
+        the size of the residuals there and later. ``inf`` where the fit gives no such reading.
+        A derived estimate adds those of its inputs with the absolute slopes, and a fit with
+        ``repeats`` above 1 holds the largest of its draws. ``None`` where the rule does not
+        run.
+    omission_reach : float or None
+        :attr:`omission_error` in standard errors of the estimate (:func:`omission_reach`). It
+        is 0 when the bound clips no row at risk under a plan that the estimate reads, whether
+        or not the row followed it. ``None`` where the rule does not run.
     unseen : UnseenShift or None
         How far an error of the outcome model in treatment histories that no unit has can move the
         estimate (:mod:`cleverly.inference.unseen_history`). ``None`` when no policy of the fit
@@ -2573,6 +2622,7 @@ class ParameterEstimate:
     std_error : float
     plugin_std_error : float
     inference_value : float
+    reported_slope : float
     ci : tuple of float
     plugin_interval : tuple of float
     pvalue : float
@@ -2675,10 +2725,15 @@ class ParameterEstimate:
     centring: FloatArray | None = field(default=None, compare=False, repr=False)
     cluster_terms: ClusterTerms | None = field(default=None, compare=False, repr=False)
     score_offset: float = 0.0
+    regret: RegretAllowance | None = None
     deciding: tuple[DecidingCombination, ...] = field(default=(), compare=False, repr=False)
     deciding_df: float | None = None
     design_df: float | None = None
     design_status: InferenceStatus | None = None
+    omitted_curve: FloatArray | None = field(default=None, compare=False, repr=False)
+    bound_ratio: float | None = None
+    omission_error: float | None = None
+    omission_reach: float | None = None
     unseen: UnseenShift | None = field(default=None, compare=False, repr=False)
     small_sample_df: float | None = field(init=False, compare=False, repr=False)
     acceleration: float | None = field(init=False, compare=False, repr=False)
@@ -3251,7 +3306,42 @@ class ParameterEstimate:
 
         ``margin`` is added to each side's half-width on the inference scale, as the
         remaining score is. :func:`interval_reference` reads it at other levels and margins.
+        The allowance of :attr:`regret` is added last, on the reported scale.
         """
+        return self._with_allowance(*self._rule_limits(alpha, margin))
+
+    def _with_allowance(self, low: float, high: float) -> tuple[float, float]:
+        """The ends moved out by the allowance of :attr:`regret`, inside the parameter's range.
+
+        With no allowance, or one of 0, the ends come back unchanged. A ratio stays
+        nonnegative, and a transformed estimate stays in the closure of its transform's domain.
+        """
+        if self.regret is None or not self.regret.total > 0.0:
+            return low, high
+        if not (np.isfinite(low) and np.isfinite(high)):
+            return low, high
+        floor, ceiling = self._reported_range(low, high)
+        return (max(low - self.regret.below, floor), min(high + self.regret.above, ceiling))
+
+    def _reported_range(self, low: float, high: float) -> tuple[float, float]:
+        """The range an interval ``(low, high)`` stays in when the allowance moves its ends."""
+        if self.transform is not None:
+            try:
+                with np.errstate(all="ignore"):
+                    ends = sorted(float(self.transform.inverse(end)) for end in (-np.inf, np.inf))
+            except (ValueError, ArithmeticError):
+                return (-np.inf, np.inf)
+            # A map whose inverse has no limits there tells nothing about its domain.
+            holds = ends[0] <= low and high <= ends[1]
+            return (ends[0], ends[1]) if holds else (-np.inf, np.inf)
+        if self.scale == "ratio":
+            return (0.0, np.inf)
+        if self.bounds is not None and not outside_bounds(self.psi, self.bounds):
+            return self.bounds
+        return (-np.inf, np.inf)
+
+    def _rule_limits(self, alpha: float, margin: float) -> tuple[float, float]:
+        """The interval at level ``1 - alpha`` without the allowance of :attr:`regret`."""
         if self.inference in UNREPORTED_INTERVAL_STATUSES:
             return (float("nan"), float("nan"))
         center = self.inference_value
@@ -3358,9 +3448,60 @@ class ParameterEstimate:
         (:attr:`interval_scale` ``"mover"`` and ``"skew_t"``) the p-value inverts the interval
         itself, so it is at most ``alpha`` exactly when the null lies outside the level
         ``1 - alpha`` interval. An estimate with :attr:`curve_t_reference` reads the same t as
-        its interval, so the test inverts that interval too.
+        its interval, so the test inverts that interval too. An allowance for regret moves the
+        null toward the estimate (:meth:`_allowed_test`).
         """
         reported, mapped = self._null_inference_value(null)
+        if self.regret is not None and self.regret.total > 0.0:
+            statistic, pvalue = self._allowed_test(reported)
+        else:
+            statistic, pvalue = self._test_value(mapped)
+        return WaldTest(
+            name=self.name,
+            null=reported,
+            null_inference_value=mapped,
+            statistic=statistic,
+            pvalue=pvalue,
+            scale=self.scale,
+            reference_df=self._test_df(),
+            transform=None if self.transform is None else self.transform.name,
+            interval_scale=self.interval_scale,
+        )
+
+    def _allowed_test(self, null: float) -> tuple[float, float]:
+        """The statistic and p-value that invert the interval with its allowance for regret.
+
+        The null lies in the moved interval exactly when some value from ``null - above`` to
+        ``null + below`` lies in the interval without the allowance, so the p-value is the
+        largest over that range: the one at the value nearest the estimate, and 1 when the range
+        holds the estimate. The nearest value lies between the null and the estimate, hence
+        inside the domain of the estimate's scale. A null outside :attr:`bounds` has p-value 0,
+        because the moved interval ends there. An estimate with a standard error of 0 has no
+        test without the allowance; with it, the p-value is 1 inside the interval and 0 outside.
+        """
+        assert self.regret is not None
+        nan = float("nan")
+        low, high = self._rule_limits(self.alpha, self.residual_margin)
+        if np.isnan(null) or not (np.isfinite(low) and np.isfinite(high)):
+            return nan, nan
+        away = float("inf") if self.psi >= null else float("-inf")
+        if (
+            self.bounds is not None
+            and not outside_bounds(self.psi, self.bounds)
+            and not self.bounds[0] <= null <= self.bounds[1]
+        ):
+            return away, 0.0
+        if self._plugin_std_error() == 0.0:
+            # The finished ends, and not a moved null: the subtraction can round past the end.
+            low, high = self._with_allowance(low, high)
+            return (0.0, 1.0) if low <= null <= high else (away, 0.0)
+        nearest = min(max(self.psi, null - self.regret.above), null + self.regret.below)
+        if nearest == self.psi:
+            return 0.0, 1.0
+        return self._test_value(self._null_inference_value(nearest)[1])
+
+    def _test_value(self, mapped: float) -> tuple[float, float]:
+        """The statistic and p-value at a null on the test's scale, without any allowance."""
         scale = self._test_scale()
         if self.inference in UNREPORTED_INTERVAL_STATUSES:
             statistic, pvalue = float("nan"), float("nan")
@@ -3393,17 +3534,7 @@ class ParameterEstimate:
                 df=self._test_df(),
                 margin=self.residual_margin,
             )
-        return WaldTest(
-            name=self.name,
-            null=reported,
-            null_inference_value=mapped,
-            statistic=statistic,
-            pvalue=pvalue,
-            scale=self.scale,
-            reference_df=self._test_df(),
-            transform=None if self.transform is None else self.transform.name,
-            interval_scale=self.interval_scale,
-        )
+        return statistic, pvalue
 
     def _test_df(self) -> float | None:
         """The df of the symmetric t reference: :attr:`reference_df`, else the curve's.
@@ -3522,6 +3653,19 @@ class ParameterEstimate:
                 raise ValueError("a ratio-scale estimate requires log_psi for inference")
             return float(self.log_psi)
         return float(self.psi)
+
+    @property
+    def reported_slope(self) -> float:
+        """The slope of the reported value in the inference-scale value.
+
+        ``1 / slope`` of a transform, :attr:`psi` of a ratio and 1 otherwise, so that
+        ``std_error * reported_slope`` is the standard error on the reported scale. ``nan``
+        where the transform has no finite nonzero slope.
+        """
+        if self.transform is not None:
+            slope = float(self.transform.slope(self.psi))
+            return 1.0 / slope if np.isfinite(slope) and slope != 0.0 else float("nan")
+        return float(self.psi) if self.scale == "ratio" else 1.0
 
     @property
     def ci(self) -> tuple[float, float]:
@@ -3697,7 +3841,9 @@ class ParameterEstimate:
         a refit failed), and ``jackknife_failed_refits``, the count of failed refits. An estimate
         with a replicate record adds ``variance_source`` (``"replicate"``), ``replicate_route``,
         ``replicate_df`` and ``influence_curve_std_err``, the cluster-robust standard error of
-        the curve over the PSU groups.
+        the curve over the PSU groups. An estimate with an allowance for regret
+        (:attr:`regret`) adds ``regret_below`` and ``regret_above``, what its interval adds at
+        each end, and ``unsettled_share``.
 
         Returns
         -------
@@ -3768,6 +3914,10 @@ class ParameterEstimate:
             row["influence_curve_std_err"] = _root(self.switched.influence_variance)
             row["predictable_variation_std_err"] = _root(self.switched.predictable_variance)
             row["variance_rel_sd"] = self.switched.relative_sd
+        if self.regret is not None:
+            row["regret_below"] = self.regret.below
+            row["regret_above"] = self.regret.above
+            row["unsettled_share"] = self.regret.unsettled
         row["scale"] = self.scale
         row["interval_scale"] = self.interval_scale
         if self.log_psi is not None:
@@ -4808,11 +4958,13 @@ def interval_reference(
     elif transported:
         # The end point has no means to read: keep each side's multiple of the standard
         # error that the estimate's own MOVER interval spans at this level.
-        base_low, base_high = estimate._interval_limits(alpha, 0.0)
+        base_low, base_high = estimate._rule_limits(alpha, 0.0)
         base = estimate._plugin_std_error()
         if base > 0.0 and np.isfinite(base):
             low = point - (estimate.psi - base_low) / base * spread - margin
             high = point + (base_high - estimate.psi) / base * spread + margin
+            # The allowance for regret is an amount and not a multiple of the standard error.
+            low, high = endpoint._with_allowance(low, high)
         else:
             low, high = nan, nan
     else:
@@ -4873,6 +5025,167 @@ def _policy_record(
     )
 
 
+#: An estimate whose :func:`omitted_ratio` lies below this reports no interval.  With a
+#: shortfall that is all variance, or all bias, an interval at the cut covers .937, the smallest
+#: two-decimal cut that keeps the .935 the default cumulative bound is held to.
+BOUND_RATIO_CUT: Final = 0.95
+
+
+def combined_omission(parts: Sequence[FloatArray]) -> FloatArray | None:
+    """The sum of signed omitted curves, ``None`` when there is none.
+
+    A row at which one of them is infinite is infinite in the sum, whatever the signs: the
+    bound hides an unknown amount there, and two unknown amounts do not cancel.
+
+    Parameters
+    ----------
+    parts : sequence of ndarray
+        The omitted curves, each times its slope.
+
+    Returns
+    -------
+    ndarray or None
+        The omitted curve of the combination.
+    """
+    if not parts:
+        return None
+    stacked = np.stack(parts)
+    unbounded = np.isinf(stacked).any(axis=0)
+    total = np.where(np.isinf(stacked), 0.0, stacked).sum(axis=0)
+    return np.asarray(np.where(unbounded, np.inf, total))
+
+
+def omitted_ratio(
+    curve: FloatArray,
+    omitted: FloatArray | None,
+    cluster: IntArray | None = None,
+    centring: FloatArray | None = None,
+) -> float:
+    r"""The standard error of an estimate over its error at the unclipped weights.
+
+    .. math::
+
+        R = \frac{\widehat{SE}(D_b)}{\sqrt{\widehat{SE}(D_b + O)^2 + \bar O^2}},
+
+    with :math:`D_b` the influence curve at the cumulative bound and :math:`O` what the bound
+    leaves out of it.  The mean of :math:`O` estimates minus the bias that the clipping leaves
+    in the estimate, and :math:`D_b + O` has the variance that the clipping hides.
+
+    Parameters
+    ----------
+    curve : ndarray
+        ``(n,)`` influence curve.
+    omitted : ndarray or None
+        ``(n,)`` omitted curve on the same scale, ``None`` when nothing was clipped.
+    cluster : ndarray or None, default=None
+        ``(n,)`` cluster codes, whose sums the standard errors then read.
+    centring : ndarray or None, default=None
+        Row masses for centring both curves on a weighted clustered fit.
+
+    Returns
+    -------
+    float
+        The ratio: 1 without an omitted curve, and 0 when the omitted curve is not finite.
+    """
+    if omitted is None:
+        return 1.0
+    left_out = np.asarray(omitted, dtype=float)
+    if not bool(np.all(np.isfinite(left_out))):
+        return 0.0
+    whole = influence_variance(np.asarray(curve, dtype=float) + left_out, cluster, centring)
+    error = whole + float(np.mean(left_out)) ** 2
+    if not error > 0.0:
+        return 1.0
+    return float(np.sqrt(influence_variance(curve, cluster, centring) / error))
+
+
+#: The reach (:func:`omission_reach`) from which a ratio below :data:`BOUND_RATIO_CUT`
+#: withholds an interval.  An error of .652 standard errors with a right standard error covers
+#: .90, and one of .464 covers .925.  The reach takes the size of the error from residuals, whose
+#: mean square holds the outcome's own variance too, so at .65 an error no larger than the
+#: outcome's standard deviation is at most .460 standard errors.
+REACH_CUT: Final = 0.65
+
+
+def omission_reach(
+    error: float,
+    curve: FloatArray,
+    cluster: IntArray | None = None,
+    centring: FloatArray | None = None,
+) -> float:
+    """The error that a cumulative bound could hide, in standard errors of the estimate.
+
+    Parameters
+    ----------
+    error : float
+        The error on the scale of ``curve`` (:attr:`ParameterEstimate.omission_error`),
+        ``inf`` where no reach is defined.
+    curve : ndarray
+        ``(n,)`` influence curve.
+    cluster : ndarray or None, default=None
+        ``(n,)`` cluster codes, whose sums the standard error then reads.
+    centring : ndarray or None, default=None
+        Row masses for centring the curve on a weighted clustered fit.
+
+    Returns
+    -------
+    float
+        The reach: 0 without an error, and ``inf`` for an error with no standard error.
+    """
+    if not error > 0.0:
+        return 0.0
+    spread = float(np.sqrt(influence_variance(curve, cluster, centring)))
+    return float(error) / spread if spread > 0.0 else float("inf")
+
+
+def bound_hides(ratio: float, reach: float) -> bool:
+    """Whether a cumulative bound leaves too much out of an estimate for an interval.
+
+    Both conditions are needed.  A low ratio alone also comes from two or three followers with
+    large raw weights, where the clipped part of the population is too small to matter.
+
+    Parameters
+    ----------
+    ratio : float
+        :func:`omitted_ratio`.
+    reach : float
+        :func:`omission_reach`.
+
+    Returns
+    -------
+    bool
+        Whether the ratio is below :data:`BOUND_RATIO_CUT` and the reach at least
+        :data:`REACH_CUT`.
+    """
+    return ratio < BOUND_RATIO_CUT and reach >= REACH_CUT
+
+
+def deciding_draw(draws: Sequence[ParameterEstimate]) -> ParameterEstimate | None:
+    """The draw of a repeated fit whose bound ratio and reach the median reports.
+
+    Parameters
+    ----------
+    draws : sequence of ParameterEstimate
+        One parameter's estimate in each draw.
+
+    Returns
+    -------
+    ParameterEstimate or None
+        Of the draws that :func:`bound_hides` withholds, the one with the smallest ratio.
+        Without such a draw, the one with the smallest ratio of all.  ``None`` where the rule
+        does not run.
+    """
+    read = [draw for draw in draws if draw.bound_ratio is not None]
+    hidden = [draw for draw in read if bound_hides(*_omission_pair(draw))]
+    return min(hidden or read, key=lambda draw: _omission_pair(draw)[0], default=None)
+
+
+def _omission_pair(estimate: ParameterEstimate) -> tuple[float, float]:
+    """The ratio and the reach of an estimate that the rule ran on."""
+    assert estimate.bound_ratio is not None and estimate.omission_reach is not None
+    return estimate.bound_ratio, estimate.omission_reach
+
+
 def make_estimate(
     name: str,
     psi: float,
@@ -4908,6 +5221,11 @@ def make_estimate(
     centring: FloatArray | None = None,
     cluster_terms: ClusterTerms | None = None,
     score_offset: float = 0.0,
+    omitted_curve: FloatArray | None = None,
+    bound_ratio: float | None = None,
+    omission_error: float | None = None,
+    omission_reach: float | None = None,
+    regret: RegretAllowance | None = None,
     deciding: Sequence[DecidingCombination] = (),
 ) -> ParameterEstimate:
     """Assemble a :class:`ParameterEstimate`, computing its variance under its rule.
@@ -5040,6 +5358,18 @@ def make_estimate(
         given beside them.
     score_offset : float, default=0.0
         The curve's mean by construction (:attr:`ParameterEstimate.score_offset`).
+    omitted_curve : ndarray or None, default=None
+        What a cumulative bound leaves out of the curve
+        (:attr:`ParameterEstimate.omitted_curve`).
+    bound_ratio : float or None, default=None
+        The ratio the caller's status read (:attr:`ParameterEstimate.bound_ratio`).
+    omission_error : float or None, default=None
+        The error that the bound could hide (:attr:`ParameterEstimate.omission_error`).
+    omission_reach : float or None, default=None
+        The same in standard errors (:attr:`ParameterEstimate.omission_reach`).
+    regret : RegretAllowance or None, default=None
+        What the interval adds for the regret of learned rules
+        (:attr:`ParameterEstimate.regret`), on the reported scale.
     deciding : sequence of DecidingCombination, default=()
         What decides the estimate (:attr:`ParameterEstimate.deciding`), read with ``replicates``
         alone: ``reference_df`` is then the smaller of the design's own degrees of freedom and
@@ -5254,6 +5584,11 @@ def make_estimate(
         centring=None if cluster is None or centring is None else np.asarray(centring, dtype=float),
         cluster_terms=cluster_terms,
         score_offset=float(score_offset),
+        omitted_curve=omitted_curve,
+        bound_ratio=bound_ratio,
+        omission_error=omission_error,
+        omission_reach=omission_reach,
+        regret=regret,
     )
 
 
@@ -5532,7 +5867,7 @@ def median_estimates(
     ------
     ValueError
         When the draws of one name declare different covariance rules, inference statuses
-        or transforms.
+        or transforms, or a draw carries an allowance for regret.
     """
     if not per_repeat:
         raise ValueError("median_estimates needs at least one repeat")
@@ -5560,6 +5895,11 @@ def median_estimates(
     out: dict[str, ParameterEstimate] = {}
     for name in shared:
         parts = [report[name] for report in per_repeat]
+        if any(part.regret is not None for part in parts):
+            raise ValueError(
+                f"{name} carries an allowance for regret, which the median over draws does "
+                "not combine; a learned-rule fit reports the mean over its splits"
+            )
         rules = {part.covariance_rule for part in parts}
         if len(rules) != 1:
             raise ValueError(
@@ -5624,6 +5964,9 @@ def median_estimates(
         score_offset = float(np.mean([parts[int(index)].score_offset for index in central]))
         variance = _median_adjusted_variance(points, [part.variance for part in parts])
         centring, terms = _central_mass([parts[int(index)] for index in central])
+        omitted = [parts[int(index)].omitted_curve for index in central]
+        errors = [part.omission_error for part in parts if part.omission_error is not None]
+        decider = deciding_draw(parts)
         # Too few units in one split withhold the median, which then has no reference.
         undecided = parts[0].inference == FEW_DECIDING_UNITS_STATUS
         out[name] = ParameterEstimate(
@@ -5675,6 +6018,16 @@ def median_estimates(
                 part._unspecified_contrast and part.components is None for part in parts
             ),
             sampled_clusters=parts[0].sampled_clusters,
+            omitted_curve=None
+            if all(curve is None for curve in omitted)
+            else np.mean(
+                [np.zeros_like(influence_curve) if curve is None else curve for curve in omitted],
+                axis=0,
+            ),
+            bound_ratio=None if decider is None else decider.bound_ratio,
+            # A function of the median reads the largest error of a draw.
+            omission_error=max(errors, default=None),
+            omission_reach=None if decider is None else decider.omission_reach,
         )
     return out
 

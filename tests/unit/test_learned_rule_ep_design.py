@@ -457,20 +457,18 @@ def test_the_manifest_configuration_names_the_declared_sizes() -> None:
     assert f"small_sample_diagnostic n = {properties.DIAGNOSTIC_N}" in fit
 
 
-def test_the_study_is_registered_and_its_row_carries_the_declared_limits() -> None:
-    """The run landed, so row ``T51.optimal`` cites it. ``T51`` was withdrawn (X332).
+def test_the_study_is_registered_and_no_row_cites_it() -> None:
+    """The run landed, and its rows ``T51`` and ``T51.optimal`` left with their targets' rows.
 
-    It carries :data:`T49_LIMITS` whatever the run showed (plan rev 2.7, S5).
+    Every fit of the learned rule's own value (X332) and of the value of the optimal rule (X331)
+    is experimental, so the study is exempt from the need of a row.
     """
-    from cleverly._support_rows import POINT_ROWS
+    from cleverly._support_rows import EXEMPT_STUDIES, POINT_ROWS
 
     assert study.STUDY.slug in {record.slug for record in registered()}
     assert properties.T49_ADMITTED
-    rows = {row.id: row for row in POINT_ROWS if study.STUDY.slug in row.evidence}
-    assert set(rows) == {"T51.optimal"}
-    sentence = properties.T49_LIMITS[0].upper() + properties.T49_LIMITS[1:]
-    for row in rows.values():
-        assert any(limit.startswith(sentence) for limit in row.limits), row.id
+    assert not [row.id for row in POINT_ROWS if study.STUDY.slug in row.evidence]
+    assert study.STUDY.slug in EXEMPT_STUDIES
     for module in (
         "src/cleverly/estimators/ep.py",
         "src/cleverly/interventions/_rule_learners.py",

@@ -400,8 +400,14 @@ plans = RegimeContrast({"always": 1, "never": 0}, reference="never")
 for variance in ("influence_curve", "jackknife"):
     clinic_fit = clinic_study.estimate(plans, cluster_variance=variance, **clinic_learners)
     difference = clinic_fit["ate_regimen[always vs never]"]
-    print(variance, difference.ci, difference.reference_df, difference.support.label)
+    if difference.supplies_inference:
+        print(variance, difference.ci, difference.reference_df, difference.support.label)
+    else:
+        print(variance, difference.psi, difference.inference)
 ```
+
+The jackknife leaves out each clinic in turn. If even one of those fits cannot report an
+interval, the example prints the estimate and the reason instead.
 
 The default standard error gives an interval from 0.165 to 0.504 for the difference between
 treating at both time points and at neither. It reads `experimental`, because the study behind its
