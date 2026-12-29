@@ -20,7 +20,13 @@ from joblib import Parallel, delayed
 from scipy.stats import binom
 
 from tests.studies._learned_regimen_fold_covariance_law import draw
-from tests.studies.learned_regimen_fold_covariance import CELLS, GATED, counts, summarize
+from tests.studies.learned_regimen_fold_covariance import (
+    CELLS,
+    COVERAGE_ONLY,
+    GATED,
+    counts,
+    summarize,
+)
 
 CONTROLS = ("N1", "N2")
 
@@ -65,7 +71,7 @@ def pass_chance(
     if name.startswith("P"):
         cover &= binom.cdf(hits, size, 0.98) <= 0.005
         inside |= (seen - half > 1) & (seen - half <= 1.07)
-    return float(np.mean(cover & (inside | (name == "U8"))))
+    return float(np.mean(cover & (inside | (name in COVERAGE_ONLY))))
 
 
 #: The step of a recommended size and its largest value, the largest pilot of a cell as well.
@@ -101,7 +107,7 @@ def run_cell(folder: Path, name: str, mode: str, smoke: bool, jobs: int = 1) -> 
     rows = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
     if any((r["cell"], r["mode"], r["replicate"]) != (name, stream, i) for i, r in enumerate(rows)):
         raise ValueError("inconsistent replication stream")
-    size = CELLS[name].provisional
+    size = CELLS[name].draws
     target = 2 if smoke else size // 2 if sizing else size
     while True:
         # A chunk is written whole, so a stopped run resumes after its last full chunk.
@@ -122,7 +128,7 @@ def run_cell(folder: Path, name: str, mode: str, smoke: bool, jobs: int = 1) -> 
         readings = [r["covered"] for r in rows if r["shown"]]
         if not smoke and (not readings or np.mean(readings) < 0.927):
             return dict(report, diagnose_first=True)
-        size = CELLS[name].provisional
+        size = CELLS[name].draws
         probability, spread = chance(name, rows, size, smoke=smoke)
         # Split the aggregate miss budget evenly for sizing.
         share = 0.10 / len(GATED)

@@ -76,8 +76,8 @@ class RestrictedFirst(RegressorMixin, BaseEstimator):
 def configure(name: str, stack: ExitStack) -> Any:
     """Install a cell's coefficients for both the sampler and the quadrature."""
     cell = CELLS[name]
-    if name in ("P2", "U6", "U9"):
-        if name != "P2":
+    if name in ("P2", "U6", "U9", "U10"):
+        if name in ("U6", "U9"):
             b = 0.05 if name == "U9" else 0.0
             stack.enter_context(
                 patch.multiple(
@@ -123,7 +123,9 @@ def fit(
     if frame is None:
         frame = law.draw(cell.n, sample)
     if law is three:
-        return frame, three.fit(frame, "declared", split)
+        return frame, three.fit(
+            frame, "adaptive" if cell.learner == "adaptive" else "declared", split
+        )
     outcome = two.outcome_learner()
     pseudo = two.NODE1_LEARNERS["declared"]()
     options: dict[str, Any] = {}
@@ -227,7 +229,8 @@ def draw(
                 two.curve_variance(result), e.curve_std_error**2, rtol=1e-8, atol=0
             )
         else:
-            harness = law.harness(result, frame, "declared")
+            learner = "adaptive" if CELLS[name].learner == "adaptive" else "declared"
+            harness = law.harness(result, frame, learner)
             truth = harness.truth
             row["oracle_se"] = harness.oracle_se
         row.update(corrected=e.folds is not None, fallback=e.folds is None and name != "N1")

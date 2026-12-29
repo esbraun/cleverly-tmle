@@ -1,4 +1,4 @@
-"""Provisional declaration of learned-regimen-fold-covariance, before sizing.
+"""Declaration of learned-regimen-fold-covariance, sized by the pilot of 2026-12-29.
 
 Draw and partition streams are disjoint by mode, cell and replicate. The ordinary
 coverage gate includes pair fallbacks. Every red leg requires diagnosis. A defect
@@ -27,7 +27,7 @@ from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_
 
 @dataclass(frozen=True)
 class Cell:
-    provisional: int
+    draws: int
     n: int = 2000
     folds: int = 10
     first: tuple[float, float] = (0.0, 0.0)
@@ -44,14 +44,15 @@ CELLS = {
     "U3": Cell(8000, first=(0.05, 0), second=(0.05, 0, 0)),
     "U4": Cell(16000, first=(0.3, 1.2)),
     "U5": Cell(16000, second=(-0.1, 1.2, 0)),
-    "U6": Cell(16000, 3200),
+    "U6": Cell(20000, 3200),
     "U7": Cell(16000, folds=5),
     "U8": Cell(8000, 500, 5),
-    "U9": Cell(16000, 3200),
+    "U9": Cell(26000, 3200),
+    "U10": Cell(4000, 3200, learner="adaptive"),
     "R1": Cell(64000),
     "O1": Cell(8000, learner="quadratic"),
-    "O2": Cell(8000),
-    "O3": Cell(8000),
+    "O2": Cell(12000),
+    "O3": Cell(11000),
     "S1": Cell(4000, first=(0.05, 0), second=(0.05, 0, 0), learner="mean"),
     "S2": Cell(4000, folds=5, first=(0.05, 0), second=(0.05, 0, 0), learner="mean"),
     "S3": Cell(4000, learner="binary"),
@@ -62,12 +63,20 @@ CELLS = {
     "N1": Cell(8000),
     "N2": Cell(2000),
 }
+#: Cells that gate coverage and report their SE ratio: 500 rows, and adaptive learners where the
+#: rules settle. Both were forecast near 1.1 before the declaration.
+COVERAGE_ONLY = ("U8", "U10")
 GATED = tuple(k for k in CELLS if k[0] in "PURO")
+#: Red legs that the pilot forecasts, with their diagnosis. The limits stay, so the cell reads red.
+#: R1: the omission reach withholds the interval of 11% of its fits. It gives the same status
+#: without the covariance term, and the fits it withholds cover 0.868 where the shown ones cover
+#: 0.940. Any other cause of a missing interval, or a red coverage or ratio leg, is not forecast.
+EXPECTED_RED = {"R1": ("without interval",)}
 SLUG = "learned-regimen-fold-covariance"
 PRIMARY_SCENARIO = "primary"
 PRIMARY_N = CELLS[PRIMARY_SCENARIO].n
-PRIMARY_REPLICATES = CELLS[PRIMARY_SCENARIO].provisional
-DECLARATION_PENDING = "Provisional counts await the sizing pilot and declaration."
+PRIMARY_REPLICATES = CELLS[PRIMARY_SCENARIO].draws
+DECLARATION_PENDING = ""
 CONFIGURATION = {"settings": {name: repr(cell) for name, cell in CELLS.items()}}
 STUDY = StudyRecord(
     runner_module="tests.studies.learned_regimen_fold_covariance",
@@ -149,7 +158,7 @@ def disposition(
         if coverage.low < 0.92 or (calibration and coverage.high > 0.98):
             red.append("coverage")
             actions.append("limit with owner" if limited else "revert term")
-        if name != "U8" and not ratio.within(0.93, 1.07):
+        if name not in COVERAGE_ONLY and not ratio.within(0.93, 1.07):
             if limited:
                 red.append("SE ratio")
                 actions.append("limit with owner")

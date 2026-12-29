@@ -44,7 +44,7 @@ def _payloads(
 ) -> list[Key]:
     keys = []
     for name, cell in study.CELLS.items():
-        count = cell.provisional if cap is None else min(cap, cell.provisional)
+        count = cell.draws if cap is None else min(cap, cell.draws)
         for i in range(count):
             if replication.in_shard(i, shard):
                 keys.append((name, i, count, record))

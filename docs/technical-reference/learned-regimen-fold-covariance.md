@@ -1,6 +1,6 @@
 # Covariance between folds of a learned regimen
 
-**Provisional design.** No sizing pilot or registered study has run. The
+**Declared, not yet run.** A sizing pilot on its own seeds fixed the number of samples. The
 [learned regimen](longitudinal-tmle.md#learned-regimens) targets the average value
 of its own fold rules, weighted by fold size. The interval reads experimental even
 with the covariance term. No comparator supplies this variance.
@@ -23,7 +23,7 @@ The ordinary coverage denominator includes intervals returned after a pair faile
 The study also counts withheld intervals and refusals by cause and measures plug-in
 coverage over all completed fits. Each gated miss requires diagnosis. The
 [declaration and driver](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x335_fold_covariance/run.py)
-give the provisional sizes and decision rules.
+give the sizes and decision rules.
 
 ## How to read the study
 
@@ -34,7 +34,7 @@ also pass the study's sanity check.
 
 The other gated cells use 99% intervals for coverage and the standard error
 ratio. The lower coverage endpoint must reach 92%. The ratio interval must
-lie inside 0.93 to 1.07 except in U8, where the study only reports it.
+lie inside 0.93 to 1.07 except in U8 and U10, where the study only reports it.
 
 | Cells | What changes |
 | --- | --- |
@@ -42,14 +42,20 @@ lie inside 0.93 to 1.07 except in U8, where the study only reports it.
 | U1 to U5 | Two decisions with no effect, small effects or an effect at just one decision |
 | U6 and U9 | Three decisions with no effect or a constant small effect |
 | U7 and U8 | Five folds with no effect, at 2,000 and 500 rows |
+| U10 | The law and adaptive learners of the [adaptive three-node study](method-evidence/learned-regimen-ltmle-three-node-adaptive.md), where the interval is forecast to be about 10% too long |
 | R1 | Rare treatment at both decisions |
 | O1 to O3 | A continuous outcome between zero and ten, known probabilities or no censoring |
 
 More than 2% of attempts without an interval makes a cell red. A gated cell
 also needs investigation if more than 2% of the intervals use the fallback.
+
+**R1 is declared red on the first of these.** In the pilot the
+[omission reach](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) withheld
+the interval of 11% of its fits, with or without the covariance term. The intervals that the package
+shows covered 0.940. The ones it withholds would have covered 0.868. The limit of 2% stays.
+
 The study cannot establish that the fit used the right probabilities on the
 rare treatment law. An independent regression calculation checks those probabilities.
 
-The [provisional declaration](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/learned_regimen_fold_covariance.py)
-sets out what each miss means. The sizing pilot uses separate seeds. It may
-change how many samples the study draws. The acceptance limits stay fixed.
+The [declaration](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/learned_regimen_fold_covariance.py)
+sets out what each miss means. The acceptance limits stayed fixed through the sizing pilot.

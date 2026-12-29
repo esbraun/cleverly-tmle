@@ -1,4 +1,4 @@
-"""Provisional X335 sizing checks and deliberate faults on synthetic attempts."""
+"""The sizes that the sizing pilot gives, and deliberate faults on synthetic attempts."""
 
 from contextlib import ExitStack
 from itertools import product
@@ -26,7 +26,7 @@ PILOT = pd.read_csv(
 def test_declaration() -> None:
     assert study.STUDY in pending()
     assert study.STUDY.properties() is props
-    assert PILOT.study.to_dict() == {name: cell.provisional for name, cell in study.CELLS.items()}
+    assert PILOT.study.to_dict() == {name: cell.draws for name, cell in study.CELLS.items()}
     assert study.STUDY.replicates == PILOT.loc["primary", "study"]
     assert set(props.FAMILY) == set(PILOT.index)
     assert sorted(props.shard_checkpoints(None, 3)) == sorted(
@@ -41,8 +41,17 @@ def _chance(name: str) -> float:
     return pass_chance(name, row.coverage, row.ratio, row.relative, int(row.sizing), size)
 
 
+def test_only_the_declared_red_leg_is_forecast() -> None:
+    """The pilot loses more than 2% of the intervals in R1 alone, which is declared red."""
+    losing = PILOT.index[PILOT.missing > 0.02]
+    assert dict.fromkeys(losing, ("without interval",)) == study.EXPECTED_RED
+
+
 def test_every_verdict_holds_together() -> None:
-    """The misses of the primary, the gated cells and the controls sum to at most 0.10."""
+    """The misses of the primary, the gated cells and the controls sum to at most 0.10.
+
+    R1's legs of coverage and SE ratio count here. Its declared red leg does not.
+    """
     assert sum(1 - _chance(name) for name in ("primary", *study.GATED, *CONTROLS)) <= 0.10
 
 
@@ -53,7 +62,7 @@ def test_a_design_without_its_effect_has_no_chance(
     name: str, coverage: float, ratio: float
 ) -> None:
     """A control that reads like U1, or a primary below its floor, clears no gate."""
-    assert pass_chance(name, coverage, ratio, 0.7071, 8000, study.CELLS[name].provisional) < 0.01
+    assert pass_chance(name, coverage, ratio, 0.7071, 8000, study.CELLS[name].draws) < 0.01
 
 
 def test_o1_truth_by_normal_quadrature() -> None:
