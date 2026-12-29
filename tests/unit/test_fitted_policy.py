@@ -903,7 +903,7 @@ def test_balance_shift(balanced: pd.DataFrame, estimator: type) -> None:
 
 
 @pytest.mark.parametrize("estimator", [TMLE, LTMLE, SDR])
-@pytest.mark.parametrize("case", ["fitted", "cap", "population"])
+@pytest.mark.parametrize("case", ["fitted", "cap", "population", "underflow", "tiny"])
 @pytest.mark.parametrize("operation", ["_planned_fits", "fit"])
 def test_weightless_fold(
     monkeypatch: pytest.MonkeyPatch, estimator: type, case: str, operation: str
@@ -924,6 +924,9 @@ def test_weightless_fold(
     )
     folds = Folds(assignment=owner, n_folds=3)
     monkeypatch.setattr(estimator, "_folds", lambda self, data, seed=None: folds)
+    if case in ("underflow", "tiny"):
+        small = 1e-30 if case == "tiny" and operation == "fit" else np.nextafter(0.0, 1.0)
+        frame["w"] = np.where(owner == 1, small, 4 if case == "underflow" else 1)
     population = case == "population"
     policy: Any = (
         FittedPolicy("p", fit=_never, target="fold_average")
@@ -932,7 +935,11 @@ def test_weightless_fold(
             0.2, cap=DoseQuantile(0.9), target="population" if population else "fold_average"
         )
     )
-    options = {} if population else {"outcome_learner": _Raises(), "treatment_learner": _Raises()}
+    options = (
+        {}
+        if population or case == "tiny"
+        else {"outcome_learner": _Raises(), "treatment_learner": _Raises()}
+    )
     columns: dict[str, Any] = {"outcome": "Y", "weights": "w"}
     if estimator is TMLE:
         model = estimator(policies=[policy], **_point_settings(**options))
@@ -942,12 +949,14 @@ def test_weightless_fold(
         columns.update(treatment=["A"], baseline=["W"], continuous_treatment=["A"])
         if case == "fitted":
             columns["id"] = "id"
-    if population:
+    if population or case == "tiny":
         getattr(model, operation)(frame, **columns)
     else:
         with pytest.raises(DataError, match=r"\[1\]") as caught:
             getattr(model, operation)(frame, **columns)
         assert caught.value.refusal.alternative
+        if case == "underflow":
+            assert "after scaling to the sample size" in str(caught.value)
 
 
 @pytest.mark.parametrize("estimator", [LTMLE, SDR])
@@ -988,3 +997,72 @@ def test_weightless_later_regimen(
         if invalid == "outcome"
         else RefusalReason.INVALID_DECLARATION
     )
+
+
+@pytest.mark.parametrize("estimator", [LTMLE, SDR])
+@pytest.mark.parametrize(
+    ("fault", "reason"),
+    [
+        ("source", "not one continuous dose"),
+        ("bootstrap", "full-refit bootstrap"),
+        ("msm", "combined with msm"),
+        ("callback", "with the outcome"),
+        ("learner", "with the outcome"),
+    ],
+)
+def test_declarations_before_fold_mass_or_training(
+    panel: pd.DataFrame, estimator: type, fault: str, reason: str
+) -> None:
+    from cleverly.interventions import LinearQuantileRegression, SupportBoundary
+    from cleverly.msm import MSM
+
+    early: Any = Shift(0.2, cap=DoseQuantile(0.9), target="fold_average")
+    if fault == "callback":
+        early = FittedPolicy("p", fit=_never, target="fold_average")
+    if fault == "learner":
+        early = Shift(
+            0.2, cap=SupportBoundary(_Raises(), 0.5, features=("W",)), target="fold_average"
+        )
+    fixed = Shift(0.0, cap=None)
+    outcome = Shift(
+        0.2, cap=SupportBoundary(LinearQuantileRegression(["Y"]), 0.5), target="population"
+    )
+    plans = [DynamicRegimen("first", (early, fixed) if fault == "source" else (0, early))]
+    if fault in ("source", "callback", "learner"):
+        plans.append(DynamicRegimen("later", (0, outcome)))
+    options: dict[str, Any] = {}
+    if fault == "bootstrap":
+        options["n_bootstrap"] = 5
+    if fault == "msm":
+        options["msm"] = MSM(design=_never, terms=("intercept",), design_kind="known")
+    model = estimator(plans, **_long_settings(**options))
+    data = panel.assign(A1=(panel.A1 > 0).astype(int), group=np.arange(len(panel)) % 3)
+    columns = {**LONG_COLUMNS, "continuous_treatment": ["A2"]}
+    for call in (model._planned_fits, model.fit):
+        for w in (1.0, (data.group == 0).astype(float)):
+            with pytest.raises(CapabilityError, match=reason):
+                call(data.assign(w=w), id="group", weights="w", **columns)
+
+
+@pytest.mark.parametrize("estimator", [TMLE, LTMLE, SDR])
+def test_generated_cluster_folds_report_both_empty_folds(estimator: type) -> None:
+    from cleverly.exceptions import DataError
+
+    frame = lawq.sample(180, 11)
+    frame["id"] = np.arange(len(frame)) % 3
+    frame["w"] = (frame.id == 0).astype(float)
+    policy = FittedPolicy("p", fit=_never, target="fold_average")
+    if estimator is TMLE:
+        model = estimator(policies=[policy], **_point_settings())
+        columns: dict[str, Any] = {
+            "treatment": "A1",
+            "outcome": "Y",
+            "covariates": ["W"],
+            "treatment_kind": "continuous",
+        }
+    else:
+        model = estimator([DynamicRegimen("p", (policy, Shift(0.0, cap=None)))], **_long_settings())
+        columns = LONG_COLUMNS
+    for call in (model._planned_fits, model.fit):
+        with pytest.raises(DataError, match=r"validation folds \[[012], [012]\]"):
+            call(frame, id="id", weights="w", **columns)

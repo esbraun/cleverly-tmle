@@ -47,7 +47,14 @@ from cleverly import (
 from cleverly.datasets import make_linear_ate
 from cleverly.estimators import DRTMLE, TMLE
 from cleverly.exceptions import CapabilityError, MethodConfigurationError, RefusalReason
-from cleverly.interventions import FittedPolicy, Shift, SupportBoundary
+from cleverly.interventions import (
+    DoseQuantile,
+    FittedPolicy,
+    LinearQuantileRegression,
+    Shift,
+    SupportBoundary,
+    tuning,
+)
 from cleverly.longitudinal import DynamicRegimen
 from tests import law_q_point as lawp
 from tests import law_q_tuned as lawq
@@ -439,7 +446,14 @@ def _fitted_shift(frame: Any) -> Shift:
     return Shift(1.0, cap=float(np.median(frame[column])))
 
 
-_OPEN = frozenset({_Tuner.fit.__code__, _fitted_shift.__code__})
+_OPEN = frozenset(
+    {
+        _Tuner.fit.__code__,
+        _fitted_shift.__code__,
+        tuning.weighted_quantile.__code__,
+        tuning._linear_quantile.__code__,
+    }
+)
 
 
 def _in_package(code: types.CodeType) -> bool:
@@ -634,7 +648,7 @@ def _point_fitted() -> tuple[Callable[[], Any], Callable[[], Any]]:
 
 
 def _longitudinal(
-    method: str | None, *, fitted: bool = False
+    method: str | None, *, fitted: bool = False, categorical: bool = False, finite: str = ""
 ) -> tuple[Callable[[], Any], Callable[[], Any]]:
     cap = SupportBoundary(_Tuner(loss="quantile", alpha=0.5, n_estimators=20), 0.5, features=("W",))
     first: Any = (
@@ -642,14 +656,22 @@ def _longitudinal(
         if fitted
         else Shift(1.0, cap=cap, target="fold_average")
     )
+    data = lawq.sample(600, 11)
+    if categorical:
+        data["A1"] = (data["A1"] > 0).astype(int)
+    if categorical or finite:
+        boundary = SupportBoundary(LinearQuantileRegression(["W"]), 0.5)
+        first = Shift(
+            1.0, cap=boundary if finite == "linear" else DoseQuantile(0.9), target="population"
+        )
     study = CausalStudy(
-        lawq.sample(600, 11),
+        data,
         design=LongitudinalTreatment(
             outcome="Y",
             treatment=["A1", "A2"],
             baseline=["W"],
             time_varying=[[], ["L2"]],
-            continuous_treatment=["A1", "A2"],
+            continuous_treatment=["A2"] if categorical else ["A1", "A2"],
         ),
     )
 
@@ -680,6 +702,13 @@ def _longitudinal(
     )
 
 
+@pytest.mark.parametrize("method", [None, "sdr"])
+def test_finite_cap_requires_a_dose(method: str | None) -> None:
+    for call in _longitudinal(method, categorical=True):
+        with pytest.raises(CapabilityError, match="not one continuous dose"):
+            call()
+
+
 #: The tuned policies' own checks, which the point and longitudinal fits share.
 _POLICY_CHECKS = frozenset(
     {
@@ -705,9 +734,7 @@ PINNED: dict[str, frozenset[str]] = {
     **{
         f"longitudinal {method}": _POLICY_CHECKS
         | {
-            "_guarded",
             f"{owner}._resolve_tilts",
-            "_SequentialEstimator._refuse_fold_average_compositions",
             "_SequentialEstimator._refuse_undeclared_policy_scale",
             "preflight_known_mechanisms",
             "_check_policy_arm_support",
@@ -718,11 +745,27 @@ PINNED: dict[str, frozenset[str]] = {
 }
 
 PINNED["point fitted"] = frozenset({"fit_policy"})
-PINNED["longitudinal ltmle fitted"] = (
-    PINNED["longitudinal ltmle"] - _POLICY_CHECKS - {"_guarded"}
-) | {"fit_policy", "LongitudinalData.policy_frame"}
+PINNED["longitudinal ltmle fitted"] = (PINNED["longitudinal ltmle"] - _POLICY_CHECKS) | {
+    "fit_policy",
+    "LongitudinalData.policy_frame",
+}
+
+PINNED["longitudinal quantile"] = (PINNED["longitudinal ltmle"] - _POLICY_CHECKS) | {
+    "fit_tuner",
+    "tuner_influence",
+    "kernel_bandwidth",
+    "LongitudinalData.policy_frame",
+}
+PINNED["longitudinal linear"] = PINNED["longitudinal ltmle"] | {
+    "tuner_influence",
+    "kernel_bandwidth",
+    "_linear_quantile",
+    "powell_jacobian",
+}
 
 FIXTURES: dict[str, Callable[[], tuple[Callable[[], Any], Callable[[], Any]]]] = {
+    "longitudinal quantile": lambda: _longitudinal(None, finite="quantile"),
+    "longitudinal linear": lambda: _longitudinal(None, finite="linear"),
     "point": _point,
     "point fitted": _point_fitted,
     "longitudinal ltmle fitted": lambda: _longitudinal(None, fitted=True),

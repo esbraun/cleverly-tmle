@@ -132,8 +132,9 @@ A tuned cap needs `target=`, and the fit refuses one without it. `target="popula
 the mean under the cap that the whole population would give, and the interval includes the error
 of estimating that cap. It needs an outcome model that is accurate near the cap.
 `target="fold_average"` averages the means under each fold's own cap. If you use weights,
-each held-out fold needs positive total weight. If a fold has none, try fewer folds or
-remove rows with zero weight.
+each held-out fold needs positive total weight after the fit scales the weights to sum
+to the sample size. Very small weights can round to zero. If a fold has no weight left,
+try fewer folds or check the range of the weights.
 
 The [tuned-cap study](../technical-reference/method-evidence/mtp-tuning.md) checks the
 population target over two decisions. The [point tuned-cap study](../technical-reference/method-evidence/point-mtp-tuning.md)

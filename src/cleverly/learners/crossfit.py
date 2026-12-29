@@ -539,9 +539,10 @@ class Folds:
         empty = np.flatnonzero(mass == 0)
         if empty.size:
             raise DataError(
-                f"fold-average target has zero total weight in validation folds {empty.tolist()}",
+                f"fold-average target: weights in validation folds {empty.tolist()} "
+                "sum to zero after scaling to the sample size",
                 reason=RefusalReason.INVALID_DECLARATION,
-                alternative="Use fewer folds or remove zero-weight units.",
+                alternative="Use fewer folds or check the range of the weights.",
             )
 
 

@@ -873,7 +873,7 @@ def check_point_tunings(policies: Sequence[object], data: CausalData, folds: Fol
         R-e3 for a tuner that reads the outcome, and R-e4 for the fold-average target on
         one fold.
     DataError
-        A fold-average target has a validation fold with zero weight.
+        A validation fold has zero total weight after scaling to the sample size.
     """
     declared = tuple(policies)
     refuse_outcome_tuners(
