@@ -7,6 +7,11 @@ rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired screen of the first six draws of each cell
+at both versions moves an estimate by at most 0.0002 standard errors and a cell's average standard
+error by less than 0.01 percent, and changes the coverage of no interval, so the result stands.
+
 This study validates `cleverly`'s default cross-validated point-treatment construction, described
 by Levy (2018). Nuisance predictions are out of fold, one targeting regression is fitted over the
 stacked validation rows, and the updated regression is evaluated over the whole sample. Zheng and

@@ -451,6 +451,8 @@ def _other_value(group: Any, item: dataclasses.Field[Any]) -> Any:
     if typing.get_origin(hint) is typing.Literal or literals:
         choices = typing.get_args(hint) if typing.get_origin(hint) is typing.Literal else literals
         return next(choice for choice in choices if choice != default)
+    if item.name == "submodel_alpha":
+        return 0.99  # "auto" or a number
     if isinstance(default, bool):
         return not default
     if isinstance(default, int):

@@ -9,6 +9,13 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired probe of 300 committed draws of each cell
+that the screen marked, at both versions, moves a cell's mean estimate by at most 0.005 standard
+errors, one estimate by 0.60, and a cell's average standard error by at most 0.05 percent, and
+changes whether 5 of 2,700 intervals cover; the committed rows, shifted by the probe's changes, keep
+every verdict, so the result stands.
+
 This study validates five-fold longitudinal TMLE with three labelled treatment levels at two
 nodes. It covers the same deterministic plans as the ordinary study. The comparison uses R
 [`lmtp`](https://github.com/nt-williams/lmtp) 1.5.4 at commit `f04a2b4`.

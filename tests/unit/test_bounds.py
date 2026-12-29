@@ -9,6 +9,7 @@ from cleverly.fluctuation.submodel import SUBMODEL_BUILDERS
 from cleverly.utils.bounds import (
     CONDITIONAL_GROUPS,
     CUMULATIVE_BOUND_CAP,
+    OutcomeFloor,
     OutcomeScaler,
     bound,
     expit,
@@ -16,7 +17,6 @@ from cleverly.utils.bounds import (
     logit,
     resolve_cumulative_g_bounds,
     resolve_g_bounds,
-    shrink_probabilities,
 )
 
 
@@ -44,7 +44,7 @@ class TestLinks:
 class TestShrinkProbabilities:
     def test_uses_r_tmle_alpha_convention(self) -> None:
         # alpha=0.9995 maps to [0.0005, 0.9995], matching R's tmle package.
-        shrunk = shrink_probabilities(np.array([0.0, 0.5, 1.0]), 0.9995)
+        shrunk = OutcomeFloor.fixed(0.9995).start(np.array([0.0, 0.5, 1.0]))
         assert shrunk[0] == pytest.approx(0.0005)
         assert shrunk[1] == pytest.approx(0.5)
         assert shrunk[2] == pytest.approx(0.9995)
@@ -52,7 +52,7 @@ class TestShrinkProbabilities:
     @pytest.mark.parametrize("alpha", [0.4, 0.5, 1.0, 1.5])
     def test_rejects_alpha_outside_range(self, alpha: float) -> None:
         with pytest.raises(ValueError, match="alpha must lie"):
-            shrink_probabilities(np.array([0.5]), alpha)
+            OutcomeFloor.fixed(alpha).start(np.array([0.5]))
 
 
 class TestResolveGBounds:

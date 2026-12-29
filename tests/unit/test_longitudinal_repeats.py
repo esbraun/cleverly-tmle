@@ -121,9 +121,10 @@ def test_one_repeat_is_bit_for_bit_today(design: str) -> None:
     """``repeats=1`` reproduces the record captured at ``300df99`` before the refactor.
 
     The record is older than the leverage correction, so the working model reads its first-order
-    curve.
+    curve, and older than the outcome floor, so the fit clips at the fixed margin of its time.
     """
-    result, warned = support.fit_recording(design)
+    pinned = {} if design in ("ipsi", "sdr") else {"alpha": 0.9995}
+    result, warned = support.fit_recording(design, **pinned)
     record = GOLDEN[design]
     numbers = support.numbers(result)
     assert sorted(numbers) == sorted(record["numbers"])
@@ -395,8 +396,11 @@ def test_read_through_fields_are_draw_zero() -> None:
 
 
 def test_converged_reads_every_draw() -> None:
-    """``max_iter=1`` at ``tol=1e-6``: draw 0 converges and draw 2 does not."""
-    result = _fit("ltmle", repeats=3, max_iter=1, tol=1e-6, random_state=3)
+    """``max_iter=1`` at ``tol=1e-6``: draw 0 converges and draw 2 does not.
+
+    A fixed bound clips the one step, which leaves draw 2's score open.
+    """
+    result = _fit("ltmle", repeats=3, max_iter=1, tol=1e-6, random_state=3, alpha=0.9995)
     per_draw = [all(fit.converged for fit in draw.fits.values()) for draw in result.repeats]
     assert per_draw == [True, True, False]
     assert not result.converged

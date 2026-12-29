@@ -32,14 +32,17 @@ from scipy.optimize import brentq
 from .._typing import BoolArray, FloatArray, FluctuationKind, IntArray
 from .._warnings import warn as _warn
 from ..exceptions import ConvergenceWarning, MethodConfigurationError
-from ..utils.bounds import expit, logit, shrink_probabilities
+from ..utils.bounds import OutcomeFloor, bound, combined_floor, expit, logit
 from ._basis import RULE_TOL, FreeBasis, WalkState, Whitening
 from ._score import (
     LINEAR_RULE_REFUSAL,
+    NO_ROOT_WARNING,
     STOP_CONTEXT_MISSING,
     BestIterate,
+    Separation,
     StopContext,
     absolute_score_weights,
+    certified_root,
     iterate_norm,
     quasi_loglik,
     relative_score,
@@ -48,6 +51,8 @@ from ._score import (
     ruled_warning,
     score_columns,
     score_scale,
+    separated_columns,
+    separated_rows,
 )
 from .node_arms import is_lazy
 from .submodel import Submodel, check_arms, fitting_form
@@ -86,7 +91,7 @@ CarryItem: TypeAlias = "InitialFit | tuple[InitialFit, Submodel]"
 #: score equation has a root before it runs a step.  ``newton_stalled`` and
 #: ``cell_separated`` are set by the separable-effects targeting
 #: (:mod:`cleverly.longitudinal.separable`): its fallbacks stopped short, or a cell's score is
-#: solved only at a hazard of zero or one, beyond the bound set by ``alpha``.
+#: solved only at a hazard of zero or one, beyond the outcome floor.
 #:
 #: These are *reported*, not raised.  Raising would break the sensitivity sweeps that
 #: deliberately push the truncation bound into bad territory to show what happens.
@@ -104,9 +109,8 @@ TargetingFailure = Literal[
 
 #: ``|epsilon|`` past which the fluctuation is treated as running away, which is what
 #: separation looks like from here: the logistic MLE is at infinity, so every Newton
-#: step moves further out and the targeted predictions pin against ``alpha``.
+#: step moves further out and the targeted predictions pin against the outcome floor.
 _SEPARATION_EPSILON = 30.0
-
 #: Reciprocal condition number below which the Hessian is treated as singular.
 _ILL_CONDITIONED = 1e-12
 
@@ -128,7 +132,7 @@ _FAILURE_TEXT: dict[str, str] = {
         "submodel is at infinity, so no finite fluctuation solves the score equation"
     ),
     "bounds_pinned": (
-        "the targeted predictions are pinned against their [1 - alpha, alpha] bounds, so "
+        "the targeted predictions are pinned against the outcome floor or ceiling, so "
         "further fluctuation cannot move the score; check positivity"
     ),
     "max_iter_reached": (
@@ -147,8 +151,8 @@ _FAILURE_TEXT: dict[str, str] = {
     ),
     "cell_separated": (
         "a hazard that the targets move solves its score only at zero or one, because the "
-        "rows of one cell hold no event of that cause (or only events); the bound set by "
-        "alpha stops the fluctuation short, as separation does in a logistic fit"
+        "rows of one cell hold no event of that cause (or only events); the outcome "
+        "floor stops the fluctuation short, as separation does in a logistic fit"
     ),
 }
 
@@ -197,7 +201,7 @@ class InitialFit:
 
     ``arms`` maps a treatment level to the predictions obtained by setting the treatment
     to that level for everybody, so a binary treatment carries ``{0.0: ..., 1.0: ...}``.
-    Keying them rather than naming two fields is what lets :meth:`shrunk`,
+    Keying them rather than naming two fields is what lets :meth:`started`,
     :func:`apply_logistic`, :func:`~cleverly.fluctuation.submodel.restrict` and the
     row-slicing helpers be written once without counting arms.
 
@@ -223,7 +227,7 @@ class InitialFit:
         if is_lazy(self.arms):
             raise TypeError(
                 "a continuous MSM's node predictions are read a row tile at a time; map_arms "
-                "would build every node's full-length vector (restrict, shrink or step them "
+                "would build every node's full-length vector (restrict, clip or step them "
                 "instead, X142 9z)"
             )
         observed = fn(self.observed)
@@ -235,14 +239,22 @@ class InitialFit:
             },
         )
 
-    def shrunk(self, alpha: float) -> InitialFit:
-        """Pull predictions away from 0 and 1 so ``logit`` stays finite."""
+    def started(self, floor: OutcomeFloor) -> InitialFit:
+        """The predictions a solve starts from: clipped, unless the fit is already targeted."""
+        return self._clipped(floor) if floor.clips_start else self
+
+    def stepped(self, floor: OutcomeFloor) -> InitialFit:
+        """The predictions after a step: clipped again only when the floor says so."""
+        return self._clipped(floor) if floor.every_step else self
+
+    def _clipped(self, floor: OutcomeFloor) -> InitialFit:
+        lower, upper = floor.lower, floor.upper
         if is_lazy(self.arms):
             return InitialFit(
-                shrink_probabilities(self.observed, alpha),
-                cast("Any", self.arms).shrink(alpha),
+                bound(self.observed, lower, upper),
+                cast("Any", self.arms).shrink(lower, upper),
             )
-        return self.map_arms(lambda values: shrink_probabilities(values, alpha))
+        return self.map_arms(lambda values: bound(values, lower, upper))
 
     def restrict(self, index: IntArray) -> InitialFit:
         """The rows ``index`` of this fit, the arms included."""
@@ -314,6 +326,10 @@ class FoldFluctuation:
     best_iterate : int or None
         Under ``iterate="best"``, the index of the iterate this fold reports, as
         :attr:`Fluctuation.best_iterate`; ``None`` under ``iterate="last"``.
+    outcome_floor : OutcomeFloor or None
+        The interval this fold's predictions were clipped into, resolved from its own rows.
+    separation : Separation or None
+        As :attr:`Fluctuation.separation`, for the rows of ``index``.
 
     Attributes
     ----------
@@ -341,6 +357,13 @@ class FoldFluctuation:
     rule_ratio: float | None = None
     #: The index of the reported iterate under ``iterate="best"``.
     best_iterate: int | None = None
+    outcome_floor: OutcomeFloor | None = None
+    separation: Separation | None = None
+
+    @property
+    def rooted(self) -> bool:
+        """Whether this fold's score equation has a finite solution."""
+        return self.separation is None
 
     @property
     def n(self) -> int:
@@ -399,9 +422,9 @@ class Fluctuation:
         with ``reduced_crossfit="foldwise"``.
 
         It exists because a step sequence cannot be reconstructed from its endpoint.  The
-        solve applies :func:`apply_logistic` once per Newton step and shrinks after each,
+        solve applies :func:`apply_logistic` once per Newton step and may clip after each,
         so a caller holding ``(initial, epsilon)`` recovers ``targeted`` only when no
-        intermediate iterate touched the shrinkage bound -- and the fits that reach it are
+        intermediate iterate touched the outcome floor -- and the fits that reach it are
         exactly the weak-overlap ones a reference construction is compared on.  Carrying the
         arrays *through* the solver is the only way to move them by the transformation that
         was actually applied rather than by one that usually equals it.
@@ -468,6 +491,16 @@ class Fluctuation:
         Under ``iterate="best"``, the index of the iterate the fit reports (``0`` is the
         initial fit, taken only when the walk took no step).  ``n_iter`` and ``trace`` describe
         the whole walk.  ``None`` under ``iterate="last"``.
+    outcome_floor : OutcomeFloor or None
+        The interval the outcome predictions were clipped into
+        (:class:`~cleverly.utils.bounds.OutcomeFloor`).  A solve that continues from a
+        targeted fit keeps the pair its first call resolved.  ``None`` for the linear
+        fluctuation.
+    separation : Separation or None
+        ``None`` when the score equation has a finite solution.  Otherwise the rows whose
+        fitted values ran to an end of the range and the columns that have no solution
+        (:class:`~cleverly.fluctuation._score.Separation`).  A fold-targeted fit joins those
+        of its folds, and records each fold's own.
     variance_mechanism : object or None
         The calibrated variance propensity this group's curve and arm counts read
         (:class:`~cleverly.estimators._propensity_calibration.VarianceMechanism`), or ``None``
@@ -543,12 +576,24 @@ class Fluctuation:
     rule_ratio: float | None = None
     #: The index of the reported iterate under ``iterate="best"``; ``None`` under ``"last"``.
     best_iterate: int | None = None
+    #: The interval the outcome predictions were clipped into, and the counts it was resolved
+    #: from.  ``None`` for the linear fluctuation, which clips nothing.
+    outcome_floor: OutcomeFloor | None = None
+    #: The rows and columns of a score equation without a finite solution, or ``None`` when it
+    #: has one.  A floor that clips after every step is not
+    #: checked, because the score it leaves open says the same.
+    separation: Separation | None = None
     #: The calibrated variance propensity this group's curve and arm counts read
     #: (:class:`~cleverly.estimators._propensity_calibration.VarianceMechanism`, X151-F18), or
     #: ``None`` when they read the fitted mechanism. Targeting never reads it. Carried here so
     #: that a later reading of the curve, such as a sensitivity analysis at its null, reads the
     #: same propensity the report did.
     variance_mechanism: Any | None = None
+
+    @property
+    def rooted(self) -> bool:
+        """Whether the score equation has a finite solution."""
+        return self.separation is None
 
     @property
     def score_norm(self) -> float:
@@ -573,6 +618,29 @@ class Fluctuation:
         if self.score_initial is None or self.score_initial.size == 0:
             return float("nan")
         return float(np.max(np.abs(self.score_initial)))
+
+    def start_from(self, initial: InitialFit) -> FloatArray:
+        """The observed predictions this step started from, given the initial fit it read.
+
+        Parameters
+        ----------
+        initial : InitialFit
+            The initial outcome fit, before any clip.
+
+        Returns
+        -------
+        ndarray
+            Its predictions at the observed treatment, clipped as the solve clipped them,
+            fold by fold for a fold-targeted fit.
+        """
+        observed = np.asarray(initial.observed, dtype=float)
+        if self.folds and all(record.outcome_floor is not None for record in self.folds):
+            start = observed.copy()
+            for record in self.folds:
+                assert record.outcome_floor is not None
+                start[record.index] = record.outcome_floor.start(observed[record.index])
+            return start
+        return observed if self.outcome_floor is None else self.outcome_floor.start(observed)
 
     def coefficients(self) -> dict[str, float]:
         """Return the fitted ``epsilon``, keyed by clever-covariate column name.
@@ -606,7 +674,7 @@ def solve_fluctuation(
     *,
     kind: FluctuationKind = "logistic",
     target_weights: bool = False,
-    alpha: float = 0.9995,
+    floor: OutcomeFloor,
     max_iter: int = 20,
     tol: float = 1e-10,
     warn: bool = True,
@@ -678,7 +746,7 @@ def solve_fluctuation(
             observed,
             kind=kind,
             target_weights=target_weights,
-            alpha=alpha,
+            floor=floor,
             max_iter=max_iter,
             tol=tol,
             warn=warn,
@@ -698,7 +766,7 @@ def solve_fluctuation(
             observed,
             kind=kind,
             target_weights=target_weights,
-            alpha=alpha,
+            floor=floor,
             max_iter=max_iter,
             tol=tol,
             warn=warn,
@@ -725,12 +793,13 @@ def solve_fluctuation(
 
     fit_submodel, fit_weights = fitting_form(submodel, w, target_weights=target_weights)
 
-    current = initial.shrunk(alpha)
+    current = initial.started(floor)
+    start = current
     # The submodel a carried item travels along is fixed before the first step, so an
     # evaluation companion cannot pick up a covariate from a later iterate than the one
     # its own state was built at.
     carry_fits, carry_submodels = split_carry(carry, fit_submodel)
-    carried = tuple(fit.shrunk(alpha) for fit in carry_fits)
+    carried = tuple(fit.started(floor) for fit in carry_fits)
     epsilon = np.zeros(fit_submodel.dim)
     scale = score_scale(scoring_submodel.observed, w, mask)
     # trace[0] is the score at epsilon = 0, so the same entry means the same thing
@@ -749,9 +818,9 @@ def solve_fluctuation(
             tol=min(tol, 1e-12),
         )
         epsilon = epsilon + step
-        current = apply_logistic(current, fit_submodel, step, alpha)
+        current = apply_logistic(current, fit_submodel, step, floor)
         carried = tuple(
-            apply_logistic(fit, own, step, alpha)
+            apply_logistic(fit, own, step, floor)
             for fit, own in zip(carried, carry_submodels, strict=True)
         )
         score = score_columns(y, current.observed, scoring_submodel.observed, w, mask)
@@ -761,18 +830,24 @@ def solve_fluctuation(
 
     score = score_columns(y, current.observed, scoring_submodel.observed, w, mask)
     relative = relative_score(score, scale)
-    converged = bool(relative <= tol)
+    separation = separation_of(floor, fit_submodel, fit_weights, y, mask, start, current)
+    rooted = separation is None
+    converged = bool(relative <= tol) and rooted
     failure = (
         None
         if converged
-        else _classify(epsilon, current, detail, alpha, iterations, max_iter, mask)
+        else _classify(epsilon, current, detail, floor, iterations, max_iter, mask, rooted)
     )
     if not converged and warn:
-        _warn(
+        message = (
             f"targeting step did not drive the relative score below {tol:g} after "
             f"{iterations} iteration(s) (relative score = {relative:.3g}): "
-            f"{_FAILURE_TEXT[failure] if failure else 'cause not identified'}. "
-            "Inspect res.fluctuations[group].failure and res.diagnostics.support().",
+            f"{_FAILURE_TEXT[failure] if failure else 'cause not identified'}"
+            if separation is None
+            else NO_ROOT_WARNING.format(rows=int(separation.rows.sum()))
+        )
+        _warn(
+            message + ". Inspect res.fluctuations[group].failure and res.diagnostics.support().",
             ConvergenceWarning,
             stacklevel=2,
         )
@@ -792,6 +867,8 @@ def solve_fluctuation(
         hessian_condition=detail.hessian_condition,
         epsilon_std_error=detail.epsilon_std_error,
         loglik=detail.loglik,
+        outcome_floor=floor,
+        separation=separation,
         absolute_score_weights=absolute_score_weights(scoring_submodel.observed, w, mask),
     )
 
@@ -850,7 +927,7 @@ def _solve_fluctuation_ruled(
     *,
     kind: FluctuationKind,
     target_weights: bool,
-    alpha: float,
+    floor: OutcomeFloor,
     max_iter: int,
     tol: float,
     warn: bool,
@@ -903,14 +980,15 @@ def _solve_fluctuation_ruled(
 
     fit_submodel, fit_weights = fitting_form(submodel, w, target_weights=target_weights)
 
-    current = initial.shrunk(alpha)
+    current = initial.started(floor)
+    start = current
     basis = (
         FreeBasis(y, current, submodel, w, mask, target_weights=target_weights)
         if submodel.free_basis or submodel.singular
         else None
     )
     carry_fits, carry_submodels = split_carry(carry, fit_submodel)
-    carried = tuple(fit.shrunk(alpha) for fit in carry_fits)
+    carried = tuple(fit.started(floor) for fit in carry_fits)
     epsilon = np.zeros(fit_submodel.dim)
     design, design_weights, inner_tol = (
         fit_submodel.observed[mask],
@@ -948,9 +1026,9 @@ def _solve_fluctuation_ruled(
         if basis is not None:
             step = basis.metric.transform @ step
         epsilon = epsilon + step
-        current = apply_logistic(current, fit_submodel, step, alpha)
+        current = apply_logistic(current, fit_submodel, step, floor)
         carried = tuple(
-            apply_logistic(fit, own, step, alpha)
+            apply_logistic(fit, own, step, floor)
             for fit, own in zip(carried, carry_submodels, strict=True)
         )
         score = score_columns(y, current.observed, submodel.observed, w, mask)
@@ -985,10 +1063,15 @@ def _solve_fluctuation_ruled(
         converged = bool(ratio <= 1.0)
     else:
         converged = bool(relative_score(score, scale) <= tol)
+    separation = separation_of(floor, fit_submodel, fit_weights, y, mask, start, current)
+    rooted = separation is None
+    converged = converged and rooted
     failure = (
         None
         if converged
-        else _classify(_reach(epsilon, basis), current, detail, alpha, iterations, max_iter, mask)
+        else _classify(
+            _reach(epsilon, basis), current, detail, floor, iterations, max_iter, mask, rooted
+        )
     )
     if basis is not None:
         # The solve saw the whitened columns, and the record is about the user's.
@@ -996,7 +1079,9 @@ def _solve_fluctuation_ruled(
         _observe_at_fit(detail, fit_submodel, fit_weights, current, y, mask)
     if not converged and warn:
         cause = _FAILURE_TEXT[failure] if failure else "cause not identified"
-        if ratio is not None:
+        if separation is not None:
+            message = NO_ROOT_WARNING.format(rows=int(separation.rows.sum()))
+        elif ratio is not None:
             message = ruled_warning(stopping, iterations, ratio, cause, joint=submodel.free_basis)
         else:
             message = (
@@ -1025,6 +1110,8 @@ def _solve_fluctuation_ruled(
         hessian_condition=detail.hessian_condition,
         epsilon_std_error=detail.epsilon_std_error,
         loglik=detail.loglik,
+        outcome_floor=floor,
+        separation=separation,
         absolute_score_weights=absolute_score_weights(submodel.observed, w, mask),
         stopping=stopping,
         thresholds=thresholds,
@@ -1222,7 +1309,7 @@ def _solve_fluctuation_bounded(
     *,
     kind: FluctuationKind,
     target_weights: bool,
-    alpha: float,
+    floor: OutcomeFloor,
     max_iter: int,
     tol: float,
     warn: bool,
@@ -1281,7 +1368,8 @@ def _solve_fluctuation_bounded(
     if not mask.any():
         raise ValueError("no observed outcomes: the fluctuation has nothing to fit")
 
-    current = initial.shrunk(alpha)
+    current = initial.started(floor)
+    start = current
     basis: FreeBasis | None = None
     state: WalkState | None = None
     if submodel.free_basis:
@@ -1291,7 +1379,7 @@ def _solve_fluctuation_bounded(
     else:
         fit_submodel, fit_weights = fitting_form(submodel, w, target_weights=target_weights)
     carry_fits, carry_submodels = split_carry(carry, fit_submodel)
-    carried = tuple(fit.shrunk(alpha) for fit in carry_fits)
+    carried = tuple(fit.started(floor) for fit in carry_fits)
     epsilon = np.zeros(fit_submodel.dim)
     scale = score_scale(submodel.observed, w, mask)
     score_before = score_columns(y, current.observed, submodel.observed, w, mask)
@@ -1334,9 +1422,9 @@ def _solve_fluctuation_bounded(
         )
         iterations += 1
         epsilon = epsilon + step
-        current = apply_logistic(current, fit_submodel, step, alpha)
+        current = apply_logistic(current, fit_submodel, step, floor)
         carried = tuple(
-            apply_logistic(fit, own, step, alpha)
+            apply_logistic(fit, own, step, floor)
             for fit, own in zip(carried, carry_submodels, strict=True)
         )
         score = score_columns(y, current.observed, submodel.observed, w, mask)
@@ -1365,12 +1453,16 @@ def _solve_fluctuation_bounded(
         relative = state.statistic
     else:
         relative = trace[-1] if best is None else relative_score(score, scale)
-    converged = bool(met)
+    separation = separation_of(floor, fit_submodel, fit_weights, y, mask, start, current)
+    rooted = separation is None
+    converged = bool(met) and rooted
     _observe_at_fit(detail, fit_submodel, fit_weights, current, y, mask)
     failure = (
         None
         if converged
-        else _classify(_reach(epsilon, basis), current, detail, alpha, iterations, max_iter, mask)
+        else _classify(
+            _reach(epsilon, basis), current, detail, floor, iterations, max_iter, mask, rooted
+        )
     )
     if not converged and warn:
         cause = _FAILURE_TEXT[failure] if failure else "cause not identified"
@@ -1378,7 +1470,9 @@ def _solve_fluctuation_bounded(
             f"; step_bound={step_bound:g} limits each iteration, so a larger max_iter or "
             "step_bound may help"
         )
-        if ratio is not None:
+        if separation is not None:
+            message = NO_ROOT_WARNING.format(rows=int(separation.rows.sum()))
+        elif ratio is not None:
             message = ruled_warning(
                 stopping, iterations, ratio, cause + bounded, joint=submodel.free_basis
             )
@@ -1408,6 +1502,8 @@ def _solve_fluctuation_bounded(
         hessian_condition=detail.hessian_condition,
         epsilon_std_error=detail.epsilon_std_error,
         loglik=detail.loglik,
+        outcome_floor=floor,
+        separation=separation,
         absolute_score_weights=absolute_score_weights(submodel.observed, w, mask),
         stopping=stopping,
         thresholds=thresholds,
@@ -1438,30 +1534,97 @@ def _classify(
     epsilon: FloatArray,
     current: InitialFit,
     detail: NewtonDetail,
-    alpha: float,
+    floor: OutcomeFloor,
     iterations: int,
     max_iter: int,
     mask: BoolArray,
+    rooted: bool = True,
 ) -> TargetingFailure:
     """Name the failure mode of a targeting step that did not converge.
 
     The inner solver's own verdict wins where it has one -- it saw the Hessian and
     the line search.  The two modes it cannot see are diagnosed from the endpoint:
     an ``epsilon`` that has run away is separation, and predictions sitting on the
-    shrinkage bounds mean no further fluctuation can move the score.
+    outcome floor, or on the guard of ``logit`` when the floor clips the start only, mean
+    no further fluctuation can move the score.  A score equation without a finite root
+    (``rooted=False``) is separation whatever the endpoint looks like.
     """
+    if not rooted:
+        return "separation_suspected"
     if detail.failure in ("singular_hessian", "nonfinite_step", "line_search_exhausted"):
         return detail.failure
     if epsilon.size and np.max(np.abs(epsilon)) >= _SEPARATION_EPSILON:
         return "separation_suspected"
-    edge = 1.0 - alpha
-    scored = current.observed[mask]
-    pinned = np.mean((scored <= edge * 1.000001) | (scored >= alpha * 0.999999))
-    if pinned > 0.01:
+    if share_pinned(floor, current.observed[mask]) > 0.01:
         return "bounds_pinned"
     if iterations >= max_iter:
         return "max_iter_reached"
     return detail.failure or "max_iter_reached"
+
+
+def share_pinned(floor: OutcomeFloor, scored: FloatArray) -> float:
+    """The share of scored predictions at the floor, or at the guard when only the start clips."""
+    low, high = floor.edges
+    ceiling = high * 0.999999 if floor.every_step else 1.0 - (1.0 - high) * 1.000001
+    return float(np.mean((scored <= low * 1.000001) | (scored >= ceiling)))
+
+
+def separation_of(
+    floor: OutcomeFloor,
+    fit_submodel: Submodel,
+    fit_weights: FloatArray,
+    y: FloatArray,
+    mask: BoolArray,
+    start: InitialFit,
+    current: InitialFit,
+) -> Separation | None:
+    """The separation of this solve, or ``None`` when its score equation has a finite root.
+
+    Without a clip after each step, the fit of an arm with no event runs to the boundary,
+    where its score is zero to working precision and would read as solved.  A floor that
+    clips every step keeps that score open, so it needs no check.
+    """
+    if floor.every_step:
+        return None
+    x, weights = fit_submodel.observed[mask], fit_weights[mask]
+    if certified_root(x, y[mask], weights, start.observed[mask], current.observed[mask]):
+        return None
+    out = np.zeros(len(y), dtype=bool)
+    out[mask] = separated_rows(x, y[mask], weights)
+    if not np.any(out):
+        return None
+    used = mask & (fit_weights > 0.0)
+    return Separation(out, separated_columns(fit_submodel.observed, used, out))
+
+
+def joined_floor(folds: Sequence[FoldFluctuation]) -> OutcomeFloor | None:
+    """One record of the intervals of every fold's own solve, or ``None`` when none has one."""
+    found = [(record.outcome_floor, record.n) for record in folds if record.outcome_floor]
+    return combined_floor(*zip(*found, strict=True)) if found else None
+
+
+def joined_separation(folds: Sequence[FoldFluctuation], n: int) -> Separation | None:
+    """The separation of every fold's own solve, or ``None`` when each has a finite root.
+
+    Parameters
+    ----------
+    folds : sequence of FoldFluctuation
+        The solves, one per fold.
+    n : int
+        The rows of the sample.
+
+    Returns
+    -------
+    Separation or None
+        The separated rows of the sample, and the columns without a solution in some fold.
+    """
+    found = [(record.index, record.separation) for record in folds if record.separation]
+    if not found:
+        return None
+    rows = np.zeros(n, dtype=bool)
+    for index, separation in found:
+        rows[index] = separation.rows
+    return Separation(rows, np.any([separation.columns for _, separation in found], axis=0))
 
 
 def split_carry(
@@ -1492,7 +1655,7 @@ def split_carry(
 
 
 def apply_logistic(
-    fit: InitialFit, submodel: Submodel, epsilon: FloatArray, alpha: float
+    fit: InitialFit, submodel: Submodel, epsilon: FloatArray, floor: OutcomeFloor
 ) -> InitialFit:
     """Move the predictions along the logistic submodel by ``epsilon``."""
     check_matching_arms(fit, submodel)
@@ -1500,7 +1663,7 @@ def apply_logistic(
     if is_lazy(fit.arms):
         return InitialFit(
             observed, cast("Any", fit.arms).stepped("logistic", submodel.arms, epsilon)
-        ).shrunk(alpha)
+        ).stepped(floor)
     return InitialFit(
         observed,
         {
@@ -1511,7 +1674,7 @@ def apply_logistic(
             else expit(logit(values) + submodel.arms[level] @ epsilon)
             for level, values in fit.arms.items()
         },
-    ).shrunk(alpha)
+    ).stepped(floor)
 
 
 def check_matching_arms(fit: InitialFit, submodel: Submodel) -> None:

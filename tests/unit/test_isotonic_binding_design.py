@@ -19,6 +19,7 @@ import pandas as pd
 import pytest
 from scipy.stats import binom
 
+from cleverly._support import FLOOR_OPENING
 from cleverly.utils.quantiles import beta_quantile
 from tests.studies import _isotonic_binding_law as law
 from tests.studies import canonical_isotonic_binding as study
@@ -93,7 +94,8 @@ def share_pass(share: float, floor: float, replicates: int) -> float:
 def fitted(seed: int, tol: float) -> dict[tuple[str, int], law.Level]:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return law.levels(law.fit(law.draw(pilot.N, seed), tol))
+        # The committed tables were fitted with the clip interval that was the default then.
+        return law.levels(law.fit(law.draw(pilot.N, seed), tol, alpha=0.9995))
 
 
 class TestTheDeclaration:
@@ -212,13 +214,13 @@ class TestTheLaw:
         curve = np.where(follow, weight * (y - p), 0.0) + p - law.TRUTH[law.ESTIMAND]
         assert float(np.std(curve)) == pytest.approx(law.efficiency_sd(), rel=0.02)
 
-    def test_a_study_fit_lands_on_the_isotonic_row(self) -> None:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            result = law.fit(law.draw(pilot.N, 3))
-        support = result.estimates[law.ESTIMAND].support
+    @pytest.mark.parametrize(("n", "seed", "few"), [(pilot.N, 3, True), (8_000, 4, False)])
+    def test_a_study_fit_lands_on_the_isotonic_row(self, n: int, seed: int, few: bool) -> None:
+        """At the study's size, visit 2 often has under ten events beside predictions near 0."""
+        support = law.fit(law.draw(n, seed)).estimates[law.ESTIMAND].support
         assert support.row == "G31.isotonic"
-        assert support.label == "supported"
+        assert support.label == ("experimental" if few else "supported")
+        assert support.reason.startswith(FLOOR_OPENING) == few
 
 
 class TestTheSizes:

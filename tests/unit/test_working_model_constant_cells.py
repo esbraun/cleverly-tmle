@@ -26,6 +26,9 @@ from cleverly.longitudinal.msm import cell_outcomes
 from cleverly.msm import LINKS, MSM
 
 WITHHELD = "few_deciding_units_plugin"
+#: The logistic fluctuation has no finite solution beside a silent cell, which says so first.
+SEPARATED = "separated_score_plugin"
+HELD = (WITHHELD, SEPARATED)
 TERMS = ("1", "a", "v", "av")
 
 
@@ -362,7 +365,7 @@ def test_the_coefficient_that_reads_the_silent_cell_alone_is_withheld(name: str)
     }
     assert held == {f"msm_regimen[av{causes[0]}]"}
     silent = result.estimates[f"msm_regimen[av{causes[0]}]"]
-    assert silent.inference == WITHHELD
+    assert silent.inference in HELD
     slope = f"msm_regimen[a{causes[0]}]"
     reads = result.contrast(lambda t: t[0] + t[1], [slope, f"msm_regimen[av{causes[0]}]"])
     assert not reads.supplies_inference
@@ -411,7 +414,7 @@ def test_cells_at_an_end_of_the_range_of_the_link_withhold_the_slope(
         outcome_learner=LinearRegression(),
         q_bounds=(0.0, top),
     )
-    held = {key for key, item in result.estimates.items() if item.inference == WITHHELD}
+    held = {key for key, item in result.estimates.items() if item.inference in HELD}
     assert ("msm_regimen[av]" in held) is zeros
     assert not held & {"msm_regimen[1]", "msm_regimen[a]"}
 
@@ -562,7 +565,8 @@ def test_the_truncation_curve_replays_what_few_rows_decide(name: str, rows: int)
     frame, columns = _panel("end", silent=rows == 600)
     estimator, link = (LTMLE, "logit") if name == "mean" else (SDR, "identity")
     result = _fit(estimator, frame.iloc[:rows], columns, regimens=REGIMENS, msm=_model(link))
-    status = WITHHELD if rows == 600 else "sparse_arm_plugin"
+    silent = SEPARATED if name == "mean" else WITHHELD
+    status = silent if rows == 600 else "sparse_arm_plugin"
     assert status in {estimate.inference for estimate in result.estimates.values()}
     curve = result.diagnostics.truncation_curve([result.config.g_bounds])
     replayed = curve.to_frame().set_index("estimand")

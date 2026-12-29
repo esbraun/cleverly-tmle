@@ -46,6 +46,7 @@ from cleverly.learners.density import ConditionalDensity
 from cleverly.riesz import AnalyticRepresenter, RieszResult, RieszStageFit
 from cleverly.riesz.engine import stage_records
 from cleverly.riesz.targeting import solve_stage
+from cleverly.utils.bounds import OutcomeFloor
 from tests import discrete_law as law
 from tests import discrete_law_multi as multi
 from tests.conftest import OracleOutcome, OracleTreatment
@@ -238,7 +239,7 @@ def _shift_records() -> tuple[tuple[RieszStageFit, ...], np.ndarray]:
         rows,
         form="covariate",
         kind="logistic",
-        alpha=0.9995,
+        floor=OutcomeFloor.fixed(0.9995),
         max_iter=20,
         tol=1e-10,
     )
