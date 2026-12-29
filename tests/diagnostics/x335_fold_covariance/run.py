@@ -20,13 +20,7 @@ from joblib import Parallel, delayed
 from scipy.stats import binom
 
 from tests.studies._learned_regimen_fold_covariance_law import draw
-from tests.studies.learned_regimen_fold_covariance import (
-    CELLS,
-    COVERAGE_ONLY,
-    GATED,
-    counts,
-    summarize,
-)
+from tests.studies.learned_regimen_fold_covariance import CELLS, GATED, counts, summarize
 
 CONTROLS = ("N1", "N2")
 
@@ -49,9 +43,21 @@ def chance(
 
 
 def pass_chance(
-    name: str, c: float, ratio: float, relative: float, m: int, size: int, *, smoke: bool = False
+    name: str,
+    c: float,
+    ratio: float,
+    relative: float,
+    m: int,
+    size: int,
+    *,
+    smoke: bool = False,
+    conservative: bool = True,
 ) -> float:
-    """Read pilot statistics with the same simulation for sizing and the design test."""
+    """Read pilot statistics with the same simulation for sizing and the design test.
+
+    A conservative P1 or P2 ships and reads red. ``conservative=False`` leaves it out, which gives
+    the chance of a green row. The ratio of U8 gates nothing, and U10's is declared red.
+    """
     rng = np.random.default_rng(335)
     draws = 400 if smoke else 400000
     r = ratio * (1 + relative / np.sqrt(m) * rng.standard_normal(draws))
@@ -70,8 +76,9 @@ def pass_chance(
     inside = (seen - half >= 0.93) & (seen + half <= 1.07)
     if name.startswith("P"):
         cover &= binom.cdf(hits, size, 0.98) <= 0.005
-        inside |= (seen - half > 1) & (seen - half <= 1.07)
-    return float(np.mean(cover & (inside | (name in COVERAGE_ONLY))))
+        if conservative:
+            inside |= (seen - half > 1) & (seen - half <= 1.07)
+    return float(np.mean(cover & (inside | (name in ("U8", "U10")))))
 
 
 #: The step of a recommended size and its largest value, the largest pilot of a cell as well.

@@ -34,23 +34,39 @@ def test_declaration() -> None:
     )
 
 
-def _chance(name: str) -> float:
+def _chance(name: str, *, conservative: bool = True) -> float:
     # The primary has U1's law and is read from U1's pilot.
     row = PILOT.loc["U1" if name == "primary" else name]
     size = int(PILOT.loc[name, "study"])
-    return pass_chance(name, row.coverage, row.ratio, row.relative, int(row.sizing), size)
+    return pass_chance(
+        name,
+        row.coverage,
+        row.ratio,
+        row.relative,
+        int(row.sizing),
+        size,
+        conservative=conservative,
+    )
 
 
-def test_only_the_declared_red_leg_is_forecast() -> None:
-    """The pilot loses more than 2% of the intervals in R1 alone, which is declared red."""
-    losing = PILOT.index[PILOT.missing > 0.02]
-    assert dict.fromkeys(losing, ("without interval",)) == study.EXPECTED_RED
+def test_only_the_declared_red_legs_are_forecast() -> None:
+    """The pilot misses the 2% limit in R1 alone, and the ratio band in U10 alone."""
+    forecast = dict.fromkeys(PILOT.index[PILOT.missing > 0.02], ("without interval",))
+    gated = PILOT.loc[[name for name in study.GATED if name != "U8"]]
+    forecast |= dict.fromkeys(gated.index[~gated.ratio.between(0.93, 1.07)], ("SE ratio",))
+    assert forecast == study.EXPECTED_RED
 
 
-def test_every_verdict_holds_together() -> None:
-    """The misses of the primary, the gated cells and the controls sum to at most 0.10.
+@pytest.mark.parametrize("name", ["P1", "P2"])
+def test_a_calibration_row_reads_green_nine_times_in_ten(name: str) -> None:
+    assert _chance(name, conservative=False) >= 0.90
 
-    R1's legs of coverage and SE ratio count here. Its declared red leg does not.
+
+def test_no_undeclared_action_together() -> None:
+    """The chance that any cell needs more than its declared reading is at most 0.10.
+
+    The sum runs over the primary, the gated cells and the controls. A conservative P1 or P2 is a
+    declared reading. The declared red legs of R1 and U10 are certain and do not count.
     """
     assert sum(1 - _chance(name) for name in ("primary", *study.GATED, *CONTROLS)) <= 0.10
 
@@ -166,3 +182,19 @@ def test_refusal_is_an_attempt(monkeypatch: pytest.MonkeyPatch) -> None:
     assert summary.attempts == summary.refused == 2
     assert "empty arm" in summary.causes
     assert not summary.passed
+
+
+def _reading(name: str, ratio: float, cause: str = "") -> dict[str, Any]:
+    rows = _attempts("withheld" if name == "R1" else None).rename(columns={"std_error": "se"})
+    rows["se"] *= ratio / (rows.se.mean() / rows.estimate.std(ddof=1))
+    rows.loc[~rows.shown, "cause"] = cause
+    return study.summarize(name, rows)
+
+
+def test_a_declared_red_ends_as_a_limit_for_its_own_reason_only() -> None:
+    limit = "declared limit with owner"
+    assert _reading("R1", 1.0, study.WITHHELD)["after_diagnosis"] == limit
+    assert _reading("R1", 1.0, "refused")["after_diagnosis"] == "wait"
+    assert _reading("U10", 1.11)["after_diagnosis"] == limit
+    assert _reading("U10", 1.30)["after_diagnosis"] == "revert term"
+    assert _reading("U9", 1.11)["after_diagnosis"] != limit

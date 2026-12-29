@@ -233,10 +233,13 @@ def draw(
             harness = law.harness(result, frame, learner)
             truth = harness.truth
             row["oracle_se"] = harness.oracle_se
+            if learner == "adaptive":
+                row.update(law.weight_errors(result, frame))
         row.update(corrected=e.folds is not None, fallback=e.folds is None and name != "N1")
         if name == "N2" and e.folds is not None:
             squared = float(np.sum(e.folds.transfers[0] ** 2))
             e = replace(e, folds=None, variance=e.curve_std_error**2 + squared)
+        row.update(bound_ratio=e.bound_ratio, omission_reach=e.omission_reach)
         lo, hi = e.plugin_interval
         shown = e.supplies_inference
         return dict(

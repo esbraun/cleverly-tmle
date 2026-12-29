@@ -34,7 +34,7 @@ also pass the study's sanity check.
 
 The other gated cells use 99% intervals for coverage and the standard error
 ratio. The lower coverage endpoint must reach 92%. The ratio interval must
-lie inside 0.93 to 1.07 except in U8 and U10, where the study only reports it.
+lie inside 0.93 to 1.07 except in U8, where the study only reports it.
 
 | Cells | What changes |
 | --- | --- |
@@ -49,10 +49,21 @@ lie inside 0.93 to 1.07 except in U8 and U10, where the study only reports it.
 More than 2% of attempts without an interval makes a cell red. A gated cell
 also needs investigation if more than 2% of the intervals use the fallback.
 
-**R1 is declared red on the first of these.** In the pilot the
-[omission reach](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) withheld
-the interval of 11% of its fits, with or without the covariance term. The intervals that the package
-shows covered 0.940. The ones it withholds would have covered 0.868. The limit of 2% stays.
+## Results known before the run
+
+The study publishes every verdict, red ones included. The sizing pilot forecasts two red rows. Their
+limits stay.
+
+- **R1 loses more than 2% of its intervals.** The
+  [omission reach](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm)
+  withheld the interval of 11% of its fits, with or without the covariance term. The intervals that
+  the package shows covered 0.940. The ones it withholds would have covered 0.868.
+- **U10 has a standard error that is too long**, about 1.1 times the spread of the estimates. Its
+  coverage is above 95%. No check has established the reason. One possibility is that the added term
+  is not centred where the rules settle.
+
+P1 and P2 may read conservative, which is red as well. The chance that they read calibrated is 0.96
+and 0.90.
 
 The study cannot establish that the fit used the right probabilities on the
 rare treatment law. An independent regression calculation checks those probabilities.

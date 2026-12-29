@@ -38,7 +38,7 @@ class Cell:
 CELLS = {
     "primary": Cell(2000),
     "P1": Cell(16000),
-    "P2": Cell(16000, 3200),
+    "P2": Cell(32000, 3200),
     "U1": Cell(8000),
     "U2": Cell(8000, first=(0, 0.15), second=(0, 0.15, 0)),
     "U3": Cell(8000, first=(0.05, 0), second=(0.05, 0, 0)),
@@ -63,15 +63,20 @@ CELLS = {
     "N1": Cell(8000),
     "N2": Cell(2000),
 }
-#: Cells that gate coverage and report their SE ratio: 500 rows, and adaptive learners where the
-#: rules settle. Both were forecast near 1.1 before the declaration.
-COVERAGE_ONLY = ("U8", "U10")
 GATED = tuple(k for k in CELLS if k[0] in "PURO")
-#: Red legs that the pilot forecasts, with their diagnosis. The limits stay, so the cell reads red.
+#: Red legs that the pilot forecasts. The limits stay, so these rows read red, and the study
+#: publishes under ``reporting``. A row whose red legs are exactly these ends as a published limit
+#: with an owner (:func:`declared_limit`). Every other red leg keeps its action.
+#:
 #: R1: the omission reach withholds the interval of 11% of its fits. It gives the same status
 #: without the covariance term, and the fits it withholds cover 0.868 where the shown ones cover
-#: 0.940. Any other cause of a missing interval, or a red coverage or ratio leg, is not forecast.
-EXPECTED_RED = {"R1": ("without interval",)}
+#: 0.940.
+#:
+#: U10: the standard error reads about 1.1 times the spread of the estimates. One possible reason,
+#: which no check has tested, is that the added term is not centred where the rules settle.
+EXPECTED_RED = {"R1": ("without interval",), "U10": ("SE ratio",)}
+#: The one status that R1's declared leg covers.
+WITHHELD = "truncated_cumulative_plugin"
 SLUG = "learned-regimen-fold-covariance"
 PRIMARY_SCENARIO = "primary"
 PRIMARY_N = CELLS[PRIMARY_SCENARIO].n
@@ -99,7 +104,7 @@ STUDY = StudyRecord(
         "limits": tuple(k for k in CELLS if k.startswith("S")),
         "controls": ("N1", "N2"),
     },
-    publication_policy="gated",
+    publication_policy="reporting",
     modules=(
         "tests/studies/learned_regimen_fold_covariance.py",
         "tests/studies/_learned_regimen_fold_covariance_law.py",
@@ -158,7 +163,7 @@ def disposition(
         if coverage.low < 0.92 or (calibration and coverage.high > 0.98):
             red.append("coverage")
             actions.append("limit with owner" if limited else "revert term")
-        if name not in COVERAGE_ONLY and not ratio.within(0.93, 1.07):
+        if name != "U8" and not ratio.within(0.93, 1.07):
             if limited:
                 red.append("SE ratio")
                 actions.append("limit with owner")
@@ -201,6 +206,15 @@ def disposition(
     return {"red": red, "diagnose_first": bool(red), "after_diagnosis": action}
 
 
+def declared_limit(name: str, red: list[str], causes: set[str], ratio: Interval) -> bool:
+    """Whether the red legs are the declared ones, for the declared reason."""
+    if tuple(red) != EXPECTED_RED.get(name):
+        return False
+    if name == "R1":
+        return causes == {WITHHELD}
+    return ratio.low > 0.93 and ratio.high < STUDY.margins.se_ratio_sanity[1]
+
+
 def counts(rows: list[dict[str, Any]] | pd.DataFrame) -> dict[str, Any]:
     """Account for every attempt in study, sizing and smoke streams."""
     group = pd.DataFrame(rows)
@@ -218,6 +232,11 @@ def counts(rows: list[dict[str, Any]] | pd.DataFrame) -> dict[str, Any]:
         "refused": len(group) - len(completed),
         "causes": group.loc[~group.shown, "cause"].value_counts().to_dict(),
         "plugin_coverage": float(completed.plugin.mean()) if len(completed) else None,
+        "plugin_ratio": (
+            float(completed.se.mean() / (completed.estimate - completed.truth).std(ddof=1))
+            if len(completed) > 1
+            else None
+        ),
     }
 
 
@@ -249,7 +268,7 @@ def summarize(
         ratio_interval=(ratio.low, ratio.high),
         bias=float(bias.standardized),
     )
-    return out | disposition(
+    verdict = disposition(
         name,
         coverage,
         ratio,
@@ -258,6 +277,9 @@ def summarize(
         fallback=fallback / n,
         second=second,
     )
+    if declared_limit(name, verdict["red"], set(out["causes"]), ratio):
+        verdict["after_diagnosis"] = "declared limit with owner"
+    return out | verdict
 
 
 def draw_from_seed(scenario: str, n: int, seed: int) -> tuple[pd.DataFrame, dict[str, float]]:
