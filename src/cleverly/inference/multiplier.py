@@ -202,6 +202,7 @@ from .._inference_status import (
     FEW_CLUSTER_THRESHOLD,
     NO_CONSTANT_ARM_BANDS,
     OUT_OF_RANGE_STATUS,
+    SEPARATED_SCORE_STATUS,
 )
 from .._support import UNCLASSIFIED, Support
 from .._typing import BoolArray, FloatArray, IntArray
@@ -1469,7 +1470,7 @@ def _t_bands(
 def constant_arm_members(
     estimates: Mapping[str, ParameterEstimate] | Sequence[tuple[str, ParameterEstimate]],
 ) -> tuple[str, ...]:
-    """The members of a band's family whose status is ``"constant_arm_cell_plugin"``.
+    """The members of a band's family that hold a constant arm cell or a separated score.
 
     Such an estimate reads a treatment arm whose observed outcomes in its stratum take a single
     value, so its standard error leaves that arm's variance out and no band covers it.  A band
@@ -1488,7 +1489,9 @@ def constant_arm_members(
     """
     pairs = estimates.items() if isinstance(estimates, Mapping) else estimates
     return tuple(
-        name for name, estimate in pairs if str(estimate.inference) == CONSTANT_ARM_CELL_STATUS
+        name
+        for name, estimate in pairs
+        if str(estimate.inference) in (CONSTANT_ARM_CELL_STATUS, SEPARATED_SCORE_STATUS)
     )
 
 
@@ -1807,6 +1810,8 @@ def _band_endpoints(
     declared stopping rule adds its
     :attr:`~cleverly.inference.ParameterEstimate.residual_margin` to the half-width on its
     inference scale, which the range-logit map carries by the same slope.
+    An estimate with an allowance for regret
+    (:attr:`~cleverly.inference.ParameterEstimate.regret`) then moves its ends by it.
     """
     bands: dict[str, tuple[float, float]] = {}
     scales: dict[str, str] = {}
@@ -1849,7 +1854,9 @@ def _band_endpoints(
         else:
             scales[name] = "identity"
             bands[name] = (estimate.psi - half_width, estimate.psi + half_width)
-    return bands, scales
+    # The allowance for regret goes on last, on the reported scale, as in the interval.
+    moved = {name: estimate._with_allowance(*bands[name]) for name, estimate in items}
+    return moved, scales
 
 
 def median_bands(

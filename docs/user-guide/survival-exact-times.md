@@ -53,9 +53,12 @@ regressions and the treatment with logistic regression, picks among a few of eac
 cross-validation, and fits each person's predictions on the other rows. It then nudges the
 predicted rates, in small steps, until the risks satisfy the equations that make their intervals
 valid, the method of Rytgaard and van der Laan (2024). It needs no learners, and a fit takes
-a few seconds at 1,000 people. Its time grows about as the square of the number of people, since
-the number of distinct event times grows with them: about half a minute at 4,000 people and three
-minutes at 12,000 on one core. Before fitting anything it warns when it expects to pass an hour
+a few seconds at 1,000 people. On one core a fit took about half a minute at 4,000
+people and three minutes at 12,000. Each correction pass visits every person at each
+grid time for each cause. With the same causes, doubling the people doubles that work
+if ties keep the grid fixed, and quadruples it if the grid doubles too. The number of
+passes can vary. Rounding follow-up changes the recorded times. Choosing a binned
+analysis instead explicitly targets risk on the chosen grid. Before fitting anything it warns when it expects to pass an hour
 and names cheaper settings
 ([run time](../technical-reference/continuous-time-survival.md#run-time)).
 
@@ -192,11 +195,13 @@ place on it at their own time is spread evenly between 0 and 1, with a censored 
 the part of the range they could still reach. The plot draws a histogram of those places for each
 curve against a flat line, and `exact_risks.diagnostics.nuisance_models().calibration` holds the
 numbers with a test of flatness. The test needs out-of-fold predictions (`cross_fit=True`, the
-default). It states a pass or fail only on fits like those its
-[simulation study](../technical-reference/method-evidence/survival-calibration-continuous.md)
-checked: ten folds (the default), at least 2,000 people, at most three covariates per 2,000
-people, one or two kinds of event, and shares of events and of censorings like the study's. A
-curve can pass it and still miss a difference between groups of people, so it does not certify
+default). It reports a failure only on fits like those its
+[first](../technical-reference/method-evidence/survival-calibration-continuous.md) and
+[second](../technical-reference/method-evidence/calibration-columns.md) simulation studies checked:
+ten folds (the default), at least 2,000 people, one or two kinds of event, and shares of events and
+of censorings like the studies'. The number of covariates is limited too: eight for 2,000
+people and sixteen for 8,000, so four times the people allows twice the covariates. With more, the
+test fails good models too often. A curve can pass it and still miss a difference between groups of people, so it does not certify
 your models;
 [calibration of the fitted curves](../technical-reference/continuous-time-survival.md#calibration-of-the-fitted-curves)
 states what it cannot show.

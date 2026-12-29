@@ -65,7 +65,7 @@ from ..longitudinal.estimator import (
     _with_node_ratio,
 )
 from ..longitudinal.msm import MSMRegimenFit
-from ..longitudinal.regimen import Plan
+from ..longitudinal.regimen import Plan, declares_mtp, declares_policy, declares_tilt
 from ..longitudinal.sequential import (
     _FILLER,
     _REGIMEN_ARM,
@@ -78,15 +78,16 @@ from ..longitudinal.sequential import (
     _finish_regimen_fit,
     _targeted_step,
     constant_target,
+    node_floor,
     node_ratios,
     pooled_node_inputs,
     seed_carried,
     untargeted_fold_recursions,
 )
-from ..utils.bounds import OutcomeScaler
+from ..utils.bounds import OutcomeFloor, OutcomeScaler
 from . import _memory as riesz_memory
 from ._moments import CACHE_BYTES, cache_limit, cache_threshold
-from ._refusals import R_L1, dictionary_size_refusal
+from ._refusals import R_G3, R_G4, R_G6, R_G7, R_L1, R_X1, dictionary_size_refusal
 from .diagnostics import (
     StageDiagnostics,
     clipping,
@@ -525,7 +526,7 @@ def _target_node(
     stage: StageName,
     form: Literal["covariate", "weighted"],
     kind: Literal["logistic", "linear"],
-    alpha: float,
+    floor: OutcomeFloor,
     max_iter: int,
     tol: float,
 ) -> tuple[Submodel, Fluctuation]:
@@ -548,7 +549,7 @@ def _target_node(
         members=(member,),
         stage=stage,
         kind=kind,
-        alpha=alpha,
+        floor=floor,
     )
     fluctuation = solve_stage(
         node.pseudo_outcome,
@@ -558,12 +559,25 @@ def _target_node(
         node.fitted_on,
         form=form,
         kind=kind,
-        alpha=alpha,
+        floor=floor,
         max_iter=max_iter,
         tol=tol,
     )
     route_failure(fluctuation, members=(member,), stage=stage, tol=tol)
     return submodel, fluctuation
+
+
+def _check_regimens(regimens: Sequence[Any]) -> None:
+    """Check the declarations even when a policy resolved to a point mass."""
+    if any(getattr(item, "learned", False) is True for item in regimens):
+        raise CapabilityError.from_refusal(R_G7)
+    if declares_tilt(regimens):
+        raise CapabilityError.from_refusal(R_X1)
+    # R-G3 before R-G6, as the catalog reads its rows.
+    if declares_policy(regimens):
+        raise CapabilityError.from_refusal(R_G3)
+    if declares_mtp(regimens):
+        raise CapabilityError.from_refusal(R_G6)
 
 
 def fit_regimen_riesz(
@@ -580,7 +594,7 @@ def fit_regimen_riesz(
     strategy: Representer,
     form: Literal["covariate", "weighted"],
     kind: Literal["logistic", "linear"],
-    alpha: float,
+    alpha: float | str,
     max_iter: int,
     tol: float,
     n_jobs: int,
@@ -593,7 +607,7 @@ def fit_regimen_riesz(
     data : LongitudinalData
         The prepared panel.
     plan : Plan
-        The resolved regimen.
+        A resolved static regimen or fixed rule on categorical treatment nodes.
     mechanism : Mechanism
         The draw's out-of-fold mechanism; it holds no number on a direct fit.
     outcome_learner : Learner
@@ -614,8 +628,8 @@ def fit_regimen_riesz(
         The fluctuation submodel.
     kind : {"logistic", "linear"}
         The fluctuation's link.
-    alpha : float
-        The clip of the logistic submodel.
+    alpha : float or "auto"
+        The ``submodel_alpha`` of the fit.
     max_iter : int
         The most Newton steps of a node.
     tol : float
@@ -629,7 +643,13 @@ def fit_regimen_riesz(
     -------
     RieszRegimenFit
         The shipped fit assembled from the targeted nodes, with each node's record.
+
+    Raises
+    ------
+    CapabilityError
+        If the regimen is learned or declares a tilt, modified policy or stochastic policy.
     """
+    _check_regimens((plan.regimen,))
     cumulative_unbounded, cumulative = mechanism.cumulative_with_unbounded(data, plan, g_bounds)
     masks = plan.masks(data)
     direct: dict[int, DirectRepresenter] = {}
@@ -664,6 +684,7 @@ def fit_regimen_riesz(
         )
         observed = np.asarray(representer.omega_observed(j), dtype=float)
         plugin = np.asarray(representer.omega_plugin(j), dtype=float)[:, 0]
+        floor = node_floor(alpha, node, weights, plan.drawn_probability(data))
         _, fluctuation = _target_node(
             node,
             observed,
@@ -673,7 +694,7 @@ def fit_regimen_riesz(
             stage=stage,
             form=form,
             kind=kind,
-            alpha=alpha,
+            floor=floor,
             max_iter=max_iter,
             tol=tol,
         )
@@ -699,7 +720,7 @@ def fit_regimen_riesz(
                 folds=fold_ids,
                 strategy="direct" if direct else "analytic",
                 weights=weights,
-                clip=alpha,
+                floor=floor,
                 direct=direct.get(time),
             )
         )
@@ -735,7 +756,7 @@ def _record(
     folds: IntArray,
     strategy: Literal["analytic", "direct"],
     weights: FloatArray,
-    clip: float,
+    floor: OutcomeFloor,
     direct: DirectRepresenter | None,
 ) -> RieszStageFit:
     """The record of one node: its rows, its representer and its targeted arrays."""
@@ -750,7 +771,7 @@ def _record(
         score=float(np.mean(w * np.where(residual_rows, observed, 0.0) * residual)),
         tails=tails(observed, residual_rows, w),
         clipping=clipping(
-            targeted_observed, targeted_plugin, node.pseudo_outcome, residual_rows, clip
+            targeted_observed, targeted_plugin, node.pseudo_outcome, residual_rows, floor
         ),
         direct=None if direct is None else direct_diagnostics(direct, 1.0, w),
     )
@@ -795,7 +816,9 @@ class RieszLTMLE(LTMLE):
     Parameters
     ----------
     regimens : Any
-        The regimens, as :class:`~cleverly.longitudinal.LTMLE` reads them.
+        Static regimens or fixed rules on categorical treatment nodes, as
+        :class:`~cleverly.longitudinal.LTMLE` reads them. Both representers refuse learned
+        regimens, odds tilts, modified and stochastic policies, and projections with ``msm=``.
     representer : AnalyticRepresenter or DirectRiesz
         Where each node's representer comes from.
     submodel : {"covariate", "weighted"}
@@ -825,6 +848,8 @@ class RieszLTMLE(LTMLE):
         self.submodel = submodel
         self.fluctuation = fluctuation
         super().__init__(regimens, **settings)
+
+    _fits_tuned_policies = False
 
     #: The block cache's threshold, set from the budget by the memory check and applied to
     #: every direct node fit this estimator runs (:func:`~cleverly.riesz._moments.cache_limit`).
@@ -1060,7 +1085,7 @@ class RieszLTMLE(LTMLE):
         )
 
     def _warn_on_truncation(  # type: ignore[override]
-        self, draws: Sequence[Any], *, withholds: bool = False
+        self, draws: Sequence[Any]
     ) -> None:
         """The shipped truncation warning on the analytic route; none on the direct route.
 
@@ -1070,12 +1095,9 @@ class RieszLTMLE(LTMLE):
         ----------
         draws : sequence of mapping of str to RegimenFit
             Each draw's fits.
-        withholds : bool, default=False
-            Whether the clipped regimens' estimates take the truncation status, as on
-            ``LTMLE``.
         """
         if not self._direct:
-            LTMLE._warn_on_truncation(draws, withholds=withholds)
+            LTMLE._warn_on_truncation(draws)
 
     def _preflight(self, data: Any, **declaration: Any) -> Any:
         """The shipped preflight, the Riesz catalog's design refusals, and no in-sample remedy.
@@ -1083,10 +1105,9 @@ class RieszLTMLE(LTMLE):
         ``LTMLE`` offers an in-sample fit beside the remedy of a refusal about one outer
         training fold (a regimen no unit follows, a level a training set lacks); a Riesz fit
         refuses one (R-L1), so the sentence names the cross-fitting the fit requires instead.
-        Before any learner it refuses what the catalog refuses on the study route: a
-        survival, competing-risk or repeated outcome (R-X4), an in-sample split (R-L1), and a
-        direct representer whose dictionary, default or declared, at some node exceeds the
-        solver's column limit (R-D4), so ``planned_fits`` refuses what the fit refuses.
+        The fit and ``planned_fits`` check the same designs and regimen declarations before
+        any learner runs. The inherited checks take precedence, including the refusal of
+        a tilt with an estimated treatment mechanism.
 
         Parameters
         ----------
@@ -1106,7 +1127,9 @@ class RieszLTMLE(LTMLE):
             Every refusal of the shipped preflight, reworded where it offered an in-sample fit.
         CapabilityError
             R-X4 on a survival, competing-risk or repeated outcome, R-L1 on an in-sample
-            split, and R-D4 on an oversized dictionary, default or declared.
+            split, R-D4 on an oversized dictionary, R-G4 on a working model, R-G7 on a
+            learned regimen, R-X1 on a tilt with declared probabilities, R-G6 on a modified
+            policy and R-G3 on a stochastic policy at any visit.
         """
         from ..exceptions import LongitudinalError
         from ..longitudinal.sequential import _CROSS_FIT_NODE_REMEDY
@@ -1163,6 +1186,9 @@ class RieszLTMLE(LTMLE):
             # No dictionary to size: the shipped check alone.
             counts, self._deferred_memory = self._deferred_memory, None
             state = state._replace(memory=super()._memory_check(prepared, **counts))
+        if self.msm is not None:
+            raise CapabilityError.from_refusal(R_G4)
+        _check_regimens(state.regimens)
         return state
 
     def _plan_draw(

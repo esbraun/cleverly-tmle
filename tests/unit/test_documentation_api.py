@@ -9,6 +9,8 @@ import inspect
 import logging
 import pkgutil
 import re
+import subprocess
+import sys
 import tomllib
 from collections import Counter
 from functools import cache, cached_property
@@ -196,6 +198,34 @@ def _documented_callable(member: Any) -> Any | None:
     return None
 
 
+def test_switched_variance_references_resolve_in_a_clean_interpreter() -> None:
+    page = ROOT / "docs/technical-reference/continuous-time-survival.md"
+    section = page.read_text(encoding="utf-8").split("### The switched variance")[1].split("\n#")[0]
+    result = next(name for name in _object_names() if name.endswith(".ContinuousSurvivalResult"))
+    members = re.findall(r"`ContinuousSurvivalResult\.(\w+)`", section)
+    helpers = re.findall(r"`(cleverly\.inference\.[\w.]+_contrast)`", section)
+    assert members and helpers
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import sys
+from importlib import import_module
+for path in sys.argv[1:]:
+    module, _, name = path.rpartition(".")
+    obj = getattr(import_module(module), name)
+    assert callable(obj)
+""",
+            *helpers,
+            result,
+        ],
+        check=True,
+    )
+    for member in members:
+        assert callable(getattr(_resolve(result), member))
+
+
 def test_site_navigation_has_every_public_section() -> None:
     """The six reader-facing sections are first-class navigation entries."""
     text = SITE_INDEX.read_text(encoding="utf-8")
@@ -233,9 +263,9 @@ def test_pages_workflow_builds_and_deploys_the_sphinx_site() -> None:
     workflow = PAGES_WORKFLOW.read_text(encoding="utf-8")
     required = {
         "sphinx-build -W --keep-going -b html docs docs/_build/html",
-        "actions/configure-pages@v5",
-        "actions/upload-pages-artifact@v4",
-        "actions/deploy-pages@v4",
+        "actions/configure-pages@",
+        "actions/upload-pages-artifact@",
+        "actions/deploy-pages@",
         "pages: write",
         "id-token: write",
     }

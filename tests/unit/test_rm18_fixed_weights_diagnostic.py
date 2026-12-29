@@ -18,6 +18,7 @@ from tests.studies.evidence.inference import Interval
 from tests.studies.evidence.manifest import UNKNOWN
 from tests.studies.evidence.properties import ratio_draws, ratio_intervals
 from tests.studies.evidence.seeds import stream_seed
+from tests.unit._recorded_floor import recorded_limit
 
 ROWS, VALIDATION, READING = shared.part_paths(fw.HERE, fw.PART)
 #: The declared registered interval: "The recomputed summary must give 1.060724 (1.019495 to
@@ -182,17 +183,18 @@ def test_a_non_finite_fresh_row_stops_the_part() -> None:
 
 
 def test_one_registered_calibration_replicate_reproduces() -> None:
-    validation = shared.validation_frame(
-        shared.validate_weighted(
-            CROSSFIT,
-            cross_fit=True,
-            part=fw.PART,
-            payload=("interval_calibration", "correctly_specified"),
-            cells=[fw.CELL],
-            cap=1,
-            jobs=1,
+    with recorded_limit():
+        validation = shared.validation_frame(
+            shared.validate_weighted(
+                CROSSFIT,
+                cross_fit=True,
+                part=fw.PART,
+                payload=("interval_calibration", "correctly_specified"),
+                cells=[fw.CELL],
+                cap=1,
+                jobs=1,
+            )
         )
-    )
     assert validation["result"].eq(shared.HOLDS).all(), validation.to_string()
 
 

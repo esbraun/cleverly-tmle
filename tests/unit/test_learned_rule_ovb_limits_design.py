@@ -207,11 +207,11 @@ def pilot_draws() -> dict[str, law.Measured]:
 def test_each_cells_estimate_reads_the_label_its_role_needs(
     pilot_draws: dict[str, law.Measured],
 ) -> None:
-    """S7 bounds a supported estimate and every other cell an experimental one (S1 to S6 and the
-    gap laws since X332)."""
+    """Every cell bounds an experimental estimate: S7 since X331, S1 to S6 and the gap laws since
+    X332."""
     for scenario, measured in pilot_draws.items():
-        expected = "supported" if _cell(scenario) in law.SUPPORTED else "experimental"
-        assert set(law.configurations(measured.readings).values()) == {expected}, scenario
+        labels = set(law.configurations(measured.readings).values())
+        assert labels == {"experimental"}, scenario
         study.check_support(scenario, measured)
 
 
@@ -308,10 +308,10 @@ def test_the_support_check_stops_a_cell_whose_label_moved(
 ) -> None:
     measured = pilot_draws["S7"]
     moved = {
-        label: replace(reading, support_label="experimental")
+        label: replace(reading, support_label="supported")
         for label, reading in measured.readings.items()
     }
-    with pytest.raises(law.HarnessMismatch, match="role needs 'supported'"):
+    with pytest.raises(law.HarnessMismatch, match="every learned-rule fit reads"):
         study.check_support("S7", replace(measured, readings=moved))
 
 
@@ -616,14 +616,6 @@ def test_the_record_declares_a_varying_truth_and_the_gate() -> None:
     assert record.publication_policy == "gated"
     assert record.failure_bound == {record.implementation: properties.FAILURE_BOUND}
     assert properties.NECESSITY.truth_varies
-
-
-def test_the_manifest_lists_every_module_the_study_imports() -> None:
-    from tests.unit.test_study_provenance import _required_from
-
-    required = _required_from(study.STUDY.runner_module, study.STUDY.properties_module)
-    assert required <= set(study.STUDY.modules), sorted(required - set(study.STUDY.modules))
-    assert len(set(study.STUDY.modules)) == len(study.STUDY.modules)
 
 
 # ------------------------------------------------------------------------------ the verdicts
@@ -1342,18 +1334,6 @@ def test_no_seed_is_a_committed_pilots_or_another_studys_smoke_seed() -> None:
     others = _other_pilot_and_smoke_seeds()
     assert len(others) > 75_000
     assert not mine & others
-
-
-def test_the_record_seeds_are_unused() -> None:
-    from tests.studies.evidence.registry import registered
-
-    # Every other registered study; this one is registered too, with its own roots.
-    others = [record for record in registered() if record.slug != study.STUDY.slug]
-    assert len(others) == len(registered()) - 1
-    roots = {record.seed for record in others} | {
-        record.resampling_seed for record in others if record.resampling_seed is not None
-    }
-    assert study.SEED not in roots and study.RESAMPLING_SEED not in roots
 
 
 #: The cells of the synthetic run: one gated calibration pair at S1 and at S5, and every

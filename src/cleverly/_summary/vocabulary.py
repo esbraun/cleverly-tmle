@@ -153,6 +153,17 @@ SPARSE_RULE_UNCORRECTED: Final = (
     "follow the treatment rule, so cleverly marks its interval experimental: no validation study "
     "supports it there. Its standard error carries no correction for the leverage of those rows."
 )
+#: Opens the support reason of a contrast of an adaptive TMLE estimate. The summary, which reads
+#: ``support.reason``, recognizes the case by this text.
+WORKING_MODEL_CONTRAST_REASON: Final = (
+    "The interval targets the supplied function of the working-model projection."
+)
+WORKING_MODEL_CONTRAST: Final = (
+    "The interval is valid for the supplied function of the effect within the model the fit "
+    "selected. It is valid for that function of the trial effect itself only if that model is "
+    "rich enough to describe how the external data differ from the trial, which the data cannot "
+    "confirm."
+)
 SPARSE_ARM_OWN_VARIANCE: Final = (
     "The inverse-propensity weights behind this estimate sit on few effective rows of one "
     "treatment arm, or mostly on one row or cluster, so cleverly marks its interval experimental: "
@@ -466,6 +477,8 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "skew_widened": "note",
         "curve_t": "note",
         "mover": "note",
+        "regret_allowance": "note",
+        "regret_copied": "note",
         "copied_comparator": "note",
         "fold_covariance": "note",
         "repeated_splits": "note",
@@ -642,6 +655,12 @@ EXPERIMENTAL_REASONS: Final[Mapping[str, str]] = MappingProxyType(
             "This fit has a feature the validation study of its kind does not cover, so "
             "cleverly marks {names} experimental."
         ),
+        "optimal_rule": (
+            "When treatment effects are small, an interval for the value of the best rule can "
+            "miss it more often than its level says, and much more often with an outcome model "
+            "that picks its own terms. Nothing in the fit shows when, so cleverly marks {names} "
+            "experimental."
+        ),
         "theory": (
             "The method's published theory does not cover a sieve size chosen by "
             "cross-validation or a final learner you supply, so cleverly marks {names} "
@@ -661,8 +680,7 @@ EXPERIMENTAL_REASONS: Final[Mapping[str, str]] = MappingProxyType(
 )
 
 SUBMODEL_ALPHA_NOTE: Final = (
-    "The validation studies do not cover this fit at the chosen logistic outcome bound "
-    "(submodel_alpha)."
+    "The validation studies cover the default logistic outcome bound only, submodel_alpha='auto'."
 )
 
 #: Why a bootstrap range is a diagnostic, by its source (``bootstrap_is_diagnostic``).
@@ -837,6 +855,16 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "and it is widened further on the side where {cause} makes misses more "
             "likely, so it need not be centred on the estimate. The p-value is the level at "
             "which the interval would just reach the null value."
+        ),
+        "regret_allowance": (
+            "Some intervals include an estimate of the gap between the learned rules and the "
+            "best rule: {rows}. Unsettled means that the folds disagree so much that the rule "
+            "could go either way."
+        ),
+        "regret_copied": (
+            "{names}: every learned rule gave the comparator's treatment to every row, so the "
+            "estimate, its std. error and its interval are zero. That says nothing about how much "
+            "a better rule could gain."
         ),
         "skew_widened_large_df": (
             "The interval of {names} is widened on the side where {cause} makes misses "
@@ -1532,7 +1560,7 @@ STEP_FAILURES: Final[Mapping[str, str]] = MappingProxyType(
         "nonfinite_step": "a step gave a value that is not finite",
         "line_search_exhausted": "no step size reduced the error",
         "singular_hessian": "the step's curvature matrix was singular",
-        "bounds_pinned": "most predictions sat at their bounds",
+        "bounds_pinned": "too many predictions sat at the ends of the outcome range",
         "separation_suspected": (
             "its step size grew without limit, the sign of treatment groups that the "
             "covariates separate almost perfectly"
@@ -2515,6 +2543,11 @@ STAGE_READING_NONE: Final = "This fit reports no time point with weights."
 STAGE_AT_RISK: Final = (
     "For {node}, {share} of the units still following the plan have almost no chance of doing "
     "what it asks there."
+)
+#: The same where the plan draws its treatment: the share counts draws, or units about to be lost.
+STAGE_AT_RISK_DRAWN: Final = (
+    "For {node}, {share} of the treatments the plan gives, or of the units still following it, "
+    "have almost no counterpart in the data."
 )
 #: The full-detail lines of an SDR or IPSI fit's overlap over time, one per row.
 SDR_LINE: Final = (
@@ -4234,6 +4267,15 @@ DERIVATIVE_SOURCES: Final[Mapping[str, str]] = MappingProxyType(
 IPTW_FORMS: Final[Mapping[str, str]] = MappingProxyType(
     {"targeted": "targeted", "one_step": "one-step"}
 )
+#: Which treatment probabilities enter the reported estimate.
+IPTW_ESTIMATE: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "targeted": "The estimate is the weighted mean using the treatment model "
+        "after the last round.",
+        "one_step": "The one-step estimate corrects the initial weighted mean using "
+        "the initial treatment model and the initial reduced outcome regression.",
+    }
+)
 #: Why the Adaptive IPTW weight adjustment stopped, keyed by ``stop``.
 IPTW_STOPS: Final[Mapping[str, str]] = MappingProxyType(
     {"tolerance": "converged", "cap": "round limit"}
@@ -4414,6 +4456,8 @@ T1_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "levels_separate": "note",
         "null_scale": "note",
         "bootstrap_failed": "warning",
+        "bootstrap_unidentified": "warning",
+        "bootstrap_withheld": "warning",
         "bootstrap_describes": "note",
         "split_spread": "note",
         "spread_missing": "note",
@@ -4460,6 +4504,11 @@ T1_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "those were the resamples where a treatment group was rarest, the remaining "
             "spread, and any interval from it, can be too narrow."
         ),
+        "bootstrap_unidentified": (
+            "In {count} of the {requested} resamples the rows did not identify the working "
+            "model's terms, because a feature was too rare."
+        ),
+        "bootstrap_withheld": "{reason}",
         "bootstrap_describes": (
             "These numbers describe the replicate estimates. The fitted result's summary "
             "says whether they give a confidence interval for this fit."

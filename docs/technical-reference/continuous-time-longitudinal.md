@@ -325,8 +325,11 @@ ten-fold cross-fitted fits with two causes inside its scope: the per-step readin
 $n \ge 2000$, the global reading of the death clock at $n \ge 4000$ and of the censoring clock at
 $n \ge 8000$, the sizes at which it measured power against a change of effect over time. A global
 verdict also needs few covariates for the rows: 3 at those sizes, and more only as the square root
-of $n$. The columns of an intensity model are not counted, and [a correct model with many of them can
-fail](validation-methods.md#covariates-and-columns-against-the-rows). The
+of $n$. It covers at most 14 columns beside the treatment in the models of the clock at those sizes,
+and more only as the square root of $n$: with the four columns of the visits, that is
+`CoxHazard("interaction")` on 3 covariates. The study
+[`calibration-columns`](method-evidence/calibration-columns.md) gave the cap, because [a correct model
+with many columns can fail](validation-methods.md#covariates-and-columns-against-the-rows). The
 global visit reading prints its p-value with no verdict: no misfit power cell ran it. Nor does a
 fit with a unit whose visits pass the visit cap, which the study never ran.
 

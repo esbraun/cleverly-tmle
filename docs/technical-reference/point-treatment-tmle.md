@@ -920,7 +920,7 @@ reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
 | `g_bounds=` | the treatment-mechanism truncation. `"auto"` is target-aware | it changes the finite-sample procedure. Report it with the support diagnostics. A fixed bound narrower than the one the fit's studies ran, and than `"auto"` at the fit's sample size, makes the fit experimental: a bound inside the range of the true propensity leaves a first-order remainder that the interval does not include, and the estimate is no longer doubly robust |
 | `nuisance_bound=` | the lower bound on the fitted outcome-missingness, treatment-missingness and intermediate mechanisms | it changes the finite-sample procedure. Every study ran 0.01. A higher floor on a fit with one of these mechanisms makes the fit experimental: a floor inside the range of the true probability leaves a first-order remainder that the interval does not include |
 | `q_bounds=` | the outcome scaling | no. A cross-fitted fit of a continuous outcome refuses `q_bounds=None` |
-| `submodel_alpha=` | clips logistic outcome predictions on the unit scale between `1 - submodel_alpha` and `submodel_alpha` | it can change the initial offset and the updated predictions. The linear update ignores this bound |
+| `submodel_alpha=` | the interval that holds the starting predictions of a logistic update on the unit scale. `"auto"` resolves it from the outcomes. See [the outcome floor](#the-outcome-floor) | no at `"auto"`, whose clip of the start shrinks faster than the standard error until it reaches $10^{-12}$ of the range. A fixed number leaves a bias where a mean lies below it. The linear update ignores this bound |
 | `screen_treatment=`, `min_retain=` | keeps the treatment-mechanism covariates that predict the outcome with the treatment held fixed. See [covariate screening](#covariate-screening) | no. It changes the treatment-mechanism estimator |
 | `stopping=` | the rule that decides the score equation is solved. `"relative"` is the shipped test | it changes when the targeting stops and how the result judges the residual. See [stopping rules](#stopping-rules-step-bound-and-best-iterate) |
 | `step_bound=`, `step_search=` | the longest step of one iteration, and whether a line search sets its length | it changes the path of the iteration. The score equation is the same |
@@ -931,15 +931,107 @@ reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
 | `cross_fit=`, `n_folds=`, `repeats=` | sample splitting for the nuisances | **yes.** See [CV-TMLE](cv-tmle.md). `cross_fit=True` with fewer than two folds is refused at construction |
 | `cluster_variance=` | `"jackknife"` replaces the cluster influence-curve variance with the delete-one-cluster jackknife. `TMLE` takes it on a stacked cross-fitted fit from 10 positive-mass clusters, under the experimental label, and refuses it before any learner in sample and below 10 ([cluster jackknife](inference.md#cluster-jackknife)) | no. It changes the variance estimator only |
 
-Support requires the exact logistic bound studied for the procedure, even when no prediction
-reaches it in this sample. Ordinary logistic TMLE used `submodel_alpha=0.9995` for binary and
-scaled continuous outcomes. [Derivative C-TMLE](collaborative-tmle.md#c-tmle0-the-derivative-covariate)
-used `0.995`. A different bound makes the result experimental. The method's `alpha` sets the
-interval's significance level independently.
+The method's `alpha` sets the interval's significance level, independently of `submodel_alpha`.
 
 The interval's shape follows the estimate: [small-sample scale](inference.md#small-sample-scale)
 states when an unclustered estimate takes the logit interval, correlated MOVER or the skew-widened
 $t$, and the `interval_scale` column of `to_frame()` names the one each estimate used.
+
+### The outcome floor
+
+A logistic update starts at $\operatorname{logit}\hat Q$, so $\hat Q$ must lie inside $(0, 1)$. R `tmle`
+clips it into $[1 - \alpha, \alpha]$ with $\alpha = 0.9995$. A fixed floor of 0.0005 is large when an event
+is rarer than that, or when `q_bounds` is wide: at `q_bounds=(0, 1_000_000)` it is a cost of 500.
+The clip then changes a correct $\hat Q$, and with a wrong propensity model nothing removes the
+change. `submodel_alpha="auto"` resolves the floor from the sample.
+
+**The rule.** Let $y$ be the outcome on the unit scale, $w$ the observation weights and $Q$ the
+initial prediction before any clip. A *group* is a set of scored rows that carries one reported
+mean: an arm, the followers of a rule or a policy (weighted by its probability of the received
+arm), and each of these within a baseline stratum. In a working model a group is also an arm within
+each level of a design column that takes at most 20 values, and within each combination of the values
+of all such columns. The combinations include the level that a set of indicators leaves out, whose
+mean is the intercept. More than 20 combinations are groups only when the columns fit each one its own
+mean, as one factor or two factors with every product do. Per group, with
+$E(y) = (\sum w y)^2 / \sum w^2 y^2$ the effective number of events,
+
+$$
+r(y) = \frac{\min\bigl\{\sqrt{\sum w^2 y^2},\; \sqrt{\sum w^2 (y - Q)^2}\bigr\}}
+            {\sum w \;\max\{1, \log E(y)\}}.
+$$
+
+The floor is the smallest $r(y)$ over the groups and at most 0.0005. The distance of the ceiling from
+one is the smallest $r(1 - y)$ and at most 0.0005. A group without an event is skipped. No inverse
+probability enters.
+
+**Why this rate.** A clip at $f$ moves a group's plug-in mean by at most $f$. The first term of the
+minimum is the group mean over $\sqrt{E}$, about the standard error of a rare mean, and the second
+covers an outcome that the covariates nearly fix. Dividing by $\log E$ makes the clip small
+against the standard error as events accumulate. A smaller floor would let a learner that
+memorizes start at a logit that a few contrary rows drag back over a long way.
+
+Two cases fall outside this argument. The rule reads rows
+and not clusters, so with `id=` it does not cover residuals that cancel within the clusters of an arm. And no
+floor is below $10^{-12}$, so a `q_bounds` more than about $10^{10}$ times a mean can still move that mean without a
+convergence warning.
+
+**What is clipped.** `"auto"` clips the start of the first update and nothing after it. A later
+update of the same fit (a round of DR-TMLE or of a tilt, a later C-TMLE candidate) starts at a
+targeted fit and keeps its predictions. A number clips the start and every step, as R `tmle` does.
+
+**A solution must exist.** The update has a finite solution unless some combination of its columns
+separates the outcomes. Without a clip after each step a separated fit would drift to 0 or 1 while
+its score goes to zero, so the solver tests for a solution and not for a small score. A fit without
+one reports `converged=False` and `failure="separation_suspected"`.
+
+An estimate whose own column has no
+solution withholds its interval
+([`constant_arm_cell_plugin` or `separated_score_plugin`](inference.md#inference-status)). With fold-specific steps,
+one fold whose rows leave the column open is enough.
+
+An estimate whose column the other rows fix keeps its
+interval. That interval leaves out the variance of the separated rows it averages, such as a stratum without
+events in a mean over the whole sample, so every estimate of the fit reads experimental. The exception is a
+yes/no outcome whose separated rows all lie in arms with one outcome value: no estimate that averages those
+rows keeps an interval, so the other arms keep their label. A Riesz stage raises a `CleverlyError` instead.
+
+**Few events.** The rate argument needs events. A fit reads experimental when a group has an initial
+prediction within 0.0005 of an end of the range and fewer than ten effective events at that end, or
+fewer than ten effective residuals. An arm of a yes/no outcome with one outcome value does not count, because
+its status already withholds. A small score does not lift this label.
+
+A point-treatment fit takes one label for all estimates. A fit over time without a working model labels
+[each estimate by the solves it reads](longitudinal-tmle.md#the-outcome-floor-over-time).
+
+A registered study can cover a configuration whose smaller samples read experimental, because the label
+depends on the sample.
+
+The registered [study of the floor](method-evidence/outcome-floor-targeting.md) measures the rule on wide
+bounds, rare events and learners that memorize. It shows two limits:
+
+- **Above ten events an interval can still be too narrow.** The 95% interval of a risk with about 20
+  events covered 0.928, and 0.951 at four times the rows. The floor is not the cause. The label counts events under the
+  observation weights alone, and unequal inverse probability weights cut these 20 to about 13. So a passing
+  `effective_events` does not clear the interval of a rare risk in an arm with unequal weights. A
+  `SparseInfluenceWarning` reads those weights too.
+- **Two visits with risks near both ends keep a bias.** With risks of 0.0002 and 0.9998, a wrong treatment model and
+  20,000 rows, the difference of the regimens had a bias of 0.38 standard deviations, and its interval covered
+  0.801. Every one of these fits reads experimental.
+
+**A number.** `submodel_alpha=0.9995` gives the fixed pair of R `tmle`, for a comparison with it. The
+registered comparisons with R passed that number and cover it alone. Every number
+makes the result experimental.
+
+`diagnostics.score_equations()` shows the resolved pair as `outcome_lower` and `outcome_upper`, the
+smallest `effective_events` of a group, and `share_floored`, the share of scored predictions that the
+clip moved.
+
+`tests/unit/test_outcome_floor.py` checks the rule, and the solution test against a linear program.
+`test_outcome_floor_fits.py` and `test_outcome_floor_groups.py` fit laws with a true outcome model and a
+wrong propensity, where a floor of 0.0005, or a floor that pools a group with its arm, moves the
+estimate by more than its standard error. A hazard walk clips every step, so its tests read the resolved
+pair of each group. `test_outcome_floor_hazard.py` checks the loss limit of a walk, and
+`test_outcome_floor_witnesses.py` checks every other reader of the floor and of a missing solution.
 
 ### Stopping rules, step bound and best iterate
 
@@ -972,7 +1064,8 @@ row otherwise. Let "span" be the range of the outcome.
 
 The fit meets a declared rule when the largest ratio of statistic to threshold is at most one.
 `Fluctuation.rule_ratio` holds that ratio, and `Fluctuation.thresholds` holds the thresholds.
-Both are `None` under `relative`.
+Both are `None` under `relative`. The columns of a working model or a conditional contrast take a
+rule over every combination of them ([columns the user codes](#columns-the-user-codes)).
 
 The standard deviation $\mathrm{sd}_j$ is the sample standard deviation, with `ddof=1`, of the
 per-unit curve $IC_{uj} = (n_u / n)\sum_{i \in u} c_{ij}$. The contribution $c_{ij}$ depends on the
@@ -988,9 +1081,10 @@ $Q^*_a(W)$ term, so the threshold of such a column is about the one an arm colum
 `tests/unit/test_stopping_rule.py` computes each threshold by hand with `pandas` group sums for a
 clustered continuous fixture.
 
-The rule decides the outer test of the solver. The inner Newton step keeps `tol=min(tol, 1e-12)`.
+The rule decides the outer test of the solver. The inner Newton step keeps `tol=min(tol, 1e-12)`,
+divided by $L$ when that is above one for [columns the user codes](#columns-the-user-codes).
 On an unbounded iterative fit the rule therefore changes `converged`, `failure`, `n_iter` and the
-warning. It moves the estimate when the shrink binds after the first step, under `step_bound=`,
+warning. It moves the estimate when a fixed `submodel_alpha` binds after the first step, under `step_bound=`,
 and under `algorithm="one_step"`. The witnesses are in `tests/unit/test_stopping_rule.py`.
 
 | fit | what the witness shows |
@@ -1015,16 +1109,17 @@ nuisance remainder, so it is not a linear-remainder term. Write $c = 1/\min(\log
 | --- | --- |
 | one arm-mean column with unit weights | $\lvert r_j\rvert \le c\, \mathrm{se}_j$, so the residual is at most $c$ standard errors |
 | a score-column arm row (D4) | about $c$. The score part and $Q^*_a(W)$ are uncorrelated in the population and not exactly in the sample |
-| a contrast $g$ | $\lvert g\cdot r\rvert \le c \sum_j \lvert g_j\rvert\, \mathrm{se}_j$, so $b \le c \sum_j \lvert g_j\rvert\, \mathrm{se}_j / \mathrm{se}_{\text{contrast}}$ |
+| a coefficient of a working model or a conditional contrast, solved in one block | at most $c$ standard errors of its score part, when the joint inequality itself holds. A fit accepted as solved has a residual at the solver's tolerance instead ([columns the user codes](#columns-the-user-codes)) |
+| a contrast $g$ of other columns | $\lvert g\cdot r\rvert \le c \sum_j \lvert g_j\rvert\, \mathrm{se}_j$, so $b \le c \sum_j \lvert g_j\rvert\, \mathrm{se}_j / \mathrm{se}_{\text{contrast}}$ |
 
-A contrast has no small a priori bound. The threshold of each column uses the full arm curve. The
+Such a contrast has no small a priori bound. The threshold of each column uses the full arm curve. The
 two arm curves share the $Q^*_a(W)$ terms, and the contrast cancels them. So the ratio
 $\sum_j \lvert g_j\rvert\, \mathrm{se}_j / \mathrm{se}_{\text{contrast}}$ can be large.
 
 The witness is the law $W \sim N(0,1)$, $A \sim \text{Bern}(0.5)$, $Y = W + A + 0.1\varepsilon$.
 `TestTheRuleBound` in `tests/unit/test_stopping_rule_report.py` fits it with seed 3 and
 $n = 2{,}000$. The ratio is 9.95, so the `ate` row has a `rule_bound_se` of 1.31 against
-$\sqrt{2}\,c = 0.19$. Marginal structural model columns are contrasts in this sense.
+$\sqrt{2}\,c = 0.19$.
 
 #### The interval under a declared rule
 
@@ -1190,8 +1285,9 @@ stale-ratio witness (`order="benkeser"`, seed 5, step 0.01) the restated ratio r
 the solver's own ratio is 0.966. Six mutation controls fail the audit, among them an exit that
 reads the solver's ratio and a restatement that keeps the old thresholds.
 
-The projection exits of an MSM test the shift in $\beta$. They are not outcome-score tests, and
-the rule does not change them.
+The exit of a log-ratio projection of a contrast tests the shift in the fitted log ratio
+$\varphi(V)^\top\beta$ over the rows of positive weight. It is not an outcome-score test, and the
+rule does not change it.
 
 #### Where the rule applies
 
@@ -1260,7 +1356,8 @@ more than the default `max_iter`.
 The `tmle3` pairing is therefore a declared rule with a larger `max_iter`. A bounded walk that stops
 short of its rule warns, reports `converged=False` and `failure="max_iter_reached"`, and fails
 `score_check()`. On a binary outcome with a linear learner the label is `bounds_pinned` when more
-than 1% of the predictions sit at the shrink bounds. The Newton path reports the same label.
+than 1% of the predictions sit at the bounds of a fixed `submodel_alpha`, or within $10^{-12}$ of 0 or 1
+under `"auto"`. The Newton path reports the same label.
 
 #### The best iterate
 
@@ -1286,14 +1383,88 @@ statistic, include iterate 0, or take the first of ties on the one-step path.
 | difference | what `cleverly` does |
 | --- | --- |
 | D4 | a column that is not one unit-weight arm mean uses the score column as its contribution, not the full curve |
+| D5 | the columns of a working model or a conditional contrast take their steps, step lengths, norms and rules in the design's own scale ([columns the user codes](#columns-the-user-codes)). `tmle3` reads the raw columns |
 | first step | `tmle3_Update$update` takes a step before it first tests the rule. The Newton path of `solve_fluctuation` under a declared rule also steps first. The bounded walk (`step_bound=`) and the one-step walk test first, so a fit whose initial score meets the rule takes no step there |
 | unconstrained update | `tmle3` takes one maximum-likelihood step. `cleverly` solves the Newton equation, not a walk |
-| ranking | `use_best` ranks by the raw score vector. The relative statistic of the default test is not used |
+| ranking | `use_best` ranks by the raw score vector, which is what `cleverly` does outside D5. The relative statistic of the default test is not used |
 | weights | a weighted fit uses the weighted loss in the line search, which `tmle3` does not define |
 
 The R fixture `tmle3_updater.json` compares the updater steps, epsilons and estimates at the
 default `alpha`. All ten updater runs agree with R at the tolerances of the fixture README. See the
 [evidence manifest](evidence.md#targeting-and-fitting-options).
+
+### Columns the user codes
+
+The columns of `msm=` and `effect_modification=` are the terms of a basis, and the user chooses its
+coding: age in years or centred, a feature as 0/1 or 1/0. Recoding the basis by an invertible
+matrix $B$ turns the covariate $H$ into $HB$ and leaves the submodel unchanged. The score vector,
+its 2-norm and one threshold per column would still read $B$. So for these columns `TMLE`, `CTMLE`
+and the nodes of `LTMLE(msm=)` measure each of them in the design's own scale. Let $s$ be the score
+on the $[0, 1]$ outcome scale, $q$ the initial fit after its clip, and
+
+$$
+A = P_n\, w H H^\top q(1 - q), \qquad G = P_n\, w H H^\top, \qquad L^2 = \max_i h_i^\top G^+ h_i .
+$$
+
+Each block of rows that solves an update, the sample or a fold, builds its own $A$ and $G$ from its
+scored rows and holds them fixed.
+
+| part | what replaces the raw columns |
+| --- | --- |
+| direction of `algorithm="one_step"` and of `step_bound=` | $A^+ s / \sqrt{s^\top A^+ s}$. For the one-step walk this is the walk of Rytgaard and van der Laan (2024), Section 3.3, with $\Sigma = A$ |
+| step length, `step_size=` and `step_bound=` | the length $\sqrt{\Delta\epsilon^\top A\, \Delta\epsilon}$, which is the root mean square change of the logit with each row weighted by $w\,q(1-q)$ |
+| the one-step walk's test that a step does not raise the score, and the ranking of `iterate="best"` | $\sqrt{s^\top A^+ s}$ |
+| the default test of the one-step and the bounded walk | $L\sqrt{s^\top G^+ s} \le$ `tol` |
+| `scaled_var` | $\sqrt{s_u^\top C^{-1} s_u}\,\sqrt{n_u}\,\min(\log n_u, 10) \le 1$, with $s_u = \text{span}\cdot s$ and $C$ the sample covariance of the per-unit score columns |
+| `sample_size` | $n_u \cdot \text{span} \cdot \sqrt{s^\top G^+ s} \le 1$ |
+
+Every quantity on the right is the same number at every $B$, and so are the fits along the walk, up
+to rounding. A walk that ends early, by a loose `tol` or a declared rule, can carry that rounding
+into the estimate. In 2,400 small fits the largest change between codings was $8\times10^{-4}$
+standard errors, in a fit with 120 rows, and reordering the rows at one coding does the same.
+$q(1-q)$ is small for a rare outcome, so there a bound allows a larger change of the logit: at a
+risk of 0.1%, `step_bound=0.05` allows about 1.6.
+
+By the Cauchy-Schwarz inequality, $\lvert a^\top s\rvert / P_n w\lvert Ha\rvert \le L\sqrt{s^\top G^+ s}$
+for every combination $a$ of the columns. So a fit that meets the default test has a relative score
+of at most `tol` in every column of every coding. The left side of `scaled_var` is the largest value
+over $a$ of the one-column ratio of the column $Ha$. A coefficient's residual is one such
+combination, so in one block it is at most $c = 1/\min(\log n_u, 10)$ standard errors of its score
+part when that inequality itself holds. A fit accepted as solved, as below, has a residual at the
+solver's tolerance instead, which can be more standard errors than $c$. Under fold targeting each fold meets the rule on its own $n_k$ units and the residuals can
+add up, to at most $\sqrt{\frac{n-1}{n}\sum_k n_k / \{(n_k - 1)\,b_k^2\}}$ standard errors with
+$b_k = \min(\log n_k, 10)$. The bar of `sample_size` for column $j$ is $\sqrt{G_{jj}} / n_u$, and it
+bounds no residual in standard errors.
+
+Under a declared rule a fit also counts as met when it meets the default test at
+`min(tol, 1e-10)`. That case is needed when one row carries a direction alone, because its
+`scaled_var` ratio is $\log n_u$ however small the score is. The rule does not read a looser `tol`.
+`Fluctuation.rule_ratio` holds the joint ratio, or the statistic of the default test over that
+tolerance when it is smaller. `Fluctuation.thresholds` keeps one threshold per column, raised to
+what that tolerance allows.
+
+| case | what happens |
+| --- | --- |
+| `algorithm="iterative"` with every option at its default | the shipped Newton solver. Its root does not depend on the coding. Its inner exits read the raw columns, so with a column in very small units a solve can end just short of `tol` and warn |
+| `algorithm="iterative"` with a declared rule or `iterate="best"` | the Newton solve runs in the basis that makes $A$ the identity, because its exits read each column |
+| `target_weights=True` | the weighted form moves the covariate's size into the weights, so each column is first divided by its weighted mean size |
+| a continuous-dose `msm=` | $A$ and $G$ read the fitting covariate and weights of its weighted form |
+| a singular $A$, such as a fold that holds no row of a feature | the walk moves on the span of the scored rows |
+| a direction that rests on one row whose weight is far below the mean | rounding can leave the score unsolved, and the fit warns. Whether it does can then depend on the coding, while the predictions of the other rows agree. In a test with 500 rows this began at a weight of $10^{-5}$ of the mean, for a coding that also shifts the lone feature |
+| predictions that meet an explicit `submodel_alpha` | the walks can end at another fit than Newton does, the same at every coding |
+| `submodel_alpha="auto"` with a column of at most 20 distinct values | [the limit](#the-outcome-floor) reads the levels of such columns and the combinations of their values. Another reference level or a shift keeps the combinations. Three cases can still change the limit, and with it the few-events label. A coding can mix such a column into a continuous one, as $V + W$ in place of $V$. An indicator also makes a group of the rows where it is zero, which pools the other levels, so the reference level can change the limit by a small factor. And with more than 20 combinations that the columns do not fit one by one, only the levels of single columns count. The three move a fit only where an initial prediction lies beyond the limit. Where the mean of a level is hundreds of times below the others, the first can then shift an estimate by more than a standard error. The other two moved none by more than 0.01 standard errors in the cases tried |
+| `method="drtmle"` | the walk and its rules read the columns as they are coded. The reduced regressions of a projection are fitted one basis column at a time, so the construction reads the coding under any solver |
+
+The log-ratio scale alternates the fluctuation with the projection, and that exit reads `tol`. Under
+a declared rule each round ends at a whole step, so the alternation can cycle and never settle. The
+fit then warns once and names the number of folds that did not settle.
+
+`tests/unit/test_projection_basis.py` compares the first steps, both ratios and the thresholds with a
+`numpy` reference. It fits each axis, scale and targeting scheme at three codings, and asserts equal
+estimates, errors, intervals and verdicts within $10^{-6}$ of a standard error. Its mutation controls
+replace the metric by the identity or by a scaling of each column, drop $q(1-q)$, accept steps on the
+raw norm, rank the iterates another way, sum the score in the raw columns, and let a declared rule
+read `tol`.
 
 ### Per-arm outcome regression
 
@@ -2129,7 +2300,7 @@ regime.
 
 | setting | what changes | source |
 | --- | --- | --- |
-| `targeting_scheme="fold"` | each validation fold fits its own $\varepsilon_v$ on its own rows, so each fold's score is solved exactly. The estimate and the variance keep the form above | Montoya (2023b), Section 3.2, Step 2(c), and Section 4.2. That each fold's remainder is then its own second-order term under C3 and C4 is this package's step |
+| `targeting_scheme="fold"` | each validation fold fits its own $\varepsilon_v$ on its own rows, so each fold's score is solved exactly. The estimate and the variance keep the form above, also when a fold [does not identify a projection](msm-projections.md#a-validation-fold-without-the-feature) | Montoya (2023b), Section 3.2, Step 2(c), and Section 4.2. That each fold's remainder is then its own second-order term under C3 and C4 is this package's step |
 | `weights=` | the target is the fold-average value in the weighted population of [weights, strata, and clusters](#weights-strata-and-clusters). The rule is the plug-in of the weighted outcome regression, so it is the rule of the weighted population. Each validation fold normalises its weights, its estimate $\psi^*_{nv}$ is the weighted mean over its rows, and its curve term is $(w_i/\bar w_v) D_i$ | the shipped weighted fold-evaluated fit. Weighted and unweighted rules differ in the limit only when the outcome regression is misspecified or the weight depends on the outcome |
 | `id=` | the cluster is the unit. Folds move whole clusters, so each rule is learned on training clusters. Each fold term is the centred variance of the fold's cluster totals, with a $t$ reference on $J-V$ degrees of freedom at every cluster count ([CV-TMLE](cv-tmle.md#the-algorithm-as-implemented)). | the shipped clustered fold-evaluated fit |
 
@@ -2350,15 +2521,15 @@ family's largest, and under `weights=` a final learner whose `fit` takes no `sam
 The key carries `rule_learner_ep`. The registered, gated
 [EP rule-learner study](method-evidence/learned-rule-ep.md) measures the default sieve with
 least squares, on unweighted rows with pooled targeting, `repeats=1` and no `id=`, at both RM30
-laws. Row `T51.optimal` labels the value of the optimal rule with
-the treatment mechanism supplied (`treatment_probabilities=`) supported.
+laws. It also measures the value of the optimal rule with the treatment mechanism supplied
+(`treatment_probabilities=`). Every fit of either target reads experimental
+([the value of the optimal rule](#the-value-of-the-optimal-rule)).
 
 The registered, gated [declared-curve study](method-evidence/learned-rule-ep-declared.md) measures a
 fixed-size B-spline sieve and a shallow gradient-boosting final learner at both laws. With any other declared sieve, fixed size, schedule or final
 learner the interval needs the fold rules to converge to a fixed rule
-(C3), which the package cannot check for the user's learner. The value of the optimal rule with
-a declared final learner reads experimental through its own condition: no limit is claimed for a
-final learner, and the study's cell for it states no verdict. An EP
+(C3), which the package cannot check for the user's learner. For the value of the optimal
+rule no limit is claimed with a declared final learner, and the study's cell for it states no verdict. An EP
 rule fit reports `rule_disagreement` for each split, as every learned rule does. No cell measures weights, clusters, fold targeting, `repeats`
 above 1, known regimes or a continuous outcome.
 
@@ -2863,8 +3034,9 @@ $$
 
 with a tie assigned to the lowest arm code. The estimator is the shipped TMLE of the learned-rule
 value with the same setting, under either report or in sample, so on the same data, settings and
-seeds the point, the variance and the curve are those of `ey_learned_rule`. The fit reports them as
-`ey_optimal_rule[...]`. Beside known regimes it also reports their values and its contrasts with
+seeds the point, the variance and the curve are those of `ey_learned_rule`. On two arms a
+cross-fitted fit also [allows for the regret](#learned-rules) of its fold rules in the interval. The
+fit reports the value as `ey_optimal_rule[...]`. Beside known regimes it also reports their values and its contrasts with
 them, as [the compositions below](#learned-rules) describe. The default report and
 `estimands="all"` keep the learned-rule value.
 
@@ -2894,8 +3066,86 @@ The first term is the learned-rule claim, which covers an estimated $g$ under C4
 The second is the regret, which C8 makes $o_P(n^{-1/2})$. For the plug-in rule it reads only the
 outcome regression. For a pseudo-outcome rule learner the blip estimate is built with $g_n$, so
 the regret's rate also depends on $g_n$, and C8 then needs that learner's rate under the estimated
-$g$. That step is the package's, so an estimated $g$ reads experimental, as does every composition
-here but those the two studies below register.
+$g$. That step is the package's.
+
+**The allowance for regret.** The regret is a bias toward lower values, and no influence curve
+holds it. The estimate reads the effects that every fold's model gives every row. With $b_v(W_i)$
+the effect from fold $v$, $\bar b_i$ the mean over the folds and
+$s_i^2 = \sum_v (b_v(W_i) - \bar b_i)^2$,
+
+$$
+\hat R = P_n\,|\bar b|\,\Phi(-|\bar b| / s), \qquad U = P_n\,2\Phi(-|\bar b| / s),
+$$
+
+with $P_n$ the weighted mean that the estimate itself uses: over a fold's rows and then over the
+folds, over a stratum, or over the stacked rows. The interval adds $\hat R$ to its upper end for
+$\Psi_{d_0}$ and for a contrast that adds it, and to its lower end for a contrast that subtracts it.
+The ends move on the reported scale and stay in the parameter's range. The point, the standard
+error and the curve do not read $\hat R$. `estimate.regret` holds what each end gains and $U$, the
+share of rows on which a fold's rule could go either way
+(`cleverly.inference.RegretAllowance`).
+
+- *Why the sum is not divided by $V$.* The grouped jackknife variance of the full-sample effect is
+  $(V-1)/V$ times the sum, and a rule learned on $(V-1)/V$ of the rows has $V/(V-1)$ times that
+  variance. The two factors cancel, for folds of about equal size and an estimate that is close to
+  an average over rows. The step is the package's.
+- *Validity.* $\hat R \ge 0$, so the interval contains the one without it, within the parameter's
+  range, on every sample. Wherever the interval without it has asymptotic coverage of at least
+  $1-\alpha$, so has this one, for any learner. This says nothing where the other fails, as at
+  effects of about one standard error.
+- *Accuracy.* Where the density of the true effect is about flat over several $s$ around 0, and the
+  fitted effects are close to normal around the true one with that spread, the mean of $\hat R$ is
+  close to the mean regret (`tests/unit/test_optimal_rule_regret.py`, 1,600 simulated fits). It is
+  not right row by row. With $s$ held fixed, a row whose true effect is 0 has no regret and
+  $\hat R$ has mean $.117 s$ there, and a row whose effect is $s$ has regret $.159 s$ and
+  $\hat R$ has mean $.103 s$. So $\hat R$ runs about a third low when most effects are near one
+  $s$, and high when they are near 0.
+- *Learners that select, and few folds.* A learner that selects variables gives folds that agree
+  with one another, so its $\hat R$ can be far too low. In the same file, a learner that keeps a
+  constant effect only when BIC prefers it gives about 2% of the mean regret at an effect of .05
+  outcome standard deviations and 1,000 rows, 5% at .1 and 20% at .2.
+  With 2 or 3 folds the spread is read from too few fits to be reliable, and it can run high or low.
+- *A rule that never uses the treatment.* Where every fold gives an effect of exactly 0, the row adds
+  nothing to $\hat R$ and counts in $U$ as unsettled. A contrast with the comparator that every
+  fold rule copies then reads 0 with the interval $[0, 0]$, and the summary's note says that this
+  shows nothing about how much a better rule could gain.
+- *Fits without it.* A regret estimate needs effects from several folds on two arms. An in-sample
+  fit, a fit on more than two arms, `loss="weighted_classification"` (whose score is no effect)
+  and a frozen-rule replay have none, `estimate.regret` is `None`, and the full summary says why.
+- *Its test.* The p-value is the largest one without the allowance over the nulls from the tested
+  null minus the upper allowance to the null plus the lower one, so it is 1 when that range holds
+  the estimate. It inverts the interval wherever the interval without the allowance grows with its
+  level. A MOVER interval of two nearly equal means with a correlation near 1 can shrink instead.
+  With an allowance above 0, a null outside the parameter's range has p-value 0.
+- *Functions of estimates.* A contrast, a ratio or a transform takes the allowance by its gradient
+  on the reported scale, and a negative slope swaps the ends. This is a first-order step. Odds bend
+  upward, so an odds ratio with the optimal value on top gains less than the full move of that value
+  would give: .50 for .63 at a value of .90, a comparator of .80 and an allowance of .02. Strata, folds
+  and splits average it with the weights of the estimate. A simultaneous band and the
+  [omitted-variable limits](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
+  add it once at the finished end.
+- *A shared regret.* Two inputs that share one regret both add it, even where it would cancel: the
+  difference of two contrasts with the optimal value gains the allowance at both ends. Write such a
+  comparison from the values themselves in one `result.contrast()` call, where the optimal value
+  drops out.
+
+**The label.** Every fit of the optimal value reads experimental, its contrasts, compositions and the
+in-sample fit included. Where the effects are small, the interval can
+miss more often than its level allows, because $\hat R$ is itself an estimate. It can run low on average,
+and where it does not, it can still be too small in the samples whose regret is large. The
+[study of the allowance](method-evidence/learned-rule-optimal-regret.md) measures 0.939 to 0.956 for
+the value and 0.911 to 0.976 for its contrasts, at four small effects with a correct model. A
+learner that selects variables, or that gives every row the
+same effect, gives folds that agree, and then both $\hat R$ and the [covariance between the
+folds](#the-covariance-between-the-folds) can be too small. A model that BIC picks covers 0.324 for the
+value in that study. No number of the fit tells a
+user that they are in this case. A label that read $U$, $\hat R$ or the size of the effects would be
+read from the sample whose interval it judges, and would pick samples whose interval misses.
+
+**Measured coverage.** The same study gates the interval where the effects are clear and a model with
+fixed terms fits the law. It covers 0.957 to 0.971 with 2 to 40 covariates, 5 or 10 folds and 500 to
+10,000 rows, and as little as 0.840 without the allowance. The two studies in the table below measured
+the interval without the allowance.
 
 With `repeats` above 1 the fit reports the mean of $R$ estimators of this one fixed parameter.
 Luedtke and van der Laan (2016), *Annals of Statistics*, Section 5.1, warn that averaging
@@ -2906,14 +3156,15 @@ estimator, which is valid there, is a different estimator, and
 
 | composition | result |
 | --- | --- |
-| the fold-evaluated report on rows with known $g$ (`treatment_probabilities=`), the plug-in rule, two arms, `repeats=1` and pooled targeting | supported, row `T46` of the [optimal-value study](method-evidence/learned-rule-optimal-value.md). The key's family reads `P12` in place of `P11`, with the qualifier `known_mechanism`. The study measures one law with a correct parametric outcome model at n = 2,000 |
-| the stacked report, fold targeting, `id=`, `repeats` above 1 on rows, a rule learner, an estimated $g$, more than two arms | admitted, experimental. No row declares these keys |
-| `weights=`, fixed, with known $g$ supplied as the weighted population's $g_w$ | supported, row `T57.weighted` of the [optimal-compositions study](method-evidence/learned-rule-optimal-compositions.md). The target is the optimal value of the weighted population, $\Psi^w_{d_0^w}(P_w)$ below. The key cannot tell $g_w$ from the design $g_0$, the Fix-16 case below |
-| `weights=`, estimated, or with an estimated $g$ | admitted, experimental |
-| `strata=` | with known $g$ under the fold-evaluated report, supported, row `T57.strata`; otherwise experimental. Each stratum targets its own optimal value, and the marginal estimate $\Psi_{d_0}$ |
-| known regimes beside it (`interventions=`, `reference=`, or `OptimalRuleContrast(against=...)`) | with known $g$ under the fold-evaluated report, `Static` regimes and known `Rule`s, supported, row `T57.known_regimes`; otherwise experimental. The fit reports `ey_known_regime[...]` and the contrasts `ate_optimal_rule[...]`, $\Psi_{d_0} - \Psi_{d_k}$. A `Stochastic` regime or `NaturalCourse()` beside it adds a qualifier that no row declares, so it reads experimental |
-| `cross_fit=False` | with known $g$ and a parametric outcome learner, supported, row `T57.in_sample`; otherwise experimental. The in-sample TMLE of the full-sample rule's value, under C5a |
-| `intermediate=` with the plug-in rule, and `OptimalRuleValue(intermediate=z)` | with known $g$ under the fold-evaluated report, supported, row `T57.intermediate`; otherwise experimental. Each level targets $\Psi^z_{d_0^z}$ |
+| the fold-evaluated report on rows with known $g$ (`treatment_probabilities=`), the plug-in rule, two arms, `repeats=1` and pooled targeting | admitted. The [optimal-value study](method-evidence/learned-rule-optimal-value.md) measured it without the allowance, and the [study of the allowance](method-evidence/learned-rule-optimal-regret.md) with it. The key's family reads `P12` in place of `P11`, with the qualifier `known_mechanism`. The first measures one law with a correct parametric outcome model at n = 2,000 |
+| the stacked report, fold targeting, `id=`, `repeats` above 1 on rows, a rule learner other than `loss="ep"`, an estimated $g$, more than two arms | admitted. No study measured these. More than two arms have no allowance for regret |
+| `loss="ep"` with known $g$ | admitted. The [EP study](method-evidence/learned-rule-ep.md) measured it without the allowance, and the [study of the allowance](method-evidence/learned-rule-optimal-regret.md) reports it with 2 covariates |
+| `weights=`, fixed, with known $g$ supplied as the weighted population's $g_w$ | admitted, and measured by the [optimal-compositions study](method-evidence/learned-rule-optimal-compositions.md). The target is the optimal value of the weighted population, $\Psi^w_{d_0^w}(P_w)$ below. The key cannot tell $g_w$ from the design $g_0$, the Fix-16 case below |
+| `weights=`, estimated, or with an estimated $g$ | admitted, not measured |
+| `strata=` | admitted, and measured with known $g$ under the fold-evaluated report. Each stratum targets its own optimal value, and the marginal estimate $\Psi_{d_0}$ |
+| known regimes beside it (`interventions=`, `reference=`, or `OptimalRuleContrast(against=...)`) | admitted, and measured with known $g$ under the fold-evaluated report beside `Static` regimes. The fit reports `ey_known_regime[...]` and the contrasts `ate_optimal_rule[...]`, $\Psi_{d_0} - \Psi_{d_k}$. A `Stochastic` regime or `NaturalCourse()` beside it was not measured |
+| `cross_fit=False` | admitted, and measured with known $g$ and a parametric outcome learner. It has no allowance for regret. The in-sample TMLE of the full-sample rule's value, under C5a |
+| `intermediate=` with the plug-in rule, and `OptimalRuleValue(intermediate=z)` | admitted, and measured with known $g$ under the fold-evaluated report. Each level targets $\Psi^z_{d_0^z}$ |
 | `ey_learned_rule` or `ate_learned_rule` beside it, or `ate_optimal_rule` without it | refused as a declaration, row 2: the names would read one estimate as two targets |
 | strata with `id=`, a rule learner with `intermediate=`, and every other row of the table below | refused as for the learned-rule value with the same setting, with the same text |
 | the omitted-variable bound | an asymmetric bound in every setting of the learned-rule bound and beside known regimes, with the strengths read uniformly over every regime; for the contrast with the natural course, over every deterministic rule and the fold rules' average regime only. One side is the learned-rule bound, and the side the rule's value pushes (the lower side of comparator minus rule) reads the largest second moment over regimes at each row, $\nu^2_{\sup} = E[\max_a 1/g(a \mid W)]$ for the plain value ([the bound of the value of the optimal rule](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)). Its limits run: the learned-rule side reads the learned-rule limits, and the other side the exact known $\nu^2_{\sup}$ or, with an estimated mechanism, a doubly robust majorant of it. `benchmark()` runs with an estimated mechanism, with gains uniform over every regime of the remaining covariates and `rho = 1`, and keeps the known-treatment refusal with a known one ([benchmarks of learned-rule values](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)) |
@@ -2979,10 +3230,11 @@ their target and in where C3f, C7 and C8 are read.
   [intermediate study](method-evidence/learned-rule-intermediate.md) the two values at a level
   differ by 0.0068 and 0.0043.
 
-Their point and interval are the learned-rule fit's with the same setting. The
-[optimal-compositions study](method-evidence/learned-rule-optimal-compositions.md) measures each
+Their point and standard error are the learned-rule fit's with the same setting, and their interval
+adds the allowance for regret. The
+[optimal-compositions study](method-evidence/learned-rule-optimal-compositions.md) measured each
 composition with known $g$ under the fold-evaluated report, the in-sample one with a parametric
-outcome learner, and registers the rows `T57`; every other form of them reads experimental.
+outcome learner, before the interval had the allowance.
 
 The record's target reads `"value of the optimal rule, a fixed parameter"`, and its summary line
 states C3f, C7 and C8 in words, with C7 read as a tie of the best arm with another when there are
@@ -2995,8 +3247,9 @@ fixed draws of the witness at n = 4,000 it is 0.052 at the `non_exceptional` law
 `exceptional` law. The share is descriptive, and no threshold detects an exceptional law.
 
 `tests/unit/test_learned_rule_optimal.py` holds the witnesses. Under eight compositions (both
-reports, `repeats=3`, fold targeting, a blip learner, clusters, known $g$ and three arms) the point, variance,
-interval, curve and record equal the learned-rule fit's bit for bit, at a nonzero $\varepsilon$, and
+reports, `repeats=3`, fold targeting, a blip learner, clusters, known $g$ and three arms) the point,
+variance, curve and record equal the learned-rule fit's bit for bit, at a nonzero $\varepsilon$, the
+interval differs by the allowance for regret and nothing else, and
 `tests/unit/test_learned_rule_optimal_compositions.py` shows the same under weights, strata, known
 regimes, the in-sample fit and each level of an intermediate, engine and method layer. Its
 quadrature pins the weighted, stratum and level gaps above, and at oracle nuisances each fold's

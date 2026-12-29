@@ -69,8 +69,9 @@ fit).  That regime exercises the treatment-side reduced regression, which the pa
 **Stratified ``treatment_correct`` is not gated.**  The sizing pilot fitted it fold-wise and
 pooled on one draw (``pilot_b.csv``, 200 replications).  The fold-wise rows read ``+0.291``
 (marginal) and ``+0.304`` (``v1``) SD, already outside the 0.25 SD margin, against the 0.12 SD
-the review set as the gating line (:data:`STRATIFIED_TC_PILOT`).  The support row ``D03``
-states the finding as a limit.
+the review set as the gating line (:data:`STRATIFIED_TC_PILOT`).  The pilot determined sizing only.
+D03 describes pooled reduction. D13 covers the registered foldwise results, including
+the later treatment-correct ladder in :mod:`tests.studies.stratified_drtmle_foldwise`.
 
 **The multi-arm cell reads the registered draws.**  Its stream root is the root of
 ``canonical-multi-arm-drtmle``'s ``double_robustness/treatment_correct`` cell, and the fit keeps

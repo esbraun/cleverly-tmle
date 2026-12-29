@@ -16,6 +16,7 @@ from typing import Final, Literal
 
 __all__ = [
     "CATEGORICAL_KINDS",
+    "ENTRY_RAISES",
     "FLOORS",
     "FOLLOW_BOUNDS",
     "MODEL_FLOORS",
@@ -222,6 +223,18 @@ MODEL_FLOORS: Final[tuple[tuple[str, Design, tuple[int, int, int]], ...]] = (
     ("ltmle_cross_fitted", (3, 3, "censored", "competing"), (40, 40, 40)),
     ("ltmle_cross_fitted", (1, "continuous", "none", "end"), (7, 7, 7)),
     ("ltmle_cross_fitted", (2, "continuous", "censored", "end"), (8, 8, 8)),
+)
+
+#: Entries of :data:`FLOORS` raised after the run, as ``(family, design, kind, floor)``. The run
+#: predates the bound ratio and the omission reach (X340), and it counts a withheld interval as a
+#: miss. On these designs the cumulative bound clips a true part of the population of a random plan.
+#: The rule then withholds the mean in 6% to 23% of the draws at 39 clusters of equal size. That
+#: cell fails the study's coverage test at 3,000 of the run's draws fitted on the shipped code, the
+#: first look at which a cell can fail, so no count under 40 is a floor.
+ENTRY_RAISES: Final[tuple[tuple[str, Design, str, int], ...]] = (
+    ("ltmle_in_sample", (3, 3, "none", "end"), "stochastic_mean", 40),
+    ("ltmle_in_sample", (3, 3, "censored", "end"), "stochastic_mean", 40),
+    ("ltmle_cross_fitted", (3, 3, "none", "end"), "stochastic_mean", 40),
 )
 
 #: Each categorical design's follow-share bounds of a rule and of a stochastic plan inside a

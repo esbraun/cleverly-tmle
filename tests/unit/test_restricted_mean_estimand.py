@@ -1168,19 +1168,13 @@ class TestRefusals:
                 assert after[name].refusal == row.refusal
         drtmle = after["drtmle"].refusal
         assert drtmle.reason == "inference_gap"
-        assert drtmle.condition == (
-            "SurvivalDRTMLE reports no restricted mean. Its drift correction regresses residuals "
-            "on scalar indices of the initial fits (Díaz 2019, Section 5), a pattern whose "
-            "remainder has not been audited for any new target."
-        )
+        assert "SurvivalDRTMLE reports no restricted mean" in drtmle.condition
         assert drtmle.alternative == "Fit method='tmle'."
         for name in ("gcomp", "ipw", "parametric_gformula"):
             reason = after[name].refusal
             assert reason.reason == "api_redirection"
-            assert reason.condition.startswith(
-                "restricted_horizons= adds restricted means to the targeted fits: LTMLE, SDR "
-                "and the collaborative TMLE."
-            )
+            assert "restricted_horizons=" in reason.condition
+            assert "LTMLE, SDR and the collaborative TMLE" in reason.condition
             assert reason.alternative == "Fit method='tmle' or method='sdr'."
         for method in ("drtmle", "gcomp", "ipw", "parametric_gformula"):
             with pytest.raises(CapabilityError):

@@ -216,10 +216,11 @@ ACCEPTED_BY_EXCEPTION: Mapping[RedKey, AcceptedRow] = {
             "The bias leg of the cross-validated form reads 0.0291 (0.20 SD, 99% interval 0.0216 "
             "to 0.0366 against the margin of 0.0356), from a finite-sample term of order K/n_v "
             "in its targeting step. The projection truth is within 0.0035 of Psi and the "
-            "projection coverage is 0.945. The margin, count, law, seed, learner and label "
-            "are unchanged since the declaration at c6f9e51c. The study was rerun once at "
-            "65a9ed7f for the interval's degrees of freedom (X148-F11), and that rerun left the "
-            "bias reading as it was, so this entry pins the rerun's replications."
+            "projection coverage is 0.945. The margin, count, law, study seed and label "
+            "are unchanged since the declaration at c6f9e51c. At the rerun for the interval's "
+            "degrees of freedom (X148-F11, 65a9ed7f), the automatic outcome solver had changed "
+            "from NNLS to cc_ls. The bias still exceeded its margin at the upper endpoint. "
+            "This entry pins the rerun's replications."
         ),
         replicates_sha256="c0f1e57a942145731ed25d912f4e56321396a188fcca0f074297741eea720023",
     ),
@@ -1031,6 +1032,14 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "cleverly-learned-rule-cvtmle/exceptional/ey_learned_rule[learned rule]",
         "cleverly-learned-rule-cvtmle/weak_blip/ey_learned_rule[learned rule]",
     ),
+    # The overfitting pair under the resolved outcome floor: the in-sample control no longer
+    # fails, and the joint clause of its family takes the cross-fitted cell with it.
+    "X337-overfitting-control": _keys(
+        "longitudinal-mtp",
+        "property",
+        "crossfit_overfitting/cross_fitted_mtp_ltmle",
+        "crossfit_overfitting/in_sample_control",
+    ),
     "mtp-longitudinal-limits": (
         *_keys(
             "longitudinal-mtp",
@@ -1268,6 +1277,14 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
                 raised=True,
             ),
         ),
+    ),
+    # The declaration's own reading of this pattern is the number of events, not the floor
+    # (``tests/studies/outcome_floor_targeting.py``, "Red reading"), and the diagnosis in
+    # ``tests/diagnostics/x337_outcome_floor`` agrees.
+    "X337-few-events": _keys(
+        "outcome-floor-targeting",
+        "property",
+        "outcome_floor/hazard_fitted__ey0_t1__auto",
     ),
 }
 

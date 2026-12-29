@@ -17,12 +17,8 @@ rev 2.1, section 6).  The witnesses below are the plan's:
 - W-f3 (known g): with ``treatment_probabilities=`` the fit solves its score at the supplied
   probabilities, and the mutation that substitutes an estimated g moves the point.
 
-The rest pins the declaration refusals with remedies that run, the support family ``P12``, whose
-row ``T46`` (the ``learned-rule-optimal-value`` study) covers the fold-evaluated report on rows
-with a known treatment mechanism (the rows ``T57`` of the compositions study cover its known-g
-compositions), while every learned-rule key and row is unchanged, the
-record and summary line, the fold-rule disagreement diagnostic, and the sensitivity analyses that
-refuse.
+The rest pins the declaration refusals with remedies that run, the support family ``P12``, which no
+row declares, so every fit reads experimental with one reason.
 """
 
 from __future__ import annotations
@@ -48,9 +44,12 @@ from cleverly import (
     PointTreatment,
     TMLEMethod,
 )
+from cleverly import _support as support_module
+from cleverly._support import FIXED_BESIDE_LEARNED_REASON, OPTIMAL_RULE_REASON
+from cleverly._support_rows import point_row
 from cleverly.estimators import TMLE
 from cleverly.exceptions import CapabilityError, RefusalReason
-from cleverly.interventions import LearnedRule, Static
+from cleverly.interventions import LearnedRule, NaturalCourse, Static
 from cleverly.interventions.learned import (
     OPTIMAL_REPLAY_TARGET_KIND,
     OPTIMAL_RULE_TARGET,
@@ -61,7 +60,6 @@ from cleverly.interventions.learned import (
     frozen_rule_replay,
     optimal_rule_requested,
 )
-from cleverly.sensitivity import _simulated_confounding_request as request_module
 from cleverly.sensitivity import evalue
 from cleverly.sensitivity.omitted_variable import (
     benchmark_refusal,
@@ -174,7 +172,7 @@ class TestWf1Identity:
         a, b = learned.estimates[LEARNED], optimal.estimates[OPTIMAL]
         assert a.psi == b.psi
         assert a.variance == b.variance
-        assert a.ci == b.ci
+        support.assert_only_the_allowance_differs(a, b, estimated=name != "three_arms")
         assert np.array_equal(a.influence_curve, b.influence_curve)
         record_a, record_b = learned.extra["learned_rule"], optimal.extra["learned_rule"]
         assert record_b == replace(record_a, estimand=OPTIMAL_RULE_TARGET)
@@ -450,8 +448,6 @@ class TestWf3KnownProbabilitiesEnterTheCleverCovariate:
     def test_a_known_mechanism_keys_known(self) -> None:
         known, _, _ = self._fits()
         assert "known_mechanism" in known.config.support_key.qualifiers
-        assert known.estimates[OPTIMAL].support.label == "supported"
-        assert known.estimates[OPTIMAL].support.row == "T46"
 
 
 # ---------------------------------------------------------------------------- the target
@@ -614,7 +610,7 @@ class TestTheRefusals:
 
 
 class TestTheSupportKey:
-    """The optimal value keys family ``P12``, which only ``T46`` declares; learned-rule keys stay."""
+    """The optimal value keys family ``P12``, which no row declares; learned-rule keys stay."""
 
     #: The learned-rule configurations compared.
     ROWS: ClassVar[dict[str, dict[str, Any]]] = {
@@ -632,28 +628,47 @@ class TestTheSupportKey:
         support.assert_reads_experimental(learned.estimates)
         support_b = optimal.estimates[OPTIMAL].support
         assert support_b.label == "experimental"
-        assert support_b.reason.startswith("No registered study covers this configuration.")
-        assert support_b.reason.endswith("differing on family.")
+        assert support_b.reason == OPTIMAL_RULE_REASON
 
-    def test_a_known_g_fold_evaluated_fit_on_rows_reads_t46(self) -> None:
-        """The learned-rule-optimal-value study registers this composition (X11 PR I)."""
-        _, optimal = _pairs("known_g")
-        key = optimal.config.support_key
-        assert key.family == frozenset({"P12"})
-        assert key.splitting == ("fold_evaluated",)
-        assert key.qualifiers == frozenset({"known_mechanism"})
-        assert optimal.estimates[OPTIMAL].support.label == "supported"
-        assert optimal.estimates[OPTIMAL].support.row == "T46"
-
-    def test_every_other_admitted_composition_reads_experimental(self) -> None:
-        """Without a known g, or with any other admitted composition, no row covers the fit."""
+    def test_every_admitted_composition_reads_experimental(self) -> None:
+        """No composition has a row, a known treatment mechanism among them."""
         for name in PAIRS:
-            if name == "known_g":
-                continue
             _, optimal = _pairs(name)
+            key = optimal.config.support_key
+            assert key.family == frozenset({"P12"}), name
+            assert ("known_mechanism" in key.qualifiers) == (name == "known_g"), name
             assert optimal.estimates[OPTIMAL].support.label == "experimental", name
             assert optimal.estimates[OPTIMAL].support.row is None, name
-            assert optimal.config.support_key.family == frozenset({"P12"}), name
+            # A clustered fit adds a sentence on how few clusters it has.
+            reason = optimal.estimates[OPTIMAL].support.reason
+            assert reason.startswith(OPTIMAL_RULE_REASON), name
+
+    @pytest.mark.parametrize("beside", [Static(1), NaturalCourse()])
+    def test_the_value_beside_the_rule_does_not_take_its_reason(self, beside: Any) -> None:
+        """A fixed rule and the natural course have no regret, so the reason is not theirs."""
+        result = support.fit(estimands=[OPTIMAL_RULE_TARGET], interventions=[beside])
+        for name, estimate in result.estimates.items():
+            assert estimate.support.label == "experimental"
+            optimal = name.startswith(("ey_optimal_rule", "ate_optimal_rule"))
+            assert estimate.support.reason.startswith(OPTIMAL_RULE_REASON) == optimal, name
+        fixed = [e for name, e in result.estimates.items() if "optimal_rule" not in name]
+        assert len(fixed) == 1 and fixed[0].support.reason == FIXED_BESIDE_LEARNED_REASON
+
+    def test_a_row_for_the_family_would_change_the_label(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Mutation control: with the withdrawn row back, the known-g fit reads supported."""
+        row = point_row(
+            "T46",
+            ("learned-rule-optimal-value",),
+            families=("P12",),
+            splitting=("fold_evaluated",),
+            qualifiers=("known_mechanism",),
+        )
+        rows = (*support_module.registered_rows(), row)
+        monkeypatch.setattr(support_module, "registered_rows", lambda: rows)
+        _, optimal = _known_g()
+        assert optimal.estimates[OPTIMAL].support.label == "supported"
 
 
 # ----------------------------------------------------------------------------- the record
@@ -771,9 +786,24 @@ class TestTheAssessments:
     def test_the_replay_admits_the_optimal_value_and_its_splits(self, result: Any) -> None:
         # The relearning replay holds no rule per row, so repeats above 1 pass; the frozen
         # learned-rule replay keeps its splits refusal.
-        learned, repeated = _pairs("repeats")
-        assert request_module._refuse_learned_rule_splits(repeated) is None
-        assert request_module._refuse_learned_rule_splits(learned) is not None
+        study = CausalStudy(
+            support.law_frame(203, 1),
+            design=PointTreatment(outcome="Y", treatment="A", adjustment=support.COVARIATES),
+        )
+        available = {}
+        for name, estimand in ((LEARNED, LearnedRuleValue()), (OPTIMAL, OptimalRuleValue())):
+            repeated = study.identify(estimand).estimate(
+                outcome_learner=support.outcome_learner(),
+                treatment_learner=support.treatment_learner(),
+                n_folds=5,
+                cv_evaluation=True,
+                simultaneous=False,
+                random_state=0,
+                repeats=2,
+            )
+            assert list(repeated.estimates) == [name]
+            available[name] = repeated.sensitivity.capability("simulated_confounding").available
+        assert available == {LEARNED: False, OPTIMAL: True}
 
     def test_the_remedy_runs(self, result: Any) -> None:
         learned = support.fit()

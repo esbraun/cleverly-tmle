@@ -14,22 +14,28 @@ time](longitudinal.md) declares the roles.
 the last time point, fitting an outcome regression at each one and correcting it with the treatment
 and censoring models.
 
-With `n_folds > 1`, each outer training fold runs an untargeted backward regression sequence. One
-pooled fluctuation per node then targets the out-of-fold predictions over every follower. The fit
-stores the realized assignment in `result.folds`.
+With `n_folds > 1`, each group of held-out rows (a fold) gets predictions from regressions
+trained on the other rows. At each visit, `LTMLE` usually corrects the predictions across
+folds in one step. With [a policy chosen from the data](longitudinal-plans.md#choose-a-policy-from-the-data)
+and `target="fold_average"`, it corrects each fold separately under that fold's policy.
+The fit stores the fold assignments in `result.folds`.
 [Cross-fitting the recursion](../technical-reference/longitudinal-tmle.md#cross-fitting-the-recursion)
 gives the steps and the published result they follow.
 
-Each node's fluctuation solves its score over every follower, as on a single-fold fit.
+In the pooled case, each node's fluctuation solves its score over every follower.
 `res.diagnostics.score_equations()` reports one `solver` row per node.
 
 The default learners are expensive over time. Every node fits an outcome, a treatment and a
 censoring ensemble on each fold, and the history each model reads grows with the node. At 100,000
 people, 100 covariates and 5 time points, a fit with the default learners on one thread had not
-finished after 5 hours. With CatBoost it took 22 minutes. `planned_fits` prices such a fit before
-you run it, and the fit warns first when it would take more than an hour even on every core.
+finished after 5 hours. With CatBoost it took 22 minutes. These timings describe that run alone.
+
+Use `planned_fits` to count candidate fits. The shipped cost table has no prices for the
+default learners, so `plan.default_core_hours` returns `None`. Check `plan.unpriced_members`
+and budget time on your own machine. Even a long fit can start without a learner-time warning.
 [Know what the default learners cost](run-time-and-memory.md#know-what-the-default-learners-cost)
-says how to read the estimate.
+explains the separate warnings for the cost of collaborative survival selection and the
+number of treatment fits in point-treatment collaborative TMLE.
 
 The [cross-fitted end-of-study study](../technical-reference/method-evidence/cross-fitted-end-of-study-longitudinal-tmle.md)
 measured standard-error ratios from 0.9797 to 1.0130 over 1,600 replications at `n=2000`. Those
@@ -608,10 +614,26 @@ last time point. The memory check before the fit counts them
 
 `LTMLE(g_bounds=...)` sets the lower bound on each cumulative treatment and censoring probability.
 The default `"auto"` resolves once per fit to 0.01, or to a smaller value from about 3,700 effective
-rows, and the settings line prints the pair it chose. An `LTMLE` or `SDR` estimate whose bound clips
-many rows, or whose admitted weights rest on a few rows, reports no interval under the status
-`truncated_cumulative_plugin`. The rule was tuned in the literature for a single treatment
-decision. `cleverly`'s own
+rows, and the settings line prints the pair it chose.
+
+An `LTMLE` or `SDR` estimate reports no
+interval, under the status `truncated_cumulative_plugin`, when the bound hides too much of its
+error or when a few rows carry its weights. The fit warning prints two numbers of each such
+estimate. `bound_ratio` is its standard error divided by the error it would have without the bound.
+`omission_reach` is the error that the bound could hide, in standard errors, given how much of the
+population it affects. The interval is withheld when the first is below 0.95 and the second at least
+0.65, even if the bound moved few rows. A smaller lower bound can bring the interval back.
+
+An interval shown with a `bound_ratio` below 0.95 can cover about 90% in place of 95%, and less when
+a dozen or fewer people or clusters carry the affected weight. A
+[simulation study](../technical-reference/method-evidence/cumulative-bound-omission.md) checks the
+rule and lists its limits.
+
+A `bound_ratio` of 0 means that a learner gave a probability of 0 to what some unit did. A smaller
+bound changes nothing then, and a smoother learner helps.
+
+The rule behind `"auto"` was tuned
+in the literature for a single treatment decision. `cleverly`'s own
 [simulation study](../technical-reference/method-evidence/cumulative-bound-rate.md) checks it over
 five time points on one family of simulated data, for `LTMLE` and `SDR`, and at 2,000 rows its
 intervals cover less often than the stated 95%.

@@ -94,6 +94,8 @@ from typing import Any
 
 import numpy as np
 
+from cleverly.utils.bounds import OutcomeFloor
+
 HERE = Path(__file__).resolve()
 ROOT = HERE.parents[3]
 TOLERANCE = 1e-12
@@ -186,7 +188,7 @@ def _outer_events(fluctuation: Any, steps: list[tuple[float, bool]], tol: float)
     return events
 
 
-def _classify_events(fluctuation: Any, mask: np.ndarray, alpha: float) -> list[tuple]:
+def _classify_events(fluctuation: Any, mask: np.ndarray, floor: OutcomeFloor) -> list[tuple]:
     """``_classify``'s endpoint tests, on a solve that did not converge."""
     from cleverly.fluctuation import iterative
 
@@ -200,7 +202,7 @@ def _classify_events(fluctuation: Any, mask: np.ndarray, alpha: float) -> list[t
     epsilon = np.asarray(fluctuation.epsilon, dtype=float)
     largest = float(np.max(np.abs(epsilon))) if epsilon.size else 0.0
     separation = iterative._SEPARATION_EPSILON
-    edge = 1.0 - alpha
+    edge, alpha = floor.lower, floor.upper
     scored = np.asarray(fluctuation.targeted.observed, dtype=float)[mask]
     pinned = float(np.mean((scored <= edge * 1.000001) | (scored >= alpha * 0.999999)))
     return [
@@ -494,7 +496,7 @@ def compare_solve(outcome, initial, loss, observed, names, **options) -> tuple[A
         **quiet,
     )
     tol = float(options.get("tol", 1e-10))
-    alpha = float(options.get("alpha", 0.9995))
+    floor = options["floor"]
     mask = np.tile(np.asarray(observed, dtype=bool), r)
     # The calibration solve's targeted values are in the permuted units' order, and so is its
     # mask (design review 3, major 1).
@@ -503,7 +505,7 @@ def compare_solve(outcome, initial, loss, observed, names, **options) -> tuple[A
     def sequence(
         fit: Any, events: list[tuple], steps: list[tuple[float, bool]], seen: np.ndarray
     ) -> list[tuple]:
-        every = events + _outer_events(fit, steps, tol) + _classify_events(fit, seen, alpha)
+        every = events + _outer_events(fit, steps, tol) + _classify_events(fit, seen, floor)
         return sorted(every, key=_order)
 
     kron_seq = sequence(kron, kron_events, kron_steps, mask)

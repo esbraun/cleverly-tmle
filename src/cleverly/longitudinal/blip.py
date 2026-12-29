@@ -88,8 +88,10 @@ from .._support import (
     band_shape,
     band_support,
     classify_blip_fit,
+    few_event_reason,
     record_fit,
     support_for,
+    with_floor_condition,
 )
 from .._typing import BoolArray, CumulativeGBounds, FloatArray, Learner
 from .._warnings import FitWarning, records_fit
@@ -129,12 +131,14 @@ from ..inference.multiplier import (
 )
 from ..inference.replicate import replicate_estimates
 from ..inference.results import (
+    _DEFAULT_DIFFERENCE,
     estimate_covariance,
     estimate_curves,
     reported_status,
     smooth_contrast,
     sole_estimate,
 )
+from ..learners._settled import fits_a_copy
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import Folds, _fresh_seed, check_integrity, random_partition
 from ..learners.library import _validate_learner
@@ -142,7 +146,7 @@ from ..learners.super_learner import resolve_learner
 from ..msm import _WEIGHTS_DECLARATION, MSM, check_projection_rank
 from ..provenance import Provenance, design_fingerprint, fingerprint_array
 from ..provenance import build as provenance_build
-from ..utils.bounds import OutcomeScaler, resolve_cumulative_g_bounds
+from ..utils.bounds import OutcomeFloor, OutcomeScaler, resolve_cumulative_g_bounds
 from ..utils.frames import columns_of
 from ..utils.memory import check_max_memory_bytes
 from . import _blip_memory, _memory_guard
@@ -1010,8 +1014,11 @@ class BlipProjection:
         and a refit use that pair.
     q_bounds : tuple of float or None, default=None
         The known support of a continuous outcome.
-    alpha : float, default=0.9995
-        The probability shrink before each fluctuation's logit.
+    alpha : float or "auto", default="auto"
+        The interval that each fluctuation keeps its predictions in.  ``"auto"`` resolves it
+        at each node from the followers' own outcomes
+        (:func:`~cleverly.utils.bounds.resolve_outcome_floor`).  A number clips into
+        ``[1 - alpha, alpha]`` after every step.
     max_iter : int, default=20
         The targeting iterations of each node's stacked fluctuation.
     tol : float, default=1e-10
@@ -1131,7 +1138,7 @@ class BlipProjection:
         learner_folds: int = 5,
         g_bounds: CumulativeGBounds = "auto",
         q_bounds: tuple[float, float] | None = None,
-        alpha: float = 0.9995,
+        alpha: float | str = "auto",
         max_iter: int = 20,
         tol: float = 1e-10,
         alpha_sig: float = 0.05,
@@ -1211,6 +1218,7 @@ class BlipProjection:
 
     # ------------------------------------------------------------------ fit
 
+    @fits_a_copy
     @records_fit
     @carries_threads
     @cost_checked()
@@ -1375,6 +1383,7 @@ class BlipProjection:
             else None
         )
         node_fits: list[LongitudinalResult] = []
+        floors: list[OutcomeFloor | None] = []
         pieces: list[_NodePieces] = []
         for node, phi, weight in zip(nodes, phis, node_weights, strict=True):
             rows = _rows_at(prepared, node.time)
@@ -1387,6 +1396,7 @@ class BlipProjection:
                 prepared, node, references, phi, weight * kappa, folds, fit_seed, q_bounds
             )
             node_fits.append(fit)
+            floors += [row.outcome_floor for row in fit.diagnostics.score_equations().rows]
             stage = (
                 self._prefix_stage(prepared, folds, retention, rows, node, fit_seed)
                 if retention is not None and node.time in prefixed
@@ -1410,6 +1420,8 @@ class BlipProjection:
             node_fits[-1] = _slim(fit)
             del fit, stage
         status = precedent_status(tuple(_node_status(fit) for fit in node_fits))
+        if classification is not None:
+            classification = with_floor_condition(classification, few_event_reason(floors))
         estimates = self._estimates(prepared, nodes, pieces, status, classification)
         config = BlipConfig(
             nodes=nodes,
@@ -2634,7 +2646,7 @@ class BlipProjectionResult:
         names: Sequence[str],
         *,
         name: str | None = None,
-        scale: Scale = "difference",
+        scale: Scale = _DEFAULT_DIFFERENCE,
         gradient: Callable[[FloatArray], FloatArray] | None = None,
         transform: Transform | None = None,
     ) -> ParameterEstimate:
@@ -2650,6 +2662,8 @@ class BlipProjectionResult:
             The name of the derived estimate.
         scale : str
             The reported scale.
+            Omitting the scale uses difference inference. Forest plots then say
+            "Contrast" unless the estimate records the two means it subtracts.
         gradient : callable or None
             The analytic gradient.  ``None`` uses central differences.
         transform : Transform or None

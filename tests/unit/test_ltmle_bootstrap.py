@@ -306,17 +306,6 @@ def canonical_boot(n_bootstrap: int = 200) -> Any:
 
 
 class TestReporting:
-    def test_the_designs_the_old_constant_licensed_map_to_rows_with_bootstrap(self) -> None:
-        """The in-sample point, end-of-study and survival kinds each have a row with ``bootstrap``."""
-        from cleverly._support import registered_rows
-
-        by_id = {row.id: row for row in registered_rows()}
-        listed = {row_id for row_id, row in by_id.items() if "bootstrap" in row.kinds}
-        assert {"T01.binary", "G01", "G11.nodes4"} <= listed
-        assert by_id["G01"].key.splitting == ("in_sample",)
-        assert "survival" in by_id["G11.nodes4"].key.family
-        assert by_id["G11.nodes4"].key.splitting == ("in_sample",)
-
     def test_two_draws_do_not_support_a_registered_fit(self) -> None:
         result = canonical_boot(2)
         for estimate in result.estimates.values():

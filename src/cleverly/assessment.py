@@ -5057,7 +5057,7 @@ def _augmented_trial_item(operation: str, report: Any) -> AssessmentItem:
             f"{len(report.folds)} working-model selection(s); at most {effect} effect and "
             f"{bias} bias term(s); {learners}"
         )
-        return AssessmentItem(operation, AssessmentStatus.PASSED, detail)
+        return AssessmentItem(operation, AssessmentStatus.COMPLETED, detail)
     detail = (
         f"{report.passes} trial-membership pass(es); last epsilon "
         f"{report.epsilon[-1]:.3g}; stopping rule "
@@ -5264,26 +5264,36 @@ def _score_item(
 
 
 def _constant_cell_cause(result: Any) -> str:
-    """The constant-arm cause of an unsolved score, as a clause, or ``""`` when it is absent.
+    """What leaves a score unsolved, as a clause, or ``""`` when no estimate names a cause.
 
     An arm whose observed outcomes hold one value leaves every residual of that arm one sign,
     so a logistic fluctuation has no finite step and its equation stays unsolved.  The
-    estimates that read the arm already withhold their intervals.
+    estimates that read the arm already withhold their intervals.  A combination of arms,
+    strata or design columns that separates the outcomes does the same.
     """
+    from ._inference_status import SEPARATED_SCORE_STATUS
     from .inference.influence import CONSTANT_ARM_CELL_STATUS
 
-    names = [
-        name
-        for name, estimate in getattr(result, "estimates", {}).items()
-        if getattr(estimate, "inference", None) == CONSTANT_ARM_CELL_STATUS
-    ]
-    if not names:
-        return ""
-    return (
-        f"; {', '.join(names)} read an arm with one observed outcome value "
-        f"({CONSTANT_ARM_CELL_STATUS}), where a logistic fluctuation has no finite step, and "
-        "withhold their intervals"
-    )
+    causes = {
+        CONSTANT_ARM_CELL_STATUS: (
+            "read an arm with one observed outcome value",
+            "where a logistic fluctuation has no finite step",
+        ),
+        SEPARATED_SCORE_STATUS: (
+            "read a score column whose rows separate the outcomes",
+            "so it has no finite solution",
+        ),
+    }
+    clause = ""
+    for status, (what, why) in causes.items():
+        names = [
+            name
+            for name, estimate in getattr(result, "estimates", {}).items()
+            if getattr(estimate, "inference", None) == status
+        ]
+        if names:
+            clause += f"; {', '.join(names)} {what} ({status}), {why}, and withhold their intervals"
+    return clause
 
 
 def _intervention_rows(report: Any) -> tuple[tuple[str, Any], ...]:
@@ -6600,8 +6610,16 @@ def _support_warning(report: Any) -> str | None:
                 else f" (most: plan {top[1].regimen!r} at t={top[1].time}, {top[0]:.0%})"
             )
             reasons.append(
-                "more than 5% of the units at risk at one or more nodes have almost no chance "
-                f"of following the plan there{where(uncovered)}{named}"
+                "more than 5% of the units at risk at one or more nodes"
+                + (
+                    ", or of the treatments a policy gives them, have almost no counterpart in the "
+                    "data"
+                    if any(
+                        share > 0.05 and row.node_kind in ("policy", "mtp") for share, row in graded
+                    )
+                    else " have almost no chance of following the plan there"
+                )
+                + f"{where(uncovered)}{named}"
             )
         if breached:
             reasons.append(
@@ -8432,7 +8450,8 @@ class SensitivityFacade(_CapabilityFacade):
         Returns
         -------
         MissingnessTilt
-            The tilt; ``to_frame()`` gives one row per tilt value and estimand.
+            The tilt. Each row of ``to_frame()`` gives one tilt value and estimand.
+            The final ``interval_status`` column tells how to read its bounds.
 
         See Also
         --------

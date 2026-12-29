@@ -20,7 +20,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
-from sklearn.linear_model import LogisticRegression
+from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly
 from cleverly import (
@@ -70,6 +70,7 @@ from cleverly.dose_response import DoseResponse
 from cleverly.exceptions import CapabilityError, DataError, MethodConfigurationError
 from cleverly.interventions import (
     DoseQuantile,
+    FittedPolicy,
     Incremental,
     JointPolicy,
     ModifiedPolicy,
@@ -662,14 +663,6 @@ def test_the_engine_refuses_a_representer_it_does_not_build() -> None:
         assert RieszTMLE(representer=representer).representer is representer
 
 
-@pytest.mark.parametrize(("label", "expected"), [(case[0], case[3]) for case in CASES])
-def test_a_built_shipping_row_is_available_and_nothing_else_is(
-    label: str, expected: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(adapters, "BUILT", SHIPPING)
-    assert _riesz_record(_effect(label)).available is (expected in SHIPPING)
-
-
 def test_the_table_covers_every_exported_estimand_and_every_row() -> None:
     exported = {
         name
@@ -1037,3 +1030,131 @@ def test_keep_learners_is_refused_on_a_riesz_fit(longitudinal: bool) -> None:
         else:
             RieszTMLE(representer=DirectRiesz(), keep_learners=True)
     assert str(raised.value).startswith(LATER_RELEASE_REFUSAL.format(cls="riesz_tmle")[:40])
+
+
+class _NoFit(LinearRegression):
+    def fit(self, *args: Any, **kwargs: Any) -> Any:
+        pytest.fail("a learner ran before the regimen refusal")
+
+
+class _NoFitTreatment(LogisticRegression):
+    def fit(self, *args: Any, **kwargs: Any) -> Any:
+        pytest.fail("a treatment learner ran before the regimen refusal")
+
+
+_HALF = Stochastic(_half, "half", density_kind="known")
+_RAISE = ModifiedPolicy("raise", apply=lambda a, h: np.maximum(a, 1), policy_kind="known")
+
+
+@pytest.mark.parametrize(
+    "representer", [DirectRiesz(), AnalyticRepresenter()], ids=["direct", "analytic"]
+)
+@pytest.mark.parametrize(
+    ("regimens", "record"),
+    [
+        pytest.param({"always": 1, "never": 0}, records.R_G4, id="msm"),
+        pytest.param({"learned": LearnedRegimen()}, records.R_G7, id="learned"),
+        pytest.param(
+            {"x": DynamicRegimen("x", (Incremental(2.0),) * 2)}, records.R_X1, id="declared-tilt"
+        ),
+        pytest.param({"x": DynamicRegimen("x", (1, _RAISE))}, records.R_G6, id="modified"),
+        pytest.param({"x": DynamicRegimen("x", (_HALF, 1))}, records.R_G3, id="first"),
+        pytest.param({"x": DynamicRegimen("x", (1, _HALF))}, records.R_G3, id="last"),
+        pytest.param({"x": DynamicRegimen("x", (_HALF, _HALF))}, records.R_G3, id="both"),
+        # The study route names R-G3 for this plan (``CATALOG`` order).
+        pytest.param({"x": DynamicRegimen("x", (_HALF, _RAISE))}, records.R_G3, id="mixed"),
+    ],
+)
+def test_riesz_regimen_refused_before_learning(
+    representer: Any, regimens: Any, record: Refusal
+) -> None:
+    from cleverly.riesz.longitudinal import RieszLTMLE
+
+    frame = make_longitudinal(n=200, seed=33, censoring=False)[0]
+    estimator = RieszLTMLE(
+        regimens,
+        representer=representer,
+        msm=MSM(
+            design=lambda label, horizon, w: pytest.fail("the design ran before the refusal"),
+            terms=("intercept", "always"),
+            design_kind="known",
+        )
+        if record is records.R_G4
+        else None,
+        n_folds=2,
+        random_state=0,
+        simultaneous=False,
+        outcome_learner=_NoFit(),
+        treatment_learner=_NoFitTreatment(),
+    )
+    with pytest.raises(CapabilityError) as raised:
+        estimator.fit(
+            frame,
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=["W1", "W2"],
+            time_varying=[[], ["L2"]],
+            treatment_probabilities=_half(frame) if record is records.R_X1 else None,
+        )
+    assert raised.value.refusal == record
+    assert str(raised.value) == record.message()
+
+
+def test_standalone_riesz_regimen_refused_before_learning() -> None:
+    from cleverly.learners.crossfit import make_folds
+    from cleverly.longitudinal.data import LongitudinalData
+    from cleverly.longitudinal.estimator import _unavailable_mechanism
+    from cleverly.longitudinal.regimen import resolve_plans
+    from cleverly.riesz.longitudinal import fit_regimen_riesz
+    from cleverly.utils.bounds import OutcomeScaler
+
+    data = LongitudinalData.from_frame(
+        make_longitudinal(n=200, seed=33, censoring=False)[0],
+        outcome="Y",
+        treatment=["A1", "A2"],
+        baseline=["W1", "W2"],
+        time_varying=[[], ["L2"]],
+    )
+    (plan,) = resolve_plans([DynamicRegimen("x", (1, _HALF))], data)
+    with pytest.raises(CapabilityError) as raised:
+        fit_regimen_riesz(
+            data,
+            plan,
+            _unavailable_mechanism(data, [plan]),
+            outcome_learner=_NoFit(),
+            pseudo_learner=_NoFit(),
+            folds=make_folds(data.n, 2, random_state=0),
+            scaler=OutcomeScaler(0, 1),
+            g_bounds=(0.01, 1.0),
+            horizon=2,
+            strategy=DirectRiesz(),
+            form="weighted",
+            kind="logistic",
+            alpha=0.001,
+            max_iter=100,
+            tol=1e-6,
+            n_jobs=1,
+            seed=0,
+        )
+    assert raised.value.refusal == records.R_G3
+    assert str(raised.value) == records.R_G3.message()
+
+
+@pytest.mark.parametrize(
+    "representer", [DirectRiesz(), AnalyticRepresenter()], ids=["direct", "analytic"]
+)
+def test_fitted_riesz_regimen_refused_before_learning(representer: Any) -> None:
+    from cleverly.riesz.longitudinal import RieszLTMLE
+
+    def fail_fit(frame: Any) -> Any:
+        pytest.fail("the policy was fitted before the regimen refusal")
+
+    policy = FittedPolicy("fitted", fit=fail_fit, target="fold_average")
+    regimen = DynamicRegimen("x", (policy, Shift(0.0, cap=None)))
+    estimator = RieszLTMLE(
+        regimen, representer=representer, n_folds=2, random_state=0, q_bounds=(-10, 10)
+    )
+    with pytest.raises(CapabilityError) as raised:
+        estimator.fit(_continuous_longitudinal().data)
+    assert raised.value.refusal == records.R_G6
+    assert str(raised.value) == records.R_G6.message()

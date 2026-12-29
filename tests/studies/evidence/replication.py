@@ -146,8 +146,9 @@ def invalid_rows(
     columns present are read.  A missing value breaks a rule, with one exception that
     ``study_invalid`` does not have: a row whose numeric ``withheld`` is 1 may carry a NaN
     ``std_error``, the reading of an estimate that withheld its interval
-    (``boundary-node-ltmle``); a zero or infinite one still breaks it.  Reference rows never
-    carry ``withheld``, so on them the two checks agree.  ``coverage=False`` drops the
+    (``boundary-node-ltmle``), and NaN for both limits; a zero or infinite one still breaks it.
+    Reference rows never carry ``withheld``, so on them the two checks agree.  ``coverage=False``
+    drops the
     last rule: the study computes a subject row's ``covered`` itself, so a disagreement there
     is a study defect, and ``schema.validate_replicates`` stops the run on it.
     """
@@ -180,7 +181,8 @@ def invalid_rows(
             if not positive.all():
                 return f"non-positive std_error for {where(~positive)}"
         if {"ci_lower", "ci_upper"} <= columns:
-            ordered = number("ci_lower") <= number("ci_upper")
+            absent = withheld & np.isnan(number("ci_lower")) & np.isnan(number("ci_upper"))
+            ordered = (number("ci_lower") <= number("ci_upper")) | absent
             if not ordered.all():
                 return f"ci_lower above ci_upper for {where(~ordered)}"
         if coverage and {"covered", "truth", "ci_lower", "ci_upper"} <= columns:

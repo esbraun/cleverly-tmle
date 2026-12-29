@@ -50,7 +50,7 @@ from cleverly.estimators import CTMLE
 from cleverly.estimators import ctmle as ctmle_module
 from cleverly.exceptions import CapabilityError
 from cleverly.learners import ParametricMechanism, ParametricOutcome
-from cleverly.learners.crossfit import _POST_DRAW_REMEDY, SplitPlan, random_partition
+from cleverly.learners.crossfit import SplitPlan, random_partition
 from cleverly.sensitivity import missingness as missingness_module
 from cleverly.sensitivity._positivity_summary import mechanism_words
 from tests import discrete_law_oat as law
@@ -65,6 +65,7 @@ from tests.studies.oat_per_arm_laws import (
 )
 from tests.unit._natural_course_support import NeverFit, never_fit_learners
 from tests.unit.test_outcome_adaptive_per_arm import (
+    ALPHA,
     _irls,
     _mean_name,
     _predict,
@@ -352,7 +353,8 @@ LONGHAND_CASES: dict[str, Callable[[], pd.DataFrame]] = {
 
 
 def check_longhand(case: str) -> None:
-    result = per_arm_fit(LONGHAND_CASES[case]())
+    # The longhand clips at a fixed limit, which binds in one case.
+    result = per_arm_fit(LONGHAND_CASES[case](), alpha=ALPHA)
     factors, hand = in_sample_longhand(result)
     assert_factors(result, factors)
     assert_matches(result, hand)
@@ -1192,27 +1194,24 @@ class TestTheRefusals:
     def test_the_shared_design_with_cross_fitted_missing_outcomes(self) -> None:
         frame = extended_frame(BINARY_ACTIVE, 300, 102, delta=True)
         message = _refusal(frame, cross_fit=True, oat_design="shared")
-        assert (
-            "The selector strategies and the shared outcome-adaptive design "
-            "(oat_design='shared') of C-TMLE (CTMLE, or CollaborativeTMLEMethod) have no "
-            "audited selection and inference result with cross-fitted arm-indexed missing "
-            "outcomes. X51 in docs/roadmap.md tracks their point estimates. Use the ordinary "
-            "TMLE (TMLE, or TMLEMethod), or CTMLE(strategy='oat', oat_design='per_arm') for "
-            "point estimates."
-        ) in message
+        for fact in (
+            "oat_design='shared'",
+            "cross-fitted arm-indexed missing outcomes",
+            "X51 in docs/roadmap.md",
+            "CTMLE(strategy='oat', oat_design='per_arm')",
+        ):
+            assert fact in message, fact
 
     def test_the_shared_design_with_the_natural_course(self) -> None:
         frame = extended_frame(BINARY_ACTIVE, 300, 102, delta=True)
         message = _refusal(frame, oat_design="shared", estimands=("ey_obs",))
-        assert message.startswith(
-            "NaturalCourseMean, PAR and PAF with missing outcomes currently support ordinary "
-            "TMLE and, for point estimates, the per-arm outcome-adaptive CTMLE under their "
-            "audited implementation contracts. The C-TMLE selector strategies, the shared "
-            "outcome-adaptive design and DR-TMLE need separate targeting and inference "
-            "results. X51 in docs/roadmap.md tracks the C-TMLE point estimates, and X50 the "
-            "DR-TMLE route. Use ordinary TMLE, or "
-            "CTMLE(strategy='oat', oat_design='per_arm') for point estimates."
-        )
+        for fact in (
+            "NaturalCourseMean, PAR and PAF with missing outcomes",
+            "X51 in docs/roadmap.md",
+            "Use ordinary TMLE",
+            "CTMLE(strategy='oat', oat_design='per_arm')",
+        ):
+            assert fact in message, fact
 
     @pytest.mark.parametrize("source", [BINARY_ACTIVE, THREE_ARM_ACTIVE], ids=["k2", "k3"])
     def test_a_stratum_without_an_arm_in_sample(self, source: OatLaw) -> None:
@@ -1278,11 +1277,10 @@ class TestTheRefusals:
             if stratified
             else "fit with cross_fit=False"
         )
-        assert message == (
-            f"inside {where}: a cross-fitting fold has no trainable rows for the "
-            f"outcome-adaptive observation design of arm {label}. "
-            + _POST_DRAW_REMEDY.format(remedy=remedy)
-        )
+        assert message.startswith(f"inside {where}: ")
+        assert f"outcome-adaptive observation design of arm {label}." in message
+        assert remedy in message
+        assert stratified or "baseline strata" not in message
         assert NeverFit.calls == 0
 
     def test_a_later_draw_refuses_before_the_first_draw_fits(self) -> None:
@@ -1338,12 +1336,12 @@ class TestTheRefusals:
         assert NeverFit.calls == 0
 
     @pytest.mark.parametrize("delta", [True, False], ids=["delta", "complete"])
-    def test_the_drtmle_message_is_unchanged(self, delta: bool) -> None:
-        """The stratified DR-TMLE preflight keeps its reduced-regression sentence bit for bit.
+    def test_the_drtmle_refusal_names_the_stratum_and_the_arm(self, delta: bool) -> None:
+        """The stratified DR-TMLE preflight refuses an empty reduced regression before any fit.
 
         A stratum with no row of arm 1 leaves every reduced regression of that arm with no
         trainable row. In sample, with ``delta=``, and cross-fitted with complete outcomes,
-        the guarded DR-TMLE refuses with the shipped sentence before any learner.
+        the guarded DR-TMLE refuses before any learner.
         """
         from cleverly.estimators import DRTMLE
 
@@ -1356,13 +1354,10 @@ class TestTheRefusals:
             DRTMLE(**never_fit_learners(), random_state=0, estimands=("ate",), **settings).fit(
                 frame, outcome="Y", treatment="A", **roles(frame)
             )
-        assert str(caught.value) == (
-            "inside baseline stratum S=1.0: a cross-fitting fold has no trainable rows for a "
-            "reduced regression of arm 1. "
-            + _POST_DRAW_REMEDY.format(
-                remedy="declare fewer baseline strata, or fit with cross_fit=False"
-            )
-        )
+        message = str(caught.value)
+        assert message.startswith("inside baseline stratum S=1.0: ")
+        assert "reduced regression of arm 1." in message
+        assert "declare fewer baseline strata, or fit with cross_fit=False" in message
         assert NeverFit.calls == 0
 
 

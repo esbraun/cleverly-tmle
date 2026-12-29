@@ -11,7 +11,6 @@ learner and keeps the default library from ever fitting here.
 from __future__ import annotations
 
 import warnings
-from collections import Counter
 from collections.abc import Callable, Iterator
 from types import SimpleNamespace
 from typing import Any
@@ -743,32 +742,36 @@ def test_the_check_changes_no_number(monkeypatch: pytest.MonkeyPatch) -> None:
     np.testing.assert_array_equal(checked_state, plain_state)
 
 
-@pytest.mark.usefixtures("warn_always")
-@pytest.mark.parametrize("name", ["ipsi_super_fit", "ep_inner_tmle"])
-def test_the_check_adds_one_preview_per_outermost_fit(
-    name: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from cleverly.estimators import TMLE
-    from cleverly.estimators.ep import EPEstimator
-    from cleverly.longitudinal import IPSI
-    from cleverly.longitudinal.estimator import _SequentialEstimator
+def test_unpriced_longitudinal_examples(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pathlib import Path
 
-    calls: Counter[str] = Counter()
-    for owner in (TMLE, EPEstimator, IPSI, _SequentialEstimator):
-        original = vars(owner)["_planned_fits"]
+    from cleverly.longitudinal import LTMLE
+    from tests.unit.test_planned_fits_longitudinal import _two_node
 
-        def counted(
-            self: Any, *args: Any, _o: Any = original, _n: str = owner.__name__, **kw: Any
-        ) -> Any:
-            calls[_n] += 1
-            return _o(self, *args, **kw)
+    class Stop(Exception):
+        pass
 
-        monkeypatch.setattr(owner, "_planned_fits", counted)
-    NESTING_ROUTES[name]()
-    # One preview of the outermost fit, which itself reads its base engine's preview once;
-    # the nested fits (IPSI's super().fit, EP's inner TMLE fits) preview nothing more.
-    expected = {
-        "ipsi_super_fit": {"IPSI": 1, "_SequentialEstimator": 1},
-        "ep_inner_tmle": {"EPEstimator": 1, "TMLE": 1},
+    def stop(*args: Any, **kwargs: Any) -> None:
+        raise Stop
+
+    monkeypatch.setattr(LTMLE, "_fit_preflighted", stop)
+    guide = (Path(__file__).parents[2] / "docs/user-guide/longitudinal-estimators.md").read_text(
+        encoding="utf8"
+    )
+    study = _two_node()
+    target = cleverly.RegimeContrast(regimens={"a1": 1, "a0": 0}, reference="a0")
+    reduced: dict[str, Any] = {
+        "outcome_learner": LogisticRegression(),
+        "treatment_learner": LogisticRegression(),
+        "censoring_learner": LogisticRegression(),
+        "pseudo_learner": LinearRegression(),
     }
-    assert dict(calls) == expected[name]
+    for options in ({}, reduced):
+        plan = study.planned_fits(target, random_state=0, **options)
+        assert plan.default_core_hours is None
+        status = guide.split("`plan.default_core_hours`", 1)[-1].split(".", 1)[0]
+        assert f"`{plan.default_core_hours}`" in status
+        assert plan.unpriced_fits == (0 if options else plan.total_candidate_fits)
+        with warnings.catch_warnings(), pytest.raises(Stop):
+            warnings.simplefilter("error", cleverly.CostWarning)
+            study.estimate(target, random_state=0, **options)

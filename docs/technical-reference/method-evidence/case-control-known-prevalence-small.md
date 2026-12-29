@@ -1,5 +1,13 @@
 # The case-control TMLE with a known prevalence at 500 cases
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). A paired screen of the first 25 draws of each cell at both
+versions moves each estimate by less than 0.0001 standard errors and a cell's average standard error
+by less than 0.01 percent, and changes the coverage of no interval, so the result stands. The
+[recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This record repeats the primary checks of the [2,000-case study](case-control-known-prevalence.md)
 at 500 cases per sample, with the same population and three sampling settings but
 its own seeds. It uses the `reporting` policy and declares no property cells. It adds no
@@ -39,14 +47,15 @@ zero-row equivalence artifact records the absence of a comparator.
 
 ## Result
 
-Every primary verdict passed (12 of 12), and no fit failed. Coverage runs from 0.9500 to 0.9808
-and the SE ratio from 1.0083 to 1.0878. The largest standardized bias is 0.1490, on design I's
-`ey1` at one control per case, inside the 0.25 margin.
+<!-- generated: result -->
+12 of 12 primary checks passed.
 
-The committed run is a rerun at release 0.2.12, on the same draws. Every point estimate is
-unchanged, and the matched design's risk ratio, which the previous run read as too wide, passes.
+Primary coverage ranges from 0.9500 to 0.9808 and the SE ratio from 1.0083 to 1.0878.
+The largest absolute standardized bias is 0.1490 SD.
+This smaller study reports accuracy only. It adds no support row or separate calibration test.
+<!-- /generated -->
 
-This reporting record adds no support row and has no separate interval calibration checks.
+The 0.2.12 rerun supersedes commit `fb828d6ec16`, where the matched risk ratio failed.
 
 ## Measured values
 

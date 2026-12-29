@@ -1,15 +1,21 @@
 # Methods, learners, and cross-fitting
 
-Every method estimates the question you asked; none changes the quantity. `"tmle"` is the
-default for every design, and the other methods trade it for a different strength, such as a
-search over treatment models or extra protection when one model is wrong. Find your data's shape
-among the three headings below; the first two match the headings of the
+The default method is `"tmle"` except for [a trial with outside records](#a-trial-with-outside-records).
+For that design, [adaptive TMLE](trial-with-external-data.md) (`"atmle"`) is the default
+and the only available method.
+
+Where you have a choice, the methods estimate the same quantity. Some search over treatment
+models or give extra protection when one model is wrong. Find your data's shape among the
+three headings below. The first two match the headings of the
 [examples](../examples/index.md). Each lists the methods that fit it and links to where each one
 is explained. The sections after them, from
 [immutable configuration](#immutable-configuration) on, apply to every method.
 
 `effect.available_methods()` lists every method for your question, with the reason for each one
-that cannot fit, so call it before fitting when method availability matters. The
+that cannot fit. Check the `only` field for required settings. Try them with
+`effect.planned_fits()` before fitting. For example, on clustered data, pass
+`method=CollaborativeTMLEMethod(strategy="derivative")` if the list offers it.
+The
 [settings reference](settings.md) lists every option of each method object.
 
 ## One treatment, outcome measured once
@@ -198,7 +204,10 @@ and treatment predictions, are refit on every round of the loop that solves thos
 cross-fitted fit each fold refits its own reduced regressions so that the fold's own data never
 reach them (`reduced_crossfit="foldwise"`, the default).
 [Reduced-regression cross-fitting](../technical-reference/dr-tmle/targeting.md#reduced-regression-cross-fitting)
-states the fold rule.
+states the fold rule. With two sampling units per stratum in balanced repeated
+replication, leaving out two folds leaves no training rows. Adding rows within those
+units cannot help. With `reduced_crossfit="pooled"`, a fold can influence the
+predictions used to train its own reduced regressions.
 
 `DRTMLEMethod` takes `guard=` (which extra equations to solve), `reduction=`, `update_order=` and
 `randomized=`, with learners for its reduced regressions
@@ -457,7 +466,11 @@ outcome_model = SuperLearner(
 ```
 
 The estimator clones each candidate before fitting. The objects supplied by the caller therefore
-remain unfitted and can be reused in another method configuration. A randomized candidate built without
+remain unfitted and can be reused in another method configuration. A result keeps
+[its own copy of the learners](results-assessment.md#what-a-result-keeps), so a later change to
+yours does not reach it. In a learner class of your own, let the constructor only store its
+arguments, as scikit-learn requires: one that draws a random number gets another number in each
+copy. A randomized candidate built without
 a seed of its own, such as a forest with no `random_state`, takes the ensemble's `random_state` on
 that clone, so a seeded ensemble fits the same way on every run.
 
@@ -560,8 +573,18 @@ follow the plan and are still observed ([how to count them](longitudinal-plans.m
 
 Past the limit, cross-fit, or choose fewer covariates before you look at the outcomes. A class of your own
 that builds its own terms should state how many: define `cleverly_design_columns(self, inputs)`,
-which returns the number of fitted columns for a given number of input columns. `cleverly` also asks it
-about the inputs without the treatment columns, so it must answer for smaller numbers too.
+which returns the number of fitted columns for a given number of input columns. Count one column for
+the treatment, or one for each group beyond the first, also when your class fits products of the
+treatment and leaves the treatment itself out. `cleverly` also asks it about the inputs without the
+treatment columns, so it must answer for smaller numbers too.
+
+The same method serves a class of your own that models the event or dropout rate in
+[a fit with exact event times](survival-exact-times.md). There the
+[test of the fitted curves](../technical-reference/continuous-time-survival.md#calibration-of-the-fitted-curves)
+reports a failure only when it can count the columns of your model. Your class must also set the class
+attribute `cleverly_learner_family`, for example to `"parametric"`
+([which value to declare](../technical-reference/nuisance-learners.md)). Without both, the test
+prints its p-value and no verdict.
 
 Before you report, check your learners on your data with these tools:
 
@@ -1231,11 +1254,17 @@ are refused for a third reason, which the fold and outcome-scale rules give.
 
 By default the correction step runs once over the stacked held-out predictions of every fold
 (`targeting_scheme="pooled"`). `targeting_scheme="fold"` runs it inside each validation fold, so
-no fold's correction reads another fold's rows. `fold_evaluation=True` (keyword
-`cv_evaluation=True`) reports the fold-evaluated estimate: each fold's estimate on its own rows,
-averaged over the folds, with a variance computed the same way. A learned-rule value can be
-scored this way too, and its variance also counts how the folds move together
-([what the interval allows for](learned-rules.md#what-the-interval-allows-for)). Both are point-treatment settings. Under
+no fold's correction reads another fold's rows. A model of how the effect varies can then meet a fold
+with too few people from a rare group. If the fold holds some of them but only under one treatment,
+the fit can stop before it trains any model, and the message suggests `"pooled"`. If the fold holds
+none of them, you still get the overall estimate, and a warning says that the fold-by-fold report
+leaves the model out.
+
+`fold_evaluation=True` (keyword `cv_evaluation=True`) reports the fold-evaluated estimate: each
+fold's estimate on its own rows, averaged over the folds, with a variance computed the same way. A
+learned-rule value can be scored this way too, and its variance also counts how the folds move
+together ([what the interval allows for](learned-rules.md#what-the-interval-allows-for)). Both are
+point-treatment settings. Under
 `fold_evaluation=True` the risk ratio, odds ratio and MSM coefficients are refused;
 [variations](../technical-reference/cv-tmle.md) gives the estimators and their refusals. With both
 settings together, the validation study measured the average treatment effect alone, so the average
@@ -1303,10 +1332,15 @@ the fit experimental. Such a bound truncates the propensity inside the range of 
 which leaves a first-order remainder that the interval does not include, so the estimate is no
 longer doubly robust. The support label names the bound.
 
-For ordinary point-treatment TMLE, keep `submodel_alpha=0.9995` to match the study. The logistic
-correction keeps outcome predictions between 0.0005 and 0.9995 on a scale from 0 to 1.
-The linear correction ignores this setting. [Derivative C-TMLE](../technical-reference/method-evidence/ctmle-derivative.md#what-was-compared)
-used `submodel_alpha=0.995`, so leaving the default makes that result experimental.
+Keep `submodel_alpha="auto"`. The logistic correction works on a scale from 0 to 1 and needs
+starting predictions away from both ends. The default reads how far away from the observed
+outcomes: at most 0.0005, and less when events are rare or when `q_bounds` is wide against
+the outcomes. So you can declare the largest cost that could occur without moving the estimate.
+
+When fewer than about ten events support such predictions, the result reads experimental. For
+treatments over time, only the estimates that use those predictions do. A number sets a fixed
+limit, as the R package `tmle` does, and makes the whole result experimental. The linear
+correction ignores this setting.
 Use `g_bounds` to limit treatment probabilities and `alpha` to choose the confidence level.
 
 Five of the `Targeting` settings choose how the targeting step runs or how its result is

@@ -55,6 +55,7 @@ from ._inference_status import (
     SPARSE_ROWS_REASON,
     STACKED_MEASURED_G_BOUNDS,
     STATUS_RECORDS,
+    UNSEEN_HISTORY_STATUS,
     cluster_interval_floor,
     longitudinal_floor_family,
     measured_truncation,
@@ -101,6 +102,7 @@ __all__ = [
     "RIESZ_OPTION_VALUES",
     "SCORE_ALTERNATIVE",
     "SCORE_OPENING",
+    "SEPARATION_OPENING",
     "SOFT_QUALIFIERS",
     "STUDIED_NUISANCE_BOUND",
     "TRUNCATION_ALTERNATIVE",
@@ -145,7 +147,10 @@ __all__ = [
     "density_bins_reading",
     "density_learner_kind",
     "donsker",
+    "few_event_reason",
     "fit_imbalance",
+    "floor_reason",
+    "for_estimate",
     "in_sample_learned_rule_learners",
     "is_nuisance_floor_condition",
     "is_policy_map_condition",
@@ -190,8 +195,10 @@ __all__ = [
     "support_for",
     "truncation_reason",
     "uncounted_arm_reasons",
+    "with_floor_condition",
     "with_reference_advice",
     "with_score_condition",
+    "with_separation_condition",
     "without_truncation",
 ]
 
@@ -967,35 +974,33 @@ class SupportKey:
     options : tuple of tuple
         ``(name, value)`` pairs of the options that change the estimator's arithmetic, sorted
         on a point key and in a fixed order on a longitudinal key, which the registered rows'
-        keys share. A point key holds ``submodel_alpha`` when the fit uses a logistic outcome
-        bound other than 0.9995. It holds the ``stopping`` rule, whether the fit declares
-        ``outcome_by_arm=True``, the ``conditional_form`` of the ATT and ATC, a ``patience``
-        or a ``treatment_adjustment`` subset, and under a declared stopping rule the
-        ``step_bound`` (``"none"``, ``"search"`` or ``"fixed"``) and the reported
-        ``iterate``; under ``stopping="relative"`` those two read ``"none"`` and ``"last"``,
-        because the walk then stops only at a solved score equation. A point key on the policy
-        axis holds the policy density ``ratio``, ``tuned_cap`` when a policy has a cap tuned
-        on the data, and ``fitted_policy`` when a policy is fitted on each fold. A two-phase
-        point key holds the ``sampling`` route, and ``user_weights`` when its user weights vary
-        over the phase-two rows. A case-control key holds how the ``prevalence`` is given. A
-        longitudinal key holds the inverse-probability ``normalization``, the policy density
-        ``ratio``, the ``survival_model``, the hazard ``targeting`` algorithm, the
-        ``isotonic`` projection, whether the fit declares ``node_bounds``, the
-        ``hazard_pooling``, whether it declares a ``ratio_trim``, whether the data declare a
-        ``markov_order``, whether a regimen has a ``tuned_cap`` or a ``fitted_policy``, the
-        ``stopping``, ``step_bound`` and ``iterate`` of a point key, and
-        ``later_covariates``: whether a hazard fit (``survival_model="hazard"``) has a
-        covariate block at a node after the first, and, last and on a joint fit only,
-        ``("joint_learner", "deep_ltmle")`` for the Deep LTMLE joint construction, followed under
-        ``joint_initial="stack"`` by ``("joint_initial", "stack")``. No key
-        holds the band's ``multiplier_kind`` or ``band_scale``: pointwise inference never
-        reads them, so they are checked against the row's ``band_options`` by
-        :func:`band_support` alone. A key of a fit with an incremental odds tilt holds its
-        ``tilt_ratio`` (:func:`~cleverly.interventions.incremental.tilt_ratio`, the largest
-        over the fit's tilts), and a longitudinal key with a ``RiskRatioTilt`` node holds
-        ``rr_delta``, the smallest and largest delta. A row holds the largest ratio and the
-        delta range its study measured; these two compare as ranges (:func:`option_covered`),
-        every other option by equality.
+        keys share. A key holds ``submodel_alpha`` when the fit declares a number for the logistic
+        outcome bound in place of ``"auto"``. A point key holds the ``stopping`` rule, whether the
+        fit declares ``outcome_by_arm=True``, the ``conditional_form`` of the ATT and ATC, a
+        ``patience`` or a ``treatment_adjustment`` subset, and under a declared stopping rule the
+        ``step_bound`` (``"none"``, ``"search"`` or ``"fixed"``) and the reported ``iterate``; under
+        ``stopping="relative"`` those two read ``"none"`` and ``"last"``, because the walk then
+        stops only at a solved score equation. A point key on the policy axis holds the policy
+        density ``ratio``, ``tuned_cap`` when a policy has a cap tuned on the data, and
+        ``fitted_policy`` when a policy is fitted on each fold. A two-phase point key holds the
+        ``sampling`` route, and ``user_weights`` when its user weights vary over the phase-two rows.
+        A case-control key holds how the ``prevalence`` is given. A longitudinal key holds the
+        inverse-probability ``normalization``, the policy density ``ratio``, the ``survival_model``,
+        the hazard ``targeting`` algorithm, the ``isotonic`` projection, whether the fit declares
+        ``node_bounds``, the ``hazard_pooling``, whether it declares a ``ratio_trim``, whether the
+        data declare a ``markov_order``, whether a regimen has a ``tuned_cap`` or a
+        ``fitted_policy``, the ``stopping``, ``step_bound`` and ``iterate`` of a point key, and
+        ``later_covariates``: whether a hazard fit (``survival_model="hazard"``) has a covariate
+        block at a node after the first, and, last and on a joint fit only, ``("joint_learner",
+        "deep_ltmle")`` for the Deep LTMLE joint construction, followed under
+        ``joint_initial="stack"`` by ``("joint_initial", "stack")``. No key holds the band's
+        ``multiplier_kind`` or ``band_scale``: pointwise inference never reads them, so they are
+        checked against the row's ``band_options`` by :func:`band_support` alone. A key of a fit
+        with an incremental odds tilt holds its ``tilt_ratio``
+        (:func:`~cleverly.interventions.incremental.tilt_ratio`, the largest over the fit's tilts),
+        and a longitudinal key with a ``RiskRatioTilt`` node holds ``rr_delta``, the smallest and
+        largest delta. A row holds the largest ratio and the delta range its study measured; these
+        two compare as ranges (:func:`option_covered`), every other option by equality.
     """
 
     kind: str
@@ -2471,6 +2476,22 @@ _AXIS_FAMILIES: Final[Mapping[str, str]] = {
 #: axis and arithmetic, and it is another target, so no ``P11`` row covers it.
 OPTIMAL_RULE_FAMILY: Final = "P12"
 
+#: Why every fit of the value of the optimal rule is experimental (X331).  The interval adds the
+#: estimated regret of the fold rules.  The study ``learned-rule-optimal-regret`` finds the mean
+#: addition at 81% to 111% of the mean regret at clear effects with an unpenalized model of fixed
+#: terms, 62% to 173% at small effects, and 9% with a model that BIC picks.  At small effects it
+#: measures coverage of .91 to .98 with a correct model, and .21 to .55 with one that BIC picks.
+#: A label that read the unsettled share, or the size of the effects, would be read from the
+#: sample whose interval it judges, and would select the samples whose interval misses.
+OPTIMAL_RULE_REASON: Final = (
+    "This fit targets the value of the optimal rule. Where effects are small its interval can "
+    "miss that value more often than its level allows, and far more often with an outcome model "
+    "that chooses its own terms. No number of the fit shows whether it does. An estimate's "
+    "regret attribute, where the fit has one, holds what the interval adds for the gap between "
+    "the learned rules and the best rule, and the share of rows on which the rule could go "
+    "either way."
+)
+
 #: Why every fit of the learned rule's own value is experimental (X332).  The interval of a
 #: cross-fitted fit adds the covariance between folds, and at small effects it covers a little
 #: less than its level for a model with treatment-by-covariate terms and clearly less for one
@@ -2962,11 +2983,11 @@ def point_key(
         options["tilt_ratio"] = max(tilt_ratio(tilt, levels) for tilt in tilts)
 
     keyed = {name: _option(value) for name, value in options.items()}
-    if estimator._uses_submodel_alpha(data, estimands, fits_outcome=fits_outcome):
-        alpha = _submodel_alpha(estimator.alpha)
-        # Omission encodes the measured binary64 value, independent of runtime defaults.
-        if alpha != 0.9995:
-            keyed["submodel_alpha"] = alpha
+    # Omission encodes "auto". A number changes the fit, so it matches no row without it.
+    if estimator.alpha != "auto" and estimator._uses_submodel_alpha(
+        data, estimands, fits_outcome=fits_outcome
+    ):
+        keyed["submodel_alpha"] = _submodel_alpha(estimator.alpha)
     key = SupportKey(
         kind="point",
         engine=engine,
@@ -3369,6 +3390,15 @@ def longitudinal_key(
                 if engine == ("riesz_tmle",)
                 else ()
             ),
+            # A number for the logistic outcome bound changes every targeting solve, and no
+            # study row was measured at one. The estimators without a fluctuation ignore it.
+            *(
+                (("submodel_alpha", _submodel_alpha(estimator.alpha)),)
+                if getattr(estimator, "_estimator", "tmle") == "tmle"
+                and getattr(estimator, "alpha", "auto") != "auto"
+                and getattr(estimator, "fluctuation", "logistic") == "logistic"
+                else ()
+            ),
         ),
     )
     key = _with_dependence(key, data)
@@ -3587,6 +3617,12 @@ def blip_key(
             ("covariate_features", bool(covariate_features)),
             ("pre_node_censoring", bool(pre_node_censoring)),
             ("markov_order", getattr(data, "markov_order", None) is not None),
+            # Only a declared number is keyed: "auto" is the default the studies cover.
+            *(
+                (("submodel_alpha", _submodel_alpha(estimator.alpha)),)
+                if estimator.alpha != "auto"
+                else ()
+            ),
         ),
     )
     key = _with_dependence(key, data)
@@ -4134,6 +4170,10 @@ class Classification:
         :func:`~cleverly._design_width.design_width_reason` words it for each kind of interval.
     arm_aliases : mapping of str to str
         The labelled arm means of a binary case-control fit and their short names.
+    enough_events : frozenset of str, default empty
+        The estimates whose own solves have enough events, beside a few-events condition that
+        another estimate of the fit raised.  :func:`for_estimate` drops the condition for them.
+        An estimate that is not named keeps it.
     """
 
     key: SupportKey
@@ -4147,6 +4187,7 @@ class Classification:
     derivative_estimands: frozenset[str] = frozenset()
     design_width: DesignWidth | None = None
     arm_aliases: Mapping[str, str] = field(default_factory=dict)
+    enough_events: frozenset[str] = frozenset()
 
     @property
     def label(self) -> SupportLabel:
@@ -4440,10 +4481,11 @@ def support_for(
     Called where the status is final: ``stamp_inference`` for a point fit, and the longitudinal
     estimate builders after the parameter status. The estimate needs a ``point`` kind of the
     matched row when its status withholds the interval, a ``wald_t`` kind when it reads a t
-    reference, and a ``wald`` kind otherwise. A shown status, a missing row, a missing kind, a
-    shortfall of the row for the kind, each group-A condition, and an in-sample outcome
-    regression too wide for its rows make the estimate experimental. Each adds its reason, and a
-    condition or a shown status adds its roadmap id as evidence.
+    reference, and a ``wald`` kind otherwise. A shown status, the status
+    ``"unseen_history_plugin"``, a missing row, a missing kind, a shortfall of the row for the
+    kind, each group-A condition, and an in-sample outcome regression too wide for its rows make
+    the estimate experimental. Each adds its reason, and a condition or one of those statuses adds
+    its roadmap id as evidence.
 
     Parameters
     ----------
@@ -4493,6 +4535,9 @@ def support_for(
     """
     if classification is None:
         return UNCLASSIFIED
+    if kind not in ("band", "bootstrap_band"):
+        # A band reads every estimate, so it keeps the condition.
+        classification = for_estimate(classification, estimand)
     status_record = None if status == "influence_curve" else STATUS_RECORDS[status]
     withheld = status_record is not None and status_record.interval == "withheld"
     if kind is None and policy and not withheld:
@@ -4535,6 +4580,13 @@ _KIND_INTERVALS: Final[Mapping[str, TargetInterval]] = {
 }
 
 
+#: What the support record of an estimate under :data:`UNSEEN_HISTORY_STATUS` says.
+UNSEEN_HISTORY_REASON: Final = (
+    "The policy uses treatment histories that no unit has, and no study measures the error of the "
+    "outcome model there."
+)
+
+
 def _configuration_support(
     classification: Classification,
     status: str,
@@ -4551,13 +4603,19 @@ def _configuration_support(
     row = classification.row
     reasons: list[str] = []
     evidence: list[str] = []
-    if row is None and LEARNED_RULE_FAMILY in classification.key.family:
+    if row is None and not {LEARNED_RULE_FAMILY, OPTIMAL_RULE_FAMILY}.isdisjoint(
+        classification.key.family
+    ):
         if (estimand or "").startswith(_FIXED_RULE_VALUES):
             reasons.append(FIXED_BESIDE_LEARNED_REASON)
+        elif OPTIMAL_RULE_FAMILY in classification.key.family:
+            reasons.append(OPTIMAL_RULE_REASON)
         else:
             reasons.append(LEARNED_RULE_REASON)
-            if NO_FOLD_COVARIANCE in classification.key.qualifiers:
-                reasons.append(NO_FOLD_COVARIANCE_REASON)
+        if NO_FOLD_COVARIANCE in classification.key.qualifiers and not (estimand or "").startswith(
+            _FIXED_RULE_VALUES
+        ):
+            reasons.append(NO_FOLD_COVARIANCE_REASON)
     elif row is None:
         text = "No registered study covers this configuration."
         if classification.nearest is not None:
@@ -4662,6 +4720,11 @@ def _configuration_support(
                 reasons.append((shown_reasons or {}).get(name, shown.shown_reason))
                 if shown.reopened_by is not None:
                     evidence.append(shown.reopened_by)
+    if record is not None and status == UNSEEN_HISTORY_STATUS:
+        # The point estimate itself reads the extrapolation, so no row's evidence covers it.
+        reasons.append(UNSEEN_HISTORY_REASON)
+        if record.reopened_by is not None:
+            evidence.append(record.reopened_by)
     outcome = _outcome_condition(classification.key)
     if outcome == UNDECLARED_BOUNDS:
         if kind != "point":
@@ -4914,6 +4977,18 @@ SCORE_ALTERNATIVE: Final[str] = (
     "and the positivity diagnostics."
 )
 
+#: The opening of the text of the outcome-floor condition, which identifies it.
+FLOOR_OPENING: Final[str] = "Few events support the predictions near the edge of the outcome range"
+
+#: The advice the outcome-floor condition gives.
+FLOOR_ALTERNATIVE: Final[str] = (
+    "Collapse rare groups, or use a sample with more events, and read "
+    "result.diagnostics.score_equations()."
+)
+
+#: The opening of the text of the separation condition, which identifies it.
+SEPARATION_OPENING: Final[str] = "A targeting step has no finite solution on some rows"
+
 #: Score-check row kinds that are not an unsolved equation: a software-defect identity, and
 #: a diagnostic that cannot fail.
 _NOT_AN_EQUATION: Final[frozenset[str]] = frozenset({"identity", "diagnostic"})
@@ -5106,6 +5181,140 @@ def with_score_condition(classification: Classification, reason: str | None) -> 
         kept = (
             *kept,
             Refusal(RefusalReason.INFERENCE_GAP, reason, alternative=SCORE_ALTERNATIVE),
+        )
+    return replace(classification, conditions=kept)
+
+
+def floor_reason(check: Any) -> str | None:
+    """The sentence of a fit whose clipped predictions rest on few events, if any do.
+
+    Parameters
+    ----------
+    check : ScoreCheck or LongitudinalScoreDiagnostics
+        The fit's score report.  Its rows hold each solve's outcome floor.
+
+    Returns
+    -------
+    str or None
+        The sentence, or ``None`` when no floor has too few events
+        (:attr:`~cleverly.utils.bounds.OutcomeFloor.few_events`).
+    """
+    return few_event_reason([getattr(row, "outcome_floor", None) for row in check.rows])
+
+
+def few_event_reason(floors: Iterable[Any], *, near: str = "0.0005") -> str | None:
+    """The sentence of :func:`floor_reason` for the outcome floors of a fit's solves.
+
+    Parameters
+    ----------
+    floors : iterable of OutcomeFloor or None
+        The floor of each solve, ``None`` for a solve without one.
+    near : str, default="0.0005"
+        The largest floor of the fit, as text.  Dose-response curves use a smaller one.
+
+    Returns
+    -------
+    str or None
+        The sentence, or ``None`` when no floor has too few events.
+    """
+    if not any(floor is not None and floor.few_events for floor in floors):
+        return None
+    return (
+        f"{FLOOR_OPENING}. A group has initial predictions within {near} of an end of the "
+        "outcome range, and fewer than 10 effective events or effective residuals. No study "
+        "covers the outcome floor there"
+    )
+
+
+def _is_floor_condition(condition: Refusal) -> bool:
+    return condition.condition.startswith(FLOOR_OPENING)
+
+
+def for_estimate(classification: Classification, name: str | None) -> Classification:
+    """``classification`` as one estimate of the fit reads it.
+
+    Parameters
+    ----------
+    classification : Classification
+        The fit's classification.
+    name : str or None
+        The estimate's reported name, or ``None`` for a reader of the whole fit.
+
+    Returns
+    -------
+    Classification
+        The classification, without its few-events condition when ``name`` is one of
+        :attr:`Classification.enough_events`.
+    """
+    if name is None or name not in classification.enough_events:
+        return classification
+    kept = tuple(c for c in classification.conditions if not _is_floor_condition(c))
+    return replace(classification, conditions=kept)
+
+
+def with_floor_condition(
+    classification: Classification,
+    reason: str | None,
+    enough_events: frozenset[str] = frozenset(),
+) -> Classification:
+    """``classification`` with its outcome-floor condition replaced by one for ``reason``.
+
+    Parameters
+    ----------
+    classification : Classification
+        The fit's classification.
+    reason : str or None
+        The sentence of :func:`floor_reason`, or ``None`` to remove the condition.
+    enough_events : frozenset of str, default empty
+        The estimates that read none of the solves behind ``reason``
+        (:attr:`Classification.enough_events`).
+
+    Returns
+    -------
+    Classification
+        The classification. A fit with no matched row gains no condition.
+    """
+    from ._refusal import RefusalReason
+
+    kept = tuple(c for c in classification.conditions if not _is_floor_condition(c))
+    if reason is not None and classification.row is not None:
+        kept = (
+            *kept,
+            Refusal(RefusalReason.INFERENCE_GAP, reason, alternative=FLOOR_ALTERNATIVE),
+        )
+        return replace(classification, conditions=kept, enough_events=enough_events)
+    return replace(classification, conditions=kept, enough_events=frozenset())
+
+
+def with_separation_condition(classification: Classification, separated: bool) -> Classification:
+    """``classification`` with or without its separation condition.
+
+    Parameters
+    ----------
+    classification : Classification
+        The fit's classification.
+    separated : bool
+        Whether an estimate that keeps its interval may average rows on which a targeting
+        step has no finite solution (:attr:`~cleverly.fluctuation.Fluctuation.separation`).
+
+    Returns
+    -------
+    Classification
+        The classification. A fit with no matched row gains no condition.
+    """
+    from ._refusal import RefusalReason
+
+    kept = tuple(
+        c for c in classification.conditions if not c.condition.startswith(SEPARATION_OPENING)
+    )
+    if separated and classification.row is not None:
+        text = (
+            f"{SEPARATION_OPENING}. The fit reproduces their outcomes, so an interval that "
+            "averages over them leaves out their variance. No study covers this case"
+        )
+        kept = (
+            *kept,
+            Refusal(RefusalReason.INFERENCE_GAP, text, alternative=FLOOR_ALTERNATIVE),
         )
     return replace(classification, conditions=kept)
 
@@ -6507,7 +6716,7 @@ def _joined_phrases(texts: Sequence[str]) -> str:
 
 
 @under_width
-def replay_support(support: Support, reason: str | None) -> Support:
+def replay_support(support: Support, reason: str | None, floor: str | None = None) -> Support:
     """The support of an estimate replayed at another bound, from the fitted estimate's.
 
     A replay keeps the fit's support record, with the truncation sentence of the bound it
@@ -6521,25 +6730,28 @@ def replay_support(support: Support, reason: str | None) -> Support:
         The fitted estimate's support.
     reason : str or None
         The sentences of :func:`truncation_reason` at the replayed bound, or ``None``.
+    floor : str or None
+        The sentence of :func:`few_event_reason` for the replayed solves, or ``None``.  The
+        replay keeps the fit's own sentence, as it keeps the other conditions.
 
     Returns
     -------
     Support
         The replay's support.
     """
-    if reason is None or support.row is None:
+    if support.row is None or (reason is None and floor is None):
         return support
     if support.row_record is not None:
         # The record before the target check is replayed too, so nothing built from it regains
         # support past the bound.
         return replace(
-            replay_support(replace(support, row_record=None), reason),
-            row_record=replay_support(support.row_record, reason),
+            replay_support(replace(support, row_record=None), reason, floor),
+            row_record=replay_support(support.row_record, reason, floor),
         )
     if support.label == "supported":
         return Support(
             "experimental",
-            _joined_reasons([reason], [support]),
+            _joined_reasons([text for text in (reason, floor) if text is not None], [support]),
             (),
             row=support.row,
             limits=support.limits,
@@ -6554,10 +6766,18 @@ def replay_support(support: Support, reason: str | None) -> Support:
         + re.escape(TRUNCATION_LONGITUDINAL_ALTERNATIVE)
         + ")"
     )
-    if re.search(pattern, support.reason):
-        text = re.sub(pattern, lambda _: reason, support.reason, count=1)
-    else:
-        text = f"{support.reason} {reason}".strip()
+    before, bound, after = support.reason, "", ""
+    if (found := re.search(pattern, support.reason)) is not None:
+        before, bound = support.reason[: found.start()], found.group()
+        after = support.reason[found.end() :]
+    elif found := re.search(f"{FLOOR_OPENING}|{SEPARATION_OPENING}", support.reason):
+        # A fit states its bound before its floor and its separation.
+        at = found.start()
+        before, after = support.reason[:at], support.reason[at:]
+    parts = [before, bound if reason is None else reason]
+    if floor is not None and FLOOR_OPENING not in support.reason:
+        parts.append(floor if floor.endswith(".") else f"{floor}.")
+    text = " ".join(part.strip() for part in (*parts, after) if part.strip())
     return Support("experimental", text, support.evidence, row=support.row, limits=support.limits)
 
 

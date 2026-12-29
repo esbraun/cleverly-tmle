@@ -28,6 +28,7 @@ from ..inference.influence import (
     influence_variance,
     unscale,
 )
+from ..inference.regret import RegretAllowance, combined_regret, regret_estimate
 from .base import (
     OUTCOME_REGRESSION,
     TREATMENT_MECHANISM,
@@ -228,7 +229,8 @@ _LEARNED_RULE_ID = Identification(
 )
 
 #: The value of the optimal rule (X11 (f)).  A fixed parameter, estimated by the TMLE of
-#: the learned-rule value with the same setting, so the point and interval are that fit's.
+#: the learned-rule value with the same setting, so the point and standard error are that fit's,
+#: and the interval adds the allowance for regret (:mod:`cleverly.inference.regret`).
 #: The source is van der Laan and Luedtke (2015), Section 7.2, last paragraph, with known g.
 #: Estimated g is the package's step from the decomposition of the error into the shipped
 #: learned-rule claim and the regret.  The compositions of X11 (f3) (weights, strata, an
@@ -786,7 +788,8 @@ def _ey_optimal_rule(ctx: TargetContext) -> list[ParameterEstimate]:
 
     The arithmetic is :func:`_ey_learned_rule`'s: the regime mean of the learned column,
     under the fit's report.  Only the target differs, :math:`\\Psi_{d_0}(P_0)` in place
-    of the fold average of the learned rules' values, and so does the reported name.
+    of the fold average of the learned rules' values, and so does the reported name.  The
+    upper end of its interval allows for the regret of the learned rules (X331).
     """
     mean = ctx.means[LEARNED_RULE_CODE]
     return [
@@ -796,9 +799,18 @@ def _ey_optimal_rule(ctx: TargetContext) -> list[ParameterEstimate]:
             mean.influence_curve,
             "level",
             reads=(LEARNED_RULE_CODE,),
+            regret=_optimal_regret(ctx),
             folds=ctx.fold_transfer,
         )
     ]
+
+
+def _optimal_regret(ctx: TargetContext) -> RegretAllowance | None:
+    """The allowance of the optimal value on the rows of ``ctx``, or ``None`` with no estimate."""
+    if ctx.fold_spread is None:
+        return None
+    regret, unsettled = regret_estimate(ctx.fold_spread, ctx.weights)
+    return RegretAllowance(below=0.0, above=regret, unsettled=unsettled)
 
 
 def _ey_known_regime(ctx: TargetContext) -> list[ParameterEstimate]:
@@ -862,17 +874,21 @@ def _ate_optimal_rule(ctx: TargetContext) -> list[ParameterEstimate]:
 
     The arithmetic is :func:`_ate_learned_rule`'s, the learned column minus each known
     regime.  Only the target differs, :math:`\Psi_{d_0} - \Psi_K(P_0)` in place of
-    :math:`\tilde\psi_{0n} - \Psi_K(P_0)`, and so does the reported name.
+    :math:`\tilde\psi_{0n} - \Psi_K(P_0)`, and so does the reported name.  The interval allows
+    for the regret of the learned rules on the side the optimal value lies on (X331).
     """
-    return _learned_column_contrasts(ctx, "ate_optimal_rule")
+    return _learned_column_contrasts(ctx, "ate_optimal_rule", _optimal_regret(ctx))
 
 
-def _learned_column_contrasts(ctx: TargetContext, stem: str) -> list[ParameterEstimate]:
+def _learned_column_contrasts(
+    ctx: TargetContext, stem: str, regret: RegretAllowance | None = None
+) -> list[ParameterEstimate]:
     """The learned column against each comparator, under ``stem``, with the sign of ``ctx``.
 
     The known regimes come first, in code order, then the natural course, whose contrast
     reads the learned column only and takes its sign from
-    :attr:`~cleverly.targets.TargetContext.natural_course_flip`.
+    :attr:`~cleverly.targets.TargetContext.natural_course_flip`.  ``regret`` is the allowance of
+    the learned column's own value; each contrast takes it with the sign the column has there.
     """
     learned = ctx.means[LEARNED_RULE_CODE]
     flip = ctx.reference == LEARNED_RULE_CODE
@@ -889,6 +905,7 @@ def _learned_column_contrasts(ctx: TargetContext, stem: str) -> list[ParameterEs
                 first.influence_curve - second.influence_curve,
                 "difference",
                 reads=(arm, versus),
+                regret=combined_regret([regret], [-1.0 if flip else 1.0]),
                 folds=_contrast_folds(ctx, -1.0 if flip else 1.0, first, second),
             )
         )
@@ -907,6 +924,7 @@ def _learned_column_contrasts(ctx: TargetContext, stem: str) -> list[ParameterEs
                 first.influence_curve - second.influence_curve,
                 "difference",
                 reads=(LEARNED_RULE_CODE,),
+                regret=combined_regret([regret], [-1.0 if ctx.natural_course_flip else 1.0]),
                 folds=_contrast_folds(ctx, -1.0 if ctx.natural_course_flip else 1.0, first, second),
             )
         )

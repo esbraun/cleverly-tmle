@@ -10,6 +10,7 @@ misclassified kind each fails. Test 7, the snapshot, is ``test_estimand_floor_sn
 
 from __future__ import annotations
 
+import importlib
 import warnings
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType, SimpleNamespace
@@ -19,11 +20,11 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.special import expit
 
-from cleverly import _inference_status
+from cleverly import _inference_status, _model_scope
 from cleverly._inference_status import (
     CROSS_FITTED_LTMLE_DESIGN,
-    ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_ESTIMAND_STATUS,
     FEW_CLUSTER_THRESHOLD,
     IN_SAMPLE_LTMLE_DESIGN,
@@ -33,12 +34,14 @@ from cleverly._inference_status import (
     UNMEASURED_ESTIMAND_STATUS,
     UNMEASURED_REASONS,
     PanelDesign,
-    is_labelled,
-    precedent_status,
 )
 from cleverly.data.known_mechanism import KnownNodeMechanisms
 from cleverly.estimators import TMLE
-from cleverly.estimators._estimand_kinds import point_estimand_kind
+from cleverly.estimators._estimand_kinds import (
+    PointModelScope,
+    point_estimand_kind,
+    point_model_scope,
+)
 from cleverly.inference.cluster import follow_share
 from cleverly.interventions import (
     Incremental,
@@ -70,6 +73,8 @@ from tests.studies.evidence.properties import within_cluster_df
 pytestmark = pytest.mark.xdist_group("estimand_floors")
 
 DERIVED = "derived after the fit"
+#: The reason of a coefficient whose model the point study did not run.
+OUTSIDE_MODEL = "outside the measured magnitudes"
 
 
 # --------------------------------------------------------------------------- fits
@@ -169,13 +174,21 @@ class StubData:
         return self.labels[code]
 
 
-def kind_of(name: str, *, data: Any = None, estimator: Any = None, names: Any = ()) -> Any:
+def kind_of(
+    name: str,
+    *,
+    data: Any = None,
+    estimator: Any = None,
+    names: Any = (),
+    scope: PointModelScope | None = PointModelScope.unread(),
+) -> Any:
     return point_estimand_kind(
         name,
         estimator=estimator or SimpleNamespace(),
         data=data or StubData(),
         regimes=None,
         names=tuple(names) or (name,),
+        scope=scope,
         family="tmle_in_sample",
     )[:2]
 
@@ -233,6 +246,23 @@ class TestThePointKinds:
         names = [f"cate_projection[t{k}]" for k in range(terms)]
         assert kind_of(names[0], names=names) == ("cate_projection", None)
         assert kind_of(names[0], names=[*names, "cate_projection[x]"])[0] is None
+
+    def test_a_coefficient_needs_the_scope_of_its_model(self) -> None:
+        """The scope's reason decides one term, through a stratum name too, and a fit that lost
+        its scope raises instead of reading the entry."""
+        estimator = SimpleNamespace(msm=SimpleNamespace(link="logit"))
+        names = [f"msm[t{k}]" for k in range(4)]
+        scope = PointModelScope({**dict.fromkeys(("t0", "t2", "t3")), "t1": OUTSIDE_MODEL})
+        assert kind_of("msm[t0]", estimator=estimator, names=names, scope=scope)[0] == "msm_logit"
+        assert kind_of("msm[t1]", estimator=estimator, names=names, scope=scope) == (
+            None,
+            OUTSIDE_MODEL,
+        )
+        with pytest.raises(RuntimeError, match="holds no evaluated model"):
+            kind_of("msm[t0]", estimator=estimator, names=names, scope=None)
+        data = StubData(strata=np.zeros(4), labels=("S=0",))
+        read = kind_of("msm[t1][S=0]", data=data, estimator=estimator, names=names, scope=scope)
+        assert read == (None, OUTSIDE_MODEL)
 
     @pytest.mark.parametrize(
         ("stem", "policy", "inside"),
@@ -1194,6 +1224,7 @@ class TestTheWorkingModelScope:
         *,
         family: str | None = None,
         frame: pd.DataFrame | None = None,
+        weights: str | None = None,
         **overrides: Any,
     ) -> Any:
         design = law.DESIGNS_BY_NAME[name]
@@ -1211,7 +1242,7 @@ class TestTheWorkingModelScope:
             nodes["baseline"] = [*nodes["baseline"], "V"]
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            return estimator.fit(frame, outcome=outcome, id=law.ID, **nodes)
+            return estimator.fit(frame, outcome=outcome, id=law.ID, weights=weights, **nodes)
 
     def ship(self, monkeypatch: pytest.MonkeyPatch, name: str, **bounds: float) -> None:
         key = (self.FAMILY, law.DESIGNS_BY_NAME[name].package)
@@ -1259,6 +1290,25 @@ class TestTheWorkingModelScope:
             result = self.fit(name, plans, self.saturated(tuple(plans), weights=weight))
             want = (self.ENTRY, None) if measured else (FEW_CLUSTER_THRESHOLD, self.OUTSIDE)
             assert self.reads(result) == want, form
+
+    def test_a_row_of_no_weight_does_not_count(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """An unequal projection weight on a row of observation weight zero changes nothing that
+        the fit reads, so the model keeps its entry (X339)."""
+        name = "k2_l2_none_end"
+        self.ship(monkeypatch, name)
+        plans = {"never": 0, "always": 1}
+        frame = law.draw(law.DESIGNS_BY_NAME[name], 14, "equal40", 3)
+        frame["V"], frame["omega"] = 0.5 * frame["W1"], 1.0
+        frame.loc[frame.index[[3, 300]], ["W1", "omega"]] = (9.0, 0.0)
+        model = self.saturated(
+            tuple(plans), weights=lambda label, horizon, w: 1.0 + 4.0 * (w["W1"].to_numpy() > 8.0)
+        )
+        weighted = self.fit(name, plans, model, frame=frame, weights="omega")
+        assert self.reads(weighted) == (self.ENTRY, None)
+        assert self.reads(self.fit(name, plans, model, frame=frame)) == (
+            FEW_CLUSTER_THRESHOLD,
+            self.OUTSIDE,
+        )
 
     def test_a_rule_needs_its_follow_share(self, monkeypatch: pytest.MonkeyPatch) -> None:
         name = "k2_l2_none_end"
@@ -1318,12 +1368,12 @@ class TestTheWorkingModelScope:
         clipped = "truncated_cumulative_plugin"
         assert (means["ey_regimen[always]"].inference == clipped) == (not measured)
 
-    @pytest.mark.parametrize("form", ["row", "cluster", "combined"])
+    @pytest.mark.parametrize("form", ["row", "cluster", "combined", "nearly collinear"])
     def test_a_term_between_clusters_reads_no_entry(
         self, monkeypatch: pytest.MonkeyPatch, form: str
     ) -> None:
         """A covariate with one value per cluster is learned from the clusters alone, also where
-        only a difference of two terms has one value per cluster."""
+        only a difference of two terms has one value per cluster, however small it is."""
         from cleverly.msm import MSM
 
         name = "k2_l2_none_end"
@@ -1335,7 +1385,9 @@ class TestTheWorkingModelScope:
         else:
             codes = frame[law.ID].astype("category").cat.codes
             frame["V"] = generator.standard_normal(14)[codes]
-            if form == "combined":
+            if form == "nearly collinear":
+                frame["V"] *= 3e-5
+            if form != "cluster":
                 frame["V"] += frame["W1"]
 
         def design(label: Any, horizon: int, w: pd.DataFrame) -> np.ndarray:
@@ -1347,6 +1399,27 @@ class TestTheWorkingModelScope:
         result = self.fit(name, {"never": 0, "always": 1}, model, frame=frame)
         want = (self.ENTRY, None) if form == "row" else (FEW_CLUSTER_THRESHOLD, self.OUTSIDE)
         assert self.reads(result) == want
+
+    def test_the_terms_are_read_one_plan_at_a_time(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A difference between plans that varies only by cluster keeps the entry: ``LTMLE`` asks
+        about each plan's own terms, as its floor study was read."""
+        from cleverly.msm import MSM
+
+        name = "k2_l2_none_end"
+        self.ship(monkeypatch, name)
+        frame = law.draw(law.DESIGNS_BY_NAME[name], 14, "equal40", 3)
+        frame["V"] = np.where(frame[law.ID].astype("category").cat.codes % 2, 1.0, -1.0)
+
+        def design(label: Any, horizon: int, w: pd.DataFrame) -> np.ndarray:
+            treated = float(str(label) == "always")
+            term = w["W1"].to_numpy(float) + 0.1 * treated * w["V"].to_numpy(float)
+            w2 = w["W2"].to_numpy(float)
+            one = np.ones(len(w))
+            return np.column_stack([one, treated * one, term, treated * term, w2])
+
+        model = MSM(design=design, terms=("1", "s", "U", "sU", "W2"), design_kind="known")
+        result = self.fit(name, {"never": 0, "always": 1}, model, frame=frame)
+        assert self.reads(result) == (self.ENTRY, None)
 
     @pytest.mark.parametrize(("holding", "measured"), [(2, False), (14, True)])
     def test_a_subgroup_of_few_clusters_reads_no_entry(
@@ -1567,6 +1640,672 @@ class TestTheWorkingModelScope:
 # ------------------------------------------------------------ test 8, derived estimates
 
 
+def _model(
+    columns: Any = None,
+    *,
+    terms: tuple[str, ...] = ("1", "a", "V", "aV"),
+    link: str = "logit",
+    weights: Any = None,
+) -> Any:
+    """A declared working model, ``(1, a, V, aV)`` unless ``columns(a, w)`` says otherwise."""
+    from cleverly.msm import MSM
+
+    def design(a: Any, w: pd.DataFrame) -> np.ndarray:
+        if columns is None:
+            v = w["V"].to_numpy(float)
+            parts: tuple[Any, ...] = (1.0, float(a), v, float(a) * v)
+        else:
+            parts = columns(float(a), w)
+        return np.column_stack([np.broadcast_to(np.asarray(part, float), len(w)) for part in parts])
+
+    return MSM(
+        design=design,
+        terms=terms,
+        link=link,
+        design_kind="known",
+        weights=weights,
+        weights_kind=None if weights is None else "known",
+    )
+
+
+class TestThePointModelScope:
+    """A point working-model or projection coefficient reads its entry only when the study's scope
+    covers the model: its terms, two arms, equal projection weights, terms that vary within
+    clusters over both arms together, and enough clusters behind the coefficient (X339).
+
+    The fits hold 32 clusters of 40 rows: smaller clusters take the sparse-arm label, which hides
+    the status that the floor sets."""
+
+    CLUSTERS = 32
+    ENTRY = 17
+    OUT = (FEW_CLUSTER_THRESHOLD, OUTSIDE_MODEL, UNMEASURED_ESTIMAND_STATUS)
+    IN = (ENTRY, None, "influence_curve")
+    FAMILIES = ("tmle_in_sample", "tmle_stacked", "drtmle_cross_fitted_known_mechanism")
+    KINDS = ("msm_logit", "cate_projection", "log_crr_projection")
+
+    @pytest.fixture(autouse=True)
+    def shipped(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """One entry for every kind, so an estimate at 40 lost it to a check."""
+        ship_point(
+            monkeypatch,
+            {(family, kind): self.ENTRY for family in self.FAMILIES for kind in self.KINDS},
+        )
+
+    def frame(self, seed: int = 1, *, arms: int = 2) -> pd.DataFrame:
+        """Rows of ``W`` and ``V`` drawn by row, a site sign ``S`` and a binary outcome."""
+        rng = np.random.default_rng([339, seed])
+        cluster = np.repeat(np.arange(self.CLUSTERS), 40)
+        n = len(cluster)
+        w, v = rng.normal(size=n), rng.normal(size=n)
+        g1 = expit(0.4 * w)
+        a = (rng.random(n) < g1).astype(float) if arms == 2 else rng.integers(arms, size=n) * 1.0
+        effect = rng.choice([-0.2, 0.2], self.CLUSTERS)[cluster]
+        y = (rng.random(n) < expit(-0.4 + 0.4 * w + 0.5 * a + effect)).astype(float)
+        sign = np.where(cluster % 2, 1.0, -1.0)
+        return pd.DataFrame(
+            {"Y": y, "A": a, "W": w, "V": v, "S": sign, "id": cluster, "g1": g1, "g0": 1 - g1}
+        )
+
+    @staticmethod
+    def fit(
+        form: Any,
+        frame: pd.DataFrame,
+        *,
+        family: str = "tmle_in_sample",
+        covariates: tuple[str, ...] = ("W", "V"),
+        roles: dict[str, Any] | None = None,
+        **overrides: Any,
+    ) -> Any:
+        """A fit of ``form``: a working model, or the scale of a projection on ``(1, V)``."""
+        from sklearn.linear_model import LinearRegression
+
+        from cleverly.bases import Linear, Modifiers
+        from cleverly.effect_modification import EffectModification
+        from cleverly.estimators import DRTMLE
+        from cleverly.learners import GLM
+        from tests.studies.canonical_drtmle import ColumnLogistic
+
+        options: dict[str, Any] = {
+            "outcome_learner": GLM(),
+            "estimands": None,
+            "random_state": 1,
+            "cross_fit": family != "tmle_in_sample",
+        }
+        if family != "tmle_in_sample":
+            options["n_folds"] = 4
+        if isinstance(form, str):
+            form = EffectModification(Linear(["V"]), Modifiers(["V"]), form)
+        options["msm" if hasattr(form, "link") else "effect_modification"] = form
+        roles = dict(roles or {})
+        method = TMLE
+        if family.startswith("drtmle"):
+            method = DRTMLE
+            roles["treatment_probabilities"] = {1.0: "g1", 0.0: "g0"}
+            options.update(
+                reduced_crossfit="foldwise",
+                reduced_outcome_learner=LinearRegression(),
+                reduced_mechanism_residual_learner=LinearRegression(),
+                reduced_treatment_learner=ColumnLogistic(),
+                g_bounds=(0.01, 0.99),
+            )
+        else:
+            options.update(treatment_learner=GLM(), simultaneous=False)
+        options.update(overrides)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return (
+                method(**options)
+                .fit(
+                    frame,
+                    outcome="Y",
+                    treatment="A",
+                    covariates=list(covariates),
+                    **{"id": "id", **roles},
+                )
+                .single()
+            )
+
+    @staticmethod
+    def reads(result: Any) -> dict[str, tuple[int, str | None, str]]:
+        """The floor, reason and status of every coefficient, by its term."""
+        return {
+            name.partition("[")[2][:-1]: (
+                estimate.estimand_floor,
+                estimate.floor_reason,
+                estimate.inference,
+            )
+            for name, estimate in result.estimates.items()
+            if "[" in name
+        }
+
+    def check(self, result: Any, *, lost: Any = ()) -> None:
+        """Every coefficient keeps the entry but ``lost``, a set of terms or ``"all"``."""
+        reads = self.reads(result)
+        assert reads
+        if lost != "all":
+            assert set(lost) <= set(reads)
+        assert reads == {
+            term: self.OUT if lost == "all" or term in lost else self.IN for term in reads
+        }
+
+    # ------------------------------------------------------------- the whole model
+
+    def test_the_model_itself_needs_the_measured_terms(self) -> None:
+        """Test 1: a model of one term with three strata reports four names, and is not a model of
+        four terms."""
+        frame = self.frame()
+        frame["G"] = np.arange(len(frame)) % 3
+        result = self.fit(
+            _model(lambda a, w: (1.0,), terms=("1",)),
+            frame,
+            covariates=("W", "V", "G"),
+            roles={"strata": ["G"]},
+        )
+        assert sum(name.startswith("msm[") for name in result.estimates) == 4
+        assert self.reads(result)["1"] == self.OUT
+
+    @pytest.mark.parametrize("family", ["tmle_in_sample", "tmle_stacked"])
+    @pytest.mark.parametrize(
+        ("form", "weight", "measured"),
+        [
+            ("none", None, True),
+            ("constant", lambda a, w: np.full(len(w), 3.0), True),
+            ("rounding", lambda a, w: 1.0 + 1e-13 * (w["W"].to_numpy() > 0), True),
+            ("by row", lambda a, w: np.exp(w["W"].to_numpy()), False),
+            ("by arm", lambda a, w: np.full(len(w), 1.0 + float(a)), False),
+            ("small", lambda a, w: 1.0 + 1e-9 * (w["W"].to_numpy() > 0), False),
+        ],
+    )
+    def test_only_equal_projection_weights_are_measured(
+        self, family: str, form: str, weight: Any, measured: bool
+    ) -> None:
+        """Test 2. The support label reads experimental either way; its reason gains the floor's."""
+        result = self.fit(_model(weights=weight), self.frame(), family=family)
+        self.check(result, lost=() if measured else "all")
+        support = result["msm[aV]"].support.reason
+        shown = str(STATUS_RECORDS[UNMEASURED_ESTIMAND_STATUS].shown_reason)
+        assert (shown in support) == (not measured)
+
+    @pytest.mark.parametrize(
+        ("family", "form"),
+        [
+            *(
+                (family, form)
+                for family in FAMILIES[:2]
+                for form in ("msm", "difference", "log_ratio")
+            ),
+            (FAMILIES[2], "difference"),
+        ],
+    )
+    @pytest.mark.parametrize("level", ["row", "site"])
+    def test_a_covariate_by_site_reads_no_entry(self, family: str, form: str, level: str) -> None:
+        """Test 3: every coefficient of the model leaves the entry, the intercept too. Its own
+        share of clusters is above the bound, so the share does not decide it."""
+        frame = self.frame()
+        if level == "site":
+            frame["V"] = np.random.default_rng(5).normal(size=self.CLUSTERS)[frame["id"]]
+        model = _model() if form == "msm" else form
+        result = self.fit(model, frame, family=family)
+        self.check(result, lost="all" if level == "site" else ())
+        evaluated = result.nuisance.msm if form == "msm" else result.nuisance.effect_modification
+        design = evaluated.design if form == "msm" else evaluated.design[:, None, :]
+        shares = _model_scope.cluster_shares(
+            design, np.ones(design.shape[:2]), result.data.cluster, result.data.weights
+        )
+        assert shares[0] > 0.75
+
+    @pytest.mark.parametrize("family", FAMILIES[:2])
+    @pytest.mark.parametrize(
+        ("columns", "measured"),
+        [
+            # One value per site only after another term is taken off.
+            (lambda a, w: (1.0, a, w["W"], w["W"] + w["S"]), False),
+            # Nearly collinear, and the fit accepts it.
+            (lambda a, w: (1.0, a, w["W"], w["W"] + 3e-5 * w["S"]), False),
+            # Every arm varies by row, and their difference by site.
+            (lambda a, w: (1.0, a, w["W"] + 0.1 * a * w["S"], a * (w["W"] + 0.1 * w["S"])), False),
+            # A shifted covariate by row is still one.
+            (lambda a, w: (1.0, a, 100.0 + w["W"], a * (100.0 + w["W"])), True),
+            (lambda a, w: (1.0, a, w["W"], w["V"]), True),
+        ],
+        ids=["combined", "nearly collinear", "between arms", "shifted", "two by row"],
+    )
+    def test_a_combination_by_site_reads_no_entry(
+        self, family: str, columns: Any, measured: bool
+    ) -> None:
+        """Test 3: the check reads every combination of the terms, over both arms together."""
+        result = self.fit(_model(columns), self.frame(), family=family, covariates=("W", "V", "S"))
+        self.check(result, lost=() if measured else "all")
+
+    def test_a_little_variation_within_one_site_passes(self) -> None:
+        """Test 3 records what the check does not ask: a site sign with 1% noise in one site keeps
+        the entry. No study gives a threshold, and pilots found no shortfall there."""
+        frame = self.frame()
+        frame["V"] = frame["S"] + 0.01 * frame["W"] * (frame["id"] == 0)
+        self.check(self.fit(_model(), frame))
+
+    # ------------------------------------------------------------- one coefficient
+
+    @pytest.mark.parametrize("family", FAMILIES)
+    def test_a_subgroup_of_few_clusters_takes_its_own_coefficients_off(self, family: str) -> None:
+        """Test 4: six of 32 clusters hold the subgroup, and the other coefficients stay."""
+        frame = self.frame()
+        rng = np.random.default_rng(6)
+        frame["V"] = ((frame["id"] < 6) & (rng.random(len(frame)) < 0.5)).astype(float)
+        if family.startswith("drtmle"):
+            self.check(self.fit("difference", frame, family=family), lost={"V"})
+        else:
+            self.check(self.fit(_model(), frame, family=family), lost={"V", "aV"})
+
+    @pytest.mark.parametrize("family", FAMILIES)
+    def test_a_skewed_covariate_reads_no_entry(self, family: str) -> None:
+        """Test 4: a lognormal covariate whose extreme rows sit in few clusters."""
+        frame = self.frame()
+        frame["V"] = np.exp(np.random.default_rng(3).normal(size=len(frame)))
+        reads = self.reads(self.fit("difference", frame, family=family))
+        assert reads["V"] == self.OUT
+
+    @pytest.mark.parametrize(("nudge", "measured"), [(-1e-6, False), (0.0, True), (1e-6, True)])
+    def test_the_share_bound_is_inclusive(
+        self, monkeypatch: pytest.MonkeyPatch, nudge: float, measured: bool
+    ) -> None:
+        """Test 4, on explicit matrices. The slope on a balanced sign reads three of four clusters,
+        a share of exactly .75; a share below it leaves the entry."""
+        cluster = np.repeat(np.arange(4), 2)
+        sign = np.tile([1.0, -1.0], 4)
+        fourth = cluster == 3
+        design = np.column_stack([np.ones(8), np.where(fourth, 0.0, sign)])
+        observation = np.ones(8)
+        share = _model_scope.cluster_shares(
+            design[:, None, :], np.ones((8, 1)), cluster, observation
+        )[1]
+        assert share == pytest.approx(0.75, rel=1e-12)
+        from cleverly.estimators import _estimand_kinds
+
+        exact = np.array([1.0, 0.75 * (1.0 + nudge)])
+        monkeypatch.setattr(_estimand_kinds, "cluster_shares", lambda *args: exact)
+        nuisance = SimpleNamespace(
+            msm=None, effect_modification=SimpleNamespace(terms=("1", "V"), design=design)
+        )
+        data = SimpleNamespace(n_arms=2, cluster=cluster, weights=observation)
+        scope = point_model_scope(nuisance, data)
+        assert scope is not None
+        assert scope.reason("1") is None
+        assert (scope.reason("V") is None) == measured
+
+    # ------------------------------------------------------------- other treatments
+
+    @pytest.mark.parametrize("form", ["msm", "difference"])
+    def test_three_arms_read_no_entry(self, form: str) -> None:
+        """Test 5. The same arrays on two arms pass every other check."""
+        from cleverly.bases import Linear, Modifiers
+        from cleverly.effect_modification import EffectModification
+        from cleverly.learners import GLM
+
+        model: Any = _model()
+        if form != "msm":
+            model = EffectModification(
+                Linear(["V"]), Modifiers(["V"]), "difference", treatment=1.0, reference=0.0
+            )
+        result = self.fit(model, self.frame(arms=3), treatment_learner=GLM(family="multinomial"))
+        self.check(result, lost="all")
+        two = SimpleNamespace(n_arms=2, cluster=result.data.cluster, weights=result.data.weights)
+        scope = point_model_scope(result.nuisance, two)
+        assert scope is not None and scope.reasons is not None
+        assert set(scope.reasons.values()) == {None}
+
+    def test_a_dose_reads_no_entry(self) -> None:
+        """Test 6: a dose stores its weights as one row and its design by node."""
+        from cleverly.learners import GLM
+        from cleverly.msm import MSM
+
+        frame = self.frame()
+        frame["A"] = 0.4 * frame["W"] + np.random.default_rng(8).normal(size=len(frame))
+        result = self.fit(
+            MSM.linear(modifiers=("V",), link="logit", doses=(-1.0, 1.0)),
+            frame,
+            density_bins=4,
+            treatment_learner=GLM(),
+            roles={"treatment_kind": "continuous"},
+        )
+        self.check(result, lost="all")
+
+    def test_a_row_of_no_weight_does_not_count(self) -> None:
+        """Test 7: an unequal projection weight on a row of observation weight zero."""
+        frame = self.frame()
+        frame["omega"] = 1.0
+        frame.loc[[3, 700], ["omega", "W"]] = (0.0, 9.0)
+
+        def weight(a: Any, w: pd.DataFrame) -> np.ndarray:
+            return 1.0 + 4.0 * (w["W"].to_numpy(float) > 8.0)
+
+        def fitted(**roles: Any) -> Any:
+            return self.fit(_model(weights=weight), frame, roles=roles)
+
+        self.check(fitted(weights="omega"))
+        self.check(fitted(), lost="all")
+
+    # ------------------------------------------------------------------- the routes
+
+    @staticmethod
+    def by_row(a: Any, w: pd.DataFrame) -> np.ndarray:
+        return np.exp(w["W"].to_numpy(float))
+
+    @pytest.mark.parametrize("measured", [True, False])
+    def test_a_replay_reads_what_the_fit_read(self, tmp_path: Any, measured: bool) -> None:
+        """Test 9: a retarget, a truncation curve and a loaded result read the stored arrays."""
+        import cleverly
+
+        result = self.fit(_model(weights=None if measured else self.by_row), self.frame())
+        lost = () if measured else "all"
+        self.check(result, lost=lost)
+        estimates, _ = result.estimator.retarget(result.data, result.nuisance, estimands=("msm",))
+        self.check(SimpleNamespace(estimates=estimates), lost=lost)
+        assert len(result.diagnostics.truncation_curve(bounds=[0.05])) == 4
+        result.save(tmp_path / "fit")
+        self.check(cleverly.load(tmp_path / "fit"), lost=lost)
+
+    @pytest.mark.parametrize("measured", [True, False])
+    def test_the_jackknife_and_missing_data_read_the_model(self, measured: bool) -> None:
+        """Test 9: a stacked jackknife, a missing outcome, a missing treatment and the composite
+        route each build the scope from their own arrays."""
+        lost = () if measured else "all"
+        model = _model(weights=None if measured else self.by_row)
+        result = self.fit(model, self.frame(), family="tmle_stacked", cluster_variance="jackknife")
+        assert {read[:2] for read in self.reads(result).values()} == {
+            (self.IN if measured else self.OUT)[:2]
+        }
+        rng = np.random.default_rng(9)
+        frame = self.frame()
+        frame["D"] = (rng.random(len(frame)) < 0.9).astype(float)
+        frame.loc[frame["D"] == 0, "Y"] = np.nan
+        self.check(self.fit(model, frame, roles={"delta": "D"}), lost=lost)
+        frame = self.frame()
+        frame["DA"] = (rng.random(len(frame)) < 0.9).astype(float)
+        frame.loc[frame["DA"] == 0, "A"] = np.nan
+        result = self.fit(model, frame, roles={"treatment_delta": "DA"})
+        assert result.extra["missing_data"] == "composite"
+        self.check(result, lost=lost)
+
+    def test_a_fit_outside_the_families_reads_no_model(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Test 9: repeats, a bound no study ran and a fit without clusters keep the default floor
+        and never build the scope."""
+        module = importlib.import_module("cleverly.estimators.tmle")
+
+        def refuse(*args: Any) -> None:
+            raise AssertionError("the model was read")
+
+        monkeypatch.setattr(module, "point_model_scope", refuse)
+        model = _model(weights=self.by_row)
+        for overrides in ({"repeats": 2}, {"g_bounds": (0.2, 0.8)}):
+            result = self.fit(model, self.frame(), family="tmle_stacked", **overrides)
+            assert set(self.reads(result).values()) == {(None, None, "influence_curve")}
+        assert set(self.reads(self.fit(model, self.frame(), roles={"id": None}))) == {
+            "1",
+            "a",
+            "V",
+            "aV",
+        }
+
+    def test_a_stratum_name_forwards_the_scope(self) -> None:
+        """Test 9: the classifier calls itself for a stratum's coefficient, which has no kind."""
+        frame = self.frame()
+        frame["G"] = np.arange(len(frame)) % 2
+        result = self.fit("difference", frame, covariates=("W", "V", "G"), roles={"strata": ["G"]})
+        assert {read[0] for read in self.reads(result).values()} == {FEW_CLUSTER_THRESHOLD}
+
+    def test_the_readers_of_the_status(self) -> None:
+        """Test 9: the bootstrap summary carries the floor. The marginal bound refuses a working
+        model as another functional before it reads any status, so it refuses as it did."""
+        from cleverly.sensitivity.marginal import marginal_bound_refusal
+
+        inside = self.fit(_model(), self.frame(), n_bootstrap=20)
+        assert not inside["msm[aV]"].bootstrap.below_floor
+        result = self.fit(_model(weights=self.by_row), self.frame(), n_bootstrap=20)
+        summary = result["msm[aV]"].bootstrap
+        assert (summary.below_floor, summary.cluster_floor) == (True, FEW_CLUSTER_THRESHOLD)
+        assert result.inference_status == UNMEASURED_ESTIMAND_STATUS
+        refusal = marginal_bound_refusal(result)
+        assert refusal is not None and refusal == marginal_bound_refusal(inside)
+
+    @pytest.mark.parametrize("thinned", [False, True], ids=["few rows", "sparse arm"])
+    def test_the_floor_status_hides_no_sparse_warning(self, thinned: bool) -> None:
+        """The floor status outranks the sparse-arm one. The summary still says first that few
+        rows, or a sparse arm, decide the coefficient, as it did while the model read its entry."""
+        from cleverly._summary import vocabulary
+        from cleverly._summary._estimates import plain_status_reason
+
+        frame = self.frame()
+        if thinned:
+            frame = frame.groupby("id").head(10)
+        result = self.fit(_model(weights=self.by_row), frame)
+        self.check(result, lost="all")
+        warned = {
+            term: plain_status_reason(result[f"msm[{term}]"]) for term in ("1", "a", "V", "aV")
+        }
+        plain = STATUS_RECORDS[UNMEASURED_ESTIMAND_STATUS].plain_reason
+        rows = f"{vocabulary.SPARSE_ROWS} {plain}"
+        if thinned:
+            assert warned["1"] == rows
+            assert warned["a"] == f"{vocabulary.SPARSE_ARM_PROJECTION} {plain}"
+        else:
+            assert (warned["1"], warned["a"]) == (rows, plain)
+        assert vocabulary.SPARSE_ROWS in " ".join(str(result.summary()).split())
+
+    def test_a_coefficient_below_its_entry_keeps_the_sparse_warning(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The same for the study's own model below its entry, and for an arm without a count."""
+        from cleverly._summary import vocabulary
+        from cleverly._summary._estimates import plain_status_reason
+
+        ship_point(monkeypatch, {("tmle_in_sample", "msm_logit"): 35})
+        result = self.fit(_model(), self.frame().groupby("id").head(10))
+        estimate = result["msm[a]"]
+        assert estimate.inference == FEW_CLUSTER_ESTIMAND_STATUS
+        assert not any(part.sparse for part in estimate.deciding)
+        plain = STATUS_RECORDS[FEW_CLUSTER_ESTIMAND_STATUS].plain_reason
+        assert plain_status_reason(estimate) == f"{vocabulary.SPARSE_ARM_PROJECTION} {plain}"
+        reason = _inference_status.ARM_COUNT_UNAVAILABLE_REASON
+        uncounted = replace(estimate, support=replace(estimate.support, reason=reason))
+        assert plain_status_reason(uncounted) == f"{vocabulary.SPARSE_ARM_UNCOUNTED} {plain}"
+
+    @pytest.mark.parametrize("family", FAMILIES[:2])
+    def test_the_label_moves_no_number(self, monkeypatch: pytest.MonkeyPatch, family: str) -> None:
+        """Test 10: the fit with its checks patched out gives every number exactly."""
+        module = importlib.import_module("cleverly.estimators.tmle")
+
+        def numbers() -> tuple[Any, list[Any]]:
+            result = self.fit(
+                _model(weights=self.by_row),
+                self.frame(),
+                family=family,
+                simultaneous=True,
+                n_bootstrap=20,
+            )
+            names = list(result.estimates)
+            out: list[Any] = [
+                (e.psi, e.std_error, *e.ci, e.pvalue, e.reference_df, e.deciding_df)
+                for e in result.estimates.values()
+            ]
+            out.append(np.asarray(result.covariance(names)))
+            out.append(
+                [(e.bootstrap.std_error, *e.bootstrap.ci) for e in result.estimates.values()]
+            )
+            assert result.simultaneous is None  # no fit builds a band below 40 clusters
+            for derived in (
+                result.contrast(lambda x: x[2] + x[3], names),
+                result.ratio("msm[a]", "msm[aV]"),
+            ):
+                assert derived.inference == UNMEASURED_ESTIMAND_STATUS
+                out.append((derived.psi, derived.std_error, *derived.ci, derived.reference_df))
+            curve = result.diagnostics.truncation_curve(bounds=[0.05])
+            out.append(curve.select_dtypes("number").to_numpy())
+            return result, out
+
+        labelled, first = numbers()
+        self.check(labelled, lost="all")
+        monkeypatch.setattr(module, "point_model_scope", lambda *args: PointModelScope.unread())
+        plain, second = numbers()
+        assert {read[:2] for read in self.reads(plain).values()} == {self.IN[:2]}
+        for left, right in zip(first, second, strict=True):
+            np.testing.assert_array_equal(np.asarray(left, float), np.asarray(right, float))
+
+    # -------------------------------------------------------------- the study's own model
+
+    @pytest.mark.parametrize("name", ["equal10", "unequal_informative"])
+    def test_the_study_model_keeps_its_entry(self, name: str) -> None:
+        """Test 11: at every count, at most 10% of 1,000 draws take a coefficient of the study's
+        own model or projection off its entry. The seeds were declared before the run."""
+        from tests.studies import few_cluster_point_laws as laws
+
+        for clusters in (9, 15, 20, 30, 39):
+            lost = np.zeros(6)
+            for replicate in range(1000):
+                drawn = laws.draw(name, clusters, 33_900_000 + replicate)
+                w = drawn["W1"].to_numpy(float)
+                one = np.ones(len(w))
+                cells = [np.column_stack([one, a * one, w, a * w]) for a in (0.0, 1.0)]
+                data = SimpleNamespace(n_arms=2, cluster=drawn["cluster"].to_numpy(), weights=one)
+                msm = SimpleNamespace(
+                    terms=("1", "a", "W1", "aW1"),
+                    design=np.stack(cells, axis=1),
+                    weights=np.ones((len(w), 2)),
+                )
+                projection = SimpleNamespace(terms=("1", "W1"), design=np.column_stack([one, w]))
+                scopes = (
+                    point_model_scope(SimpleNamespace(msm=msm), data),
+                    point_model_scope(
+                        SimpleNamespace(msm=None, effect_modification=projection), data
+                    ),
+                )
+                lost += [why is not None for scope in scopes for why in scope.reasons.values()]
+            assert (lost <= 100).all(), (clusters, lost)
+
+
+class TestTheSharedModelChecks:
+    """Test 12: the checks that both estimators read, on small explicit matrices."""
+
+    def test_equal_weights_reads_the_counted_rows(self) -> None:
+        weights = np.array([[2.0, 2.0], [2.0, 2.0], [2.0, 5.0]])
+        counted = np.array([True, True, False])
+        assert _model_scope.equal_weights(weights, counted)
+        assert not _model_scope.equal_weights(weights, np.ones(3, dtype=bool))
+
+    @pytest.mark.parametrize("scale", [1e-4, 1.0, 1e4])
+    @pytest.mark.parametrize("shift", [0.0, 1e4])
+    def test_a_direction_survives_units_and_copies(self, scale: float, shift: float) -> None:
+        cluster = np.repeat(np.arange(6), 5)
+        rng = np.random.default_rng(12)
+        x, site = rng.normal(size=30), rng.normal(size=6)[cluster]
+        one = np.ones(30)
+
+        def fires(*columns: np.ndarray) -> bool:
+            return _model_scope.between_cluster_direction(np.column_stack(columns), cluster, one)
+
+        moved = shift + scale * x
+        assert not fires(one, moved)
+        assert not fires(one, moved, moved, 3.0 * one)
+        assert not fires(one)
+        assert fires(one, shift + scale * site)
+        assert fires(one, moved, moved + scale * site)
+        assert not _model_scope.between_cluster_direction(np.column_stack([one, site]), None, one)
+
+    def test_the_share_reads_the_observation_weights(self) -> None:
+        """Seven of ten clusters hold the modifier, a share of 0.7. When the other three hold most
+        of the weight, the weights rest on about three clusters and the modifier on more."""
+        cluster = np.repeat(np.arange(10), 4)
+        held = cluster < 7
+        design = np.column_stack([np.ones(40), np.where(held, np.tile([1.0, -1.0], 20), 0.0)])
+        nuisance = SimpleNamespace(
+            msm=None, effect_modification=SimpleNamespace(terms=("1", "V"), design=design)
+        )
+        kept = []
+        for observation, count in (
+            (np.ones(40), 10.0),
+            (np.where(held, 1.0, 10.0), 307.0**2 / 30007.0),
+        ):
+            share = _model_scope.cluster_shares(
+                design[:, None, :], np.ones((40, 1)), cluster, observation
+            )[1]
+            assert share == pytest.approx(7.0 / count, rel=1e-12)
+            data = SimpleNamespace(n_arms=2, cluster=cluster, weights=observation)
+            scope = point_model_scope(nuisance, data)
+            assert scope is not None
+            kept.append(scope.reason("V") is None)
+        assert kept == [False, True]
+
+    def test_a_row_of_no_weight_sets_no_scale(self) -> None:
+        cluster = np.repeat(np.arange(4), 2)
+        design = np.column_stack([np.ones(8), np.where(cluster == 0, [1.0, -1.0] * 4, 0.0)])
+        observation = np.ones(8)
+        observation[7] = 0.0
+        design[7, 1] = 1e9
+        shares = _model_scope.cluster_shares(
+            design[:, None, :], np.ones((8, 1)), cluster, observation
+        )
+        design[7, 1] = 0.0
+        np.testing.assert_allclose(
+            shares,
+            _model_scope.cluster_shares(design[:, None, :], np.ones((8, 1)), cluster, observation),
+            rtol=1e-12,
+        )
+
+    @pytest.mark.parametrize("shift", [1.0, 1.1, 1.3, 1.7])
+    def test_a_shifted_and_rescaled_copy_is_no_direction(self, shift: float) -> None:
+        """The mean of a shifted column rounds at the size of the shift, and that is no site term."""
+        cluster = np.repeat(np.arange(32), 40)
+        sign = np.tile([-1.0, 1.0], 640)
+        pair = np.column_stack([shift + 2.0**-25 * sign, sign])
+        assert not _model_scope.between_cluster_direction(pair, cluster, np.ones(1280))
+
+    @pytest.mark.parametrize("clusters", [4, 12, 32])
+    def test_a_share_of_exactly_the_bound_keeps_the_entry(self, clusters: int) -> None:
+        """Three of every four clusters hold a balanced sign, which arithmetic can read below .75."""
+        cluster = np.repeat(np.arange(clusters), 40)
+        sign = np.tile([-1.0, 1.0], 20 * clusters) * (cluster < 3 * clusters // 4)
+        design = np.column_stack([np.ones(len(sign)), sign])
+        nuisance = SimpleNamespace(
+            msm=None, effect_modification=SimpleNamespace(terms=("1", "V"), design=design)
+        )
+        data = SimpleNamespace(n_arms=2, cluster=cluster, weights=np.ones(len(sign)))
+        scope = point_model_scope(nuisance, data)
+        assert scope is not None and scope.reason("V") is None
+
+    def test_an_exact_copy_is_no_direction(self) -> None:
+        """Two contrasts within two clusters leave only the site as a further direction, so a copy
+        read as one would be a term that varies only between clusters."""
+        cluster = np.array([0, 0, 1, 1])
+        first, second = np.array([1.0, -1.0, 0.0, 0.0]), np.array([0.0, 0.0, 1.0, -1.0])
+        values = np.column_stack([first, second, first])
+        assert not _model_scope.between_cluster_direction(values, cluster, np.ones(4))
+
+    def test_a_row_of_no_weight_is_no_variation(self) -> None:
+        cluster = np.repeat(np.arange(4), 3)
+        site = np.arange(4.0)[cluster]
+        site[0] = 9.0
+        observation = np.ones(12)
+        values = site[:, None]
+        assert not _model_scope.between_cluster_direction(values, cluster, observation)
+        observation[0] = 0.0
+        assert _model_scope.between_cluster_direction(values, cluster, observation)
+
+    def test_the_cells_and_shares_of_a_panel_model(self) -> None:
+        """Two plans by an indicator of the second: the intercept reads the first plan alone, and
+        a subgroup held in one of four clusters has a quarter of them behind it."""
+        cluster = np.repeat(np.arange(4), 2)
+        plan = np.stack([np.zeros(8), np.ones(8)], axis=1)
+        held = np.where(cluster == 0, np.tile([1.0, -1.0], 4), 0.0)
+        design = np.stack([np.ones((8, 2)), plan, np.column_stack([held, held])], axis=2)
+        weights, observation = np.ones((8, 2)), np.ones(8)
+        reads = _model_scope.cells_read(design, weights, observation)
+        np.testing.assert_array_equal(reads, [[True, True, True], [False, True, True]])
+        shares = _model_scope.cluster_shares(design, weights, cluster, observation)
+        np.testing.assert_allclose(shares, [1.0, 1.0, 0.25], rtol=1e-12)
+
+
 class TestTheDerivedEstimates:
     """Test 8: an estimate derived after the fit reads 40, whatever its inputs read."""
 
@@ -1629,21 +2368,6 @@ class TestTheDerivedEstimates:
         assert below["ey1"].inference == "few_cluster_plugin"
         assert below.ratio("ey1", "ey0").inference == "few_cluster_plugin"
 
-    def test_the_record_order_decides(self) -> None:
-        """The mutations: the new record after ``few_cluster_estimand_plugin`` loses the reason,
-        and before ``few_cluster_plugin`` overrides the fit's own label."""
-        order = list(STATUS_RECORDS)
-        assert order.index("few_cluster_plugin") < order.index(UNMEASURED_ESTIMAND_STATUS)
-        assert order.index(UNMEASURED_ESTIMAND_STATUS) < order.index(FEW_CLUSTER_ESTIMAND_STATUS)
-        assert (
-            precedent_status([FEW_CLUSTER_ESTIMAND_STATUS, UNMEASURED_ESTIMAND_STATUS])
-            == UNMEASURED_ESTIMAND_STATUS
-        )
-        assert (
-            precedent_status(["few_cluster_plugin", UNMEASURED_ESTIMAND_STATUS])
-            == "few_cluster_plugin"
-        )
-
     def test_the_count_is_the_fits(self) -> None:
         """A weighted fit at 41 clusters with two of zero mass counts 39."""
         frame = source.draw("equal10", 41, 5)
@@ -1670,11 +2394,6 @@ class TestTheDerivedEstimates:
 class TestTheStatusReaders:
     """Test 9: every reader treats the unmeasured label as the measured-estimate one."""
 
-    def test_both_labels_are_estimand_floor_statuses(self) -> None:
-        assert {FEW_CLUSTER_ESTIMAND_STATUS, UNMEASURED_ESTIMAND_STATUS} == ESTIMAND_FLOOR_STATUSES
-        assert is_labelled(UNMEASURED_ESTIMAND_STATUS)
-        assert STATUS_RECORDS[UNMEASURED_ESTIMAND_STATUS].interval == "shown"
-
     def test_the_marginal_bound_refuses_it(self) -> None:
         from cleverly.exceptions import CapabilityError
         from cleverly.sensitivity import marginal_sensitivity_bounds
@@ -1690,12 +2409,6 @@ class TestTheStatusReaders:
 
     def test_the_kind_sets_are_disjoint_from_the_reasons(self) -> None:
         assert not (POINT_ESTIMAND_KINDS | LONGITUDINAL_ESTIMAND_KINDS) & UNMEASURED_REASONS
-
-    def test_a_design_is_frozen(self) -> None:
-        design = PanelDesign(1, 2, "none", "end")
-        with pytest.raises(AttributeError):
-            design.nodes = 2  # type: ignore[misc]
-        assert replace(design, nodes=2) != design
 
 
 class TestFewClusterHarnessReadsTheEffectiveClusterDf:

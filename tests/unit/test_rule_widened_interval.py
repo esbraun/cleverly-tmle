@@ -367,7 +367,7 @@ class TestTheSmallSampleReference:
             monkeypatch,
             influence_module,
             influence_module.ParameterEstimate,
-            "_interval_limits",
+            "_rule_limits",
             [("margin=margin * slope,", "margin=margin,")],
         )
         below, _ = half_widths(estimate, estimate.ci)
@@ -478,7 +478,7 @@ class TestTheWitness:
             monkeypatch,
             influence_module,
             influence_module.ParameterEstimate,
-            "_interval_limits",
+            "_rule_limits",
             [
                 (
                     "low, high = self._half_width_interval(center, 1.0, alpha, df=df, margin=margin)",
@@ -931,17 +931,21 @@ def ruled_curve() -> Any:
 
 @functools.cache
 def ruled_two_term_curve() -> Any:
-    """The fit of :func:`ruled_curve` projected on ``(W1, W2)``: two tested terms (review R1)."""
+    """The fit of :func:`ruled_curve` projected on ``(W1, W2)``: two tested terms (review R1).
+
+    ``W2`` carries ``W1``, so the two coefficients are strongly correlated and a margin that
+    ignores the correlation is far from the joint one.
+    """
     from cleverly import CausalStudy, ConditionalContrast, PointTreatment
     from cleverly.bases import Linear, Modifiers
 
-    frame = laws.draw_l1("binary", 1000, 20261112)[0]
+    frame = laws.draw_l1("binary", 1000, 20261112)[0].assign(W2=lambda f: f["W1"] + f["W2"])
     covariates = tuple(column for column in frame.columns if column not in ("A", "Y"))
     study = CausalStudy(
         frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=covariates)
     )
     estimand = ConditionalContrast(
-        Modifiers(["W1", "W2"], domains={"W1": (-5.0, 5.0), "W2": (-5.0, 5.0)}),
+        Modifiers(["W1", "W2"], domains={"W1": (-5.0, 5.0), "W2": (-10.0, 10.0)}),
         model=Linear(["W1", "W2"]),
     )
     return study.identify(estimand).estimate(

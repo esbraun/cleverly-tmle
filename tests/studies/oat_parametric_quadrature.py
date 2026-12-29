@@ -30,6 +30,7 @@ from scipy.special import expit, logit
 from cleverly.estimators._oat_stack import ArmDesign, StackProblem, corrected_curves
 from cleverly.learners import ParametricMechanism, ParametricOutcome
 from cleverly.learners.parametric import OutcomeFeatures
+from cleverly.utils.bounds import OutcomeFloor
 from tests.studies import oat_per_arm_laws as laws
 
 ALPHA = 0.9995
@@ -295,7 +296,7 @@ def population_fit(
         outcome_model.design_matrix(np.column_stack([cells.treatment, w])),
         cells.outcome,
         designs,
-        alpha,
+        OutcomeFloor.fixed(alpha),
         mass=mass,
     )
     theta = problem.pack([beta], [[gamma] for gamma in gammas], epsilons, psis)

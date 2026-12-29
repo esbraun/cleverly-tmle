@@ -41,6 +41,7 @@ from cleverly.exceptions import CapabilityError, DataError
 from cleverly.interventions import JointPolicy, ModifiedPolicy, Piece, Randomizer
 from cleverly.interventions import joint_density as joint_module
 from cleverly.longitudinal import LTMLE, SDR, DynamicRegimen, LongitudinalData
+from tests.unit._recorded_floor import recorded_limit
 
 from .. import longitudinal_mtp as mtp
 from ..dose_declarations import NeverFit
@@ -606,7 +607,7 @@ def test_a_scalar_treatment_refuses_atoms_by_component() -> None:
     data = CausalData.from_frame(
         geo.frame(), outcome="Y", treatment="D1", covariates=["W"], treatment_kind="continuous"
     )
-    with pytest.raises(DataError):
+    with pytest.raises(DataError, match="treatment 'D1' of one column is a sequence of doses"):
         data.with_dose_declarations(None, {"D1": (1.0,)})
 
 
@@ -645,14 +646,16 @@ def test_t_b6_a_vector_without_atoms_is_bit_identical(estimator: Any, ratio: str
     labels = ("ordered", "full", "random")
     frame = geo.sample(3000, 5)
     if estimator is TMLE:
-        result = _point(labels, ratio, atoms=(), plans=route.geo_joint, frame=frame)
+        with recorded_limit():
+            result = _point(labels, ratio, atoms=(), plans=route.geo_joint, frame=frame)
         curves = {
             label: np.asarray(result.estimates[f"ey_policy[{label}]"].influence_curve)
             for label in labels
         }
         psis = {label: result.estimates[f"ey_policy[{label}]"].psi for label in labels}
     else:
-        result = _long(estimator, labels, ratio, atoms={}, plans=route.geo_joint, frame=frame)
+        with recorded_limit():
+            result = _long(estimator, labels, ratio, atoms={}, plans=route.geo_joint, frame=frame)
         curves = {label: result.influence_curves[f"ey_regimen[{label}]"] for label in labels}
         psis = {label: result.psi(f"ey_regimen[{label}]") for label in labels}
     for label in labels:

@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly.longitudinal.collaborative as collaborative
@@ -52,6 +53,8 @@ MAKE_SPEC = {
     "censoring": ["C1", "C2"],
 }
 MESSAGE = "almost no chance of doing what the plan asks"
+#: The same warning where a plan draws its treatment.
+DRAWN_MESSAGE = "almost no counterpart to a part of what a plan does"
 
 
 def _known_frame(*, treat_small: str = "high", n: int = 3000, seed: int = 0) -> pd.DataFrame:
@@ -1044,3 +1047,200 @@ def test_a_modified_policy_node_keeps_every_row_with_a_treatment() -> None:
     assert int(sequential._hazard_rows(hazard, result.data, 2).sum()) == int(
         ((frame["C1"] == 1) & (frame["Y1"] == 0)).sum()
     )
+
+
+# ------------------------------------------------------------------ nodes that draw (X355)
+
+
+class _RareLearner(ClassifierMixin, BaseEstimator):
+    """Probability .5 of treatment, and ``p`` at visit 2 where ``W = 1``."""
+
+    def __init__(self, p: float = 0.001) -> None:
+        self.p = p
+
+    def fit(self, x: Any, y: Any, sample_weight: Any = None) -> _RareLearner:
+        self.classes_ = np.array([0, 1])
+        return self
+
+    def predict_proba(self, x: Any) -> np.ndarray:
+        x = np.asarray(x, dtype=float)
+        later = x.shape[1] > 1
+        treat = np.where(later & (x[:, 0] == 1), self.p, 0.5)
+        return np.column_stack([1.0 - treat, treat])
+
+
+def _rare_level(n: int = 2000, held: bool = False) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Two visits.  Nobody with ``W = 1``, half the units, is treated at visit 2.
+
+    Every pair of rows is one unit of each group, so shares are exact.  With ``held`` the
+    treatment is given once and visit 2 repeats it.
+    """
+    rng = np.random.default_rng(3)
+    w = np.arange(n) % 2
+    first = np.arange(n) // 2 % 2
+    y1 = np.zeros(n)
+    frame = pd.DataFrame({"W": w, "A1": first, "C1": 1.0, "Y1": y1})
+    if not held:
+        frame["A2"] = np.where(w == 1, 0, np.arange(n) // 4 % 2)
+    frame["C2"] = 1.0
+    if held:
+        frame.loc[w == 1, "C2"] = 0.0
+    frame["Y2"] = np.where(frame["C2"] == 1, rng.binomial(1, 0.3, n), np.nan)
+    frame["one"], frame["stay"] = 1.0, np.where(w == 1, 0.002, 1.0)
+    return frame, {
+        "outcome": ["Y1", "Y2"],
+        "treatment": "A1" if held else ["A1", "A2"],
+        "baseline": ["W"],
+        "censoring": ["C1", "C2"],
+        **({"censoring_probabilities": {"C1": "one", "C2": "stay"}} if held else {}),
+    }
+
+
+def _draw(p: Any, name: str = "draw") -> Stochastic:
+    def density(history: Any) -> np.ndarray:
+        q = np.broadcast_to(np.asarray(p(history), dtype=float), (len(history),))
+        return np.column_stack([1.0 - q, q])
+
+    return Stochastic(density, name, density_kind="known")
+
+
+ENGINES: dict[str, dict[str, Any]] = {
+    "hazard": {"survival_model": "hazard", "targeting": "iterative"},
+    "iterated mean": {"pseudo_learner": LinearRegression()},
+}
+
+
+def _rare_fit(
+    second: Any,
+    engine: str = "iterated mean",
+    *,
+    frame: Any = None,
+    p: float = 0.001,
+    **options: Any,
+) -> tuple[Any, list[str], Any]:
+    """The fit of "half, then ``second``", its at-risk warnings and its records at visit 2."""
+    built, spec = _rare_level()
+    frame = built if frame is None else frame
+    weights = {"weights": options.pop("weights")} if "weights" in options else {}
+    half = _draw(lambda h: 0.5, "half")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = LTMLE(
+            {"q": DynamicRegimen("q", (half, second), rule_kind="known")},
+            n_folds=1,
+            random_state=0,
+            horizons=[2],
+            simultaneous=False,
+            outcome_learner=LogisticRegression(max_iter=1000),
+            treatment_learner=_RareLearner(p),
+            **ENGINES[engine],
+            **options,
+        ).fit(frame, **spec, **weights)
+    fit = next(iter(result.fits.values()))
+    lower = at_risk_threshold(0.01, result.data.effective_n)
+    records = at_risk_positivity(fit, result.mechanism, lower, result.data)
+    return result, [str(w.message) for w in caught if DRAWN_MESSAGE in str(w.message)], records
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_policy_node_counts_each_level_by_its_draws(engine: str) -> None:
+    """Half the units have probability .001 of the level the policy gives .3: a share of .15."""
+    result, messages, records = _rare_fit(_draw(lambda h: 0.3), engine)
+    first, second = records
+    assert (first.treatment, first.drawn) == (0.0, True)
+    assert (second.treatment, second.drawn) == (pytest.approx(0.15, abs=1e-12), True)
+    assert len(messages) == 1
+    assert "15.0% of the treatments it gives there have an estimated" in messages[0]
+    frame = result.diagnostics.support().to_frame()
+    np.testing.assert_allclose(frame["share_at_risk_below_bound"], [0.0, 0.15], atol=1e-12)
+    items = {item.name: item for item in result.assess().diagnostics.items}
+    assert items["support"].status is AssessmentStatus.WARNING
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_policy_that_gives_the_rare_level_nothing_is_silent(engine: str) -> None:
+    _, messages, records = _rare_fit(_draw(lambda h: 0.3 * (np.asarray(h["W"]) == 0)), engine)
+    assert not messages
+    assert records[1].treatment == 0.0
+
+
+def test_a_policy_that_is_nearly_a_rule_has_the_rule_s_share() -> None:
+    frame, _ = _rare_level()
+    far = 0
+
+    def almost(h: Any) -> np.ndarray:
+        q = np.ones(len(h))
+        q[far] = 0.5  # one unit without the rare probability keeps the node a policy node
+        return q
+
+    _, _, drawn = _rare_fit(_draw(almost), frame=frame)
+    _, _, rule = _rare_fit(1, frame=frame)
+    assert drawn[1].drawn
+    assert not rule[1].drawn
+    assert rule[1].treatment == pytest.approx(0.5, abs=1e-12)
+    assert drawn[1].treatment == pytest.approx(0.5, abs=1e-12)
+
+
+def test_an_explicit_bound_and_the_effective_size_set_the_policy_threshold() -> None:
+    frame, _ = _rare_level()
+    policy = _draw(lambda h: 0.3)
+    assert not _rare_fit(policy, p=0.03)[1]
+    assert len(_rare_fit(policy, p=0.03, g_bounds=(0.05, 1.0))[1]) == 1
+    # Very unequal weights leave few effective units, which raises the automatic threshold.
+    frame["wt"] = np.where(np.arange(len(frame)) % 40 < 2, 1.0, 1e-3)
+    assert len(_rare_fit(policy, frame=frame, p=0.03, weights="wt")[1]) == 1
+
+
+@pytest.mark.parametrize("engine", ENGINES)
+def test_a_held_visit_after_a_policy_reads_censoring(engine: str) -> None:
+    """Visit 2 decides nothing, and half the units are nearly all lost there."""
+    frame, spec = _rare_level(held=True)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = LTMLE(
+            {"q": DynamicRegimen("q", (_draw(lambda h: 0.5),))},
+            n_folds=1,
+            random_state=0,
+            horizons=[2],
+            simultaneous=False,
+            outcome_learner=LogisticRegression(max_iter=1000),
+            **ENGINES[engine],
+        ).fit(frame, **spec)
+    fit = next(iter(result.fits.values()))
+    records = at_risk_positivity(fit, result.mechanism, LOWER, result.data)
+    assert records is not None
+    assert [(r.time, r.treatment, r.drawn) for r in records] == [(1, 0.0, True), (2, 0.0, False)]
+    assert records[1].censoring == pytest.approx(0.5, abs=1e-12)
+    messages = [str(w.message) for w in caught if MESSAGE in str(w.message)]
+    assert len(messages) == 1
+    assert "staying uncensored" in messages[0]
+
+
+def test_a_modified_policy_counts_the_levels_it_sends_units_to() -> None:
+    """The policy treats everybody at visit 2, whatever they took: the static arm's share."""
+    up = ModifiedPolicy(
+        "up", apply=lambda a, h: np.ones_like(np.asarray(a, dtype=float)), policy_kind="known"
+    )
+    _, messages, records = _rare_fit(up)
+    assert records[1].treatment == pytest.approx(0.5, abs=1e-12)
+    assert len(messages) == 1
+
+
+def test_a_tilt_node_stays_out_of_the_check() -> None:
+    from cleverly.interventions import Incremental
+    from cleverly.longitudinal import IPSI
+
+    frame, spec = _rare_level()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = IPSI(
+            {"t": DynamicRegimen("t", (Incremental(2.0), Incremental(2.0)))},
+            n_folds=1,
+            random_state=0,
+            horizons=[2],
+            simultaneous=False,
+            outcome_learner=LogisticRegression(max_iter=1000),
+            pseudo_learner=LinearRegression(),
+        ).fit(frame, **spec)
+    assert not [w for w in caught if DRAWN_MESSAGE in str(w.message)]
+    assert result.diagnostics.support().to_frame()["share_at_risk_below_bound"].isna().all()

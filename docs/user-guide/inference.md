@@ -15,7 +15,9 @@ interval each estimate carries](#which-interval-each-estimate-carries) lists the
 The summary adds a `df` column, the degrees of freedom of a t distribution, when the interval uses
 one with fewer than 250 of them, which widens it. A treatment group that shows only one outcome
 value, or an estimate at exactly 0 or 100 percent, gets no interval, and neither do the effects that
-use it. [Small-sample scale](../technical-reference/inference.md#small-sample-scale) gives each
+use it. The same holds for an estimate whose own correction step has no solution, for example the mean of a
+treatment group in a stratum where that group has no events. The mean of that group over all strata keeps
+its interval and reads experimental, because the interval leaves out the uncertainty of that stratum. [Small-sample scale](../technical-reference/inference.md#small-sample-scale) gives each
 formula and every case.
 
 A fit that reports several estimates also prints a band that covers them all at once, wider than
@@ -44,6 +46,8 @@ among the treated or untreated.
   If the measurement fixes the range independently of the sample, pass those limits as
   `q_bounds` to `estimate()`. The summary then notes that even true limits can leave rare
   values unseen. Never use the sample minimum and maximum to justify the range.
+- True limits far above every value in the sample do not pull the estimate toward them
+  ([`submodel_alpha`](settings.md)).
 
 Check independent records for extreme values and how often they occur. The warning leaves
 the estimate and interval unchanged. [Rare outcomes in point TMLE](../technical-reference/inference.md#rare-outcomes-in-point-tmle)
@@ -204,6 +208,12 @@ when the outcome is yes/no: near the ends of the dose range a few rows can carry
 effects, such as the effect among the treated or the untreated (`att`, `atc`), keep the ordinary
 interval centred on the estimate, and so does a fit with clusters. On a clustered fit the summary
 also adds the `df` column below 40 clusters ([clusters](#clusters)).
+
+The value of the best possible rule (`OptimalRuleValue`) and its comparisons get one more step. The
+rules learned from the data are a little worse than the best rule, so the estimate sits a little
+too low. On a cross-fitted fit with two treatment options, `cleverly` estimates that gap and adds it
+to the end of the interval on that side. A note under the table gives the amount, and
+`estimate.regret` holds it ([learned rules](learned-rules.md#learned-treatment-rules)).
 
 Each estimate records which interval it carries in `estimate.interval_scale`: `"range_logit"` for a
 mean kept inside its range, `"mover"` for a difference built from two means, `"skew_t"` for the
@@ -426,28 +436,39 @@ Here `study` is the original study and `result` holds the two means. Use the tre
 group names from `result.estimates` and a positive risk in each group.
 
 ```python
+import numpy as np
 from cleverly import ATE
 from cleverly.inference import Transform
 
+
+def quotient(p):
+    return p[0] / p[1]
+
+
+def gradient(p):
+    return np.array([1 / p[1], -p[0] / p[1] ** 2])
+
+
 effect = study.estimate(ATE(reference=0), method=result.method)
-risk_ratio = result.ratio("ey[1]", "ey[0]")
-logged = result.contrast(
-    lambda values: values[0] / values[1],
-    ["ey[1]", "ey[0]"],
-    transform=Transform.log(),
-)
+names = ["ey[1]", "ey[0]"]
+risk_ratio = result.ratio(*names)
+ratio = result.contrast(quotient, names, gradient=gradient, scale="ratio")
+logged = result.contrast(quotient, names, gradient=gradient, transform=Transform.log())
+print(ratio.wald_test(null=1).pvalue, logged.wald_test(null=1).pvalue)
 for estimate in (effect["ate"], risk_ratio, logged):
     print(estimate.psi, estimate.ci, estimate.support.label)
 print(logged.support.reason)
 ```
 
-The two ratios can have the same estimate and limits. The built-in ratio can read `supported`
+The two custom calls use the same formula and its rates of change (`gradient`).
+They give the same p-value when both test a ratio of 1. The built-in ratio
+can give the same estimate and limits. The built-in ratio can read `supported`
 when both inputs qualify and a study checked that comparison and interval for your fit.
 The [in-sample](../technical-reference/method-evidence/canonical-point-treatment-tmle.md)
 and [cross-fitted](../technical-reference/method-evidence/stacked-point-treatment-cv-tmle.md)
 studies checked 95% intervals for risk and odds ratios on the log scale for binary outcomes.
 
-The custom contrast reads `experimental`. Different functions can give the same answer and
+Both custom contrasts read `experimental`. Different functions can give the same answer and
 rate of change at the two fitted risks, yet differ on another sample. Naming the result
 `rr`, supplying its derivative or choosing a log scale cannot establish which question it answers.
 For example, the fraction of the treated risk above the untreated risk is a separate question,

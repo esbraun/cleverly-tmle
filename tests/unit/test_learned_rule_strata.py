@@ -416,7 +416,7 @@ class TestTheExactLaw:
         original = tmle_module.learned_rule_treat
 
         def pooled(data: Any, nuisance: Any, rule: Any, **kwargs: Any) -> Any:
-            treat, _, rules = original(data, nuisance, rule, **kwargs)
+            treat, _, rules, spread = original(data, nuisance, rule, **kwargs)
             w = np.rint(np.asarray(data.covariates)[:, 0]).astype(int)
             weight = np.asarray(data.weights, dtype=float)
             table = _cell_means(
@@ -424,7 +424,8 @@ class TestTheExactLaw:
             )
             everywhere = (table[:, 1] > table[:, 0])[w].astype(np.int8)
             assert not np.array_equal(everywhere, treat)
-            return everywhere, None, np.repeat(everywhere[:, None], rules.shape[1], axis=1)
+            repeated = np.repeat(everywhere[:, None], rules.shape[1], axis=1)
+            return everywhere, None, repeated, spread
 
         monkeypatch.setattr(tmle_module, "learned_rule_treat", pooled)
         fit = _exact_fit()

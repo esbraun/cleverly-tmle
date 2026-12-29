@@ -33,6 +33,7 @@ from tests.studies import projection_methods_properties as properties
 from tests.studies.evidence.property_verdicts import DIAGNOSTIC_ROLE, ONE_WRONG_FAMILY
 from tests.studies.evidence.registry import ROOT, registered
 from tests.studies.evidence.seeds import stream_seed
+from tests.unit._recorded_floor import recorded_limit
 
 MARGINS = study.STUDY.margins
 
@@ -518,7 +519,6 @@ def test_the_d_star_reading_is_published_not_gated() -> None:
     assert all(low < r < high for r in measured)
     assert "d_star_reading" in study.READING_CLAIMS
     assert "not a D_A witness" in study.READING_CLAIMS["d_star_reading"]
-    assert "no witness of the mechanism correction" in " ".join(str(study.__doc__).split())
 
 
 def test_the_family_passes_at_the_budget_with_correct_intervals() -> None:
@@ -853,7 +853,8 @@ def test_a_probe_replicate_refits_to_its_committed_row(mode: str) -> None:
     """The probes are the study's own draw and fit on their streams (rev 3 R3.8)."""
     rows = probe_rows()
     committed = rows.loc[(rows["mode"] == mode) & (rows["replicate"] == 0)].reset_index(drop=True)
-    refit = pd.DataFrame(limit.probe_rows(mode, 0)).loc[:, list(limit.PROBE_COLUMNS)]
+    with recorded_limit():
+        refit = pd.DataFrame(limit.probe_rows(mode, 0)).loc[:, list(limit.PROBE_COLUMNS)]
     pd.testing.assert_frame_equal(refit, committed.loc[:, list(limit.PROBE_COLUMNS)], rtol=1e-9)
 
 

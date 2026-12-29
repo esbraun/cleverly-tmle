@@ -1,5 +1,12 @@
 # Stacked Deep LTMLE joint initial
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). A paired reading of the first five samples at both versions leaves
+every primary estimate equal, moves two secondary arms (`JS0` and `XS2`) by at most 0.0002 standard
+errors, and changes the coverage of no interval, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the stacked initial fit of the Deep LTMLE joint path,
 `LTMLE(joint_learner=TDTransformer.full_path_ensemble(), joint_initial="stack")`, on a censored
 five-node survival law. At each node $t$ the initial is

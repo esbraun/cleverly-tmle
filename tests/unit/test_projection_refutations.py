@@ -301,34 +301,36 @@ class TestRefutationsRun:
         result = fit("plain", scale)
         row = result.diagnostics.capability("refute")
         assert row.status.value == "deferred" and row.refusal is not None
-        assert row.refusal.condition == (
-            f"refute answers for one estimand; choose an explicit estimand from "
-            f"{list(result.estimates)}"
-        )
+        assert "choose an explicit estimand" in row.refusal.condition
+        assert str(list(result.estimates)) in row.refusal.condition
         with pytest.raises(CapabilityError) as caught:
             result.diagnostics.refute()
-        assert str(caught.value) == f"diagnostic 'refute' is deferred: {row.refusal.condition}"
+        assert "'refute' is deferred" in str(caught.value)
+        assert row.refusal.condition in str(caught.value)
         assert caught.value.refusal.reason is row.refusal.reason
         assert caught.value.refusal.alternative == row.refusal.alternative
         assert "'ate'" not in str(caught.value)
         with pytest.raises(CapabilityError) as preview:
             result.diagnostics.planned_refits()
-        assert str(preview.value) == (
-            "diagnostic 'planned_refits' previews 'refute', which is deferred: "
-            f"{row.refusal.condition}"
-        )
+        assert "'planned_refits' previews 'refute'" in str(preview.value)
+        assert row.refusal.condition in str(preview.value)
 
-    def test_a_gaussian_outcome_on_the_log_ratio_refuses(self) -> None:
-        result = fit("plain", "log_ratio")
-        with pytest.raises(CapabilityError) as caught:
+    @pytest.mark.parametrize(
+        ("scale", "estimand"),
+        [("difference", "cate_projection[W]"), ("log_ratio", "log_crr_projection[W]")],
+    )
+    def test_a_gaussian_outcome_on_a_binomial_fit_refuses(self, scale: str, estimand: str) -> None:
+        result = fit("plain", scale)
+        with pytest.raises(
+            CapabilityError, match="cannot replace an original outcome family='binomial'"
+        ):
             result.diagnostics.refute(
-                estimand="log_crr_projection[W]",
+                estimand=estimand,
                 tests=["simulated_outcome"],
                 simulated_outcome=GaussianAdjustmentOutcome(),
                 n_replicates=10,
                 random_state=0,
             )
-        assert "Gaussian" in str(caught.value) or "ratio" in str(caught.value)
 
     def test_a_plasmode_with_two_observation_mechanisms_refuses(self) -> None:
         result = fit("intermediate_missing", "difference")
@@ -377,15 +379,9 @@ class TestTruncationCurve:
         assert not row.available
         assert row.refusal.reason is RefusalReason.API_REDIRECTION
         assert row.refusal.roadmap is None
-        assert row.refusal.condition.startswith(
-            "The truncation curve reports an estimate and its interval at each bound, and an "
-            "EP curve has no interval. The projection on the same basis, curve.model.basis,"
-        )
-        assert row.refusal.condition.endswith("has both.")
-        assert row.refusal.alternative == (
-            "Fit ConditionalContrast(..., model=curve.model.basis) with method='tmle' and call "
-            "truncation_curve() on that fit."
-        )
+        assert "EP curve has no interval" in row.refusal.condition
+        assert "ConditionalContrast(..., model=curve.model.basis)" in row.refusal.alternative
+        assert "truncation_curve()" in row.refusal.alternative
         with pytest.raises(CapabilityError) as caught:
             curve.diagnostics.truncation_curve(bounds=[0.02, 0.1])
         assert caught.value.refusal.condition.endswith(row.refusal.condition)

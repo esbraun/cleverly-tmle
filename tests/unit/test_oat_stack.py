@@ -18,6 +18,7 @@ from scipy.special import expit, logit
 from cleverly.estimators import CTMLE, _oat_stack
 from cleverly.estimators._oat_stack import StackProblem, corrected_curves, fitted_stack
 from cleverly.learners import ParametricMechanism, ParametricOutcome
+from cleverly.utils.bounds import OutcomeFloor
 from tests.studies import oat_parametric_quadrature as quad
 from tests.studies import oat_per_arm_laws as laws
 
@@ -113,7 +114,9 @@ class TestW0SolvedSystem:
             replace(arm, indicator=other.indicator)
             for arm, other in zip(arms, arms[::-1], strict=True)
         ]
-        mutant = StackProblem(stack.problem.features, stack.problem.outcome, swapped, 0.9995)
+        mutant = StackProblem(
+            stack.problem.features, stack.problem.outcome, swapped, OutcomeFloor.fixed(0.9995)
+        )
         assert max(_block_means(mutant, stack.theta).values()) > 1e-3
 
     def test_mutation_basis_without_intercept(self, admitted: dict[str, Any]) -> None:
@@ -125,14 +128,18 @@ class TestW0SolvedSystem:
             return phi
 
         arms = [replace(arm, basis=no_intercept) for arm in stack.problem.arms]
-        mutant = StackProblem(stack.problem.features, stack.problem.outcome, arms, 0.9995)
+        mutant = StackProblem(
+            stack.problem.features, stack.problem.outcome, arms, OutcomeFloor.fixed(0.9995)
+        )
         assert _block_means(mutant, stack.theta)["gamma[0]"] > 1e-3
 
     def test_mutation_dropped_scaler_range(self, admitted: dict[str, Any]) -> None:
         result = admitted["bounded_outcome"]
         stack = fitted_stack(result)
         raw = np.asarray(result.data.outcome, dtype=float)
-        mutant = StackProblem(stack.problem.features, raw, stack.problem.arms, 0.9995)
+        mutant = StackProblem(
+            stack.problem.features, raw, stack.problem.arms, OutcomeFloor.fixed(0.9995)
+        )
         assert _block_means(mutant, stack.theta)["beta"] > 1e-3
 
 
@@ -192,7 +199,7 @@ def _drop_mask(monkeypatch: pytest.MonkeyPatch, field: str) -> None:
 def _unmasked_basis(fit: quad.PopulationFit) -> quad.PopulationFit:
     arms = [replace(arm, basis_derivative=_raw_derivative) for arm in fit.problem.arms]
     problem = StackProblem(
-        fit.problem.features, fit.problem.outcome, arms, fit.problem.alpha, mass=fit.grid.mass
+        fit.problem.features, fit.problem.outcome, arms, fit.problem.floor, mass=fit.grid.mass
     )
     return replace(fit, problem=problem)
 

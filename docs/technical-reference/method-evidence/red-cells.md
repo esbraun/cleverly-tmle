@@ -74,11 +74,6 @@ The `X41-negative-control` owner holds the three `misspecification_control` cell
 [sequential baselines study](sequential-baselines.md). They are a declared negative control. The
 study lists them as red before the run, and no work is owed.
 
-The `X90-cv-finite-sample` owner holds the `s6_cv` bias row of the
-[selective-enrollment study](adaptive-tmle-selective.md). It is a standing record of a reading with
-no defect: the cross-validated form's targeting carries a finite-sample term of about 0.2 error
-SDs at n = 3,200.
-
 The `X26-refusal-limited` owner holds the lower bounds of the ATE and the ATT of arm 2 against arm 0
 on the cross-fitted three-arm fit of the
 [plug-in bound study](omitted-variable-bound-plugin-standard-error.md). Their SE-ratio intervals end
@@ -172,7 +167,9 @@ The test fails on four states.
 | [`X315-calibrated-variance`](../../roadmap.md#red-cell-owners) | 12 | ordinary multi-arm point-treatment TMLE, omitted-variable bound plug-in standard error, The augmented two-phase TMLE, The case-control TMLE with a known prevalence |
 | [`X313-held-factor`](../../roadmap.md#red-cell-owners) | 1 | outcome-adaptive per-arm C-TMLE with a parametric outcome |
 | [`X313-few-cluster-width`](../../roadmap.md#red-cell-owners) | 63 | the clustered interval floors of the other point estimates |
-| total | 1077 | 53 studies |
+| [`X337-few-events`](../../roadmap.md#red-cell-owners) | 1 | the targeting floor of the outcome scale |
+| [`X337-overfitting-control`](../../roadmap.md#red-cell-owners) | 2 | longitudinal modified treatment policies |
+| total | 1080 | 54 studies |
 <!-- /generated -->
 
 ## The red rows
@@ -232,6 +229,7 @@ same text as the "measured" column of its study page.
 | [CV-TMLE of the fold-local learned-rule value at exceptional and weak-blip laws](learned-rule-cvtmle-boundary.md) | truth | `cleverly-learned-rule-cvtmle/exceptional/ey_learned_rule[learned rule]` | cleverly-learned-rule-cvtmle | its truth gate | bias -0.000748 to 0.000535, coverage 0.8938, SE ratio 0.8211 | [`F27`](../../roadmap.md#f27-learned-policy-value-outside-the-published-conditions) |
 | [CV-TMLE of the fold-local learned-rule value at exceptional and weak-blip laws](learned-rule-cvtmle-boundary.md) | truth | `cleverly-learned-rule-cvtmle/weak_blip/ey_learned_rule[learned rule]` | cleverly-learned-rule-cvtmle | its truth gate | bias -0.000514 to 0.000732, coverage 0.8948, SE ratio 0.8314 | [`F27`](../../roadmap.md#f27-learned-policy-value-outside-the-published-conditions) |
 | [Learned treatment rules over three arms](learned-rule-arms.md) | property | `conservative_coverage/missing_quadratic__declared` | positive | its own rule | bias -0.0019 to 0.000403, margin 0.0039, coverage 0.9173 to 0.9541, SE ratio 0.9960 | [`learned-rule-arms-coverage-draws`](../../roadmap.md#red-cell-owners) |
+| [the targeting floor of the outcome scale](outcome-floor-targeting.md) | property | `outcome_floor/hazard_fitted__ey0_t1__auto` | positive | its own rule | mean-SE ratio 0.9269 to 0.9730, coverage 0.9187 to 0.9356 | [`X337-few-events`](../../roadmap.md#red-cell-owners) |
 | [Targeting curves (TOC, cumulative gain, AUTOC, Qini)](targeting-curves.md) | property | `interval_calibration/H_S_minus_S_B_toc_0.1__correctly_specified` | positive | its own rule | coverage 0.9559 to 0.9687, SE ratio 1.0350 to 1.0857 | [`X92-paired-conservative`](../../roadmap.md#red-cell-owners) |
 | [Small-sample Wald intervals](small-sample-wald-intervals.md) | property | `heldout_coverage/ho_hurdle_ey1` | positive | its own rule | lower leg 0.9184 to 0.9475, shown 0.9194 to 0.9483, failures 2 of 2000 (complete case fails) | [`F3-normal-reference`](../../roadmap.md#red-cell-owners) |
 | [Small-sample Wald intervals](small-sample-wald-intervals.md) | property | `heldout_coverage/ho_logit_msm_a` | positive | its own rule | lower leg 0.9195 to 0.9484, shown 0.9195 to 0.9484 | [`X8-logit-small-stratum`](../../roadmap.md#red-cell-owners) |
@@ -240,6 +238,8 @@ same text as the "measured" column of its study page.
 | [ordinary point modified treatment policies](point-modified-treatment-policies.md) | property | `interval_calibration/halve__correctly_specified` | positive | its own rule | coverage 0.9485 to 0.9713, SE ratio 1.0017 to 1.0886, empirical efficiency ratio 0.9202 to 1.0000, reported efficiency ratio 1.0003 to 1.0033 | [`mtp-point-calibration`](../../roadmap.md#red-cell-owners) |
 | [A point additive shift with a learned density](point-shift-learned-density.md) | truth | `cleverly-point-shift-learned-density/shift_law/in_sample_learned: ate_policy[+1.0 uncapped vs current practice]` | cleverly-point-shift-learned-density | its truth gate | bias -0.0023 to 0.0013, coverage 0.8967, SE ratio 0.8025 | [`X121-learned-density-finite-sample`](../../roadmap.md#red-cell-owners) |
 | [ordinary weighted end-of-study longitudinal TMLE](ordinary-weighted-end-of-study-longitudinal-tmle.md) | property | `interval_calibration/static__correctly_specified` | positive | its own rule | coverage 0.9241 to 0.9499, SE ratio 0.9263 to 0.9985, empirical efficiency ratio 0.9855 to 1.0615, reported efficiency ratio 0.9783 to 0.9899 | [`RM18-ordinary-weighted`](../../roadmap.md#red-cell-owners) |
+| [longitudinal modified treatment policies](longitudinal-modified-treatment-policies.md) | property | `crossfit_overfitting/cross_fitted_mtp_ltmle` | positive | the family's joint clause | SE ratio 1.1420 to 1.1834 | [`X337-overfitting-control`](../../roadmap.md#red-cell-owners) |
+| [longitudinal modified treatment policies](longitudinal-modified-treatment-policies.md) | property | `crossfit_overfitting/in_sample_control` | control | its own rule | SE ratio 1.1774 to 1.2214 | [`X337-overfitting-control`](../../roadmap.md#red-cell-owners) |
 | [longitudinal modified treatment policies](longitudinal-modified-treatment-policies.md) | property | `interval_calibration/categorical_mtp__correctly_specified` | positive | its own rule | coverage 0.9283 to 0.9555, SE ratio 0.9432 to 1.0214, empirical efficiency ratio 1.0746 to 1.1643, reported efficiency ratio 1.0948 to 1.1006 | [`mtp-longitudinal-limits`](../../roadmap.md#red-cell-owners) |
 | [modified treatment policies at declared boundaries](mtp-boundaries.md) | property | `interval_calibration/p4_sdr__correctly_specified` | positive | its own rule | coverage 0.9222 to 0.9458, SE ratio 0.9087 to 0.9764 | [`X40-sdr-heavy-ratios`](../../roadmap.md#red-cell-owners) |
 | [boundary-binding price plans over follow-up lengths](mtp-pricing.md) | truth | `cleverly-mtp-pricing/pricing_ltmle_tau5/ate_regimen[price_down vs natural_prices]` | cleverly-mtp-pricing | its truth gate | bias -0.000974 to 0.0024, coverage 0.9200, SE ratio 0.9310 | [`mtp-pricing-calibration`](../../roadmap.md#red-cell-owners) |
@@ -1335,6 +1335,7 @@ row. A move to `gated` is a separate registry decision.
 | [point-treatment refutation verdict rules](refuter-calibration-point.md) | 29 | 0 |
 | [band-rank placebo verdict rule](refuter-calibration-band.md) | 5 | 0 |
 | [sampled refutation verdict rules](refuter-sampled.md) | 40 | 0 |
+| [global calibration tests with many columns](calibration-columns.md) | 49 | 0 |
 | [held-out cell of the per-estimate t reference band](band-t-reference-held-out.md) | 10 | 0 |
 | [Ratio trimming on the hazard LTMLE](option-ratio-trim-hazard.md) | 17 | 0 |
 | [The augmented two-phase TMLE at n = 1,000](two-phase-tmle-small.md) | 8 | 0 |

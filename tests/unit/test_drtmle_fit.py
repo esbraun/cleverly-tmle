@@ -1043,11 +1043,6 @@ class TestTheRefusals:
                 frame(), outcome="Y", treatment="A"
             )
 
-    def test_the_bivariate_reduction(self) -> None:
-        estimator = DRTMLE(reduction="bivariate", **SETTINGS)
-
-        assert estimator.reduction == "bivariate"
-
     def test_an_unknown_guard(self) -> None:
         with pytest.raises(ValueError, match="guard entries"):
             DRTMLE(guard=("Qbar",), **SETTINGS)

@@ -1,5 +1,20 @@
 # The clustered interval floors of the longitudinal designs
 
+**Recorded before** the [bound ratio and the omission
+reach](../longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) (X340), which
+decide when the cumulative bound withholds an interval. No estimate moves. A replay of the run's
+draws at 12, 20 and 39 clusters changes three of the 448 entries, and they are [raised above their
+measured floor](#entries-raised-after-the-run). Every other figure here is the declared run's.
+The run also predates the rule that withholds an interval where a policy uses [treatment histories that
+no unit has](../longitudinal-tmle.md#histories-that-no-unit-has) (X355). It can only hide intervals of
+the stochastic plan. Every committed draw of the panels with two or three visits was drawn again, and
+those with such a history were fitted. Counted as misses, the lost intervals move no floor. One
+passing cell would now fail: the stochastic mean of `k3_l3_none_end` with an estimated mechanism at 8
+unequal clusters loses 4 of 8,000 intervals, and its lower coverage limit goes from .9004 to .8999.
+That mean ships above its measured floor of 10, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study sets the clustered interval floor of the estimates that a longitudinal `LTMLE` fit reports,
 on each of 30 panel designs. A floor is the smallest cluster count from which an estimate's interval
 carries no few-cluster label. This is part (l) of X54, study S-l2.
@@ -51,8 +66,8 @@ these fits have none.
 | `k2_l3_censored_end` | 19 | 39 | 16 | 15 | 30 | 30 | 39 | 6 |
 | `k3_l2_none_end` | 11 | 20 | 11 | 16 | 10 | 14 | 16 | 6 |
 | `k3_l2_censored_end` | 16 | 30 | 16 | 20 | 16 | 30 | 30 | 6 |
-| `k3_l3_none_end` | 40 | 40 | 40 | 40 | 40 | 39 | 40 | 10 |
-| `k3_l3_censored_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 39 |
+| `k3_l3_none_end` | 40 | 40 | 40 | 40 | 40 | 39 | 40 | 40 |
+| `k3_l3_censored_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
 | `k2_l2_none_survival` | 7 | 8 | 7 | 6 | 7 | 7 | 6 | 6 |
 | `k2_l2_censored_survival` | 7 | 8 | 7 | 7 | 7 | 7 | 6 | 6 |
 | `k2_l3_none_survival` | 9 | 13 | 9 | 8 | 17 | 20 | 13 | 6 |
@@ -89,7 +104,7 @@ these fits have none.
 | `k2_l3_censored_end` | 11 | 30 | 9 | 8 | 17 | 18 | 20 | 5 |
 | `k3_l2_none_end` | 5 | 14 | 6 | 5 | 6 | 7 | 10 | 5 |
 | `k3_l2_censored_end` | 8 | 17 | 9 | 10 | 9 | 11 | 15 | 5 |
-| `k3_l3_none_end` | 40 | 40 | 40 | 30 | 40 | 20 | 40 | 14 |
+| `k3_l3_none_end` | 40 | 40 | 40 | 30 | 40 | 20 | 40 | 40 |
 | `k3_l3_censored_end` | 40 | 40 | 40 | 40 | 40 | 30 | 40 | 40 |
 | `k2_l2_none_survival` | 7 | 7 | 7 | 6 | 7 | 7 | 5 | 5 |
 | `k2_l2_censored_survival` | 8 | 8 | 8 | 7 | 8 | 7 | 6 | 5 |
@@ -122,10 +137,30 @@ study read them again: always against never and the two plan means, on `k1_l2_no
 above its entry, so all four stay: 6 and 12 in sample, 5 and 5 cross-fitted. For the in-sample plan means
 this study alone reads 6. The entry keeps the 12 of the earlier study, which measured another law.
 
-**Where the floors reach 40.** 81 of the 448 keys read 40, all on the six designs with three nodes of three
+**Where the floors reach 40.** The run read 81 of the 448 keys at 40, all on the six designs with three nodes of three
 levels. In each, a shipped interval fails coverage at 39 clusters. With both mechanisms estimated, half of those
 failing cells withhold the interval on more than 18% of draws. On 50 of the 81 keys the interval also fails with the
 mechanisms declared, where almost nothing is withheld, because its standard error is too small.
+
+### Entries raised after the run
+
+Three entries of `stochastic_mean` are 40 in the tables above and lower in `point-floors.csv`.
+
+| design | fit | measured | shipped | newly withheld | coverage with a withheld interval as a miss | its upper end at $z = 3.29$ |
+| --- | --- | --- | --- | --- | --- | --- |
+| `k3_l3_censored_end` | in sample | 39 | 40 | 0.231 | 0.710 | 0.737 |
+| `k3_l3_none_end` | in sample | 10 | 40 | 0.063 | 0.879 | 0.898 |
+| `k3_l3_none_end` | cross-fitted | 14 | 40 | 0.104 | 0.851 | 0.871 |
+
+The replay read 100 of the run's draws per configuration at 12, 20 and 39 clusters, and 1,000 where
+the new rule withheld more than 1%. The three entries were chosen from that replay, after the run.
+Each was then read at the run's first 3,000 draws, the first look at which a cell can fail
+([looks](#how-a-cell-passes)). The last three columns are those readings, at 39 clusters
+of equal size with the mechanisms estimated. All three cells fail: the upper end is below 0.90. A
+floor needs every later count to pass, so no lower count can be one. On these designs the cumulative
+bound clips part of the population that the stochastic plan reaches, and the study counts a withheld
+interval as a miss. The bound withholds these intervals, not the number of clusters: the same mean
+can lose its interval above 40 clusters too.
 
 ### Floors set by a wide interval
 

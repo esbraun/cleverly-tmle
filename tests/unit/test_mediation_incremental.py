@@ -40,6 +40,7 @@ from cleverly.estimators.mediation import MediationResult, MediationTMLE
 from cleverly.exceptions import DataError
 from cleverly.fluctuation import iterative
 from cleverly.interventions import Incremental
+from cleverly.utils.bounds import OutcomeFloor
 from tests import discrete_law_mediation as law_module
 from tests.unit._mediation_support import oracle_learners
 
@@ -316,7 +317,7 @@ def test_the_basis_drops_the_zero_g_columns_of_an_intercept_only_pseudo_regressi
     g1 = nuisance.oof.g[:, 1]
     columns = _g_columns(g1, pseudo.oof["ubar"], pseudo.oof["q2"], law_module.DELTAS)
     assert np.count_nonzero(np.abs(columns).max(axis=0)) == 2
-    offset = _shrunk_logit(g1, 0.9995)
+    offset = _shrunk_logit(g1, OutcomeFloor.fixed(0.9995))
     treatment = np.asarray(result.data.treatment, dtype=float)
     weights = np.ones(treatment.size)
     reduced = solve_tilt(offset, columns, treatment, weights, tol=1e-12)
@@ -460,7 +461,7 @@ def test_the_weighted_b_tilt_shifts_each_block_by_one_constant() -> None:
     arm and Z level (b-tilde_k = expit(logit b-hat + beta_k)); an unweighted clever-covariate
     column would also solve every score but move b by different amounts across rows."""
     result = _cached("with_z", "qb")
-    initial = _mediation_targeting._shrunk_logit(result.nuisance.oof.b, 0.9995)
+    initial = _mediation_targeting._shrunk_logit(result.nuisance.oof.b, OutcomeFloor.fixed(0.9995))
     for submodel, constant in (("weighted", True), ("pooled", False)):
         state = _targeting("with_z", "qb", submodel).state
         assert state is not None

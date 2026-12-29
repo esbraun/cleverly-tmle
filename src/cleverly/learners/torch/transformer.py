@@ -1566,6 +1566,8 @@ class TDTransformer(BaseEstimator):
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         hooks = state.pop("_hooks", None)
+        if isinstance(hooks, PackedHooks):  # ``copy.copy`` hands the state over as it is
+            hooks = hooks.values
         super().__setstate__({**state, **hooks} if hooks else state)
 
 

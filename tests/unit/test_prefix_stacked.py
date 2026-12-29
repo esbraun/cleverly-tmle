@@ -34,6 +34,7 @@ from cleverly.fluctuation import _stacked as stacked_module
 from cleverly.fluctuation import iterative
 from cleverly.fluctuation._stacked import solve_stacked
 from cleverly.longitudinal import _prefix as prefix_module
+from cleverly.utils.bounds import OutcomeFloor
 
 from .. import discrete_law_blip as laws
 from ._prefix_kron import solve_kron
@@ -97,7 +98,7 @@ def _fixtures() -> dict[str, tuple[tuple[Any, ...], dict[str, Any], str | None]]
     start[0] = 1e-16
     out["zero-pivot"] = (
         (y, start, np.where(seen, 1e-310, 0.0), seen),
-        {"max_iter": 3, "alpha": 1 - 1e-14},
+        {"max_iter": 3, "floor": OutcomeFloor.fixed(1 - 1e-14)},
         None,
     )
     return out
@@ -143,7 +144,7 @@ def _random_problem(rng: np.random.Generator) -> tuple[tuple[Any, ...], dict[str
     options = {
         "max_iter": int(rng.choice([0, 1, 2, 5, 20])),
         "tol": float(rng.choice([1e-10, 1e-4, 1e-14])),
-        "alpha": float(rng.choice([0.9995, 0.999, 1 - 1e-12])),
+        "floor": OutcomeFloor.fixed(float(rng.choice([0.9995, 0.999, 1 - 1e-12]))),
     }
     return (y, start, loss, seen), options
 
@@ -163,6 +164,7 @@ _KRON_RANDOM: list[Any] = []
 def _solve(solver: Callable[..., Any], args: tuple[Any, ...], options: dict[str, Any]) -> Any:
     y = args[0]
     names = [f"c{j}" for j in range(y.shape[0])]
+    options = {"floor": OutcomeFloor.fixed(0.9995), **options}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return solver(*args, names, **options)
@@ -240,6 +242,7 @@ def test_the_line_search_exhausted_label_is_the_kron_path_s(
 def test_the_warning_text_is_the_kron_path_s() -> None:
     """On a fit whose relative score (about 5e-4) is far above rounding, so its text is exact."""
     args, options, _ = FIXTURES["bounds-pinned"]
+    options = {**options, "floor": OutcomeFloor.fixed(0.9995)}
     names = ["c0", "c1"]
     with pytest.warns(Warning) as stacked:
         solve_stacked(*args, names, **options)
@@ -287,15 +290,17 @@ def test_the_singular_hessian_flag_and_the_pseudo_inverse_are_the_kron_path_s() 
 def test_the_preconditions_are_refused() -> None:
     y, start, loss, seen = _problem(12, 2, 50)
     with pytest.raises(ValueError, match="no observed outcomes"):
-        solve_stacked(y, start, loss, np.zeros_like(seen), ["a", "b"])
+        solve_stacked(
+            y, start, loss, np.zeros_like(seen), ["a", "b"], floor=OutcomeFloor.fixed(0.9995)
+        )
     with pytest.raises(ValueError, match="at least one component"):
-        solve_stacked(y[:0], start[:0], loss, seen, [])
+        solve_stacked(y[:0], start[:0], loss, seen, [], floor=OutcomeFloor.fixed(0.9995))
     with pytest.raises(ValueError, match="must both be"):
-        solve_stacked(y, start[:1], loss, seen, ["a", "b"])
+        solve_stacked(y, start[:1], loss, seen, ["a", "b"], floor=OutcomeFloor.fixed(0.9995))
     with pytest.raises(ValueError, match="must both be"):
-        solve_stacked(y[0], start[0], loss, seen, ["a"])
+        solve_stacked(y[0], start[0], loss, seen, ["a"], floor=OutcomeFloor.fixed(0.9995))
     with pytest.raises(ValueError, match="one name per component"):
-        solve_stacked(y, start, loss, seen, ["a"])
+        solve_stacked(y, start, loss, seen, ["a"], floor=OutcomeFloor.fixed(0.9995))
 
 
 def test_a_zero_total_weight_returns_the_start() -> None:
@@ -343,9 +348,8 @@ MUTATIONS: dict[str, tuple[str, list[tuple[str, str]]]] = {
         "solve_stacked",
         [
             (
-                "current = shrink_probabilities(expit(logit(current) + step[:, None]), alpha)",
-                "current = np.where(mask, shrink_probabilities(expit(logit(current) + "
-                "step[:, None]), alpha), current)",
+                "current = floor.step(expit(logit(current) + step[:, None]))",
+                "current = np.where(mask, floor.step(expit(logit(current) + step[:, None])), current)",
             )
         ],
     ),
@@ -386,8 +390,8 @@ RANDOM_MUTATIONS: dict[str, tuple[str, list[tuple[str, str]]]] = {
         "solve_stacked",
         [
             (
-                "_classify(epsilon, targeted, detail, alpha, iterations, max_iter, np.tile(mask, r))",
-                "_classify(epsilon, targeted, detail, alpha, iterations, max_iter, np.repeat(mask, r))",
+                "_classify(epsilon, targeted, detail, floor, iterations, max_iter, np.tile(mask, r))",
+                "_classify(epsilon, targeted, detail, floor, iterations, max_iter, np.repeat(mask, r))",
             )
         ],
     ),

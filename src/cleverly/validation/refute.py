@@ -116,6 +116,7 @@ from ..exceptions import (
 )
 from ..inference.bootstrap import Resampling, _bootstrap_design
 from ..inference.influence import _INVERSION_GRID, spread_name
+from ..learners._settled import settles_once
 from ..utils.frames import emit_frame
 from ..utils.random import generator_state, note_learner_fit, replay, resolve_assessment_seed
 from . import _interpretation
@@ -934,7 +935,7 @@ _GENERATED_TESTS = ("dummy_outcome", "simulated_outcome", "plasmode")
 #: The refutations whose refit sees a different row set from the fit's own. ``subset`` drops
 #: rows, so the count changes; ``bootstrap_measurement_error`` resamples with replacement
 #: through :meth:`~cleverly.inference.bootstrap._BootstrapDesign.sample`, so the count is
-#: unchanged but a different unit sits at each position -- the same reason the targeted
+#: unchanged but a position can hold a different unit -- the same reason the targeted
 #: bootstrap refuses a supplied plan outright. Every other test here replaces or perturbs a
 #: column and keeps each row in its position, which is what makes a supplied
 #: :class:`~cleverly.SplitPlan` still apply.
@@ -5788,10 +5789,12 @@ def _z_clause(estimate: Any, test: Any, z: float, *, unit: str, reference: str) 
     errors. On an asymmetric one (``"mover"``, ``"skew_t"``) the test inverts the interval, so
     its z is the normal-equivalent z of that p-value, ``Phi^-1(1 - p/2)``, and it stops at the
     inversion grid's p-value floor. The clause names it as such, says when it sits at that
-    floor, and prints the distance in standard errors on the inference scale beside it.
+    floor, and prints the distance in standard errors on the inference scale beside it. An
+    estimate with an allowance for regret is read the same way, on any interval.
     """
     asymmetric = estimate._mover_arms() is not None or estimate._skew_reference() is not None
-    if not asymmetric or not np.isfinite(z):
+    allowed = estimate.regret is not None and estimate.regret.total > 0.0
+    if (not asymmetric and not allowed) or not np.isfinite(z):
         return f"z = {z:+.3g} {unit} from {reference}"
     std_error = float(estimate._plugin_std_error())
     distance = (
@@ -5799,6 +5802,13 @@ def _z_clause(estimate: Any, test: Any, z: float, *, unit: str, reference: str) 
         if std_error > 0
         else float("nan")
     )
+    if allowed:
+        # The allowance for the regret of the learned rules moves the reference toward the
+        # estimate, so the z is not the estimate's distance from it.
+        return (
+            f"z = {z:+.3g} after the allowance for the regret of the learned rules; the estimate "
+            f"is {distance:+.3g} {unit} from {reference}"
+        )
     at_floor = float(test.pvalue) <= float(_INVERSION_GRID[0])
     reading = (
         f"z = {z:+.3g}, capped at the p-value floor of the test that inverts the asymmetric "
@@ -6524,6 +6534,7 @@ def checkpoint_session(
     return CheckpointSession(checkpoint, parts, progress, read_only=read_only, drawn=drawn)
 
 
+@settles_once
 def refute(
     result: TMLEResult,
     *,

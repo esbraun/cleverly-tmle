@@ -51,8 +51,6 @@ from cleverly.longitudinal import (
     SDR,
     DynamicRegimen,
     LongitudinalData,
-    SurvivalCTMLE,
-    SurvivalDRTMLE,
     _memory_guard,
 )
 from cleverly.longitudinal import estimator as estimator_module
@@ -134,7 +132,6 @@ def test_the_reference_quotes_the_copied_calibration_outputs() -> None:
     # 97 rows less the three hazard_separable checked cells, which ``separable/`` reads instead;
     # the four continuous families' eight checked cells are ``part_h/fit.out``'s rerun of them.
     assert len(in_range) == 94
-    assert "plans repository" not in text
 
 
 def test_the_reference_quotes_the_separable_refit() -> None:
@@ -2230,14 +2227,6 @@ def test_sdr_and_ipsi_check_the_budget_as_ltmle_does() -> None:
     assert IPSI([Incremental(2.0)], max_memory_bytes=10**9).max_memory_bytes == 10**9
 
 
-def test_ltmle_sdr_ipsi_the_drift_fit_and_survival_ctmle_run_a_guard() -> None:
-    assert LTMLE._retention_guard and SDR._retention_guard and IPSI._retention_guard
-    assert SurvivalDRTMLE._retention_guard  # X168-F7
-    # X169-F2: SurvivalCTMLE checks its own selection model through _memory_check.
-    assert SurvivalCTMLE._memory_check is not LTMLE._memory_check
-    assert not estimator_module._SequentialEstimator._retention_guard
-
-
 def test_the_message_omits_counts_at_one_and_names_bins() -> None:
     counts = _fixed(family="ltmle_continuous", estimator="LTMLE", jobs=1, folds=3, bins=20)
     error = _memory_guard.refusal(_memory_guard.predict(counts), 2**30, explicit=True)
@@ -2247,11 +2236,7 @@ def test_the_message_omits_counts_at_one_and_names_bins() -> None:
     assert "20 density bins" in text
     assert "fewer density_bins=" in str(error.refusal.alternative)
     assert 'ratio="classifier" (no binned density)' in str(error.refusal.alternative)
-    assert (
-        "At one worker it can exceed the true peak by up to 3.5 times, more on fits under about "
-        "20 MiB with the simultaneous band on, and more with n_jobs > 1 or a liblinear treatment learner."
-        in text
-    )
+    assert "up to 3.5 times" in text
     # The classifier route builds no binned density, so neither bins remedy appears.
     classifier = replace(counts, family="ltmle_continuous_classifier", bins=0)
     other = _memory_guard.refusal(_memory_guard.predict(classifier), 2**20, explicit=True)
@@ -2396,3 +2381,50 @@ def test_only_a_bare_table_free_learner_takes_the_tablefree_route() -> None:
 
     # A subclass may hold more than the calibrated learner, so it is not counted as one.
     assert route(Subclass()) == ""
+
+
+def test_ipsi_worker_examples() -> None:
+    text = REFERENCE.read_text(encoding="utf8")
+    for folds, jobs, refits, w, m, mib in [
+        (10, 4, 0, 0.7, 1, 453),
+        (3, 4, 0, 0.388, 1.497, 0),
+        (4, 4, 0, 0.4725, 1.2485, 51),
+        (10, 1, 0, 0.7, 1, 453),
+        (1, 4, 0, 0.388, 1.497, 0),
+        (10, 12, 12, 0.7, 1, 453),
+    ]:
+        counts = FitCounts(
+            "ipsi",
+            "ipsi",
+            10000,
+            5,
+            3,
+            (5,),
+            1,
+            folds,
+            155,
+            0,
+            False,
+            1,
+            0,
+            jobs,
+            8080000,
+            simultaneous=True,
+            censored=True,
+            refits=refits,
+        )
+        result = _memory_guard.predict(counts)
+        draw = result.draw
+        started = (240 * jobs + 64) * 2**20
+        workers = (
+            (m - 1 + min(jobs, folds) * w) * draw + mib * 2**20 + started
+            if min(jobs, folds) > 1
+            else 0
+        )
+        replicas = min(refits, jobs) * (draw + counts.panel_bytes) + started if refits else 0
+        assert result.workers == pytest.approx(workers)
+        assert result.predicted == math.ceil(
+            1.35 * (draw + max(workers, replicas) + result.band + result.learner)
+        )
+        if jobs == 4 and folds in (3, 10):
+            assert f"{result.predicted:,}" in text

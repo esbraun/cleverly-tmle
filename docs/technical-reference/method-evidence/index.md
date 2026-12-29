@@ -233,6 +233,7 @@ learned-rule-in-sample
 learned-rule-intermediate
 learned-rule-learners
 learned-rule-optimal-compositions
+learned-rule-optimal-regret
 learned-rule-optimal-value
 learned-rule-split-mean
 learned-rule-stacked
@@ -256,6 +257,7 @@ cross-fitted-categorical-longitudinal-tmle
 cross-fitted-end-of-study-longitudinal-tmle
 cross-fitted-longitudinal-msm-projection
 cross-fitted-weighted-end-of-study-longitudinal-tmle
+cumulative-bound-omission
 cumulative-bound-rate
 in-sample-design-width-longitudinal
 known-node-mechanisms-ltmle
@@ -326,6 +328,7 @@ option-ratio-trim-hazard
 option-stopping-ltmle
 option-stopping-point
 option-treatment-adjustment
+outcome-floor-targeting
 ```
 
 ```{toctree}
@@ -346,6 +349,7 @@ variable-importance
 :caption: Sensitivity, refutation and diagnostics
 :maxdepth: 1
 
+calibration-columns
 calibration-slope-warning
 evalue-limit-coverage
 inverse-weight-calibration

@@ -777,3 +777,10 @@ class TestPickling:
         assert twin.module is rowwise
         assert copy.deepcopy(PackedHooks("Owner", {"module": rowwise})) == {"module": rowwise}
         assert np.array_equal(twin.predict(x), model.predict(x))
+
+    def test_a_shallow_copy_keeps_the_hook_objects(self) -> None:
+        x, y = _regression()
+        model = CoreRegressor(random_state=0, module=rowwise).fit(x, y)
+        twin = copy.copy(model)
+        assert twin.module is rowwise
+        assert np.array_equal(twin.predict(x), model.predict(x))

@@ -38,6 +38,7 @@ from cleverly._inference_status import (
     FEW_CLUSTER_ESTIMAND_STATUS,
     FEW_DECIDING_UNITS_STATUS,
     MINIMUM_T_REFERENCE_CLUSTERS,
+    SEPARATED_SCORE_STATUS,
     UNMEASURED_ESTIMAND_STATUS,
 )
 from cleverly.inference.cluster import EffectiveClusters, rounded_clusters
@@ -292,6 +293,10 @@ def _check(
             # Fewer than three clusters decide the coefficient (X319), which withholds the
             # interval whatever the floor says.  No cell of these fits is empty or silent.
             assert readings[name].deciding < MINIMUM_T_REFERENCE_CLUSTERS, where
+            continue
+        if status == SEPARATED_SCORE_STATUS and old != "influence_curve":
+            # The correction step has no finite solution (X337).  The interval was withheld for
+            # its clusters already, and the later status names the stronger reason.
             continue
         arm_mean = point and name in POINT_MEASURED
         assert not arm_mean and name not in measured, where

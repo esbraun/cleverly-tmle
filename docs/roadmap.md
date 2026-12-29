@@ -204,7 +204,7 @@ It moved each part that an established method or a natural extension carries to 
 | Selector-path C-TMLE inference | inference after the shipped stopping-index selection; a fold-specific selection under `cv_evaluation=True` or `targeting_scheme="fold"` | adaptive-optimum inference | point estimates and path diagnostics. The greedy, ordered, discrete, lasso and learners paths refuse `ci`, `pvalue` and `std_error`, except a `discrete` fit whose one declared candidate is the full adjustment set and a `learners` fit with an empty declared list. [X52](#x52-parametric-c-tmle-intervals) holds one declared partial candidate with parametric learners | [F18](#f18-selector-path-c-tmle-inference) |
 | Outcome-adaptive C-TMLE generated-design inference | a flexible outcome learner; a nonparametric shared multinomial design; the cross-fitted construction; the fold average and a fold-specific update; local uniformity over the nonparametric model | asymptotic; regularity for the shared design | point estimates only, under the `generated_design_plugin` status. The per-arm study measured the diagnostic 8 to 24 percent too small ([the applied revert](technical-reference/collaborative-tmle.md#the-applied-revert)). [X58](#x58-per-arm-outcome-adaptive-c-tmle-intervals-with-a-parametric-outcome) holds the per-arm cells with a parametric outcome, and [X52](#x52-parametric-c-tmle-intervals) holds the shared and composite parametric cells | [F19](#f19-outcome-adaptive-c-tmle-generated-design-inference) |
 | Other missing-outcome CV-TMLE variants | a cross-fitted `DRTMLE` with `delta=` or a missing treatment, which would need the foldwise slabs of the composite and of the randomized missing-outcome reductions | asymptotic | the in-sample composite `DRTMLE`. [X53](#x53-missing-outcome-cv-tmle-variants) holds the `TMLE` variants | [F21](#f21-other-missing-outcome-cv-tmle-variants) |
-| Grouped cross-fitting beyond point-treatment TMLE | clustered C-TMLE intervals beyond the parametric cells of X52 | asymptotic | C-TMLE refuses `id=`. [X51](#x51-c-tmle-point-estimates-for-further-targets) holds the clustered point estimates | [F22](#f22-grouped-cross-fitting-beyond-point-treatment-tmle) |
+| Grouped cross-fitting beyond point-treatment TMLE | clustered C-TMLE intervals beyond the parametric cells of X52 | asymptotic | C-TMLE selectors and outcome-adaptive strategies refuse `id=`. [X51](#x51-c-tmle-point-estimates-for-further-targets) holds the clustered point estimates | [F22](#f22-grouped-cross-fitting-beyond-point-treatment-tmle) |
 | Time-respecting cross-fitting | blocked-temporal and rolling-origin folds for a dependent calendar series | serial dependence | iid and grouped cross-fitting only | [F7](#f7-time-respecting-cross-fitting) |
 | Learned-policy value outside the published conditions | an interval at an exceptional law; the full-refit bootstrap; a continuous treatment; a fold-evaluated `DRTMLE` learned rule; `CTMLE` with `learned_rule=`; a learned rule with missing outcomes or a missing treatment; an E-value for a learned-rule contrast | adaptive-optimum inference; asymptotic; regularity | `LearnedRuleValue` fits the fold-evaluated CV-TMLE of [learned rules](technical-reference/point-treatment-tmle.md#learned-rules) under the limiting-rule condition. Its boundary study measures under-coverage at an exceptional law. [X11](#x11-learned-policy-follow-ups) holds the compositions that moved | [F27](#f27-learned-policy-value-outside-the-published-conditions) |
 | Inference at a boundary node estimate | an interval in the rare-event local regime, where the node hazard shrinks with $n$; an interval for a fit outside the reach of the node-variance supplement | asymptotic | an `LTMLE` fit inside the reach adds the node-variance supplement. Any other fit keeps the point estimate under the `constant_node_plugin` status. [X54](#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) holds the measurement at a fixed law | [F31](#f31-inference-at-a-boundary-node-estimate) |
@@ -216,11 +216,12 @@ It moved each part that an established method or a natural extension carries to 
 | E-values beyond the total-population arm contrast | the ATT and ATC E-value on a binomial outcome; the E-value of a regime, policy or incremental contrast, with the derived risk ratio off the arm axis | identification | E-values of total-population arm contrasts, of a controlled direct effect, and the standardized ATT and ATC E-value on a gaussian outcome | [F34](#f34-e-values-beyond-the-total-population-arm-contrast) |
 | Unsmoothed dose-response curve | an interval for the curve $\theta(a_0) = E\{\bar Q(a_0, W)\}$ at a fixed dose of a continuous treatment, by an undersmoothed or adaptively smoothed CV-TMLE with an estimated treatment density, and a band over a continuum of doses | adaptive-optimum inference; asymptotic | `DoseResponseTMLE` reports the kernel-smoothed curve at declared bandwidths, with pointwise intervals and a band over the declared pairs | [F39](#f39-unsmoothed-dose-response-curve) |
 | Adaptive TMLE for a trial with external data | an interval for the trial effect itself rather than its working-model projection; a treatment with more than two levels; a ratio scale; use of the trial's known randomization probability | adaptive-optimum inference for the interval; regularity for the next two; efficiency for the known probability | `AdaptiveTMLEMethod` reports the projection interval under the `working_model_projection` status, for a binary treatment on the difference scale. Every other treatment and scale refuses before any learner | [F40](#f40-adaptive-tmle-the-oracle-approximation-condition-and-the-underived-scope) |
-| Intervals for a constant arm cell or an estimate on its bound | an interval for a mean of a yes/no outcome whose treatment arm holds one observed outcome value in its stratum, or whose estimate lies on its bound, and for every contrast that reads it | asymptotic | the point estimate stands under the `constant_arm_cell_plugin` or `out_of_range_plugin` status, with no interval, p-value or band ([small-sample scale](technical-reference/inference.md#small-sample-scale)) | [F41](#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
-| EP learner theory | an interval for the EP curve, pointwise or over a range; the EP curve with a sieve size chosen by cross-validation; a declared final learner on the curve, on either scale; the value of the optimal rule from an EP rule with a declared final learner | asymptotic; adaptive-optimum inference for the CV size and the optimal value | the EP curve reports points with no interval. A declared schedule reads supported where `ep-cate` (continuous outcomes, difference scale), `ep-outcome-types` (binary outcomes, difference scale) and `ep-crr` (binary outcomes, log ratio) measured it; the log ratio on a continuous outcome reads experimental. A declared model at a fixed size on the difference scale reads supported on a binary outcome, where `ep-cate` measured it, and on a continuous one, where `ep-outcome-types` measured it. A CV-chosen size and a declared final learner read experimental. The EP rule's learned value reads experimental, as every learned rule's value does. Row `T51.optimal` labels the optimal value with a declared sieve supported. The optimal value with a declared final learner keeps its interval, labelled experimental | [F42](#f42-ep-learner-theory) |
+| Intervals for a constant arm cell or an estimate on its bound | an interval for a mean of a yes/no outcome whose treatment arm holds one observed outcome value in its stratum, or whose estimate lies on its bound, for an estimate whose targeting step has no finite solution, and for every contrast that reads one | asymptotic | the point estimate stands under the `constant_arm_cell_plugin`, `separated_score_plugin` or `out_of_range_plugin` status, with no interval, p-value or band ([small-sample scale](technical-reference/inference.md#small-sample-scale)) | [F41](#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
+| EP learner theory | an interval for the EP curve, pointwise or over a range; the EP curve with a sieve size chosen by cross-validation; a declared final learner on the curve, on either scale; the value of the optimal rule from an EP rule with a declared final learner | asymptotic; adaptive-optimum inference for the CV size and the optimal value | the EP curve reports points with no interval. A declared schedule reads supported where `ep-cate` (continuous outcomes, difference scale), `ep-outcome-types` (binary outcomes, difference scale) and `ep-crr` (binary outcomes, log ratio) measured it; the log ratio on a continuous outcome reads experimental. A declared model at a fixed size on the difference scale reads supported on a binary outcome, where `ep-cate` measured it, and on a continuous one, where `ep-outcome-types` measured it. A CV-chosen size and a declared final learner read experimental. The EP rule's learned value reads experimental, as every learned rule's value does. The optimal value keeps its interval, always labelled experimental | [F42](#f42-ep-learner-theory) |
 | Mediation with a non-binary intermediate confounder | an interventional direct or indirect effect whose mediator-outcome confounder `Z` takes more than two values | algorithm definition | `MediatedTreatment` refuses a confounder with more than two values before any learner | [F43](#f43-mediation-with-a-non-binary-intermediate-confounder) |
 | Inverse-propensity arm intervals below the support floor | an interval for a `TMLE` arm mean or contrast whose arm-variance count is below `ARM_SUPPORT_FLOOR` (20 cross-fitted, 160 in sample), and a validated interval for the clustered ATT | asymptotic | the leverage-corrected interval of [Arm leverage correction](technical-reference/inference.md#arm-leverage-correction), shown under the `sparse_arm_plugin` status below the floor. The clustered ATT stays experimental | [F44](#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
 | A softer hold at the arm count floor | a rule for the degrees of freedom of independent rows that does not jump where one row holds half of an arm's variance share | asymptotic | the interval at 5 degrees of freedom and a factor of 3 for that arm, shown under the `sparse_arm_plugin` status | [F45](#f45-a-softer-hold-at-the-arm-count-floor) |
+| Inference for histories that no unit has | an interval for a longitudinal policy estimate whose policy uses treatment histories that no unit following the plan has | identification | the point estimate, with the interval withheld under `unseen_history_plugin` where an error of one outcome standard deviation there could move it by half its standard error | [F46](#f46-inference-for-histories-that-no-unit-has) |
 
 ## Eligibility
 
@@ -557,7 +558,9 @@ The `X19-competing-calibration` owner holds one calibration cell of the IPSI dro
 standard error is conservative, and the diagnosis finds no defect.
 
 The `mtp-longitudinal-limits` owner holds one cell of the longitudinal modified-treatment-policy
-study whose diagnosis finds no defect: a finite-sample calibration cell.
+study whose diagnosis finds no defect: a finite-sample calibration cell. The
+`X337-overfitting-control` owner holds the overfitting pair of that study, whose in-sample control
+lost its power when targeting began to resolve its floor from the outcome.
 
 The `X39-below-tail-size` owner holds every Wald row or cell that was run at an $n$ below twice
 the tail size of its quantity and missed its floor. It holds one Wald truth row of the
@@ -647,6 +650,8 @@ measured the replacements, which closed the former owners `F3-difference-near-bo
 | `X315-calibrated-variance` | four contrasts of `canonical-multi-arm-tmle` (`ate`, `or` and `rr` of medium against high, and `rr` of low against high) and the two `binary_unbalanced` ATC bounds of `omitted-variable-bound-plugin-se`, and three design-I cells of `case-control-known-prevalence` (`ey0` at one and three controls per case, `rr` at one), and the three augmented case-cohort calibration cells of `two-phase-tmle`, all from the re-run of 0.2.12 | reading `over-wide, conservative`. The calibrated propensity adds about 2 percent to the standard errors of the multi-arm study and about 1 percent to those of the two bounds, and moves no estimate. Refitted draws with the calibration off return the earlier standard errors. The multi-arm SE ratios are 1.119 to 1.126, with 99% upper ends of 1.200 to 1.203 against 1.2, and R `tmle3` reads 1.093 to 1.098 on the same samples. The bounds read 1.049 and 1.051, with upper ends of 1.069 and 1.071, and pass at n = 4,000 with 1.017 and 1.016 (`tests/diagnostics/x26_red_cells`). The case-control cells read 1.044 to 1.065, with upper ends of 1.076 to 1.098 against 1.07. There the calibration adds 3 to 6 percent on fresh draws (`tests/diagnostics/x315_calibrated_variance`). The two-phase cells read 1.038 to 1.039, with upper ends of 1.070 to 1.072 against 1.07, and the calibration adds 1.4 percent. X315 closed on 2026-12-24 when the twelve misses were accepted without changing the estimator. All twelve cells stay red as a standing record of a known limit. Their intervals were slightly too wide, never too short, with observed coverage of 0.957 to 0.973 |
 | `X313-held-factor` | the `interval_calibration/kappa_cubic__ey0__corrected` cell of `ctmle-oat-per-arm-parametric`, from the re-run of 0.2.12 | reading `over-wide, conservative`: SE ratio 1.071, 99% upper end 1.086 against 1.07, coverage 0.961. C-TMLE does not calibrate its variance. The fits that widen the cell carry the sparse-arm label and hold the leverage factor at 3. Closes with [F45](#f45-a-softer-hold-at-the-arm-count-floor) |
 | `X313-few-cluster-width` | the over-wide reds at few clusters: the raised keys of `few-cluster-point-estimands`, whose rerun is pending | reading `over-wide, conservative`. The leverage factor of 0.2.12 is exact for independent rows, and read on clusters it adds to an interval whose $t$ reference already prices the small count. Every non-control row it owns reaches nominal coverage with an SE ratio at or above 1 (`test_the_over_width_owner_holds_no_undercovering_row`); the others are controls the widened reference no longer separates. The package keeps its floors. The rule of [Clustered arm estimates](technical-reference/inference.md#clustered-arm-estimates) replaced that factor for clustered fits. Each cell closes when its study reruns under the rule |
+| `X337-few-events` | the `outcome_floor/hazard_fitted__ey0_t1__auto` cell of `outcome-floor-targeting`, the untreated risk by the first of six visits | reading `finite-sample, few events`: red calibration beside green bias, the declaration's own reading. The SE ratio is 0.949 (99% interval 0.927 to 0.973) and coverage 0.9275, on about 20 events that inverse probability weights cut to 13.4. On the same samples the true nuisance functions cover 0.939 and the untargeted one-step estimate 0.935, so fitting and targeting add about half of the loss. Either of those readings would pass the gates. At four times the rows the published fit covers 0.951, with an SE ratio of 1.018 (0.977 to 1.071). The estimate hardly moves when the floor does (`tests/diagnostics/x337_outcome_floor`). It closes when an interval for a risk with few events covers at this count |
+| `X337-overfitting-control` | the `crossfit_overfitting/in_sample_control` and `crossfit_overfitting/cross_fitted_mtp_ltmle` cells of `longitudinal-mtp` | reading `control without power`. The control fits an interpolating ensemble in sample and has to understate its standard error. Its SE ratio is 1.199 (99% interval 1.177 to 1.221) against a ceiling of 0.75, its coverage 0.9604, and the paired coverage gain 0.009 to 0.020 against a floor of 0.15. Before the resolved outcome floor it read 0.678 and 0.652, because the fixed clip at 0.0005 turned a perfect in-sample fit into false residuals. The cross-fitted cell passes its own rule and is red through the joint clause alone. No support row cites the pair ([`tests/unit/test_longitudinal_mtp_reading.py`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/unit/test_longitudinal_mtp_reading.py)). The margins stay. The owner closes when a new in-sample control, whose power a pre-run probe shows on fresh draws, is declared and the pair passes |
 
 ## Detailed implementation contracts
 
@@ -1072,20 +1077,24 @@ depends on $g_n$. Its key's family is `P12`.
 The
 [optimal-value study](technical-reference/method-evidence/learned-rule-optimal-value.md)
 calibrates the fold-evaluated report on rows with known $g$ at n = 2,000 with ten folds, on one
-law where a correct parametric outcome model meets the three conditions, so such a fit reads
-supported (row `T46`). The interval covers $\Psi_{d_0}$ only up to the regret, which is
-$O_P(1/n)$ there (mean 0.00138, about 0.09 estimate SDs), and a learner whose limit rule is not
-the optimal rule misses $\Psi_{d_0}$ (coverage 0.09 at n = 2,500). An estimated $g$, a rule
-learner, clusters, several splits, fold targeting, the stacked report and more than two arms
-read experimental, and the study reports the estimated-$g$ cell and a partially exceptional law
-with no claim.
+law where a correct parametric outcome model meets the three conditions. The estimate falls short
+of $\Psi_{d_0}$ by the regret, which is $O_P(1/n)$ there (mean 0.00138, about 0.09 estimate SDs),
+and a learner whose limit rule is not the optimal rule misses $\Psi_{d_0}$ (coverage 0.09 at
+n = 2,500). The study also reports an estimated-$g$ cell and a partially exceptional law, with no
+claim. The interval now adds an
+[allowance for the regret](technical-reference/point-treatment-tmle.md#learned-rules), and the
+[study of that allowance](technical-reference/method-evidence/learned-rule-optimal-regret.md) measures
+it. The interval covers 0.957 to 0.971 in the gated settings, as little as 0.911 for a contrast at small
+effects, and 0.324 for the value with a model that BIC picks.
+Every fit of the optimal value reads experimental, because where effects are small the interval can
+miss more often than its level allows, and no number of the fit shows whether it does.
 
 Weights (the optimal value of the weighted population), strata (each stratum's
 optimal value), known regimes (the contrasts `ate_optimal_rule`), the in-sample fit and an
 intermediate held at a level run too. The
 [optimal-compositions study](technical-reference/method-evidence/learned-rule-optimal-compositions.md)
-calibrates each with known $g$ at n = 2,000, so those fits read supported (rows `T57`); the
-weighted row needs the weighted population's own mechanism supplied. The
+calibrates each with known $g$ at n = 2,000, under weights with the weighted population's own
+mechanism supplied. The
 [omitted-variable bound](technical-reference/validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
 of the optimal value is an asymmetric point bound, whose lower side is the learned-rule bound and
 whose upper side adds the bound over every rule, and its `simulated_confounding` relearns the rule
@@ -1404,7 +1413,7 @@ Acceptance needs each check below.
 regularity or asymptotic argument.
 [F21](#f21-other-missing-outcome-cv-tmle-variants) keeps the cross-fitted randomized
 missing-outcome `DRTMLE`. X50 and X51 hold the compositions that moved. This item holds
-the other refused compositions of `DRTMLE` and `CTMLE`. `CausalStudy.available_methods()` names
+the other refused compositions of `DRTMLE` and `CTMLE`. `study.identify(target).available_methods()` names
 this item for part (d). `estimators/drtmle.py`, `estimators/composite.py` and `estimators/ctmle.py`
 refuse the other parts before any learner.
 
@@ -2717,7 +2726,7 @@ carries. This item keeps the compositions that need an argument of a new kind.
 | the composite missing-treatment indicator with a controlled direct effect | identification | a stated condition that ties $Z$ to the recording of the treatment. No source read here states one. The shared preflight in `estimators/composite.py` refuses the fit |
 | an `IPSI` plan with a modified-treatment-policy node or a risk-ratio-tilt node | regularity | a density ratio at each modified-policy or risk-ratio-tilt node inside the cross-fitted `IPSI` estimator, beside the mechanism term of each odds-tilt node. No read source derives the mixed plan. `longitudinal/regimen.py` refuses it. [X57](#x57-joint-intervention-axes-and-tilt-compositions) holds the point-treatment joint axes |
 | an MSM projection weight from a learned mechanism | regularity | the weight is a functional of $P$, so the curve needs the pathwise derivative through the learned mechanism. No read source gives that term for the shipped projection. `msm.py` refuses it. X64 part (d) holds finite-dimensional weights and designs |
-| collaborative or cross-validated selection of the cumulative bound for `LTMLE` and `SDR` (Ju, Schwab and van der Laan 2019) | adaptive-optimum inference | inference after a data-adaptive bound selector, and a longitudinal implementation of one. `utils/bounds.py` refuses a named selector. The rate rule `g_bounds="auto"` ships as the default, and an estimate whose bound binds or admits weights a few rows dominate takes the withheld status `"truncated_cumulative_plugin"`, which this row reopens |
+| collaborative or cross-validated selection of the cumulative bound for `LTMLE` and `SDR` (Ju, Schwab and van der Laan 2019) | adaptive-optimum inference | inference after a data-adaptive bound selector, and a longitudinal implementation of one. `utils/bounds.py` refuses a named selector. The rate rule `g_bounds="auto"` ships as the default, and an estimate whose bound leaves too much out (`bound_ratio` below 0.95 and `omission_reach` of at least 0.65) or admits weights a few rows dominate takes the withheld status `"truncated_cumulative_plugin"`, which this row reopens |
 
 ### F34. E-values beyond the total-population arm contrast
 
@@ -2807,6 +2816,7 @@ no check reads it.
 | --- | --- | --- |
 | an interval for a mean whose arm cell holds one observed outcome value, and for its contrasts | asymptotic | an interval that does not rest on the influence curve of the constant arm, such as a score or exact construction for that arm combined with the TMLE of the others, with a limit law at a fixed law and a registered study. No source read gives one for a TMLE |
 | an interval for a pooled working-model or projection coefficient, or a whole-sample mean, when one modifier level or stratum holds one outcome value in an arm | asymptotic | a bound on the share of the variance such a cell leaves out before the plug-in interval loses its level, with a registered study. The check withholds only a coefficient of a saturated model that is a function of the cell |
+| an interval for an estimate whose targeting step has no finite solution (`separated_score_plugin`) | asymptotic | the variance of the rows that a combination of arms, strata or design columns separates, which the influence curve leaves out as it does for a constant arm cell |
 | an interval for an estimate on or outside its range | asymptotic | the same construction, or an interval on a scale defined at the bound, with its coverage |
 
 ### F42. EP learner theory
@@ -2958,3 +2968,21 @@ continuous at the count floor and do not hold
 Acceptance: a derived rule for the degrees of freedom of independent rows that is continuous at the
 count floor, and a registered study on fresh draws that reads both sides of the floor and includes a
 mutation that drops the count-floor label.
+
+### F46. Inference for histories that no unit has
+
+A known policy, a categorical modified treatment policy or an odds tilt can use a treatment history
+that no unit following the plan has. The estimate then rests on the outcome model's extrapolation,
+and the influence curve has no term for its error.
+[Histories that no unit has](technical-reference/longitudinal-tmle.md#histories-that-no-unit-has)
+gives the share, the rule and its limits.
+
+| request | what is missing |
+| --- | --- |
+| an interval where the share is large | a declared bound on the outcome model's error in a history that no unit has. The data hold nothing about it. With such a bound the interval would add the largest shift to each limit |
+| an interval where a history has one or a few holders | a rule for the variance and the extrapolation error at a small count. The share is zero from the first holder on, and only the at-risk warning reads the case |
+| a tilt of a fitted treatment model whose error differs between covariate groups | a share that adds the groups' errors without cancellation and does not overstate the ordinary case |
+
+Acceptance: a derivation of the interval under the declared bound, and a registered study in which it
+covers where the history is empty by design, where it is empty by chance, and where the error reaches
+the bound.

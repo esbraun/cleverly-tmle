@@ -19,9 +19,10 @@ import numpy as np
 from .._refusal import RefusalReason
 from .._typing import BoolArray, FloatArray, IntArray
 from ..data.causal_data import CausalData, arm_share
-from ..exceptions import CapabilityError, DataError
+from ..exceptions import CapabilityError, DataError, _UnidentifiedProjectionError
 from ..inference.fold_covariance import combine_folds
 from ..inference.influence import ParameterEstimate
+from ..inference.regret import mean_regret
 from ..learners._fitting import infer_task
 
 __all__ = [
@@ -370,6 +371,10 @@ def refuse_untrainable_stratum_folds(
                 )
 
 
+#: Leaving out a pair from this many folds leaves no training sample.
+_LEAVE_TWO_OUT_EMPTY = 2
+
+
 def refuse_untrainable_leave_two_out(
     data: CausalData,
     folds: Any,
@@ -399,7 +404,7 @@ def refuse_untrainable_leave_two_out(
     data : CausalData
         The data of the fit.
     folds : Folds
-        The drawn split, with at least three folds.
+        The drawn split. A split of two folds always refuses: no fold is left to train on.
     super_learner_roles : sequence of tuple
         ``(role, task, rows, target, label)`` for each primary regression whose learner is
         a package :class:`~cleverly.learners.SuperLearner`, as
@@ -413,7 +418,7 @@ def refuse_untrainable_leave_two_out(
         Super Learner role keeps one row of a class there (or no row, except a binary
         outcome class).
     """
-    from ..learners.crossfit import _POST_DRAW_REMEDY
+    from ..learners.crossfit import _NO_REDRAW, _POST_DRAW_REMEDY
 
     if data.is_continuous_treatment or folds.is_single:
         return
@@ -431,6 +436,22 @@ def refuse_untrainable_leave_two_out(
             outside = (assignment != first) & (assignment != second)
             if np.any(trainable & outside):
                 continue
+            if folds.n_folds == _LEAVE_TWO_OUT_EMPTY:
+                design = data.replicates
+                cap = ""
+                if design is not None and design.type == "BRR" and design.strata is not None:
+                    cap = (
+                        "Stratified BRR has two primary sampling units per stratum. "
+                        "More rows in those units cannot supply a third fold. "
+                    )
+                raise DataError(
+                    f"{cap}Only two folds are available. Leaving both out leaves no training "
+                    f"rows for reduced_crossfit='foldwise'. The split {_NO_REDRAW}",
+                    alternative=(
+                        "Consider reduced_crossfit='pooled'. The other folds' predictions "
+                        "used for the reduced regressions can then depend on the held-out fold."
+                    ),
+                )
             raise DataError(
                 f"folds {first} and {second} together hold every trainable row of arm "
                 f"{data.arm_label(arm)!r} in the sample, so the leave-two-out primary "
@@ -510,7 +531,8 @@ def check_stratified_msm_design(
             evaluated.subset(rows)
         except DataError as error:
             inner = error.refusal
-            raise DataError.from_refusal(
+            # The class is kept, because a bootstrap counts a rank failure apart.
+            raise type(error).from_refusal(
                 replace(
                     inner,
                     condition=f"inside baseline stratum {data.stratum_label(code)}: "
@@ -561,10 +583,15 @@ def check_stratified_projection_rank(contrast: Any, data: CausalData) -> None:
             else np.zeros((design.shape[1], design.shape[1]))
         )
         try:
-            check_projection_rank(gram, contrast.terms, axis="rows of the modifiers")
+            check_projection_rank(
+                gram,
+                contrast.terms,
+                axis="rows of the modifiers",
+                error=_UnidentifiedProjectionError,
+            )
         except DataError as error:
             inner = error.refusal
-            raise DataError.from_refusal(
+            raise type(error).from_refusal(
                 replace(
                     inner,
                     condition=f"inside baseline stratum {data.stratum_label(code)}: "
@@ -955,5 +982,6 @@ def stratum_mixture(
         # The marginal curve is the probability-weighted sum of the stratum curves, so its
         # mean is the weighted sum of their residuals.
         rule_widened=any(part.rule_widened for part in parts),
+        regret=mean_regret([part.regret for part in parts], probabilities.tolist()),
     )
     return estimate, folds

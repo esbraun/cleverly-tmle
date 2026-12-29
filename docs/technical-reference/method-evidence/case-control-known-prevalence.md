@@ -6,6 +6,12 @@ interval verdict red, so the result stands. The
 [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired screen of the first five draws of each
+cell at both versions moves each estimate by less than 0.0001 standard errors and a cell's average
+standard error by less than 0.01 percent, and changes the coverage of no interval, so the result
+stands.
+
 This study checks `TMLE` intervals under two case-control designs with known prevalence.
 Both fits normalise the weights to mean one (van der Laan 2008, Definition 1;
 [two-phase and case-control samples](../point-treatment-tmle.md#two-phase-and-case-control-samples)).
@@ -146,17 +152,35 @@ rows with this accepted limit on design-I calibration.
 
 ## Result
 
-All 12 primary checks and 49 of 52 gated property cells passed. The 40 controls passed,
-including all 12 design-bias controls. Nine of 12 positive calibration cells passed, including
-all four matched cells. The eight diagnostics have no verdict. No fit failed in the primary
-or property draws.
+<!-- generated: result -->
+12 of 12 primary checks passed. 49 of 52 scored property checks passed both individually and within their family. 9 of 12 positive checks passed. 40 of 40 control checks passed. The other 8 rows are diagnostics without a verdict.
 
-The committed run is a rerun at release 0.2.12, on the same draws. Every point estimate is
-unchanged. The three matched-design cells that the previous run read as too wide now pass. Three
-design-I cells moved the other way: the mean under no treatment at one and at three controls per
-case, and the risk ratio at one. Their SE ratios are 1.0647, 1.0507 and 1.0436, with upper ends
-of 1.0975, 1.0837 and 1.0760 against 1.07, and their coverage is 0.9569 to 0.9614. All three
-coverage intervals lie within the calibration band.
+Primary coverage ranges from 0.9367 to 0.9675 and the SE ratio from 0.9803 to 1.0875.
+The largest absolute standardized bias is 0.0996 SD.
+
+Calibration requires both full 99% intervals to lie inside their bands.
+The ranges compare point estimates across all positive checks, including those that passed.
+
+| Design | checks | SE ratio | coverage | passed |
+| --- | --- | --- | --- | --- |
+| Independent sampling | 8 | 0.9961 to 1.0647 | 0.9486 to 0.9614 | 5 |
+| Matched sampling | 4 | 1.0130 to 1.0264 | 0.9531 to 0.9597 | 4 |
+
+In design I with J = 1, the untreated mean fails calibration. Its SE ratio is 1.0647, with an upper bound of 1.0975 (0.0275 above 1.0700).
+In design I with J = 1, the log risk ratio fails calibration. Its SE ratio is 1.0436, with an upper bound of 1.0760 (0.0060 above 1.0700).
+In design I with J = 3, the untreated mean fails calibration. Its SE ratio is 1.0507, with an upper bound of 1.0837 (0.0137 above 1.0700).
+
+The controls check whether the study detects artificially small standard errors or extra noise.
+For these controls, an upper bound below the calibration band shows that the reported error is too small.
+
+| Control | checks | SE ratio | largest upper bound |
+| --- | --- | --- | --- |
+| Shrunken standard error | 12 | 0.6973 to 0.7453 | 0.7684 |
+| Added noise | 12 | 0.7064 to 0.7599 | 0.7842 |
+<!-- /generated -->
+
+The 0.2.12 rerun supersedes commit `ee6d8a45256`, where three matched checks failed.
+X315 records the accepted limit for the independent design.
 
 For each of 40
 [fresh draws](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x315_calibrated_variance/reading.csv)
@@ -165,23 +189,9 @@ without it on the same draw. The mean of these paired ratios was 1.0633 for the 
 mean at one control per case, 1.0345 at three controls and 1.0379 for the log risk ratio at
 one control. For the treated mean, the corresponding averages at one and three controls
 were 0.9941 and 0.9989. The
-[red-cell ledger](red-cells.md) keeps the three failures visible as a known limit of the
-calibrated variance. Both support rows stay.
-
-Calibration requires the full 99% confidence intervals to lie inside the declared bands.
-The ranges here describe point estimates.
-
-| sample and targets | cells | SE ratio | coverage |
-| --- | --- | --- | --- |
-| primary, both designs | 12 | 0.9803 to 1.0875 | 0.9367 to 0.9675 |
-| positive calibration, design I | 8 | 0.9961 to 1.0647 | 0.9486 to 0.9614 |
-| positive calibration, design II | 4 | 1.0130 to 1.0264 | 0.9531 to 0.9597 |
+[red-cell ledger](red-cells.md) records the limits of the calibrated variance.
 
 ### What the controls show
-
-The 12 shrunken-SE controls gave SE ratios of 0.6973 to 0.7453 and the 12 noise controls
-0.7064 to 0.7599. Even the largest upper endpoints (0.7684 and 0.7842 respectively) fell
-below 0.93.
 
 In design I, treating rows as independent without centring within outcome strata gave SE
 ratios of 1.5486 and 1.7180 for `ey1` and 1.1973 and 1.1964 for `ey0` ($J = 1, 3$).

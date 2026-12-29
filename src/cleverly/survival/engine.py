@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 import numpy as np
 
 from .._cost_check import cost_checked
+from .._design_width import hazard_columns
 from .._refusal import NO_ALTERNATIVE, RefusalReason
 from .._support import Support, donsker
 from .._survival_time import time_token as _time_text
@@ -51,6 +52,7 @@ from ..inference.multiplier import (
     check_band_draws,
 )
 from ..learners._fitting import seed_unset
+from ..learners._settled import fits_a_copy
 from ..learners._threads import carries_threads, check_threads_per_fit, thread_limit
 from ..provenance import build as provenance_build
 from ..provenance import design_fingerprint, fingerprint_array, fold_fingerprint
@@ -386,6 +388,12 @@ class ContinuousSurvivalRecord:
     grid_end : float
         :math:`u_M`, the grid's last time: the largest observed time at or before the last
         target time, or the last restricted horizon when that is later.
+    hazard_columns : float
+        The most columns beside the treatment's that a member of the hazard library fits
+        (:func:`~cleverly._design_width.hazard_columns`), counted when the nuisances were fitted.
+        Infinite where they cannot be read.
+    censoring_columns : float
+        The same for the censoring library.
     censoring_steps : CensoringSteps
         Each row's censoring steps at the arm it received, streamed per bin of the weight
         they reach, which the cumulative inverse-weight member reads
@@ -422,6 +430,8 @@ class ContinuousSurvivalRecord:
     retention_through_time: FloatArray
     risk_at_targets: FloatArray
     grid_end: float
+    hazard_columns: float
+    censoring_columns: float
     censoring_steps: CensoringSteps = field(repr=False, compare=False)
 
 
@@ -1019,6 +1029,7 @@ class ContinuousSurvivalTMLE:
 
     # --------------------------------------------------------------------- fit
 
+    @fits_a_copy
     @records_fit
     @carries_threads
     @cost_checked()
@@ -1105,6 +1116,7 @@ class ContinuousSurvivalTMLE:
         )
         return container
 
+    @fits_a_copy
     @records_fit
     @cost_checked("_planned_fit_data")
     def fit_data(self, data: Any) -> ContinuousSurvivalResult:
@@ -1122,6 +1134,7 @@ class ContinuousSurvivalTMLE:
         """
         return self._fit_data(data)
 
+    @fits_a_copy
     @carries_threads
     def refit(
         self,
@@ -1627,7 +1640,8 @@ class ContinuousSurvivalTMLE:
 
         The walk visits every unit at every walk-grid time for each cause on each pass, so it
         costs about ``n G J`` per pass with ``G`` about the observed event times before the last
-        target: about :math:`n^2`.  ``G`` is known only once the hazards are fitted (the walk
+        target. At fixed cause count this is quadratic only when G grows proportionally
+        to n.  ``G`` is known only once the hazards are fitted (the walk
         keeps every time where an initial hazard jumps, :func:`walk_grid`), so the price runs
         from the event-support grid, which the default Cox library walks, to the full grid of
         distinct times, which a hazard learner that jumps everywhere walks.  The fit's own walk
@@ -1653,8 +1667,9 @@ class ContinuousSurvivalTMLE:
         why = (
             f"It visits each of the {n:,} units at about {low_times:,} grid times for {causes} "
             f"on every pass ({high_times:,} times with a hazard learner that jumps at every "
-            f"time){extrapolated}, so it grows about as the square of the units: the observed "
-            "event times grow with them."
+            f"time){extrapolated}. With the same causes, work per pass grows linearly in the "
+            "units on a fixed grid and quadratically if the number of grid times grows in "
+            "proportion to the units. The number of passes can vary."
         )
         options = (
             "A binned-time fit (TimeToEvent(grid=...) on the study route) costs about linearly "
@@ -2259,6 +2274,8 @@ class ContinuousSurvivalTMLE:
             kept=kept,
             block=block,
             censoring_steps=steps.build(),
+            hazard_columns=hazard_columns(self.hazard_library, L.shape[1]),
+            censoring_columns=hazard_columns(self.censoring_library, L.shape[1]),
             lowest=lowest,
             jump_bounded=bounded_pairs if bounded_pairs.any() else None,
             jump_bound_at_risk=int(bounded_at_risk.sum()),
@@ -2381,6 +2398,8 @@ class ContinuousSurvivalTMLE:
             risk_at_targets=initial.risk_at_targets.copy(),
             grid_end=float(grid[-1]),
             censoring_steps=initial.censoring_steps,
+            hazard_columns=initial.hazard_columns,
+            censoring_columns=initial.censoring_columns,
         )
         J = len(initial.causes)
         restricted = self.restricted_horizons
@@ -2487,6 +2506,8 @@ class _Initial:
     rng_state: Mapping[str, Any]
     plan: FoldPlan
     censoring_steps: CensoringSteps
+    hazard_columns: float
+    censoring_columns: float
 
 
 class _FitPlan:

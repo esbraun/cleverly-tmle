@@ -3,7 +3,7 @@
 The ends of an omitted-variable bound, the value of the optimal rule, a tilted interval and a
 global calibration test each carry a bias of second order in the nuisance errors. In standard
 errors it grows as ``d / sqrt(n)``, with ``d`` the columns of a nuisance model. So each of their
-rows caps ``p**2 / n``, and ``d**2 / n`` where the columns are counted, at what its own cells ran.
+rows caps ``p**2 / n`` and ``d**2 / n`` at what its own cells ran.
 Each test names the rule it holds and has a control that breaks it.
 """
 
@@ -170,12 +170,25 @@ def test_every_row_without_a_cap_has_a_reason() -> None:
     assert _unexplained([*VERDICT_EVIDENCE, bare], UNCAPPED) == ({ROWS[0].instrument}, set())
 
 
-def test_only_the_dose_row_has_no_count_of_its_columns() -> None:
-    """``fitted_columns`` counts the models of a fit with arms, which a dose and a clock lack."""
-    counted = {"ovb_limit", "missingness_tilt_interval"}
-    uncounted = [row for row in ROWS if row.scope.columns_squared_per_row_max is None]
-    assert {row.rule for row in uncounted if row.instrument in counted} == {"shift"}
-    assert all(row in uncounted for row in ROWS if row.instrument not in counted)
+def test_every_row_that_caps_its_covariates_caps_its_columns() -> None:
+    """A row without the second cap would cover any number of products of a few covariates."""
+    assert [_name(row) for row in ROWS if row.scope.columns_squared_per_row_max is None] == []
+
+
+@pytest.mark.parametrize("row", ROWS, ids=_name)
+def test_a_fit_with_many_columns_is_past_that_cap_alone(row: VerdictEvidence) -> None:
+    """The covariates of the row's cells, and models with many products of them (X344)."""
+    scope = row.scope
+    cap = scope.columns_squared_per_row_max
+    assert cap is not None
+    held = math.floor(math.sqrt(cap * scope.n_min) + 1e-9)
+    for columns, licensed in ((None, True), (float(held), True), (held + 1.0, False)):
+        assert scope.covers(_at(scope, scope.n_min, 0, columns)) == licensed
+    for columns in (held + 1.0, math.inf):
+        fit = _at(scope, scope.n_min, 0, columns)
+        assert len(scope.mismatches(fit)) == len(plain_mismatches(scope, fit)) == 1
+        # Control: without the cap the row covers it.
+        assert replace(scope, columns_squared_per_row_max=None).covers(fit)
 
 
 @pytest.mark.parametrize("row", ROWS, ids=_name)
@@ -225,13 +238,30 @@ def test_the_boundary_is_covered_and_one_step_past_it_is_not(axis: str) -> None:
         assert slack, "no pair rounds past its cap, so the slack has no witness"
 
 
+@pytest.mark.parametrize("row", ROWS, ids=_name)
+def test_a_square_one_rounding_step_above_the_column_cap_is_inside(
+    row: VerdictEvidence, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No integer pair on some of the caps rounds above them, so this gives the slack its witness."""
+    scope, cap = row.scope, row.scope.columns_squared_per_row_max
+    assert cap is not None
+    fit = _at(scope, scope.n_min, 0, 1.0)
+    monkeypatch.setattr(
+        interpretation, "_columns_squared_per_row", lambda fit: math.nextafter(cap, math.inf)
+    )
+    assert scope.mismatches(fit) == [] == plain_mismatches(scope, fit)
+    # Mutation control: a comparison with no slack refuses it.
+    monkeypatch.setattr(interpretation, "exceeds_studied", lambda value, limit: value > limit)
+    assert len(scope.mismatches(fit)) == len(plain_mismatches(scope, fit)) == 1
+
+
 def test_the_survival_calibration_page_states_the_boundary() -> None:
-    """The page gives 9 covariates at 20,000 rows, where ``p / n`` alone admits 30."""
+    """The page gives 25 covariates at 20,000 rows, where ``p / n`` alone admits 80."""
     rows = [row for row in ROWS if row.instrument == "censored_pit"]
     assert len(rows) == 2
     for row in rows:
-        assert row.scope.covers(_at(row.scope, 20_000, 9))
-        assert not row.scope.covers(_at(row.scope, 20_000, 10))
+        assert row.scope.covers(_at(row.scope, 20_000, 25))
+        assert not row.scope.covers(_at(row.scope, 20_000, 26))
 
 
 def test_the_cells_of_the_strata_law_need_the_slack(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -312,9 +342,6 @@ def test_each_cap_is_the_largest_of_its_cells(row: VerdictEvidence) -> None:
     largest = _measured(fits)
     for axis, value in zip(SQUARES, largest, strict=True):
         cap = getattr(scope, axis)
-        if cap is None:
-            assert value == 0.0 and row.rule == "shift"
-            continue
         assert cap == pytest.approx(value, rel=1e-9), axis
         assert cap * 1.01 != pytest.approx(value, rel=1e-9), "a cap raised by 1% must fail"
     assert scope.covariates_per_row_max == pytest.approx(
@@ -443,7 +470,7 @@ def test_a_crowded_tilt_says_so_in_the_summary_and_the_figure(
 def test_a_learner_changed_after_the_fit_changes_no_reading(
     fitted: int, later: int, columns: float
 ) -> None:
-    """The result keeps the caller's own pipeline, and the predictions are those of the fit."""
+    """The result keeps its own copy of the pipeline, and the count that the fit recorded."""
     learner = make_pipeline(
         PolynomialFeatures(fitted, include_bias=False), LogisticRegression(max_iter=1000)
     )
@@ -466,7 +493,11 @@ def test_a_learner_changed_after_the_fit_changes_no_reading(
     before = missingness_tilt(fit, [1.0]).readings
     assert before[0][2].licensed == (fitted == 1)
     learner.set_params(polynomialfeatures__degree=later)
-    assert fit.estimator.outcome_learner is learner
+    kept = fit.estimator.outcome_learner
+    assert kept is not learner
+    assert kept.get_params()["polynomialfeatures__degree"] == fitted
+    # A user may change the result's own learner, to refit it on purpose.
+    kept.set_params(polynomialfeatures__degree=later)
     fit.assessment_cache.clear()
     for result in (fit, pickle.loads(pickle.dumps(fit))):
         assert fit_configuration(result, "ate").fitted_columns == columns
@@ -562,7 +593,11 @@ OPTIMAL = "ey_optimal_rule[learned rule]"
 
 @cache
 def _optimal(covariates: int, products: bool = False, boosted: bool = False) -> Any:
-    """The value of the optimal rule at n = 8,000 on the study's law, with noise covariates."""
+    """The value of the optimal rule at n = 8,000 on the study's law, with noise covariates.
+
+    No fit of that value reads ``supported`` (X331), and the label alone would make every limit
+    descriptive. The estimate is relabeled ``supported``, so the caps alone decide.
+    """
     n = 8_000
     frame = rule_law.draw("non_exceptional", n, 328)
     names = [f"X{index}" for index in range(covariates - 2)]
@@ -593,8 +628,13 @@ def _optimal(covariates: int, products: bool = False, boosted: bool = False) -> 
             covariates=["W1", "W2", *names],
             treatment_probabilities=np.column_stack([1 - g, g]),
         ).single()
-    assert fit[OPTIMAL].support.label == "supported"
-    return fit
+    estimate = fit[OPTIMAL]
+    assert estimate.support.label == "experimental"
+    reading = ov.omitted_variable_bounds(fit, OPTIMAL).limit_reading
+    assert reading is not None and not reading.licensed
+    fit.assessment_cache.clear()
+    supported = replace(estimate, support=replace(estimate.support, label="supported", reason=""))
+    return replace(fit, estimates={**fit.estimates, OPTIMAL: supported})
 
 
 def _optimal_licences(fit: Any) -> tuple[bool, ...]:
@@ -664,7 +704,14 @@ def test_a_width_hides_the_columns_and_not_the_covariates(
 def test_a_capped_row_says_which_models_it_leaves_out() -> None:
     """A sentence that covers another learner names the columns that its cap refuses."""
     for row in ROWS:
-        counted = row.scope.columns_squared_per_row_max is not None
-        assert (row.scope.counted_models is not None) == counted, _name(row)
-        assert ("cannot be counted is not" in row.sentence) == counted, _name(row)
-        assert ("are not counted" in row.sentence) == (not counted), _name(row)
+        # The calibration tests ask for no count: the covariate caps answer for a tree there.
+        interval = row.instrument in ("ovb_limit", "missingness_tilt_interval")
+        assert (row.scope.counted_models is not None) == interval, _name(row)
+        # A node of a panel can take a tree, which has no count, and its row covers it.
+        panel = row.scope.methods == {"LTMLE"}
+        assert ("on covariates alone" in row.sentence) == panel, _name(row)
+        unread = "cleverly cannot read is not" if panel else "cannot be counted is not"
+        assert unread in row.sentence, _name(row)
+        inside = _inside(row.scope)
+        assert row.scope.covers(replace(inside, fitted_columns=None)), _name(row)
+        assert not row.scope.covers(replace(inside, fitted_columns=math.inf)), _name(row)

@@ -17,6 +17,13 @@ fig.savefig("effect.png", bbox_inches="tight")
 plt.close(fig)  # in a script or loop, close each figure once it is saved
 ```
 
+When you pass a custom function to `contrast()` and omit `scale`, the forest labels the
+axis `Contrast` unless the estimate records the two means it subtracts. A line at 0 then
+reads `Zero`, because 0 means no effect only for a difference. If your function is a
+difference, pass `scale="difference"`. A log transform
+sets how the interval is computed. For a ratio of two means, use `result.ratio(a, b)`
+to get a ratio axis with a reference at 1 when the line is shown.
+
 ## Pick the plot by question
 
 The last column names the method that draws the same figure from the object itself.
@@ -53,12 +60,15 @@ On a fit with exact event times (`ContinuousSurvivalTMLE`), `calibration` checks
 of staying event-free and the fitted chance of staying in follow-up. Each person's place on each
 fitted curve at their own time should be spread evenly between 0 and 1 when the curve is right,
 so the plot draws a histogram of those places for each curve against a flat line. The test of
-flatness reads only fits made with cross-fitting (out-of-fold predictions). It gives a pass or
-fail only on fits like those its
-[simulation study](../technical-reference/method-evidence/survival-calibration-continuous.md)
-checked: ten folds (the default), at least 2,000 people, at most three covariates per 2,000 people,
-one or two kinds of event, and shares of events and of censorings like the study's. On any other
-fit it prints the p-value alone. A pass means only that the test found no misfit, and does not
+flatness reads only fits made with cross-fitting (out-of-fold predictions). It reports a
+failure only on fits like those its
+[first](../technical-reference/method-evidence/survival-calibration-continuous.md) and
+[second](../technical-reference/method-evidence/calibration-columns.md) simulation studies checked:
+ten folds (the default), at least 2,000 people, one or two kinds of event, and shares of events and
+of censorings like the studies'. The number of covariates is limited too: eight for 2,000 people and
+sixteen for 8,000, so four times the people allows twice the covariates. With more, the test fails
+good models too often. On any other fit it prints the p-value alone. A test that does not fail found
+no misfit, which does not
 certify the curves; see
 [calibration of the fitted curves](../technical-reference/continuous-time-survival.md#calibration-of-the-fitted-curves).
 `calibration(local_calibration(result))` draws the local check, which looks for groups of people

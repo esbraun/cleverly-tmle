@@ -60,6 +60,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..bases import Modifiers, Sieve
     from ..data.causal_data import CausalData
     from ..estimators._nuisance import NuisanceEstimates
+    from ..inference.regret import FoldSpread
     from ..learners._fitting import Task
     from ..learners.crossfit import Folds
     from ..utils.bounds import OutcomeScaler
@@ -362,7 +363,7 @@ def fit_fold_rule(
     fold: int | None = None,
     modifiers: Modifiers | None = None,
     sieve: Sieve | None = None,
-    alpha: float | None = None,
+    alpha: float | str | None = None,
 ) -> FoldRule:
     """Fit the rule learner of one outer fold on its training rows.
 
@@ -393,7 +394,7 @@ def fit_fold_rule(
     sieve : Sieve or None
         For ``loss="ep"``, the declared sieve, or ``None`` for
         ``Sieve.default(modifiers)`` with its size chosen by cross-validation.
-    alpha : float or None
+    alpha : float, "auto" or None
         For ``loss="ep"``, the fit's outcome shrinkage (``TMLE(alpha=...)``), which keeps the
         debiasing offset finite.
 
@@ -500,7 +501,7 @@ def ep_fold_curve(
     learner: Any,
     fit_inner: InnerFit,
     g_bounds: tuple[float, float],
-    alpha: float,
+    alpha: float | str,
     seed: int,
     fold: int | None = None,
 ) -> tuple[Any, EPRuleRecord]:
@@ -536,7 +537,7 @@ def ep_fold_curve(
         The inner nuisance fit (:data:`InnerFit`).
     g_bounds : tuple of float
         The fit's truncation bounds of the treatment mechanism.
-    alpha : float
+    alpha : float or "auto"
         The fit's outcome shrinkage.
     seed : int
         The fold's inner seed.
@@ -704,8 +705,8 @@ def rule_learner_treat(
     seed: int,
     modifiers: Modifiers | None = None,
     sieve: Sieve | None = None,
-    alpha: float | None = None,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    alpha: float | str | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, FoldSpread | None]:
     """Return the rule of every row, from the rule learner of the row's outer fold.
 
     Parameters
@@ -730,7 +731,7 @@ def rule_learner_treat(
         For ``loss="ep"``, the declared modifiers.
     sieve : Sieve or None
         For ``loss="ep"``, the declared sieve, or ``None`` for the default.
-    alpha : float or None
+    alpha : float, "auto" or None
         For ``loss="ep"``, the fit's outcome shrinkage.
 
     Returns
@@ -747,11 +748,22 @@ def rule_learner_treat(
         ``(n, V)`` ``int8`` arm indices: column ``v`` is the rule of fold ``v`` at every
         row, evaluated while the fold's fitted learner is in memory.  Its diagonal, the
         entry of each row's own fold, is ``treat``.
+    spread : FoldSpread or None
+        The spread between the folds of the effect their rules read at every row, on the
+        outcome's own scale (:func:`~cleverly.inference.regret.fold_spread`).  ``None`` for one
+        fold and for the classifier, whose score is no effect.
     """
+    from ..inference.regret import fold_spread
+
     covariates = np.asarray(data.covariates, dtype=float)
     treat = np.zeros(data.n, dtype=bool)
     margin = np.zeros(data.n, dtype=float)
     fold_rules = np.zeros((data.n, folds.n_folds), dtype=bool)
+    effects = (
+        np.empty((folds.n_folds, data.n), dtype=np.float32)
+        if folds.n_folds > 1 and loss in ("blip", "ep")
+        else None
+    )
     for fold, (train, test) in enumerate(folds):
         # One fold is the in-sample fit (cross_fit=False): its one rule is learned on every
         # row, and its inner cross-fit runs over all of them.
@@ -774,10 +786,20 @@ def rule_learner_treat(
         rows = np.asarray(test)
         treat[rows] = rule.treat(covariates[rows])
         margin[rows] = rule.margin(covariates[rows])
-        fold_rules[:, fold] = rule.treat(covariates)
+        if effects is None:
+            fold_rules[:, fold] = rule.treat(covariates)
+        else:
+            # The threshold of both losses is 0, so the margin is the effect and its sign the rule.
+            everywhere = rule.margin(covariates)
+            fold_rules[:, fold] = everywhere > 0.0
+            effects[fold] = everywhere
     # The arm index of the plug-in rule's convention (:func:`~cleverly.estimators.
     # _nuisance.plug_in_arm`): at two arms, index 1 is the higher arm code.
-    return treat.astype(np.int8), margin, fold_rules.astype(np.int8)
+    spread = None
+    if effects is not None:
+        # The regression reads the outcome scaled to [0, 1], and the EP curve its own scale.
+        spread = fold_spread(effects).scaled(1.0 if loss == "ep" else scaler.range)
+    return treat.astype(np.int8), margin, fold_rules.astype(np.int8), spread
 
 
 def rule_learner_pairs(
@@ -792,7 +814,7 @@ def rule_learner_pairs(
     seed: int,
     modifiers: Modifiers | None = None,
     sieve: Sieve | None = None,
-    alpha: float | None = None,
+    alpha: float | str | None = None,
 ) -> np.ndarray:
     """Return the rule learned without each pair of outer folds, at the rows of the two folds.
 
@@ -821,7 +843,7 @@ def rule_learner_pairs(
         For ``loss="ep"``, the declared modifiers.
     sieve : Sieve or None
         For ``loss="ep"``, the declared sieve, or ``None`` for the default.
-    alpha : float or None
+    alpha : float, "auto" or None
         For ``loss="ep"``, the fit's outcome shrinkage.
 
     Returns

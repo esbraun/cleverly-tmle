@@ -108,13 +108,14 @@ CONTRACTION_REPLICATES = (2_400, 800, 2_400)
 #: than changing them.
 #:
 #: **Why it must not track** :data:`CONTRACTION_REPLICATES`.  Raising the outer rungs for the
-#: slope also raised these gates, and ``treatment_correct_n1500`` turned green.  At 800
-#: replications it covers 732 of 800, a 99% lower endpoint of 0.8864; at 2,400 it covers 2,220
-#: of 2,400, a lower endpoint of 0.9101.
+#: slope also raised these gates, and ``treatment_correct_n1500`` turned green.
+#: In the earlier budget comparison (commit ``0c35a1c54b5``), it covered 732 of 800
+#: replications, a 99% lower endpoint of 0.8864. The comparison at 2,400 covered
+#: 2,220 of 2,400, a lower endpoint of 0.9101.
 #:
 #: The reason that is refused is *procedural* rather than statistical.  A larger budget walks
 #: either endpoint towards the truth, not towards the margin, and it buys a pass exactly when
-#: the truth already satisfies the gate.  This cell is the demonstration: its coverage is 0.9150
+#: the truth already satisfies the gate.  In that comparison coverage was 0.9150
 #: at 800 and 0.9250 at 2,400, both above the 0.90 floor, so the extra draws resolved a cell the
 #: declared budget could not read.  The slope behaves the same way, and neither gate is immune.
 #:

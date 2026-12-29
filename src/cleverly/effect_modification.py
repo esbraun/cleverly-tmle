@@ -38,7 +38,13 @@ from scipy.special import expit
 from ._typing import FloatArray
 from .bases import INTERCEPT, Modifiers, check_basis, resolve
 from .data.causal_data import CausalData
-from .exceptions import CapabilityError, DataError, Refusal, RefusalReason
+from .exceptions import (
+    CapabilityError,
+    DataError,
+    Refusal,
+    RefusalReason,
+    _UnidentifiedProjectionError,
+)
 from .msm import ProjectionFit, check_projection_rank
 
 __all__ = [
@@ -299,6 +305,22 @@ def curve_tools_refusal(fitted_method: Any) -> Refusal | None:
         return DRTMLE_CURVE_TOOLS_REFUSAL
     if fitted_method == "collaborative_tmle":
         return CTMLE_CURVE_TOOLS_REFUSAL
+    return None
+
+
+def _log_ratio_support_refusal(data: CausalData, scale: str) -> Refusal | None:
+    """Check whether any admissible bounds can cover the observed outcome."""
+    if (
+        scale == "log_ratio"
+        and data.family != "binomial"
+        and np.any(data.outcome[data.observed] < 0)
+    ):
+        return Refusal(
+            RefusalReason.INVALID_DECLARATION,
+            "The log ratio needs a lower outcome bound of zero, but observed "
+            "outcomes include negative values.",
+            alternative="A contrast on scale='difference' answers a different question.",
+        )
     return None
 
 
@@ -631,7 +653,9 @@ class EffectModificationSet:
         pair = _resolve_pair(spec, data)
         terms = tuple(basis.terms)
         gram = design.T @ (design * np.asarray(data.weights, dtype=float)[:, None]) / data.n
-        check_projection_rank(gram, terms, axis="rows of the modifiers")
+        check_projection_rank(
+            gram, terms, axis="rows of the modifiers", error=_UnidentifiedProjectionError
+        )
         return cls(terms, design, tuple(float(c) for c in data.arm_codes), pair, spec.scale, spec)
 
     # --------------------------------------------------------------- access

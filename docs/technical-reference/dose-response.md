@@ -159,6 +159,9 @@ inputs are the canonical gradient and the second-order remainder above.
    of step 2. The submodel is one function of $(a, W)$ read at the nodes, so the score equation
    $P_n D(\hat P^*) = 0$ holds once the fluctuation is solved. `result.scores` records each pair's
    score at its solution.
+   On the logistic path the initial predictions start inside the
+   [outcome floor](point-treatment-tmle.md#the-outcome-floor), which this curve caps at $10^{-5}$ instead of $5 \times 10^{-4}$.
+   Clipped predictions that rest on too few events make every pair and the band read `experimental`.
 5. Form each pair's interval from its cross-fitted influence curve
    $H\{Y - \bar Q(A, W)\} + \int_D w_{h,a_0}\bar Q^*(\cdot, W) - \hat\theta_h(a_0)$, whose residual is
    the initial out-of-fold regression's. The interval is the skew-widened $t$ of
@@ -241,6 +244,13 @@ phases is predicted to need more than the memory available (or `max_memory_bytes
 set it): the density's fit, whose binned hazard table is the largest array at many rows, and the
 node pass that follows it (the [refusal table](scope-and-refusals.md#doseresponsetmle-refusals)
 gives both counts).
+
+The refusal lists both phases if both exceed the limit. Reducing `density_bins`
+changes the fitted density model. It can lower both counts, because the bin edges and centres
+also split the quadrature. Fewer concurrent folds (`n_jobs`) reduce simultaneous tables and the
+node predictions that parallel folds hold, but leave the knot reading unchanged. Dropping pairs changes the requested estimates
+and lowering `nodes_per_piece` can reduce integration accuracy. These last two changes
+only help the node pass.
 
 The density's count carries the point guard's margin of 1.35, which covers the
 learner's copies of the table's records. The counts are of the arrays the fit holds: a learner's

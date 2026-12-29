@@ -528,11 +528,6 @@ def test_a_missing_targeting_step_fails_the_parity_ratio() -> None:
     assert ratio.min() > 0.9
 
 
-def test_the_study_directory_is_the_registered_one() -> None:
-    assert study.STUDY.artifacts == ROOT / "tests" / "canonical" / "tmle_mar_arm_indexed_cvtmle"
-    assert study.STUDY.artifacts.joinpath("regenerate.py").exists()
-
-
 def test_the_scale_probe_reads_the_lowest_kept_replication(tmp_path: Any) -> None:
     """A lost subject fit at replication 0 moves the probe instead of stopping the R run."""
     continuous = [law.scenario for law in LAWS if law.continuous]

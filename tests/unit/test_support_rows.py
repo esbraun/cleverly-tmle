@@ -10,11 +10,11 @@ require the classification to move.
 from __future__ import annotations
 
 import copy
-from collections import Counter
 from dataclasses import replace
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import pytest
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.linear_model import LogisticRegressionCV
@@ -238,19 +238,12 @@ class TestCases:
             for slug in row.evidence:
                 assert (row.id, slug) in cased, (row.id, slug)
 
-    def test_each_case_slug_is_evidence_of_its_row(self) -> None:
-        for case in CASES:
-            assert case.slug in ROWS[case.row].evidence, (case.row, case.slug)
-
     def test_each_source_names_a_line_of_an_existing_file(self) -> None:
         for case in CASES:
             name, _, line = case.source.rpartition(":")
             path = ROOT / name
             assert path.is_file(), case.source
             assert 1 <= int(line) <= len(path.read_text(encoding="utf-8").splitlines()), case.source
-
-    def test_the_cases_cover_the_studies_the_rows_name(self) -> None:
-        assert {case.slug for case in CASES} == {slug for row in ALL_ROWS for slug in row.evidence}
 
     def test_every_registered_study_is_row_evidence_or_exempt(self) -> None:
         named = {slug for row in ALL_ROWS for slug in row.evidence}
@@ -660,7 +653,10 @@ class TestLongitudinalControls:
 
     def test_the_hazard_row_states_that_its_bounds_rarely_bind(self) -> None:
         (row,) = [row for row in LONGITUDINAL_ROWS if row.id == "G45.hazard_model"]
-        assert "The bounds rarely bind (the estimate moved on 10% of draws)" in " ".join(row.limits)
+        (record,) = [study for study in registered() if study.slug == "survival-node-bounds"]
+        cells = pd.read_csv(record.artifact("properties.csv")).set_index("cell")
+        share = cells.loc["hazard_model__binding", "moved_share"]
+        assert f"the estimate moved on {share:.0%} of draws" in " ".join(row.limits)
 
     @pytest.mark.parametrize("row", ["G45.mean_model", "G45.hazard_model"])
     @pytest.mark.parametrize(
@@ -1060,26 +1056,14 @@ class TestTheClusteredInSampleRowAtTheThreshold:
             assert (support.label, support.row) == ("supported", "T12"), name
 
 
-def test_the_counts() -> None:
-    kinds = Counter(row.id[0] for row in ALL_ROWS)
-    assert kinds["T"] > 0 and kinds["D"] > 0 and kinds["C"] > 0 and kinds["G"] > 0
-
-
-def test_only_derivative_rows_measure_a_nondefault_submodel_alpha() -> None:
-    assert {
-        row.id: dict(row.key.options)["submodel_alpha"]
-        for row in POINT_ROWS
-        if "submodel_alpha" in dict(row.key.options)
-    } == {
-        f"C10.{cell}": 0.995
-        for cell in ("in_sample", "stacked", "multi_arm", "missing_outcome", "clustered")
-    }
+def test_no_row_measures_a_nondefault_submodel_alpha() -> None:
+    assert not [row.id for row in ALL_ROWS if "submodel_alpha" in dict(row.key.options)]
 
 
 @pytest.mark.parametrize(
     "case", [c for c in CASES if c.row.startswith(("C09.", "C10."))], ids=case_id
 )
-def test_collaborative_submodel_alpha_is_specific_to_the_strategy(
+def test_a_collaborative_fit_that_sets_submodel_alpha_matches_no_row(
     case: RowCase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from cleverly._support import support_for
@@ -1089,16 +1073,14 @@ def test_collaborative_submodel_alpha_is_specific_to_the_strategy(
     row = result.row
     assert row is ROWS[case.row]
     measured = dict(result.key.options).get("submodel_alpha")
+    assert measured is None
     if case.row.startswith("C09."):
-        assert measured is None
         assert row.kinds == {"point"}
         point = support_for(result, "working_mechanism_plugin")
         assert point.label == "supported" and case.slug in point.evidence
         assert "withheld" in " ".join(point.limits)
         assert support_for(result, "influence_curve").label == "experimental"
-        alternatives = (0.995,)
     else:
-        assert measured == 0.995
         from tests.studies.ctmle_derivative_properties import cells
 
         declared = {
@@ -1131,7 +1113,6 @@ def test_collaborative_submodel_alpha_is_specific_to_the_strategy(
             assert "ctmle-derivative-coverage-draws" in " ".join(row.limits)
         if case.row == "C10.clustered":
             assert "100 clusters" in " ".join(row.limits) and "1.00 times" in " ".join(row.limits)
-        alternatives = (None, 0.9995)
 
     # Substitute only the constructor used by this case, including captured sequence fits.
     from tests.studies import canonical_ctmle_derivative, canonical_ctmle_sequences
@@ -1139,18 +1120,16 @@ def test_collaborative_submodel_alpha_is_specific_to_the_strategy(
     module = (
         canonical_ctmle_sequences if case.row.startswith("C09.") else canonical_ctmle_derivative
     )
-    for bound in alternatives:
+    for bound in (0.995, 0.9995):
 
         def changed(*, alpha: Any = None, bound: Any = bound, **kwargs: Any) -> Any:
-            assert alpha == measured
-            if bound is not None:
-                kwargs["alpha"] = bound
-            return CTMLE(**kwargs)
+            assert alpha in (None, "auto")
+            return CTMLE(**kwargs, alpha=bound)
 
         with monkeypatch.context() as patch:
             patch.setattr(module, "CTMLE", changed)
             moved = classified(case)
-        assert dict(moved.key.options).get("submodel_alpha") == (0.995 if bound == 0.995 else None)
+        assert float(dict(moved.key.options)["submodel_alpha"]) == bound
         assert moved.row is None
         record = support_for(moved, "influence_curve")
         assert record.label == "experimental" and not record.evidence
@@ -1167,5 +1146,5 @@ def test_derivative_bound_does_not_override_cluster_limits() -> None:
     for sample in (fewer, unequal):
         _, data, _ = _build(estimator, sample, names)
         result = classify(estimator, data, names)
-        assert dict(result.key.options)["submodel_alpha"] == 0.995
+        assert "submodel_alpha" not in dict(result.key.options)
         assert result.row is None

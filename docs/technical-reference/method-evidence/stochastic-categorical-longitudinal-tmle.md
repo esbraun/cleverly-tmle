@@ -8,6 +8,13 @@ that shift leaves every verdict as it is, so the result stands. The [recorded-be
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired probe of 300 committed draws of each cell
+that the screen marked, at both versions, moves a cell's mean estimate by at most 0.028 standard
+errors, one estimate by 0.71, and a cell's average standard error by at most 0.05 percent, and
+changes whether 6 of 600 intervals cover; the committed rows, shifted by the probe's changes, keep
+every verdict, so the result stands.
+
 The run also predates a count of the rows behind a Student $t$ that skips curve values of
 rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
 phase on both versions moves the multiplier of an interval by at most 0.0027 relative, and ten

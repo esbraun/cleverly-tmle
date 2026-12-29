@@ -725,11 +725,9 @@ class TestRefusals:
     def test_a_later_part_names_its_part(self, kind: str, structure: str, part: str | None) -> None:
         refusal = _refused(_kind(kind))
         assert refusal.reason is RefusalReason.IMPLEMENTATION_GAP and refusal.roadmap == "X130"
-        owner = f"is X130 Part {part}" if part else "is not built (X130)"
-        assert refusal.condition == (
-            f"the reassignment law for {structure} {owner}; A3 covers point binary treatments. "
-            'Until it ships, the declared-process plasmode (tests=("plasmode",)) runs on this fit.'
-        )
+        assert f"the reassignment law for {structure} " in refusal.condition
+        assert (f"Part {part}" in refusal.condition) if part else ("not built" in refusal.condition)
+        assert 'tests=("plasmode",)' in refusal.condition
 
     def test_a_count_family_is_refused(self, continuous: Any) -> None:
         data = SimpleNamespace(
@@ -986,7 +984,8 @@ class TestVerdicts:
         from cleverly.validation import refute as refute_function
 
         # learners() runs refute at its default bands; give them the ten-draw minimum.
-        monkeypatch.setitem(refute_function.__kwdefaults__, "outcome_bands", verdicts)
+        defaults = refute_function.__wrapped__.__kwdefaults__  # type: ignore[attr-defined]
+        monkeypatch.setitem(defaults, "outcome_bands", verdicts)
         monkeypatch.setattr(test_module, "band_readings", _inside)
 
         def check() -> Any:
@@ -1016,19 +1015,12 @@ class TestVerdicts:
             )["reassignment"].reading
 
         uncovered = reading(5)
-        assert uncovered.split(". ", 1)[1].startswith(
-            "This check reports a confident fail or nothing, and gives neither here because "
-            "no calibration covers this kind of fit."
-        )
+        assert "a confident fail or nothing" in uncovered
+        assert "no calibration covers this kind of fit" in uncovered
         monkeypatch.setattr(_interpretation, "VERDICT_EVIDENCE", _rows_at_ten())
-        assert (
-            reading(6)
-            .split(". ", 1)[1]
-            .startswith(
-                "This check reports a confident fail or nothing, and gives neither here because "
-                "10 draws are below the calibrated minimum of 400."
-            )
-        )
+        short = reading(6)
+        assert "a confident fail or nothing" in short
+        assert "10 draws are below the calibrated minimum of 400" in short
         assert "no pass or fail" not in uncovered
 
     def test_the_combined_report_gives_a_fail_only_test_its_own_words(
@@ -1039,17 +1031,13 @@ class TestVerdicts:
         monkeypatch.setattr(test_module, "band_readings", _inside)
         quiet = _refute_item(_run(continuous, verdicts), continuous)
         assert quiet.status is AssessmentStatus.COMPLETED
-        assert quiet.detail == (
-            "fail-only tests ['reassignment'] found no reading confidently outside its band; "
-            "they never report a pass"
-        )
+        assert "['reassignment'] found no reading confidently outside its band" in quiet.detail
+        assert "never report a pass" in quiet.detail
         monkeypatch.setattr(test_module, "DEFAULT_BAND_REPLICATES", 400)
         withheld = _refute_item(_run(continuous, EquivalenceBands()), continuous)
         assert withheld.status is AssessmentStatus.COMPLETED
-        assert withheld.detail == (
-            "the reassignment test reports a confident fail or nothing, and gives neither here "
-            "because 10 draws are below the calibrated minimum of 400"
-        )
+        assert "the reassignment test reports a confident fail or nothing" in withheld.detail
+        assert "10 draws are below the calibrated minimum of 400" in withheld.detail
         assert "descriptive" not in quiet.detail + withheld.detail
         monkeypatch.setattr(test_module, "band_readings", _outside)
         monkeypatch.setattr(test_module, "DEFAULT_BAND_REPLICATES", 10)

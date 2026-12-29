@@ -37,7 +37,7 @@ from ..exceptions import CapabilityError, DataError
 from ..fluctuation.iterative import InitialFit
 from ..fluctuation.submodel import Submodel
 from ..learners.crossfit import Folds
-from ..utils.bounds import OutcomeScaler
+from ..utils.bounds import OutcomeScaler, resolve_outcome_floor
 from .contracts import FunctionalStack, FunctionalStage, NestedFunctional, StageRows
 from .representers import ComposedRepresenter
 from .result import RieszStageFit, stack_curve
@@ -207,7 +207,7 @@ def target_member(
     strategy: Literal["analytic", "direct", "provided"],
     form: Literal["covariate", "weighted"] = "covariate",
     kind: Literal["logistic", "linear"] = "logistic",
-    alpha: float = 0.9995,
+    alpha: float | str = "auto",
     max_iter: int = 20,
     tol: float = 1e-10,
 ) -> tuple[RieszStageFit, ...]:
@@ -240,8 +240,9 @@ def target_member(
         The fluctuation submodel.
     kind : {"logistic", "linear"}
         The fluctuation's link.
-    alpha : float
-        The clip of the logistic submodel.
+    alpha : float or "auto"
+        The ``submodel_alpha`` of the fit.  ``"auto"`` resolves one interval per stage.  Its
+        groups are the residual rows with a positive and with a negative representer.
     max_iter : int
         The most Newton steps per stage.
     tol : float
@@ -293,6 +294,13 @@ def target_member(
             {level: regression.terms[:, term] for term, level in enumerate(levels)},
         )
         name = StageName(index, count)
+        floor = resolve_outcome_floor(
+            alpha,
+            source[residual],
+            np.asarray(regression.observed, dtype=float)[residual],
+            w[residual],
+            groups=[observed[residual] > 0.0, observed[residual] < 0.0],
+        )
         check_direction(
             submodel.observed,
             source,
@@ -301,7 +309,7 @@ def target_member(
             members=[label],
             stage=name,
             kind=kind,
-            alpha=alpha,
+            floor=floor,
         )
         fluctuation = solve_stage(
             source,
@@ -311,7 +319,7 @@ def target_member(
             residual,
             form=form,
             kind=kind,
-            alpha=alpha,
+            floor=floor,
             max_iter=max_iter,
             tol=tol,
         )
@@ -407,7 +415,7 @@ def fit_nested(
     q_bounds: tuple[float, float] | None = None,
     form: Literal["covariate", "weighted"] = "covariate",
     kind: Literal["logistic", "linear"] = "logistic",
-    alpha: float = 0.9995,
+    alpha: float | str = "auto",
     max_iter: int = 20,
     tol: float = 1e-10,
     n_jobs: int = 1,
@@ -438,8 +446,9 @@ def fit_nested(
         The fluctuation submodel.
     kind : {"logistic", "linear"}
         The fluctuation's link.
-    alpha : float
-        The clip of the logistic submodel.
+    alpha : float or "auto"
+        The ``submodel_alpha`` of the fit.  ``"auto"`` resolves one interval per stage.  Its
+        groups are the residual rows with a positive and with a negative representer.
     max_iter : int
         The most Newton steps per stage.
     tol : float

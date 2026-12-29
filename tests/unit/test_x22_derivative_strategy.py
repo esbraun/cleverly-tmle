@@ -135,8 +135,8 @@ def test_substituting_the_relative_rule_fails_the_bounded_walk_witness(
         "derivative_update",
         [
             (
-                "mask, spec, warn=False, stop=stop",
-                'mask, replace(spec, stopping="relative"), warn=False, stop=stop',
+                "mask, spec, floor=floor, warn=False, stop=stop",
+                'mask, replace(spec, stopping="relative"), floor=floor, warn=False, stop=stop',
             )
         ],
     )

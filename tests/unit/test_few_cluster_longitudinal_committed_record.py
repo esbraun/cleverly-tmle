@@ -157,6 +157,14 @@ def _entries(model: bool) -> dict[tuple[str, status.PanelDesign, str], int]:
     }
 
 
+#: The mean and contrast entries above their recorded floor, as (family, design, kind): (recorded,
+#: shipped). The run counted the intervals that the former clipping rule showed (X340).
+RAISED_ENTRIES: dict[tuple[str, str, str], tuple[int, int]] = {
+    ("ltmle_in_sample", "k3_l3_none_end", "stochastic_mean"): (10, 40),
+    ("ltmle_in_sample", "k3_l3_censored_end", "stochastic_mean"): (39, 40),
+    ("ltmle_cross_fitted", "k3_l3_none_end", "stochastic_mean"): (14, 40),
+}
+
 #: The working-model entries above their recorded floor, as (family, design, kind): (recorded,
 #: shipped). An identity coefficient can equal a plan mean or contrast of its design, and on one
 #: binary node the intercept is the never mean under every link.
@@ -216,9 +224,15 @@ def test_the_package_tables_are_the_recorded_floors() -> None:
     for family, before in record.CONTRAST_FLOORS_BEFORE.items():
         own = recorded[(family, transfer[family], "contrast_always_never")]
         assert status.CLUSTER_INTERVAL_FLOORS[family] == max(before, own)
-    assert _entries(model=False) == {
+    expected = {
         key: max(floor, status.CLUSTER_INTERVAL_FLOORS[key[0]]) for key, floor in recorded.items()
     }
+    raised = {
+        (family, law.DESIGNS_BY_NAME[name].package, kind): pair
+        for (family, name, kind), pair in RAISED_ENTRIES.items()
+    }
+    assert {key: expected[key] for key in raised} == {key: was for key, (was, _) in raised.items()}
+    assert _entries(model=False) == expected | {key: now for key, (_, now) in raised.items()}
     # A shipped entry never falls (plan 5.4).
     for (family, name, kind), before in record.SHIPPED_BEFORE.items():
         key = (family, law.DESIGNS_BY_NAME[name].package, kind)

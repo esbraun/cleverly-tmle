@@ -1774,7 +1774,7 @@ def _long_cases() -> tuple[RowCase, ...]:
         survival,
         "canonical_ltmle_survival.py:246",
         survival,
-        400,
+        2000,
     )
     seeded(
         "G12",
@@ -1928,13 +1928,17 @@ def _long_cases() -> tuple[RowCase, ...]:
         "smart_q_correct",
         400,
     )
-    seeded(
+    # The property fit: the primary fit passes the bound of R ``ltmle``, which no row covers.
+    # On the 2,000 rows of the study's smallest cells: on 400 the few-events rule labels the fit.
+    observed(
         "G27",
         "longitudinal-repeated-outcome",
-        "censored_repeated_outcome",
-        "canonical_ltmle_repeated.py:460",
-        "censored_repeated_outcome",
-        400,
+        "interval_calibration",
+        "ltmle_repeated_properties.py:618",
+        lambda module: _study("canonical_ltmle_repeated").draw_from_seed(
+            "censored_repeated_outcome", 2000, 0
+        )[0],
+        lambda module, frame: module.fit(frame),
     )
 
     # The repeated-outcome ``IPSI`` study: the property cells that license a configuration.
@@ -2267,7 +2271,8 @@ def _long_cases() -> tuple[RowCase, ...]:
     for row, scenario, law, n in (
         ("G44.law_d.tmle", "law_d_ltmle", "d", 600),
         ("G44.law_d.sdr", "law_d_sdr", "d", 600),
-        ("G44.law_s", "law_s", "s", 600),
+        # On 600 rows the few-events rule labels most fits of this law.
+        ("G44.law_s", "law_s", "s", 2000),
         # Law C's cells drew 800 clusters of 10, the count its row covers.
         ("G44.law_c", "law_c", "c", 8000),
         ("G44.law_m", "law_m", "m", 600),
@@ -2507,25 +2512,6 @@ def _categorical_incremental_cases() -> tuple[RowCase, ...]:
     )
 
 
-def _learned_rule_ep_cases() -> tuple[RowCase, ...]:
-    """The case of ``learned-rule-ep`` (P1 part (c)): ``T51.optimal``.
-
-    It runs the study's optimal-value fit with ``g0`` supplied on a draw of ``non_exceptional``,
-    up to the classifier. The study's fits of the learned rule's own value have no row (X332).
-    """
-    return (
-        _observed(
-            "T51.optimal",
-            "learned-rule-ep",
-            "optimal_known_g__declared",
-            "_learned_rule_ep_law.py:192",
-            "_learned_rule_ep_law",
-            lambda study: study.base.draw("non_exceptional", 2_000, 0),
-            lambda study, frame: study.optimal_measured(frame, 0),
-        ),
-    )
-
-
 def _point_shift_learned_density_cases() -> tuple[RowCase, ...]:
     """The case of ``point-shift-learned-density`` (X121 b2): ``T-point-shift-learned-density``.
 
@@ -2579,26 +2565,6 @@ def _point_mtp_tuning_cases() -> tuple[RowCase, ...]:
     return tuple(cases)
 
 
-def _learned_rule_ep_declared_cases() -> tuple[RowCase, ...]:
-    """The case of ``learned-rule-ep-declared`` (P1 PR 1): ``T51.optimal``.
-
-    It runs the study's optimal-value fit with the declared sieve and ``g0`` supplied, up to the
-    classifier. The optimal-value fit with the declared learner states no verdict, so it has no
-    case, and the study's fits of the learned rule's own value have no row (X332).
-    """
-    return (
-        _observed(
-            "T51.optimal",
-            "learned-rule-ep-declared",
-            "optimal__S",
-            "learned_rule_ep_declared.py:419",
-            "learned_rule_ep_declared",
-            lambda study: study.base.draw("non_exceptional", 2_000, 0),
-            lambda study, frame: study.measured(frame, "S", "non_exceptional", 0, optimal=True),
-        ),
-    )
-
-
 def _fold_evaluated_strata_cases() -> tuple[RowCase, ...]:
     """The cases of ``fold-evaluated-strata`` (X11 PR E1, X28).
 
@@ -2627,28 +2593,6 @@ def _fold_evaluated_strata_cases() -> tuple[RowCase, ...]:
     return tuple(case(scenario) for scenario in rows)
 
 
-def _learned_rule_optimal_value_cases() -> tuple[RowCase, ...]:
-    """The cases of ``learned-rule-optimal-value`` (X11 PR I, X11 (f)).
-
-    Each runs the study's own fit of the value of the optimal rule with the known treatment
-    mechanism on a draw of one gated law at its declared size, up to the classifier.
-    """
-    module, slug = "_learned_rule_optimal_law", "learned-rule-optimal-value"
-
-    def case(scenario: str, n: int) -> RowCase:
-        return _observed(
-            "T46",
-            slug,
-            scenario,
-            f"{module}.py:349",
-            module,
-            lambda study: study.draw(scenario, n, 0),
-            lambda study, frame: study.fit(frame, study.LEARNERS[scenario](), 0, known_g=True),
-        )
-
-    return (case("non_exceptional", 2_000), case("wrong_limit", 2_500))
-
-
 def _learned_rule_intermediate_cases() -> tuple[RowCase, ...]:
     """The case of ``learned-rule-intermediate`` (X11 PR J, X11 (j)): ``T48``.
 
@@ -2667,31 +2611,6 @@ def _learned_rule_intermediate_cases() -> tuple[RowCase, ...]:
             lambda study: study.draw(2_000, 0),
             lambda study, frame: study.fit(frame, study.declared_learner(), 0, known=True),
         ),
-    )
-
-
-def _learned_rule_optimal_compositions_cases() -> tuple[RowCase, ...]:
-    """The cases of ``learned-rule-optimal-compositions`` (X11 (f3)): ``T57``.
-
-    Each runs the study's own fit of one setting with the known treatment mechanism on a draw of
-    its law at the primary size, up to the classifier.
-    """
-    module, slug = "_learned_rule_optimal_compositions_law", "learned-rule-optimal-compositions"
-
-    def case(setting: str) -> RowCase:
-        return _observed(
-            f"T57.{setting}",
-            slug,
-            setting,
-            f"{module}.py:512",
-            module,
-            lambda study: study.draw(setting, 2_000, 0),
-            lambda study, frame: study.fit(frame, setting, 0),
-        )
-
-    return tuple(
-        case(setting)
-        for setting in ("weighted", "strata", "known_regimes", "in_sample", "intermediate")
     )
 
 
@@ -3262,12 +3181,36 @@ def _continuous_dose_cases() -> tuple[RowCase, ...]:
                 lambda module, frame, label=label: module.calibration_fit(label, frame),
             )
         )
-    # Fix-5: the option fits of ``mtp-policy-variance`` that license ``wald_policy``.
+    # Fix-5: the option fits of ``mtp-policy-variance`` that license ``wald_policy``.  Its LTMLE
+    # price fits pass the bound of ``lmtp``, which no row covers, so these cases fit the same
+    # model at ``"auto"``, as ``outcome-floor-targeting`` does.
+    for tau, slug, cell in (
+        (5, "mtp-policy-variance", "pricing_ltmle_tau5__option"),
+        (5, "outcome-floor-targeting", "outcome_floor/pricing_5__ey__auto"),
+        (2, "mtp-policy-variance", "pricing_ltmle_tau2__option"),
+        (2, "outcome-floor-targeting", "outcome_floor/pricing_2__ey__auto"),
+    ):
+        cases.append(
+            _observed(
+                f"G39.ltmle.tau{tau}",
+                slug,
+                cell,
+                "canonical_mtp_policy_variance.py:304",
+                "canonical_mtp_policy_variance",
+                lambda module, tau=tau: _study("mtp_pricing_common").sample(400, 0, tau),
+                lambda module, frame, tau=tau: module.pricing_fit(
+                    frame,
+                    tau,
+                    _study("mtp_pricing_common").LABELS,
+                    "ltmle",
+                    variance=module.OPTION,
+                    alpha="auto",
+                ),
+            )
+        )
     policy = "mtp_policy_variance_properties"
     for row, family, label in (
-        ("G39.ltmle.tau5", "policy_variance", "pricing_ltmle_tau5"),
         ("G39.sdr.tau5", "policy_variance", "pricing_sdr_tau5"),
-        ("G39.ltmle.tau2", "policy_variance", "pricing_ltmle_tau2"),
         ("G39.sdr.tau2", "policy_variance", "pricing_sdr_tau2"),
         ("G10.continuous", "policy_calibration", "p4_ltmle"),
         ("G24.mtp.in_sample", "policy_calibration", "p4_sdr"),
@@ -3459,8 +3402,9 @@ def _adaptive_iptw_repeats_cases() -> tuple[RowCase, ...]:
 
 
 #: The sample a long-horizon case draws. The key reads the structure of a fit, not a value, and
-#: 4,000 units pass the fit's preflight for every plan of every scenario.
-LONG_HORIZON_CASE_N = 4_000
+#: 16,000 units pass the fit's preflight for every plan of every scenario.  The studies drew more.
+#: On 4,000, arm "high" has so few events that the few-events rule labels the fit.
+LONG_HORIZON_CASE_N = 16_000
 
 #: Each long-horizon row to the primary scenarios whose fits it covers, as (study, scenario).
 #: ``tests/unit/test_long_horizon_support.py`` requires every scenario of the three studies in
@@ -4100,14 +4044,10 @@ CASES: tuple[RowCase, ...] = (
     *_long_cases(),
     *_vector_cases(),
     *_categorical_incremental_cases(),
-    *_learned_rule_ep_cases(),
-    *_learned_rule_ep_declared_cases(),
     *_point_shift_learned_density_cases(),
     *_point_mtp_tuning_cases(),
     *_fold_evaluated_strata_cases(),
-    *_learned_rule_optimal_value_cases(),
     *_learned_rule_intermediate_cases(),
-    *_learned_rule_optimal_compositions_cases(),
     *_learned_regimen_cases(),
     *_eliminated_cases(),
     *_separable_cases(),

@@ -6,6 +6,14 @@ turns red when the committed rows are rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired probe of 250 committed draws of each cell
+that the screen marked, at both versions, moves a cell's mean estimate by at most 0.007 standard
+errors, one estimate by 0.76, and a cell's average standard error by at most 0.18 percent, and
+changes whether 6 of 2,500 intervals cover; the committed rows, shifted by the probe's changes, keep
+every verdict in 20 resamples of the draws, except for two cells close to a limit, whose verdict
+changes in at most 35 percent of them, so the result stands.
+
 This reporting study evaluates the binary complete-data DR-TMLE against the primary simulation
 law in Benkeser et al. (2017), Section 5.1, and against R
 [`drtmle`](https://github.com/benkeser/drtmle) 1.1.2 at pinned commit
@@ -344,12 +352,16 @@ mechanism runs `0.398`, `0.203` and `0.129` across the ladder, so no affordable 
 99% interval inside `0.25`. The level cell stays red and the contraction family says which red it
 is.
 
-The ladder also surfaced a result the single-size study could not reach. At `n = 1,500` with the
-outcome regression misspecified, the interval does not clear the declared coverage floor: exact
-coverage is `0.9150` with a 99% lower endpoint of `0.8864` against a floor of `0.90`. It clears at
-`n = 3,000` and at `n = 6,000`. That cell is red, and it is a statement about small samples in one
-regime rather than about the construction. Its budget did not move, so the cell stays red under
-the ladder that resolved the slope.
+<!-- generated: result -->
+18 of 18 primary checks passed. 19 of 22 scored property checks passed both individually and within their family. 13 of 16 positive checks passed. 6 of 6 control checks passed.
+
+With a wrong outcome regression at n = 1,500, the coverage check fails.
+The interval covered the truth in 736 of 800 draws (0.9200).
+The lower 99% bound is 0.8921 (0.0079 below 0.9000).
+At n = 3,000 the same check passes.
+At n = 6,000 the same check passes.
+The slope uses its own budget.
+<!-- /generated -->
 
 RM18 design BD re-read this rung on 6,000 fresh replicates, under a declaration written before its
 run. The coverage interval runs 0.9179 to 0.9354 and clears the floor, so the reading is `resolved:

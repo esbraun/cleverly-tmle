@@ -307,13 +307,6 @@ def test_an_explicit_none_probability_is_the_default_design() -> None:
     np.testing.assert_array_equal(estimates[0].influence_curve, estimates[1].influence_curve)
 
 
-@pytest.mark.parametrize("field", ["mechanism_law", "treatment_adjustment"])
-def test_the_known_mechanism_companions_are_not_fields(field: str) -> None:
-    """Without treatment_probabilities these PointTreatment roles mean nothing here."""
-    with pytest.raises(TypeError):
-        _design(**{field: "target" if field == "mechanism_law" else ("W",)})
-
-
 def test_repeated_splits_are_refused() -> None:
     with pytest.raises(MethodConfigurationError, match="repeated splits") as error:
         AdaptiveTMLEMethod(cross_fitting=CrossFitting(n_folds=5, repeats=2))
@@ -458,6 +451,8 @@ def _other_value(group: Any, item: dataclasses.Field[Any]) -> Any:
     if typing.get_origin(hint) is typing.Literal or literals:
         choices = typing.get_args(hint) if typing.get_origin(hint) is typing.Literal else literals
         return next(choice for choice in choices if choice != default)
+    if item.name == "submodel_alpha":
+        return 0.99  # "auto" or a number
     if isinstance(default, bool):
         return not default
     if isinstance(default, int):

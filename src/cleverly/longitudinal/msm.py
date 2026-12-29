@@ -98,6 +98,7 @@ import numpy as np
 from .._declarations import FunctionDeclaration, FunctionKind
 from .._summary import Detail, Summary, check_detail
 from .._typing import BoolArray, FloatArray, Learner
+from ..estimators._outcome_floor import design_levels
 from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
 from ..fluctuation._score import StopContext
 from ..fluctuation.iterative import (
@@ -125,7 +126,7 @@ from ..msm import (
     refuse_msm_functions,
     solve_projection,
 )
-from ..utils.bounds import OutcomeScaler
+from ..utils.bounds import OutcomeScaler, combined_floor
 from ..utils.phases import phase
 from .data import LongitudinalData
 from .regimen import Plan
@@ -141,6 +142,8 @@ from .sequential import (
     _policy_arm,
     _probe_arms,
     constant_target,
+    node_floor,
+    omitted_curve,
     pooled_node_inputs,
     prepare_node,
     seed_carried,
@@ -566,6 +569,10 @@ class MSMRegimenFit:
     #: The first column of ``corrected`` that is this cause's: the causes of a hazard fit share
     #: one record, because one walk targets the coefficients of all of them.
     corrected_from: int = 0
+    #: ``(p,)`` how far an error of the outcome model in treatment histories that no unit has can
+    #: move each coefficient (:mod:`cleverly.longitudinal.unseen_history`).  ``None`` when no
+    #: regimen of the model draws its treatment.
+    unseen_shifts: FloatArray | None = None
 
     @property
     def converged(self) -> bool:
@@ -612,7 +619,7 @@ def fit_regimens_msm(
     folds: Folds,
     scaler: OutcomeScaler,
     g_bounds: tuple[float, float],
-    alpha: float = 0.9995,
+    alpha: float | str = "auto",
     max_iter: int = 20,
     tol: float = 1e-10,
     n_jobs: int = 1,
@@ -652,14 +659,16 @@ def fit_regimens_msm(
     stacked row is still its subject (its cluster, when the data declare one), and a threshold
     counts each subject once.  Counting the copies as separate units would shrink the threshold
     by ``sqrt(C)``.  The score columns are contrasts of the cells in this sense, so the
-    threshold has no a priori bound as a coefficient's standard error.
+    threshold has no a priori bound as a coefficient's standard error.  The rule is asked of
+    every combination of the terms (:func:`~cleverly.fluctuation._score.joint_rule_ratio`).
 
     **A step bound** (``step_bound=``) bounds each node's stacked iteration by the constrained
-    step along the normalised score vector of the working-model terms, as for a point fit with
-    several score columns.  ``step_search`` chooses whether the step searches its length.
+    step, whose direction and length are read in a basis built from the node's own design
+    (:class:`~cleverly.fluctuation._basis.FreeBasis`), as for a point working model.
+    ``step_search`` chooses whether the step searches its length.
 
     **A best iterate** (``iterate="best"``) reports, at each node, the iterate of the stacked
-    walk whose score vector over the working-model terms has the smallest 2-norm.
+    walk whose score over the working-model terms has the smallest norm in that basis.
 
     **``keep_first``** keeps, above one fold, each fold's untargeted first-node value of every
     cell on every row (:attr:`MSMRegimenFit.fold_first`).  It changes no other output.
@@ -724,6 +733,17 @@ def fit_regimens_msm(
             initial_arms, design_arms = _stacked_arms(
                 [prepared[k] for k in live], initial, stacked_design
             )
+            floors = [
+                node_floor(
+                    alpha,
+                    prepared[k],
+                    weights,
+                    plan_of[model.cells[k].label].drawn_probability(data),
+                    rows=model.weights[:, k] > 0.0,
+                    levels=design_levels(fluctuation_design[:, k, :]),
+                )
+                for k in live
+            ]
             with phase("fluctuation"):
                 fluctuation = solve_fluctuation(
                     np.concatenate([prepared[k].pseudo_outcome for k in live]),
@@ -733,6 +753,8 @@ def fit_regimens_msm(
                         design_arms,
                         tuple(f"epsilon[{term}, t={time}]" for term in model.terms),
                         "sequential",
+                        # The columns are the terms of the basis the user codes.
+                        free_basis=True,
                     ),
                     np.concatenate(
                         [weights * model.weights[:, k] * prepared[k].counterfactual for k in live]
@@ -745,7 +767,12 @@ def fit_regimens_msm(
                     # update and ltmle::UpdateQ.  Cross-fitted or not, it is every
                     # follower of every live cell.
                     np.concatenate([prepared[k].fitted_on for k in live]),
-                    alpha=alpha,
+                    # One stacked solve, so one interval: the smallest over the live cells.
+                    floor=combined_floor(
+                        floors,
+                        [int(np.sum(prepared[k].fitted_on)) for k in live],
+                        [prepared[k].initial[prepared[k].fitted_on] for k in live],
+                    ),
                     max_iter=max_iter,
                     tol=tol,
                     warn=warn,
@@ -1338,6 +1365,12 @@ def _cell_fit(
         cumulative_numerator=numerators[cell.label],
         tuning_term=tuned[0],
         tuning_derivatives=tuned[1],
+        omitted_curve_scaled=omitted_curve(
+            cell_steps,
+            cumulative_unbounded[cell.label],
+            cumulative[cell.label],
+            data.weights,
+        ),
     )
 
 

@@ -78,7 +78,7 @@ from tests.studies.evidence.property_verdicts import (
 from tests.studies.evidence.registry import StudyRecord
 from tests.studies.evidence.seeds import stream_seed
 from tests.studies.evidence.simultaneous import FAMILY as JOINT
-from tests.studies.evidence.simultaneous import joint_cells, joint_coverage_rows
+from tests.studies.evidence.simultaneous import REFUSED_MARGIN, joint_cells, joint_coverage_rows
 
 #: The cell suffix of the reporting band: the IC-curve multiplier band (plan rev 4.3).
 IC_BAND = "ic_band"
@@ -620,10 +620,11 @@ def _call(arm: Arm, data: pd.DataFrame, plans: tuple[str, ...], **extra: Any) ->
 
 @dataclass(frozen=True)
 class Fitted:
-    """One fit's estimate and Wald interval."""
+    """One fit's estimate and Wald interval, which a withheld estimate does not show."""
 
     psi: float
     std_error: float
+    shown: bool = True
 
     @property
     def ci(self) -> tuple[float, float]:
@@ -632,7 +633,9 @@ class Fitted:
 
 
 def _of(estimate: Any) -> Fitted:
-    return Fitted(float(estimate.psi), float(estimate.std_error))
+    return Fitted(
+        float(estimate.psi), float(estimate.plugin_std_error), bool(estimate.supplies_inference)
+    )
 
 
 def estimate(arm: Arm, sample: pd.DataFrame) -> tuple[Fitted, Any]:
@@ -677,6 +680,7 @@ def binding_shares(result: Any, plans: Sequence[str], K: int) -> dict[str, float
 def _row(
     family: str, cell: str, role: str, key: Key, truth: float, fitted: Fitted
 ) -> dict[str, Any]:
+    """One row. A withheld interval neither covers nor rejects."""
     low, high = fitted.ci
     _, _, replicate, requested, n = key
     z = abs(fitted.psi / fitted.std_error) if fitted.std_error > 0 else math.inf
@@ -691,8 +695,8 @@ def _row(
         "truth": truth,
         "estimate": fitted.psi,
         "std_error": fitted.std_error,
-        "covered": int(low <= truth <= high),
-        "rejected": int(z > CRITICAL),
+        "covered": int(fitted.shown and low <= truth <= high),
+        "rejected": int(fitted.shown and z > CRITICAL),
     }
 
 
@@ -765,6 +769,19 @@ def band_names(result: Any) -> list[str]:
     return sorted(name for name, value in result.estimates.items() if value.supplies_inference)
 
 
+def missed_joint_rows(result: Any, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The joint rows of one fit, each a miss when the unseen-history rule withholds a member.
+
+    The fit leaves that member out of its band, so the band alone cannot show the loss.
+    """
+    if all(value.inference != "unseen_history_plugin" for value in result.estimates.values()):
+        return rows
+    return [
+        {**row, "estimate": row["std_error"] + REFUSED_MARGIN, "covered": 0, "rejected": 1}
+        for row in rows
+    ]
+
+
 def fit_key(key: Key, sample: pd.DataFrame) -> list[dict[str, Any]]:
     """Every row one key writes, fitted on its drawn sample."""
     tag, name, *_ = key
@@ -775,7 +792,7 @@ def fit_key(key: Key, sample: pd.DataFrame) -> list[dict[str, Any]]:
         if arm.joint and not arm.bootstrapped:
             result = _call(arm, sample, arm.plans, simultaneous=True, reference=None)
             names = band_names(result)
-            rows += joint_coverage_rows(
+            joint = joint_coverage_rows(
                 result,
                 _band_truths(config.K, config.m, config.law, names),
                 names,
@@ -785,13 +802,14 @@ def fit_key(key: Key, sample: pd.DataFrame) -> list[dict[str, Any]]:
                 requested=key[3],
                 pointwise_critical=CRITICAL,
             )
+            rows += missed_joint_rows(result, joint)
             continue
         if arm.joint:
             result = _call(
                 arm, sample, arm.plans, simultaneous=True, reference=None, n_bootstrap=D.B_GATE
             )
             names = band_names(result)
-            rows += band_rows(
+            joint = band_rows(
                 result,
                 config,
                 names,
@@ -800,6 +818,7 @@ def fit_key(key: Key, sample: pd.DataFrame) -> list[dict[str, Any]]:
                 n=key[4],
                 requested=key[3],
             )
+            rows += missed_joint_rows(result, joint)
             continue
         truth = config.truth
         if arm.read == "plugin":
@@ -825,9 +844,9 @@ def fit_key(key: Key, sample: pd.DataFrame) -> list[dict[str, Any]]:
         rows.append(row)
         if arm.inflated:
             # The contrast's standard error from the two plan variances alone.
-            first = result[f"ey_regimen[{config.first}]"].std_error
-            second = result[f"ey_regimen[{config.second}]"].std_error
-            wide = Fitted(fitted.psi, float(math.hypot(first, second)))
+            first = result[f"ey_regimen[{config.first}]"].plugin_std_error
+            second = result[f"ey_regimen[{config.second}]"].plugin_std_error
+            wide = Fitted(fitted.psi, float(math.hypot(first, second)), fitted.shown)
             rows.append(_row(fit_set.family, arm.inflated, "control", key, truth, wide))
     return rows
 

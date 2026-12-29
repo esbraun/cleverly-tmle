@@ -58,18 +58,6 @@ def _property_rows() -> pd.DataFrame:
 
 
 class TestTheFits:
-    def test_the_estimator_is_the_declared_one_under_each_report(self) -> None:
-        for report, evaluated in law.REPORTS.items():
-            estimator = law.estimator(base.outcome_learner(), 5, law.ARMS, cv_evaluation=evaluated)
-            assert [regime.name for regime in estimator.interventions] == [
-                "always 1",
-                "always 0",
-            ], report
-            assert estimator.cv_evaluation is evaluated
-            assert estimator.n_folds == base.N_FOLDS and estimator.g_bounds == "auto"
-            assert estimator.targeting_scheme == "pooled" and estimator.simultaneous is None
-            assert estimator.random_state == 5
-
     def test_each_report_reports_the_five_parameters_on_one_partition(self) -> None:
         fitted = _measured()
         assert set(fitted.results) == set(law.REPORTS)

@@ -177,6 +177,9 @@ PROPERTY_CELLS = {
 #: to ``reporting`` with an owner row, and its support row is not added. Any other red row is a
 #: defect suspect. A control that passes is a design defect. No row is added for estimated
 #: ``g``, which no cell measures.
+#:
+#: This is the declaration as the run read it. The registered rows were withdrawn later, because no
+#: label of the optimal value can tell the samples whose interval misses (X331).
 SUPPORT_ROWS: dict[str, dict[str, Any]] = {
     "weighted": {
         "splitting": ("fold_evaluated",),

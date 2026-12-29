@@ -122,6 +122,7 @@ class PackedHooks:
     hooks into their own :mod:`cloudpickle` bytes lets the load refuse with the learner and its
     hooks named, rather than a bare ``ModuleNotFoundError`` from deep in the payload.  A deep
     copy does not pack: it returns the copied values, which ``__setstate__`` reads alike.
+    A shallow copy hands this object itself to ``__setstate__``, which takes its ``values``.
 
     Parameters
     ----------

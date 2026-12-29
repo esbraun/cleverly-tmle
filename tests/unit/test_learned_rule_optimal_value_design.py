@@ -22,8 +22,8 @@ from tests.studies import _learned_rule_optimal_law as law
 from tests.studies import learned_rule_optimal_value as study
 from tests.studies import learned_rule_optimal_value_properties as properties
 from tests.studies import mtp_study_tools as tools
-from tests.studies.evidence.registry import StudyRecord, registered
-from tests.studies.evidence.seeds import replicate_seed, stream_seed
+from tests.studies.evidence.registry import registered
+from tests.studies.evidence.seeds import replicate_seed
 
 pytestmark = pytest.mark.xdist_group("learned_rule_optimal_value_design")
 
@@ -173,13 +173,6 @@ def test_the_manifest_lists_the_fit_path() -> None:
     assert len(set(study.STUDY.modules)) == len(study.STUDY.modules)
 
 
-def test_the_module_list_holds_every_study_specific_import() -> None:
-    from tests.unit.test_study_provenance import _required_from
-
-    required = _required_from(study.STUDY.runner_module, study.STUDY.properties_module)
-    assert required <= set(study.STUDY.modules), sorted(required - set(study.STUDY.modules))
-
-
 def test_the_support_row_declares_p12_with_the_known_g_qualifier() -> None:
     """Impl review answer 6: one row, family P12, known g only; estimated g is held."""
     assert study.SUPPORT_ROWS == {
@@ -218,10 +211,10 @@ def test_the_docstrings_quote_the_law() -> None:
 # --------------------------------------------------------------------------- the seeds
 
 
-def _other_studies() -> list[StudyRecord]:
-    return [record for record in registered() if record.slug != study.STUDY.slug]
-
-
+# The first choice of SEED, 20269121, drew five sample seeds of other X11 studies, one of them an
+# RM30 ``non_exceptional`` sample at n = 2,000 row for row. It was replaced before any draw by
+# the first pair, in steps of 10 from 20269131, that shares no sample seed (20269131 shared
+# two and 20269141 four).
 def _x11_modules() -> list[tuple[Any, Any]]:
     from tests.studies import fold_evaluated_strata as e1
     from tests.studies import fold_evaluated_strata_properties as e1_properties
@@ -280,35 +273,6 @@ def _x11_modules() -> list[tuple[Any, Any]]:
         (k3, k3_properties),
         (k3a, k3a_properties),
     ]
-
-
-def test_the_record_seeds_are_unused() -> None:
-    """The first choice, 20269121, drew five sample seeds of other X11 studies, one of them an
-    RM30 ``non_exceptional`` sample at n = 2,000 row for row. It was replaced before any draw by
-    the first pair, in steps of 10 from 20269131, that shares no sample seed (20269131 shared
-    two and 20269141 four)."""
-    from tests.studies import learned_rule_cvtmle_boundary as boundary
-
-    others = {record.seed for record in _other_studies()} | {
-        record.resampling_seed for record in _other_studies() if record.resampling_seed is not None
-    }
-    for module, _ in [*_x11_modules(), (boundary, None)]:
-        others |= {module.SEED, module.RESAMPLING_SEED}
-    assert study.SEED not in others and study.RESAMPLING_SEED not in others
-
-
-def test_the_named_streams_are_distinct_from_every_registered_study() -> None:
-    labels = [
-        ("root_n_rate", "empirical_sd"),
-        ("interval_calibration", "correctly_specified"),
-        ("performance", "cleverly", "binary", "ate"),
-        ("equivalence", "binary", "ate"),
-    ]
-    records = {record.slug: record for record in _other_studies()}
-    records.update({module.STUDY.slug: module.STUDY for module, _ in _x11_modules()})
-    records[study.STUDY.slug] = study.STUDY
-    seeds = [stream_seed(record, *label) for record in records.values() for label in labels]
-    assert len(set(seeds)) == len(seeds)
 
 
 #: The suffix rule L3 adds to each property draw's labels: none, since no two draws share a

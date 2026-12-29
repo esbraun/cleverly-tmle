@@ -67,13 +67,11 @@ from cleverly import (
     TMLEMethod,
 )
 from cleverly.estimators import TMLE
-from cleverly.estimators._strata import FOLD_EVALUATED_STRATA_TARGETS
 from cleverly.exceptions import CapabilityError, InSampleLearnerWarning, RefusalReason
 from cleverly.inference import simultaneous_bands
 from cleverly.inference.multiplier import KNOWN_REGIME_BAND_REFUSAL
 from cleverly.interventions import LearnedRule, Static
 from cleverly.interventions.learned import (
-    CONTRAST_TARGETS,
     OPTIMAL_CONTRAST_TARGET,
     OPTIMAL_RULE_TARGET,
     freeze_learned_rule,
@@ -331,7 +329,9 @@ class TestWf3IdIdentity:
             b = optimal.estimates[_optimal_name(key)]
             assert a.psi == b.psi, key
             assert a.variance == b.variance, key
-            assert a.ci == b.ci, key
+            support.assert_only_the_allowance_differs(
+                a, b, estimated=name != "in_sample" and "known_regime" not in key
+            )
             np.testing.assert_array_equal(a.influence_curve, b.influence_curve)
         record_a, record_b = learned.extra["learned_rule"], optimal.extra["learned_rule"]
         assert record_b == replace(record_a, estimand=OPTIMAL_RULE_TARGET)
@@ -345,8 +345,8 @@ class TestWf3IdIdentity:
         assert replace(key_b, family=key_a.family) == key_a
 
     @pytest.mark.parametrize("name", list(PAIRS))
-    def test_every_composition_without_a_known_g_reads_experimental(self, name: str) -> None:
-        """Every row ``T57`` needs ``known_mechanism``, which these fits do not key."""
+    def test_every_composition_reads_experimental(self, name: str) -> None:
+        """No row declares the family ``P12`` (X331)."""
         _, optimal = _pairs(name)
         for estimate in optimal.estimates.values():
             assert estimate.support.label == "experimental"
@@ -559,9 +559,6 @@ class TestWf3sTheStrata:
         assert "The rows are weighted (weights=)" in line
         assert "Each stratum of W2 reports the value of the fixed rules" in line
 
-    def test_the_targets_are_fold_evaluated_stratum_targets(self) -> None:
-        assert {OPTIMAL_RULE_TARGET, OPTIMAL_CONTRAST_TARGET} <= FOLD_EVALUATED_STRATA_TARGETS
-
 
 # ===================================================================== W-f3c
 
@@ -702,7 +699,7 @@ class TestWf3cTheContrast:
     def test_the_summary_names_the_contrast_target(self) -> None:
         _, optimal = _pairs("known_regimes")
         line = optimal.extra["learned_rule"].describe()
-        assert "Each contrast ate_optimal_rule[...] targets the optimal value minus" in line
+        assert "Each contrast ate_optimal_rule[...] targets the difference, in the order" in line
 
 
 # ===================================================================== W-f3z
@@ -759,9 +756,6 @@ def _refused(call: Callable[[], Any]) -> CapabilityError:
 
 class TestWf3nNamesAndWiring:
     """W-f3n: the band, the names a fit reports and the names it refuses."""
-
-    def test_the_contrast_is_a_contrast_target(self) -> None:
-        assert OPTIMAL_CONTRAST_TARGET in CONTRAST_TARGETS
 
     def test_the_default_band_is_skipped(self) -> None:
         estimator = support.learned_tmle(

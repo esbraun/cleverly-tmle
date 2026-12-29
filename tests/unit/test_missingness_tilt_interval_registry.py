@@ -673,6 +673,7 @@ def test_the_registry_moves_no_number() -> None:
         "is_mar",
         "gamma[0]",
         "gamma[1]",
+        "interval_status",
     ]
     found = {
         (row.estimand, row.gamma): (row.psi, row.std_err, row.ci_lower, row.ci_upper)
@@ -695,3 +696,100 @@ def test_the_readings_survive_a_save_and_a_pickle(tmp_path: Any) -> None:
     loaded = missingness_tilt(cleverly.load(path), [-2.0, 0.5, 1.0])
     assert loaded.descriptive == copied.descriptive == _pairs(result, (-2.0,))
     assert loaded.readings == tilt.readings
+    assert (
+        loaded.column("interval_status")
+        == copied.column("interval_status")
+        == tilt.column("interval_status")
+    )
+
+
+def test_export_reads_each_signed_gamma_and_preserves_the_payload() -> None:
+    from cleverly.estimators import CTMLE
+    from cleverly.interventions import Rule, Static
+    from cleverly.sensitivity.missingness import _tilt_payload
+    from tests.unit.test_missingness_tilt_targeted import _fit
+
+    result = _supported()
+    grid = [1.0, -2.0, 0.0, 1.0]
+    tilt = missingness_tilt(result, grid)
+    frame = tilt.to_frame()
+    expected = pd.DataFrame(_tilt_payload(result, grid, None, None))
+    pd.testing.assert_frame_equal(frame.iloc[:, :-1], expected, check_exact=True)
+    by_gamma = {1.0: "targeted", -2.0: "targeted_descriptive", 0.0: "original"}
+    assert len(tilt.estimands) > 1
+    assert list(frame.interval_status) == [by_gamma[g] for g in frame.gamma]
+    assert tuple(tilt["interval_status"]) == tilt.column("interval_status")
+    rule = Rule(lambda w: np.where(w["W1"] >= 0, 1, 0), name="rule", rule_kind="known")
+    fallback = _fit(interventions=[rule, Static(0, name="ref")], estimands=("ey_regime",))
+    mixed = missingness_tilt(fallback, [0.0, 1.0])
+    assert mixed.column("interval_status") == ("original", "original", "diagnostic", "diagnostic")
+    withheld = _fit(CTMLE, strategy="greedy", selection_folds=3, estimands=("ate",))
+    assert not withheld["ate"].supplies_inference
+    assert missingness_tilt(withheld, [0.0, 1.0]).column("interval_status") == (
+        "diagnostic",
+        "diagnostic",
+    )
+
+
+@pytest.mark.parametrize("backend", ["pandas", "polars"])
+def test_directed_hospital_export_after_another_contrast(backend: str, tmp_path: Any) -> None:
+    import cleverly as cl
+    from cleverly.sensitivity.missingness import _tilt_payload
+
+    seed, n = 48001, 3600
+    rng = np.random.default_rng(seed)
+    site = rng.integers(90, size=n)
+    x = rng.uniform(-1, 1, n)
+    a = rng.integers(3, size=n)
+    m = rng.binomial(1, 0.59 + 0.13 * a - 0.12 * x)
+    y = rng.binomial(1, 0.15 + 0.1 * a + 0.08 * x)
+    w = (1 + (site % 4) / 3) * (1 + 0.6 * x)
+    frame = pd.DataFrame(
+        {"site": site, "w": w, "x": x, "a": a, "m": m, "y": np.where(m, y, np.nan)},
+        index=55 + rng.permutation(n),
+    )
+    data = frame if backend == "pandas" else pytest.importorskip("polars").from_pandas(frame)
+    model = LogisticRegression(max_iter=500)
+    result = (
+        cl.CausalStudy(
+            data,
+            design=cl.PointTreatment(
+                treatment="a",
+                outcome="y",
+                adjustment=("x",),
+                cluster="site",
+                missingness="m",
+                weights="w",
+            ),
+        )
+        .identify(cl.ATE(reference=1))
+        .estimate(
+            outcome_learner=model,
+            treatment_learner=model,
+            missingness_learner=model,
+            random_state=seed,
+            cross_fit=False,
+            g_bounds=(0.001, 0.999),
+            nuisance_bound=0.001,
+            n_jobs=1,
+        )
+    )
+    names = {int(k.value): name for name, k in result.parameter_keys.items()}
+    grid = [0.0, 0.7]
+    result.sensitivity.missingness(estimands=[names[0]], gamma=grid)
+    path = tmp_path / "fit.pkl"
+    result.save(path)
+    for sign in (-1.0, 1.0):
+        direction = {0: 0.0, 1: 0.0, 2: sign}
+        expected = _tilt_payload(result, grid, [names[2]], direction)
+        for fit in (result, cl.load(path)):
+            tilt = fit.sensitivity.missingness(
+                estimands=[names[2]], gamma=grid, arm_gamma=direction
+            )
+            assert tilt.descriptive == ((names[2], 0.7),)
+            table = tilt.to_frame()
+            assert type(table) is type(data)
+            assert list(table.columns) == [*expected, "interval_status"]
+            assert list(table["interval_status"]) == ["original", "targeted_descriptive"]
+            for key, values in expected.items():
+                np.testing.assert_array_equal(table[key], values)

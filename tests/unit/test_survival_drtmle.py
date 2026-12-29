@@ -27,6 +27,7 @@ from sklearn.linear_model import LogisticRegression
 from cleverly.exceptions import CapabilityError
 from cleverly.longitudinal import LTMLE, DriftRecord, LongitudinalData, SurvivalDRTMLE, drift
 from cleverly.longitudinal.hazard import HazardState, hazard_inputs, influence
+from cleverly.utils.bounds import OutcomeFloor
 from tests.survival_drift_law import FiniteLaw, expand, population_regression
 
 ARMS = {"a1": 1, "a0": 0}
@@ -176,6 +177,9 @@ def law_view(
         held_treatment=held_treatment,
         held_censoring=np.array(held_censoring),
         held_hazard=np.zeros(K, dtype=bool),
+        margin=5e-4,
+        floors={t: OutcomeFloor.fixed(0.9995) for t in range(1, K + 1)},
+        widest=OutcomeFloor.fixed(0.9995),
     )
 
 
@@ -344,7 +348,6 @@ def test_loop_without_drift_covariates_agrees_with_hazard_targeting(
             3,
             label=label,
             g_bounds=(0.01, 1.0),
-            alpha=0.9995,
             max_iter=200,
             n_folds=2,
             drift=False,
@@ -596,7 +599,7 @@ def test_curve_is_the_rowwise_formula(sampled: LongitudinalData) -> None:
     result = fit(sampled)
     for label, code in ARMS.items():
         out = drift.target_drift(
-            views[code], 3, label=label, g_bounds=(0.01, 1.0), alpha=0.9995, max_iter=200, n_folds=2
+            views[code], 3, label=label, g_bounds=(0.01, 1.0), max_iter=200, n_folds=2
         )
         name = f"risk_regimen[{label} @ t=3]"
         np.testing.assert_allclose(
@@ -618,9 +621,7 @@ def test_eif_part_equals_the_hazard_influence(sampled: LongitudinalData) -> None
     """The EIF of the risk at the targeted state equals hazard LTMLE's influence function."""
     views = _views(sampled)
     view = views[1]
-    out = drift.target_drift(
-        view, 3, label="a1", g_bounds=(0.01, 1.0), alpha=0.9995, max_iter=200, n_folds=2
-    )
+    out = drift.target_drift(view, 3, label="a1", g_bounds=(0.01, 1.0), max_iter=200, n_folds=2)
     state = out.state
     pi = np.clip(state.pi(sampled.n_times)[:, 1:], 0.01, 1.0)
     levels = [pi, pi]
@@ -671,9 +672,7 @@ def test_declared_factor_in_view_is_untouched(sampled: LongitudinalData) -> None
     views = _views(sampled)
     view = views[1]
     held = drift.PaperView(**{**view.__dict__, "held_treatment": True})
-    out = drift.target_drift(
-        held, 3, label="a1", g_bounds=(0.01, 1.0), alpha=0.9995, max_iter=200, n_folds=2
-    )
+    out = drift.target_drift(held, 3, label="a1", g_bounds=(0.01, 1.0), max_iter=200, n_folds=2)
     np.testing.assert_array_equal(out.state.g_a, view.g_a)
     assert "D_A" not in out.record.curve_terms
     np.testing.assert_array_equal(out.curve.d_a, 0.0)
@@ -1061,9 +1060,7 @@ def test_independent_reference_matches_the_engine(
 ) -> None:
     view = reference_views[code]
     tau, bounds = TAU, (0.01, 1.0)
-    out = drift.target_drift(
-        view, tau, label="a", g_bounds=bounds, alpha=0.9995, max_iter=200, n_folds=2
-    )
+    out = drift.target_drift(view, tau, label="a", g_bounds=bounds, max_iter=200, n_folds=2)
     record = out.record
     # Live drift in every block; no product floor binds, so the printed ratios apply.
     assert record.converged and record.n_iter >= 2
@@ -1137,9 +1134,7 @@ def test_curve_sums_d_r_over_estimated_nodes_only(partial_view: drift.PaperView)
     """The node-2 guard of the curve's D_R, with the sigma mutation of check 9."""
     view = partial_view
     assert view.held_censoring[1] and not view.held_censoring[2]
-    out = drift.target_drift(
-        view, 3, label="a1", g_bounds=(0.01, 1.0), alpha=0.9995, max_iter=200, n_folds=2
-    )
+    out = drift.target_drift(view, 3, label="a1", g_bounds=(0.01, 1.0), max_iter=200, n_folds=2)
     state, h_r = out.state, out.covariates.h_r
 
     def term(m: int) -> np.ndarray:
@@ -1180,9 +1175,7 @@ def test_every_g_declared_leaves_h_l_identically_zero() -> None:
         censoring_probabilities={float(g): f"r{g}" for g in range(1, 5)},
     )
     view = _views(data)[1]
-    out = drift.target_drift(
-        view, 3, label="a1", g_bounds=(0.01, 1.0), alpha=0.9995, max_iter=200, n_folds=2
-    )
+    out = drift.target_drift(view, 3, label="a1", g_bounds=(0.01, 1.0), max_iter=200, n_folds=2)
     np.testing.assert_array_equal(out.covariates.h_l, 0.0)
     np.testing.assert_array_equal(out.record.epsilon[:, :3], 0.0)
 
@@ -1204,7 +1197,6 @@ def test_product_floor_binds_and_keeps_the_fit_finite(
     settings: dict[str, Any] = {
         "label": "a1",
         "g_bounds": (0.01, 1.0),
-        "alpha": 0.9995,
         "max_iter": 200,
         "n_folds": 2,
         "regress": _saturating,
@@ -1240,7 +1232,6 @@ def test_a_newton_failure_raises_a_recordable_error(
             3,
             label="a1",
             g_bounds=(0.01, 1.0),
-            alpha=0.9995,
             max_iter=5,
             n_folds=2,
         )

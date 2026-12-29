@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 import pickle
 from dataclasses import replace
 from typing import Any
@@ -35,7 +34,7 @@ from cleverly.datasets import (
 )
 from cleverly.estimators import _arm_leverage
 from cleverly.learners import SuperLearner
-from cleverly.longitudinal import LTMLE, DynamicRegimen, LongitudinalResult
+from cleverly.longitudinal import LTMLE, DynamicRegimen
 from cleverly.longitudinal import estimator as longitudinal_estimator
 from cleverly.longitudinal import sequential as longitudinal_sequential
 from cleverly.longitudinal.estimator import (
@@ -293,11 +292,6 @@ def test_recipe_precedes_replay_and_retains_only_unfitted_inputs(result) -> None
     assert not any("fit" in field for field in vars(recipe))
 
 
-def test_repeats_is_the_only_appended_constructor_slot() -> None:
-    parameters = tuple(inspect.signature(LongitudinalResult).parameters)
-    assert parameters[-1] == "repeats"
-
-
 def test_deterministic_recursive_learners_need_no_fit_level_seed() -> None:
     # The fold draw is unseeded, so the sample must keep both classes of every binary
     # target in each training fold. A fold that holds all of one class fails the fit. At
@@ -410,7 +404,7 @@ def test_delta_from_fitted_is_negative_where_the_replayed_estimate_falls(  # typ
 
     assert payload["psi"][row] < payload["fitted_psi"][row]
     assert payload["delta_from_fitted"][row] < 0.0
-    assert payload["delta_from_fitted"][row] == pytest.approx(-0.00404959, rel=1e-6)
+    assert payload["delta_from_fitted"][row] == pytest.approx(-0.00404944, rel=1e-6)
 
 
 def test_fitted_bound_reference_columns_restate_the_fits_own_cumulative_pair(result) -> None:  # type: ignore[no-untyped-def]

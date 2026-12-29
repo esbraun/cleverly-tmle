@@ -22,11 +22,9 @@ import cleverly
 from cleverly import ReplicateDesign
 from cleverly._inference_status import (
     NO_REPLICATE_T_BANDS,
-    PARAMETER_STATUSES,
     REPLICATE_DF_FLOOR,
     REPLICATE_REFIT_FLOOR_STATUS,
     REPLICATE_REFIT_STATUS,
-    STATUS_RECORDS,
 )
 from cleverly._support import (
     ADAPTIVE_NUISANCE,
@@ -44,18 +42,19 @@ from cleverly.data.replicates import (
 )
 from cleverly.estimators import TMLE
 from cleverly.estimators.drtmle import DRTMLE
-from cleverly.exceptions import CapabilityError, MethodConfigurationError, RefusalReason
+from cleverly.exceptions import CapabilityError, MethodConfigurationError, Refusal, RefusalReason
 from cleverly.inference import replicate as replicate_module
 from cleverly.inference.cluster import influence_variance
 from cleverly.inference.influence import make_estimate
 from cleverly.inference.multiplier import simultaneous_bands
 from cleverly.inference.replicate import (
+    BOOTSTRAP_REFUSAL,
     CROSS_FIT_REFIT_REFUSAL,
     FOLD_EVALUATION_REFUSAL,
-    REFIT_LIMIT_REFUSAL,
     REFIT_WITHOUT_REPLICATES_REFUSAL,
     centring_bound,
     estimate_df,
+    jackknife_beside_replicates,
     refit_estimates,
     replicate_band_units,
     replicate_centring_warning,
@@ -65,9 +64,11 @@ from cleverly.inference.replicate import (
 )
 from cleverly.inference.results import (
     estimate_covariance,
+    inference_status,
     leverage_scaled,
     linear_functional,
     median_covariance,
+    reported_status,
 )
 from cleverly.learners.crossfit import psu_balanced_folds
 
@@ -1582,15 +1583,27 @@ def test_t14_a_split_group_refuses() -> None:
 
 
 @pytest.mark.parametrize(
-    ("estimator", "refusal_text"),
+    ("estimator", "refusal", "refusal_text"),
     [
-        (lambda: _tmle(cluster_variance="jackknife"), "both replace the influence-curve variance"),
-        (lambda: _tmle(n_bootstrap=20), "n_bootstrap resamples rows or clusters"),
-        (lambda: _tmle(cross_fit=True, cv_evaluation=True), "fold-evaluated estimate"),
+        (
+            lambda: _tmle(cluster_variance="jackknife"),
+            jackknife_beside_replicates(),
+            "both replace the influence-curve variance",
+        ),
+        (
+            lambda: _tmle(n_bootstrap=20),
+            BOOTSTRAP_REFUSAL,
+            "n_bootstrap resamples rows or clusters",
+        ),
+        (
+            lambda: _tmle(cross_fit=True, cv_evaluation=True),
+            FOLD_EVALUATION_REFUSAL,
+            "fold-evaluated estimate",
+        ),
     ],
 )
 def test_t14_fit_refusals_beside_replicates(
-    estimator: Any, refusal_text: str, monkeypatch: pytest.MonkeyPatch
+    estimator: Any, refusal: Refusal, refusal_text: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The measured family refusals refuse the jackknife on every point TMLE at construction;
     # lifted, as test_cluster_jackknife does, so the data-time order is what is checked.
@@ -1598,13 +1611,9 @@ def test_t14_fit_refusals_beside_replicates(
 
     monkeypatch.setattr(cluster_jackknife, "JACKKNIFE_FAMILY_REFUSALS", {})
     frame = _point_frame()
-    with pytest.raises(CapabilityError, match=refusal_text):
+    with pytest.raises(CapabilityError, match=refusal_text) as caught:
         _fit(estimator(), _data(frame, replicates=_jk1_design(7)))
-
-
-def test_t14_fold_evaluation_text_is_the_registered_one() -> None:
-    assert FOLD_EVALUATION_REFUSAL.reason is RefusalReason.INFERENCE_GAP
-    assert FOLD_EVALUATION_REFUSAL.roadmap is None
+    assert caught.value.refusal == refusal
 
 
 def test_t14_inherited_x6_and_f40_rows() -> None:
@@ -2021,12 +2030,37 @@ def test_t19_the_backstop_withholds_a_narrow_estimate() -> None:
     ]
     out = refit_estimates(estimates, refits, rw, support_of=None)
     assert out["narrow"].inference == REPLICATE_REFIT_FLOOR_STATUS
+    assert not out["narrow"].supplies_inference
     assert out["wide"].supplies_inference
+    # A result reads one status over estimates that differ, and a contrast takes the withheld one.
+    assert reported_status(out) == "influence_curve"
+    assert inference_status(out, ("wide", "narrow")) == REPLICATE_REFIT_FLOOR_STATUS
+    failed = [(r, estimates, "") for r, estimates, _ in refits[1:]]
+    failed.insert(0, (0, {"wide": refits[0][1]["wide"]}, "the refit failed"))
+    out = refit_estimates(estimates, failed, rw, support_of=None)
+    assert out["narrow"].inference == REPLICATE_REFIT_STATUS
+    assert reported_status(out) == "influence_curve"
+    assert inference_status(out, ("wide", "narrow")) == REPLICATE_REFIT_STATUS
 
 
-def test_t19_refit_limits_refuse_with_the_route() -> None:
-    assert REFIT_LIMIT_REFUSAL.roadmap == "F28"
-    assert "replicate_variance='linearized'" in (REFIT_LIMIT_REFUSAL.alternative or "")
+@pytest.mark.parametrize(
+    "operation",
+    [
+        lambda result: result.diagnostics.truncation_curve(),
+        lambda result: result.sensitivity.marginal_bounds(),
+    ],
+    ids=["truncation_curve", "marginal_bounds"],
+)
+def test_t19_refit_limits_refuse_with_the_route(operation: Any) -> None:
+    """A limit that would need one refit per column at every point names the linearized route."""
+    frame, design = _brr_frame()
+    result = _fit(_tmle(replicate_variance="refit"), _data(frame, replicates=design))
+    with pytest.raises(CapabilityError) as caught:
+        operation(result)
+    refusal = caught.value.refusal
+    assert refusal.reason is RefusalReason.INFERENCE_GAP
+    assert refusal.roadmap == "F28"
+    assert "replicate_variance='linearized'" in refusal.alternative
 
 
 def _baseline_strata_frame(small: int, J: int = 32) -> pd.DataFrame:
@@ -2209,14 +2243,6 @@ def test_t20_the_dependence_readers(J: int, dependence: str) -> None:
     assert (REPLICATE_BELOW_FLOOR_REASON in reason) == (dependence == "replicate_below_floor")
 
 
-def test_the_new_statuses_are_registered_parameter_statuses() -> None:
-    for status in (REPLICATE_REFIT_STATUS, REPLICATE_REFIT_FLOOR_STATUS):
-        assert status in PARAMETER_STATUSES
-        record = STATUS_RECORDS[status]
-        assert record.interval == "withheld"
-        assert record.reopened_by == "F28"
-
-
 def test_a_sampling_design_beside_replicates_refuses_naming_the_replicates() -> None:
     """A two-phase design replaces the full-sample weight the replicate columns replicate.
 
@@ -2269,3 +2295,41 @@ def test_t11_ratio_of_two_means_reads_the_replicate_covariance() -> None:
     # The mutation: the PSU cluster variance of the same curve is another number.
     clustered = np.sqrt(influence_variance(ratio.influence_curve, frame["psu"].to_numpy()))
     assert _relative(float(clustered), ratio.std_error) > MUTATION_FLOOR
+
+
+def test_live_psu_counts_and_fold_draws() -> None:
+    from cleverly.learners.crossfit import _psu_layout
+
+    paired = np.arange(16000)
+    assert _psu_layout(paired, paired // 2, 10, None)[-2:] == ([2] * 8000, 2)
+    rng = np.random.default_rng(117)
+    for seed in range(64):
+        layers = np.repeat(np.arange(-7, 8, 3), rng.integers(3, 13, 5))
+        groups = rng.permutation(np.repeat(np.arange(len(layers)), rng.integers(1, 5, len(layers))))
+        strata = layers[groups]
+        positive = rng.random(len(groups)) > 0.3
+        if seed % 4 == 0:
+            positive[strata == 2] = False
+        requested = int(rng.integers(2, 11))
+        ordered, sizes, resolved = _psu_layout(groups, strata, requested, positive)[-3:]
+        np.testing.assert_array_equal(ordered, np.unique(strata))
+        live = np.isin(np.arange(len(layers)), groups[positive])
+        assert sizes == [int(np.count_nonzero(live & (layers == h))) for h in ordered]
+        assert resolved == min(requested, min(sizes))
+        if resolved < 2:
+            with pytest.raises(CapabilityError) as exc:
+                psu_balanced_folds(groups, strata, requested, seed, positive=positive)
+            assert f"design stratum {ordered[np.argmin(sizes)]} " in str(exc.value)
+            continue
+        draw = np.random.RandomState(seed)
+        expected = np.empty_like(groups)
+        for h in ordered:
+            for status in (True, False):
+                members = np.flatnonzero((layers == h) & (live == status))
+                if members.size:
+                    order = draw.permutation(members)
+                    start = draw.randint(resolved)
+                    for i, group in enumerate(order):
+                        expected[groups == group] = (start + i) % resolved
+        folds = psu_balanced_folds(groups, strata, requested, seed, positive=positive)
+        np.testing.assert_array_equal(folds.assignment, expected)

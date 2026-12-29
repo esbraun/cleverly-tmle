@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+from types import SimpleNamespace
 from typing import Any
 
 from cleverly import NaturalCourseMean
@@ -48,6 +49,21 @@ def warned_every_category() -> Any:
 
 
 @functools.cache
+def unsolved_score() -> Any:
+    """A fit whose own check reports an unsolved score equation, which no fixture fit leaves."""
+    result = dataclasses.replace(point_tmle.single_ate())
+    result.__dict__["score_verdict"] = SimpleNamespace(
+        rows=(),
+        declared=False,
+        passed=False,
+        failures=(SimpleNamespace(name="ate"),),
+        rule_failures=(),
+        alpha_sig=0.05,
+    )
+    return result
+
+
+@functools.cache
 def one_sided_learned_rule() -> Any:
     """A learned rule's value that carries both conditions on a one-sided rule."""
     from cleverly._support import RULE_CONDITIONS, with_rule_condition
@@ -62,6 +78,27 @@ def one_sided_learned_rule() -> Any:
         record = with_rule_condition(record, text)
     marked = dataclasses.replace(value, support=record)
     return dataclasses.replace(fit, estimates={**fit.estimates, name: marked})
+
+
+@functools.cache
+def optimal_rule_allowance() -> Any:
+    """An optimal rule's value, whose interval allows for the regret of the learned rules."""
+    from tests.unit import _learned_rule_support as support
+
+    return support.fit(estimands=["ey_optimal_rule"])
+
+
+@functools.cache
+def optimal_rule_copies_comparator() -> Any:
+    """An optimal rule that treats no row in any fold, beside the arm that treats no one."""
+    from cleverly.interventions import Static
+    from tests.unit import _learned_rule_support as support
+
+    return support.fit(
+        estimands=["ey_optimal_rule"],
+        interventions=[Static(0)],
+        outcome_learner=support.CovariatesOnly(max_iter=1000),
+    )
 
 
 @functools.cache
@@ -428,7 +465,10 @@ def benchmark_clipped() -> Any:
 
 FIXTURES = {
     "warned_every_category": warned_every_category,
+    "unsolved_score": unsolved_score,
     "one_sided_learned_rule": one_sided_learned_rule,
+    "optimal_rule_allowance": optimal_rule_allowance,
+    "optimal_rule_copies_comparator": optimal_rule_copies_comparator,
     "learned_rule_that_copies": learned_rule_that_copies,
     "natural_course_complete": Case(
         natural_course_complete, names=("Y", "A", "W1", "W2", "W3", "W4"), fidelity=read_question

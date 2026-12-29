@@ -350,12 +350,15 @@ class MethodAvailability:
     refusal : Refusal or None
         The record of the refusal when ``available`` is false: its reason code, the failed
         condition and the alternative. :attr:`reason` is its text, and a selection of the
-        method raises the same record.
+        method can add the method and estimand names to the condition.
     only : str or None, default=None
         When ``available`` is true but the method's default configuration refuses, the
-        setting it needs, such as ``"strategy='derivative'"``, or
-        ``"q_bounds=(lower, upper) or cross_fit=False"`` for a cross-fitted fit of an outcome
-        that is not binary. ``None`` when the default fits.
+        setting it needs. Pass strategy options on a method object, such as
+        ``CollaborativeTMLEMethod(strategy='derivative')``. Ordinary TMLE generally needs
+        ``q_bounds=(lower, upper)`` for cross-fitting a continuous outcome. With missing
+        continuous outcomes, the natural-course mean and attributable risk need bounds
+        even with ``cross_fit=False``. A continuous conditional log ratio requires a
+        nonnegative outcome and a lower bound of zero. ``None`` when the default fits.
     """
 
     name: str
@@ -695,7 +698,9 @@ class CrossFitting:
         unused declaration. No shipped result covers a partition read off the data the
         fit then conditions on.
     targeting_scheme : {"pooled", "fold"}, default="pooled"
-        Pooled or fold-specific targeting scheme.
+        Pooled or fold-specific targeting scheme. Under ``"fold"`` a working model's rows
+        must identify the update in every validation fold. A fold without its own
+        coefficients leaves the estimate and drops them from the fold-evaluated report.
     fold_evaluation : bool, default=False
         Whether to retain fold-evaluated CV-TMLE estimates.
     split_plan : SplitPlan, optional
@@ -774,10 +779,12 @@ def _check_targeting_bounds(targeting: Targeting) -> None:
     (a point propensity bound below one half) stay with that engine.
     """
     alpha = targeting.submodel_alpha
-    if isinstance(alpha, bool) or not (isinstance(alpha, Real) and 0.5 < alpha < 1.0):
+    if alpha != "auto" and (
+        isinstance(alpha, bool) or not (isinstance(alpha, Real) and 0.5 < alpha < 1.0)
+    ):
         raise MethodConfigurationError(
-            f"submodel_alpha must lie in (0.5, 1); got {alpha!r}. It bounds predicted "
-            "probabilities into [1 - submodel_alpha, submodel_alpha].",
+            f"submodel_alpha must be 'auto' or lie in (0.5, 1); got {alpha!r}. A number bounds "
+            "predicted probabilities into [1 - submodel_alpha, submodel_alpha].",
             reason=RefusalReason.INVALID_DECLARATION,
         )
     spec = targeting.g_bounds
@@ -837,17 +844,22 @@ class Targeting:
         a proportion, for which ``q_bounds=(0.0, 1.0)`` states a fact about the law.
     nuisance_bound : float, default=0.01
         Lower bound used by auxiliary nuisance regressions.
-    submodel_alpha : float, default=0.9995
-        Upper bound on logistic outcome predictions, with lower bound
-        ``1 - submodel_alpha``. Linear updates ignore it. Point-treatment
-        support requires the exact bound studied for the procedure, 0.9995
-        for ordinary logistic TMLE and 0.995 for derivative C-TMLE.
+    submodel_alpha : float or "auto", default="auto"
+        Bound on the logistic outcome predictions that targeting starts from. ``"auto"``
+        resolves one interval per solve from the outcome: at most 0.0005 from either end of
+        the outcome range, and closer when events are rare or outcomes fill a small part of
+        ``q_bounds``. A number in (0.5, 1) gives the fixed interval
+        ``[1 - submodel_alpha, submodel_alpha]``, applied after every step. No study covers a
+        number, so such a fit reads experimental. Linear updates ignore the setting.
         ``g_bounds`` limits treatment probabilities separately. ``Inference.alpha``
         sets the significance level.
     target_weights : bool, default=False
         Whether probability weights enter the targeting score.
     step_size : float, default=1e-3
-        Step size for compatible targeting.
+        Step size for compatible targeting. For the working model or the conditional
+        contrast of a point treatment it is the root mean square change of the logit, with
+        each row weighted by its weight times ``q (1 - q)`` at the initial fit, so it does not
+        depend on how the basis is coded.
     max_iter : int, default=20
         Maximum targeting iterations.
     tol : float, default=1e-10
@@ -860,13 +872,17 @@ class Targeting:
         ``convergence_type`` rules. Each compares the score, in the outcome's units, with
         ``sd / (sqrt(n_u) * min(log(n_u), 10))`` or ``1 / n_u``, where ``n_u`` counts the
         distinct units among the rows the solver receives and ``sd`` is the sample SD of
-        the column's per-unit influence curve. A declared rule is refused beside
-        ``fluctuation="linear"``, which has no iteration to stop.
+        the column's per-unit influence curve. For a working model or a conditional
+        contrast the rule is asked of every combination of the columns at once, and
+        ``Fluctuation.rule_ratio`` holds the ratio that decides it. A declared rule is
+        refused beside ``fluctuation="linear"``, which has no iteration to stop.
     step_bound : float or None, default=None
         The longest step of one targeting iteration, in the units of the fluctuation
         coefficient. ``None`` takes the full Newton step. A positive number replaces the
         Newton step by the ``tmle3`` constrained step: the iteration moves along the
         normalised score vector ``s / ||s||`` and goes no further than ``step_bound``.
+        For a working model or a conditional contrast, also at the nodes of ``LTMLE``, the
+        direction and the length are measured in the design's own scale.
         It needs ``algorithm="iterative"`` and ``fluctuation="logistic"``. A bounded walk
         can stop short of ``tol``. Then the fit warns, reports ``converged=False`` and
         ``failure="max_iter_reached"``, and ``score_check`` fails it. The ``tmle3`` pairing
@@ -885,9 +901,11 @@ class Targeting:
         Which iterate of the targeting walk the fit reports. ``"last"`` reports the iterate
         at which the walk stopped. ``"best"`` is ``use_best`` of ``tmle3``: it reports the
         iterate ``k >= 1`` whose raw score vector has the smallest 2-norm, the first of any
-        tie. The initial fit is never reported while a step exists. The walk still stops by
-        the rule, ``n_iter`` and ``trace`` describe the whole walk, and ``converged`` is
-        judged at the reported iterate. ``Fluctuation.best_iterate`` records the index. The
+        tie. For a working model or a conditional contrast the norm is that of the score
+        whitened by the design's information. The initial fit is never reported while a step
+        exists. The walk still stops by the rule, ``n_iter`` and ``trace`` describe the whole
+        walk, and ``converged`` is judged at the reported iterate.
+        ``Fluctuation.best_iterate`` records the index. The
         best iterate differs from the last on a walk that oscillates, such as
         ``step_search=False``. On ``algorithm="one_step"`` the norm never rises, so the best
         iterate is the last. It is refused beside ``fluctuation="linear"``, which has no
@@ -963,7 +981,7 @@ class Targeting:
     g_bounds: GBounds = "auto"
     q_bounds: tuple[float, float] | None = None
     nuisance_bound: float = 0.01
-    submodel_alpha: float = 0.9995
+    submodel_alpha: float | str = "auto"
     target_weights: bool = False
     step_size: float = 1e-3
     max_iter: int = 20
@@ -1087,7 +1105,7 @@ class Inference:
 
     >>> from cleverly import Targeting
     >>> Targeting().submodel_alpha
-    0.9995
+    'auto'
     """
 
     #: Significance level of the reported intervals, and what the ``alpha=`` shortcut sets.
@@ -1202,7 +1220,8 @@ class Runtime:
         :func:`cleverly.learners.thread_limit` block, which by default limits nothing. An
         integer also sets the ``n_jobs`` of the default learner library's forests and
         cross-validated penalties while they fit; a learner you configure keeps its own thread
-        argument (CatBoost ``thread_count``, a forest's ``n_jobs``). At an integer setting,
+        argument (a forest's ``n_jobs``, for example). CatBoost's training ``thread_count``
+        does not set the count for ``predict_proba``. At an integer setting,
         results are bitwise equal across ``n_jobs`` unless a learner sets its own thread count.
     max_memory_bytes : int or None, default=None
         The memory budget, in bytes, of the memory guard that a longitudinal TMLE, SDR, IPSI or
@@ -3949,9 +3968,9 @@ class RieszTargeting:
         same score equation and is the shipped LTMLE update.
     kind : {"logistic", "linear"}, default="logistic"
         The fluctuation's link on the outcome's bounded scale.
-    submodel_alpha : float, default=0.9995
-        The bound that keeps the logistic submodel's predictions inside
-        ``[1 - submodel_alpha, submodel_alpha]``, named as on :class:`Targeting`.
+    submodel_alpha : float or "auto", default="auto"
+        The bound on the logistic submodel's predictions, as on :class:`Targeting`.
+        ``"auto"`` resolves one interval per stage group from its own outcome.
     max_iter : int, default=20
         The most Newton steps of each stage group's solve.
     tol : float, default=1e-10
@@ -3975,7 +3994,7 @@ class RieszTargeting:
 
     submodel: Literal["covariate", "weighted"] = "covariate"
     kind: Literal["logistic", "linear"] = "logistic"
-    submodel_alpha: float = 0.9995
+    submodel_alpha: float | str = "auto"
     max_iter: int = 20
     tol: float = 1e-10
     q_bounds: tuple[float, float] | None = None
@@ -3989,9 +4008,9 @@ class RieszTargeting:
             raise MethodConfigurationError(
                 f"fluctuation kind must be 'logistic' or 'linear'; got {self.kind!r}"
             )
-        if not 0.5 < float(self.submodel_alpha) < 1.0:
+        if self.submodel_alpha != "auto" and not 0.5 < float(self.submodel_alpha) < 1.0:
             raise MethodConfigurationError(
-                f"submodel_alpha must lie inside (0.5, 1); got {self.submodel_alpha!r}"
+                f"submodel_alpha must be 'auto' or lie inside (0.5, 1); got {self.submodel_alpha!r}"
             )
         if (
             isinstance(self.max_iter, bool)

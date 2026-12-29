@@ -39,6 +39,7 @@ from cleverly.riesz.targeting import (
     StageName,
     check_direction,
 )
+from cleverly.utils.bounds import OutcomeFloor
 
 ALPHA = 0.9995
 
@@ -59,7 +60,7 @@ def _guard(columns: Any, outcome: Any, *, rows: Any = None, members: Any = None)
         members=members or [f"m{index}" for index in range(columns.shape[1])],
         stage=StageName(0, 1),
         kind="logistic",
-        alpha=ALPHA,
+        floor=OutcomeFloor.fixed(ALPHA),
     )
 
 
@@ -199,7 +200,11 @@ def _classified(failure: str) -> str:
         current = InitialFit(pinned, {0.0: pinned, 1.0: pinned})
     elif failure == "max_iter_reached":
         iterations = 20
-    return str(iterative._classify(epsilon, current, detail, ALPHA, iterations, 20, mask))
+    return str(
+        iterative._classify(
+            epsilon, current, detail, OutcomeFloor.fixed(ALPHA), iterations, 20, mask
+        )
+    )
 
 
 def _stub(monkeypatch: pytest.MonkeyPatch, failure: str) -> None:

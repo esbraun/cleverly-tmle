@@ -382,7 +382,7 @@ from ..learners.crossfit import _POST_DRAW_REMEDY, Folds, check_integrity, make_
 from ..learners.parametric import ParametricMechanism, ParametricOutcome
 from ..learners.super_learner import resolve_learner
 from ..targets.base import READS_SINK, parameter_name
-from ..utils.bounds import OutcomeScaler, resolve_g_bounds
+from ..utils.bounds import OutcomeFloor, OutcomeScaler, resolve_g_bounds
 from ..utils.parallel import map_parallel
 from ._ctmle_derivative import (
     DERIVATIVE_ONE_STEP_REFUSAL,
@@ -409,6 +409,7 @@ from ._oat_stack import (
     stack_from_fit,
     stack_report,
 )
+from ._outcome_floor import floor_source
 from .base import MEAN_GROUP_ESTIMANDS, TMLEConfig, resolve_estimands
 from .targeting import build_submodel, solve_submodel
 from .tmle import TMLE
@@ -1265,6 +1266,14 @@ def vector_discrete_treatment_refusal(treatment: str) -> Refusal:
     )
 
 
+#: Why CTMLE refuses a controlled direct effect; the method listing gives the same reason.
+_INTERMEDIATE_REFUSAL = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "CTMLE does not compose either collaborative strategy with an intermediate outcome.",
+    alternative="Fit each controlled direct effect with TMLE instead.",
+    roadmap="F5",
+)
+
 #: Why CTMLE refuses ``policies=``.  Checked before the continuous-dose refusal, because a
 #: shift declares its treatment a dose even when the column holds two arms, and the dose
 #: refusal would then give the wrong reason on a binary treatment.
@@ -2082,6 +2091,105 @@ class _PatienceCounter:
         return False
 
 
+def _cluster_conflict(data: CausalData, strategy: str) -> bool:
+    """Decide the clustered refusal for strategies other than derivative."""
+    return data.cluster is not None and strategy != "derivative"
+
+
+def _stratified_derivative(data: CausalData, strategy: str) -> bool:
+    """Decide the derivative strategy refusal on baseline strata."""
+    return data.has_strata and strategy == "derivative"
+
+
+def _oat_pool_refusal(data: CausalData) -> Refusal | None:
+    if data.treatment_covariate_names is None:
+        return None
+    return Refusal(
+        RefusalReason.INVALID_DECLARATION,
+        "strategy='oat' fits the treatment mechanism on the outcome predictions, so "
+        "treatment_adjustment= has no covariates to restrict.",
+        alternative="Use another strategy, or omit treatment_adjustment=.",
+    )
+
+
+_NO_RECORDED_NONRESPONDENT = (
+    "no recorded row has a missing outcome, so the missingness model "
+    "P(Delta = 1 | A, W) that the missingness tilt reads cannot be fitted."
+)
+
+
+def _recorded_nonrespondents(recorded: BoolArray, observed: BoolArray) -> BoolArray:
+    return recorded & ~observed
+
+
+def _cluster_alternative(
+    data: CausalData, estimands: Sequence[str] | str | None, projection: Any
+) -> str:
+    from ..effect_modification import EffectModification, _log_ratio_support_refusal
+    from .tmle import _reads_natural_course
+
+    ordinary = (
+        "Keep the clusters. Use ordinary TMLE (method='tmle') with settings that fit this design."
+    )
+    # Advice precedes target validation. Only inspect plain declarations here.
+    if estimands is None or not (
+        type(estimands) is str
+        or (type(estimands) in (tuple, list) and all(type(name) is str for name in estimands))
+    ):
+        return ordinary
+    if projection is not None:
+        if not isinstance(projection, EffectModification):
+            return ordinary
+        support = _log_ratio_support_refusal(data, projection.scale)
+        return support.condition if support else ordinary
+    try:
+        names = resolve_estimands(estimands, data.family, data.n_arms)
+    except CapabilityError as exc:
+        return exc.refusal.condition
+    except ValueError:
+        return ordinary
+    if (
+        data.has_missing_treatment
+        or data.known_treatment is not None
+        or _stratified_derivative(data, "derivative")
+        or data.has_intermediate
+        or not data.has_arms
+        or not set(names).issubset(MEAN_GROUP_ESTIMANDS)
+        or (estimands != "all" and _reads_natural_course(data, names))
+    ):
+        return ordinary
+    return ordinary + (
+        " For C-TMLE, check method=CollaborativeTMLEMethod(strategy='derivative') "
+        "in the methods list for any additional settings."
+    )
+
+
+def _cluster_refusal(
+    data: CausalData, strategy: str, estimands: Sequence[str] | str | None, projection: Any
+) -> Refusal | None:
+    """Give the selected strategy's cluster refusal without recording a fit attempt."""
+    if _cluster_conflict(data, strategy):
+        reason = (
+            "No reviewed result covers clustered inference for the outcome-adaptive mechanism"
+            if not is_selector_strategy(strategy)
+            else (
+                "The search draws selection folds and, inside each of them, nested folds, "
+                "and no reviewed result covers a grouped draw of those splits or the "
+                "cluster-robust variance of the candidate the search then stops at"
+            )
+        )
+        return Refusal(
+            RefusalReason.IMPLEMENTATION_GAP,
+            f"C-TMLE with strategy={strategy!r} has no clustered result. {reason}. "
+            "docs/roadmap.md X51 tracks the "
+            "point estimate with a cluster as the unit, and docs/roadmap.md F22 the "
+            "clustered interval.",
+            alternative=_cluster_alternative(data, estimands, projection),
+            roadmap="F22",
+        )
+    return None
+
+
 class CTMLE(TMLE):
     """Collaborative TMLE for a discrete point treatment.
 
@@ -2312,7 +2420,6 @@ default="greedy"
                 fluctuation,
                 np.column_stack([submodel.column_for(arm) for arm in arms]),
                 (float(bounds[0]), float(bounds[1])),
-                float(self.alpha),
             )
         except StackRecordError as exc:
             reason = f"the fit does not carry the parametric coefficients the stack reads ({exc})"
@@ -3116,6 +3223,7 @@ default="greedy"
         *,
         force_treatment: bool = False,
         warn_unweighted: bool = False,
+        levels: Sequence[float] = (),
     ) -> tuple[tuple[Folds, int], ...]:
         """Realize every outer draw, then check each one against the per-arm design.
 
@@ -3131,6 +3239,8 @@ default="greedy"
             The prepared data.
         estimands : tuple of str
             The resolved estimands.
+        levels : sequence of float
+            The levels of the intermediate the draws serve.
 
         Returns
         -------
@@ -3138,7 +3248,11 @@ default="greedy"
             One ``(folds, seed)`` pair per draw.
         """
         draws = super()._repeat_draws(
-            data, estimands, force_treatment=force_treatment, warn_unweighted=warn_unweighted
+            data,
+            estimands,
+            force_treatment=force_treatment,
+            warn_unweighted=warn_unweighted,
+            levels=levels,
         )
         if is_per_arm_oat(self) and (
             data.has_strata or data.has_missing_outcome or data.has_missing_treatment
@@ -3213,12 +3327,9 @@ default="greedy"
         )
         complements = [np.arange(data.n)] if folds.is_single else [train for train, _ in folds]
         if data.has_missing_outcome:
-            nonrespondent = recorded & ~observed
+            nonrespondent = _recorded_nonrespondents(recorded, observed)
             if any(not np.any(nonrespondent[train]) for train in complements):
-                message = (
-                    "no recorded row has a missing outcome, so the missingness model "
-                    "P(Delta = 1 | A, W) that the missingness tilt reads cannot be fitted."
-                )
+                message = _NO_RECORDED_NONRESPONDENT
                 if folds.is_single:
                     raise ValueError(f"inside the sample: {message}")
                 raise ValueError(
@@ -4379,12 +4490,20 @@ default="greedy"
                 missingness=kwargs.get("missingness"),
                 stop=self._stop_context(data, nuisance),
             )
-            working = replace(nuisance, outcome=update.targeted, targeting_outcome=None)
+            # The reported solve starts at the targeted fit: it keeps the floor of this update.
+            working = replace(
+                nuisance,
+                outcome=update.targeted,
+                targeting_outcome=None,
+                floor_outcome=nuisance.outcome,
+            )
             return super()._retarget_detailed(data, working, **kwargs)
         initial = nuisance.targeting_outcome
         if initial is None:
             return super()._retarget_detailed(data, nuisance, **kwargs)
-        working = replace(nuisance, outcome=initial, targeting_outcome=None)
+        working = replace(
+            nuisance, outcome=initial, targeting_outcome=None, floor_outcome=nuisance.outcome
+        )
         return super()._retarget_detailed(data, working, **kwargs)
 
     def _configured_for_refit(self, data: CausalData) -> CTMLE:
@@ -4480,7 +4599,7 @@ default="greedy"
                 alternative="Use a plain TMLE.",
                 roadmap="F5",
             )
-        if data.has_strata and self.strategy == "derivative":
+        if _stratified_derivative(data, self.strategy):
             raise CapabilityError(
                 "strategy='derivative' has no stratified update. Each stratum estimate would "
                 "need its own derivative columns, which neither R ctmle type 3 nor the "
@@ -4491,30 +4610,13 @@ default="greedy"
                 ),
                 roadmap="X62",
             )
-        if data.cluster is not None and self.strategy != "derivative":
-            reason = (
-                "No reviewed result covers clustered inference for the outcome-adaptive mechanism"
-                if not is_selector_strategy(self.strategy)
-                else (
-                    "The search draws selection folds and, inside each of them, nested folds, "
-                    "and no reviewed result covers a grouped draw of those splits or the "
-                    "cluster-robust variance of the candidate the search then stops at"
-                )
-            )
+        if clustered := _cluster_refusal(
+            data, self.strategy, self.estimands, self.effect_modification
+        ):
             record_refusal_site(
                 "ctmle.clustered", RefusalReason.IMPLEMENTATION_GAP, "F22", flagged=True
             )
-            raise CapabilityError(
-                f"C-TMLE has no clustered result. {reason}. docs/roadmap.md X51 tracks the "
-                "point estimate with a cluster as the unit, and docs/roadmap.md F22 the "
-                "clustered interval.",
-                reason=RefusalReason.IMPLEMENTATION_GAP,
-                alternative=(
-                    "Drop id= from fit (PointTreatment(cluster=None)), or use the ordinary "
-                    "TMLE (TMLE, or TMLEMethod), which has a clustered result."
-                ),
-                roadmap="F22",
-            )
+            raise CapabilityError.from_refusal(clustered)
         self._check_treatment_pool(data)
         self._check_estimands(data)
         preflight = super()._resolve_estimands_for_data(data)
@@ -4554,13 +4656,8 @@ default="greedy"
         _refuse_bad_names(data, self.candidates, self.ordering)
         if data.treatment_covariate_names is None:
             return
-        if self.strategy == "oat":
-            raise CapabilityError(
-                "strategy='oat' fits the treatment mechanism on the outcome predictions, so "
-                "treatment_adjustment= has no covariates to restrict.",
-                reason=RefusalReason.INVALID_DECLARATION,
-                alternative="Use another strategy, or omit treatment_adjustment=.",
-            )
+        if self.strategy == "oat" and (refusal := _oat_pool_refusal(data)):
+            raise CapabilityError.from_refusal(refusal)
         if self.candidates is not None:
             _refuse_names_outside_pool(
                 data, "candidates", [name for names in self.candidates for name in names]
@@ -4591,13 +4688,7 @@ default="greedy"
         if not data.has_arms:
             raise CapabilityError.from_refusal(_DISCRETE_TREATMENT_REFUSAL)
         if data.has_intermediate:
-            raise CapabilityError(
-                "CTMLE does not compose either collaborative strategy with an intermediate "
-                "outcome.",
-                reason=RefusalReason.IMPLEMENTATION_GAP,
-                alternative="Fit each controlled direct effect with TMLE instead.",
-                roadmap="F5",
-            )
+            raise CapabilityError.from_refusal(_INTERMEDIATE_REFUSAL)
         if self.effect_modification is not None:
             # The projection resolves its own target (P1 PR 3): the arm-mean estimand list
             # and its ATT and ATC refusal do not apply.
@@ -4695,6 +4786,8 @@ class _Selector:
         #: `target` hands each candidate solve `stop.restrict(rows)`. `None` under `relative`.
         self.stop = estimator._stop_context(data, base)
         self._cache: dict[tuple[Any, ...], FloatArray] = {}
+        #: The outcome floor of each set of rows the branch solves on.
+        self._floors: dict[bytes, OutcomeFloor] = {}
         self._active: dict[tuple[Any, ...], tuple[str, ...]] = {}
         #: The work this branch did, for :attr:`CTMLESelection.candidate_fits`,
         #: :attr:`~CTMLESelection.mechanism_fits` and :attr:`~CTMLESelection.target_solves`.
@@ -4848,6 +4941,7 @@ class _Selector:
         an ``epsilon`` fit on training rows and evaluated on held-out ones.
         """
         self.work.target_solves += 1
+        floor = self.floor(rows, initial)
         fluctuation = solve_submodel(
             self.scaled[rows],
             _restrict_fit(initial, rows),
@@ -4855,12 +4949,34 @@ class _Selector:
             self.data.weights[rows],
             self.data.observed[rows],
             self.spec,
+            floor=floor,
             warn=False,
             stop=None if self.stop is None else self.stop.restrict(rows),
         )
-        return self.apply(initial, submodel, fluctuation.epsilon), fluctuation.epsilon
+        return self.apply(initial, submodel, fluctuation.epsilon, floor), fluctuation.epsilon
 
-    def apply(self, initial: InitialFit, submodel: Submodel, epsilon: FloatArray) -> InitialFit:
+    def floor(self, rows: IntArray, initial: InitialFit) -> OutcomeFloor:
+        """The outcome floor of a solve on ``rows`` that starts at ``initial``.
+
+        One pair per search branch, resolved from the branch's own rows and the base outcome
+        fit.  Every candidate of the branch uses it.  A later link of a chain starts at a
+        targeted fit, so it does not clip its start again.
+        """
+        key = rows.tobytes()
+        pair = self._floors.get(key)
+        if pair is None:
+            pair = self._floors[key] = floor_source(
+                self.data,
+                self.base,
+                "mean",
+                self.est.alpha,
+                intermediate_value=self.intermediate_value,
+            ).at(rows)
+        return pair if initial is self.base.outcome else pair.continued()
+
+    def apply(
+        self, initial: InitialFit, submodel: Submodel, epsilon: FloatArray, floor: OutcomeFloor
+    ) -> InitialFit:
         """Move the predictions along the submodel by a fitted ``epsilon``."""
         est = self.est
         moved = fitting_form(submodel, self.data.weights, target_weights=est.target_weights)[0]
@@ -4873,7 +4989,7 @@ class _Selector:
                     for level, values in initial.arms.items()
                 },
             )
-        return apply_logistic(initial.shrunk(est.alpha), moved, epsilon, est.alpha)
+        return apply_logistic(initial.started(floor), moved, epsilon, floor)
 
     # --------------------------------------------------------------------- loss
 
@@ -5172,7 +5288,7 @@ class _Selector:
 
         def rebuild(candidate: _Candidate, initial: InitialFit) -> _Candidate:
             submodel = self.submodel(_propensity(candidate))
-            targeted = self.apply(initial, submodel, candidate.epsilon)
+            targeted = self.apply(initial, submodel, candidate.epsilon, self.floor(rows, initial))
             return replace(candidate, submodel=submodel, targeted=targeted)
 
         return _indexed_path_iter(len(propensities), self.base.outcome, fluctuate, rebuild)

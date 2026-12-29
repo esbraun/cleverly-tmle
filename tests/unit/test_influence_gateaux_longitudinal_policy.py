@@ -33,8 +33,7 @@ from cleverly.longitudinal import LTMLE, DynamicRegimen, LongitudinalData, seque
 from cleverly.longitudinal import estimator as estimator_module
 from cleverly.longitudinal import regimen as regimen_module
 from cleverly.longitudinal.regimen import resolve_plans, resolve_regimens
-from cleverly.provenance import fingerprint_array
-from cleverly.utils.bounds import bound, expit, logit, shrink_probabilities
+from cleverly.utils.bounds import OutcomeFloor, bound, expit, logit
 
 from .. import discrete_law_competing as competing
 from .. import discrete_law_longitudinal as binary_law
@@ -349,7 +348,7 @@ def _misspecified() -> Any:
 
 def _longhand_epsilon(step: Any, weights: np.ndarray) -> float:
     rows = step.trained_on
-    offset = logit(shrink_probabilities(step.initial[rows], ALPHA))
+    offset = logit(OutcomeFloor.fixed(ALPHA).start(step.initial[rows]))
     outcome = step.pseudo_outcome[rows]
     weight = (weights * step.clever)[rows]
 
@@ -369,7 +368,7 @@ def _targeting_errors(result: Any) -> dict[str, float]:
         errors["epsilon"] = max(errors["epsilon"], abs(epsilon - _longhand_epsilon(step, weights)))
         rows = step.at_risk
         moved = bound(
-            expit(logit(shrink_probabilities(step.initial_by_arm[rows], ALPHA)) + epsilon),
+            expit(logit(OutcomeFloor.fixed(ALPHA).start(step.initial_by_arm[rows])) + epsilon),
             1.0 - ALPHA,
             ALPHA,
         )
@@ -762,9 +761,3 @@ def test_a_weighted_policy_fit_is_the_tilted_policy_parameter(name: str) -> None
     np.testing.assert_allclose(
         result.influence_curves[name][ROWS], policy.eif(function, policy.PROBS), atol=1e-10
     )
-
-
-def test_fingerprint_helper_is_the_values_digest_without_a_policy() -> None:
-    data = LongitudinalData.from_frame(law.frame(), **COLUMNS)
-    (plan,) = resolve_plans(resolve_regimens({"low": "low"}, 2), data)
-    assert estimator_module._plan_fingerprint(plan) == fingerprint_array(plan.values)

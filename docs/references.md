@@ -714,8 +714,8 @@ previous reader had is not a citation; a page number is.
   almost-sure convergence $j^\beta R_j \to 0$. As a result the step from (C6) to (C7) needs
   $n^{1/2}[\Psi_{d_n}(P_0) - \Psi(P_0)] \to 0$ almost surely, Theorem 7 needs $D_1$ to be a strong
   Glivenko–Cantelli class, and the sufficient conditions for (C4) and (C5) need almost-sure
-  versions. No shipped estimator rests on these results: the value of the optimal rule (row
-  `T46`) is licensed by van der Laan and Luedtke (2015), Section 7.2. Part (f2b) of
+  versions. No shipped estimator rests on these results: the interval of the value of the optimal
+  rule rests on van der Laan and Luedtke (2015), Section 7.2. Part (f2b) of
   [X11](roadmap.md#x11-learned-policy-follow-ups) must read the 2016 paper with this correction.
 - Scott (1979), *On optimal and data-based histograms*, *Biometrika* 66(3):605–610, DOI
   [10.1093/biomet/66.3.605](https://doi.org/10.1093/biomet/66.3.605). Equation (5): the bin width
@@ -1844,6 +1844,10 @@ sizes only the cluster sum is the delta-method variance of the row mean
   Section 3.1 gives the efficient influence curve and the clever covariates of several causes.
   Section 3.3, Definition 1, and Section 3.4 give the one-step walk. Remark 2 fixes the metric
   $\hat\sigma^2 = P_n D^2$ at the initial estimator. Assumption 1 is the positivity condition.
+  Remark 3 allows a full covariance matrix as the metric of the walk. `algorithm="one_step"` on a
+  working model or a conditional contrast uses the walk of Section 3.3 with the information of the
+  initial fit as $\Sigma$, which is `cleverly`'s own choice. Lemma 1 of Section 4.3 covers it: the
+  norm of the score falls to zero along the walk when the likelihood is bounded.
   `targeting="one_step"` on a grid uses its discrete-time special case, and Theorem 1 of Section
   4.2, which assumes a refining grid, is not claimed there. `ContinuousSurvivalTMLE` follows the
   paper in continuous time, on the observed jump times, with the stopping bound

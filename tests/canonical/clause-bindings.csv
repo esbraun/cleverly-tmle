@@ -38,6 +38,10 @@ blip-projection,interval_calibration,coverage in calibration band,bias
 blip-projection,interval_calibration,se ratio in calibration band,none
 blip-projection,interval_calibration,term dropped se ratio below band,pair_collapse
 blip-projection,simultaneous_coverage,joint coverage in calibration band,se_low
+calibration-columns,calibration_columns,control: Wilson lower above 0.075,se_low
+calibration-columns,calibration_columns,defect suspect: Wilson lower at most 0.075,contract
+calibration-columns,calibration_columns,power: Wilson lower at least 0.75,se_low
+calibration-columns,calibration_columns,size: Wilson upper at most 0.075,contract
 calibration-slope-warning,power,rejection floor,rejection/0.01
 calibration-slope-warning,warning_rate,false warnings under the ceiling,se_low
 calibration-slope-warning,warning_rate,warnings above the ceiling,se_high
@@ -650,6 +654,7 @@ ctmle-oat-per-arm-strata-missing,root_n_and_efficiency,bias equivalent,affine
 ctmle-oat-per-arm-strata-missing,root_n_and_efficiency,coverage floor,none
 ctmle-oat-per-arm-strata-missing,root_n_and_efficiency,se ratio sanity,se_high
 ctmle-oat-per-arm-strata-missing,root_n_rate,slope in root-n band,contract
+cumulative-bound-omission,cumulative_bound_omission,the declared gates of cumulative-bound-omission on the cell,none
 cumulative-bound-rate,cumulative_bound_rate,the declared gates of cumulative-bound-rate on the cell,bias
 deep-ltmle-stack,interval_calibration,coverage in calibration band,bias
 deep-ltmle-stack,interval_calibration,se ratio in calibration band,none
@@ -1010,6 +1015,9 @@ learned-rule-optimal-compositions,interval_calibration,se ratio below band,se_hi
 learned-rule-optimal-compositions,interval_calibration,se ratio in calibration band,affine
 learned-rule-optimal-compositions,interval_calibration,unnormalised curve se ratio below band,pair_collapse
 learned-rule-optimal-compositions,weighted_target_control,unweighted-target coverage below the calibration floor,affine
+learned-rule-optimal-regret,allowance_necessity,coverage of the altered interval below the floor,se_high
+learned-rule-optimal-regret,regret_coverage,coverage in calibration band,se_low
+learned-rule-optimal-regret,regret_large_sample,coverage at or above the floor,se_low
 learned-rule-optimal-value,interval_calibration,coverage in calibration band,shift/0.7
 learned-rule-optimal-value,interval_calibration,noise se ratio below band,se_high
 learned-rule-optimal-value,interval_calibration,se ratio below band,se_high
@@ -1231,7 +1239,7 @@ longitudinal-msm,targeting_necessity,least displacement over labels,control_conc
 longitudinal-msm,type_i_error,coverage floor,coverage/0.5
 longitudinal-msm,type_i_error,rejection ceiling,rejection/0.1
 longitudinal-mtp,crossfit_overfitting,control se ratio under its ceiling,se_high
-longitudinal-mtp,crossfit_overfitting,coverage gain,coverage/0.5
+longitudinal-mtp,crossfit_overfitting,coverage gain,se_role/control/0.5+coverage/0.5
 longitudinal-mtp,crossfit_overfitting,cross-fit se ratio honest,se_low
 longitudinal-mtp,double_robustness,bias discriminated,pair_collapse
 longitudinal-mtp,double_robustness,bias equivalent,bias
@@ -2416,6 +2424,7 @@ option-patience,ordered_late_confounder,bias discriminated,control_diffuse
 option-patience,ordered_whole_path,bias equivalent,bias
 option-patience,patience_bias,bias equivalent,bias
 option-patience,patience_witness,coverage floor,shift/3
+outcome-floor-targeting,outcome_floor,the declared gates of outcome-floor-targeting on the cell,none
 drtmle-foldwise-n1500,double_robustness,bias equivalent,bias
 drtmle-foldwise-n1500,double_robustness,se ratio in union band,se/0.05
 multi-arm-drtmle-foldwise,double_robustness,bias equivalent,bias

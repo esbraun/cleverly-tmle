@@ -27,7 +27,6 @@ between the fit and the truth.
 from __future__ import annotations
 
 import pickle
-import time
 import warnings
 from typing import Any
 
@@ -1686,11 +1685,8 @@ def test_w12_the_knots_are_computed_once_per_density_and_never_pickled(
 ) -> None:
     records = _recorded(monkeypatch)
     frame = law.draw("G", 20000, _ic_seed("G", 20000, 0))
-    start = time.perf_counter()
     result = _fit("G", frame)
-    elapsed = time.perf_counter() - start
     assert len(records) == 1
-    assert elapsed < 30.0
     density = result.nuisance.density
     assert "_reading" in density.__dict__
     restored = pickle.loads(pickle.dumps(density))

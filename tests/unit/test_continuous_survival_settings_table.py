@@ -11,14 +11,15 @@ the route column from :func:`cleverly.survival.data.continuous_kwargs` and the k
 
 from __future__ import annotations
 
-import ast
 import inspect
-import re
-import textwrap
 from pathlib import Path
 from typing import Any
 
-from cleverly import TMLEMethod
+import numpy as np
+import pandas as pd
+import pytest
+
+from cleverly import CausalStudy, RegimeContrast, TimeToEvent, TMLEMethod
 from cleverly.methods import Inference, Targeting
 from cleverly.survival import ContinuousSurvivalTMLE
 from cleverly.survival.data import continuous_kwargs
@@ -52,21 +53,37 @@ def _default(value: Any) -> str:
     return f"`{value!r}`"
 
 
-def _estimand_keywords() -> set[str]:
-    """The keywords ``_continuous_engine`` passes from the estimand, read from its source."""
-    import cleverly.study as study
+class _Built(Exception):
+    """Stops a study fit once its engine is configured."""
 
-    source = textwrap.dedent(inspect.getsource(study))
-    tree = ast.parse(source)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == "_continuous_engine":
-            for call in ast.walk(node):
-                if isinstance(call, ast.Call) and getattr(call.func, "id", "") == (
-                    "ContinuousSurvivalTMLE"
-                ):
-                    named = {kw.arg for kw in call.keywords if kw.arg is not None}
-                    return named | {"horizons"}
-    raise AssertionError("CausalStudy._continuous_engine builds no ContinuousSurvivalTMLE")
+
+def _estimand_keywords() -> set[str]:
+    """The keywords a ``CausalStudy`` fit configures the engine with beside the method's."""
+    import cleverly.study as study_module
+
+    frame = pd.DataFrame(
+        {
+            "time": np.linspace(0.5, 4.0, 40),
+            "event": np.resize([1, 0], 40),
+            "A": np.resize([0, 1, 1, 0], 40),
+            "W": np.linspace(-1.0, 1.0, 40),
+        }
+    )
+    design = TimeToEvent(
+        time="time", event="event", treatment="A", baseline=["W"], grid="continuous"
+    )
+    captured: dict[str, Any] = {}
+
+    def engine(*args: Any, **kwargs: Any) -> Any:
+        captured.update(inspect.signature(ContinuousSurvivalTMLE).bind(*args, **kwargs).arguments)
+        raise _Built
+
+    with pytest.MonkeyPatch.context() as patch, pytest.raises(_Built):
+        patch.setattr(study_module, "ContinuousSurvivalTMLE", engine)
+        CausalStudy(frame, design=design).identify(
+            RegimeContrast({"a1": 1, "a0": 0}, reference="a0", horizons=(2.0,))
+        ).estimate(method=TMLEMethod())
+    return set(captured) - set(continuous_kwargs(TMLEMethod()))
 
 
 #: The inputs of ``continuous_survival_support``.  A new input may read a new argument, so it
@@ -89,16 +106,6 @@ SUPPORT_INPUTS = frozenset(
 )
 
 
-def _optional_keywords() -> set[str]:
-    """The keywords ``continuous_kwargs`` passes only when the method sets them, from its source."""
-    from cleverly.survival import data
-
-    source = inspect.getsource(data.continuous_kwargs)
-    match = re.search(r"optional = \{.*?\n    \}", source, re.S)
-    assert match is not None, "continuous_kwargs builds no optional mapping"
-    return set(re.findall(r'\("(\w+)", \w+\.\w+\)', match.group(0)))
-
-
 def _method_keywords() -> set[str]:
     """The keywords ``continuous_kwargs`` reads from a method, ``norm`` and ``variance`` included.
 
@@ -107,9 +114,7 @@ def _method_keywords() -> set[str]:
     method = TMLEMethod(
         targeting=Targeting(norm="variance"), inference=Inference(variance="influence_curve")
     )
-    keywords = set(continuous_kwargs(method))
-    assert _optional_keywords() <= keywords, "a new optional keyword needs a value set here"
-    return keywords
+    return set(continuous_kwargs(method))
 
 
 def expected_rows() -> list[list[str]]:

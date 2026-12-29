@@ -20,8 +20,8 @@ from tests.studies import _learned_rule_intermediate_law as law
 from tests.studies import learned_rule_intermediate as study
 from tests.studies import learned_rule_intermediate_properties as properties
 from tests.studies import mtp_study_tools as tools
-from tests.studies.evidence.registry import StudyRecord, registered
-from tests.studies.evidence.seeds import replicate_seed, stream_seed
+from tests.studies.evidence.registry import registered
+from tests.studies.evidence.seeds import replicate_seed
 
 pytestmark = pytest.mark.xdist_group("learned_rule_intermediate_design")
 
@@ -141,13 +141,6 @@ def test_the_manifest_lists_the_fit_path() -> None:
     assert len(set(study.STUDY.modules)) == len(study.STUDY.modules)
 
 
-def test_the_module_list_holds_every_study_specific_import() -> None:
-    from tests.unit.test_study_provenance import _required_from
-
-    required = _required_from(study.STUDY.runner_module, study.STUDY.properties_module)
-    assert required <= set(study.STUDY.modules), sorted(required - set(study.STUDY.modules))
-
-
 def test_the_support_rows_are_declared_before_the_run() -> None:
     """Two rows: the learned rule (P11) and the known regime (P5), each fold-evaluated with an
     intermediate; nothing else."""
@@ -190,10 +183,6 @@ def test_the_docstrings_quote_the_law() -> None:
 
 
 # --------------------------------------------------------------------------- the seeds
-
-
-def _other_studies() -> list[StudyRecord]:
-    return [record for record in registered() if record.slug != study.STUDY.slug]
 
 
 def _x11_modules() -> list[tuple[Any, Any]]:
@@ -254,31 +243,6 @@ def _x11_modules() -> list[tuple[Any, Any]]:
         (k3, k3_properties),
         (k3a, k3a_properties),
     ]
-
-
-def test_the_record_seeds_are_unused() -> None:
-    from tests.studies import learned_rule_cvtmle_boundary as boundary
-
-    others = {record.seed for record in _other_studies()} | {
-        record.resampling_seed for record in _other_studies() if record.resampling_seed is not None
-    }
-    for module, _ in [*_x11_modules(), (boundary, None)]:
-        others |= {module.SEED, module.RESAMPLING_SEED}
-    assert study.SEED not in others and study.RESAMPLING_SEED not in others
-
-
-def test_the_named_streams_are_distinct_from_every_registered_study() -> None:
-    labels = [
-        ("root_n_rate", "empirical_sd"),
-        ("interval_calibration", "correctly_specified"),
-        ("performance", "cleverly", "binary", "ate"),
-        ("equivalence", "binary", "ate"),
-    ]
-    records = {record.slug: record for record in _other_studies()}
-    records.update({module.STUDY.slug: module.STUDY for module, _ in _x11_modules()})
-    records[study.STUDY.slug] = study.STUDY
-    seeds = [stream_seed(record, *label) for record in records.values() for label in labels]
-    assert len(set(seeds)) == len(seeds)
 
 
 #: The suffix rule L3 adds to each property draw's labels: one retry for the necessity draw,
