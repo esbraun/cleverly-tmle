@@ -95,7 +95,8 @@ Three ATE floors and two arm-mean floors rise. The in-sample and stacked ATE flo
 [`few-cluster-floor-tmle`](few-cluster-floor-tmle.md) and
 [`few-cluster-floor-stacked`](few-cluster-floor-stacked.md). On this study's `unequal_share` law
 the in-sample ATE covers 0.886 to 0.904 over every draw at 6 to 8 clusters, so its floor rises to
-9. The stacked ATE covers 0.897 to 0.907 there at 6 clusters, and at 7 and 8 the IID control of
+9. The stacked ATE covers 0.897 to 0.912 there at 6 clusters, where two of its four fits fail, and
+at 7 and 8 the IID control of
 the five-covariate stacked fit on `unequal_arms` reads a paired-ratio upper end just above 0.80,
 so its floor rises to 9 too. The `DRTMLE` ATE floor was 8: at 8 clusters of `equal10_share` the
 positive's SE-ratio upper end is 4.93, far above the 1.20 ceiling, on heavy-tailed standard
@@ -358,7 +359,7 @@ when the ratio is at most 0.70 at every pilot count.
 
 Every key needs a licensed law of each size
 type. Six keys reached one by raising the law's cluster latent one or two declared steps, and
-those step-law cells join the run for that key only. For 13 keys no step licensed one size type
+those step-law cells join the run for that key only. For 12 keys no step licensed one size type
 (`terminal`): `DRTMLE` `stratum_ate`, `stratum_paf`, `stratum_par` and `stratum_ey_obs`;
 `shift_contrast` and `learned_rule_contrast_natural` in each `TMLE` family; and `stratum_ey_obs`
 in the in-sample and stacked families. On those keys the first clause is reported on that size
@@ -380,7 +381,8 @@ These readings carry no verdict.
 
 - 4,829 fits were lost: a GLM with a singular information matrix or a fitted probability at
   separation (2,739), a fit that did not report the estimate (1,966, every one a fold-evaluated
-  attributable fraction), and cross-fitted folds with one outcome class or one treated cluster. The
+  attributable fraction), a GLM that did not converge (21), and folds with one outcome class or too
+few clusters of an arm (103). The
   run before lost the same number of fits in each draw key. 509 cells failed their failure
   accounting (134 over the bound, the rest on their complete-case or worst-case verdict) and read
   red in every role, each below its key's shipped floor.

@@ -98,6 +98,8 @@ def tasks() -> list[tuple[str, str, str, int]]:
 
 def refit(folder: Path, fit: str, law: str, option: str, clusters: int, draws: int) -> None:
     """The first ``draws`` committed replicates of one fit, as the study writes them."""
+    if draws % study.ROW_CHUNK:  # a resumed key reads its checkpoint in whole blocks
+        raise SystemExit(f"draws must be a multiple of {study.ROW_CHUNK}")
     warnings.filterwarnings("ignore")
     every = study.CONFIGURATIONS
     study.CONFIGURATIONS = {fit: every[fit]}  # type: ignore[misc]
@@ -109,6 +111,10 @@ def refit(folder: Path, fit: str, law: str, option: str, clusters: int, draws: i
         raise SystemExit(f"{name}: {len(rows.attrs['lost'])} fits were lost; read them by hand")
     rows.attrs = {}
     rows.to_parquet(folder / f"{name}.{draws}.parquet")
+
+
+def _name(path: Path) -> str:
+    return path.name.removesuffix(".parquet").rsplit(".", 1)[0]
 
 
 def _estimand(key: str) -> str:
@@ -162,16 +168,44 @@ def _paired(rows: pd.DataFrame, audit: pd.DataFrame) -> tuple[dict[str, int], fl
     return counts, float(upper)
 
 
+def _checked(rows: pd.DataFrame, draws: int, cells: set[str], audit: pd.DataFrame) -> None:
+    """Refuse a file without each expected cell on each of the first ``draws`` committed draws."""
+    held = rows.groupby("cell")["replicate"].agg(["size", "nunique", "min", "max"])
+    wanted = cells | {cell.removesuffix(POSITIVE) + CONTROL for cell in cells}
+    if missing := wanted - set(held.index):
+        raise SystemExit(f"missing cells: {sorted(missing)[:3]}")
+    if not (held.loc[sorted(wanted)] == [draws, draws, 0, draws - 1]).all(axis=None):
+        raise SystemExit(f"{min(wanted)}: not the first {draws} draws")
+    both = rows.assign(estimate_cell=rows["cell"].str.removesuffix(POSITIVE)).merge(
+        audit, on=["estimate_cell", "replicate"], suffixes=("", "_audit")
+    )
+    same = both["n"] == both["n_audit"]
+    if both.empty or not same.all() or not np.allclose(both["truth"], both["truth_audit"]):
+        raise SystemExit(f"{min(wanted)}: not the committed draws")
+
+
 def _read_fit(
-    path: Path, committed: pd.DataFrame, licensed: set[tuple[str, str, str]], judged: set[str]
+    path: Path, committed: pd.DataFrame, licensed: set[tuple[str, str, str]]
 ) -> list[dict[str, object]]:
     fit, law = path.name.split("__")[:2]
     draws = int(path.name.split(".")[-2])
     rows = pd.read_parquet(path)
     rows = rows[rows["cell"].str.endswith((POSITIVE, CONTROL))].assign(requested_replicates=draws)
+    here = {cell for cell, task in _judged().items() if "__".join(map(str, task)) == _name(path)}
+    keys = [cell.removesuffix(POSITIVE) for cell in here]
+    _checked(
+        rows,
+        draws,
+        here,
+        pd.read_parquet(
+            study.STUDY.artifacts / "property-audit-rows.parquet",
+            columns=["estimate_cell", "replicate", "n", "truth"],
+            filters=[("estimate_cell", "in", keys)],
+        ),
+    )
     summary = properties.summarize_properties(rows).set_index("cell")
     out: list[dict[str, object]] = []
-    for cell in summary.index[summary.index.isin(judged)]:
+    for cell in sorted(here):
         key = cell.removesuffix(POSITIVE)
         was, was_control = committed.loc[cell], committed.loc[key + CONTROL]
         now, now_control = summary.loc[cell], summary.loc[key + CONTROL]
@@ -186,10 +220,9 @@ def _read_fit(
         spread = mine["estimate"].std() / mine.loc[shown.index, "estimate"].std()
         paired, paired_change = _paired(mine, _before(path, key))
         change_upper = min(change + Z99 * error, paired_change)
-        width = min(
-            now_control["paired_positive_se_ratio_ci_upper"],
-            ceiling * change_upper * spread,
-        )
+        own_width = now_control["paired_positive_se_ratio_ci_upper"]
+        scaled_width = ceiling * change_upper * spread
+        width = own_width if draws == DRAWS else min(own_width, scaled_width)
         if draws == DRAWS:
             covers = bool(now["passed"])
         elif "-learned_rule-" in key:
@@ -211,7 +244,8 @@ def _read_fit(
                 "committed_coverage": was["all_draw_coverage"],
                 **paired,
                 "se_change": change,
-                "se_ratio_upper": width,
+                "own_se_ratio_upper": own_width,
+                "scaled_se_ratio_upper": scaled_width,
                 "control_ratio_upper": after,
                 "committed_control_ratio_upper": before,
                 "control_gated": gated,
@@ -237,7 +271,7 @@ def read(folder: Path) -> pd.DataFrame:
         )
     licensed = _licensed()
     parts = Parallel(n_jobs=-1)(
-        delayed(_read_fit)(most[name], committed, licensed, set(judged)) for name in sorted(wanted)
+        delayed(_read_fit)(most[name], committed, licensed) for name in sorted(wanted)
     )
     table = pd.DataFrame([row for part in parts for row in part])
     return table.sort_values("cell", ignore_index=True)
