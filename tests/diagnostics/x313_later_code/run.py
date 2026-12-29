@@ -179,7 +179,7 @@ def _read_fit(
         shown = mine[mine["withheld"] == 0]["std_error"]
         withheld = draws - len(shown)
         upper = float(beta_quantile(0.995, withheld + 0.5, draws - withheld + 0.5))
-        change = now["mean_std_error"] / was["mean_std_error"]
+        change = shown.mean() / was["mean_std_error"]
         error = shown.std() / np.sqrt(draws) / was["mean_std_error"]
         ceiling = was_control["paired_positive_se_ratio_ci_upper"]
         # The record divides by the spread of the shown estimates, which withholding changes.
