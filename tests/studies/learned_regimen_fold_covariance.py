@@ -59,7 +59,7 @@ CELLS = {
     "S5": Cell(4000, first=(0.2, 0), second=(0.2, 0, 0), learner="bic"),
     "S6": Cell(1000, 1000, 5, learner="boost"),
     "S7": Cell(4000),
-    "N1": Cell(2000),
+    "N1": Cell(8000),
     "N2": Cell(2000),
 }
 GATED = tuple(k for k in CELLS if k[0] in "PURO")

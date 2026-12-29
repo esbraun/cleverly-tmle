@@ -22,5 +22,5 @@ S4,,,4000,,,,provisional
 S5,,,4000,,,,provisional
 S6,,,1000,,,,provisional
 S7,,,4000,,,,provisional
-N1,null_v10.today,7680,2000,0.8775,,,provisional
-N2,null_v10.exactg_sq_cov,7680,2000,0.9962,,0.7071,provisional
+N1,sizing,4000,8000,0.8802,0.7830,0.7081,measured
+N2,sizing,1000,2000,1.0000,1.7231,0.6779,measured

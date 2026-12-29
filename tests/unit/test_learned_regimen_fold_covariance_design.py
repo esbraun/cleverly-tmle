@@ -16,7 +16,6 @@ from tests.diagnostics.x335_fold_covariance.run import CONTROLS, pass_chance
 from tests.studies import _learned_regimen_fold_covariance_law as law
 from tests.studies import learned_regimen_fold_covariance as study
 from tests.studies import learned_regimen_fold_covariance_properties as props
-from tests.studies.evidence.inference import se_ratio_for_coverage
 from tests.studies.evidence.registry import pending
 
 PILOT = pd.read_csv(
@@ -36,17 +35,10 @@ def test_declaration() -> None:
 
 
 def _chance(name: str) -> float:
-    # The primary has U1's law. The plan's pilots give N2's coverage and no SE ratio, so its
-    # constant-SE equivalent stands in until the sizing pilot measures the ratio.
+    # The primary has U1's law and is read from U1's pilot.
     row = PILOT.loc["U1" if name == "primary" else name]
-    ratio, relative = row.ratio, row.relative
-    if pd.isna(ratio):
-        ratio = se_ratio_for_coverage(row.coverage, alpha=study.STUDY.margins.alpha)
-    if pd.isna(relative):
-        relative = PILOT.loc["U1", "relative"]
-    return pass_chance(
-        name, row.coverage, ratio, relative, int(row.sizing), int(PILOT.loc[name, "study"])
-    )
+    size = int(PILOT.loc[name, "study"])
+    return pass_chance(name, row.coverage, row.ratio, row.relative, int(row.sizing), size)
 
 
 def test_every_verdict_holds_together() -> None:
