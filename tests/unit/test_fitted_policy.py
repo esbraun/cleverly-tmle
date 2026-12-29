@@ -633,7 +633,8 @@ def test_categorical_fold_means(balanced: pd.DataFrame, estimator: type, reverse
 
 
 @pytest.mark.parametrize("estimator", [LTMLE, SDR])
-def test_categorical_fold_numerators(balanced: pd.DataFrame, estimator: type) -> None:
+@pytest.mark.parametrize("equal", [True, False])
+def test_categorical_fold_numerators(balanced: pd.DataFrame, estimator: type, equal: bool) -> None:
     mixed = ModifiedPolicy(
         "mix",
         apply=lambda a, h, e: np.asarray(a) * e,
@@ -641,15 +642,25 @@ def test_categorical_fold_numerators(balanced: pd.DataFrame, estimator: type) ->
         policy_kind="known",
     )
     result = _balanced_fit(
-        balanced, estimator, _alternating(_KEEP, mixed, _ZERO, mixed), constant=True
+        balanced,
+        estimator,
+        _alternating(*((mixed,) * 4 if equal else (_KEEP, mixed, _ZERO, mixed))),
+        constant=True,
     )
     fit = next(iter(result.fits.values()))
     # A constant regression leaves the entire shift to the ratio. Allow for the
     # logistic solver (1e-10 on a scaled score), undoing the outcome range
     # of four and the smallest fold share of 1/7 at each of two visits.
-    keep = np.array([1.0, 0.25, 0.0, 0.25])
+    keep = np.full(4, 0.25) if equal else np.array([1.0, 0.25, 0.0, 0.25])
     assert next(iter(result.estimates.values())).psi == pytest.approx(keep.mean(), abs=6e-9)
     p = keep[balanced.fold]
+    from cleverly.validation._learner_longitudinal import balance_components
+    from cleverly.validation._weight_longitudinal import _mtp_probabilities, _plans
+
+    repeat = result
+    assert balance_components(repeat) == []
+    masses = _mtp_probabilities(_plans(repeat)[0], 2, np.full((len(p), 3), 1 / 3))
+    np.testing.assert_allclose(masses, np.column_stack([1 - p + p / 3, p / 3, p / 3]))
     ratio = p + (1 - p) * 3 * (balanced.B == 0)
     np.testing.assert_allclose(fit.node_ratio[:, 1], ratio, rtol=0, atol=1e-14)
     np.testing.assert_allclose(fit.cumulative_numerator[:, 1], ratio / 6, rtol=0, atol=1e-14)
@@ -776,7 +787,9 @@ def _reflect(p: float) -> ModifiedPolicy:
 
 @pytest.mark.parametrize("estimator", [LTMLE, SDR])
 @pytest.mark.parametrize("route", ["classifier", "density"])
-@pytest.mark.parametrize("rates", [(0.75, 0.25), (0.25, 0.75), (0.0, 0.75), (0.75, 0.0)])
+@pytest.mark.parametrize(
+    "rates", [(0.5, 0.5), (0.75, 0.25), (0.25, 0.75), (0.0, 0.75), (0.75, 0.0)]
+)
 @pytest.mark.parametrize("constant", [False, True])
 def test_dose_fold_law(
     balanced: pd.DataFrame, estimator: type, route: str, rates: tuple[float, float], constant: bool
@@ -809,6 +822,20 @@ def test_dose_fold_law(
     np.testing.assert_allclose(fit.node_ratio[:, 1], 1 + p * np.sign(dose), rtol=0, atol=1e-12)
     np.testing.assert_array_equal(fit.policy[1], np.column_stack([1 - p, p]))
     plan = result.repeats[0].replay_recipe.plans[0]
+    from cleverly.validation._learner_longitudinal import balance_components
+
+    ((_, ratio, columns, rows),) = balance_components(
+        result, {"dose": lambda a, h, t: a, "square": lambda a, h, t: a**2}
+    )
+    assert rows.all()
+    for j, values in enumerate([dose, dose**2], start=-2):
+        expected_column = (1 - p) * values + p * abs(values)
+        np.testing.assert_allclose(columns.right[:, j], expected_column, atol=1e-15)
+        assert np.mean(ratio * columns.left[:, j]) == pytest.approx(
+            np.mean(expected_column), abs=1e-12
+        )
+    scaled = np.tanh(dose / dose.std(ddof=0))
+    np.testing.assert_allclose(columns.right[:, 1], (1 - p) * scaled + p * abs(scaled), atol=1e-14)
     stay, moved = plan.carry_targets(2)
     np.testing.assert_array_equal(stay, dose)
     np.testing.assert_array_equal(moved, np.where(p > 0, np.abs(dose), dose))
@@ -858,3 +885,17 @@ def test_categorical_fold_level_support(
         return
     # Fold 1 holds out B uniform on 0, 1, 2, capped at 1: mean 2/3. Fold 2 sets B to 2.
     assert next(iter(fit().estimates.values())).psi == pytest.approx((2 / 3 + 2) / 2, abs=1e-8)
+
+
+@pytest.mark.parametrize("estimator", [LTMLE, SDR])
+def test_balance_shift(balanced: pd.DataFrame, estimator: type) -> None:
+    from cleverly.validation._learner_longitudinal import balance_components
+
+    shifts = (0.1, 0.2, 0.3, 0.4)
+    frame = balanced.assign(D=np.random.default_rng(5).normal(size=len(balanced)))
+    node = _alternating(*(Shift(x, cap=None) for x in shifts))
+    result = estimator(
+        [DynamicRegimen("q", (_KEEP, node))], **_long_settings(n_folds=4, q_bounds=(-1.0, 3.0))
+    ).fit(frame, treatment=["A", "D"], baseline=["W"], continuous_treatment=["D"], outcome="Y")
+    ((_, _, columns, _),) = balance_components(result, {"dose": lambda a, h, t: a})
+    np.testing.assert_allclose(columns.right[:, -1], frame.D + np.asarray(shifts)[frame.fold])

@@ -5083,7 +5083,13 @@ family's $M$ follows the family size as above. Part B's balance identity holds p
 rows at risk [derivation]: with the policy's node ratio $r_t$ evaluated at the observed history,
 $E[r_t(A_t, H_t) h(A_t, H_t) \mid \text{at risk}] = E[h(d_t(A_t, H_t), H_t) \mid \text{at risk}]$
 for every bounded $h$, read with the node's ratio from `policy_numerators` and its dose from the
-policy's carried targets. The cumulative ratio's Hill tail index is printed per node: Díaz et al.
+policy's carried targets.
+
+For a fitted policy, the right side uses each held-out row's stored
+fold map. Randomization averages $h$ over the mapped values with that row's branch probabilities.
+Categorical visits contribute mapped arm probabilities to calibration and have no dose balance row.
+
+The cumulative ratio's Hill tail index is printed per node: Díaz et al.
 (2023) Theorem 3 (p. 853) and Theorem 4 (p. 854) assume ratios bounded by one constant, and a
 low index says the largest cumulative ratios dominate. On an incremental fit no weight reading is
 printed: the tilt's node factor is at most $\max(\delta, 1/\delta)$ by construction, and

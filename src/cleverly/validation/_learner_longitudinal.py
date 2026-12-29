@@ -1397,12 +1397,6 @@ def density_check(
     )
 
 
-def _plans(result: Any) -> tuple[Any, ...]:
-    from ..longitudinal.regimen import resolve_plans
-
-    return resolve_plans(tuple(result.config.regimens), result.data)
-
-
 def balance_components(
     result: Any, functions: Mapping[str, Callable[..., Any]] | None = None
 ) -> list[tuple[str, np.ndarray, Any, np.ndarray]]:
@@ -1413,6 +1407,7 @@ def balance_components(
     """
     from ._density_checks import BalanceColumns, balance_columns
     from ._learner_assessment import _indicator_flags
+    from ._weight_longitudinal import _plans
 
     data, mechanism = result.data, result.mechanism
     plans = {plan.label: plan for plan in _plans(result)}
@@ -1431,44 +1426,54 @@ def balance_components(
             rows = _at_risk(data, t)
             window = np.asarray(data.history_design(t), dtype=float)
             names = [f"H{j}" for j in range(window.shape[1])]
-            if kind == "continuous":
-                observed = np.nan_to_num(np.asarray(data.node_codes(t), dtype=float), nan=0.0)
-                assigned = np.asarray(targets[0], dtype=float)
-                doses = {f"A{t}": (observed[rows], assigned[rows])}
-                categorical: dict[str, tuple[np.ndarray, np.ndarray, bool]] = {}
-            else:
-                # A mixed node: one block per dose, with the other doses and the categorical
-                # components' indicators among its regressors, as Part B's vector balance.
-                observed = np.nan_to_num(np.asarray(data.node_values(t), dtype=float), nan=0.0)
-                assigned = np.asarray(targets[0], dtype=float).reshape(observed.shape)
-                doses, categorical = {}, {}
-                for k, component in enumerate(data.node_components(t)):
-                    if component.continuous:
-                        doses[component.name] = (observed[rows, k], assigned[rows, k])
-                        continue
-                    for code in np.unique(observed[rows, k])[1:]:
-                        categorical[f"{component.name}={int(code)}"] = (
-                            (observed[rows, k] == code).astype(float),
-                            (assigned[rows, k] == code).astype(float),
-                            True,
+            probabilities = plan.policy_at(t) if len(targets) > 1 else None
+            mixture = None
+            for branch, target in enumerate(targets):
+                if kind == "continuous":
+                    observed = np.nan_to_num(np.asarray(data.node_codes(t), dtype=float), nan=0.0)
+                    assigned = np.asarray(target, dtype=float)
+                    doses = {f"A{t}": (observed[rows], assigned[rows])}
+                    categorical: dict[str, tuple[np.ndarray, np.ndarray, bool]] = {}
+                else:
+                    # A mixed node: one block per dose, with the other doses and the categorical
+                    # components' indicators among its regressors, as Part B's vector balance.
+                    observed = np.nan_to_num(np.asarray(data.node_values(t), dtype=float), nan=0.0)
+                    assigned = np.asarray(target, dtype=float).reshape(observed.shape)
+                    doses, categorical = {}, {}
+                    for k, component in enumerate(data.node_components(t)):
+                        if component.continuous:
+                            doses[component.name] = (observed[rows, k], assigned[rows, k])
+                            continue
+                        for code in np.unique(observed[rows, k])[1:]:
+                            categorical[f"{component.name}={int(code)}"] = (
+                                (observed[rows, k] == code).astype(float),
+                                (assigned[rows, k] == code).astype(float),
+                                True,
+                            )
+                columns = balance_columns(
+                    doses,
+                    window[rows],
+                    names,
+                    _indicator_flags(window[rows]),
+                    categorical or None,
+                )
+                if functions:
+                    extra = list(columns.names)
+                    left, right = [columns.left], [columns.right]
+                    for fname, function in functions.items():
+                        at_left = np.asarray(function(observed[rows], window[rows], t), dtype=float)
+                        at_right = np.asarray(
+                            function(assigned[rows], window[rows], t), dtype=float
                         )
-            columns = balance_columns(
-                doses,
-                window[rows],
-                names,
-                _indicator_flags(window[rows]),
-                categorical or None,
-            )
-            if functions:
-                extra = list(columns.names)
-                left, right = [columns.left], [columns.right]
-                for fname, function in functions.items():
-                    at_left = np.asarray(function(observed[rows], window[rows], t), dtype=float)
-                    at_right = np.asarray(function(assigned[rows], window[rows], t), dtype=float)
-                    extra.append(str(fname))
-                    left.append(at_left.reshape(-1, 1))
-                    right.append(at_right.reshape(-1, 1))
-                columns = BalanceColumns(tuple(extra), np.hstack(left), np.hstack(right))
+                        extra.append(str(fname))
+                        left.append(at_left.reshape(-1, 1))
+                        right.append(at_right.reshape(-1, 1))
+                    columns = BalanceColumns(tuple(extra), np.hstack(left), np.hstack(right))
+                if probabilities is not None:
+                    weighted = probabilities[rows, branch, None] * columns.right
+                    mixture = weighted if mixture is None else mixture + weighted
+            if mixture is not None:
+                columns = BalanceColumns(columns.names, columns.left, mixture)
             full_left = np.zeros((data.n, columns.left.shape[1]))
             full_right = np.zeros((data.n, columns.right.shape[1]))
             full_left[rows], full_right[rows] = columns.left, columns.right
