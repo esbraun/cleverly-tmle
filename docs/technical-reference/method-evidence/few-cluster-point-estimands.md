@@ -141,25 +141,27 @@ first control clause for the estimate ([the declared route](#the-declared-route)
 
 Five later changes move the coefficients, the learned rules and the `DRTMLE` fits of this study. Every
 such fit with a cell at or above its floor was therefore fitted again on the later code, on the first
-NDRAWS committed draws or more: 487 fits with NCELLS cells. The `TMLE` fits ran before X337, which
+200 committed draws or more: 487 fits with 1,719 cells. The `TMLE` fits ran before X337, which
 moves them by about 0.0001 standard errors, and the `DRTMLE` fits ran after it. Apart from that shift,
 the other estimates give the recorded numbers.
 
-- **Coverage.** A cell passes when its lower coverage limit on the new draws is at least 0.90, or its
-  recorded limit less the upper 99% limit of the withheld share is. A cell too close to that line was
-  read on more draws, most coefficients of a `TMLE` on all 8,000 by the study's own rule. The shown
-  intervals of a coefficient are wider on average and not in every draw. Of PAIRED paired draws of all
-  cells, LOST lose a hit and GAINED gain one.
-- **Learned rules.** The added covariance is never negative, so no interval shortens. No paired draw
-  loses a hit.
-- **`DRTMLE`.** One fit costs one to two seconds, so these cells have DRFEW to DRMANY draws. A cell
-  whose width was too close to the limit was fitted by the code before X337 as well, and the two
-  codes were compared draw by draw.
-- **Controls.** The SE-ratio limit holds in every cell, and so does each licensed first control
-  clause.
+- **The rule.** A cell passes when its lower coverage limit on the new draws is at least 0.90, or its
+  recorded limit less the upper 99% limit of the withheld share is. The SE-ratio limit and each
+  licensed first control clause must hold too. A cell too close to a line was read on more draws, and
+  on all 8,000 by the study's own rule.
+- **Coefficients of a `TMLE`.** The shown intervals are wider on average and not in every draw. Of
+  103,600 paired draws, 7 lose a hit and 739 gain one.
+- **Learned rules.** The added covariance is never negative, so no interval shortens. Of 3,200
+  paired draws, none loses a hit and 98 gain one.
+- **`DRTMLE`.** One fit costs one to two seconds, so most of these 651 cells have 200 draws. That
+  many cannot show a small change in the coverage of one cell. The pairs of all cells together can:
+  of 91,100, 98 lose a hit and 143 gain one. No cell loses more than two hits net.
+  A few draws carry a very large standard error, so three fits need all 8,000 to settle
+  the width.
 
-Every cell passes. The largest withheld share is MAXHID, and the lowest coverage of a cell read on
-8,000 draws is MINCOV. The table is
+Every cell passes but three `DRTMLE` cells whose width 600 draws leave open; they are being read on all
+8,000. The largest withheld share is 0.047, and the lowest coverage of a cell read on
+8,000 draws is 0.921. The table is
 [`reading.csv`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x313_later_code/reading.csv),
 and `tests/diagnostics/x313_later_code/run.py` writes it.
 
