@@ -6628,6 +6628,9 @@ class TMLE:
         policies = len(self.policies) + len(self.incremental)
         designs = arms + len(self.interventions) + policies + int(self.natural_course is not None)
         keys = 1 + designs + arms + policies
+        if self.policies and data.has_arms and data.family == "binomial":
+            # Interval predictions at every treatment, beside the policy columns.
+            keys += arms * (max(1, levels) + data.has_missing_outcome + data.has_intermediate)
         if data.has_missing_outcome or data.has_missing_treatment:
             keys += 1 + arms
         if data.has_intermediate:
@@ -12765,11 +12768,14 @@ def _point_records(
     predictions: Sequence[FloatArray]
     if maps is None:
         columns = tuple(nuisance.outcome.arms.get(a, nuisance.outcome.observed) for a in levels)
-        predictions = PointPredictions(
-            columns if index is None else tuple(c[index] for c in columns)
-        )
     else:
-        initial = np.broadcast_to(nuisance.outcome.observed[rows, None], (n, len(levels)))
+        columns = nuisance.record_predictions[level]
+        nuisance = replace(
+            nuisance,
+            missingness=nuisance.record_missingness,
+            intermediate=nuisance.record_intermediate,
+        )
+    predictions = PointPredictions(columns if index is None else tuple(c[index] for c in columns))
     if variance is None:
         raw = nuisance.propensity.values
         bounded = nuisance.propensity.bounded(bounds)
@@ -12823,12 +12829,8 @@ def _point_records(
     before = raw if composite is None else composite[rows]
     after = bounded
     if response is not None and raw_response is not None:
-        if maps is None:
-            before = raw * raw_response[rows]
-            after = bounded * response[rows]
-        else:
-            before = raw * raw_response[rows, :1]
-            after = bounded * response[rows, :1]
+        before = raw * raw_response[rows]
+        after = bounded * response[rows]
     # Missing treatments contribute mass but can never follow a level.
     node = Node(np.where(recorded, taken, -1), after, before, np.ones(n, bool))
     population = Population(rows, context.weights, y, (1, None), (node,))
@@ -12836,26 +12838,12 @@ def _point_records(
     for j, code in enumerate(context.arms):
         if j >= chances.shape[2]:
             continue
-        order, free = after, before
-        if maps is not None and nuisance.policies is not None:
-            q = initial.copy()
-            order, free = bounded.copy(), raw.copy()
-            for component in np.flatnonzero(nuisance.policies.weights[j]):
-                assigned = maps[rows, component, taken]
-                active = np.arange(n) if mask is None else np.flatnonzero(mask[:, component])
-                source = rows[active]
-                at = (active, assigned[active])
-                if float(component) in nuisance.outcome.arms:
-                    q[at] = nuisance.outcome.arms[float(component)][source]
-                if response is not None and raw_response is not None:
-                    order[at] = bounded[at] * response[source, component + 1]
-                    free[at] = raw[at] * raw_response[source, component + 1]
         result[code] = PolicyRecord(
             population,
             (chances[:, :, j],),
-            predictions if maps is None else (q,),
+            predictions,
             (residual,),
-            ((order, free, omitted),),
+            ((after, before, omitted),),
             fold_scale=scales.get(j),
         )
     return result

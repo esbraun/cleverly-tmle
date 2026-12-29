@@ -2026,6 +2026,16 @@ tests.studies.blip_projection_properties,interval_calibration,coverage in calibr
 tests.studies.blip_projection_properties,interval_calibration,se ratio in calibration band,none
 tests.studies.blip_projection_properties,interval_calibration,term dropped se ratio below band,none
 tests.studies.blip_projection_properties,simultaneous_coverage,joint coverage in calibration band,se_low
+tests.studies.correlated_contrast_interval,contrast_interval,above,coverage/0.96
+tests.studies.correlated_contrast_interval,contrast_interval,below,coverage/0.96
+tests.studies.correlated_contrast_interval,contrast_interval,ceiling,coverage/0.99
+tests.studies.correlated_contrast_interval,contrast_interval,floor,coverage/0.5
+tests.studies.correlated_contrast_interval,contrast_interval,length,extra|length|contrast_interval|hidden_side|shift
+tests.studies.correlated_contrast_interval,contrast_interval,mover,coverage/0.96
+tests.studies.correlated_contrast_interval,contrast_interval,none,coverage/0.96
+tests.studies.correlated_contrast_interval,contrast_interval,plain,coverage/0.96
+tests.studies.correlated_contrast_interval,contrast_interval,reverse_above,extra|reverse_above|contrast_interval|thin_tilt|floor
+tests.studies.correlated_contrast_interval,contrast_interval,wald_above,extra|wald_above|contrast_interval|thin_tilt|floor
 tests.studies.longitudinal_sdr_properties,clustered_calibration,coverage in calibration band,shift/0.7
 tests.studies.longitudinal_sdr_properties,clustered_calibration,se ratio below band,se_high
 tests.studies.longitudinal_sdr_properties,clustered_calibration,se ratio in calibration band,se/0.05

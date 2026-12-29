@@ -145,7 +145,12 @@ the common probability of the preceding path divided by its bounded mechanism.
 For each group, order these masses divided by the treatment and observation
 probabilities, once before bounding the treatment mechanism and once after.
 The observation probability is evaluated at the group's treatment level for
-every row. If the fit supplies it only at the observed treatment, omit that
+every row.
+
+For a categorical modified treatment policy at a single decision,
+evaluate the initial outcome prediction, response probability and intermediate
+density at that level even for a person whose observed treatment maps elsewhere.
+If the fit supplies retention only at the observed treatment, omit that
 factor from both orderings and scan followers by full weight even at the last
 decision. The full weights and residuals still use observed retention.
 

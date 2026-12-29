@@ -183,16 +183,24 @@ def test_point_parts(folds, monkeypatch, weighted, route):
         np.testing.assert_allclose(
             a.chances[0][:, 1], _share(w) * (OWNER != 1) * a.population.nodes[0].bounded[:, 1]
         )
-        # Distinct component columns expose writes by another fold's map
-        # even when two maps assign the same level.
+        # Distinguish the held-out fold and level, even where two maps
+        # agree. Conflicting component columns must never supply the order.
         nu, *rest = args
-        response = np.broadcast_to(np.arange(5) / 10 + 0.4, (N, 5))
-        initial = replace(nu.outcome, arms={float(j): np.full(N, 0.1 + j / 10) for j in range(4)})
-        checked = original(ctx, replace(nu, outcome=initial, missingness=response), *rest)[0.0]
         at = (np.arange(N), np.where(OWNER == 1, 0, frame.A))
+        other = np.arange(2) != at[1][:, None]
+        predictions = 0.1 + OWNER[:, None] / 10 + 0.05 * other
+        response = 0.5 + OWNER[:, None] / 10 + 0.05 * other
+        nuisance = replace(
+            nu,
+            outcome=replace(nu.outcome, arms={float(j): np.full(N, 0.9) for j in range(4)}),
+            missingness=np.full((N, 5), 0.95),
+            record_predictions={None: tuple(predictions.T)},
+            record_missingness=response,
+        )
+        checked = original(ctx, nuisance, *rest)[0.0]
         np.testing.assert_allclose(checked.predictions[0][at], 0.1 + OWNER / 10)
-        expected_response = nu.propensity.values[at] * response[np.arange(N), OWNER + 1]
-        np.testing.assert_allclose(checked.orders[0][1][at], expected_response)
+        np.testing.assert_allclose(checked.predictions[0], predictions)
+        np.testing.assert_allclose(checked.orders[0][1], nu.propensity.values * response)
     if not weighted:
         assert contrast._added == pytest.approx(
             3.861758e-6 if route == "levels" else 1.948012e-5, rel=1e-6

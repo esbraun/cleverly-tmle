@@ -920,3 +920,207 @@ def test_stochastic_hazard_prediction_conditions_on_the_level():
     np.testing.assert_allclose(first[:, 1], initial.incidence[:, 1, :, 0] @ [0.3, 0.7])
     assert not np.allclose(initial.hazards[active, 1, 0, 0], initial.hazards[active, 1, 1, 0])
     np.testing.assert_allclose(last[active], initial.hazards[active, 1, :, 0])
+
+
+@pytest.mark.parametrize("share", [False, True])
+def test_shared_masks(share):
+    a, b = (arm._record for arm in _pair(shared=share).components)
+    aligned = replace(b, population=replace(b.population, rows=a.population.rows))
+    assert a.shared(aligned) == a.shared(b) == share
+
+
+def test_longitudinal_prediction_at_each_treatment():
+    from cleverly.interventions import Stochastic
+    from cleverly.longitudinal import LTMLE, DynamicRegimen
+    from tests.unit import _longitudinal_repeats_support as support
+
+    coin = Stochastic(lambda h: np.tile([0.6, 0.4], (len(h), 1)), "coin", density_kind="known")
+    plans = {"never": (0, 0), "mix": DynamicRegimen("mix", (0, coin), rule_kind="known")}
+    fit = LTMLE(plans, reference="never", **support._settings({})).fit(
+        support.frame(), **support.COLUMNS
+    )
+    a, _ = _records(fit["ate_regimen[mix vs never]"])
+    q = a.predictions[-1]
+    mixed = next(v for v in fit.repeats[0].fits.values() if v.regimen.label == "mix")
+    expected = mixed.steps[-1].initial_by_arm
+    assert not np.allclose(expected[:, 0], expected[:, 1])
+    np.testing.assert_array_equal(q, expected)
+
+
+@pytest.mark.parametrize("levels", [2, 3])
+@pytest.mark.parametrize("missing", [False, True])
+@pytest.mark.parametrize("cross_fit", [False, True])
+def test_modified_level_predictions(levels, missing, cross_fit, tmp_path):
+    import cleverly
+    from cleverly.interventions import ModifiedPolicy, Static
+
+    rng = np.random.default_rng(levels)
+    n = 4000
+    w = rng.normal(size=n)
+    a = rng.choice(levels, n)
+    frame = pd.DataFrame(
+        {"W": w, "A": a, "Y": rng.binomial(1, 1 / (1 + np.exp(0.5 - 0.3 * w - a))).astype(float)}
+    )
+    lr = LogisticRegression(C=1e6)
+    roles = {}
+    settings = {}
+    if missing:
+        frame["D"] = rng.binomial(1, 1 / (1 + np.exp(-1.5 - 0.3 * w + 0.6 * a)))
+        frame.loc[frame.D == 0, "Y"] = np.nan
+        roles["delta"] = "D"
+        settings["missingness_learner"] = lr
+
+    def fit(**kw):
+        return (
+            TMLE(
+                outcome_learner=lr,
+                treatment_learner=lr,
+                cross_fit=cross_fit,
+                outcome_by_arm=cross_fit,
+                simultaneous=False,
+                random_state=0,
+                estimands=None,
+                **settings,
+                **kw,
+            )
+            .fit(frame, outcome="Y", treatment="A", covariates=["W"], **roles)
+            .single()
+        )
+
+    def difference(estimates):
+        return next(e for e in estimates.values() if e.components)
+
+    policies = [
+        ModifiedPolicy("stay", apply=lambda a, h: a, policy_kind="known"),
+        ModifiedPolicy(
+            "up",
+            apply=lambda a, h: np.minimum(np.asarray(a, float) + 1, levels - 1),
+            policy_kind="known",
+        ),
+    ]
+    if missing and cross_fit:
+        from cleverly.data import CausalData
+        from cleverly.estimators._nuisance import fit_nuisances
+        from cleverly.exceptions import CapabilityError
+
+        with pytest.raises(CapabilityError, match="policy targets"):
+            fit(policies=policies)
+        # Both policy and regime targets refuse this composition. Compare
+        # the two nuisance paths on a common set of validation rows.
+        data = CausalData.from_frame(frame, outcome="Y", treatment="A", covariates=["W"], delta="D")
+        model = TMLE(cross_fit=True, random_state=0)
+        settings = {
+            "data": data,
+            "outcome_learner": lr,
+            "treatment_learner": lr,
+            "missingness_learner": lr,
+            "intermediate_learner": None,
+            "folds": model._folds(data),
+            "scaler": model._scaler(data),
+            "outcome_by_arm": True,
+        }
+        static = fit_nuisances(**settings)
+        fitted = fit_nuisances(**settings, policies=policies)
+        np.testing.assert_allclose(fitted.record_missingness, static.missingness)
+        for j, q in enumerate(fitted.record_predictions[None]):
+            np.testing.assert_allclose(q, static.outcome.arms[j])
+        return
+    result = fit(policies=policies)
+    static = fit(interventions=[Static(j) for j in range(levels)])
+    expected = difference(static.estimates).components[0]._record
+    e = difference(result.estimates)
+    if not cross_fit and not missing:
+        assert e._added < 0.01 * e.variance
+        draw = result.estimator._bootstrap_point_estimates(
+            result.data, None, result.config.estimands
+        )
+        assert draw[e.name] == pytest.approx((e.psi, np.sqrt(e.variance)))
+    result.save(tmp_path / "policy")
+    saved = cleverly.load(tmp_path / "policy")
+    replay, _ = result.estimator.retarget(
+        result.data,
+        result.nuisance,
+        estimands=result.config.estimands,
+        conditions=result.config.support_conditions,
+    )
+    for actual in (e, difference(saved.estimates), difference(replay)):
+        assert actual.ci == pytest.approx(e.ci)
+        assert actual.support.label == e.support.label
+        for record in _records(actual):
+            use = record.chances[0] > 0
+            np.testing.assert_allclose(
+                np.asarray(record.predictions[0])[use],
+                np.asarray(expected.predictions[0])[use],
+                atol=1e-8,
+            )
+            for order, target in zip(record.orders[0][:2], expected.orders[0][:2], strict=True):
+                np.testing.assert_allclose(order[use], target[use], atol=1e-8)
+
+
+@pytest.mark.parametrize("route", ["intermediate", "strata", "fold"])
+def test_modified_level_routes(route):
+    from cleverly.interventions import ModifiedPolicy, Static
+
+    rng = np.random.default_rng(334)
+    n = 2400
+    w = rng.normal(size=n)
+    a = rng.binomial(1, 0.5, n)
+    z = rng.binomial(1, 0.25 + 0.5 * a)
+    frame = pd.DataFrame(
+        {"W": w, "A": a, "Z": z, "Y": rng.binomial(1, 0.1 + 0.3 * a + 0.2 * z), "S": w > 0}
+    )
+    roles = (
+        {"intermediate": "Z"}
+        if route == "intermediate"
+        else {"strata": ["S"]}
+        if route == "strata"
+        else {}
+    )
+    lr = LogisticRegression()
+
+    def fit(**options):
+        return TMLE(
+            outcome_learner=lr,
+            treatment_learner=lr,
+            cross_fit=route == "fold",
+            cv_evaluation=route == "fold",
+            random_state=0,
+            simultaneous=False,
+            estimands=None,
+            **options,
+        ).fit(frame, outcome="Y", treatment="A", covariates=["W", "S"], **roles)
+
+    policies = [
+        ModifiedPolicy("stay", apply=lambda a, h: a, policy_kind="known"),
+        ModifiedPolicy("up", apply=lambda a, h: np.ones_like(a), policy_kind="known"),
+    ]
+    shifted = fit(policies=policies)
+    static = fit(interventions=[Static(0), Static(1)])
+    for level, result in shifted.items():
+        ref = static[level]
+        if route == "fold":
+            # The fold average carries the records of its means. Read
+            # them through the public post-fit difference.
+            means = [k for k, e in result.estimates.items() if e._record is not None]
+            assert len(means) == 2
+            contrasts = [result.contrast(lambda p: p[1] - p[0], means)]
+            base = next(e._record for e in ref.estimates.values() if e._record is not None)
+        else:
+            contrasts = [e for e in result.estimates.values() if e.components]
+            base = next(e for e in ref.estimates.values() if e.components).components[0]._record
+        order = np.argsort(base.population.rows)
+        assert contrasts
+        if route == "strata":
+            assert any(len(e.components[0]._record.population.rows) < n for e in contrasts)
+        for contrast in contrasts:
+            for record in _records(contrast):
+                take = order[record.population.rows]
+                np.testing.assert_allclose(record.predictions[0], base.predictions[0][take])
+                np.testing.assert_allclose(record.orders[0][1], base.orders[0][1][take])
+        if route == "intermediate":
+            assert len(shifted) == 2
+            model = result.estimator
+            args = (result.data, result.config.estimands, [(result.nuisance.folds, 0)])
+            one = model._point_memory_prediction(*args, levels=1)
+            both = model._point_memory_prediction(*args, levels=2)
+            assert both.counts.keys - one.counts.keys == result.data.n_arms

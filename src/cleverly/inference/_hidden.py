@@ -107,18 +107,19 @@ class PolicyRecord:
                 common and np.any((p.weights > 0) & np.isin(p.nodes[0].taken, tuple(common)))
             )
 
-        def followers(record: PolicyRecord) -> list[IntArray]:
+        def followers(record: PolicyRecord) -> list[BoolArray]:
             p = record.population
             live = p.weights > 0
             rows = []
             for k, node in enumerate(p.nodes):
                 chance = record._policy(k)
                 live = live & node.active & (_observed(chance, node) > 0)
-                rows.append(p.rows[live])
+                rows.append(live)
             return rows
 
+        left, right = self.population.rows, other.population.rows
         return any(
-            np.intersect1d(a, b).size
+            np.any(a & b) if left is right else np.intersect1d(left[a], right[b]).size
             for a, b in zip(followers(self), followers(other), strict=False)
         )
 
