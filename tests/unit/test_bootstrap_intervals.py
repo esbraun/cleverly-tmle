@@ -889,6 +889,12 @@ def test_attached_marks_by_name(interval: Any, tmp_path: Path) -> None:
             assert summary.ci == original.ci == e.bootstrap.ci
             assert summary.std_error == original.std_error == e.bootstrap.std_error
             assert summary.support == original.support
+            other = {**args, "interval": "bca" if interval == "percentile" else "percentile"}
+            changed = fitted.bootstrap.interval(name, alpha=0.1, **other)
+            reference = raw.interval(name, alpha=0.1, **other)
+            assert changed.diagnostic == changed.withheld == (name == "ey0")
+            assert changed.ci == reference.ci
+            assert changed.support == reference.support
         for sparse in (
             replace(fitted.bootstrap, n_unidentified=51),
             replace(fitted.bootstrap, draws={"ey0": np.array([0.1])}),
