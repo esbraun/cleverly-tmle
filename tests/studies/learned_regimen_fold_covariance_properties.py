@@ -11,7 +11,9 @@ import pandas as pd
 from tests.parallel import STUDY_JOBS
 from tests.studies import _learned_regimen_fold_covariance_law as law
 from tests.studies import learned_regimen_fold_covariance as study
+from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence import replication
+from tests.studies.evidence.inference import standardized_bias_verdict
 from tests.studies.evidence.properties import REPLICATE_COLUMNS, require_accounted
 from tests.studies.evidence.property_verdicts import SAMPLE_WITNESS, finish
 from tests.studies.evidence.registry import StudyRecord
@@ -160,3 +162,140 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
             )
         )
     return finish(pd.DataFrame(summaries), [])
+
+
+# --------------------------------------------------------------- the failure accounting
+
+
+def _missing(ctx: pf.Context, row: pd.Series) -> pf.Judged:
+    share = float(row["withheld"] + row["refused"]) / float(row["attempts"])
+    return pf.Judged(0.02 - share, share <= 0.02)
+
+
+def _fallback(ctx: pf.Context, row: pd.Series) -> pf.Judged:
+    if not row["intervals"]:
+        return pf.Judged(-1.0, False)
+    share = float(row["shown_fallbacks"]) / float(row["intervals"])
+    return pf.Judged(0.02 - share, share <= 0.02)
+
+
+def _published(prefix: str, judge: pf.Judge) -> Any:
+    """A judge on the interval that the summary publishes."""
+
+    def read(ctx: pf.Context, row: pd.Series) -> pf.Judged:
+        low, high = float(row[f"{prefix}_ci_lower"]), float(row[f"{prefix}_ci_upper"])
+        return judge(ctx, row, pf.Interval(low, high))
+
+    return read
+
+
+def _bias(ctx: pf.Context, row: pd.Series) -> pf.Judged:
+    group = ctx.cell(row["property"], row["cell"])
+    shown = group.loc[group["shown"].astype(bool)]
+    verdict = standardized_bias_verdict(
+        (shown["estimate"] - shown["truth"]).to_numpy(dtype=float),
+        margin=ctx.margins.standardized_bias,
+        confidence_level=ctx.margins.confidence_level,
+    )
+    return pf.Judged(0.0 if verdict.equivalent else -1.0, bool(verdict.equivalent))
+
+
+def _leg(name: str, statistic: str, read: Any, applies: pf.Applies = pf.every) -> pf.Clause:
+    return pf.unaccountable_clause(name, statistic=statistic, read=read, applies=applies)
+
+
+MISSING_CLAUSE = _leg(
+    "attempts without an interval at most 2%", "a share of the attempts", _missing
+)
+FALLBACK_CLAUSE = _leg(
+    "intervals with a fallback pair at most 2%", "a share of the shown intervals", _fallback
+)
+
+
+def _coverage(judge: pf.Judge, applies: pf.Applies = pf.every, name: str = "") -> pf.Clause:
+    return _leg(name, "exact limits of a coverage", _published("coverage", judge), applies)
+
+
+def _se_ratio(judge: pf.Judge, applies: pf.Applies = pf.every, name: str = "") -> pf.Clause:
+    return _leg(name, "bootstrap limits of an SE ratio", _published("se_ratio", judge), applies)
+
+
+#: The declared rules of the failure accounting. A lost attempt has no candidate value: whether it
+#: shows an interval is lost with its estimate, and that decides which rows every gate reads. The
+#: reported cells (``limits``) read no limit.
+PROPERTY_RULES = (
+    pf.FamilyRule(
+        families=frozenset({"primary"}),
+        shared="summarize_properties",
+        clauses=(
+            _coverage(pf.floor_judge(lambda ctx: 0.90), name="coverage at or above 0.90"),
+            _leg("bias inside a quarter of the spread", "limits of a bias", _bias),
+            _se_ratio(
+                pf.band_judge(lambda ctx: ctx.margins.se_ratio_sanity),
+                name="se ratio in the sanity band",
+            ),
+            MISSING_CLAUSE,
+            FALLBACK_CLAUSE,
+        ),
+    ),
+    pf.FamilyRule(
+        families=frozenset({"calibration"}),
+        shared="summarize_properties",
+        clauses=(
+            _coverage(
+                pf.band_judge(lambda ctx: ctx.margins.calibration_coverage),
+                name="coverage in calibration band",
+            ),
+            _se_ratio(
+                pf.band_judge(lambda ctx: ctx.margins.calibration_se_ratio),
+                name="se ratio in calibration band",
+            ),
+            MISSING_CLAUSE,
+            FALLBACK_CLAUSE,
+        ),
+    ),
+    pf.FamilyRule(
+        families=frozenset({"coverage"}),
+        shared="summarize_properties",
+        clauses=(
+            _coverage(
+                pf.floor_judge(lambda ctx: ctx.margins.calibration_coverage[0]),
+                name="coverage at or above the floor",
+            ),
+            _se_ratio(
+                pf.band_judge(lambda ctx: ctx.margins.calibration_se_ratio),
+                lambda ctx, row: str(row["cell"]) != "U8",
+                "se ratio in calibration band",
+            ),
+            MISSING_CLAUSE,
+            FALLBACK_CLAUSE,
+        ),
+    ),
+    pf.FamilyRule(
+        families=frozenset({"controls"}),
+        shared="summarize_properties",
+        clauses=(
+            _coverage(
+                pf.below_judge(lambda ctx: ctx.margins.calibration_coverage[0]),
+                pf.cells("N1"),
+                "coverage without the covariance below the floor",
+            ),
+            _se_ratio(
+                pf.above_judge(lambda ctx: ctx.margins.calibration_se_ratio[1]),
+                pf.cells("N2"),
+                "se ratio of the control above the band",
+            ),
+            MISSING_CLAUSE,
+            FALLBACK_CLAUSE,
+        ),
+    ),
+)
+
+#: The size of the property differential, which summarizes every row once per perturbation.
+DIFFERENTIAL_BUDGET = 1_000
+
+
+def differential_cells() -> frozenset[str]:
+    """The cells the property differential reads: each kind of gate of each family."""
+    names = (study.PRIMARY_SCENARIO, "P1", "U1", "U8", "R1", "S1", "N1", "N2")
+    return frozenset(f"{FAMILY[name]}/{name}" for name in names)

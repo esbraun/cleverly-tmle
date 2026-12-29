@@ -9342,6 +9342,104 @@ STUDY_ARM_CELLS[(_REGIMEN_K3A_SLUG, "interval_calibration", "adaptive_three_node
 )
 
 
+#: ``learned-regimen-fold-covariance`` (X335): the learned-regimen interval with the covariance
+#: between its folds. The settings and limits are those of
+#: ``tests/studies/learned_regimen_fold_covariance.py``, restated here. The family ``calibration``
+#: keeps the entry of ``ep-assessment`` in :data:`PROPERTIES`; its cells are described by study.
+_RFC_SLUG = "learned-regimen-fold-covariance"
+IMPLEMENTATIONS["cleverly-learned-regimen-fold-covariance"] = (
+    "`cleverly` cross-validated longitudinal TMLE of a learned regimen, its variance with the "
+    "covariance between the folds"
+)
+STUDY_ESTIMANDS[_RFC_SLUG, "ey_regimen[learned regimen]"] = STUDY_ESTIMANDS[
+    _REGIMEN_K3_SLUG, "ey_regimen[learned regimen]"
+]
+STUDY_SCENARIOS[_RFC_SLUG, "primary"] = (
+    "censored two-node panel where neither decision has an effect, n = 2,000, ten folds"
+)
+PROPERTIES.update(
+    {
+        "primary": "the law of the primary rows, with the count of its intervals",
+        "coverage": (
+            "the interval keeps its coverage and its standard error matches the spread where the "
+            "decisions have no effect or a small one, and under the other settings"
+        ),
+        "limits": "what the interval covers for other learners and a rarer arm",
+        "controls": (
+            "the study can see the term: without it the interval covers too little, and with "
+            "squares in place of its products the standard error is too large"
+        ),
+    }
+)
+_RFC_SHARES = "; at most 2% of attempts without an interval and of intervals with a fallback pair"
+_RFC_FLOOR = "the 99% coverage interval at or above 0.92"
+_RFC_RATIO = "; the 99% SE-ratio interval inside 0.93 to 1.07"
+_RFC_BAND = "the 99% coverage interval inside 0.92 to 0.98" + _RFC_RATIO + _RFC_SHARES
+_RFC_TWO = "two nodes, no effect"
+_RFC_COVERAGE = {
+    "U1": _RFC_TWO,
+    "U2": "two nodes, an effect of 0.15 W1 on the logit at node 1 and of 0.15 L2 at node 2",
+    "U3": "two nodes, a constant effect of 0.05 on the logit at each node",
+    "U4": "two nodes, an effect at node 1 alone",
+    "U5": "two nodes, an effect at node 2 alone",
+    "U6": "three nodes, no effect, n = 3,200",
+    "U7": f"{_RFC_TWO}, 5 folds",
+    "U8": f"{_RFC_TWO}, 500 rows, 5 folds",
+    "U9": "three nodes, a constant effect of 0.05 on the logit at each node, n = 3,200",
+    "U10": "the law and the sieve learners of `learned-regimen-ltmle-three-node-adaptive`",
+    "R1": f"{_RFC_TWO}, treatment rare at both nodes",
+    "O1": f"{_RFC_TWO}, a continuous outcome between 0 and 10",
+    "O2": f"{_RFC_TWO}, known treatment and retention probabilities",
+    "O3": f"{_RFC_TWO}, no censoring",
+}
+_RFC_LIMITS = {
+    "S1": "two nodes, a constant effect of 0.05, intercept-only outcome learners",
+    "S2": "two nodes, a constant effect of 0.05, intercept-only outcome learners, 5 folds",
+    "S3": f"{_RFC_TWO}, outcome learners restricted to a few terms",
+    "S4": f"{_RFC_TWO}, outcome terms chosen by BIC",
+    "S5": "two nodes, a constant effect of 0.2, outcome terms chosen by BIC",
+    "S6": f"{_RFC_TWO}, boosted trees, 1,000 rows, 5 folds",
+    "S7": f"{_RFC_TWO}, treatment rare at both nodes, known probabilities",
+}
+STUDY_CELLS.update(
+    {
+        (_RFC_SLUG, "primary", "primary"): (
+            f"{_RFC_TWO}, the seeds of the primary rows",
+            "the 99% coverage interval at or above 0.90; the 99% bias interval inside a quarter "
+            "of the standard deviation; the 99% SE-ratio interval inside 0.80 to 1.20"
+            + _RFC_SHARES,
+        ),
+        (_RFC_SLUG, "calibration", "P1"): (
+            "the law and learners of `learned-regimen-ltmle`, where the rules settle",
+            _RFC_BAND,
+        ),
+        (_RFC_SLUG, "calibration", "P2"): (
+            "the law and learners of `learned-regimen-ltmle-three-node`, where the rules settle",
+            _RFC_BAND,
+        ),
+        **{
+            (_RFC_SLUG, "coverage", name): (
+                words,
+                _RFC_FLOOR + ("" if name == "U8" else _RFC_RATIO) + _RFC_SHARES,
+            )
+            for name, words in _RFC_COVERAGE.items()
+        },
+        **{
+            (_RFC_SLUG, "limits", name): (words, _DIAGNOSTIC_REQUIRED)
+            for name, words in _RFC_LIMITS.items()
+        },
+        (_RFC_SLUG, "controls", "N1"): (
+            f"{_RFC_TWO}, the interval without the term",
+            "control: the 99% coverage interval below 0.92" + _RFC_SHARES,
+        ),
+        (_RFC_SLUG, "controls", "N2"): (
+            f"{_RFC_TWO}, squares in place of the products of the term",
+            "control: the 99% SE-ratio interval above 1.07" + _RFC_SHARES,
+        ),
+    }
+)
+
+
 #: ``conditional-projection`` (P1 part (a)): the projection TMLE of a conditional contrast on
 #: ``Linear(W1, W3)``.  The laws, groups and cell names are those of
 #: ``tests/studies/conditional_projection.py``.

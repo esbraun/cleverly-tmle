@@ -16,6 +16,7 @@ from tests.diagnostics.x335_fold_covariance.run import CONTROLS, pass_chance
 from tests.studies import _learned_regimen_fold_covariance_law as law
 from tests.studies import learned_regimen_fold_covariance as study
 from tests.studies import learned_regimen_fold_covariance_properties as props
+from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence.registry import pending
 
 PILOT = pd.read_csv(
@@ -198,3 +199,58 @@ def test_a_declared_red_ends_as_a_limit_for_its_own_reason_only() -> None:
     assert _reading("U10", 1.11)["after_diagnosis"] == limit
     assert _reading("U10", 1.30)["after_diagnosis"] == "revert term"
     assert _reading("U9", 1.11)["after_diagnosis"] != limit
+
+
+def share_witness_rows() -> list[pd.DataFrame]:
+    """Rows that bind the two 2% clauses: none, then 5% withheld, then 5% with a fallback pair.
+
+    The clauses read the ``shown`` and ``fallback`` flags, which no perturbation of the property
+    differential moves. ``clause-binding-reasons.csv`` names this function when the study
+    registers. Every other gate passes on each frame.
+    """
+    n = 4000
+    middle = (np.arange(n) + 0.5) / n
+    order = np.random.default_rng(335).permutation(n)
+    frames = []
+    for fault in (None, "withheld", "fallback"):
+        hit = np.arange(n) % 20 == 0 if fault else np.zeros(n, dtype=bool)
+        cells = []
+        for name in ("primary", "P1", "U1", "N1", "N2"):
+            family = props.FAMILY[name]
+            cells.append(
+                pd.DataFrame(
+                    {
+                        "property": family,
+                        "cell": name,
+                        "role": "control" if family == "controls" else "positive",
+                        "replicate": range(n),
+                        "n": study.CELLS[name].n,
+                        "requested_replicates": n,
+                        "failed_replicates": 0,
+                        "truth": 0.0,
+                        "estimate": norm.ppf(middle)[order],
+                        "std_error": 1.5 if name == "N2" else 1.0,
+                        "covered": (middle < (0.85 if name == "N1" else 0.95)).astype(float),
+                        "rejected": 0.0,
+                        "status": "influence_curve",
+                        "cause": "",
+                        "shown": ~hit if fault == "withheld" else True,
+                        "corrected": True,
+                        "fallback": hit if fault == "fallback" else False,
+                        "plugin": 1.0,
+                    }
+                )
+            )
+        frames.append(pd.concat(cells, ignore_index=True))
+    return frames
+
+
+@pytest.mark.parametrize("family", ["primary", "calibration", "coverage", "controls"])
+def test_the_share_clauses_bind_on_their_witness_rows(family: str) -> None:
+    frames = share_witness_rows()
+    rule = pf.rule_for(family, props)
+    assert rule is not None
+    with pf.reduced(study.STUDY) as cheap:
+        for clause in (props.MISSING_CLAUSE, props.FALLBACK_CLAUSE):
+            assert clause in rule.clauses
+            assert pf.decides_both_ways(props, cheap, frames, family, clause.name) == []

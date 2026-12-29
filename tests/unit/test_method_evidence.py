@@ -1353,6 +1353,7 @@ class TestPublishedVerdicts:
             - ENDPOINT_GATED_PROPERTIES
             - FOLD_COVARIANCE_PROPERTIES
             - REGRET_PROPERTIES
+            - LEARNED_REGIMEN_PROPERTIES
             - GATED_IN_STUDY.get(study.slug, frozenset())
             - diagnostic
         )
@@ -1681,6 +1682,9 @@ class TestPublishedVerdicts:
         # stretched control's upper end below the band's floor, and a sign share's
         # Clopper-Pearson lower end at or above its floor.
         readings = published.loc[published["property"].isin({"calibration", "risk_comparison"})]
+        if study.slug == "learned-regimen-fold-covariance":
+            # X335 names a family ``calibration`` too. Its own rule below checks it.
+            readings = readings.iloc[:0]
         for row in readings.itertuples():
             if row.role == "diagnostic":
                 expected = True
@@ -1999,6 +2003,35 @@ class TestPublishedVerdicts:
                     expected = row.coverage_ci_lower >= 0.92
                     if row.property == "regret_coverage":
                         expected = expected and row.coverage_ci_upper <= 0.98
+                assert bool(row.passed) is bool(expected), f"{row.property}/{row.cell}"
+
+        # ``learned-regimen-fold-covariance`` (X335): every leg that a row's description names,
+        # against the intervals and counts on its own row. The bias interval is not published, so
+        # the primary row is read against its point.
+        if study.slug == "learned-regimen-fold-covariance":
+            for row in published.loc[published["property"] != "limits"].itertuples():
+                _, required = descriptions.STUDY_CELLS[study.slug, row.property, row.cell]
+                coverage = (row.coverage_ci_lower, row.coverage_ci_upper)
+                ratio = (row.se_ratio_ci_lower, row.se_ratio_ci_upper)
+                expected = (
+                    row.withheld + row.refused <= 0.02 * row.attempts
+                    and row.shown_fallbacks <= 0.02 * row.intervals
+                )
+                if row.property == "primary":
+                    expected = expected and coverage[0] >= 0.90 and abs(row.bias) < 0.25
+                    expected = expected and ratio[0] >= 0.80 and ratio[1] <= 1.20
+                elif row.cell == "N1":
+                    expected = expected and coverage[1] < 0.92
+                elif row.cell == "N2":
+                    expected = expected and ratio[0] > 1.07
+                else:
+                    expected = expected and coverage[0] >= 0.92
+                    if row.property == "calibration":
+                        expected = expected and coverage[1] <= 0.98
+                    assert ("SE-ratio" in required) == (row.cell != "U8"), row.cell
+                    if row.cell != "U8":
+                        expected = expected and ratio[0] >= 0.93 and ratio[1] <= 1.07
+                assert row.role == ("control" if row.property == "controls" else "positive")
                 assert bool(row.passed) is bool(expected), f"{row.property}/{row.cell}"
 
         # ``learned-rule-fold-covariance`` (X332): the coverage floor of every gated row, the band
@@ -3915,8 +3948,13 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         # the interval can still miss.
         "regret_compositions",
         "regret_limits",
+        # ``learned-regimen-fold-covariance`` (X335): the other learners and the rarer arm.
+        "limits",
     }
 )
+
+#: The gated families of ``learned-regimen-fold-covariance`` (X335), checked row by row above.
+LEARNED_REGIMEN_PROPERTIES = frozenset({"primary", "coverage", "controls"})
 
 #: The gated families of ``learned-rule-optimal-regret`` (X331), checked row by row above.
 REGRET_PROPERTIES = frozenset({"regret_coverage", "regret_large_sample", "allowance_necessity"})
@@ -6322,6 +6360,25 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         # ep-assessment: a lost replicate of a refit-based reading has no candidate value.
         ("calibration", "assessment reading"),
         ("risk_comparison", "assessment reading"),
+        # learned-regimen-fold-covariance: a lost attempt has no candidate value, because
+        # whether it shows an interval is lost with its estimate and decides what a gate reads.
+        ("primary", "coverage at or above 0.90"),
+        ("primary", "bias inside a quarter of the spread"),
+        ("primary", "se ratio in the sanity band"),
+        ("calibration", "coverage in calibration band"),
+        ("calibration", "se ratio in calibration band"),
+        ("coverage", "coverage at or above the floor"),
+        ("coverage", "se ratio in calibration band"),
+        ("controls", "coverage without the covariance below the floor"),
+        ("controls", "se ratio of the control above the band"),
+        *(
+            (family, clause)
+            for family in ("primary", "calibration", "coverage", "controls")
+            for clause in (
+                "attempts without an interval at most 2%",
+                "intervals with a fallback pair at most 2%",
+            )
+        ),
         # learner-assessment-point: each gated row reads a rule across cells, and a lost data
         # set has no candidate value the study can defend.
         ("learner_ladder", "separation of P-ins from P-ok at the top rung"),
