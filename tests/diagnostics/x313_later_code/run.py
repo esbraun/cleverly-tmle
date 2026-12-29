@@ -1,11 +1,13 @@
 """Reads ``few-cluster-point-estimands`` again on code that is later than its run (X313).
 
-The committed run predates four changes:
+The committed run predates five changes:
 
 - X319 and X336 correct the interval of a working-model or projection coefficient for the clusters
   that decide it, and withhold it where fewer than three do. The study counts that as a miss.
 - X333 iterates the log-ratio projection to a tighter solution, which moves a few estimates.
 - X332 adds the covariance between folds to a learned rule's variance.
+- X337 lets targeting's outcome limit follow the observed outcomes. It moves some ``DRTMLE`` fits, and
+  a ``TMLE`` fit by about 0.0001 standard errors.
 
 So this script asks whether each cell at a count from the package's entry up still passes.
 
@@ -27,7 +29,8 @@ judges each cell from its refitted draws and writes ``reading.csv``:
 
 ``tasks`` prints one ``refit`` line for each of these fits from the package's entry up. ``read`` stops
 when a fit is missing, and exits with an error when a cell does not stand. A fit whose cell fails is
-refitted with more draws, up to 8,000::
+refitted with more draws, up to 8,000. ``DIR/before`` may hold refits of the same draws by the code
+before X337, and they then replace the 100 audit draws in the pairing::
 
     python -m tests.diagnostics.x313_later_code.run tasks
     python -m tests.diagnostics.x313_later_code.run refit DIR FIT LAW OPTION CLUSTERS DRAWS
@@ -45,7 +48,7 @@ import pandas as pd
 from joblib import Parallel, delayed
 from scipy import stats
 
-from cleverly._inference_status import POINT_ESTIMAND_FLOORS
+from cleverly._inference_status import CLUSTER_INTERVAL_FLOORS, POINT_ESTIMAND_FLOORS
 from cleverly.utils.quantiles import beta_quantile
 from tests.studies import few_cluster_floor as floor
 from tests.studies import few_cluster_point_estimands as study
@@ -55,6 +58,7 @@ from tests.studies import few_cluster_point_estimands_properties as properties
 HERE = Path(__file__).resolve().parent
 OPTIONS = ("msm_identity", "msm_log", "msm_logit", "projection_difference", "projection_log_ratio")
 LEARNED = ("learned_rule_mean", "learned_rule_contrast_static", "learned_rule_contrast_natural")
+DRTMLE = "drtmle_known"
 DRAWS = 8_000
 CLAUSE_ONE = 0.80
 POSITIVE = f"__{floor.REFERENCE_ARM}"
@@ -63,7 +67,7 @@ Z99 = stats.norm.ppf(0.995)
 
 
 def _judged() -> dict[str, tuple[str, str, str, int]]:
-    """Each coefficient or learned-rule cell at a count from the package's entry up, with its fit."""
+    """Each coefficient, learned-rule or ``DRTMLE`` cell from the package's entry up, with its fit."""
     found = {}
     for cell in study.declared_cells().itertuples():
         fit, law, option, clusters = (
@@ -73,8 +77,13 @@ def _judged() -> dict[str, tuple[str, str, str, int]]:
             int(cell.clusters),
         )
         family = study.PACKAGE_FAMILIES[study.family_of(fit)]
-        entry = POINT_ESTIMAND_FLOORS.get((family, str(cell.kind)), 40)
-        if (option in OPTIONS or cell.kind in LEARNED) and clusters >= entry:
+        entry = (
+            CLUSTER_INTERVAL_FLOORS[family]
+            if cell.kind == "ate"
+            else POINT_ESTIMAND_FLOORS.get((family, str(cell.kind)), 40)
+        )
+        moved = option in OPTIONS or cell.kind in LEARNED or fit == DRTMLE
+        if moved and clusters >= entry:
             name = study.cell_name(
                 fit, option, str(cell.estimand), law, clusters, floor.REFERENCE_ARM
             )
@@ -121,22 +130,36 @@ def _covers(rows: pd.DataFrame) -> pd.Series:
     return (rows["estimate"] - rows["truth"]).abs() <= half
 
 
-def _paired(rows: pd.DataFrame, key: str) -> dict[str, int]:
-    """The refitted positive rows of a cell against its committed audit rows, draw by draw."""
-    audit = pd.read_parquet(
-        study.STUDY.artifacts / "property-audit-rows.parquet",
-        filters=[("estimate_cell", "==", key)],
-    ).set_index("replicate")
+def _before(path: Path, key: str) -> pd.DataFrame:
+    """The cell's rows on the earlier code: ``before/`` beside the refits, else the audit block."""
+    earlier = path.parent / "before" / path.name
+    if earlier.exists():
+        rows = pd.read_parquet(earlier, filters=[("cell", "==", key + POSITIVE)])
+    else:
+        rows = pd.read_parquet(
+            study.STUDY.artifacts / "property-audit-rows.parquet",
+            filters=[("estimate_cell", "==", key)],
+        )
+    return rows.set_index("replicate")
+
+
+def _paired(rows: pd.DataFrame, audit: pd.DataFrame) -> tuple[dict[str, int], float]:
+    """The refitted positive rows of a cell against the same draws on the earlier code, and the
+    upper 99% end of the ratio of their mean standard errors."""
     now = rows.set_index("replicate").loc[audit.index]
     both = (now["withheld"] == 0) & (audit["trigger"].fillna("") == "")
     was_hit, hit = _covers(audit), _covers(now)
     moved = ~np.isclose(now["estimate"], audit["estimate"], rtol=1e-6, atol=1e-6)
-    return {
+    new, old = now["std_error"][both], audit["std_error"][both]
+    ratio = new.mean() / old.mean()
+    upper = ratio + Z99 * (new - ratio * old).std() / np.sqrt(both.sum()) / old.mean()
+    counts = {
         "paired": len(audit),
         "estimates_moved": int(moved.sum()),
         "hits_lost": int((both & was_hit & ~hit).sum()),
         "hits_gained": int((both & ~was_hit & hit).sum()),
     }
+    return counts, float(upper)
 
 
 def _read_fit(
@@ -161,11 +184,12 @@ def _read_fit(
         ceiling = was_control["paired_positive_se_ratio_ci_upper"]
         # The record divides by the spread of the shown estimates, which withholding changes.
         spread = mine["estimate"].std() / mine.loc[shown.index, "estimate"].std()
+        paired, paired_change = _paired(mine, _before(path, key))
+        change_upper = min(change + Z99 * error, paired_change)
         width = min(
             now_control["paired_positive_se_ratio_ci_upper"],
-            ceiling * (change + Z99 * error) * spread,
+            ceiling * change_upper * spread,
         )
-        paired = _paired(mine, key)
         if draws == DRAWS:
             covers = bool(now["passed"])
         elif "-learned_rule-" in key:
