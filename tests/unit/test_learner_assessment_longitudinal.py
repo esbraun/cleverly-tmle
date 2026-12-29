@@ -1326,7 +1326,21 @@ def test_mixed_ratios_keep_a_weightless_cell(engine: str, cells: int) -> None:
         assert np.max(np.abs(expected - 1)) > 0.1
         np.testing.assert_array_equal(ll.node_ratio(fit, "dose up", 2)[rows], expected)
         np.testing.assert_allclose(ll.node_ratio(fit, "natural", 2)[rows], 1.0)
-        assert ll.balance_components(fit)
+        _check_mixed_balance(fit, rows, expected)
+
+
+def _check_mixed_balance(fit: Any, rows: Any, expected: Any) -> None:
+    table = ll.balance_components(fit)
+    assert [name for name, *_ in table] == [
+        "natural t=1",
+        "natural t=2",
+        "dose up t=1",
+        "dose up t=2",
+    ]
+    for (_, ratio, _, mask), values in ((table[1], 1.0), (table[3], expected)):
+        np.testing.assert_array_equal(mask, rows)
+        np.testing.assert_array_equal(ratio[~rows], 0.0)
+        np.testing.assert_allclose(ratio[rows], values, rtol=1e-13)
 
 
 @pytest.mark.parametrize("engine", ["LTMLE", "SDR"])
@@ -1356,3 +1370,4 @@ def test_only_at_risk_tuples_define_mixed_columns(engine: str) -> None:
     numerator = fit.mechanism.policy_numerators["dose up"][2]
     expected = numerator[rows] / probabilities[rows, columns]
     np.testing.assert_array_equal(ll.node_ratio(fit, "dose up", 2)[rows], expected)
+    _check_mixed_balance(fit, rows.to_numpy(), expected)

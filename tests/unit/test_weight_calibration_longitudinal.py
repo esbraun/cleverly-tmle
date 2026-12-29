@@ -945,7 +945,7 @@ def test_calibration_keeps_fitted_columns_but_only_positive_rows(
     rows = result.data.weights > 0
     flag = result.data.node_values(2)[rows, 0]
     scores = result.mechanism.treatment_observed[1][rows]
-    seen = set()
+    seen = []
     original = wl.member
 
     def capture(
@@ -961,13 +961,24 @@ def test_calibration_keeps_fitted_columns_but_only_positive_rows(
     ) -> Any:
         if "treatment[2] cell" in name:
             column = int(level.split()[-1])
-            seen.add(column)
+            seen.append(column)
             np.testing.assert_array_equal(d, flag == column)
             np.testing.assert_array_equal(s, scores[:, column])
             np.testing.assert_array_equal(w, result.data.weights[rows])
-            assert np.sum(w * s) == np.sum(result.data.weights[rows] * scores[:, column])
         return original(name, mechanism, level, role, d, s, w, *args, **kw)
 
     monkeypatch.setattr(wl, "member", capture)
-    wl.longitudinal_members(result, slopes=2, statistics=False)
-    assert seen == set(range(cells))
+    reading = wl.longitudinal_members(result, slopes=2, statistics=False)
+    assert seen == list(range(cells))
+    members = [item for item in reading.tests if item.name.startswith("treatment[2] cell")]
+    assert [item.name for item in members] == [f"treatment[2] cell {i}" for i in range(cells)]
+    for column, item in enumerate(members):
+        expected = np.sum(result.data.weights[rows] * scores[:, column])
+        # Neither the weightless cell nor its sole complement can form a group.
+        if cells == 2 or column == 1:
+            assert item.groups == ()
+        else:
+            assert sum(group.n for group in item.groups) == rows.sum()
+            assert sum(group.expected for group in item.groups) == pytest.approx(
+                expected, rel=1e-12
+            )
