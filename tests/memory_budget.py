@@ -127,6 +127,10 @@ HEAVY: dict[str, int] = {
     "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
     "test_paper_property_verdicts_are_recomputed_from_the_replication_rows"
     "[ovb-limit-default-level]": 1840,
+    # One pair of readings in four of the study, 2.2 million property rows, on the CI runner.
+    "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
+    "test_paper_property_verdicts_are_recomputed_from_the_replication_rows"
+    "[projection-thin-cells]": 1948,
     # The 5.4 million property rows of the study, read whole to recompute its verdicts and its
     # failure accounting, on a 4-core cloud machine.
     "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
