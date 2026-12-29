@@ -5091,8 +5091,11 @@ $E[r_t(A_t, H_t) h(A_t, H_t) \mid \text{at risk}] = E[h(d_t(A_t, H_t), H_t) \mid
 for every bounded $h$, read with the node's ratio from `policy_numerators` and its dose from the
 policy's carried targets.
 
-For a fitted policy, the right side uses each held-out row's stored
-fold map. Randomization averages $h$ over the mapped values with that row's branch probabilities.
+When the final regimen labels are distinct, a fitted policy uses each held-out row's stored
+fold map on the right. Randomization averages $h$ over the mapped values with that row's
+branch probabilities. For a population-target cap the stored map uses the full sample,
+even if a classifier trained on assignments from fold-specific caps. At a mixed density
+node, the ratio requires positive weight in every categorical cell observed at risk.
 Categorical visits contribute mapped arm probabilities to calibration and have no dose balance row.
 
 The cumulative ratio's Hill tail index is printed per node: Díaz et al.

@@ -209,8 +209,10 @@ policy from `fit` and use only the rows it receives.
 Each group of held-out rows (a fold) gets the policy chosen on the other rows. Both `LTMLE`
 and `SDR` give each fold's mean the same weight, even when folds differ in size.
 For a policy that raises a dose at random, each fold uses its own chance of raising the dose.
-The dose balance check uses those stored choices. It averages each function of the dose
-over the possible choices without calling `fit` again.
+Give the plans distinct names even after the fit adds `, fold average`. The dose balance
+check then averages each function over the stored choices without calling `fit` again.
+If a visit combines a dose with categories and you use a density model, check that each
+combination of categories seen among people still at risk has positive total weight.
 [Data-tuned caps and fitted policies](../technical-reference/longitudinal-tmle.md#data-tuned-caps-and-fitted-policies)
 gives the conditions for an interval.
 

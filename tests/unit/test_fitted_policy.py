@@ -828,6 +828,7 @@ def test_dose_fold_law(
         result, {"dose": lambda a, h, t: a, "square": lambda a, h, t: a**2}
     )
     assert rows.all()
+    np.testing.assert_allclose(ratio, fit.node_ratio[:, 1], atol=1e-12)
     for j, values in enumerate([dose, dose**2], start=-2):
         expected_column = (1 - p) * values + p * abs(values)
         np.testing.assert_allclose(columns.right[:, j], expected_column, atol=1e-15)

@@ -1400,7 +1400,10 @@ def density_check(
 def balance_components(
     result: Any, functions: Mapping[str, Callable[..., Any]] | None = None
 ) -> list[tuple[str, np.ndarray, Any, np.ndarray]]:
-    """``(name, ratio, columns, rows)`` per policy and continuous node, on the rows at risk.
+    """``(name, ratio, columns, rows)`` by final policy label and dose node on rows at risk.
+
+    Labels must remain distinct. Mixed density nodes require positive weight
+    in each observed categorical cell at risk.
 
     The moments read ``policy_numerators[plan][t]`` and the policy's dose ``d_t`` on the
     observed history, with Part B's bounded functions on ``(A_t, H_t)``.
