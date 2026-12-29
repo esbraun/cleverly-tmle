@@ -11,8 +11,13 @@ identifies the recorded run.
 
 The run also predates X335, which adds the estimated covariance between folds. This study
 measured the curve interval on a law where the rules settle. The estimate and curve are unchanged.
-The design calculations project a 4% to 6% increase in standard error, which leaves the calibration
-and shrunken-error controls on their respective sides of the band. The
+**Two verdicts would not hold for the interval that ships now.** A refit of 276 committed primary
+draws lengthens the standard error by 10%, and a refit of 40 committed draws of the calibration cell
+agrees. The [forecast](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x335_fold_covariance/forecast.csv)
+puts the primary standard-error ratio at about 1.13, up from 1.03, with coverage near 0.97, and the
+calibration ratio at about 1.07, up from 0.97. Both would fail as too long. The verdicts on this
+page therefore describe the curve interval, which `LearnedRegimen(fold_covariance=False)` still
+gives. The interval that ships now is wider than it needs to be on this law. The
 [new study](../learned-regimen-fold-covariance.md) addresses small effects separately.
 
 This study measures the interval of `LTMLE(LearnedRegimen(), n_folds=10)` at three decision nodes

@@ -10,9 +10,11 @@ ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recor
 identifies the recorded run.
 
 X335 adds the estimated covariance between folds. This study measured the curve interval
-on a law where the rules settle. The estimate and curve are unchanged. The design calculations
-project a 4% to 6% increase in standard error that leaves the calibration and shrunken-error
-controls on their respective sides of the band. The [new study](../learned-regimen-fold-covariance.md)
+on a law where the rules settle. The estimate and curve are unchanged. A refit of 200 committed
+primary draws lengthens the standard error by 6%, and a refit of 40 committed draws of each other
+cell gives the rest of the [forecast](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x335_fold_covariance/forecast.csv).
+Every verdict holds: the calibration ratio goes from 0.979 to about 1.05, and the shrunken-error
+control stays below the band. The [new study](../learned-regimen-fold-covariance.md)
 addresses small effects separately.
 
 This study validates the interval of the cross-validated longitudinal TMLE of a learned two-node
