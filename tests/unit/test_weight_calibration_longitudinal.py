@@ -802,6 +802,8 @@ def _visit_fit(method: str, folds: int, case: str) -> Any:
     shift = Shift(0.2, cap=None)
     joint = JointPolicy("joint", {"D": shift}, policy_kind="known")
     cases: dict[str, Any] = {
+        "dose": ((shift,), ["D"]),
+        "move": ((zero, keep), ["A", "F"]),
         "map": ((keep, shift), ["A", "D"]),
         "draw": ((draw, shift), ["A", "D"]),
         "fixed": ((1, shift), ["A", "D"]),
@@ -812,7 +814,7 @@ def _visit_fit(method: str, folds: int, case: str) -> Any:
         "zero": ((keep, zero), ["A", "F"]),
     }
     plan, treatment = cases[case]
-    dose = case not in ("identity", "zero")
+    dose = case not in ("identity", "zero", "move")
     classifier = case == "classifier"
     estimator = LTMLE if method == "ltmle" else SDR
     return estimator(
@@ -883,3 +885,41 @@ def test_missing_matrix_after_map(monkeypatch: pytest.MonkeyPatch, tilt: bool) -
     reading = wl.longitudinal_members(result, slopes=0, statistics=False)
     (cumulative,) = (x for x in reading.tests if x.mechanism == "cumulative")
     assert cumulative.omission == wl.IW_NO_LEVELS
+
+
+@pytest.mark.parametrize("method", ["ltmle", "sdr"])
+def test_one_dose_has_no_arm_member(method: str) -> None:
+    result = _visit_fit(method, 1, "dose")
+    reading = wl.longitudinal_members(result, slopes=0, statistics=False)
+    (reason,) = (s for s in reading.omissions if "cumulative" in s)
+    assert wl.IW_CONTINUOUS_NODE in reason
+
+
+def test_identity_tilt_needs_no_matrix(monkeypatch: pytest.MonkeyPatch) -> None:
+    result = _visit_fit("ltmle", 1, "move")
+    plan = wl._plans(result)[0]
+    monkeypatch.setattr(type(plan), "is_tilt_node", lambda self, t: t == 2)
+    monkeypatch.setattr(type(plan), "tilt_factors", lambda self, t: np.ones(2))
+    original = wl._Scores.matrix
+    monkeypatch.setattr(
+        wl._Scores,
+        "matrix",
+        lambda self, t: original(self, t) if t == 1 else np.empty((result.data.n, 0)),
+    )
+    reading = wl.longitudinal_members(result, slopes=0, statistics=True)
+    assert any(wl.IW_TILT_ONE in reason for reason in reading.omissions)
+    (product,) = (x for x in reading.tests if x.mechanism == "cumulative")
+    assert product.omission == wl.IW_MTP
+    assert any(abs(g.moment) > 1e-8 for g in product.groups)
+
+
+def test_held_mixed_visit(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Isolate the reader's held branch on a visit with fitted, positive-mass cells.
+    result = _visit_fit("ltmle", 1, "density")
+    monkeypatch.setattr(type(result.data), "is_held_node", lambda self, t: t == 2)
+    monkeypatch.setattr(wl, "_mixed_members", lambda *args: pytest.fail("held cell"))
+    reading = wl.longitudinal_members(result, slopes=0, statistics=False)
+    assert any(f"treatment[2] {wl.IW_HELD}" in reason for reason in reading.omissions)
+    assert not any(x.level.startswith("cell ") for x in reading.tests)
+    (product,) = (x for x in reading.tests if x.mechanism == "cumulative")
+    assert product.omission == wl.IW_MTP

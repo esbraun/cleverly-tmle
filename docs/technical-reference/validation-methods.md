@@ -916,10 +916,14 @@ fold mechanism's held-out predictions.
 
 A continuous node has no member (its weight is a density
 ratio, read by `ratio_balance`), and a categorical modified treatment policy gives descriptive
-moments only. A missing level matrix or a dose anywhere in the product precludes even the
-descriptive cumulative calculation. The observed ratio alone cannot supply the law across
-labels. At a mixed visit the density route still checks available categorical cells separately.
-The classifier route fits no such factor.
+moments only. The cumulative calculation requires distinct final regimen labels and
+a level matrix for each factor that reads one. An exactly constant tilt and a held
+treatment each contribute one without reading a matrix. A dose factor precludes the
+descriptive product because the observed ratio cannot supply the law across labels.
+
+At a mixed visit with a fitted treatment model, the density route checks categorical
+cells separately when each cell observed at risk has positive total weight. The
+classifier route fits no such factor.
 
 A blip projection tests each node fit's members, named by the node, and the pre-node retention
 $1/\hat{\bar\pi}_{t-1}$ the projection divides by: its censoring and competing factors before the

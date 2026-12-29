@@ -917,6 +917,11 @@ def _collect(result: Any, *, floor: float, prefix: str) -> _Collected:
                 continue
             if plan.is_tilt_node(t):
                 factors = np.asarray(plan.tilt_factors(t), dtype=float)
+                # An exact identity also drops out of cumulative_rows. A nearly
+                # constant tilt still needs its matrix for that product.
+                if np.ptp(factors) == 0.0:
+                    omissions.append(f"treatment[{t}] tilt ({label}): {IW_TILT_ONE}.")
+                    continue
                 g = scores.matrix(t)
                 if g.ndim != 2 or g.shape[1] == 0:
                     block_cumulative(label, IW_NO_LEVELS)
@@ -1123,7 +1128,12 @@ def _collect(result: Any, *, floor: float, prefix: str) -> _Collected:
     )
     for plan in plans:
         if one_step:
-            omissions.append(f"cumulative ({plan.label}) {IW_ONE_STEP}.")
+            reason = (
+                IW_ONE_STEP
+                if data.node_kind(1) == "categorical"
+                else cumulative_omission[plan.label]
+            )
+            omissions.append(f"cumulative ({plan.label}) {reason}.")
             continue
         build = _cumulative_builder(
             result,
