@@ -324,10 +324,9 @@ FLOOR_FAMILY_NAMES: Final[Mapping[str, str]] = MappingProxyType(
 #: again on its unequal-share, unequal-arm and heavy-tailed laws: there the in-sample and stacked
 #: ATE first passes at 9 clusters (shipped at 6), and cross-fitted DR-TMLE with a declared
 #: mechanism at 9 (shipped at 8). The reruns under the clustered arm rule read 5, 6, 7 and 8 for the
-#: four point families, each below its floor here, and 6 again for in-sample ``LTMLE``. The X151
-#: regeneration of ``few-cluster-point-estimands`` reads higher floors, all from over-wide
-#: intervals alone, which X313-few-cluster-width
-#: owns; these floors are kept. A floor certifies the contrast alone; every
+#: four point families in the earlier studies and 6, 8, 8 and 9 in ``few-cluster-point-estimands``,
+#: none above its floor here, and 6 again for in-sample ``LTMLE``. A rerun raises a floor and does
+#: not lower one, so these floors are kept. A floor certifies the contrast alone; every
 #: other estimate of the fit reads its own kind's floor (:data:`POINT_ESTIMAND_FLOORS`,
 #: :data:`LONGITUDINAL_ESTIMAND_FLOORS`, :func:`estimand_interval_floor`). Stacked TMLE's floor
 #: holds for a declared mechanism, and for an estimated one truncated at ``g_bounds="auto"`` or
@@ -653,23 +652,24 @@ MEASURED_MODEL_PLANS: Final[Mapping[tuple[str, PanelDesign, str], float]] = Mapp
 #: where it measured lower, since an estimate of a fit never reads a floor below the fit's. A key
 #: the shipped studies had measured keeps the larger of the two: ``few-cluster-arm-means`` (X54
 #: part (k)) gave the ``arm_mean`` entries 10, 10, 8 and 15, and part (l) raised the in-sample and
-#: stacked ones to 15. The entries are the pre-X151 record's (``fda49c30``), kept under
-#: X313-few-cluster-width: the regenerated ``point-floors.csv`` reads 62 keys higher on
-#: over-width alone and 15 lower.
+#: stacked ones to 15. An entry is the largest reading of the study's records under this rule: the
+#: first run's (``point-floors-registered.csv``), or the rerun's under the clustered arm rule
+#: (``point-floors.csv``) where that one is higher. The rerun reads four ``DRTMLE`` kinds higher
+#: (``arms3_mean``, ``par``, ``rr`` and ``stratum_arm_mean``) and no other key.
 POINT_ESTIMAND_FLOORS: Final[Mapping[tuple[str, str], int]] = MappingProxyType(
     {
         ("drtmle_cross_fitted_known_mechanism", "arm_mean"): 15,
         ("drtmle_cross_fitted_known_mechanism", "arms3_contrast"): DEFAULT_POINT_INTERVAL_CLUSTERS,
-        ("drtmle_cross_fitted_known_mechanism", "arms3_mean"): DEFAULT_POINT_INTERVAL_CLUSTERS,
+        ("drtmle_cross_fitted_known_mechanism", "arms3_mean"): 15,
         ("drtmle_cross_fitted_known_mechanism", "arms3_or"): DEFAULT_POINT_INTERVAL_CLUSTERS,
         ("drtmle_cross_fitted_known_mechanism", "arms3_rr"): DEFAULT_POINT_INTERVAL_CLUSTERS,
         ("drtmle_cross_fitted_known_mechanism", "cate_projection"): 20,
         ("drtmle_cross_fitted_known_mechanism", "ey_obs"): 9,
         ("drtmle_cross_fitted_known_mechanism", "or"): 15,
         ("drtmle_cross_fitted_known_mechanism", "paf"): DEFAULT_POINT_INTERVAL_CLUSTERS,
-        ("drtmle_cross_fitted_known_mechanism", "par"): 9,
-        ("drtmle_cross_fitted_known_mechanism", "rr"): 9,
-        ("drtmle_cross_fitted_known_mechanism", "stratum_arm_mean"): 15,
+        ("drtmle_cross_fitted_known_mechanism", "par"): DEFAULT_POINT_INTERVAL_CLUSTERS,
+        ("drtmle_cross_fitted_known_mechanism", "rr"): DEFAULT_POINT_INTERVAL_CLUSTERS,
+        ("drtmle_cross_fitted_known_mechanism", "stratum_arm_mean"): 20,
         ("drtmle_cross_fitted_known_mechanism", "stratum_ate"): 15,
         ("drtmle_cross_fitted_known_mechanism", "stratum_ey_obs"): DEFAULT_POINT_INTERVAL_CLUSTERS,
         ("drtmle_cross_fitted_known_mechanism", "stratum_or"): 15,

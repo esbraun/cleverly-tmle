@@ -585,10 +585,7 @@ learner-assessment study passes. The exact leverage factor of independent rows, 
 still made a few-cluster interval wider than it needs to be. The rule of
 [Clustered arm estimates](#clustered-arm-estimates) replaced it for clustered fits.
 
-The few-cluster cells whose committed run read the wider interval stay published under the `X313-few-cluster-width`
-owner of the [red-cell ledger](method-evidence/red-cells.md). The committed run of
-`few-cluster-point-estimands` predates the change. The
-[rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
 identifies which studies still report earlier runs.
 
 In the 0.2.12 [case-control rerun at 2,000 cases](method-evidence/case-control-known-prevalence.md),
@@ -800,8 +797,7 @@ Limits of the rule:
 
 The rule replaced a factor $(c + 1)/(c - 1)$ on the whole variance, at the cluster count, with one
 degree of freedom below a count of 2. That form priced the shortfall again after the centring had
-repaired most of it. The studies whose verdicts that form decided ran again under the new rule, except
-`few-cluster-point-estimands`, whose rerun is pending. The
+repaired most of it. The studies whose verdicts that form decided ran again under the new rule. The
 [ledger of moved results](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 lists the studies that the rule only moves.
 
@@ -2375,20 +2371,18 @@ and for the point families also in
 ATE again on unequal-share and unequal-arm laws and raised three floors to 9. A floor holds for
 the measured contrast alone.
 
-Each floor of a point family is the larger of two readings. The rerun of
-[`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) with the variance of
-[clustered arm estimates](#clustered-arm-estimates) reads 5 for in-sample `TMLE`, 7 for
-fold-evaluated `TMLE` and 8 for `DRTMLE`, that of `few-cluster-floor-stacked` reads 6 for stacked
-`TMLE`, and the first run of `few-cluster-point-estimands` reads 9, 8, 9 and 9. The in-sample
+Each floor of a point family is the larger of its readings. With the variance of
+[clustered arm estimates](#clustered-arm-estimates), the rerun of
+[`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) reads 5 for in-sample `TMLE`, 7 for
+fold-evaluated `TMLE` and 8 for `DRTMLE`, and that of `few-cluster-floor-stacked` reads 6 for stacked
+`TMLE`. The first run of [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md)
+reads 9, 8, 9 and 9, in that order with stacked `TMLE` last, and its rerun reads 6, 8, 9 and 8. A rerun raises a
+floor and does not lower one, so the first run's floors are kept. The in-sample
 `LTMLE` floor of 6 is the reading of `few-cluster-floor-tmle`.
 
-The X151 regeneration of
-[`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) reads higher floors,
-from over-wide intervals alone, which `X313-few-cluster-width` owns, and the floors are kept.
 A floor certifies coverage of 0.90 and not 0.95. From its floor to 10 clusters an ATE interval covers
-0.927 to 0.956 in that rerun, and an in-sample `LTMLE` contrast 0.922 to 0.953. The lowest readings above
+0.923 to 0.966 in those reruns, and an in-sample `LTMLE` contrast 0.922 to 0.953. The lowest readings above
 10 are 0.938 and 0.932.
-**Rerun pending** for the few-cluster floors.
 
 For point TMLE, the [few-cluster reference study](method-evidence/clustered-few-cluster-tmle.md)
 named by T11 scores the ATE. Two auxiliary studies measured both `ey0` and `ey1`.
@@ -2411,7 +2405,7 @@ working-model coefficients,
 its family's floor and can lie above the default. An estimate with no entry reads 40, because no
 study measured it below 40 clusters. A fit outside the families keeps the default of its kind,
 `DEFAULT_POINT_INTERVAL_CLUSTERS` (10) or `DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS` (20).
-**Rerun pending** for the few-cluster floors.
+**Rerun pending** for the lowest counts of `few-cluster-longitudinal-msm`.
 
 | fit family | measured contrast and its floor | the two arm means | every other estimate |
 | --- | --- | --- | --- |
