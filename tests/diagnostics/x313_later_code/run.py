@@ -1,6 +1,6 @@
 """Reads ``few-cluster-point-estimands`` again on code that is later than its run (X313).
 
-The committed run predates five changes:
+The committed run predates six changes:
 
 - X319 and X336 correct the interval of a working-model or projection coefficient for the clusters
   that decide it, and withhold it where fewer than three do. The study counts that as a miss.
@@ -8,6 +8,7 @@ The committed run predates five changes:
 - X332 adds the covariance between folds to a learned rule's variance.
 - X337 lets targeting's outcome limit follow the observed outcomes. It moves some ``DRTMLE`` fits, and
   a ``TMLE`` fit by about 0.0001 standard errors on average.
+- X343 withholds the interval of a coefficient where the rows that decide it show one outcome value.
 
 The script screens each cell at a count from the package's entry up for a reason to believe that its
 recorded pass is false on the later code. This is the bar of ``tests/canonical/recorded-before.md``.
@@ -23,6 +24,9 @@ judges each cell from its refitted draws and writes ``reading.csv``:
   must be at least the study's floor of 0.90, or the refitted draws' own lower bound must be. A
   withheld interval is a miss on both sides. ``estimates_moved`` counts the paired draws with another
   estimate. The bias is read again only at 8,000 draws.
+- X343 came last and changes no estimate or standard error, so it is read apart. ``DIR/after``
+  holds the first draws of each coefficient fit on the code with it. The share of them that loses
+  its hit comes off the bound that the cell stands on.
 - With fewer draws, the SE ratio's committed upper end is scaled by the change of the mean standard
   error and of the spread of the estimates. It must stay at or below the ceiling where the record met
   it, or the refitted draws' own upper end must.
@@ -173,6 +177,18 @@ def _paired(rows: pd.DataFrame, earlier: pd.DataFrame) -> tuple[dict[str, int], 
     return counts, float(upper), float(spread)
 
 
+def _withheld_after(path: Path, rows: pd.DataFrame) -> tuple[int, int]:
+    """The draws of ``DIR/after`` that hold this cell, and how many of them lose their hit there."""
+    files = list((path.parent / "after").glob(f"{_name(path)}.*.parquet"))
+    if len(files) != 1:
+        raise SystemExit(f"{path.name}: {len(files)} files in after/")
+    cell = rows["cell"].iloc[0]
+    after = pd.read_parquet(files[0], filters=[("cell", "==", cell)]).set_index("replicate")
+    earlier = rows.set_index("replicate").loc[after.index]
+    hit = _covers(earlier) & (earlier["withheld"] == 0)
+    return len(after), int((hit & ~(_covers(after) & (after["withheld"] == 0))).sum())
+
+
 def _checked(rows: pd.DataFrame, draws: int, cells: set[str], audit: pd.DataFrame) -> None:
     """Refuse a file without each expected cell on each of the first ``draws`` committed draws."""
     held = rows.groupby("cell")["replicate"].agg(["size", "nunique", "min", "max"])
@@ -196,7 +212,8 @@ def _read_fit(
     draws = int(path.name.split(".")[-2])
     rows = pd.read_parquet(path)
     rows = rows[rows["cell"].str.endswith((POSITIVE, CONTROL))].assign(requested_replicates=draws)
-    here = {cell for cell, task in _judged().items() if "__".join(map(str, task)) == _name(path)}
+    judged = _judged()
+    here = {cell for cell, task in judged.items() if "__".join(map(str, task)) == _name(path)}
     keys = [cell.removesuffix(POSITIVE) for cell in here]
     _checked(
         rows,
@@ -227,12 +244,15 @@ def _read_fit(
         own_width = now_control["paired_positive_se_ratio_ci_upper"]
         scaled_width = ceiling * change_upper * spread / moved_spread
         width = own_width if draws == DRAWS else min(own_width, scaled_width)
+        option = judged[cell][2]
+        later_draws, later_lost = _withheld_after(path, mine) if option in OPTIONS else (0, 0)
+        later_loss = later_lost / max(later_draws, 1)
         if draws == DRAWS:
-            covers = bool(now["passed"])
+            covers = bool(now["passed"]) and now["all_draw_ci_lower"] - later_loss >= floor.G1_FLOOR
         else:
             net_loss = max(paired["hits_lost"] - paired["hits_gained"], 0) / paired["paired"]
             lower = max(was["all_draw_ci_lower"] - net_loss, now["all_draw_ci_lower"])
-            covers = lower >= floor.G1_FLOOR
+            covers = lower - later_loss >= floor.G1_FLOOR
         narrow = width <= floor.CLAUSE_TWO_CEILING or ceiling > floor.CLAUSE_TWO_CEILING
         before, after = (c["paired_se_ratio_ci_upper"] for c in (was_control, now_control))
         gated = (study.family_of(fit), law, _estimand(key)) in licensed
@@ -245,6 +265,8 @@ def _read_fit(
                 "coverage": now["all_draw_coverage"],
                 "committed_coverage": was["all_draw_coverage"],
                 **paired,
+                "x343_draws": later_draws,
+                "x343_hits_lost": later_lost,
                 "se_change": change,
                 "own_se_ratio_upper": own_width,
                 "scaled_se_ratio_upper": scaled_width,

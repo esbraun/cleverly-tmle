@@ -1,6 +1,6 @@
 # The clustered interval floors of the other point estimates
 
-**Recorded before** five later changes. A working-model or projection coefficient reads the clusters
+**Recorded before** six later changes. A working-model or projection coefficient reads the clusters
 that decide it (X319, X336): its interval is wider on average, and is [withheld where fewer than three
 clusters decide](../inference.md#leverage-of-a-projection-coefficient), which this study counts as a
 miss. The log-ratio projection runs to a tighter solution (X333), which moves a few estimates at 9 and
@@ -8,7 +8,9 @@ miss. The log-ratio projection runs to a tighter solution (X333), which moves a 
 folds](../point-treatment-tmle.md#the-covariance-between-the-folds) (X332). The [outcome
 floor](../point-treatment-tmle.md#the-outcome-floor) that targeting resolves from the outcome (X337)
 moves many `DRTMLE` fits, and a `TMLE` fit by about 0.0001 standard errors on average, with more in a
-log-ratio projection at 9 and 10 clusters and in a nearly degenerate stratum at 6 and 7. The result stands, because a [screen of these estimates on the
+log-ratio projection at 9 and 10 clusters and in a nearly degenerate stratum at 6 and 7. A coefficient
+also loses its interval where [rows of one outcome value](../inference.md#rows-of-one-outcome-value)
+decide it (X343). The result stands, because a [screen of these estimates on the
 later code](#screened-on-the-later-code) gives no reason to believe that a pass at or above a floor is
 now false. Below a floor some recorded passes may fail. The
 [recorded-before
@@ -141,7 +143,7 @@ first control clause for the estimate ([the declared route](#the-declared-route)
 
 ## Screened on the later code
 
-Five later changes move the coefficients, the learned rules and the `DRTMLE` fits of this study. Every
+Six later changes move the coefficients, the learned rules and the `DRTMLE` fits of this study. Every
 such fit with a cell at or above its floor was therefore fitted again on the later code, on the first
 200 committed draws or more: 487 fits with 1,719 cells. The `TMLE` fits ran before X337, which
 moves them by about 0.0001 standard errors on average, and the `DRTMLE` fits ran after it. The
@@ -156,6 +158,9 @@ to believe that a recorded pass is false:
   at least 0.90, or the lower limit of the new draws alone is. A withheld interval is a miss.
 - **Width.** The recorded SE-ratio limit, scaled by the change of the mean standard error and of the
   spread of the estimates, stays within 1.20, or the limit of the new draws alone does.
+- **The last change.** X343 withholds intervals and moves no estimate, so it was read apart: 385
+  coefficient fits ran again with it, on their first 200 draws. 38 of 215,600 draws lose their
+  hit, at most three of 200 in a cell. That share comes off the coverage limit on which the cell stands.
 - **First control clause.** The IID control of a licensed law still fails where it has to.
 
 A fit with a cell that did not pass on a few hundred draws was read on more. 92 cells have all 8,000
