@@ -1457,7 +1457,9 @@ def _check_tuned_declarations(
     from ..interventions.tuning import tuner_fit_inputs
 
     fold_average = False
+    labels = []
     for regimen in regimens:
+        labels.append(regimen.label)
         if isinstance(regimen, Regimen):
             refuse_continuous_assignments(regimen, data)
             data.encode_assignment(regimen.assignment(data), regimen.label)
@@ -1483,6 +1485,7 @@ def _check_tuned_declarations(
         if target == "fold_average":
             fold_average = True
             regimen = replace(regimen, label=f"{regimen.label}{FOLD_AVERAGE_SUFFIX}")
+            labels[-1] = regimen.label
         # Resolution reads every source before fitting the first cap. Keep that order
         # even for quantiles, which contribute no learner fits to the preview.
         sources = [
@@ -1504,6 +1507,18 @@ def _check_tuned_declarations(
             refuse_continuous_assignments(regimen, data)
         if not regimen.has_rule:
             data.encode_assignment(regimen.assignment(data), regimen.label)
+    # Preserve the order of declaration errors above. Resolution keys both the
+    # mechanism and the estimates by the final label, including ordinary plans.
+    owners: dict[str, int] = {}
+    for index, label in enumerate(labels):
+        if label in owners:
+            first = owners[label]
+            raise DataError(
+                f"Regimens {first + 1} ({regimens[first].label!r}) and "
+                f"{index + 1} ({regimens[index].label!r}) both report as {label!r}. "
+                "Give the plans distinct names after adding the fold-average suffix."
+            )
+        owners[label] = index
     return fold_average
 
 
