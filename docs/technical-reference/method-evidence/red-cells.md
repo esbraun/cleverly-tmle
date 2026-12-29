@@ -161,6 +161,7 @@ The test fails on four states.
 | [`X92-paired-conservative`](../../roadmap.md#red-cell-owners) | 1 | Targeting curves (TOC, cumulative gain, AUTOC, Qini) |
 | [`X54-supplement-width`](../../roadmap.md#red-cell-owners) | 2 | the boundary-node supplement of LTMLE |
 | [`X313-one-cluster-arm`](../../roadmap.md#red-cell-owners) | 1 | clustered arm interval at few effective clusters |
+| [`X343-event-free-visits`](../../roadmap.md#red-cell-owners) | 6 | projection coefficients with few deciding rows |
 | [`X238-rare-clusters`](../../roadmap.md#red-cell-owners) | 7 | clustered TMLE when few sites respond to treatment |
 | [`X54-training-floor`](../../roadmap.md#red-cell-owners) | 2 | the centred fold cluster variance at few clusters per fold |
 | [`X313-fitted-propensity-floor`](../../roadmap.md#red-cell-owners) | 1 | the centred fold cluster variance at few clusters per fold |
@@ -168,7 +169,7 @@ The test fails on four states.
 | [`X313-held-factor`](../../roadmap.md#red-cell-owners) | 1 | outcome-adaptive per-arm C-TMLE with a parametric outcome |
 | [`X337-few-events`](../../roadmap.md#red-cell-owners) | 1 | the targeting floor of the outcome scale |
 | [`X337-overfitting-control`](../../roadmap.md#red-cell-owners) | 2 | longitudinal modified treatment policies |
-| total | 1063 | 54 studies |
+| total | 1069 | 55 studies |
 <!-- /generated -->
 
 ## The red rows
@@ -228,6 +229,12 @@ same text as the "measured" column of its study page.
 | [CV-TMLE of the fold-local learned-rule value at exceptional and weak-blip laws](learned-rule-cvtmle-boundary.md) | truth | `cleverly-learned-rule-cvtmle/exceptional/ey_learned_rule[learned rule]` | cleverly-learned-rule-cvtmle | its truth gate | bias -0.000748 to 0.000535, coverage 0.8938, SE ratio 0.8211 | [`F27`](../../roadmap.md#f27-learned-policy-value-outside-the-published-conditions) |
 | [CV-TMLE of the fold-local learned-rule value at exceptional and weak-blip laws](learned-rule-cvtmle-boundary.md) | truth | `cleverly-learned-rule-cvtmle/weak_blip/ey_learned_rule[learned rule]` | cleverly-learned-rule-cvtmle | its truth gate | bias -0.000514 to 0.000732, coverage 0.8948, SE ratio 0.8314 | [`F27`](../../roadmap.md#f27-learned-policy-value-outside-the-published-conditions) |
 | [Learned treatment rules over three arms](learned-rule-arms.md) | property | `conservative_coverage/missing_quadratic__declared` | positive | its own rule | bias -0.0019 to 0.000403, margin 0.0039, coverage 0.9173 to 0.9541, SE ratio 0.9960 | [`learned-rule-arms-coverage-draws`](../../roadmap.md#red-cell-owners) |
+| [projection coefficients with few deciding rows](projection-thin-cells.md) | property | `thin_projection_calibration/rows_competing__V_1__corrected` | positive | its own rule | coverage 0.9573 to 0.9615, mean-SE ratio 0.9945 | [`X343-event-free-visits`](../../roadmap.md#red-cell-owners) |
+| [projection coefficients with few deciding rows](projection-thin-cells.md) | property | `thin_projection_calibration/rows_competing__V_2__corrected` | positive | its own rule | coverage 0.9613 to 0.9653, mean-SE ratio 1.0072 | [`X343-event-free-visits`](../../roadmap.md#red-cell-owners) |
+| [projection coefficients with few deciding rows](projection-thin-cells.md) | property | `thin_projection_calibration/rows_competing__a_V_1__corrected` | positive | its own rule | coverage 0.9661 to 0.9699, mean-SE ratio 1.0668 | [`X343-event-free-visits`](../../roadmap.md#red-cell-owners) |
+| [projection coefficients with few deciding rows](projection-thin-cells.md) | property | `thin_projection_calibration/rows_competing__a_V_2__corrected` | positive | its own rule | coverage 0.9707 to 0.9741, mean-SE ratio 1.1176 | [`X343-event-free-visits`](../../roadmap.md#red-cell-owners) |
+| [projection coefficients with few deciding rows](projection-thin-cells.md) | property | `thin_projection_calibration/rows_hazard__V__corrected` | positive | its own rule | coverage 0.9523 to 0.9550, mean-SE ratio 0.9915 | [`X343-event-free-visits`](../../roadmap.md#red-cell-owners) |
+| [projection coefficients with few deciding rows](projection-thin-cells.md) | property | `thin_projection_calibration/rows_hazard__a_V__corrected` | positive | its own rule | coverage 0.9536 to 0.9562, mean-SE ratio 1.0238 | [`X343-event-free-visits`](../../roadmap.md#red-cell-owners) |
 | [the targeting floor of the outcome scale](outcome-floor-targeting.md) | property | `outcome_floor/hazard_fitted__ey0_t1__auto` | positive | its own rule | mean-SE ratio 0.9269 to 0.9730, coverage 0.9187 to 0.9356 | [`X337-few-events`](../../roadmap.md#red-cell-owners) |
 | [Targeting curves (TOC, cumulative gain, AUTOC, Qini)](targeting-curves.md) | property | `interval_calibration/H_S_minus_S_B_toc_0.1__correctly_specified` | positive | its own rule | coverage 0.9559 to 0.9687, SE ratio 1.0350 to 1.0857 | [`X92-paired-conservative`](../../roadmap.md#red-cell-owners) |
 | [Small-sample Wald intervals](small-sample-wald-intervals.md) | property | `heldout_coverage/ho_hurdle_ey1` | positive | its own rule | lower leg 0.9184 to 0.9475, shown 0.9194 to 0.9483, failures 2 of 2000 (complete case fails) | [`F3-normal-reference`](../../roadmap.md#red-cell-owners) |

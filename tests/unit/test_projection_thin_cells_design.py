@@ -9,9 +9,10 @@ without the correction.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import shutil
 import warnings
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +26,7 @@ from cleverly.exceptions import CleverlyError
 from cleverly.inference import _projection_leverage as leverage
 from cleverly.utils.quantiles import beta_quantile
 from tests.canonical import property_differential
-from tests.canonical.projection_thin_cells import regenerate
+from tests.canonical.projection_thin_cells import regenerate, rerun
 from tests.studies import projection_thin_cells as study
 from tests.studies import projection_thin_cells_law as laws
 from tests.studies import projection_thin_cells_properties as properties
@@ -140,7 +141,7 @@ def test_the_shards_cover_the_run_and_merge_to_its_rows(
         study.SCENARIOS
     )
     chosen = [key for key in keys if key[0] in ("rows_binary", "dense50_difference")]
-    monkeypatch.setattr(properties, "payloads", lambda budget=None: chosen)
+    monkeypatch.setattr(properties, "payloads", lambda budget=None, cells=None: chosen)
     merged = tmp_path / "merged"
     held = []
     for index in (1, 2):
@@ -685,3 +686,115 @@ def test_the_committed_run_kept_the_declared_fits_and_its_tables_recompute() -> 
         )
         committed = pd.read_csv(study.STUDY.artifact(file))
         pd.testing.assert_frame_equal(table, committed, check_dtype=False)
+
+
+# ---- the targeted rerun of X343 ------------------------------------------------------------------
+
+
+def test_the_rerun_fits_the_selected_keys_and_no_other() -> None:
+    run = rerun.shards()
+    files = [run.checkpoint_files(3, shard, properties=True) for shard in ((1, 2), (2, 2), None)]
+    primary = 3 * len(rerun.SELECTED)
+    assert len(files[2]) == primary + sum(study.CELLS[name].kept for name in rerun.SELECTED)
+    assert set(files[0]) | set(files[1]) == set(files[2]) and not set(files[0]) & set(files[1])
+    whole = regenerate.RUN.checkpoint_files(3, None, properties=True)
+    assert set(files[2]) < set(whole)
+
+
+def _fitted(replicates: Sequence[int], *, rule: bool = True) -> pd.DataFrame:
+    keys = [("rows_hazard", replicate, 40, study.PROPERTY_SEED) for replicate in replicates]
+    fit = properties._fit if rule else functools.partial(rerun._without_rule, properties._fit)
+    return pd.DataFrame([row for key in keys for row in fit(key, None)])
+
+
+def test_the_replay_refuses_every_difference_that_the_rule_did_not_make() -> None:
+    old, index = _fitted((0, 1, 2)), ["cell", "replicate"]
+    shuffled = old.sample(frac=1.0, random_state=1)
+    assert rerun.replay(old, shuffled, index, moves=True) == []
+    moved = old.copy()
+    second = moved["replicate"] == 1
+    moved.loc[second, "fit_attempts"] += 2
+    moved.loc[second, "lost_withheld"] += 2
+    moved.loc[second, "estimate"] += 1.0
+    assert rerun.replay(moved, old, index, moves=True) == [1]
+    with pytest.raises(rerun.ReplayMiss):
+        rerun.replay(moved, old, index, moves=False)
+    wider = old.assign(width=old["width"] + 2e-6)
+    assert rerun.replay(wider, old, index, moves=False, limits=rerun.LIMITS_TOLERANCE) == []
+    wrong = (
+        wider,
+        old.assign(estimate=old["estimate"] + 2e-6),
+        old.assign(covered=1 - old["covered"]),
+        # Fewer attempts, or more of them that another refusal took.
+        old.assign(fit_attempts=old["fit_attempts"] - 1),
+        old.assign(fit_attempts=old["fit_attempts"] + 1),
+        old.iloc[1:],
+    )
+    for rows in wrong:
+        with pytest.raises(rerun.ReplayMiss):
+            rerun.replay(rows, old, index, moves=True)
+
+
+def test_a_moved_fit_is_held_to_both_runs() -> None:
+    """The committed run predates the rule, so a moved fit without it is the committed one."""
+    index = ["cell", "replicate"]
+    before, after = (_fitted(range(6), rule=rule) for rule in (False, True))
+    moved = rerun.replay(after, before, index, moves=True)
+    assert moved
+    keys = [
+        (properties._fit, ("rows_hazard", replicate, 40, study.PROPERTY_SEED), None)
+        for replicate in moved[:2]
+    ]
+    assert rerun.confirmed(keys, after, before, index, 1) == len(keys)
+    for new, old in ((after, _raised(before)), (_raised(after), before)):
+        with pytest.raises(rerun.ReplayMiss):
+            rerun.confirmed(keys, new, old, index, 1)
+
+
+def _raised(rows: pd.DataFrame) -> pd.DataFrame:
+    return rows.assign(estimate=rows["estimate"] + 1.0)
+
+
+def test_shards_that_ran_without_the_rule_are_refused() -> None:
+    rerun._acted("rows_hazard", [3], 2_000)
+    rerun._acted("rows_hazard", [], 4)
+    with pytest.raises(rerun.ReplayMiss):
+        rerun._acted("rows_hazard", [], 2_000)
+
+
+def test_a_moved_primary_fit_is_held_to_both_runs() -> None:
+    index = ["scenario", "replicate", "estimand"]
+    fits = [(study.primary_rows, "rows_hazard", replicate) for replicate in range(2)]
+    old = pd.DataFrame([row for fit in fits for row in rerun._without_rule(*fit)])
+    new = pd.DataFrame([row for fit in fits for row in rerun._with_rule(*fit)])
+    # The rows carry no attempts, so the first replay returns them and the refits refuse.
+    assert rerun.replay(_raised(new), old, index, moves=True) == [0, 1]
+    assert rerun.confirmed(fits, new, old, index, 1) == 2
+    for wrong in ((_raised(new), old), (new, _raised(old))):
+        with pytest.raises(rerun.ReplayMiss):
+            rerun.confirmed(fits, *wrong, index, 1)
+
+
+def test_the_audit_finds_a_silent_set_in_each_discrete_law() -> None:
+    assert set(rerun.DISCRETE) == {
+        "rows_binary", "packed_ratio", "rows_ratio_32", "rows_ratio_60", "rows_logit", "dense_hazard",
+    }  # fmt: skip
+    for name in rerun.DISCRETE:
+        law = study.CELLS[name].law
+        frame = laws.draw(law, _rng(name))
+        assert rerun._values_vary(law, frame)
+        one = (frame["V"] == 1.0) & (frame["A"] == 1)
+        if law.family == "hazard":
+            silent = frame.assign(event=frame["event"].where(~one, 0))
+        else:
+            silent = frame.assign(Y=frame["Y"].where(~one, 0.0))
+        assert not rerun._values_vary(law, silent)
+
+
+def test_the_joined_rows_take_each_cell_from_its_own_run() -> None:
+    names = ("rows_msm", "rows_hazard", "rows_blip")
+    old = pd.DataFrame({"cell": [f"{name}__V__corrected" for name in names], "estimate": 0.0})
+    new = pd.DataFrame({"cell": ["rows_hazard__V__corrected"] * 2, "estimate": 1.0})
+    rows = rerun.joined(new, old, rerun._fit_set(old["cell"]), names)
+    assert list(rows["cell"].str.split("__").str[0]) == [names[0], names[1], names[1], names[2]]
+    assert list(rows["estimate"]) == [0.0, 1.0, 1.0, 0.0]

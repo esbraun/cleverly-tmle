@@ -34,6 +34,7 @@ from cleverly.inference import influence as influence_module
 from cleverly.inference._projection_leverage import (
     UNESTIMABLE_SHARE,
     DecidingCombination,
+    DecidingDesign,
     ScorePiece,
     correct,
     pooled_covariance,
@@ -112,6 +113,12 @@ class _Design:
 
     def unestimable_shares(self, coefficients: np.ndarray) -> np.ndarray:
         return np.array([self.share])
+
+    def silent_shares(self, coefficients: np.ndarray) -> np.ndarray:
+        return np.zeros(1)
+
+    def withheld(self, coefficients: np.ndarray, silent: np.ndarray) -> np.ndarray:
+        return DecidingDesign.withheld(self, coefficients, silent)  # type: ignore[arg-type]
 
     def deciding_dfs(self, coefficients: np.ndarray) -> np.ndarray:
         return np.array([10.0])

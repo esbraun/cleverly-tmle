@@ -1,0 +1,936 @@
+{
+  "schema_version": 2,
+  "study": "working models whose deciding rows show one outcome value",
+  "slug": "working-model-few-events",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-working-model-few-events",
+      "cleverly_version": "0.2.12",
+      "cleverly_commit": "363cc3d89c0e713cb86f1ee420228f7a991da5f1",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.18",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null,
+    "shards": [
+      {
+        "shard": "1/4",
+        "commit": "363cc3d89c0e713cb86f1ee420228f7a991da5f1",
+        "seconds": 10303.1,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "2/4",
+        "commit": "363cc3d89c0e713cb86f1ee420228f7a991da5f1",
+        "seconds": 14530.7,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.60GHz"
+        }
+      },
+      {
+        "shard": "3/4",
+        "commit": "363cc3d89c0e713cb86f1ee420228f7a991da5f1",
+        "seconds": 10563.9,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "4/4",
+        "commit": "363cc3d89c0e713cb86f1ee420228f7a991da5f1",
+        "seconds": 8793.0,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      }
+    ]
+  },
+  "configuration": {
+    "replicates": 2000,
+    "n": 2000,
+    "seed": 2026122841,
+    "resampling_seed": 2026122842,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-working-model-few-events": 0.01
+    },
+    "scenarios": {
+      "hazard_140": [
+        "V",
+        "a_V"
+      ],
+      "competing_200": [
+        "V_1",
+        "a_V_1",
+        "V_2",
+        "a_V_2"
+      ]
+    },
+    "fit": "one split of 5 folds; the hazard fits in sample",
+    "learners": "GLM regressions on the terms of the law; a declared treatment mechanism where one fits",
+    "kept_fit": "the first attempt of the replicate's stream with an interval under the rule",
+    "control": "the first attempt with an interval before the rule, read without the rule",
+    "cells": {
+      "ltmle_group": {
+        "law": {
+          "family": "ltmle",
+          "n": 600,
+          "thin": 40,
+          "risks": [
+            [
+              0.05,
+              0.5
+            ]
+          ],
+          "low": null,
+          "cost": 1.0,
+          "clustered": false,
+          "weighted": false,
+          "prevalence": 0.0,
+          "terms": 0,
+          "nodes": 2,
+          "shift": 0.0
+        },
+        "targets": [
+          "V"
+        ],
+        "replicates": 10000,
+        "coverage": true,
+        "silent_limit": 0.98,
+        "loss_limit": null
+      },
+      "ltmle_dose": {
+        "law": {
+          "family": "ltmle",
+          "n": 600,
+          "thin": 40,
+          "risks": [
+            [
+              0.05,
+              0.3
+            ]
+          ],
+          "low": 0.02,
+          "cost": null,
+          "clustered": false,
+          "weighted": false,
+          "prevalence": 0.0,
+          "terms": 0,
+          "nodes": 2,
+          "shift": 0.0
+        },
+        "targets": [
+          "V"
+        ],
+        "replicates": 10000,
+        "coverage": true,
+        "silent_limit": 0.98,
+        "loss_limit": null
+      },
+      "ltmle_large_dose": {
+        "law": {
+          "family": "ltmle",
+          "n": 600,
+          "thin": 60,
+          "risks": [
+            [
+              0.03,
+              0.3
+            ]
+          ],
+          "low": 0.02,
+          "cost": null,
+          "clustered": false,
+          "weighted": false,
+          "prevalence": 0.0,
+          "terms": 0,
+          "nodes": 2,
+          "shift": 0.0
+        },
+        "targets": [
+          "V"
+        ],
+        "replicates": 10000,
+        "coverage": true,
+        "silent_limit": 0.98,
+        "loss_limit": null
+      },
+      "sdr_dose": {
+        "law": {
+          "family": "sdr",
+          "n": 600,
+          "thin": 40,
+          "risks": [
+            [
+              0.05,
+              0.3
+            ]
+          ],
+          "low": 0.02,
+          "cost": null,
+          "clustered": false,
+          "weighted": false,
+          "prevalence": 0.0,
+          "terms": 0,
+          "nodes": 2,
+          "shift": 0.0
+        },
+        "targets": [
+          "V"
+        ],
+        "replicates": 10000,
+        "coverage": true,
+        "silent_limit": 0.98,
+        "loss_limit": null
+      },
+      "ipsi_dose": {
+        "law": {
+          "family": "ipsi",
+          "n": 600,
+          "thin": 24,
+          "risks": [
+            [
+              0.05,
+              0.3
+            ]
+          ],
+          "low": 0.02,
+          "cost": null,
+          "clustered": false,
+          "weighted": false,
+          "prevalence": 0.0,
+          "terms": 0,
+          "nodes": 2,
+          "shift": 0.0
+        },
+        "targets": [
+          "V"
+        ],
+        "replicates": 16000,
+        "coverage": true,
+        "silent_limit": 0.98,
+        "loss_limit": null
+      },
+      "survival_dose": {
+        "law": {
+          "family": "survival",
+          "n": 1000,
+          "thin": 40,
+          "risks": [
+            [
+              0.05,
+              0.25
+            ],
+            [
+              0.05,
+              0.25
+            ]
+          ],
+          "low": 0.02,
+          "cost": null,
+          "clustered": false,
+          "weighted": false,
+          "prevalence": 0.0,
+          "terms": 0,
+          "nodes": 2,
+          "shift": 0.0
+        },
+        "targets": [
+          "V"
+        ],
+        "replicates": 10000,
+        "coverage": true,
+        "silent_limit": 0.85,
+        "loss_limit": null
+      },
+      "survival_late": {
+        "law": {
+          "family": "survival",
+          "n": 1000,
+          "thin": 24,
+          "risks": [
+            [
+              0.15,
+              0.15
+            ],
+            [
+              0.05,
+              0.15
+            ]
+          ],
+          "low": 0.02,
+          "cost": null,
+          "clustered": false,
+          "weighted": false,
+          "prevalence": 0.0,
+          "terms": 0,
+          "nodes": 2,
+          "shift": 0.0
+        },
+        "targets": [
+          "V"
+        ],
+        "replicates": 10000,
+        "coverage": true,
+        "silent_limit": 0.85,
+        "loss_limit": null
+      },
+      "survival_early": {
+        "law": {
+          "family": "survival",
+          "n": 1000,
+          "thin": 40,
+          "risks": [
+            [
+              0.2,
+              0.05
+            ],
+            [
+              0.1,
+              0.1
+            ]
+          ],
+          "low": null,
+          "cost": null,
+          "clustered": false,
+          "weighted": false,
+          "prevalence": 0.0,
+          "terms": 0,
+          "nodes": 2,
+          "shift": 0.0
+        },
+        "targets": [
+          "V"
+        ],
+        "replicates": 4500,
+        "coverage": false,
+        "silent_limit": 0.45,
+        "loss_limit": null
+      },
+      "hazard_dose": {
+        "law": {
+          "family": "hazard",
+          "n": 1000,
+          "thin": 40,
+          "risks": [
+            [
+              0.05,
+              0.25
+            ],
+            [
+              0.05,
+              0.25
+            ]
+          ],
+          "low": 0.02,
+          "cost": null,
+          "clustered": false,
+          "weighted": false,
+          "prevalence": 0.0,
+          "terms": 0,
+          "nodes": 2,
+          "shift": 0.0
+        },
+        "targets": [
+          "V"
+        ],
+        "replicates": 10000,
+        "coverage": true,
+        "silent_limit": 0.85,
+        "loss_limit": null
+      },
+      "hazard_causes": {
+        "law": {
+          "family": "causes",
+          "n": 1000,
+          "thin": 40,
+          "risks": [
+            [
+              0.05,
+              0.25
+            ],
+            [
+              0.25,
+              0.25
+            ]
+          ],
+          "low": null,
+          "cost": null,
+          "clustered": false,
+          "weighted": false,
+          "prevalence": 0.0,
+          "terms": 0,
+          "nodes": 2,
+          "shift": 0.0
+        },
+        "targets": [
+          "V_apart"
+        ],
+        "replicates": 4500,
+        "coverage": false,
+        "silent_limit": 0.85,
+        "loss_limit": null
+      },
+      "blip_group": {
+        "law": {
+          "family": "blip",
+          "n": 600,
+          "thin": 24,
+          "risks": [
+            [
+              0.1,
+              0.3
+            ],
+            [
+              0.9,
+              0.5
+            ]
+          ],
+          "low": null,
+          "cost": 0.1,
+          "clustered": false,
+          "weighted": false,
+          "prevalence": 0.0,
+          "terms": 0,
+          "nodes": 2,
+          "shift": 0.0
+        },
+        "targets": [
+          "V"
+        ],
+        "replicates": 10000,
+        "coverage": true,
+        "silent_limit": 0.98,
+        "loss_limit": null
+      },
+      "point_group": {
+        "law": {
+          "family": "point",
+          "n": 600,
+          "thin": 24,
+          "risks": [
+            [
+              0.05,
+              0.5
+            ]
+          ],
+          "low": null,
+          "cost": null,
+          "clustered": false,
+          "weighted": false,
+          "prevalence": 0.0,
+          "terms": 0,
+          "nodes": 2,
+          "shift": 0.0
+        },
+        "targets": [
+          "V"
+        ],
+        "replicates": 10000,
+        "coverage": true,
+        "silent_limit": 0.98,
+        "loss_limit": null
+      },
+      "point_dose": {
+        "law": {
+          "family": "point",
+          "n": 600,
+          "thin": 24,
+          "risks": [
+            [
+              0.05,
+              0.3
+            ]
+          ],
+          "low": 0.02,
+          "cost": null,
+          "clustered": false,
+          "weighted": false,
+          "prevalence": 0.0,
+          "terms": 0,
+          "nodes": 2,
+          "shift": 0.0
+        },
+        "targets": [
+          "V"
+        ],
+        "replicates": 10000,
+        "coverage": true,
+        "silent_limit": 0.98,
+        "loss_limit": null
+      },
+      "projection_group": {
+        "law": {
+          "family": "projection",
+          "n": 600,
+          "thin": 24,
+          "risks": [
+            [
+              0.1,
+              0.3
+            ],
+            [
+              0.9,
+              0.5
+            ]
+          ],
+          "low": null,
+          "cost": null,
+          "clustered": false,
+          "weighted": false,
+          "prevalence": 0.0,
+          "terms": 0,
+          "nodes": 2,
+          "shift": 0.0
+        },
+        "targets": [
+          "V"
+        ],
+        "replicates": 10000,
+        "coverage": true,
+        "silent_limit": 0.98,
+        "loss_limit": null
+      },
+      "continuous_dose": {
+        "law": {
+          "family": "continuous",
+          "n": 600,
+          "thin": 24,
+          "risks": [
+            [
+              0.05,
+              0.35
+            ]
+          ],
+          "low": null,
+          "cost": null,
+          "clustered": false,
+          "weighted": false,
+          "prevalence": 0.0,
+          "terms": 0,
+          "nodes": 2,
+          "shift": 0.0
+        },
+        "targets": [
+          "V"
+        ],
+        "replicates": 10000,
+        "coverage": true,
+        "silent_limit": 0.98,
+        "loss_limit": null
+      },
+      "score_slope": {
+        "law": {
+          "family": "score",
+          "n": 2000,
+          "thin": 24,
+          "risks": [
+            [
+              0.02,
+              0.4
+            ],
+            [
+              0.12,
+              0.4
+            ]
+          ],
+          "low": 0.02,
+          "cost": null,
+          "clustered": false,
+          "weighted": false,
+          "prevalence": 0.0,
+          "terms": 0,
+          "nodes": 2,
+          "shift": 0.0
+        },
+        "targets": [
+          "V"
+        ],
+        "replicates": 10000,
+        "coverage": true,
+        "silent_limit": 0.98,
+        "loss_limit": null
+      },
+      "score_spread": {
+        "law": {
+          "family": "score",
+          "n": 2000,
+          "thin": 24,
+          "risks": [
+            [
+              0.02,
+              0.05
+            ],
+            [
+              0.12,
+              0.05
+            ]
+          ],
+          "low": 0.13,
+          "cost": null,
+          "clustered": false,
+          "weighted": false,
+          "prevalence": 0.0,
+          "terms": 0,
+          "nodes": 2,
+          "shift": 0.0
+        },
+        "targets": [
+          "V"
+        ],
+        "replicates": 10000,
+        "coverage": true,
+        "silent_limit": 0.85,
+        "loss_limit": null
+      },
+      "dose_spread": {
+        "law": {
+          "family": "ltmle",
+          "n": 2000,
+          "thin": 48,
+          "risks": [
+            [
+              0.09,
+              0.03
+            ]
+          ],
+          "low": 0.3,
+          "cost": null,
+          "clustered": false,
+          "weighted": false,
+          "prevalence": 0.0,
+          "terms": 0,
+          "nodes": 2,
+          "shift": 0.0
+        },
+        "targets": [
+          "V"
+        ],
+        "replicates": 16000,
+        "coverage": true,
+        "silent_limit": 0.98,
+        "loss_limit": null
+      },
+      "clustered_dose": {
+        "law": {
+          "family": "point",
+          "n": 600,
+          "thin": 24,
+          "risks": [
+            [
+              0.05,
+              0.3
+            ]
+          ],
+          "low": 0.02,
+          "cost": null,
+          "clustered": true,
+          "weighted": false,
+          "prevalence": 0.0,
+          "terms": 0,
+          "nodes": 2,
+          "shift": 0.0
+        },
+        "targets": [
+          "V"
+        ],
+        "replicates": 10000,
+        "coverage": true,
+        "silent_limit": 0.98,
+        "loss_limit": null
+      },
+      "weighted_dose": {
+        "law": {
+          "family": "point",
+          "n": 600,
+          "thin": 24,
+          "risks": [
+            [
+              0.05,
+              0.3
+            ]
+          ],
+          "low": 0.02,
+          "cost": null,
+          "clustered": false,
+          "weighted": true,
+          "prevalence": 0.0,
+          "terms": 0,
+          "nodes": 2,
+          "shift": 0.0
+        },
+        "targets": [
+          "V"
+        ],
+        "replicates": 10000,
+        "coverage": true,
+        "silent_limit": 0.98,
+        "loss_limit": null
+      },
+      "loss_confounded": {
+        "law": {
+          "family": "confounded",
+          "n": 4000,
+          "thin": 0,
+          "risks": [],
+          "low": null,
+          "cost": null,
+          "clustered": false,
+          "weighted": false,
+          "prevalence": 0.5,
+          "terms": 0,
+          "nodes": 2,
+          "shift": 0.0
+        },
+        "targets": [
+          "d",
+          "V"
+        ],
+        "replicates": 2000,
+        "coverage": false,
+        "silent_limit": null,
+        "loss_limit": 0.01
+      },
+      "loss_terms": {
+        "law": {
+          "family": "terms",
+          "n": 1000,
+          "thin": 0,
+          "risks": [
+            [
+              0.03,
+              0.03
+            ]
+          ],
+          "low": null,
+          "cost": null,
+          "clustered": false,
+          "weighted": false,
+          "prevalence": 0.2,
+          "terms": 10,
+          "nodes": 2,
+          "shift": 0.0
+        },
+        "targets": [
+          "d",
+          "B1"
+        ],
+        "replicates": 2000,
+        "coverage": false,
+        "silent_limit": null,
+        "loss_limit": 0.12
+      },
+      "loss_nodes": {
+        "law": {
+          "family": "nodes",
+          "n": 1000,
+          "thin": 0,
+          "risks": [
+            [
+              0.005,
+              0.005
+            ]
+          ],
+          "low": null,
+          "cost": null,
+          "clustered": false,
+          "weighted": false,
+          "prevalence": 0.3,
+          "terms": 0,
+          "nodes": 20,
+          "shift": 0.0
+        },
+        "targets": [
+          "d",
+          "V"
+        ],
+        "replicates": 2000,
+        "coverage": false,
+        "silent_limit": null,
+        "loss_limit": 0.1
+      },
+      "average": {
+        "law": {
+          "family": "average",
+          "n": 600,
+          "thin": 0,
+          "risks": [
+            [
+              0.05,
+              0.05
+            ]
+          ],
+          "low": null,
+          "cost": null,
+          "clustered": false,
+          "weighted": false,
+          "prevalence": 0.0,
+          "terms": 0,
+          "nodes": 2,
+          "shift": 0.0
+        },
+        "targets": [
+          "one",
+          "d"
+        ],
+        "replicates": 10000,
+        "coverage": false,
+        "silent_limit": null,
+        "loss_limit": null
+      },
+      "cost_12": {
+        "law": {
+          "family": "ltmle",
+          "n": 600,
+          "thin": 12,
+          "risks": [
+            [
+              0.1,
+              0.5
+            ]
+          ],
+          "low": null,
+          "cost": 1.0,
+          "clustered": false,
+          "weighted": false,
+          "prevalence": 0.0,
+          "terms": 0,
+          "nodes": 2,
+          "shift": 0.0
+        },
+        "targets": [
+          "V"
+        ],
+        "replicates": 10000,
+        "coverage": false,
+        "silent_limit": null,
+        "loss_limit": null
+      },
+      "hazard_60_low": {
+        "law": {
+          "family": "visits",
+          "n": 2000,
+          "thin": 60,
+          "risks": [],
+          "low": null,
+          "cost": null,
+          "clustered": false,
+          "weighted": false,
+          "prevalence": 0.0,
+          "terms": 0,
+          "nodes": 2,
+          "shift": -0.8
+        },
+        "targets": [
+          "V",
+          "a_V"
+        ],
+        "replicates": 10000,
+        "coverage": false,
+        "silent_limit": null,
+        "loss_limit": null
+      }
+    },
+    "thin_cells": {
+      "hazard_140": {
+        "thin_rows": 140,
+        "kept": 60000,
+        "gated": [
+          "V",
+          "a_V"
+        ]
+      },
+      "competing_200": {
+        "thin_rows": 200,
+        "kept": 60000,
+        "gated": [
+          "V_1",
+          "a_V_1",
+          "V_2",
+          "a_V_2"
+        ]
+      }
+    },
+    "coverage_floor": 0.94,
+    "varies_limit": 0.01,
+    "class_floor": 0.05,
+    "withheld_limit": 0.01,
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/working_model_few_events.py": "b1c2fcba74ab5339c60dfae8342e69e97ba94edb32e284d1806d1c67f6759432",
+    "tests/studies/working_model_few_events_law.py": "f598e90bdf41da0020171b55bff83c2a95c3ac00e07ca39e52da4c0112f635e8",
+    "tests/studies/working_model_few_events_properties.py": "ac61db5a2b41d68dc73c5a82970644f2a22f484a96a26f31eeba14b51ef71ff8",
+    "tests/studies/projection_thin_cells.py": "a4cc6d1e661d40f1d923c0b83294a78dfae2b1e5b799a50479a2e29ca14d7dfe",
+    "tests/studies/projection_thin_cells_law.py": "e14763f7ac7815d0fa86e2d63550d4456f9696a5d1c66b9ed24d175cb0841cbd",
+    "tests/studies/snmm_near_floor.py": "4c93cfcde6c0ac7cfc7a1cf3ee365a55f5f882db74dbefab89ae63ed9d02493b",
+    "tests/studies/snmm_cell_floor.py": "b7d91f9ef70d9805aee6867d46bf8045fbc941b8b06c5de32074c130649522e0",
+    "tests/studies/known_sample_weights_law.py": "4dedb9f45adb685646572b82eb58403c37034fd807bd1cd6b2cd7ed7642650be",
+    "tests/studies/known_sample_weights_pilot.py": "3c520a9f7dcc6861daf1ca30579108f4192a59df998522e2707e21377db432b8",
+    "tests/studies/repeated_sizing.py": "7589bdf14fb2137839f55293105a05256cfcaa0aa9af1600bcc19a8bbb44e8e5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "ea6f19c6da3edbd6e06e4761faab207f37a7d7660fd9de46a721750c22c134d8",
+    "summary.csv": "fd9e9dee102ef708acddb86d9e3f77df6eae34835a375b9d66d019763133f2f0",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "9e8ee755128fd36b3350019a105934507d6ffedaa8bc72b27ef3d56ba628c7e9",
+    "property-replicates.parquet": "7f45de02a40bc281f251c315978cf91077d1ac67e557e79b0189559028396913",
+    "properties.csv": "d7eaf637e94d2a620745cbe250dace027df7f27b9416326bd3c6366c8bb39cad",
+    "gates.csv": "928b84acfc1a5af162b7b271e9290b0ad8d37a6e41ad2653ed349ef504b60376",
+    "attempts.csv": "f0959056cc5f947ba77099165eae75aaedbfe0551ac4ea42d902c9058610eb9b",
+    "decisions.csv": "41cbdf5fdab90b608b15ac99b9fc73f546841a754e38e1e607fe304c7588354e"
+  }
+}

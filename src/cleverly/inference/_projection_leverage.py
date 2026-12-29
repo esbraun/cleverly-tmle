@@ -37,6 +37,10 @@ A replicate-weight design reads the same curve through a form of its own, and a 
 subtracts stratum means prices part of the leverage already.  :class:`ReplicateForm` matches the
 correction and the degrees of freedom to that form (X336).
 
+Where the rows with the largest loadings show one outcome value there is no residual to correct.
+:mod:`cleverly.inference._silent_outcomes` finds those estimates, and
+:meth:`DecidingDesign.withheld` withholds their intervals.
+
 ``docs/technical-reference/inference.md``, "Leverage of a projection coefficient", states the
 rule, its limits and the study that measured it.
 """
@@ -53,13 +57,24 @@ import numpy as np
 from scipy.optimize import linprog
 from scipy.sparse import csr_array, eye_array, hstack
 
-from .._inference_status import ATT_ARM_FLOOR, FEW_CLUSTER_THRESHOLD, SPARSE_ROWS_REASON
+from .._inference_status import (
+    ATT_ARM_FLOOR,
+    CONSTANT_OUTCOME_REASON,
+    FEW_CLUSTER_THRESHOLD,
+    SPARSE_ROWS_REASON,
+)
 from .._typing import BoolArray, FloatArray, IntArray
 from ..data.replicates import ReplicateWeights
 from ..fluctuation import node_arms
 from ..utils.memos import without_memos
 from ..utils.text import distinct_texts
-from .cluster import _centring_shares, deciding_clusters_df, rounded_clusters
+from ._silent_outcomes import LABELLED_SHARE, WITHHELD_SHARE, OutcomeRows, silent_variances
+from .cluster import (
+    _centring_shares,
+    deciding_clusters_df,
+    influence_covariance,
+    rounded_clusters,
+)
 
 __all__ = [
     "UNESTIMABLE_SHARE",
@@ -757,6 +772,13 @@ class DecidingDesign:
     linearized : ndarray or None, default None
         On a fit whose estimates keep the first-order curve because it refits every replicate, the
         ``(p, p)`` linearized replicate covariance of the corrected curves.
+    outcomes : tuple of OutcomeRows, default ()
+        The rows that show each node their outcome, which :meth:`silent_shares` reads.  Empty
+        where no two rows of a node share an outcome value.
+    variance : ndarray or None, default None
+        With ``outcomes``, the ``(p, p)`` covariance that the corrected curves report: over rows,
+        over clusters with their centring mass, or the replicate covariance.  A fit whose variance
+        reads refitted estimates has it only later, so this linearized form stands in for it.
     """
 
     units: UnitVariances = field(repr=False)
@@ -766,6 +788,8 @@ class DecidingDesign:
     cross_fitted: bool = True
     form: ReplicateForm | None = field(default=None, repr=False, compare=False)
     linearized: FloatArray | None = field(default=None, repr=False, compare=False)
+    outcomes: tuple[OutcomeRows, ...] = field(default=(), repr=False, compare=False)
+    variance: FloatArray | None = field(default=None, repr=False, compare=False)
 
     @property
     def row_floor(self) -> float:
@@ -834,6 +858,37 @@ class DecidingDesign:
             out = np.where(entry.loads(a), 1.0, out)
         return np.asarray(out, dtype=float)
 
+    def silent_shares(self, coefficients: FloatArray) -> FloatArray:
+        r"""The share of each combination's variance that rows of one outcome value may leave out.
+
+        It is :math:`\hat V^s / (\hat V^s + \hat V)`, with :math:`\hat V` the reported variance
+        (:attr:`variance`) and :math:`\hat V^s` the bound of
+        :func:`~cleverly.inference._silent_outcomes.silent_variances`.
+        """
+        a = np.atleast_2d(np.asarray(coefficients, dtype=float))
+        if not self.outcomes or self.variance is None:
+            return np.zeros(a.shape[0])
+        missing = silent_variances(self.outcomes, a) / self.rows.count**2
+        total = missing + np.maximum(np.einsum("mp,pq,mq->m", a, self.variance, a), 0.0)
+        return np.asarray(missing / np.where(total > 0.0, total, 1.0), dtype=float)
+
+    def withheld(self, coefficients: FloatArray, silent: FloatArray) -> BoolArray:
+        """Whether the data cannot show each combination's variance.
+
+        More than :data:`UNESTIMABLE_SHARE` of it lies where the fitted score is 0 by
+        construction, or more than :data:`~cleverly.inference._silent_outcomes.WITHHELD_SHARE`
+        may lie in rows whose outcome never varies.
+
+        Parameters
+        ----------
+        coefficients : ndarray
+            ``(m, p)``: a combination of the coefficients in each row.
+        silent : ndarray
+            Their :meth:`silent_shares`.
+        """
+        gone = self.unestimable_shares(coefficients) > UNESTIMABLE_SHARE
+        return np.asarray(gone | (silent > WITHHELD_SHARE), dtype=bool)
+
 
 @dataclass(frozen=True)
 class DecidingCombination:
@@ -861,10 +916,11 @@ class DecidingCombination:
     def deciding_df(self) -> float:
         """The degrees of freedom of the units that decide it, and 0 when it is not estimable.
 
-        The variance of a combination cannot be read when more than
-        :data:`UNESTIMABLE_SHARE` of it lies where its fitted score is 0 by construction.
+        It is not when :meth:`DecidingDesign.withheld` says that the data cannot show its
+        variance.
         """
-        if float(self.design.unestimable_shares(self.coefficients)[0]) > UNESTIMABLE_SHARE:
+        silent = np.array([self.silent_share])
+        if bool(self.design.withheld(self.coefficients, silent)[0]):
             return 0.0
         return float(self.design.deciding_dfs(self.coefficients)[0])
 
@@ -887,6 +943,21 @@ class DecidingCombination:
     def sparse(self) -> bool:
         """Whether :attr:`row_count` is under the floor (:meth:`DecidingDesign.sparse`)."""
         return bool(self.design.sparse(self.coefficients)[0])
+
+    @cached_property
+    def silent_share(self) -> float:
+        """The share of its variance that rows of one outcome value may leave out."""
+        return float(self.design.silent_shares(self.coefficients)[0])
+
+    @property
+    def silent(self) -> bool:
+        """Whether rows of one outcome value withhold it."""
+        return self.silent_share > WITHHELD_SHARE
+
+    @property
+    def silent_label(self) -> bool:
+        """Whether such rows label it and withhold nothing."""
+        return LABELLED_SHARE < self.silent_share <= WITHHELD_SHARE
 
 
 def combine(
@@ -914,19 +985,25 @@ def combine(
 
 
 def sparse_rows_note(parts: Sequence[DecidingCombination]) -> str | None:
-    """Why an estimate that few rows decide is experimental, or ``None`` when enough do.
+    """Why the rows behind an estimate make it experimental, or ``None`` when they do not.
+
+    Few rows decide it, or a small part of its variance may lie in rows whose outcome never
+    varies.  Each has its own sentence, and only the first names a row count.
 
     Parameters
     ----------
     parts : sequence of DecidingCombination
         What decides the estimate, one record a split.  The smallest count is read.
     """
+    notes = []
     sparse = [part for part in parts if part.sparse]
-    if not sparse:
-        return None
-    fewest = min(sparse, key=lambda part: part.row_count)
-    held, floor = distinct_texts(fewest.row_count, fewest.design.row_floor, spec=".0f")
-    return f"{SPARSE_ROWS_REASON} About {held} rows decide it (floor {floor})."
+    if sparse:
+        fewest = min(sparse, key=lambda part: part.row_count)
+        held, floor = distinct_texts(fewest.row_count, fewest.design.row_floor, spec=".0f")
+        notes.append(f"{SPARSE_ROWS_REASON} About {held} rows decide it (floor {floor}).")
+    if any(part.silent_label for part in parts):
+        notes.append(CONSTANT_OUTCOME_REASON)
+    return " ".join(notes) or None
 
 
 def _dfs(units: UnitVariances, coefficients: FloatArray) -> FloatArray:
@@ -1142,13 +1219,14 @@ def correct_working_model(
     *,
     fixed: FloatArray | None = None,
     unread: tuple[Unread, ...] = (),
+    outcomes: Sequence[OutcomeRows] = (),
     cross_fitted: bool,
 ) -> Corrected:
     """:func:`correct` on the rows, clusters and weights of a longitudinal container.
 
     Parameters
     ----------
-    pieces, jacobian, fixed, unread, cross_fitted
+    pieces, jacobian, fixed, unread, outcomes, cross_fitted
         As in :func:`correct`.
     data : LongitudinalData
         The fitted container.
@@ -1161,6 +1239,7 @@ def correct_working_model(
         centring=np.asarray(data.weights, dtype=float) if data.is_weighted else None,
         fixed=fixed,
         unread=unread,
+        outcomes=outcomes,
         cross_fitted=cross_fitted,
         replicates=data.replicates,
     )
@@ -1486,6 +1565,7 @@ def correct(
     centring: FloatArray | None = None,
     fixed: FloatArray | None = None,
     unread: tuple[Unread, ...] = (),
+    outcomes: Sequence[OutcomeRows] = (),
     cross_fitted: bool = True,
     replicates: ReplicateWeights | None = None,
 ) -> Corrected:
@@ -1508,6 +1588,9 @@ def correct(
         An ``(n, p)`` curve that solves no equation and is added as it stands.
     unread : tuple of Unread, default ()
         Entries of :attr:`DecidingDesign.unread` that the pieces cannot show.
+    outcomes : sequence of OutcomeRows, default ()
+        The rows that show each node their outcome, with loadings in the scores of the
+        projection: the outcome's part of the curve before the inverse Jacobian.
     cross_fitted : bool, default True
         Whether the outcome regression is out of fold (:attr:`DecidingDesign.cross_fitted`).
     replicates : ReplicateWeights or None, default None
@@ -1651,13 +1734,13 @@ def correct(
         curve *= _centring_factor(codes, centring)[:, None]
     curve += free
     if fixed is not None:
-        kept = np.asarray(fixed, dtype=float)
-        curve = curve + kept
+        added = np.asarray(fixed, dtype=float)
+        curve = curve + added
         everyone = np.arange(n)
-        by_row.add_factors(everyone, kept[:, None, :], by_row.next_piece(1))
+        by_row.add_factors(everyone, added[:, None, :], by_row.next_piece(1))
         if codes is not None:
             sums = np.zeros((by_unit.count, size))
-            np.add.at(sums, codes, kept)
+            np.add.at(sums, codes, added)
             squares = sums[:, :, None] * sums[:, None, :]
             by_unit.add(np.arange(by_unit.count), squares)
             record_free(np.arange(by_unit.count), squares)
@@ -1667,9 +1750,29 @@ def correct(
         assert codes is not None
         form = ReplicateForm(ReplicateForm.factor(replicates, codes), laws, by_unit)
         curve = curve @ form.change.T
-    return Corrected(
-        curve, DecidingDesign(by_unit, by_row, lost, tuple(missed), cross_fitted, form)
-    )
+    record = DecidingDesign(by_unit, by_row, lost, tuple(missed), cross_fitted, form)
+    # A cause of which no two rows of a node share a value has no silent row in any combination.
+    repeated = {block.cause for block in outcomes if block.repeats}
+    kept = tuple(block.mapped(inverse) for block in outcomes if block.cause in repeated)
+    if kept:
+        record = replace(
+            record, outcomes=kept, variance=_reported(curve, cluster, centring, replicates)
+        )
+    return Corrected(curve, record)
+
+
+def _reported(
+    curve: FloatArray,
+    cluster: IntArray | None,
+    centring: FloatArray | None,
+    replicates: ReplicateWeights | None,
+) -> FloatArray:
+    """The covariance that the corrected curves report under the fit's own variance rule."""
+    if replicates is None:
+        return influence_covariance(curve, cluster, centring)
+    from .replicate import replicate_covariance
+
+    return replicate_covariance(curve, replicates)
 
 
 #: Rows per block of the pattern scan: a block's signature copy stays a few MiB.

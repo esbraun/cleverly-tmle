@@ -116,6 +116,9 @@ def curve_few_rows() -> Any:
     frame = _frame()
     frame["rare"] = (np.arange(len(frame)) % 40 == 0).astype(float)
     frame["lone"] = (np.arange(len(frame)) == 7).astype(float)
+    # Both outcomes in each arm: eight rows of one outcome value would withhold the interval.
+    rare = frame[frame["rare"] == 1.0]
+    frame.loc[rare.index, "Y"] = rare.groupby("A").cumcount() % 2
     study = CausalStudy(
         frame,
         design=PointTreatment(outcome="Y", treatment="A", adjustment=("age", "W2", "rare", "lone")),

@@ -459,6 +459,7 @@ ONCE: frozenset[str] = frozenset(
         "x59_smoke",
         "x94_sc_reading",
         "zepid_runner_failures",
+        "working_model_few_events_design",
     }
 )
 

@@ -1243,6 +1243,23 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "property",
         "clustered_arm_calibration/site24__att__shipped",
     ),
+    # Declared before their rerun: the rule on rows of one outcome value withholds more than 1% of the
+    # attempts at 60 thin rows over four visits, and the fits it keeps run wide with two causes.
+    "X343-event-free-visits": _keys(
+        "projection-thin-cells",
+        "property",
+        *(
+            f"thin_projection_calibration/{cell}__corrected"
+            for cell in (
+                "rows_hazard__V",
+                "rows_hazard__a_V",
+                "rows_competing__V_1",
+                "rows_competing__a_V_1",
+                "rows_competing__V_2",
+                "rows_competing__a_V_2",
+            )
+        ),
+    ),
     # The training-floor limit of the centred fold cluster variance (X54 part (e)): the positive
     # cells at 2 training clusters, below the floor of 4, under the reading ``declared_route``
     # returns from the committed summary (the design test recomputes it).

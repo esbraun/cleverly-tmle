@@ -100,7 +100,7 @@ import dataclasses
 import functools
 import math
 import warnings
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -838,7 +838,8 @@ STUDY = StudyRecord(
     properties_module="tests.studies.projection_thin_cells_properties",
     property_cells=PROPERTY_CELLS,
     property_artifacts=(GATES_FILE, ATTEMPTS_FILE, COUNTS_FILE),
-    publication_policy="gated",
+    # ``rows_hazard`` and ``rows_competing`` read red since X343, as declared before their rerun.
+    publication_policy="reporting",
 )
 
 CONFIGURATION: Final[Mapping[str, Any]] = {
@@ -936,11 +937,15 @@ def _primary_fit(key: tuple[str, int, int], drawn: Any) -> list[dict[str, Any]]:
     return primary_rows(key[0], key[1])
 
 
-def shard_keys(replicates: int, shard: tuple[int, int] | None = None) -> list[tuple[str, int]]:
+def shard_keys(
+    replicates: int,
+    shard: tuple[int, int] | None = None,
+    scenarios: Sequence[str] = tuple(SCENARIOS),
+) -> list[tuple[str, int]]:
     """The ``(scenario, replicate)`` keys of a run, or of one shard of it (:func:`in_shard`)."""
     return [
         (scenario, index)
-        for scenario in SCENARIOS
+        for scenario in scenarios
         for index in range(replicates)
         if replication.in_shard(index, shard)
     ]
@@ -952,12 +957,13 @@ def draw_and_fit(
     n: int,
     n_jobs: int = STUDY_JOBS,
     shard: tuple[int, int] | None = None,
+    scenarios: Sequence[str] = tuple(SCENARIOS),
 ) -> replication.PhaseResult:
     """Fit every declared primary replication, or one shard of them, one checkpoint per key."""
     if n != PRIMARY_N:
         raise ValueError(f"the study is declared at n = {PRIMARY_N}, not {n}")
     outcomes = replication.fit_primary(
-        [(scenario, index, n) for scenario, index in shard_keys(replicates, shard)],
+        [(scenario, index, n) for scenario, index in shard_keys(replicates, shard, scenarios)],
         _primary_fit,
         draw=_primary_draw,
         rows_at=None,
