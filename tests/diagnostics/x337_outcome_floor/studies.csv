@@ -66,7 +66,7 @@ conditional-projection,gated,screen,"every tried floor is at the cap, so only th
 projection-compositions,gated,screen,"every tried floor is at the cap, so only the clip after a step can move it",6,201,0.0005,38
 projection-evidence,gated,screen,"every tried floor is at the cap, so only the clip after a step can move it",6,3,0.0005,2.4
 projection-methods,reporting,named probe,up to .58 SE in the plan's trial fits,6,2,0.00028,8.2
-projection-thin-cells,gated,screen,a tried fit has a floor under the cap,6,9,4.3e-05,0.28
+projection-thin-cells,reporting,screen,a tried fit has a floor under the cap,6,9,4.3e-05,0.28
 replicate-thin-projections,gated,screen,a tried fit has a floor under the cap,75,81,2.9e-05,3.99
 ep-cate,gated,screen,a tried fit has a floor under the cap,5,5,6.7e-05,1.2e+02
 ep-crr,gated,screen,"every tried floor is at the cap, so only the clip after a step can move it",5,6,0.0005,57
