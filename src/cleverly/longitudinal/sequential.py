@@ -162,6 +162,7 @@ from ..fluctuation.iterative import (
     solve_fluctuation,
 )
 from ..fluctuation.submodel import Submodel
+from ..inference.fold_covariance import FoldTransfer
 from ..interventions.joint_density import (
     JointBranch,
     JointDensityParts,
@@ -1224,7 +1225,8 @@ class RegimenFit:
 
     The arrays a fit reads at several horizons or causes (the cumulative products, the policy
     numerator, and each step's masks and clever covariate) may be shared between records and
-    read-only; copy before writing.
+    read-only; copy before writing. For a learned regimen, ``folds`` holds the moves on the
+    unit outcome scale. The reported level scales them by the outcome range.
     """
 
     regimen: RegimenSpec
@@ -1283,6 +1285,8 @@ class RegimenFit:
     #: ``None`` without a trim.  :attr:`cumulative_unbounded` is then the cumulative
     #: mechanism the trimmed ratio implies.
     ratio_trim: RatioTrim | None = None
+    #: Weighted fold moves on the unit outcome scale for a learned regimen.
+    folds: FoldTransfer | None = None
 
     @property
     def trim_threshold(self) -> float | None:

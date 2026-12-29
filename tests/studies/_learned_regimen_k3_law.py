@@ -873,7 +873,11 @@ def harness(result: Any, frame: pd.DataFrame, pseudo: str, *, mutation: bool = F
         values.append(integrated.value)
         variances.append(integrated.variance)
         sizes.append(len(test))
-    reported = float(result.estimates[ESTIMAND].std_error) ** 2
+    estimate = result.estimates[ESTIMAND]
+    reported = float(estimate.curve_std_error) ** 2
+    added = 0.0 if estimate.folds is None else max(0.0, estimate.folds.covariance)
+    if abs(estimate.plugin_std_error**2 - reported - added) > EXACTNESS_TOLERANCE * reported:
+        raise HarnessMismatch("the reported variance differs from the curve plus fold covariance")
     rebuilt = curve_variance(result)
     if abs(rebuilt - reported) > EXACTNESS_TOLERANCE * reported:
         raise HarnessMismatch(f"the rebuilt variance is {rebuilt!r}, the fit's {reported!r}")

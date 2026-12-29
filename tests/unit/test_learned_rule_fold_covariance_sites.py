@@ -31,7 +31,7 @@ WAIVED: dict[tuple[str, str], str] = {
     ("inference/influence.py", "ratio_estimates"): ARMS,
     ("longitudinal/blip.py", "BlipProjection._estimates"): OWN,
     ("longitudinal/estimator.py", "LongitudinalResult.coefficients"): OWN,
-    ("longitudinal/estimator.py", "_estimates"): OWN,
+    ("longitudinal/estimator.py", "_estimates"): "levels carry folds, learned contrasts refused",
     ("longitudinal/estimator.py", "_policy_estimates"): OWN,
     ("longitudinal/estimator.py", "_msm_estimates"): OWN,
     ("longitudinal/structural.py", "StructuralNestedMean._estimates.build"): OWN,

@@ -920,7 +920,7 @@ own contract, witnesses and registered study before it ships, as the learned-rul
 
 | part | the request that the contract refuses | published source | readiness |
 | --- | --- | --- | --- |
-| (b2) learned longitudinal regimens beyond the shipped fit | `LearnedRegimen` with a survival, competing or repeated outcome, a node that is not one binary treatment, `msm=`, `SDR`, `IPSI`, another regimen beside it, `repeats` above 1, `n_folds=1`, `weights=`, `id=`, a Markov order or the one-step targeting option; a cross-validated selector as a regression below the last node; a registered study estimand | van der Laan and Luedtke (2015), Sections 2 and 7, and Theorem 5 for `n_folds=1`, cover two time points. The supplement of Luedtke and van der Laan (2016), *Annals of Statistics*, read on 2026-11-04, treats two time points only and states that the general case follows along the same lines. It gives no identification result, influence function or Wald interval for more than two nodes. Luedtke and van der Laan (2016), *International Journal of Biostatistics*, Sections 2.2 and 3.2, nest the second-node rule inside each inner fold of a selector, which is not built. The compositions need their own constructions and witnesses. The value of the learned rules at more than two nodes shipped as the package's own extension ([learned regimens](technical-reference/longitudinal-tmle.md#learned-regimens)), supported at three nodes by the [three-node study](technical-reference/method-evidence/learned-regimen-ltmle-three-node.md). The value of the optimal rule at more than two nodes adds a margin and a no-tie condition at every node and is not part of it | source audit |
+| (b2) learned longitudinal regimens beyond the shipped fit | `LearnedRegimen` with a survival, competing or repeated outcome, a node that is not one binary treatment, `msm=`, `SDR`, `IPSI`, another regimen beside it, `repeats` above 1, `n_folds=1`, `weights=`, `id=`, a Markov order or the one-step targeting option; a cross-validated selector as a regression below the last node; a registered study estimand | van der Laan and Luedtke (2015), Sections 2 and 7, and Theorem 5 for `n_folds=1`, cover two time points. The supplement of Luedtke and van der Laan (2016), *Annals of Statistics*, read on 2026-11-04, treats two time points only and states that the general case follows along the same lines. It gives no identification result, influence function or Wald interval for more than two nodes. Luedtke and van der Laan (2016), *International Journal of Biostatistics*, Sections 2.2 and 3.2, nest the second-node rule inside each inner fold of a selector, which is not built. The compositions need their own constructions and witnesses. The value of the learned rules at more than two nodes shipped as the package's own extension ([learned regimens](technical-reference/longitudinal-tmle.md#learned-regimens)), measured at three nodes by the [three-node study](technical-reference/method-evidence/learned-regimen-ltmle-three-node.md). The value of the optimal rule at more than two nodes adds a margin and a no-tie condition at every node and is not part of it | source audit |
 | (c2) a learned rule beside another parameter axis, and the simultaneous band of a learned rule with known regimes | `learned_rule=` beside `policies=`, `incremental=` or `msm=`; `simultaneous_bands()` over a known-regime value or contrast, whose default band a fit skips | another axis needs a fit whose one fluctuation solves the score equations of two axes, which no source gives. The band over a data-adaptive value, known regimes and their contrasts follows from the joint normality that part (c) uses, and it needs its own witness | source audit |
 | (c3) a contrast of two learned rules | `LearnedRuleContrast(against=...)` or `OptimalRuleContrast(against=...)` holding a second `LearnedRule` | each learned value is a data-adaptive target of its own fold rules. A contrast needs both rule families learned on the same folds, a joint fluctuation of two learned columns and a witness that the difference's curve is the difference of the two curves when both rules move with the data. No source states the joint result | natural extension |
 | (c4) a known regime against the natural course | `NaturalCourse()` beside known regimes without `learned_rule=`, in `RegimeMean`, `RegimeContrast` or a longitudinal regimen | the regime fit has no natural-course column. The contrast $\Psi_K - E[Y]$ would carry the regime curve minus $Y - \bar Y$, as the learned-rule fit does, and needs that column outside the regime fluctuation, an exact witness and a registered study. For a static arm, `PopulationAttributableRisk(reference=a)` already reports $E[Y] - E[Y^a]$ | natural extension |
@@ -944,16 +944,11 @@ Part (b) now ships for two or more nodes: `LTMLE(regimens=LearnedRegimen())` est
 stacked value of the rule sequences learned inside each training fold
 ([learned regimens](technical-reference/longitudinal-tmle.md#learned-regimens)). The gated
 [learned-regimen study](technical-reference/method-evidence/learned-regimen-ltmle.md) calibrates
-it on one censored law at n = 2,000 with ten folds and correct treatment and censoring models, so
-the cross-fitted censored fit with every option at its default reads supported (row `G47`). Its
-interval covers the value of the learned rules, not of the optimal rules, and no cell measures
-a limit rule without a margin. Node bounds, `ratio_trim=`, a stopping rule, a known mechanism, an
-uncensored panel and a continuous outcome read experimental, and part (b2) holds the refused
-compositions. The gated
+the curve interval on one censored law. The gated
 [three-node study](technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
-calibrates the same fit at three nodes on one censored law at n = 3,200 (row `G47.three_node`),
-and the gated [adaptive three-node study](technical-reference/method-evidence/learned-regimen-ltmle-three-node-adaptive.md)
-measures it with every nuisance a data-adaptive sieve; four or more nodes read experimental.
+and [adaptive study](technical-reference/method-evidence/learned-regimen-ltmle-three-node-adaptive.md)
+also predate the covariance between folds. Every learned regimen reads experimental.
+Part (b2) holds the refused compositions.
 
 The learned-rule value now also runs with fold-specific targeting, known observation weights and
 clusters ([learned rules](technical-reference/point-treatment-tmle.md#learned-rules)).
@@ -2553,7 +2548,10 @@ request below before any learner, except the exceptional-law row. The
 [boundary study](technical-reference/method-evidence/learned-rule-cvtmle-boundary.md) measures the
 exceptional-law row and the `weak_blip` row without the covariance between the folds, and the [study of
 that covariance](technical-reference/method-evidence/learned-rule-fold-covariance.md) measures them
-with it. F27 owns every red cell of the boundary study.
+with it. F27 owns every red cell of the boundary study. The
+[regimen study design](technical-reference/learned-regimen-fold-covariance.md)
+measures coverage with the correction at small effects. A limiting argument when the rules
+do not settle remains open.
 [X11](#x11-learned-policy-follow-ups) parts (c), (c2), (i2) and (j2), and [X82](#x82-refutation-and-sensitivity-checks-for-every-estimator) part F, hold the
 compositions that moved.
 

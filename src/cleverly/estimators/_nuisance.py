@@ -25,8 +25,7 @@ sensitivity analyses can re-truncate and re-target without refitting anything.
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Protocol, TypeAlias, cast
 
@@ -39,6 +38,7 @@ from ..data.weighting import effective_sample_size
 from ..exceptions import CapabilityError, DataError, RefusalReason
 from ..fluctuation.iterative import Fluctuation, InitialFit
 from ..fluctuation.node_arms import NodeArms
+from ..inference.fold_covariance import pair_errors
 from ..interventions import Incremental, IPSISet, Policy, PolicySet, RegimeSet
 from ..interventions.policy import (
     JointComponent,
@@ -83,7 +83,6 @@ __all__ = [
     "InnerDesigns",
     "KnownPropensity",
     "NuisanceEstimates",
-    "PairFitError",
     "Propensity",
     "RepeatFit",
     "TiltedPropensity",
@@ -98,7 +97,6 @@ __all__ = [
     "fit_nuisances",
     "fit_on_rows",
     "fit_pair_rules",
-    "pair_errors",
     "tilt_missingness",
 ]
 
@@ -4481,42 +4479,6 @@ def _outcome_without_pairs(
                 units=design_row_units(data),
             )
     return predictions, at_own
-
-
-class PairFitError(Exception):
-    """A rule that cannot be fitted without a pair of folds, with the pair and the cause.
-
-    The learned-rule fit catches it: the fit keeps its estimate and drops the covariance
-    between folds.
-    """
-
-
-@contextmanager
-def pair_errors(fold: int, others: Sequence[int]) -> Iterator[None]:
-    """Turn a ``ValueError`` of a pair's fit into a :class:`PairFitError`.
-
-    :class:`~cleverly.exceptions.DataError` and :class:`~cleverly.exceptions.CapabilityError`
-    are both one, and so is what a split, a Super Learner or a scikit-learn estimator raises on
-    too few rows, clusters or cases. A pair leaves fewer of them than a fold does, so the fit
-    can hold where its pair fails. Any other exception is a defect and propagates.
-
-    Parameters
-    ----------
-    fold : int
-        The first fold of the pair, counted from 0.
-    others : sequence of int
-        The second fold, or the second folds of the pairs fitted together.
-
-    Yields
-    ------
-    None
-        Nothing.
-    """
-    try:
-        yield
-    except ValueError as error:
-        second = f"fold {others[0]}" if len(others) == 1 else f"one of folds {list(others)}"
-        raise PairFitError(f"without fold {fold} and {second}: {error}") from error
 
 
 def check_pair_support(data: CausalData, folds: Folds) -> None:

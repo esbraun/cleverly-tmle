@@ -2400,11 +2400,53 @@ refuses, and the message names that branch, such as `learned regimen branch (1, 
 Targeting fits one pooled logistic fluctuation per node, from node $K$ down to node 1, over every
 validation row (van der Laan and Luedtke 2015, Appendix B). The curve of row $i$ is
 $Z_i - \hat\psi$, with $Z_i = \bar Q^*_{1}(d_{n v(i)}) + \sum_t H_{t,i}(\bar Q^*_{t+1,i} - \bar Q^*_{t,i})$
-and $\bar Q^*_{K+1} = Y$. The variance is $\frac{1}{n(n-1)}\sum_i (Z_i - \hat\psi)^2$. It is the
+and $\bar Q^*_{K+1} = Y$. The curve variance is $\frac{1}{n(n-1)}\sum_i (Z_i - \hat\psi)^2$. It is the
 fold-centred form of Appendix B plus the spread of the fold means around $\hat\psi$, so it is
 never smaller. Under Theorem 6's fixed limit the spread is $O_P(1/n)$, and both forms estimate the
 same variance. The fit uses the pooled-centred form for its stacked target, as the point-treatment
 report does.
+
+**Covariance between folds.** Each fold helps train the rules scored on the other folds.
+The reported variance adds $\max(0,C)$ to the curve variance. Write $D_v$ for $Z$ evaluated
+with fold $v$'s **untargeted** regressions, rules and mechanism, and $D_{uv}$ for the same
+function fitted without either fold. With $P_v$ the average over fold $v$ and $w_v=n_v/n$,
+
+$$
+T_{vu}=P_v(D_v-D_{uv}),\qquad C=\sum_{u\ne v}w_v w_u T_{vu}T_{uv}.
+$$
+
+To see the identity behind this approximation, put $F_v=(P_v-P)D_v$ and
+$F_v^u=(P_v-P)D_{uv}$. For independent rows, splits drawn independently of the data and
+data-independent learner randomness, condition on the split, randomness and rows outside
+$v$. Both functions are fixed, including every earlier regression on later predictions,
+for any $K$. Both errors therefore have conditional mean zero. Since $F_u^v$ depends only
+on rows outside $v$, $E[F_v F_u^v]=E[F_v^u F_u^v]=0$. Exchanging the folds also gives
+$E[F_u F_v^u]=0$. Expanding the product now gives
+
+$$
+E[F_u F_v]=E[(F_u-F_u^v)(F_v-F_v^u)].
+$$
+
+The fit omits the unknown population centring in each difference. The resulting cross terms
+have no known sign. The calculation also leaves out the shared fluctuation, the drift and
+the mechanism estimation term of Corollary 3. With `ratio_trim=` the pair uses its own ratios
+at the full fit's threshold, which reads both held-out folds and breaks the conditioning
+argument. When the trim binds, only the plug-in spread includes the addition. For a continuous
+outcome the moves return to outcome units before the products are taken.
+
+The new interval contains the curve interval on the same scale. This preserves its limiting
+coverage under the stated conditions. Where rules fail to settle, the correction can stay
+random and there is no general coverage guarantee. All learned regimens read experimental.
+With two folds, `LearnedRegimen(fold_covariance=False)` or a failed pair the whole fit keeps
+the curve variance and reports `no_fold_covariance` in its support key. A failed pair gives
+a warning naming both folds. Lack of followers in a pair can cause this even when every
+ordinary training fold has followers.
+
+The $V(V-1)/2$ additional fits run under `n_jobs`. Each fits $2^{K+1}-2$ rule regressions,
+$K$ outcome regressions and up to $2K$ treatment and retention models. A known factor
+needs no regression. The [covariance study](learned-regimen-fold-covariance.md)
+specifies the measurements. `tests/unit/test_learned_regimen_fold_covariance.py` checks
+the identity by enumeration and the moves by independent refits at two to four nodes.
 
 `result.learned_regimen` is a `LearnedRegimenRecord`. It holds each fold's stored rule
 sequences, `fold_rules` with shape (folds, rows, $K$), each fold's blips, the fold weights
@@ -2418,10 +2460,10 @@ summary prints the target and these shares.
 
 | request | result |
 | --- | --- |
-| two nodes, with censoring after each node and every option at its default | supported, row `G47` of the [learned-regimen study](method-evidence/learned-regimen-ltmle.md), under the support kind `learned`. Censoring is part of the intervention node, as in the source. The study measures one law at n = 2,000 with ten folds and correct treatment and censoring models, on which coverage rests |
+| two nodes, with censoring after each node and every option at its default | experimental. The [learned-regimen study](method-evidence/learned-regimen-ltmle.md) measured the interval without the covariance between folds |
 | two nodes on an uncensored panel | experimental. The key reads no censoring, and no cell measures it |
 | `node_bounds=`, `ratio_trim=`, a stopping rule, `treatment_probabilities=`, a continuous outcome with `q_bounds=` | experimental. Bounds and trimming change the estimator and leave the target unchanged. A node bound also bounds the Q-learning regression of its node, so it can change the rules. A trimmed ratio reads the node-2 code on every uncensored row, so the rule is evaluated there. On a continuous outcome the regressions run on the outcome rescaled to $[0, 1]$ by the declared support. The rule is the sign of a blip, so a wider support leaves it unchanged under a learner whose predictions follow an affine change of the outcome, such as least squares |
-| three nodes, with censoring after each node and every option at its default | supported, row `G47.three_node` of the [three-node learned-regimen study](method-evidence/learned-regimen-ltmle-three-node.md), under the support kind `learned`. The study measures one law at n = 3,200 with ten folds and correct treatment and censoring models, on which coverage rests |
+| three nodes, with censoring after each node and every option at its default | experimental. The [three-node learned-regimen study](method-evidence/learned-regimen-ltmle-three-node.md) measured the interval without the covariance between folds |
 | three nodes on an uncensored panel | experimental. The key reads no censoring, and no cell measures it |
 | four or more nodes | experimental. The node count is part of the support key, so no row covers it, and no study cell measures it. The construction at four nodes is checked below |
 | one node | refused. One node is a point treatment; use the [learned rules](point-treatment-tmle.md#learned-rules) of a point treatment |
@@ -2439,7 +2481,7 @@ A learned regimen is fitted alone, so no simultaneous band is formed. The
 registered study and reads the rule record.
 
 `tests/unit/test_longitudinal_learned_regimen.py` checks the construction. With stubs that
-return the rule pair $(1\{W_1 > 0.2\}, 1\{L_2 > -0.1\})$, the fit equals the known
+return the rule pair $(1\{W_1 > 0.2\}, 1\{L_2 > -0.1\})$, the estimate and curve equal those of the known
 `DynamicRegimen` fit bit for bit. With a different known pair in each fold, a longhand of the two
 pooled fluctuations gives the targeted values, the estimate and the curve to $10^{-8}$. Each
 fold's stored pair equals a longhand scikit-learn Q-learning refit on its training rows. A
@@ -2450,7 +2492,7 @@ both arms assign arm 0 at both nodes.
 
 Each pooled score is below $10^{-8}$ at each row's own rule and above $10^{-3}$ at fold 0's rule.
 The node-1 rule under treat-all at node 2 differs from the learned one on more than 15% of the
-rows in each fold. The variance matches the pooled-centred identity. At the test's seed the
+rows in each fold. The curve variance matches the pooled-centred identity. At the test's seed the
 observed values are 0.21 and 0.15 for the moved folds, 0.10 for the mutation, 0.28 to 0.49 for
 the treat-all share, and a 0.4% gap to the fold-centred variance.
 
@@ -2459,7 +2501,7 @@ whose node-3 effect reads both earlier arms. At three and four nodes each fold's
 and every branch blip equal a scikit-learn-only longhand Q-learning
 (`tests/studies/_learned_regimen_k.py`) on its training rows, and at two nodes the rules equal
 the two-node code they replace, array for array. The remaining checks run at three nodes.
-Stubbed known rules give the known `DynamicRegimen` fit bit for bit, and fold-specific rules
+Stubbed known rules give the known `DynamicRegimen` estimate and curve bit for bit, and fold-specific rules
 give a longhand of the three pooled fluctuations to $10^{-8}$. Each node's pooled score is solved at each row's own rule and not at
 another fold's, the node-3 rule changes when either earlier arm changes, and each earlier rule
 changes when a later rule is replaced. Mutations of the prefix index, the node-$K$ strata, the
@@ -2517,7 +2559,7 @@ node.
 | selected static means and differences from the all-zero plan | `G42.two_nodes`, `G42.repeated`, `G42.categorical`, `G42.dose`, `G42.weighted`, `G42.clustered` |
 | the mean under the all-zero plan and two differences from it | `G42.three_nodes` |
 | one difference only | `G14.end_of_study`, `G24.mtp.cross_fitted`, `G24.policy.cross_fitted`, `G25`, `G26`, `G33.in_sample`, `G33.two_nodes`, `G34.weighted`, `G35.classifier`, `G36.density`, `G55.scaled_var.end_of_study`, `G55.sample_size.end_of_study`, `G64`, `G67.linearized_in_sample_jkn`, `G67.refit_in_sample_brr`, `G67.refit_in_sample_jkn` |
-| levels only, of the tilt, the policy, the tuned policy or the learned rule | `G33.known`, `G34.clustered`, `G39.ltmle.tau3_cross_fitted`, `G39.sdr.tau3_cross_fitted`, `G39.ltmle.tau3_cross_fitted_censored`, `G39.sdr.tau3_cross_fitted_censored`, `G39.ltmle.tau3_revenue`, `G40`, `G41`, `G47`, `G47.three_node` |
+| levels only, of the tilt, the policy or the tuned policy | `G33.known`, `G34.clustered`, `G39.ltmle.tau3_cross_fitted`, `G39.sdr.tau3_cross_fitted`, `G39.ltmle.tau3_cross_fitted_censored`, `G39.sdr.tau3_cross_fitted_censored`, `G39.ltmle.tau3_revenue`, `G40`, `G41` |
 | the level of always, as a point only | `G05.in_sample`, `G56` |
 | levels and differences, each with a Wald interval, a BCa interval or both | `G46.tmle.binary_k3`, `G46.tmle.binary_k4`, `G46.tmle.binary_k5`, `G46.tmle.categorical_k3`, `G46.tmle.categorical_k4`, `G46.tmle.categorical_k5`, `G46.tmle.categorical_k5_crossfit`, `G46.sdr.sdr_binary_k3`, `G46.sdr.sdr_binary_k4`, `G46.sdr.sdr_binary_k5`, `G46.sdr.sdr_categorical_k3`, `G46.sdr.sdr_categorical_k4`, `G46.sdr.sdr_categorical_k5`, `G46.sdr.sdr_categorical_k5_crossfit` |
 | none | `G46.tmle.categorical_k5_learned`, `G46.sdr.sdr_categorical_k5_learned` |
@@ -4905,6 +4947,7 @@ at 100,000 units they may still over-predict by more than the audit cell. Above 
 $(w, m, c)$ is extrapolated separately, so the fan-out steps up just past 20 folds (`SDR` from
 $(0.254, 5.303, 0)$ to about $(0.603, 5.733, 359\text{ MiB})$ at 21); the step only adds memory.
 
+The pair phase counts a Q-learning, a recursion and a mechanism per active pair worker.
 A learned regimen at $K$ nodes counts each of its $2^K$ branch plans as a full recursion, with no
 simultaneous band, which it never builds. The count is an upper bound that over-predicts by more
 as $K$ grows: at one worker the prediction read 3.54 to 3.86 times the traced peak of a two-node

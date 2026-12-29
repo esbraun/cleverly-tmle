@@ -113,15 +113,22 @@ def test_rule_l4_catches_a_wrong_learner(declared, frame) -> None:
 def test_the_exactness_gate_matches_and_catches_a_moved_variance(
     declared, frame, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    reported = float(declared.estimate.std_error) ** 2
-    assert law.curve_variance(declared.result) == pytest.approx(reported, rel=1e-10)
+    rebuilt = law.curve_variance(declared.result)
+    estimate = declared.estimate
+    assert rebuilt == pytest.approx(float(estimate.curve_std_error) ** 2, rel=1e-10)
+    assert estimate.folds is not None
+    assert float(estimate.std_error) ** 2 == pytest.approx(
+        rebuilt + max(0.0, estimate.folds.covariance), rel=1e-10
+    )
     original = law.curve_variance
     monkeypatch.setattr(law, "curve_variance", lambda result: original(result) * (1 + 1e-6))
     with pytest.raises(law.HarnessMismatch, match="rebuilt variance"):
         law.harness(declared.result, frame, "declared")
 
 
-def test_the_validation_row_control_learns_other_rules(declared, mutated, frame) -> None:
+def test_the_validation_row_control_learns_other_rules(
+    declared, mutated, frame, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The ``fold_locality`` control: on one sample and fold seed, rules learned on each fold's
     validation rows differ from the fold-local ones, the harness reproduces them under
     ``mutation=True`` and refuses them without it, and the control reads optimistic."""
@@ -132,7 +139,19 @@ def test_the_validation_row_control_learns_other_rules(declared, mutated, frame)
     with pytest.raises(law.HarnessMismatch):
         law.harness(mutated.result, frame, "declared")
     optimism = float(mutated.estimate.psi) - mutated.truth.truth
-    assert optimism > 2 * float(mutated.estimate.std_error)
+    # The validation-row control deliberately leaks the outcomes. Keep its
+    # original displacement in units of the curve SE and check both parts.
+    estimate = mutated.estimate
+    off = law.LearnedRegimen(fold_covariance=False)
+    monkeypatch.setattr(law, "LearnedRegimen", lambda: off)
+    previous = law.fit(frame, "declared", FOLD_SEED, mutation=True)[law.ESTIMAND]
+    assert previous.psi == estimate.psi
+    assert previous.std_error == estimate.curve_std_error
+    assert optimism > 2 * float(previous.std_error)
+    assert estimate.folds is not None
+    assert float(estimate.std_error) ** 2 == pytest.approx(
+        law.curve_variance(mutated.result) + max(0.0, estimate.folds.covariance), rel=1e-10
+    )
 
 
 def test_the_swap_is_restored() -> None:

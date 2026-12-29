@@ -4,6 +4,10 @@ Every row is one registered validation study of one `cleverly` method. The first
 the method family, the same caption that groups the study pages on the
 [index](index.md), and rows run family by family.
 
+The three learned-regimen studies measured intervals before the addition of the
+[covariance between folds](../learned-regimen-fold-covariance.md). The new study design
+is provisional. Every learned regimen reads experimental.
+
 Read the rest of a row left to right and it answers four questions in order. What does `cleverly`
 implement? What was it validated against? Does it recover a known truth and behave as its theory
 predicts? What does the study *not* establish?

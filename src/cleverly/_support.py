@@ -3221,6 +3221,7 @@ def longitudinal_key(
             (data.node_kind(time), node) for time, node in enumerate(data.treatment_levels, 1)
         )
     )
+    regimen_kinds = tuple(regimen_kinds)
     # ``SurvivalDRTMLE`` runs another estimator under an empty guard, so it names the engine of
     # the fit itself.
     engine = (
@@ -3280,6 +3281,12 @@ def longitudinal_key(
         qualifiers=frozenset(
             (
                 *known_nodes,
+                *(
+                    (NO_FOLD_COVARIANCE,)
+                    if "learned" in regimen_kinds
+                    and _declines_fold_covariance(estimator, "longitudinal")
+                    else ()
+                ),
                 # A drift-corrected fit that declares some censoring factors and not all.
                 *(estimator._key_qualifiers(data) if hasattr(estimator, "_key_qualifiers") else ()),
                 *(
@@ -4560,7 +4567,7 @@ def _configuration_support(
     row = classification.row
     reasons: list[str] = []
     evidence: list[str] = []
-    if row is None and LEARNED_RULE_FAMILY in classification.key.family:
+    if row is None and classification.key.family & {LEARNED_RULE_FAMILY, "learned"}:
         if (estimand or "").startswith(_FIXED_RULE_VALUES):
             reasons.append(FIXED_BESIDE_LEARNED_REASON)
         else:
@@ -5904,6 +5911,11 @@ def _declines_fold_covariance(estimator: Any, scheme: str) -> bool:
 
     :func:`resolved_fold_covariance` reads what only the fitted nuisances can tell.
     """
+    if scheme == "longitudinal":
+        from .longitudinal.learned import learned_regimen_in
+
+        regimen = learned_regimen_in(estimator.regimens)
+        return regimen is not None and (not regimen.fold_covariance or estimator.n_folds < 3)
     rule = getattr(estimator, "learned_rule", None)
     if rule is None or scheme == "in_sample":
         return False
@@ -5932,10 +5944,16 @@ def resolved_fold_covariance(
     """
     if (
         classification is None
-        or not classification.key.family & {LEARNED_RULE_FAMILY, OPTIMAL_RULE_FAMILY}
+        or not classification.key.family & {LEARNED_RULE_FAMILY, OPTIMAL_RULE_FAMILY, "learned"}
         or "in_sample" in classification.key.splitting
         or NO_FOLD_COVARIANCE in classification.key.qualifiers
-        or all(getattr(nuisance.regimes, "pair_rules", None) is not None for nuisance in nuisances)
+        or (
+            all(fit.folds is not None for fit in nuisances)
+            if "learned" in classification.key.family
+            else all(
+                getattr(nuisance.regimes, "pair_rules", None) is not None for nuisance in nuisances
+            )
+        )
     ):
         return classification
     key = replace(

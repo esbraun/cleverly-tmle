@@ -29,7 +29,7 @@ W-K7     the record: shapes, shares, gaps and disagreement by hand, the summary 
 W-K8     ties assign the lower arm at every node
 W-K9     a last-node stratum no training row of a fold took refuses before any learner
 W-K10    one node refuses; the setting refusals run at three nodes
-support  a three-node fit reads supported from G47.three_node; a four-node fit reads experimental
+support  the learned value reads experimental at both three and four nodes
 =======  =====================================================================================
 """
 
@@ -454,7 +454,11 @@ def test_wk1_stubbed_rules_give_the_known_rule_fit_bit_for_bit(
             assert np.array_equal(getattr(step, name), getattr(twin, name)), name
         assert step.fluctuation.epsilon == twin.fluctuation.epsilon
     assert stubbed[LABEL].psi == known[LABEL].psi
-    assert stubbed[LABEL].std_error == known[LABEL].std_error
+    assert stubbed[LABEL].curve_std_error == known[LABEL].std_error
+    assert stubbed[LABEL].folds is not None
+    assert stubbed[LABEL].std_error ** 2 == pytest.approx(
+        known[LABEL].std_error ** 2 + max(0, stubbed[LABEL].folds.covariance), rel=1e-10
+    )
     for column in range(3):
         share = float(np.mean(known_fit.assignment[:, column]))
         assert 0.2 < share < 0.8, (column, share)
@@ -714,7 +718,12 @@ def test_wk5_the_variance_is_the_stacked_curve_centred_at_the_pooled_estimate(
     psi = float(np.mean(fit_.steps[0].targeted))
     np.testing.assert_allclose(z - psi, fit_.influence_curve_scaled, atol=1e-12)
     variance = float(np.sum((z - psi) ** 2)) / n**2
-    assert result[LABEL].std_error ** 2 == pytest.approx(variance * n / (n - 1), rel=1e-10)
+    estimate = result[LABEL]
+    assert estimate.curve_std_error**2 == pytest.approx(variance * n / (n - 1), rel=1e-10)
+    assert estimate.folds is not None
+    assert estimate.std_error**2 == pytest.approx(
+        variance * n / (n - 1) + max(0, estimate.folds.covariance), rel=1e-10
+    )
     owner = np.asarray(result.folds.assignment)
     centred = sum(float(np.sum((z[owner == k] - z[owner == k].mean()) ** 2)) for k in range(FOLDS))
     assert abs(centred / n**2 - variance) / variance > 1e-4
@@ -1031,9 +1040,7 @@ def test_wk11_a_learned_fit_counts_no_band() -> None:
 # --------------------------------------------------------------------------- support
 
 
-def test_a_three_node_fit_reads_supported_from_g47_three_node(result: LongitudinalResult) -> None:
-    """Row ``G47.three_node`` licenses the cross-fitted censored three-node fit; four nodes read
-    experimental (``test_wk_l4_four_nodes_fit_and_match_the_longhand``)."""
+def test_three_nodes_read_experimental(result: LongitudinalResult) -> None:
     support = result[LABEL].support
-    assert support.label == "supported"
-    assert support.row == "G47.three_node"
+    assert support.label == "experimental"
+    assert support.row is None

@@ -1,5 +1,13 @@
 # Learned three-node regimens with adaptive nuisances
 
+**Recorded before** X335. The [ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md) identifies the run.
+
+X335 adds the estimated covariance between folds. This study measured the curve interval
+on a law where the rules settle. The estimate and curve are unchanged. The design calculations
+project a 4% to 6% increase in standard error that leaves the calibration and shrunken-error
+controls on their respective sides of the band. The [new study](../learned-regimen-fold-covariance.md)
+addresses small effects separately.
+
 This study measures the interval of `LTMLE(LearnedRegimen(), n_folds=10)` at three decision nodes
 when every nuisance is fitted by a data-adaptive sieve. The fit, the law, the size, the folds, the
 estimand and the truth harness are those of the
@@ -31,7 +39,7 @@ comparator.
 | treatment, censoring and node-3 learners | a logistic sieve with `C=1e3`: the spline in $W_1$, the binary columns' main terms and their pairwise products. Its class contains the law's treatment and censoring mechanisms at every node. In the Q-learning it is fitted per arm stratum; the estimator's own node-3 regression pools the followers' strata, so there it is an approximation |
 | node-1 and node-2 learners | a ridge sieve with `alpha=1e-3`: the spline in $W_1$ crossed with every product of the binary columns. The estimator's own outcome regressions are approximations, since their targets jump where the fold rules switch in $W_1$ |
 | nuisance error | each row records, at each node $k$, the root mean square over the rows that follow the rule of $\log(\hat w_k / w_k)$, with $w_k$ the cumulative product of the treatment and censoring probabilities through node $k$ and $\hat w_k$ the fit's. It is information, read by no verdict |
-| support key | that of the three-node study: regimen kind `learned`, splitting `("cross_fitted",)`, missing `("censoring",)`, three binary nodes, an end-of-study binary outcome and every option at its default. No learner is in the key |
+| original support key | that of the three-node study: regimen kind `learned`, splitting `("cross_fitted",)`, missing `("censoring",)`, three binary nodes, an end-of-study binary outcome and every option at its default. No learner is in the key |
 | truth | per replication, as in the three-node study: refit each fold's Q-learning on the fit's training rows with the same sieves, require all three rules to equal the stored ones on every row, and integrate each fold's sequence exactly |
 | primary budget | 1,200 replications at n = 3,200 |
 | primary verdicts | the framework defaults: the 99% Student bias interval inside 0.25 SD, the lower end of the 99% Clopper-Pearson coverage interval at or above 0.90, and the SE-ratio interval inside 0.80 to 1.20 |
@@ -86,8 +94,8 @@ Each control fails as declared.
 | calibration coverage interval | 0.9389 to 0.9518 | `properties.csv`, `adaptive_three_node__adaptive` |
 
 The support row was declared before the run. It needed the primary bias leg, coverage floor and SE
-sanity and every `interval_calibration` verdict to pass. They did, so this study joins the evidence
-of `G47.three_node` beside the three-node study. The row's key is unchanged and reads no learner.
+sanity and every `interval_calibration` verdict to pass. They passed. The learned regimen now reads experimental at every fit because
+small effects can lead to undercoverage and the data cannot rule them out.
 
 ### The calibration positive
 
@@ -183,7 +191,7 @@ Everything else is measured from the committed results and checked at the precis
 | The SE runs below the spread | The calibration SE ratio is 0.966, inside the band. The curve omits the treatment and censoring estimation term, which with adaptive fits makes the SE a little small rather than conservative |
 | The outcome regressions are approximations | The estimator's own outcome regressions have targets that jump where the fold rules switch, and the sieves approximate them. The interval's validity rests on the treatment and censoring fits |
 | The interval targets the learned sequences | The interval covers $\sum_v (n_v / n)\, \Psi_{d_{nv}}(P_0)$, the stacked value of the fit's own learned rule sequences, not the value of the optimal sequence |
-| One law, one size, ten folds, three nodes | The study fits n = 3,200 on the three-node study's one law with ten folds. Neither n nor the fold count is in the key |
+| One law, one size, ten folds, three nodes | The study fits n = 3,200 on the three-node study's one law with ten folds. The evidence is limited to that design. Every learned regimen now reads experimental |
 | The reported interval | The validated interval is the reported range-logit interval. The identity-scale Wald interval would cover 0.940, with its misses on the low side twice as common |
 
 ## Reproduction

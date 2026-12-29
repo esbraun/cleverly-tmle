@@ -148,6 +148,7 @@ from .._support import (
     regimen_kinds,
     regimen_tilt_measures,
     replay_support,
+    resolved_fold_covariance,
     support_for,
     under_width,
     with_score_condition,
@@ -6251,6 +6252,7 @@ def _estimates(
             bounds=bounds,
             outcome_family=family_of(data),
             rule_widened=_rule_widened(fit),
+            folds=None if fit.folds is None else fit.folds.scaled(scaler.range),
         )
         level_of[id(fit)] = estimates[name]
     for fit in fits.values():
@@ -6728,8 +6730,8 @@ def _with_score_verdict(
     Returns
     -------
     tuple
-        The classification, the draws and the unprojected levels, unchanged when every node
-        solved its score.
+        The classification, draws and unprojected levels with any score or
+        missing fold covariance condition applied.
     """
     if classification is None or estimator != "tmle":
         return classification, repeats, unprojected
@@ -6740,6 +6742,10 @@ def _with_score_verdict(
         _fitted_scores(data, scaler, model, repeats, tolerance=DEFAULT_TOLERANCE)
     )
     updated = with_score_condition(classification, reason)
+    if repeats and repeats[0].learned_regimen is not None:
+        resolved = resolved_fold_covariance(updated, repeats[0].fits.values())
+        assert resolved is not None
+        updated = resolved
     if updated == classification:
         return classification, repeats, unprojected
 
@@ -10801,6 +10807,8 @@ class _SequentialEstimator:
                             plan,
                             mechanism,
                             rules,
+                            treatment_learner=treatment_learner,
+                            censoring_learner=censoring_learner,
                             outcome_learner=outcome_learner,
                             pseudo_learner=pseudo_learner,
                             scaler=scaler,
@@ -11593,7 +11601,7 @@ class _SequentialEstimator:
         return {
             name: (
                 estimate.psi,
-                estimate.plugin_std_error
+                estimate.curve_std_error
                 if estimate.node is None
                 else float(np.sqrt(max(estimate.node.influence_variance, 0.0))),
             )
