@@ -1066,3 +1066,41 @@ def test_generated_cluster_folds_report_both_empty_folds(estimator: type) -> Non
     for call in (model._planned_fits, model.fit):
         with pytest.raises(DataError, match=r"validation folds \[[012], [012]\]"):
             call(frame, id="id", weights="w", **columns)
+
+
+@pytest.mark.parametrize("fitted", [True, False])
+@pytest.mark.parametrize("empty", [True, False])
+def test_weightless_fold_in_one_stratum(
+    monkeypatch: pytest.MonkeyPatch, fitted: bool, empty: bool
+) -> None:
+    from cleverly.exceptions import DataError
+
+    n = 240
+    rng = np.random.default_rng(0)
+    owner = np.arange(n) % 3
+    # Fold 1 keeps weight, but none of it is in stratum V = 1.
+    stratum = np.where(empty & (owner == 1), 0, np.arange(n) // 3 % 2)
+    bare = (owner == 1) & (np.arange(n) // 3 % 2 == 1)
+    frame = pd.DataFrame(
+        {
+            "V": stratum,
+            "W": rng.normal(size=n),
+            "A": rng.normal(size=n),
+            "Y": rng.uniform(size=n),
+            "w": 1.0 if empty else (~bare).astype(float),
+        }
+    )
+    folds = Folds(assignment=owner, n_folds=3)
+    monkeypatch.setattr(TMLE, "_folds", lambda self, data, seed=None: folds)
+    policy: Any = (
+        FittedPolicy("p", fit=_never, target="fold_average")
+        if fitted
+        else Shift(0.2, cap=DoseQuantile(0.9), target="fold_average")
+    )
+    settings = _point_settings(outcome_learner=_Raises(), treatment_learner=_Raises())
+    model = TMLE(policies=[policy], **settings)
+    columns = {**COLUMNS, "covariates": ["V", "W"], "strata": "V", "weights": "w"}
+    for call in (model._planned_fits, model.fit):
+        with pytest.raises(DataError, match=r"validation folds \[1\] of stratum V=1") as caught:
+            call(frame, **columns)
+        assert "merge strata" in caught.value.refusal.alternative

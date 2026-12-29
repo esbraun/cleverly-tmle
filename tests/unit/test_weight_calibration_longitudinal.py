@@ -796,6 +796,7 @@ def _visit_fit(method: str, folds: int, case: str) -> Any:
     )
     d["D"] = rng.normal(size=n) + 0.3 * d.W
     d["Y"] = d.A + d.D + rng.normal(size=n)
+    d["E"] = rng.normal(size=n)
     keep = ModifiedPolicy("keep", apply=lambda a, h: np.asarray(a), policy_kind="known")
     zero = ModifiedPolicy("zero", apply=lambda a, h: np.zeros_like(a), policy_kind="known")
     draw = Stochastic(lambda h: np.tile([0.5, 0.5], (len(h), 1)), "draw", density_kind="known")
@@ -812,6 +813,7 @@ def _visit_fit(method: str, folds: int, case: str) -> Any:
         "classifier": ((keep, joint), ["A", ["F", "D"]]),
         "identity": ((keep, keep), ["A", "F"]),
         "zero": ((keep, zero), ["A", "F"]),
+        "cells_first": ((joint, keep, shift), [["F", "D"], "A", "E"]),
     }
     plan, treatment = cases[case]
     dose = case not in ("identity", "zero", "move")
@@ -833,7 +835,7 @@ def _visit_fit(method: str, folds: int, case: str) -> Any:
         outcome="Y",
         treatment=treatment,
         baseline=["W"],
-        continuous_treatment=["D"] if dose else [],
+        continuous_treatment=(["D", "E"] if "E" in treatment else ["D"]) if dose else [],
     )
 
 
@@ -923,3 +925,10 @@ def test_held_mixed_visit(monkeypatch: pytest.MonkeyPatch) -> None:
     assert not any(x.level.startswith("cell ") for x in reading.tests)
     (product,) = (x for x in reading.tests if x.mechanism == "cumulative")
     assert product.omission == wl.IW_MTP
+
+
+def test_the_first_missing_factor_gives_the_reason() -> None:
+    result = _visit_fit("ltmle", 1, "cells_first")
+    reading = wl.longitudinal_members(result, slopes=0, statistics=False)
+    (cumulative,) = (x for x in reading.tests if x.mechanism == "cumulative")
+    assert cumulative.omission == wl.IW_MIXED_NODE
