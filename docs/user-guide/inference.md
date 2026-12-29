@@ -615,7 +615,8 @@ symmetric curve the two intervals are close.
 **The sup-t band.** Pass `simultaneous=True` with `n_bootstrap` to get `result.bootstrap_band`.
 Each replicate records its own standard error. The band takes the largest studentized deviation
 across the estimates in each replicate. Its critical value is a high order statistic of those
-maxima.
+maxima. When too many replicates give an estimate a standard error of zero, as a small sample with
+few early events can, the fit warns and `result.bootstrap_band` is `None`.
 
 The band is $\hat\psi_j \pm c^* \widehat{SE}_j$ for each estimate. The multiplier band in
 `result.simultaneous` does not change. The summary lists both. A `CausalStudy` fit computes each

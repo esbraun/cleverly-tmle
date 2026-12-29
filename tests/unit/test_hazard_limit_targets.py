@@ -232,6 +232,10 @@ def test_t7_projection(algorithm, iso):
     projected, _ = _project_fits(pair)
     assert projected["a"].influence_curve_scaled is a.influence_curve_scaled
     assert [v.psi_scaled for v in projected.values()] == [0.8, 0.8]
+    trio = {"a": pair["a"], "c": replace(a, psi_scaled=0.7, horizon=2), "b": replace(b, horizon=3)}
+    trio["b"] = replace(trio["b"], psi_scaled=0.55)
+    levels = [v.psi_scaled for v in _project_fits(trio)[0].values()]
+    assert levels == pytest.approx([0.75] * 3)
     pair["b"] = replace(pair["b"], hazard_limit_excluded=False)
     assert [v.psi_scaled for v in _project_fits(pair)[0].values()] == [0.675, 0.675]
 
@@ -704,3 +708,63 @@ def test_t10_jackknife():
     record = risk(r).jackknife
     assert not record.failed_refits
     assert record.covariance.leave_one_out[0, 0] == 0
+
+
+@ALG
+def test_t8_bound_before_a_free_node(algorithm):
+    """The bound of an earlier node still excludes zero, and a full cell there leaves no gap."""
+    d = panel()
+    kw = {"algorithm": algorithm, "node_bounds": {1: (0.002, 0.5)}}
+    withheld(risk(fit(d, [2], **kw), 2), 0.002, BOUND)
+    # Nobody the rule treats took treatment, and every treated person has the event at the
+    # free visit. The plug-in reads that full cell and must not keep it.
+    d.loc[d.W == 1, "A"] = 0
+    d["Y1"] = d["Y2"] = (d.A == 1).astype(float)
+    d.loc[d.W == 0, "Y1"] = d.loc[d.W == 0, "Y2"] = 0
+    d.loc[d.index[d.W == 0][::2], "A"] = 0
+    d.loc[d.index[d.W == 0][1::2], ["Y1", "Y2"]] = 1
+    kw["node_bounds"] = {2: (0.002, 0.5)}
+    withheld(risk(fit(d, [2], **kw), 2), 0.002, BOUND)
+
+
+@ALG
+def test_t8_upper_bound_of_one(algorithm):
+    """A lower bound with an upper bound of one still allows a risk of one."""
+    d = panel()
+    d.loc[d.A == d.W, "Y1"] = 1
+    withheld(risk(fit(d, algorithm=algorithm, node_bounds={1: (0.002, 1.0)})), 1)
+
+
+def test_t1_one_held_level():
+    """Followers of one held and one free level form one cell, as in the iterated mean."""
+    d = panel()
+    d.loc[d.A == 1, "Y1"] = 0
+    for cause in (None, "a"):
+        outcome = ["Y1"] if cause is None else {"a": ["Y1"], "b": ["B"]}
+        d["B"] = ((d.A != d.W) & (d.Y1 == 0) & (d.index % 3 == 0)).astype(int)
+        a, b = (fit(d, outcome=outcome, algorithm=alg) for alg in ("iterative", "iter"))
+        name = next(iter(a.estimates))
+        withheld(a.estimates[name], 0)
+        assert a.estimates[name].plugin_std_error == pytest.approx(
+            b.estimates[name].plugin_std_error
+        )
+
+
+def test_t16_zero_weight_event():
+    """An event of weight zero does not lift the limit of the backward pass."""
+    d = panel()
+    d["Y2"] = d.Y1
+    d["L"] = np.where(d.Y1, np.nan, d.index % 3)
+    d.loc[0, ["Y2", "wt"]] = [1, 0]
+    r = fit(d, [2], algorithm="one_step", later=True, weighted=True)
+    withheld(risk(r, 2), 0, CONSTANT)
+
+
+def test_limit_warning_names_the_horizon_that_helps():
+    """After a full node nobody is at risk, so a later horizon is refused."""
+    d = panel()
+    with pytest.warns(match="none of its followers had the event. A later horizon"):
+        fit(d)
+    d.loc[d.A == d.W, "Y1"] = 1
+    with pytest.warns(match="had the event at one node. An earlier horizon"):
+        fit(d)

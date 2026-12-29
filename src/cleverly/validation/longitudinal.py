@@ -1361,7 +1361,12 @@ def _hazard_score_row(result: Any, fit: Any, *, tolerance: float) -> Longitudina
         if (label, cause, horizon) != key:
             continue
         separate = not isinstance(value, int)
-        kind = "at a bound, from a separate pass" if separate else f"at limit {value}, not solved"
+        if separate:
+            kind = "at a bound, from a separate pass"
+        elif fit.hazard_limit_excluded:
+            kind = f"at a bound that excludes limit {value}, not solved"
+        else:
+            kind = f"at limit {value}, not solved"
         ok = value.converged if separate else True
         return LongitudinalScoreRow(
             fit.regimen.label,

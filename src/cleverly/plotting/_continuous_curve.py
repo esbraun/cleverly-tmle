@@ -199,7 +199,8 @@ def curve(
     if band == "bootstrap" and result.bootstrap_band is None:
         raise ValueError(
             "this fit holds no bootstrap band; fit it with n_bootstrap= and simultaneous=True, "
-            "and a bootstrap whose refits more than 1% failed holds none"
+            "and a bootstrap whose refits more than 1% failed, or too often gave an estimate a "
+            "standard error of 0, holds none"
         )
     if band == "multiplier" and result.simultaneous is None:
         raise ValueError("this fit holds no multiplier band; fit it with simultaneous=True")

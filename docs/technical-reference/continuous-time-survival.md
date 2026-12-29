@@ -480,7 +480,9 @@ adds the studentized bootstrap band over every risk and risk difference
 (`result.bootstrap_band`, from `cleverly.inference.bootstrap.bootstrap_band` on each replicate's
 estimates and standard errors). The band is $\hat\psi \pm c^* \widehat{\mathrm{SE}}$ on the
 identity scale, where $c^*$ is the $1-\alpha$ quantile over replicates of the largest deviation
-from $\hat\psi$, each replicate studentized by its own standard error. It is not formed on the
+from $\hat\psi$, each replicate studentized by its own standard error. A replicate with a standard
+error of 0 for any risk or difference counts as an infinite deviation, and the fit warns and holds
+no band when $c^*$ falls on one ([bootstrap](inference.md#bootstrap)). The band is not formed on the
 logit scale, so a small risk's band can cross 0, and it ignores `band_scale`, which shapes only the
 multiplier band. The Wald intervals above are unchanged, and `to_frame()` and `to_dict()` add the
 bootstrap's.

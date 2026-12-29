@@ -7238,6 +7238,33 @@ def _unseen_sentences(fits: Iterable[RegimenFit]) -> str:
     return " ".join(sentences)
 
 
+def _limit_sentences(fits: Iterable[RegimenFit]) -> str:
+    """The hazard risks at a follower limit and the horizon to try, for the warning."""
+    listed = []
+    for fit in fits:
+        if fit.hazard is None:
+            continue
+        key = (fit.regimen.label, fit.cause, fit.horizon)
+        value = next((entry[3] for entry in fit.hazard.limit_targets if entry[:3] == key), None)
+        if value is None:
+            continue
+        event = "the event" if fit.cause is None else f"the event of cause {fit.cause!r}"
+        # Nobody is left at risk after a full node, so only an earlier horizon can help there.
+        listed.append(
+            f"Regimen {fit.regimen.label!r} at horizon {fit.horizon}: all its followers at risk "
+            f"had {event} at one node. An earlier horizon may give an interval."
+            if (value if isinstance(value, int) else value.limit)
+            else f"Regimen {fit.regimen.label!r} at horizon {fit.horizon}: none of its followers "
+            f"had {event}. A later horizon may give an interval."
+        )
+    if not listed:
+        return ""
+    more = [f"There are {len(listed) - _WARNED_NAMES} more."] if len(listed) > _WARNED_NAMES else []
+    return " ".join(
+        [f"{len(listed)} hazard risk(s) have no interval.", *listed[:_WARNED_NAMES], *more]
+    )
+
+
 def _warn_parameter_statuses(
     estimates: Mapping[str, ParameterEstimate],
     boundary_reach: str | None = None,
@@ -7255,25 +7282,9 @@ def _warn_parameter_statuses(
     """
     _warn_boundary_nodes(estimates)
     fits = tuple(fits)
-    for fit in fits:
-        if fit.hazard is None:
-            continue
-        for label, cause, horizon, value in fit.hazard.limit_targets:
-            if (label, cause, horizon) != (fit.regimen.label, fit.cause, fit.horizon):
-                continue
-            limit = value if isinstance(value, int) else value.limit
-            event = "the event" if cause is None else f"the event of cause {cause!r}"
-            detail = (
-                f"none of its followers had {event} through horizon {horizon}"
-                if not limit
-                else f"all its followers at risk had {event} at a node through horizon {horizon}"
-            )
-            _warn(
-                f"Regimen {label!r} has no interval because {detail}. "
-                "A later horizon may give an interval.",
-                DataWarning,
-                stacklevel=3,
-            )
+    limits = _limit_sentences(fits)
+    if limits:
+        _warn(limits, DataWarning, stacklevel=3)
     for status in sorted(PARAMETER_STATUSES):
         if status_record(status).interval == "shown":
             # A shown parameter status labels its interval, as a fit-level cluster status does,
