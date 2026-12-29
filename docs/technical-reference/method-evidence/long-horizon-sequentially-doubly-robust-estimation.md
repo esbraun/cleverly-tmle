@@ -10,6 +10,13 @@ t quantile and a skew term of order 1/n, so the result stands. The [recorded-bef
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates the [bound ratio and the omission
+reach](../longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) (X340). They
+withhold the interval of `always` in all 20 replayed draws of
+`support_loss:binary_static__k5__n4000`, where the former rule withheld none, and of `high` in 19 of
+20 of `support_loss:categorical_static__k5__n4000`, where it withheld 5. They are reporting cells
+that no gate reads, so the result stands.
+
 The recorded run also predates the rule that withholds an interval where a policy uses [treatment
 histories that no unit has](../longitudinal-tmle.md#histories-that-no-unit-has) (X355). Every
 committed draw of the cells that could lose an interval was drawn again. The largest loss in a cell

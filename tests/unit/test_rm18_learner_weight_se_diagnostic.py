@@ -36,6 +36,7 @@ from tests.diagnostics.rm18_learner_weight_se.select import (
     learner_weight_rows,
     selected,
 )
+from tests.unit._recorded_floor import recorded_limit
 
 REGIMENS = (*CONTRAST_REGIMENS, "treat_if_l2")
 
@@ -224,7 +225,8 @@ def test_one_declared_refit_reproduces_its_recorded_rows() -> None:
     replicate = DECLARED_SELECTED[0]
     call = payloads((replicate,))[0]
     cell = f"static__{call[1]}"
-    records = refit_all([call], jobs=1)
+    with recorded_limit():
+        records = refit_all([call], jobs=1)
     assert {(record["replicate"], record["cell"]) for record in records} == {(replicate, cell)}
     fresh = pd.DataFrame(records).set_index("regimen").sort_index()
     recorded = pd.read_csv(HERE / "refit.csv")

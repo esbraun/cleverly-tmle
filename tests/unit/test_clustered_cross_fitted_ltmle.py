@@ -744,16 +744,16 @@ class TestTheIncidenceTotalIsClustered:
         assert_incidence_total_clustered(_competing(FEW_CLUSTER_THRESHOLD))
 
     def test_a_total_without_the_clusters_fails(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Mutation: ``incidence_total`` drops ``cluster=`` from its covariance."""
-        original = longitudinal_estimator.influence_covariance
+        """Mutation: the total is built without ``cluster=``."""
+        result = _competing(FEW_CLUSTER_THRESHOLD)
+        original = results_module.make_estimate
 
-        def unclustered(curves: Any, cluster: Any = None, **kwargs: Any) -> Any:
-            del cluster
-            return original(curves, **kwargs)
+        def unclustered(*args: Any, **kwargs: Any) -> Any:
+            return original(*args, **{**kwargs, "cluster": None})
 
-        monkeypatch.setattr(longitudinal_estimator, "influence_covariance", unclustered)
+        monkeypatch.setattr(results_module, "make_estimate", unclustered)
         with pytest.raises(AssertionError):
-            assert_incidence_total_clustered(_competing(FEW_CLUSTER_THRESHOLD))
+            assert_incidence_total_clustered(result)
 
 
 class TestTheTruncationReplayKeepsTheClusters:

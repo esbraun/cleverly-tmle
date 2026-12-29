@@ -44,6 +44,7 @@ from cleverly.inference.influence import (
     apply_leverage,
     arm_leverage,
 )
+from cleverly.utils.bounds import OutcomeFloor
 from tests.conftest import FAST_KWARGS
 
 TMLE_MODULE = sys.modules[TMLE.__module__]
@@ -179,11 +180,22 @@ def test_the_librarys_weighted_fluctuation_refits_give_the_jackknife_ratio() -> 
             for i in range(n):
                 keep = np.ones(n, dtype=bool)
                 keep[i] = False
-                fit = solve_fluctuation(y, initial, submodel, w, keep, kind="linear", warn=False)
+                fit = solve_fluctuation(
+                    y,
+                    initial,
+                    submodel,
+                    w,
+                    keep,
+                    kind="linear",
+                    warn=False,
+                    floor=OutcomeFloor.fixed(0.9995),
+                )
                 library[i] = fit.epsilon[1]
             closed = (np.sum(w * h * e) - w * h * e) / (s_full - w * h**2)
             np.testing.assert_allclose(library, closed, rtol=1e-9, atol=1e-15)
-            full = solve_fluctuation(y, initial, submodel, w, kind="linear", warn=False)
+            full = solve_fluctuation(
+                y, initial, submodel, w, kind="linear", warn=False, floor=OutcomeFloor.fixed(0.9995)
+            )
             assert full.epsilon[1] == pytest.approx(np.sum(w * h * e) / s_full, rel=1e-9)
     noise = rng.normal(size=(2000, n))
     totals = noise @ (w * h)

@@ -1163,6 +1163,7 @@ def test_the_score_audit_pairs_around_a_recorded_reference_failure(tmp_path: Pat
 ZERO_BOUND_STUDIES: frozenset[str] = frozenset(
     {
         "clustered-arm-reference",
+        "outcome-floor-targeting",
         "projection-thin-cells",
         "replicate-thin-projections",
         "snmm-clustered-thin",

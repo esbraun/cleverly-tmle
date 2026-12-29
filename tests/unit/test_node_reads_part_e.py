@@ -14,6 +14,7 @@ from sklearn.linear_model import LogisticRegression
 from cleverly.dose_response import _clipped_logit, _fluctuate, _fluctuate_from_logit
 from cleverly.learners.crossfit import Folds
 from cleverly.learners.density import _read_at, fit_conditional_density
+from cleverly.utils.bounds import OutcomeFloor
 
 
 def _density(n: int = 129, support: bool = True):  # type: ignore[no-untyped-def]
@@ -74,11 +75,11 @@ def test_the_fluctuation_from_one_logit_is_the_fluctuation() -> None:
     cells = [(0.3, rng.normal(size=37)), (-1.7, rng.normal(size=37))]
     bound = 1e-6
     for q in tiles:
-        log_odds = _clipped_logit(q, bound)
+        log_odds = _clipped_logit(q, OutcomeFloor(bound, 1.0 - bound))
         np.testing.assert_array_equal(log_odds, logit(np.clip(q, bound, 1.0 - bound)))
         for epsilon, h in cells:
             shared = _fluctuate_from_logit(log_odds, h, epsilon)
-            alone = _fluctuate(q, h, epsilon, "logistic", bound)
+            alone = _fluctuate(q, h, epsilon, "logistic", OutcomeFloor(bound, 1.0 - bound))
             np.testing.assert_array_equal(shared.view(np.uint64), alone.view(np.uint64))
             reference = expit(logit(np.clip(q, bound, 1.0 - bound)) + epsilon * h)
             np.testing.assert_array_equal(alone, reference)

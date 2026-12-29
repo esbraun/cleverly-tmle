@@ -306,6 +306,8 @@ def method(
             target_weights=False,
             max_iter=100,
             tol=1e-10,
+            # R tmle clips at a fixed 0.9995, so this comparison covers that pair and not "auto".
+            submodel_alpha=0.9995,
         ),
         inference=Inference(simultaneous=simultaneous),
         runtime=Runtime(random_state=0, n_jobs=1),

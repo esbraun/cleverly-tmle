@@ -158,13 +158,104 @@ below the bound does not by itself prove a node-level positivity failure, and cl
 every scored row and make the clever covariate constant.
 `res.diagnostics.support().to_frame()["share_truncated"]` reports the effect per regimen and node.
 
-An `LTMLE` or `SDR` estimate takes the withheld status `"truncated_cumulative_plugin"` when the
-resolved bound clips more than 5% of a scored node's rows of a regimen it reads, under any bound,
-or when, under `"auto"`, the regimen admits a cumulative probability below 0.01 and a few rows
-carry the influence curve (relative SD of the variance above 0.125). The estimate then reports no
-interval, p-value or standard error, and the plug-in standard error stays as a diagnostic. A
-contrast takes the status when either regimen does. [Inference status](inference.md) holds the
-record, and [F33](../roadmap.md#f33-other-intervention-and-design-compositions) reopens it with a
+An `LTMLE` or `SDR` estimate takes the withheld status `"truncated_cumulative_plugin"` in two
+cases. In the first, under any bound, its bound ratio is below 0.95 and its omission reach is at
+least 0.65. In the second, under `"auto"`, a regimen it reads admits a cumulative probability below
+0.01 and a few rows carry the influence curve (relative SD of the variance above 0.125). The
+estimate then reports no interval, p-value or standard error, and the plug-in standard error stays
+as a diagnostic. A contrast has a ratio and a reach of its own and also takes the status when either
+regimen does.
+
+**The bound ratio.** Let $g_t$ be the fitted cumulative probability at node $t$,
+$g_{b,t}$ its bounded value and $e_t = Q^*_{t+1} - Q^*_t$ the residual. The bound removes from the
+influence curve $D_b$ the *omitted curve*
+
+$$O = \sum_t I_t\, e_t \left(\frac{1}{g_t} - \frac{1}{g_{b,t}}\right),$$
+
+which is 0 off the clipped rows. $D_b + O$ is the curve at the unclipped weights with the same
+residuals. When the mechanism is right, the mean $\bar O$ estimates minus the bias
+$(1 - g/g_b)(Q^* - Q_0)$ that the clipping leaves, and $D_b + O$ has the variance that it hides. The
+bound ratio compares the reported standard error with the error at the unclipped weights:
+
+$$R = \frac{\widehat{SE}(D_b)}{\sqrt{\widehat{SE}(D_b + O)^2 + \bar O^2}}.$$
+
+The standard errors read cluster sums when the fit has clusters. `estimate.bound_ratio` holds $R$,
+1 where no scored row is clipped, and `estimate.omitted_curve` holds $O$. A derived contrast or
+ratio combines the omitted curves of its inputs by its gradient and gets its own $R$. The cut follows
+from the absolute coverage line of 0.935 in the study above: whether the shortfall is all variance or
+all bias, an interval at $R = 0.95$ covers 0.937 under a normal limit, and 0.94 would give 0.9346.
+
+**The omission reach.** The ratio is noisy where few followers are clipped: two rows with large raw
+weights can put it at 0.5 although the bound hides nearly nothing. So a low ratio withholds an
+interval only when the clipped part of the population is also large enough to hide an error that
+matters. For a static or rule plan the bound leaves the error $\sum_t E[v_t (Q^*_t - Q_{0,t})]$ with
+
+$$0 \le v_t \le \frac{I_{t-1}}{g_{b,t-1}}\left(1 - \frac{g_t}{g_{b,t}}\right).$$
+
+The mean of the right-hand side over the rows at risk is the clipped mass $m_t$. It reads the
+probability of the plan's arm whether or not the row took it, so it needs no follower. At a
+stochastic policy node it is a mean over the arms by the policy's density, with the retention
+predicted at each arm. The error $Q^*_t - Q_{0,t}$ adds up over node $t$ and the later nodes. Nobody
+sees it, and the size $s_t$ of the residuals stands in for it. The reach is
+
+$$C = \frac{1}{\widehat{SE}(D_b)} \sum_t m_t \sum_{k \ge t} s_k.$$
+
+$s_t$ is the largest of four root mean squares of $e_t$:
+
+- over the followers, by their bounded weight
+- over the clipped followers with a positive raw probability, by the weight that the bound takes
+  from them
+- over the followers with a raw probability of 0
+- over all clipped followers.
+
+On a hazard fit $\sum_{k \ge t} s_k$ is 1, the largest error of a risk.
+
+`estimate.omission_reach` holds $C$, and `estimate.omission_error` the sum before the division, on
+the scale of the estimate. A derived contrast adds the errors of its inputs with the absolute slopes
+and divides by its own standard error. A repeated fit reports the ratio and the
+reach of one draw: of the draws that the rule withholds, the one with the smallest ratio.
+
+An error of $x$ standard errors with a right standard error covers 0.90 at $x = 0.652$, which sets
+the cut of 0.65. A mean squared residual holds the outcome's own variance too. So an error no larger
+than the outcome's standard deviation is at most 0.46 standard errors at the cut, which covers 0.925.
+
+The reach has no definition on some fits, and the ratio then decides alone (`omission_reach` is
+`inf`):
+
+- a separable effect
+- a continuous dose, a modified treatment policy, an odds tilt or `ratio_trim=`
+- a stochastic policy with a censoring model that is pooled over time or declared by the user
+- a fit whose upper bound clips a row at risk.
+
+**What a shown interval promises.** With a ratio of at least 0.95 it covers about as the fit without
+a bound does. With a lower ratio and a small reach it can cover about 0.90. In simulations with a
+wrong outcome model it covered 0.80 to 0.87 where a dozen or fewer followers, or clusters, carry the
+clipped weight. The gated study of
+[intervals that a cumulative bound makes too narrow](method-evidence/cumulative-bound-omission.md)
+checks both parts of the rule on simulated laws. On its law built against the reach the intervals
+that a small reach keeps cover 0.917, and the unclipped fit covers 0.958 on the same draws.
+
+The number of clipped rows does not decide. A cell of 0.1% of the followers with a probability far
+below the bound can hold most of the variance, and a bound just above the probabilities of half the
+followers leaves almost nothing out.
+
+A learner that saw no unit take an arm in some cell of its training rows can predict exactly 0
+there, and a held-out unit of the cell can still take the arm. Its unclipped weight does not exist,
+so nothing measures what the bound left out, and $R$ is 0 for each estimate that reads the unit. The
+reach then decides.
+Cell means, trees and nearest neighbours predict 0 in this way. An unpenalized logistic regression
+with a term for each cell predicts a tiny number in its place, which also gives an $R$ near 0.
+
+A lower bound does not help here. Fewer strata, larger leaves or a smoother learner for the treatment
+and the censoring do.
+
+The rule has three limits. The ratio reads followers, so a clipped cell that holds almost none is
+invisible to it, and the unclipped fit misses there as well. The rule needs a consistent mechanism. With
+a parametric outcome model that borrows from other rows, $D_b + O$ is wider than the true error, so
+the rule can withhold an interval that would cover. On a cap tuned to the population, the
+derivative term of the curve stays at the bounded mechanism.
+
+[Inference status](inference.md) holds the record, and [F33](../roadmap.md#f33-other-intervention-and-design-compositions) reopens it with a
 bound-selection rule that carries interval theory. An MSM fit, `SurvivalCTMLE` and
 `SurvivalDRTMLE` with its drift correction do not read this status. `SurvivalDRTMLE(guard=())`
 runs hazard `LTMLE` and reads it.
@@ -282,6 +373,44 @@ schema and the score-cell counting rules.
 Before evaluating the requested grid, replay at the fitted pair must reproduce every retained
 estimate, regimen fit, and MSM fit exactly. This preflight also runs when the grid omits that pair.
 A mismatch makes the operation unavailable instead of reporting a different fitted procedure.
+
+### The outcome floor over time
+
+`alpha="auto"` (`submodel_alpha` on a study method) resolves the interval of each solve by the rule of
+[the point-treatment outcome floor](point-treatment-tmle.md#the-outcome-floor), whose formula $r(y)$, cap,
+solution test and few-event label apply here. This section states what differs.
+
+**Backward recursion.** Each node's fluctuation resolves its own interval. A group is the followers of
+one regimen at that node, a stochastic policy's followers weighted by the probability that the policy draws
+the observed path, and each of these within a baseline stratum of the target or a level of a working model's
+modifier. The clip touches the start alone. A `prefix` pooled fit keeps the fixed pair at 0.9995.
+
+**Hazard walks.** The walk resolves one interval per reported horizon. The rows of a group are its
+person-visits up to that horizon, so a rare early risk sets its own floor. The one-step walk serves
+every horizon together and takes the lowest floor and the highest ceiling. The floor is the smallest $r(y)$ over the groups
+and causes. The ceiling uses only the first term of the minimum. A rare hazard has small
+residuals, so the second term would move the ceiling toward one in almost every fit, where a walk that
+overshoots finds a false root.
+
+The walks clip after every step at every setting. They also refuse a step that takes the loss above that of
+the initial hazards by more than 0.1%, or 5% with a bounded node ([targeting the hazards](#hazard-based-survival-targeting)). Both
+algorithms apply the check, also under a fixed number. A bounded step without a search
+(`step_bound=`, `step_search=False`) is taken whole and has no check. With a bounded node, the maximum-likelihood
+fallback of the per-horizon walk has no check either.
+
+With a covariate after baseline, the interval of a cross-fitted pass reads the events of every follower, held
+out or not. It is one scalar per node and no learner reads it.
+
+**The few-event label.** An estimate takes the label of every solve it reads, in any draw of a repeated fit:
+
+- The backward recursion solves each regimen, cause and horizon by itself. A risk or mean reads its own
+  solves, and a contrast reads those of both regimens.
+- With `isotonic=True` a level reads every horizon of its curve, because the projection averages them.
+- A per-horizon hazard walk is one solve over every regimen and cause at that horizon, and a one-step walk is
+  one solve over all horizons too. Few events in one group label every estimate that reads the walk.
+- With a covariate after baseline, one hazard pass serves every cause and horizon of a regimen. A
+  [separable-effects](#separable-effects) fit shares one record over all its estimates.
+- A working model takes one label for all its coefficients, and a band reads every estimate of the fit.
 
 ### Targeting options at each node
 
@@ -1583,7 +1712,7 @@ node, and $t$ is a reported horizon.
 | influence curve | $D_{r,j,t} = \sum_{k \le t} \sum_l h^{r,j,t}_l(k, A, W)\,R_k\,(dN_l(k) - \lambda_l(k \mid A, W)) + \sum_a q_r(a \mid W) F_j(t \mid a, W) - \psi_{r,j}(t)$. $R_k$ indicates a unit uncensored through $k$ and event-free before $k$ |
 | clever covariate | $h^{r,j,t}_l(k, a, W) = \frac{q_r(a \mid W)}{g(a \mid W)\,G_k(a, W)}\,1\{k \le t\}\bigl[1\{l = j\} - \frac{F_j(t \mid a, W) - F_j(k \mid a, W)}{S(k \mid a, W)}\bigr]$, with the retention $G_k = \prod_{s \le k} c_s$. Moore and van der Laan (2009), (11) to (16), at one cause. Rytgaard and van der Laan (2024), Section 3.1 |
 | submodel | the multinomial logistic fluctuation $\eta_l(\epsilon) = \eta_l + \sum_m \epsilon_m h^m_l$ of the softmax logits $\eta_l = \log(\lambda_l / \lambda_0)$. $\lambda_0$ is the probability of no event. In a full cell (a cell whose followers all have an event), $\lambda_0 = 0$ and the softmax runs over the causes alone, $\lambda_l = e^{\eta_l} / \sum_m e^{\eta_m}$. At one cause the submodel is (10) of Moore and van der Laan (2009) |
-| bound | the fit clips the logits into $[\operatorname{logit}(1 - \alpha), \operatorname{logit}(\alpha)]$ after every update, with `alpha=`. When a unit's largest logit at a node passes the upper end, every cause logit of that unit and node first moves down by the same amount, so the largest sits at the bound and each ratio $\lambda_j / \lambda_l$ is kept. Each logit is then clipped from below. With one cause this is the plain clip. So $\sum_l \lambda_l < 1$ holds, and no renormalization follows a clip |
+| bound | the fit clips the logits into $[\operatorname{logit}(f), \operatorname{logit}(c)]$ after every update, with $f$ and $c$ the [outcome floor and ceiling](#the-outcome-floor-over-time) of `alpha=`. When a unit's largest logit at a node passes the upper end, every cause logit of that unit and node first moves down by the same amount, so the largest sits at the bound and each ratio $\lambda_j / \lambda_l$ is kept. Each logit is then clipped from below. With one cause this is the plain clip. So $\sum_l \lambda_l < 1$ holds, and no renormalization follows a clip |
 | inference | the influence-curve variance and the multiplier band over the reported parameters, as on an iterated-mean fit. With `id=`, the cluster sums and the fit statuses of [clusters](#clusters) apply |
 | cross-fitting | with `n_folds > 1`, the hazards, $g$ and $G$ are out of fold. One pooled targeting then runs over every row |
 
@@ -1620,12 +1749,32 @@ Both algorithms take the targeting rules of point-treatment TMLE.
 | --- | --- | --- |
 | source | Moore and van der Laan (2009), Section 4.1. Benkeser, Carone and Gilbert (2018), Appendix. `survtmle` `method = "hazard"` | Cai and van der Laan (2020), Section 5, Algorithm 2. Rytgaard and van der Laan (2024), Sections 3.3 and 3.4 |
 | targets | every regimen and cause at one horizon | every regimen, cause and reported horizon together |
-| one update | a finite-difference Newton step on the target scores along the current clever covariates. This step departs from the source. When the step does not reduce the scores, the fit falls back to the maximum-likelihood fluctuation with $h$ held fixed (Moore and van der Laan 2009, (13)) | a step of length `step_size` along $\Sigma^{-1} s / \lVert s \rVert_\Sigma$, with $s = P_n D^{(1)}$. A step that raises $\lVert s \rVert_\Sigma$ is halved |
+| one update | a finite-difference Newton step on the target scores along the current clever covariates. This step departs from the source. When the step does not reduce the scores, or takes the likelihood loss more than 0.1% above that of the initial hazards (5% with a bounded node), the fit falls back to the maximum-likelihood fluctuation with $h$ held fixed (Moore and van der Laan 2009, (13)) | a step of length `step_size` along $\Sigma^{-1} s / \lVert s \rVert_\Sigma$, with $s = P_n D^{(1)}$. A step that raises $\lVert s \rVert_\Sigma$, or takes the likelihood loss more than 0.1% above that of the initial hazards (5% with a bounded node), is halved |
 | after each update | the fit rebuilds $h$ | the fit rebuilds $h$ |
 | metric | none | $\Sigma = \operatorname{diag}(\max(P_n D_m^2, 10^{-12}))$ at the initial fit, fixed for the whole walk (Rytgaard and van der Laan 2024, Remark 2) |
 | stop | every relative score at most `tol` or the declared `stopping=` rule met, or `max_iter` outer iterations | every relative score at most `tol` or the declared `stopping=` rule met, 20,000 accepted steps, or a step below $10^{-14}$ |
 | next horizon | restarts from the initial hazards, as `survtmle` refits for each `t0` | not applicable. Every horizon reads the one set of hazards |
 | ignored settings | `step_size` is accepted and unused, as on point `TMLE` | `max_iter` |
+
+The loss condition picks the root. A hazard driven to one also has a small score, at a loss far
+above that of the start. In `tests/unit/test_outcome_floor_hazard.py` a tree-learner draw without the
+condition reports a risk of one where the truth is below 0.11.
+
+The condition reads the negative log-likelihood of the hazards themselves, also at a node with
+`node_bounds=`. The quasi-binomial walk loss does not serve there: it can take either sign, and it can change
+by much as a hazard nears its bound, although the hazard hardly moves. The update at a bounded node solves
+the score of that loss and not of the likelihood, so the likelihood can rise on the way to the right
+solution. With a bounded node the limit is therefore 5% in place of 0.1%. In simulated samples the right solution raised it by at most 1.7%, and a
+hazard driven to one in the draw above raises it by 872%.
+
+The limit holds for the Newton step and the one-step walk. The maximum-likelihood fallback of the per-horizon
+walk has no limit. Without a bounded node it cannot raise the loss. With a bounded node it can pass 5% and
+converge. In simulated samples these fits had the bias and coverage of the Newton step without the limit,
+so refusing them would lose a solved score equation.
+
+The limit is a share of the loss over all nodes and rows. A much larger group at a bounded node can therefore
+hide a false solution in a small group at a free node. That took a bounded group of 10,000 rows beside 25
+targeted rows in a constructed sample. The walk then stopped with `converged=False`.
 
 A fit that stops short sets `converged` to false and raises `ConvergenceWarning`. Its record names
 the failure class. A walk that stops with a score unsolved reads experimental
@@ -1781,17 +1930,17 @@ maximum-likelihood value, and no fluctuation moves it.
 
 The hold replaces the learner's prediction for every unit in the cell, whatever the learner.
 A zero that holds only within a stratum of $W$ is not a held cell. The fit clips its logit to the
-floor $\operatorname{logit}(1 - \alpha)$, and the fluctuation then moves it. That floor is a
-hazard of about $5 \times 10^{-4}$ at the default $\alpha$, so it biases a fit whose true
-per-node hazards lie below it.
+[floor](#the-outcome-floor-over-time), and the fluctuation then moves it. At the default the
+floor falls with the event rate. A fixed `alpha=0.9995` holds every hazard above $5 \times 10^{-4}$, which
+biases a fit whose true per-node hazards lie below it.
 
 A cell whose followers all have an event is *full*. The fit holds the all-cause hazard of a full
 cell at exactly one, its maximum-likelihood value. The survival after a full cell is zero, and each ratio over that survival is zero there.
 
 The hold fixes only the sum of the cause hazards. With competing causes, each unit's logits in a
-full cell are $\log(\lambda_j / \max_l \lambda_l) + \operatorname{logit}(\alpha)$, so the largest
+full cell are $\log(\lambda_j / \max_l \lambda_l) + \operatorname{logit}(c)$, with $c$ the ceiling, so the largest
 cause sits at the upper clip. The fit keeps the learner's split of the event among the causes,
-down to a share $(\alpha / (1 - \alpha))^2$ of the largest, where the lower clip binds, and the fluctuation moves that split while the sum
+down to a share $f(1 - c) / (c(1 - f))$ of the largest, where the lower clip binds, and the fluctuation moves that split while the sum
 stays at one. In the witness of `test_a_correct_cause_split_survives_a_wrong_treatment_mechanism`, every
 unit has one of two causes at the one node, the fitted split is correct, and the treatment model is
 wrong. Both algorithms return the true risk of 0.5 for each cause and arm. Before the fix, the
@@ -1833,11 +1982,11 @@ logits of the [contract table](#hazard-based-survival-targeting).
 | --- | --- |
 | declaration | a grid time maps to $(l_j, u_j)$ on the hazard scale, inside $[0, 1]$. A competing-risk fit names each cause. A named node bounds every cause (R-i6), and its upper bounds sum to at most one (R-i2). A width $u_j - l_j$ below $10^{-4}$ warns |
 | scale | the fixed scale $s_j = u_j - l_j$ |
-| parameter | cause $j$ holds $\theta_j = \operatorname{logit}((\lambda_j - l_j) / s_j)$, clipped into $[\operatorname{logit}(1 - \alpha), \operatorname{logit}(\alpha)]$ |
+| parameter | cause $j$ holds $\theta_j = \operatorname{logit}((\lambda_j - l_j) / s_j)$, clipped into $[\operatorname{logit}(f), \operatorname{logit}(c)]$ with the floor and ceiling of the walk |
 | submodel | the fluctuation adds $s_j \sum_m \epsilon_m h^m_j$ to $\theta_j$. The one-step walk moves $\theta_j$ along $s_j\, h \cdot d$ |
 | loss | the quasi-binomial loss of $(dN_j - l_j) / s_j$ with mean $\operatorname{expit}(\theta_j)$. Its derivative in $\epsilon_m$ is $h^m_j (dN_j - \lambda_j)$, the hazard score of the influence curve. So both algorithms solve the shipped score equations |
 | information | $\sum_j (s_j h_j)^2 p_j (1 - p_j)$ at a bounded node, with $p_j = \operatorname{expit}(\theta_j)$ and no cross-cause term |
-| initial hazards | the shipped pseudo-hazards, clipped into $[l_j + (1 - \alpha) s_j, u_j - (1 - \alpha) s_j]$. `HazardFit.share_clipped` holds the clipped share of `(unit, level)` cells per bounded node and cause |
+| initial hazards | the shipped pseudo-hazards, clipped into $[l_j + f s_j, l_j + c s_j]$. `HazardFit.share_clipped` holds the clipped share of `(unit, level)` cells per bounded node and cause |
 | held cells | an empty cell is held at zero only when $l_j = 0$. Any other empty cell, and every full cell, is an ordinary cell that the clip pins. `HazardFit.bound_excludes_data` lists such cells, the fit warns with `ConvergenceWarning`, and the cells take no `constant_node_plugin` status. An unconverged horizon reports `failure="bound_excludes_data"` only when such a cell lies at a node at or before the horizon. Otherwise the failure reads the step count |
 | report | `res.summary(detail="full")` prints the declared bounds on the hazard scale under Settings, and the largest clipped share |
 
@@ -2781,7 +2930,7 @@ prefix. A control at `g_bounds=(0.05, 1)` checks that the bound leaves each unit
 | `msm=` | a working model over the regimen and horizon cells, in sample or cross-fitted. See [MSM projections](msm-projections.md) |
 | four learner slots | `outcome_learner`, `pseudo_learner`, `treatment_learner`, `censoring_learner`. The pseudo learner fits the intermediate regressions. Under `LTMLE` their outcome is a bounded prediction. Under [`SDR`](#the-sequentially-doubly-robust-estimator) it is a transform that can leave $[0, 1]$, so the pseudo learner must fit a real-valued target |
 | `n_folds=`, `learner_folds=` | one outer split serves every node and regimen. The split is unstratified: `random_partition` draws it from the row count and the seed, and it balances no treatment node. Each fold fits the mechanism and an untargeted backward regression sequence on its training rows. One pooled fluctuation per node then targets the out-of-fold predictions, as [cross-fitting the recursion](#cross-fitting-the-recursion) states. The mechanism keeps the out-of-fold probabilities only, so its memory does not grow with $K$ |
-| `g_bounds=`, `q_bounds=`, `alpha=` | cumulative truncation, outcome scaling, and the logistic shrink. Above one fold, a continuous outcome must declare `q_bounds` |
+| `g_bounds=`, `q_bounds=`, `alpha=` | cumulative truncation, outcome scaling, and the [outcome floor](#the-outcome-floor-over-time). Above one fold, a continuous outcome must declare `q_bounds` |
 | `alpha_sig=`, `simultaneous=`, `n_multiplier=`, `multiplier_kind=`, `band_scale=`, `band_reference=` | interval level, and the simultaneous bands across the reported regimens. [Simultaneous bands](inference.md#simultaneous-bands) states each band option and the rows that license it |
 | `n_bootstrap=`, `bootstrap_resampling=` | the full-refit bootstrap. [The bootstrap contract](#the-full-refit-bootstrap) states what each replicate resamples and refits |
 | `cluster_variance=` | `"jackknife"` replaces the cluster influence-curve variance with the delete-one-cluster jackknife on a clustered fit with parametric nuisances, keeping the $t_{J-2}$ reference, under the `experimental` label. [Cluster jackknife](inference.md#cluster-jackknife) states its conditions and refusals. `SDR` and `IPSI` take no such argument |

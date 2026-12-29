@@ -19968,6 +19968,175 @@ STUDY_CELLS.update(
     }
 )
 
+#: ``cumulative-bound-omission`` (X340): the bound ratio and the omission reach of ``LTMLE`` and
+#: ``SDR``.  The cells and gates are those of ``tests/studies/cumulative_bound_omission.py``, restated
+#: here; ``tests/unit/test_method_evidence.py`` checks that every published cell has a description.
+_CBO_SLUG = "cumulative-bound-omission"
+PROPERTIES["cumulative_bound_omission"] = (
+    "`LTMLE` and `SDR` withhold an interval that is too narrow because the cumulative bound clips "
+    "rows, and keep one that covers: the same draws with and without clipping, on laws where the "
+    "clipping does harm, does none, or does some"
+)
+IMPLEMENTATIONS["cleverly-cumulative-bound-omission"] = (
+    "`cleverly` `LTMLE` in sample with cell-mean learners and `g_bounds=(1e-6, 1)`, a sanity row that "
+    "no verdict of the cumulative-bound-omission study reads"
+)
+_CBO_THIN = (
+    "two visits, a binary stratum of a share {p} of the rows treated with probability {g} at each "
+    "visit and the rest with 0.6"
+)
+_CBO_GRID = "two visits, a covariate on -1, 0 and 1, and a small stratum with a larger outcome"
+_CBO_SQUARE = (
+    "two visits, normal covariates and `GLM` learners that leave out a squared term of the outcome"
+)
+_CBO_NEAR = "the near-violation law of cumulative-bound-rate with five visits and dropout"
+_CBO_THIN_K = _CBO_THIN.format(p="0.2", g="0.7")
+_CBO_THIN_C = _CBO_THIN.format(p="0.2", g="0.1")
+_CBO_THIN_R = _CBO_THIN.format(p="0.05", g="0.1")
+STUDY_SCENARIOS[(_CBO_SLUG, "k1_open")] = f"{_CBO_THIN_K}, n = 12,000, with no row clipped"
+#: Each cell's role, configuration and estimate.
+_CBO_CELLS = {
+    "c1": ("clipped", f"`LTMLE` in sample, {_CBO_THIN_C}, n = 96,000, bound 0.05, the always mean"),
+    "c2": (
+        "clipped",
+        f"`LTMLE` with five folds, {_CBO_THIN_C}, n = 96,000, bound 0.05, the always mean",
+    ),
+    "c3": ("clipped", f"`SDR` in sample, {_CBO_THIN_C}, n = 96,000, bound 0.05, the always mean"),
+    "c4": ("clipped", f"`LTMLE` in sample, {_CBO_GRID}, n = 4,000, bound 0.25, the contrast"),
+    "c5": ("clipped", f"`LTMLE` in sample, {_CBO_SQUARE}, n = 16,000, bound 0.04, the never mean"),
+    "c6": (
+        "clipped",
+        f"`LTMLE` with a hazard model, {_CBO_THIN_C}, n = 96,000, bound 0.05, the always risk at the "
+        "second visit",
+    ),
+    "k1": ("kept", f"`LTMLE` in sample, {_CBO_THIN_K}, n = 12,000, bound 0.37, the always mean"),
+    "k2": ("kept", f"`LTMLE` in sample, {_CBO_GRID}, n = 4,000, bound 0.08, the contrast"),
+    "k3": (
+        "kept",
+        f"`LTMLE` with a hazard model, {_CBO_THIN_K}, n = 12,000, bound 0.37, the always risk at the "
+        "second visit",
+    ),
+    "e1": ("edge", f"`LTMLE` in sample, {_CBO_GRID}, n = 4,000, bound 0.12, the never mean"),
+    "e2": ("edge", f"`LTMLE` in sample, {_CBO_SQUARE}, n = 8,000, bound 0.10, the always mean"),
+    "k4": (
+        "few",
+        "`LTMLE` with five folds, a design of few-cluster-longitudinal-designs with 30 clusters of 40 "
+        'rows, two visits and dropout, `g_bounds="auto"`, the contrast',
+    ),
+    "s1": (
+        "clipped",
+        "`LTMLE` in sample with a constant outcome model, two visits, a stratum of 3.5% that starts "
+        "treatment with probability 0.01 and then stays on it, n = 32,000, bound 0.2, the always mean",
+    ),
+    "p1": (
+        "clipped",
+        "`LTMLE` in sample, one visit, 2% of the rows treated and a fifth of those not lost, n = "
+        "40,000, bound 0.018, the mean under a plan that treats with probability 0.2",
+    ),
+    "b1": (
+        "price",
+        "`LTMLE` in sample with a constant outcome model, one visit, two small groups with a treatment "
+        "probability under the bound, n = 5,000, bound 0.4, the always mean",
+    ),
+    **{
+        f"a1_{size}k_{tag}": (
+            "auto",
+            f'`LTMLE` in sample, {_CBO_NEAR}, n = {size},000, `g_bounds="auto"`, {words}',
+        )
+        for size in (8, 32)
+        for tag, words in (("never", "the never mean"), ("contrast", "the contrast"))
+    },
+    "z1": (
+        "clipped",
+        "`LTMLE` with five folds and a deep treatment tree that predicts exactly 0 for some followers, "
+        "one visit, 15% of the rows treated with probability 0.02, n = 4,000, bound 0.05, the always mean",
+    ),
+    "d1": (
+        "derived",
+        "`result.contrast` of the two means of one `LTMLE` fit, two visits, a covariate that drives "
+        "both means, n = 16,000, bound 0.04",
+    ),
+    "r1": ("reported", f"`LTMLE` in sample, {_CBO_GRID}, n = 4,000, bound 0.15, the never mean"),
+    "r2": (
+        "reported",
+        f"`LTMLE` in sample, {_CBO_THIN_R}, n = 16,000, bound 0.05, the always mean",
+    ),
+    "r4": (
+        "reported",
+        f"`LTMLE` with five folds, {_CBO_THIN_R}, n = 2,000, bound 0.01, the always mean",
+    ),
+    "r3": (
+        "reported",
+        "`LTMLE` in sample, two visits, normal covariates and `GLM` learners that hold the model, n = "
+        "16,000, bound 0.04, the never mean",
+    ),
+}
+_CBO_DECISION = (
+    "every draw past both cuts of the rule is withheld, and under a fixed bound no other is, unless a "
+    "contrast takes the status of a level"
+)
+_CBO_CONTROL = (
+    "control: coverage under 0.90 (upper 99% limit) and at least 0.03 below the unclipped fit on the "
+    "same draws; at least 0.99 of the intervals are withheld"
+)
+_CBO_SHOWN = (
+    "the shown intervals cover at least 0.925 (lower 99% limit) and at most 0.015 less than the "
+    "unclipped fit on the same draws"
+)
+_CBO_PRICE = (
+    "the shown intervals, and those whose ratio is below 0.95 and whose reach is below 0.65 alone, "
+    "cover at least 0.90 (lower 99% limit)"
+)
+_CBO_BAND = "between 0.15 and 0.85 of the intervals are shown"
+_CBO_BOUNDED: dict[str, tuple[str, ...]] = {
+    "clipped": (_CBO_CONTROL,),
+    "kept": ("at least 0.95 of the intervals are shown", _CBO_SHOWN),
+    "few": (
+        "at least 0.95 of the intervals are shown",
+        _CBO_PRICE,
+        "the shown intervals cover at most 0.015 less than the unclipped fit on the same draws",
+    ),
+    "edge": (_CBO_BAND, _CBO_SHOWN),
+    "price": (_CBO_BAND, _CBO_PRICE),
+    "auto": ("at least 0.90 of the intervals are withheld, and as many ratios are below 0.95",),
+    "derived": (
+        "on the draws where both means have a ratio of 0.95 or more: coverage under 0.90 (upper 99% "
+        "limit) and at least 0.03 below the unclipped fit, and at least 0.99 of the intervals are "
+        "withheld",
+    ),
+}
+_CBO_OLD_LINE = {
+    **dict.fromkeys(
+        ("c1", "c2", "c3", "c5", "s1", "p1", "z1"),
+        "the former rule, more than 5% of the rows clipped, shows at least 0.99 of these intervals",
+    ),
+    "k1": "the former rule, more than 5% of the rows clipped, withholds at least 0.90 of these intervals",
+}
+_CBO_OPEN = {
+    **dict.fromkeys(("clipped", "kept", "edge"), "coverage at least 0.925 (lower 99% limit)"),
+    "few": "coverage at least 0.90 (lower 99% limit)",
+}
+
+
+def _cbo_required(cell: str, role: str) -> str:
+    if role == "reported":
+        return _DIAGNOSTIC_REQUIRED
+    old = (_CBO_OLD_LINE[cell],) if cell in _CBO_OLD_LINE else ()
+    return "; ".join((*_CBO_BOUNDED[role], *old, _CBO_DECISION))
+
+
+for _cbo_cell, (_cbo_role, _cbo_words) in _CBO_CELLS.items():
+    STUDY_CELLS[(_CBO_SLUG, "cumulative_bound_omission", f"{_cbo_cell}__bounded")] = (
+        f"{_cbo_words}: the fit at that bound",
+        _cbo_required(_cbo_cell, _cbo_role),
+    )
+    STUDY_CELLS[(_CBO_SLUG, "cumulative_bound_omission", f"{_cbo_cell}__open")] = (
+        f"{_cbo_words}: the same draws at the bound 1e-6, which clips no row"
+        + (", in sample with a tree of two leaves" if _cbo_cell == "z1" else "")
+        + (", in sample" if _cbo_cell == "r4" else ""),
+        _CBO_OPEN.get(_cbo_role, _DIAGNOSTIC_REQUIRED),
+    )
+
 #: ``cumulative-bound-rate`` (X164-F5): the rate-based cumulative bound ``g_bounds="auto"`` of
 #: ``LTMLE`` and ``SDR`` against the former default ``(0.01, 1)`` and an unbounded reference
 #: ``(1e-8, 1)`` on the same draws. The laws, groups, arms and gates are those of
@@ -21088,5 +21257,201 @@ STUDY_ESTIMANDS.update(
             "a_V_2": _PTC_CAUSES["a_V_2"],
             "R_2": _PTC_BLIPS["R_2"],
         }.items()
+    }
+)
+
+# --------------------------------------------- the targeting floor of the outcome scale
+#: ``outcome-floor-targeting``: one sample of each law, fitted once for every targeting floor. Mirrored
+#: from ``tests.studies.outcome_floor_targeting``, which this module cannot import.
+_OFT_SLUG = "outcome-floor-targeting"
+_OFT = "outcome_floor"
+IMPLEMENTATIONS["cleverly-outcome-floor-targeting"] = "`cleverly`, default targeting floor"
+PROPERTIES[_OFT] = (
+    "the default targeting floor removes the bias of a fixed floor, keeps the interval calibrated and "
+    "does not let a learner that memorizes run away"
+)
+_OFT_ARMS = {
+    "ey1": "the treated mean",
+    "ey0": "the untreated mean",
+    "ate": "the difference",
+}
+_OFT_BIAS = "the 99% interval of the standardized bias inside ±0.15"
+_OFT_BIAS_CONTROL = "the 99% interval of the standardized bias wholly outside ±0.15"
+_OFT_CALIBRATION = "SE ratio and coverage intervals both inside their calibration bands"
+_OFT_SPREAD = {
+    "near_4000": "1.10",
+    "near_20000": "1.25",
+}
+_OFT_MEAN = (
+    "the 99% interval of the mean difference from the fixed floor, over the SD there, inside ±0.35"
+)
+_OFT_FIT = (
+    "the upper limits of the rate of runaways at most 1% and of converged runaways at most 0.5%, and "
+    "a share of converged fits no more than 5 points below that at the fixed floor"
+)
+_OFT_POLICY = (
+    "standardized bias inside ±0.25, coverage lower bound at least 0.90 and the 99% SE-ratio lower "
+    "bound between 0.93 and 1.25"
+)
+_OFT_COST = "a cost up to 1,000,000 with a mean near 1,000 to 2,000"
+_OFT_TREES = "six visits and unpruned tree hazards"
+_OFT_CELLS = {
+    "cost": f"{_OFT_COST}, true outcome function and wrong propensity, n = 5,000",
+    "cost_fitted": f"{_OFT_COST}, two fitted models, n = 20,000",
+    "rare": "a binary outcome with risks 0.0001 and 0.02, true risks and wrong propensity, n = 20,000",
+    "hazard": "survival over six visits, true rare hazards and wrong propensity, n = 20,000",
+    "hazard_fitted": "survival over six visits, two fitted models of rare hazards, n = 20,000",
+    "tree_1000": f"{_OFT_TREES}, few events, n = 1,000",
+    "tree_2000": f"{_OFT_TREES}, few events, n = 2,000",
+    "tree_4000": f"{_OFT_TREES}, hazards lower by a factor of 7.4, n = 4,000",
+    "tree_early": "four visits, unpruned tree hazards, a first hazard of 0.001 and later ones of 0.05, "
+    "n = 12,000",
+    "tree_onestep": "four visits, unpruned tree hazards, a first hazard of 0.0015, one walk for every "
+    "risk, n = 8,000",
+    "tree_causes": "two causes over three visits, unpruned tree hazards and the separable walk, "
+    "n = 6,000",
+    "cost_visits": f"two treatment visits and no effect, {_OFT_COST}, true regressions, n = 5,000",
+    "msm_arm": "a working model of two arms with risks near 0.002 and 0.3, n = 50,000",
+    "near_4000": "1-nearest-neighbour risks near 0.05 and 0.005, n = 4,000",
+    "near_20000": "1-nearest-neighbour risks near 0.05 and 0.001, n = 20,000",
+    "near_fixed": "risks of 0.0002 and 0.9998, true risks and wrong propensity, n = 100,000",
+    "pricing_2": "2-node law P of mtp-pricing, LTMLE with variance='policy_weighted', n = 5,000",
+    "pricing_5": "5-node law P of mtp-pricing, LTMLE with variance='policy_weighted', n = 5,000",
+    "visits_tree": "two treatment visits, unpruned tree regressions, n = 4,000",
+    "visits_near": "two treatment visits, 1-nearest-neighbour regressions, n = 4,000",
+    "visits_fixed": "two treatment visits, risks of 0.0002 and 0.9998, true regressions, n = 20,000",
+}
+_OFT_READINGS = {
+    "auto": "the default floor",
+    "fixed": "the floor pair 0.0005 and 0.9995, clipped after each step",
+    "tiny": "the floor pair 1e-9",
+    "no_residual": "the default floor without its residual term",
+    "start": "the untargeted plug-in",
+    "wald": "the default floor with the default Wald interval",
+    "narrow": "the policy-weighted standard error times 0.60",
+    "wide": "the policy-weighted standard error times 1.40",
+}
+_OFT_SURVIVAL = tuple(f"{arm}_t{t}" for t in (1, 6) for arm in _OFT_ARMS)
+_OFT_CAUSES = tuple(
+    f"{plan}_{cause}_t{t}"
+    for t in (1, 3)
+    for plan in ("sep", "a0")
+    for cause in ("death", "relapse")
+)
+#: Each cell: its targets, those the gates read at the default floor, its controls by reading, and its
+#: other readings.
+_OFT_TARGETS: dict[
+    str, tuple[tuple[str, ...], tuple[str, ...], dict[str, tuple[str, ...]], tuple[str, ...]]
+] = {
+    "cost": (tuple(_OFT_ARMS), tuple(_OFT_ARMS), {"fixed": ("ey0", "ate")}, ()),
+    "cost_fitted": (tuple(_OFT_ARMS), tuple(_OFT_ARMS), {}, ()),
+    "rare": (tuple(_OFT_ARMS), tuple(_OFT_ARMS), {"fixed": ("ey1", "ate")}, ()),
+    "hazard": (_OFT_SURVIVAL, _OFT_SURVIVAL, {"fixed": ("ey0_t6",)}, ()),
+    "hazard_fitted": (_OFT_SURVIVAL, _OFT_SURVIVAL, {}, ()),
+    **{
+        name: (
+            ("ey1_t6", "ey0_t6", "ate_t6", "fit"),
+            ("fit", "ey1_t6", "ey0_t6"),
+            {"start": ("ey0_t6",)},
+            ("fixed",),
+        )
+        for name in ("tree_1000", "tree_2000", "tree_4000")
+    },
+    **{
+        name: (
+            (*(f"{arm}_t{t}" for t in (1, 4) for arm in _OFT_ARMS), "fit"),
+            ("fit", "ey1_t4", "ey0_t4"),
+            {"start": ("ey0_t4",)},
+            ("fixed",),
+        )
+        for name in ("tree_early", "tree_onestep")
+    },
+    "tree_causes": (
+        (*_OFT_CAUSES, "fit"),
+        ("fit", *_OFT_CAUSES[4:]),
+        {"start": ("a0_relapse_t3",)},
+        ("fixed",),
+    ),
+    "cost_visits": (tuple(_OFT_ARMS), tuple(_OFT_ARMS), {"fixed": ("ey0",)}, ()),
+    "msm_arm": (("intercept", "slope"), ("intercept",), {}, ()),
+    "near_4000": (tuple(_OFT_ARMS), ("ey0",), {"tiny": ("ey0",)}, ("fixed",)),
+    "near_20000": (tuple(_OFT_ARMS), ("ey0",), {"tiny": ("ey0",)}, ("fixed",)),
+    "near_fixed": (tuple(_OFT_ARMS), ("ate",), {"no_residual": ("ate",)}, ()),
+    "pricing_2": (("ey", "ate"), ("ey", "ate"), {"narrow": ("ey", "ate")}, ("wald", "wide")),
+    "pricing_5": (
+        ("ey", "ate"),
+        ("ey", "ate"),
+        dict.fromkeys(("wald", "narrow", "wide"), ("ey", "ate")),
+        (),
+    ),
+    "visits_tree": (tuple(_OFT_ARMS), (), {}, ("fixed", "tiny")),
+    "visits_near": (tuple(_OFT_ARMS), (), {}, ("fixed", "tiny")),
+    "visits_fixed": (tuple(_OFT_ARMS), (), {}, ("no_residual",)),
+}
+_OFT_POLICY_CONTROLS = {
+    "narrow": "the 99% coverage upper bound must fall below 0.90",
+    "wald": "the 99% coverage upper bound must fall below 0.95",
+    "wide": "the 99% SE-ratio lower bound must lie above 1.25",
+}
+
+
+def _oft_target(name: str) -> str:
+    """What a target of the study is, in words."""
+    plain = {
+        **_OFT_ARMS,
+        "fit": "the largest risk of the fit",
+        "intercept": "the intercept, which is the untreated risk",
+        "slope": "the slope, which is the difference",
+        "ey": "the mean under price_down",
+    }
+    if name in plain:
+        return plain[name]
+    head, visit = name.rsplit("_t", 1)
+    arm = {"ey1": "the treated risk", "ey0": "the untreated risk", "ate": "the risk difference"}
+    if head in arm:
+        return f"{arm[head]} by visit {visit}"
+    plan, cause = head.split("_")
+    who = {"sep": "under the separable plan", "a0": "untreated"}[plan]
+    return f"the risk of {cause} by visit {visit}, {who}"
+
+
+def _oft_required(cell: str, target: str, reading: str) -> str:
+    """The declared rule of a property cell of the study."""
+    _, gated, controls, _ = _OFT_TARGETS[cell]
+    if reading != "auto" and target not in controls.get(reading, ()):
+        return _DIAGNOSTIC_REQUIRED
+    if reading == "auto" and target not in gated:
+        return _DIAGNOSTIC_REQUIRED
+    if cell.startswith("pricing"):
+        nominal = ", and the 99% coverage upper bound reaches 0.95" if cell == "pricing_5" else ""
+        return _OFT_POLICY_CONTROLS.get(reading, _OFT_POLICY + nominal)
+    if cell.startswith("tree"):
+        if target == "fit":
+            return _OFT_FIT
+        return _OFT_MEAN if reading == "auto" else _OFT_MEAN.replace("inside", "wholly outside")
+    if cell in _OFT_SPREAD:
+        limit = _OFT_SPREAD[cell]
+        if reading == "tiny":
+            return f"the lower end of the SD ratio to the fixed floor above {limit}"
+        return (
+            f"the upper end of the SD ratio to the fixed floor at most {limit}, and the mean "
+            "difference from it inside ±0.25 SD"
+        )
+    if cell in ("cost_fitted", "hazard_fitted"):
+        return _OFT_CALIBRATION
+    return _OFT_BIAS if reading == "auto" else _OFT_BIAS_CONTROL
+
+
+STUDY_SCENARIOS[(_OFT_SLUG, "cost_fitted")] = _OFT_CELLS["cost_fitted"]
+STUDY_ESTIMANDS.update({(_OFT_SLUG, name): words for name, words in _OFT_ARMS.items()})
+STUDY_CELLS.update(
+    {
+        (_OFT_SLUG, _OFT, f"{cell}__{target}__{reading}"): (
+            f"{_OFT_CELLS[cell]}; {_oft_target(target)}: {_OFT_READINGS[reading]}",
+            _oft_required(cell, target, reading),
+        )
+        for cell, (targets, _, controls, others) in _OFT_TARGETS.items()
+        for reading in dict.fromkeys(("auto", *controls, *others))
+        for target in targets
     }
 )

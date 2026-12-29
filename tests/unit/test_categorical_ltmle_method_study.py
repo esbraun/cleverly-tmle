@@ -101,27 +101,30 @@ def test_a_held_out_outcome_cannot_enter_its_categorical_recursion() -> None:
         f"equality checks below would pass on an estimator with no fold isolation at all"
     )
 
-    # The solver bounds its offset and every iterate into ``[1 - alpha, alpha]``, so the
-    # longhand does too.  A row strictly inside both bounds reads the shift unclipped.
-    recipe = original.replay_recipe
-    assert recipe is not None
-    upper = recipe.alpha
-    lower = 1.0 - upper
+    # The solver clips its offset into the node's interval and leaves the shifted value alone,
+    # so the longhand does too.  A row strictly inside the interval reads the shift unclipped.
+    floors = [
+        {
+            (item.regimen, item.time): item.outcome_floor
+            for item in result.diagnostics.score_equations().rows
+        }
+        for result in (original, perturbed)
+    ]
     displaced = 0.0
     for label in common.REGIMENS:
         for left, right in zip(
             original.fits[label].steps, perturbed.fits[label].steps, strict=True
         ):
             assert left.initial[row] == right.initial[row]
-            for step in (left, right):
-                offset = np.clip(step.initial, lower, upper)
-                shifted = np.clip(
-                    expit(logit(offset) + float(step.fluctuation.epsilon[0])), lower, upper
-                )
+            for step, floor in zip((left, right), floors, strict=True):
+                interval = floor[label, step.time]
+                assert interval is not None
+                offset = np.clip(step.initial, interval.lower, interval.upper)
+                shifted = expit(logit(offset) + float(step.fluctuation.epsilon[0]))
                 np.testing.assert_allclose(step.targeted, shifted, rtol=0.0, atol=1e-10)
-                inside = (offset > lower) & (offset < upper) & (shifted > lower)
-                inside &= shifted < upper
-                assert inside[row], f"row {row} sits on a bound, so the clip decides it"
+                assert interval.lower < step.initial[row] < interval.upper, (
+                    f"row {row} sits on a bound, so the clip decides it"
+                )
             displaced = max(displaced, float(np.max(np.abs(left.initial - right.initial))))
     assert displaced > 1e-6, "no fitted value moved anywhere, so the equalities say nothing"
 

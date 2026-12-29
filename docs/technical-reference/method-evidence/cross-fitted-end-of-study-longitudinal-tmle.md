@@ -9,6 +9,13 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired probe of 300 committed draws of each cell
+that the screen marked, at both versions, moves a cell's mean estimate by at most 0.015 standard
+errors, one estimate by 1.68, and a cell's average standard error by at most 0.06 percent, and
+changes whether 18 of 1,800 intervals cover; the committed rows, shifted by the probe's changes,
+keep every verdict, so the result stands.
+
 This study validates the five-fold end-of-study recursion. Each outer fold runs an untargeted
 backward regression sequence on its training rows. The held-out predictions of the folds form one
 out-of-fold initial estimate per node. One pooled fluctuation per node then targets that estimate

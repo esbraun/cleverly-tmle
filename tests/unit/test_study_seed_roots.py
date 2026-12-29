@@ -411,8 +411,10 @@ SHARED_ROOTS: dict[int, SharedRoot] = {
     ),
     20263001: SharedRoot(
         _holders(_study("learned-rule-cvtmle", *SEED), _study("ctmle-derivative", *SEED)),
-        "legacy: ctmle-derivative (2026-10-12) took learned-rule-cvtmle's seed (2026-09-28)",
-        reseed={"ctmle-derivative": _run("ctmle_derivative", "daf64b255647")},
+        "legacy: ctmle-derivative (2026-10-12) took learned-rule-cvtmle's seed (2026-09-28).  Its "
+        "rerun for X337 (2026-12-27) kept the root: each study is judged by its own rows alone, "
+        "and no reading compares the two",
+        reseed={"ctmle-derivative": _run("ctmle_derivative", "aa647644195f")},
     ),
     20263002: SharedRoot(
         _holders(_study("learned-rule-cvtmle", *RESAMPLING), _module(WITNESS, "SEED")),

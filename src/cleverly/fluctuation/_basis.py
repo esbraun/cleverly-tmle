@@ -140,7 +140,7 @@ class FreeBasis:
     outcome : ndarray
         ``(n,)`` outcome on the ``[0, 1]`` scale.
     initial : InitialFit
-        The initial fit after its shrink into ``[1 - alpha, alpha]``.
+        The initial fit after the clip at the start of the solve.
     submodel : Submodel
         The scoring submodel.
     weights : ndarray

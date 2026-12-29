@@ -83,6 +83,7 @@ __all__ = [
     "REPLICATE_DF_FLOOR",
     "REPLICATE_REFIT_FLOOR_STATUS",
     "REPLICATE_REFIT_STATUS",
+    "SEPARATED_SCORE_STATUS",
     "SPARSE_ARM_STATUS",
     "SPARSE_ROWS_REASON",
     "STACKED_MEASURED_G_BOUNDS",
@@ -142,6 +143,7 @@ InferenceStatus = Literal[
     "sparse_arm_plugin",
     "working_model_projection",
     "constant_arm_cell_plugin",
+    "separated_score_plugin",
     "out_of_range_plugin",
     "riesz_fixed_dictionary_plugin",
     "riesz_score_unsolved",
@@ -782,13 +784,18 @@ POINT_ESTIMAND_FLOORS: Final[Mapping[tuple[str, str], int]] = MappingProxyType(
 #: measured before it, by ``few-cluster-floor-tmle``, ``few-cluster-floor-cross-fitted-ltmle``
 #: and the two arm-mean studies, and keep the larger of the two floors. No entry lies below its
 #: family's floor (:data:`CLUSTER_INTERVAL_FLOORS`). The ``msm_*`` entries are
-#: ``few-cluster-longitudinal-msm``'s, some of them raised by :func:`_model_floor`.
+#: ``few-cluster-longitudinal-msm``'s, some of them raised by :func:`_model_floor`. Three others
+#: are raised after the run by ``_longitudinal_floors.ENTRY_RAISES``.
 LONGITUDINAL_ESTIMAND_FLOORS: Final[Mapping[tuple[str, PanelDesign, str], int]] = MappingProxyType(
     {
         (family, PanelDesign(*design), kind): floor
         for family, design, floors in _longitudinal_floors.FLOORS
         for kind, floor in zip(_longitudinal_kinds(design), floors, strict=True)
         if floor is not None
+    }
+    | {
+        (family, PanelDesign(*design), kind): floor
+        for family, design, kind, floor in _longitudinal_floors.ENTRY_RAISES
     }
     | {
         (family, PanelDesign(*design), kind): _model_floor(family, design, kind, floor)
@@ -1537,17 +1544,24 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         ),
         "truncated_cumulative_plugin": StatusRecord(
             plain_reason=(
-                "The cumulative bound (g_bounds=) clipped more than 5% of a regimen's scored "
-                "rows, or admitted weights so large that a few rows carry the influence curve, "
-                "and no result gives an interval for that fit. Lower a bound that clips, or "
-                "add data."
+                "The cumulative bound (g_bounds=) leaves too much out of the estimate or of a "
+                "level it reads (bound_ratio below 0.95 with an omission_reach of at least 0.65), "
+                "or admits weights so large that a few rows carry the influence curve, and no "
+                "result gives an interval for that fit. "
+                "Lower a bound that clips, or add data. A bound_ratio of 0 means that a learner "
+                "gave a probability of 0 to what some unit did. A lower bound does not help "
+                "there: use a smoother learner, larger leaves or fewer strata."
             ),
             reason=(
                 "An LTMLE or SDR estimate reports no confidence interval, no p-value and no "
-                "standard error when its regimen's cumulative bound (g_bounds=) clips more "
-                "than 5% of a scored node's rows, or when the resolved bound lies below 0.01, "
-                "the regimen admits a cumulative probability below 0.01, and a few rows carry "
-                "the influence curve (relative SD of the variance above 0.125). A binding "
+                "standard error in three cases. First, its bound_ratio is below 0.95: the "
+                "ratio of its standard error to the error that the same residuals give at the "
+                "weights before the cumulative bound (g_bounds=), and its omission_reach is "
+                "at least 0.65: the clipped part of the population is large enough to hide an "
+                "error of that many standard errors. Second, it is a contrast of a "
+                "level that is withheld. Third, the resolved bound lies below 0.01, "
+                "a regimen it reads admits a cumulative probability below 0.01, and a few rows "
+                "carry the influence curve (relative SD of the variance above 0.125). A binding "
                 "bound leaves the term (1 - g/g_b)(Q* - Q0) on the clipped rows, of the size "
                 "of the error of the outcome regressions, and the plug-in curve omits it; "
                 "large admitted weights make the plug-in standard error run low. No result "
@@ -1559,9 +1573,9 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             ),
             assessment_note=(
                 "the reported curve is a truncated-mechanism diagnostic: no confidence "
-                "interval or p-value is available for a regimen whose cumulative bound binds "
-                "or admits weights that a few rows dominate, and F33 in the roadmap is the "
-                "condition that reopens it"
+                "interval or p-value is available for an estimate that the cumulative bound "
+                "leaves too much out of, or whose bound admits weights that a few rows "
+                "dominate, and F33 in the roadmap is the condition that reopens it"
             ),
             bootstrap_note=(
                 "a sensitivity check; the full-refit bootstrap repairs the variance at the "
@@ -1571,8 +1585,9 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             diagnostic_noun="plug-in interval",
             reopened_by="F33",
             alternative=(
-                "When the bound clips, lower it (g_bounds='auto' or a smaller lower limit); "
-                "when a few rows dominate, add data. The opt-in full-refit bootstrap "
+                "When the bound clips, lower it (g_bounds='auto' or a smaller lower limit), "
+                "unless bound_ratio is 0, where only another learner helps; when a few "
+                "rows dominate, add data. The opt-in full-refit bootstrap "
                 "(n_bootstrap=) is a sensitivity check, not an interval."
             ),
         ),
@@ -2213,6 +2228,37 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             reopened_by="F41",
             alternative=NO_ALTERNATIVE,
         ),
+        "separated_score_plugin": StatusRecord(
+            plain_reason=(
+                "The targeting step has no solution on this sample: the treatment groups or "
+                "the working model separate the outcomes, as when a combination of groups shows "
+                "no events. No standard error or interval can be estimated. More data in that "
+                "combination, or a coarser question, is needed."
+            ),
+            reason=(
+                "An estimate reports no confidence interval, no p-value and no standard error "
+                "when its own column of the targeting score has no finite solution, although "
+                "no treatment arm it reads holds a single outcome value (that case is "
+                "constant_arm_cell_plugin). The fitted probabilities of some rows then run to 0 "
+                "or 1, so the residuals of those rows are close to zero and the plug-in standard "
+                "error leaves their variance out. The check reads the existence of a solution "
+                "and not the size of the score, because the score itself goes to zero on the way "
+                "to the boundary. The plug-in standard error remains as a diagnostic under "
+                "plugin_std_error. F41 in docs/roadmap.md holds the route that reopens it."
+            ),
+            assessment_note=(
+                "the reported spread is a separation diagnostic: the targeting step has no "
+                "finite solution, so the spread leaves the variance of some rows out, and F41 in "
+                "the roadmap holds the route that reopens it"
+            ),
+            bootstrap_note=(
+                "a diagnostic; most resamples have the same separation, so the bootstrap spread "
+                "leaves the same variance out"
+            ),
+            diagnostic_noun="separated-score plug-in diagnostic",
+            reopened_by="F41",
+            alternative=NO_ALTERNATIVE,
+        ),
         "out_of_range_plugin": StatusRecord(
             plain_reason=(
                 "This estimate sits at the edge of the possible range (for example exactly 0% or "
@@ -2357,9 +2403,9 @@ UNSEEN_HISTORY_STATUS: Final = "unseen_history_plugin"
 #: The status of a longitudinal fit whose ``ratio_trim=`` moved a positive per-node ratio.
 #: The estimator stamps it by name, so the name lives here once.
 TRIMMED_RATIO_STATUS: Final = "trimmed_ratio_plugin"
-#: The status of an LTMLE or SDR estimate whose regimen's cumulative bound clips more than
-#: 5% of a scored node's rows, or whose sub-0.01 "auto" bound admits weights that a few rows
-#: dominate. A parameter status, which the estimator stamps by name.
+#: The status of an LTMLE or SDR estimate that the cumulative bound leaves too much out of
+#: (:func:`~cleverly.inference.influence.bound_hides`), or whose sub-0.01 "auto" bound admits
+#: weights that a few rows dominate. A parameter status, which the estimator stamps by name.
 TRUNCATED_CUMULATIVE_STATUS: Final = "truncated_cumulative_plugin"
 #: The status of a sequential g-computation or IPW fit that reads a regression fitted by a
 #: learner other than :class:`~cleverly.learners.GLM`.
@@ -2502,7 +2548,7 @@ ESTIMAND_FLOOR_STATUSES: Final[frozenset[str]] = frozenset(
 #: for the whole fit. :data:`CONSTANT_NODE_STATUS` marks a longitudinal parameter whose
 #: recursion read a constant node regression, :data:`UNSEEN_HISTORY_STATUS` one whose policy
 #: uses treatment histories that no unit has, and :data:`TRUNCATED_CUMULATIVE_STATUS` one
-#: whose regimen's cumulative bound binds; the other parameters of that fit keep their
+#: that a cumulative bound leaves too much out of; the other parameters of that fit keep their
 #: status. A derived estimate that reads such a parameter takes it too. A reader therefore
 #: asks each estimate's ``supplies_inference``, and never the fit's status alone.
 PARAMETER_STATUSES: Final[frozenset[str]] = frozenset(
@@ -2519,6 +2565,7 @@ PARAMETER_STATUSES: Final[frozenset[str]] = frozenset(
         "replicate_refit_floor_plugin",
         "concentrated_psu_plugin",
         "constant_arm_cell_plugin",
+        "separated_score_plugin",
         "out_of_range_plugin",
         SPARSE_ARM_STATUS,
     }
@@ -2529,16 +2576,21 @@ PARAMETER_STATUSES: Final[frozenset[str]] = frozenset(
 #: status, set by the estimate's builder (:func:`~cleverly.inference.influence.bounded_status`).
 CONSTANT_ARM_CELL_STATUS: Final = "constant_arm_cell_plugin"
 
+#: The status of an estimate whose own score column has no finite solution in the targeting
+#: step (:func:`~cleverly.fluctuation._score.separated_columns`). A constant arm cell comes first.
+SEPARATED_SCORE_STATUS: Final = "separated_score_plugin"
+
 #: The status of an estimate with ``bounds`` whose value lies on or outside them, and of every
 #: contrast that reads one. A parameter status, set where the bounds are attached.
 OUT_OF_RANGE_STATUS: Final = "out_of_range_plugin"
 
 #: The parameter statuses whose plug-in interval and p-value are not reported even as
 #: diagnostics: ``plugin_interval`` is ``(nan, nan)`` and the plug-in p-value is ``nan``. A
-#: constant cell's plug-in standard error is near zero, so its interval and test would read as
-#: a near-certain statement, and an estimate on its bound has no range-logit interval.
+#: constant cell's or a separated fit's plug-in standard error is near zero, so its interval
+#: and test would read as a near-certain statement, and an estimate on its bound has no
+#: range-logit interval.
 UNREPORTED_INTERVAL_STATUSES: Final[frozenset[str]] = frozenset(
-    {CONSTANT_ARM_CELL_STATUS, OUT_OF_RANGE_STATUS}
+    {CONSTANT_ARM_CELL_STATUS, SEPARATED_SCORE_STATUS, OUT_OF_RANGE_STATUS}
 )
 
 

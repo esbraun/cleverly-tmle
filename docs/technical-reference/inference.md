@@ -268,7 +268,7 @@ On an independent binary outcome its estimates read a Student $t$ at $\max(\nu, 
 or at the degrees of freedom of [the rows that decide them](structural-dynamic-effects.md#deciding-rows-and-clusters)
 when those are fewer.
 
-Two cases report no interval, no p-value and no standard error
+Three cases report no interval, no p-value and no standard error
 ([Inference status](#inference-status)):
 
 - `"constant_arm_cell_plugin"`: a treatment arm the estimate reads holds a single observed outcome
@@ -278,6 +278,13 @@ Two cases report no interval, no p-value and no standard error
   repair it. A difference or ratio that reads such a mean takes the status, `rr`, `or` and `paf`
   included, though its own interval stays on its own scale, and the fit builds no simultaneous
   band.
+- `"separated_score_plugin"`: the estimate's own score column has no finite solution in the
+  targeting step, although every arm the estimate reads has two outcome values or more. Some combination of arms, strata or design columns
+  separates the outcomes, the fitted values of its rows run to an end of the range, and the
+  plug-in standard error leaves their variance out. The solver tests whether a solution
+  exists ([the outcome floor](point-treatment-tmle.md#the-outcome-floor)). The estimates whose own score
+  column the separation leaves open take the status, with every contrast that reads one, and the
+  fit builds no simultaneous band.
 - `"out_of_range_plugin"`: the estimate lies on or outside its range in float arithmetic. There
   the logit of an unclustered mean is not defined, and the identity interval of a difference or of
   a clustered estimate would reach past the range. A contrast or ratio of such a mean takes the
@@ -1628,7 +1635,7 @@ status. A shown status returns the plug-in interval and the estimate carries the
 | `"estimated_weight_plugin"` | a `DRTMLE` fit with a non-empty `guard` and varying weights declared estimated (`weights_estimated=True`). A fit with `guard=()` keeps `"influence_curve"`. Constant weights fit the unweighted estimator, so they keep it too. A per-arm `CTMLE` fit that `per_arm_parametric_support` admits takes it too with weights declared estimated, because its stacked curve conditions on the weights. That curve equals the fixed-weight curve, and no registered cell measures estimated weights. A `SequentialGComputation` or `SequentialIPW` fit with weights declared estimated takes it too, for the same reason. A `StructuralNestedMean` fit with weights declared estimated takes it too. An `AdaptiveIPTW` fit with a known treatment mechanism and weights declared estimated takes it too, because its curve rests on the reduced regression of the weighted law and holds the weights fixed. [DR-TMLE supported estimands](dr-tmle/supported-estimands.md#refused-by-name) gives the reason | shown: return the plug-in values under the experimental label. The interval conditions on the weights | `std. error` |  [X50](../roadmap.md#x50-further-dr-tmle-compositions) |
 | `"unseen_history_plugin"` | a longitudinal estimate whose policy or odds tilt sends units to a treatment level that no unit following the plan received after the same earlier treatments, where an error of one outcome standard deviation in those histories could move it by at least half its standard error. Each mean, contrast, ratio, restricted mean and working-model coefficient is judged by its own shift. The other parameters of the fit keep their status. [Histories that no unit has](longitudinal-tmle.md#histories-that-no-unit-has) gives the rule | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F46](../roadmap.md#f46-inference-for-histories-that-no-unit-has) |
 | `"trimmed_ratio_plugin"` | an `LTMLE` or `SDR` fit with `ratio_trim=`, on either survival model, whose trim moves a positive per-node density ratio of any regimen. A trim that moves no ratio keeps the fit status. [Ratio trimming](longitudinal-tmle.md#ratio-trimming) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F30](../roadmap.md#f30-inference-after-quantile-ratio-trimming) |
-| `"truncated_cumulative_plugin"` | an `LTMLE` or `SDR` fit, on either survival model, or a `SurvivalDRTMLE(guard=())` fit, whose resolved cumulative bound (`g_bounds=`) clips more than 5% of a scored node's rows of a regimen, or, under `g_bounds="auto"`, admits a cumulative probability below 0.01 while a few rows carry the influence curve (relative SD of the variance above 0.125). The status reaches every estimate that reads the regimen. [Finite-sample choices](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F33](../roadmap.md#f33-other-intervention-and-design-compositions) |
+| `"truncated_cumulative_plugin"` | an `LTMLE` or `SDR` fit, on either survival model, or a `SurvivalDRTMLE(guard=())` fit, whose bound ratio (`estimate.bound_ratio`) is below 0.95 while its omission reach (`estimate.omission_reach`) is at least 0.65, so that the cumulative bound (`g_bounds=`) leaves too much out, or which, under `g_bounds="auto"`, admits a cumulative probability below 0.01 while a few rows carry the influence curve (relative SD of the variance above 0.125). A contrast has its own ratio and reach and also takes the status of a regimen it reads. [Finite-sample choices](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F33](../roadmap.md#f33-other-intervention-and-design-compositions) |
 | `"adaptive_baseline_plugin"` | a `SequentialGComputation`, `SequentialIPW` or `ParametricGFormula` fit that reads a model fitted by a learner other than `GLM`. A g-computation fit reads its outcome regressions, an IPW fit reads its treatment and censoring models, and a parametric g-formula fit reads its covariate, outcome, hazard and natural-treatment models. [Sequential baselines](sequential-baselines.md#inference) and [parametric g-formula](parametric-gformula.md#status) give the reason. A `StructuralNestedMean` fit with `n_folds=1` and a learner other than `GLM` takes it too. [Structural dynamic effects](structural-dynamic-effects.md#status) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | none; fit `LTMLE` or `SDR` |
 | `"no_cluster_variance_plugin"` | a `TMLE`, `DRTMLE`, `AdaptiveIPTW` or `CTMLE(strategy="derivative")` fit with `id=` and fewer than 3 effective clusters $K$ in the fit or one reported baseline stratum, or an `LTMLE` fit with fewer than 3. A Student t reference with $K - 2$ degrees of freedom has none left. [Clusters](#clusters) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"few_deciding_units_plugin"` | an estimate that fewer than 3 clusters decide (rows, on data without clusters, and sampling units under replicate weights), although the fit holds more: a coefficient, contrast, curve point or fitted level of a projection or a working model, such as one whose feature is on in two rows, and an estimate of a `StructuralNestedMean` fit. An estimate with more than 1% of its variance in directions that one unit alone sets takes it too, and so does one that reads a cell where no row received one of the arms, or a risk row of a [score assessment](conditional-effects.md#external-scores) that such a cell could move by more than 0.25 standard errors, or one of a longitudinal working model that only cells with one outcome value set. An estimate of a `StructuralNestedMean` fit takes it with fewer than half an event behind it, or with more than 10% of its variance in cells whose outcome never varies ([rare events](structural-dynamic-effects.md#rare-events-and-constant-cells)). A parameter status: the other estimates of the fit keep their status and their intervals. [Leverage of a projection coefficient](#leverage-of-a-projection-coefficient) and [deciding units of a structural model](structural-dynamic-effects.md#deciding-rows-and-clusters) give the counts | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
@@ -1644,6 +1651,7 @@ status. A shown status returns the plug-in interval and the estimate carries the
 | `"replicate_refit_floor_plugin"` | an estimate of an in-sample `TMLE` fit with `replicate_variance="refit"` whose own design df, over the rows its curve reads, is below `REPLICATE_DF_FLOOR` (15). The data preflight refuses a design or baseline stratum below the floor, so this is the backstop for an estimate on fewer rows | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"concentrated_psu_plugin"` | an estimate of a replicate-weight fit (`replicates=`) whose PSUs, among the rows its curve reads, differ in weight mass and amount to fewer effective PSUs $\lfloor K+0.5\rfloor$ than the default interval floor of the fit's kind (10 point, 20 longitudinal). [Replicate weights](replicate-weights.md#conditions) gives the reason | shown: return the replicate values on the design degrees of freedom, under the experimental label | `std. error` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"constant_arm_cell_plugin"` | a mean of a yes/no outcome from `TMLE`, `DRTMLE`, `CTMLE` or another point-treatment TMLE-family fit with a discrete treatment, an arm mean or a mean under a regime, learned rule, IPSI tilt, policy or risk-ratio tilt, that reads a treatment arm holding a single observed outcome value (among rows of positive weight) in the stratum the estimate reads, and every contrast or ratio that reads it, `rr`, `or` and `paf` included. A working-model or projection coefficient of such a fit reads every arm and takes it too, and a coefficient of a model saturated over its arm-by-modifier cells also takes it when a cell it reads holds one outcome value. A difference reported by the same fit takes it too. The fit builds no simultaneous band. The other estimates keep their status. [Small-sample scale](#small-sample-scale) gives the reason | raise `CapabilityError` with the reason of the status. `plugin_interval` is `(nan, nan)` and no p-value is computed | `plug-in SE (diagnostic)` | [F41](../roadmap.md#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
+| `"separated_score_plugin"` | an estimate whose own score column has no finite solution in a logistic targeting step, and every contrast or ratio that reads it. The rows that a combination of arms, strata or design columns separates leave the coefficient of that column open. With fold-specific steps, one such fold is enough. An estimate whose column the other rows fix keeps its status, and the result reads experimental. The fit builds no simultaneous band. [Small-sample scale](#small-sample-scale) gives the reason | raise `CapabilityError` with the reason of the status. `plugin_interval` is `(nan, nan)` and no p-value is computed | `plug-in SE (diagnostic)` | [F41](../roadmap.md#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
 | `"out_of_range_plugin"` | an estimate of a mean or a difference of a yes/no outcome, clustered or not, whose value lies on or outside the range the parameter can take, `(0, 1)` or `(-1, 1)` in float arithmetic, and every contrast or ratio that reads it. A constant arm cell takes precedence. The estimate stays in a band with `band_scale="identity"`. [Small-sample scale](#small-sample-scale) gives the reason | raise `CapabilityError` with the reason of the status. `plugin_interval` is `(nan, nan)` and no p-value is computed | `plug-in SE (diagnostic)` | [F41](../roadmap.md#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
 | `"riesz_fixed_dictionary_plugin"` | a solved `RieszTMLEMethod` fit with a `fixed` dictionary at any `DirectRiesz` stage. This includes every user `Sieve`, since the basis limits cap even a growing schedule. The dictionary may fail to approximate the required weights, leaving a term linear in the outcome regression error. The point estimate remains available. Use `plugin_std_error` and `plugin_interval` only as diagnostics. See the [projection argument](riesz-tmle.md#remainder-and-the-support-condition) | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [R2](../roadmap.md#r2-evidence-gated-riesz-catalog-expansion) |
 | `"riesz_score_unsolved"` | a `RieszTMLEMethod` fit whose fluctuation stopped before it solved a stage's score equation, or whose `DirectRiesz` minimum-distance solve at the chosen penalty reached its sweep limit (a penalty-search solve at the limit only warns). The stored curve then has a nonzero mean, or reads a representer that is not the minimizer, and the estimate is not the solved one. The fit's warning names the stage and the solver's failure | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [R2](../roadmap.md#r2-evidence-gated-riesz-catalog-expansion) |
@@ -1681,7 +1689,8 @@ A parameter status can sit beside the fit status on some estimates.
 `"constant_node_plugin"` on a parameter whose recursion read a constant node regression, which is
 a fitted quantity. `CTMLE` stamps `"stack_failure_plugin"` on each
 estimate that reads a failed arm stack. The builder of a bounded mean stamps
-`"constant_arm_cell_plugin"` or `"out_of_range_plugin"` ([Small-sample scale](#small-sample-scale)).
+`"constant_arm_cell_plugin"` or `"out_of_range_plugin"`, and a fit whose targeting step has no finite
+solution stamps `"separated_score_plugin"` ([Small-sample scale](#small-sample-scale)).
 A `TMLE` report stamps `"sparse_arm_plugin"` on an arm estimate below the arm support floor
 ([Arm leverage correction](#arm-leverage-correction)), and `TMLE`, `LTMLE`, `SDR`, `IPSI` and
 `BlipProjection` stamp `"sparse_arm_plugin"` or `"few_deciding_units_plugin"` on a coefficient that
@@ -2352,7 +2361,9 @@ pages list all of them, 448 for the
 [plan means and contrasts](method-evidence/few-cluster-longitudinal-designs.md#the-floors) and 180
 for the [working-model coefficients](method-evidence/few-cluster-longitudinal-msm.md#the-floors). The
 entries of 40 for a mean or a contrast are all on panels of three nodes with three levels each, where
-few rows follow a plan at every node. They are measured failures, not missing studies.
+few rows follow a plan at every node. They are measured failures, not missing studies. Three of them,
+for a stochastic mean, follow from the [withheld intervals of a clipped
+plan](method-evidence/few-cluster-longitudinal-designs.md#entries-raised-after-the-run).
 
 `panel_design` names the design from the prepared data: the number of treatment nodes (1 to 3), the
 number of levels (2 or 3 at every node, or a continuous dose at one uncensored node or two censored
@@ -2416,8 +2427,8 @@ truncation. A fixed lower bound under the one `"auto"` resolves to therefore rea
 `treatment_probabilities=` and `censoring_probabilities=` declare every factor. A learner that returns
 the true probabilities is not a declaration, and neither is `mechanism_law="sample"` beside weights,
 where the fit estimates the tilt. A larger fixed bound keeps the entries of a mean or a contrast,
-because the truncation status already withholds an interval whose bound clips more than 5% of a
-node's rows. A
+because the truncation status already withholds an interval whose bound leaves too much out
+(`bound_ratio`). A
 truncation curve reads the status at each bound it replays, and a refit at the bound it kept.
 
 The entries are measured on the default interval from the influence curve. A fit with
@@ -2444,8 +2455,8 @@ More conditions keep a coefficient off its entry:
 - Too few clusters decide the coefficient, such as one of a subgroup that two of ten clusters hold. The
   clusters that decide it must number at least 0.75 of the fit's effective clusters.
 - On a curve, the clusters that follow the plans it reads number fewer than 0.4 of the fit's.
-- The truncation of a plan would give that plan's mean the status `"truncated_cumulative_plugin"`. A
-  coefficient takes no truncation status of its own.
+- The cumulative bound clips more than 5% of a node's scored rows, or meets the sparse-weight trigger of
+  the status `"truncated_cumulative_plugin"`. A coefficient takes no truncation status of its own.
 - The coefficient reads two rules or stochastic plans and no static plan. It is then their contrast, which
   reads 40 with the reason `"two non-static regimens"`.
 
@@ -3075,10 +3086,10 @@ licenses no row.
 A band is built over every estimate that supplies inference, with two status rules. An estimate
 whose status is `"out_of_range_plugin"` stays in the family at its plug-in standard error. An
 estimate whose status is `"constant_arm_cell_plugin"` (a treatment arm whose observed outcomes in
-its stratum take one value) refuses the whole band with an `inference_gap` refusal, which the summary names:
+its stratum take one value) or `"separated_score_plugin"` (a targeting step without a finite
+solution) refuses the whole band with an `inference_gap` refusal, which the summary names:
 no band covers such an estimate, and a band over the remaining members would describe a family
-the data chose. The builder of a bounded mean sets both statuses
-([Small-sample scale](#small-sample-scale)).
+the data chose. [Small-sample scale](#small-sample-scale) states what sets each status.
 
 The pointwise interval of a band member is its own `ci`, and the band is symmetric on its scale
 with half-width $\hat c\,\widehat{se}$. The two share the centre and the standard error, so the band

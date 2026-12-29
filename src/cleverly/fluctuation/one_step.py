@@ -46,8 +46,10 @@ import numpy as np
 from .._typing import BoolArray, FloatArray
 from .._warnings import warn as _warn
 from ..exceptions import ConvergenceWarning
+from ..utils.bounds import OutcomeFloor
 from ._basis import FreeBasis
 from ._score import (
+    NO_ROOT_WARNING,
     STOP_CONTEXT_MISSING,
     BestIterate,
     StopContext,
@@ -68,6 +70,8 @@ from .iterative import (
     TargetingFailure,
     _rule_state,
     apply_logistic,
+    separation_of,
+    share_pinned,
 )
 from .submodel import Submodel, fitting_form
 
@@ -82,7 +86,7 @@ def solve_one_step(
     observed: BoolArray | None = None,
     *,
     target_weights: bool = False,
-    alpha: float = 0.9995,
+    floor: OutcomeFloor,
     step_size: float = 1e-3,
     max_steps: int = 20_000,
     tol: float = 1e-10,
@@ -131,7 +135,7 @@ def solve_one_step(
             weights,
             observed,
             target_weights=target_weights,
-            alpha=alpha,
+            floor=floor,
             step_size=step_size,
             max_steps=max_steps,
             tol=tol,
@@ -148,7 +152,7 @@ def solve_one_step(
             weights,
             observed,
             target_weights=target_weights,
-            alpha=alpha,
+            floor=floor,
             step_size=step_size,
             max_steps=max_steps,
             tol=tol,
@@ -167,7 +171,8 @@ def solve_one_step(
     scoring_h = submodel.observed
     fit_submodel, fit_weights = fitting_form(submodel, w, target_weights=target_weights)
 
-    current = initial.shrunk(alpha)
+    current = initial.started(floor)
+    start = current
     epsilon = np.zeros(fit_submodel.dim)
     dx = float(step_size)
     scale = score_scale(scoring_h, w, mask)
@@ -185,7 +190,7 @@ def solve_one_step(
             break
         direction = score / norm
         candidate_epsilon = epsilon + dx * direction
-        candidate = apply_logistic(current, fit_submodel, dx * direction, alpha)
+        candidate = apply_logistic(current, fit_submodel, dx * direction, floor)
         candidate_score = score_columns(y, candidate.observed, scoring_h, w, mask)
         candidate_norm = float(np.linalg.norm(candidate_score))
 
@@ -205,12 +210,20 @@ def solve_one_step(
         steps += 1
 
     relative = relative_score(score, scale)
-    converged = bool(relative <= tol)
+    separation = separation_of(floor, fit_submodel, fit_weights, y, mask, start, current)
+    rooted = separation is None
+    converged = bool(relative <= tol) and rooted
     if not converged and warn:
-        _warn(
+        message = (
             f"one-step targeting stopped after {steps} step(s) with a relative score of "
             f"{relative:.3g} > {tol:g}. Try a smaller step_size, or check "
-            "res.diagnostics.support() for a positivity violation.",
+            "res.diagnostics.support() for a positivity violation."
+            if separation is None
+            else NO_ROOT_WARNING.format(rows=int(separation.rows.sum()))
+            + ". Inspect res.diagnostics.support()."
+        )
+        _warn(
+            message,
             ConvergenceWarning,
             stacklevel=2,
         )
@@ -228,9 +241,11 @@ def solve_one_step(
         failure=(
             None
             if converged
-            else _classify_one_step(epsilon, current, alpha, steps, max_steps, mask)
+            else _classify_one_step(epsilon, current, floor, steps, max_steps, mask, rooted)
         ),
         loglik=loglik,
+        outcome_floor=floor,
+        separation=separation,
         absolute_score_weights=absolute_score_weights(scoring_h, w, mask),
     )
 
@@ -243,7 +258,7 @@ def _solve_one_step_ruled(
     observed: BoolArray | None,
     *,
     target_weights: bool,
-    alpha: float,
+    floor: OutcomeFloor,
     step_size: float,
     max_steps: int,
     tol: float,
@@ -279,7 +294,8 @@ def _solve_one_step_ruled(
     scoring_h = submodel.observed
     fit_submodel, fit_weights = fitting_form(submodel, w, target_weights=target_weights)
 
-    current = initial.shrunk(alpha)
+    current = initial.started(floor)
+    start = current
     epsilon = np.zeros(fit_submodel.dim)
     dx = float(step_size)
     scale = score_scale(scoring_h, w, mask)
@@ -302,7 +318,7 @@ def _solve_one_step_ruled(
             break
         direction = score / norm
         candidate_epsilon = epsilon + dx * direction
-        candidate = apply_logistic(current, fit_submodel, dx * direction, alpha)
+        candidate = apply_logistic(current, fit_submodel, dx * direction, floor)
         candidate_score = score_columns(y, candidate.observed, scoring_h, w, mask)
         candidate_norm = float(np.linalg.norm(candidate_score))
 
@@ -336,8 +352,16 @@ def _solve_one_step_ruled(
         converged = bool(ratio <= 1.0)
     else:
         converged = bool(relative_score(score, scale) <= tol)
+    separation = separation_of(floor, fit_submodel, fit_weights, y, mask, start, current)
+    rooted = separation is None
+    converged = converged and rooted
     if not converged and warn:
-        if ratio is not None:
+        if separation is not None:
+            message = (
+                NO_ROOT_WARNING.format(rows=int(separation.rows.sum()))
+                + ". Inspect res.diagnostics.support()."
+            )
+        elif ratio is not None:
             message = ruled_warning(
                 stopping,
                 steps,
@@ -366,9 +390,11 @@ def _solve_one_step_ruled(
         failure=(
             None
             if converged
-            else _classify_one_step(epsilon, current, alpha, steps, max_steps, mask)
+            else _classify_one_step(epsilon, current, floor, steps, max_steps, mask, rooted)
         ),
         loglik=loglik,
+        outcome_floor=floor,
+        separation=separation,
         absolute_score_weights=absolute_score_weights(scoring_h, w, mask),
         stopping=stopping,
         thresholds=thresholds,
@@ -385,7 +411,7 @@ def _solve_one_step_free(
     observed: BoolArray | None,
     *,
     target_weights: bool,
-    alpha: float,
+    floor: OutcomeFloor,
     step_size: float,
     max_steps: int,
     tol: float,
@@ -417,7 +443,8 @@ def _solve_one_step_free(
     if step_size <= 0:
         raise ValueError(f"step_size must be positive; got {step_size}")
 
-    current = initial.shrunk(alpha)
+    current = initial.started(floor)
+    start = current
     basis = FreeBasis(y, current, submodel, w, mask, target_weights=target_weights)
     epsilon = np.zeros(submodel.dim)
     dx = float(step_size)
@@ -435,7 +462,7 @@ def _solve_one_step_free(
         if state.norm == 0.0:
             break
         step = dx * basis.direction(state)
-        candidate = apply_logistic(current, basis.submodel, step, alpha)
+        candidate = apply_logistic(current, basis.submodel, step, floor)
         candidate_state = basis.state(candidate)
         if candidate_state.norm > state.norm:
             dx *= 0.5
@@ -450,13 +477,21 @@ def _solve_one_step_free(
             thresholds, ratio = basis.rule(current, state, stop, stopping, tol)
         steps += 1
 
-    converged = bool(ratio <= 1.0) if ratio is not None else bool(state.statistic <= tol)
+    separation = separation_of(floor, basis.submodel, basis.weights, y, mask, start, current)
+    rooted = separation is None
+    met = bool(ratio <= 1.0) if ratio is not None else bool(state.statistic <= tol)
+    converged = met and rooted
     if not converged and warn:
         advice = (
             "Try a smaller step_size, or check res.diagnostics.support() for a positivity "
             "violation."
         )
-        if ratio is not None:
+        if separation is not None:
+            message = (
+                NO_ROOT_WARNING.format(rows=int(separation.rows.sum()))
+                + ". Inspect res.diagnostics.support()."
+            )
+        elif ratio is not None:
             message = ruled_warning(
                 stopping,
                 steps,
@@ -485,10 +520,18 @@ def _solve_one_step_free(
             None
             if converged
             else _classify_one_step(
-                np.array([basis.metric.length(epsilon)]), current, alpha, steps, max_steps, mask
+                np.array([basis.metric.length(epsilon)]),
+                current,
+                floor,
+                steps,
+                max_steps,
+                mask,
+                rooted,
             )
         ),
         loglik=quasi_loglik(y[mask], current.observed[mask], basis.weights[mask]),
+        outcome_floor=floor,
+        separation=separation,
         absolute_score_weights=absolute_score_weights(submodel.observed, w, mask),
         stopping=stopping,
         thresholds=thresholds,
@@ -500,23 +543,24 @@ def _solve_one_step_free(
 def _classify_one_step(
     epsilon: FloatArray,
     current: InitialFit,
-    alpha: float,
+    floor: OutcomeFloor,
     steps: int,
     max_steps: int,
     mask: BoolArray,
+    rooted: bool = True,
 ) -> TargetingFailure:
     """Why the walk stopped short of the root.
 
     The universal least-favorable submodel has no Hessian to be singular -- it walks
     a normalised direction -- so the modes here are the endpoint ones: epsilon
-    running away, predictions pinned on their bounds, or the step cap.
+    running away, predictions pinned on their bounds, or the step cap.  A score equation
+    without a finite root is separation whatever the endpoint looks like.
     """
+    if not rooted:
+        return "separation_suspected"
     if epsilon.size and np.max(np.abs(epsilon)) >= SEPARATION_EPSILON:
         return "separation_suspected"
-    edge = 1.0 - alpha
-    scored = current.observed[mask]
-    pinned = np.mean((scored <= edge * 1.000001) | (scored >= alpha * 0.999999))
-    if pinned > 0.01:
+    if share_pinned(floor, current.observed[mask]) > 0.01:
         return "bounds_pinned"
     if steps >= max_steps:
         return "max_iter_reached"

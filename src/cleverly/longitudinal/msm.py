@@ -98,6 +98,7 @@ import numpy as np
 from .._declarations import FunctionDeclaration, FunctionKind
 from .._summary import Detail, Summary, check_detail
 from .._typing import BoolArray, FloatArray, Learner
+from ..estimators._outcome_floor import design_levels
 from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
 from ..fluctuation._score import StopContext
 from ..fluctuation.iterative import (
@@ -125,7 +126,7 @@ from ..msm import (
     refuse_msm_functions,
     solve_projection,
 )
-from ..utils.bounds import OutcomeScaler
+from ..utils.bounds import OutcomeScaler, combined_floor
 from ..utils.phases import phase
 from .data import LongitudinalData
 from .regimen import Plan
@@ -141,6 +142,8 @@ from .sequential import (
     _policy_arm,
     _probe_arms,
     constant_target,
+    node_floor,
+    omitted_curve,
     pooled_node_inputs,
     prepare_node,
     seed_carried,
@@ -616,7 +619,7 @@ def fit_regimens_msm(
     folds: Folds,
     scaler: OutcomeScaler,
     g_bounds: tuple[float, float],
-    alpha: float = 0.9995,
+    alpha: float | str = "auto",
     max_iter: int = 20,
     tol: float = 1e-10,
     n_jobs: int = 1,
@@ -730,6 +733,17 @@ def fit_regimens_msm(
             initial_arms, design_arms = _stacked_arms(
                 [prepared[k] for k in live], initial, stacked_design
             )
+            floors = [
+                node_floor(
+                    alpha,
+                    prepared[k],
+                    weights,
+                    plan_of[model.cells[k].label].drawn_probability(data),
+                    rows=model.weights[:, k] > 0.0,
+                    levels=design_levels(fluctuation_design[:, k, :]),
+                )
+                for k in live
+            ]
             with phase("fluctuation"):
                 fluctuation = solve_fluctuation(
                     np.concatenate([prepared[k].pseudo_outcome for k in live]),
@@ -753,7 +767,12 @@ def fit_regimens_msm(
                     # update and ltmle::UpdateQ.  Cross-fitted or not, it is every
                     # follower of every live cell.
                     np.concatenate([prepared[k].fitted_on for k in live]),
-                    alpha=alpha,
+                    # One stacked solve, so one interval: the smallest over the live cells.
+                    floor=combined_floor(
+                        floors,
+                        [int(np.sum(prepared[k].fitted_on)) for k in live],
+                        [prepared[k].initial[prepared[k].fitted_on] for k in live],
+                    ),
                     max_iter=max_iter,
                     tol=tol,
                     warn=warn,
@@ -1346,6 +1365,12 @@ def _cell_fit(
         cumulative_numerator=numerators[cell.label],
         tuning_term=tuned[0],
         tuning_derivatives=tuned[1],
+        omitted_curve_scaled=omitted_curve(
+            cell_steps,
+            cumulative_unbounded[cell.label],
+            cumulative[cell.label],
+            data.weights,
+        ),
     )
 
 

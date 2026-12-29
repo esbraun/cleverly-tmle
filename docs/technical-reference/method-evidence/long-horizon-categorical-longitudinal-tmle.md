@@ -10,6 +10,18 @@ t quantile and a skew term of order 1/n, so the result stands. The [recorded-bef
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates the [bound ratio and the omission
+reach](../longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) (X340). They
+withhold the interval of `high` in 18 of 20 replayed draws of `support_loss:static__k5__n4000`,
+where the former rule withheld 9. It is a reporting cell that no gate reads, so the result stands.
+
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired probe of 300 committed draws of each cell
+that the screen marked, at both versions, moves a cell's mean estimate by at most 0.001 standard
+errors, one estimate by 0.16, and a cell's average standard error by less than 0.01 percent, and
+changes whether 4 of 600 intervals cover; the committed rows, shifted by the probe's changes, keep
+every verdict, so the result stands.
+
 This study validates `LTMLE` with three-level treatment nodes at three, four and five decisions, in sample and
 cross-fitted over five folds. The laws come from `tests/discrete_law_longitudinal_horizon.py`, which gives the
 exact truth of every estimand. The comparator is R

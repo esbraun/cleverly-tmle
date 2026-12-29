@@ -24,6 +24,7 @@ from cleverly.learners import GLM
 from cleverly.longitudinal import IPSI, LTMLE, SDR, _fit_cache
 from cleverly.longitudinal import sequential as sequential_module
 from cleverly.longitudinal.regimen import resolve_plans, resolve_regimens
+from cleverly.utils.bounds import OutcomeFloor
 
 
 def _panel(n: int, n_times: int, *, survival: bool) -> tuple[pd.DataFrame, dict[str, Any]]:
@@ -226,12 +227,12 @@ def test_an_arm_that_is_a_distinct_array_moves_along_its_own_covariate() -> None
     epsilon = np.array([0.3])
     fit = InitialFit(observed, {0.0: other, 1.0: observed})
     submodel = Submodel(h_observed, {0.0: h_other, 1.0: h_observed}, ("h",), "mean")
-    moved = apply_logistic(fit, submodel, epsilon, 0.9995)
+    moved = apply_logistic(fit, submodel, epsilon, OutcomeFloor.fixed(0.9995))
     plain = apply_logistic(
         InitialFit(observed, {0.0: other.copy(), 1.0: observed.copy()}),
         Submodel(h_observed, {0.0: h_other.copy(), 1.0: h_observed.copy()}, ("h",), "mean"),
         epsilon,
-        0.9995,
+        OutcomeFloor.fixed(0.9995),
     )
     assert moved.arms[1.0] is moved.observed
     assert moved.arms[0.0].tobytes() == plain.arms[0.0].tobytes()

@@ -206,9 +206,9 @@ REGENERATED = {
         "standard error and the vanishing score-weight cap, which move every fit",
     ),
     "longitudinal-mtp": (
-        "58538bfa7ce7a5395afa2137aa447db1b707e81e",
-        "Fix-9: regenerated in full on the refined conditional density, which moves its "
-        "continuous-dose and classifier-route fits",
+        "e699880e9ea570f0ddaad587eee4f6002ecff967",
+        "X337: regenerated in full on the outcome floor that targeting resolves from the "
+        "outcome (earlier: Fix-9 at 58538bf, the refined conditional density)",
     ),
     "canonical-stratified-incremental-msm": (
         "dd485959139d3e001104aa11ccadea9274032db8",
@@ -276,10 +276,9 @@ REGENERATED = {
 #: records in full.
 PLAIN_FORM = {
     "longitudinal-mtp": (
-        "the local queue ran it from a checkout of 58538bf with the plain driver; a refit of "
-        "replicates 0 and 1 of every property key at 58538bf matches 46 of the 48 committed rows "
-        "within 1e-12 standard errors, and the two in-sample extra-trees control rows within "
-        "0.07, with every coverage indicator equal"
+        "the run used the plain driver on a checkout of e699880; a refit of replicates 0 and 1 of "
+        "every property key at e699880 matches all 76 committed rows within 1e-12 standard "
+        "errors, with every coverage indicator equal"
     ),
 }
 #: The text that shows a study's band options are explicit, for each excluded study.

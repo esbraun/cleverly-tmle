@@ -22,11 +22,11 @@ from cleverly.longitudinal import LTMLE, LongitudinalData
 from cleverly.longitudinal.hazard import (
     HazardState,
     clip_logits,
-    hazard_inputs,
     walk_curve,
     walk_loss,
 )
 from cleverly.longitudinal.sequential import constant_nodes
+from tests.unit._hazard_walk_support import fitted_walk_inputs
 
 REGIMENS = {"a1": 1, "a0": 0}
 HORIZONS = (1, 2)
@@ -75,17 +75,8 @@ def one_step() -> Any:
     return _fit("one_step")
 
 
-def _inputs(result: Any) -> Any:
-    recipe = result.replay_recipe
-    cumulative = [
-        result.mechanism.cumulative(result.data, level, result.config.g_bounds)
-        for level in recipe.hazard.levels
-    ]
-    return hazard_inputs(result.data, recipe.plans, cumulative, alpha=recipe.alpha)
-
-
 def test_the_witness_cell_is_the_one_full_cell(one_step: Any) -> None:
-    inputs = _inputs(one_step)
+    inputs = fitted_walk_inputs(one_step)
     arm = int(np.flatnonzero(np.asarray(one_step.data.treatment_levels[0]) == 1)[0])
     expected = np.zeros_like(inputs.full)
     expected[1, arm] = True
@@ -96,7 +87,7 @@ def test_the_witness_cell_is_the_one_full_cell(one_step: Any) -> None:
 def test_the_walk_converges_with_the_cell_held_at_one(one_step: Any) -> None:
     record = next(iter(one_step.fits.values())).hazard
     assert record.converged
-    inputs = _inputs(one_step)
+    inputs = fitted_walk_inputs(one_step)
     start = HazardState.from_hazards(
         one_step.initial_hazards.hazards, inputs.bounds, inputs.empty, inputs.full
     )
@@ -110,7 +101,7 @@ def test_the_walk_converges_with_the_cell_held_at_one(one_step: Any) -> None:
 
 def test_m_a_clipped_cell_stalls_the_walk(one_step: Any) -> None:
     """Deliberate mutation: clip the full cell at the bound instead of holding it."""
-    inputs = _inputs(one_step)
+    inputs = fitted_walk_inputs(one_step)
     record = next(iter(one_step.fits.values())).hazard
     clipped = HazardState.from_hazards(
         one_step.initial_hazards.hazards, inputs.bounds, inputs.empty
@@ -269,7 +260,7 @@ def _competing_fit(targeting: str) -> Any:
 @pytest.mark.parametrize("targeting", ["one_step", "iterative"])
 def test_a_correct_cause_split_survives_a_wrong_treatment_mechanism(targeting: str) -> None:
     result = _competing_fit(targeting)
-    inputs = _inputs(result)
+    inputs = fitted_walk_inputs(result)
     assert inputs.full.all()
     start = HazardState.from_hazards(
         result.initial_hazards.hazards, inputs.bounds, inputs.empty, inputs.full
@@ -293,7 +284,7 @@ def test_the_likelihood_fallback_reads_a_full_cell_over_the_causes() -> None:
     from cleverly.longitudinal.hazard import _clever_observed, _newton
 
     result = _competing_fit("one_step")
-    inputs = _inputs(result)
+    inputs = fitted_walk_inputs(result)
     start = HazardState.from_hazards(
         result.initial_hazards.hazards, inputs.bounds, inputs.empty, inputs.full
     )

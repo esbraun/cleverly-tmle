@@ -262,7 +262,9 @@ def test_unit_b_fits_drtmle_foldwise_primary_fit(monkeypatch: pytest.MonkeyPatch
     assert canonical_drtmle.CONFIGURATION["reduced_crossfit"] == "pooled"
 
 
-def test_unit_b_foldwise_fit_is_a_nonzero_witness_against_the_registered_pooled_estimate() -> None:
+def test_unit_b_foldwise_fit_is_a_nonzero_witness_against_the_registered_pooled_estimate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """On one registered draw the fold-wise fit moves, and the pooled refit is the RM18 row.
 
     A record whose fold-wise path were wired pooled would read a zero difference and fail the
@@ -272,6 +274,16 @@ def test_unit_b_foldwise_fit_is_a_nonzero_witness_against_the_registered_pooled_
     frame, truth = unit_b._draw_cell(((scenario, replicate, 2),))
     rows = unit_b._fit_key(((scenario, replicate, 2),), (frame, truth))
     pooled = foldwise.fit_cleverly(frame, scenario, foldwise.Fit(reduced_crossfit="pooled"))
+    # RM18 ran at the fixed limit of 0.0005 on a prediction, before ``submodel_alpha="auto"``.
+    current = foldwise.estimator
+
+    def at_the_recorded_limit(*args: Any) -> Any:
+        fitted = current(*args)
+        fitted.alpha = 0.9995
+        return fitted
+
+    monkeypatch.setattr(foldwise, "estimator", at_the_recorded_limit)
+    replayed = foldwise.fit_cleverly(frame, scenario, foldwise.Fit(reduced_crossfit="pooled"))
     committed = pd.read_parquet(canonical_drtmle.STUDY.artifact("property-replicates.parquet"))
     (registered_estimate,) = committed.loc[
         (committed["property"] == "double_robustness")
@@ -280,7 +292,8 @@ def test_unit_b_foldwise_fit_is_a_nonzero_witness_against_the_registered_pooled_
         "estimate",
     ]
     pooled_estimate = float(pooled.estimates["ate"].psi)
-    assert abs(pooled_estimate - float(registered_estimate)) <= POOLED_REPRODUCTION_TOLERANCE
+    replayed_estimate = float(replayed.estimates["ate"].psi)
+    assert abs(replayed_estimate - float(registered_estimate)) <= POOLED_REPRODUCTION_TOLERANCE
     assert abs(float(rows[0]["estimate"]) - pooled_estimate) > FOLDWISE_WITNESS_FLOOR
     # The declaration reads a property row's bounds as estimate +/- z * SE.
     (row,) = rows
