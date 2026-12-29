@@ -1,23 +1,33 @@
 """Reads ``few-cluster-point-estimands`` again on code that is later than its run (X313).
 
-The committed run predates X319 and X336, which widen the interval of a working-model or projection
-coefficient and withhold it where fewer than three clusters decide the coefficient, and X332, which
-adds the covariance between folds to a learned rule's variance. The study counts a withheld interval
-as a miss. So this script asks whether each cell at a count from the package's entry up still passes.
+The committed run predates four changes:
+
+- X319 and X336 correct the interval of a working-model or projection coefficient for the clusters
+  that decide it, and withhold it where fewer than three do. The study counts that as a miss.
+- X333 iterates the log-ratio projection to a tighter solution, which moves a few estimates.
+- X332 adds the covariance between folds to a learned rule's variance.
+
+So this script asks whether each cell at a count from the package's entry up still passes.
 
 ``refit`` fits one configuration of one key on the committed seeds of the property stream. ``read``
 judges each cell from its refitted draws and writes ``reading.csv``:
 
 - A cell with all 8,000 draws passes when the study's own summary passes its positive.
-- A cell with fewer draws passes when its committed lower coverage bound, less the 99% Jeffreys
-  upper end of the withheld share, is at least the study's floor of 0.90. A wider interval gets no
-  credit for the coverage it adds.
-- In both, the SE ratio's upper end stays at or below the study's ceiling where the record met it,
+- A cell with fewer draws passes when the lower coverage bound of its refitted draws is at least the
+  study's floor of 0.90, or when its committed bound is, less the 99% Jeffreys upper end of the
+  withheld share. The shown intervals are wider on average and not in every draw, so ``hits_lost``
+  and ``hits_gained`` count the draws of the committed audit block whose shown interval stopped or
+  started to cover. ``estimates_moved`` counts the audit draws with another estimate. The bias is
+  read again only at 8,000 draws.
+- X332 adds a covariance that is cut at zero from below, so a learned rule's interval cannot shorten.
+  Its cell passes when the record passes and no refitted draw is withheld or loses a hit.
+- In all, the SE ratio's upper end stays at or below the study's ceiling where the record met it,
   and the IID control's paired ratio stays below the first clause's limit where the record did. The
   second reading counts only on a law that licenses the clause for the estimate, as in the study.
 
-``tasks`` prints one ``refit`` line for each coefficient fit from the package's entry up. A fit whose
-cell fails is refitted with more draws, up to 8,000::
+``tasks`` prints one ``refit`` line for each of these fits from the package's entry up. ``read`` stops
+when a fit is missing, and exits with an error when a cell does not stand. A fit whose cell fails is
+refitted with more draws, up to 8,000::
 
     python -m tests.diagnostics.x313_later_code.run tasks
     python -m tests.diagnostics.x313_later_code.run refit DIR FIT LAW OPTION CLUSTERS DRAWS
@@ -32,6 +42,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from joblib import Parallel, delayed
 from scipy import stats
 
 from cleverly._inference_status import POINT_ESTIMAND_FLOORS
@@ -43,6 +54,7 @@ from tests.studies import few_cluster_point_estimands_properties as properties
 
 HERE = Path(__file__).resolve().parent
 OPTIONS = ("msm_identity", "msm_log", "msm_logit", "projection_difference", "projection_log_ratio")
+LEARNED = ("learned_rule_mean", "learned_rule_contrast_static", "learned_rule_contrast_natural")
 DRAWS = 8_000
 CLAUSE_ONE = 0.80
 POSITIVE = f"__{floor.REFERENCE_ARM}"
@@ -50,15 +62,29 @@ CONTROL = f"__{properties.CONTROL_ARM}"
 Z99 = stats.norm.ppf(0.995)
 
 
-def tasks() -> list[tuple[str, str, str, int]]:
-    """Each coefficient fit with a cell at a count from the package's entry up."""
-    found = set()
+def _judged() -> dict[str, tuple[str, str, str, int]]:
+    """Each coefficient or learned-rule cell at a count from the package's entry up, with its fit."""
+    found = {}
     for cell in study.declared_cells().itertuples():
-        family = study.PACKAGE_FAMILIES[study.family_of(str(cell.fit))]
+        fit, law, option, clusters = (
+            str(cell.fit),
+            str(cell.law),
+            str(cell.option),
+            int(cell.clusters),
+        )
+        family = study.PACKAGE_FAMILIES[study.family_of(fit)]
         entry = POINT_ESTIMAND_FLOORS.get((family, str(cell.kind)), 40)
-        if cell.option in OPTIONS and cell.clusters >= entry:
-            found.add((str(cell.fit), str(cell.law), str(cell.option), int(cell.clusters)))
-    return sorted(found, key=lambda t: (t[3], *t[:3]))
+        if (option in OPTIONS or cell.kind in LEARNED) and clusters >= entry:
+            name = study.cell_name(
+                fit, option, str(cell.estimand), law, clusters, floor.REFERENCE_ARM
+            )
+            found[name] = (fit, law, option, clusters)
+    return found
+
+
+def tasks() -> list[tuple[str, str, str, int]]:
+    """The fits of the cells to judge."""
+    return sorted(set(_judged().values()), key=lambda t: (t[3], *t[:3]))
 
 
 def refit(folder: Path, fit: str, law: str, option: str, clusters: int, draws: int) -> None:
@@ -90,8 +116,31 @@ def _licensed() -> set[tuple[str, str, str]]:
     return {(family, law, name) for (family, _), pairs in found.items() for law, name in pairs}
 
 
+def _covers(rows: pd.DataFrame) -> pd.Series:
+    half = stats.t.ppf(0.975, rows["reference_df"]) * rows["std_error"]
+    return (rows["estimate"] - rows["truth"]).abs() <= half
+
+
+def _paired(rows: pd.DataFrame, key: str) -> dict[str, int]:
+    """The refitted positive rows of a cell against its committed audit rows, draw by draw."""
+    audit = pd.read_parquet(
+        study.STUDY.artifacts / "property-audit-rows.parquet",
+        filters=[("estimate_cell", "==", key)],
+    ).set_index("replicate")
+    now = rows.set_index("replicate").loc[audit.index]
+    both = (now["withheld"] == 0) & (audit["trigger"].fillna("") == "")
+    was_hit, hit = _covers(audit), _covers(now)
+    moved = ~np.isclose(now["estimate"], audit["estimate"], rtol=1e-6, atol=1e-6)
+    return {
+        "paired": len(audit),
+        "estimates_moved": int(moved.sum()),
+        "hits_lost": int((both & was_hit & ~hit).sum()),
+        "hits_gained": int((both & ~was_hit & hit).sum()),
+    }
+
+
 def _read_fit(
-    path: Path, committed: pd.DataFrame, licensed: set[tuple[str, str, str]]
+    path: Path, committed: pd.DataFrame, licensed: set[tuple[str, str, str]], judged: set[str]
 ) -> list[dict[str, object]]:
     fit, law = path.name.split("__")[:2]
     draws = int(path.name.split(".")[-2])
@@ -99,24 +148,31 @@ def _read_fit(
     rows = rows[rows["cell"].str.endswith((POSITIVE, CONTROL))].assign(requested_replicates=draws)
     summary = properties.summarize_properties(rows).set_index("cell")
     out: list[dict[str, object]] = []
-    for cell in summary.index[summary.index.str.endswith(POSITIVE)]:
+    for cell in summary.index[summary.index.isin(judged)]:
         key = cell.removesuffix(POSITIVE)
         was, was_control = committed.loc[cell], committed.loc[key + CONTROL]
         now, now_control = summary.loc[cell], summary.loc[key + CONTROL]
-        shown = rows[(rows["cell"] == cell) & (rows["withheld"] == 0)]["std_error"]
+        mine = rows[rows["cell"] == cell]
+        shown = mine[mine["withheld"] == 0]["std_error"]
         withheld = draws - len(shown)
         upper = float(beta_quantile(0.995, withheld + 0.5, draws - withheld + 0.5))
         change = now["mean_std_error"] / was["mean_std_error"]
         error = shown.std() / np.sqrt(draws) / was["mean_std_error"]
         ceiling = was_control["paired_positive_se_ratio_ci_upper"]
+        # The record divides by the spread of the shown estimates, which withholding changes.
+        spread = mine["estimate"].std() / mine.loc[shown.index, "estimate"].std()
         width = min(
-            now_control["paired_positive_se_ratio_ci_upper"], ceiling * (change + Z99 * error)
+            now_control["paired_positive_se_ratio_ci_upper"],
+            ceiling * (change + Z99 * error) * spread,
         )
-        covers = (
-            bool(now["passed"])
-            if draws == DRAWS
-            else was["all_draw_ci_lower"] - upper >= floor.G1_FLOOR
-        )
+        paired = _paired(mine, key)
+        if draws == DRAWS:
+            covers = bool(now["passed"])
+        elif "-learned_rule-" in key:
+            covers = bool(was["passed"]) and withheld == paired["hits_lost"] == 0
+        else:
+            lower = max(was["all_draw_ci_lower"] - upper, now["all_draw_ci_lower"])
+            covers = lower >= floor.G1_FLOOR
         narrow = width <= floor.CLAUSE_TWO_CEILING or ceiling > floor.CLAUSE_TWO_CEILING
         before, after = (c["paired_se_ratio_ci_upper"] for c in (was_control, now_control))
         gated = (study.family_of(fit), law, _estimand(key)) in licensed
@@ -129,6 +185,7 @@ def _read_fit(
                 "withheld_upper": upper,
                 "coverage": now["all_draw_coverage"],
                 "committed_coverage": was["all_draw_coverage"],
+                **paired,
                 "se_change": change,
                 "se_ratio_upper": width,
                 "control_ratio_upper": after,
@@ -148,9 +205,17 @@ def read(folder: Path) -> pd.DataFrame:
         name, draws = path.name.removesuffix(".parquet").rsplit(".", 1)
         if name not in most or int(draws) > int(most[name].name.split(".")[-2]):
             most[name] = path
+    judged = _judged()
+    wanted = {"__".join(map(str, fit)) for fit in judged.values()}
+    if wanted - set(most):
+        raise SystemExit(
+            f"{len(wanted - set(most))} fits are missing: {sorted(wanted - set(most))[:5]}"
+        )
     licensed = _licensed()
-    rows = [row for name in sorted(most) for row in _read_fit(most[name], committed, licensed)]
-    table = pd.DataFrame(rows)
+    parts = Parallel(n_jobs=-1)(
+        delayed(_read_fit)(most[name], committed, licensed, set(judged)) for name in sorted(wanted)
+    )
+    table = pd.DataFrame([row for part in parts for row in part])
     return table.sort_values("cell", ignore_index=True)
 
 
@@ -164,4 +229,6 @@ if __name__ == "__main__":
     else:
         reading = read(Path(rest[0]))
         reading.round(4).to_csv(HERE / "reading.csv", index=False, lineterminator="\n")
-        print(len(reading), "cells;", int((~reading["stands"]).sum()), "do not stand")
+        failed = int((~reading["stands"]).sum())
+        print(f"{len(reading)} cells, {failed} do not stand")
+        raise SystemExit(failed > 0)

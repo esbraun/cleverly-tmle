@@ -1247,8 +1247,8 @@ unchanged (`test_few_cluster_point_estimands_record.py`, `test_few_cluster_floor
 ## The property run of `few-cluster-point-estimands` at `ffde0a0dd2e9` (X313)
 
 The rerun under the clustered arm rule ran the property stream at `ffde0a0dd2e9`, in 120 shards,
-and the combine at the same commit. The declared primary ran at `871dbf76fbf`, whose one
-difference from `ffde0a0dd2e9` is the combined property record itself. The manifest records the
+and the combine at the same commit. The declared primary ran at `871dbf76fbf`, which
+adds to `ffde0a0dd2e9` the combined property record and the value of `PROPERTY_RUN_COMMIT`. The manifest records the
 module hashes of that commit, and its `configuration` names the property commit
 (`property_run_commit`). The registering change then edited the study module:
 

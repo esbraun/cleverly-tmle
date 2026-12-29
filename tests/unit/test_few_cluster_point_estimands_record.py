@@ -64,8 +64,10 @@ CLAUSE_ONE = 0.80
 RATIO_SLOPE_KINDS = frozenset({"msm_log", "msm_logit", "log_crr_projection"})
 SE_EXCEPTIONS = 146
 #: The entries the rerun under the clustered arm rule raised, each of declared-mechanism ``DRTMLE``.
-RAISED_FAMILY = "drtmle_cross_fitted_known_mechanism"
-RAISED_BY_RERUN = {"arms3_mean": 15, "par": 10, "rr": 10, "stratum_arm_mean": 20}
+RAISED_BY_RERUN = {
+    ("drtmle_cross_fitted_known_mechanism", kind): count
+    for kind, count in {"arms3_mean": 15, "par": 10, "rr": 10, "stratum_arm_mean": 20}.items()
+}
 PAIRED_EXCEPTIONS = 1
 #: The moment columns that depend on the per-cell shift, compared at plan 5.7's tolerance.
 SHIFTED = frozenset({"shift", "pd1", "pd2", "pd3", "pd4"})
@@ -152,17 +154,16 @@ def test_the_rerun_raises_the_named_entries_alone() -> None:
     """The entries that this record reads above the first run's (:data:`RAISED_BY_RERUN`)."""
     registered, recorded = study.registered_floors(), study.recorded_floors()
     raised = {
-        kind: status.POINT_ESTIMAND_FLOORS[(family, kind)]
+        (family, kind): status.POINT_ESTIMAND_FLOORS[(family, kind)]
         for (family, kind), value in recorded.items()
         if value > max(registered[(family, kind)], status.CLUSTER_INTERVAL_FLOORS[family])
-        and family == RAISED_FAMILY
     }
     assert raised == RAISED_BY_RERUN
 
 
 def test_the_magnitude_bounds_are_the_pilots() -> None:
     """Test 15, its magnitude half: the follow-share and shift bounds are the pilot's declared
-    ones on the point families (kept out of the strict xfail above, so their drift still fails)."""
+    ones on the point families."""
     _, follow = pilot.follow_table_bounds(pd.read_csv(ARTIFACTS / pilot.FOLLOW))
     point = {key: v for key, v in status.MEASURED_FOLLOW_SHARES.items() if len(key) == 2}
     assert point == follow

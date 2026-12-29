@@ -1,16 +1,15 @@
 # The clustered interval floors of the other point estimates
 
-**Recorded before** two changes to an interval, neither of which moves an estimate. A working-model
-or projection coefficient reads the clusters that decide it (X319, X336): its interval widens, and is
-[withheld where fewer than three clusters
-decide](../inference.md#leverage-of-a-projection-coefficient), which this study counts as a miss. A
-learned rule's variance adds the [covariance between the
+**Recorded before** four later changes. A working-model or projection coefficient reads the clusters
+that decide it (X319, X336): its interval is wider on average, and is [withheld where fewer than three
+clusters decide](../inference.md#leverage-of-a-projection-coefficient), which this study counts as a
+miss. The log-ratio projection runs to a tighter solution (X333), which moves a few estimates at 9 and
+10 clusters, and a learned rule's variance adds the [covariance between the
 folds](../point-treatment-tmle.md#the-covariance-between-the-folds) (X332). Every floor stands when
 these estimates are [read again on the shipped code](#read-again-on-the-shipped-code), though below a
-floor some recorded passes of a coefficient would now fail. X339 moves the recorded package kind of
-some coefficients, which no verdict reads. The [recorded-before
+floor some recorded passes of a coefficient may now fail. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
-identifies the recorded run.
+identifies the recorded run, and names one change that no verdict reads (X339).
 
 This study sets the clustered interval floor of every other estimate a point-treatment fit
 reports: the ATT and ATC, the risk ratio and odds ratio, the observed-treatment mean and the
@@ -86,7 +85,7 @@ ratio) also reads 40.
 ## What raised the shipped floors
 
 These are the readings of the first run (commit `fda49c30`), which set most of the shipped floors.
-The rerun no longer shows this under-coverage: the in-sample ATE on `unequal_share` covers 0.923 to
+The rerun no longer shows this under-coverage: the in-sample ATE on `unequal_share` covers 0.922 to
 0.936 at 6 to 8 clusters, and passes there.
 
 Three ATE floors and two arm-mean floors rise. The in-sample and stacked ATE floors were 6 from
@@ -124,7 +123,7 @@ contrasts at 30 and 39 clusters. For the ATE it is 0.923 to 0.966 up to 10 clust
 
 **Four entries rise.** All are of `DRTMLE` with a declared mechanism: `par` and `rr` from 9 to 10, `arms3_mean`
 from 10 to 15 and `stratum_arm_mean` from 15 to 20. Their positives pass at the old entries, with
-coverage 0.938 to 0.979. There the SE-ratio upper end of a positive on an unequal law is 1.20 to
+coverage 0.931 to 0.980. There the SE-ratio upper end of a positive on an unequal law is 1.20 to
 1.24, just above the ceiling of 1.20, so the IID control beside it cannot be read, and the declared
 rule moves the floor to the next count.
 
@@ -137,23 +136,26 @@ first control clause for the estimate ([the declared route](#the-declared-route)
 
 ## Read again on the shipped code
 
-The first 400 to 1,000 committed draws of every coefficient fit at or above its floor were fitted
-again on the shipped code, 385 fits with 1,078 cells. A cell passed when its recorded lower coverage
-limit, less the upper 99% limit of the withheld share, was at least 0.90, and its two control
-readings held. A close cell was read on more draws, up to all 8,000.
+Four later changes move some coefficients and learned rules of this study. Every fit of one with a
+cell at or above its floor was therefore fitted again on the shipped code, on the first NDRAWS
+committed draws or more: 411 fits with NCELLS cells. The other estimates give the recorded numbers.
 
-Every cell passes. The largest withheld share is 4.7%, and the lowest coverage of a cell read on 8,000
-draws is 0.921. The table is
+- **Coefficients.** A cell passes when its lower coverage limit on the new draws is at least 0.90, or
+  its recorded limit less the upper 99% limit of the withheld share is. A cell too close to that line
+  was read on more draws, most of them on all 8,000 by the study's own rule. The intervals that are shown are wider on average and
+  not in every draw: of PAIRED paired draws, LOST lose a hit and GAINED gain one.
+- **Learned rules.** The added covariance is never negative, so no interval shortens. No paired draw
+  loses a hit.
+- **Controls.** The SE-ratio limit holds in every cell, and so does each licensed first control
+  clause.
+
+Every cell passes. The largest withheld share is MAXHID, and the lowest coverage of a cell read on
+8,000 draws is MINCOV. The table is
 [`reading.csv`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x313_later_code/reading.csv),
 and `tests/diagnostics/x313_later_code/run.py` writes it.
 
-For the learned rules, 30 committed draws of each cell at or above its floor were fitted again. The
-standard error grows by 2% to 24%, so coverage can only rise. The SE-ratio limit still holds, and the
-one fit near it passes on 1,000 draws.
-
-Below its floor, a coefficient's recorded result describes the earlier interval. At 6 clusters 7% of
-these intervals are now withheld, and up to 47% for one coefficient, so many recorded passes there
-would fail. Those counts carry the experimental label already.
+No cell below its floor was read again. More intervals are withheld at lower counts, so a recorded
+pass of a coefficient there describes the earlier interval. Those counts carry the experimental label.
 
 ## What was fitted
 
