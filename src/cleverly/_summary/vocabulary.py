@@ -696,6 +696,10 @@ BOOTSTRAP_DIAGNOSTIC: Final[Mapping[str, str]] = MappingProxyType(
             "because the fit reads fewer than {clusters} clusters, and no validation study "
             "measures a bootstrap interval at so few."
         ),
+        "hidden_variance": (
+            "The bootstrap range of {names} is a diagnostic. Resampling the observed rows "
+            "cannot recover the variance added for outcomes the policies may have missed."
+        ),
         "boundary_node": (
             "The bootstrap range of {names} is a diagnostic, not a confidence interval: every "
             "resample of rows keeps the flagged node's one value, so the bootstrap cannot see "

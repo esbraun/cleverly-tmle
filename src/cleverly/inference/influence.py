@@ -572,7 +572,8 @@ def bootstrap_diagnostic_reason(estimate: ParameterEstimate) -> str:
     str
         ``"withheld"`` when the status withholds the interval, ``"below_floor"`` when the fit
         reads too few clusters, ``"boundary_node"`` when the estimate adds the boundary-node
-        supplement, and ``"declared"`` when the fit declares its bootstrap a diagnostic.
+        supplement, ``"hidden_variance"`` when the policy contrast adds variance for unseen
+        outcomes, and ``"declared"`` when the fit declares its bootstrap a diagnostic.
     """
     summary = estimate.bootstrap
     assert summary is not None
@@ -580,6 +581,8 @@ def bootstrap_diagnostic_reason(estimate: ParameterEstimate) -> str:
         return "withheld"
     if summary.below_floor:
         return "below_floor"
+    if estimate._added:
+        return "hidden_variance"
     if summary.boundary_node:
         return "boundary_node"
     return "declared"
@@ -625,6 +628,8 @@ def bootstrap_line(estimate: ParameterEstimate) -> str:
         note = status_record(estimate.inference).bootstrap_note
     elif summary.below_floor:
         note = status_record("few_cluster_plugin").bootstrap_note
+    elif estimate._added:
+        note = "a diagnostic: resampling cannot recover the variance added for unseen outcomes"
     elif summary.boundary_node:
         note = BOUNDARY_NODE_BOOTSTRAP_NOTE
     else:
@@ -2806,6 +2811,11 @@ class ParameterEstimate:
             object.__setattr__(self, "acceleration", 0.0)
         reason = ""
         if one is None or zero is None or not one.compatible(zero):
+            # A direct arm representer can be negative. There is no positive
+            # inverse chance to order here. Preserve the registered arm rows
+            # pending a definition of the check for signed representers.
+            if one is None and zero is None and self.support.row in ("RZ01", "RZ02"):
+                return
             reason = "Missing or incompatible policy records prevent checking for hidden variance."
         elif one.identical(zero):
             reason = (
@@ -3300,6 +3310,14 @@ class ParameterEstimate:
         magnitude = float(reference_quantiles(pvalue))
         sign = 1.0 if self.psi >= null else -1.0
         return sign * magnitude, float(pvalue)
+
+    def _bootstrap_std_error(self) -> float:
+        """Curve-only spread for a resample, excluding both variance supplements."""
+        if self.node is not None:
+            return float(np.sqrt(max(self.node.influence_variance, 0.0)))
+        if self._added:
+            return _root(self.variance)
+        return self.plugin_std_error
 
     def _plugin_std_error(self) -> float:
         """The plug-in standard error, under any inference status.

@@ -12046,15 +12046,9 @@ class _SequentialEstimator:
             replicate._frozen_g_bounds = g_bounds
             replicate._keeps_frozen_g_bounds = True
         refit = replicate.fit(data)
-        # The curve's own standard error: a boundary-node supplement is not part of the
-        # influence curve, and the frequency fast path reads the curve alone.
+        # The frequency fast path reads the curve alone.
         return {
-            name: (
-                estimate.psi,
-                estimate.plugin_std_error
-                if estimate.node is None
-                else float(np.sqrt(max(estimate.node.influence_variance, 0.0))),
-            )
+            name: (estimate.psi, estimate._bootstrap_std_error())
             for name, estimate in refit.estimates.items()
         }
 

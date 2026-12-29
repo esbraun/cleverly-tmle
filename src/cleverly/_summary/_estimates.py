@@ -827,7 +827,7 @@ def estimates_table(
         )
     if skewed:
         if any(items_by_name[name]._difference_arms() for name in skewed):
-            skew_cause = "means that share rows or are strongly correlated"
+            skew_cause = "overlap or strong correlation between the two means"
         text = "skew_widened" if df_column else "skew_widened_large_df"
         notes.append(
             note(

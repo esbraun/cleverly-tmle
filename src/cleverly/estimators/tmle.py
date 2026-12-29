@@ -12384,7 +12384,8 @@ class TMLE:
         # The plug-in standard error is the replicate's own curve at every status, which is
         # what a studentized interval divides by (``RefitFn``).
         return {
-            name: (estimate.psi, estimate.plugin_std_error) for name, estimate in combined.items()
+            name: (estimate.psi, estimate._bootstrap_std_error())
+            for name, estimate in combined.items()
         }
 
 
@@ -12599,7 +12600,7 @@ def _point_records(
     variance: VarianceMechanism | None = None,
 ) -> dict[float, Any]:
     """Retain the initial predictions and the residual at the fitted fluctuation."""
-    from ..inference._hidden import Node, PolicyRecord, Population
+    from ..inference._hidden import Node, PointPredictions, PolicyRecord, Population
 
     bounds, lower, level, composite = settings
     n = context.n
@@ -12607,7 +12608,7 @@ def _point_records(
     followed = context.observed
     if intermediate is not None and level is not None:
         followed = followed & (intermediate[rows] == level)
-    y = np.where(followed, context.scaled, np.nan)
+    y = context.scaled if np.all(followed) else np.where(followed, context.scaled, np.nan)
     residual = np.where(followed, context.scaled - context.targeted.observed, 0.0)
     maps = None if nuisance.policies is None else nuisance.policies.component_codes
     mask = context.policy_rows
@@ -12646,19 +12647,27 @@ def _point_records(
     levels = nuisance.propensity.arms
     if not levels:
         return {}
-    initial = np.broadcast_to(nuisance.outcome.observed[rows, None], (n, len(levels))).copy()
+    predictions: Sequence[FloatArray]
     if maps is None:
-        for j, a in enumerate(levels):
-            if a in nuisance.outcome.arms:
-                initial[:, j] = nuisance.outcome.arms[a][rows]
+        columns = tuple(nuisance.outcome.arms.get(a, nuisance.outcome.observed) for a in levels)
+        predictions = PointPredictions(
+            columns if index is None else tuple(c[index] for c in columns)
+        )
+    else:
+        initial = np.broadcast_to(nuisance.outcome.observed[rows, None], (n, len(levels)))
     if variance is None:
-        raw = nuisance.propensity.values[rows]
-        bounded = nuisance.propensity.bounded(bounds)[rows]
+        raw = nuisance.propensity.values
+        bounded = nuisance.propensity.bounded(bounds)
+        if index is not None:
+            raw = raw[index]
+            bounded = bounded[index]
     else:
         # The score alignment shifts the curve's mean. Its residual
         # coefficient reads the calibrated level propensity.
-        bounded = variance.mean[rows]
-        raw = bounded if variance.unbounded_mean is variance.mean else variance.unbounded_mean[rows]
+        bounded = variance.mean if index is None else variance.mean[index]
+        raw = variance.unbounded_mean
+        if index is not None:
+            raw = bounded if raw is variance.mean else raw[index]
     if maps is not None and nuisance.policies is not None:
         from ..interventions.policy import induced_probabilities
 
@@ -12712,7 +12721,6 @@ def _point_records(
     for j, code in enumerate(context.arms):
         if j >= chances.shape[2]:
             continue
-        q = initial
         order, free = after, before
         if maps is not None and nuisance.policies is not None:
             q = initial.copy()
@@ -12730,7 +12738,7 @@ def _point_records(
         result[code] = PolicyRecord(
             population,
             (chances[:, :, j],),
-            (q,),
+            predictions if maps is None else (q,),
             (residual,),
             ((order, free, omitted),),
             fold_scale=scales.get(j),

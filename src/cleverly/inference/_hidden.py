@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, overload
 
 import numpy as np
 
@@ -37,10 +37,33 @@ class Population:
 
 
 @dataclass(frozen=True, eq=False)
+class PointPredictions(Sequence[FloatArray]):
+    """Keep the fitted arm columns by reference and stack only when read."""
+
+    columns: tuple[FloatArray, ...]
+
+    def __len__(self) -> int:
+        return 1
+
+    @overload
+    def __getitem__(self, index: int) -> FloatArray: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> Sequence[FloatArray]: ...
+
+    def __getitem__(self, index: int | slice) -> FloatArray | Sequence[FloatArray]:
+        if isinstance(index, slice):
+            return (np.column_stack(self.columns),)[index]
+        if index not in (0, -1):
+            raise IndexError(index)
+        return np.column_stack(self.columns)
+
+
+@dataclass(frozen=True, eq=False)
 class PolicyRecord:
     population: Population
     chances: tuple[FloatArray, ...]
-    predictions: tuple[FloatArray, ...]
+    predictions: Sequence[FloatArray]
     residuals: Sequence[FloatArray]
     orders: tuple[tuple[FloatArray, FloatArray, bool], ...] = ()
     splits: tuple[PolicyRecord, ...] = ()
@@ -166,6 +189,14 @@ def fold_record(parts: list[PolicyRecord | None]) -> PolicyRecord | None:
 
 def _observed(x: FloatArray, node: Node) -> FloatArray:
     return np.where(node.taken >= 0, x[np.arange(len(x)), node.taken], 0.0)
+
+
+def _follower_ratio(chance: FloatArray, node: Node) -> FloatArray:
+    """A missing treatment follows neither policy, even on a shared path."""
+    observed = _observed(chance, node)
+    return np.divide(
+        observed, _observed(node.bounded, node), out=np.zeros_like(observed), where=node.taken >= 0
+    )
 
 
 def _gap(a: FloatArray, b: FloatArray) -> FloatArray:
@@ -302,10 +333,11 @@ def _groups(
                 if bounded is not node.bounded:
                     c = np.divide(mass, bounded[:, level], out=np.zeros_like(mass), where=use)
                 e = h * policy.residuals[k]
-                last = _observed(policy.predictions[k], node)
+                prediction = policy.predictions[k]
+                last = _observed(prediction, node)
                 for j in range(k + 1, len(p.nodes)):
                     later = p.nodes[j]
-                    ratio = _observed(policy.chances[j], later) / _observed(later.bounded, later)
+                    ratio = _follower_ratio(policy.chances[j], later)
                     h = h * np.where(later.active, ratio, 1.0)
                     e += np.where(later.active, h * policy.residuals[j], 0.0)
                     last = np.where(later.active, _observed(policy.predictions[j], later), last)
@@ -313,9 +345,7 @@ def _groups(
                 y = np.where(f, p.outcome, np.nan)
                 reach = 0.0
                 if not node.continuous:
-                    reach = _cuts(
-                        c[use], mass[use], y[use], policy.predictions[k][use, level], alpha
-                    )
+                    reach = _cuts(c[use], mass[use], y[use], prediction[use, level], alpha)
                     raw = before[use, level]
                     if not np.array_equal(raw, bounded[use, level]):
                         with np.errstate(divide="ignore"):
@@ -323,9 +353,7 @@ def _groups(
                 if omitted or node.continuous or k + 1 < len(p.nodes):
                     reach = max(reach, _cuts(h[f], h[f], y[f], last[f], alpha))
                 groups.append((k, sign, e, float((reach / total / z) ** 2)))
-        share = share * np.where(
-            node.active, _observed(np.minimum(a, b), node) / _observed(node.bounded, node), 0.0
-        )
+        share = share * np.where(node.active, _follower_ratio(np.minimum(a, b), node), 0.0)
     return groups
 
 
