@@ -1606,3 +1606,32 @@ class TestEachMutationFailsItsCheck:
         # say nothing about whether the check reads the mutated component.
         with pytest.raises(AssertionError):
             check()
+
+
+def test_nonrespondent_training_complement() -> None:
+    frame = extended_frame(BINARY_ACTIVE, 600, 105, delta=True)
+    drawn = random_partition(len(frame), 2, seed=SPLIT_SEED)
+    model = CTMLE(
+        strategy="oat",
+        oat_design="per_arm",
+        n_folds=2,
+        cross_fit=True,
+        split_plan=SplitPlan.from_folds([drawn]),
+        random_state=0,
+        estimands=("ey0", "ey1", "ate"),
+        outcome_learner=interaction_outcome(2),
+        treatment_learner=cubic_logit_learner(),
+        missingness_learner=LogisticRegression(max_iter=1000),
+        simultaneous=False,
+    )
+    lone = frame.copy()
+    lone.loc[lone.Delta == 0, "Y"] = 0.0
+    lone["Delta"] = 1.0
+    lone.loc[0, ["Delta", "Y"]] = [0.0, np.nan]
+    for call in (model._planned_fits, model.fit):
+        with pytest.raises(ValueError, match="cross_fit=False") as caught:
+            call(lone, outcome="Y", treatment="A", delta="Delta")
+        assert type(caught.value) is ValueError
+    result = model.fit(frame, outcome="Y", treatment="A", delta="Delta").single()
+    for estimate in result.estimates.values():
+        assert np.isfinite([estimate.psi, *estimate.plugin_interval]).all()

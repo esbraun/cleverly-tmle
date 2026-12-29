@@ -2116,6 +2116,11 @@ _NO_RECORDED_NONRESPONDENT = (
     "P(Delta = 1 | A, W) that the missingness tilt reads cannot be fitted."
 )
 
+_NO_NONRESPONDENT_REFUSAL = Refusal(
+    RefusalReason.INVALID_DECLARATION,
+    "inside the sample: " + _NO_RECORDED_NONRESPONDENT,
+)
+
 
 def _recorded_nonrespondents(recorded: BoolArray, observed: BoolArray) -> BoolArray:
     return recorded & ~observed
@@ -3328,10 +3333,10 @@ default="greedy"
         complements = [np.arange(data.n)] if folds.is_single else [train for train, _ in folds]
         if data.has_missing_outcome:
             nonrespondent = _recorded_nonrespondents(recorded, observed)
+            if not np.any(nonrespondent):
+                raise CapabilityError.from_refusal(_NO_NONRESPONDENT_REFUSAL)
             if any(not np.any(nonrespondent[train]) for train in complements):
                 message = _NO_RECORDED_NONRESPONDENT
-                if folds.is_single:
-                    raise ValueError(f"inside the sample: {message}")
                 raise ValueError(
                     "inside a cross-fitting fold's training complement: "
                     + message

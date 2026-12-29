@@ -8072,10 +8072,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                         if refusal is None and oat_only:
                             refusal = ctmle._oat_pool_refusal(data)
                             if refusal is None and no_nonrespondent:
-                                refusal = Refusal(
-                                    RefusalReason.INVALID_DECLARATION,
-                                    "inside the sample: " + ctmle._NO_RECORDED_NONRESPONDENT,
-                                )
+                                refusal = ctmle._NO_NONRESPONDENT_REFUSAL
                     if refusal is None and data.has_intermediate:
                         if row.name == "drtmle":
                             refusal = drtmle._INTERMEDIATE_REFUSAL
