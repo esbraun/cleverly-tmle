@@ -491,6 +491,7 @@ def test_trial_configuration_round_trip() -> None:
     from tests.unit._refuter_configuration import check_trial
 
     check_trial(properties, "size")
+    check_trial(properties, "power")
 
 
 def test_a_small_fit_keeps_its_law_and_models(small: Any) -> None:

@@ -2,6 +2,8 @@
 
 import json
 import math
+from collections import Counter
+from copy import deepcopy
 from typing import Any
 from unittest.mock import patch
 
@@ -11,35 +13,60 @@ import pytest
 
 def check_trial(writer: Any, cell: str) -> None:
     sampled = cell == "I2-F"
-    survival = cell == "size"
+    survival = cell in ("size", "power")
     args = (cell, 0, "smoke") if sampled else (cell, 0)
     owner = writer.study if sampled else writer
     read = owner.trial_readings
+    if sampled:
+        # The sampled writer itself uses cells_of. Read the study declarations
+        # independently, including the full sample's partners and weak controls.
+        expected_cells = Counter(
+            f"{family}/{key}"
+            for family, keys in owner.PROPERTY_CELLS.items()
+            for key in keys
+            if key.startswith(f"{cell}__")
+        )
+        expected_cells.update(
+            f"{owner.RELATIVE_FAMILY}/{key}{writer.PARTNER}"
+            for key in owner.PROPERTY_CELLS[owner.RELATIVE_FAMILY]
+            if owner.CELLS[key.split("__")[0]].partner == cell
+        )
+        expected_cells.update(f"{writer.REPORTED_FAMILY}/{cell}__{d}" for d in owner.WEAK_DEFECTS)
+    else:
+        expected_cells = Counter(writer._cells_of(args))
     trials = []
 
     def capture(*args: Any, **kwargs: Any) -> Any:
         result = read(*args, **kwargs)
-        trials.append(result[0] if survival else result)
+        trial = result[0] if survival else result
+        configurations = trial.configurations if survival else trial.configuration
+        readings = {key: (value.rejected, value.statistic) for key, value in trial.readings.items()}
+        trials.append((deepcopy(configurations), readings))
+        if sampled:
+            assert kwargs["fit_seed"] == owner.trial_seed("smoke_fit", cell, 0)
         return result
 
     with patch.object(owner, "trial_readings", capture):
         rows = writer._replicate(*args, writer._draw(*args))
-    (trial,) = trials
-    assert rows
+    ((configurations, readings),) = trials
+    assert expected_cells
+    assert Counter(f"{row['property']}/{row['cell']}" for row in rows) == expected_cells
+    assert all(row["replicate"] == 0 for row in rows)
+    if sampled:
+        assert all(row["stream"] == "smoke" for row in rows)
+        assert any(row["cell"].endswith(writer.PARTNER) for row in rows)
     for row in rows:
         key, reading, *_ = row["cell"].split("__")
         if survival:
-            expected = {"law": writer.GROUPS[cell][1], **trial.configurations[key]}
+            expected = {"law": writer.GROUPS[cell][1], **configurations[key]}
             reading = row["cell"]
         else:
-            expected = trial.configuration
+            expected = configurations
         assert isinstance(expected["uncounted_models"], frozenset)
         assert json.loads(row["configuration"]) == json.loads(json.dumps(expected, default=sorted))
-        value = trial.readings[reading]
-        assert row["rejected"] == value.rejected
-        assert row["estimate"] == (
-            value.statistic if math.isfinite(value.statistic) else row["truth"]
-        )
+        rejected, statistic = readings[reading]
+        assert row["rejected"] == rejected
+        assert row["estimate"] == (statistic if math.isfinite(statistic) else row["truth"])
 
     _check_batches(writer, sampled, survival)
 
@@ -66,7 +93,12 @@ def _check_batches(writer: Any, sampled: bool, survival: bool) -> None:
                     rows.append({"cell": f"{key}__placebo{writer.PARTNER}", "configuration": "{}"})
         batch = pd.DataFrame(rows)
         table = writer.cell_configurations(batch)
-        assert set(table["cell"]) == set(keys)
+        if survival:
+            assert Counter(zip(table["cell"], table["law"], strict=True)) == Counter(
+                (key, law) for key in keys for law in ("size", "power")
+            )
+        else:
+            assert Counter(table["cell"]) == Counter(list(keys))
         assert ("uncounted_models" in table) == bool(extra)
         if extra:
             assert all(models == ["fit"] for models in table["uncounted_models"])
