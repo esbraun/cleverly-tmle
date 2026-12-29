@@ -217,6 +217,11 @@ fitting any policy or learner. A fitted policy or a cap with `target="fold_avera
 turns the plan name `raise` into `raise, fold average`. A fixed plan called
 `raise, fold average` would have the same name. Call it `raise, fixed` instead.
 
+If there are several problems, both calls first check whether you can use a fold
+average with your settings and whether each validation fold has positive weight.
+The preview can also report a problem such as missing outcome bounds before it checks
+the names. The fit checks the names before it calls your policy.
+
 If a visit combines a dose with categories, the density model keeps a column for each
 combination seen among people still at risk. Only people with positive weight contribute
 to the balance check.

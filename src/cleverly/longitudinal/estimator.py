@@ -506,6 +506,7 @@ from .regimen import (
     Plan,
     Regimen,
     RegimenSpec,
+    _check_report_names,
     _check_tuned_declarations,
     attach_policy_numerators,
     declares_data_dependent,
@@ -8769,7 +8770,8 @@ class _SequentialEstimator:
         before the first learner. The checks are those :meth:`fit` runs in the same order:
         :func:`preflight_declared_doses`, then the resolution of every plan, which runs each
         policy's support, partition, monotonicity, collapse, tie and atom-image checks. A
-        tuned cap is fitted on the outer split the refit would draw.
+        tuned cap is fitted on the outer split the refit would draw. For a fold-average
+        target, validation weight and report names are checked before resolution.
 
         Parameters
         ----------
@@ -8797,8 +8799,10 @@ class _SequentialEstimator:
         )
         if declares_data_dependent(regimens):
             folds = self._draws(prepared)[0][0]
-            if _check_tuned_declarations(regimens, prepared, folds):
+            fold_average, labels = _check_tuned_declarations(regimens, prepared, folds)
+            if fold_average:
                 folds._check_validation_mass(prepared.weights)
+            _check_report_names(regimens, labels)
             resolve_tuned_plans(regimens, prepared, folds)
         else:
             resolve_plans(regimens, prepared, allow_set_dose=self._allow_set_dose)
@@ -9529,10 +9533,9 @@ class _SequentialEstimator:
     ) -> _Preflight:
         """Every check :meth:`fit` runs before its first learner, and what they resolve.
 
-        :meth:`fit` and :meth:`_planned_fits` both call it, so the preview refuses what the
-        fit refuses.  With ``preview=True`` a data-tuned policy cap is not fitted: the split
-        is drawn, and the checks that read the tuned plans are left to the fit, with
-        ``plans`` ``None``.
+        The fit checks report names before resolving data-dependent plans. The preview
+        draws the split but leaves resolution and checks that need the fitted plans to
+        the fit. It runs its remaining design checks before checking report names.
 
         Parameters
         ----------
@@ -9766,9 +9769,12 @@ class _SequentialEstimator:
             # well as on every row at risk, so the split is drawn first (X40 part (e)).
             draws = self._draws(prepared)
             tuned_folds = draws[0][0]
-            if _check_tuned_declarations(regimens, prepared, tuned_folds):
+            fold_average, labels = _check_tuned_declarations(regimens, prepared, tuned_folds)
+            if fold_average:
                 self._refuse_fold_average_compositions(tuned=has_tuned_cap)
                 tuned_folds._check_validation_mass(prepared.weights)
+            if not preview:
+                _check_report_names(regimens, labels)
             if not self._fits_tuned_policies:
                 plan_tuned_fits(regimens, prepared, tuned_folds)
                 plans = None
@@ -9920,6 +9926,10 @@ class _SequentialEstimator:
                 learned_nodes=int(prepared.n_times) if learned is not None else 0,
                 resolved=checked,
             )
+        # Preview skips resolution, so its remaining design checks still precede
+        # the name check.
+        if preview and tuned_folds is not None:
+            _check_report_names(regimens, labels)
         return _Preflight(
             prepared=prepared,
             learned=learned,

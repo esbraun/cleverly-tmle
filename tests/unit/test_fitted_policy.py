@@ -467,7 +467,7 @@ def test_r75_5_a_fitted_node_meets_the_fold_average_refusals(
 ) -> None:
     regimen = _never_regimen()
     if "n_bootstrap" in settings:
-        # The bootstrap refusal reads the resolved plans, after the per-fold fit calls.
+        # A valid callback leaves the bootstrap as the only fault.
         regimen = DynamicRegimen(
             "fitted",
             (
@@ -1172,8 +1172,53 @@ def test_final_regimen_labels_are_unique_before_training(
             id="group",
             **columns,
         )
-    for declaration in plans:
-        assert repr(declaration.label) in str(caught.value)
+    for position, declaration in enumerate(plans, 1):
+        assert f"{position} ({declaration.label!r})" in str(caught.value)
+    assert f"both report as {final!r}" in str(caught.value)
+
+
+@pytest.mark.parametrize("estimator", [LTMLE, SDR])
+def test_fold_refusals_precede_a_report_name_collision(
+    panel: pd.DataFrame, estimator: type
+) -> None:
+    from cleverly.exceptions import DataError
+    from cleverly.longitudinal import LongitudinalData
+    from cleverly.msm import MSM
+
+    fixed = Shift(0.0, cap=None)
+    plans = [_never_regimen(), DynamicRegimen("fitted, fold average", (fixed, fixed))]
+    msm = MSM(design=_never, terms=("intercept",), design_kind="known")
+    group = np.arange(len(panel)) % 3
+    empty = panel.assign(group=group, w=(group == 0).astype(float))
+    for options, message in [*LONG_R75_5, ({"msm": msm}, "combined with msm")]:
+        model = estimator(plans, **_long_settings(**options))
+        for call in (model._planned_fits, model.fit):
+            with pytest.raises(CapabilityError, match=message):
+                call(panel, **LONG_COLUMNS)
+    model = estimator(plans, **_long_settings())
+    for call in (model._planned_fits, model.fit):
+        with pytest.raises(DataError, match="validation folds"):
+            call(empty, weights="w", id="group", **LONG_COLUMNS)
+    with pytest.raises(DataError, match="validation folds"):
+        model._preflight_policies(
+            LongitudinalData.from_frame(empty, weights="w", id="group", **LONG_COLUMNS)
+        )
+    with pytest.raises(DataError, match="both report as"):
+        model._preflight_policies(LongitudinalData.from_frame(panel, **LONG_COLUMNS))
+
+
+@pytest.mark.parametrize("estimator", [LTMLE, SDR])
+def test_collision_preserves_the_preview_scale_check(panel: pd.DataFrame, estimator: type) -> None:
+    from cleverly.exceptions import DataError
+
+    fixed = DynamicRegimen("fitted, fold average", (Shift(0.0, cap=None),) * 2)
+    model = estimator([_never_regimen(), fixed], **_long_settings(q_bounds=None))
+    # Preview can check the scale without resolving the plans. Fit would call
+    # the fitted policy first, so the collision must stop it there.
+    with pytest.raises(LongitudinalError, match="q_bounds"):
+        model._planned_fits(panel, **LONG_COLUMNS)
+    with pytest.raises(DataError, match="both report as"):
+        model.fit(panel, **LONG_COLUMNS)
 
 
 @pytest.mark.parametrize("estimator", [LTMLE, SDR])

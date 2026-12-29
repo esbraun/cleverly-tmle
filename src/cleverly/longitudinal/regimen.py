@@ -1452,8 +1452,8 @@ def _regimen_target(regimen: DynamicRegimen) -> str | None:
 
 def _check_tuned_declarations(
     regimens: Sequence[RegimenSpec], data: LongitudinalData, folds: Folds
-) -> bool:
-    """Check sources and inputs in resolution order, returning whether fold means are needed."""
+) -> tuple[bool, list[str]]:
+    """Check inputs in resolution order and return the fold-average flag and report names."""
     from ..interventions.tuning import tuner_fit_inputs
 
     fold_average = False
@@ -1507,8 +1507,11 @@ def _check_tuned_declarations(
             refuse_continuous_assignments(regimen, data)
         if not regimen.has_rule:
             data.encode_assignment(regimen.assignment(data), regimen.label)
-    # Preserve the order of declaration errors above. Resolution keys both the
-    # mechanism and the estimates by the final label, including ordinary plans.
+    return fold_average, labels
+
+
+def _check_report_names(regimens: Sequence[RegimenSpec], labels: Sequence[str]) -> None:
+    """Check the keys for mechanisms and estimates after composition and fold checks."""
     owners: dict[str, int] = {}
     for index, label in enumerate(labels):
         if label in owners:
@@ -1519,7 +1522,6 @@ def _check_tuned_declarations(
                 "Give the plans distinct names after adding the fold-average suffix."
             )
         owners[label] = index
-    return fold_average
 
 
 def resolve_tuned_plans(
