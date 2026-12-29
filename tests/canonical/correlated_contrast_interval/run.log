@@ -1,0 +1,23 @@
+=== correlated-contrast-interval declared run
+command: /tmp/x334-venv/bin/python /home/user/cleverly-tmle/tests/canonical/correlated_contrast_interval/regenerate.py --output /tmp/x334-study --jobs 4
+commit: d68f6ab26cbd288c25bdb884354463b739e87d5e; upstream d68f6ab26cbd288c25bdb884354463b739e87d5e
+clean tree: True
+cleverly 0.2.12 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.18; numpy 2.6.0; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.10.0; joblib 1.6.0
+installed distributions: 118, sha256 0074a8194be9430aec2679c04499442bca3a8b28d1db70c570012ed1ed61d61d
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-29T07:48:17+00:00
+finished: 2026-12-29T08:05:11+00:00
+wall seconds: 1013.7
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: 965a76c5df2a97a0ef423f5c5ba5d4e403b4abf79f9bac1c40ca7735bd56b4e7
+sha256 performance-tests.csv: 59a3e5e887212e032ce7133819e4b5d33a2b0d52fcdd9e7823456243d8bbff35
+sha256 primary-details.csv: 11e9aa83238ef856c77547e3909722ac0b500ac41980f6a8f37d8f162eb9903b
+sha256 primary-gates.csv: e13ad1234ddb85579dcc0d2fd81c97723348f764843bcd7b2901704603388793
+sha256 properties.csv: f139120e246858b99ad540467b3e70e10eb3f7d3930c467d179499a7348137e7
+sha256 property-replicates.parquet: 3d56144bc706ed4adbd176980ce8b68711eb3ad43e22f3c07168ddbeb3051c57
+sha256 replicates.parquet: cbd997db1587a2ee95f112916c15b5854a5bc63ed58d726b25d1e3ed75ee5530
+sha256 summary.csv: 0e857f9463d72092487bc9e63db5c5684b20ad013deb566a13cc8faf79c0b18d
+

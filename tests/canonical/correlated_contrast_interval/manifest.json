@@ -1,0 +1,168 @@
+{
+  "schema_version": 2,
+  "study": "Correlated contrast interval",
+  "slug": "correlated-contrast-interval",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly",
+      "cleverly_version": "0.2.12",
+      "cleverly_commit": "d68f6ab26cbd288c25bdb884354463b739e87d5e",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.18",
+      "numpy": "2.6.0",
+      "scipy": "1.18.1",
+      "pandas": "3.1.2",
+      "scikit_learn": "1.10.0",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 4000,
+    "n": 4000,
+    "seed": 3341026,
+    "resampling_seed": 3341027,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly": 0.01
+    },
+    "scenarios": {
+      "primary": [
+        "difference"
+      ]
+    },
+    "sizes": {
+      "primary": 4000,
+      "rare_tilt": 4000,
+      "rare_tilt_down": 20000,
+      "small_tilt": 1000,
+      "thin_tilt": 4000,
+      "subset_pair": 1000,
+      "hidden_side": 6000,
+      "graded_pair": 6000,
+      "empty_side": 6000,
+      "low_correlation": 4000,
+      "policy_pair": 3000,
+      "static_pair": 2000,
+      "two_parts": 6000,
+      "tied_parts": 6000,
+      "two_ways": 2000,
+      "two_stochastic": 3000
+    },
+    "tilts": {
+      "primary": [
+        4000,
+        0.5,
+        0.045,
+        0.0045,
+        2.0
+      ],
+      "rare_tilt": [
+        4000,
+        0.5,
+        0.045,
+        0.0045,
+        2.0
+      ],
+      "rare_tilt_down": [
+        20000,
+        0.5,
+        0.0091,
+        0.00091,
+        0.5
+      ],
+      "small_tilt": [
+        1000,
+        0.5,
+        0.4,
+        0.3,
+        1.05
+      ],
+      "thin_tilt": [
+        4000,
+        0.05,
+        0.07,
+        0.021,
+        1.25
+      ]
+    },
+    "subsets": {
+      "subset_pair": [
+        1000,
+        0.1,
+        0.5,
+        0.15,
+        0.1
+      ],
+      "hidden_side": [
+        6000,
+        0.1,
+        0.1,
+        0.03,
+        0.05
+      ],
+      "graded_pair": [
+        6000,
+        0.1,
+        0.1,
+        0.03,
+        0.05
+      ],
+      "empty_side": [
+        6000,
+        0.008,
+        0.05,
+        0.4,
+        0.1
+      ],
+      "low_correlation": [
+        4000,
+        0.2,
+        0.05,
+        0.4,
+        0.01
+      ]
+    },
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/correlated_contrast_interval.py": "c1c5c7a772c97af575084fd5b4068ebaa4e43d56d1b53f51b2b015b63252fa04"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "cbd997db1587a2ee95f112916c15b5854a5bc63ed58d726b25d1e3ed75ee5530",
+    "summary.csv": "0e857f9463d72092487bc9e63db5c5684b20ad013deb566a13cc8faf79c0b18d",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "59a3e5e887212e032ce7133819e4b5d33a2b0d52fcdd9e7823456243d8bbff35",
+    "property-replicates.parquet": "3d56144bc706ed4adbd176980ce8b68711eb3ad43e22f3c07168ddbeb3051c57",
+    "properties.csv": "f139120e246858b99ad540467b3e70e10eb3f7d3930c467d179499a7348137e7",
+    "primary-gates.csv": "e13ad1234ddb85579dcc0d2fd81c97723348f764843bcd7b2901704603388793",
+    "primary-details.csv": "11e9aa83238ef856c77547e3909722ac0b500ac41980f6a8f37d8f162eb9903b"
+  }
+}
