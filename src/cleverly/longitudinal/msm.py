@@ -143,6 +143,7 @@ from .sequential import (
     _probe_arms,
     constant_target,
     node_floor,
+    omitted_curve,
     pooled_node_inputs,
     prepare_node,
     seed_carried,
@@ -1364,6 +1365,12 @@ def _cell_fit(
         cumulative_numerator=numerators[cell.label],
         tuning_term=tuned[0],
         tuning_derivatives=tuned[1],
+        omitted_curve_scaled=omitted_curve(
+            cell_steps,
+            cumulative_unbounded[cell.label],
+            cumulative[cell.label],
+            data.weights,
+        ),
     )
 
 

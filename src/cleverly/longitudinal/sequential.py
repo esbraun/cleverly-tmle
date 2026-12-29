@@ -425,6 +425,12 @@ class Mechanism:
     treatment_models: tuple[Any, ...] = ()
     #: By censoring node, the in-sample fitted retention model, as ``treatment_models``.
     censoring_models: tuple[Any, ...] = ()
+    #: By node, the ``(n, K_t)`` retention at each arm of the node, after the observed earlier
+    #: history, at a node where some plan draws its arm from a stochastic policy.  It is the
+    #: product with the competing factor, as :attr:`censoring`.  ``None`` at every other node,
+    #: where nothing predicts it (a declared or pooled retention) and where the estimator has no
+    #: rule that reads it.  Empty for complete data.
+    retention_by_arm: tuple[FloatArray | None, ...] = ()
     #: On data that eliminates competing causes, by node, the competing factor
     #: :math:`P(D_t = 0 \mid H_t, C_t = 1)` at each plan's arms.  :attr:`censoring` already
     #: holds its product with the censoring factor.  Empty on every other fit.
@@ -1353,6 +1359,16 @@ class RegimenFit:
     #: On a fold-average plan, each outer fold's estimate on its own held-out rows, on the
     #: ``[0, 1]`` scale.  :attr:`psi_scaled` is their equal average.  Empty elsewhere.
     fold_estimates: tuple[float, ...] = ()
+    #: ``(n,)`` what the cumulative bound leaves out of :attr:`influence_curve_scaled`, on its
+    #: scale: the sum over the scored rows that the bound clips of the residual times the raw
+    #: weight minus the bounded one (:func:`omitted_curve`).  Added to the curve it gives the
+    #: curve at the raw weights with the same residuals.  ``None`` when the bound clips no
+    #: scored row.
+    omitted_curve_scaled: FloatArray | None = None
+    #: On the unit scale of the targeting, the error that the cumulative bound could hide in
+    #: the estimate (:mod:`cleverly.longitudinal._omission`): ``inf`` where that has no
+    #: definition, and ``None`` where the rule does not run.
+    omission_error_scaled: float | None = None
     #: On an inverse probability weighted fit, the nodes whose term read a constant event
     #: indicator or outcome among the followers, which :func:`constant_nodes` returns.  Such
     #: a fit has no node regression to read.  ``None`` on every other fit.
@@ -1786,6 +1802,7 @@ def fit_mechanism(
     competing_learner: Learner | None = None,
     shifted_ratios: bool = False,
     supplied: SuppliedFactors | None = None,
+    arm_retention: bool = False,
 ) -> Mechanism:
     r"""Fit the treatment and censoring mechanisms at every node, out of fold.
 
@@ -1860,6 +1877,9 @@ def fit_mechanism(
     ratio at every plan's policy doses, from the same density or classifier, and keeps them
     in ``Mechanism.shifted_ratios`` for the policy-weighted variance.
 
+    ``arm_retention=True`` also predicts each fitted retention at every arm of a node where some
+    plan draws its arm, for :attr:`Mechanism.retention_by_arm`.  No model is fitted for it.
+
     ``supplied`` holds out-of-fold factors that another fit produced, the heads of the Deep
     LTMLE joint learner (:mod:`cleverly.longitudinal.joint`), at binary nodes.  A supplied node
     fits no learner and keeps every other rule above: a declared factor still wins, and a
@@ -1895,6 +1915,7 @@ def fit_mechanism(
     no_competing_nodes: list[int] = []
     no_competing_folds: dict[int, tuple[int, ...]] = {}
     tilt_effective_n: dict[str, float] = {}
+    retention_by_arm: list[FloatArray | None] = []
     competing_role = "censoring_learner" if competing_learner is None else "competing_learner"
     competing_learner = censoring_learner if competing_learner is None else competing_learner
     # Neither factor depends on a regimen, so one scan serves every node.  `followed` is
@@ -2058,6 +2079,8 @@ def fit_mechanism(
         if not data.censoring_names:
             censoring.append({plan.label: held_ones for plan in plans})
             continue
+        arms = _policy_arms(data, plans, time) if arm_retention else 0
+        retention_by_arm.append(None)
         divided = divided_censoring_at(data, time)
         tilted = tilted_censoring_at(data, time)
         if divided is not None:
@@ -2105,7 +2128,9 @@ def fit_mechanism(
                     keep_models=keep_models,
                     key="observed_censoring",
                     declared=tilted,
+                    arms=arms,
                 )
+            retention_by_arm[-1] = factor.by_arm
             censoring.append(factor.by_plan)
             censoring_observed.append(factor.observed)
             censoring_diagnostics.append(factor.diagnostics)
@@ -2130,6 +2155,7 @@ def fit_mechanism(
             if pooled_competing.constant_folds:
                 no_competing_folds[time] = pooled_competing.constant_folds
             competing_models.append(None)
+            retention_by_arm[-1] = None
         else:
             with (
                 _naming_fit(f"the competing-event model at node {time}"),
@@ -2146,7 +2172,12 @@ def fit_mechanism(
                     n_jobs=n_jobs,
                     keep_models=keep_models,
                     key="observed_competing",
+                    arms=arms,
                 )
+            retained_arms = retention_by_arm[-1]
+            if retained_arms is not None:
+                assert factor.by_arm is not None
+                retention_by_arm[-1] = retained_arms * factor.by_arm
             by_plan, observed = factor.by_plan, factor.observed
             competing_diagnostics.append(factor.diagnostics)
             competing_models.append(factor.model)
@@ -2183,7 +2214,21 @@ def fit_mechanism(
         no_competing_folds=no_competing_folds,
         shifted_ratios={} if shifted is None else shifted,
         tilt_effective_n=tilt_effective_n,
+        retention_by_arm=tuple(retention_by_arm),
     )
+
+
+def _policy_arms(data: LongitudinalData, plans: Sequence[Plan], time: int) -> int:
+    """The arms of node ``time`` when some plan draws its arm there from a stochastic policy.
+
+    0 at every other node.  A modified treatment policy and an odds tilt hold no density of the
+    arm before the mechanism is fitted, so they do not count.
+    """
+    drawn = data.node_kind(time) == "categorical" and any(
+        plan.is_policy_node(time) and not plan.is_mtp_node(time) and not plan.is_tilt_node(time)
+        for plan in plans
+    )
+    return len(data.treatment_levels[time - 1]) if drawn else 0
 
 
 def plan_mechanism(
@@ -2487,6 +2532,8 @@ class _Retention:
     constant_folds: tuple[int, ...]
     #: The Kish effective sample size of a tilt classifier's weights on its training rows.
     tilt_effective_n: float | None = None
+    #: ``(n, K)`` the factor at each arm of the node, when asked for.
+    by_arm: FloatArray | None = None
 
 
 def _retention_factor(
@@ -2502,6 +2549,7 @@ def _retention_factor(
     keep_models: bool,
     key: str,
     declared: FloatArray | None = None,
+    arms: int = 0,
 ) -> _Retention:
     """Fit one retention factor at ``time`` on the rows ``fit_at``, out of fold.
 
@@ -2515,10 +2563,17 @@ def _retention_factor(
     declaration at the observed row and ``r`` the classifier at each plan's history
     (:func:`fit_mechanism`).  With no eligible row leaving, the classifier's limit is one and
     so is the factor.
+
+    ``arms`` asks for the factor at that many arms of the node as well, each after the observed
+    earlier history (:attr:`Mechanism.retention_by_arm`).  A declaration is known at what each
+    row did and not at another arm, so it gives none.
     """
     ones = np.ones(data.n)
     if _retains_every_eligible_unit(data, fit_at, target):
-        return _Retention({plan.label: ones for plan in plans}, ones, (), None, True, ())
+        everywhere = np.ones((data.n, arms)) if arms else None
+        return _Retention(
+            {plan.label: ones for plan in plans}, ones, (), None, True, (), by_arm=everywhere
+        )
     stayed = np.where(fit_at, target.astype(float), 0.0)
     weights = data.weights
     declared_retention = None
@@ -2537,6 +2592,12 @@ def _retention_factor(
     observed_key = _internal_prediction_key(tuple(designs), key)
     observed_design = HistoryRows(data, time, include_current=True)
     prediction_designs = {**designs, observed_key: observed_design}
+    arm_keys: list[str] = []
+    for code in range(arms if declared is None else 0):
+        arm_keys.append(_internal_prediction_key(tuple(prediction_designs), f"{key}_arm_{code}"))
+        path = np.nan_to_num(np.asarray(data.treatment, dtype=float), nan=0.0)
+        path[:, time - 1] = code
+        prediction_designs[arm_keys[-1]] = HistoryRows(data, time, path, include_current=True)
     constant_folds: list[int] = []
     models: list[Any] | None = [] if keep_models else None
     with phase("mechanism_fit"):
@@ -2565,6 +2626,7 @@ def _retention_factor(
         }
         model = None if model is None else TiltedNodeModel(model)
     observed = np.asarray(predictions.pop(observed_key), dtype=float)
+    by_arm = [np.asarray(predictions.pop(name), dtype=float) for name in arm_keys]
     return _Retention(
         predictions,
         observed,
@@ -2573,6 +2635,7 @@ def _retention_factor(
         False,
         tuple(sorted(constant_folds)),
         None if declared is None else effective_sample_size(weights[fit_at], on_degenerate=0.0),
+        np.column_stack(by_arm) if by_arm else None,
     )
 
 
@@ -5357,6 +5420,57 @@ def constant_target(target: FloatArray, fitted_on: BoolArray) -> float | None:
     return None
 
 
+def omitted_curve(
+    steps: Sequence[SequentialStep],
+    unbounded: FloatArray,
+    bounded: FloatArray,
+    factor: FloatArray,
+) -> FloatArray | None:
+    r"""What the cumulative bound leaves out of an iterated-mean influence curve.
+
+    :math:`\sum_t I_t\, e_t\, (1 / g_t - 1 / g_{b,t})` over the scored rows that the bound
+    clips, with :math:`e_t` the node's residual.  On a policy node :attr:`SequentialStep.clever`
+    holds the ratio's numerator, so the same sum serves it.
+
+    Parameters
+    ----------
+    steps : sequence of SequentialStep
+        The retained steps.
+    unbounded : FloatArray
+        ``(n, T)`` raw cumulative probabilities.
+    bounded : FloatArray
+        ``(n, T)`` the same after the bound, which the clever covariates divide by.
+    factor : FloatArray
+        ``(n,)`` what multiplies a residual term in the influence curve: the weights, and
+        the fold factor on a fold-average plan.
+
+    Returns
+    -------
+    FloatArray or None
+        The ``(n,)`` curve, ``None`` when no scored row is clipped.  It is infinite on a row
+        of nonzero factor whose raw probability is 0, whatever its residual.  A learner that
+        never saw the arm in a cell of its training rows predicts 0 there, and the raw weight
+        of a held-out row that took it does not exist.
+    """
+    total: FloatArray | None = None
+    unknown = np.zeros(unbounded.shape[0], dtype=bool)
+    for step in steps:
+        column = step.time - 1
+        # Two comparisons, so that the missing mechanism of a direct Riesz fit is not clipped.
+        raw, limited = unbounded[:, column], bounded[:, column]
+        clipped = np.asarray(step.trained_on, dtype=bool) & ((raw < limited) | (raw > limited))
+        if not clipped.any():
+            continue
+        total = np.zeros(clipped.size) if total is None else total
+        weight = factor * step.clever
+        unknown |= clipped & (raw <= 0.0) & (weight != 0.0)
+        rows = clipped & (raw > 0.0)
+        term = weight[rows] * (step.pseudo_outcome - step.targeted)[rows]
+        total[rows] += term * (limited[rows] / raw[rows] - 1.0)
+    # Set once and last, because the terms of two visits could be infinite with opposite signs.
+    return None if total is None else np.where(unknown, np.inf, total)
+
+
 def _finish_regimen_fit(
     data: LongitudinalData,
     plan: Plan,
@@ -5414,6 +5528,9 @@ def _finish_regimen_fit(
         cumulative_numerator=numerator,
         tuning_term=term,
         tuning_derivatives=derivatives,
+        omitted_curve_scaled=omitted_curve(
+            retained, cumulative_unbounded, cumulative, data.weights
+        ),
     )
 
 
@@ -5535,9 +5652,11 @@ def _finish_fold_average(
         raw = raw + step.clever * (step.pseudo_outcome - step.targeted)
     estimates = []
     influence = np.zeros(data.n)
+    factor = np.zeros(data.n)
     for k in range(n_folds):
         rows = owner == k
         mass = float(np.sum(data.weights[rows]))
+        factor = np.where(rows, data.n * data.weights / (n_folds * mass), factor)
         psi_k = float(np.average(steps[0].value[rows], weights=data.weights[rows]))
         estimates.append(psi_k)
         influence = np.where(
@@ -5559,6 +5678,7 @@ def _finish_fold_average(
         policy=plan.policy,
         cumulative_numerator=numerator,
         fold_estimates=tuple(estimates),
+        omitted_curve_scaled=omitted_curve(steps, cumulative_unbounded, cumulative, factor),
     )
 
 

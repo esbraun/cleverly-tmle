@@ -516,7 +516,7 @@ def rows_from_result(
     """The replication rows of one fit.  A median of draws has no single plug-in."""
     rows: list[dict[str, Any]] = []
     for name, estimate in estimates(scenario, result).items():
-        low, high = estimate.ci
+        low, high = estimate.plugin_interval
         reference = float(truth[name])
         ratio = estimate.scale == "ratio"
         rows.append(
@@ -529,7 +529,7 @@ def rows_from_result(
                 "truth": reference,
                 "estimate": float(estimate.psi),
                 "inference_estimate": float(estimate.log_psi if ratio else estimate.psi),
-                "std_error": float(estimate.std_error),
+                "std_error": float(estimate.plugin_std_error),
                 "ci_lower": float(low),
                 "ci_upper": float(high),
                 "inference_scale": "log" if ratio else "identity",
