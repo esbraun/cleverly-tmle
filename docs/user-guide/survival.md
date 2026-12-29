@@ -80,8 +80,14 @@ which follow-up was checked, such as scheduled calls; a finer grid costs more ti
 | Record a censoring time as a grid time, or as a time after the last grid time | a censoring between two grid times cannot be ordered against that interval's events, so the fit refuses it |
 | Give `horizons=` and the `tau` of `rmst` as grid times | the parameter name keeps the position on the grid, and `curve()` and `to_frame()` report the grid time in a `time` column |
 | Expect $K(K+1)/2$ regressions per regimen and cause for $K$ grid times | a default grid on day-level times can hold thousands of time points |
-| Expect a risk of zero with no interval at a grid time before any person in an arm had the event | with no event there is nothing to vary, so the fit reports no interval and warns. A contrast against that arm at that time loses its interval, standard error and p-value too ([a node with no event](../technical-reference/longitudinal-tmle.md#a-node-with-no-event)) |
+| Expect zero risk without an interval before anyone following the treatment plan has the event | with no event there is nothing to vary, so the fit reports no interval and warns. A contrast against that plan at that time loses its interval, standard error and p-value too ([a node with no event](../technical-reference/longitudinal-tmle.md#a-node-with-no-event)) |
 :::
+
+The [hazard fit](../technical-reference/longitudinal-tmle.md#a-hazard-cell-with-no-event)
+checks people still at risk who followed the plan and have positive weight. If all of them
+have the event at one visit and none has a competing event, the risk is one. A bound
+you set can move either estimate away from zero or one. In all these cases the fit
+withholds the interval, including for a restricted mean that uses that risk.
 
 An event after the last grid time leaves the person event-free at the end of the grid. For a
 continuous dose, declare `continuous_treatment=True` and give each plan as a change to each

@@ -811,17 +811,20 @@ def test_a_held_level_cell_holds_every_unit_at_that_level(targeting: str) -> Non
 
 
 def test_a_held_dose_cell_holds_every_slot(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No death at node 1 at any dose: every slot copy there is held, and the walk converges.
+    """Deaths at node 1 keep both horizons active. Node 2 must hold every dose slot.
 
-    Without the hold the clipped logit leaves a death score the walk cannot solve: on this
-    law its relative score settles near ``2.8e-4`` by step 1,000 and stays there, where the
-    held walk converges in under 200 steps.
+    Removing the hold makes the two death scores incompatible at finite logits.
     """
-    law = GridLaw(causes=2, empty=lambda node, w, f, a: node == 1)
+
+    class OneDeathCell(GridLaw):
+        def hazards(self, node: int, w: int, f: int, a: int) -> tuple[float, ...]:
+            return (0.25, 0.25 if node == 1 and w == 0 and a == 2 else 0.0)
+
+    law = OneDeathCell(causes=2)
     with captured_targets() as calls:
         result = fit(law, {"up": policy("continuous", "up")}, "continuous")
     for state in _final_states(calls):
-        assert np.all(state.hazards[:, 0, :, 1] == 0.0)
+        assert np.all(state.hazards[:, 1, :, 1] == 0.0)
     record = result.fits["up, death @ t=2"].hazard
     assert record.converged and record.n_iter < 200
     for cause, code in (("relapse", 1), ("death", 2)):

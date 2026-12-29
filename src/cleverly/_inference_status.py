@@ -2234,14 +2234,16 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         ),
         "separated_score_plugin": StatusRecord(
             plain_reason=(
-                "The targeting step has no solution on this sample: the treatment groups or "
-                "the working model separate the outcomes, as when a combination of groups shows "
+                "The outcomes of the followers lie at a limit that a declared bound excludes, "
+                "or the treatment groups or working model separate the outcomes, "
+                "as when a combination of groups shows "
                 "no events. No standard error or interval can be estimated. More data in that "
                 "combination, or a coarser question, is needed."
             ),
             reason=(
                 "An estimate reports no confidence interval, no p-value and no standard error "
-                "when its own column of the targeting score has no finite solution, although "
+                "when the outcomes of the followers lie at a limit that a declared bound excludes, "
+                "or when its own column of the targeting score has no finite solution, although "
                 "no treatment arm it reads holds a single outcome value (that case is "
                 "constant_arm_cell_plugin). The fitted probabilities of some rows then run to 0 "
                 "or 1, so the residuals of those rows are close to zero and the plug-in standard "

@@ -124,6 +124,11 @@ learned pair of rules from the data to the conclusion.
 
 ## Declare a stochastic policy
 
+Check who received each treatment the policy might assign. If it can assign a treatment
+to anyone still at risk with positive weight, at least one person of positive weight
+following the policy must have received it at that visit in each training sample.
+See [survey weights](longitudinal.md#clustered-units-and-survey-weights).
+
 A node can draw its arm from a known distribution. Write the node as a `Stochastic` node with
 `density_kind="known"`, inside a `DynamicRegimen`. The density function receives the history and
 the earlier treatments, and it returns one column per treatment level, in sorted level order.

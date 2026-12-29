@@ -2685,6 +2685,8 @@ second order. No source read here gives an interval result for a trimmed fit.
 
 ### F31. Inference at a boundary node estimate
 
+A hazard risk at a follower limit keeps no interval even where the node supplement supplies a diagnostic standard error.
+
 A longitudinal fit reads a node regression whose fitted rows all hold 0, or all hold 1, as that
 value ([a node with no event](technical-reference/longitudinal-tmle.md#a-node-with-no-event)).
 The point estimate is the maximum-likelihood value, and `survtmle` reads such a node the same
@@ -2793,6 +2795,8 @@ reports the `working_model_projection` status. A testable form of the condition 
 | adaptive TMLE that uses the trial's known randomization probability | efficiency | an estimator of the working-model parameter that attains the smaller influence function of the model that knows $P(A = 1 \mid W, S = 1)$. When the external rows' bias is nonzero, $D_w$ is in general not orthogonal to that model's scores, and no projection or estimator is derived here. `TrialWithExternalData(treatment_probabilities=...)` refuses |
 
 ### F41. Intervals for a constant arm cell or an estimate on its bound
+
+The [hazard limit rule](technical-reference/longitudinal-tmle.md#a-hazard-cell-with-no-event) also withholds an interval when a declared bound excludes the limit. Two ordinary risks can still have no joint solution when they share their only events. The fit reports nonconvergence and retains its experimental label.
 
 A TMLE mean of a yes/no outcome whose treatment arm holds a single observed outcome value in its
 stratum has an influence curve whose term for that arm is close to zero, although the outcome

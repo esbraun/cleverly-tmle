@@ -327,6 +327,10 @@ treatment effect named `ate`, such as a fit with three treatment groups, it defe
 ## Run one check at a time
 
 Most rows of the report are also calls of their own, which return the full report of that check.
+For a [hazard risk at a limit](../technical-reference/longitudinal-tmle.md#a-hazard-cell-with-no-event),
+the score row says that the fit skipped the equation. A zero there does not establish
+convergence. When the fit needed a separate pass at a bound, read that pass's step count
+and convergence on the row.
 
 ```python
 validation = result.validate()
