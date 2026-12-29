@@ -8,15 +8,21 @@ requires repair and a fresh declaration. Dispositions assume no defect was found
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
 
-from tests.studies.evidence.inference import clopper_pearson, standardized_bias_verdict
+from cleverly.exceptions import DataError
+from tests.parallel import STUDY_JOBS
+from tests.studies.evidence import replication
+from tests.studies.evidence.inference import Interval, clopper_pearson, standardized_bias_verdict
 from tests.studies.evidence.performance import se_ratio_interval
+from tests.studies.evidence.property_verdicts import calibration_reading
 from tests.studies.evidence.registry import StudyRecord
-from tests.studies.evidence.seeds import stream_seed
+from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_seed
 
 
 @dataclass(frozen=True)
@@ -58,19 +64,27 @@ CELLS = {
 }
 GATED = tuple(k for k in CELLS if k[0] in "PURO")
 SLUG = "learned-regimen-fold-covariance"
+PRIMARY_SCENARIO = "primary"
+PRIMARY_N = CELLS[PRIMARY_SCENARIO].n
+PRIMARY_REPLICATES = CELLS[PRIMARY_SCENARIO].provisional
+DECLARATION_PENDING = "Provisional counts await the sizing pilot and declaration."
+CONFIGURATION = {"settings": {name: repr(cell) for name, cell in CELLS.items()}}
 STUDY = StudyRecord(
+    runner_module="tests.studies.learned_regimen_fold_covariance",
+    properties_module="tests.studies.learned_regimen_fold_covariance_properties",
     name="Covariance between folds of a learned regimen",
     slug=SLUG,
     artifacts=Path(__file__).resolve().parents[1] / "canonical" / SLUG.replace("-", "_"),
     document=f"docs/technical-reference/{SLUG}.md",
     anchor="covariance-between-folds-of-a-learned-regimen",
     scenarios={"primary": ("ey_regimen[learned regimen]",)},
-    replicates=2000,
-    n=2000,
+    replicates=PRIMARY_REPLICATES,
+    n=PRIMARY_N,
     seed=335,
     implementation="cleverly-" + SLUG,
     truth_varies_by_replicate=True,
     property_cells={
+        "primary": (PRIMARY_SCENARIO,),
         "calibration": ("P1", "P2"),
         "coverage": GATED[2:],
         "limits": tuple(k for k in CELLS if k.startswith("S")),
@@ -79,7 +93,9 @@ STUDY = StudyRecord(
     publication_policy="gated",
     modules=(
         "tests/studies/learned_regimen_fold_covariance.py",
-        "tests/diagnostics/x335_fold_covariance/run.py",
+        "tests/studies/_learned_regimen_fold_covariance_law.py",
+        "tests/studies/learned_regimen_fold_covariance_properties.py",
+        "tests/studies/_learned_rule_law.py",
         "tests/studies/_learned_regimen_law.py",
         "tests/studies/_learned_regimen_k3_law.py",
         "tests/studies/_learned_regimen_k.py",
@@ -92,7 +108,16 @@ STUDY = StudyRecord(
 )
 
 
-def disposition(name, coverage, ratio, bias_ok, *, missing, fallback, second=False):
+def disposition(
+    name: str,
+    coverage: Interval,
+    ratio: Interval,
+    bias_ok: bool,
+    *,
+    missing: float,
+    fallback: float,
+    second: bool = False,
+) -> dict[str, Any]:
     """Return all red legs and the strictest action after diagnosis."""
     if name.startswith("S"):
         # A reported cell gates nothing. Its counts stand beside its readings.
@@ -128,7 +153,18 @@ def disposition(name, coverage, ratio, bias_ok, *, missing, fallback, second=Fal
             if limited:
                 red.append("SE ratio")
                 actions.append("limit with owner")
-            elif calibration and 1 < ratio.low <= 1.07 and coverage.within(0.92, 0.98):
+            elif (
+                calibration
+                and coverage.high <= 0.98
+                and calibration_reading(
+                    ratio,
+                    coverage,
+                    se_band=STUDY.margins.calibration_se_ratio,
+                    coverage_band=STUDY.margins.calibration_coverage,
+                    nominal=1 - STUDY.margins.alpha,
+                )
+                == "conservative"
+            ):
                 actions.append("conservative by up to about 10%, shortfall with owner")
             else:
                 red.append("SE ratio")
@@ -154,7 +190,7 @@ def disposition(name, coverage, ratio, bias_ok, *, missing, fallback, second=Fal
     return {"red": red, "diagnose_first": bool(red), "after_diagnosis": action}
 
 
-def counts(rows):
+def counts(rows: list[dict[str, Any]] | pd.DataFrame) -> dict[str, Any]:
     """Account for every attempt in study, sizing and smoke streams."""
     group = pd.DataFrame(rows)
     completed = group[group.status != "refused"]
@@ -174,7 +210,9 @@ def counts(rows):
     }
 
 
-def summarize(name, rows, *, second=False):
+def summarize(
+    name: str, rows: list[dict[str, Any]] | pd.DataFrame, *, second: bool = False
+) -> dict[str, Any]:
     """Judge only the intervals the package supplies."""
     out = counts(rows)
     group = pd.DataFrame(rows)
@@ -209,3 +247,75 @@ def summarize(name, rows, *, second=False):
         fallback=fallback / n,
         second=second,
     )
+
+
+def draw_from_seed(scenario: str, n: int, seed: int) -> tuple[pd.DataFrame, dict[str, float]]:
+    from tests.studies import _learned_regimen_fold_covariance_law as law
+
+    if scenario != PRIMARY_SCENARIO or n != PRIMARY_N:
+        raise KeyError((scenario, n))
+    return law.sample(scenario, seed), {}
+
+
+def draw_scenario(scenario: str, n: int, replicate: int) -> tuple[pd.DataFrame, dict[str, float]]:
+    return draw_replicate(STUDY, draw_from_seed, scenario, n, replicate)
+
+
+def _sample(record: StudyRecord, key: tuple[str, int, int]) -> pd.DataFrame:
+    scenario, replicate, n = key
+    return draw_from_seed(scenario, n, replicate_seed(record, scenario, replicate))[0]
+
+
+def primary_seeds(record: StudyRecord, replicate: int) -> list[int]:
+    from tests.studies import _learned_regimen_fold_covariance_law as law
+
+    seeds = law.seeds_for(PRIMARY_SCENARIO, "study", replicate, record)
+    seeds[0] = replicate_seed(record, PRIMARY_SCENARIO, replicate)
+    return seeds
+
+
+def _primary(
+    record: StudyRecord, key: tuple[str, int, int], frame: pd.DataFrame
+) -> list[dict[str, Any]]:
+    from tests.studies import _learned_regimen_fold_covariance_law as law
+
+    scenario, replicate, n = key
+    row = law.draw(
+        scenario, "study", replicate, frame=frame, seeds=primary_seeds(record, replicate)
+    )
+    if row["status"] == "refused":
+        # The primary schema requires a finite estimate. The paired property
+        # attempt retains the refusal, including its original cause.
+        raise DataError(row["cause"])
+    return [
+        dict(
+            row,
+            implementation=record.implementation,
+            scenario=scenario,
+            n=n,
+            estimand=law.two.ESTIMAND,
+            inference_estimate=row["estimate"],
+            inference_scale="identity",
+            std_error=row["se"],
+            ci_lower=row["low"] if row["shown"] else np.nan,
+            ci_upper=row["high"] if row["shown"] else np.nan,
+            covered=int(bool(row["covered"])),
+            withheld=int(not row["shown"]),
+        )
+    ]
+
+
+def draw_and_fit(
+    *, replicates: int, n: int, n_jobs: int = STUDY_JOBS, record: StudyRecord = STUDY
+) -> replication.PhaseResult:
+    outcomes = replication.fit_primary(
+        [(scenario, i, n) for scenario in record.scenarios for i in range(replicates)],
+        partial(_primary, record),
+        draw=partial(_sample, record),
+        rows_at=None,
+        n_jobs=n_jobs,
+        implementation=record.implementation,
+        seed_of=lambda key: replicate_seed(record, key[0], key[1]),
+    )
+    rows = pd.DataFrame([row for fitted in outcomes.kept for row in fitted])
+    return replication.result(outcomes, rows.drop(columns="seeds"))
