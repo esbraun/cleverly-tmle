@@ -2816,9 +2816,16 @@ def test_coincident_missingness_requires_recorded_nonrespondents() -> None:
         "drtmle": _FULL,
     }
     oat = cleverly.CollaborativeTMLEMethod(strategy="oat", oat_design="per_arm")
-    with pytest.raises(ValueError) as caught:
-        effect.planned_fits(oat, cross_fit=False)
-    assert rows["collaborative_tmle"].refusal.condition == str(caught.value)
+    refusal = rows["collaborative_tmle"].refusal
+    assert refusal.reason.value == "invalid_declaration"
+    for call in (effect.planned_fits, effect.estimate):
+        with pytest.raises(CapabilityError) as caught:
+            call(oat, cross_fit=False)
+        assert caught.value.refusal == refusal
+        assert str(caught.value) == refusal.condition
+        with pytest.raises(CapabilityError) as split:
+            call(oat, cross_fit=True, n_folds=2)
+        assert split.value.refusal.reason.value == "implementation_gap"
 
 
 def test_crossed_catalog_rejects_false_exclusion_with_joint_settings() -> None:

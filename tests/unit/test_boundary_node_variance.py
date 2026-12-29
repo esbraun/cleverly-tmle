@@ -682,6 +682,8 @@ def test_the_bootstrap_of_a_supplemented_estimate_is_a_diagnostic_and_leaves_the
     for name in supplemented:
         summary = result[name].bootstrap
         assert summary.diagnostic and summary.boundary_node
+        reread = result.bootstrap.interval(name)
+        assert reread.diagnostic and reread.boundary_node
         assert "bootstrap_range_lower" in result[name].to_dict()
         assert "keeps the flagged node's one value" in bootstrap_line(result[name])
     quiet = "risk_regimen[treated @ t=1]"

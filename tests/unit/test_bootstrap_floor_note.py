@@ -25,7 +25,10 @@ def _longitudinal(clusters: int) -> Any:
 
 def test_a_longitudinal_fit_below_its_floor_names_its_own_floor() -> None:
     floor = CLUSTER_INTERVAL_FLOORS["ltmle_in_sample"]
-    estimate = next(iter(_longitudinal(floor - 1).estimates.values()))
+    result = _longitudinal(floor - 1)
+    name, estimate = next(iter(result.estimates.items()))
+    reread = result.bootstrap.interval(name)
+    assert reread.below_floor and reread.cluster_floor == floor
     summary = estimate.bootstrap
     assert summary is not None and summary.below_floor
     assert summary.cluster_floor == floor

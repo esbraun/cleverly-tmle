@@ -319,7 +319,7 @@ def test_the_share_of_failed_refits_decides_the_withholding(in_sample: Any) -> N
     # One failure in 100 is within the 1% share and keeps the intervals; two are not.
     row = {name: (estimate.psi, estimate.std_error) for name, estimate in in_sample.items()}
     plain = result_module.replace(in_sample, bootstrap=None, bootstrap_status=None)
-    for failed, status in ((1, "ran"), (2, "bootstrap_unstable")):
+    for failed, status in ((1, "ran"), (2, "bootstrap_unstable"), (100, "bootstrap_unstable")):
         outcomes = [(None, "DataError: lost")] * failed + [(row, None)] * (100 - failed)
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
@@ -333,6 +333,10 @@ def test_the_share_of_failed_refits_decides_the_withholding(in_sample: Any) -> N
             )
         assert out.bootstrap_status == status
         assert out.bootstrap.n_failed == failed
+        for name in row:
+            summary = out.bootstrap.interval(name)
+            assert summary.diagnostic == summary.withheld == (failed > 1)
+            assert np.isfinite(summary.ci).all() == (failed < 100)
         withheld = [w for w in caught if issubclass(w.category, ConvergenceWarning)]
         assert len(withheld) == (status == "bootstrap_unstable")
     # Every refit failing withholds the intervals and keeps no draws, but keeps the counts.

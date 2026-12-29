@@ -2117,6 +2117,11 @@ _NO_RECORDED_NONRESPONDENT = (
     "P(Delta = 1 | A, W) that the missingness tilt reads cannot be fitted."
 )
 
+_NO_NONRESPONDENT_REFUSAL = Refusal(
+    RefusalReason.INVALID_DECLARATION,
+    "inside the sample: " + _NO_RECORDED_NONRESPONDENT,
+)
+
 
 def _recorded_nonrespondents(recorded: BoolArray, observed: BoolArray) -> BoolArray:
     return recorded & ~observed
@@ -3287,8 +3292,13 @@ default="greedy"
 
         Raises
         ------
+        CapabilityError
+            If the missing-outcome model needs a nonrespondent and no recorded
+            treatment has a missing outcome. Cross-fitting with missing treatment
+            is refused before this check.
         ValueError
-            If some stratum, arm, factor and training complement cannot be fitted.
+            If a training complement alone lacks a recorded nonrespondent, or
+            some stratum, arm or factor cannot be fitted on a complement.
         """
         from ..learners.super_learner import SuperLearner
         from ._strata import refuse_untrainable_stratum_folds
@@ -3328,10 +3338,10 @@ default="greedy"
         complements = [np.arange(data.n)] if folds.is_single else [train for train, _ in folds]
         if data.has_missing_outcome:
             nonrespondent = _recorded_nonrespondents(recorded, observed)
+            if not np.any(nonrespondent):
+                raise CapabilityError.from_refusal(_NO_NONRESPONDENT_REFUSAL)
             if any(not np.any(nonrespondent[train]) for train in complements):
                 message = _NO_RECORDED_NONRESPONDENT
-                if folds.is_single:
-                    raise ValueError(f"inside the sample: {message}")
                 raise ValueError(
                     "inside a cross-fitting fold's training complement: "
                     + message

@@ -25,6 +25,8 @@ by :func:`share` along with w and m. The replicate term is
 ``bootstrap = min(j, B) (draw + panel) + j WORKER + HELPER`` for ``B``
 parallel replicates; at one worker a replicate adds one ``draw``.  A pooled fit's worker and
 replicate terms take ``max(draw, pooled)`` for ``draw``, because each rebuilds the stacks.
+Working models also retain the bootstrap design and coefficient records of all draws once
+in the parent, at any worker count.
 A joint learner (``joint_learner=``, X167-F1) fits its networks before the recursion, so the
 call peaks at ``max(joint, recursion)`` in place of the kept draws and the worker term:
 ``joint = (repeats - 1) draw +`` :func:`joint_bytes` and ``recursion`` the kept draws and the
@@ -64,6 +66,7 @@ import numpy as np
 from ..estimators import _memory as _shared
 from ..estimators._memory import HELPER_BYTES, WORKER_BYTES
 from ..exceptions import MethodConfigurationError, RefusalReason
+from ..inference.bootstrap import _working_model_records
 from ..inference.multiplier import DEFAULT_N_REPLICATES
 from ..learners.glm import _block_rows
 
@@ -319,6 +322,10 @@ class FitCounts:
         (:func:`refined_bins`), 0 without them or on the classifier route.
     msm : bool
         Whether the fit projects on a regimen working model.
+    bootstrap_clusters : int
+        Cluster member arrays retained by a working-model bootstrap, zero for IID.
+    coefficient_name_bytes : int
+        Storage for the working model’s reported coefficient names in one refit.
     coefficients : int
         The coefficients of that model, over the causes; 0 without one.
     repeats : int
@@ -417,6 +424,8 @@ class FitCounts:
     joint: JointCounts | None = None
     table_free_density: bool = False
     coefficients: int = 0
+    bootstrap_clusters: int = 0
+    coefficient_name_bytes: int = 0
 
     @property
     def steps(self) -> int:
@@ -2116,6 +2125,14 @@ def predict(counts: FitCounts) -> Prediction:
         bootstrap = (
             whole if jobs == 1 else min(jobs, replicates) * (whole + counts.panel_bytes) + started
         )
+        if counts.msm:
+            bootstrap += _working_model_records(
+                counts.bootstrap,
+                counts.coefficients,
+                counts.coefficient_name_bytes,
+                counts.n,
+                counts.bootstrap_clusters,
+            )
     band = band_bytes(counts)
     # The learner's memory: once in the parent, and once in each worker that fits.
     fitting = 0
@@ -2883,6 +2900,16 @@ def fit_counts(
         if family.endswith("_continuous")
         else ""
     )
+    bootstrap = int(getattr(estimator, "n_bootstrap", 0) or 0)
+    terms = getattr(getattr(estimator, "msm", None), "terms", ())
+    name_bytes = 0
+    if bootstrap and terms:
+        from sys import getsizeof
+
+        suffixes = [f", {cause}" for cause in data.cause_labels] if data.cause_labels else [""]
+        name_bytes = sum(
+            getsizeof(f"msm_regimen[{term}{suffix}]") for term in terms for suffix in suffixes
+        )
     return FitCounts(
         estimator=type(estimator).__name__,
         family=family,
@@ -2895,10 +2922,17 @@ def fit_counts(
         width=width,
         bins=bins,
         msm=getattr(estimator, "msm", None) is not None,
-        coefficients=len(getattr(getattr(estimator, "msm", None), "terms", ()))
-        * (len(data.cause_labels) if data.cause_labels else 1),
+        coefficient_name_bytes=name_bytes,
+        bootstrap_clusters=(
+            data.n_clusters
+            if name_bytes
+            and data.cluster is not None
+            and getattr(estimator, "bootstrap_resampling", "auto") != "iid"
+            else 0
+        ),
+        coefficients=len(terms) * (len(data.cause_labels) if data.cause_labels else 1),
         repeats=int(repeats),
-        bootstrap=int(getattr(estimator, "n_bootstrap", 0) or 0),
+        bootstrap=bootstrap,
         jobs=effective_jobs(getattr(estimator, "n_jobs", 1)),
         panel_bytes=panel_bytes(data),
         paths=paths,
