@@ -2251,6 +2251,9 @@ class LongitudinalRepeat:
         positivity check reads in place of the selected :attr:`mechanism`
         (:func:`~cleverly.longitudinal.collaborative.full_set_mechanism`).  ``None`` on
         every other fit, whose check reads :attr:`mechanism`.
+    replaced_components : dict of (str, int) to Support
+        Original support of each contrast component changed to follow its draw's level,
+        keyed by contrast name and position.
     replaced_support : dict of str to Support
         The draw's own support record of each estimate that took the report's experimental one
         (:func:`~cleverly.inference.influence.carry_support`). A truncation replay starts from
@@ -2272,6 +2275,46 @@ class LongitudinalRepeat:
     fitted_learners: FittedLearners | None = field(default=None, repr=False, compare=False)
     at_risk_mechanism: Mechanism | None = None
     replaced_support: dict[str, Support] = field(default_factory=dict)
+    replaced_components: dict[tuple[str, int], Support] = field(default_factory=dict)
+
+
+def _component_support(
+    before: Mapping[str, ParameterEstimate],
+    after: dict[str, ParameterEstimate],
+    counts: Mapping[str, float],
+) -> dict[tuple[str, int], Support]:
+    """Update only the support of named copies and return the records needed to undo it."""
+    originals: dict[tuple[str, int], Support] = {}
+
+    def updated(part: ParameterEstimate, index: int) -> ParameterEstimate:
+        prior = before.get(part.name)
+        if prior is None or prior.support == after[part.name].support:
+            return part
+        support = after[part.name].support
+        if part.support != prior.support:
+            # An independent reason on this copy survives the history check.
+            count = counts.get(part.name)
+            if count is None:
+                return part
+            note = uncorrected_arm_note(
+                count,
+                _arm_leverage.ARM_SUPPORT_FLOOR,
+                _HISTORY_ROWS,
+                corrected=bool(prior.deciding),
+            )
+            if note is None:
+                return part
+            support = with_sparse_note(part, note, counted=not math.isnan(count)).support
+        originals[name, index] = part.support
+        return replace(part, support=support)
+
+    for name, estimate in after.items():
+        if estimate.components is not None:
+            left, right = estimate.components
+            parts = updated(left, 0), updated(right, 1)
+            if parts[0] is not left or parts[1] is not right:
+                after[name] = replace(estimate, components=parts)
+    return originals
 
 
 def _following_report(
@@ -2282,6 +2325,7 @@ def _following_report(
     return replace(
         draw,
         estimates=carried,
+        replaced_components=_component_support(draw.estimates, carried, {}),
         replaced_support={
             name: estimate.support
             for name, estimate in draw.estimates.items()
@@ -2292,10 +2336,17 @@ def _following_report(
 
 def _own_estimates(draw: LongitudinalRepeat) -> dict[str, ParameterEstimate]:
     """The estimates of ``draw`` with the support records it had before the report's."""
-    return {
+    own = {
         name: replace(estimate, support=draw.replaced_support.get(name, estimate.support))
         for name, estimate in draw.estimates.items()
     }
+    for (name, index), support in draw.replaced_components.items():
+        parts = own[name].components
+        assert parts is not None
+        restored = replace(parts[index], support=support)
+        pair = (parts[0], restored) if index else (restored, parts[1])
+        own[name] = replace(own[name], components=pair)
+    return own
 
 
 @contextmanager
@@ -5454,6 +5505,7 @@ def sparse_history_labels(
     :data:`~cleverly._inference_status.ARM_SUPPORT_FLOOR` it takes
     :data:`~cleverly._inference_status.SPARSE_ARM_STATUS`, without a correction: the arm leverage
     correction is not derived for a sequential recursion (X151-F5 0.2.12 plan, section 2.1).
+    Copies inside contrasts follow their own levels. Only their support records change.
     A well-supported fit is unchanged.
 
     Parameters
@@ -5471,10 +5523,12 @@ def sparse_history_labels(
         The report, labelled where the count is under the floor.
     """
     out = dict(estimates)
+    counts = {}
     for name in estimates:
         count = _history_count(fit for draw in contributors for fit in draw.get(name, ()))
         if count is None:
             continue
+        counts[name] = count
         out = label_sparse_arms(
             out,
             (name,),
@@ -5484,6 +5538,7 @@ def sparse_history_labels(
             classification,
             what=_HISTORY_ROWS,
         )
+    _component_support(estimates, out, counts)
     return out
 
 
@@ -15761,6 +15816,15 @@ def _refit_bound(
                 else estimate
                 for name, estimate in labelled.items()
             }
+        _component_support(
+            estimates,
+            labelled,
+            {
+                name: count
+                for name, fits_read in contributors.items()
+                if (count := _history_count(fits_read)) is not None
+            },
+        )
         estimates = labelled
     return _BoundReplay(
         estimates=estimates,
@@ -15779,6 +15843,8 @@ def _replayed_history_labels(
 
     The label of a curve point is its own bound's: a bound that moves a history's count, or the
     rows that decide a coefficient, across the floor adds or removes the label.
+    A single draw passes the completed support to contrast components after the fitted
+    bound has taken its original reason. A median has no components.
     """
     out = dict(estimates)
     if engine not in _SPARSE_HISTORY_ENGINES:

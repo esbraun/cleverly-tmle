@@ -149,6 +149,9 @@ class TestTheFastPathEqualsTheMaterializedRefit:
         kinds = {type(regimen).__name__ for regimen in fast.result.config.regimens}
         assert kinds == {"Regimen", "DynamicRegimen"}
         assert not np.all(fast.result.data.uncensored)
+        assert [e.support for e in fast.result.estimates.values()] == [
+            e.support for e in slow.result.estimates.values()
+        ]
         a, b = fast.result.bootstrap, slow.result.bootstrap
         assert a.n_failed == b.n_failed
         assert set(a.draws) == set(b.draws) == set(fast.result.estimates)

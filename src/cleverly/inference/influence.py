@@ -2418,7 +2418,8 @@ class ParameterEstimate:
     components : tuple of ParameterEstimate or None
         The two bounded means ``(minuend, subtrahend)`` of one fit that a bounded difference
         is the difference of, when its builder records them, and ``None`` otherwise. A
-        difference with components forms :attr:`ci` by correlated MOVER on the two means'
+        longitudinal contrast keeps each copy's own sparse-history label, including on
+        replay. A difference with components forms :attr:`ci` by correlated MOVER on the two means'
         logit-scale intervals (:func:`~cleverly.inference.mover_ci`), with the correlation
         implied by the three variances (:func:`~cleverly.inference.implied_correlation`).
         A builder records them only where the difference's influence curve is the difference

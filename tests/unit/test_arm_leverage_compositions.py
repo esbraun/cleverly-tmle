@@ -969,6 +969,10 @@ def test_a_sparse_ltmle_history_is_labelled_and_a_balanced_one_is_not() -> None:
     assert sparse.estimates["ey_regimen[never]"].inference == SPARSE_ARM_STATUS
     assert sparse.estimates["ate_regimen[never vs always]"].inference == SPARSE_ARM_STATUS
     assert sparse.estimates["ey_regimen[always]"].inference != SPARSE_ARM_STATUS
+    left, right = sparse.estimates["ate_regimen[never vs always]"].components
+    assert left.support == sparse.estimates[left.name].support
+    assert right.support == sparse.estimates[right.name].support
+    assert left.support != right.support
     balanced = _ltmle_fit(_longitudinal(None))
     assert min(fit.effective_n for fit in balanced.fits.values()) > ARM_SUPPORT_FLOOR
     assert SPARSE_ARM_STATUS not in {e.inference for e in balanced.estimates.values()}
@@ -1046,3 +1050,27 @@ def test_a_density_ratio_estimand_has_no_arm_to_correct_or_label() -> None:
     assert arm.inference == SPARSE_ARM_STATUS and arm.leverage is not None
     assert shift.leverage is None
     assert shift.inference == "influence_curve"
+
+
+def test_a_sparse_copy_keeps_an_independent_reason() -> None:
+    from dataclasses import replace
+
+    from cleverly.longitudinal.estimator import _component_support
+
+    result = _ltmle_fit(_longitudinal(0.8))
+    name = "ate_regimen[never vs always]"
+    estimates = dict(result.estimates)
+    left, right = estimates[name].components
+    prior = dict(estimates)
+    prior[left.name] = replace(left, support=right.support)
+    independent = replace(
+        left.support, width=None, label="experimental", reason="Independent reason.", evidence=()
+    )
+    estimates[name] = replace(
+        estimates[name], components=(replace(left, support=independent), right)
+    )
+    _component_support(prior, estimates, {left.name: 1.0})
+    updated, dense = estimates[name].components
+    assert independent.reason in updated.support.reason
+    assert updated.support.evidence
+    assert dense.support == right.support

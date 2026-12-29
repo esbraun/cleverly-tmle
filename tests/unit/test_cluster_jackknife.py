@@ -243,6 +243,11 @@ class TestTheRefits:
         result = fit_longitudinal(
             frame, **longitudinal_learners(n_folds=5, cluster_variance="jackknife")
         )
+        for report in (result, *result.repeats):
+            copies = [x for e in report.estimates.values() for x in e.components or ()]
+            assert copies
+            for x in copies:
+                assert x.support.label == report.estimates[x.name].support.label
         name = "ate_regimen[always vs never]"
         record = result[name].jackknife
         stored = record.covariance.leave_one_out[:, record.covariance.names.index(name)]

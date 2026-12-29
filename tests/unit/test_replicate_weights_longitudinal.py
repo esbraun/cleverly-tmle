@@ -252,6 +252,10 @@ def test_t23_psu_balanced_folds_and_the_median_record() -> None:
         assert estimate.variance_source == "replicate"
     for repeat in result.repeats:
         folds = repeat.folds
+        copies = [x for e in repeat.estimates.values() for x in e.components or ()]
+        assert copies
+        for x in copies:
+            assert x.support.label == repeat.estimates[x.name].support.label
         # V = min(5, 2) folds, one PSU of each stratum in each fold.
         assert folds.n_folds == 2
         for h in range(8):
@@ -289,6 +293,11 @@ def test_t24_jk1_refits_are_the_delete_one_psu_refits() -> None:
     frame, design = _jk1_frame(J=7, per=40)
     data = LongitudinalData.from_frame(frame, replicates=design, **KW)
     result = _fit(_glm_ltmle(replicate_variance="refit"), data)
+    for report in (result, *result.repeats):
+        copies = [x for e in report.estimates.values() for x in e.components or ()]
+        assert copies
+        for x in copies:
+            assert x.support.label == report.estimates[x.name].support.label
     record = next(iter(result.values())).replicate
     assert record.route == "refit"
     covariance = record.covariance

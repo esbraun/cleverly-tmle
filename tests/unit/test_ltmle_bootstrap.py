@@ -835,3 +835,39 @@ def test_a_cluster_floor_still_withholds_inference_at_200_refits() -> None:
         assert estimate.bootstrap.below_floor
         assert estimate.bootstrap.support.label == "experimental"
         assert "bootstrap_ci_lower" not in estimate.to_dict()
+
+
+def test_bootstrap_keeps_the_support_of_each_risk(bootstrapped: Any) -> None:
+    for report in (bootstrapped, *bootstrapped.repeats):
+        copies = [x for e in report.estimates.values() for x in e.components or ()]
+        assert copies
+        for x in copies:
+            assert x.support.label == report.estimates[x.name].support.label
+
+
+def test_each_cause_and_history_labels_its_own_copy() -> None:
+    from dataclasses import replace
+
+    from tests.studies.support_cases import CASES, study_fit
+
+    estimator, frame, columns = study_fit(next(c for c in CASES if c.row == "G13.in_sample"))
+    result = estimator.fit(frame, **columns)
+    for report in (result, *result.repeats):
+        labels = set()
+        for contrast in report.estimates.values():
+            if contrast.components is None:
+                continue
+            for part in contrast.components:
+                level = report.estimates[part.name]
+                assert part.support == level.support
+                labels.add(part.support.label)
+                assert part.to_frame()["support"][0] == part.support.label
+            assert contrast.to_frame().equals(
+                replace(
+                    contrast,
+                    components=tuple(
+                        replace(x, support=contrast.support) for x in contrast.components
+                    ),
+                ).to_frame()
+            )
+        assert labels == {"experimental", "supported"}
