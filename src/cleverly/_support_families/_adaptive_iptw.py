@@ -134,6 +134,10 @@ def _adaptive_iptw_rows() -> tuple[SupportRow, ...]:
     engine = ("adaptive_iptw",)
     arms = ("ey0", "ey1", "ate")
     regimes = ("ey_d", "ey_s", "ey_never", "ate_d", "ate_s")
+    shared = (
+        "For a binary outcome a difference between regimes that give positive weight to "
+        "the same row is experimental. Its interval can be too short."
+    )
     ratios = ("rr", "or")
     known_options = {"mechanism_learner": "known", "reduced_learner": "fixed_basis"}
     known: dict[str, Any] = {"engine": engine, "splitting": _AI_STACKED, "options": known_options}
@@ -203,7 +207,7 @@ def _adaptive_iptw_rows() -> tuple[SupportRow, ...]:
             families=("P5", "P6"),
             qualifiers=("known_mechanism",),
             cells=_ai_calibration("known_regimes", regimes),
-            limits=known_limits,
+            limits=[*known_limits, shared],
         ),
         point_row(
             "AI.known_regimes.one_step",
@@ -212,7 +216,7 @@ def _adaptive_iptw_rows() -> tuple[SupportRow, ...]:
             families=("P5", "P6"),
             qualifiers=("known_mechanism",),
             cells=_ai_calibration("one_step_known_regimes", regimes),
-            limits=known_limits,
+            limits=[*known_limits, shared],
         ),
         point_row(
             "AI.known_weighted",
@@ -424,14 +428,14 @@ def _adaptive_iptw_rows() -> tuple[SupportRow, ...]:
         point_row(
             "AI.known_regimes.targeted.repeated",
             _AI_REPEATS_SLUG,
-            **known_repeated,
+            **(known_repeated | {"limits": [*repeated_limits, shared]}),
             families=("P5", "P6"),
             cells=_ai_calibration("known_regimes_repeated", regimes),
         ),
         point_row(
             "AI.known_regimes.one_step.repeated",
             _AI_REPEATS_SLUG,
-            **one_step_repeated,
+            **(one_step_repeated | {"limits": [*repeated_limits, shared]}),
             families=("P5", "P6"),
             cells=_ai_calibration("one_step_known_regimes_repeated", regimes),
         ),

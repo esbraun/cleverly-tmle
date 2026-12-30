@@ -139,6 +139,12 @@ reads `experimental`. Its p-value gives no evidence of no effect.
 
 **Variance hidden in a policy difference**
 
+Only a difference of two means from one fit can receive this check.
+A contrast built from another difference, a transformed contrast and a ratio
+skip it. They carry no variance added for a policy difference. For a median
+over splits, the warning about a lost supplement applies when an input
+difference received it in at least half the splits.
+
 At each decision, split each treatment level by the sign of the difference in
 policy probabilities. Weight each absolute gap by the observation weight and
 the common probability of the preceding path divided by its bounded mechanism.

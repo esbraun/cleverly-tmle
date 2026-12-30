@@ -3030,7 +3030,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                 median_derived(
                     self._draw_estimates(),
                     per_draw,
-                    reported_inputs=(self.estimates[key] for key in names),
+                    reported_inputs={key: self.estimates[key] for key in names},
                     transform=transform,
                     cluster=self.data.cluster,
                 ),
@@ -3653,7 +3653,6 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                 self._draw_estimates(),
                 per_draw,
                 cluster=self.data.cluster,
-                reported_inputs=(self.estimates[key] for key in weights),
             )
         derived = linear_functional(
             self.estimates,

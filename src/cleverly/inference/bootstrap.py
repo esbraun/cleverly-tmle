@@ -160,6 +160,7 @@ class _IntervalMarks(TypedDict, total=False):
     diagnostic: bool
     withheld: bool
     boundary_node: bool
+    hidden_variance: bool
     below_floor: bool
     cluster_floor: int | None
 
@@ -224,6 +225,7 @@ class BootstrapResult:
                     diagnostic=summary.diagnostic,
                     withheld=summary.withheld,
                     boundary_node=summary.boundary_node,
+                    hidden_variance=summary.hidden_variance,
                     below_floor=summary.below_floor,
                     cluster_floor=summary.cluster_floor,
                 )

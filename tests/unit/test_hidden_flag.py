@@ -104,6 +104,15 @@ def test_flag_one_decision():
         assert item._added == item._hidden and not item._flag
 
 
+def test_supplement_preserves_curve_error():
+    e = _two(1.4)
+    v = e.variance / 2
+    policy = PolicyVariance(PolicyCovariance(("a",), np.array([[v]])), np.ones(1), e.variance, v)
+    p = replace(e, variance=v, policy=policy, covariance_rule="policy_weighted")
+    assert p._added and p.variance != policy.influence_variance
+    assert p.to_dict()["influence_curve_std_err"] == np.sqrt(policy.influence_variance)
+
+
 def test_flag_reported_variance():
     e = _two(1.4)
     v = e._hidden / (1.2**2 - 1)
@@ -229,7 +238,7 @@ def test_flag_repeated_contrast():
 def test_flag_replay():
     low, high = _two(1.2), _two(1.4)
     for source, replayed in ((high, low), (low, high)):
-        e = _with_support_of(replayed, source, few={source.name: None})
+        e = _with_support_of(replayed, source, {None: None}, few={source.name: None})
         assert e.support == replayed.support and e._added == replayed._added
 
 
@@ -282,7 +291,8 @@ def test_flag_member_keeps_neighbor():
     assert np.ptp(bands[0].bands["first"]) > np.ptp(bands[1].bands["first"])
 
 
-def test_flag_bands():
+def _ipsi():
+
     from tests.unit.test_ipsi_e2e import (
         IPSI,
         LONGITUDINAL_NODES,
@@ -293,7 +303,29 @@ def test_flag_bands():
 
     d, _ = make_longitudinal(n=400, seed=0)
     model = IPSI(TILTS, **longitudinal_learners(n_bootstrap=24, simultaneous=True))
-    fit = model.fit(d.iloc[:120], outcome="Y", **LONGITUDINAL_NODES)
+    return model.fit(d.iloc[:120], outcome="Y", **LONGITUDINAL_NODES)
+
+
+@pytest.mark.parametrize("mapped", [False, True])
+def test_flag_unrepeated_contrast(mapped):
+    from cleverly.inference import Transform
+    from cleverly.inference.results import transform_estimate
+
+    fit = _ipsi()
+    key = "ate_regimen[odds x2 vs natural course]"
+    source = fit[key]
+    assert source._flag
+    transform = Transform("double", lambda x: 2 * x, lambda x: x / 2, lambda x: 2)
+    estimate = fit.contrast(lambda v: 2 * v[0], [key], transform=transform if mapped else None)
+    assert estimate.psi == 2 * source.psi and not estimate._added
+    assert estimate._flag and estimate._flag in estimate.support.reason
+    if mapped:
+        direct = transform_estimate(source, transform, cluster=None)
+        assert direct._flag and direct._flag in direct.support.reason
+
+
+def test_flag_bands():
+    fit = _ipsi()
     keep = {k: e for k, e in fit.estimates.items() if e.components is None}
     flag = fit["ate_regimen[odds x2 vs natural course]"]._flag
     assert flag

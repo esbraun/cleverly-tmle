@@ -240,6 +240,10 @@ than about 25 people distinguish the policies, the interval can still be too sho
 When none do, the result says `experimental`. Agreement in the sample gives no
 evidence that the policies have equal effects in the population.
 
+Only a difference between two means from the same fit gets this check for
+missing variance. A contrast built from another difference, a transformed
+contrast and a ratio all skip it. Their intervals can be too short.
+
 #### When a policy difference gets a flag
 
 When the people who matter most to the difference all have the same outcome, the

@@ -585,6 +585,8 @@ def bootstrap_summary_summary(summary: BootstrapSummary, detail: Detail) -> Summ
             reason = "withheld"
         elif summary.below_floor:
             reason = "below_floor"
+        elif summary.hidden_variance:
+            reason = "hidden_variance"
         elif summary.boundary_node:
             reason = "boundary_node"
         else:

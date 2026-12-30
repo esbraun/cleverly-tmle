@@ -51,6 +51,10 @@ the skew rule invalidates the reading. A failed fit has no conditional label.
 
 ## Hazard time varying multinode
 
+With complete data on all 800 fits, the control at the smallest rung of
+`hazard-time-varying-multinode` cannot fail its registered gate, so we read it
+as information and not as evidence.
+
 The old run is invalidated. Under revision 15 the rule, policy and cross-fitted
 policy calibration contrasts gave SE over SD of 1.44, 1.27 and 1.24 on the
 200-draw probe against 1.07. The first two primary factors were 1.41 and 1.30

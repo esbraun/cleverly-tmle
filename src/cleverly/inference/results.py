@@ -78,6 +78,7 @@ from .delta import (
 from .fold_covariance import combine_folds, fold_covariance_matrix, shared_folds
 from .influence import (
     _DERIVED_REASON,
+    _DROPPED_REASON,
     _SECOND_MOMENT_CLUSTER_REFUSAL,
     BootstrapSummary,
     CovarianceRule,
@@ -1088,6 +1089,14 @@ class _DefaultDifference(str):
 _DEFAULT_DIFFERENCE = cast(Scale, _DefaultDifference("difference"))
 
 
+def _input_reason(inputs: Sequence[ParameterEstimate]) -> str:
+    if any(item._flag for item in inputs):
+        return _DERIVED_REASON
+    if any(item._added or item._inherited_flag == _DROPPED_REASON for item in inputs):
+        return _DROPPED_REASON
+    return ""
+
+
 def smooth_contrast(
     estimates: Mapping[str, ParameterEstimate],
     function: Callable[[FloatArray], float],
@@ -1296,7 +1305,7 @@ def smooth_contrast(
             **floors,
             **decided,
             _unspecified_contrast=implicit,
-            _inherited_flag=_DERIVED_REASON if any(item._flag for item in inputs) else "",
+            _inherited_flag=_input_reason(inputs),
             sampled_clusters=fewest_sampled_clusters(inputs),
             score_offset=offset,
         ),
@@ -1607,7 +1616,7 @@ def transform_estimate(
     return replace(
         with_leverage(mapped, scaled_leverage(estimate.leverage, slope, float(mapped.variance))),
         transform=transform,
-        _inherited_flag=_DERIVED_REASON if estimate._flag else "",
+        _inherited_flag=_input_reason([estimate]),
         _unspecified_contrast=estimate._unspecified_contrast and estimate.components is None,
         score_offset=slope * estimate.score_offset,
         # The slope is one constant, so the variance ratio is the source estimate's.
@@ -1680,7 +1689,7 @@ def median_derived(
     function: Callable[[Mapping[str, ParameterEstimate]], ParameterEstimate] | None = None,
     *,
     indexed: Callable[[int, Mapping[str, ParameterEstimate]], ParameterEstimate] | None = None,
-    reported_inputs: Iterable[ParameterEstimate] = (),
+    reported_inputs: Mapping[str, ParameterEstimate] | None = None,
     transform: Transform | None = None,
     cluster: Any = None,
 ) -> ParameterEstimate:
@@ -1704,7 +1713,7 @@ def median_derived(
     function : callable or None, default=None
         The derived estimate of one draw, as a function of that draw's estimates.  It
         returns an untransformed estimate when ``transform`` is given.
-    reported_inputs : iterable of ParameterEstimate, default=()
+    reported_inputs : mapping of str to ParameterEstimate or None, default=None
         Input medians whose flags apply to the derived report.
     indexed : callable or None, default=None
         ``function`` for a caller that also reads the draw's own record: it takes the draw's
@@ -1749,6 +1758,7 @@ def median_derived(
                 raise missing
         except (ValueError, KeyError, TypeError, CapabilityError) as error:
             raise _named_draw(error, index, total) from error
+    unmapped = results
     if transform is not None:
         mapped: list[ParameterEstimate] = []
         for index, result in enumerate(results, start=1):
@@ -1771,8 +1781,17 @@ def median_derived(
     results = _with_fewest_rows_support(results)
     stamped = with_precedent_status([{name: result} for result in results])
     median = median_estimates(stamped)[name]
-    if any(item._flag for item in reported_inputs):
+    inputs = reported_inputs or {}
+    if any(item._flag for item in inputs.values()):
         return replace(median, _inherited_flag=_DERIVED_REASON)
+
+    def supplemented(parts: Iterable[ParameterEstimate]) -> bool:
+        return 2 * sum(bool(part._added and not part._flag) for part in parts) >= total
+
+    if any(supplemented(draw[key] for draw in per_draw) for key in inputs) or (
+        transform is not None and supplemented(unmapped)
+    ):
+        return replace(median, _inherited_flag=_DROPPED_REASON)
     return median
 
 
@@ -2602,12 +2621,17 @@ def derived_bootstrap(
     withheld = (
         any(item.withheld for item in kept) if derived is None else not derived.supplies_inference
     )
+    hidden = bool(derived is not None and derived._added) or any(
+        item.hidden_variance for item in kept
+    )
     return replace(
         summary,
+        hidden_variance=hidden,
         n_failed_refits=bootstrap.n_failed,
         # An input's own withheld interval does not decide that of a given derived estimate, but
         # its boundary node does.
         diagnostic=withheld
+        or hidden
         or any(item.diagnostic and (item.boundary_node or not item.withheld) for item in kept),
         withheld=withheld,
         boundary_node=any(item.boundary_node for item in kept),
@@ -2933,7 +2957,8 @@ def attach_bootstrap(
             _finalize_bootstrap(support, interval, alpha, bootstrap, drawn, name),
             diagnostic=diagnostic or estimate.node is not None or unavailable,
             withheld=not estimate.supplies_inference,
-            boundary_node=estimate.node is not None or bool(estimate._added),
+            boundary_node=estimate.node is not None,
+            hidden_variance=bool(estimate._added),
             below_floor=below_floor or unmeasured,
             cluster_floor=(
                 (estimate.estimand_floor or default_floor) if unmeasured else cluster_floor

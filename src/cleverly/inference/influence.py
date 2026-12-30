@@ -516,7 +516,7 @@ DIAGNOSTIC_BOOTSTRAP_NOTE = (
 #: Why the bootstrap of an estimate that adds the boundary-node supplement is a diagnostic.
 BOUNDARY_NODE_BOOTSTRAP_NOTE = (
     "a diagnostic: resampling keeps the flagged node's one value and cannot recover variation "
-    "bounded by the boundary-node or policy contrast supplement"
+    "bounded by the boundary-node supplement"
 )
 
 # Above this correlation the arm limits can lose the cancellation in the difference.
@@ -532,6 +532,10 @@ _HIDDEN_REASON: Final = (
 _MEDIAN_REASON: Final = (
     "In at least half of the splits few of the rows that decide this contrast show both "
     "outcomes. No variance was added to the median, so its interval can be far too short."
+)
+_DROPPED_REASON: Final = (
+    "An input difference has variance added for outcomes that few deciding rows show. "
+    "None was added here, so this interval can be too short."
 )
 _DERIVED_REASON: Final = (
     "An input contrast was flagged because few deciding rows show both outcomes. "
@@ -608,7 +612,7 @@ def bootstrap_diagnostic_reason(estimate: ParameterEstimate) -> str:
         return "withheld"
     if summary.below_floor:
         return "below_floor"
-    if estimate._added:
+    if estimate._added or summary.hidden_variance:
         return "hidden_variance"
     if summary.boundary_node:
         return "boundary_node"
@@ -655,7 +659,7 @@ def bootstrap_line(estimate: ParameterEstimate) -> str:
         note = status_record(estimate.inference).bootstrap_note
     elif summary.below_floor:
         note = status_record("few_cluster_plugin").bootstrap_note
-    elif estimate._added:
+    elif estimate._added or summary.hidden_variance:
         note = "a diagnostic: resampling cannot recover the variance added for unseen outcomes"
     elif summary.boundary_node:
         note = BOUNDARY_NODE_BOOTSTRAP_NOTE
@@ -2861,6 +2865,8 @@ class ParameterEstimate:
     def _flag(self) -> str:
         if not self.supplies_inference:
             return ""
+        if self._inherited_flag == _DROPPED_REASON:
+            return ""
         if self._inherited_flag:
             return self._inherited_flag
         return _HIDDEN_REASON if self._added and self._several_decisions else ""
@@ -2886,7 +2892,16 @@ class ParameterEstimate:
         object.__setattr__(self, "small_sample_df", self._small_sample_df())
         object.__setattr__(self, "acceleration", self._acceleration())
         if self._inherited_flag and self.supplies_inference:
-            object.__setattr__(self, "support", self.support._with_flag(self._inherited_flag))
+            if self._inherited_flag == _DROPPED_REASON:
+                # A one-decision supplement explains the interval without changing its label.
+                support = replace(
+                    self.support,
+                    reason=f"{self.support.reason} {_DROPPED_REASON}",
+                    _before_flag=self.support,
+                )
+            else:
+                support = self.support._with_flag(self._inherited_flag)
+            object.__setattr__(self, "support", support)
         if self.components is None or self.scale != "difference" or self.bounds != (-1.0, 1.0):
             return
         if not self.supplies_inference:
@@ -4059,7 +4074,7 @@ class ParameterEstimate:
             )
         if self._added:
             row["variance_source"] = self.variance_source
-            row["influence_curve_std_err"] = _root(self.variance)
+            row.setdefault("influence_curve_std_err", _root(self.variance))
             row["hidden_std_err"] = _root(self._added)
         if self.node is not None:
             row["variance_source"] = self.variance_source
@@ -4270,6 +4285,8 @@ class BootstrapSummary:
         the columns under their diagnostic names, through :func:`bootstrap_column`, at every
         status. The collaborative fit sets it, and so does an estimate that supplies no
         inference or adds the boundary-node supplement.
+    hidden_variance : bool, default=False
+        Whether resampling misses variance added for a policy difference.
     boundary_node : bool, default=False
         Whether the estimate adds the boundary-node supplement. ``True`` comes with
         ``diagnostic``: every row resample keeps the flagged node's one value, so the
@@ -4317,6 +4334,7 @@ class BootstrapSummary:
     _measured: tuple[int, float] | None = None
     diagnostic: bool = False
     boundary_node: bool = False
+    hidden_variance: bool = False
     below_floor: bool = False
     cluster_floor: int | None = None
     withheld: bool = False

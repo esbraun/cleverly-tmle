@@ -484,7 +484,14 @@ and the spread of the five-draw report across fold seeds on one sample, which is
 of one draw. A sizing stage on fresh frames set the calibration count before the run. It has no
 comparator, because `drtmle` has no repeat aggregate, and every one of its cells passes.
 
-A fit that a support row covers carries the `supported` label. Any other fit carries the
+For a binary outcome, a regime difference reads `experimental` if both
+regimes give positive weight to the same observed row. AdaptiveIPTW does
+not check for variance hidden in the rows that decide the difference, so
+its interval can be too short. This applies to both targeted and one-step
+estimates, on one split and for a median over splits. The means and
+differences between disjoint regimes retain their labels.
+
+Otherwise a fit that a support row covers carries the `supported` label. Any other fit carries the
 `experimental` label, with the reason that no registered study covers its configuration. The
 [support label](method-evidence/adaptive-iptw.md#support-label) of the gate study lists its rows,
 and the [support label](method-evidence/adaptive-iptw-regime-missing-crossfit.md#support-label)

@@ -9,14 +9,17 @@ from cleverly.estimators import TMLE
 from cleverly.interventions import Rule, Static
 
 
-def test_point_bootstrap_and_cached_targeting():
+def _point_fit(repeats=1, bootstrap=0):
     rng = np.random.default_rng(334)
     n = 400
     frame = pd.DataFrame(
         {"A": rng.binomial(1, 0.5, n), "W": rng.normal(size=n), "Y": rng.binomial(1, 0.05, n)}
     )
     model = TMLE(
-        cross_fit=False,
+        cross_fit=repeats > 1,
+        repeats=repeats,
+        n_folds=3,
+        n_bootstrap=bootstrap,
         outcome_learner=LogisticRegression(),
         treatment_learner=LogisticRegression(),
         interventions=[
@@ -28,6 +31,11 @@ def test_point_bootstrap_and_cached_targeting():
         random_state=0,
     )
     result = model.fit(frame, outcome="Y", treatment="A", covariates=["W"]).single()
+    return model, result
+
+
+def test_point_bootstrap_and_cached_targeting():
+    model, result = _point_fit()
     key = "ate_regime[rare vs always 0]"
     full = result[key]
     assert full._added > full.variance > 0
@@ -58,6 +66,10 @@ def test_longitudinal_bootstrap_and_bound_replay(rows):
     from cleverly.inference.influence import bootstrap_line
 
     assert full._hidden > 0
+    levels = [part.name for part in full.components]
+    rebuilt = fit.contrast(lambda v: v[0] - v[1], levels)
+    assert rebuilt._added == full._added
+    assert rebuilt.bootstrap.diagnostic == full.bootstrap.diagnostic
     if rows == 120:
         assert full._added == full._hidden and full._flag
         assert "bootstrap_sd" in full.to_dict()
@@ -125,3 +137,52 @@ def test_direct_arm_support_with_signed_weights():
     for result, row in ((fit, "RZ01"), (_direct_ate.__wrapped__(), "RZ02")):
         estimate = result["ate"]
         assert (estimate.support.label, estimate.support.row) == ("supported", row)
+
+
+def test_single_decision_bootstrap():
+    _, fit = _point_fit(bootstrap=4)
+    reported = fit["ate_regime[rare vs always 0]"]
+    rebuilt = fit.contrast(lambda v: v[0] - v[1], ["ey_regime[rare]", "ey_regime[always 0]"])
+    assert rebuilt._added > 0 and not rebuilt._flag
+    assert reported.bootstrap.diagnostic and rebuilt.bootstrap.diagnostic
+    assert "bootstrap_sd" in rebuilt.to_dict()
+
+
+def test_policy_bootstrap_reason():
+    from cleverly._summary.vocabulary import BOOTSTRAP_DIAGNOSTIC
+
+    _, fit = _point_fit(bootstrap=4)
+    summary = fit["ate_regime[rare vs always 0]"].bootstrap
+    note = BOOTSTRAP_DIAGNOSTIC["hidden_variance"].format(names="this row")
+    assert note in " ".join(str(summary.summary()).split())
+
+
+@pytest.mark.parametrize("repeats, count", [(1, 0), (1, 1), (3, 1), (3, 2)])
+def test_dropped_supplement(repeats, count):
+    from dataclasses import replace
+
+    from cleverly.inference import Transform
+    from cleverly.inference.influence import _DROPPED_REASON
+    from cleverly.inference.results import transform_estimate
+
+    _, fit = _point_fit(repeats)
+    key = "ate_regime[rare vs always 0]"
+    draws = []
+    for index, draw in enumerate(fit.repeats):
+        source = draw.estimates[key]
+        assert source._added and not source._flag
+        if index >= count:
+            source = replace(source, components=None)
+        draws.append(replace(draw, estimates={**draw.estimates, key: source}))
+    fit = replace(
+        fit, repeats=tuple(draws), estimates=draws[0].estimates if repeats == 1 else fit.estimates
+    )
+    transform = Transform("double", lambda x: 2 * x, lambda x: x / 2, lambda x: 2)
+    for mapping in (None, transform):
+        derived = fit.contrast(lambda v: 2 * v[0], [key], transform=mapping)
+        assert not derived._added and not derived._flag
+        assert derived.support.label == "experimental"
+        assert (_DROPPED_REASON in derived.support.reason) == (2 * count >= repeats)
+    mapped = transform_estimate(source, transform, cluster=None)
+    assert mapped.support.label == source.support.label
+    assert (_DROPPED_REASON in mapped.support.reason) == bool(source._added)

@@ -173,6 +173,13 @@ from the committed results and checked at the precision printed.
 
 ## Support label
 
+For a binary outcome, a regime difference reads `experimental` if both
+regimes give positive weight to the same observed row. AdaptiveIPTW does
+not check for variance hidden in the rows that decide the difference, so
+its interval can be too short. This applies to both targeted and one-step
+estimates, on one split and for a median over splits. The means and
+differences between disjoint regimes retain their labels.
+
 Five rows of `cleverly._support_rows` cite this study. Each needs `cross_fit=True` with
 `repeats` above 1, the splitting `("stacked", "repeated")`, and a fixed-basis reduced regression.
 Each names the open $\epsilon$-path condition of S5 in

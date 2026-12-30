@@ -1346,6 +1346,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             median = median_derived(
                 self._draws_of(chosen, "contrast()"),
                 per_draw,
+                reported_inputs={key: self.estimates[key] for key in chosen},
                 transform=transform,
                 cluster=self.data.cluster,
             )

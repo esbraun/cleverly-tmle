@@ -30,9 +30,12 @@ def peak_bytes() -> int:
 
         values = (ctypes.c_size_t * 12)()
         size = ctypes.sizeof(values)
-        if not ctypes.windll.psapi.GetProcessMemoryInfo(
-            ctypes.c_void_p(-1), ctypes.byref(values), size
-        ):
+        from ctypes import wintypes
+
+        info = ctypes.windll.psapi.GetProcessMemoryInfo
+        info.argtypes = (wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD)
+        info.restype = wintypes.BOOL
+        if not info(wintypes.HANDLE(-1), ctypes.byref(values), size):
             raise ctypes.WinError()
         return int(values[8 // ctypes.sizeof(ctypes.c_size_t)])
     import resource

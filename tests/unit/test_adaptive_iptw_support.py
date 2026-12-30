@@ -24,6 +24,7 @@ from cleverly import _support, _support_rows
 from cleverly.data import CausalData
 from cleverly.datasets.synthetic import make_binary_outcome, make_missing_outcome_binary
 from cleverly.estimators import TMLE, AdaptiveIPTW
+from cleverly.interventions import Rule, Static
 from cleverly.learners import GLM
 from tests import discrete_law_composite, regimes
 from tests.unit import _capability_sweep_support as sweep
@@ -74,6 +75,36 @@ def _known_fit(**overrides: Any) -> Any:
         covariates=["W1", "W2"],
         treatment_probabilities=known.mechanism(frame),
     )
+
+
+def _shared_fit(form: str, repeats: int) -> Any:
+    return _known_fit(
+        form=form,
+        repeats=repeats,
+        estimands=None,
+        interventions=[
+            Static(0, name="never"),
+            Static(1, name="always"),
+            Rule(lambda w: (np.asarray(w["W1"]) > 0).astype(int), name="some", rule_kind="known"),
+        ],
+    )
+
+
+@pytest.mark.parametrize("form", ["targeted", "one_step"])
+@pytest.mark.parametrize("repeats", [1, 3])
+def test_shared_rows(form: str, repeats: int) -> None:
+    fit = _shared_fit(form, repeats)
+    row = f"AI.known_regimes.{form}" + (".repeated" if repeats > 1 else "")
+    for report in (fit, *fit.repeats):
+        assert {k for k, e in report.estimates.items() if e.support.label == "experimental"} == {
+            "ate_regime[some vs never]"
+        }
+        assert report.estimates["ate_regime[always vs never]"].support.label == "supported"
+        for e in report.estimates.values():
+            assert e.support.row == row
+        shared = report.estimates["ate_regime[some vs never]"]
+        assert shared.supplies_inference and not shared._added
+        assert shared.support.reason != report.estimates["ey_regime[some]"].support.reason
 
 
 def _row(row_id: str) -> Any:
@@ -350,12 +381,15 @@ class TestSupportedRows:
 
     def test_a_cross_fitted_regime_with_a_missing_outcome(self) -> None:
         """The in-sample fit of the same regimes keeps its own row: the splitting axis decides."""
-        self._assert_supported(
-            sweep.fit_iptw_regime_missing_crossfit(), "AI.points_regime_missing.cross_fit"
-        )
-        self._assert_supported(
-            sweep.fit_iptw_regime_missing(), "AI.points_regime_missing.in_sample"
-        )
+        for result, row in (
+            (sweep.fit_iptw_regime_missing_crossfit(), "AI.points_regime_missing.cross_fit"),
+            (sweep.fit_iptw_regime_missing(), "AI.points_regime_missing.in_sample"),
+        ):
+            shared = {"ate_regime[rule vs never]", "ate_regime[tilt vs never]"}
+            assert shared <= result.estimates.keys()
+            for name, estimate in result.estimates.items():
+                assert estimate.support.row == row
+                assert estimate.support.label == ("experimental" if name in shared else "supported")
 
     def test_a_cross_fitted_rule_with_a_missing_treatment(self) -> None:
         rule = regimes.interventions()[1]
