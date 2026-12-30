@@ -98,7 +98,6 @@ CONFIGURATION: Final[Mapping[str, Any]] = {
         name: {**dataclasses.asdict(cell), "gates": [list(gate) for gate in design.gates_of(cell)]}
         for name, cell in design.CELLS.items()
     },
-    "n": design.N,
     "visits": design.VISITS,
     "dropout": design.DROPOUT,
     "switch": design.SWITCH,
