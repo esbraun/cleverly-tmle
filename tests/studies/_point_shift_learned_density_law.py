@@ -61,6 +61,7 @@ from cleverly.exceptions import PositivityWarning
 from cleverly.interventions import Shift
 from cleverly.learners.density import bin_edges
 from tests.studies.canonical_shift_policies import OracleShiftDensity
+from tests.studies.fold_floor import few_folds_allowed
 
 #: The law of ``make_shift_dose``.
 DGP: ShiftDGP = shift_dgp()
@@ -182,6 +183,7 @@ def estimator(arm: str, frame: pd.DataFrame, seed: int, **override: Any) -> TMLE
     raise KeyError(f"no arm {arm!r}")
 
 
+@few_folds_allowed()
 def fit(arm: str, frame: pd.DataFrame, seed: int) -> Any:
     """Fit one arm, containing the uncapped shifts' expected support warning."""
     with warnings.catch_warnings():

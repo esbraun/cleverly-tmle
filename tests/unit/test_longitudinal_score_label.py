@@ -152,7 +152,7 @@ def test_the_verdict_reads_every_draw(monkeypatch: pytest.MonkeyPatch) -> None:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             return repeats_support.ltmle(
-                rows, n_folds=2, repeats=2, random_state=2, step_bound=0.015, max_iter=100
+                rows, n_folds=5, repeats=3, random_state=3, step_bound=0.004, max_iter=100
             )
 
     def unlabelled(result: Any) -> bool:

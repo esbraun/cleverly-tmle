@@ -193,7 +193,8 @@ Both models here must predict probabilities. Left out, each slot gets a combinat
 per fit. Cross-fitting fits the models on other folds of the data than the rows they predict, so
 overfitting does not leak into the estimate or make the interval too narrow, as it can in-sample. The default is 10 folds, plus 5 inner
 folds that the default combination uses to weigh its models; this page uses 5 to stay fast. On
-your own data keep the default unless the run is too slow.
+your own data keep the default unless the run is too slow: most of the package's simulation studies
+ran 10 folds, and a fit with fewer often reads `experimental`.
 
 A check-up either happened or it did not. That definition justifies the binary outcome.
 `OutcomeTailWarning` asks you to verify this even if the data show only zeros and ones. A cross-fitted fit of a continuous outcome also

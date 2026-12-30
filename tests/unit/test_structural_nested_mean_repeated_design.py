@@ -256,6 +256,9 @@ def test_each_setup_records_its_declared_support_key(
         if arm == "repeated":
             # Every key is n-specific; the rows read ``units`` as a range.
             assert units is not None and int(units) >= study.UNITS_FLOOR, name
+        else:
+            # The realized fold count joined the key after the declaration (X310).
+            assert options.pop("single_split_folds") == folds, name
         assert options == dict(declared.options), name
         assert outcomes[0]["learners"]["outcome"] == "cleverly.learners.glm.GLM"
         assert outcomes[0]["learners"]["treatment"] == "cleverly.learners.glm.GLM"

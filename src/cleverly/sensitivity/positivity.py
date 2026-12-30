@@ -1751,7 +1751,7 @@ def truncation_curve(
         # would read as sensitivity to the bound. Costs R times the sweep, which is still a
         # fraction of one refit.
         retargeted = [
-            estimator.retarget(
+            estimator._retarget_draw(
                 result.data,
                 repeat.nuisance,
                 estimands=names,

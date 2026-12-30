@@ -146,7 +146,7 @@ def test_a_rule_whose_followers_have_no_event_is_withheld(settings: dict[str, An
 
 
 def test_an_arm_that_one_fold_cannot_solve_is_withheld() -> None:
-    # Arm 0 has one event, so three of the four fold-specific steps have no solution for it.
+    # Arm 0 has one event, so four of the five fold-specific steps have no solution for it.
     # The rows of the fold that has the event fix that fold's coefficient alone.
     rng = np.random.default_rng(0)
     a, y = rng.binomial(1, 0.5, 800), rng.binomial(1, 0.3, 800)
@@ -156,7 +156,7 @@ def test_an_arm_that_one_fold_cannot_solve_is_withheld() -> None:
     result = (
         TMLE(
             targeting_scheme="fold",
-            n_folds=4,
+            n_folds=5,
             estimands=("ey", "ate"),
             outcome_learner=LogisticRegression(),
             treatment_learner=half(),
@@ -166,7 +166,7 @@ def test_an_arm_that_one_fold_cannot_solve_is_withheld() -> None:
         .single()
     )
     fluctuation = result.fluctuations["mean"]
-    assert [record.separation is None for record in fluctuation.folds].count(False) == 3
+    assert [record.separation is None for record in fluctuation.folds].count(False) == 4
     statuses = {name: estimate.inference for name, estimate in result.estimates.items()}
     assert statuses == {"ey[0]": SEPARATED, "ey[1]": "influence_curve", "ate": SEPARATED}
 
@@ -203,7 +203,9 @@ def one_stratum_without_events(n: int = 3000) -> pd.DataFrame:
     return pd.DataFrame({"y": y, "a": a, "s": s, "w": rng.normal(size=n)})
 
 
-@pytest.mark.parametrize("settings", [{}, {"cv_evaluation": True}], ids=["pooled", "cv"])
+@pytest.mark.parametrize(
+    "settings", [{}, {"cv_evaluation": True, "n_folds": 5}], ids=["pooled", "cv"]
+)
 def test_a_mean_over_a_stratum_without_events_keeps_its_interval_and_reads_experimental(
     settings: dict[str, Any],
 ) -> None:
@@ -326,7 +328,7 @@ def test_a_fold_of_a_regimen_that_costs_nothing_withholds_the_regimen() -> None:
 
 
 def mediation_fit(frame: pd.DataFrame, functional: str = "interventional", **kwargs: Any) -> Any:
-    settings: dict[str, Any] = {**sweep._mediation_learners(), "n_folds": 2, "random_state": 0}
+    settings: dict[str, Any] = {**sweep._mediation_learners(), "n_folds": 10, "random_state": 0}
     if functional == "incremental":
         settings["interventions"] = (Incremental(2.0),)
     data = MediationData.from_design(
@@ -401,7 +403,7 @@ def doses(frame: pd.DataFrame, **settings: Any) -> Any:
         DoseResponse(doses=(2.0, 2.5, 3.0), bandwidths=(0.8,), support=(0.5, 4.5)),
         treatment_learner=LogisticRegression(max_iter=1000),
         random_state=0,
-        n_folds=3,
+        n_folds=10,
         **settings,
     ).fit(frame, outcome="Y", treatment="A", covariates=["W"])
 

@@ -342,9 +342,9 @@ def _c_rows() -> tuple[SupportRow, ...]:
         ),
     ]
     # The cross-fitted stack (X58 part (c)). The study fits a binary outcome at n_folds=5, at
-    # one draw and at repeats=3. The key holds neither the fold count nor the repeat count, so
-    # the CTMLE preflight adds a group-A condition for another count, and that fit is
-    # experimental although it matches a row here.
+    # one draw and at repeats=3. The key covers more folds or repeats than the study ran, but the
+    # stack's own theory was checked at those counts only, so the CTMLE preflight adds a group-A
+    # condition for another count, and that fit is experimental although it matches a row here.
     crossfit = "ctmle-oat-per-arm-parametric-crossfit"
     measured = (
         "The study ctmle-oat-per-arm-parametric-crossfit measures n_folds=5 only. A fit at "
@@ -394,9 +394,8 @@ def _c_rows() -> tuple[SupportRow, ...]:
     ]
     # The K-arm, weighted and population-target stack (X58 part (b) and (d), X58b2). The study
     # fits three arms, a known observation weight, and ey_obs, par and paf, in sample and
-    # cross-fitted at n_folds=5. The key holds neither the arm count beyond the axis nor the fold
-    # count, so the CTMLE preflight adds the group-A condition for another fold count, and a
-    # fit at four arms or with estimated weights matches no row.
+    # cross-fitted at n_folds=5. The CTMLE preflight adds the group-A condition for another fold
+    # count, and a fit at four arms or with estimated weights matches no row.
     folds = (
         "The study ctmle-oat-per-arm-parametric-extensions measures n_folds=5 only. A fit at "
         "another fold count inside the cap of 20 folds is experimental."

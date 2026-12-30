@@ -41,6 +41,7 @@ from cleverly.estimators import TMLE
 from cleverly.learners import GLM
 from cleverly.longitudinal import LTMLE, LongitudinalData
 from cleverly.msm import MSM
+from tests.studies.fold_floor import few_folds_allowed
 from tests.studies.projection_thin_cells_law import TermsRegressor
 
 UNITS: Final[int] = 80
@@ -185,6 +186,7 @@ def draw(law: Law, rng: np.random.Generator) -> pd.DataFrame:
 # ---- the fits ------------------------------------------------------------------------------------
 
 
+@few_folds_allowed()
 def fit(law: Law, frame: pd.DataFrame) -> Any:
     """The declared fit of one sample, with its warnings raised to the caller."""
     return {"projection": _point, "msm": _point, "ltmle": _longitudinal, "score": _score}[

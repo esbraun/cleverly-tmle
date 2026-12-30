@@ -61,7 +61,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from numbers import Integral
-from typing import Any, Literal, cast
+from typing import Any, Final, Literal, cast
 
 import numpy as np
 from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold
@@ -79,18 +79,30 @@ from ..exceptions import (
 from ..utils.random import note_fresh_entropy
 
 __all__ = [
+    "MIN_SINGLE_SPLIT_FOLDS",
     "CrossFitPlan",
     "FoldOrigin",
     "Folds",
     "SplitPlan",
     "check_integrity",
+    "few_folds",
     "make_folds",
     "missing_training_support",
     "psu_balanced_folds",
+    "psu_fold_count",
     "random_partition",
+    "refuse_few_folds",
+    "refuse_repeated_seeds",
     "refuse_scheme",
     "resolve_n_folds",
+    "row_partition",
 ]
+
+#: The fewest realized outer folds of a fit that rests on one cross-fitted split.  Two folds were
+#: measured at n = 500 and lost coverage or were not shown to keep it, and five folds passed
+#: (X310; ``docs/technical-reference/cv-tmle.md``).  A structural nested mean model has its own
+#: measurement of the same floor (X165).
+MIN_SINGLE_SPLIT_FOLDS: Final = 5
 
 #: The generator name and version :func:`random_partition` writes on every
 #: :class:`FoldOrigin`.  The version changes when the same inputs would give a different
@@ -123,7 +135,7 @@ LEARNED_RULE_IN_SAMPLE = (
 _LEARNED_RULE_METHOD_CLAUSE = (
     "For LearnedRuleValue, CrossFitting(enabled=False) fits the value of the full-sample rule, "
     "a different target from the cross-fitted learned-rule value, which needs "
-    "CrossFitting(enabled=True) with n_folds of at least 2; CrossFitting(fold_evaluation=True) "
+    "CrossFitting(enabled=True) with n_folds of at least 5; CrossFitting(fold_evaluation=True) "
     "gives the fold-evaluated report that the registered studies cover"
 )
 
@@ -355,7 +367,7 @@ def _cross_fit_policy_refusal(
             invalid,
             f"{option_name}=True with n_folds={n_folds} leaves one fold, so every nuisance "
             "is fitted on the rows it predicts while the fit reports the cross-fitted "
-            "estimator's name and variance rule. Set n_folds to at least 2"
+            "estimator's name and variance rule. Set n_folds to at least 5"
             + _in_sample_offer(
                 ", or fit in sample with CrossFitting(enabled=False)",
                 learned_rule,
@@ -1172,6 +1184,7 @@ def resolve_n_folds(
     stratify: FloatArray | None = None,
     *,
     cluster: IntArray | None = None,
+    warn: bool = True,
 ) -> int:
     """Cap the requested number of folds at what the data can support.
 
@@ -1200,6 +1213,10 @@ def resolve_n_folds(
         Labels the split must balance, usually the treatment indicator.
     cluster : ndarray or None
         Cluster codes, when every row of a cluster must land in the same fold.
+    warn : bool, default True
+        Whether a reduced count warns. The support key asks for the count of a split the fit
+        draws later (:meth:`~cleverly.estimators.tmle.TMLE._realized_n_folds`), and only that
+        draw warns.
 
     Returns
     -------
@@ -1222,7 +1239,7 @@ def resolve_n_folds(
         raise ValueError(
             f"cannot cross-fit: {binding} {cap} {counted}, so no split into two folds exists"
         )
-    if resolved < n_folds:
+    if resolved < n_folds and warn:
         _warn(
             f"reducing n_folds from {n_folds} to {resolved}: {binding} {cap} {counted}",
             UserWarning,
@@ -1231,11 +1248,12 @@ def resolve_n_folds(
     if cluster is not None:
         n_groups = int(np.unique(cluster).size)
         if n_groups < resolved:
-            _warn(
-                f"reducing n_folds from {resolved} to {n_groups}: only {n_groups} clusters",
-                UserWarning,
-                stacklevel=2,
-            )
+            if warn:
+                _warn(
+                    f"reducing n_folds from {resolved} to {n_groups}: only {n_groups} clusters",
+                    UserWarning,
+                    stacklevel=2,
+                )
             resolved = n_groups
         if resolved < 2:
             raise ValueError("cluster-respecting cross-fitting needs at least 2 clusters")
@@ -1433,6 +1451,37 @@ def _psu_layout(
     return codes, layer, labels, inverse, group_stratum, group_live, strata_codes, sizes, resolved
 
 
+def psu_fold_count(
+    groups: IntArray, strata: IntArray, n_folds: int, *, positive: BoolArray | None = None
+) -> int:
+    r"""The fold count :func:`psu_balanced_folds` realizes: :math:`\min(n_\text{folds},\min_h n_h)`.
+
+    Parameters
+    ----------
+    groups : ndarray of int
+        ``(n,)`` the PSU group of each row.
+    strata : ndarray of int
+        ``(n,)`` the design stratum of each row, constant within a group.
+    n_folds : int
+        Folds requested.
+    positive : ndarray of bool or None, default=None
+        ``(n,)`` the rows with positive weight, or ``None`` when every row has.
+
+    Returns
+    -------
+    int
+        The count. Below 2, :func:`psu_balanced_folds` refuses the split.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from cleverly.learners.crossfit import psu_fold_count
+    >>> psu_fold_count(np.arange(6), np.arange(6) // 2, n_folds=5)
+    2
+    """
+    return _psu_layout(groups, strata, n_folds, positive)[-1]
+
+
 def psu_balanced_folds(
     groups: IntArray,
     strata: IntArray,
@@ -1517,6 +1566,149 @@ def psu_balanced_folds(
     folds = Folds(group_fold[inverse], resolved)
     check_integrity(folds, cluster=codes)
     return folds
+
+
+def row_partition(folds: Folds) -> bytes:
+    """The split as a partition of the rows: its labels renumbered by first occurrence.
+
+    Two splits that hold out the same groups of rows are one split whatever their fold labels,
+    so a label-swapped copy reads the same partition.
+
+    Parameters
+    ----------
+    folds : Folds
+        One realized split.
+
+    Returns
+    -------
+    bytes
+        The renumbered labels, hashable.
+    """
+    labels = np.asarray(folds.assignment)
+    _, first, inverse = np.unique(labels, return_index=True, return_inverse=True)
+    rank = np.empty(first.size, dtype=np.int64)
+    rank[np.argsort(first)] = np.arange(first.size)
+    return rank[inverse.reshape(-1)].tobytes()
+
+
+class _FitSplits(tuple[Folds, ...]):
+    """The splits of a fit, sliced to the rows of a refuter's refit, as ``frozen_folds``.
+
+    Slicing compacts the labels that the drawn rows leave empty, so a split of a valid five-fold
+    fit can realize four folds in the refit.  :func:`refuse_few_folds` protects the interval that
+    a user reports, and a refuter's refit reports none, so a ``refit`` that takes these splits
+    does not call it.
+    """
+
+
+def given_splits(result: Any) -> _FitSplits | None:
+    """The splits of a longitudinal fit that ran on given ones, as ``frozen_folds``.
+
+    The seeds of its draws do not draw those splits, so a refit that promises the original splits
+    takes them from here. ``None`` on every other fit, whose seeds are enough.
+    """
+    if not getattr(getattr(result, "estimator", None), "_ran_given_folds", False):
+        return None
+    return _FitSplits(draw.folds for draw in result.repeats)
+
+
+def refuse_repeated_seeds(seeds: Sequence[int | None]) -> None:
+    """Refuse ``frozen_seeds`` that name one seed twice, where a seed draws its split.
+
+    A repeated seed repeats its split and its learner seeds, so the fit would combine one split
+    more than once and still count it as two.
+
+    Parameters
+    ----------
+    seeds : sequence of int or None
+        The frozen seeds; ``None`` draws a fresh one.
+
+    Raises
+    ------
+    MethodConfigurationError
+        If two given seeds are equal.
+    """
+    given = [seed for seed in seeds if seed is not None]
+    if len(set(given)) < len(given):
+        raise MethodConfigurationError(
+            f"frozen_seeds holds {len(given)} seeds, of which only {len(set(given))} "
+            "are distinct: a repeated seed draws the same split and the same learner "
+            "seeds, so the fit would combine one split more than once.",
+            alternative="Pass distinct seeds, one per split.",
+        )
+
+
+def few_folds(folds: Folds) -> bool:
+    """Whether a split cross-fits with fewer than :data:`MIN_SINGLE_SPLIT_FOLDS` folds.
+
+    Parameters
+    ----------
+    folds : Folds
+        One realized split.
+
+    Returns
+    -------
+    bool
+        ``False`` for the single fold of an in-sample fit.
+    """
+    return not folds.is_single and folds.n_folds < MIN_SINGLE_SPLIT_FOLDS
+
+
+def refuse_few_folds(splits: Sequence[Folds], *, estimator: str, in_sample: str) -> None:
+    """Refuse a fit whose one cross-fitted split realizes two to four folds (X310).
+
+    The check reads the realized split, so a request that the rows, the clusters or the rarer
+    stratum cap below the floor is refused too.  Copies of one split are one split
+    (:func:`row_partition`).  A fit that combines two or more distinct splits passes: the median
+    rule adds the spread between them.
+
+    Parameters
+    ----------
+    splits : sequence of Folds
+        Every realized outer split of the fit.
+    estimator : str
+        The class the message names.
+    in_sample : str
+        How this estimator fits in sample, after "or".
+
+    Raises
+    ------
+    MethodConfigurationError
+        If the splits are one partition with two to four folds.
+    """
+    if few_folds(splits[0]) and len({row_partition(folds) for folds in splits}) == 1:
+        raise few_folds_error(splits[0].n_folds, estimator=estimator, in_sample=in_sample)
+
+
+def few_folds_error(n_folds: int, *, estimator: str, in_sample: str) -> MethodConfigurationError:
+    """The error of :func:`refuse_few_folds` for a split of ``n_folds`` folds.
+
+    Parameters
+    ----------
+    n_folds : int
+        The folds of the split.
+    estimator : str
+        The class the message names.
+    in_sample : str
+        How this estimator fits in sample, after "or".
+
+    Returns
+    -------
+    MethodConfigurationError
+        The error, unraised, for a caller that states the refusal before a fit.
+    """
+    return MethodConfigurationError(
+        f"{estimator} cross-fits one split of {n_folds} folds. The standard error of "
+        "one split cannot see how far the estimate moves with another split (Chernozhukov et al. "
+        "2018, Remark 3.1). In the library's study at n = 500, two-fold intervals covered less "
+        "often than ten-fold ones, and five-fold intervals passed. The rows, the clusters and the "
+        "rarer stratum cap the folds a request realizes.",
+        alternative=(
+            f"Pass n_folds >= {MIN_SINGLE_SPLIT_FOLDS} (the default is 10) with at least "
+            f"{MIN_SINGLE_SPLIT_FOLDS} clusters, or {in_sample}."
+        ),
+        reason=RefusalReason.INVALID_DECLARATION,
+    )
 
 
 def _contiguous_blocks(size: int, n_folds: int) -> IntArray:

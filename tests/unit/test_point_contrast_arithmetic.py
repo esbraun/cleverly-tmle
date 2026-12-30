@@ -37,7 +37,7 @@ def _fit(
     return (
         TMLE(
             cross_fit=stacked,
-            n_folds=3,
+            n_folds=10,
             simultaneous=stacked,
             random_state=47610,
             n_jobs=1,

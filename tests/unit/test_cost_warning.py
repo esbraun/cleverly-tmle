@@ -624,7 +624,7 @@ def test_a_bootstrap_in_workers_warns_once() -> None:
     from cleverly.estimators import TMLE
 
     def run() -> Any:
-        return TMLE(random_state=0, q_bounds=(-20.0, 20.0), n_folds=2, n_bootstrap=2, n_jobs=2).fit(
+        return TMLE(random_state=0, q_bounds=(-20.0, 20.0), n_folds=5, n_bootstrap=2, n_jobs=2).fit(
             _point_frame(), outcome="Y", treatment="A", covariates=["W1", "W2", "W3"]
         )
 

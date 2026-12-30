@@ -20,7 +20,7 @@ MID = ("[low vs high]", "[mid vs high]")
 # Row, directory, implementation suffix, scored scenario, arm labels.
 PRIMARY = (
     ("T01.binary", "tmle3", "", "binary", BINARY),
-    ("T02.binary", "tmle3_cvtmle", "-stacked-cvtmle", "binary", BINARY),
+    ("T02.binary", "five_fold_cvtmle", "-five-fold-cvtmle", "binary", BINARY),
     ("T05.binary", "repeated_crossfit", "-repeated-cvtmle", "binary", BINARY),
     ("T06", "tmle_weighted", "-weighted-tmle", "binary_biased_sample", BINARY),
     ("T08", "multi_arm_tmle3", "-multi-arm-tmle", "multi_arm_binary", MEDIUM),
