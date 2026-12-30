@@ -637,6 +637,48 @@ def test_a_replayed_restricted_mean_drops_the_sparse_reason_of_the_fit(  # type:
             assert shown not in support.reason and code not in support.evidence
 
 
+@pytest.mark.parametrize("repeats", [1, 2])
+def test_the_levels_in_a_restricted_difference_follow_their_own_report(
+    repeats: int, monkeypatch: Any
+) -> None:
+    """A two-node restricted difference holds one risk of each regimen.
+
+    Each copy has its level's support record in the fit, in every retained draw and at every
+    replayed bound. The never-treated history has about 57 effective rows at the default bound
+    and 58.6 at the bound (0.4, 1), on the two sides of the floor set here.
+    """
+    from cleverly.datasets import make_longitudinal_survival
+    from cleverly.estimators.serialize import dumps, loads
+
+    monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 57.5)
+    frame, _ = make_longitudinal_survival(n=140, seed=0)
+    result = LTMLE(
+        {"always": 1, "never": 0}, **SETTINGS, repeats=repeats, restricted_horizons=(2,)
+    ).fit(frame, **{**COLUMNS, "outcome": ("Y1", "Y2")})
+    code = STATUS_RECORDS[SPARSE_ARM_STATUS].reopened_by
+    contrast = "rmst_regimen[always vs never @ t=2]"
+    seen = set()
+    for fitted in (result, loads(dumps(result))):
+        for draw in fitted.repeats:
+            replays = [
+                longitudinal_estimator._refit_bound(fitted, draw, bound).estimates
+                for bound in (fitted.config.g_bounds, (0.4, 1.0))
+            ]
+            own = longitudinal_estimator._own_estimates(draw)
+            for estimates in (draw.estimates, own, *replays):
+                parts = estimates[contrast].components
+                assert parts is not None
+                assert [x.name for x in parts] == [
+                    "risk_regimen[never @ t=1]",
+                    "risk_regimen[always @ t=1]",
+                ]
+                for part in parts:
+                    assert part.support == estimates[part.name].support
+            seen.update(code in e[contrast].components[0].support.evidence for e in replays)
+    # Only a replay of an unrepeated fit labels its own history.
+    assert seen == ({True, False} if repeats == 1 else {False})
+
+
 def test_end_of_study_crossfit_active_replay_solves_every_node_and_stitched_score(result) -> None:  # type: ignore[no-untyped-def]
     """The score witness for the end-of-study target, on the only cross-fitted fixture."""
 

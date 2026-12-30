@@ -126,6 +126,7 @@ from .longitudinal.drift import RESTRICTED_MEAN_CONDITION
 from .longitudinal.estimator import (
     BASELINE_MSM_REFUSAL,
     BASELINE_TILT_REFUSAL,
+    GFORMULA_MARKOV_REFUSAL,
     IPW_MTP_REFUSAL,
     _ReportedRows,
     _restricted_times,
@@ -4366,6 +4367,31 @@ RESTRICTED_BASELINE_REFUSAL = Refusal(
     alternative="Fit method='tmle' or method='sdr'.",
 )
 
+#: Why ``method="ipsi"`` is unavailable for an estimand that declares restricted means.  Its
+#: ``result.rmst()`` from the risks is unchanged.
+RESTRICTED_IPSI_REFUSAL = Refusal(
+    RefusalReason.API_REDIRECTION,
+    "restricted_horizons= adds restricted means to the targeted fits: LTMLE, SDR and the "
+    "collaborative TMLE. IPSI takes no restricted means.",
+    alternative=(
+        "Identify RegimeMean(...) without restricted_horizons=, fit method='ipsi' and call "
+        "result.rmst(). For regimens without an odds tilt, fit method='tmle' or method='sdr'."
+    ),
+)
+
+
+def _tilts_declared(data: Any, regimens: Any) -> bool:
+    """Whether the design declares the mechanism of every decision that a plan tilts.
+
+    A held node repeats the baseline decision, and the design declares no mechanism for it.  A
+    declaration read in the sample beside weights is estimated, so it fixes no tilt.
+    """
+    return getattr(data, "known_mechanisms", None) is not None and all(
+        divided_treatment_at(data, time) is not None
+        for time in tilt_nodes(regimens, data.n_times)
+        if not data.is_held_node(time)
+    )
+
 
 def _narrow_bands(
     result: Any, retained: Mapping[str, Any], method: EstimationMethod
@@ -8182,8 +8208,9 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                     f"representer=AnalyticRepresenter(), {full}"
                 )
             return None
-        if self.functional.axis == "learned_rule":
-            # In-sample learning changes which rule the target evaluates.
+        if self.functional.axis in {"learned_rule", "mediation"}:
+            # In-sample learning changes which rule the target evaluates, and the mediation
+            # TMLE rescales the outcome in sample too.
             return bounds if scale else None
         if (
             name == "tmle"
@@ -8354,6 +8381,8 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             # After every other blocker, so a method already unavailable keeps its reason.
             if drtmle:
                 drtmle, drtmle_blocker = False, RESTRICTED_DRTMLE_REFUSAL
+            if ipsi:
+                ipsi, ipsi_reason = False, RESTRICTED_IPSI_REFUSAL
             if gcomp:
                 gcomp, gcomp_reason = False, RESTRICTED_BASELINE_REFUSAL
             if ipw:
@@ -8838,11 +8867,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         ipsi, ipsi_reason = (False, IPSI_POLICY_REFUSAL) if declares_mtp(regimens) else (True, None)
         if not declares_tilt(regimens):
             return True, None, True, None, ipsi, ipsi_reason
-        n_times = getattr(data, "n_times", 0)
-        # A declaration read in the sample beside weights is estimated, so it fixes no tilt.
-        declared = getattr(data, "known_mechanisms", None) is not None and all(
-            divided_treatment_at(data, time) is not None for time in tilt_nodes(regimens, n_times)
-        )
+        declared = _tilts_declared(data, regimens)
         return (
             declared,
             None if declared else LTMLE_TILT_REFUSAL,
@@ -8880,17 +8905,20 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
 
         It fits longitudinal regimen means and contrasts only, and refuses a working model over
         regimens.  It accepts every plan kind, an odds tilt included, because it models the
-        natural treatment itself.  On a repeated outcome it is unavailable, as the fit refuses
-        it before any learner.
+        natural treatment itself.  On a repeated outcome or a declared Markov order it is
+        unavailable, as the fit refuses each before any learner.
         """
         if not self.functional.longitudinal:
             return False, BASELINE_POINT_REFUSAL
         if self.functional.msm is not None:
             return False, BASELINE_MSM_REFUSAL
-        if getattr(getattr(self._study, "data", None), "is_repeated", False):
+        data = getattr(self._study, "data", None)
+        if getattr(data, "is_repeated", False):
             kinds = _sequential.REPEATED_OUTCOME_KINDS
             if "parametric_gformula" not in kinds:
                 return False, _sequential.repeated_outcome_refusal("ParametricGFormula")
+        if getattr(data, "markov_order", None) is not None:
+            return False, GFORMULA_MARKOV_REFUSAL
         return True, None
 
     def _gformula_only(self) -> str | None:
@@ -8938,11 +8966,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         regimens = self.functional.interventions
         if declares_tilt(regimens):
             data = getattr(self._study, "data", None)
-            n_times = getattr(data, "n_times", 0)
-            declared = getattr(data, "known_mechanisms", None) is not None and all(
-                divided_treatment_at(data, time) is not None
-                for time in tilt_nodes(regimens, n_times)
-            )
+            declared = _tilts_declared(data, regimens)
             if not declared:
                 return False, BASELINE_TILT_REFUSAL, False, BASELINE_TILT_REFUSAL
         if declares_mtp(regimens):

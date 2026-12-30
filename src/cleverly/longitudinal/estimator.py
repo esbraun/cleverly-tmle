@@ -11880,13 +11880,33 @@ class _SequentialEstimator:
                 for name, estimate in (_restricted_estimates(stored, own) if moved else {}).items()
                 if not moved.isdisjoint(weights[name][1])
             }
+            estimates = {
+                **draw.estimates,
+                **(built if single else _restricted_estimates(stored, draw.estimates)),
+            }
+            replaced = {**draw.replaced_support, **supports}
+            components = dict(draw.replaced_components)
+            for name in built:
+                parts = estimates[name].components
+                if parts is None:
+                    continue
+                # A level copied into the contrast reads as the draw's own level does, and a
+                # replay starts from the record that level had before the report's.
+                copies = []
+                for index, part in enumerate(parts):
+                    if part.name in source and part.support == source[part.name].support:
+                        support = draw.estimates[part.name].support
+                        original = replaced.get(part.name, support)
+                        if original != support:
+                            components[name, index] = original
+                        part = replace(part, support=support)
+                    copies.append(part)
+                estimates[name] = replace(estimates[name], components=(copies[0], copies[1]))
             return replace(
                 draw,
-                estimates={
-                    **draw.estimates,
-                    **(built if single else _restricted_estimates(stored, draw.estimates)),
-                },
-                replaced_support={**draw.replaced_support, **supports},
+                estimates=estimates,
+                replaced_support=replaced,
+                replaced_components=components,
             )
 
         repeats = tuple(with_restricted(draw) for draw in result.repeats)
@@ -15854,7 +15874,11 @@ def _refit_bound(
     fitted = {name: own.get(name, result.estimates[name]) for name in result.estimates}
     reasons = {
         row: _replay_truncation(result, recipe.estimator, bounds, row)
-        for row in {estimate.support.row for estimate in fitted.values()}
+        for row in {
+            record.support.row
+            for estimate in fitted.values()
+            for record in (estimate, *(estimate.components or ()))
+        }
     }
     # Each estimate reads the floors of its own solves, as the fit's label does.
     read = _label_reads(
@@ -15868,7 +15892,7 @@ def _refit_bound(
         name: _with_support_of(
             replayed[name],
             source,
-            reasons[source.support.row],
+            reasons,
             result.restricted_weights,
             few=few,
         )
@@ -15973,7 +15997,7 @@ def _replay_truncation(
 def _with_support_of(
     replayed: ParameterEstimate,
     fitted: ParameterEstimate,
-    truncation: str | None = None,
+    truncation: Mapping[str | None, str | None],
     restricted: Container[str] = (),
     *,
     few: Mapping[str, str | None],
@@ -15983,13 +16007,16 @@ def _with_support_of(
     A replay is built outside the classified fit, so its estimates and the levels a contrast
     records as :attr:`~ParameterEstimate.components` carry no classification until they take
     the fitted estimate's, with the truncation sentence of the replayed bound
-    (:func:`~cleverly._support.replay_support`) and the few-events sentence of its own solves,
-    which ``few`` holds by name. ``restricted`` names the restricted means.
+    (:func:`~cleverly._support.replay_support`), which ``truncation`` holds by support row, and
+    the few-events sentence of its own solves, which ``few`` holds by name. ``restricted``
+    names the restricted means.
     """
 
     def taken(own: ParameterEstimate, source: ParameterEstimate) -> ParameterEstimate:
         # A component without an entry takes the sentence of the contrast that reads it.
-        support = replay_support(source.support, truncation, few.get(own.name, few[replayed.name]))
+        support = replay_support(
+            source.support, truncation[source.support.row], few.get(own.name, few[replayed.name])
+        )
         if support.width is not None:
             # A replay can show an interval that the fit withheld, so the width is read for the
             # interval of the replay. A restricted mean keeps its kind, which the interval does
