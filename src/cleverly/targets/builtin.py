@@ -1101,6 +1101,10 @@ def _conditional(ctx: TargetContext, stem: str) -> list[ParameterEstimate]:
         )
 
     effects = effects_on(ctx.submodel)
+    for arm in effects:
+        ctx.outcome_arms[ctx.name_for(stem, arm, versus=ctx.reference)] = frozenset(
+            (arm, ctx.reference)
+        )
     raw = None if ctx.raw_submodel is None else effects_on(ctx.raw_submodel)
     return [
         ctx.finish(

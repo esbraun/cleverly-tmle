@@ -430,6 +430,9 @@ states which fits it refuses and what it was validated against.
 
 ## Count the rows behind each plan
 
+Look at the spread of the outcome among followers too. If all the followers who contribute
+to the last regression report the same cost, the estimate keeps its point but loses its interval.
+
 By default each prediction comes from models that never saw that row, and this section
 does not apply. With `n_folds=1` (`cross_fit=False` on a study) the outcome models are scored on
 the rows that fitted them, and a model with many columns for its rows makes the interval too narrow.

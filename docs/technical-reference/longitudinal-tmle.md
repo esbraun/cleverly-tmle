@@ -1584,6 +1584,17 @@ the rule and sees that error return.
 
 ### A node with no event
 
+At each reported horizon, the final observed outcomes of followers with positive weight
+and nonzero clever covariate are checked in their original units. A single value within
+[numerical tolerance](inference.md#small-sample-scale), including a constant cost inside
+the range, gives `constant_node_plugin` outside the supplement's reach. A contrast or
+an iterated-mean working-model coefficient that reads that regimen and horizon inherits it.
+
+When these pooled outcomes vary, this check misses a constant treatment level among
+them, even when each level is constant at a different value. The interval can be too narrow.
+An earlier prediction carried back from a regression can be constant inside the range
+without this defect.
+
 A node regression whose fitted rows all hold 0, or all hold 1, is that value, and no learner runs
 there. A grid node at which no follower of a regimen had the event has this shape, with hazard
 zero. Zero is the maximum-likelihood hazard, and `survtmle` reads such a node the same way. The

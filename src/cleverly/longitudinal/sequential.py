@@ -5258,6 +5258,28 @@ def _pseudo_outcome(
     return carried
 
 
+def constant_last_outcome(data: LongitudinalData, fit: RegimenFit) -> bool:
+    """Check the observed outcome at this horizon, never a carried prediction.
+
+    A parametric g-formula simulation uses a pooled model. Its steps are diagnostic.
+    """
+    if (
+        data.is_survival
+        or data.family == "binomial"
+        or fit.simulation is not None
+        or not fit.steps
+        or fit.hazard_clever is not None
+    ):
+        return False
+    from ..inference.influence import one_value
+
+    step = next(step for step in fit.steps if step.time == fit.horizon)
+    observed = data.uncensored_through(fit.horizon) & (data.weights > 0)
+    outcome = data.outcome_at(fit.horizon)
+    scored = observed & step.trained_on & (step.clever != 0)
+    return one_value(outcome[scored], float(np.max(np.abs(outcome[observed]), initial=0.0)))
+
+
 def constant_nodes(fit: RegimenFit) -> tuple[int, ...]:
     """The nodes of ``fit`` whose regression read a constant 0 or 1 over the whole sample.
 

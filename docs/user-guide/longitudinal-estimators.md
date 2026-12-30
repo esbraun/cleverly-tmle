@@ -503,6 +503,10 @@ each refusal.
 
 ## Simulate the parametric g-formula
 
+The final outcome model pools rows across plans. If all its observations have the same cost,
+the estimates have no intervals. A constant cost among followers of just one plan need not
+make the pooled outcome constant.
+
 `ParametricGFormula` estimates the same regimen levels and contrasts as `LTMLE`. It fits a model for
 each time-varying covariate and for the outcome. It then simulates each unit forward under each
 regimen and averages the simulated outcomes. `SequentialGComputation` reaches the same target by

@@ -5046,7 +5046,7 @@ def score_reason(check: Any) -> str | None:
     if not failed:
         return None
     ratios = [
-        float(row.score) / float(row.threshold) if float(row.threshold) > 0 else float("inf")
+        abs(float(row.score)) / float(row.threshold) if float(row.threshold) > 0 else float("inf")
         for row in failed
     ]
     names = [str(row.name) for row in failed]
@@ -5063,7 +5063,8 @@ def score_reason(check: Any) -> str | None:
         # An infinite or undefined score against a positive threshold.
         size = "not finite, so it cannot meet its threshold"
     return (
-        f"{SCORE_OPENING}{shown}: the largest score is {size}. The estimate is "
+        f"{SCORE_OPENING}{shown}: the largest score is {size} "
+        f"({names[ratios.index(largest)]}). The estimate is "
         f"not fully targeted, and its interval may be wrong. {SCORE_ALTERNATIVE}"
     )
 
