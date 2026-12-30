@@ -582,7 +582,8 @@ and leaves the projection out when that draw has such a fold. A warning names th
 
 A [fold with no positive weight](cv-tmle.md#the-refusals-a-caller-can-meet) keeps its initial
 predictions. The stacked coefficients remain available, the fold report omits them and the fit
-withholds their intervals (`few_deciding_units_plugin`).
+withholds their intervals (`few_deciding_units_plugin`). The variance check reads such a fold as one it
+cannot assess. The status does not mean here that few rows decide the estimate.
 
 A fold is judged on the unit-diagonal Gram matrix of its rows of positive weight, whose reciprocal
 condition number must exceed $10^{-10}$, and for `msm=` on the unscaled matrix too. A log-ratio
@@ -600,6 +601,32 @@ not depend on the coding, one split, and no separated cells of a binary outcome.
 and beside a continuous modifier. Under `repeats=` the median is taken coefficient by coefficient, so
 an intercept that a shift of the modifier mixes with a slope can move. No registered study covers a
 fold-targeted projection, so its estimates read `experimental`.
+
+### Fold targeting with as many terms as rows in each fold
+
+Under `targeting_scheme="fold"` the leverage correction of a working model reads each fold's own
+update. Two checks stop most fits with thin folds. A fold whose rows do not
+[identify its update](#rows-that-identify-a-point-treatment-model) is refused, and a coefficient with more than
+1% of its variance in directions that one row alone sets has no interval.
+
+A gap remains. When every fold holds exactly as many rows as its update fits terms, every
+residual is 0 and neither check fires, so the interval is too narrow. For a model with an intercept and
+an arm, constant nuisances and uniform errors, the variance and the interval were computed from the
+library's formulas over 20,000 draws a line:
+
+| rows of each arm in a fold | folds | coverage of the 95% interval |
+| ---: | ---: | ---: |
+| 1 | 20 | 0.837 |
+| 2 | 20 | 0.970 |
+| 5 | 10 | 0.963 |
+| 30 | 4 | 0.951 |
+
+The first line needs a balanced split that random folds almost never give. The
+[script](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x402_thin_folds/run.py)
+and its
+[readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x402_thin_folds/reading.csv)
+are in the repository. No larger model was computed. With so few rows in a fold, use
+`targeting_scheme="pooled"`, the default, or fewer folds.
 
 ## Assessing a projection
 
