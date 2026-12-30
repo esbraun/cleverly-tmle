@@ -266,13 +266,9 @@ def test_the_other_estimators_of_a_projection_refuse_it(estimator: Any) -> None:
     refused(frame(rare, treated=2.0, arms=3), "at the contrasted arms", estimator=estimator, **pair)
     every = frame(rare, treated=np.tile([0.0, 1.0, 2.0], 8), arms=3)
     if estimator is DRTMLE:
-        # Per-arm C-TMLE weights its design by outcome coefficients, whose learner reads the units.
-        # DR-TMLE's own alternation stops on scores in the feature's units, so the third coding is
-        # out: it moves a common feature's slope a little too.
-        first, second = (
-            slope(fit(coded(every, c), estimator, **pair).single(), c) for c in CODINGS[:2]
-        )
-        assert second == pytest.approx(first, rel=1e-6)
+        values = [slope(fit(coded(every, c), estimator, **pair).single(), c) for c in CODINGS]
+        for value in values[1:]:
+            assert value == pytest.approx(values[0], rel=1e-6)
     else:
         fit(every, estimator, **pair)
 

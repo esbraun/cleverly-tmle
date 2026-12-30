@@ -33,7 +33,6 @@ from tests.studies import projection_methods_properties as properties
 from tests.studies.evidence.property_verdicts import DIAGNOSTIC_ROLE, ONE_WRONG_FAMILY
 from tests.studies.evidence.registry import ROOT, registered
 from tests.studies.evidence.seeds import stream_seed
-from tests.unit._recorded_floor import recorded_limit
 
 MARGINS = study.STUDY.margins
 
@@ -49,12 +48,12 @@ def table() -> dict[str, Any]:
 
 @cache
 def limit_rows() -> pd.DataFrame:
-    return pd.read_csv(limit.LIMIT)
+    return limit.version(pd.read_csv(limit.LIMIT))
 
 
 @cache
 def probe_rows() -> pd.DataFrame:
-    return pd.read_parquet(limit.PROBES)
+    return limit.version(pd.read_parquet(limit.PROBES))
 
 
 def reading(block: str, cell: str, quantity: str, term: str | None = None, **where: Any) -> Any:
@@ -207,6 +206,7 @@ def test_the_primary_is_the_dr_known_intercept_at_2400() -> None:
 def test_the_groups_are_the_plans() -> None:
     sizes = {g.label: (g.n, g.replicates, g.method, g.outcome, g.mechanism) for g in study.GROUPS}
     assert sizes == {
+        study.THREE: (4000, study.THREE_R, "drtmle", "linear", "known"),
         "dr_known_4k": (4_000, study.DECLARED_R, "drtmle", "wrong", "known"),
         "dr_both_4k": (4_000, 2_400, "drtmle", "correct", "glm"),
         "dr_slow_4k": (4_000, 1_000, "drtmle", "wrong", "slow"),
@@ -218,6 +218,7 @@ def test_the_groups_are_the_plans() -> None:
     assert study.DECLARED_R >= study.BUDGETED_R == 3_600
     streams = {g.label: g.stream for g in study.GROUPS}
     assert streams == {
+        study.THREE: "property",
         "dr_known_4k": "property",
         "dr_both_4k": "property",
         "dr_slow_4k": "property_r3",
@@ -231,8 +232,14 @@ def test_the_groups_are_the_plans() -> None:
 
 def test_the_arms_hold_one_coefficient_each() -> None:
     """Plan 6.1: the intercept and the slope can sit at different SE ratios."""
-    assert numbers()["calibration_arms"] == {"__dr_known_intercept": 1, "__dr_known_slope": 1}
-    assert study.pilot_groups() == ("dr_known_4k",)
+    assert numbers()["calibration_arms"] == {
+        "__dr_known_intercept": 1,
+        "__dr_known_slope": 1,
+        "__dr_three_intercept": 1,
+        "__dr_three_v": 1,
+        "__dr_three_w": 1,
+    }
+    assert study.pilot_groups() == ("dr_known_4k", study.THREE)
 
 
 def test_every_cell_is_declared_once_and_the_record_reads_them() -> None:
@@ -325,6 +332,17 @@ def test_equation_10_moves_the_conservative_ratio() -> None:
     declared = reading("limit", "dr_glm_4k", "ratio", "(intercept)", guard="Q,g")
     assert len(declared) == 2
     assert 1.12 < float(np.mean(declared)) < 1.16
+    fresh = limit.version(pd.read_csv(limit.LIMIT), current=True)
+    ratios = fresh.loc[
+        (fresh.block == "limit")
+        & (fresh.cell == "dr_glm_4k")
+        & (fresh.quantity == "ratio")
+        & (fresh.term == "(intercept)")
+        & (fresh.guard == "Q,g"),
+        "value",
+    ]
+    assert len(ratios) == 2, "requires both one-pass 200,000-row limit fits before declaration"
+    assert 1.07 < ratios.astype(float).mean() < 1.189
     pooled = pooled_ratio()
     assert pooled == pytest.approx(1.108, abs=0.001)
     planning = min(1.12, math.floor(pooled / 0.005) * 0.005)
@@ -523,7 +541,7 @@ def test_the_d_star_reading_is_published_not_gated() -> None:
 
 def test_the_family_passes_at_the_budget_with_correct_intervals() -> None:
     single = float(repeated_sizing.calibration_pass(MARGINS, study.BUDGETED_R, np.array(1.0)))
-    assert single ** sum(numbers()["calibration_arms"].values()) > 0.95
+    assert single ** len(study.DR_KNOWN_ARMS) > 0.95
 
 
 # --------------------------------------------------------------------------- the sizing
@@ -573,7 +591,9 @@ def test_both_rows_in_one_arm_would_leave_no_budget() -> None:
 
 
 def _pilot_frame(ratios: Any, se: float = 0.01, replicates: int = pilot.REPLICATES) -> pd.DataFrame:
-    cells = pilot.positive_cells()
+    cells = tuple(
+        c for c in pilot.positive_cells() if study.group_of_cell(c) == study.PRIMARY_GROUP
+    )
     return pd.DataFrame(
         {
             "cell": list(cells),
@@ -690,6 +710,8 @@ def synthetic_rows(seed: int = 0, replicates: int = 400) -> pd.DataFrame:
             role, shift, se = "positive", 0.0, 1.0
             if family == study.BIAS and cell.startswith("wrong_q"):
                 role, shift = "control", 3.0
+            if cell.endswith("__inflated_se_control"):
+                role, se = "control", 1.5
             if cell.endswith("__shrunken_se_control"):
                 role, se = "control", 0.7
             if family == "spread":
@@ -747,9 +769,16 @@ def test_the_smoke_cost_stays_inside_the_cost_gate() -> None:
     assert study.LADDER_SECONDS[64_000] == pytest.approx(
         float(timings.set_index("group").loc["dr_slow_64k", "seconds_per_fit"]), abs=0.01
     )
-    assert study.run_cpu_hours() == pytest.approx(6.19, abs=0.05)  # at the declared R = 5,600
-    assert study.run_cpu_hours(10_800) == pytest.approx(6.98, abs=0.05)
-    assert study.pilot_cpu_hours() == pytest.approx(0.49, abs=0.02)
+    extra = study.GROUP_BY_LABEL[study.THREE].seconds
+    assert study.run_cpu_hours() - extra * study.THREE_R / 3600 == pytest.approx(
+        6.19, abs=0.05
+    )  # at the declared R = 5,600
+    assert study.run_cpu_hours(10_800) - extra * study.THREE_R / 3600 == pytest.approx(
+        6.98, abs=0.05
+    )
+    assert study.pilot_cpu_hours() - extra * study.PILOT_DRAWS / 3600 == pytest.approx(
+        0.49, abs=0.02
+    )
 
 
 def test_the_declaration_names_every_file_a_run_writes() -> None:
@@ -766,6 +795,7 @@ def test_the_declaration_names_every_file_a_run_writes() -> None:
 #: The status each group's coefficients must carry: the interval ships only with the mechanism
 #: declared (plan 1.5, 5.2).
 STATUSES = {
+    study.THREE: "influence_curve",
     "dr_known_4k": "influence_curve",
     "dr_both_4k": "reduced_regression_plugin",
     "dr_slow_4k": "reduced_regression_plugin",
@@ -780,7 +810,17 @@ def test_each_group_fits_with_its_declared_status(label: str) -> None:
     # The declared size. At 1,000 rows about 40 decide the slope, and some draws take a label.
     frame, _ = study.draw_from_seed(label, 4_000, 3)
     result = study.fit(group, frame, 3)
-    assert {e.inference for e in result.estimates.values()} == {STATUSES[label]}
+    if label == study.THREE:
+        assert [e.inference for e in result.estimates.values()] == [
+            STATUSES[label],
+            "sparse_arm_plugin",
+            "sparse_arm_plugin",
+        ]
+        assert all(e.supplies_inference for e in result.estimates.values())
+        with pytest.raises(ValueError, match="binary"):
+            study.d_star_curves(result)
+    else:
+        assert {e.inference for e in result.estimates.values()} == {STATUSES[label]}
     assert list(result.estimates) == [group.name(t) for t in group.terms]
 
 
@@ -803,7 +843,11 @@ def test_the_d_star_reading_adds_back_a_live_correction() -> None:
     # by far less than a standard error.
     with _first_order_curves():
         first_order = study.fit(study.GROUP_BY_LABEL["dr_known_4k"], frame, 7)
-    np.testing.assert_allclose(study.d_star_curves(first_order).mean(axis=0), 0.0, atol=1e-6)
+    x = study.phi(first_order)
+    record = first_order.fluctuations["effect_modification"].reduction
+    mean = np.linalg.solve(x.T @ x / len(x), record.point_correction)
+    assert max(abs(mean)) > 1e-6
+    np.testing.assert_allclose(study.d_star_curves(first_order).mean(axis=0), mean, atol=1e-10)
     ses = study.d_star_std_errors(result)
     assert np.all(ses > 0) and np.all(np.isfinite(ses))
 
@@ -851,10 +895,9 @@ def test_the_correct_outcome_learner_holds_law_p() -> None:
 @pytest.mark.parametrize("mode", ["glm4k_probe", "ladder_probe", "slow_1k_x2"])
 def test_a_probe_replicate_refits_to_its_committed_row(mode: str) -> None:
     """The probes are the study's own draw and fit on their streams (rev 3 R3.8)."""
-    rows = probe_rows()
+    rows = limit.version(pd.read_parquet(limit.PROBES), current=True)
     committed = rows.loc[(rows["mode"] == mode) & (rows["replicate"] == 0)].reset_index(drop=True)
-    with recorded_limit():
-        refit = pd.DataFrame(limit.probe_rows(mode, 0)).loc[:, list(limit.PROBE_COLUMNS)]
+    refit = pd.DataFrame(limit.probe_rows(mode, 0)).loc[:, list(limit.PROBE_COLUMNS)]
     pd.testing.assert_frame_equal(refit, committed.loc[:, list(limit.PROBE_COLUMNS)], rtol=1e-9)
 
 
@@ -870,7 +913,7 @@ def test_the_probe_artifacts_hold_every_declared_probe() -> None:
 
 
 def _first_run_fixture() -> dict[str, pd.DataFrame]:
-    cell = study.bias_cell(study.GROUP_BY_LABEL["dr_known_4k"], "(intercept)")
+    cell = study.bias_cell(study.GROUP_BY_LABEL["ctmle_points_4k"], "(intercept)")
     return {
         "replicates.parquet": pd.DataFrame(
             {
@@ -946,9 +989,9 @@ def test_the_first_run_check_passes_equal_rows_and_notes_drift_within_tolerance(
     ("name", "column", "change"),
     [
         ("property-replicates.parquet", "estimate", 1e-6),
-        ("replicates.parquet", "std_error", 1e-6),
+        ("property-replicates.parquet", "std_error", 1e-6),
         ("properties.csv", "passed", None),
-        ("replicates.parquet", "covered", None),
+        ("property-replicates.parquet", "covered", None),
     ],
 )
 def test_the_first_run_check_stops_a_real_change_or_a_flipped_verdict(
@@ -980,7 +1023,7 @@ def test_the_study_hands_the_check_to_the_shared_driver() -> None:
     }
     assert "tests/canonical/projection_methods/first_run.py" in study.STUDY.modules
     assert "tests/studies/projection_methods_limit.py" in study.STUDY.modules
-    assert first_run_check.unchanged_groups() == ("dr_known_4k", "dr_both_4k", "ctmle_points_4k")
+    assert first_run_check.unchanged_groups() == ("ctmle_points_4k",)
 
 
 def test_the_study_page_quotes_the_first_run_and_the_probes() -> None:
@@ -1034,3 +1077,59 @@ def test_the_study_page_quotes_the_first_run_and_the_probes() -> None:
     ]
     for text in quoted:
         assert text in page, text
+
+
+def test_three_term_pilot():
+    keys = [key for key in properties.payloads(10000, "pilot") if key[0] == study.THREE]
+    assert len(keys) == len({properties.sample_seed(*key) for key in keys}) == 10000
+    for stream in ("pilot_2", "smoke", "property"):
+        count = sum(key[0] == study.THREE for key in properties.payloads(10000, stream))
+        assert count == min(study.THREE_R, 10000)
+    group = study.GROUP_BY_LABEL[study.THREE]
+    ratios = [0.991, 0.981, 0.985]
+    summary = pd.DataFrame(
+        {
+            "cell": [study.calibration_cell(group, t) for t in group.terms],
+            "replicates": 10000,
+            "se_ratio": ratios,
+        }
+    )
+    size, probability = pilot.three_size(summary, NO_PAIRS)
+    assert size == 5600 and probability == pytest.approx(0.987, abs=0.001)
+
+
+def test_three_term_declaration():
+    folder = pilot.PILOT_CSV.parent / study.THREE
+    if not folder.exists():
+        pytest.skip("the declaration commit adds the independent pilot summary")
+    size, probability = pilot.three_size(
+        pd.read_csv(folder / "summary.csv"), pd.read_csv(folder / "correlations.csv")
+    )
+    assert size == study.THREE_R
+    assert probability >= 0.90
+
+
+def test_joint_omission(monkeypatch):
+    from cleverly.targets import base
+
+    group = study.GROUP_BY_LABEL[study.THREE]
+    frame, _ = study.draw_from_seed(group.label, group.n, 3)
+    plain = study.fit(group, frame, 3, guard=())
+    expected = plain.estimates[group.name("W")]
+    live = study.fit_group(group, frame, random_state=3)
+    assert live["controls"]["inflated_se"]["W"] == expected.std_error
+    assert live["estimates"]["W"].psi != pytest.approx(expected.psi)
+    original = base.effect_modification_coefficients
+
+    def omit(*args, **kwargs):
+        return original(*args[:-1], None, **(kwargs | {"corrects_point": False}))
+
+    monkeypatch.setattr(base, "effect_modification_coefficients", omit)
+    broken = study.fit_group(group, frame, random_state=3)
+    assert broken["estimates"]["W"].psi == expected.psi
+    assert broken["estimates"]["W"].std_error == broken["controls"]["inflated_se"]["W"]
+    rows = synthetic_rows()
+    mask = rows.cell.str.endswith("__inflated_se_control")
+    rows.loc[mask, "std_error"] = rows.loc[mask, "estimate"].std()
+    summary = properties.summarize_properties(rows)
+    assert not summary.loc[summary.cell.str.endswith("__inflated_se_control"), "passed"].item()

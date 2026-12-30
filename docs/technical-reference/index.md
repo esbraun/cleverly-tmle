@@ -9,6 +9,9 @@ repeated-sampling properties the method's own source theory predicts. Neither on
 scientific instruments that check the derivation itself: the exact-law, Gateaux, remainder,
 identity, and deliberate-mutation checks recorded in the [evidence manifest](evidence.md).
 
+The [difference projection](conditional-effects.md#the-dr-tmle-projection) has changed since
+the recorded study. The new continuous three-term setting awaits validation.
+
 ## Implementation matrix
 
 The [implementation validation grid](method-evidence/validation-grid.md) covers the methods with a

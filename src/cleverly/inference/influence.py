@@ -6473,7 +6473,9 @@ def reduced_correction_parts(
 ) -> CorrectionParts:
     """:func:`reduced_corrections`' two terms before they are added, and the clipping bias.
 
-    Every argument means what it means there.  Both terms are built whatever ``guard``
+    A projection uses ``mechanism_index`` for the divisor of the mechanism correction
+    and the returned probabilities for the residual. With declared probabilities the
+    second correction is absent. Otherwise both terms are built whatever ``guard``
     says; it is :meth:`~cleverly.inference.influence.CorrectionParts.total` that selects,
     in the same association the single expression used, so the reported curve is unchanged
     to the last bit.
@@ -6533,6 +6535,7 @@ def reduced_correction_parts(
             d_q[arm] = indicator * ratio_terms * residual
 
         return CorrectionParts(d_g, d_q, clip_bias, clipped, tuple(guard))
+    assert gr is not None
     for j, arm in enumerate(reduced.arms):
         # The residual and the mechanism have to denote the same event -- `mechanism` is
         # P(A = a | W), so the indicator is 1(A = a) and nothing else multiplies it.  A
@@ -7339,6 +7342,8 @@ def effect_modification_coefficients(
         Maps the targeted predictions back off ``[0, 1]``.
     observed : ndarray or None
         The outcome-observation mask.
+    corrects_point : bool
+        Subtract the projected mean correction before forming the curve and leverage.
     corrections : mapping of float to ndarray, or None
         The doubly-robust corrections of a DR-TMLE projection, ``(n, p)`` per arm on the
         scaled outcome: :math:`D_{A,j,a} + D_{Y,j,a}`, or the one a single guard solved.

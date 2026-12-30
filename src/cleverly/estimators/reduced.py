@@ -202,6 +202,9 @@ class ReducedSet:
         is ``(n, K, p)``: entry ``[:, k, j]`` is :math:`Q_{r,j}(a_k, W_i)`, the regression
         of :math:`\varphi_j(V)\{Y - \hat{\bar Q}(a, W)\}` (:func:`fit_reduced`'s
         ``basis``).
+    nearest_distance : ndarray or None
+        Maximum distance per arm to the training index used for each prediction.
+        With declared projection probabilities both mechanism arrays are absent.
     gr1:
         ``(n, K)``, :math:`g_{r,1}(a | W_i)`.  A probability, and the only array here
         with a denominator role -- stored **untruncated** and bounded at read time by
@@ -240,7 +243,7 @@ class ReducedSet:
             raise ValueError(f"reduction must be one of {list(REDUCTIONS)}; got {self.reduction!r}")
         k = len(self.arms)
         if (self.gr1 is None) != (self.gr2 is None) or (self.gr1 is None and self.n_terms is None):
-            raise ValueError("only a projection can omit both mechanism regressions")
+            raise ValueError("gr1 and gr2 must both be arrays, or both None with a term axis on qr")
         shapes = {
             name: np.asarray(getattr(self, name), dtype=float).shape
             for name in ("qr", "gr1", "gr2")
@@ -291,8 +294,8 @@ class ReducedSet:
             raise KeyError(f"arm {float(arm)!r} is not one of {list(self.arms)}")
         return match[0]
 
-    def bounded_gr1(self, bounds: tuple[float, float]) -> FloatArray:
-        r""":attr:`gr1` truncated into ``bounds``, ``(n, K)``.
+    def bounded_gr1(self, bounds: tuple[float, float]) -> FloatArray | None:
+        r""":attr:`gr1` in ``bounds``, shape ``(n, K)``, or ``None`` for a declared projection.
 
         Column by column and **not** complemented across the arms, which is where this
         departs from :meth:`~cleverly.estimators._nuisance.Propensity.bounded`'s two-arm
@@ -302,7 +305,7 @@ class ReducedSet:
         they do not sum to one even before any truncation.
         """
         if self.gr1 is None:
-            raise ValueError("the declared projection has no reduced mechanism")
+            return None
         return bound(self.gr1, float(bounds[0]), float(bounds[1]))
 
 

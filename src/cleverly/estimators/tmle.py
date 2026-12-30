@@ -541,22 +541,22 @@ from .targeting import (
     DEFAULT_MAX_OUTER,
     REPORTED_GROUP,
     STRATIFIED_RATIO_GROUP,
+    CarryItem,
     ProjectionFluctuation,
+    ReductionFluctuation,
     ReductionSpec,
     TargetingSpec,
+    _Companion,
     _projection_submodel,
     build_submodel,
     needs_projection,
     needs_reduction,
     reported_beta,
+    solve_projection_once,
     solve_submodel,
     solve_with_mechanism,
     solve_with_projection,
-    solve_projection_once,
     solve_with_reduction,
-    _Companion,
-    CarryItem,
-    ReductionFluctuation,
     stratum_blocks,
 )
 
@@ -11374,7 +11374,7 @@ class TMLE:
         nuisance_bound: float | None,
         stop: StopContext | None = None,
     ) -> tuple[Submodel, Fluctuation, Submodel]:
-        """Alternate the outcome, the mechanism and the reduced regressions.
+        """Solve a projection in one pass or alternate the arm-mean equations.
 
         Returns the marginal submodel, the fluctuation, and the submodel the outcome
         equation was solved along.  With baseline strata every equation takes one block per

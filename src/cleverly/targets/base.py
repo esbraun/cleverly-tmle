@@ -502,6 +502,7 @@ class TargetContext:
     #: have no reduced-dimension derivation, and a fit declaring one is refused before it
     #: gets here.
     corrections: dict[float, FloatArray] | None = None
+    #: Apply the mean correction to a projection with declared probabilities.
     corrects_point: bool = False
     #: ``(n, S + 1, S)`` shift clever covariates, for the ``mtp`` fluctuation; ``None``
     #: otherwise.  Carried only to select the mean function: unlike ``regimes``, whose

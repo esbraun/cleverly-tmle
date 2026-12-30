@@ -724,7 +724,9 @@ def _guard_text(fit: ReducedFit) -> str:
 
 
 def _guard_note(fit: ReducedFit) -> Note:
-    if fit.guard != fit.guard_in_force or getattr(fit, "declared_projection", False) and fit.guard:
+    if fit.guard != fit.guard_in_force or (
+        getattr(fit, "declared_projection", False) and fit.guard
+    ):
         return note("guard_scope", vocabulary.GUARD_SENTENCES["declared"])
     if not fit.guard:
         return note("ordinary_tmle", vocabulary.NOTE_TEXTS["ordinary_tmle"])

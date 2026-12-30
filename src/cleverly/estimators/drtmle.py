@@ -260,6 +260,10 @@ class ReducedFit:
         Which extra equations the fit solved.  Empty means none, and such a fit *is* a plain
         TMLE -- it carries no reduced regressions at all rather than carrying them and
         declining to use them, which is what makes it bit-for-bit the ordinary estimator.
+    guard_in_force : tuple of str
+        The fitted guard. Declared projection probabilities remove the mechanism guard.
+    declared_projection : bool
+        Whether the projection uses declared probabilities.
     reduction:
         The construction that was actually fitted, read off the reduced set rather than off
         the constructor argument so the two cannot drift: ``"univariate"`` for Benkeser et
@@ -318,7 +322,10 @@ class ReducedFit:
             its line names no reduction.
         """
         if self.guard != self.guard_in_force:
-            return f"DR-TMLE: guard {self.guard}, in force {self.guard_in_force}. Declared probabilities leave out equation (10)."
+            return (
+                f"DR-TMLE: guard {self.guard}, in force {self.guard_in_force}. "
+                "Declared probabilities leave out equation (10)."
+            )
         if not self.guard:
             return (
                 "DR-TMLE: empty guard, so no reduced regression was fitted and the estimate "
@@ -418,7 +425,7 @@ PROJECTION_STRATA_REFUSAL = Refusal(
 #: R-dr-one-step.
 PROJECTION_ONE_STEP_REFUSAL = Refusal(
     RefusalReason.IMPLEMENTATION_GAP,
-    "DRTMLE fits a projection with the iterative alternation and no evaluation companion. The "
+    "DRTMLE fits a projection with iterative targeting and no evaluation companion. The "
     "one-step update and the companion carry one scalar per arm, and the projection needs one "
     "per arm and basis term.",
     alternative="Use targeting='iterative' and drop evaluation=.",
@@ -566,10 +573,16 @@ class DRTMLE(TMLE):
         way that package crosses it -- see :data:`GUARDS`.  Both by default.  An empty guard
         fits no reduced regressions and is a plain TMLE, bit for bit.
 
+        With declared probabilities a difference projection leaves out equation (10).
+        The outcome guard subtracts a correction after ordinary targeting. A wrong
+        declaration goes unrepaired. With estimated probabilities a guarded projection
+        fits each requested equation in one pass and withholds its interval. Leave
+        ``update_order`` and ``max_outer`` at their defaults on guarded projections.
+
         Missing-outcome fits require both guards because Díaz & van der Laan's algorithm
         targets all three correction blocks together; partial guards are refused there.
 
-        It also says which corrections the reported curve subtracts -- one per equation
+        For arm means it selects the corrections the curve subtracts, one per equation
         solved, so ``guard=("g",)`` reports :math:`D = D^* - D^*_Q` and the score check's
         verdict names that curve.  The other equation's correction is still recomputed and
         reported, held to no threshold, because it is what says what the guard did not buy.
@@ -980,6 +993,8 @@ class DRTMLE(TMLE):
         nuisance : NuisanceEstimates
             The cached nuisances the curve retargets.  Their reduced set gives the fitted
             ``reduction``, and their inner designs the fitted ``reduced_crossfit``.
+        data : CausalData
+            The declaration that determines which guards apply.
 
         Returns
         -------

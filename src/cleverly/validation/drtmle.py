@@ -327,6 +327,7 @@ class CorrectionRow:
     #: The basis term of a projection's row, or ``None`` on an arm-mean fit: a DR-TMLE
     #: projection solves equations (9) and (10) once per arm and term (P1 PR 3).
     term: str | None = None
+    #: The estimate subtracts the mean and the curve subtracts the row term.
     subtracted: bool = False
 
     @property
@@ -351,12 +352,10 @@ class CorrectionCheck:
     Empty -- and :attr:`passed` -- for any fit that reports no corrections, which is every
     fit but :class:`~cleverly.DRTMLE` with a non-empty guard.
 
-    A guarded fit gets ``2 * arms`` rows whatever its guard is, of which ``len(guard)`` per
-    arm are *judged*: the rest are the terms this fit's curve does not subtract, reported
-    because they are the only thing that says what the guard left on the table.  Three
-    things coincide on every row, and it is worth stating as one fact rather than three:
-    the equation was solved, :attr:`CorrectionRow.stored` is finite, and the term is in the
-    curve.
+    For arm means the check judges the guarded equations. An estimated projection
+    reports each equation by arm and term. With declared probabilities the arm means
+    and distances are diagnostics. Each term's signed mean must agree with the
+    correction recorded in outcome units.
 
     Parameters
     ----------
@@ -606,6 +605,8 @@ class CorrectionCheck:
             # carries a large number in a column of small ones and says nothing about why.
             "solved": [row.solved for row in self.rows],
         }
+        if any(row.subtracted for row in self.rows):
+            payload["subtracted"] = [row.subtracted for row in self.rows]
         return emit_frame(payload, data, backend=self.backend)
 
     def summary(self, detail: Detail = "short") -> Summary:

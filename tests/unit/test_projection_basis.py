@@ -1316,7 +1316,7 @@ def test_projections_carry_the_flag_and_other_targets_do_not(
     assert flags(lambda: fit(strata, columns=columns, **axis("difference"))) == {True}
     assert flags(lambda: fit(dosed(), columns=CONTINUOUS, **dose_axis())) == {True}
     assert flags(lambda: fit(data, estimands=("ate",))) == {False}
-    assert flags(lambda: fit(data, DRTMLE, **axis("difference"))) == {False}
+    assert flags(lambda: fit(data, DRTMLE, **axis("difference"))) == {True}
     # A score assessment and a targeting curve solve a contrast on columns of their own.
     result = fit(data, targeting="one_step", estimands=("ate",))
     held = CausalData.from_frame(data, outcome="Y", treatment="A", covariates=["V", "W"])

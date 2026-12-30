@@ -1179,7 +1179,10 @@ def _correction_rows(
                     else "the declared stopping rule judges these outcome columns on the "
                     "(reduced) row, so this restatement is held to nothing"
                     if by_rule
-                    else "the estimate subtracts the mean of this term and the curve subtracts the term"
+                    else (
+                        "the estimate subtracts the mean of this term and the curve subtracts "
+                        "the term"
+                    )
                     if row.subtracted
                     else "largest distance to a training probability"
                     if row.equation == "nearest_distance"

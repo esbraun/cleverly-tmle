@@ -911,37 +911,56 @@ the mask and that bridge.
 
 ## The DR-TMLE projection
 
-`DRTMLEMethod` fits the difference-scale projection. Each $\psi_j = \sum_a s(a) E[\varphi_j(V) \bar Q(a, W)]$
-is a mean of the arm regressions with the known bounded weight $\varphi_j(V)$, so Theorem 1 of
-Benkeser, Carone, van der Laan and Gilbert (2017) runs with that weight in every display. The fit
-therefore fits one block of reduced regressions per arm and basis term:
-$Q_{r,j,a} = E[\varphi_j(Y - \bar Q(a, W)) \mid A = a, g_a(W)]$ and
-$g_{r2,j,a} = E[\varphi_j (1\{A = a\} - g_a)/g_a \mid \bar Q(a, W)]$. The regression
-$g_{r1,a} = E[1\{A = a\} \mid \bar Q(a, W)]$ carries no weight and is shared by the terms. The
-alternation solves equations (9) and (10) for every term beside the projection's own score, with
-the columns stored term by term.
+For a difference-scale projection let $M=P_n w\varphi\varphi^\top$ with weights of mean one.
+Write $s(a)$ for the sign of an arm in the contrast and $\tau^*$ for the targeted contrast.
+The ordinary TMLE solves (8) along $\varphi s(A)/g_A$ and projects $\tau^*$ to give
+$\hat\beta_T$. An empty guard gives that fit.
 
-The influence curve is
-$M^{-1}[\varphi(\tau - \varphi^\top\beta) + \varphi s(A)(Y - \bar Q^*(A, W))/g(A \mid W) - \sum_a s(a)(D_{A,a} + D_{Y,a})]$,
-with $D_{A,j,a} = Q_{r,j,a}(1\{A = a\} - g_a)/g_a$ and
-$D_{Y,j,a} = 1\{A = a\} g_{r2,j,a}(Y - \bar Q^*(a, W))/g_{r1,a}$. As for an arm mean, `guard=`
-names the equations solved, and the curve subtracts one correction per solved equation. An empty
-guard is the TMLE projection, bit for bit. On two arms the fit tilts $g_1$ along $2p$ columns; a
-pair of a multi-arm treatment tilts each arm's margin along $p$ columns.
+**Declared probabilities.** The default guard and `guard=("Q",)` give a TMLE plus one correction.
+After ordinary targeting, regress $\varphi_j(Y-\bar Q^1)$ on $g_{0,a}$ within arm $a$.
+Read the prediction $Q_{r,j,a}$ at the nearest index among that fit's positive-weight training
+rows in the arm. Ties go to the smaller value. Define
 
-For term $j$ the outcome-wrong remainder is $P_0[F_{j,a}(g_{0,a} - g_{n,a})/g_{0,a}]$, with
-$F_{j,a} = \varphi_j D(a, W) - E[\varphi_j D(a, W) \mid g_0]$ and $D = \bar Q_0 - \bar Q$. It is
-linear in $g_n - g_0$, as in [the conditioning terms](dr-tmle/theorem.md#the-conditioning-terms-are-linear-in-one-error).
-It vanishes under H2, a declared known mechanism, and under H1 for every term:
-$\varphi_j(\bar Q_0 - \bar Q)(a, \cdot)$ a function of $g_0$. The mechanism-wrong remainder is linear
-in $\bar Q_n - \bar Q_0$ and vanishes when the error of $\bar Q_n$ is a function of $\bar Q_0$.
-Only H2 can be checked from a fit, so the interval is reported only with a declared mechanism on
-complete data. With an estimated mechanism and a non-empty guard the fit reports the point under
-`reduced_regression_plugin`, which withholds the interval and keeps the plug-in standard error as
-a diagnostic ([inference statuses](inference.md)).
+$$
+C=\sum_a s(a)\frac{Q_{r,a}}{g_{0,a}}(1\{A=a\}-g_{0,a}),\qquad
+\hat\beta=\hat\beta_T-M^{-1}P_n w C.
+$$
 
-Under H2 the reported curve also needs $Q_{r,j,a}$ consistent for $E[\varphi_j D \mid g_0]$; if it
-is not, the variance is misstated and the point is not biased.
+The first-order curve before weighting is
+
+$$
+M^{-1}\left[\varphi(\tau^*-\varphi^\top\hat\beta)
++\varphi\frac{s(A)}{g_{0,A}}(Y-\bar Q^1(A,W))-C\right].
+$$
+
+A true declaration for the target population gives $E[C\mid W]=0$ for any fixed reduced
+regression. The interval needs no consistent outcome or reduced regression **provided** both
+converge in mean square to some limits, the weighted scores also converge after summing within
+clusters, and the fits are cross-fitted or belong to a Donsker class such as fixed low-degree
+polynomials. The folds share the coefficients of (8), so small changes in them must also change
+the cross-fitted predictions by vanishing amounts in mean square. Linear smoothers have this
+stability. A tree can change splits. Pooled training targets can depend on the held-out fold.
+
+Equation (10) addresses mechanism error. With known probabilities its estimated direction is
+noise and fitting it can still move the outcome regression by a nonvanishing amount. The fit
+omits it, keeps the probabilities fixed and treats `guard=("g",)` as an empty guard. A wrong
+declaration goes unrepaired. A small site missing one arm can still have poor coverage. The
+correction can widen an interval, especially with weights, clusters or a pair from several arms.
+
+**Estimated probabilities.** With both guards the fit solves (8), fits $Q_r$ on the raw
+$\hat g$, then tilts the mechanism once from $\hat g$ with columns fixed at $Q_r/\bar g$,
+where $\bar g$ is the initial bounded probability. It fits $g_{r1,a}$ and $g_{r2,j,a}$ by
+regressing $1_a$ and $\varphi_j(1_a-g^*_a)/g^*_a$ on the first targeted arm prediction.
+It then solves (8) and (10) jointly for all arms. The additional solves use the span of the
+columns and report scores in the original basis. Only the guarded equations contribute.
+
+The point projects the final contrast. In the curve use the final outcome regression and
+bounded $g^*$ in the ordinary score and replace $C$ by the signed sum of
+$Q_{r,a}(1_a-g^*_a)/\bar g_a$ and $1_a g_{r2,a}(Y-\bar Q^*_a)/g_{r1,a}$.
+A [linear remainder](dr-tmle/theorem.md#the-conditioning-terms-are-linear-in-one-error)
+can remain, so `reduced_regression_plugin` withholds the interval for a nonempty guard.
+
+**Evidence for the earlier alternation.** The following results predate the change to both forms.
 
 Take $W_1, W_2$ standard normal,
 $g_0(1 \mid W) = \mathrm{expit}(0.6 W_1 + 0.3 W_2)$,
@@ -975,8 +994,8 @@ of $g_0$, the bias grows with $n$, to more than one SD on both coefficients at 6
 closed form on exact laws, with ties in $g_0$ and in $\bar Q_0(1, \cdot)$ that catch a weight
 applied after the regression. `tests/unit/test_drtmle_projection.py` checks the point and the
 curve row by row with a known and an estimated mechanism, each guard, the cross-fitted law under
-both `reduced_crossfit` settings, a multi-arm pair, a finite-sample witness that equation (9)
-moves the declared mechanism, and the engine against the study to $10^{-12}$. `correction_check`
+both `reduced_crossfit` settings, a multi-arm pair, a finite-sample correction with the declared mechanism
+held fixed, and the engine against the study to $10^{-12}$. `correction_check`
 reports one row per arm, basis term and equation.
 
 ## Per-arm C-TMLE points
@@ -1103,7 +1122,7 @@ outcome regression per arm (`outcome_by_arm=True`):
 | `T49.repeats`, `T50.repeats` | `repeats=3` with stacked cross-fitting | projection-compositions |
 | `T49.pooled`, `T50.pooled` | one pooled outcome regression, iid rows, complete outcomes, stacked cross-fitting | projection-evidence |
 | `T49.intermediate`, `T50.intermediate` | the controlled direct effect with Z held at 0 or 1, stacked cross-fitting | projection-evidence |
-| `T49.drtmle.known` | the DR-TMLE projection in sample with `guard=("Q", "g")` and `treatment_probabilities=`, with its interval | projection-methods |
+| `T49.drtmle.known` | the DR-TMLE projection in sample with `"Q"` in the guard and `treatment_probabilities=`, with its interval | projection-methods |
 | `T49.drtmle` | the same fit with an estimated mechanism, the point only | projection-methods |
 | `T49.ctmle_oat` | the per-arm outcome-adaptive C-TMLE projection in sample, the point only | projection-methods |
 

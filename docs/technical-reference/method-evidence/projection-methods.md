@@ -1,5 +1,9 @@
 # Projection methods (DR-TMLE, per-arm C-TMLE)
 
+The recorded DR-TMLE results describe the earlier alternation. With declared probabilities
+the current fit subtracts one correction and omits equation (10). With estimated probabilities
+it holds the tilt columns fixed. Updated comparisons await the new study run.
+
 **Recorded before** the [few-row correction](../inference.md#leverage-of-a-projection-coefficient)
 of the projection coefficients (X319). A paired probe of the committed draws at both versions
 (1,600 intervals) moves the median standard error of a cell by at most 0.3 percent, moves no point

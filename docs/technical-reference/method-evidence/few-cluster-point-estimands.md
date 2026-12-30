@@ -1,5 +1,8 @@
 # The clustered interval floors of the other point estimates
 
+The recorded difference projection with declared probabilities predates the change to one
+correction. A paired check of coverage, bias and standard errors is pending.
+
 **Recorded before** six later changes. A working-model or projection coefficient reads the clusters
 that decide it (X319, X336): its interval is wider on average, and is [withheld where fewer than three
 clusters decide](../inference.md#leverage-of-a-projection-coefficient), which this study counts as a

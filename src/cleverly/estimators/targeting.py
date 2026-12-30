@@ -42,7 +42,6 @@ from .._warnings import warn as _warn
 from ..data.causal_data import CausalData
 from ..exceptions import CapabilityError, ConvergenceWarning, DataError, Refusal, RefusalReason
 from ..fluctuation._basis import RULE_TOL, Whitening
-from ..fluctuation._span import span_basis
 from ..fluctuation._score import (
     STOP_CONTEXT_MISSING,
     StopContext,
@@ -55,6 +54,7 @@ from ..fluctuation._score import (
     score_columns,
     score_scale,
 )
+from ..fluctuation._span import span_basis
 from ..fluctuation.iterative import (
     CarryItem,
     Fluctuation,
@@ -1421,7 +1421,12 @@ class ObservationMechanismFluctuation:
 
 @dataclass(frozen=True)
 class ReductionFluctuation:
-    """Equation (10)'s fluctuation, and how the doubly-robust alternation went.
+    """Record the additional equations of a doubly robust fit.
+
+    For a projection the trace contains one pass. With declared probabilities the
+    extra equations have missing scores and the record carries a signed correction
+    in outcome units. With estimated probabilities the record stores the bounded
+    initial probabilities used in the mechanism denominator.
 
     The third sibling of :class:`~cleverly.fluctuation.mechanism.MechanismFluctuation` and
     :class:`ProjectionFluctuation`, and closest to the first: both are halves of a targeting
@@ -1500,15 +1505,18 @@ class ReductionFluctuation:
     #: recoverable from nowhere else on this record, and it is what a claim of the form "such
     #: a fit runs to the outer cap" has to be checked against.
     exit_reason: ReductionExit = "tolerance"
+    #: Signed mean in outcome units before projection, for declared probabilities.
+    point_correction: FloatArray | None = None
+    #: Largest distance to a positive-weight training index in each arm.
+    nearest_distance: FloatArray | None = None
+    #: Initial bounded probabilities dividing the estimated projection's tilt columns.
+    mechanism_index: FloatArray | None = None
     #: Whether the closing pass's mechanism stage stopped on its step cap rather than on
     #: ``spec.tol``.  Equation (9)'s covariate reads the very mechanism it tilts, so each
     #: solve leaves a residual at the post-tilt covariate that iterating shrinks without
     #: removing; the cap binding is an expected outcome of that rather than a fault.  It is
     #: on the record so that a reader can see the stage stopped counting rather than infer
     #: from :attr:`closing` that it converged.
-    point_correction: FloatArray | None = None
-    nearest_distance: FloatArray | None = None
-    mechanism_index: FloatArray | None = None
     closing_capped: bool = False
     #: How many rounds' equation-(10) solves reported a failure of their own. The historical
     #: name is narrower than the count: it includes a singular Hessian *and* a solve that
