@@ -1,0 +1,114 @@
+{
+  "schema_version": 2,
+  "study": "stacked point-treatment CV-TMLE at five folds",
+  "slug": "five-fold-cvtmle",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-five-fold-cvtmle",
+      "cleverly_version": "0.2.12",
+      "cleverly_commit": "668ac528516339fe6ff9c4efdfc7bc825dadc7b1",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 4000,
+    "n": 1000,
+    "seed": 2026122401,
+    "resampling_seed": 2026122402,
+    "publication_policy": "reporting",
+    "failure_bound": {
+      "cleverly-five-fold-cvtmle": 0.01
+    },
+    "scenarios": {
+      "binary": [
+        "ey1",
+        "ey0",
+        "ate",
+        "att",
+        "atc",
+        "ey_obs",
+        "par",
+        "paf",
+        "rr",
+        "or"
+      ],
+      "continuous": [
+        "ey1",
+        "ey0",
+        "ate",
+        "att",
+        "atc",
+        "ey_obs",
+        "par"
+      ]
+    },
+    "cross_fit": true,
+    "n_folds": 5,
+    "targeting_scheme": "pooled",
+    "cv_evaluation": false,
+    "simultaneous_intervals": "the default_fit cells only",
+    "g_bounds": [
+      0.025,
+      0.975
+    ],
+    "stratify_folds": "none",
+    "q_bounds": "declared [0.0, 1.0] on the continuous law, whose outcome is a proportion; none on the binary law, whose scaler is already the identity",
+    "folds": "one unstratified five-fold split of each sample, drawn by the estimator",
+    "default_fit": "TMLE(n_folds=5) with outcome_learner and treatment_learner LogisticRegression(C=1e6, max_iter=2000) on W1..W3 and random_state=0, on the binary law at n = 1000; every other argument at its shipped default, the default estimands, the default simultaneous band and g_bounds='auto' included",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/conftest.py": "e8fb2d591a8d5685bc86da422993d4affc14b54320c3f9c9259e7635103964fe",
+    "tests/studies/bounded_cv_laws.py": "3b203e01801af646a778c120896b215e3d71d9e2589864ac66f5a2545d4b2360",
+    "tests/studies/canonical_cvtmle.py": "1967aa13254ebc671e7ec655dfcb9040a69e931de85c525d4723cc9a80b10330",
+    "tests/studies/canonical_properties.py": "6f890306a2ddf9ea219ef0db818dbe426a7d38a87bd01dd99a6b5a6f2ee6f15b",
+    "tests/studies/canonical_tmle.py": "47243f46f3cdbb833897e0d07fcfae4ca75d9f92b8955154f4494a50013f6368",
+    "tests/studies/cvtmle_properties.py": "081f6eed97c1286b0a82f3e5b8c1d3dc4041e95f686e198c6467d2cdd0acd3ae",
+    "tests/studies/five_fold_cvtmle.py": "02af8c77ca7d68adc38eea1c8b0d00fce9f80a1600b9a1f014cea93d6b5532a3",
+    "tests/studies/five_fold_cvtmle_properties.py": "9c85441d7f4a9f3208be5e35aa2abb05571e44549572390c35ab28c7022814db",
+    "tests/studies/fractional_glm.py": "f6ebeef17be24990b218225532d487c0412ac462a59090f15b7487c608f63547",
+    "tests/studies/point_study_helpers.py": "ba46bee27be392a61ff1d224df1988b18e7b3f976a47cf0322c4aad99d426f87"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "c76382a26ffa698c5437d7f979953530395983c66bd39053cc7819d9d1b39fd0",
+    "summary.csv": "ecb600c2300f2b3960b9c7308ccb0571a8f927f7a3394eae5e34258ca5ed6346",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "12759e98b5dbf18184494464e3d1f8fbe0011a4671bb86cdace53bf98c4d4fac",
+    "property-replicates.parquet": "ed117b5e13aa55f281a2ea992e382f6f2d37526a0a93fe01cbed2afad04f9e8d",
+    "properties.csv": "046e0215788f44a736ff1a7a0f0d477b6f4aaffd6405604a02a0a5ec1c7a7faa"
+  }
+}

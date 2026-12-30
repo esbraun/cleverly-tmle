@@ -370,13 +370,13 @@ def sample_rng(cell: str, replicate: int, attempt: int, root: int = PROPERTY_SEE
     return np.random.default_rng(sequence)
 
 
-def fit(frame: pd.DataFrame, random_state: int) -> Any:
-    """The declared fit, with its warnings raised to the caller."""
+def fit(frame: pd.DataFrame, random_state: int, n_folds: int = N_FOLDS) -> Any:
+    """The fit, at the declared fold count by default, with its warnings raised to the caller."""
     model = StructuralNestedMean(
         {"a": 1, "n": 0},
         reference="n",
         blip_features={1: [], 2: ["A1"]},
-        n_folds=N_FOLDS,
+        n_folds=n_folds,
         random_state=random_state,
         simultaneous=False,
         **floor.learners("glm"),

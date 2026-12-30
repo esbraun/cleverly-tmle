@@ -66,7 +66,7 @@ def fit(frame: Any, terms: Any = ("V", "X"), **settings: Any) -> Any:
     options = {
         "outcome_learner": LinearRegression(),
         "treatment_learner": LogisticRegression(tol=1e-10, max_iter=1000),
-        "n_folds": 2,
+        "n_folds": 5,
         "q_bounds": (-12.0, 14.0),
         "random_state": 0,
     }
@@ -406,7 +406,7 @@ def test_many_equal_rows_do_not_hide_an_empty_cell(
             treatment_learner=DummyClassifier(),
             q_bounds=(-12.0, 14.0),
             random_state=0,
-            **({"n_folds": 2} if cross_fit else {"cross_fit": False}),
+            **({"n_folds": 5} if cross_fit else {"cross_fit": False}),
         )
         if not filled:
             with pytest.raises(DataError, match="cannot be updated at arm 0"):
@@ -450,7 +450,7 @@ def test_a_cell_that_one_stratum_leaves_empty_withholds_the_marginal_coefficient
     result = study.identify(contrast).estimate(
         outcome_learner=LinearRegression(),
         treatment_learner=LogisticRegression(),
-        n_folds=2,
+        n_folds=5,
         random_state=0,
         q_bounds=(-12.0, 14.0),
     )
@@ -484,7 +484,7 @@ def test_a_direct_effect_reads_the_arms_at_its_own_level() -> None:
             outcome_learner=LinearRegression(),
             treatment_learner=LogisticRegression(),
             intermediate_learner=LogisticRegression(),
-            n_folds=2,
+            n_folds=5,
             random_state=0,
             q_bounds=(-12.0, 14.0),
         )
@@ -616,7 +616,7 @@ def working_model(frame: Any, **settings: Any) -> Any:
     options = {
         "outcome_learner": LinearRegression(),
         "treatment_learner": LogisticRegression(),
-        "n_folds": 2,
+        "n_folds": 5,
         "q_bounds": (-12.0, 14.0),
         "random_state": 0,
     }
@@ -658,7 +658,7 @@ def level_model(frame: Any, repeats: int = 1) -> Any:
         outcome_learner=LinearRegression(),
         treatment_learner=LogisticRegression(),
         cross_fit=repeats > 1,
-        n_folds=2,
+        n_folds=5,
         repeats=repeats,
         q_bounds=(-12.0, 14.0),
         random_state=0,
@@ -752,7 +752,7 @@ def test_the_design_df_and_the_deciding_df_are_separate() -> None:
     for repeats in (1, 3):
         thin = fit(frame, cluster="C", repeats=repeats)
         assert thin.estimates[V].design_df == thin.estimates[X].design_df
-        assert thin.estimates[V].stamped_df < 5.0 < thin.estimates[X].stamped_df <= 22.0
+        assert thin.estimates[V].stamped_df < 6.0 < thin.estimates[X].stamped_df <= 22.0
         test = thin.heterogeneity_test()
         assert test.reference_df == thin.estimates[X].design_df
     many = fit(draw(), cluster="C")

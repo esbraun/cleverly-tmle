@@ -81,7 +81,10 @@ A [learned plan](../technical-reference/longitudinal-tmle.md#learned-regimens) a
 The [registered study](../technical-reference/method-evidence/eliminated-competing-events.md)
 covers iterated-mean longitudinal TMLE (`LTMLE`) on two binary treatment decisions and hazard
 `LTMLE` on a three-level baseline treatment, both at n = 16,000 with saturated models. Those fits
-print `supported` for the plans that the study checked, in-sample and with two-fold cross-fitting; every other fit with `eliminate=` prints `experimental`.
+print `supported` for the plans that the study checked, in-sample and cross-fitted with five folds or
+more. The study measured two folds, which these estimators now
+[refuse](../technical-reference/cv-tmle.md#one-split-of-two-folds). Every other fit with `eliminate=`
+prints `experimental`.
 [Eliminated competing events](../technical-reference/longitudinal-tmle.md#eliminated-competing-events)
 gives the exact quantity from Young et al. (2020) and each check.
 :::

@@ -113,6 +113,7 @@ import numpy as np
 import pandas as pd
 
 from tests.studies import _inverse_weight_designs_laws as laws
+from tests.studies.fold_floor import few_folds_allowed
 from tests.studies.inverse_weight_calibration_families_pilot import (
     ALPHA,
     FAMILY_CEILING,
@@ -333,6 +334,7 @@ def case_control_record(spec: PilotGroup, index: int, stream: str) -> dict[str, 
     return {"payload": json.dumps(clean(payload), sort_keys=True)}
 
 
+@few_folds_allowed()
 def two_phase_record(spec: PilotGroup, index: int, stream: str) -> dict[str, Any]:
     from sklearn.linear_model import LinearRegression, LogisticRegression
 

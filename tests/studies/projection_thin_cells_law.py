@@ -293,7 +293,7 @@ def fit(law: Law, frame: pd.DataFrame) -> Any:
     return _fit_point(law, frame)
 
 
-def _fit_point(law: Law, frame: pd.DataFrame) -> Any:
+def _fit_point(law: Law, frame: pd.DataFrame, n_folds: int = N_FOLDS) -> Any:
     covariates = ["W", "V"] if law.binary else ["W", "X", "V"]
     if law.family == "six":
         covariates += ["V2", "F1", "F2", "F3"]
@@ -321,7 +321,7 @@ def _fit_point(law: Law, frame: pd.DataFrame) -> Any:
         outcome_learner=learner,
         treatment_learner=GLM(),
         cross_fit=law.cross_fit,
-        n_folds=N_FOLDS,
+        n_folds=n_folds,
         random_state=1,
         simultaneous=False,
         q_bounds=None if law.binary or not law.cross_fit else POINT_BOUNDS,

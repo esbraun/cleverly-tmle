@@ -144,8 +144,9 @@ _REPLAY_CODES = "reported codes: "
 def replay_disagreements(result: Any, estimands: tuple[str, ...]) -> list[str]:
     """Every point replay slot of ``result`` that disagrees with the call it stands for.
 
-    ``retarget_cached_nuisances`` stands for ``estimator.retarget`` on the cached
-    nuisances, and ``refit_nuisances`` for ``estimator.refit`` on the result's own data.
+    ``retarget_cached_nuisances`` stands for the retarget of the cached nuisances that a
+    sensitivity sweep runs (the public ``retarget`` also refuses another fold count), and
+    ``refit_nuisances`` for ``estimator.refit`` on the result's own data.
     A :class:`~cleverly.exceptions.CapabilityError` or
     :class:`~cleverly.exceptions.DataError` is a refusal. Any other exception is a defect,
     so it propagates. An empty list is agreement.
@@ -153,7 +154,7 @@ def replay_disagreements(result: Any, estimands: tuple[str, ...]) -> list[str]:
     replay = replayability(result)
     estimator = result.estimator
     calls: dict[str, Callable[[], Any]] = {
-        "retarget_cached_nuisances": lambda: estimator.retarget(
+        "retarget_cached_nuisances": lambda: estimator._retarget_draw(
             result.data, result.nuisance, estimands=estimands
         ),
         "refit_nuisances": lambda: estimator.refit(

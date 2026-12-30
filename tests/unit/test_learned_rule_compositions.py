@@ -483,7 +483,7 @@ class TestTheLabelAndTheReference:
         """S-l1 measured the fit's learned-rule mean floor above 30 (X54 (l)), so at 30 clusters
         the estimate is below its floor."""
         result = (
-            support.learned_tmle()
+            support.learned_tmle(n_folds=10)
             .fit(_clustered_frame(30, 10, 1, 1.5), id="cluster", **FIT)
             .single()
         )

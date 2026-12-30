@@ -1292,7 +1292,8 @@ def test_declared_spline_cap_and_default_growth() -> None:
 @pytest.mark.parametrize("panel", [False, True], ids=["point", "regimen"])
 def test_scheduled_fits_withhold_inference_at_default_tuning(panel: bool) -> None:
     """The same history at both nodes makes every fold vulnerable to false growth."""
-    frame = _arm_law(4800 if panel else 2160, 20)[0]
+    # Ten folds, as the studies ran, each with about 1,080 (2,400) training rows.
+    frame = _arm_law(2670 if panel else 1200, 20)[0]
     if panel:
         frame["A2"] = np.random.default_rng(9).integers(2, size=len(frame))
         study = CausalStudy(
@@ -1331,7 +1332,7 @@ def test_scheduled_fits_withhold_inference_at_default_tuning(panel: bool) -> Non
             result = study.identify(target).estimate(
                 "riesz_tmle",
                 representer=rep,
-                n_folds=2,
+                n_folds=10,
                 random_state=5,
                 simultaneous=False,
                 outcome_learner=LinearRegression(),
@@ -1340,7 +1341,7 @@ def test_scheduled_fits_withhold_inference_at_default_tuning(panel: bool) -> Non
             stages = [stage for fit in result.repeats[0].fits.values() for stage in fit.stages]
             assert len(stages) == 4
         else:
-            result = _fit(frame, representer=rep, n_folds=2)
+            result = _fit(frame, representer=rep, n_folds=10)
             stages = result.stacks[0]
             assert len(stages) == 2
         counts = set()
@@ -1348,8 +1349,8 @@ def test_scheduled_fits_withhold_inference_at_default_tuning(panel: bool) -> Non
         for stage in stages:
             record = stage.diagnostics.direct
             assert record.converged and record.kind == kind
-            assert record.columns == (width, width)
-            assert len(stage.direct.dictionaries) == 2
+            assert record.columns == (width,) * 10
+            assert len(stage.direct.dictionaries) == 10
             for fold, d in enumerate(stage.direct.dictionaries):
                 count = np.count_nonzero((stage.direct.folds != fold) & stage.moment_rows)
                 counts.add(count)
@@ -1362,7 +1363,8 @@ def test_scheduled_fits_withhold_inference_at_default_tuning(panel: bool) -> Non
                 result.estimator,
                 result.data,
                 outcome_kind="binary",
-                cross_fitted=True,
+                outer_folds=10,
+                repeats=1,
                 known_factors=(),
                 known_nodes=(),
                 has_msm=False,
@@ -1415,7 +1417,7 @@ def test_scheduled_fits_withhold_inference_at_default_tuning(panel: bool) -> Non
 @cache
 def _studied_fit() -> Any:
     """The direct ATE on the studied defaults, which row ``RZ01`` covers."""
-    return _fit(_arm_law(400, 3)[0])
+    return _fit(_arm_law(400, 3)[0], n_folds=10)
 
 
 @pytest.mark.parametrize(
@@ -1465,7 +1467,8 @@ def test_a_fixed_penalty_fit_reads_experimental() -> None:
     """
     (studied,) = _studied_fit.__wrapped__().estimates.values()
     assert (studied.support.label, studied.support.row) == ("supported", "RZ01")
-    (estimate,) = _fit(_arm_law(400, 3)[0], representer=DirectRiesz(penalty=0.5)).estimates.values()
+    fixed = _fit(_arm_law(400, 3)[0], n_folds=10, representer=DirectRiesz(penalty=0.5))
+    (estimate,) = fixed.estimates.values()
     assert estimate.support.label == "experimental"
     assert "tuning='user'" in estimate.support.reason
 

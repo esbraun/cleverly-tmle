@@ -1256,7 +1256,7 @@ class TestTheLabel:
     def test_the_known_rule_reads_supported_from_t48(self) -> None:
         """The known rule through the same fold-evaluated controlled-direct-effect path matches
         the study's second row, at each level; its in-sample fit matches no row."""
-        known = _known_fit(0.0)
+        known = _known_fit(0.0, n_folds=10)
         in_sample = _known_fit(0.0, cross_fit=False, cv_evaluation=False)
         for z in LEVELS:
             key = known[z].config.support_key

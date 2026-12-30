@@ -223,6 +223,7 @@ It moved each part that an established method or a natural extension carries to 
 | Inverse-propensity arm intervals below the support floor | an interval for a `TMLE` arm mean or contrast whose arm-variance count is below `ARM_SUPPORT_FLOOR` (20 cross-fitted, 160 in sample), and a validated interval for the clustered ATT | asymptotic | the leverage-corrected interval of [Arm leverage correction](technical-reference/inference.md#arm-leverage-correction), shown under the `sparse_arm_plugin` status below the floor. The clustered ATT stays experimental | [F44](#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
 | A softer hold at the arm count floor | a rule for the degrees of freedom of independent rows that does not jump where one row holds half of an arm's variance share | asymptotic | the interval at 5 degrees of freedom and a factor of 3 for that arm, shown under the `sparse_arm_plugin` status | [F45](#f45-a-softer-hold-at-the-arm-count-floor) |
 | Inference for histories that no unit has | an interval for a longitudinal policy estimate whose policy uses treatment histories that no unit following the plan has | identification | the point estimate, with the interval withheld under `unseen_history_plugin` where an error of one outcome standard deviation there could move it by half its standard error | [F46](#f46-inference-for-histories-that-no-unit-has) |
+| Cross-fitted intervals at 500 rows | an interval of the first-visit coefficient of a `BlipProjection` that covers at 500 rows, and `LTMLE` and `SequentialDR` intervals there that are not too wide | asymptotic | the shipped interval at five folds or more. The [two-fold study](technical-reference/cv-tmle.md#one-split-of-two-folds) measured it | [F47](#f47-cross-fitted-intervals-at-500-rows) |
 
 ## Eligibility
 
@@ -1206,10 +1207,9 @@ without the $1/P_{n,v}(S=s)$ normalisation, and the marginal curve without its s
 rows `T40` cover such a fit with `repeats=1` and pointwise intervals, so it reads supported.
 
 The regime means and their contrasts, `repeats` above 1 and the simultaneous band of a stratified
-fold-evaluated fit run and read experimental, because no cell measures them. The key holds
-neither the learner class, the fold count nor the stratum shares, so a fit with flexible
-learners, more folds or smaller strata reads supported, and the rows state the measured setting
-as limits.
+fold-evaluated fit run and read experimental, because no cell measures them. The key holds neither
+the learner class nor the stratum shares, so a fit with flexible learners or smaller strata reads
+supported, and the rows state the measured setting as limits.
 
 The learned-rule value of [X11](#x11-learned-policy-follow-ups) with strata has its own gated
 [study](technical-reference/method-evidence/learned-rule-strata.md), which measures the
@@ -3004,3 +3004,33 @@ gives the share, the rule and its limits.
 Acceptance: a derivation of the interval under the declared bound, and a registered study in which it
 covers where the history is empty by design, where it is empty by chance, and where the error reaches
 the bound.
+
+### F47. Cross-fitted intervals at 500 rows
+
+The [two-fold study](technical-reference/cv-tmle.md#one-split-of-two-folds) compared fold counts at
+$n = 500$. Beside the defects of a two-fold split, which the library refuses, some intervals at five
+and ten folds read outside the study's calibration band:
+
+<!-- two-fold:open:start -->
+| cell | folds | estimate | SE ratio | coverage | reading |
+| --- | ---: | --- | ---: | ---: | --- |
+| `ltmle:cs` | 10 | `ey_regimen[always]` | 1.071 | 0.967 | **over-conservative** |
+| `ltmle:cs` | 10 | `ate_regimen[always vs never]` | 1.062 | 0.965 | **over-conservative** |
+| `sdr:cs` | 10 | `ey_regimen[always]` | 1.072 | 0.968 | **over-conservative** |
+| `sdr:cs` | 10 | `ate_regimen[always vs never]` | 1.067 | 0.965 | **over-conservative** |
+| `sdr:ad` | 10 | `ate_regimen[always vs never]` | 1.044 | 0.956 | **over-conservative** |
+| `sdr:ad` | 5 | `ate_regimen[always vs never]` | 1.043 | 0.955 | **over-conservative** |
+| `ipsi:cs` | 5 | `ate_regimen[double vs natural]` | 0.978 | 0.948 | **fold effect** |
+| `blip:cs` | 10 | `blip_projection[A1:1.0:intercept]` | 1.002 | 0.919 | **under-covers** |
+| `blip:cs` | 5 | `blip_projection[A1:1.0:intercept]` | 0.998 | 0.920 | **under-covers** |
+<!-- two-fold:open:stop -->
+
+- `blip:cs` is `BlipProjection`. The standard error of the first-visit intercept matches the spread of its
+  estimate, so the shortfall lies in the shape of the error and not in its size. These rows predate a
+  [change of its standard error](technical-reference/cv-tmle.md#one-split-of-two-folds), which is now about 3% larger.
+- `ltmle:cs`, `sdr:cs` and `sdr:ad` are `LTMLE` and `SequentialDR`. Their intervals are safe and wide. In a
+  smaller probe at $n = 2{,}000$ the ratio of the first two was 1.00 to 1.02.
+- `ipsi:cs` is `LongitudinalIPSI`. One draw of 12,000 widens the interval of the SE ratio past the band.
+
+Acceptance: a derivation of the small-sample term of each interval, and a registered study on fresh
+draws in which the corrected interval covers at $n = 500$ and does not lose width at larger $n$.
