@@ -327,10 +327,16 @@ and in `_refit_bound` alike, on a fit outside the reach of the node-variance sup
 For continuous outcomes, `constant_last_outcome` also checks the observed outcomes of followers
 at the reported horizon in their original units. It leaves the separation check alone.
 
-The boundary check reads `constant_nodes(fit)`,
-the nodes whose regression read a constant 0 or 1 over the whole sample. A level takes the status
-when its own fit has such a node, and a contrast when its fit or its reference fit has one. A fit
-status that withholds inference comes first in `STATUS_RECORDS`, so it stays.
+The iterated-mean boundary check reads `constant_nodes(fit)` on the regression target
+over `step.trained_on & (fit.obs_weights > 0)`. Use the same rows for `boundary_cells`.
+Training folds and replicate refits use their own positive observation weights.
+The solve checks both target and initial prediction on these rows, even when a clever
+weight vanishes. Only the pooled working-model refusal keeps all fitted rows, to preserve
+estimable coefficients in other cells.
+
+Outside the supplement's reach, a level takes the status when its own fit has such a node.
+A contrast takes it when either fit has one. A fit status that withholds inference
+comes first in `STATUS_RECORDS`, so it stays.
 
 `bounded_status` sets the two bounded-mean statuses. `make_estimate` applies it to every estimate
 with `bounds`, so an estimate on or outside its bounds takes `out_of_range_plugin`.

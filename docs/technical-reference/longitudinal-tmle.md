@@ -1595,11 +1595,19 @@ them, even when each level is constant at a different value. The interval can be
 An earlier prediction carried back from a regression can be constant inside the range
 without this defect.
 
-A node regression whose fitted rows all hold 0, or all hold 1, is that value, and no learner runs
-there. A grid node at which no follower of a regimen had the event has this shape, with hazard
-zero. Zero is the maximum-likelihood hazard, and `survtmle` reads such a node the same way. The
-fluctuation at the node is skipped, because the score is exactly zero at the initial fit. The rule
-applies to every outcome and pseudo-outcome node, on both layouts.
+For a node regression, check the target on the fitted rows with positive observation weight.
+If every such row holds exactly 0 or every row holds exactly 1, the regression predicts that
+value without fitting a learner. For example, suppose that at visit two the three followers
+still at risk have outcomes $(0,0,1)$ and weights $(1,1,0)$. The fitted hazard is zero.
+The third follower contributes nothing to the weighted score. Even a weight of $10^{-12}$
+on that follower would make the target vary.
+
+Each outer fold checks its own training rows. The pooled check reads the regression targets
+stitched across held-out rows, so one constant training fold need not make the node constant.
+An intercept fluctuation skips the solve only if the initial predictions also equal the
+endpoint on the positive-weight rows of that solve. A replicate refit uses its own weights.
+Rows of weight zero stay in the panel, so deleting them can change the split and the
+finite-sample variance correction.
 
 | case | result |
 | --- | --- |
@@ -1607,8 +1615,15 @@ applies to every outcome and pseudo-outcome node, on both layouts.
 | a node of the recursion read a constant, at a horizon with events at other nodes, inside the supplement's reach | the point estimate stands, and the variance adds the node-variance supplement below |
 | the same, outside the reach | the point estimate stands. The node's term of the influence curve is zero, so the parameter takes the `constant_node_plugin` status |
 | the followers of one outer training fold all hold 0, or all hold 1 | that fold's regression is the value. The pooled fluctuation then bounds its predictions as it does any prediction |
-| `msm=` with a cell whose followers all hold 0, or all hold 1 | `CapabilityError`. The pooled logistic fluctuation would move the value into its bounds |
+| pooled `LTMLE` with `msm=` when all fitted followers of a cell, including those of weight zero, hold 0 or all hold 1 | `CapabilityError`. The pooled logistic fluctuation would move the value into its bounds |
 | a pseudo-outcome that holds one value inside $(0, 1)$, such as an intercept-only regression carried back | not read by this rule. The learner fits it and the fluctuation moves it, so a fit that ran before the rule keeps its numbers |
+
+The pooled working-model refusal keeps all fitted rows because refusing an entire fit can
+discard an estimable reference coefficient. When only the positive-weight followers agree,
+the pooled update can move the endpoint into the interior. A difference that reads that
+cell can lack a variance contribution. The SDR projection does not read per-regimen
+constant-node statuses and can report such a difference with an interval even after the
+zero-weight rows are deleted.
 
 A node's term of the influence curve, $C_{t,i}(Z_{t,i} - \bar Q^*_{t,i})$, is identically zero
 when the node reads a constant. The true residual variance there can still be positive, so the
@@ -3906,6 +3921,11 @@ transform is consistent (Lemma 4). That property is sequential double robustness
 LTMLE does not have it. In `tests/unit/test_sdr_double_robustness.py`, node 1's mechanism and
 node 2's regression are both wrong. SDR is exact on that law, and LTMLE is not.
 
+In the [visit-two example](#a-node-with-no-event), the per-regimen SDR estimate keeps
+the risk and the risk difference but withholds both intervals. The binary variance
+supplement does not cover transformed outcomes. Each regression checks its own target
+on positive-weight fitted rows, including within a training fold.
+
 ```python
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
@@ -4178,6 +4198,11 @@ and E8, and the mutation controls in `tests/unit/test_repeated_outcome_sdr_mutat
 stand behind the point estimate and the curve.
 
 ## Incremental interventions over time
+
+For `IPSI`, a fixed regimen compared with a tilt can have a
+[constant node](#a-node-with-no-event) even when the tilted regimen has none.
+Only fitted rows with positive observation weight count. The affected regimen and its
+contrast keep their estimates and withhold their intervals.
 
 An incremental intervention multiplies each unit's odds of treatment by a fixed $\delta$ at each
 node. With more than two levels at a node it multiplies the odds of each level by that level's

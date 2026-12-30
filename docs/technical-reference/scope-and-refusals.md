@@ -62,8 +62,8 @@ uses, is not refused. The fit runs, and it withholds the interval where the outc
 there could matter. [Histories that no unit has](longitudinal-tmle.md#histories-that-no-unit-has)
 gives the rule.
 
-A horizon at which no follower of a regimen had the event is not refused. Its regression is
-zero, the maximum-likelihood hazard. An `LTMLE` fit inside the reach of the node-variance
+If no positive-weight follower at risk has the event at a visit, the per-regimen fit
+uses zero as the maximum-likelihood hazard. An `LTMLE` fit inside the reach of the node-variance
 supplement adds the node's bounded variance; any other fit withholds the interval under
 `constant_node_plugin` and its warning names what it lacks. A cost also loses its interval when all scored
 followers at the reported visit have the same cost.
