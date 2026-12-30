@@ -6,7 +6,7 @@ the reference of an intercept-and-arm working model by hand, for folds with as m
 arm as given, and counts the same.
 
 ``three_terms`` fits a working model with an intercept, the arm and a covariate on folds that hold
-two rows of each arm.
+two rows of each arm, on one fixed split.
 
 Run from the repository root; it writes ``reading.csv`` beside this file::
 

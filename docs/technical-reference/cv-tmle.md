@@ -319,7 +319,7 @@ The
 and its
 [readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x402_thin_folds/reading.csv)
 are in the repository. The correction of a working model reads each fold, but its interval can be too
-narrow as well when a fold holds [few rows for each
+narrow as well when the folds hold [few rows for each
 term](msm-projections.md#fold-targeting-with-few-rows-for-each-term).
 
 ### Missing-outcome natural-course mean
