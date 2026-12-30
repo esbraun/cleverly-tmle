@@ -285,6 +285,32 @@ def test_the_public_retarget_of_one_draw_reads_the_label_of_one_split() -> None:
     assert repeated.estimator.repeats == 3
 
 
+def test_the_public_retarget_of_one_supplied_split_stays_experimental() -> None:
+    """It reads the label of a fit on that split alone, supplied the same way."""
+    folds = [random_partition(240, 5, seed=8 + index) for index in range(3)]
+    repeated = _fit(TMLE, split_plan=SplitPlan.from_folds(folds), repeats=3, n_folds=5)
+    single = _fit(TMLE, split_plan=SplitPlan.from_folds(folds[:1]), n_folds=5)
+    conditions = repeated.config.support_conditions
+    for given in ({}, {"conditions": conditions}):
+        draw, _ = repeated.estimator.retarget(
+            repeated.data, repeated.nuisance, estimands=["ate"], **given
+        )
+        assert draw["ate"].psi == pytest.approx(single["ate"].psi, abs=1e-12)
+        assert draw["ate"].support.label == single["ate"].support.label == "experimental"
+        assert draw["ate"].support.reason == single["ate"].support.reason
+    assert repeated.estimator.split_plan.n_repeats == 3
+
+
+@pytest.mark.parametrize(("folds", "repeats"), [(5, 1), (5, 3), (2, 3)])
+def test_the_overfit_gap_of_a_supplied_plan_runs(folds: int, repeats: int) -> None:
+    splits = [random_partition(240, folds, seed=8 + index) for index in range(repeats)]
+    plan = SplitPlan.from_folds(splits)
+    result = _fit(TMLE, split_plan=plan, n_folds=folds, repeats=repeats)
+    gap = learner_assessment(result, checks=("overfit_gap",), random_state=0)["overfit_gap"]
+    assert gap.status == "ran" and "in sample" in gap.reading
+    assert result.estimator.split_plan is plan
+
+
 @pytest.mark.parametrize("settings", [{"n_folds": 5}, {"n_folds": 2, "repeats": 3}])
 def test_the_overfit_gap_of_a_refit_on_given_splits_is_the_gap_of_the_fit(settings: Any) -> None:
     result = _fit(TMLE, **settings)

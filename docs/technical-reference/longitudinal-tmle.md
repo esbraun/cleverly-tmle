@@ -3439,7 +3439,8 @@ See [scope and refusals](scope-and-refusals.md#how-to-read-a-refusal) for what e
 assignments. `CrossFitting(repeats=R)` sets it on the `CausalStudy` route. Each draw fits its own
 mechanism, its own training-fold mechanisms, its own recursion and its own estimates.
 `result.repeats` holds one `LongitudinalRepeat` per draw. Draw $r$ equals a fit with `repeats=1` at
-`random_state=result.repeats[r].seed`.
+`random_state=result.repeats[r].seed`. On a refit with `frozen_folds=` the seed does not draw the
+split, and `result.repeats[r].folds` holds it.
 
 The fit combines the draws by the rule of Chernozhukov et al. (2018, Definition 3.3 and equation
 (3.14), pp. C29-C30). Let $t_r$ be draw $r$'s value on the estimate's inference scale and

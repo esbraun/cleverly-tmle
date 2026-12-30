@@ -1075,6 +1075,11 @@ against ten folds.
 **What is refused.** One split that realizes two to four folds raises `MethodConfigurationError` in the first four
 estimators, in a fit and in a refit on frozen splits. The message names `n_folds >= 5` or an in-sample fit.
 
+`TMLE.retarget` works on the nuisances of one split. On a fit that combines several splits it returns the
+estimate of that split, with the support label of a fit of one split, and it refuses a split of two to four
+folds. A sweep such as `truncation_curve()` retargets every split and combines the results as the fit does,
+so it runs on a repeated fit whose splits `retarget` refuses one at a time.
+
 This study did not measure three and four folds. They are refused because they lie between a count that failed and one that
 passed. The refusal also covers the three-fold `TMLE` fit of the
 [learned-density shift study](method-evidence/point-shift-learned-density.md), which passed at $n = 3{,}000$.

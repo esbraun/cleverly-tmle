@@ -1257,8 +1257,10 @@ def _point_gap_estimator(result: Any) -> tuple[Any, str, dict[str, Any]]:
         other = "cross-fitted"
     else:
         estimator.cross_fit = False
-        # A refit on given splits keeps them, and one fit in sample has none.
+        # A fit on given splits keeps them, and one fit in sample has none.
         estimator._frozen_folds = estimator._frozen_seeds = None
+        if getattr(estimator, "split_plan", None) is not None:
+            estimator.split_plan = None
         if hasattr(estimator, "cv_evaluation"):
             estimator.cv_evaluation = False
         if getattr(estimator, "targeting_scheme", "pooled") == "fold":

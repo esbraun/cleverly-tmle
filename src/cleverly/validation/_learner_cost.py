@@ -122,9 +122,11 @@ def _priced(
 def _repeat_options(result: Any) -> dict[str, Any]:
     repeats = getattr(result, "repeats", None) or ()
     seeds = [item.seed for item in repeats]
+    if (splits := given_splits(result)) is not None:
+        # An in-sample draw has no seed.
+        return {"frozen_folds": splits, "frozen_seeds": seeds}
     if seeds and all(seed is not None for seed in seeds):
-        splits = given_splits(result)
-        return {"frozen_seeds": seeds} | ({} if splits is None else {"frozen_folds": splits})
+        return {"frozen_seeds": seeds}
     return {}
 
 

@@ -376,7 +376,7 @@ overlap-population estimand. A moving curve shows extrapolation sensitivity thro
 second-order remainder.
 
 **How.** Point-treatment `result.diagnostics.truncation_curve()` sweeps the `g_bounds` level and
-**retargets** cached nuisances through `TMLE.retarget`. Ordinary, collaborative, and unguarded
+**retargets** the cached nuisances of every split and combines them as the fit does. Ordinary, collaborative, and unguarded
 doubly-robust fits refit no nuisance model, so their curves are retarget operations.
 
 A guarded DR-TMLE fit retargets its cached primary nuisances and refits its reduced regressions at
@@ -2843,7 +2843,8 @@ the models are wrong. `coupling_seed` records the tagged stream of the uniforms,
 shares.
 
 Each refit passes the original draws' seeds when the root seed is the fit's own, so the refit at
-zero strength reproduces the estimate. An explicit seed other than the fit's own redraws them,
+zero strength reproduces the estimate. A fit that was itself refitted on `frozen_folds=` passes those
+splits too, because its seeds do not draw them. An explicit seed other than the fit's own redraws them,
 and `refit_folds="redrawn"` then says that each cell's movement includes fold noise.
 
 Calibration reads each named baseline covariate against each moved node and the outcome. It conditions on

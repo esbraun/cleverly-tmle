@@ -705,30 +705,36 @@ def _survival_outcome_row(data: Any, name: str, models: Any, separated: list[boo
     )
 
 
-def _refit_folds(result: Any, frozen: list[int] | None) -> Literal["original", "redrawn", "none"]:
+def _refit_folds(
+    result: Any, frozen: list[int | None] | None
+) -> Literal["original", "redrawn", "none"]:
     """Whether the refits reuse the original split, redraw it, or the fit has none."""
-    if frozen is not None:
-        return "original"
     repeats = getattr(result, "repeats", None) or ()
     if all(item.seed is None for item in repeats):
         return "none"
-    return "redrawn"
+    return "redrawn" if frozen is None else "original"
 
 
-def _frozen_seeds(result: Any, root_seed: int) -> list[int] | None:
+def _frozen_seeds(result: Any, root_seed: int) -> list[int | None] | None:
     """The original draws' seeds, when the refit runs under the fit's own seed.
 
     A refit given them draws the original folds and learner seeds, so movement near the
     anchor carries no fold noise.  An explicit seed other than the fit's own redraws them.
+    A fit on given splits can hold an in-sample draw, which has no seed.  Its refit takes the
+    split itself (:func:`~cleverly.learners.crossfit.given_splits`), and where every draw is in
+    sample no seed redraws anything.
     """
     repeats = getattr(result, "repeats", None) or ()
     seeds = [item.seed for item in repeats]
-    if not seeds or any(seed is None for seed in seeds):
-        return None
+    if given_splits(result) is None:
+        if not seeds or any(seed is None for seed in seeds):
+            return None
+    elif all(seed is None for seed in seeds):
+        return seeds
     own = result.estimator.random_state
     if own is not None and int(own) != root_seed:
         return None
-    return [int(seed) for seed in seeds]
+    return [None if seed is None else int(seed) for seed in seeds]
 
 
 def longitudinal_surface(

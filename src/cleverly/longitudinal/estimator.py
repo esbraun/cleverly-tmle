@@ -2237,7 +2237,8 @@ class LongitudinalRepeat:
     A fit with ``repeats=R`` holds ``R`` of these in :attr:`LongitudinalResult.repeats`.
     Each is the complete single-draw fit at its own fold assignment and seed, so draw ``r``
     equals the single split that ``repeats=1`` draws at ``random_state=seed`` in every number and
-    status, also at two to four folds, where a fit of one split is refused. Its
+    status, also at two to four folds, where a fit of one split is refused. On a refit with
+    ``frozen_folds`` the seed does not draw the split, which :attr:`folds` holds. Its
     evidence label is never ``supported`` where the report's is experimental.
 
     Parameters

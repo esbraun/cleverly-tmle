@@ -402,7 +402,7 @@ projection weight. These places check both declarations.
 | --- | --- |
 | the `MSM` class | when you declare the model |
 | the `TMLE` and `LTMLE` fits | before the first learner and before the first call to the design. A copied or modified model can carry a declaration that the fit refuses. The `TMLE` fit also checks before each refusal of its configuration, for example `cv_evaluation=True`. So a modified model gets the declaration refusal first |
-| `TMLE.retarget()` | before it recomputes an estimate. Each sweep that calls it, such as `truncation_curve()`, meets this check |
+| `TMLE.retarget()` | before it recomputes an estimate. Each sweep that retargets, such as `truncation_curve()`, meets this check |
 | `MSMSet.evaluate` and `evaluate_regimen_msm` | before they call the design or the weight. A direct call and the simulated-confounding replay both meet this check |
 
 Each refusal raises `CapabilityError`. The

@@ -10023,7 +10023,10 @@ class TMLE:
         if self._realized_splits(data)[1] > 1:
             self._refuse_few_folds(data, (nuisance.folds,))
             estimator = copy.copy(self)
-            estimator.repeats, estimator.split_plan = 1, None
+            estimator.repeats = 1
+            if self.split_plan is not None:
+                # The label of a fit on supplied splits says so, for one of them too.
+                estimator.split_plan = SplitPlan.from_folds((nuisance.folds,))
             estimator._frozen_folds, estimator._frozen_seeds = (nuisance.folds,), None
         return estimator._retarget_draw(
             data,
