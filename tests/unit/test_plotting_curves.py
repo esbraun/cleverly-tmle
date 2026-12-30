@@ -1222,11 +1222,11 @@ class TestOverTime:
             for i, name in enumerate("abcd")
         ]
         with pytest.raises(ValueError, match="at most 3 coloured series"):
-            _select(rows, None)
-        chosen, _ = _select(rows, ["a", "b"])
+            _select(rows, None, pairs={})
+        chosen, _ = _select(rows, ["a", "b"], pairs={})
         assert chosen == ["a", "b"]
         with pytest.raises(ValueError, match="unknown regimen"):
-            _select(rows, ["z"])
+            _select(rows, ["z"], pairs={})
 
     def test_plot_is_the_curve_for_a_curve_fit_and_the_forest_otherwise(self) -> None:
         fig = full().plot()
@@ -2294,20 +2294,25 @@ class TestContrastsAloneTakeTheirPlansColours:
         assert_style(fig)
 
     def test_differences_that_share_a_drawn_plan_stay_grey(self) -> None:
-        assert _curves._drawn_plan_slots(["a vs b", "a vs c"], {"a": 0, "b": 1, "c": 2}) is None
+        assert (
+            _curves._drawn_plan_slots({"a vs b": "a", "a vs c": "a"}, {"a": 0, "b": 1, "c": 2})
+            is None
+        )
         # A plan not drawn as a curve has no colour to lend either.
-        assert _curves._drawn_plan_slots(["d vs b"], {"a": 0, "b": 1}) is None
+        assert _curves._drawn_plan_slots({"d vs b": "d"}, {"a": 0, "b": 1}) is None
         # Control: distinct drawn plans lend their curves' slots.
-        assert _curves._drawn_plan_slots(["c vs a", "b vs a"], {"a": 0, "b": 1, "c": 2}) == {
+        assert _curves._drawn_plan_slots(
+            {"c vs a": "c", "b vs a": "b"}, {"a": 0, "b": 1, "c": 2}
+        ) == {
             "c vs a": 2,
             "b vs a": 1,
         }
 
     def test_differences_that_share_a_plan_are_numbered_in_turn(self) -> None:
-        slots = _curves._plan_slots(["a vs b", "a vs c"], ["a", "b", "c"])
+        slots = _curves._plan_slots({"a vs b": "a", "a vs c": "a"}, ["a", "b", "c"])
         assert slots == {"a vs b": 0, "a vs c": 1}
         # Control: distinct plans keep their places in the fit's order.
-        assert _curves._plan_slots(["b vs a", "c vs a"], ["a", "b", "c"]) == {
+        assert _curves._plan_slots({"b vs a": "b", "c vs a": "c"}, ["a", "b", "c"]) == {
             "b vs a": 1,
             "c vs a": 2,
         }
