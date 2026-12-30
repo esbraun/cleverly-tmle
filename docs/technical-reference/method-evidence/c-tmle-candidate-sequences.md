@@ -1,5 +1,14 @@
 # C-TMLE candidate sequences
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). 308 committed draws were fitted at both versions: 300 ordinary
+ones, 300 of each cell read, and 8 chosen because they may come near the floor. The change moves 1
+of them. It shifts an estimate by less than 0.0001 standard errors and a cell's average standard
+error by less than 0.01 percent. No sampled interval changes whether it covers, so the result
+stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the lasso and the declared-learner candidate sequences of `cleverly`'s
 C-TMLE. The canonical comparison uses R [`ctmle`](https://github.com/jucheng1992/ctmle) 0.1.2 at
 pinned commit
