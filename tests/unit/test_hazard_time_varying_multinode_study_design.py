@@ -1385,7 +1385,22 @@ class TestTheSupportRows:
         assert set(row.cells) <= {*study.CALIBRATION_LABELS, *study.JOINT_LABELS}
         assert {e.support.row for e in result.estimates.values()} == {row.id}
         supported = {n for n, e in result.estimates.items() if e.support.label == "supported"}
-        assert supported == MEASURED.get(row.id, set(result.estimates))
+        expected = MEASURED.get(row.id, set(result.estimates))
+        ordinary = {
+            n for n, e in result.estimates.items() if e.support._ordinary.label == "supported"
+        }
+        assert ordinary == expected
+        flags = (
+            {"ate_regimen[policy vs never @ t=3]", "ate_regimen[rule vs never @ t=3]"}
+            if row.id in ("G63.multinode.in_sample", "G63.multinode.cross_fitted")
+            else set()
+        )
+        assert {n for n, e in result.estimates.items() if e._flag} == flags
+        assert supported == expected - flags
+        for name in flags:
+            e = result.estimates[name]
+            assert e.support.label == "experimental" and e._flag in e.support.reason
+            assert e._added > 0
 
     def test_no_other_row_covers_these_fits(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The ``later_covariates`` option keeps every fit off the baseline multi-node rows.

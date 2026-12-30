@@ -67,7 +67,8 @@ def test_direct_arm_records(request, leverage):
         )
 
 
-def test_band_uses_reported_spread():
+@pytest.mark.parametrize("rows", [400, 120])
+def test_band_uses_reported_spread(rows):
     from tests.unit.test_ipsi_e2e import (
         IPSI,
         LONGITUDINAL_NODES,
@@ -79,11 +80,16 @@ def test_band_uses_reported_spread():
 
     frame, _ = make_longitudinal(n=400, seed=0)
     model = IPSI(TILTS, **longitudinal_learners(n_bootstrap=24, simultaneous=True))
-    fit = _quiet(model.fit, frame, outcome="Y", **LONGITUDINAL_NODES)
+    fit = _quiet(model.fit, frame.iloc[:rows], outcome="Y", **LONGITUDINAL_NODES)
     key = "ate_regimen[odds x2 vs natural course]"
     estimate = fit.estimates[key]
     band = fit.bootstrap_band
-    assert estimate._added > 0 and band.critical_value > 0
+    assert estimate._hidden > 0 and np.isfinite(band.critical_value) and band.critical_value > 0
     lo, hi = band.bands[key]
     assert (hi - lo) / 2 == pytest.approx(band.critical_value * estimate.std_error)
-    assert (hi - lo) / 2 > band.critical_value * np.sqrt(estimate.variance)
+    if rows == 120:
+        assert estimate._added == estimate._hidden and estimate._flag in band.support.reason
+        assert (hi - lo) / 2 > band.critical_value * np.sqrt(estimate.variance)
+    else:
+        assert estimate._hidden_factor < 1.3 and estimate._added == 0
+        assert (hi - lo) / 2 == pytest.approx(band.critical_value * np.sqrt(estimate.variance))

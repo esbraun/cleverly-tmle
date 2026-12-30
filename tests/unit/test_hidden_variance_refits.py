@@ -38,7 +38,8 @@ def test_point_bootstrap_and_cached_targeting():
     np.testing.assert_allclose(replay[key].influence_curve, full.influence_curve)
 
 
-def test_longitudinal_bootstrap_and_bound_replay():
+@pytest.mark.parametrize("rows", [400, 120])
+def test_longitudinal_bootstrap_and_bound_replay(rows):
     from cleverly.longitudinal.estimator import _refit_bound
     from tests.unit.test_ipsi_e2e import (
         IPSI,
@@ -51,18 +52,25 @@ def test_longitudinal_bootstrap_and_bound_replay():
 
     frame, _ = make_longitudinal(n=400, seed=0)
     model = IPSI(TILTS, **longitudinal_learners(n_bootstrap=2))
-    fit = _quiet(model.fit, frame, outcome="Y", **LONGITUDINAL_NODES)
+    fit = _quiet(model.fit, frame.iloc[:rows], outcome="Y", **LONGITUDINAL_NODES)
     key = "ate_regimen[odds x2 vs natural course]"
     full = fit.estimates[key]
-    assert full._added > 0
-    assert "bootstrap_sd" in full.to_dict()
     from cleverly.inference.influence import bootstrap_line
 
-    assert "resampling cannot recover" in bootstrap_line(full)
-    assert "cannot recover the variance added" in " ".join(str(fit.summary()).split())
+    assert full._hidden > 0
+    if rows == 120:
+        assert full._added == full._hidden and full._flag
+        assert "bootstrap_sd" in full.to_dict()
+        assert "resampling cannot recover" in bootstrap_line(full)
+        assert "cannot recover the variance added" in " ".join(str(fit.summary()).split())
+    else:
+        assert full._hidden_factor < 1.3 and full._added == 0
+        assert not full.bootstrap.diagnostic and not full._flag
+        assert "resampling cannot recover" not in bootstrap_line(full)
     draw = model._bootstrap_estimates(fit.data)
     assert draw[key] == pytest.approx((full.psi, np.sqrt(full.variance)))
     replay = _refit_bound(fit, fit.repeats[0], fit.config.g_bounds).estimates[key]
+    assert replay._hidden == pytest.approx(full._hidden)
     assert replay._added == pytest.approx(full._added)
     assert replay.ci == pytest.approx(full.ci)
 

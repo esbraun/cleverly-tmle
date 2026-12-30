@@ -191,25 +191,49 @@ SUPPORTED |= END_OF_STUDY
 CONTROLS |= END_OF_STUDY_CONTROLS
 
 
+def _check_target_labels(result: Any, row: str, expected: set[str]) -> None:
+    """Check the whole measured set first, then the exact exceptions in the display."""
+    flags = {
+        "G29.g1": {"ate_regimen[rule vs treat_none]", "ate_regimen[odds x2 vs treat_none]"},
+        "G63.multinode.cross_fitted": _difference("policy", "never", 3)
+        | _difference("rule", "never", 3),
+        "G63.multinode.in_sample": _difference("policy", "never", 3)
+        | _difference("rule", "never", 3),
+    }.get(row, set())
+    assert {n for n, e in result.estimates.items() if e._flag} == flags
+    ordinary = {n for n, e in result.estimates.items() if e.support._ordinary.label == "supported"}
+    assert ordinary == expected
+    assert _supported(result) == expected - flags
+    for name in flags:
+        estimate = result[name]
+        assert estimate.support.label == "experimental"
+        assert estimate._added > 0 and estimate._flag in estimate.support.reason
+
+
 class TestStudyFits:
     @pytest.mark.parametrize("row", sorted(SUPPORTED))
     def test_only_the_measured_targets_read_supported(self, row: str) -> None:
         result = _study(row)
         assert SUPPORTED[row] <= set(result.estimates)
-        assert _supported(result) == SUPPORTED[row]
+        _check_target_labels(result, row, SUPPORTED[row])
         name_of_row = row.partition("/")[0]
         for name in set(result.estimates) - SUPPORTED[row]:
             support = result[name].support
             found = (support.label, support.row, support.evidence)
             assert found == ("experimental", name_of_row, ())
             assert support.reason.startswith(f"Row {name_of_row} "), support.reason
-            assert support.row_record is not None and support.row_record.label == "supported"
+            ordinary = support._ordinary
+            assert ordinary.row_record is not None and ordinary.row_record.label == "supported"
+            assert support.row_record is not None
+            assert support.row_record.label == (
+                "experimental" if result[name]._flag else "supported"
+            )
 
     @pytest.mark.parametrize("row", sorted(CONTROLS))
     def test_a_fully_measured_curve_keeps_every_label(self, row: str) -> None:
         result = _study(row)
         assert len(result.estimates) == CONTROLS[row]
-        assert _supported(result) == set(result.estimates)
+        _check_target_labels(result, row, set(result.estimates))
 
     @pytest.mark.parametrize("row", ["G11", "G13.in_sample", "G27", "G62.three_node"])
     def test_a_measured_band_keeps_its_support(self, row: str) -> None:

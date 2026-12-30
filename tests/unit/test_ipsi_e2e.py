@@ -430,10 +430,12 @@ def test_grouped_folds_keep_each_cluster_in_one_fold(panel: Any) -> None:
 # ------------------------------------------------------------------ T12 and T13: bands, bootstrap
 
 
-@pytest.mark.parametrize("added", [False, True])
-def test_the_bootstrap_runs_and_reports_no_percentile_inference(panel: Any, added: bool) -> None:
-    if not added:
+@pytest.mark.parametrize("rows", [800, 400, 120])
+def test_the_bootstrap_runs_and_reports_no_percentile_inference(panel: Any, rows: int) -> None:
+    if rows == 800:
         panel, _ = make_longitudinal(n=800, seed=0)
+    else:
+        panel = panel.iloc[:rows]
     fit = _quiet(
         IPSI(TILTS, **longitudinal_learners(n_bootstrap=2)).fit,
         panel,
@@ -443,8 +445,11 @@ def test_the_bootstrap_runs_and_reports_no_percentile_inference(panel: Any, adde
     assert fit.bootstrap is not None and fit.bootstrap.n_requested == 2
     for estimate in fit.estimates.values():
         assert estimate.bootstrap is not None
-        if estimate.components is not None and added:
-            assert estimate._added > 0
+        if estimate.components is not None:
+            assert (estimate._hidden > 0) == (rows != 800)
+            assert bool(estimate._flag) == (rows == 120)
+        if estimate.components is not None and rows == 120:
+            assert estimate._added == estimate._hidden > 0
             assert estimate.bootstrap.diagnostic is True
         else:
             assert estimate._added == 0
