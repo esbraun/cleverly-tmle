@@ -69,7 +69,11 @@ selection folds. Its in-sample fit accepts an unused policy. The
 **The selection split gets its own preflight.** `CTMLE._preflight_selection_folds` asks the
 realized selection partition the same support questions the outer split answers, before the first
 learner. A selection fold whose training rows lack an arm makes the candidate's propensity
-unfittable inside the search, and the fit refuses it up front instead.
+unfittable inside the search, and the fit refuses it up front instead. The selector also needs
+positive weight in each selection fold to compute the penalty on the pooled curve. Before the
+first learner runs, it checks all repeats and raises `DataError` for any selection fold with no
+positive weight. Drop rows of weight 0 before fitting or use fewer selection folds
+(`selection_folds=`).
 
 **Selection is joint across arms.** With `K` arms, every candidate is one `n x K` categorical
 mechanism, and the mean fluctuation solves all `K` arm equations. For curve matrix `D` the penalty
@@ -778,6 +782,9 @@ configuration reads experimental. The study declares no property cell, so the va
 not list it.
 
 ## Validation issues special to this method
+
+The selected fit uses the same arm check as point-treatment TMLE. A constant cost in an
+arm leaves each estimate that reads it without a Wald interval.
 
 **A favourable comparison against plain TMLE can be won by a selector that selects nothing.** When
 the outcome regression is correctly specified, the *empty* propensity model is a legitimate

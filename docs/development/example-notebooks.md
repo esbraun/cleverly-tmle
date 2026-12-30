@@ -158,6 +158,7 @@ analysis, so it has no `plan`, `association`, `protocol` or `identify` landmark 
 `StudyProtocol`: `point-treatment-tmle` shows those steps for the same design. Its
 `method-evidence` lesson sits under "Go deeper".
 
+The current learned regimen reads experimental and refits each pair of folds for its interval.
 `two-decision-rules` keeps the outline, but no result on it carries the protocol it prints. A
 learned two-node regimen is fitted with `LTMLE` directly, because `CausalStudy` cannot declare it
 ([X11](../roadmap.md#x11-learned-policy-follow-ups) part (b2)). The page prints the record and

@@ -541,6 +541,10 @@ clusters under the training-floor reading, with both floors at 4, and
 were too wide, and are red again under the clustered rule that replaced it. The owner holds the two
 `equal10` cells, and `X313-fitted-propensity-floor` holds the third. Neither gates a release.
 
+The `X335-rare-arm-withheld` and `X335-adaptive-long-se` owners hold the two red cells of the
+[learned-regimen covariance study](technical-reference/method-evidence/learned-regimen-fold-covariance.md).
+Both were forecast and declared before the run. Neither gates a release.
+
 The `mtp-point-calibration` owner holds one calibration cell of the point modified-treatment-policy
 study. Its standard error is conservative, and the diagnosis finds no defect.
 
@@ -652,6 +656,8 @@ measured the replacements, which closed the former owners `F3-difference-near-bo
 | `X315-calibrated-variance` | four contrasts of `canonical-multi-arm-tmle` (`ate`, `or` and `rr` of medium against high, and `rr` of low against high) and the two `binary_unbalanced` ATC bounds of `omitted-variable-bound-plugin-se`, and three design-I cells of `case-control-known-prevalence` (`ey0` at one and three controls per case, `rr` at one), and the three augmented case-cohort calibration cells of `two-phase-tmle`, all from the re-run of 0.2.12 | reading `over-wide, conservative`. The calibrated propensity adds about 2 percent to the standard errors of the multi-arm study and about 1 percent to those of the two bounds, and moves no estimate. Refitted draws with the calibration off return the earlier standard errors. The multi-arm SE ratios are 1.119 to 1.126, with 99% upper ends of 1.200 to 1.203 against 1.2, and R `tmle3` reads 1.093 to 1.098 on the same samples. The bounds read 1.049 and 1.051, with upper ends of 1.069 and 1.071, and pass at n = 4,000 with 1.017 and 1.016 (`tests/diagnostics/x26_red_cells`). The case-control cells read 1.044 to 1.065, with upper ends of 1.076 to 1.098 against 1.07. There the calibration adds 3 to 6 percent on fresh draws (`tests/diagnostics/x315_calibrated_variance`). The two-phase cells read 1.038 to 1.039, with upper ends of 1.070 to 1.072 against 1.07, and the calibration adds 1.4 percent. X315 closed on 2026-12-24 when the twelve misses were accepted without changing the estimator. All twelve cells stay red as a standing record of a known limit. Their intervals were slightly too wide, never too short, with observed coverage of 0.957 to 0.973 |
 | `X313-held-factor` | the `interval_calibration/kappa_cubic__ey0__corrected` cell of `ctmle-oat-per-arm-parametric`, from the re-run of 0.2.12 | reading `over-wide, conservative`: SE ratio 1.071, 99% upper end 1.086 against 1.07, coverage 0.961. C-TMLE does not calibrate its variance. The fits that widen the cell carry the sparse-arm label and hold the leverage factor at 3. Closes with [F45](#f45-a-softer-hold-at-the-arm-count-floor) |
 | `X337-few-events` | the `outcome_floor/hazard_fitted__ey0_t1__auto` cell of `outcome-floor-targeting`, the untreated risk by the first of six visits | reading `finite-sample, few events`: red calibration beside green bias, the declaration's own reading. The SE ratio is 0.949 (99% interval 0.927 to 0.973) and coverage 0.9275, on about 20 events that inverse probability weights cut to 13.4. On the same samples the true nuisance functions cover 0.939 and the untargeted one-step estimate 0.935, so fitting and targeting add about half of the loss. Either of those readings would pass the gates. At four times the rows the published fit covers 0.951, with an SE ratio of 1.018 (0.977 to 1.071). The estimate hardly moves when the floor does (`tests/diagnostics/x337_outcome_floor`). It closes when an interval for a risk with few events covers at this count |
+| `X335-rare-arm-withheld` | the `coverage/R1` cell of `learned-regimen-fold-covariance`: treatment rare at both nodes | reading `declared limit`, forecast by the pilot. The package withholds the interval of 7,259 of 64,000 fits under `truncated_cumulative_plugin`, against a limit of 2%. The withheld intervals would cover 0.870 and the shown ones cover 0.940 with an SE ratio of 0.973, so the rule withholds the worse fits. It closes when a fit at this rarity gives an interval that covers |
+| `X335-adaptive-long-se` | the `coverage/U10` cell of `learned-regimen-fold-covariance`: three nodes with adaptive learners | reading `declared limit`, forecast by the pilot. The SE ratio is 1.047 (99% interval 1.016 to 1.079, against a limit of 1.07) beside coverage of 0.958. The covariance term makes the SE longer than the estimate needs, and no check has established why. One possibility, not tested, is that the term is not centred where the rules settle. It closes when a variance with the covariance between the folds reads inside the band here and keeps the coverage of the cells where the rules do not settle |
 | `X337-overfitting-control` | the `crossfit_overfitting/in_sample_control` and `crossfit_overfitting/cross_fitted_mtp_ltmle` cells of `longitudinal-mtp` | reading `control without power`. The control fits an interpolating ensemble in sample and has to understate its standard error. Its SE ratio is 1.199 (99% interval 1.177 to 1.221) against a ceiling of 0.75, its coverage 0.9604, and the paired coverage gain 0.009 to 0.020 against a floor of 0.15. Before the resolved outcome floor it read 0.678 and 0.652, because the fixed clip at 0.0005 turned a perfect in-sample fit into false residuals. The cross-fitted cell passes its own rule and is red through the joint clause alone. No support row cites the pair ([`tests/unit/test_longitudinal_mtp_reading.py`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/unit/test_longitudinal_mtp_reading.py)). The margins stay. The owner closes when a new in-sample control, whose power a pre-run probe shows on fresh draws, is declared and the pair passes |
 
 ## Detailed implementation contracts
@@ -924,7 +930,7 @@ own contract, witnesses and registered study before it ships, as the learned-rul
 
 | part | the request that the contract refuses | published source | readiness |
 | --- | --- | --- | --- |
-| (b2) learned longitudinal regimens beyond the shipped fit | `LearnedRegimen` with a survival, competing or repeated outcome, a node that is not one binary treatment, `msm=`, `SDR`, `IPSI`, another regimen beside it, `repeats` above 1, `n_folds=1`, `weights=`, `id=`, a Markov order or the one-step targeting option; a cross-validated selector as a regression below the last node; a registered study estimand | van der Laan and Luedtke (2015), Sections 2 and 7, and Theorem 5 for `n_folds=1`, cover two time points. The supplement of Luedtke and van der Laan (2016), *Annals of Statistics*, read on 2026-11-04, treats two time points only and states that the general case follows along the same lines. It gives no identification result, influence function or Wald interval for more than two nodes. Luedtke and van der Laan (2016), *International Journal of Biostatistics*, Sections 2.2 and 3.2, nest the second-node rule inside each inner fold of a selector, which is not built. The compositions need their own constructions and witnesses. The value of the learned rules at more than two nodes shipped as the package's own extension ([learned regimens](technical-reference/longitudinal-tmle.md#learned-regimens)), supported at three nodes by the [three-node study](technical-reference/method-evidence/learned-regimen-ltmle-three-node.md). The value of the optimal rule at more than two nodes adds a margin and a no-tie condition at every node and is not part of it | source audit |
+| (b2) learned longitudinal regimens beyond the shipped fit | `LearnedRegimen` with a survival, competing or repeated outcome, a node that is not one binary treatment, `msm=`, `SDR`, `IPSI`, another regimen beside it, `repeats` above 1, `n_folds=1`, `weights=`, `id=`, a Markov order or the one-step targeting option; a cross-validated selector as a regression below the last node; a registered study estimand | van der Laan and Luedtke (2015), Sections 2 and 7, and Theorem 5 for `n_folds=1`, cover two time points. The supplement of Luedtke and van der Laan (2016), *Annals of Statistics*, read on 2026-11-04, treats two time points only and states that the general case follows along the same lines. It gives no identification result, influence function or Wald interval for more than two nodes. Luedtke and van der Laan (2016), *International Journal of Biostatistics*, Sections 2.2 and 3.2, nest the second-node rule inside each inner fold of a selector, which is not built. The compositions need their own constructions and witnesses. The value of the learned rules at more than two nodes shipped as the package's own extension ([learned regimens](technical-reference/longitudinal-tmle.md#learned-regimens)), measured at three nodes by the [three-node study](technical-reference/method-evidence/learned-regimen-ltmle-three-node.md). The value of the optimal rule at more than two nodes adds a margin and a no-tie condition at every node and is not part of it | source audit |
 | (c2) a learned rule beside another parameter axis, and the simultaneous band of a learned rule with known regimes | `learned_rule=` beside `policies=`, `incremental=` or `msm=`; `simultaneous_bands()` over a known-regime value or contrast, whose default band a fit skips | another axis needs a fit whose one fluctuation solves the score equations of two axes, which no source gives. The band over a data-adaptive value, known regimes and their contrasts follows from the joint normality that part (c) uses, and it needs its own witness | source audit |
 | (c3) a contrast of two learned rules | `LearnedRuleContrast(against=...)` or `OptimalRuleContrast(against=...)` holding a second `LearnedRule` | each learned value is a data-adaptive target of its own fold rules. A contrast needs both rule families learned on the same folds, a joint fluctuation of two learned columns and a witness that the difference's curve is the difference of the two curves when both rules move with the data. No source states the joint result | natural extension |
 | (c4) a known regime against the natural course | `NaturalCourse()` beside known regimes without `learned_rule=`, in `RegimeMean`, `RegimeContrast` or a longitudinal regimen | the regime fit has no natural-course column. The contrast $\Psi_K - E[Y]$ would carry the regime curve minus $Y - \bar Y$, as the learned-rule fit does, and needs that column outside the regime fluctuation, an exact witness and a registered study. For a static arm, `PopulationAttributableRisk(reference=a)` already reports $E[Y] - E[Y^a]$ | natural extension |
@@ -948,16 +954,11 @@ Part (b) now ships for two or more nodes: `LTMLE(regimens=LearnedRegimen())` est
 stacked value of the rule sequences learned inside each training fold
 ([learned regimens](technical-reference/longitudinal-tmle.md#learned-regimens)). The gated
 [learned-regimen study](technical-reference/method-evidence/learned-regimen-ltmle.md) calibrates
-it on one censored law at n = 2,000 with ten folds and correct treatment and censoring models, so
-the cross-fitted censored fit with every option at its default reads supported (row `G47`). Its
-interval covers the value of the learned rules, not of the optimal rules, and no cell measures
-a limit rule without a margin. Node bounds, `ratio_trim=`, a stopping rule, a known mechanism, an
-uncensored panel and a continuous outcome read experimental, and part (b2) holds the refused
-compositions. The gated
+the curve interval on one censored law. The gated
 [three-node study](technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
-calibrates the same fit at three nodes on one censored law at n = 3,200 (row `G47.three_node`),
-and the gated [adaptive three-node study](technical-reference/method-evidence/learned-regimen-ltmle-three-node-adaptive.md)
-measures it with every nuisance a data-adaptive sieve; four or more nodes read experimental.
+and [adaptive study](technical-reference/method-evidence/learned-regimen-ltmle-three-node-adaptive.md)
+also predate the covariance between folds. Every learned regimen reads experimental.
+Part (b2) holds the refused compositions.
 
 The learned-rule value now also runs with fold-specific targeting, known observation weights and
 clusters ([learned rules](technical-reference/point-treatment-tmle.md#learned-rules)).
@@ -2561,7 +2562,10 @@ request below before any learner, except the exceptional-law row. The
 [boundary study](technical-reference/method-evidence/learned-rule-cvtmle-boundary.md) measures the
 exceptional-law row and the `weak_blip` row without the covariance between the folds, and the [study of
 that covariance](technical-reference/method-evidence/learned-rule-fold-covariance.md) measures them
-with it. F27 owns every red cell of the boundary study.
+with it. F27 owns every red cell of the boundary study. The
+[learned-regimen study](technical-reference/method-evidence/learned-regimen-fold-covariance.md)
+measures coverage with the correction at small effects. A limiting argument when the rules
+do not settle remains open.
 [X11](#x11-learned-policy-follow-ups) parts (c), (c2), (i2) and (j2), and [X82](#x82-refutation-and-sensitivity-checks-for-every-estimator) part F, hold the
 compositions that moved.
 
@@ -2683,6 +2687,10 @@ second order. No source read here gives an interval result for a trimmed fit.
 
 ### F31. Inference at a boundary node estimate
 
+A constant cost at the last visit also leaves a variance term unmeasured. When the
+followers span treatment levels and their outcomes vary overall, the check misses a
+constant level among them. The interval can be too narrow.
+
 A hazard risk at a follower limit keeps no interval even where the node supplement supplies a diagnostic standard error.
 
 A longitudinal fit reads a node regression whose fitted rows all hold 0, or all hold 1, as that
@@ -2796,11 +2804,13 @@ reports the `working_model_projection` status. A testable form of the condition 
 
 The [hazard limit rule](technical-reference/longitudinal-tmle.md#a-hazard-cell-with-no-event) also withholds an interval when a declared bound excludes the limit. Two ordinary risks can still have no joint solution when they share their only events. The fit reports nonconvergence and retains its experimental label.
 
-A TMLE mean of a yes/no outcome whose treatment arm holds a single observed outcome value in its
+A TMLE mean of any outcome whose treatment arm holds a single observed outcome value in its
 stratum has an influence curve whose term for that arm is close to zero, although the outcome
 variance there can be positive. A mean under a regime, a learned rule, an IPSI tilt or a policy of
 a discrete treatment that puts weight on that arm has the same defect in proportion to its weight. The plug-in standard error leaves that variance out, so no Wald
-interval on any scale covers: on the registered boundary law the plug-in interval covered the
+interval scale restores the missing variance.
+
+On the registered binary boundary law the plug-in interval covered the
 truth in none of 191 such samples
 ([small-sample-wald](technical-reference/method-evidence/small-sample-wald-intervals.md)). An
 estimate on its bound has no logit interval at all. Both statuses withhold the interval, the

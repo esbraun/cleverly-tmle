@@ -107,7 +107,7 @@ most the fixed-mechanism variance.
 | every regression that the estimate reads is a `GLM`, or a node with no learner (a declared known factor or no censored unit) | `influence_curve` | the stacked curve, with an interval |
 | a regression that the estimate reads uses another learner | `adaptive_baseline_plugin` | the point estimate, and a diagnostic curve under `plugin_std_error` |
 | `weights_estimated=True` | `estimated_weight_plugin` | the stacked curve as a diagnostic |
-| a node that reads a constant target | `constant_node_plugin`, on that parameter | as for `LTMLE` |
+| a boundary node or a single observed outcome value among followers at the last visit | `constant_node_plugin`, on that parameter | as for `LTMLE` |
 
 G-computation reads the outcome and pseudo-outcome regressions only. IPW reads the treatment and
 censoring mechanisms only. A g-computation fit with a data-adaptive `treatment_learner` therefore

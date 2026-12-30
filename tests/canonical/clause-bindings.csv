@@ -885,6 +885,15 @@ known-treatment-mechanism,root_n_rate,slope in root-n band,contract
 known-treatment-mechanism-drtmle,known_mechanism_accuracy,bias equivalent,bias
 known-treatment-mechanism-drtmle,known_mechanism_accuracy,coverage floor,coverage/0.5
 known-treatment-mechanism-drtmle,known_mechanism_accuracy,se ratio in band,se_high
+learned-regimen-fold-covariance,calibration,coverage in calibration band,mixed/0
+learned-regimen-fold-covariance,calibration,se ratio in calibration band,none
+learned-regimen-fold-covariance,controls,coverage without the covariance below the floor,se_high
+learned-regimen-fold-covariance,controls,se ratio of the control above the band,se_low
+learned-regimen-fold-covariance,coverage,coverage at or above the floor,se_low
+learned-regimen-fold-covariance,coverage,se ratio in calibration band,none
+learned-regimen-fold-covariance,primary,bias inside a quarter of the spread,shift/0.15
+learned-regimen-fold-covariance,primary,coverage at or above 0.90,coverage/0.5
+learned-regimen-fold-covariance,primary,se ratio in the sanity band,se_high
 learned-regimen-ltmle,conservative_coverage,coverage at or above the calibration floor,se_low
 learned-regimen-ltmle,conservative_coverage,shrunken coverage below the calibration floor,se_high
 learned-regimen-ltmle,fold_locality,bias discriminated,control_diffuse

@@ -473,7 +473,7 @@ so bounds much wider than the outcome withhold more rows. Without declared bound
 standard deviation, which is a scale and not a bound.
 
 An empty cell gives `few_deciding_units_plugin` and a constant one `constant_arm_cell_plugin`. An arm
-whose yes/no outcomes are all equal withholds every row. A score with more than 10 values, such as a continuous
+whose outcomes are all equal within numerical tolerance withholds every row. A score with more than 10 values, such as a continuous
 one, is not checked: its risk row does not see that a group has no untreated rows. A cell with a few
 rows is not empty, and the interval can then cover far below its level
 ([limits](inference.md#leverage-of-a-projection-coefficient)). `tests/unit/test_score_silent_cells.py`
@@ -501,6 +501,15 @@ is best effort. The paired interval covers $R(s_1) - R(s_2)$ for the one pair na
 fit; trying many pairs and reporting the best is a selection it does not cover.
 
 ## Targeting curves
+
+The gain checks both treatment arms in the top fraction. TOC below 1 also checks the
+remaining rows, with a split tie on both sides. A group effect checks its own group.
+The ATE, gain at 1, AUTOC and Qini check the whole sample. A comparison checks both scores.
+
+An empty arm or one with a single observed outcome in a set removes the interval and
+p-value for the quantities that use it. A withheld TOC below 1 removes the band's
+critical value for that score. Only the evaluation sample decides, so a half-sample
+with a constant arm still contributes a draw.
 
 `IdentifiedEffect.targeting_curve(column, computed_from=..., score_kind="external")` asks how
 much treating by a priority score $S = s(W)$ first gains over treating at random. With $u$ the

@@ -270,7 +270,7 @@ _LEVEL_READERS: dict[tuple[str, str], str] = {
     ("longitudinal/data.py", "LongitudinalData.with_treatment"): "a mixed node is refused first",
     (
         "longitudinal/estimator.py",
-        "ParametricGFormula._refuse_design",
+        "_check_gformula_plans",
     ): "a tilt at a mixed node is refused first",
     ("longitudinal/gformula.py", "Layout.build"): "after GFORMULA_MIXED_NODE_REFUSAL",
     ("longitudinal/gformula.py", "_Simulator._code_of"): "after GFORMULA_MIXED_NODE_REFUSAL",

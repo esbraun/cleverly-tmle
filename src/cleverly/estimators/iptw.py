@@ -88,8 +88,11 @@ from ..inference.influence import (
     ClusterReference,
     OutcomeFamily,
     ParameterEstimate,
+    bounded_status,
+    constant_outcome_cells,
     family_of,
     make_estimate,
+    scored_outcome_scale,
     stamp_inference,
 )
 from ..learners._fitting import Task, estimator_type, fit_learner
@@ -111,7 +114,7 @@ from ._strata import (
 from .base import MEAN_GROUP_ESTIMANDS, TMLEConfig, resolve_estimands, treatment_arms
 from .composite import composite_state, composite_view
 from .reduced import _reduced_column
-from .tmle import TMLE, _in_report_order, _is_natural_course
+from .tmle import TMLE, _arms_read_by_code, _in_report_order, _is_natural_course
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
@@ -2000,13 +2003,36 @@ class AdaptiveIPTW(TMLE):
         context: _IptwContext,
         group: str,
         requested: Sequence[str],
-        family: OutcomeFamily | None = None,
+        family: OutcomeFamily | None,
+        data: CausalData,
+        regimes: Any,
     ) -> dict[str, ParameterEstimate]:
         """Build every requested target of ``group`` from a context, recording ``family``."""
         out: dict[str, ParameterEstimate] = {}
+        keep = (context.weights > 0) & np.asarray(context.observed, dtype=bool)
+        scale = scored_outcome_scale(data.outcome, data.observed, data.weights)
+        cells = constant_outcome_cells(context.scaled, context.treatment, keep, scale=scale)
+        reads = _arms_read_by_code(
+            context.arms,
+            context.treatment,
+            keep,
+            data.arm_codes,
+            discrete=True,
+            regimes=regimes,
+            incremental=None,
+            policies=None,
+            msm=None,
+            contrast=None,
+        )
+        assert reads is not None
         for target in targets_for(group, requested):
             for estimate in target.build(context):
-                out[estimate.name] = replace(estimate, outcome_family=family)
+                owners = context.reads.get(estimate.name, frozenset(context.arms))
+                constant = any(cells & reads[code] for code in owners)
+                status = bounded_status(
+                    estimate.inference, estimate.psi, estimate.bounds, constant_cell=constant
+                )
+                out[estimate.name] = replace(estimate, outcome_family=family, inference=status)
         sink = READS_SINK.get()
         if sink is not None:
             sink.update(context.reads)
@@ -2042,7 +2068,7 @@ class AdaptiveIPTW(TMLE):
 
         owner_means, natural = means_on(None, self.form)
         context = self._context(data, nuisance, owner_means, natural, level, reference, None)
-        estimates = self._targets(context, group, requested, family_of(data))
+        estimates = self._targets(context, group, requested, family_of(data), data, regimes)
         stratum_of: dict[str, int] = {}
         if data.strata is not None:
             for code, _ in enumerate(stratum_probabilities(data)):
@@ -2053,7 +2079,12 @@ class AdaptiveIPTW(TMLE):
                 )
                 label = data.stratum_label(code)
                 for estimate in self._targets(
-                    stratum_context, group, requested, family_of(data)
+                    stratum_context,
+                    group,
+                    requested,
+                    family_of(data),
+                    data,
+                    None if regimes is None else regimes.subset(rows),
                 ).values():
                     name = stratum_alias(estimate.name, label)
                     curve = embed_stratum_curve(estimate.influence_curve, rows, data.n)
@@ -2065,6 +2096,7 @@ class AdaptiveIPTW(TMLE):
                         cluster=data.cluster,
                         scale=estimate.scale,
                         alpha=estimate.alpha,
+                        inference=estimate.inference,
                         log_psi=estimate.log_psi,
                         covariance_rule=estimate.covariance_rule,
                         outcome_family=estimate.outcome_family,

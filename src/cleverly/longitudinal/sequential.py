@@ -164,6 +164,7 @@ from ..fluctuation.iterative import (
     solve_fluctuation,
 )
 from ..fluctuation.submodel import Submodel
+from ..inference.fold_covariance import FoldTransfer
 from ..interventions.joint_density import (
     JointBranch,
     JointDensityParts,
@@ -1240,7 +1241,8 @@ class RegimenFit:
 
     The arrays a fit reads at several horizons or causes (the cumulative products, the policy
     numerator, and each step's masks and clever covariate) may be shared between records and
-    read-only; copy before writing.
+    read-only; copy before writing. For a learned regimen, ``folds`` holds the moves on the
+    unit outcome scale. The reported level scales them by the outcome range.
     """
 
     regimen: RegimenSpec
@@ -1299,6 +1301,8 @@ class RegimenFit:
     #: ``None`` without a trim.  :attr:`cumulative_unbounded` is then the cumulative
     #: mechanism the trimmed ratio implies.
     ratio_trim: RatioTrim | None = None
+    #: Weighted fold moves on the unit outcome scale for a learned regimen.
+    folds: FoldTransfer | None = None
 
     @property
     def trim_threshold(self) -> float | None:
@@ -5257,6 +5261,28 @@ def _pseudo_outcome(
         failed = data.event_by(time, cause)
         return np.asarray(failed + (1.0 - data.event_by(time)) * carried)
     return carried
+
+
+def constant_last_outcome(data: LongitudinalData, fit: RegimenFit) -> bool:
+    """Check the observed outcome at this horizon, never a carried prediction.
+
+    A parametric g-formula simulation uses a pooled model. Its steps are diagnostic.
+    """
+    if (
+        data.is_survival
+        or data.family == "binomial"
+        or fit.simulation is not None
+        or not fit.steps
+        or fit.hazard_clever is not None
+    ):
+        return False
+    from ..inference.influence import one_value
+
+    step = next(step for step in fit.steps if step.time == fit.horizon)
+    observed = data.uncensored_through(fit.horizon) & (data.weights > 0)
+    outcome = data.outcome_at(fit.horizon)
+    scored = observed & step.trained_on & (step.clever != 0)
+    return one_value(outcome[scored], float(np.max(np.abs(outcome[observed]), initial=0.0)))
 
 
 def constant_nodes(fit: RegimenFit) -> tuple[int, ...]:

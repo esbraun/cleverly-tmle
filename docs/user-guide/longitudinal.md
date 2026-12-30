@@ -273,7 +273,8 @@ three or more decisions, with those chances fitted instead, has no study of its 
 experimental. Other analyses, such as treatment doses, repeated outcomes and some risk curves,
 have their own studies, and [evidence by method](../technical-reference/index.md) lists them.
 A [three-node study](../technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
-covers a plan learned from the data, `LearnedRegimen`, at three decisions.
+measured the interval without the extra fits that account for dependence between groups.
+A [learned plan](longitudinal-plans.md#declare-a-dynamic-rule) always reads `experimental`.
 
 Every $L_t$ block accumulates into the history design, so a long panel adds columns
 at each node and needs more customers. `markov_order=` limits each model to the most recent nodes,
@@ -300,6 +301,9 @@ estimate counts the smaller fit. Wrapped in a training share or a screen it stil
 so it can refuse a fit that would fit; the error says so, and `max_memory_bytes=` lets the fit run. [Memory](../technical-reference/longitudinal-tmle.md#memory) gives the details.
 
 ## Repeated outcomes
+
+Check each visit separately. If the costs of the followers contributing at one visit are all
+the same, that visit can lack an interval while the next visit has one.
 
 A repeated outcome is measured at every node and can return to zero. Declare it with
 `Repeated([...])` as the `outcome`. A `RegimeMean` fit reports each plan's mean outcome at every

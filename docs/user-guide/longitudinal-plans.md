@@ -87,26 +87,29 @@ print(learned_value.ci, learned_value.support.label)
 print(learned.learned_regimen.describe())
 ```
 
-Had everyone followed the learned rules, the average outcome would be between 0.735 and 0.811, and
-the fit reads `supported`. The description says how the rules behave. By fold, they treat 97% to
-100% of the people still following them at the first time point and 94% to 100% at the second.
-Across folds, the rules disagree on 3% of rows at the first time point and 14% at the second. Rules
-that treat almost everyone should be worth about as much as treating always, and `truth` gives 0.780
-for that plan.
+Had everyone followed the learned rules, the average outcome would be between 0.730 and 0.815. The
+description says how the rules behave. By fold, they treat 97% to 100% of the people still
+following them at the first time point and 94% to 100% at the second. Across folds, the rules
+disagree on 3% of rows at the first time point and 14% at the second. Rules that treat almost
+everyone should be worth about as much as treating always, and `truth` gives 0.780 for that plan.
 
-A [learned-regimen study](../technical-reference/method-evidence/learned-regimen-ltmle.md) measured
-it with 2,000 rows, ten folds, dropout at each node and correct logistic models for the treatment
-and the dropout. Its 95% interval covered the target 0.954 of the time over 1,200 samples, and
-that coverage rests on those two models being right. A fit with two yes-or-no treatments, dropout
-and one yes-or-no outcome at the end, every option at its default, is marked supported, and other
-fits are marked experimental. Where the best rule is close to indifferent for many units, the
-interval can cover less often, and no study measures that case.
+Every learned plan reads `experimental`. When the treatments make little difference, small
+changes in the training rows can change the rules for many people at once. The interval can
+then miss the value of the learned rules too often, especially if few people took one of the
+treatments at both decisions. The fit cannot tell you whether the effects are small.
 
-A [three-node study](../technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
-measured the same fit with three yes-or-no treatments, 3,200 rows and ten folds, again with
-correct models for the treatment and the dropout. Its interval covered the target 0.943 of the
-time over 1,200 samples and 0.954 over 7,200, so a fit of that shape is marked supported too.
-Fits with four or more treatment times are marked experimental.
+Each group of rows helps choose rules for other groups. To allow for that dependence, the fit
+leaves out each pair of groups in turn and learns the rules again. With ten groups that adds
+45 fits. `LearnedRegimen(fold_covariance=False)` skips them and can give an interval that is
+too short. With just two groups or a pair that cannot be fitted, the fit also leaves out this
+part of the uncertainty. A warning identifies a failed pair.
+
+The [two-decision study](../technical-reference/method-evidence/learned-regimen-ltmle.md)
+and [three-decision study](../technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
+measured intervals without this extra allowance. Both used correct models for treatment and
+dropout. A [third study](../technical-reference/method-evidence/learned-regimen-fold-covariance.md)
+measures the interval with the allowance, also where the treatments make no difference. There the
+95% interval contains the true value in about 94% of samples of 2,000 rows, and in 87% without the allowance.
 
 The fit needs a yes-or-no treatment at each time point. With three or more time points it learns
 one rule for each combination of earlier treatments, so each fold needs rows that took every
@@ -426,6 +429,9 @@ interval beside it to show how much the rare heavy rows could widen it.
 states which fits it refuses and what it was validated against.
 
 ## Count the rows behind each plan
+
+Look at the spread of the outcome among followers too. If all the followers who contribute
+to the last regression report the same cost, the estimate keeps its point but loses its interval.
 
 By default each prediction comes from models that never saw that row, and this section
 does not apply. With `n_folds=1` (`cross_fit=False` on a study) the outcome models are scored on

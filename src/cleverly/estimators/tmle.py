@@ -205,6 +205,7 @@ from ..exceptions import (
     Refusal,
     RefusalReason,
     WeightingWarning,
+    _WeightlessFoldError,
     refuse_after_repeats,
 )
 from ..fluctuation._score import (
@@ -265,7 +266,7 @@ from ..inference.cluster_jackknife import (
     reads_refits,
     refit_folds,
 )
-from ..inference.fold_covariance import FoldTransfer, fold_transfer
+from ..inference.fold_covariance import FoldTransfer, PairFitError, fold_transfer
 from ..inference.influence import (
     ArmMean,
     ClusterReference,
@@ -281,9 +282,11 @@ from ..inference.influence import (
     median_estimates,
     missing_outcome_correction_parts,
     natural_course_mean,
+    one_value,
     outside_bounds,
     parameter_bounds,
     reduced_correction_parts,
+    scored_outcome_scale,
     stamp_inference,
     unscale,
     with_components,
@@ -470,7 +473,6 @@ from ._nuisance import (
     DrawInference,
     KnownPropensity,
     NuisanceEstimates,
-    PairFitError,
     Propensity,
     RepeatFit,
     _refuse_by_arm_dose,
@@ -1504,6 +1506,92 @@ def _fit_defaults() -> dict[str, Any]:
     }
 
 
+def _score_equations(result: TMLEResult, check: Any) -> Any:
+    """Keep the equations that judge reported parameters outside constant cells."""
+    data = result.data
+    withheld = {
+        name for name, e in result.estimates.items() if e.inference == CONSTANT_ARM_CELL_STATUS
+    }
+    if not withheld:
+        return check
+    cells = constant_outcome_cells(
+        data.outcome,
+        data.treatment,
+        targeted_rows(data, result.intermediate_value),
+        weights=data.weights,
+    )
+    labels = {str(data.arm_label(code)) for code in cells}
+    rows = []
+    for row in check.rows:
+        if row.kind == "influence curve" and row.name in withheld:
+            continue
+        stem, _, suffix = row.name.rpartition("[draw ")
+        if not suffix.endswith("]") or not suffix[:-1].isdigit():
+            stem = ""
+        draw = int(suffix[:-1]) if stem else 0
+        name = stem or row.name
+        if row.kind == "correction" and any(name.endswith(f"[{label}]") for label in labels):
+            continue
+        if row.kind != "fluctuation":
+            rows.append(row)
+            continue
+        group = name.removesuffix(" (reduced)")
+        repeat = result.repeats[draw]
+        fit = repeat.fluctuations.get(group)
+        if fit is None:
+            rows.append(row)
+            continue
+        if group != "mean":
+            members = [
+                key
+                for key in result.estimates
+                if parameter_stem(key) in TARGETS and TARGETS[parameter_stem(key)].group == group
+            ]
+            if members and all(key in withheld for key in members):
+                continue
+            rows.append(replace(row, name=f"{row.name} (joint)"))
+            continue
+        record = fit.reduction if name != group else fit
+        assert record is not None
+        columns = record.names
+        records = (
+            record.folds
+            if record is fit and record.folds and row.stopping != "relative"
+            else (record,)
+        )
+        arms = {f"h{code:g}": code for code in data.arm_codes}
+        if not columns or any(
+            len(part.score) != len(columns)
+            or (
+                row.stopping != "relative"
+                and (part.thresholds is None or len(part.thresholds) != len(columns))
+            )
+            for part in records
+        ):
+            rows.append(replace(row, name=f"{row.name} (joint)"))
+            continue
+        for fold, part in enumerate(records):
+            location = f"{name} draw {draw}" + (f" fold {fold}" if part is not record else "")
+            for j, column in enumerate(columns):
+                arm = arms.get(column.split(" | ")[0])
+                if arm is None and name != group and len(columns) == len(data.arm_codes):
+                    arm = data.arm_codes[j]
+                if arm in cells:
+                    continue
+                score = abs(float(part.score[j])) * repeat.nuisance.scaler.range
+                bar = row.threshold if row.stopping == "relative" else float(part.thresholds[j])
+                rows.append(
+                    replace(
+                        row,
+                        name=f"{location} column {j} ({column})",
+                        score=score,
+                        threshold=bar,
+                        passed=score <= bar,
+                    )
+                )
+    return replace(check, rows=tuple(rows))
+
+
 def score_verdict_support(
     result: TMLEResult, classification: Classification | None
 ) -> tuple[TMLEResult, Classification | None]:
@@ -1512,9 +1600,8 @@ def score_verdict_support(
     A fit whose ``score_check()`` fails at the default tolerance reads experimental and names
     the unsolved equations (X150-F6). So does a fit whose predictions near an end of the
     outcome range rest on few events (:func:`~cleverly._support.floor_reason`), and a fit
-    whose targeting has no finite solution on rows outside a constant arm. The score of a
-    fit with a constant arm cell is left to its ``constant_arm_cell_plugin`` status, which is
-    the documented handling of that case. The
+    whose targeting has no finite solution on rows outside a constant arm. Equations
+    specific to a withheld constant arm do not decide the label. The
     estimates, the draws' projections and the fold-level reports are stamped again from the
     new classification, so every record equals what a later
     :func:`~cleverly._support.support_for` call builds. A check that refuses or fails to run
@@ -1540,18 +1627,12 @@ def score_verdict_support(
         check = score_check(result)
         few = floor_reason(check)
         separated = _separated_outside_constant_arms(result)
-        # A constant arm cell leaves its arm's equation unsolvable by construction, and its
-        # status already withholds the intervals that read the cell and keeps the others.
-        constant = any(
-            estimate.inference == CONSTANT_ARM_CELL_STATUS for estimate in result.estimates.values()
-        )
-        reason = None if constant else score_reason(check)
     except Exception:
         return result, classification
+    reason = score_reason(_score_equations(result, check))
     updated = with_floor_condition(classification, few)
     updated = with_separation_condition(updated, separated)
-    if not constant:
-        updated = with_score_condition(updated, reason)
+    updated = with_score_condition(updated, reason)
     if updated == classification:
         return result, classification
     repeats = tuple(
@@ -1580,7 +1661,7 @@ def score_verdict_support(
 def _separated_outside_constant_arms(result: TMLEResult) -> bool:
     """Whether a targeting step has no finite solution on a row outside a constant arm.
 
-    A constant arm of a yes/no outcome is left to its status, which withholds every estimate
+    A constant arm is left to its status, which withholds every estimate
     that averages its rows (:func:`~cleverly.estimators._outcome_floor.constant_arm_rows`).
     Elsewhere an estimate can keep its interval and still average such rows, as a mean over
     the whole sample does when one stratum of its arm has no events.
@@ -1781,6 +1862,12 @@ class TMLE:
         this amplification (:func:`fold_evaluated_cluster_refusal`).
         ``estimands="all"`` drops such an ``att`` or ``atc`` unless this would leave
         ``known_score`` without a conditional target, in which case the fit refuses.
+
+        Each fold needs positive weight for a fold average or a learned rule's record.
+        With a stacked report and fold targeting, a fold without weight keeps its initial
+        predictions and the fit omits the fold average with a warning. Both fold evaluation
+        and fold targeting require every arm share in each positive-weight fold to lie
+        strictly between zero and one for ATT and ATC.
 
         When this setting is true, ``result.cv_targeting`` holds the fold-evaluated
         report and the whole-sample plug-in at the same fold-reweighted fluctuation.
@@ -6709,6 +6796,7 @@ class TMLE:
                 if name_bytes and data.cluster is not None and self.bootstrap_resampling != "iid"
                 else 0
             ),
+            replicate_columns=0 if data.replicates is None else data.replicates.n_replicates,
             coefficients=terms * strata * max(1, int(levels)),
             terms=terms,
             projection=projection,
@@ -8723,6 +8811,9 @@ class TMLE:
             # The fold-evaluated stratum estimate needs every stratum, and every arm inside
             # it, in every validation fold of every draw (X28).
             refuse_empty_stratum_folds(data, folds)
+        self._refuse_folds_without_a_value(
+            data, estimands, folds, learned=self.learned_rule is not None
+        )
         # The identification refusal comes before the fold preflights, whose shortfall
         # messages name the in-sample fit as a remedy that this case does not have.
         self._refuse_arm_without_respondent(data, estimands)
@@ -8731,6 +8822,74 @@ class TMLE:
         self._refuse_constant_binary_outcome(data, estimands)
         self._preflight_projection_rank(data, folds, levels)
         return tuple(zip(folds, seeds, strict=True))
+
+    def _refuse_folds_without_a_value(
+        self,
+        data: CausalData,
+        estimands: Sequence[str],
+        folds: Sequence[Folds],
+        *,
+        learned: bool = False,
+    ) -> None:
+        """Check every draw before fitting. Only a fit records each learned rule's value."""
+        by_fold = self.cv_evaluation or self.targeting_scheme == "fold"
+        if not self.cross_fit or not (by_fold or learned):
+            return
+        stems = {parameter_stem(name) for name in estimands}
+        targets = [name for name in ("att", "atc") if name in stems]
+        empty: list[str] = []
+        missing: list[str] = []
+        for repeat, draw in enumerate(folds):
+            if draw.is_single:
+                continue
+            multiple = len(folds) > 1
+            tests = [test for _, test in draw]
+            without = weightless_folds(data.weights, tests, repeat if multiple else None)
+            empty.extend(without.values())
+            if not (by_fold and targets):
+                continue
+            for index, test in enumerate(tests):
+                if index in without:
+                    continue
+                shares = [
+                    arm_share(data.treatment, data.weights, arm, mask=test)
+                    for arm in data.arm_codes
+                ]
+                if all(0.0 < share < 1.0 for share in shares):
+                    continue
+                # If one share rounds to one, the other arms together are too small.
+                rounded = max(shares) >= 1.0
+                arms = [
+                    data.arm_label(arm)
+                    for arm, share in zip(data.arm_codes, shares, strict=True)
+                    if share <= 0.0 or (rounded and share < 1.0)
+                ]
+                fold = f"validation fold {index}" + (f" of repeat {repeat}" if multiple else "")
+                missing.append(
+                    f"{fold} gives arm(s) {arms} a share of its weight that is 0 or too small "
+                    "to tell from 0"
+                    if data.is_weighted
+                    else f"{fold} holds no row in arm(s) {arms}"
+                )
+        if empty and (self.cv_evaluation or learned):
+            reason = (
+                "cv_evaluation=True averages one estimate from every validation fold"
+                if self.cv_evaluation
+                else "a cross-fitted learned rule reports the value of the rule of every fold"
+            )
+            raise _WeightlessFoldError(
+                f"{reason}, and {'; '.join(empty)}. Drop the rows of weight 0 before the fit, "
+                "or use fewer folds (n_folds=), so that every fold keeps several rows."
+            )
+        if missing:
+            setting = "cv_evaluation=True" if self.cv_evaluation else 'targeting_scheme="fold"'
+            names = " and ".join(targets)
+            raise DataError(
+                f"{setting} reads the arm shares of every validation fold for {names}, and "
+                f"{'; '.join(missing)}. Use fewer folds (n_folds=), leave out {names}, or use "
+                'the pooled update and the stacked report (targeting_scheme="pooled", '
+                "cv_evaluation=False)."
+            )
 
     def _preflight_projection_rank(
         self, data: CausalData, folds: Sequence[Folds], levels: Sequence[float]
@@ -9184,7 +9343,7 @@ class TMLE:
 
         Empty on a fit that needs none: no plug-in rule to learn,
         ``LearnedRule(fold_covariance=False)``, or fewer than three folds.  A pair that cannot
-        be fitted gives its :class:`~cleverly.estimators._nuisance.PairFitError` at every
+        be fitted gives its :class:`~cleverly.inference.fold_covariance.PairFitError` at every
         level, since the levels share every model.
         """
         if not self._fits_rule_pairs(estimates.folds) or not self._reads_fold_plug_in_rules():
@@ -9939,6 +10098,9 @@ class TMLE:
             refusal = fold_evaluated_cluster_refusal(data, self, requested, reference)
             if refusal is not None:
                 raise refusal
+            self._preflight_cluster_validation_folds(data, (nuisance.folds,))
+            refuse_empty_stratum_folds(data, (nuisance.folds,))
+        self._refuse_folds_without_a_value(data, requested, (nuisance.folds,))
         mean_bounds = g_bounds or resolve_g_bounds(
             self.g_bounds, self._bounds_n(data), for_att=False
         )
@@ -10200,6 +10362,7 @@ class TMLE:
                             reference,
                             variance,
                             natural_course,
+                            intermediate_value,
                         )
                     )
             fluctuations[group] = fluctuation
@@ -10254,6 +10417,7 @@ class TMLE:
                     raw_submodel=None if raw is None else raw[0],
                     align_folds=_alignment_groups(fluctuation, data),
                     fold_transfer=None if transfers is None else transfers[0],
+                    intermediate_value=intermediate_value,
                 )
             )
             _claim_names(pooled, pooled_report, group)
@@ -10280,6 +10444,7 @@ class TMLE:
                     raw=raw,
                     align_folds=_alignment_groups(fluctuation, data),
                     fold_transfers=None if transfers is None else transfers[1:],
+                    intermediate_value=intermediate_value,
                 )
                 stratum_of.update(codes)
                 if raw is not None:
@@ -10296,6 +10461,7 @@ class TMLE:
                         level,
                         reference,
                         natural_course=natural_course_strata if group == "mean" else None,
+                        intermediate_value=intermediate_value,
                     )
                     assert fluctuation.variance_mechanism is not None
                     calibration.update(
@@ -10350,9 +10516,11 @@ class TMLE:
                 estimates.update(fold_evaluated)
                 continue
             model = targeted.effect_modification or targeted.msm
-            left_out: dict[int, str] = {}
-            if model is not None:
-                left_out = folds_without_projection(model, data.weights, indices, repeat)
+            left_out = (
+                weightless_folds(data.weights, indices, repeat)
+                if model is None
+                else folds_without_projection(model, data.weights, indices, repeat)
+            )
             per_fold = [
                 {}
                 if fold in left_out
@@ -10601,11 +10769,9 @@ class TMLE:
     ) -> dict[str, ParameterEstimate]:
         """Every estimand this group supports, computed inside one validation fold.
 
-        A fold can be degenerate where the whole sample is not: too few units in the
-        conditioning arm for an ATT, or a counterfactual mean at the boundary that leaves
-        a ratio undefined.  Those estimands are dropped from this fold's report rather
-        than allowed to abort the others; :func:`_average_over_folds` then drops them
-        from the fold-evaluated estimate altogether and says so.
+        The caller skips a fold without positive weight. In a fold with weight a
+        counterfactual mean at the boundary can leave a ratio undefined. This fold's
+        report omits the ratio and :func:`_average_over_folds` warns about the omission.
 
         Only a target that declares ``undefined_when`` may be dropped, and only its own
         entry is lost.  This replaces a bare ``except ValueError`` that retried without
@@ -10900,6 +11066,7 @@ class TMLE:
         reference: float,
         variance: VarianceMechanism,
         natural_course: ArmMean | None = None,
+        intermediate_value: float | None = None,
     ) -> dict[str, PropensityCalibration]:
         """Each estimate's plug-in variance at the variance propensity over the one at raw ``g``."""
         before, after = (
@@ -10914,6 +11081,7 @@ class TMLE:
                 reference,
                 natural_course=natural_course if group == "mean" else None,
                 raw_submodel=aligned_to,
+                intermediate_value=intermediate_value,
                 align_folds=_alignment_groups(fluctuation, data),
             )
             for submodel, aligned_to in ((raw, None), (calibrated, raw))
@@ -10959,6 +11127,10 @@ class TMLE:
         # therefore correctly keeps the full-sample share above.
         pieces = []
         for _, test in nuisance.folds:
+            if not np.any(data.weights[test] > 0.0):
+                # This fold has no arm shares. Its rows enter no weighted mean.
+                pieces.append((test, restrict(submodel, test)))
+                continue
             fractions = np.array(
                 [arm_share(data.treatment, data.weights, arm, mask=test) for arm in nuisance.arms],
                 dtype=float,
@@ -11696,14 +11868,13 @@ class TMLE:
         raw_submodel: Submodel | None = None,
         align_folds: Sequence[IntArray] | None = None,
         fold_transfer: FoldTransfer | None = None,
+        intermediate_value: float | None = None,
     ) -> dict[str, ParameterEstimate]:
         """Build every estimand that this fluctuation supports.
 
         ``cell_rows`` are the rows the constant-cell check reads
-        (:func:`~cleverly.inference.influence.bounded_status`) on a binary outcome: the
-        stratum's rows for a stratum estimate. The check runs on every estimate with
-        ``bounds``, with reads its target records, or that is a working-model or projection
-        coefficient. ``None`` reads every row on the whole sample and sets no status on a
+        (:func:`~cleverly.inference.influence.bounded_status`) on the stratum or sample.
+        ``None`` reads every row on the whole sample and sets no status on a
         fold-evaluated call, whose estimates take the whole-sample status
         (:func:`_carry_cell_status`).
 
@@ -11858,15 +12029,12 @@ class TMLE:
         cells: frozenset[float] | None = None
         modifier_cells: frozenset[float] | None = None
         arm_reads: dict[float, frozenset[float]] | None = None
-        # The withheld statuses read the arms of a binary outcome on the rows the estimate
-        # reads; a fold-evaluated call (``cell_rows`` None) takes them from the whole-sample
-        # estimates instead (``_carry_cell_status``). A score equation without a finite
-        # solution asks the same question of a bounded continuous outcome.
-        checks_cells = cell_rows is not None and (
-            data.family == "binomial" or not fluctuation.rooted
-        )
+        # Fold estimates inherit the whole-sample status through _carry_cell_status.
+        checks_cells = cell_rows is not None
         if checks_cells:
-            keep = (np.asarray(weights) > 0.0) & np.asarray(observed, dtype=bool)
+            scored = np.asarray(targeted_rows(data, intermediate_value), dtype=bool)
+            scale = scored_outcome_scale(data.outcome, scored, data.weights)
+            keep = (np.asarray(weights) > 0.0) & (scored if index is None else scored[index])
             arm_reads = _arms_read_by_code(
                 codes,
                 np.asarray(treatment),
@@ -11900,7 +12068,7 @@ class TMLE:
                     # A working-model or projection coefficient reads the arms its model spans,
                     # and records its own code.
                     coefficient = msm is not None or contrast is not None
-                    if checks_cells and (bounds is not None or recorded is not None or coefficient):
+                    if checks_cells:
                         assert cell_rows is not None
                         constant = False
                         inherited = False
@@ -11913,7 +12081,8 @@ class TMLE:
                                         data.treatment,
                                         cell_rows,
                                         weights=data.weights,
-                                        observed=data.observed,
+                                        observed=scored,
+                                        scale=scale,
                                     )
                                 )
                             if coefficient:
@@ -11921,13 +12090,17 @@ class TMLE:
                                 read = frozenset(codes)
                                 if modifier_cells is None:
                                     modifier_cells = self._modifier_cells(
-                                        data, cell_rows, index, msm, contrast
+                                        data, cell_rows, index, msm, contrast, scored, scale
                                     )
                                 own = recorded if recorded is not None else frozenset(codes)
                                 constant = bool(own & modifier_cells)
                             else:
                                 # A target that records no reads counts as reading every code.
-                                read = recorded if recorded is not None else frozenset(codes)
+                                read = (
+                                    recorded
+                                    if recorded is not None
+                                    else context.outcome_arms.get(estimate.name, frozenset(codes))
+                                )
                             arms = frozenset().union(
                                 *(arm_reads.get(code, frozenset()) for code in read)
                             )
@@ -11936,7 +12109,8 @@ class TMLE:
                             # mean's status. Only a target that records its reads names the
                             # means it is a function of; a coefficient's code names itself.
                             inherited = (
-                                not coefficient
+                                data.family == "binomial"
+                                and not coefficient
                                 and recorded is not None
                                 and any(
                                     code in context.means
@@ -12011,6 +12185,8 @@ class TMLE:
         index: IntArray | None,
         msm: MSMSet | None,
         contrast: EffectModificationSet | None,
+        scored: BoolArray,
+        scale: float,
     ) -> frozenset[float]:
         """The coefficient codes that read a constant arm-by-modifier cell.
 
@@ -12030,6 +12206,10 @@ class TMLE:
             The working model.
         contrast : EffectModificationSet or None
             The projection.
+        scored : ndarray
+            Rows with an observed outcome at the targeted intermediate level.
+        scale : float
+            Largest absolute scored outcome across strata.
 
         Returns
         -------
@@ -12043,7 +12223,7 @@ class TMLE:
             return frozenset()
         positions = cell_rows if index is None else np.arange(cell_rows.size)
         weights = np.asarray(data.weights, dtype=float)[cell_rows]
-        observed = np.asarray(data.observed, dtype=bool)[cell_rows]
+        observed = scored[cell_rows]
         # The scan reads the model's rows through ``positions`` rather than a subset, which
         # would copy the whole design (X159-F5).
         return _coefficients_on_constant_cells(
@@ -12054,6 +12234,7 @@ class TMLE:
             msm=msm,
             contrast=contrast,
             positions=positions,
+            scale=scale,
         )
 
     def _learned_transfers(
@@ -12178,6 +12359,7 @@ class TMLE:
         raw: tuple[Submodel, Submodel | None] | None = None,
         align_folds: Sequence[IntArray] | None = None,
         fold_transfers: Sequence[FoldTransfer] | None = None,
+        intermediate_value: float | None = None,
     ) -> tuple[dict[str, ParameterEstimate], dict[str, int]]:
         """Conditional plug-ins and full-sample influence curves for every stratum.
 
@@ -12228,6 +12410,7 @@ class TMLE:
                 raw_submodel=_raw_block(raw, group, block, probability),
                 align_folds=align_folds,
                 fold_transfer=None if fold_transfers is None else fold_transfers[code],
+                intermediate_value=intermediate_value,
             )
             label = data.stratum_label(code)
 
@@ -13083,6 +13266,7 @@ def _coefficients_on_constant_cells(
     msm: MSMSet | None,
     contrast: EffectModificationSet | None,
     positions: IntArray | None = None,
+    scale: float | None = None,
 ) -> frozenset[float]:
     r"""The coefficient codes of a saturated working model that read a constant modifier cell.
 
@@ -13117,6 +13301,8 @@ def _coefficients_on_constant_cells(
     positions : ndarray or None
         ``(m,)`` the row of ``msm`` or ``contrast`` each of the ``m`` rows reads, so the caller
         need not copy a design to restrict it; ``None`` when they are on the same rows.
+    scale : float or None
+        Largest absolute scored outcome across strata. Defaults to the qualifying rows.
 
     Returns
     -------
@@ -13140,19 +13326,26 @@ def _coefficients_on_constant_cells(
     # loop below could only end in the empty answer. Leaving as soon as the scan finds one
     # pattern too many skips the rest of the scan and the cell loop, which is quadratic for
     # a continuous modifier.
-    found = distinct_rows(design, weights, source, limit=terms if contrast is not None else None)
+    if weights is not None:
+        active = np.max(weights, axis=1)[source] > 0
+        rows, source = rows[active], source[active]
+        if not rows.size:
+            return frozenset()
+    found = distinct_rows(design, weights, source, limit=terms)
     if found is None:
         return frozenset()
     first, label = found
 
     cells: list[FloatArray] = []
     flags: list[bool] = []
+    if scale is None:
+        scale = float(np.max(np.abs(outcome[qualifying]), initial=0.0))
     for pattern, at in enumerate(source[first]):
         if contrast is not None:
             cells.append(design[at])
             flags.append(
                 _pattern_has_constant_cell(
-                    rows[label == pattern], contrast.pair, outcome, treatment, qualifying
+                    rows[label == pattern], contrast.pair, outcome, treatment, qualifying, scale
                 )
             )
             continue
@@ -13163,7 +13356,7 @@ def _coefficients_on_constant_cells(
                 cells.append(design[at, position])
                 flags.append(
                     _pattern_has_constant_cell(
-                        rows[label == pattern], (arm,), outcome, treatment, qualifying
+                        rows[label == pattern], (arm,), outcome, treatment, qualifying, scale
                     )
                 )
         if len(cells) > terms:
@@ -13187,6 +13380,7 @@ def _pattern_has_constant_cell(
     outcome: FloatArray,
     treatment: FloatArray,
     qualifying: BoolArray,
+    scale: float,
 ) -> bool:
     """Whether a modifier pattern's qualifying rows show one outcome value in one of ``arms``.
 
@@ -13202,6 +13396,8 @@ def _pattern_has_constant_cell(
         ``(m,)`` treatment codes.
     qualifying : ndarray
         ``(m,)`` booleans, the rows of positive weight with an observed outcome.
+    scale : float
+        Largest absolute outcome over all qualifying rows.
 
     Returns
     -------
@@ -13210,7 +13406,7 @@ def _pattern_has_constant_cell(
     """
     for arm in arms:
         cell = members[qualifying[members] & (treatment[members] == arm)]
-        if cell.size and np.unique(outcome[cell]).size == 1:
+        if one_value(outcome[cell], scale):
             return True
     return False
 
@@ -13267,6 +13463,22 @@ def _carry_cell_status(
             skew_interval=source is not None and source.skew_interval,
         )
     return out
+
+
+def weightless_folds(
+    weights: FloatArray,
+    folds: Sequence[IntArray],
+    repeat: int | None = None,
+    *,
+    kind: str = "validation fold",
+) -> dict[int, str]:
+    """Describe each fold that has no weight, in fold order."""
+    suffix = "" if repeat is None else f" of repeat {repeat}"
+    return {
+        index: f"{kind} {index}{suffix} holds no row of positive weight"
+        for index, rows in enumerate(folds)
+        if not np.any(weights[rows] > 0)
+    }
 
 
 def _fold_centring(
@@ -13354,7 +13566,8 @@ def _average_over_folds(
     ``cv_targeting`` diagnostic of a fold-targeted fit with ``cv_evaluation=False`` still
     averages here.
 
-    ``left_out`` says why each fold without a projection of its own has none, for the warning.
+    ``left_out`` names the folds without positive weight or an identified projection.
+    The warning explains why the report omits the entire average.
     """
     out: dict[str, ParameterEstimate] = {}
     dropped: list[str] = []
@@ -13433,16 +13646,16 @@ def _average_over_folds(
         where = "that fold gives" if len(left_out) == 1 else "those folds give"
         _warn(
             f"{stems} is omitted from the fold-evaluated report: {'; '.join(left_out)}, so "
-            f"{where} no reliable coefficients. The reported estimate reads every row "
-            "and does not use the coefficients of a single fold.",
+            f"{where} no usable estimate. The reported estimate reads every row "
+            "and does not use the estimate of a single fold.",
             UserWarning,
             stacklevel=3,
         )
     elif dropped:
         _warn(
             f"{', '.join(dropped)} could not be evaluated inside every validation fold "
-            "(a fold with no units in the conditioning arm, or a counterfactual mean "
-            "at the boundary), so it is omitted from the cross-validated report. Fewer "
+            "(for example, a counterfactual mean at the boundary), so it is omitted "
+            "from the cross-validated report. Fewer "
             "folds (n_folds=) would give each one more units to work with.",
             UserWarning,
             stacklevel=3,

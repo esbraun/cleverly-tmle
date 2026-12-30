@@ -161,6 +161,9 @@ both chances. These are the chances before the fit adjusts the trial-membership 
 
 ## Compare with the trial alone
 
+Check the outcome in each trial arm. If all controls in the trial report the same cost,
+varying costs among external controls cannot restore the trial effect’s interval.
+
 The reason to borrow external data is a narrower interval, so check that it narrowed. Fit the
 trial rows by themselves with an ordinary estimate and compare the two intervals.
 

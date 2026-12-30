@@ -2537,6 +2537,7 @@ def derived_bootstrap(
         n_requested=bootstrap.n_requested,
         n_failed=bootstrap.n_requested - int(np.count_nonzero(np.isfinite(values))),
         n_unidentified=bootstrap.n_unidentified,
+        n_weightless=bootstrap.n_weightless,
         resampling=bootstrap.resampling,
     )
     if interval == "bca":

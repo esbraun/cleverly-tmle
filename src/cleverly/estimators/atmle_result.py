@@ -22,7 +22,12 @@ import numpy as np
 
 from .._assessment_cache import AssessmentCache, result_cache_token
 from .._cost_check import cost_checked_call
-from .._inference_status import STATUS_RECORDS, WORKING_MODEL_STATUS, InferenceStatus
+from .._inference_status import (
+    CONSTANT_ARM_CELL_STATUS,
+    STATUS_RECORDS,
+    WORKING_MODEL_STATUS,
+    InferenceStatus,
+)
 from .._summary import Detail, Summary, check_detail, vocabulary
 from .._support import Support
 from .._trial_family import AUGMENTED_TRIAL_FAMILY
@@ -443,7 +448,7 @@ class AdaptiveTMLEResult(Mapping[str, ParameterEstimate]):
 
     @property
     def inference_status(self) -> InferenceStatus:
-        """The inference status of the fit, ``"working_model_projection"``."""
+        """The working-model status unless a trial arm has a constant outcome."""
         return reported_status(self.estimates)
 
     @property
@@ -820,6 +825,16 @@ class AdaptiveTMLEResult(Mapping[str, ParameterEstimate]):
 
 
 # ----------------------------------------------------------------------- the fit
+
+
+def _trial_status(data: CausalData) -> InferenceStatus:
+    """The trial effect reads both outcome arms in the trial."""
+    from ..inference.influence import constant_outcome_cells
+
+    cells = constant_outcome_cells(
+        data.outcome, data.treatment, data.source == 1, weights=data.weights, observed=data.observed
+    )
+    return CONSTANT_ARM_CELL_STATUS if cells else WORKING_MODEL_STATUS
 
 
 def _support(*, contrast: bool = False) -> Support:
@@ -1200,7 +1215,7 @@ def fit_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> Ad
             if fit.form == "cv"
             else None
         ),
-        inference=WORKING_MODEL_STATUS,
+        inference=_trial_status(data),
         support=_support(),
         outcome_family=family,
     )
@@ -1337,6 +1352,7 @@ def refit_trial_effect(
     original = result.estimates["ate"]
     estimate = replace(
         original,
+        inference=_trial_status(data),
         psi=fit.estimate,
         influence_curve=fit.influence_curve,
         variance=float(fit.std_error**2),

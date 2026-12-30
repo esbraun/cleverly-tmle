@@ -597,7 +597,11 @@ def _withheld_status(result: Any, target: _Target) -> str | None:
     ``constant_arm_cell_plugin`` status names, because the bound's influence curve leaves out
     that arm's outcome variance as the estimate's would.
     """
-    from ..inference.influence import CONSTANT_ARM_CELL_STATUS, constant_outcome_cells
+    from ..inference.influence import (
+        CONSTANT_ARM_CELL_STATUS,
+        constant_outcome_cells,
+        scored_outcome_scale,
+    )
 
     estimate = result.estimates.get(target.name)
     if estimate is not None:
@@ -615,7 +619,12 @@ def _withheld_status(result: Any, target: _Target) -> str | None:
     if target.stratum is not None:
         rows = np.asarray(data.strata) == target.stratum
     constant = constant_outcome_cells(
-        data.outcome, data.treatment, rows, weights=data.weights, observed=data.observed
+        data.outcome,
+        data.treatment,
+        rows,
+        weights=data.weights,
+        observed=data.observed,
+        scale=scored_outcome_scale(data.outcome, data.observed, data.weights),
     )
     arms = {target.arm} if target.versus is None else {target.arm, target.versus}
     return CONSTANT_ARM_CELL_STATUS if arms & {float(arm) for arm in constant} else None

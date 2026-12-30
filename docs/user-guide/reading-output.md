@@ -229,6 +229,10 @@ it line by line.
 
 ### Labels, warnings and notes
 
+If the control group costs nothing by design, the treated mean and the average effect
+are equal. Use the treated mean's interval if the fit reports one. A sample with zero
+control costs alone cannot justify this step. See [rare outcomes](inference.md#when-rare-outcomes-are-missing).
+
 A `support` column appears when an estimate is `experimental`, and a note below the table says
 why. [Read the support label](#read-the-support-label) explains the two labels.
 
@@ -335,7 +339,7 @@ behind the labels.
 | place | what it shows |
 | --- | --- |
 | `repr(estimate)` | `experimental` for an experimental estimate and a short reminder of a condition: `binary only`, `true bounds` or `rare costs` for the outcome, `see cluster note` for an interval with clusters, and `one-sided rule` or `one treatment for all` for the value of the best rule |
-| `result.summary()` | a `support` column, only when an estimate is experimental, and an `experimental` note below the table that says in plain words why. `summary(detail="full")` prints each reason under Settings. With clusters, a `cluster_population` note gives the number of clusters behind each interval. For a learned rule that gives nearly every row the same treatment, a `one_sided_rule` warning says that its value may look too good, and a `one_treatment_rule` note marks a rule that treats all rows alike |
+| `result.summary()` | a `support` column, only when an estimate is experimental, and an `experimental` note below the table that says in plain words why. `summary(detail="full")` prints each reason under Settings. With clusters, a `cluster_population` note gives the number of clusters behind each interval. For a learned plan, the note about dependence between folds gives the standard error without that addition when it increases the interval. For a learned rule that gives nearly every row the same treatment, a `one_sided_rule` warning says that its value may look too good, and a `one_treatment_rule` note marks a rule that treats all rows alike |
 | `estimate.support` | a `Support` record with `label`, `reason`, `evidence`, `row` (the support entry) and `limits` |
 | `estimate.to_dict()` and `result.to_frame()` | `support` on every row. An experimental row adds `support_reason` and `support_evidence`. A supported row with a condition on the outcome, on the clusters or on a rule the fit learned also includes `support_reason`. A row with limits adds `support_limits` |
 | `estimate.bootstrap.support` and `bootstrap_support` | the label of the percentile interval, which a support entry can cover apart from the usual interval built from the standard error (the Wald interval) |

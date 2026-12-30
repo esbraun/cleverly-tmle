@@ -58,7 +58,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -371,6 +371,8 @@ class FitCounts:
     learned_nodes : int
         The nodes of a learned regimen (:class:`~cleverly.interventions.LearnedRegimen`), whose
         ``plans`` count is its ``2^K`` branch plans; 0 for any other fit.
+    learned_pairs : int
+        Additional fits without two folds, zero if either the split or the declaration skips them.
     refits : int
         Replicate-weight refits (``replicate_variance="refit"``), one per replicate column.
         Each is a whole draw refitted with no learner kept, as a bootstrap replicate is, so
@@ -423,6 +425,8 @@ class FitCounts:
     glm_density: bool = False
     unmeasured_density: str = ""
     learned_nodes: int = 0
+    #: Number of fits without a pair of folds.
+    learned_pairs: int = 0
     refits: int = 0
     pooled: tuple[tuple[int, int], ...] = ()
     drift: int = 0
@@ -2129,6 +2133,12 @@ def predict(counts: FitCounts) -> Prediction:
     if jobs > 1 and counts.folds > 1:
         w, m, c = share(counts.family, counts.folds)
         workers = (m - 1.0) * whole + min(jobs, counts.folds) * w * whole + c + started
+    if counts.learned_pairs:
+        # The branch plans already bound one Q-learning. A pair also holds a
+        # single-plan mechanism and recursion while the fitted draw stays resident.
+        pair = draw_bytes(replace(counts, folds=1, plans=counts.plans + 1))
+        active = min(jobs, counts.learned_pairs)
+        workers = max(workers, active * pair + (started if jobs > 1 else 0))
     # Bootstrap replicates and replicate-weight refits are both whole draws refitted in
     # parallel, and a replicate design refuses the bootstrap, so at most one is nonzero.
     replicates = max(counts.bootstrap, counts.refits)
@@ -3000,6 +3010,13 @@ def fit_counts(
         if family.endswith("_continuous")
         else ""
     )
+    learned_pairs = 0
+    if learned_nodes and folds >= 3:
+        from .learned import learned_regimen_in
+
+        regimen = learned_regimen_in(estimator.regimens)
+        if regimen is not None and regimen.fold_covariance:
+            learned_pairs = folds * (folds - 1) // 2
     bootstrap = int(getattr(estimator, "n_bootstrap", 0) or 0)
     terms = getattr(getattr(estimator, "msm", None), "terms", ())
     name_bytes = 0
@@ -3015,6 +3032,7 @@ def fit_counts(
     shown = max(horizons, default=0) if data.is_survival else len(horizons)
     return FitCounts(
         estimator=type(estimator).__name__,
+        learned_pairs=learned_pairs,
         family=family,
         n=n,
         n_times=n_times,

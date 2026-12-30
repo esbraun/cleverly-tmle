@@ -153,6 +153,7 @@ from .._support import (
     regimen_kinds,
     regimen_tilt_measures,
     replay_support,
+    resolved_fold_covariance,
     support_for,
     under_width,
     with_floor_condition,
@@ -546,6 +547,7 @@ from .sequential import (
     at_risk_positivity,
     at_risk_threshold,
     boundary_loadings,
+    constant_last_outcome,
     constant_nodes,
     fit_mechanism,
     fit_regimen,
@@ -818,7 +820,6 @@ def baseline_repeats_refusal(estimator: str) -> Refusal:
     )
 
 
-#: Why a parametric g-formula fit refuses a pseudo-outcome learner.
 #: Why the parametric g-formula refuses a Markov order.
 GFORMULA_MARKOV_REFUSAL = Refusal(
     RefusalReason.API_REDIRECTION,
@@ -831,6 +832,7 @@ GFORMULA_MARKOV_REFUSAL = Refusal(
 )
 
 
+#: Why a parametric g-formula fit refuses a pseudo-outcome learner.
 GFORMULA_PSEUDO_REFUSAL = Refusal(
     RefusalReason.INVALID_DECLARATION,
     "the parametric g-formula fits no sequential pseudo-outcome regression, so pseudo_learner= "
@@ -870,6 +872,28 @@ GFORMULA_TRUNCATION_REFUSAL = Refusal(
     "move it and no truncation curve exists.",
     alternative="Fit SequentialIPW or LTMLE for a truncation curve.",
 )
+
+
+def _check_gformula_plans(data: LongitudinalData, plans: Sequence[Any]) -> None:
+    """Refuse the designs and plans that no setting of the parametric g-formula can fit.
+
+    Each item of ``plans`` holds its resolved regimen as ``regimen``, and no rule is evaluated,
+    so :meth:`IdentifiedEffect.available_methods` asks the same question as the fit.
+    """
+    if data.markov_order is not None:
+        raise CapabilityError(refusal=GFORMULA_MARKOV_REFUSAL)
+    declared_natural(data, plans)
+    tilted_natural(data, plans)
+    for plan in plans:
+        for node in range(1, data.n_times + 1):
+            # A held node repeats the baseline treatment: the plan declares node 1 only.
+            if data.is_held_node(node):
+                continue
+            kind, spec = plan_node(plan.regimen, node)
+            if kind == "mtp" and isinstance(spec, RiskRatioTilt):
+                raise CapabilityError(refusal=GFORMULA_RR_TILT_REFUSAL)
+            if kind == "tilt" and len(data.treatment_levels[node - 1]) != 2:
+                raise CapabilityError(refusal=GFORMULA_CATEGORICAL_TILT_REFUSAL)
 
 
 def baseline_cross_fit_refusal(estimator: str) -> Refusal:
@@ -6685,7 +6709,7 @@ def _estimates(
         omission = _omission(data, scaler, truncation, level_curve, fit)
         status = _truncation_status(
             bounded_status(
-                _parameter_status(own_level, fit, supplemented=supplemented), level, bounds
+                _parameter_status(data, own_level, fit, supplemented=supplemented), level, bounds
             ),
             level_curve,
             omission,
@@ -6709,6 +6733,7 @@ def _estimates(
             bounds=bounds,
             outcome_family=family_of(data),
             rule_widened=_rule_widened(fit),
+            folds=None if fit.folds is None else fit.folds.scaled(scaler.range),
             **omission._asdict(),
         )
         if estimates[name].bounds == (0.0, 1.0):
@@ -6749,7 +6774,7 @@ def _estimates(
         # ``levels``; the contrast's own curve then reads T2 for the admitted weights.
         levels = tuple(
             bounded_status(
-                _parameter_status(inference, read, supplemented=supplemented),
+                _parameter_status(data, inference, read, supplemented=supplemented),
                 level_of[id(read)].psi,
                 mean_bounds,
             )
@@ -6765,7 +6790,7 @@ def _estimates(
             bounded_status(
                 precedent_status(
                     (
-                        _parameter_status(own, fit, base, supplemented=supplemented),
+                        _parameter_status(data, own, fit, base, supplemented=supplemented),
                         *levels,
                     )
                 ),
@@ -7022,7 +7047,7 @@ def _policy_estimates(
         level_curve = scaler.unscale_influence(fit.influence_curve_scaled)
         omission = _omission(data, scaler, truncation, level_curve, fit)
         status = _truncation_status(
-            bounded_status(_parameter_status(inference, fit), level, bounds),
+            bounded_status(_parameter_status(data, inference, fit), level, bounds),
             level_curve,
             omission,
             (admits[id(fit)],),
@@ -7077,7 +7102,7 @@ def _policy_estimates(
             bounded_status(
                 precedent_status(
                     (
-                        _parameter_status(inference, fit, base),
+                        _parameter_status(data, inference, fit, base),
                         level_of[id(fit)].inference,
                         level_of[id(base)].inference,
                     )
@@ -7287,8 +7312,8 @@ def _with_score_verdict(
     Returns
     -------
     tuple
-        The classification, the draws and the unprojected levels, unchanged when every node
-        solved its score.
+        The classification, draws and unprojected levels with any score or
+        missing fold covariance condition applied.
     """
     if classification is None or estimator != "tmle":
         return classification, repeats, unprojected
@@ -7311,6 +7336,10 @@ def _with_score_verdict(
         ),
     )
     updated = with_score_condition(updated, longitudinal_score_reason(check))
+    if repeats and repeats[0].learned_regimen is not None:
+        resolved = resolved_fold_covariance(updated, repeats[0].fits.values())
+        assert resolved is not None
+        updated = resolved
     if updated == classification:
         return classification, repeats, unprojected
 
@@ -7388,7 +7417,10 @@ def _policy_matrix(
 
 
 def _parameter_status(
-    inference: InferenceStatus, *read: RegimenFit, supplemented: bool = False
+    data: LongitudinalData,
+    inference: InferenceStatus,
+    *read: RegimenFit,
+    supplemented: bool = False,
 ) -> InferenceStatus:
     """The status of a parameter that reads ``read``: the fit's, or the constant-node one.
 
@@ -7401,10 +7433,13 @@ def _parameter_status(
     :data:`~cleverly._inference_status.CONSTANT_NODE_STATUS`.  A fit status that withholds
     inference already, such as ``"few_cluster_plugin"``, comes first in the table and so
     stays.  A node whose targeting has no finite solution gives
-    :data:`~cleverly._inference_status.SEPARATED_SCORE_STATUS`.
+    :data:`~cleverly._inference_status.SEPARATED_SCORE_STATUS`. For a cost, a constant
+    observed outcome among followers at the horizon also takes the constant-node status.
     """
     if any(constant_nodes(fit) for fit in read) and not supplemented:
         return precedent_status((inference, CONSTANT_NODE_STATUS))
+    if any(constant_last_outcome(data, fit) for fit in read):
+        inference = precedent_status((inference, CONSTANT_NODE_STATUS))
     if any(_separated(fit) for fit in read):
         return precedent_status((inference, SEPARATED_SCORE_STATUS))
     return inference
@@ -7601,6 +7636,7 @@ def _warn_parameter_statuses(
     boundary_reach: str | None = None,
     *,
     fits: Iterable[RegimenFit] = (),
+    data: LongitudinalData | None = None,
 ) -> None:
     r"""Warn once per parameter status of the fit, with a count and the first names.
 
@@ -7650,6 +7686,22 @@ def _warn_parameter_statuses(
                 stacklevel=3,
             )
             continue
+        advice = ""
+        if data is not None and data.is_survival:
+            advice = (
+                " Report horizons at which the followers of every regimen hold both "
+                "outcome values, or declare a coarser grid, for intervals there."
+            )
+        elif data is not None:
+            labels = sorted(
+                {
+                    fit.regimen.label
+                    for fit in fits
+                    if constant_nodes(fit) or constant_last_outcome(data, fit)
+                }
+            )
+            if labels:
+                advice = " Regimens with a constant outcome: " + ", ".join(labels) + "."
         kind = ""
         if boundary_reach is not None and boundary_reach in BOUNDARY_NODE_OUT_OF_REACH:
             what, why = BOUNDARY_NODE_OUT_OF_REACH[boundary_reach]
@@ -7659,8 +7711,7 @@ def _warn_parameter_statuses(
             "(constant_node_parameters(result) lists them). "
             + status_record(status).reason
             + kind
-            + " Report horizons at which the followers of every regimen hold both outcome "
-            "values, or declare a coarser grid, for intervals there",
+            + advice,
             DataWarning,
             stacklevel=3,
         )
@@ -7723,7 +7774,7 @@ def constant_node_parameters(result: LongitudinalResult) -> tuple[str, ...]:
     """The reported parameters that take the constant-node status.
 
     The status is :data:`~cleverly._inference_status.CONSTANT_NODE_STATUS`: the parameter's
-    recursion read a node regression as a constant 0 or 1, so it reports no interval.
+    recursion read a constant node or a single final outcome value, so it reports no interval.
 
     Parameters
     ----------
@@ -7832,6 +7883,8 @@ def _msm_estimates(
         kinds = [outside] * terms
         if terms == measured_terms:
             kinds = scope.read_model(f"msm_{msm_fit.model.link}", msm_fit.model, msm_fit.fits, data)
+        constant = [constant_last_outcome(data, fit) for fit in msm_fit.fits]
+        if terms == measured_terms or any(constant):
             reads = cells_read(msm_fit.model, data)
         # The floor study's cells clipped no row, so a cell past the line that the positivity
         # warning uses is outside it.  No coefficient has a bound ratio yet.
@@ -7888,6 +7941,8 @@ def _msm_estimates(
                 floor=floor,
                 below=below,
             )
+            if any(constant) and np.any(reads[:, column] & constant):
+                inference = precedent_status((inference, CONSTANT_NODE_STATUS))
             # Composed forward, as every other name here is: a term may contain a
             # bracket, and a cause may contain the separator.
             inside = term if msm_fit.cause is None else f"{term}{CAUSE_INFIX}{msm_fit.cause}"
@@ -9669,6 +9724,7 @@ class _SequentialEstimator:
         _warn_parameter_statuses(
             estimates,
             repeats[0].replay_recipe.boundary_reach,
+            data=prepared,
             fits=[fit for repeat in repeats for fit in repeat.fits.values()],
         )
         if self.cluster_variance == "jackknife" and prepared.cluster is not None:
@@ -11551,6 +11607,8 @@ class _SequentialEstimator:
                             plan,
                             mechanism,
                             rules,
+                            treatment_learner=treatment_learner,
+                            censoring_learner=censoring_learner,
                             outcome_learner=outcome_learner,
                             pseudo_learner=pseudo_learner,
                             scaler=scaler,
@@ -12159,13 +12217,33 @@ class _SequentialEstimator:
                 for name, estimate in (_restricted_estimates(stored, own) if moved else {}).items()
                 if not moved.isdisjoint(weights[name][1])
             }
+            estimates = {
+                **draw.estimates,
+                **(built if single else _restricted_estimates(stored, draw.estimates)),
+            }
+            replaced = {**draw.replaced_support, **supports}
+            components = dict(draw.replaced_components)
+            for name in built:
+                parts = estimates[name].components
+                if parts is None:
+                    continue
+                # A level copied into the contrast reads as the draw's own level does, and a
+                # replay starts from the record that level had before the report's.
+                copies = []
+                for index, part in enumerate(parts):
+                    if part.name in source and part.support == source[part.name].support:
+                        support = draw.estimates[part.name].support
+                        original = replaced.get(part.name, support)
+                        if original != support:
+                            components[name, index] = original
+                        part = replace(part, support=support)
+                    copies.append(part)
+                estimates[name] = replace(estimates[name], components=(copies[0], copies[1]))
             return replace(
                 draw,
-                estimates={
-                    **draw.estimates,
-                    **(built if single else _restricted_estimates(stored, draw.estimates)),
-                },
-                replaced_support={**draw.replaced_support, **supports},
+                estimates=estimates,
+                replaced_support=replaced,
+                replaced_components=components,
             )
 
         repeats = tuple(with_restricted(draw) for draw in result.repeats)
@@ -15509,20 +15587,7 @@ class ParametricGFormula(_Baseline):
             outcome with no declared scale, or a declared treatment mechanism is missing for a
             unit at a node whose natural treatment the simulation draws.
         """
-        if data.markov_order is not None:
-            raise CapabilityError(refusal=GFORMULA_MARKOV_REFUSAL)
-        declared_natural(data, plans)
-        tilted_natural(data, plans)
-        for plan in plans:
-            for node in range(1, data.n_times + 1):
-                # A held node repeats the baseline treatment: the plan declares node 1 only.
-                if data.is_held_node(node):
-                    continue
-                kind, spec = plan_node(plan.regimen, node)
-                if kind == "mtp" and isinstance(spec, RiskRatioTilt):
-                    raise CapabilityError(refusal=GFORMULA_RR_TILT_REFUSAL)
-                if kind == "tilt" and len(data.treatment_levels[node - 1]) != 2:
-                    raise CapabilityError(refusal=GFORMULA_CATEGORICAL_TILT_REFUSAL)
+        _check_gformula_plans(data, plans)
         variables = resolve_covariates(data, self.covariate_types)
         for argument, learner in (
             ("covariate_learner", self.covariate_learner),
@@ -16121,19 +16186,37 @@ def _refit_bound(
         raise RuntimeError(
             f"longitudinal replay at bounds {bounds} omitted reported parameters {missing}"
         )
+    # The draw's records are the fit's before the sparse-history label, which the row counts of
+    # this replay decide below.
+    own = _own_estimates(draw)
+    fitted = {name: own.get(name, result.estimates[name]) for name in result.estimates}
+    # A report of contrasts alone drops the levels its contrasts hold. The replay labels each
+    # one from the record its copy has, then drops it again.
+    held = {
+        part.name: part
+        for estimate in fitted.values()
+        for part in estimate.components or ()
+        if part.name not in fitted and part.name in contributors
+    }
+    levels = {
+        part.name: part
+        for name in result.estimates
+        for part in replayed[name].components or ()
+        if part.name in held
+    }
     if result.data.replicates is not None:
         # Each re-targeted point reads the linearized replicate variance of its own curve, as
         # the fit's estimates do (X2); the refit route refuses the curve before any replay.
         replayed = replicate_estimates(
             {name: replayed[name] for name in result.estimates}, result.data.replicates
         )
-    # The draw's records are the fit's before the sparse-history label, which the row counts of
-    # this replay decide below.
-    own = _own_estimates(draw)
-    fitted = {name: own.get(name, result.estimates[name]) for name in result.estimates}
     reasons = {
         row: _replay_truncation(result, recipe.estimator, bounds, row)
-        for row in {estimate.support._ordinary.row for estimate in fitted.values()}
+        for row in {
+            record.support._ordinary.row
+            for estimate in fitted.values()
+            for record in (estimate, *(estimate.components or ()))
+        }
     }
     # Each estimate reads the floors of its own solves, as the fit's label does.
     read = _label_reads(
@@ -16147,20 +16230,31 @@ def _refit_bound(
         name: _with_support_of(
             replayed[name],
             source,
-            reasons[source.support._ordinary.row],
+            reasons,
             result.restricted_weights,
             few=few,
         )
         for name, source in fitted.items()
     }
+    estimates.update(
+        {
+            name: _with_support_of(level, held[name], reasons, few=few)
+            for name, level in levels.items()
+        }
+    )
     if result.n_repeats == 1:
         labelled = _replayed_history_labels(estimates, [contributors], recipe.estimator)
         if bounds == result.config.g_bounds and any(draw is kept for kept in result.repeats):
             # The fit wrote its label's reason from its classification, which the result does
             # not keep, so the fitted bound takes the fit's text. ``_fitted_replay_matches``
             # compares the status and the counts behind it.
+            shown = {
+                part.name: part
+                for estimate in result.estimates.values()
+                for part in estimate.components or ()
+            } | dict(result.estimates)
             labelled = {
-                name: replace(estimate, support=result.estimates[name].support._ordinary)
+                name: replace(estimate, support=shown[name].support._ordinary)
                 if estimate is not estimates[name]
                 else estimate
                 for name, estimate in labelled.items()
@@ -16176,7 +16270,7 @@ def _refit_bound(
         )
         estimates = labelled
     return _BoundReplay(
-        estimates=estimates,
+        estimates={name: estimates[name] for name in result.estimates},
         fits=fits,
         msm_fits=msm_fits,
         contributors={name: contributors[name] for name in result.estimates},
@@ -16252,7 +16346,7 @@ def _replay_truncation(
 def _with_support_of(
     replayed: ParameterEstimate,
     fitted: ParameterEstimate,
-    truncation: str | None = None,
+    truncation: Mapping[str | None, str | None],
     restricted: Container[str] = (),
     *,
     few: Mapping[str, str | None],
@@ -16262,14 +16356,17 @@ def _with_support_of(
     A replay is built outside the classified fit, so its estimates and the levels a contrast
     records as :attr:`~ParameterEstimate.components` carry no classification until they take
     the fitted estimate's, with the truncation sentence of the replayed bound
-    (:func:`~cleverly._support.replay_support`) and the few-events sentence of its own solves,
-    which ``few`` holds by name. ``restricted`` names the restricted means.
+    (:func:`~cleverly._support.replay_support`), which ``truncation`` holds by support row, and
+    the few-events sentence of its own solves, which ``few`` holds by name. ``restricted``
+    names the restricted means.
     """
 
     def taken(own: ParameterEstimate, source: ParameterEstimate) -> ParameterEstimate:
         # A component without an entry takes the sentence of the contrast that reads it.
         support = replay_support(
-            source.support._ordinary, truncation, few.get(own.name, few[replayed.name])
+            source.support._ordinary,
+            truncation[source.support._ordinary.row],
+            few.get(own.name, few[replayed.name]),
         )
         if support.width is not None:
             # A replay can show an interval that the fit withheld, so the width is read for the
@@ -16340,10 +16437,10 @@ def _fitted_replay_matches(
 
     # A replay never reruns the bootstrap, so the summaries are stripped on both sides.
     # ``_exact_replay_equal`` recurses into every dataclass field and would otherwise
-    # refuse every bootstrapped fit.  A contrast's ``components`` are its two levels, which
-    # are compared as reported estimates themselves, and the fit stamps their support after
-    # the recursion, so they are stripped too.  The draw's own estimates of the reported
-    # names: on a one-draw fit they are the reported estimates.
+    # refuse every bootstrapped fit.  A contrast's ``components`` are its two levels, whose
+    # numbers build the contrast. They are stripped too, and the label and evidence of each
+    # are compared by themselves.  The draw's own estimates of the reported names: on a
+    # one-draw fit they are the reported estimates.
     reported = result.estimates if result.n_repeats == 1 else _own_estimates(draw)
     fitted = {
         name: replace(reported[name], bootstrap=None, components=None) for name in result.estimates
@@ -16351,8 +16448,19 @@ def _fitted_replay_matches(
     replayed = {
         name: replace(e, bootstrap=None, components=None) for name, e in replay.estimates.items()
     }
+
+    def copies(estimates: Mapping[str, ParameterEstimate]) -> dict[str, list[Any]]:
+        return {
+            name: [
+                (part.name, part.support.label, part.support.evidence)
+                for part in estimates[name].components or ()
+            ]
+            for name in result.estimates
+        }
+
     return (
         _exact_replay_equal(fitted, replayed)
+        and copies(reported) == copies(replay.estimates)
         and _exact_replay_equal(draw.fits, replay.fits)
         and _exact_replay_equal(draw.msm_fits, replay.msm_fits)
     )

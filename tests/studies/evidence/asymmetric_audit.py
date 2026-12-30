@@ -283,6 +283,8 @@ CURRENT: dict[str, str] = {
     "two four-visit hazard cells, X343 rerun at 363cc3d8)",
     "outcome-floor-targeting": "run under the shipped intervals (X337 declared run at 12fe60a9)",
     "learned-rule-fold-covariance": "run under the shipped intervals (X332 declared run at 98b6dd88)",
+    "learned-regimen-fold-covariance": "run under the shipped intervals (X335 declared run at "
+    "5638348d)",
     "learned-rule-optimal-regret": "run under the shipped intervals (X331 declared run at 7245d8dd)",
     "replicate-thin-projections": "run under the shipped intervals (X336 declared run at 89fd4bbc)",
     "working-model-few-events": "run under the shipped intervals (X343 declared run at 363cc3d8)",

@@ -367,6 +367,11 @@ user's learners.
 
 ## Learners and the support label
 
+A static block $(a,a')$ checks arm $a$ for a constant outcome. A contrast inherits the
+status of its blocks, so the indirect effect can keep its interval when only the control
+outcome is constant. Incremental blocks check both arms except for the natural block
+without an intermediate confounder, whose curve is the centered outcome.
+
 The user picks the six learners: `treatment_learner` ($g$), `intermediate_learner` ($q$),
 `outcome_learner` ($b$), `mediated_treatment_learner` ($h$), `mediated_intermediate_learner`
 ($r$), and `pseudo_learner`, which fits $u$ and $v$ and, for the incremental effects, $\bar u$,

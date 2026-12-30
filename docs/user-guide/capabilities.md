@@ -36,7 +36,7 @@ The trend and learned-rule rows also apply to a treatment that repeats.
 | What if everyone followed a rule, such as "treat when the score is above 5"? | `RegimeMean`, `RegimeContrast` with a plan: `Static` (treat everyone, or no one) or `Rule` | [known regimes](estimands.md#known-regimes); [theory](../technical-reference/point-treatment-tmle.md#known-regimes) |
 | What if treatment were assigned at random with chances I choose? | `RegimeMean`, `RegimeContrast` with a `Stochastic` plan | [known regimes](estimands.md#known-regimes); [theory](../technical-reference/point-treatment-tmle.md#known-regimes) |
 | How does the average outcome trend across options, or across plans over time, summarized by a line or curve? | `MSMProjection`, a marginal structural model (a line or curve across the options) | [marginal structural models](estimands.md#marginal-structural-models); [summarize several plans with a trend line](longitudinal-plans.md#summarize-several-plans-with-a-trend-line); [theory](../technical-reference/msm-projections.md) |
-| How well would a treatment rule learned from these data work, and how does it compare with a fixed plan? | `LearnedRuleValue`, `OptimalRuleValue` (the best possible rule), `LearnedRuleContrast`, `OptimalRuleContrast`; for rules learned over two or more treatment times, `LTMLE(regimens=LearnedRegimen())`, called directly | [learned treatment rules](learned-rules.md); [declare a dynamic rule](longitudinal-plans.md#declare-a-dynamic-rule); [theory](../technical-reference/point-treatment-tmle.md#learned-rules) |
+| How well would a treatment rule learned from these data work, and how does it compare with a fixed plan? | `LearnedRuleValue`, `OptimalRuleValue` (the best possible rule), `LearnedRuleContrast`, `OptimalRuleContrast`; for rules learned over two or more treatment times, `LTMLE(regimens=LearnedRegimen())`, called directly (experimental) | [learned treatment rules](learned-rules.md); [declare a dynamic rule](longitudinal-plans.md#declare-a-dynamic-rule); [theory](../technical-reference/point-treatment-tmle.md#learned-rules) |
 
 ### Dose shifts and odds changes
 
@@ -190,7 +190,8 @@ withholds the standard error, confidence interval and p-value. Use `plugin_std_e
 On a point effect the numbers of `representer=AnalyticRepresenter()` equal those of
 `method="tmle"` only when its targeting step solves. For a yes/no outcome with one value in a
 whole arm, `riesz_tmle` stops with an error, while `method="tmle"` reports the point estimate
-without an interval (`tests/unit/test_riesz_parity.py`). Over several time points the analytic
+without an interval (`tests/unit/test_riesz_parity.py`). A constant cost in an arm also
+removes the interval for estimates that use that arm. Over several time points the analytic
 numbers equal those of `method="tmle"` when `riesz_tmle` is also given `submodel="weighted"`.
 The default `submodel="covariate"` adjusts the same fit along another path, so its estimate
 differs slightly (`tests/unit/test_riesz_longitudinal.py`).

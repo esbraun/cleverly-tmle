@@ -321,9 +321,13 @@ holds `constant_node_plugin`, `constant_arm_cell_plugin`, `separated_score_plugi
 score column, or one it reads, has no finite solution (`separated_columns` in
 `cleverly.fluctuation._score`). `constant_arm_cell_plugin` and `out_of_range_plugin`
 are set by `bounded_status` in `cleverly.inference.influence` and described after the table.
+
 `_estimates` stamps `constant_node_plugin` through `_parameter_status`, in the fit
 and in `_refit_bound` alike, on a fit outside the reach of the node-variance supplement. `_parameter_status` also checks `_separated`, including `hazard_limit_excluded`.
-The constant status reads `constant_nodes(fit)`,
+For continuous outcomes, `constant_last_outcome` also checks the observed outcomes of followers
+at the reported horizon in their original units. It leaves the separation check alone.
+
+The boundary check reads `constant_nodes(fit)`,
 the nodes whose regression read a constant 0 or 1 over the whole sample. A level takes the status
 when its own fit has such a node, and a contrast when its fit or its reference fit has one. A fit
 status that withholds inference comes first in `STATUS_RECORDS`, so it stays.
@@ -331,17 +335,19 @@ status that withholds inference comes first in `STATUS_RECORDS`, so it stays.
 `bounded_status` sets the two bounded-mean statuses. `make_estimate` applies it to every estimate
 with `bounds`, so an estimate on or outside its bounds takes `out_of_range_plugin`.
 
-On a binary outcome, TMLE's `_estimates_for` passes `constant_cell=True` to every target with
-`bounds` or with recorded reads (`TargetContext.reads`), ratios and coefficients included, when an
+For any outcome, TMLE's `_estimates_for` uses `TargetContext.reads`, then `outcome_arms`
+for conditional effects, then all codes. It passes `constant_cell=True` when an
 arm it reads holds one outcome value among the rows the estimate reads (`constant_outcome_cells`).
 The arms a code reads come from `_arms_read_by_code`: its own arm on the arm axis, and on a
 regime, learned-rule, IPSI or policy axis of a discrete treatment every arm whose residual term the
 code weights on a kept row. The natural course reads no arm, a working-model or projection
 coefficient of a discrete treatment reads every arm, and a policy of a continuous treatment has no
-arm cells. A coefficient records its own code as its reads. `_coefficients_on_constant_cells`
+arm cells.
+
+A coefficient records its own code as its reads. `_coefficients_on_constant_cells`
 adds the arm-by-modifier cells of a model saturated over them: a coefficient takes the status when
 its row of the inverse cell design weights a constant cell. A model with more cells than terms,
-such as one with a continuous modifier, takes the whole-rows check alone (F41). A target with recorded reads also passes `reads_out_of_range=True` when a mean it reads
+such as one with a continuous modifier, takes the whole-rows check alone (F41). On binary outcomes a target with recorded reads also passes `reads_out_of_range=True` when a mean it reads
 lies on or outside `(0, 1)`.
 
 The longitudinal `_estimates` applies the range check to each level and contrast; its
@@ -357,7 +363,7 @@ inherit them through `inference_status`.
 | `median_estimates` | the status of its repeats. Any mix raises `ValueError`, a parameter status included, because a median would report one draw's refusal under another draw's name |
 | `rank_exposures` | none. Under either `keep_fits` setting, and in `rank_exposures_plan`, which shares its checks, it raises the fold-policy refusal first. On each candidate's prepared data it raises the outcome-scale refusal, then asks the hook. Under `adjustment="max_t"` it then refuses `weights_estimated=True`, then fewer than 40 clusters. It refuses before the first fit. A cross-fitted run of a continuous outcome with no `q_bounds` meets the scale refusal first in two cases. With `delta=`, its fit would raise the arm-indexed refusal first. With a `CTMLE` template, the hook would give its collaborative status |
 | a longitudinal estimator | `cluster_inference_status` on the prepared cluster labels and weights. The fit and the truncation-curve replay pass it through `_estimates` and `_msm_estimates` to each `make_estimate` call. The replay computes the status again from the data and folds of each draw, so the replay of each draw at the fitted bound equals that draw in every field that `_fitted_replay_matches` compares |
-| a longitudinal parameter | `_parameter_status` in `_estimates`: `constant_node_plugin` when `constant_nodes` of its fit, or of its reference fit for a contrast, is not empty and the fit's `boundary_reach` names a kind outside the supplement's reach. Inside the reach the estimate keeps the fit status and carries `node` (`boundary_loadings`). `_msm_estimates` never meets it, because `msm=` refuses a constant cell in the backward pass |
+| a longitudinal parameter | `_parameter_status` in `_estimates`: `constant_node_plugin` when `constant_nodes` of its fit, or of its reference fit for a contrast, is not empty and the fit's `boundary_reach` names a kind outside the supplement's reach. Inside the reach the estimate keeps the fit status and carries `node` (`boundary_loadings`). For continuous outcomes `_msm_estimates` also checks which coefficients read a constant final outcome, including terms outside the measured set |
 | a longitudinal parameter, or a point-treatment projection coefficient, under `repeats` above 1 | `with_precedent_status` over the draws, then `median_estimates`. Each draw's estimate of a name takes `precedent_status` of that name's draws, so a `constant_node_plugin` in one draw reaches the report. `median_derived`, `median_covariance` and `median_bands` apply the same stamp before they combine draws. The median takes the smallest count of deciding units over the draws, and the support record of the draw that has it. `result.repeats[r].estimates` keep their own statuses |
 | `incidence_total()` | each total's own status, through `inference_status` over the incidences it sums |
 | a band | none. `LTMLE._bands` and `CausalStudy`'s `_narrow_bands` build the band over the estimates that supply inference, and below two of them they build none. Two status rules: a member under `constant_arm_cell_plugin` or `separated_score_plugin` refuses the whole band (`constant_arm_members`, an `inference_gap` refusal of `simultaneous_bands()`; the fit skips its default band and `summary()` names the reason), and a member under `out_of_range_plugin` stays in the family at its plug-in standard error and keeps the band it had before the status, as `band_member` decides: the logit band refuses it and the identity band covers it. An estimate with a `reference_df` stops the default band, and one with a `deciding_df` stops the band on the normal reference (`bars_default_band`). Under `repeats` above 1 both use `median_bands`, which stamps each draw with the precedent status first |
