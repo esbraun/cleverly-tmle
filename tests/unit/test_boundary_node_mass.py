@@ -380,7 +380,7 @@ def _by_hand(result: Any, frame: pd.DataFrame, label: str) -> tuple[np.ndarray, 
     return np.where(at_risk, carried / second[:, 1], 0.0), np.where(at_risk, carried, 0.0)
 
 
-@pytest.mark.parametrize("n_folds", [1, 2])
+@pytest.mark.parametrize("n_folds", [1, 5])
 @pytest.mark.parametrize("label", ["static", "rule", "drawn first"])
 def test_an_iterated_node_is_ordered_at_the_plan_s_arm(label: str, n_folds: int) -> None:
     """Also the rows that do not follow at visit 2 have the weight they would have had there."""
