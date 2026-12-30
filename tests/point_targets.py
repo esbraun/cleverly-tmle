@@ -294,6 +294,8 @@ def reached():
     declared, _ = inventory()
 
     def stop(keys, fit_one, *, cells_of, draw=None, **_):
+        if not any(c.removeprefix(PREFIX) in todo for key in keys for c in cells_of(key)):
+            return []  # a loop of other cells, which a study may run first
         raise _Loop(keys, fit_one, cells_of, draw)
 
     found = {}

@@ -185,8 +185,8 @@ def band_rows(
         draw=_draw_band,
         seed_of=_band_sample_seed,
     )
-    rows = pd.DataFrame([row for result in outcomes for row in result])
-    return rows.loc[:, list(REPLICATE_COLUMNS)].sort_values(
+    rows = [row for result in outcomes for row in result]
+    return pd.DataFrame(rows, columns=list(REPLICATE_COLUMNS)).sort_values(
         ["property", "cell", "replicate"], ignore_index=True
     )
 
