@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from cleverly.inference import node_variance as node_module
-from cleverly.inference.node_variance import cell_reach
+from cleverly.inference.node_variance import NodeLoadings, cell_reach
 from cleverly.longitudinal import hazard as hazard_module
 from cleverly.longitudinal import sequential as sequential_module
 from cleverly.longitudinal.hazard import HazardInputs
@@ -173,7 +173,7 @@ WRONG: dict[str, tuple[Any, Any, str, list[tuple[str, str]], str]] = {
         sequential_module,
         sequential_module,
         "boundary_loadings",
-        [("own *= reach / alone", "own *= 1.0")],
+        [("shape * max(own,", "shape * min(own,")],
         "large share",
     ),
 }
@@ -185,6 +185,42 @@ def test_a_wrong_rule_misses_its_case(rule: str, monkeypatch: pytest.MonkeyPatch
     mutate(monkeypatch, module, owner, name, edits)
     groups, lower, expected = HAND[case]
     assert half_width(hand_loadings(hand_inputs(groups, lower=lower))) < 0.99 * expected
+
+
+def _weighted_drawn_node() -> NodeLoadings:
+    """100 rows hold half of the weight and all of the risk; 9,900 hold the other half.
+
+    The policy draws at the true chance, so each clever weight is the observation weight.
+    """
+    weight = np.repeat([50.0, 50.0 / 99.0], [100, 9900])
+    cell = BoundaryCell(1, weight > 0.0, 0.0, mass=weight)
+    return loadings_of(weight[:, None], (cell,), np.ones(weight.size))
+
+
+def test_a_node_without_an_order_is_cut_by_the_clever_weight(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A hazard of .02 in the heavy rows shows no event with chance .13 and hides an error of .01."""
+    loadings = _weighted_drawn_node()
+    assert loadings.nodes[0].reach == pytest.approx(limit(100) * 0.5, rel=1e-12)
+    assert half_width(loadings) > 0.01
+    mutate(
+        monkeypatch,
+        sequential_module,
+        sequential_module,
+        "boundary_loadings",
+        [("coefficient if cell.order is None else cell.order", "np.ones(n)")],
+    )
+    assert half_width(_weighted_drawn_node()) < 0.002
+
+
+def test_a_coefficient_whose_square_is_zero_keeps_its_reach() -> None:
+    """One follower of weight 1e-180 beside a mass of .2 that nobody carries."""
+    size = np.append(1e-180, np.zeros(19))
+    mass = np.full(20, 0.2)
+    cell = BoundaryCell(1, size > 0.0, 0.0, order=np.append(1.0, np.full(19, 2.0)), mass=mass)
+    loadings = loadings_of(size[:, None], (cell,), np.ones(20))
+    assert half_width(loadings) == pytest.approx(limit(1) * 0.2, rel=1e-9)
 
 
 def test_the_uncapped_product_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:

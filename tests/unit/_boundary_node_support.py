@@ -47,7 +47,8 @@ def expected_loading(
     if cell.mass is None or not size.any():
         h = limit(len(set(units[rows])))
         return cell.terms * np.sqrt(h * (1.0 - h)) * total
-    reach = reach_by_enumeration(units, cell.order, cell.mass, size, n)
+    order = size if cell.order is None else cell.order
+    reach = reach_by_enumeration(units, order, cell.mass, size, n)
     if max(np.sum(size[units == unit] > 0.0) for unit in codes) > 1:
         reach = max(reach, reach_by_enumeration(codes, total, total, total, n))
     p = min(limit(int(np.sum(total > 0.0))), 0.5)

@@ -141,6 +141,7 @@ from .._support import (
     band_support,
     classify_longitudinal_fit,
     declares_targets,
+    experimental_for,
     few_event_reason,
     floor_reason,
     for_estimate,
@@ -5785,6 +5786,48 @@ def with_bootstrap_target_check(
     return replace(estimate, bootstrap=replace(summary, support=support))
 
 
+#: The studies that counted a fit with a boundary node as a lost draw, so that their rows hold no
+#: evidence for an interval with the node supplement.
+_WITHOUT_BOUNDARY_NODES: Final[frozenset[str]] = frozenset(
+    {
+        "hazard-multinode",
+        "hazard-time-varying",
+        "hazard-time-varying-multinode",
+        "survival-node-bounds",
+    }
+)
+
+_BOUNDARY_NODE_UNMEASURED: Final[str] = (
+    "The estimate reads a visit where a treatment group has no event, or nothing but events. The "
+    "study behind this row left such estimates out, so no study measured this interval."
+)
+
+
+def _boundary_node_labels(
+    estimates: Mapping[str, ParameterEstimate],
+) -> dict[str, ParameterEstimate]:
+    """``estimates`` with every one that carries a node supplement experimental, components too."""
+
+    def labelled(estimate: ParameterEstimate) -> ParameterEstimate:
+        if estimate.node is None:
+            return estimate
+        support = experimental_for(estimate.support, _BOUNDARY_NODE_UNMEASURED)
+        summary = estimate.bootstrap
+        if summary is not None:
+            record = experimental_for(summary.support, _BOUNDARY_NODE_UNMEASURED)
+            estimate = replace(estimate, bootstrap=replace(summary, support=record))
+        return replace(estimate, support=support)
+
+    out = {}
+    for name, estimate in estimates.items():
+        estimate = labelled(estimate)
+        if estimate.components is not None:
+            first, second = estimate.components
+            estimate = replace(estimate, components=(labelled(first), labelled(second)))
+        out[name] = estimate
+    return out
+
+
 def _checked_targets(
     estimates: Mapping[str, ParameterEstimate], targets: Mapping[str, Target]
 ) -> dict[str, ParameterEstimate]:
@@ -9503,6 +9546,14 @@ class _SequentialEstimator:
             )
             if unprojected is not None:
                 unprojected = fit_widths.label(unprojected)
+        if row is not None and _WITHOUT_BOUNDARY_NODES.issuperset(row.evidence):
+            estimates = _boundary_node_labels(estimates)
+            repeats = tuple(
+                replace(repeat, estimates=_boundary_node_labels(repeat.estimates))
+                for repeat in repeats
+            )
+            if unprojected is not None:
+                unprojected = _boundary_node_labels(unprojected)
         # The sparse-history label and the replicate and jackknife variances reach the report
         # alone, so no draw keeps a label the report lost.
         repeats = tuple(_following_report(repeat, estimates) for repeat in repeats)

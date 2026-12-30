@@ -1115,8 +1115,8 @@ class HazardInputs:
 
         ``slots`` marks the levels or slots with the cell's key, ``(L,)`` or ``(n, L)``.  The mass
         is the plug-in's: a policy at a continuous dose sums the slots its branches assign, and
-        its observed slot has probability zero.  The order is one on a weighted walk, whose ratio
-        is known at the observed treatment and not at the policy's.
+        its observed slot has probability zero.  A weighted walk has no order: its ratio is known at
+        the observed treatment and not at the policy's, so the cuts run by the clever weight.
         """
         k = cell.time - 1
         q = np.asarray(self.q[regimen], dtype=float)
@@ -1133,7 +1133,7 @@ class HazardInputs:
         before = share if k == 0 else share * survival[:, k - 1]
         mass = self.weights * before.sum(axis=1)
         if self.weighted:
-            return cell._replace(order=np.ones(self.n), mass=mass)
+            return cell._replace(order=None, mass=mass)
         if self.unbounded is None:  # pragma: no cover - caller contract
             raise AssertionError("a held cell is ordered by the treatment chance before the bound")
         # A slot of probability zero adds nothing, also where its chance is zero.

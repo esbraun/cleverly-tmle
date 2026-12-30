@@ -1663,8 +1663,9 @@ reference the estimate already uses, and `variance_source` reads `"boundary_node
 against an enumeration of every cut, and seven wrong orders or counts fail there.
 `tests/unit/test_boundary_node_mass.py` checks the mass on both algorithms.
 
-Three kinds of node have one cut, over the whole cell: every node of a modified treatment policy, an
-iterated-mean fit with `ratio_trim`, and an iterated-mean node at which the plan draws the treatment.
+At three kinds of node $\omega_i$ is not known for a row that does not follow: every node of a modified
+treatment policy, an iterated-mean fit with `ratio_trim`, and an iterated-mean node at which the plan
+draws the treatment. There the cuts run by $|C_i|$, and the rows that carry no weight come last.
 A cell in which no row has $C_i \ne 0$ adds nothing. An estimate at 0 or 1 reports no interval, and its
 diagnostic standard error uses $\hat h(1-\hat h)$ with $\kappa = 1$.
 
@@ -1685,7 +1686,8 @@ zero and the supplement only widens a correct interval.
 **What it does not claim.**
 
 - The weights are fitted. A treatment model that gives a thin stratum too large a chance of treatment
-  puts the rows in the wrong order, and the reach misses that stratum.
+  puts the rows in the wrong order, and the reach misses that stratum. The same holds where the cuts run
+  by $|C_i|$ and `g_bounds` or `ratio_trim` lowers that weight.
 - The reach takes the largest cut and does not add the strata. It can fall short when a stratum with few
   followers or none holds risk and a second stratum holds risk as well.
 - The mass is estimated from the followers of earlier nodes, so it is too small when they had more
@@ -1699,8 +1701,14 @@ The supplement also reaches `SurvivalDRTMLE(guard=())`, which runs hazard `LTMLE
 correction the curve carries residual-regression terms at the node, and the fit is outside the
 reach.
 
-The registered study [`boundary-node-ltmle`](method-evidence/boundary-node-ltmle.md) measures it,
-and a supplemented estimate carries the support label its fit already has. Its run used
+The registered study [`boundary-node-ltmle`](method-evidence/boundary-node-ltmle.md) measures it.
+A supplemented estimate carries the support label its fit already has, with one exception. The studies
+[`hazard-multinode`](method-evidence/hazard-multinode.md),
+[`hazard-time-varying`](method-evidence/hazard-time-varying.md),
+[`hazard-time-varying-multinode`](method-evidence/hazard-time-varying-multinode.md) and
+[`survival-node-bounds`](method-evidence/survival-node-bounds.md) counted a fit with a flagged node as a
+lost draw. Under their rows a supplemented estimate therefore reads `experimental`, and so does a
+contrast that reads it. The run of `boundary-node-ltmle` used
 $\hat h(1-\hat h)$ over the whole cell with $\kappa = 1$, so its intervals are never wider than the
 ones that ship now. Its gates read only what
 the supplement changes: coverage on the draws where node 4 is flagged, bias, and a zero-hazard

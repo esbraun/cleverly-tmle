@@ -36,6 +36,9 @@ the cell:
 is the stratum's mass over its weight, so a few followers of large weight are not hidden among many
 of small weight. Where a cluster has more than one such row in the cell, a second set of cuts
 orders the clusters by their total :math:`|C_u|`, because the rows of a cluster can share one fate.
+Under a modified treatment policy, a trimmed ratio, or a treatment drawn at an iterated-mean node,
+:math:`\omega_i` is not known for a row that does not follow. There :math:`|C_i|` orders the rows,
+and a row that carries no weight comes last.
 
 **The supplement.** For each flagged cell of level fit :math:`r` at node :math:`t` and each
 independent unit :math:`u` (a row, or a cluster) the loading is
@@ -395,4 +398,7 @@ def analytic_decision_variance(variance: float, node: NodeVariance | None) -> fl
     """
     if node is None:
         return variance
+    if variance == node.variance:
+        # Taking the supplement off again could round across the limit of the rule.
+        return float(node.influence_variance + node.decision_variance)
     return float(variance - node.node_variance + node.decision_variance)

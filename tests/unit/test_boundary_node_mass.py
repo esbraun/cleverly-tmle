@@ -18,6 +18,7 @@ from sklearn.linear_model import LinearRegression
 
 import cleverly
 from cleverly import ReplicateDesign
+from cleverly.estimators.serialize import dumps, loads
 from cleverly.inference import node_variance as node_module
 from cleverly.inference import results as results_module
 from cleverly.inference import unseen_history
@@ -446,20 +447,58 @@ def test_the_numerator_of_the_node_itself_would_drop_rows(monkeypatch: pytest.Mo
     assert np.any(cell.order[mass > 0.0] < 0.5 * order[mass > 0.0])
 
 
-def test_a_trimmed_iterated_mean_has_one_cut() -> None:
+def test_a_trimmed_iterated_mean_is_cut_by_its_clever_weight() -> None:
     result, _ = _two_treatments(ratio_trim=0.9)
     cell = _iterated_cells(result.fits["drawn first @ t=2"])[2]
-    np.testing.assert_array_equal(cell.order, 1.0)
+    assert cell.order is None and cell.mass is not None
 
 
-def test_a_node_that_draws_has_one_cut() -> None:
+def test_a_node_that_draws_is_cut_by_its_clever_weight() -> None:
     """The regression at a drawn node holds every level, so its cell has them all."""
     result, frame = _two_treatments(quiet_visit=True)
     cell = _iterated_cells(result.fits["drawn @ t=2"])[2]
     at_risk = (frame["Y1"] == 0).to_numpy()
     np.testing.assert_array_equal(cell.rows, at_risk)
-    np.testing.assert_array_equal(cell.order, 1.0)
+    assert cell.order is None
     np.testing.assert_allclose(cell.mass, _by_hand(result, frame, "drawn first")[1], rtol=1e-9)
+
+
+# --------------------------------------------------------- the label and the unseen histories
+
+
+def test_the_unseen_rule_reads_the_former_sum_at_its_limit() -> None:
+    """A shift of exactly half the former standard error withholds, whatever the new part is.
+
+    Taking the new part off the reported variance rounds across the limit in some of these cases.
+    """
+    result = _path_policy()
+    loadings = result["risk_regimen[plan @ t=3]"].node.loadings
+    gradient = np.ones(len(loadings.levels))
+    by_difference = 0
+    for i in range(1, 200):
+        node = node_module.NodeVariance(loadings, gradient, i / 1e6)
+        former = node.influence_variance + node.decision_variance
+        assert node_module.analytic_decision_variance(node.variance, node) == former
+        by_difference += node.variance - node.node_variance + node.decision_variance != former
+    assert by_difference > 0
+
+
+def test_a_row_whose_study_left_such_visits_out_does_not_support_them() -> None:
+    """``hazard-multinode`` counted a fit with a boundary node as a lost draw."""
+    result = _path_policy()
+    labels = {1: "supported", 2: "experimental", 3: "experimental"}
+    for report in (
+        result.estimates,
+        result.repeats[0].estimates,
+        loads(dumps(result)).estimates,
+    ):
+        for visit, label in labels.items():
+            estimate = report[f"risk_regimen[plan @ t={visit}]"]
+            assert (estimate.node is not None) == (label == "experimental")
+            assert estimate.support.row == "G62.three_node"
+            assert estimate.support.label == label
+    names = [f"risk_regimen[plan @ t={visit}]" for visit in (2, 1)]
+    assert result.contrast(lambda p: p[0] - p[1], names).support.label == "experimental"
 
 
 # --------------------------------------------------------- T7: what does not change

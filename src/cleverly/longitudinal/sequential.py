@@ -854,8 +854,8 @@ class BoundaryCell(NamedTuple):
     terms: int = 1
     #: ``(n,)`` :math:`\omega_i`, the clever weight the regimen would give each row in this cell,
     #: with the treatment chance before ``g_bounds`` and a ratio trim: ``inf`` where that chance
-    #: is zero, and one on every row where no such weight orders the rows.  ``None`` with
-    #: :attr:`mass`.
+    #: is zero.  ``None`` with a :attr:`mass` where that weight is not known for a row that does
+    #: not follow: the rows are then ordered by their coefficient in the cell.
     order: FloatArray | None = None
     #: ``(n,)`` :math:`M_i`, the plug-in mass of each row in this cell: its weight times the
     #: regimen's probability of the cell times the fitted probability of being event-free before
@@ -5368,16 +5368,16 @@ def boundary_cells(fit: RegimenFit) -> tuple[BoundaryCell, ...]:
     return tuple(cells)
 
 
-def _iterated_mass(fit: RegimenFit, step: SequentialStep) -> tuple[FloatArray, FloatArray]:
+def _iterated_mass(fit: RegimenFit, step: SequentialStep) -> tuple[FloatArray | None, FloatArray]:
     r"""``(n,)`` the order and the mass of a flagged node of an iterated-mean fit.
 
     The recursion has no hazard for the earlier nodes, so the mass is the clever weight of the
     node before on the rows still at risk, :math:`w_i C_{t-1,i} 1\{i \text{ at risk at } t\}` with
     :math:`C_0 = 1`.  The order is the observation weight over the cumulative treatment chance at
     the plan's arm, before any bound, times the ratio numerator of the nodes before: a row that
-    does not follow at ``t`` has the weight it would have had there.  It is one on every row at a
-    node that draws its treatment, whose cell mixes the levels, and under ``ratio_trim=``, whose
-    chance before the bound is trimmed on the followers alone.
+    does not follow at ``t`` has the weight it would have had there.  It is ``None``, the row's own
+    clever weight, at a node that draws its treatment, whose cell mixes the levels, and under
+    ``ratio_trim=``, whose chance before the bound is trimmed on the followers alone.
     """
     weights = np.asarray(fit.obs_weights, dtype=float)
     column = step.time - 1
@@ -5389,7 +5389,7 @@ def _iterated_mass(fit: RegimenFit, step: SequentialStep) -> tuple[FloatArray, F
     mass = np.where(step.at_risk, carried, 0.0)
     drawn = len(fit.policy) > column and fit.policy[column] is not None
     if drawn or fit.ratio_trim is not None:
-        return np.ones(weights.size), mass
+        return None, mass
     top = weights
     if fit.cumulative_numerator is not None and column > 0:
         top = weights * fit.cumulative_numerator[:, column - 1]
@@ -5435,7 +5435,8 @@ def boundary_loadings(
     times ``scale``, the outcome range that carries the scaled curve onto the outcome's scale.
     :math:`\kappa \ge 1` is the smallest factor at which the normal interval of the cell alone
     reaches the error the cell can hide (:func:`~cleverly.inference.node_variance.cell_reach`),
-    cut by the rows' weight at the plan and, where a cluster has more than one row that carries
+    cut by the rows' weight at the plan, or by :math:`|C_{t,i}|` in a cell with a mass and no order,
+    and, where a cluster has more than one row that carries
     weight in the cell, by the clusters' total weight too.
 
     The ``decision`` loadings are the binomial part alone: :math:`s^2 = \hat h(1 - \hat h)` over
@@ -5494,23 +5495,25 @@ def boundary_loadings(
             binomial = abs(scale) * cell.terms * np.sqrt(bound * (1.0 - bound)) * per_unit
             decision[:, position, node] += binomial
             carried = coefficient > 0.0
-            if cell.order is None or cell.mass is None or not carried.any():
+            if cell.mass is None or not carried.any():
                 loadings[:, position, node] += binomial
                 nodes.append(BoundaryNode(name, cell.time, cell.value, m, bound))
                 continue
             carriers = np.bincount(units[carried], minlength=n_units)
             m = int(np.count_nonzero(carriers))
             bound = hazard_bound(m, alpha)
-            reach = cell_reach(units, cell.order, cell.mass, coefficient, alpha=alpha, n=n)
+            order = coefficient if cell.order is None else cell.order
+            reach = cell_reach(units, order, cell.mass, coefficient, alpha=alpha, n=n)
             if carriers.max() > 1:
                 every = np.arange(n_units)
                 by_unit = cell_reach(every, per_unit, per_unit, per_unit, alpha=alpha, n=n)
                 reach = max(reach, by_unit)
             risk = min(bound, 0.5)
-            own = cell.terms * np.sqrt(risk * (1.0 - risk)) * per_unit
-            alone = critical * float(np.linalg.norm(own)) / n
-            if reach > alone:
-                own *= reach / alone
+            # The largest coefficient is taken out: the square of a tiny one would be zero.
+            largest = float(per_unit.max())
+            shape = per_unit / largest
+            own = cell.terms * np.sqrt(risk * (1.0 - risk)) * largest
+            own = shape * max(own, reach * n / (critical * float(np.linalg.norm(shape))))
             loadings[:, position, node] += abs(scale) * own
             nodes.append(BoundaryNode(name, cell.time, cell.value, m, bound, abs(scale) * reach))
     return NodeLoadings(
