@@ -1,5 +1,13 @@
 # Clustered point-treatment CV-TMLE at unequal cluster sizes
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). A paired reading of 317 committed draws at both versions, 300
+ordinary ones and 17 chosen because they may come near the floor, moves 3 of them, shifts an
+estimate by less than 0.0001 standard errors and a cell's average standard error by less than 0.01
+percent, and changes the coverage of no interval, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates cluster-robust inference for cross-fitted point-treatment TMLE when the
 clusters differ in size and the size enters the outcome. Each replication draws 200 clusters. The
 size of each cluster is uniform on 2 to 18 rows, so a draw holds about 2,000 rows. The law is

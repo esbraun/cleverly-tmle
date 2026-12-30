@@ -1,5 +1,13 @@
 # Incremental mediation effects
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). A paired reading of 6,511 committed draws at both versions, 6,300
+ordinary ones and 211 chosen because they may come near the floor, moves 74 of them, shifts an
+estimate by at most 0.19 standard errors and a cell's average standard error by less than 0.01
+percent, and changes the coverage of no interval, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates `MediationTMLE` with `functional="incremental"` for the incremental
 propensity score (IPSI) mediation effects of Hejazi, Rudolph, van der Laan and Díaz (2023). An
 intervention multiplies the odds of treatment by $\delta$. Each fit reports three blocks:

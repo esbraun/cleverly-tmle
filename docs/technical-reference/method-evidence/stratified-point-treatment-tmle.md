@@ -8,6 +8,12 @@ two, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired reading of 309 committed draws at both
+versions, 300 ordinary ones and 9 chosen because they may come near the floor, moves 2 of them,
+shifts an estimate by at most 0.0003 standard errors and a cell's average standard error by less
+than 0.01 percent, and changes the coverage of no interval, so the result stands.
+
 This study validates ordinary point-treatment TMLE with baseline strata, `strata=["V"]`. A stratum
 parameter is the marginal point-treatment parameter of the law inside one of a fixed number of
 baseline strata. The construction is the marginal result applied inside each cell of a finite

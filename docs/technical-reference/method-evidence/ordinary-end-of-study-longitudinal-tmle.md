@@ -9,6 +9,12 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired reading of 1,565 committed draws at both
+versions, 1,500 ordinary ones and 65 chosen because they may come near the floor, moves 53 of them,
+shifts an estimate by less than 0.0001 standard errors and a cell's average standard error by less
+than 0.01 percent, and changes the coverage of no interval, so the result stands.
+
 This study validates `cleverly`'s ordinary, non-cross-fitted two-time-point regimen mean. The law
 has monotone censoring and includes static and dynamic plans. The canonical comparison uses R
 [`ltmle`](https://www.jstatsoft.org/article/view/v081i01) 1.3-0. The parameter, longitudinal

@@ -6,6 +6,12 @@ verdict turns red when the committed rows are rescaled by them, so the result st
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired reading of 305 committed draws at both
+versions, 300 ordinary ones and 5 chosen because they may come near the floor, moves 2 of them,
+shifts an estimate by at most 0.0079 standard errors and a cell's average standard error by less
+than 0.01 percent, and changes the coverage of no interval, so the result stands.
+
 The recorded run also predates the [few-row
 correction](../inference.md#leverage-of-a-projection-coefficient) of the working-model
 coefficients (X319). A paired probe of the committed draws at both versions (200 intervals) moves

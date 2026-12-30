@@ -1,5 +1,14 @@
 # Regret allowance of the optimal rule
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). The change withholds the interval as `separated_score_plugin` in 4
+of 328 committed draws of the `small_constant_effect` cells, and in none of 570 draws of its other
+settings; it moves no estimate or standard error. Those cells are diagnostics with no verdict, and
+the study's runner stops at a withheld interval, so a rerun would need a rule for one. No label
+rests on the study, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study checks the 95% interval of the value of the best possible treatment rule. The estimate is
 the average value of the rules that the folds learned, and those rules are a little worse than the
 best one. The gap is the *regret*, and it biases the estimate downward. The interval adds [an estimate

@@ -6,6 +6,12 @@ within 1e-13 relative, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired reading of 1,541 committed draws at both
+versions, 1,500 ordinary ones and 41 chosen because they may come near the floor, moves 91 of them,
+shifts an estimate by at most 0.0026 standard errors and a cell's average standard error by less
+than 0.01 percent, and changes the coverage of no interval, so the result stands.
+
 This study checks the 95% interval of a clustered `TMLE` arm mean, difference or ATT where few clusters hold the
 weight of an arm. The interval multiplies each arm's own part of the variance by a factor between 1 and 2 and reads
 a Student $t$ at the smallest of four counts

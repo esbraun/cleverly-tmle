@@ -8,6 +8,12 @@ The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired reading of 612 committed draws at both
+versions, 606 ordinary ones and 6 chosen because they may come near the floor, moves 17 of them,
+shifts an estimate by less than 0.0001 standard errors and a cell's average standard error by less
+than 0.01 percent, and changes the coverage of no interval, so the result stands.
+
 The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
 walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
 within 2e-10 relative, so the result stands.

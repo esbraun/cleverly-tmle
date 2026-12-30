@@ -1,5 +1,18 @@
 # Covariance between folds of a learned rule
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). The change withholds the interval as `separated_score_plugin` in
+36 of 600 committed draws of the `fold_targeting` cells, 12 of 600 of the `levels` cells, 9 of 600
+of the `strata` cells and 19 of 2,300 of the 500-row cells, and in none of 1,290 draws of its other
+gated settings. The study has no rule for a withheld interval: its runner stops at one, so a rerun
+would need one. The committed intervals of those draws covered at about the rate of the rest, 33 of
+36 for the `fold_targeting` value, so the intervals still shown keep every verdict. Counted as
+misses, they would bring the `fold_targeting`, `levels` and `strata` cells below the coverage gate
+of 0.92. No label rests on the study, because every learned-rule value reads `experimental`, so the
+result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study checks the 95% interval of a learned rule's value, and of its contrasts with treating no
 one and everyone, where the rule is hard to learn. The variance of these estimates is the variance of the influence curve plus
 $\max(0, C)$, where $C$ estimates [the covariance between the

@@ -1,5 +1,13 @@
 # Cross-fitted clustered longitudinal TMLE on a t reference at few clusters
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). A paired reading of 1,568 committed draws at both versions, 1,500
+ordinary ones and 68 chosen because they may come near the floor, moves 16 of them, shifts an
+estimate by less than 0.0001 standard errors and a cell's average standard error by less than 0.01
+percent, and changes the coverage of no interval, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures the Student $t$ reference of the cross-fitted clustered `LTMLE` at 20 and 30
 clusters. An estimate that reads $J$ clusters with positive weight mass uses $J-2$ degrees of
 freedom. The targeting pools every follower, so the fold count does not enter the degrees of
