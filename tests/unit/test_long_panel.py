@@ -702,7 +702,7 @@ result = LTMLE(
     pseudo_learner=LinearRegression(),
     treatment_learner=LogisticRegression(max_iter=1000),
     censoring_learner=LogisticRegression(max_iter=1000),
-    n_folds=2,
+    n_folds=5,
     random_state=0,
 ).fit(build(long_panel(n=200)))
 result.save(sys.argv[1])

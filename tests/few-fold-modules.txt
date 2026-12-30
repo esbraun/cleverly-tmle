@@ -100,6 +100,7 @@ tests/unit/test_ep_assessment_design.py
 tests/unit/test_ep_contract.py
 tests/unit/test_ep_hte3_design.py
 tests/unit/test_ep_sieve_reuse.py
+tests/unit/test_estimand_floor_snapshot.py
 tests/unit/test_estimator_contract.py
 tests/unit/test_evalue_part_g.py
 tests/unit/test_event_free_node.py
