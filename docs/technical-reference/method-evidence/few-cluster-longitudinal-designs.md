@@ -163,8 +163,10 @@ The run measured 364 entries below 40, on an earlier version. Two later changes 
 
 Six entries can give an estimate a supported label below 40 clusters: always against never and its two
 means on `k1_l2_none_end` in sample, and always against never, its two means and the two rule kinds on
-`k2_l2_censored_end` cross-fitted. These six keep their measured entries. The other 358 ship at 40, on
-end-of-study outcomes and on curves. The tables above show 40 for them, and `point-floors.csv` keeps
+`k2_l2_censored_end` cross-fitted. They were measured again with both changes in place, on the run's
+draws and under its rule. All 912 gated cells passed, from each entry up to 39 clusters, and the highest
+upper bound of the SE ratio was 1.188 against 1.20. So these six keep their entries. The other 358 ship
+at 40, on end-of-study outcomes and on curves. The tables above show 40 for them, and `point-floors.csv` keeps
 what the run measured.
 
 An estimate below 40 clusters whose entry is one of the 358 takes `"unmeasured_estimand_plugin"`, with
