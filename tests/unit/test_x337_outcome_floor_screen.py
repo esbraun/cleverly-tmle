@@ -286,6 +286,15 @@ def test_the_committed_cells_that_no_loop_writes_are_missed(
     assert screen.missed(registered()[0], study) == ["property:family/z"]
 
 
+def test_the_cells_of_a_study_with_its_own_property_runner_are_missed() -> None:
+    """Its loop is not captured, so no cell of it may read as screened (X398)."""
+    record = next(r for r in registered() if r.slug == "few-cluster-longitudinal-designs")
+    study = screen.capture(record)
+    assert {loop.phase for loop in study.loops} == {"primary"}
+    lost = screen.missed(record, study)
+    assert lost and all(name.startswith("property:") for name in lost)
+
+
 def test_the_old_tree_is_checked_against_the_committed_rows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
