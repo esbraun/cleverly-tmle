@@ -2951,6 +2951,8 @@ def _projection_cases() -> tuple[RowCase, ...]:
     return (
         case("T49", "obs_4k"),
         case("T49.known", "trial_2k"),
+        # The study ran five folds and gates the t interval of a thin feature there. The row's
+        # Wald interval was measured at ten, so the case fits ten.
         _observed(
             "T49.known",
             "projection-thin-cells",
@@ -2958,7 +2960,9 @@ def _projection_cases() -> tuple[RowCase, ...]:
             "projection_thin_cells_law.py:287",
             "projection_thin_cells",
             lambda study: study.draw_from_seed("rows_binary", 2000, 0)[0],
-            lambda study, frame: study.laws.fit(study.CELLS["rows_binary"].law, frame),
+            lambda study, frame: study.laws._fit_point(
+                study.CELLS["rows_binary"].law, frame, n_folds=10
+            ),
         ),
         case("T49.arms3", "multi_4k"),
         case("T49.weighted", "weighted_sl_2k"),

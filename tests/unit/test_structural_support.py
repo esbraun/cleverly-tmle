@@ -207,7 +207,7 @@ class TestMeasuredRegimens:
             treatment_learner=GLM(family="binomial"),
             random_state=0,
             simultaneous=False,
-            n_folds=5,
+            n_folds=10,
         )
         _assert_labels(
             result,
@@ -226,6 +226,7 @@ class TestMeasuredRegimens:
             frame,
             regimens={"base": [2, 3], "up": [4, 9], "down": [7, 6]},
             treatment_learner=GLM(family="multinomial"),
+            n_folds=10,
         )
         _assert_labels(result, "G42.categorical", {"ey_regimen[down]"})
         _assert_zero_plan_is_the_reference(result, "base")
@@ -237,6 +238,7 @@ class TestMeasuredRegimens:
             frame,
             continuous_treatment=["A1", "A2"],
             treatment_learner=GLM(family="gaussian"),
+            n_folds=10,
             regimens={
                 "zero": [-0.0, 0.0],
                 "mid": [0.5, 0.25],
@@ -257,7 +259,13 @@ class TestMeasuredRegimens:
 
     def test_weights_do_not_inherit_the_unweighted_targets(self) -> None:
         frame = _simulated().assign(w=np.random.default_rng(1).uniform(0.5, 1.5, 600))
-        result = fit(frame, weights="w", regimens=REGIMENS | {"early": [1, 0]}, reference="never")
+        result = fit(
+            frame,
+            weights="w",
+            n_folds=10,
+            regimens=REGIMENS | {"early": [1, 0]},
+            reference="never",
+        )
         _assert_labels(
             result,
             "G42.weighted",

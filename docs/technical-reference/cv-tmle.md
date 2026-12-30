@@ -825,7 +825,7 @@ cross-fitted row holds the count its study ran (`src/cleverly/_support_folds.py`
 | one split, pooled targeting: stacked CV-TMLE, a longitudinal fit, a blip projection, a single-split structural nested mean fit | `single_split_folds` | its count and every larger one |
 | one split whose folds also target or evaluate the estimate: `cv_evaluation=True` or `targeting_scheme="fold"` | `evaluation_folds` | its count alone |
 | `repeats=` above 1, median over the splits | `outer_folds` and `repeats` | the same `outer_folds`, and at least its `repeats` when that number is odd |
-| `repeats=` above 1, mean over the splits (a learned-rule value) | `outer_folds` and `mean_repeats` | the same `outer_folds`, and at least its `mean_repeats` |
+| `repeats=` above 1, mean over the splits (a learned-rule value) | `outer_folds` and `mean_repeats` | none: every learned-rule value reads `experimental` |
 | in sample, `cross_fit=False` or one fold | none | not compared |
 
 With pooled targeting each nuisance trains on $n(V-1)/V$ units, so more folds train on more units.
@@ -1055,11 +1055,12 @@ because those folds are equal.
 A two-fold split trains each nuisance on half the rows. An influence-curve standard error reads one
 realized split, so it cannot see how far the estimate would move with another one (Chernozhukov et
 al. 2018, Remark 3.1). The two-fold study (`tests/studies/two_fold.py`) measured what that costs at
-$n = 500$. It fits `TMLE`, `LTMLE`, `SequentialDR` and `LongitudinalIPSI` at two, five and ten folds
-on the same draws.
+$n = 500$. It fits `TMLE`, `LTMLE`, `SequentialDR`, `LongitudinalIPSI` and `BlipProjection` at two,
+five and ten folds on the same draws.
 
-**Result.** On one split of two folds, each of the four loses coverage against ten folds in one of its two
-cells. On one split of five folds, all four pass every gate against ten folds.
+**Result.** On one split of two folds, each of the first four loses coverage against ten folds in one of
+its two cells, and `BlipProjection` is undetermined. On one split of five folds, all five pass every gate
+against ten folds.
 
 | estimator | one split of two folds | one split of five folds |
 | --- | --- | --- |
@@ -1067,8 +1068,9 @@ cells. On one split of five folds, all four pass every gate against ten folds.
 | `LTMLE` | loses coverage in the parametric cell | passes |
 | `SequentialDR` | loses coverage in the parametric cell | passes |
 | `LongitudinalIPSI` | loses coverage in the parametric cell | passes |
+| `BlipProjection` | undetermined in the parametric cell, passes in the adaptive cell | passes |
 
-**What is refused.** One split that realizes two to four folds raises `MethodConfigurationError` in these four
+**What is refused.** One split that realizes two to four folds raises `MethodConfigurationError` in the first four
 estimators, in a fit and in a refit on frozen splits. The message names `n_folds >= 5` or an in-sample fit.
 
 This study did not measure three and four folds. They are refused because they lie between a count that failed and one that
@@ -1093,7 +1095,12 @@ Lost is relative to ten folds. In the parametric cell the two-fold intervals of 
 0.955 and 0.951, because its ten-fold intervals covered 0.967 and 0.965. The lowest two-fold coverage was 0.931, for
 `LongitudinalIPSI`.
 
-`BlipProjection` is in the study too, and its reading is not finished.
+**`BlipProjection` is not refused, and its support does not reach two folds.** In `blip:cs` the largest
+two-fold excess over its five coefficients is 0.041, with an upper bound of 0.051 against the margin of
+0.04. The declared draws are used up, so the reading stays *undetermined*, which is no evidence of a loss and none of a
+pass. Two-fold coverage there is 0.925 to 0.942, against 0.919 to 0.947 at ten folds. With the adaptive
+learners of `blip:ad` two folds pass every gate. The fits that its
+[support rows](blip-projections.md#status) cover keep the fold counts of their own studies.
 
 **Design.** Each estimator has two deciding cells. A `cs` cell has correctly specified parametric
 nuisances: main-terms logistic models for `TMLE`, and saturated models on a finite two-node law for
@@ -1111,13 +1118,14 @@ A gate passes when its upper bound is inside the margin and is a defect when its
 outside. Beside a two-fold defect, a coverage clause asks whether coverage stays within 0.01 of the
 ten-fold coverage and at or above 0.93. A cell has one or two looks at 4,000 to 48,000 draws, at one-sided
 levels 0.002 and 0.008. Eighteen controls with a known answer all returned it.
-The next two tables are the first round, which holds all four estimators. A second round read `TMLE` again
+The next two tables are the first round, which holds all five estimators. A second round read `TMLE` again
 (below).
 
 Where a cell has two
 estimands, the tables give both. For `LTMLE` and `SequentialDR` they are the mean under always
 treating and its difference from never treating. For `LongitudinalIPSI` they are the mean under the tilt and
-its difference from the natural course.
+its difference from the natural course. For `BlipProjection` the five values are the intercept and the
+coefficient of `W` at the first visit, then the intercept and the coefficients of `L2` and `A1` at the second.
 
 <!-- two-fold:gates:start -->
 | cell | excess, two folds | shift, two folds | gate, two folds | coverage lost | excess, five folds | gate, five folds |
@@ -1175,15 +1183,27 @@ two or five folds, on an estimand that does not under-cover at ten.
 - In `ipsi:cs` one draw of 12,000 widens the 99% interval of the second estimand's five-fold ratio to
   0.906 to 1.018, so the row reads *fold effect*. Without the three largest errors the ratio is 1.005.
   The coverage is 0.948, and every five-fold gate passes.
+- In `blip:cs` the intercept of the first visit covers 0.919 at ten folds, 0.920 at five and 0.925 at two, so its
+  interval is too short at $n = 500$ whatever the fold count. The study reads this as a defect of the sample size
+  and not of the folds. 26 of the 24,000 draws of `blip:ad` cannot be split into two folds, and they count as failed.
 
 **The `TMLE` rows above describe an earlier standard error.** They are the first round of the study, drawn
 before `TMLE` read its influence curve at the
-[calibrated variance propensity](inference.md#calibrated-variance-propensity). The standard errors of the
-other three estimators did not change. All 12,000 first-round draws of `tmle:cs` were fitted again with
+[calibrated variance propensity](inference.md#calibrated-variance-propensity). The standard errors of
+`LTMLE`, `SequentialDR` and `LongitudinalIPSI` did not change. All 12,000 first-round draws of `tmle:cs` were fitted again with
 the present standard error. Every estimate is the same, and the standard error is
 smaller by 2.6% on average at two folds, 1.0% at five and 0.7% at ten. The two-fold excess is then 0.07, a
 **defect** where the table above reads pass, and coverage is 0.949 against 0.956 at ten folds. Five folds
 still pass, with an excess of 0.01 and coverage of 0.955.
+
+**The `BlipProjection` rows describe an earlier standard error too.** They were drawn before the
+[leverage correction](inference.md#leverage-of-a-projection-coefficient) of projection coefficients. The first 3,000
+draws of `blip:cs` were fitted again. The median standard error is larger by 3.9% at two folds, 3.2% at five and
+3.0% at ten. The excess changes by -0.027 to -0.014 at two folds and by -0.012 to 0.001 at five, so five folds still pass:
+the one coefficient whose excess can rise, by at most 0.008 on a one-sided 95% bound, has an excess of 0.000 in the study.
+Two folds would do better and not worse, but this refit is no declared reading, so the outcome stays
+*undetermined*. In 50 of the 24,500 refitted splits a standard error was over ten times its median, and no stored
+fit had one.
 
 **Round 2: `TMLE` at its present standard error.** This is the reading that holds for the shipped
 interval. It was declared after that refit was read, and it uses new draws, the same fits, gates and margins, and never
@@ -1227,7 +1247,8 @@ all returned their known answer.
 | `ipsi:cs` | 3.09 | 4.73 |
 
 **Repeating the split.** One fit on two folds with `repeats=11` was read against one ten-fold fit, in the first round.
-No repeated fit of the four estimators shows excess variance or lost coverage. The repeated fit meets every declared
+It covers the four estimators that are refused at two folds.
+No repeated fit of the four shows excess variance or lost coverage. The repeated fit meets every declared
 condition in both cells for `LongitudinalIPSI` only:
 
 | estimator | condition missed | SE ratio of the repeated fits |
@@ -1244,7 +1265,7 @@ Eleven splits give eleven chances of a split whose standard error cannot be repo
 - The excess, coverage and SE ratio of the repeated `TMLE` fits describe its earlier standard error. The shift does not
   depend on the standard error.
 
-Five folds pass for all four estimators, so the refusal names five folds and not a repeated split.
+Five folds pass for all four, so the refusal names five folds and not a repeated split.
 
 **What the study does not say.**
 

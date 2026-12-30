@@ -122,6 +122,7 @@ MEASURED_FOLDS: Final[Mapping[str, int]] = MappingProxyType(
         "AI.points.cross_fit.repeated": 10,
         # The projection fits keep the default 10 folds, except the ones that name 5.
         "T49": 10,
+        # The gated thin cell of projection-thin-cells ran 5 and carries the t interval alone.
         "T49.known": 10,
         "T49.arms3": 10,
         "T49.weighted": 5,

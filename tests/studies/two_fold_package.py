@@ -54,6 +54,7 @@ ARTIFACTS = Path(__file__).resolve().parents[1] / "canonical" / "two_fold"
 ROUNDS = (1, 2)
 #: The page whose two-fold section holds the tables of :func:`render`.
 PAGE = ARTIFACTS.parents[2] / "docs" / "technical-reference" / "cv-tmle.md"
+ROADMAP = PAGE.parents[1] / "roadmap.md"
 FIT = ["stream", "cell", "folds", "split", "repeats", "draw"]
 ESTIMATE = ["psi", "se", "lo", "hi"]
 #: Two readings of the same rows on different libraries may differ by rounding.
@@ -361,11 +362,28 @@ def render(record: Mapping[str, Any]) -> dict[str, list[str]]:
     return {f"{prefix}:gates": gates, f"{prefix}:calibration": calibration}
 
 
-def fill(page: Path, record: Mapping[str, Any]) -> list[str]:
-    """Write every table of :func:`render` into ``page``; return the names of the stale ones."""
+def open_readings(record: Mapping[str, Any]) -> dict[str, list[str]]:
+    """The calibration readings outside the band at five and ten folds, which the roadmap lists."""
+    lines = [
+        "| cell | folds | estimate | SE ratio | coverage | reading |",
+        "| --- | ---: | --- | ---: | ---: | --- |",
+    ]
+    for name, found in record["cells"].items():
+        for folds in ("10", "5"):
+            for estimand, item in zip(found["estimands"], found["calibration"][folds], strict=True):
+                if item["reading"] != "calibrated":
+                    lines.append(
+                        f"| `{name}` | {folds} | `{estimand}` | {item['ratio']:.3f} "
+                        f"| {item['coverage']:.3f} | {NAMES[item['reading']]} |"
+                    )
+    return {"two-fold:open": lines}
+
+
+def fill(page: Path, tables: Mapping[str, Sequence[str]]) -> list[str]:
+    """Write ``tables`` into their blocks of ``page``; return the names of the stale ones."""
     text = page.read_text(encoding="utf-8")
     stale = []
-    for name, lines in render(record).items():
+    for name, lines in tables.items():
         start, stop = (f"<!-- {name}:{end} -->" for end in ("start", "stop"))
         head, rest = text.split(start)
         old, tail = rest.split(stop)
@@ -438,8 +456,12 @@ def check(args: argparse.Namespace) -> None:
 
 
 def page(args: argparse.Namespace) -> None:
-    """The ``page`` stage: write the page's tables from ``reading.json``."""
-    print("rewritten:", fill(PAGE, json.loads((args.output / "reading.json").read_text())))
+    """The ``page`` stage: write the tables of the page and the roadmap from ``reading.json``."""
+    record = json.loads((args.output / "reading.json").read_text())
+    print("rewritten:", fill(PAGE, render(record)))
+    if args.round == 1:
+        # Every interval of round 2 reads calibrated.
+        print("rewritten:", fill(ROADMAP, open_readings(record)))
 
 
 def main(argv: Sequence[str] | None = None) -> None:

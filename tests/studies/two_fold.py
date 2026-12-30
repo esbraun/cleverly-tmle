@@ -1,6 +1,6 @@
 r"""Does one two-fold split report intervals that cover at n = 500?  (X310, plan rev 8, section 5.2)
 
-**Status: run and read, except for** ``BlipProjection`` **and round 2.**  ``TMLE``, ``LTMLE``, ``SDR``, ``IPSI`` and ``BlipProjection`` accept
+**Status: run and read, both rounds.**  ``TMLE``, ``LTMLE``, ``SDR``, ``IPSI`` and ``BlipProjection`` accept
 one cross-fitted split of two folds.  Each nuisance then trains on 250 of 500 rows, and the
 influence-curve standard error cannot see how far the estimate moves from split to split.  This
 study fits two, five and ten folds on the same draws and reads what the smaller fold counts cost.
@@ -102,8 +102,7 @@ about 0 with these shortfalls.  They leave every K gate and every outcome line a
 A cell whose worst reading is not *calibrated* withholds the n = 500 claim from its estimator's
 rows, which keep their own registered sample size.
 
-**Publication.**  The study publishes as :data:`PUBLICATION_POLICY` once every estimator has an
-outcome.  It is a decision study: it tests whether one split of a few folds is refused.  The
+**Publication.**  The study publishes as :data:`PUBLICATION_POLICY`.  Every estimator has an outcome.  It is a decision study: it tests whether one split of a few folds is refused.  The
 declaration foresaw a registered record, for support rows to cite.  No estimator reached the outcome
 that extends a row, so no row cites the study and it has no
 :class:`~tests.studies.evidence.registry.StudyRecord`.  A cell whose share of withheld or failed fits is above :data:`FAILURE_BOUND`, by

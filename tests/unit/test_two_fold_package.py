@@ -223,12 +223,12 @@ def test_the_page_tables_come_from_the_reading(packed: Any, tmp_path: Path) -> N
         f"<!-- two-fold:{n}:start -->\n<!-- two-fold:{n}:stop -->" for n in ("gates", "calibration")
     ]
     page.write_text("before\n" + "\nbetween\n".join(blocks) + "\nafter\n")
-    assert package.fill(page, record) == ["two-fold:gates", "two-fold:calibration"]
-    assert package.fill(page, record) == []
+    assert package.fill(page, package.render(record)) == ["two-fold:gates", "two-fold:calibration"]
+    assert package.fill(page, package.render(record)) == []
     row = next(line for line in page.read_text().splitlines() if line.startswith("| `sdr:cs` |"))
     assert "| **defect** | **lost** |" in row
     page.write_text(page.read_text().replace("**lost**", "within the margin"))
-    assert package.fill(page, record) == ["two-fold:gates"]
+    assert package.fill(page, package.render(record)) == ["two-fold:gates"]
     # Round 2 has blocks of its own, and a round is packed only from its own reading.
     assert list(package.render({**record, "round": 2})) == [
         "two-fold-2:gates",
@@ -258,7 +258,17 @@ def test_the_committed_reading_follows_from_its_numbers(number: int) -> None:
 @pytest.mark.parametrize("number", package.ROUNDS)
 def test_the_page_holds_the_committed_tables(number: int, tmp_path: Path) -> None:
     page = Path(shutil.copy(PAGE, tmp_path / "page.md"))
-    assert package.fill(page, _committed(number)) == []
+    record = _committed(number)
+    assert package.fill(page, package.render(record)) == []
+
+
+def test_the_roadmap_lists_the_readings_outside_the_band(tmp_path: Path) -> None:
+    listed = package.open_readings(_committed(1))
+    assert len(listed["two-fold:open"]) > 2
+    page = Path(shutil.copy(package.ROADMAP, tmp_path / "roadmap.md"))
+    assert package.fill(page, listed) == []
+    # Round 2 adds none, so the roadmap reads the first round alone.
+    assert len(package.open_readings(_committed(2))["two-fold:open"]) == 2
 
 
 def _five_against_ten(rows: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
@@ -309,3 +319,25 @@ def test_the_page_states_the_probe_of_the_present_standard_error() -> None:
     assert (
         f"excess of {cs['present']['excess']['5']:.2f} and coverage of {covered['5']:.3f}" in text
     )
+
+
+def test_the_page_states_the_probe_of_the_blip_standard_error() -> None:
+    """``blip-current-se.json`` holds the paired refit, and the page quotes it."""
+    probe = json.loads((package.ARTIFACTS / "blip-current-se.json").read_text())
+    cell = probe["cells"]["blip:cs"]
+    text = " ".join(PAGE.read_text(encoding="utf-8").split())
+    assert f"{cell['draws']:,} draws of `blip:cs` were fitted again" in text
+    two, five, ten = (f"{100 * (cell['median_se_ratio'][k] - 1):.1f}%" for k in ("2", "5", "10"))
+    assert f"larger by {two} at two folds, {five} at five and {ten} at ten" in text
+
+    changes = {}
+    for folds, read in cell["log_sd_ratio"]["folds"].items():
+        excess = {k: np.exp(2.0 * np.asarray(read[k])) - 1.0 for k in ("stored", "present")}
+        changes[folds] = excess["present"] - excess["stored"]
+    low, high = changes["2"].min(), changes["2"].max()
+    assert f"changes by {low:.3f} to {high:.3f} at two folds" in text
+    low, high = changes["5"].min(), changes["5"].max()
+    assert f"by {low:.3f} to {high:.3f} at five" in text
+    spikes = cell["split_fits_over_10_medians"]
+    assert f"In {spikes} of the {cell['split_fits']:,} refitted splits" in text
+    assert cell["stored_over_10_medians"] == 0

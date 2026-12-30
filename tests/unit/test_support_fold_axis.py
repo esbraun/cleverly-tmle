@@ -323,6 +323,12 @@ class TestFoldsThatTargetOrEvaluate:
         assert "evaluation_folds" not in plain
 
 
+def _mean_key(repeats: int) -> SupportKey:
+    """The key of a repeated fit that reports the mean of ten-fold splits, as a learned rule does."""
+    options = _support.split_options(10, repeats=repeats, mean_combined=True)
+    return replace(ROWS["T05.binary"].key, options=tuple(sorted(options.items())))
+
+
 class TestRepeatedFits:
     """``outer_folds`` is exact; the splits combined are a floor, odd under the median."""
 
@@ -347,13 +353,11 @@ class TestRepeatedFits:
         ("repeats", "matched"), [(3, False), (4, False), (5, True), (6, True), (9, True)]
     )
     def test_a_mean_over_splits_needs_no_central_split(self, repeats: int, matched: bool) -> None:
-        row = ROWS["T38.split_mean"]
-        options = tuple(sorted({**dict(row.key.options), "mean_repeats": repeats}.items()))
-        assert (classify_key(replace(row.key, options=options), {}).row is row) is matched
+        row = _mean_key(5)
+        assert _mean_key(repeats).is_covered_by(row) is matched
 
     def test_the_mean_reason_names_the_splits(self) -> None:
-        key = replace(ROWS["T38.split_mean"].key, options=(("mean_repeats", 3),))
-        assert _support.range_reason(key, ROWS["T38.split_mean"].key) == (
+        assert _support.range_reason(_mean_key(3), _mean_key(5)) == (
             "The fit averages 3 splits; the nearest row's study measured no fewer than 5."
         )
 
