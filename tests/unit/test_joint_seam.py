@@ -168,10 +168,11 @@ def test_regression_target_is_composed_from_the_same_fold_network(
 def test_joint_fit_carries_the_support_option(monkeypatch: pytest.MonkeyPatch) -> None:
     joint = _joint(monkeypatch)
     options = joint.config.support_key.options
-    assert options[-1] == ("joint_learner", "deep_ltmle")
+    assert options[-2] == ("joint_learner", "deep_ltmle")
     shipped_options = _shipped().config.support_key.options
     assert ("joint_learner", "deep_ltmle") not in shipped_options
-    assert options[:-1] == shipped_options
+    # The fold count closes both keys.
+    assert (*options[:-2], options[-1]) == shipped_options
 
 
 def test_truncation_replay_retargets_the_retained_initials(monkeypatch: pytest.MonkeyPatch) -> None:

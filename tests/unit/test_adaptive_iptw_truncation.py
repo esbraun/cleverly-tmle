@@ -342,13 +342,13 @@ class TestAnActiveBound:
         self, law_p: tuple[Any, float], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         result, fresh = law_p
-        original = result.estimator.retarget
+        original = result.estimator._retarget_draw
 
         def unbounded(*args: Any, **kwargs: Any) -> Any:
             kwargs.update(g_bounds=None, g_bounds_conditional=None)
             return original(*args, **kwargs)
 
-        monkeypatch.setattr(result.estimator, "retarget", unbounded)
+        monkeypatch.setattr(result.estimator, "_retarget_draw", unbounded)
         point = _uncached(result, bounds=[0.2]).set_index("estimand").loc["ate", "psi"]
         assert abs(point - fresh) > 1e-6
 

@@ -174,8 +174,9 @@ def exposure_ranking_support(
     ``delta=``, ``LogisticRegression`` for both learners, at least :data:`MEASURED_N` rows and
     at most :data:`MEASURED_ROWS` adjusted rows. In sample, each candidate is binary or has
     three levels; cross-fitted with :data:`MEASURED_FOLDS` folds, each candidate is binary.
-    Every row's own estimate must read ``supported`` too. The Benjamini-Hochberg claim always
-    reads ``experimental``: no theorem covers it.
+    Every row's own estimate must read ``supported`` too. A cross-fitted row needs five folds
+    or more for that, so a cross-fitted run meets both conditions at five folds only. The
+    Benjamini-Hochberg claim always reads ``experimental``: no theorem covers it.
 
     Parameters
     ----------

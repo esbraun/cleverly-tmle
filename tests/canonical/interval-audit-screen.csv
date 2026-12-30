@@ -93,6 +93,7 @@ few-cluster-fold-variance,declared,14,14,0.090375,fold_variance_calibration/clus
 few-cluster-longitudinal-designs,neutral,0,0,0.0,,,0,
 few-cluster-longitudinal-msm,neutral,0,0,0.0,,,0,
 few-cluster-point-estimands,neutral,0,0,0.0,,,0,
+five-fold-cvtmle,neutral,15,14,0.01125,,,1,
 fold-evaluated-cvtmle,neutral,13,13,0.01,,crossfit_overfitting/fold_evaluated_cvtmle;power/alternative,0,
 fold-evaluated-strata,neutral,73,71,0.016071,,,0,
 fold-targeted-cvtmle,neutral,9,9,0.0225,,crossfit_overfitting/fold_targeted_cvtmle;double_robustness/outcome_correct;double_robustness/treatment_correct;power/alternative,0,

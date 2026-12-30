@@ -687,7 +687,8 @@ so, and names `result.assess()` as the check (`RATE_CONDITION_SENTENCE` in
 its reason (`STRUCTURAL_RATE_CONDITION_SENTENCE`) names `result.structural_diagnostics` instead and
 leaves the comparison of plain learners on held-out rows to the analyst. A supported point estimate, which has no interval, carries the row
 sentence alone. The survival, dose-response, effect-curve and exposure-ranking labels write their
-own reasons, without the sentence.
+own reasons, without the sentence. The configuration of a cross-fitted fit includes
+[its realized fold count](cv-tmle.md#the-fold-count-in-the-support-label).
 
 The support label applies the Donsker condition to every in-sample fit, on every dependence tier
 (X129, B2). A point or longitudinal key whose splitting is in sample, and one of whose learners does

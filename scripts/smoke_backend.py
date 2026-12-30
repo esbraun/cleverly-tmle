@@ -80,7 +80,7 @@ def main() -> None:
         ATE(),
         outcome_learner=LinearRegression(),
         treatment_learner=LogisticRegression(max_iter=1000),
-        n_folds=4,
+        n_folds=5,
         learner_folds=3,
         q_bounds=(0.0, 1.0),
         random_state=0,

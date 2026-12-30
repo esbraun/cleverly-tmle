@@ -241,7 +241,7 @@ def test_full_detail_adds_assumptions_settings_method_and_study() -> None:
     ]
     settings = full.section(vocabulary.SECTION_SETTINGS).lines
     assert settings[0].startswith("Probability limits auto -> [0.01, 1] on ")
-    assert "Folds: 2." in settings
+    assert "Folds: 5." in settings
 
 
 def test_a_rule_plan_says_its_counts_describe_this_sample() -> None:

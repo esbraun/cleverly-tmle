@@ -126,6 +126,7 @@ PRIMARY = {
     "canonical-multi-arm-tmle": "T08",
     "canonical-stratified-drtmle": "D03",
     "canonical-stratified-msm-identity": "T17",
+    "five-fold-cvtmle": "T02.continuous",
     "fold-evaluated-cvtmle": "T03.continuous",
     "mar-attributable-tmle": "T25",
     "multi-arm-mar-drtmle": "D09",
@@ -293,6 +294,8 @@ def reached():
     declared, _ = inventory()
 
     def stop(keys, fit_one, *, cells_of, draw=None, **_):
+        if not any(c.removeprefix(PREFIX) in todo for key in keys for c in cells_of(key)):
+            return []  # a loop of other cells, which a study may run first
         raise _Loop(keys, fit_one, cells_of, draw)
 
     found = {}

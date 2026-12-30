@@ -3248,7 +3248,7 @@ class LearnedRuleValue:
     the effect is zero or near zero for a share of units, where no limiting rule exists, and
     no number of the fit shows it.  So every fit reads experimental.
 
-    A cross-fitted fit needs at least two folds.  Without cross-fitting the target is the value
+    A cross-fitted fit needs at least five folds.  Without cross-fitting the target is the value
     of the one rule learned on all rows.  The fold-evaluated report,
     ``CrossFitting(fold_evaluation=True)``, weights each fold by ``1/V``.  The default
     ``CrossFitting()`` gives the stacked report, which weights each fold by its share of

@@ -122,6 +122,7 @@ class TestPassedBack:
         result = _fit(
             max_iter=0,
             cross_fit=True,
+            n_folds=5,
             repeats=3,
             simultaneous=False,
             estimands=("ate", "ey1", "ey0"),

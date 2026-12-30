@@ -214,7 +214,7 @@ def test_a_saturated_projection_is_the_two_stratum_effects() -> None:
             estimands=("ate",),
             outcome_learner=LinearRegression(),
             treatment_learner=LogisticRegression(tol=1e-10, max_iter=1000),
-            n_folds=2,
+            n_folds=5,
             q_bounds=(-12.0, 14.0),
             random_state=0,
         )
@@ -399,7 +399,7 @@ def _tails(seed: int) -> Any:
 
 
 def test_the_plot_names_each_end_that_few_rows_decide() -> None:
-    curve = _tails(4)
+    curve = _tails(3)
     said = " ".join(notes(curve.plot(modifier="X")))
     for words, column in (("rows decide the curve at X", "few"), ("is drawn at X", "gone")):
         found = re.search(rf"{words} from (\S+) to (\S+) and from (\S+) to (\S+)\. ", said)

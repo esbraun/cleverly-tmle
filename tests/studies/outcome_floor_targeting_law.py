@@ -49,6 +49,7 @@ from cleverly.utils import bounds
 from tests.studies import canonical_mtp_policy_variance as policy_variance
 from tests.studies import mtp_pricing_common as pricing
 from tests.studies.evidence.schema import reported_inference
+from tests.studies.fold_floor import few_folds_allowed
 
 #: The declared range of the cost laws.
 COST_LIMIT: Final[float] = 1e6
@@ -392,6 +393,7 @@ class PointArms(Law):
             return means
         return {"intercept": means["ey0"], "slope": means["ate"]}
 
+    @few_folds_allowed()
     def _fit(self, frame: pd.DataFrame, floor: str) -> Reading:
         if self.neighbours:
             true = KnownProbability(lambda x: np.clip(expit(x[:, 0]), 0.02, 0.98))
@@ -483,6 +485,7 @@ class TwoVisits(Law):
             "treatment_learner": treatment,
         }
 
+    @few_folds_allowed()
     def _fit(self, frame: pd.DataFrame, floor: str) -> Reading:
         result = LTMLE(
             {"treated": 1, "control": 0},
@@ -584,6 +587,7 @@ class Survival(Law):
         known = {"outcome_learner": true, "treatment_learner": half()}
         return {**known, "n_folds": 1, "hazard_pooling": "pooled"}
 
+    @few_folds_allowed()
     def _fit(self, frame: pd.DataFrame, floor: str) -> Reading:
         result = LTMLE(
             {"treated": 1, "control": 0},
@@ -679,6 +683,7 @@ class Competing(Law):
                     out[f"{label}_{cause}_t{t}"] = own
         return out
 
+    @few_folds_allowed()
     def _fit(self, frame: pd.DataFrame, floor: str) -> Reading:
         visits = range(1, self.visits + 1)
         result = LTMLE(
