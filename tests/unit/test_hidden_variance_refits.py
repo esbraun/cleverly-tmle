@@ -182,7 +182,7 @@ def test_dropped_supplement(repeats, count):
         derived = fit.contrast(lambda v: 2 * v[0], [key], transform=mapping)
         assert not derived._added and not derived._flag
         assert derived.support.label == "experimental"
-        assert (_DROPPED_REASON in derived.support.reason) == (2 * count >= repeats)
+        assert derived.support.reason.count(_DROPPED_REASON) == (2 * count >= repeats)
     mapped = transform_estimate(source, transform, cluster=None)
     assert mapped.support.label == source.support.label
     assert (_DROPPED_REASON in mapped.support.reason) == bool(source._added)
