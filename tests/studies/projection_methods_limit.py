@@ -294,30 +294,48 @@ def _long(frame: pd.DataFrame) -> pd.DataFrame:
     return frame.loc[:, list(LIMIT_COLUMNS)]
 
 
-def main(jobs: int, parts: tuple[str, ...]) -> None:
-    """Regenerate ``parts`` (``probes``, ``limit``) and rewrite :data:`LIMIT`."""
-    blocks = pd.read_csv(LIMIT) if LIMIT.exists() else pd.DataFrame(columns=list(LIMIT_COLUMNS))
-    if "probes" in parts:
-        keys = [(mode, r) for mode, count in probe_modes().items() for r in range(count)]
-        keys.sort(key=lambda key: -probe_group(key[0])[0].n)
-        done = Parallel(n_jobs=jobs, batch_size=1)(delayed(probe_rows)(*key) for key in keys)
-        rows = pd.DataFrame([row for part in done for row in part]).loc[:, list(PROBE_COLUMNS)]
-        rows = rows.sort_values(["mode", "replicate", "term"], ignore_index=True)
-        rows.to_parquet(PROBES, index=False)
-    probes = pd.read_parquet(PROBES)
-    parts_out = [_long(probe_summary(probes)), _long(first_run_rows())]
-    if "limit" in parts:
-        keys = [(label, guard, r) for guard, r in LIMIT_FITS for label in LIMIT_LABELS]
-        done = Parallel(n_jobs=jobs, batch_size=1)(delayed(limit_rows)(*key) for key in keys)
-        parts_out.insert(0, _long(pd.DataFrame([row for part in done for row in part])))
-    else:
-        parts_out.insert(0, blocks.loc[blocks["block"] == "limit"])
-    pd.concat(parts_out, ignore_index=True).to_csv(LIMIT, index=False)
+HISTORY = "d2e5a0e5fcea53c0a3ef908f91e4b483461c6fe8"
+
+
+def version(rows: pd.DataFrame, *, current: bool = False) -> pd.DataFrame:
+    """Read either the sizing history or the new probe block."""
+    if "version" not in rows:
+        if current:
+            raise ValueError("the new probe block has not been generated")
+        return rows
+    return rows.loc[rows.version == ("one_pass" if current else "history")].reset_index(drop=True)
+
+
+def main(jobs: int, commit: str) -> None:
+    """Append a complete set of one-pass probes and limits to the sizing history."""
+    old = version(pd.read_csv(LIMIT, dtype={"value": str}))
+    old["commit"] = old["commit"].fillna(HISTORY)
+    old_probes = version(pd.read_parquet(PROBES))
+    keys = [(mode, r) for mode, count in probe_modes().items() for r in range(count)]
+    keys.sort(key=lambda key: -probe_group(key[0])[0].n)
+    done = Parallel(n_jobs=jobs, batch_size=1)(delayed(probe_rows)(*key) for key in keys)
+    rows = pd.DataFrame([row for part in done for row in part]).loc[:, list(PROBE_COLUMNS)]
+    rows = rows.sort_values(["mode", "replicate", "term"], ignore_index=True)
+    fits = [(label, guard, r) for guard, r in LIMIT_FITS for label in LIMIT_LABELS]
+    # The 200000-row fits run serially to bound peak memory.
+    limits = pd.DataFrame([row for key in fits for row in limit_rows(*key)])
+    new = pd.concat([_long(limits), _long(probe_summary(rows))], ignore_index=True)
+    pd.concat(
+        [
+            old_probes.assign(version="history", commit=HISTORY),
+            rows.assign(version="one_pass", commit=commit),
+        ],
+        ignore_index=True,
+    ).to_parquet(PROBES, index=False)
+    pd.concat(
+        [old.assign(version="history"), new.assign(version="one_pass", commit=commit)],
+        ignore_index=True,
+    ).to_csv(LIMIT, index=False, lineterminator="\n")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--jobs", type=int, default=1)
-    parser.add_argument("--parts", nargs="+", default=["probes", "limit"])
+    parser.add_argument("--commit", required=True)
     arguments = parser.parse_args()
-    main(arguments.jobs, tuple(arguments.parts))
+    main(arguments.jobs, arguments.commit)

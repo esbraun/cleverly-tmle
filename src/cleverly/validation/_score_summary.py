@@ -583,6 +583,8 @@ def _correction_reading(check: CorrectionCheck) -> str:
         return vocabulary.CORRECTION_READINGS["none"]
     identity, correction = check.identity_failures(), check.correction_failures()
     if not identity and not correction:
+        if any(row.subtracted for row in check.rows):
+            return vocabulary.CORRECTION_READINGS["subtracted"]
         partial = any(not row.solved for row in check.rows)
         return vocabulary.CORRECTION_READINGS["passed_partial" if partial else "passed"]
     sentences = []
@@ -617,6 +619,8 @@ def _correction_notes(check: CorrectionCheck) -> list[Note]:
             ),
         )
     ]
+    if any(row.subtracted for row in check.rows):
+        return []
     active = check.truncations_active
     if active:
         which = _joined([vocabulary.CAP_NAMES.get(name, name) for name in active])

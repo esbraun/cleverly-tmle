@@ -260,6 +260,10 @@ class ReducedFit:
         Which extra equations the fit solved.  Empty means none, and such a fit *is* a plain
         TMLE -- it carries no reduced regressions at all rather than carrying them and
         declining to use them, which is what makes it bit-for-bit the ordinary estimator.
+    guard_in_force : tuple of str
+        The fitted guard. Declared projection probabilities remove the mechanism guard.
+    declared_projection : bool
+        Whether the projection uses declared probabilities.
     reduction:
         The construction that was actually fitted, read off the reduced set rather than off
         the constructor argument so the two cannot drift: ``"univariate"`` for Benkeser et
@@ -298,6 +302,8 @@ class ReducedFit:
     """
 
     guard: tuple[str, ...]
+    guard_in_force: tuple[str, ...] = field(kw_only=True)
+    declared_projection: bool = field(kw_only=True, default=False)
     reduction: str
     g_bounds: tuple[float, float]
     diagnostics: dict[str, list[SuperLearnerDiagnostics]] = field(default_factory=dict)
@@ -315,6 +321,11 @@ class ReducedFit:
             the reduced regressions trained. An empty guard fits no reduced regression, so
             its line names no reduction.
         """
+        if self.guard != self.guard_in_force:
+            return (
+                f"DR-TMLE: guard {self.guard}, in force {self.guard_in_force}. "
+                "Declared probabilities leave out equation (10)."
+            )
         if not self.guard:
             return (
                 "DR-TMLE: empty guard, so no reduced regression was fitted and the estimate "
@@ -414,7 +425,7 @@ PROJECTION_STRATA_REFUSAL = Refusal(
 #: R-dr-one-step.
 PROJECTION_ONE_STEP_REFUSAL = Refusal(
     RefusalReason.IMPLEMENTATION_GAP,
-    "DRTMLE fits a projection with the iterative alternation and no evaluation companion. The "
+    "DRTMLE fits a projection with iterative targeting and no evaluation companion. The "
     "one-step update and the companion carry one scalar per arm, and the projection needs one "
     "per arm and basis term.",
     alternative="Use targeting='iterative' and drop evaluation=.",
@@ -562,10 +573,16 @@ class DRTMLE(TMLE):
         way that package crosses it -- see :data:`GUARDS`.  Both by default.  An empty guard
         fits no reduced regressions and is a plain TMLE, bit for bit.
 
+        With declared probabilities a difference projection leaves out equation (10).
+        The outcome guard subtracts a correction after ordinary targeting. A wrong
+        declaration goes unrepaired. With estimated probabilities a guarded projection
+        fits each requested equation in one pass and withholds its interval. Leave
+        ``update_order`` and ``max_outer`` at their defaults on guarded projections.
+
         Missing-outcome fits require both guards because Díaz & van der Laan's algorithm
         targets all three correction blocks together; partial guards are refused there.
 
-        It also says which corrections the reported curve subtracts -- one per equation
+        For arm means it selects the corrections the curve subtracts, one per equation
         solved, so ``guard=("g",)`` reports :math:`D = D^* - D^*_Q` and the score check's
         verdict names that curve.  The other equation's correction is still recomputed and
         reported, held to no threshold, because it is what says what the guard did not buy.
@@ -836,8 +853,22 @@ class DRTMLE(TMLE):
         self.randomized = bool(randomized)
         self._validate_drtmle_settings()
 
-    def _uses_corrections(self) -> bool:
-        return bool(self.guard)
+    def guard_in_force(self, data: CausalData) -> tuple[str, ...]:
+        """Return the guards applicable to the mechanism of this fit."""
+        if self.effect_modification is not None and data.known_treatment is not None:
+            return tuple(name for name in self.guard if name != "g")
+        return self.guard
+
+    def reduced_families(self, data: CausalData) -> tuple[ReducedFamily, ...]:
+        """Return the complete-data regressions this fit trains."""
+        if not self.guard_in_force(data):
+            return ()
+        if self.effect_modification is not None and data.known_treatment is not None:
+            return ("qr",)
+        return ("qr", "gr1", "gr2") if self.reduction == "univariate" else ("qr", "gr1")
+
+    def _uses_corrections(self, data: CausalData) -> bool:
+        return bool(self.guard_in_force(data))
 
     def _inference_status(self, data: CausalData) -> InferenceStatus:
         """Withhold inference on a guarded fit whose weights are declared estimated.
@@ -869,7 +900,7 @@ class DRTMLE(TMLE):
         str
             One of :data:`~cleverly.inference.influence.InferenceStatus`.
         """
-        estimated = bool(self.guard) and data.declares_estimated_weights
+        estimated = bool(self.guard_in_force(data)) and data.declares_estimated_weights
         # A guarded projection with an estimated mechanism keeps the conditioning term of
         # the reduced regressions, which no fit can check (P1 PR 3 plan, 2.1). A replicate
         # design keeps it on every guarded target: the replicate variance re-reads the same
@@ -902,20 +933,24 @@ class DRTMLE(TMLE):
             role for role in self._super_learner_inner_split_roles(data) if role[0] in refit
         )
 
-    def _foldwise(self) -> bool:
+    def _foldwise(self, data: CausalData | None = None) -> bool:
         """Whether this fit builds the foldwise slabs.
 
         Only a guarded, cross-fitted fit has reduced regressions to keep apart from a fold.
         In sample there is one fold and no complement, so ``"foldwise"`` and ``"pooled"``
         run the same in-sample construction.
         """
-        return _uses_foldwise(self.guard, self.cross_fit, self.reduced_crossfit)
+        return _uses_foldwise(
+            self.guard if data is None else self.guard_in_force(data),
+            self.cross_fit,
+            self.reduced_crossfit,
+        )
 
-    def _refuse_foldwise_folds(self) -> None:
+    def _refuse_foldwise_folds(self, data: CausalData | None = None) -> None:
         # Asked in the constructor and again at the fit, before the fold draw's own checks,
         # so that an estimator whose ``n_folds`` changes after construction meets this
         # refusal rather than the post-draw leave-two-out one.
-        if self._foldwise() and self.n_folds < 3:
+        if self._foldwise(data) and self.n_folds < 3:
             raise CapabilityError(
                 "reduced_crossfit='foldwise' leaves two folds out at a time -- the fold "
                 "being predicted and the fold being trained on -- so it needs at least "
@@ -928,15 +963,15 @@ class DRTMLE(TMLE):
                 ),
             )
 
-    def _refuse_one_step_foldwise(self) -> None:
+    def _refuse_one_step_foldwise(self, data: CausalData) -> None:
         # Asked at the fit and at a guarded truncation curve rather than in the
         # constructor, so that an estimator whose ``targeting`` or ``reduced_crossfit``
         # changes after construction meets it before any learner.
-        if self._foldwise() and self.targeting == "one_step":
+        if self._foldwise(data) and self.targeting == "one_step":
             raise CapabilityError.from_refusal(ONE_STEP_FOLDWISE_REFUSAL)
 
     def _reduction_configuration_refusal(
-        self, fitted: ReducedFit | None, nuisance: NuisanceEstimates
+        self, fitted: ReducedFit | None, nuisance: NuisanceEstimates, data: CausalData
     ) -> Refusal | None:
         """Why a retarget cannot refit the reduced regressions under these settings.
 
@@ -958,6 +993,8 @@ class DRTMLE(TMLE):
         nuisance : NuisanceEstimates
             The cached nuisances the curve retargets.  Their reduced set gives the fitted
             ``reduction``, and their inner designs the fitted ``reduced_crossfit``.
+        data : CausalData
+            The declaration that determines which guards apply.
 
         Returns
         -------
@@ -967,7 +1004,7 @@ class DRTMLE(TMLE):
         """
         try:
             self._validate_drtmle_settings()
-            self._refuse_one_step_foldwise()
+            self._refuse_one_step_foldwise(data)
         except CleverlyError as error:
             return error.refusal
         except ValueError as error:
@@ -992,7 +1029,7 @@ class DRTMLE(TMLE):
         # In sample both settings run one construction, so only a cross-fitted fit is
         # keyed by it. The slabs on the cached nuisances record which one was fitted.
         fitted_foldwise = nuisance.inner is not None
-        if self.cross_fit and self.guard and self._foldwise() != fitted_foldwise:
+        if self.cross_fit and self.guard_in_force(data) and self._foldwise(data) != fitted_foldwise:
             fitted_crossfit = "foldwise" if fitted_foldwise else "pooled"
             changed.append(
                 f"reduced_crossfit={self.reduced_crossfit!r} (fitted {fitted_crossfit!r})"
@@ -1040,7 +1077,16 @@ class DRTMLE(TMLE):
                 "cvFolds construction, in which each fold's data reach its own reduced "
                 "regressions through the other folds."
             )
-        self._refuse_foldwise_folds()
+        if self.effect_modification is None:
+            self._refuse_foldwise_folds()
+        elif self.guard and (
+            self.update_order == "benkeser" or self.max_outer != DEFAULT_MAX_OUTER
+        ):
+            raise CapabilityError(
+                "A DR-TMLE projection is fitted in one pass, so update_order= and max_outer= "
+                "have nothing to set. Leave them out.",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
         if self.evaluation is not None:
             # Each refused because the companion would come back describing a fit nobody
             # ran, and none of the three would raise on its own.
@@ -1110,11 +1156,11 @@ class DRTMLE(TMLE):
         ``folds`` off it.
         """
         self._check_drtmle(data)
-        if self.guard:
+        if self.guard_in_force(data):
             # After the fold draw and before any learner: each stratum's reduced
             # regressions train inside the stratum, on every training complement.
             refuse_untrainable_stratum_folds(data, folds)
-        if self._foldwise():
+        if self._foldwise(data):
             refuse_untrainable_leave_two_out(
                 data, folds, super_learner_roles=self._leave_two_out_super_learner_roles(data)
             )
@@ -1129,7 +1175,7 @@ class DRTMLE(TMLE):
             seed=seed,
             companion=self._companion(data),
         )
-        if self._foldwise() and route == "complete":
+        if self._foldwise(data) and route == "complete":
             # Before the reductions, because they read it. Once per fit rather than once
             # per round: every refit inside the alternation moves these slabs, each along
             # its own covariate, rather than re-learning them.
@@ -1153,7 +1199,7 @@ class DRTMLE(TMLE):
                     outcome_by_arm=self.outcome_by_arm,
                 ),
             )
-        if not self.guard:
+        if not self.guard_in_force(data):
             # No extra equation to solve, so no reductions to fit and no alternation to
             # enter: `needs_reduction` is False and the fit goes down the ordinary path.
             # That is what makes `guard=()` the plain estimator rather than the plain
@@ -1162,7 +1208,7 @@ class DRTMLE(TMLE):
             # than a construction that ran -- there is no reduced set to read it off.
             return base, {
                 "drtmle": ReducedFit(
-                    (),
+                    self.guard,
                     self.reduction,
                     config.g_bounds,
                     missingness_bound=(
@@ -1170,6 +1216,9 @@ class DRTMLE(TMLE):
                         if data.has_missing_outcome or data.has_missing_treatment
                         else None
                     ),
+                    guard_in_force=self.guard_in_force(data),
+                    declared_projection=self.effect_modification is not None
+                    and data.known_treatment is not None,
                     missing_data=route,
                 )
             }
@@ -1193,6 +1242,9 @@ class DRTMLE(TMLE):
                         state.bounds,
                         diagnostics,
                         missingness_bound=config.missingness_bound,
+                        guard_in_force=self.guard_in_force(data),
+                        declared_projection=self.effect_modification is not None
+                        and data.known_treatment is not None,
                         missing_data=route,
                     )
                 },
@@ -1223,6 +1275,9 @@ class DRTMLE(TMLE):
                     config.g_bounds,
                     diagnostics,
                     missingness_bound=config.missingness_bound if missing_outcome else None,
+                    guard_in_force=self.guard_in_force(data),
+                    declared_projection=self.effect_modification is not None
+                    and data.known_treatment is not None,
                     missing_data=route,
                     # Read off the fitted nuisances for the same reason: the slabs exist
                     # exactly when the foldwise construction ran.
@@ -1265,17 +1320,17 @@ class DRTMLE(TMLE):
         del config, level
         if not counter.nominal:
             self._check_drtmle(data)
-            if self.guard:
+            if self.guard_in_force(data):
                 refuse_untrainable_stratum_folds(data, folds)
-            if self._foldwise():
+            if self._foldwise(data):
                 refuse_untrainable_leave_two_out(
                     data, folds, super_learner_roles=self._leave_two_out_super_learner_roles(data)
                 )
         route = missing_data_route(self, data)
         items: list[PlanItem] = []
-        if self._foldwise() and route == "complete":
+        if self._foldwise(data) and route == "complete":
             items.extend(self._plan_inner_designs(data, folds, seed, counter))
-        if not self.guard:
+        if not self.guard_in_force(data):
             return items
         fields = {
             "regression": (
@@ -1294,21 +1349,29 @@ class DRTMLE(TMLE):
                 else ("outcome_learner", self.outcome_learner)
             ),
         }
+        terms = 1 if self.effect_modification is None else len(self.effect_modification.terms)
         learners = {
             "regression": self._resolve_learner(
                 self.reduced_outcome_learner, task="regression", fallback=self.outcome_learner
             ),
-            "classification": self._resolve_learner(
-                self.reduced_treatment_learner,
-                task="classification",
-                fallback=self.treatment_learner,
-            ),
-            "mechanism_residual": self._resolve_learner(
-                self.reduced_mechanism_residual_learner,
-                task="regression",
-                fallback=self.outcome_learner,
-            ),
         }
+        if self.reduced_families(data) == ("qr",):
+            fields = {"regression": fields["regression"]}
+        else:
+            learners.update(
+                {
+                    "classification": self._resolve_learner(
+                        self.reduced_treatment_learner,
+                        task="classification",
+                        fallback=self.treatment_learner,
+                    ),
+                    "mechanism_residual": self._resolve_learner(
+                        self.reduced_mechanism_residual_learner,
+                        task="regression",
+                        fallback=self.outcome_learner,
+                    ),
+                }
+            )
         view = composite_view(data) if route == "composite" else data
 
         def column(slot: str, target: FloatArray, task: Task, fit_mask: BoolArray | None) -> Count:
@@ -1357,7 +1420,7 @@ class DRTMLE(TMLE):
                     continue
                 if "qr" in families:
                     out["regression"].add(
-                        column("regression", continuous, "regression", at_arm & observed)
+                        column("regression", continuous, "regression", at_arm & observed), terms
                     )
                 if "gr1" in families:
                     out["classification"].add(
@@ -1365,21 +1428,19 @@ class DRTMLE(TMLE):
                     )
                 if "gr2" in families:
                     out["mechanism_residual"].add(
-                        column("mechanism_residual", continuous, "regression", None)
+                        column("mechanism_residual", continuous, "regression", None), terms
                     )
             return out
 
-        every: tuple[str, ...] = (
-            ("qr", "gr1", "gr2") if self.reduction == "univariate" else ("qr", "gr1")
-        )
+        every = self.reduced_families(data)
         rounds: tuple[str, ...] = ()
-        if "g" in self.guard:
+        if "g" in self.guard_in_force(data):
             rounds += ("gr1", "gr2") if self.reduction == "univariate" else ("gr1",)
-        if "Q" in self.guard:
+        if "Q" in self.guard_in_force(data):
             rounds += ("qr",)
         initial = one_pass(every)
         each_round = one_pass(rounds)
-        cap = int(self.max_outer)
+        cap = 1 if self.effect_modification is not None else int(self.max_outer)
         why = (
             "the alternation refits the reduced regressions once per round and can stop "
             f"before max_outer={cap} rounds"
@@ -1401,11 +1462,11 @@ class DRTMLE(TMLE):
                     "reduced regressions, initial fit and every reduction round",
                     name,
                     count,
-                    upper=why,
+                    upper=why if self.effect_modification is None else None,
                     min_fits=least,
                 )
             )
-        builder.search("DR-TMLE reduction rounds", cap, True, fits)
+        builder.search("DR-TMLE reduction rounds", cap, self.effect_modification is None, fits)
         return items
 
     def _plan_inner_designs(
@@ -1446,7 +1507,7 @@ class DRTMLE(TMLE):
         from targeting, because those bounds define two of its five regression targets and
         therefore must move with a truncation sweep.
         """
-        if not self.guard or nuisance.reduced is None:
+        if not self.guard_in_force(data) or nuisance.reduced is None:
             return None
         bounds = nuisance.reduced.g_bounds
 
@@ -1485,7 +1546,7 @@ class DRTMLE(TMLE):
             missing_refit=(
                 missing_refit if isinstance(nuisance.reduced, MissingOutcomeReducedSet) else None
             ),
-            guard=self.guard,
+            guard=self.guard_in_force(data),
             order=self.update_order,
         )
 
@@ -1627,6 +1688,21 @@ class DRTMLE(TMLE):
         regression = self._resolve_learner(
             self.reduced_outcome_learner, task="regression", fallback=self.outcome_learner
         )
+        if self.reduced_families(data) == ("qr",):
+            assert nuisance.effect_modification is not None
+            return fit_reduced(
+                data,
+                nuisance,
+                regression_learner=regression,
+                classification_learner=None,
+                mechanism_residual_learner=None,
+                g_bounds=g_bounds,
+                crossfit="foldwise" if self._foldwise(data) else "pooled",
+                families=("qr",),
+                n_jobs=self.n_jobs,
+                basis=nuisance.effect_modification.design,
+                kept_roles={"outcome": _field_role(self.reduced_outcome_learner, "outcome")},
+            )
         classification = self._resolve_learner(
             self.reduced_treatment_learner,
             task="classification",
@@ -1702,7 +1778,7 @@ class DRTMLE(TMLE):
             mechanism_residual_learner=mechanism_residual,
             g_bounds=g_bounds,
             reduction=self.reduction,
-            crossfit="foldwise" if self._foldwise() else "pooled",
+            crossfit="foldwise" if self._foldwise(data) else "pooled",
             families=families,
             # Off the object handed in rather than off ``self``, so that a refit inside the
             # alternation predicts at the companion designs that round's state implies --
@@ -1764,8 +1840,8 @@ class DRTMLE(TMLE):
                 alternative="Fit DRTMLE or CTMLE alone.",
                 roadmap="F5",
             )
-        self._refuse_foldwise_folds()
-        self._refuse_one_step_foldwise()
+        self._refuse_foldwise_folds(data)
+        self._refuse_one_step_foldwise(data)
         if not data.has_arms:
             refuse_unsupported("continuous")
         if data.has_intermediate:
@@ -1854,7 +1930,7 @@ class DRTMLE(TMLE):
             )
         if self.effect_modification is not None:
             if self.guard:
-                self._refuse_classifier_regression_slots(route)
+                self._refuse_classifier_regression_slots(route, data)
             return
         estimands = resolve_estimands(self.estimands, data.family, data.n_arms)
         if data.has_missing_treatment and (self.estimands is None or self.estimands == "all"):
@@ -1877,14 +1953,16 @@ class DRTMLE(TMLE):
                 roadmap="F5",
             )
         if self.guard:
-            self._refuse_classifier_regression_slots(route)
+            self._refuse_classifier_regression_slots(route, data)
 
-    def _refuse_classifier_regression_slots(self, route: str) -> None:
+    def _refuse_classifier_regression_slots(self, route: str, data: CausalData) -> None:
         """Refuse a classifier that would fit a signed reduced regression, before any learner.
 
         A ``None`` regression slot resolves to ``outcome_learner``. A binary outcome often
         has a classifier there, and a classifier cannot fit :math:`Q_r` or :math:`g_{r,2}`.
         """
+        if not self.guard_in_force(data):
+            return
         slots = [("reduced_outcome_learner", self.reduced_outcome_learner, "Q_r")]
         if route == "randomized_missing_outcome":
             slots.append(
@@ -1894,7 +1972,7 @@ class DRTMLE(TMLE):
                     "r_a and r_m",
                 )
             )
-        elif self.reduction == "univariate":
+        elif "gr2" in self.reduced_families(data):
             slots.append(
                 (
                     "reduced_mechanism_residual_learner",

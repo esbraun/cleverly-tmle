@@ -327,6 +327,8 @@ class CorrectionRow:
     #: The basis term of a projection's row, or ``None`` on an arm-mean fit: a DR-TMLE
     #: projection solves equations (9) and (10) once per arm and term (P1 PR 3).
     term: str | None = None
+    #: The estimate subtracts the mean and the curve subtracts the row term.
+    subtracted: bool = False
 
     @property
     def residual(self) -> float:
@@ -350,12 +352,10 @@ class CorrectionCheck:
     Empty -- and :attr:`passed` -- for any fit that reports no corrections, which is every
     fit but :class:`~cleverly.DRTMLE` with a non-empty guard.
 
-    A guarded fit gets ``2 * arms`` rows whatever its guard is, of which ``len(guard)`` per
-    arm are *judged*: the rest are the terms this fit's curve does not subtract, reported
-    because they are the only thing that says what the guard left on the table.  Three
-    things coincide on every row, and it is worth stating as one fact rather than three:
-    the equation was solved, :attr:`CorrectionRow.stored` is finite, and the term is in the
-    curve.
+    For arm means the check judges the guarded equations. An estimated projection
+    reports each equation by arm and term. With declared probabilities the arm means
+    and distances are diagnostics. Each term's signed mean must agree with the
+    correction recorded in outcome units.
 
     Parameters
     ----------
@@ -605,6 +605,8 @@ class CorrectionCheck:
             # carries a large number in a column of small ones and says nothing about why.
             "solved": [row.solved for row in self.rows],
         }
+        if any(row.subtracted for row in self.rows):
+            payload["subtracted"] = [row.subtracted for row in self.rows]
         return emit_frame(payload, data, backend=self.backend)
 
     def summary(self, detail: Detail = "short") -> Summary:
@@ -910,6 +912,57 @@ def _term_rows(
     complement = complement_form(nuisance.propensity)
     stored_g = np.zeros(0) if mechanism is None else np.asarray(mechanism.score, dtype=float)
     stored_q = np.asarray(reduction.score, dtype=float)
+    if reduction.point_correction is not None:
+        treated, reference = nuisance.effect_modification.pair
+        diagnostics = []
+        for column, arm in enumerate(arms):
+            diagnostics.append(
+                CorrectionRow(
+                    draw,
+                    arm,
+                    data.arm_label(arm),
+                    "nearest_distance",
+                    np.nan,
+                    float(reduction.nearest_distance[column]),
+                    clipped,
+                    False,
+                    margin=margin,
+                )
+            )
+            for j, term in enumerate(terms):
+                diagnostics.append(
+                    CorrectionRow(
+                        draw,
+                        arm,
+                        f"{data.arm_label(arm)} [{term}]",
+                        "D*_g",
+                        np.nan,
+                        scale * float(np.mean(weights * parts.d_g[arm][:, j])),
+                        clipped,
+                        False,
+                        term=term,
+                        margin=margin,
+                        subtracted=True,
+                    )
+                )
+        for j, term in enumerate(terms):
+            signed = parts.d_g[treated][:, j] - parts.d_g[reference][:, j]
+            diagnostics.append(
+                CorrectionRow(
+                    draw,
+                    treated,
+                    term,
+                    "point_correction",
+                    float(reduction.point_correction[j]),
+                    scale * float(np.mean(weights * signed)),
+                    clipped,
+                    False,
+                    term=term,
+                    margin=margin,
+                    subtracted=True,
+                )
+            )
+        return diagnostics
     gr1_margin = _margin(reduction.reduced.gr1, reduction.bounds)
     initial_clipped = int(np.count_nonzero(nuisance.propensity.truncate(reduction.bounds).clipped))
     rows: list[CorrectionRow] = []

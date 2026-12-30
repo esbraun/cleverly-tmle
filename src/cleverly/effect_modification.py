@@ -280,7 +280,7 @@ CTMLE_CURVE_TOOLS_REFUSAL = Refusal(
 DRTMLE_CURVE_TOOLS_REFUSAL = Refusal(
     RefusalReason.IMPLEMENTATION_GAP,
     "The held-out curve checks rebuild the TMLE pseudo-outcome from the fit's nuisances, and "
-    "a DRTMLE projection's estimate also solves the reduced-regression equations, which they "
+    "a guarded DRTMLE projection can also use reduced regressions, which they "
     "would not reproduce.",
     alternative="Read the projection's coefficients, or fit method='tmle' for these checks.",
     roadmap="X62",

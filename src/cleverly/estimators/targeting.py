@@ -41,10 +41,11 @@ from .._typing import (
 from .._warnings import warn as _warn
 from ..data.causal_data import CausalData
 from ..exceptions import CapabilityError, ConvergenceWarning, DataError, Refusal, RefusalReason
-from ..fluctuation._basis import Whitening
+from ..fluctuation._basis import RULE_TOL, Whitening
 from ..fluctuation._score import (
     STOP_CONTEXT_MISSING,
     StopContext,
+    absolute_score_weights,
     check_iterate,
     check_step_bound,
     check_stopping_rule,
@@ -53,6 +54,7 @@ from ..fluctuation._score import (
     score_columns,
     score_scale,
 )
+from ..fluctuation._span import span_basis, term_sizes
 from ..fluctuation.iterative import (
     CarryItem,
     Fluctuation,
@@ -1419,7 +1421,12 @@ class ObservationMechanismFluctuation:
 
 @dataclass(frozen=True)
 class ReductionFluctuation:
-    """Equation (10)'s fluctuation, and how the doubly-robust alternation went.
+    """Record the additional equations of a doubly robust fit.
+
+    For a projection the trace contains one pass. With declared probabilities the
+    extra equations have missing scores and the record carries a signed correction
+    in outcome units. With estimated probabilities the record stores the bounded
+    initial probabilities used in the mechanism denominator.
 
     The third sibling of :class:`~cleverly.fluctuation.mechanism.MechanismFluctuation` and
     :class:`ProjectionFluctuation`, and closest to the first: both are halves of a targeting
@@ -1498,6 +1505,12 @@ class ReductionFluctuation:
     #: recoverable from nowhere else on this record, and it is what a claim of the form "such
     #: a fit runs to the outer cap" has to be checked against.
     exit_reason: ReductionExit = "tolerance"
+    #: Signed mean in outcome units before projection, for declared probabilities.
+    point_correction: FloatArray | None = None
+    #: Largest distance to a positive-weight training index in each arm.
+    nearest_distance: FloatArray | None = None
+    #: Initial bounded probabilities dividing the estimated projection's tilt columns.
+    mechanism_index: FloatArray | None = None
     #: Whether the closing pass's mechanism stage stopped on its step cap rather than on
     #: ``spec.tol``.  Equation (9)'s covariate reads the very mechanism it tilts, so each
     #: solve leaves a residual at the post-tilt covariate that iterating shrinks without
@@ -1988,7 +2001,238 @@ def _reduction_submodel(
     construction reads the coding of the basis whatever steps its fluctuations take.
     """
     submodel = build_submodel(data, nuisance, group, bounds=bounds, nuisance_bound=nuisance_bound)
-    return replace(submodel, free_basis=False)
+    return submodel
+
+
+def _projection_tilt(
+    treatment: FloatArray,
+    propensity: FloatArray,
+    columns: FloatArray,
+    sizes: FloatArray,
+    weights: FloatArray,
+    arms: tuple[float, ...],
+    bounds: tuple[float, float],
+    carry: Sequence[MechanismCarry],
+) -> MechanismFluctuation:
+    """Tilt each margin on its own span, retaining scores in the fitted basis."""
+    binary = propensity.ndim == 1
+    fits = []
+    for j in [1] if binary else range(len(arms)):
+        block = slice(None) if binary else slice(j, None, len(arms))
+        h = columns[:, block]
+        raw = propensity if binary else propensity[:, j]
+        a = (treatment == arms[j]).astype(float)
+        basis, back = span_basis(h, weights, sizes[block])
+        initial, scale = mechanism_score(a, np.clip(raw, *bounds), h, weights)
+        if not basis.shape[1]:
+            fits.append(
+                MechanismFluctuation(
+                    raw,
+                    np.zeros(h.shape[1]),
+                    initial,
+                    scale,
+                    initial,
+                    carried=tuple(g if binary else g[:, j] for g, _ in carry),
+                )
+            )
+            continue
+        fit = solve_bounded_mechanism(
+            a,
+            raw,
+            basis,
+            weights,
+            bounds=bounds,
+            carry=tuple((g if binary else g[:, j], x[:, block] @ back) for g, x in carry),
+        )
+        score, scale = mechanism_score(a, np.clip(fit.propensity, *bounds), h, weights)
+        fits.append(
+            replace(
+                fit,
+                epsilon=back @ fit.epsilon,
+                epsilon_std_error=None,
+                score=score,
+                score_scale=scale,
+                score_initial=initial,
+            )
+        )
+    if binary:
+        return fits[0]
+    return MechanismFluctuation(
+        propensity=np.column_stack([f.propensity for f in fits]),
+        carried=tuple(np.column_stack([f.carried[i] for f in fits]) for i in range(len(carry))),
+        epsilon=np.concatenate([f.epsilon for f in fits]),
+        score=np.concatenate([f.score for f in fits]),
+        score_scale=np.concatenate([f.score_scale for f in fits]),
+        score_initial=np.concatenate([f.score_initial for f in fits]),
+        converged=all(f.converged for f in fits),
+        n_iter=max(f.n_iter for f in fits),
+        loglik=sum(f.loglik or 0.0 for f in fits),
+        failure=next((f.failure for f in fits if f.failure), None),
+    )
+
+
+def solve_projection_once(
+    data: CausalData,
+    nuisance: NuisanceEstimates,
+    group: TargetGroup,
+    spec: TargetingSpec,
+    *,
+    reduction: ReductionSpec,
+    bounds: tuple[float, float],
+    nuisance_bound: float,
+    stop: StopContext | None = None,
+) -> tuple[Submodel, Fluctuation]:
+    """Solve (8), freeze the columns of (9), then solve (8) and (10) together."""
+    reduced = nuisance.reduced
+    assert isinstance(reduced, ReducedSet)
+    weights, mask = data.weights, data.observed
+    scaled = nuisance.scaler.scale(data.outcome)
+    arms = nuisance.arms
+    raw = (
+        nuisance.propensity.arm(arms[1])
+        if complement_form(nuisance.propensity)
+        else nuisance.propensity.values
+    )
+    floor = floor_source(data, nuisance, group, spec.alpha).at()
+    slabs = _Companion.slabs_of(data, nuisance)
+    submodel = build_submodel(data, nuisance, group, bounds=bounds, nuisance_bound=nuisance_bound)
+    first = solve_submodel(
+        scaled,
+        nuisance.outcome,
+        submodel,
+        weights,
+        mask,
+        spec,
+        floor=floor,
+        stop=stop,
+        carry=() if slabs is None else slabs.outcome_carry(group, bounds, nuisance_bound),
+    )
+    if slabs is not None:
+        slabs.take_outcome(first.carried)
+    assert nuisance.effect_modification is not None
+    terms = nuisance.effect_modification.design
+    current = nuisance
+    mechanism = None
+    if "Q" in reduction.guard:
+        reduced, _, sets = reduction.refit(
+            _reduction_inputs(current, first.targeted, raw, reduced, slabs), ("qr",)
+        )
+        if slabs is not None:
+            slabs.take_partial(sets, ("qr",))
+        mechanism = _projection_tilt(
+            data.treatment,
+            raw,
+            reduced_mechanism_covariate(reduced, raw, bounds=bounds),
+            term_sizes(terms, 1 / nuisance.propensity.bounded(bounds), weights),
+            weights,
+            arms,
+            bounds,
+            () if slabs is None else slabs.mechanism_carry(bounds),
+        )
+        current = _retargeted_mechanism(
+            nuisance, mechanism.propensity, arms, None if slabs is None else mechanism.carried
+        )
+        submodel = build_submodel(
+            data, current, group, bounds=bounds, nuisance_bound=nuisance_bound
+        )
+    extra = None
+    joint = submodel
+    if "g" in reduction.guard:
+        reduced, _, _ = reduction.refit(
+            _reduction_inputs(current, first.targeted, raw, reduced, slabs), ("gr1", "gr2")
+        )
+        extra = reduced_outcome_submodel(
+            data.treatment,
+            reduced,
+            bounds=bounds,
+            propensity=raw if mechanism is None else mechanism.propensity,
+        )
+        joint = _stacked(submodel, extra)
+    # (8) contains no fitted residual. Its own RMS is its natural size.
+    sizes = np.sqrt(np.average(submodel.observed**2, axis=0, weights=weights))
+    if extra is not None:
+        # (10) divides once in the regression target and again in the observed score.
+        g = current.propensity.bounded(reduced.g_bounds)
+        gr1 = reduced.bounded_gr1(bounds)
+        assert gr1 is not None
+        indicator = data.treatment[:, None] == np.asarray(arms)
+        sizes = np.concatenate([sizes, term_sizes(terms, indicator / g / gr1, weights)])
+    basis, back = span_basis(joint.observed, weights, sizes)
+    along = Submodel(
+        basis,
+        {a: x @ back for a, x in joint.arms.items()},
+        tuple(f"direction_{j}" for j in range(basis.shape[1])),
+        group,
+        free_basis=submodel.free_basis,
+    )
+    fit = solve_submodel(
+        scaled,
+        first.targeted,
+        along,
+        weights,
+        mask,
+        replace(spec, tol=RULE_TOL, stopping="relative", step_bound=None),
+        floor=floor.continued(),
+    )
+    fit = replace(
+        fit,
+        epsilon=back @ fit.epsilon,
+        epsilon_std_error=None,
+        score_initial=score_columns(scaled, first.targeted.observed, joint.observed, weights, mask),
+        absolute_score_weights=absolute_score_weights(joint.observed, weights, mask),
+    )
+
+    def equation(model: Submodel, block: slice) -> Fluctuation:
+        scored = _restated_outcome_score(
+            fit,
+            scaled=scaled,
+            targeted=fit.targeted,
+            submodel=model,
+            weights=weights,
+            mask=mask,
+            stopping=spec.stopping,
+            stop=stop,
+        )
+        return _column_block(
+            scored,
+            block,
+            names=model.names,
+            score=scored.score,
+            score_scale=np.asarray(scored.score_scale),
+        )
+
+    outcome = equation(submodel, slice(submodel.dim))
+    other = None if extra is None else equation(extra, slice(submodel.dim, None))
+    g_score = 0.0 if mechanism is None else relative_score(mechanism.score, mechanism.score_scale)
+    q_score = 0.0 if other is None else other.relative_score_norm
+    negligible = _negligible_bar(data.n)
+    solved = all(
+        _extra_met(f.rule_ratio, (f.relative_score_norm, f.score_norm), spec.tol, negligible)
+        for f in (outcome, other)
+        if f is not None
+    ) and (mechanism is None or _solved(g_score, _largest(mechanism.score), spec.tol, negligible))
+    empty = np.empty(0)
+    loglik = fit.loglik + (0.0 if mechanism is None else mechanism.loglik or 0.0)
+    record = ReductionFluctuation(
+        reduced,
+        reduction.guard,
+        bounds,
+        epsilon=empty if other is None else other.epsilon,
+        score=empty if other is None else other.score,
+        score_scale=empty if other is None else np.asarray(other.score_scale),
+        score_initial=empty if other is None else np.asarray(other.score_initial),
+        names=() if other is None else other.names,
+        thresholds=None if other is None else other.thresholds,
+        rule_ratio=None if other is None else other.rule_ratio,
+        trace=((1, outcome.relative_score_norm, q_score, g_score, loglik),),
+        rounds=1,
+        max_outer=1,
+        converged=solved,
+        failure=None if solved else "max_iter_reached",
+        exit_reason="tolerance" if solved else "cap",
+        mechanism_index=nuisance.bounded_propensity(bounds),
+    )
+    return submodel, replace(outcome, reduction=record, mechanism=mechanism)
 
 
 def solve_with_reduction(

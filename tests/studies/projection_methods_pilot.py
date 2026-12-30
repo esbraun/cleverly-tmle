@@ -241,6 +241,25 @@ def primary_replicates(summary: pd.DataFrame) -> int:
     )
 
 
+def three_size(summary: pd.DataFrame, pairs: pd.DataFrame) -> tuple[int, float]:
+    """Return X32a size and joint probability for the independent three-arm pilot."""
+    group = study.GROUP_BY_LABEL[study.THREE]
+    cells = {study.calibration_cell(group, t) for t in group.terms}
+    if set(summary.cell) != cells or len(summary) != 3 or not (summary.replicates == 10000).all():
+        raise ValueError("expected 10000 draws of each of the three arms")
+    requested = max(5600, x32a_replicates(summary, pairs))
+    if requested > 17600:
+        raise ValueError("return to planning: more than 17600 draws")
+    ratios = dict(zip(summary.cell, summary.se_ratio, strict=True))
+    groups = repeated_sizing.calibration_groups(ratios, 10000, label_correlations(pairs))
+    probability = repeated_sizing.calibration_family_pass_probability(
+        study.STUDY.margins, requested, groups, repeated_sizing.heterogeneity_bound(groups)
+    )
+    if not probability >= 0.90:
+        raise ValueError("joint pass probability below 0.90")
+    return requested, probability
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--raw", type=Path, required=True)
@@ -249,6 +268,15 @@ def main() -> None:
     parser.add_argument("--groups", nargs="*", default=None)
     parser.add_argument("--stream", default="pilot", choices=("pilot", "pilot_2"))
     arguments = parser.parse_args()
+    three = arguments.groups == [study.THREE]
+    if three:
+        arguments.raw = arguments.raw / study.THREE
+        if arguments.stream != "pilot" or arguments.replicates != 10000:
+            raise ValueError("use 10000 pilot draws")
+    elif arguments.groups is None:
+        arguments.groups = [study.PRIMARY_GROUP]
+    elif study.THREE in arguments.groups:
+        raise ValueError("size the three-term group alone")
     arguments.raw.mkdir(parents=True, exist_ok=True)
     rows = pilot_rows(
         replicates=arguments.replicates,
@@ -256,6 +284,26 @@ def main() -> None:
         groups=arguments.groups,
         stream=arguments.stream,
     )
+    if three:
+        from tests.studies.evidence.properties import se_ratio_interval
+
+        rows.to_parquet(arguments.raw / "pilot-rows.parquet")
+        summary, pairs = summarize(rows)
+        summary.to_csv(arguments.raw / "summary.csv", index=False)
+        pairs.to_csv(arguments.raw / "correlations.csv", index=False)
+        margins = study.STUDY.margins
+        for cell in summary.cell:
+            interval = se_ratio_interval(
+                rows[rows.cell == cell],
+                replicates=margins.bootstrap_replicates,
+                confidence_level=margins.confidence_level,
+                seed=stream_seed(study.STUDY, "pilot", "bootstrap", cell),
+            )
+            print(cell, interval)
+            if interval.high < 0.95 or interval.low > 1.05:
+                raise ValueError("return to planning: ratio outside pilot band")
+        print("size and joint probability", three_size(summary, pairs))
+        return
     if arguments.stream == "pilot_2":
         # The extension's replicates follow the pilot's, so pooled rows keep distinct indices.
         rows["replicate"] += REPLICATES

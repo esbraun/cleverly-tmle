@@ -1,5 +1,8 @@
 # Implementation validation grid
 
+The three-term continuous DR-TMLE projection with declared probabilities awaits calibration.
+It has no new support row.
+
 Every row is one registered validation study of one `cleverly` method. The first column names
 the method family, the same caption that groups the study pages on the
 [index](index.md), and rows run family by family.

@@ -1636,6 +1636,9 @@ CAP_NAMES: Final[Mapping[str, str]] = MappingProxyType(
 #: The reading sentence of the correction check, by its result.
 CORRECTION_READINGS: Final[Mapping[str, str]] = MappingProxyType(
     {
+        "subtracted": (
+            "The estimate subtracts the mean of this term and the curve subtracts the term."
+        ),
         "passed": (
             "Every correction is a negligible mean of the same expression the correction "
             "step solved."
@@ -4366,6 +4369,11 @@ GUARD_WORDS: Final[Mapping[str, str]] = MappingProxyType(
 #: wrong.
 GUARD_SENTENCES: Final[Mapping[str, str]] = MappingProxyType(
     {
+        "declared": (
+            "Equation (10) is left out because the probabilities are declared. A "
+            "wrong declaration is not repaired. Leave out the column if the "
+            "probabilities are uncertain. The interval is then withheld."
+        ),
         "Q": (
             "The fit solved extra equations meant to keep the interval valid when the "
             "outcome model is wrong. With the outcome model wrong, the interval is valid when "

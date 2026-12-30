@@ -199,9 +199,10 @@ instrument law. There the nested terminal rises by about 0.2%, and the `W1` cand
 
 `DRTMLEMethod` solves extra equations beside the one TMLE solves. They are meant to keep the
 interval valid when one of the two models is wrong, under conditions on the models that a fit
-cannot check ([DR-TMLE](../technical-reference/dr-tmle/index.md) states them). Its reduced regressions, which regress on the current outcome
-and treatment predictions, are refit on every round of the loop that solves those equations. On a
-cross-fitted fit each fold refits its own reduced regressions so that the fold's own data never
+cannot check ([DR-TMLE](../technical-reference/dr-tmle/index.md) states them). For arm means the fit repeats the reduced regressions on the
+current outcome and treatment predictions at each round. A projection uses one pass.
+
+On a cross-fitted fit each fold refits its own reduced regressions so that the fold's own data never
 reach them (`reduced_crossfit="foldwise"`, the default).
 [Reduced-regression cross-fitting](../technical-reference/dr-tmle/targeting.md#reduced-regression-cross-fitting)
 states the fold rule. With two sampling units per stratum in balanced repeated
@@ -210,7 +211,8 @@ units cannot help. With `reduced_crossfit="pooled"`, a fold can influence the
 predictions used to train its own reduced regressions.
 
 `DRTMLEMethod` takes `guard=` (which extra equations to solve), `reduction=`, `update_order=` and
-`randomized=`, with learners for its reduced regressions
+`randomized=`. Leave `update_order=` and `max_outer=` at their defaults for a projection.
+Choose learners for its reduced regressions
 ([doubly-robust inference](../technical-reference/dr-tmle/index.md)).
 
 ### Adaptive-propensity IPTW

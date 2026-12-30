@@ -1,5 +1,9 @@
 r"""Declaration and driver of the ``projection-methods`` study (P1 PR 3 plan rev 2, section 5, and rev 3).
 
+With a declared mechanism dr_known_4k subtracts the correction after ordinary targeting
+and leaves out equation (10). dr_known_three_4k checks three coefficients on continuous
+law two and compares their spread with an independent ordinary fit.
+
 The study measures the two methods P1 PR 3 adds for the projection of a
 :class:`cleverly.ConditionalContrast` on ``Linear(["W1"])``, both in sample on law P
 (:mod:`tests.studies.projection_methods_law`):
@@ -65,7 +69,7 @@ import pandas as pd
 from scipy import stats
 from scipy.special import expit
 from sklearn.base import BaseEstimator, ClassifierMixin
-from sklearn.linear_model import LogisticRegression
+from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly.bases import Linear, Modifiers
 from cleverly.effect_modification import EffectModification
@@ -212,7 +216,7 @@ class Group:
     @property
     def terms(self) -> tuple[str, ...]:
         """The basis terms the group's fit reports."""
-        return TERMS
+        return ("(intercept)", "V", "W") if self.label == THREE else TERMS
 
     def name(self, term: str) -> str:
         """The reported name of ``term``."""
@@ -229,6 +233,10 @@ LADDER_SECONDS: Mapping[int, float] = {4_000: 0.70, 16_000: 1.88, 64_000: 5.65}
 DECLARED_R = 5_600
 R = DECLARED_R
 
+THREE = "dr_known_three_4k"
+# Planning floor. The separate pilot must confirm or replace this before declaration.
+THREE_R = 5600
+
 GROUPS: tuple[Group, ...] = (
     Group(
         "dr_known_4k",
@@ -242,6 +250,17 @@ GROUPS: tuple[Group, ...] = (
         controls={"shrunken_se": ("(intercept)",), "wrong_q_witness": TERMS},
         readings={"d_star_reading": TERMS},
         seconds=0.55,
+    ),
+    Group(
+        THREE,
+        4000,
+        THREE_R,
+        "drtmle",
+        "linear",
+        "known",
+        arms={"(intercept)": "__dr_three_intercept", "V": "__dr_three_v", "W": "__dr_three_w"},
+        controls={"inflated_se": ("W",)},
+        seconds=0.11,
     ),
     Group(
         "dr_both_4k",
@@ -296,6 +315,7 @@ GROUP_BY_LABEL: Mapping[str, Group] = {group.label: group for group in GROUPS}
 
 #: What each control computes from its group's fits, and the rule it must fail (plan 5.3).
 CONTROL_CLAIMS: Mapping[str, str] = {
+    "inflated_se": "ordinary TMLE SE over corrected spread, with lower 99% end above 1.07",
     "shrunken_se": "the reported SE times 0.70: its SE-ratio interval must fall below the band",
     "wrong_q_witness": "the plug-in at the wrong outcome regression: its bias must lie wholly "
     "outside the margin (+5.35 SD on the intercept, -4.86 SD on the slope), the witness that "
@@ -303,18 +323,16 @@ CONTROL_CLAIMS: Mapping[str, str] = {
 }
 #: What each reading publishes, with no verdict (plan 5.3).
 READING_CLAIMS: Mapping[str, str] = {
-    "d_star_reading": "the SE of D* alone (the curve without the mechanism correction) beside "
-    "the spread: ratios 1.039 and 1.057 at the targeted limit of the estimator that solves "
-    "equations (8) and (9); the declared estimator also solves (10), which moves that limit, "
-    "and the first run (c566a4c2) read 1.033 and 1.008. All lie inside the calibration band, "
-    "so the reading is not a D_A witness (the exact-law curve test in "
-    "tests/unit/test_drtmle_projection.py is); by quadrature, a fit that skips equation (9) "
-    "but subtracts D_A would read 0.96 and 0.95",
+    "d_star_reading": "The binary D* SE adds back the subtracted mechanism term. Equation (10) "
+    "is absent. This is not a D_A witness on the two-term law.",
     "plugin_reading": "the plug-in SE beside the spread, withheld by the fit's status",
 }
 
 #: The calibration controls, by the shared kind their cell names end in.
-CALIBRATION_CONTROL_KINDS: Mapping[str, str] = {"shrunken_se": "shrunken_se_control"}
+CALIBRATION_CONTROL_KINDS: Mapping[str, str] = {
+    "shrunken_se": "shrunken_se_control",
+    "inflated_se": "inflated_se_control",
+}
 
 
 def term_label(term: str) -> str:
@@ -472,6 +490,8 @@ class SlowMechanism(law_l.OffsetLogistic):
 
 def outcome_learner(group: Group) -> BaseEstimator:
     """The outcome learner of ``group`` on the pooled design ``[A, W1, W2]``."""
+    if group.label == THREE:
+        return LinearRegression()
     if group.outcome == "wrong":
         return law_l.OffsetLogistic(columns=(0, 1))
     return CorrectOutcome()
@@ -518,6 +538,12 @@ def estimator(
         "random_state": random_state,
         "effect_modification": projection(),
     }
+    if group.label == THREE:
+        common["effect_modification"] = EffectModification(
+            Linear(["V", "W"]), Modifiers(["V", "W"]), "difference"
+        )
+        # Law two uses the engine default for declared probabilities, as in measure.py.
+        common.pop("g_bounds")
     if group.method == "ctmle":
         return CTMLE(strategy="oat", oat_design="per_arm", **common)
     return DRTMLE(
@@ -548,7 +574,7 @@ def fit(group: Group, frame: pd.DataFrame, random_state: int, **probe: Any) -> A
                 frame,
                 outcome="Y",
                 treatment="A",
-                covariates=COVARIATES,
+                covariates=["V", "W"] if group.label == THREE else COVARIATES,
                 treatment_probabilities=known,
             )
             .single()
@@ -577,6 +603,8 @@ def d_star_curves(result: Any) -> np.ndarray:
     (:func:`cleverly.estimators.tmle.correction_parts`) leaves the projection's own curve at
     the fit's targeted state.  ``(n, p)``.
     """
+    if not np.isin(result.data.outcome, [0, 1]).all():
+        raise ValueError("the D* reading requires binary outcomes")
     fluctuation = result.fluctuations["effect_modification"]
     parts = correction_parts(
         result.data,
@@ -629,11 +657,19 @@ def fit_group(
         ``"readings"``: each one's value by term (a coefficient for a bias control, a standard
         error for a calibration control or a reading).
     """
-    result = fit(group, frame, random_state, **probe)
+    from contextlib import nullcontext
+
+    from tests.unit._recorded_floor import recorded_limit
+
+    with recorded_limit() if group.method == "ctmle" else nullcontext():
+        result = fit(group, frame, random_state, **probe)
     estimates = {term: result.estimates[group.name(term)] for term in group.terms}
     controls: dict[str, dict[str, float]] = {}
     for control, terms in group.controls.items():
-        if control == "shrunken_se":
+        if control == "inflated_se":
+            ordinary = fit(group, frame, random_state, guard=())
+            values = [float(ordinary.estimates[group.name(t)].std_error) for t in group.terms]
+        elif control == "shrunken_se":
             values = [SHRUNKEN_FACTOR * float(estimates[t].std_error) for t in group.terms]
         elif control == "wrong_q_witness":
             values = list(plugin_initial(result))
@@ -661,12 +697,21 @@ def fit_group(
 
 def truth(group: Group) -> dict[str, float]:
     """The exact coefficients, keyed by :meth:`Group.name` (one law for every group)."""
+    if group.label == THREE:
+        return {group.name(t): value for t, value in zip(group.terms, (1.0, 1.0, 0.5), strict=True)}
     return law.truth()
 
 
 def draw_from_seed(group_label: str, n: int, seed: int) -> tuple[pd.DataFrame, dict[str, float]]:
     """Draw one sample of a group from an explicit seed, with the group's truths."""
     group = GROUP_BY_LABEL[group_label]
+    if group.label == THREE:
+        rng = np.random.default_rng(seed)
+        v, w = rng.normal(size=(2, n))
+        g = expit(0.6 * v - 0.4 * w)
+        a = (rng.random(n) < g).astype(float)
+        y = v + w + 1.5 * v * w + a * (1 + v + 0.5 * w) + rng.normal(size=n)
+        return pd.DataFrame({"V": v, "W": w, "Y": y, "A": a, "p0": 1 - g, "p1": g}), truth(group)
     return law.sample(n, np.random.default_rng(seed)), truth(group)
 
 
@@ -717,6 +762,8 @@ STUDY = StudyRecord(
         "src/cleverly/estimators/tmle.py",
         "src/cleverly/estimators/_nuisance.py",
         "src/cleverly/fluctuation/submodel.py",
+        "src/cleverly/fluctuation/_span.py",
+        "tests/unit/_recorded_floor.py",
         "src/cleverly/fluctuation/reduced.py",
         "src/cleverly/inference/influence.py",
         "src/cleverly/effect_modification.py",
@@ -734,6 +781,7 @@ STUDY = StudyRecord(
 )
 
 CONFIGURATION = {
+    "law_two": "Y=V+W+1.5VW+A(1+V+0.5W)+error, V,W,error independent standard normal, g=expit(.6V-.4W), basis (1,V,W), engine default bounds",
     "law_P": "W1, W2 ~ N(0, 1); g0 = expit(0.6 W1 + 0.3 W2); "
     "Qbar0(a, W) = expit(-0.2 + a (0.5 + 0.6 W1) - W1 + 2 W2)",
     "basis": "Linear(['W1']) on the difference scale, in sample",
@@ -741,6 +789,7 @@ CONFIGURATION = {
     "g_bounds=(0.01, 0.99)",
     "ctmle": "strategy='oat', oat_design='per_arm', logistic per-arm design",
     "outcome_learners": {
+        "linear": "linear regression on (A,V,W)",
         "wrong": "logistic GLM on (A, W1)",
         "correct": "logistic GLM on (A, W1, W2, A W1)",
     },
@@ -905,7 +954,7 @@ def run_cpu_hours(calibration_r: int | None = None) -> float:
     total = 0.0
     for group in GROUPS:
         count = group.replicates
-        if calibration_r is not None and group.arms:
+        if calibration_r is not None and group.label == PRIMARY_GROUP:
             count = calibration_r
         total += group.seconds * count
     return (total + primary) / 3_600.0

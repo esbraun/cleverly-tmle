@@ -318,19 +318,19 @@ binary outcome,
 [ep-outcome-types](../technical-reference/method-evidence/ep-outcome-types.md) on a continuous
 one), but the default fit is the better choice there, because it adds intervals.
 
-`method="drtmle"` also fits the projection on the difference scale. Like the default fit, its
-estimate is on target when either the outcome model or the treatment model is right. It adds extra
-regressions on the fitted treatment probabilities and outcome predictions, which aim to keep the
-interval valid when one of the two models is wrong. It reports intervals only when you pass the
-true treatment probabilities, as in a trial with `treatment_probabilities=`; those intervals stay
-valid when the outcome model is wrong, and they can be narrower than the default fit's. With
-estimated treatment probabilities it reports the estimates without intervals, because its error
-can then depend on the treatment model's error in a way no check on the data can rule out.
-Its `curve.plot()` then draws the curve with no interval, and the figure's notes say why.
+Use `method="drtmle"` for a difference in outcomes. If you know the treatment probabilities
+by design, pass them with `treatment_probabilities=`. The default fit keeps them fixed and
+subtracts a correction from both the projection and the values used to estimate its uncertainty.
+The correction can narrow or widen the interval. A small site without observations in one arm
+can give intervals that cover too little.
 
-In a simulation with known treatment probabilities and a wrong outcome model, its 95% intervals
-contained the true coefficients about 94% to 95% of the time
-([projection methods study](../technical-reference/method-evidence/projection-methods.md)). The
+Leave out a doubtful probability column. The fit cannot repair a wrong declaration.
+When it estimates the probabilities, the default fit reports the coefficients without intervals.
+
+With true probabilities the regressions may converge to imperfect predictions. For the interval
+to work, their predictions must settle as the sample grows. Use a simple model such as a fixed
+low-degree polynomial or train on separate folds. A flexible reduced learner needs cross-fitting
+and must remain stable when the shared outcome update changes slightly. The
 [reference page](../technical-reference/conditional-effects.md#the-dr-tmle-projection) gives the
 conditions and the cases it refuses.
 
