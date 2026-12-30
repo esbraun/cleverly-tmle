@@ -50,9 +50,11 @@ def _role(cell: str) -> str:
 
 def payloads(budget: int | None = None) -> list[Key]:
     """Every key, stream by stream: the declared run, or a smoke of ``budget`` draws a stream."""
-    phase = design.SMOKE if budget else design.DECLARED
+    if budget is not None and budget < 1:
+        raise ValueError(f"a smoke of {budget} draws")
+    phase = design.DECLARED if budget is None else design.SMOKE
     counts = {
-        stream: min(budget, design.draws(stream)) if budget else design.draws(stream)
+        stream: design.draws(stream) if budget is None else min(budget, design.draws(stream))
         for stream in law.STREAMS
     }
     return [
@@ -100,6 +102,8 @@ def _fit_key(key: Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
                 "covered": record["covered"],
                 "rejected": 1 - record["covered"],
                 **{f"record_{column}": record[column] for column in RECORD_COLUMNS},
+                # The checkpoint keeps the full record, and the published frame leaves it out.
+                "detail": record["detail"],
             }
         )
     return rows
@@ -173,10 +177,10 @@ def fit_records(rows: pd.DataFrame) -> pd.DataFrame:
     Raises
     ------
     ValueError
-        When a row is not a draw of the declared run or of a smoke.
+        When the rows are not all draws of the declared run, or all draws of a smoke.
     """
-    if not set(rows["record_phase"]) <= {design.DECLARED, design.SMOKE}:
-        raise ValueError("a row belongs to neither the declared run nor a smoke")
+    if set(rows["record_phase"]) not in ({design.DECLARED}, {design.SMOKE}):
+        raise ValueError("the rows are neither the declared run nor a smoke")
     names = rows["cell"].astype(str).str.rsplit("__", n=1, expand=True)
     columns = {f"record_{column}": column for column in RECORD_COLUMNS}
     out = rows.rename(columns={"estimate": "psi", "std_error": "se", **columns})
@@ -187,16 +191,32 @@ def fit_records(rows: pd.DataFrame) -> pd.DataFrame:
 def cell_verdicts(rows: pd.DataFrame) -> dict[str, bool]:
     """Whether every gate of each gated property cell in ``rows`` passes.
 
-    An ordinary stop turns the bounded cell of ``O`` red.
+    A stream is red when it misses a declared draw, when it belongs to a smoke, or when its rows break
+    a rule of :func:`tests.studies.msm_cumulative_bound.pairs`.  A run never publishes such rows,
+    because :func:`generate_property_artifacts` raises on them.  An ordinary stop turns the bounded
+    cell of ``O`` red, and so does an ``O`` without an interval to lose.
     """
-    present = set(rows["cell"].astype(str))
-    out = {cell: True for cell in GATED if cell in present}
-    records = fit_records(rows)
-    for gate in design.gate_table(records).itertuples(index=False):
-        out[study.cell_name(str(gate.stream), str(gate.arm))] &= gate.verdict == "pass"
-    ordinary = study.cell_name("O", "bounded")
-    if ordinary in out:
-        out[ordinary] &= "stop" not in design.ordinary(records).values()
+    present = [cell for cell in GATED if cell in set(rows["cell"].astype(str))]
+    out = dict.fromkeys(present, False)
+    try:
+        records = fit_records(rows)
+    except ValueError:
+        return out
+    if set(records["phase"]) != {design.DECLARED}:
+        return out
+    for stream, own in records.groupby("stream"):
+        if set(own["replicate"]) != set(range(design.draws(str(stream)))):
+            continue
+        try:
+            gates = design.gate_table(own)
+            read = design.ordinary(own) if stream == "O" else {"interval": "clear"}
+        except ValueError:
+            continue
+        clear = read["interval"] == "clear" and "stop" not in read.values()
+        for arm in design.ARMS:
+            if (cell := study.cell_name(str(stream), arm)) in out:
+                own_gates = gates.loc[gates["arm"] == arm, "verdict"]
+                out[cell] = bool((own_gates == "pass").all()) and (arm == "open" or clear)
     return out
 
 
@@ -240,21 +260,22 @@ def differential_cells() -> tuple[str, ...]:
 
 
 def synthetic_columns(spec: DeclaredCell, rng: Any) -> dict[str, Any]:
-    """The side columns of a synthetic row, whose fit clipped nothing and shows its interval."""
+    """The side columns of a synthetic row.  No synthetic row is a declared draw, so each is red."""
+    stream = spec.cell.rsplit("__", 1)[0]
     record = {
         **dict.fromkeys(RECORD_COLUMNS, 0),
         "phase": design.SMOKE,
-        "low": 0.0,
-        "high": 0.0,
+        "target": law.target(stream),
+        "reads": "plug_in",
+        "label": "experimental",
+        "before_label": "experimental",
         "ratio": 1.0,
-        "reach": 0.0,
         "status": "influence_curve",
         "before": "influence_curve",
         "eligible": 1,
         "shown": 1,
         "converged": 1,
         "terms": "{}",
-        "seconds": 0.0,
     }
     return {f"record_{column}": record[column] for column in RECORD_COLUMNS}
 

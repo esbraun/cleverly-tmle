@@ -7,6 +7,7 @@ itself is not run here.
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +53,15 @@ def test_no_two_draws_share_a_seed() -> None:
 # ---- the gates ----------------------------------------------------------------------------------
 
 
+def _terms(key: str, code: str, shared: str = "0", labels: str = "00") -> str:
+    """The code of a draw whose coefficients all read as the gated one does."""
+    out = {}
+    for name in law.names(key):
+        known = code if study.truth_of(key, name) is not None else code[:4] + "--"
+        out[name] = known + (shared if key in study.PLANS else "-") + labels
+    return json.dumps(out)
+
+
 def _rows(key: str, draws: int, phase: int = study.DECLARED, **shares: float) -> pd.DataFrame:
     """Draws of a stream split among the groups of the rule, with the coverage of both fits.
 
@@ -81,40 +91,62 @@ def _rows(key: str, draws: int, phase: int = study.DECLARED, **shares: float) ->
         for group in (added, reach_only, ~(caught | added | reach_only)):
             hit |= cover(group, shares.get("hit", 0.95))
     status = np.where(caught, study.TRUNCATED, "influence_curve")
-    code = np.where(caught, "10111100-", "11001100-")
+    truth, target = study.truth_of(key, law.target(key)), law.target(key)
+
+    def interval(covered: np.ndarray) -> dict[str, Any]:
+        """An estimate and its interval, which holds the truth where the draw covers."""
+        psi = truth + np.where(covered, 1.0, 3.0) * rng.choice([-1.0, 1.0], draws)
+        return {"psi": psi, "low": psi - 2.0, "high": psi + 2.0, "covered": covered.astype(int)}
+
     shared = {
         "stream": key,
         "replicate": np.arange(draws),
         "n": law.size(key),
-        "truth": 0.0,
-        "psi": rng.normal(size=draws),
+        "truth": truth,
         "se": 1.0,
         **dict.fromkeys(study.RECORD_COLUMNS, 0),
         "phase": phase,
+        "identity": law.identities(key, phase, draws),
+        "target": target,
+        "label": "experimental",
+        "before_label": "experimental",
+        "before": "influence_curve",
         "eligible": 1,
+        "converged": 1,
     }
-    bounded = {
-        **shared,
-        "arm": "bounded",
-        "covered": hit.astype(int),
-        "ratio": np.where(caught | added, 0.9, 1.0),
-        "reach": np.where(caught | reach_only, 1.0, 0.1),
-        "status": status,
-        "before": "influence_curve",
-        "shown": (~caught).astype(int),
-        "terms": [json.dumps({"t": text[:6] + "000"}) for text in code],
-    }
-    opened = {
-        **shared,
-        "arm": "open",
-        "covered": reference.astype(int),
-        "ratio": 1.0,
-        "reach": 0.0,
-        "status": "influence_curve",
-        "before": "influence_curve",
-        "shown": 1,
-        "terms": "{}",
-    }
+    bounded = (
+        shared
+        | interval(hit)
+        | {
+            "arm": "bounded",
+            "reads": np.where(caught, "plug_in", "public"),
+            "other_covered": np.where(caught, -1, hit),
+            "ratio": np.where(caught | added, 0.9, 1.0),
+            "reach": np.where(caught | reach_only, 1.0, 0.1),
+            "status": status,
+            "shown": (~caught).astype(int),
+        }
+    )
+    opened = (
+        shared
+        | interval(reference)
+        | {
+            "arm": "open",
+            "reads": "plug_in",
+            "other_covered": reference.astype(int),
+            "ratio": 1.0,
+            "status": "influence_curve",
+            "shown": 1,
+            "terms": "{}",
+        }
+    )
+    for fit in (bounded, opened):
+        gone = fit["other_covered"] == -1
+        fit |= {f"other_{end}": np.where(gone, np.nan, fit[end]) for end in ("low", "high")}
+    facts = np.column_stack(
+        [np.ones(draws, bool), ~caught, caught | added, caught | reach_only, hit, reference]
+    )
+    bounded["terms"] = [_terms(key, "".join(map(str, row))) for row in facts.astype(int)]
     return pd.concat([pd.DataFrame(bounded), pd.DataFrame(opened)], ignore_index=True)
 
 
@@ -208,17 +240,60 @@ def test_the_order_of_the_rows_changes_nothing() -> None:
         ("phase", study.PILOT, "mixes phases"),
         ("replicate", 1, "repeats a draw"),
         ("arm", "open", "repeats a draw"),
-        ("ratio", 0.9, "status"),
-        ("shown", 0, "status"),
         ("status", study.TRUNCATED, "status"),
+        ("ratio", 0.9, "contradicts"),
+        ("ratio", np.nan, "finite"),
+        ("reach", np.nan, "reach"),
+        ("covered", np.nan, "covered is 0 or 1"),
+        ("covered", 0, "coverage by its interval"),
+        ("shown", np.nan, "shown is 0 or 1"),
+        ("shown", 0, "the interval it reads"),
+        ("eligible", 2, "eligible"),
+        ("se", 0.0, "a positive error"),
+        ("psi", np.inf, "finite"),
+        ("low", np.nan, "finite"),
+        ("other_low", np.nan, "its limits"),
+        ("other_covered", -1, "the other interval"),
+        ("n", 1, "the size"),
+        ("target", "msm_regimen[1]", "the target"),
+        ("truth", 0.0, "the truth"),
+        ("identity", 1, "the seed of its draw"),
+        ("terms", "{}", "misses a coefficient"),
+        ("omission_mean", np.nan, "finite"),
     ],
 )
 def test_the_tables_refuse_rows_that_are_no_stream(column: str, value: Any, message: str) -> None:
     rows = _rows("E1", 200, reach_only=1.0)
     study.pairs(rows, "E1")
+    rows[column] = rows[column].astype(object if isinstance(value, str) else float)
     rows.loc[0, column] = value
     with pytest.raises(ValueError, match=message):
         study.gate_table(rows)
+
+
+def test_rows_under_another_name_or_number_are_refused() -> None:
+    rows = _rows("C4", 300, **GOOD["C4"])
+    with pytest.raises(ValueError, match="C5 breaks a rule"):
+        study.pairs(rows.assign(stream="C5"), "C5")
+    with pytest.raises(ValueError, match="the seed of its draw"):
+        study.pairs(rows.assign(replicate=rows["replicate"] + 50), "C4")
+
+
+def test_every_coefficient_of_a_code_has_its_facts() -> None:
+    rows = _rows("C6", 20, **GOOD["C4"])
+    study.pairs(rows, "C6")
+    first = rows["arm"] == "bounded"
+    codes = json.loads(rows.loc[0, "terms"])
+    target = law.target("C6")
+    for name, code, message in (
+        (target, codes[target][:4] + "--" + codes[target][6:], "misses a fact"),
+        ("node1:msm_regimen[1:intercept]", codes[target], "misses a fact"),
+        (target, "110011-00", "contradicts"),
+    ):
+        changed = rows.copy()
+        changed.loc[first, "terms"] = json.dumps(codes | {name: code})
+        with pytest.raises(ValueError, match=message):
+            study.pairs(changed, "C6")
 
 
 def test_the_readings_split_the_shown_draws() -> None:
@@ -283,32 +358,29 @@ def test_a_control_without_harm_and_an_edge_without_coverage_do_not_pass() -> No
 
 
 def _losses(kept: int, shared: int, own: int, before: str = "1") -> pd.DataFrame:
-    """Rows of ``O`` whose second coefficient loses its interval in some draws."""
-    draws = kept + shared + own
-    rows = _rows("O", draws)
-    text = [f"1100110{before}{before}"] * kept
-    text += [f"1011011{before}0"] * shared + [f"1011010{before}0"] * own
-    codes = [json.dumps({"a": f"1100110{before}{before}", "d": code}) for code in text]
-    rows.loc[rows["arm"] == "bounded", "terms"] = codes
+    """Rows of ``O`` whose coefficient ``first`` loses its interval in some draws."""
+    rows = _rows("O", kept + shared + own, reference=1.0, hit=1.0)
+    codes = [f"1100110{before}{before}"] * kept
+    codes += [f"1011011{before}0"] * shared + [f"1011010{before}0"] * own
+    same = dict.fromkeys(law.names("O"), f"1100110{before}{before}")
+    rows.loc[rows["arm"] == "bounded", "terms"] = [
+        json.dumps(same | {"msm_regimen[first]": code}) for code in codes
+    ]
     return rows
 
 
 def test_the_ordinary_stop_counts_the_losses_that_no_plan_shares() -> None:
-    rows = _losses(97, 1, 2)
+    rows = _losses(94, 1, 5)
     table = study.term_table(rows).set_index("term")
-    assert table.loc["d", ["draws", "eligible", "shown", "interval_lost"]].tolist() == [
-        100,
-        100,
-        97,
-        3,
-    ]
-    assert table.loc["d", "interval_chargeable"] == 2 == table.loc["d", "support_chargeable"]
-    assert table.loc["d", "support_lost"] == 3 and table.loc["a", "interval_lost"] == 0
-    assert table.loc["d", ["bounded_hits", "shown_hits", "withheld_hits"]].tolist() == [97, 97, 0]
-    assert table.loc["d", "withheld_open_hits"] == 3
-    # 2 of 200 intervals is no more than 1%, and 3 of 100 for one coefficient is.
+    lost, kept = table.loc["msm_regimen[first]"], table.loc["msm_regimen[always]"]
+    assert lost[["draws", "eligible", "shown", "interval_lost"]].tolist() == [100, 100, 94, 6]
+    assert lost["interval_chargeable"] == 5 == lost["support_chargeable"]
+    assert lost["support_lost"] == 6 and kept["interval_lost"] == 0
+    assert lost[["bounded_hits", "shown_hits", "withheld_hits"]].tolist() == [94, 94, 0]
+    assert lost["withheld_open_hits"] == 6
+    # 5 of the 500 intervals is no more than 1%, and 6 of 100 for one coefficient is.
     assert study.ordinary(rows) == {"interval": "clear", "support": "clear", "review": "stop"}
-    assert study.ordinary(_losses(97, 0, 3))["interval"] == "stop"
+    assert study.ordinary(_losses(94, 0, 6))["interval"] == "stop"
     assert study.ordinary(_losses(99, 1, 0))["review"] == "clear"
 
 
@@ -332,13 +404,20 @@ def test_a_draw_writes_both_fits_and_every_coefficient(key: str) -> None:
         "se",
         "covered",
         *study.RECORD_COLUMNS,
+        "detail",
     }
+    assert tuple(drawn["bounded"]["values"]) == law.names(key)
     target = drawn["bounded"]["target"]
     for arm, fit in (("bounded", "bounded"), ("open", "reference")):
         row = rows.set_index("arm").loc[arm]
         assert row["psi"] == drawn[fit]["values"][target]["psi"]
         assert row["truth"] == law.truth(key)[law.TERMS[key]]
         assert row["covered"] == (row["low"] <= row["truth"] <= row["high"])
+        held = json.loads(row["detail"])
+        assert set(held["terms"]) == set(drawn[fit]["values"])
+        assert held["terms"][target][4] == pytest.approx(row["omission_mean"])
+        assert len(held["history"]) == len(drawn[fit]["history"])
+        assert ("plans" in held) == (key in study.PLANS and arm == "bounded")
     table = study.term_table(rows).set_index("term")
     assert set(table.index) == set(drawn["bounded"]["values"])
     (frame,) = study.pairs(rows, key).itertuples()
@@ -366,6 +445,8 @@ def test_a_row_reads_the_reported_interval_and_each_fact_of_a_coefficient() -> N
         "eligible": True,
         "R": 0.9,
         "H": 0.1,
+        "mean": 0.25,
+        "plans": ["always"],
         "shared": False,
     }
     lost = shown | {
@@ -377,7 +458,10 @@ def test_a_row_reads_the_reported_interval_and_each_fact_of_a_coefficient() -> N
     }
     fit = {"history": [], "converged": [True], "warnings": []}
     fit["history"] = [
-        [{"zeros": 1, "clipped": 2, "followers": 9}, {"zeros": 0, "clipped": 3, "followers": 4}]
+        [
+            {"time": 1, "zeros": 1, "clipped": 2, "followers": 9, "minimum": 0.5},
+            {"time": 2, "zeros": 0, "clipped": 3, "followers": 0, "minimum": None},
+        ]
     ]
     target, other = "msm_regimen[always]", "msm_regimen[first]"
     draw = {
@@ -390,7 +474,16 @@ def test_a_row_reads_the_reported_interval_and_each_fact_of_a_coefficient() -> N
     bounded, opened = study.arm_rows(draw)
     assert (bounded["low"], bounded["high"], bounded["covered"]) == (*over, 1)
     assert (opened["low"], opened["high"], opened["covered"]) == (*under, 0)
-    assert (bounded["zeros"], bounded["clipped"], bounded["followers"]) == (1, 5, 4)
+    assert (bounded["other_low"], bounded["other_high"]) == pytest.approx(under)
+    assert (opened["other_low"], opened["other_high"]) == pytest.approx(over)
+    assert (bounded["reads"], bounded["other_covered"]) == ("public", 0)
+    assert (opened["reads"], opened["other_covered"]) == ("plug_in", 1)
+    assert (bounded["label"], bounded["before_label"]) == ("experimental", "supported")
+    held = json.loads(bounded["detail"])["terms"]
+    assert held[target][5:7] == [pytest.approx(under), pytest.approx(over)]
+    assert held[other][6] == "withheld"
+    counts = [bounded[name] for name in ("zeros", "clipped", "followers", "empty")]
+    assert counts == [1, 5, 0, 1]
     assert json.loads(bounded["terms"]) == {target: "111010010", other: "101100100"}
 
 
@@ -442,15 +535,43 @@ def test_the_pilot_stops_for_the_reason_it_names(
     assert set(table.drop([key, "whole"])) == {"declare"}
 
 
-def test_the_pilot_refuses_a_missing_draw_and_another_phase(good_pilot: pd.DataFrame) -> None:
-    lost = good_pilot.loc[~((good_pilot["stream"] == "C5") & (good_pilot["replicate"] == 7))]
-    with pytest.raises(ValueError, match="C5 holds 5999 draws"):
+def test_the_pilot_refuses_what_is_not_its_draws(good_pilot: pd.DataFrame) -> None:
+    own = good_pilot["stream"] == "C5"
+    lost = good_pilot.loc[~(own & (good_pilot["replicate"] == 7))]
+    with pytest.raises(ValueError, match="C5 does not hold each pilot draw once"):
         pilot.decisions(lost)
     failure = pd.DataFrame({"stream": ["C5"], "replicate": [7], "error": ["no fit"]})
     table = pilot.decisions(lost, failure).set_index("stream")["decision"]
     assert table["C5"] == "failed draw" and table["whole"] == "stop"
-    with pytest.raises(ValueError, match="another phase"):
-        pilot.decisions(good_pilot.assign(phase=study.DECLARED))
+    for rows, failures, message in (
+        (lost, failure.assign(replicate=8), "C5 does not hold"),
+        (good_pilot, failure, "C5 does not hold"),
+        (good_pilot, failure.assign(stream="C99"), "no stream"),
+        (good_pilot.assign(phase=study.DECLARED), None, "another phase"),
+        (pd.concat([good_pilot, good_pilot.loc[own].head(50)]), None, "repeats a draw"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            pilot.decisions(rows, failures)
+    blank = good_pilot.assign(covered=good_pilot["covered"].where(~own))
+    with pytest.raises(ValueError, match="covered is 0 or 1"):
+        pilot.decisions(blank)
+
+
+def test_a_stream_without_a_fit_has_no_chance(good_pilot: pd.DataFrame) -> None:
+    gone = good_pilot.loc[good_pilot["stream"] != "C4"]
+    failures = pd.DataFrame({"stream": "C4", "replicate": range(6_000), "error": "no fit"})
+    table = pilot.decisions(gone, failures).set_index("stream")
+    assert table.loc["C4", "predictive"] == 0.0 and table.loc["whole", "decision"] == "stop"
+
+
+@pytest.mark.parametrize(("lead", "want"), [(180, True), (181, False)])
+def test_a_control_on_the_line_reopens_the_plan(
+    good_pilot: pd.DataFrame, lead: int, want: bool
+) -> None:
+    """5,600 against 5,420 hits in 6,000 is exactly .03."""
+    rows = _swap(good_pilot, "C4", reference=5_600 / 6_000, hit_caught=(5_600 - lead) / 6_000)
+    decision = pilot.decisions(rows).set_index("stream").loc["C4", "decision"]
+    assert ("reopen the plan" in decision) == want
 
 
 def test_the_pilot_shards_hold_every_draw_once() -> None:
@@ -462,33 +583,110 @@ def test_the_pilot_shards_hold_every_draw_once() -> None:
     assert sorted(block for part in parts for block in part) == sorted(whole)
 
 
-def test_a_pilot_run_resumes_and_a_changed_source_starts_again(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    calls = []
+@pytest.fixture
+def given_fits(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[int]:
+    """Fits of ``C5`` that take no time.  Draw 1 raises, and the list names the draws fitted."""
+    calls: list[int] = []
 
-    def pair(key: str, index: int, phase: int) -> Any:
-        calls.append((key, index, phase))
+    def pair(key: str, index: int, phase: int) -> int:
+        assert (key, phase) == ("C5", study.PILOT)
+        calls.append(index)
         if index == 1:
             raise DataError("no fit")
-        return (key, index, phase)
+        return index
 
-    given = _rows("C5", 4, study.PILOT)
+    given = _rows("C5", 200, study.PILOT).assign(detail="{}")
     monkeypatch.setattr(study, "pair", pair)
     monkeypatch.setattr(
         study,
         "arm_rows",
-        lambda draw, seconds: given.loc[given["replicate"] == draw[1]].to_dict("records"),
+        lambda index, seconds: given.loc[given["replicate"] == index].to_dict("records"),
     )
     (tmp_path / "blocks").mkdir()
+    return calls
+
+
+def test_a_block_counts_once_its_record_matches(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, given_fits: list[int]
+) -> None:
+    block, other = ("C5", 0, 3), ("C5", 3, 6)
+    path = pilot._path(block, tmp_path)
     for _ in range(2):
-        pilot._fit(("C5", 0, 3), tmp_path)
-    assert calls == [("C5", index, study.PILOT) for index in range(3)]
-    rows, failures = pilot.read(tmp_path, [("C5", 0, 3)])
+        pilot._fit(block, tmp_path)
+    assert given_fits == [0, 1, 2]
+    rows, failures = pilot.read(tmp_path, [block])
     assert set(rows["replicate"]) == {0, 2}
     assert failures["error"].tolist() == ["DataError: no fit"]
+    # An interruption before the record, and rows that changed after it.
+    path.with_suffix(".json").unlink()
+    pilot._fit(block, tmp_path)
+    assert given_fits == [0, 1, 2] * 2
+    path.write_bytes(path.read_bytes() + b" ")
+    with pytest.raises(ValueError, match="no finished block"):
+        pilot.read(tmp_path, [block])
+    # A block of other draws under this name.
+    pilot._fit(other, tmp_path)
+    for suffix in (".parquet", ".json"):
+        path.with_suffix(suffix).write_bytes(
+            pilot._path(other, tmp_path).with_suffix(suffix).read_bytes()
+        )
+    with pytest.raises(ValueError, match="no finished block"):
+        pilot.read(tmp_path, [block])
     monkeypatch.setattr(pilot, "_code", lambda: "another source")
-    assert not pilot._path(("C5", 0, 3), tmp_path).exists()
+    assert not pilot._path(other, tmp_path).exists()
+
+
+def test_a_block_whose_every_fit_raised_is_read(tmp_path: Path, given_fits: list[int]) -> None:
+    chosen = [("C5", 1, 2), ("C5", 2, 3)]
+    for block in chosen:
+        pilot._fit(block, tmp_path)
+    rows, failures = pilot.read(tmp_path, chosen)
+    assert set(rows["replicate"]) == {2} and failures["replicate"].tolist() == [1]
+
+
+@pytest.mark.parametrize(
+    ("limits", "want", "fitted"),
+    [
+        ({}, "", 4),
+        ({"failures": 0}, "failures", 1),
+        ({"memory": 0.0}, "memory", 1),
+        ({"hours": 0.0}, "time", 0),
+        ({"cpu_hours": -1.0}, "CPU time", 0),
+    ],
+)
+def test_a_shard_stops_at_its_limits(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    given_fits: list[int],
+    limits: dict[str, Any],
+    want: str,
+    fitted: int,
+) -> None:
+    monkeypatch.setattr(pilot, "ProcessPoolExecutor", ThreadPoolExecutor)
+    chosen = [("C5", start, start + 2) for start in range(0, 8, 2)]
+    assert pilot.fit(tmp_path, chosen, 1, pilot.Limits(**limits)) == want
+    assert len(given_fits) == 2 * fitted
+
+
+def test_a_collection_fits_nothing_and_says_what_it_decides(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    call = ["--output", str(tmp_path), "--collect"]
+    with pytest.raises(ValueError, match="no finished block"):
+        pilot.main(call)
+    assert not list(tmp_path.iterdir())
+    none = pd.DataFrame(columns=["stream", "replicate", "error"])
+    rows = _rows("C5", 50, study.PILOT)
+    monkeypatch.setattr(pilot, "read", lambda *given: (rows, none))
+    # One stream of a pilot decides nothing, and leaves nothing behind.
+    with pytest.raises(ValueError, match="does not hold each pilot draw once"):
+        pilot.main(call)
+    assert not list(tmp_path.iterdir())
+    for decision, code in (("declare", 0), ("stop", 1)):
+        table = pd.DataFrame({"decision": ["declare", decision]})
+        monkeypatch.setattr(pilot, "tables", lambda *given, table=table: {"decisions": table})
+        assert pilot.main(call) == code
+    assert {path.name for path in tmp_path.iterdir()} == {"rows.parquet", "decisions.csv"}
 
 
 # ---- the declaration ----------------------------------------------------------------------------
@@ -514,6 +712,8 @@ def test_the_run_fits_every_declared_draw_once_whatever_the_shards() -> None:
 def test_the_run_and_a_smoke_draw_apart() -> None:
     assert {key[3] for key in properties.payloads()} == {study.DECLARED}
     assert {key[3] for key in properties.payloads(budget=2)} == {study.SMOKE}
+    with pytest.raises(ValueError, match="a smoke of 0 draws"):
+        properties.payloads(budget=0)
 
 
 def test_a_key_writes_both_arms_and_the_gates_read_them_back() -> None:
@@ -523,8 +723,9 @@ def test_a_key_writes_both_arms_and_the_gates_read_them_back() -> None:
     assert [f"{row['property']}/{row['cell']}" for row in rows] == properties._cells_of(key)
     want = pd.DataFrame(study.arm_rows(study.pair(*key[:2], key[3])))
     got = properties.fit_records(pd.DataFrame(rows))
+    want = want.drop(columns=["detail", "seconds"])
     pd.testing.assert_frame_equal(got[want.columns], want, check_dtype=False)
-    with pytest.raises(ValueError, match="neither the declared run"):
+    with pytest.raises(ValueError, match="neither the declared run nor"):
         properties.fit_records(pd.DataFrame(rows).assign(record_phase=study.PILOT))
 
 
@@ -566,10 +767,31 @@ def test_a_red_gate_turns_its_own_property_cell_red(
 def test_an_ordinary_stop_alone_turns_its_cell_red() -> None:
     rows = _rows("O", study.draws("O"), **GOOD["O"])
     assert properties.cell_verdicts(_property_rows(rows)) == {"O__bounded": True}
-    lost = _losses(study.draws("O") - 400, 0, 400).loc[:, ["stream", "arm", "replicate", "terms"]]
-    rows["terms"] = lost["terms"]
+    code = json.loads(rows.loc[0, "terms"])["msm_regimen[first]"]
+    chosen = (rows["arm"] == "bounded") & (rows["replicate"] < 900)
+    lost = f"10{'11'}{code[4:]}"
+    name = '"msm_regimen[first]": "'
+    rows.loc[chosen, "terms"] = [
+        text.replace(name + text.split(name)[1][:9], name + lost)
+        for text in rows.loc[chosen, "terms"]
+    ]
     assert set(study.gate_table(rows)["verdict"]) == {"pass"}
     assert properties.cell_verdicts(_property_rows(rows)) == {"O__bounded": False}
+
+
+@pytest.mark.parametrize("fault", ["none", "short", "smoke", "blank", "mixed"])
+def test_only_a_whole_and_sound_declared_stream_can_pass(fault: str) -> None:
+    rows = _rows("C4", study.draws("C4"), **GOOD["C4"])
+    if fault == "short":
+        rows = rows.loc[rows["replicate"] < study.draws("C4") - 1]
+    elif fault == "smoke":
+        rows = _rows("C4", study.draws("C4"), study.SMOKE, **GOOD["C4"])
+    elif fault == "blank":
+        rows.loc[rows.index[-1], "ratio"] = np.nan
+    elif fault == "mixed":
+        rows = pd.concat([rows, _rows("S4", 5, study.SMOKE)], ignore_index=True)
+    verdicts = properties.cell_verdicts(_property_rows(rows))
+    assert verdicts["C4__open"] == verdicts["C4__bounded"] == (fault == "none")
 
 
 @pytest.mark.parametrize("lost", [None, 7])
@@ -583,6 +805,7 @@ def test_one_lost_draw_turns_every_gated_cell_of_its_stream_red(
         study.Gate("reference", "open", "caught", "reference", 1_000, 925, 0.945, 0.91),
         study.Gate("miss", "bounded", "caught", "miss", 1_000, 105, 0.18, 0.08),
     ]
+    monkeypatch.setattr(study, "draws", lambda key: draws)
     monkeypatch.setattr(study, "gates", lambda key: small if key == "C4" else [])
     records = _rows("C4", draws, **GOOD["C4"]).to_dict("records")
 
@@ -591,6 +814,7 @@ def test_one_lost_draw_turns_every_gated_cell_of_its_stream_red(
             raise DataError("no fit")
         return index
 
+    records = [record | {"detail": "{}"} for record in records]
     monkeypatch.setattr(study, "sample", lambda *key: None)
     monkeypatch.setattr(study, "pair", pair)
     monkeypatch.setattr(study, "arm_rows", lambda i: [records[i], records[i + draws]])

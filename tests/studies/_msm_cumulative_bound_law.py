@@ -111,6 +111,18 @@ def seeds(key, phase, index):
     )
 
 
+def identity(key, phase, index):
+    """A number that the data seed of a draw alone gives, so that a row can prove its key."""
+    # 52 bits survive a column of floats.
+    return int(seeds(key, phase, index)[0].generate_state(1, np.uint64)[0] >> np.uint64(12))
+
+
+@lru_cache(None)
+def identities(key, phase, count):
+    """The numbers of the first draws of a stream."""
+    return np.array([identity(key, phase, index) for index in range(count)], np.int64)
+
+
 def size(key):
     if key in STRAT:
         return 16000
@@ -227,6 +239,28 @@ def terms(key):
     if key in BLIP:
         return ("intercept", "W")
     return tuple(PAIR if key == "Mix" else ARMS)
+
+
+def names(key):
+    """The reported name of every coefficient of a stream."""
+    if key not in BLIP:
+        return tuple(f"msm_regimen[{term}]" for term in terms(key))
+    second = [f"{plan}:{term}" for plan in ("reference", "1.0") for term in terms(key)]
+    return (
+        "blip_projection[A1:1:intercept]",
+        *(f"blip_projection[A2:1.0:{term}]" for term in terms(key)),
+        "node1:msm_regimen[reference:intercept]",
+        "node1:msm_regimen[1:intercept]",
+        *(f"node2:msm_regimen[{name}]" for name in second),
+    )
+
+
+def target(key):
+    """The name of the gated coefficient."""
+    if key not in BLIP:
+        return f"msm_regimen[{TERMS[key]}]"
+    stem = "node2:msm_regimen" if key == "I8" else "blip_projection"
+    return f"{stem}[{'' if key == 'I8' else 'A2:'}1.0:{TERMS[key]}]"
 
 
 @lru_cache(None)

@@ -9,17 +9,19 @@ whole study read ``declare``.  Otherwise a stream reads each reason that applies
 * ``failed draw``: a fit raised.
 * ``risk``: the gates of the stream together pass the declared run with a probability under
   :data:`LEAST`, at the pilot's rates or under their posterior.  The whole study has the same line.
-* ``reopen the plan``: the shown intervals cover less than :data:`SHOWN_FLOOR`, a control loses at
-  most :data:`CONTROL_LOSS` of coverage on the withheld draws, or the ordinary stop holds.
+* ``reopen the plan``: the shown intervals cover less than .90, a control loses at most .03 of
+  coverage on the withheld draws, or the ordinary stop holds.
 
 A stop for ``risk`` goes to a diagnosis.  No law, size, threshold or seed changes to pass a red one.
 
-``python -m tests.studies.msm_cumulative_bound_pilot --output DIR [--jobs J] [--streams ...]
-[--shard i/k]`` fits blocks of :data:`BLOCK` draws and writes one file per block, so a second call
-into the same ``DIR`` fits only what is missing.  A file's name holds a digest of the stream, the
-draws and the code, so no call reads a block that another design wrote.  A shard writes its blocks
-and no table.  Copy the ``blocks`` of every shard into one ``DIR`` and call without ``--shard`` for
-the tables, which fits nothing then.
+``python -m tests.studies.msm_cumulative_bound_pilot --output DIR --shard i/k [--jobs J]`` fits one
+shard in blocks of :data:`BLOCK` draws.  A block is a row file and, written last, a record that names
+its draws, failures, code and row digest.  A block without a sound record is fitted again.  A shard
+stops sending blocks at its limits (:class:`Limits`) and then returns 3.  The same command resumes it.
+
+``python -m tests.studies.msm_cumulative_bound_pilot --output DIR --collect`` reads the blocks of every
+shard, copied into one ``DIR``.  It fits nothing, refuses a missing or foreign block, and returns 0
+for ``declare`` and 1 for a stop.
 """
 
 from __future__ import annotations
@@ -30,10 +32,13 @@ import hashlib
 import json
 import math
 import os
+import resource
 import sys
 import time
 from collections.abc import Mapping, Sequence
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 from typing import Any, Final
 
@@ -47,16 +52,41 @@ from tests.studies import msm_cumulative_bound as study
 from tests.studies.canonical_msm_cumulative_bound import STUDY
 
 BLOCK: Final = 50
+#: The columns of a row, with the full record of its fit.
+COLUMNS: Final = (
+    *("stream", "arm", "replicate", "n", "truth", "psi", "se", "covered"),
+    *study.RECORD_COLUMNS,
+    "detail",
+)
 #: The least probability that a stream, and the whole study, passes the declared run.
 LEAST: Final = 0.90
-SHOWN_FLOOR: Final = 0.90
-CONTROL_LOSS: Final = 0.03
+#: The least shown coverage and the most of the loss that a control may show, in hundredths, so
+#: that a count on the line is read as on the line.
+SHOWN_FLOOR: Final = 90
+CONTROL_LOSS: Final = 3
 STREAMS: Final = tuple(key for key in law.STREAMS if study.draws(key, study.PILOT))
 
 #: The study's modules that decide a row beside those that the run's record names.
 _OWN: Final = ("tests/studies/msm_cumulative_bound_pilot.py",)
 
 Block = tuple[str, int, int]
+
+
+@dataclass(frozen=True)
+class Limits:
+    """Where a shard stops sending blocks."""
+
+    #: Hours of this call, with room left for the longest block so far.
+    hours: float = 7.0
+    #: CPU hours of the shard over all its calls.
+    cpu_hours: float = 21.0
+    #: The sum of the workers' peak memory, in GB.
+    memory: float = 12.0
+    #: Draws of the shard whose fit raised.
+    failures: int = 5
+
+
+PAIR_FACTS: Final = ("shown", "caught", "hit", "reference")
 
 
 @functools.cache
@@ -90,61 +120,138 @@ def blocks(streams: Sequence[str], shard: tuple[int, int] = (1, 1)) -> list[Bloc
     return every[index - 1 :: total]
 
 
-def _fit(block: Block, output: Path) -> None:
-    """Fit the draws of a block and write them as one file.
-
-    A draw whose fit raises is left out of the rows and recorded in a ``.failures.json`` beside
-    them.
-    """
+def _record(block: Block, output: Path) -> dict[str, Any] | None:
+    """The record of a finished block, or ``None`` when it is absent or does not match its rows."""
     path = _path(block, output)
-    if path.exists():
-        return
+    try:
+        record = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    except (OSError, ValueError):
+        return None
+    held = (record["block"], record["code"], record["rows"])
+    return record if held == (list(block), _code(), digest) else None
+
+
+def _fit(block: Block, output: Path) -> dict[str, Any]:
+    """Fit the draws of a block, write the rows and then the record that makes the block count.
+
+    A draw whose fit raises is left out of the rows and named in the record.
+    """
+    if (held := _record(block, output)) is not None:
+        return held
     key, start, stop = block
+    begun, cpu = time.monotonic(), time.process_time()
     records: list[dict[str, Any]] = []
     failures: list[dict[str, Any]] = []
     for index in range(start, stop):
-        begun = time.process_time()
+        before = time.process_time()
         try:
             draw = study.pair(key, index, study.PILOT)
-            records += study.arm_rows(draw, time.process_time() - begun)
+            records += study.arm_rows(draw, time.process_time() - before)
         except Exception as error:
             text = f"{type(error).__name__}: {error}"
             failures.append({"stream": key, "replicate": index, "error": text[:300]})
-    path.with_suffix(".failures.json").write_text(json.dumps(failures), encoding="utf-8")
+    path = _path(block, output)
     partial = path.with_suffix(".partial")
-    pd.DataFrame(records).to_parquet(partial)
+    pd.DataFrame(records, columns=list(COLUMNS)).to_parquet(partial, compression="zstd")
     partial.replace(path)
+    record = {
+        "block": list(block),
+        "code": _code(),
+        "rows": hashlib.sha256(path.read_bytes()).hexdigest(),
+        "failures": failures,
+        "cpu": time.process_time() - cpu,
+        "elapsed": time.monotonic() - begun,
+        "memory": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024**2,
+    }
+    partial.write_text(json.dumps(record), encoding="utf-8")
+    partial.replace(path.with_suffix(".json"))
+    return record
 
 
-def fit(output: Path, chosen: Sequence[Block], jobs: int) -> None:
-    """Fit the blocks that ``output`` does not hold yet."""
+def fit(output: Path, chosen: Sequence[Block], jobs: int, limits: Limits = Limits()) -> str:
+    """Fit the blocks that ``output`` does not hold yet, and say which limit stopped it, if any."""
     (output / "blocks").mkdir(parents=True, exist_ok=True)
-    left = [block for block in chosen if not _path(block, output).exists()]
+    begun = time.monotonic()
+    done = [record for block in chosen if (record := _record(block, output)) is not None]
+    left = [block for block in chosen if _record(block, output) is None]
     print(f"{len(left)} of {len(chosen)} blocks to fit", flush=True)
-    if not left:
-        return
+    peaks = [0.0]
+    longest = 0.0
+
+    def reached() -> str:
+        if sum(len(record["failures"]) for record in done) > limits.failures:
+            return "failures"
+        cpu = sum(record["cpu"] for record in done)
+        if cpu + jobs * longest > 3600 * limits.cpu_hours:
+            return "CPU time"
+        if time.monotonic() - begun + longest > 3600 * limits.hours:
+            return "time"
+        if sum(sorted(peaks)[-jobs:]) > limits.memory:
+            return "memory"
+        return ""
+
+    waiting = iter(left)
+    stop = reached()
     with ProcessPoolExecutor(jobs) as pool:
-        running = [pool.submit(_fit, block, output) for block in left]
-        for done, future in enumerate(as_completed(running), start=1):
-            future.result()
-            if done % 50 == 0 or done == len(left):
-                print(f"{done} of {len(left)} blocks", flush=True)
+        running = {
+            pool.submit(_fit, block, output) for block in ([] if stop else islice(waiting, jobs))
+        }
+        while running:
+            finished, running = wait(running, return_when=FIRST_COMPLETED)
+            for future in finished:
+                record = future.result()
+                done.append(record)
+                peaks.append(record["memory"])
+                longest = max(longest, record["elapsed"])
+            stop = reached()
+            for block in [] if stop else islice(waiting, len(finished)):
+                running.add(pool.submit(_fit, block, output))
+            if len(done) % 20 == 0 or not running:
+                cpu = sum(record["cpu"] for record in done) / 3600
+                print(f"{len(done)} of {len(chosen)} blocks, {cpu:.2f} CPU h", flush=True)
+    failures = sum(len(record["failures"]) for record in done)
+    print(f"peak memory of a worker {max(peaks):.2f} GB, {failures} failed draws", flush=True)
+    # A limit that is met by the last block stops nothing.
+    return stop if len(done) < len(chosen) else ""
 
 
 def read(output: Path, chosen: Sequence[Block]) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """The rows of the blocks, and their failures."""
-    paths = [_path(block, output) for block in chosen]
-    failures = [
-        failure
-        for path in paths
-        for failure in json.loads(path.with_suffix(".failures.json").read_text(encoding="utf-8"))
-    ]
-    rows = pd.concat([pd.read_parquet(path) for path in paths], ignore_index=True)
+    """The rows of the blocks, and their failures.
+
+    Raises
+    ------
+    ValueError
+        When a block is absent, was written for other draws or by other code, or does not hold each
+        of its draws once, as two rows or as a failure.
+    """
+    failures: list[dict[str, Any]] = []
+    parts = []
+    for block in chosen:
+        key, start, stop = block
+        record = _record(block, output)
+        if record is None:
+            raise ValueError(f"no finished block {block}")
+        rows = pd.read_parquet(_path(block, output))
+        lost = [failure["replicate"] for failure in record["failures"]]
+        held = sorted([*rows["replicate"], *lost, *lost])
+        own = set(rows["stream"]) <= {key} and {f["stream"] for f in record["failures"]} <= {key}
+        if not own or held != [index for index in range(start, stop) for _ in study.ARMS]:
+            raise ValueError(f"block {block} does not hold its draws")
+        failures += record["failures"]
+        parts.append(rows.drop(columns="detail"))
+    rows = pd.concat([part for part in parts if len(part)], ignore_index=True)
     return rows, pd.DataFrame(failures, columns=["stream", "replicate", "error"])
+
+
+#: The pairs of a stream whose every fit raised.
+NO_DRAWS: Final = pd.DataFrame({name: pd.Series(dtype=bool) for name in PAIR_FACTS})
 
 
 def _joint(gates: pd.DataFrame) -> dict[str, float]:
     """The least probability that every gate passes, whatever their dependence."""
+    if not len(gates):
+        return {"plug_in": 0.0, "predictive": 0.0}
     return {
         name: max(0.0, 1.0 - math.fsum(1.0 - value for value in gates[name]))
         for name in ("plug_in", "predictive")
@@ -157,31 +264,34 @@ def decisions(rows: pd.DataFrame, failures: pd.DataFrame | None = None) -> pd.Da
     Raises
     ------
     ValueError
-        When a stream misses a pilot draw that no failure records, or holds one of another phase.
+        When a stream does not hold each pilot draw once, as a pair or as a failure, or when a row
+        belongs to another phase or stream.
     """
-    failed = {} if failures is None else failures["stream"].value_counts().to_dict()
+    lost = pd.DataFrame(columns=["stream", "replicate"]) if failures is None else failures
+    if strangers := (set(rows["stream"]) | set(lost["stream"])) - set(STREAMS):
+        raise ValueError(f"the pilot has no stream {sorted(strangers)}")
+    if set(rows["phase"]) != {study.PILOT}:
+        raise ValueError("a row belongs to another phase")
     gates = study.gate_table(rows)
     ordinary = study.ordinary(rows)
     out: list[dict[str, Any]] = []
     for key in STREAMS:
-        own = rows.loc[rows["stream"] == key]
-        if set(own["phase"]) - {study.PILOT}:
-            raise ValueError(f"{key} holds a draw of another phase")
-        frame = study.pairs(rows, key)
-        lost = failed.get(key, 0)
-        if len(frame) + lost != study.draws(key, study.PILOT):
-            raise ValueError(f"{key} holds {len(frame)} draws and {lost} failures")
+        gone = lost.loc[lost["stream"] == key, "replicate"].tolist()
+        held = rows.loc[rows["stream"] == key]
+        frame = study.pairs(rows, key) if len(held) else NO_DRAWS
+        if sorted([*frame.index, *gone]) != list(range(study.draws(key, study.PILOT))):
+            raise ValueError(f"{key} does not hold each pilot draw once")
         shown, caught = frame.loc[frame["shown"]], frame.loc[frame["caught"]]
         joint = _joint(gates.loc[gates["stream"] == key])
         reasons = []
-        if lost:
+        if gone:
             reasons.append("failed draw")
         if min(joint.values()) < LEAST:
             reasons.append("risk")
-        reopen = len(shown) > 0 and shown["hit"].mean() < SHOWN_FLOOR
+        reopen = 100 * int(shown["hit"].sum()) < SHOWN_FLOOR * len(shown)
         if key.startswith(("C", "I")):
-            loss = (caught["reference"].mean() - caught["hit"].mean()) if len(caught) else 0.0
-            reopen |= loss <= CONTROL_LOSS
+            lead = int(caught["reference"].sum()) - int(caught["hit"].sum())
+            reopen |= 100 * lead <= CONTROL_LOSS * len(caught)
         if key == "O":
             reopen |= "stop" in ordinary.values() or ordinary["interval"] == "unassessed"
         if reopen:
@@ -190,7 +300,7 @@ def decisions(rows: pd.DataFrame, failures: pd.DataFrame | None = None) -> pd.Da
             {
                 "stream": key,
                 "draws": len(frame),
-                "failures": lost,
+                "failures": len(gone),
                 "shown": len(shown),
                 "caught": len(caught),
                 **joint,
@@ -230,23 +340,23 @@ def main(argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(prog="python -m tests.studies.msm_cumulative_bound_pilot")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--jobs", type=int, default=STUDY_JOBS)
-    parser.add_argument("--streams", nargs="*", default=list(STREAMS), choices=list(STREAMS))
-    parser.add_argument("--shard", type=parse_shard, default=None, help="i/k")
+    task = parser.add_mutually_exclusive_group(required=True)
+    task.add_argument("--shard", type=parse_shard, help="i/k")
+    task.add_argument("--collect", action="store_true", help="read every shard and decide")
     given = parser.parse_args(list(argv))
     print(f"code {_code()[:12]}", flush=True)
-    chosen = blocks(given.streams, given.shard or (1, 1))
-    fit(given.output, chosen, given.jobs)
-    rows, failures = read(given.output, chosen)
-    print(
-        f"{len(rows) // 2} draws, {len(failures)} failures, {rows['seconds'].sum() / 7200:.2f} CPU h"
-    )
-    if given.shard or set(given.streams) != set(STREAMS):
-        return 0
-    rows.assign(code=_code()[:12]).to_parquet(given.output / "rows.parquet")
-    for name, table in tables(rows, failures).items():
+    if given.shard:
+        stop = fit(given.output, blocks(STREAMS, given.shard), given.jobs)
+        print(f"stopped by its limit on {stop}" if stop else "shard complete", flush=True)
+        return 3 if stop else 0
+    rows, failures = read(given.output, blocks(STREAMS))
+    # Every table is built before the first is written.
+    built = tables(rows, failures)
+    rows.assign(code=_code()[:12]).to_parquet(given.output / "rows.parquet", compression="zstd")
+    for name, table in built.items():
         table.assign(code=_code()[:12]).to_csv(given.output / f"{name}.csv", index=False)
         print(table.to_string(index=False))
-    return 0
+    return int(built["decisions"]["decision"].iloc[-1] != "declare")
 
 
 if __name__ == "__main__":
