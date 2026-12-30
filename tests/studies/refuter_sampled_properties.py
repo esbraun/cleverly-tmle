@@ -48,7 +48,12 @@ from tests.studies.evidence.property_verdicts import (
     finish,
     reported_verdicts,
 )
-from tests.studies.evidence.replication import fit_properties, splat_draw, splat_drawn
+from tests.studies.evidence.replication import (
+    configuration_json,
+    fit_properties,
+    splat_draw,
+    splat_drawn,
+)
 
 STUDY = study.STUDY
 CELLS = study.CELLS
@@ -235,7 +240,7 @@ def trial_rows(
         name, frame, trial, power=trial < study.POWER_TRIALS, fit_seed=fit_seed
     )
     extra = {
-        "configuration": json.dumps(result.configuration, sort_keys=True),
+        "configuration": configuration_json(result.configuration),
         "stream": stream,
         **result.reported,
     }

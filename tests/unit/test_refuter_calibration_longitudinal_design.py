@@ -301,3 +301,9 @@ class TestMutations:
         mutated = study.rescaled_subset(original.rho, 2.0)
         assert mutated.statistic == pytest.approx(doubled.rho, rel=1e-12)
         assert mutated.pvalue == pytest.approx(doubled.pvalue, rel=1e-10)
+
+
+def test_trial_configuration_round_trip() -> None:
+    from tests.unit._refuter_configuration import check_trial
+
+    check_trial(properties, "L1")

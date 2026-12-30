@@ -750,7 +750,8 @@ def _mixed_factor(result: Any, time: int, rows: np.ndarray, name: str, basis: An
     is one multinomial over the observed cells of its categorical components, sorted, fitted
     out of fold on :meth:`history_design` (``_mixed_node_density``). It is a categorical node
     mechanism of its own, so the history test reads it as one; the doses' factors are the
-    density checks'. The classifier route fits no such factor.
+    density checks'. The classifier route fits no such factor. Every row at risk defines
+    the fitted column order. Only the positive-weight subset in ``rows`` enters the check.
     """
     data, mechanism = result.data, result.mechanism
     probabilities = np.asarray(mechanism.treatment_observed[time - 1], dtype=float)
@@ -760,7 +761,9 @@ def _mixed_factor(result: Any, time: int, rows: np.ndarray, name: str, basis: An
     categorical = [i for i, component in enumerate(components) if not component.continuous]
     values = np.asarray(data.node_values(time), dtype=float)
     codes = np.nan_to_num(values[:, categorical], nan=0.0).astype(np.int64)
-    cells = sorted({tuple(int(v) for v in row) for row in codes[rows]})
+    masks = data.regimen_masks(data.treatment)
+    at_risk = masks.uncensored[:, time - 1] & masks.event_free[:, time - 1]
+    cells = sorted({tuple(int(v) for v in row) for row in codes[at_risk]})
     if not categorical or len(cells) < 2:
         return NodeModel(name, "treatment", time, rows, omission=MIXED_ONE_CELL_OMISSION)
     if len(cells) != probabilities.shape[1]:
@@ -1402,8 +1405,8 @@ def balance_components(
 ) -> list[tuple[str, np.ndarray, Any, np.ndarray]]:
     """``(name, ratio, columns, rows)`` by final policy label and dose node on rows at risk.
 
-    Labels must remain distinct. Mixed density nodes require positive weight
-    in each observed categorical cell at risk.
+    Labels must remain distinct. A mixed density node keeps the fitted column of
+    every categorical cell at risk, even when its rows all have zero weight.
 
     The moments read ``policy_numerators[plan][t]`` and the policy's dose ``d_t`` on the
     observed history, with Part B's bounded functions on ``(A_t, H_t)``.

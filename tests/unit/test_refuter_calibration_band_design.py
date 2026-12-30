@@ -413,3 +413,9 @@ class TestMutations:
         kept = np.all(doses == observed, axis=1)
         assert kept.mean() >= 0.3
         np.testing.assert_array_equal(drawn[kept], bands.kernel.trajectories[kept])
+
+
+def test_trial_configuration_round_trip() -> None:
+    from tests.unit._refuter_configuration import check_trial
+
+    check_trial(properties, "PJ1")

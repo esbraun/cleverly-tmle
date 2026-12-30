@@ -92,17 +92,19 @@ from .._warnings import warn as _warn
 from ..estimators._nuisance import ConstantFit, cross_fit_predictions
 from ..exceptions import ConvergenceWarning, Refusal, RefusalReason
 from ..fluctuation._score import relative_score
-from ..learners._keeping import file_constant, held_out, kept_as
+from ..learners._keeping import file_constant, held_out, kept_as, not_kept
 from ..learners.crossfit import Folds
 from ..utils.bounds import combined_floor
 from ._fit_cache import frozen
-from ._node_widths import width_log
+from ._node_widths import logging_widths, width_log
 from .data import LongitudinalData, RegimenMasks
 from .hazard import (
     HAZARD_BOUND_EXCLUDES_DATA,
+    BoundPass,
     HazardBounds,
     HazardFit,
     HazardInputs,
+    HazardLimits,
     HazardState,
     InitialHazards,
     MTPSlots,
@@ -112,9 +114,11 @@ from .hazard import (
     excess_share,
     filed_omitted,
     fit_hazards,
+    follower_limits,
     hazard_floors,
     influence,
     is_multinode,
+    limit_exclusions,
     scores,
     walk_curve,
     walk_floor,
@@ -1024,6 +1028,7 @@ def backward_pass(
     warn: bool = True,
     node_bounds: HazardBounds | None = None,
     slots: MTPSlots | None = None,
+    _separate: bool = False,
 ) -> BackwardFit:
     """Run one regimen's backward pass: one walk per node, each after the later nodes are final.
 
@@ -1068,6 +1073,8 @@ def backward_pass(
         The data's bounded nodes.
     slots : MTPSlots or None
         The plan's slots at a continuous baseline node.
+    _separate : bool
+        Walk all targets for the plug-in at an excluded limit.
 
     Returns
     -------
@@ -1080,6 +1087,11 @@ def backward_pass(
     masks = plan.masks(data)
     drawn = plan.drawn_probability(data)
     n = data.n
+    limits = None
+    if walk and not _separate:
+        at_risk, events = event_indicators(data)
+        followers = at_risk & (weight > 0) & (data.weights[:, None] > 0)
+        limits = follower_limits([followers], events, node_bounds)
     panels: list[NodePanel] = []
     states: list[HazardState] = []
     fits: list[HazardFit] = []
@@ -1100,6 +1112,13 @@ def backward_pass(
             node_bounds=node_bounds,
             drawn=None if drawn is None else drawn[:, k - 1],
         )
+        if limits is not None:
+            local = HazardLimits(
+                limits.zero[:, :, k - 1 :],
+                limits.one[:, :, k - 1 :],
+                limits.excluded[:, :, k - 1 :],
+            )
+            panel = replace(panel, inputs=replace(panel.inputs, limits=local))
         targets = tuple((plan.label, cause, t) for cause in causes for t in panel.reported)
         state, fit = _walked(
             panel,
@@ -1118,7 +1137,48 @@ def backward_pass(
     panels.reverse()
     states.reverse()
     fits.reverse()
-    return _assemble(data, plan, panels, states, fits, horizons, causes)
+    result = _assemble(data, plan, panels, states, fits, horizons, causes)
+    if limits is not None and limits.excluded[0, :, np.asarray(horizons) - 1].any():
+        assert node_bounds is not None
+        excluded = limit_exclusions(
+            limits, node_bounds, horizons, result.record.bound_excludes_data
+        )
+        result = replace(result, record=replace(result.record, bound_excludes_data=excluded))
+        # Only excluded targets read this pass. Its continuations share learner keys
+        # with the reported walk, and a stitched fit reuses its predictions.
+        with not_kept("separate pass at a hazard bound"), logging_widths(None):
+            separate = backward_pass(
+                data,
+                plan,
+                initial,
+                weight,
+                continuation,
+                horizons=horizons,
+                alpha=alpha,
+                tol=tol,
+                step_size=step_size,
+                max_steps=max_steps,
+                iterate=iterate,
+                walk=True,
+                warn=False,
+                node_bounds=node_bounds,
+                slots=slots,
+                _separate=True,
+            )
+        entries = []
+        for j, _cause in enumerate(causes):
+            for h, t in enumerate(horizons):
+                if limits.excluded[0, j, t - 1]:
+                    result.levels[j, h] = separate.levels[j, h]
+                    result.curves[j, h] = separate.curves[j, h]
+        other = separate.record
+        for label, name, t, value in result.record.limit_targets:
+            if limits.excluded[0, causes.index(name), t - 1]:
+                assert isinstance(value, int)
+                value = BoundPass(value, other.converged, other.n_iter, other.failure)
+            entries.append((label, name, t, value))
+        result = replace(result, record=replace(result.record, limit_targets=tuple(entries)))
+    return result
 
 
 def _assemble(
@@ -1159,6 +1219,16 @@ def _assemble(
     curves = curves * weights
     converged = all(fit.converged for fit in fits)
     failure = next((fit.failure for fit in fits if not fit.converged), None)
+    limits = head.inputs.limits
+    entries = []
+    if limits is not None:
+        for j, cause in enumerate(causes):
+            for h, t in enumerate(horizons):
+                if limits.zero[0, j, t - 1] or limits.one[0, j, t - 1]:
+                    value = int(limits.one[0, j, t - 1])
+                    entries.append((plan.label, cause, t, value))
+                    levels[j, h] = value
+                    curves[j, h] = 0
     shares, excluded = _bound_stamps(panels)
     record = HazardFit(
         algorithm="untargeted" if all(f.algorithm == "untargeted" for f in fits) else "one_step",
@@ -1175,6 +1245,7 @@ def _assemble(
         nodes=tuple(fits),
         share_clipped=shares,
         bound_excludes_data=excluded,
+        limit_targets=tuple(entries),
         outcome_floor=combined_floor(
             [panel.inputs.floor for panel in panels if panel.inputs.floor is not None],
             [panel.rows.size for panel in panels],
@@ -1562,6 +1633,7 @@ def plan_time_varying(
     folds: Folds,
     horizons: Sequence[int],
     counter: Any,
+    bounded: bool = False,
 ) -> tuple[Any, Any]:
     """The fits :func:`target_time_varying` makes, counted without fitting.
 
@@ -1588,6 +1660,8 @@ def plan_time_varying(
         The reported horizons.
     counter : FitCounter
         Counts each fit.
+    bounded : bool
+        Allow a separate in-sample continuation fit at a bound.
 
     Returns
     -------
@@ -1616,7 +1690,8 @@ def plan_time_varying(
     n_causes = max(len(data.cause_labels), 1)
     nodes = max(horizons) - 1
     one = count_nominal(pseudo_learner, np.arange(data.n, dtype=float), 1, task="regression")
-    continuations = one.scaled(len(plans) * len(trains) * nodes * n_causes)
+    passes = len(trains) + int(bounded and folds.is_single)
+    continuations = one.scaled(len(plans) * passes * nodes * n_causes)
     return hazards, continuations
 
 
@@ -1704,6 +1779,12 @@ def _regimen_fits(
                 for panel in fit.panels
                 if panel.node <= t and panel.inputs.constant_nodes(0, t - panel.node + 1)
             )
+            limits = fit.panels[0].inputs.limits
+            excluded = False
+            if limits is not None:
+                excluded = bool(limits.excluded[0, j, t - 1])
+                if not excluded and (limits.zero[0, j, t - 1] or limits.one[0, j, t - 1]):
+                    constant = tuple(range(1, t + 1))
             out[(plan.label, cause, t)] = RegimenFit(
                 regimen=plan.regimen,
                 psi_scaled=float(fit.levels[j, h]),
@@ -1719,6 +1800,7 @@ def _regimen_fits(
                 hazard=fit.record,
                 hazard_clever=clever,
                 hazard_constant_nodes=constant,
+                hazard_limit_excluded=excluded,
                 cumulative_numerator=numerator,
                 node_ratio=ratio,
                 at_risk_support=support,

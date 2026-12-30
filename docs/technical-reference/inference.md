@@ -585,10 +585,7 @@ learner-assessment study passes. The exact leverage factor of independent rows, 
 still made a few-cluster interval wider than it needs to be. The rule of
 [Clustered arm estimates](#clustered-arm-estimates) replaced it for clustered fits.
 
-The few-cluster cells whose committed run read the wider interval stay published under the `X313-few-cluster-width`
-owner of the [red-cell ledger](method-evidence/red-cells.md). The committed run of
-`few-cluster-point-estimands` predates the change. The
-[rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
 identifies which studies still report earlier runs.
 
 In the 0.2.12 [case-control rerun at 2,000 cases](method-evidence/case-control-known-prevalence.md),
@@ -800,8 +797,7 @@ Limits of the rule:
 
 The rule replaced a factor $(c + 1)/(c - 1)$ on the whole variance, at the cluster count, with one
 degree of freedom below a count of 2. That form priced the shortfall again after the centring had
-repaired most of it. The studies whose verdicts that form decided ran again under the new rule, except
-`few-cluster-point-estimands`, whose rerun is pending. The
+repaired most of it. The studies whose verdicts that form decided ran again under the new rule. The
 [ledger of moved results](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 lists the studies that the rule only moves.
 
@@ -1802,15 +1798,15 @@ status. A shown status returns the plug-in interval and the estimate carries the
 | `"few_cluster_estimand_plugin"` | an estimate of a measured fit family, on a fit that reads at least the family's floor but fewer than the estimate's own floor: the entry of its kind in `POINT_ESTIMAND_FLOORS` or `LONGITUDINAL_ESTIMAND_FLOORS`. A parameter status: the measured contrast of the same fit keeps the ordinary status. [Clusters](#clusters) gives the reason | shown: return the plug-in values on the Student t reference of [Clusters](#clusters), with at most $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"low_dose_support_plugin"` | a `DoseResponseTMLE` pair whose clever covariate has a node Kish effective size below the declaration's `support_floor` (default 60). The pair stays in the simultaneous band. [Support](dose-response.md#support) gives the reason | shown: return the influence-curve values under the experimental label | `std. error` | [X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) |
 | `"sparse_arm_plugin"` | an estimate of an unclustered or clustered cross-fitted `TMLE` arm mean or contrast whose arm-variance count $c_{\mathrm{lab}}$, the Kish count of the squared inverse-propensity weights of an arm it reads, is below `ARM_SUPPORT_FLOOR` (20), or below `ARM_SUPPORT_FLOOR_IN_SAMPLE` (160) for a fit without cross-fitting. The estimate keeps the leverage-corrected interval of [Arm leverage correction](#arm-leverage-correction). An estimate at or above the floor takes the label too when one row or cluster holds more than half an arm's variance share. An estimate that is not an arm mean or contrast takes the label below its fit's floor, where the value of a treatment rule on a cross-fitted fit counts all rows that follow the rule, and a longitudinal estimate below 20. Of these only the coefficients of a projection or a working model carry a correction. Such a coefficient also takes the label when fewer than 24 rows decide it on a cross-fitted fit, or a count that rounds below 40 on an in-sample one ([its count](#leverage-of-a-projection-coefficient)). So does an estimate of a `StructuralNestedMean` fit with a binary outcome or unequal weights, and one with 1% to 10% of its variance in cells whose outcome never varies ([rare events](structural-dynamic-effects.md#rare-events-and-constant-cells)). A fit without an arm propensity takes it with no count. The estimate stays in the simultaneous band, which then takes the label too | shown: return the reported values, leverage-corrected where the correction applies, under the experimental label | `std. error` | [F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
-| `"constant_node_plugin"` | a longitudinal parameter whose recursion read a node regression as a constant 0 or 1, such as a horizon at a grid node with no event among the regimen's followers at risk, on a fit outside the reach of the boundary-node supplement (SDR, IPSI, the IPW and g-formula baselines, repeated fold draws, `variance="policy_weighted"` and the other kinds [A node with no event](longitudinal-tmle.md#a-node-with-no-event) lists), and every contrast or restricted mean that reads it. An `LTMLE` iterated-mean or hazard fit, or a `SurvivalDRTMLE(guard=())` fit, inside the reach keeps its status and adds the node variance instead. The simultaneous band leaves it out. The other parameters of the fit keep their status | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F31](../roadmap.md#f31-inference-at-a-boundary-node-estimate) |
+| `"constant_node_plugin"` | a longitudinal parameter whose recursion read a node regression as a constant 0 or 1, such as a horizon at a grid node with no event among the regimen's followers at risk, on a fit outside the reach of the boundary-node supplement (SDR, IPSI, the IPW and g-formula baselines, repeated fold draws, `variance="policy_weighted"` and the other kinds [A node with no event](longitudinal-tmle.md#a-node-with-no-event) lists), and every contrast or restricted mean that reads it. An `LTMLE` iterated-mean or hazard fit, or a `SurvivalDRTMLE(guard=())` fit, inside the reach keeps its status and adds the node variance instead. The simultaneous band leaves it out. The other parameters of the fit keep their status. Outside the supplement's reach this includes a hazard risk at a follower limit. | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F31](../roadmap.md#f31-inference-at-a-boundary-node-estimate) |
 | `"stack_failure_plugin"` | an estimate of an admitted per-arm `CTMLE` fit whose arm stack failed on the sample. The arm mean of a sound arm keeps its status. The fit emits a `DataWarning` that names the arm and the failed condition. [Parametric per-arm intervals](collaborative-tmle.md#parametric-per-arm-intervals) gives the three conditions | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [X58](../roadmap.md#x58-per-arm-outcome-adaptive-c-tmle-intervals-with-a-parametric-outcome) |
 | `"jackknife_refit_plugin"` | an estimate of a fit with `cluster_variance="jackknife"` whose leave-one-cluster-out refit raised or withheld that estimate's interval on at least one cluster. The fit emits a `DataWarning` that names each cluster and what happened, and the estimate's jackknife record lists them. The other estimates keep their status. [Cluster jackknife](#cluster-jackknife) gives the construction | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"replicate_refit_plugin"` | an estimate of a fit with `replicate_variance="refit"` whose refit under at least one replicate column raised or withheld that estimate's interval. No replicate is dropped, because dropping one breaks the balance of BRR and Fay and the one-deletion-per-PSU structure of a jackknife. The fit emits a `DataWarning` that names each column. [Replicate weights](#replicate-weights) gives the construction | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"replicate_refit_floor_plugin"` | an estimate of an in-sample `TMLE` fit with `replicate_variance="refit"` whose own design df, over the rows its curve reads, is below `REPLICATE_DF_FLOOR` (15). The data preflight refuses a design or baseline stratum below the floor, so this is the backstop for an estimate on fewer rows | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"concentrated_psu_plugin"` | an estimate of a replicate-weight fit (`replicates=`) whose PSUs, among the rows its curve reads, differ in weight mass and amount to fewer effective PSUs $\lfloor K+0.5\rfloor$ than the default interval floor of the fit's kind (10 point, 20 longitudinal). [Replicate weights](replicate-weights.md#conditions) gives the reason | shown: return the replicate values on the design degrees of freedom, under the experimental label | `std. error` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"constant_arm_cell_plugin"` | a mean of a yes/no outcome from `TMLE`, `DRTMLE`, `CTMLE` or another point-treatment TMLE-family fit with a discrete treatment, an arm mean or a mean under a regime, learned rule, IPSI tilt, policy or risk-ratio tilt, that reads a treatment arm holding a single observed outcome value (among rows of positive weight) in the stratum the estimate reads, and every contrast or ratio that reads it, `rr`, `or` and `paf` included. A working-model or projection coefficient of such a fit reads every arm and takes it too, and a coefficient of a model saturated over its arm-by-modifier cells also takes it when a cell it reads holds one outcome value. A difference reported by the same fit takes it too. The fit builds no simultaneous band. The other estimates keep their status. [Small-sample scale](#small-sample-scale) gives the reason | raise `CapabilityError` with the reason of the status. `plugin_interval` is `(nan, nan)` and no p-value is computed | `plug-in SE (diagnostic)` | [F41](../roadmap.md#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
-| `"separated_score_plugin"` | an estimate whose own score column has no finite solution in a logistic targeting step, and every contrast or ratio that reads it. The rows that a combination of arms, strata or design columns separates leave the coefficient of that column open. With fold-specific steps, one such fold is enough. An estimate whose column the other rows fix keeps its status, and the result reads experimental. The fit builds no simultaneous band. [Small-sample scale](#small-sample-scale) gives the reason | raise `CapabilityError` with the reason of the status. `plugin_interval` is `(nan, nan)` and no p-value is computed | `plug-in SE (diagnostic)` | [F41](../roadmap.md#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
-| `"out_of_range_plugin"` | an estimate of a mean or a difference of a yes/no outcome, clustered or not, whose value lies on or outside the range the parameter can take, `(0, 1)` or `(-1, 1)` in float arithmetic, and every contrast or ratio that reads it. A constant arm cell takes precedence. The estimate stays in a band with `band_scale="identity"`. [Small-sample scale](#small-sample-scale) gives the reason | raise `CapabilityError` with the reason of the status. `plugin_interval` is `(nan, nan)` and no p-value is computed | `plug-in SE (diagnostic)` | [F41](../roadmap.md#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
+| `"separated_score_plugin"` | an estimate whose own score column has no finite solution in a logistic targeting step, and every contrast or ratio that reads it. The rows that a combination of arms, strata or design columns separates leave the coefficient of that column open. With fold-specific steps, one such fold is enough. An estimate whose column the other rows fix keeps its status, and the result reads experimental. The fit builds no simultaneous band. [Small-sample scale](#small-sample-scale) gives the reason. A declared hazard bound that excludes the follower limit also gives this status, unless a higher-priority status applies. | raise `CapabilityError` with the reason of the status. `plugin_interval` is `(nan, nan)` and no p-value is computed | `plug-in SE (diagnostic)` | [F41](../roadmap.md#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
+| `"out_of_range_plugin"` | an estimate of a mean or a difference of a yes/no outcome, clustered or not, whose value lies on or outside the range the parameter can take, `(0, 1)` or `(-1, 1)` in float arithmetic, and every contrast or ratio that reads it. A constant arm cell takes precedence. The estimate stays in a band with `band_scale="identity"`. [Small-sample scale](#small-sample-scale) gives the reason. This includes a hazard risk of zero or one at a follower limit within the supplement's reach. | raise `CapabilityError` with the reason of the status. `plugin_interval` is `(nan, nan)` and no p-value is computed | `plug-in SE (diagnostic)` | [F41](../roadmap.md#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
 | `"riesz_fixed_dictionary_plugin"` | a solved `RieszTMLEMethod` fit with a `fixed` dictionary at any `DirectRiesz` stage. This includes every user `Sieve`, since the basis limits cap even a growing schedule. The dictionary may fail to approximate the required weights, leaving a term linear in the outcome regression error. The point estimate remains available. Use `plugin_std_error` and `plugin_interval` only as diagnostics. See the [projection argument](riesz-tmle.md#remainder-and-the-support-condition) | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [R2](../roadmap.md#r2-evidence-gated-riesz-catalog-expansion) |
 | `"riesz_score_unsolved"` | a `RieszTMLEMethod` fit whose fluctuation stopped before it solved a stage's score equation, or whose `DirectRiesz` minimum-distance solve at the chosen penalty reached its sweep limit (a penalty-search solve at the limit only warns). The stored curve then has a nonzero mean, or reads a representer that is not the minimizer, and the estimate is not the solved one. The fit's warning names the stage and the solver's failure | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [R2](../roadmap.md#r2-evidence-gated-riesz-catalog-expansion) |
 | `"working_model_projection"` | every `AdaptiveTMLEMethod` fit (`method="atmle"`) of `TrialATE` on a `TrialWithExternalData` design. The interval covers the projection of the trial effect onto the working models the fit selected. It covers the trial effect itself only under the oracle-approximation condition of arXiv:2405.07186v2, Theorem 1, which no data check confirms | shown: return the values from the influence curve of the projection, under the experimental label | `std. error` | [F40](../roadmap.md#f40-adaptive-tmle-the-oracle-approximation-condition-and-the-underived-scope) |
@@ -2380,20 +2376,18 @@ and for the point families also in
 ATE again on unequal-share and unequal-arm laws and raised three floors to 9. A floor holds for
 the measured contrast alone.
 
-Each floor of a point family is the larger of two readings. The rerun of
-[`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) with the variance of
-[clustered arm estimates](#clustered-arm-estimates) reads 5 for in-sample `TMLE`, 7 for
-fold-evaluated `TMLE` and 8 for `DRTMLE`, that of `few-cluster-floor-stacked` reads 6 for stacked
-`TMLE`, and the first run of `few-cluster-point-estimands` reads 9, 8, 9 and 9. The in-sample
+Each floor of a point family is the larger of its readings. With the variance of
+[clustered arm estimates](#clustered-arm-estimates), the rerun of
+[`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) reads 5 for in-sample `TMLE`, 7 for
+fold-evaluated `TMLE` and 8 for `DRTMLE`, and that of `few-cluster-floor-stacked` reads 6 for stacked
+`TMLE`. The first run of [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md)
+reads 9, 8, 9 and 9, in that order with stacked `TMLE` last, and its rerun reads 6, 8, 9 and 8. A rerun raises a
+floor and does not lower one, so the first run's floors are kept. The in-sample
 `LTMLE` floor of 6 is the reading of `few-cluster-floor-tmle`.
 
-The X151 regeneration of
-[`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) reads higher floors,
-from over-wide intervals alone, which `X313-few-cluster-width` owns, and the floors are kept.
 A floor certifies coverage of 0.90 and not 0.95. From its floor to 10 clusters an ATE interval covers
-0.927 to 0.956 in that rerun, and an in-sample `LTMLE` contrast 0.922 to 0.953. The lowest readings above
+0.923 to 0.966 in those reruns, and an in-sample `LTMLE` contrast 0.922 to 0.953. The lowest readings above
 10 are 0.938 and 0.932.
-**Rerun pending** for the few-cluster floors.
 
 For point TMLE, the [few-cluster reference study](method-evidence/clustered-few-cluster-tmle.md)
 named by T11 scores the ATE. Two auxiliary studies measured both `ey0` and `ey1`.
@@ -2416,7 +2410,7 @@ working-model coefficients,
 its family's floor and can lie above the default. An estimate with no entry reads 40, because no
 study measured it below 40 clusters. A fit outside the families keeps the default of its kind,
 `DEFAULT_POINT_INTERVAL_CLUSTERS` (10) or `DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS` (20).
-**Rerun pending** for the few-cluster floors.
+**Rerun pending** for the lowest counts of `few-cluster-longitudinal-msm`.
 
 | fit family | measured contrast and its floor | the two arm means | every other estimate |
 | --- | --- | --- | --- |
@@ -2750,6 +2744,13 @@ measurement from 5 clusters. The refit route requires a design df of at least
 declared baseline stratum, and refuses below it ([Replicate weights](#replicate-weights)).
 
 ### Replicate weights
+
+Longitudinal support checks count only rows with positive observation weight, including
+in refits and training complements. Each regimen needs followers at every node through
+its last horizon. If a policy gives a level positive probability on any positive-weight
+row at risk, some positive-weight follower in the training sample must receive that
+level. A bootstrap draw or replicate that loses support counts as failed. If all followers
+have already had the event, ask for an earlier horizon or fit the other regimens alone.
 
 `replicates=` (`cleverly.ReplicateDesign`) declares survey replicate weight columns $w_{r}$,
 $r=1,\dots,R$, beside the full-sample weight $w$. The estimand stays $\Psi(P_w)$ of
@@ -3307,6 +3308,14 @@ These fit shapes publish no default band.
 | a status that withholds its interval, or a $t$ reference | no band is built. A status that shows its interval with no $t$ reference builds a band that carries `support` |
 
 ## Bootstrap
+
+For the studentized joint band, a draw with a zero standard error for any member
+has infinite maximum deviation, even if the estimate equals its original value.
+The fit skips draws with missing estimates or nonfinite or negative standard errors.
+It uses rank $\lceil(1-\alpha)(B+1)\rceil$ among the $B$ remaining draws. If the
+rank selects infinity the fit warns and reports no band. If the rank exceeds $B$,
+the band keeps its replicate count and has NaN for the critical value and both
+limits. The percentile calculation keeps finite estimates at a limit.
 
 Recomputing an interval with `result.bootstrap.interval(name)` retains the fitted estimate's
 `diagnostic`, `withheld`, `boundary_node`, `below_floor` and `cluster_floor` values, including

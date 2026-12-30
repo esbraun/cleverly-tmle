@@ -508,6 +508,7 @@ from .regimen import (
     Plan,
     Regimen,
     RegimenSpec,
+    _check_report_names,
     _check_tuned_declarations,
     attach_policy_numerators,
     declares_data_dependent,
@@ -2253,6 +2254,9 @@ class LongitudinalRepeat:
         positivity check reads in place of the selected :attr:`mechanism`
         (:func:`~cleverly.longitudinal.collaborative.full_set_mechanism`).  ``None`` on
         every other fit, whose check reads :attr:`mechanism`.
+    replaced_components : dict of (str, int) to Support
+        Original support of each contrast component changed to follow its draw's level,
+        keyed by contrast name and position.
     replaced_support : dict of str to Support
         The draw's own support record of each estimate that took the report's experimental one
         (:func:`~cleverly.inference.influence.carry_support`). A truncation replay starts from
@@ -2274,6 +2278,46 @@ class LongitudinalRepeat:
     fitted_learners: FittedLearners | None = field(default=None, repr=False, compare=False)
     at_risk_mechanism: Mechanism | None = None
     replaced_support: dict[str, Support] = field(default_factory=dict)
+    replaced_components: dict[tuple[str, int], Support] = field(default_factory=dict)
+
+
+def _component_support(
+    before: Mapping[str, ParameterEstimate],
+    after: dict[str, ParameterEstimate],
+    counts: Mapping[str, float],
+) -> dict[tuple[str, int], Support]:
+    """Update only the support of named copies and return the records needed to undo it."""
+    originals: dict[tuple[str, int], Support] = {}
+
+    def updated(part: ParameterEstimate, index: int) -> ParameterEstimate:
+        prior = before.get(part.name)
+        if prior is None or prior.support == after[part.name].support:
+            return part
+        support = after[part.name].support
+        if part.support != prior.support:
+            # An independent reason on this copy survives the history check.
+            count = counts.get(part.name)
+            if count is None:
+                return part
+            note = uncorrected_arm_note(
+                count,
+                _arm_leverage.ARM_SUPPORT_FLOOR,
+                _HISTORY_ROWS,
+                corrected=bool(prior.deciding),
+            )
+            if note is None:
+                return part
+            support = with_sparse_note(part, note, counted=not math.isnan(count)).support
+        originals[name, index] = part.support
+        return replace(part, support=support)
+
+    for name, estimate in after.items():
+        if estimate.components is not None:
+            left, right = estimate.components
+            parts = updated(left, 0), updated(right, 1)
+            if parts[0] is not left or parts[1] is not right:
+                after[name] = replace(estimate, components=parts)
+    return originals
 
 
 def _following_report(
@@ -2284,6 +2328,7 @@ def _following_report(
     return replace(
         draw,
         estimates=carried,
+        replaced_components=_component_support(draw.estimates, carried, {}),
         replaced_support={
             name: estimate.support
             for name, estimate in draw.estimates.items()
@@ -2294,10 +2339,17 @@ def _following_report(
 
 def _own_estimates(draw: LongitudinalRepeat) -> dict[str, ParameterEstimate]:
     """The estimates of ``draw`` with the support records it had before the report's."""
-    return {
+    own = {
         name: replace(estimate, support=draw.replaced_support.get(name, estimate.support))
         for name, estimate in draw.estimates.items()
     }
+    for (name, index), support in draw.replaced_components.items():
+        parts = own[name].components
+        assert parts is not None
+        restored = replace(parts[index], support=support)
+        pair = (parts[0], restored) if index else (restored, parts[1])
+        own[name] = replace(own[name], components=pair)
+    return own
 
 
 @contextmanager
@@ -4996,7 +5048,8 @@ def _project_fits(
     (Westling, van der Laan and Carone 2020, Section 2.1).  Only the level moves: the
     influence curve, and so every standard error, is the fit's own.  A pooled level is the
     average of its horizons' levels, so its possible shift from unseen treatment histories is
-    the average of theirs.
+    the average of theirs. An excluded hazard limit leaves the projection and can only
+    be raised to the largest preceding risk.
 
     Parameters
     ----------
@@ -5017,13 +5070,24 @@ def _project_fits(
     for (label, cause), keys in curves.items():
         keys = sorted(keys, key=lambda key: fits[key].horizon)
         values = np.array([fits[key].psi_scaled for key in keys])
-        projected = project_curves(values[None, :])[0]
+        ordinary = np.array([not fits[key].hazard_limit_excluded for key in keys])
+        if ordinary.all():
+            projected = project_curves(values[None, :])[0]
+        else:
+            projected = values.copy()
+            if ordinary.any():
+                projected[ordinary] = project_curves(values[None, ordinary])[0]
+            projected[~ordinary] = np.maximum.accumulate(projected)[~ordinary]
         for key, before, after in zip(keys, values, projected, strict=True):
             if after != before:
                 out[key] = replace(fits[key], psi_scaled=float(after))
                 moves.append((label, cause, fits[key].horizon, float(before), float(after)))
-        for level in np.unique(projected[projected != values]):
-            block = [key for key, after in zip(keys, projected, strict=True) if after == level]
+        for level in np.unique(projected[ordinary & (projected != values)]):
+            block = [
+                key
+                for key, after in zip(keys, projected, strict=True)
+                if after == level and not fits[key].hazard_limit_excluded
+            ]
             records = [fits[key].unseen_history for key in block]
             shift = float(np.mean([0.0 if item is None else item.shift for item in records]))
             for key, record in zip(block, records, strict=True):
@@ -5456,6 +5520,7 @@ def sparse_history_labels(
     :data:`~cleverly._inference_status.ARM_SUPPORT_FLOOR` it takes
     :data:`~cleverly._inference_status.SPARSE_ARM_STATUS`, without a correction: the arm leverage
     correction is not derived for a sequential recursion (X151-F5 0.2.12 plan, section 2.1).
+    Copies inside contrasts follow their own levels. Only their support records change.
     A well-supported fit is unchanged.
 
     Parameters
@@ -5473,10 +5538,12 @@ def sparse_history_labels(
         The report, labelled where the count is under the floor.
     """
     out = dict(estimates)
+    counts = {}
     for name in estimates:
         count = _history_count(fit for draw in contributors for fit in draw.get(name, ()))
         if count is None:
             continue
+        counts[name] = count
         out = label_sparse_arms(
             out,
             (name,),
@@ -5486,6 +5553,7 @@ def sparse_history_labels(
             classification,
             what=_HISTORY_ROWS,
         )
+    _component_support(estimates, out, counts)
     return out
 
 
@@ -7077,8 +7145,11 @@ def _parameter_status(
 def _separated(fit: RegimenFit) -> bool:
     """Whether a node of ``fit`` was targeted by a score equation without a finite solution.
 
-    A constant node is excluded: its status and its supplement already describe it.
+    A bound excluding a follower limit also withholds inference here. Constant nodes
+    have their own status and supplement.
     """
+    if fit.hazard_limit_excluded:
+        return True
     constant = set(constant_nodes(fit))
     return any(
         step.fluctuation is not None and not step.fluctuation.rooted and step.time not in constant
@@ -7230,6 +7301,33 @@ def _unseen_sentences(fits: Iterable[RegimenFit]) -> str:
     return " ".join(sentences)
 
 
+def _limit_sentences(fits: Iterable[RegimenFit]) -> str:
+    """The hazard risks at a follower limit and the horizon to try, for the warning."""
+    listed = []
+    for fit in fits:
+        if fit.hazard is None:
+            continue
+        key = (fit.regimen.label, fit.cause, fit.horizon)
+        value = next((entry[3] for entry in fit.hazard.limit_targets if entry[:3] == key), None)
+        if value is None:
+            continue
+        event = "the event" if fit.cause is None else f"the event of cause {fit.cause!r}"
+        # Nobody is left at risk after a full node, so only an earlier horizon can help there.
+        listed.append(
+            f"Regimen {fit.regimen.label!r} at horizon {fit.horizon}: all its followers at risk "
+            f"had {event} at one node. An earlier horizon may give an interval."
+            if (value if isinstance(value, int) else value.limit)
+            else f"Regimen {fit.regimen.label!r} at horizon {fit.horizon}: none of its followers "
+            f"had {event}. A later horizon may give an interval."
+        )
+    if not listed:
+        return ""
+    more = [f"There are {len(listed) - _WARNED_NAMES} more."] if len(listed) > _WARNED_NAMES else []
+    return " ".join(
+        [f"{len(listed)} hazard risk(s) have no interval.", *listed[:_WARNED_NAMES], *more]
+    )
+
+
 def _warn_parameter_statuses(
     estimates: Mapping[str, ParameterEstimate],
     boundary_reach: str | None = None,
@@ -7246,6 +7344,10 @@ def _warn_parameter_statuses(
     node's unit count :math:`m_t` and hazard bound :math:`\hat h_U`.
     """
     _warn_boundary_nodes(estimates)
+    fits = tuple(fits)
+    limits = _limit_sentences(fits)
+    if limits:
+        _warn(limits, DataWarning, stacklevel=3)
     for status in sorted(PARAMETER_STATUSES):
         if status_record(status).interval == "shown":
             # A shown parameter status labels its interval, as a fit-level cluster status does,
@@ -8725,7 +8827,8 @@ class _SequentialEstimator:
         before the first learner. The checks are those :meth:`fit` runs in the same order:
         :func:`preflight_declared_doses`, then the resolution of every plan, which runs each
         policy's support, partition, monotonicity, collapse, tie and atom-image checks. A
-        tuned cap is fitted on the outer split the refit would draw.
+        tuned cap is fitted on the outer split the refit would draw. For a fold-average
+        target, validation weight and report names are checked before resolution.
 
         Parameters
         ----------
@@ -8753,8 +8856,10 @@ class _SequentialEstimator:
         )
         if declares_data_dependent(regimens):
             folds = self._draws(prepared)[0][0]
-            if _check_tuned_declarations(regimens, prepared, folds):
+            fold_average, labels = _check_tuned_declarations(regimens, prepared, folds)
+            if fold_average:
                 folds._check_validation_mass(prepared.weights)
+            _check_report_names(regimens, labels)
             resolve_tuned_plans(regimens, prepared, folds)
         else:
             resolve_plans(regimens, prepared, allow_set_dose=self._allow_set_dose)
@@ -9485,10 +9590,9 @@ class _SequentialEstimator:
     ) -> _Preflight:
         """Every check :meth:`fit` runs before its first learner, and what they resolve.
 
-        :meth:`fit` and :meth:`_planned_fits` both call it, so the preview refuses what the
-        fit refuses.  With ``preview=True`` a data-tuned policy cap is not fitted: the split
-        is drawn, and the checks that read the tuned plans are left to the fit, with
-        ``plans`` ``None``.
+        The fit checks report names before resolving data-dependent plans. The preview
+        draws the split but leaves resolution and checks that need the fitted plans to
+        the fit. It runs its remaining design checks before checking report names.
 
         Parameters
         ----------
@@ -9722,9 +9826,12 @@ class _SequentialEstimator:
             # well as on every row at risk, so the split is drawn first (X40 part (e)).
             draws = self._draws(prepared)
             tuned_folds = draws[0][0]
-            if _check_tuned_declarations(regimens, prepared, tuned_folds):
+            fold_average, labels = _check_tuned_declarations(regimens, prepared, tuned_folds)
+            if fold_average:
                 self._refuse_fold_average_compositions(tuned=has_tuned_cap)
                 tuned_folds._check_validation_mass(prepared.weights)
+            if not preview:
+                _check_report_names(regimens, labels)
             if not self._fits_tuned_policies:
                 plan_tuned_fits(regimens, prepared, tuned_folds)
                 plans = None
@@ -9876,6 +9983,10 @@ class _SequentialEstimator:
                 learned_nodes=int(prepared.n_times) if learned is not None else 0,
                 resolved=checked,
             )
+        # Preview skips resolution, so its remaining design checks still precede
+        # the name check.
+        if preview and tuned_folds is not None:
+            _check_report_names(regimens, labels)
         return _Preflight(
             prepared=prepared,
             learned=learned,
@@ -10605,6 +10716,7 @@ class _SequentialEstimator:
                 folds=folds,
                 horizons=state.horizons,
                 counter=counter,
+                bounded=bool(state.resolved_bounds),
             )
             add("outcome", "initial hazard by node and cause", hazards)
             add(
@@ -15774,6 +15886,15 @@ def _refit_bound(
                 else estimate
                 for name, estimate in labelled.items()
             }
+        _component_support(
+            estimates,
+            labelled,
+            {
+                name: count
+                for name, fits_read in contributors.items()
+                if (count := _history_count(fits_read)) is not None
+            },
+        )
         estimates = labelled
     return _BoundReplay(
         estimates=estimates,
@@ -15792,6 +15913,8 @@ def _replayed_history_labels(
 
     The label of a curve point is its own bound's: a bound that moves a history's count, or the
     rows that decide a coefficient, across the floor adds or removes the label.
+    A single draw passes the completed support to contrast components after the fitted
+    bound has taken its original reason. A median has no components.
     """
     out = dict(estimates)
     if engine not in _SPARSE_HISTORY_ENGINES:

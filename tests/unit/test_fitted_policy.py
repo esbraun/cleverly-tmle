@@ -467,7 +467,7 @@ def test_r75_5_a_fitted_node_meets_the_fold_average_refusals(
 ) -> None:
     regimen = _never_regimen()
     if "n_bootstrap" in settings:
-        # The bootstrap refusal reads the resolved plans, after the per-fold fit calls.
+        # A valid callback leaves the bootstrap as the only fault.
         regimen = DynamicRegimen(
             "fitted",
             (
@@ -1104,3 +1104,148 @@ def test_weightless_fold_in_one_stratum(
         with pytest.raises(DataError, match=r"validation folds \[1\] of stratum V=1") as caught:
             call(frame, **columns)
         assert "merge strata" in caught.value.refusal.alternative
+
+
+@pytest.mark.parametrize("estimator", [LTMLE, SDR])
+@pytest.mark.parametrize("operation", ["_planned_fits", "fit"])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("kind", ["fitted", "quantile", "learner", "joint", "static", "population"])
+def test_final_regimen_labels_are_unique_before_training(
+    panel: pd.DataFrame,
+    monkeypatch: pytest.MonkeyPatch,
+    estimator: type,
+    operation: str,
+    reverse: bool,
+    kind: str,
+) -> None:
+    from cleverly.exceptions import DataError
+    from cleverly.interventions import SupportBoundary
+    from cleverly.longitudinal import Regimen
+
+    def unexpected(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("training preceded the label check")
+
+    monkeypatch.setattr(regimen_module, "fit_policy", unexpected)
+    monkeypatch.setattr(regimen_module, "fit_tuner", unexpected)
+    fixed = Shift(0.0, cap=None)
+    fitted = FittedPolicy("learn", fit=unexpected, target="fold_average")
+    columns = dict(LONG_COLUMNS)
+    final = "raise, fold average"
+    ordinary: Any = DynamicRegimen(final, (fixed, fixed))
+    if kind == "static":
+        panel = panel.assign(A1=(panel.A1 > 0).astype(int), A2=(panel.A2 > 0).astype(int))
+        columns.pop("continuous_treatment")
+        ordinary = Regimen(final, (0, 0))
+        plan = DynamicRegimen("raise", (fitted, 0))
+    elif kind in ("fitted", "population"):
+        plan = DynamicRegimen("raise", (fixed, fitted))
+        if kind == "population":
+            population = Shift(0.2, cap=DoseQuantile(0.5), target="population")
+            ordinary = DynamicRegimen(final, (population, fixed))
+    else:
+        cap = (
+            SupportBoundary(_Raises(), 0.5, features=("W",))
+            if kind == "learner"
+            else DoseQuantile(0.5)
+        )
+        node: Any = Shift(0.2, cap=cap, target="fold_average")
+        if kind == "joint":
+            panel = panel.assign(F2=(panel.L2 > 0).astype(int))
+            columns["treatment"] = ["A1", ["F2", "A2"]]
+            node = JointPolicy("joint", components={"A2": node}, policy_kind="known")
+            ordinary = DynamicRegimen(
+                final, (fixed, JointPolicy("keep", components={}, policy_kind="known"))
+            )
+        plan = DynamicRegimen("raise", (fixed, node))
+    plans = [ordinary, plan] if reverse else [plan, ordinary]
+    model = estimator(
+        plans,
+        **_long_settings(
+            outcome_learner=_Raises(), pseudo_learner=_Raises(), treatment_learner=_Raises()
+        ),
+    )
+    index = np.arange(len(panel))
+    with pytest.raises(DataError) as caught:
+        getattr(model, operation)(
+            panel.assign(w=1.0 + (index % 2) / 2, group=index % 30),
+            weights="w",
+            id="group",
+            **columns,
+        )
+    for position, declaration in enumerate(plans, 1):
+        assert f"{position} ({declaration.label!r})" in str(caught.value)
+    assert f"both report as {final!r}" in str(caught.value)
+
+
+@pytest.mark.parametrize("estimator", [LTMLE, SDR])
+def test_fold_refusals_precede_a_report_name_collision(
+    panel: pd.DataFrame, estimator: type
+) -> None:
+    from cleverly.exceptions import DataError
+    from cleverly.longitudinal import LongitudinalData
+    from cleverly.msm import MSM
+
+    fixed = Shift(0.0, cap=None)
+    plans = [_never_regimen(), DynamicRegimen("fitted, fold average", (fixed, fixed))]
+    msm = MSM(design=_never, terms=("intercept",), design_kind="known")
+    group = np.arange(len(panel)) % 3
+    empty = panel.assign(group=group, w=(group == 0).astype(float))
+    for options, message in [*LONG_R75_5, ({"msm": msm}, "combined with msm")]:
+        model = estimator(plans, **_long_settings(**options))
+        for call in (model._planned_fits, model.fit):
+            with pytest.raises(CapabilityError, match=message):
+                call(panel, **LONG_COLUMNS)
+    model = estimator(plans, **_long_settings())
+    for call in (model._planned_fits, model.fit):
+        with pytest.raises(DataError, match="validation folds"):
+            call(empty, weights="w", id="group", **LONG_COLUMNS)
+    with pytest.raises(DataError, match="validation folds"):
+        model._preflight_policies(
+            LongitudinalData.from_frame(empty, weights="w", id="group", **LONG_COLUMNS)
+        )
+    with pytest.raises(DataError, match="both report as"):
+        model._preflight_policies(LongitudinalData.from_frame(panel, **LONG_COLUMNS))
+
+
+@pytest.mark.parametrize("estimator", [LTMLE, SDR])
+def test_collision_preserves_the_preview_scale_check(panel: pd.DataFrame, estimator: type) -> None:
+    from cleverly.exceptions import DataError
+
+    fixed = DynamicRegimen("fitted, fold average", (Shift(0.0, cap=None),) * 2)
+    model = estimator([_never_regimen(), fixed], **_long_settings(q_bounds=None))
+    # Preview can check the scale without resolving the plans. Fit would call
+    # the fitted policy first, so the collision must stop it there.
+    with pytest.raises(LongitudinalError, match="q_bounds"):
+        model._planned_fits(panel, **LONG_COLUMNS)
+    with pytest.raises(DataError, match="both report as"):
+        model.fit(panel, **LONG_COLUMNS)
+
+
+@pytest.mark.parametrize("estimator", [LTMLE, SDR])
+def test_distinct_fold_labels_with_a_censored_reference(
+    panel: pd.DataFrame, estimator: type
+) -> None:
+    from cleverly.validation._learner_longitudinal import balance_components
+
+    seen: tuple[list[Any], list[Any]] = ([], [])
+    name = "fitted, fold average (fixed)"
+    fixed = DynamicRegimen(name, (Shift(0.0, cap=None),) * 2)
+    model = estimator(
+        [_fitted_regimen(seen), fixed],
+        **_long_settings(reference=name, censoring_learner=LogisticRegression(max_iter=500)),
+    )
+    frame = panel.assign(C1=(np.arange(len(panel)) % 9 != 0).astype(float), C2=1.0)
+    frame.loc[frame.C1 == 0, ["L2", "A2", "C2", "Y"]] = np.nan
+    columns = dict(LONG_COLUMNS, censoring=["C1", "C2"])
+    model._planned_fits(frame, **columns)
+    assert not any(seen)
+    result = model.fit(frame, **columns)
+    assert all(len(calls) == 3 for calls in seen)
+    for fit in (result, loads(dumps(result))):
+        labels = {"fitted, fold average", name}
+        assert set(fit.mechanism.policy_numerators) == labels
+        assert all(f"ey_regimen[{label}]" in fit.estimates for label in labels)
+        assert {row[0] for row in balance_components(fit)} == {
+            f"{label} t={time}" for label in labels for time in (1, 2)
+        }
+    assert all(len(calls) == 3 for calls in seen)

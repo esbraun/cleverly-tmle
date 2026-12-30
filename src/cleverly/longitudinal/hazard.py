@@ -590,6 +590,53 @@ class InitialHazards:
 
 
 @dataclass(frozen=True)
+class HazardLimits:
+    """Follower limits by regimen, cause and horizon.
+
+    Parameters
+    ----------
+    zero : BoolArray
+        No follower event of this cause through the horizon.
+    one : BoolArray
+        A full node and no competing follower event.
+    excluded : BoolArray
+        A declared hazard bound rules out this limit.
+    """
+
+    zero: BoolArray
+    one: BoolArray
+    excluded: BoolArray
+
+    def mask(self, horizons: Sequence[int]) -> BoolArray:
+        """Targets omitted from the score equations."""
+        return (self.zero | self.one)[:, :, np.asarray(horizons) - 1]
+
+
+def follower_limits(
+    followers: Sequence[BoolArray], events: FloatArray, bounds: HazardBounds | None
+) -> HazardLimits | None:
+    """Count positive-weight followers before accumulating over time."""
+    counts = np.stack([np.sum(f, axis=0) for f in followers])[:, None, :]
+    cases = np.stack([np.sum(events * f[:, :, None], axis=0).T for f in followers])
+    seen = np.cumsum(cases, axis=2)
+    zero = seen == 0
+    full = (counts > 0) & (cases == counts)
+    one = np.logical_or.accumulate(full, axis=2) & (seen == seen.sum(axis=1, keepdims=True))
+    if not (zero.any() or one.any()):
+        return None
+    excluded = np.zeros_like(zero)
+    if bounds is not None:
+        positive = (bounds.lower.T > 0)[None] & (counts > 0)
+        other = positive.sum(axis=1, keepdims=True) > positive
+        free = full & ((bounds.lower + bounds.scale).T == 1)[None]
+        possible = free & ~np.logical_or.accumulate(other, axis=2)
+        excluded = (zero & np.logical_or.accumulate(positive, axis=2)) | (
+            one & ~np.logical_or.accumulate(possible, axis=2)
+        )
+    return HazardLimits(zero, one, excluded)
+
+
+@dataclass(frozen=True)
 class HazardInputs:
     """Everything the targeting reads besides the hazards themselves.
 
@@ -662,6 +709,8 @@ class HazardInputs:
         Where it is set, it replaces :math:`q_r / (g G_k)`, ``q`` times ``inverse``, in the
         clever covariate, the score, the influence curve and the direction; ``q`` still
         weights the plug-in.  ``None`` keeps the untrimmed arithmetic.
+    limits : HazardLimits or None
+        Targets at a follower limit, including those outside declared bounds.
     cut : ScoredRows or None
         The rows whose score is not exactly zero, set by a trial of the collaborative search
         alone (:class:`~cleverly.longitudinal.collaborative._Trials`).  :func:`scores` then
@@ -687,6 +736,23 @@ class HazardInputs:
     observed_cells: IntArray | None = None
     weight: FloatArray | None = None
     cut: ScoredRows | None = None
+    limits: HazardLimits | None = None
+
+    def follows(self, regimen: int) -> BoolArray:
+        """Positive-weight followers at risk at each node."""
+        if self.multinode:
+            mass = self.path_weight()[regimen]
+        elif self.loss_weight is not None:
+            mass = self.loss_weight
+        else:
+            mass = self.q_observed()[regimen, :, None] * self.inverse_observed()
+        return self.at_risk & (self.weights[:, None] > 0) & (mass > 0)
+
+    def with_limits(self) -> HazardInputs:
+        """Attach the follower limits for a direct risk fit."""
+        followers = [self.follows(r) for r in range(self.n_regimens)]
+        limits = follower_limits(followers, self.events, self.node_bounds)
+        return replace(self, limits=limits) if limits is not None else self
 
     @property
     def n(self) -> int:
@@ -1453,6 +1519,15 @@ class HazardState:
         return out
 
 
+class BoundPass(NamedTuple):
+    """Follower limit and convergence of its separate bounded backward pass."""
+
+    limit: int
+    converged: bool
+    n_iter: int
+    failure: str | None
+
+
 @dataclass(frozen=True)
 class HazardFit:
     """The targeting record of a hazard fit.
@@ -1508,7 +1583,8 @@ class HazardFit:
         The reported iterate under ``iterate="best"``, ``None`` under ``"last"``.
     bound_excludes_data : tuple of tuple of int
         ``(node, level code, cause index)`` of every cell that a node bound excludes, with
-        the node counted from one.  The fluctuation pins such a cell at the clip.
+        the node counted from one. A negative code counts regimens from -1 when the
+        exclusion spans levels.
     share_clipped : tuple of tuple
         ``(node, cause index, share)`` at every bounded node and cause: the share of the
         ``(unit, level)`` initial hazards that the bound clipped.
@@ -1528,6 +1604,8 @@ class HazardFit:
         The summed score of a stalled node is divided by the scale summed over every node and
         can cancel against another node's, so :attr:`relative_score` reads the largest node
         relative score instead.  Empty on every other fit.
+    limit_targets : tuple
+        Regimen, cause, horizon and follower limit for each unsolved target.
     outcome_floor : OutcomeFloor or None
         The interval the walk clipped its hazards into, ``None`` on an untargeted record.
     """
@@ -1558,6 +1636,7 @@ class HazardFit:
     phase: Literal["walk", "iterative", "jacobian"] | None = None
     nodes: tuple[HazardFit, ...] = ()
     outcome_floor: OutcomeFloor | None = None
+    limit_targets: tuple[tuple[str, str | None, int, int | BoundPass], ...] = ()
 
     @property
     def relative_score(self) -> float:
@@ -3339,7 +3418,10 @@ def scores(
         would give.
     """
     terms, scale = _score_terms(state, inputs, horizons)
-    return np.asarray((terms * inputs.weights).mean(axis=-1), dtype=float), scale
+    result = np.asarray((terms * inputs.weights).mean(axis=-1), dtype=float)
+    if inputs.limits is not None:
+        result[inputs.limits.mask(horizons)] = 0
+    return result, scale
 
 
 def influence(
@@ -3374,6 +3456,10 @@ def influence(
             plug = mixtures[r, j][:, index].T  # (H, n)
             curves[r, j] = terms[r, j] + plug - levels[r, j][:, None]
     del mixtures
+    if inputs.limits is not None:
+        mask = inputs.limits.mask(horizons)
+        levels[mask] = inputs.limits.one[:, :, index][mask]
+        curves[mask] = 0
     return levels, curves * inputs.weights
 
 
@@ -4073,6 +4159,8 @@ def solve_per_horizon(
         del leading
         for m in range(1, size):
             basis[m] = direction(state, inputs, horizons, np.eye(size)[m].reshape(shape))
+        if inputs.limits is not None:
+            basis[inputs.limits.mask(horizons).ravel()] = 0
         if step_bound is not None:
             moved = _bounded_hazard_step(state, inputs, basis, score, step_bound, step_search)
             if moved is None:
@@ -4084,7 +4172,10 @@ def solve_per_horizon(
             # back to the maximum-likelihood fluctuation with h held fixed (Moore (13)).
             if inputs.cut is not None:
                 raise FallbackNeeded
-            epsilon = _newton(state, inputs, _clever_observed(state, inputs, horizon), inner_tol)
+            clever = _clever_observed(state, inputs, horizon)
+            if inputs.limits is not None:
+                clever[inputs.limits.mask(horizons).ravel()] = 0
+            epsilon = _newton(state, inputs, clever, inner_tol)
             if not np.all(np.isfinite(epsilon)):
                 break
             moved = state.moved(np.tensordot(epsilon, basis, axes=1), bounds)
@@ -5084,6 +5175,8 @@ def walk_curve(
     state = initial
     del initial
     levels, curves = influence(state, inputs, horizons)
+    if inputs.limits is not None:
+        levels = state.levels(inputs.q, inputs.weights)[:, :, np.asarray(horizons) - 1]
     if combination is not None:
         # The metric of a coefficient target is its cell-centred curve, and its initial
         # level the coefficients projected from the initial hazards.
@@ -5303,6 +5396,32 @@ def clipped_shares(
     return tuple(out)
 
 
+def limit_exclusions(
+    limits: HazardLimits,
+    bounds: HazardBounds,
+    horizons: Sequence[int],
+    existing: tuple[tuple[int, int, int], ...],
+) -> tuple[tuple[int, int, int], ...]:
+    """Add exclusions across levels. Negative keys identify regimens in report order."""
+    cells = list(existing)
+    for r, j, h in np.argwhere(limits.excluded[:, :, np.asarray(horizons) - 1]):
+        t = horizons[h]
+        if limits.zero[r, j, t - 1]:
+            nodes = np.flatnonzero(bounds.lower[:t, j] > 0)
+        else:
+            k = int(np.argmax(limits.one[r, j, :t]))
+            nodes = (
+                np.array([k])
+                if bounds.lower[k, j] + bounds.scale[k, j] < 1
+                else np.flatnonzero(np.any(np.delete(bounds.lower[: k + 1], j, axis=1) > 0, axis=1))
+            )
+        for node in nodes:
+            cell = (int(node) + 1, -int(r) - 1, int(j))
+            if not any(a == cell[0] and c == j and (b >= 0 or b == cell[1]) for a, b, c in cells):
+                cells.append(cell)
+    return tuple(cells)
+
+
 def _bounded_records(
     reports: dict[int, tuple[_Report, HazardFit]],
     hazards: FloatArray,
@@ -5318,6 +5437,8 @@ def _bounded_records(
         excluded = tuple(
             (int(k) + 1, int(level), int(j)) for k, level, j in np.argwhere(inputs.excluded)
         )
+    if inputs.limits is not None and inputs.node_bounds is not None:
+        excluded = limit_exclusions(inputs.limits, inputs.node_bounds, tuple(reports), excluded)
     if excluded:
         grid = data.time_grid
         nodes = sorted({cell[0] for cell in excluded})
@@ -5422,6 +5543,7 @@ def target_regimens(
     cumulative.clear()
     if trimmed is not None:
         inputs = replace(inputs, weight=trimmed.weight)
+    inputs = inputs.with_limits()
     horizons = tuple(horizons)
     floors = hazard_floors(alpha, inputs, initial.hazards, horizons)
     inputs = replace(inputs, floor=walk_floor(floors, inputs, initial.hazards))
@@ -5460,6 +5582,30 @@ def target_regimens(
     return _cell_fits(data, plans, inputs, reports, horizons, observed_cumulative, trimmed=trimmed)
 
 
+def _bound_state(state: HazardState, inputs: HazardInputs, r: int, j: int, t: int) -> HazardState:
+    """Set every slot, including the observed residual slot, to the declared endpoint."""
+    assert inputs.limits is not None and inputs.node_bounds is not None
+    logits = state.logits.copy()
+    full = np.zeros(logits.shape[:-1], dtype=bool)
+    if state.full is not None:
+        full[:] = state.full
+    if inputs.limits.zero[r, j, t - 1]:
+        logits[:, :t, :, j] = -np.inf
+        # An assigned slot can be full entirely from non-followers of this cause.
+        # Removing its last nonzero hazard also removes its full-cell constraint.
+        full[:, :t] &= np.isfinite(logits[:, :t]).any(axis=-1)
+    else:
+        followers = inputs.follows(r)[:, :t]
+        nodes = followers.any(axis=0) & np.all(~followers | (inputs.events[:, :t, j] > 0), axis=0)
+        for k in np.flatnonzero(nodes):
+            logits[:, k] = -np.inf
+            # A bounded node uses expit. A free one uses the full-cell softmax.
+            bounded = inputs.node_bounds.bounded[k]
+            logits[:, k, :, j] = np.log(np.finfo(float).max) if bounded else 0.0
+            full[:, k] = not bounded
+    return HazardState(logits, full, inputs.node_bounds)
+
+
 def _target(
     data: LongitudinalData,
     labels: Sequence[str],
@@ -5493,6 +5639,35 @@ def _target(
     horizons = tuple(floors)
     causes: tuple[str | None, ...] = data.cause_labels or (None,)
     reports: dict[int, tuple[_Report, HazardFit]] = {}
+    previous: dict[tuple[int, int], HazardState] = {}
+
+    def report_limits(
+        state: HazardState,
+        record: HazardFit,
+        levels: FloatArray,
+        curves: FloatArray,
+        times: Sequence[int],
+    ) -> HazardFit:
+        limits = inputs.limits
+        assert limits is not None
+        entries = []
+        for r, label in enumerate(labels):
+            for j, cause in enumerate(causes):
+                for t in times:
+                    if not (limits.zero[r, j, t - 1] or limits.one[r, j, t - 1]):
+                        if limits.one[r, j, t:].any() and limits.excluded[r, j, t:].any():
+                            previous[r, j] = state
+                        continue
+                    entries.append((label, cause, t, int(limits.one[r, j, t - 1])))
+                    if limits.excluded[r, j, t - 1]:
+                        source = previous.get((r, j), state) if limits.one[r, j, t - 1] else state
+                        endpoint = _bound_state(source, inputs, r, j, t)
+                        values, eif = influence(endpoint, replace(inputs, limits=None), (t,))
+                        h = horizons.index(t)
+                        levels[r, j, h] = values[r, j, 0]
+                        curves[r, j, h] = eif[r, j, 0]
+        return replace(record, limit_targets=tuple(entries))
+
     if algorithm == "one_step":
         targets = tuple((label, cause, t) for label in labels for cause in causes for t in horizons)
         state, record = walk_curve(
@@ -5507,6 +5682,8 @@ def _target(
             iterate=iterate,
         )
         levels, curves = influence(state, inputs, horizons)
+        if inputs.limits is not None:
+            record = report_limits(state, record, levels, curves, horizons)
         omitted = omitted_curves(state, inputs, horizons, share)
         del state
         columns = {t: h for h, t in enumerate(horizons)}
@@ -5530,6 +5707,8 @@ def _target(
             iterate=iterate,
         )
         levels, curves = influence(state, inputs, horizons)
+        if inputs.limits is not None:
+            record = report_limits(state, record, levels, curves, (t,))
         omitted = omitted_curves(state, inputs, (t,), share)
         del state
         h = horizons.index(t)
@@ -5649,6 +5828,7 @@ def target_mtp(
         One :class:`~cleverly.longitudinal.sequential.RegimenFit` per ``(regimen, cause,
         horizon)``, cause-outer, then horizon.
     """
+    inputs = inputs.with_limits()
     hazards = initial.hazards if inputs.cells is None else initial.slots[plan.label]
     empty, full = inputs.held_cells()
     horizons = tuple(horizons)
@@ -5686,6 +5866,45 @@ def target_mtp(
         numerator=plan.cumulative_numerator(data),
         node_ratio=node_ratio,
     )
+
+
+def _limit_cells(
+    inputs: HazardInputs, r: int, j: int, t: int, cells: tuple[BoundaryCell, ...]
+) -> tuple[BoundaryCell, ...]:
+    """Preserve held cells wherever they account for the follower limit."""
+    limits = inputs.limits
+    assert limits is not None
+    if limits.excluded[r, j, t - 1]:
+        return ()
+    one = limits.one[r, j, t - 1]
+    if not (one or limits.zero[r, j, t - 1]):
+        return cells
+    followers = inputs.follows(r)
+    result = []
+    for k in range(t):
+        rows = followers[:, k]
+        existing = [cell for cell in cells if cell.time == k + 1]
+        if not rows.any() or (one and not np.all(inputs.events[rows, k, j])):
+            result.extend(existing)
+            continue
+        if inputs.observed_cells is not None:
+            keys = inputs.observed_cells[rows, k]
+        elif inputs.cells is not None:
+            keys = inputs.cells[rows, 0]
+        else:
+            keys = inputs.observed[rows]
+        # A full cell alone holds only the sum over causes. A competing cause
+        # seen among non-followers can still leave the split free.
+        held = (
+            inputs.full[k, keys] & (inputs.empty[k, keys].sum(axis=1) == inputs.n_causes - 1)
+            if one
+            else inputs.empty[k, keys, j]
+        )
+        if held.all():
+            result.extend(existing)
+        else:
+            result.append(BoundaryCell(k + 1, rows, float(one)))
+    return tuple(result)
 
 
 def _cell_fits(
@@ -5742,6 +5961,13 @@ def _cell_fits(
                 levels, curves = report.levels, report.curves
                 h = report.column[t]
                 clever = base[:, :t]
+                cells = inputs.boundary_cells(r, t)
+                nodes = inputs.constant_nodes(r, t)
+                excluded = False
+                if inputs.limits is not None:
+                    excluded = bool(inputs.limits.excluded[r, j, t - 1])
+                    cells = _limit_cells(inputs, r, j, t, cells)
+                    nodes = tuple(sorted({cell.time for cell in cells}))
                 out[(plan.label, cause, t)] = RegimenFit(
                     regimen=plan.regimen,
                     psi_scaled=float(levels[r, j, h]),
@@ -5756,8 +5982,9 @@ def _cell_fits(
                     policy=plan.policy,
                     hazard=record,
                     hazard_clever=clever,
-                    hazard_constant_nodes=inputs.constant_nodes(r, t),
-                    hazard_boundary=inputs.boundary_cells(r, t),
+                    hazard_constant_nodes=nodes,
+                    hazard_boundary=cells,
+                    hazard_limit_excluded=excluded,
                     cumulative_numerator=numerator,
                     node_ratio=node_ratio,
                     at_risk_support=support,
