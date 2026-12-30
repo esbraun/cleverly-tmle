@@ -1879,8 +1879,8 @@ class LearnedRuleRecord:
 
 def _split_support(parts: Sequence[ParameterEstimate]) -> Support | None:
     """Allow only the warning that a split cannot tell the policies apart to vary."""
-    if all(part.support == parts[0].support for part in parts):
-        return parts[0].support
+    if all(part.support._ordinary == parts[0].support._ordinary for part in parts):
+        return parts[0].support._ordinary
 
     # Start from a split that distinguishes the policies. Reapplying the other
     # splits' own component checks must reproduce their records exactly.
@@ -1892,12 +1892,13 @@ def _split_support(parts: Sequence[ParameterEstimate]) -> Support | None:
         if one is None or zero is None or not one.compatible(zero):
             return None
         if not one.identical(zero):
-            distinct.append(part.support)
+            distinct.append(part.support._ordinary)
     if not distinct or any(support != distinct[0] for support in distinct):
         return None
     base = distinct[0]
     if any(
-        part.support != base and replace(part, support=base).support != part.support
+        part.support._ordinary != base
+        and replace(part, support=base).support._ordinary != part.support._ordinary
         for part in parts
     ):
         return None

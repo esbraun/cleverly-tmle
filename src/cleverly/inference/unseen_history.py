@@ -273,5 +273,5 @@ def with_status_of(part: Any, judged: Any) -> Any:
         design_status=judged.design_status,
         reference_df=None,
         deciding_df=None,
-        support=judged.support,
+        support=judged.support._ordinary,
     )

@@ -835,7 +835,9 @@ def with_jackknife(
             jackknife=record,
             inference=status,
             reference_df=estimate.reference_df if supplies_inference(status) else None,
-            support=estimate.support if support_of is None else support_of(estimate.name, status),
+            support=estimate.support._ordinary
+            if support_of is None
+            else support_of(estimate.name, status),
         )
     variance = record.jackknife_variance
     if estimate.node is not None:

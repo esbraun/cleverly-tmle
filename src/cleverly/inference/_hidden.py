@@ -25,6 +25,7 @@ class Node:
     raw: FloatArray
     active: BoolArray
     continuous: bool = False
+    held: bool = False
 
 
 @dataclass(frozen=True, eq=False)
@@ -71,6 +72,13 @@ class PolicyRecord:
     factors: _FactorRecord | None = None
     fold_scale: FloatArray | None = None
     representer: FloatArray | None = None
+
+    @property
+    def decisions(self) -> int:
+        """Count decisions up to this outcome, including those shared by both plans."""
+        if self.factors is not None:
+            return 1
+        return sum(not node.held for node in self.population.nodes)
 
     def _policy(self, k: int) -> FloatArray:
         """Read the policy without the fold's share of the estimate."""

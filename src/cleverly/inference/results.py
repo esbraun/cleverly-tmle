@@ -77,6 +77,7 @@ from .delta import (
 )
 from .fold_covariance import combine_folds, fold_covariance_matrix, shared_folds
 from .influence import (
+    _DERIVED_REASON,
     _SECOND_MOMENT_CLUSTER_REFUSAL,
     BootstrapSummary,
     CovarianceRule,
@@ -1228,7 +1229,7 @@ def smooth_contrast(
     omission, status = _derived_omission(
         inputs, [outer * float(slope) for slope in slopes], curve, status, cluster, centring
     )
-    parents = _input_records((estimates[key].support for key in chosen), bool(own_target))
+    parents = _input_records((estimates[key].support._ordinary for key in chosen), bool(own_target))
 
     def support_at(status: InferenceStatus) -> Support:
         interval = _shown_interval(status, rule)
@@ -1295,6 +1296,7 @@ def smooth_contrast(
             **floors,
             **decided,
             _unspecified_contrast=implicit,
+            _inherited_flag=_DERIVED_REASON if any(item._flag for item in inputs) else "",
             sampled_clusters=fewest_sampled_clusters(inputs),
             score_offset=offset,
         ),
@@ -1405,7 +1407,7 @@ def _derived_support(
 
     ``own_target`` is that of :func:`smooth_contrast`.
     """
-    parents = [estimates[key].support for key in chosen]
+    parents = [estimates[key].support._ordinary for key in chosen]
     record = combine_support(
         _input_records(parents, bool(own_target)),
         kind=kind,
@@ -1432,8 +1434,8 @@ def _difference_of_means(
     """A contrast that is the difference of two bounded means of one fit, with its components.
 
     Such a contrast lies in ``(-1, 1)`` and gets those bounds and the two means as
-    :attr:`~cleverly.inference.ParameterEstimate.components`, so its interval is correlated
-    MOVER on the means' logit intervals. :func:`~cleverly.inference.with_components` checks
+    :attr:`~cleverly.inference.ParameterEstimate.components`, so the interval can use MOVER or the
+    skew-widened t of the difference. :func:`~cleverly.inference.with_components` checks
     that the contrast is the difference of the two in its estimate and its curve. Any other
     contrast, and every clustered one, is returned unchanged.
     """
@@ -1583,7 +1585,7 @@ def transform_estimate(
         else estimate.cluster_terms.scaled(slope),
         inference=estimate.inference,
         reference_df=estimate.reference_df,
-        support=estimate.support,
+        support=estimate.support._ordinary,
         outcome_family=estimate.outcome_family,
         curve_t_reference=estimate.curve_t_reference,
         rule_widened=estimate.rule_widened,
@@ -1605,6 +1607,7 @@ def transform_estimate(
     return replace(
         with_leverage(mapped, scaled_leverage(estimate.leverage, slope, float(mapped.variance))),
         transform=transform,
+        _inherited_flag=_DERIVED_REASON if estimate._flag else "",
         _unspecified_contrast=estimate._unspecified_contrast and estimate.components is None,
         score_offset=slope * estimate.score_offset,
         # The slope is one constant, so the variance ratio is the source estimate's.
@@ -1636,7 +1639,8 @@ def as_reported(draw: ParameterEstimate, reported: ParameterEstimate) -> Paramet
 
     A derived estimate of a repeated fit reads every draw under the reported estimate's
     status and support record, the precedent of the draws, so its draws carry one record
-    and :func:`median_derived` can combine them.
+    and :func:`median_derived` can combine them. Each draw keeps its own hidden-variance
+    flag. The median's flag belongs to the report alone.
     """
     before = status_before(draw, reported.inference)
     if reported.inference == FEW_DECIDING_UNITS_STATUS and before and reported.design_status:
@@ -1650,7 +1654,7 @@ def as_reported(draw: ParameterEstimate, reported: ParameterEstimate) -> Paramet
         design_status=before,
         reference_df=draw.reference_df if supplies_inference(reported.inference) else None,
         deciding_df=draw.deciding_df if supplies_inference(reported.inference) else None,
-        support=reported.support,
+        support=reported.support._ordinary,
     )
 
 
@@ -1666,7 +1670,7 @@ def _with_fewest_rows_support(results: Sequence[ParameterEstimate]) -> list[Para
         return list(results)
     fewest = min(counted, key=lambda item: min(part.row_count for part in item.deciding))
     return [
-        replace(result, support=fewest.support) if result.supplies_inference else result
+        replace(result, support=fewest.support._ordinary) if result.supplies_inference else result
         for result in results
     ]
 
@@ -1676,6 +1680,7 @@ def median_derived(
     function: Callable[[Mapping[str, ParameterEstimate]], ParameterEstimate] | None = None,
     *,
     indexed: Callable[[int, Mapping[str, ParameterEstimate]], ParameterEstimate] | None = None,
+    reported_inputs: Iterable[ParameterEstimate] = (),
     transform: Transform | None = None,
     cluster: Any = None,
 ) -> ParameterEstimate:
@@ -1699,6 +1704,8 @@ def median_derived(
     function : callable or None, default=None
         The derived estimate of one draw, as a function of that draw's estimates.  It
         returns an untransformed estimate when ``transform`` is given.
+    reported_inputs : iterable of ParameterEstimate, default=()
+        Input medians whose flags apply to the derived report.
     indexed : callable or None, default=None
         ``function`` for a caller that also reads the draw's own record: it takes the draw's
         index, counted from 0, and then the draw's estimates.  Pass one of the two.
@@ -1763,7 +1770,10 @@ def median_derived(
     name = results[0].name
     results = _with_fewest_rows_support(results)
     stamped = with_precedent_status([{name: result} for result in results])
-    return median_estimates(stamped)[name]
+    median = median_estimates(stamped)[name]
+    if any(item._flag for item in reported_inputs):
+        return replace(median, _inherited_flag=_DERIVED_REASON)
+    return median
 
 
 def median_covariance(
@@ -2576,7 +2586,7 @@ def derived_bootstrap(
     # Apply the procedure check last, retaining failed-refit and settings diagnostics.
     qualified = point_contrast_gap(
         summary.support,
-        [*parents, *(estimates[key].support for key in names)],
+        [*parents, *(estimates[key].support._ordinary for key in names)],
         bootstrap=True,
     )
     if qualified is not summary.support:
@@ -2895,7 +2905,7 @@ def attach_bootstrap(
             estimate.inference,
             estimate.stamped_df,
             kind=kind,
-            shown_reasons=uncounted_arm_reasons([estimate.support]),
+            shown_reasons=uncounted_arm_reasons([estimate.support._ordinary]),
             estimand=name,
         )
         # An estimate that is itself experimental keeps the generic reason, which names why
@@ -2903,7 +2913,7 @@ def attach_bootstrap(
         if experimental_reason is not None and support.label == "experimental":
             reason = (
                 f"{support.reason} {experimental_reason}"
-                if estimate.support.label == "experimental" and support.reason
+                if estimate.support._ordinary.label == "experimental" and support.reason
                 else " ".join([experimental_reason, *support_conditions(support.reason)])
             )
             support = replace(support, reason=reason)

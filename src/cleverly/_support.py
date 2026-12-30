@@ -275,6 +275,17 @@ class Support:
     derives: tuple[str, ...] = ()
     row_record: Support | None = field(default=None, repr=False)
     width: WidthLayer | None = field(default=None, repr=False, compare=False)
+    _before_flag: Support | None = field(default=None, repr=False, compare=False, kw_only=True)
+
+    @property
+    def _ordinary(self) -> Support:
+        """The record checked and combined before displaying a hidden-variance flag."""
+        return self if self._before_flag is None else self._before_flag
+
+    def _with_flag(self, reason: str) -> Support:
+        if not reason:
+            return self._ordinary
+        return replace(experimental_for(self._ordinary, reason), _before_flag=self._ordinary)
 
 
 @dataclass(frozen=True)

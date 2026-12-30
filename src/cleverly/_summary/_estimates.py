@@ -748,8 +748,14 @@ def estimates_table(
         sentences = []
         shown: dict[tuple[str, str], list[str]] = {}
         generic: list[str] = []
+        flags: dict[str, list[str]] = {}
         for name in experimental:
-            status = estimates[name].inference
+            item = estimates[name]
+            if flag := getattr(item, "_flag", ""):
+                flags.setdefault(flag, []).append(name)
+                if item.support._ordinary.label != vocabulary.EXPERIMENTAL:
+                    continue
+            status = item.inference
             if is_labelled(status) and inferential[name]:
                 shown.setdefault((status, plain_status_reason(estimates[name])), []).append(name)
             else:
@@ -771,9 +777,13 @@ def estimates_table(
                 if detail:
                     detail += f"; {why})" if why else ")"
                 sentences.append(f"{_names(group)}: {plain}{detail}")
+        for flag, names in flags.items():
+            sentences.append(f"{_names(names)}: {flag}")
         by_kind: dict[str, list[str]] = {}
         for name in generic:
-            by_kind.setdefault(reason_kind(estimates[name].support.reason), []).append(name)
+            by_kind.setdefault(reason_kind(estimates[name].support._ordinary.reason), []).append(
+                name
+            )
         for kind, names in by_kind.items():
             # A long list that names every row says less than "every row".
             listed = vocabulary.EVERY_ROW if len(names) == len(items) > 3 else _names(names)

@@ -522,6 +522,32 @@ BOUNDARY_NODE_BOOTSTRAP_NOTE = (
 # Above this correlation the arm limits can lose the cancellation in the difference.
 MOVER_MAX_CORRELATION: Final = 0.3
 
+# Several treatment decisions give many chances to find a small group with one
+# outcome by chance. Always adding the bound inflated SEs even at ordinary risks.
+HIDDEN_FLAG: Final = 1.3
+_HIDDEN_REASON: Final = (
+    "Few of the rows that decide this contrast show both outcomes, so its standard error "
+    "was raised by a bound. With several treatment times that interval has no coverage evidence."
+)
+_MEDIAN_REASON: Final = (
+    "In at least half of the splits few of the rows that decide this contrast show both "
+    "outcomes. No variance was added to the median, so its interval can be far too short."
+)
+_DERIVED_REASON: Final = (
+    "An input contrast was flagged because few deciding rows show both outcomes. "
+    "No variance was added for this in the derived interval."
+)
+
+
+def _over_limit(factor: float) -> bool:
+    return factor > HIDDEN_FLAG * (1.0 + 1e-9)
+
+
+def _flag_band(record: Support, members: Iterable[ParameterEstimate]) -> Support:
+    reasons = dict.fromkeys(item._flag for item in members if item._flag)
+    return record._with_flag(" ".join(reasons))
+
+
 #: The pointwise bootstrap interval: ``"percentile"`` (the ``np.quantile`` limits) or
 #: ``"bca"`` (bias-corrected and accelerated, read as order statistics).
 BootstrapInterval = Literal["percentile", "bca"]
@@ -1540,13 +1566,13 @@ def carry_support(
         own = reported.get(name)
         if (
             own is not None
-            and own.support.label == "experimental"
-            and estimate.support.label == "supported"
+            and own.support._ordinary.label == "experimental"
+            and estimate.support._ordinary.label == "supported"
         ):
-            found[name] = replace(estimate, support=own.support)
+            found[name] = replace(estimate, support=own.support._ordinary)
         if own is not None:
-            for text in rule_conditions(own.support.reason):
-                support = with_rule_condition(found[name].support, text)
+            for text in rule_conditions(own.support._ordinary.reason):
+                support = with_rule_condition(found[name].support._ordinary, text)
                 found[name] = replace(found[name], support=support)
     return found
 
@@ -2438,6 +2464,10 @@ class ParameterEstimate:
         implied by the three variances (:func:`~cleverly.inference.implied_correlation`).
         A builder records them only where the difference's influence curve is the difference
         of the two means' curves, which makes that correlation exact.
+        With several treatment decisions, the skew-widened difference adds variance for
+        hidden outcomes only when it raises the reported standard error by a factor above
+        1.3. That difference then reads ``experimental``. With one decision the variance
+        enters without a flag, including for a held treatment or separable effects.
     range_interval : bool
         Whether a ``"level"`` estimate with finite :attr:`bounds` other than ``(0, 1)`` forms
         its interval and test on the logit of its position in that range, as a mean of a
@@ -2731,6 +2761,8 @@ class ParameterEstimate:
     )
     _record: PolicyRecord | None = field(default=None, compare=False, repr=False, kw_only=True)
     _added: float = field(init=False, default=0.0, repr=False)
+    _hidden: float = field(init=False, default=0.0, repr=False)
+    _inherited_flag: str = field(default="", kw_only=True, repr=False)
     range_interval: bool = False
     switched: SwitchedVariance | None = None
     floor_family: str | None = None
@@ -2806,9 +2838,36 @@ class ParameterEstimate:
         """
         return self.deciding_df if self.reference_df is None else self.reference_df
 
+    @property
+    def _flag(self) -> str:
+        if not self.supplies_inference:
+            return ""
+        if self._inherited_flag:
+            return self._inherited_flag
+        return _HIDDEN_REASON if self._added and self._several_decisions else ""
+
+    @property
+    def _several_decisions(self) -> bool:
+        if self.components is None:
+            return False
+        record = self.components[0]._record
+        return record is not None and record.decisions > 1
+
+    @property
+    def _hidden_factor(self) -> float:
+        if not self._hidden or not self._several_decisions:
+            return 1.0
+        return math.sqrt(1.0 + self._hidden / self.variance) if self.variance > 0 else math.inf
+
     def __post_init__(self) -> None:
+        # replace() passes the displayed support back. Rebuild from the ordinary
+        # record even when the new components or status remove the flag.
+        if self.support is not None:
+            object.__setattr__(self, "support", self.support._ordinary)
         object.__setattr__(self, "small_sample_df", self._small_sample_df())
         object.__setattr__(self, "acceleration", self._acceleration())
+        if self._inherited_flag and self.supplies_inference:
+            object.__setattr__(self, "support", self.support._with_flag(self._inherited_flag))
         if self.components is None or self.scale != "difference" or self.bounds != (-1.0, 1.0):
             return
         if not self.supplies_inference:
@@ -2829,7 +2888,11 @@ class ParameterEstimate:
         elif skew:
             bound = hidden_variance(one, zero, self.alpha)
             existing = 0.0 if self.node is None else self.node.node_variance
-            object.__setattr__(self, "_added", max(0.0, bound - existing))
+            object.__setattr__(self, "_hidden", max(0.0, bound - existing))
+            if not self._several_decisions or _over_limit(self._hidden_factor):
+                object.__setattr__(self, "_added", self._hidden)
+                if self._flag:
+                    object.__setattr__(self, "support", self.support._with_flag(self._flag))
         if reason and reason not in self.support.reason:
             updated = experimental_for(self.support, reason)
             if self.support.label == "experimental":
@@ -2886,7 +2949,8 @@ class ParameterEstimate:
         :attr:`reference_df` capped by :attr:`leverage`. On any other,
         ``max(small_sample_df, 5)`` when it declares :attr:`curve_t_reference` (its interval
         and test then read that t), when :attr:`outcome_family` is ``"gaussian"``, or when it
-        takes the skew-widened interval, including a correlated difference, and ``None``, the normal
+        takes the skew-widened interval, including a difference with shared rows or high
+        correlation, and ``None``, the normal
         reference, otherwise: for a binary outcome and for an estimate whose family is not
         recorded alike. The skew-widened interval reads it (:attr:`interval_scale`
         ``"skew_t"``). A :attr:`deciding_df` caps any of them with no floor: the floor of 5
@@ -2973,7 +3037,7 @@ class ParameterEstimate:
         ``"range_logit"`` for an unclustered mean of a binary outcome (:attr:`bounds`
         ``(0, 1)`` on the ``"level"`` scale) or an estimate under :attr:`range_interval`,
         ``"mover"`` for disjoint bounded arms at correlation at most 0.3 or identical policies,
-        ``"skew_t"`` for other eligible differences,
+        ``"skew_t"`` for other eligible differences with or without added variance,
         ``"skew_t"`` for an unclustered estimate of a continuous outcome (:attr:`outcome_family`
         ``"gaussian"``), or one that declares :attr:`skew_interval`, on a scale other than a
         ratio, and ``"identity"`` otherwise.
@@ -3754,7 +3818,9 @@ class ParameterEstimate:
         """Confidence interval at level ``1 - alpha``.
 
         For a difference of two policy means, the skew-widened t uses the total
-        standard error, including any variance hidden by constant outcomes.
+        standard error, including any applied bound for hidden outcomes. A median
+        over repeated splits can be flagged without any increase in variance.
+        Its interval can then be far too short.
         The limits can extend beyond the bounds of the difference.
 
         On a bounded unclustered mean (:attr:`interval_scale` ``"range_logit"``) the limits are
@@ -4085,10 +4151,14 @@ class ParameterEstimate:
 
 
 # replace() must pass the private record to the generated initializer. Keep
-# that keyword out of the signature presented to callers and documentation.
+# internal keywords out of the signature presented to callers and documentation.
 _estimate_signature = inspect.signature(ParameterEstimate)
 cast(Any, ParameterEstimate).__signature__ = _estimate_signature.replace(
-    parameters=[p for p in _estimate_signature.parameters.values() if p.name != "_record"]
+    parameters=[
+        p
+        for p in _estimate_signature.parameters.values()
+        if p.name not in {"_record", "_inherited_flag"}
+    ]
 )
 
 
@@ -4769,7 +4839,8 @@ def with_components(
     on the same rows, clusters and covariance rule, and when the difference has
     :attr:`~ParameterEstimate.bounds` ``(-1, 1)`` and both means ``(0, 1)``. That curve identity
     makes the correlation that :func:`~cleverly.inference.implied_correlation` reads from the
-    three variances exact. Recording the arms also recomputes any hidden variance.
+    three variances exact. Recording the arms recomputes the bound for hidden variance
+    and decides whether to add it and flag the difference.
     Otherwise ``difference`` is returned unchanged and keeps the identity interval.
 
     Parameters
@@ -4926,8 +4997,9 @@ def interval_reference(
     estimate's: its :attr:`~ParameterEstimate.reference_df` (set over the target's rows and
     clusters), its scale or transform, the range-logit scale of a bounded mean, the
     skew-widened t of an unclustered continuous outcome or of an estimate that declares
-    ``skew_interval``, and correlated MOVER for a bounded
-    difference.
+    ``skew_interval``, and correlated MOVER or the skew-widened t for a bounded
+    difference. A skew-widened difference keeps the fitted flag and added variance
+    at either end and at every level.
 
     With no ``psi``, ``std_error`` or ``influence_curve`` the limits are the estimate's own
     plug-in interval at ``level``. Otherwise the end point is the estimate with ``psi`` in
@@ -5038,7 +5110,7 @@ def interval_reference(
         if estimate.scale == "ratio":
             changes["log_psi"] = math.log(point) if point > 0.0 else float("nan")
         if rule == "skew_t" and estimate._difference_arms() is not None:
-            changes.update(components=None, skew_interval=True)
+            changes.update(components=None, skew_interval=True, _inherited_flag=estimate._flag)
             changes["variance"] = changes.get("variance", estimate.variance) + estimate._added
         endpoint = replace(estimate, **changes)
         if changes["components"] is not None and endpoint._difference_arms() is None:
@@ -5791,7 +5863,7 @@ def _record_of(parts: Sequence[ParameterEstimate], status: str) -> Support:
     to the precedent status therefore takes the record of a draw that already holds it.  The
     precedent is one of the draws' statuses, so such a draw exists.
     """
-    return next(part.support for part in parts if part.inference == status)
+    return next(part.support._ordinary for part in parts if part.inference == status)
 
 
 def restamp_parameter_statuses(
@@ -5869,7 +5941,7 @@ def _one_reference_kind(
             (part for part in parts if part.stamped_df is not None),
             key=lambda part: cast("float", part.stamped_df),
         )
-        out[name] = replace(out[name], support=fewest.support)
+        out[name] = replace(out[name], support=fewest.support._ordinary)
     return out
 
 
@@ -5948,7 +6020,9 @@ def median_estimates(
     point. For an even count, it is the mean of the two central draws' curves. The curve
     supports marginal diagnostics, and it carries the draws' centring mass, which a band's
     degrees of freedom and a joint covariance read. The adjusted variance, not the curve's empirical
-    variance, supplies the interval.
+    variance, supplies the interval. With several treatment decisions the median of the
+    splits' standard error multipliers determines the hidden-variance flag. No hidden
+    variance enters the median's interval, even when it carries that flag.
 
     A draw whose estimate holds a parameter status passes it to the median
     (:func:`restamp_parameter_statuses`). Draws that declare different fit statuses for one
@@ -6028,7 +6102,7 @@ def median_estimates(
                 "over draws needs one inference scale"
             )
         transform = parts[0].transform
-        supports = {part.support for part in parts}
+        supports = {part.support._ordinary for part in parts}
         if len(supports) != 1:
             raise ValueError(
                 f"{name} carries different support records across repeats; a median over "
@@ -6102,7 +6176,12 @@ def median_estimates(
             )
             if undecided or parts[0].inference == UNSEEN_HISTORY_STATUS
             else None,
-            support=parts[0].support,
+            support=parts[0].support._ordinary,
+            _inherited_flag=_MEDIAN_REASON
+            if parts[0].supplies_inference
+            and any(part._hidden for part in parts)
+            and _over_limit(float(np.median([part._hidden_factor for part in parts])))
+            else "",
             bounds=parts[0].bounds,
             outcome_family=parts[0].outcome_family,
             curve_t_reference=all(part.curve_t_reference for part in parts),

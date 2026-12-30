@@ -210,7 +210,7 @@ from ..exceptions import CapabilityError, Refusal, RefusalReason, refuse_inferen
 from ..utils.random import note_fresh_entropy
 from .cluster import band_scores
 from .delta import Transform
-from .influence import ParameterEstimate, kish_count, with_precedent_status
+from .influence import ParameterEstimate, _flag_band, kish_count, with_precedent_status
 
 #: Why no band covers an estimate with a Student t reference.
 T_REFERENCE_BAND_REFUSAL = Refusal(
@@ -461,8 +461,8 @@ class SimultaneousBands:
         cross-fitting split, whose median is :attr:`critical_value`. Empty otherwise.
     support : Support, default=UNCLASSIFIED
         What the package states about the evidence for the joint band. A direct call to
-        :func:`simultaneous_bands` or :func:`median_bands` leaves it unclassified, whatever its
-        estimates carry, because their support speaks for each pointwise interval. A fit sets it
+        :func:`simultaneous_bands` or :func:`median_bands` leaves the study unclassified
+        but carries the hidden-variance flags of the included estimates. A fit sets it
         from its row, the band options, the draws and the support of its estimates, and for a t
         band also from its shape. Where the row requires a particular family and confidence
         level, the set of estimands left after exclusions and the level given by ``1 - alpha``
@@ -1109,6 +1109,7 @@ def simultaneous_bands(
     if band_reference == "normal":
         bands, scales = _band_endpoints(items, critical, band_scale)
         return SimultaneousBands(
+            support=_flag_band(UNCLASSIFIED, (item for _, item in items)),
             critical_value=critical,
             bands=bands,
             alpha=alpha,
@@ -1189,6 +1190,7 @@ def _sidak_bands(
         return replace(band, critical_rule="sidak")
     bands, scales = _band_endpoints(items, critical, band_scale)
     return SimultaneousBands(
+        support=_flag_band(UNCLASSIFIED, (item for _, item in items)),
         critical_value=critical,
         bands=bands,
         alpha=alpha,
@@ -1309,6 +1311,7 @@ def _replicate_bands(
     if band_reference == "normal":
         bands, scales = _band_endpoints(items, critical, band_scale)
         return SimultaneousBands(
+            support=_flag_band(UNCLASSIFIED, (item for _, item in items)),
             critical_value=critical,
             bands=bands,
             alpha=alpha,
@@ -1333,6 +1336,7 @@ def _replicate_bands(
         scales.update(scale)
     names = [name for name, _ in items]
     return SimultaneousBands(
+        support=_flag_band(UNCLASSIFIED, (item for _, item in items)),
         critical_value=critical,
         bands=bands,
         alpha=alpha,
@@ -1453,6 +1457,7 @@ def _t_bands(
         scales.update(scale)
     names = [name for name, _ in items]
     return SimultaneousBands(
+        support=_flag_band(UNCLASSIFIED, (item for _, item in items)),
         critical_value=critical,
         bands=bands,
         alpha=alpha,
@@ -1912,7 +1917,7 @@ def median_bands(
     -------
     SimultaneousBands
         The bands, with :attr:`SimultaneousBands.draw_critical_values` holding each
-        :math:`c_r`. Its :attr:`SimultaneousBands.support` is unclassified, as from
+        :math:`c_r`. Only member flags qualify the unclassified support, as from
         :func:`simultaneous_bands`: only a fit can tell which study measured the joint band.
 
     Raises
@@ -2006,6 +2011,7 @@ def median_bands(
         )
     bands, scales = _band_endpoints(items, critical, band_scale)
     return SimultaneousBands(
+        support=_flag_band(UNCLASSIFIED, (item for _, item in items)),
         critical_value=critical,
         bands=bands,
         alpha=alpha,

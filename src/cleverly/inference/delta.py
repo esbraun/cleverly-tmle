@@ -592,6 +592,10 @@ def mover_ci(
 
         U = d + \sqrt{(u_1 - \psi_1)^2 + (\psi_0 - l_0)^2 - 2 r (u_1 - \psi_1)(\psi_0 - l_0)}.
 
+    For eligible bounded differences, the fit uses this rule for disjoint arms with
+    correlation at most 0.3 and for policies that agree throughout the sample. Other
+    eligible differences use the skew-widened t on their own curve.
+
     Each limit recovers the variance that the arm half-widths on its side imply. With ``r = 0``
     it is the MOVER interval for independent estimates (Tang 2021, display 1). When both arm
     intervals are symmetric, ``l_j = psi_j - q s_j``, it equals the Wald interval

@@ -251,6 +251,7 @@ from ..inference.influence import (
     ClusterReference,
     ParameterEstimate,
     Scale,
+    _flag_band,
     bars_default_band,
     bound_hides,
     bounded_status,
@@ -2292,10 +2293,10 @@ def _component_support(
 
     def updated(part: ParameterEstimate, index: int) -> ParameterEstimate:
         prior = before.get(part.name)
-        if prior is None or prior.support == after[part.name].support:
+        if prior is None or prior.support._ordinary == after[part.name].support._ordinary:
             return part
-        support = after[part.name].support
-        if part.support != prior.support:
+        support = after[part.name].support._ordinary
+        if part.support._ordinary != prior.support._ordinary:
             # An independent reason on this copy survives the history check.
             count = counts.get(part.name)
             if count is None:
@@ -2308,8 +2309,8 @@ def _component_support(
             )
             if note is None:
                 return part
-            support = with_sparse_note(part, note, counted=not math.isnan(count)).support
-        originals[name, index] = part.support
+            support = with_sparse_note(part, note, counted=not math.isnan(count)).support._ordinary
+        originals[name, index] = part.support._ordinary
         return replace(part, support=support)
 
     for name, estimate in after.items():
@@ -2331,9 +2332,9 @@ def _following_report(
         estimates=carried,
         replaced_components=_component_support(draw.estimates, carried, {}),
         replaced_support={
-            name: estimate.support
+            name: estimate.support._ordinary
             for name, estimate in draw.estimates.items()
-            if carried[name].support != estimate.support
+            if carried[name].support._ordinary != estimate.support._ordinary
         },
     )
 
@@ -2341,7 +2342,7 @@ def _following_report(
 def _own_estimates(draw: LongitudinalRepeat) -> dict[str, ParameterEstimate]:
     """The estimates of ``draw`` with the support records it had before the report's."""
     own = {
-        name: replace(estimate, support=draw.replaced_support.get(name, estimate.support))
+        name: replace(estimate, support=draw.replaced_support.get(name, estimate.support._ordinary))
         for name, estimate in draw.estimates.items()
     }
     for (name, index), support in draw.replaced_components.items():
@@ -3005,6 +3006,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                 median_derived(
                     self._draw_estimates(),
                     per_draw,
+                    reported_inputs=(self.estimates[key] for key in names),
                     transform=transform,
                     cluster=self.data.cluster,
                 ),
@@ -3223,7 +3225,9 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
 
         Empty unless the row of the fit declares its targets, since nothing else reads them.
         """
-        if not any(declares_targets(estimate.support) for estimate in self.estimates.values()):
+        if not any(
+            declares_targets(estimate.support._ordinary) for estimate in self.estimates.values()
+        ):
             return {}
         plans = self.repeats[0].replay_recipe.plans
         return reported_targets(self.estimates, self.parameter_index, plans, self.config, self.data)
@@ -3480,7 +3484,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         bootstrap = estimate.bootstrap
         # Beneath the width of its regressions: a sum that only the width made experimental
         # still needs evidence of its own.
-        if without_width(estimate.support).label != "supported" and (
+        if without_width(estimate.support._ordinary).label != "supported" and (
             bootstrap is None
             or bootstrap.interval != "percentile"
             or without_width(bootstrap.support).label != "supported"
@@ -3545,7 +3549,9 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
 
         if bootstrap is not None and bootstrap.interval == "percentile":
             bootstrap = replace(bootstrap, support=qualify(bootstrap.support, "percentile"))
-        return replace(estimate, support=qualify(estimate.support, "wald"), bootstrap=bootstrap)
+        return replace(
+            estimate, support=qualify(estimate.support._ordinary, "wald"), bootstrap=bootstrap
+        )
 
     def _restricted_weights(
         self, key: RestrictedKey, spacings: Sequence[float]
@@ -3619,7 +3625,12 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     own_target=own_target,
                 )
 
-            return median_derived(self._draw_estimates(), per_draw, cluster=self.data.cluster)
+            return median_derived(
+                self._draw_estimates(),
+                per_draw,
+                cluster=self.data.cluster,
+                reported_inputs=(self.estimates[key] for key in weights),
+            )
         derived = linear_functional(
             self.estimates,
             weights,
@@ -5582,7 +5593,9 @@ def with_target_check(estimate: ParameterEstimate, target: Target | None) -> Par
     if interval == "policy" and target is not None and target.regimens == ("natural",):
         # The option leaves the variance of the natural level at the influence curve's.
         interval = "wald"
-    checked = replace(estimate, support=qualify_target(estimate.support, target, interval))
+    checked = replace(
+        estimate, support=qualify_target(estimate.support._ordinary, target, interval)
+    )
     return with_bootstrap_target_check(checked, target)
 
 
@@ -5724,7 +5737,9 @@ class _FitWidths:
                 estimate = replace(estimate, bootstrap=replace(summary, support=support))
             return replace(
                 estimate,
-                support=with_width(estimate.support, ratios, *_shown_kind(estimate), scope=scope),
+                support=with_width(
+                    estimate.support._ordinary, ratios, *_shown_kind(estimate), scope=scope
+                ),
             )
 
         out = {}
@@ -6306,7 +6321,12 @@ def _regimen_record(
             bounded = bound(cumulative, *bounds)
             factor = bounded / previous[:, None]
             node = Node(
-                taken, raw if np.array_equal(raw, factor) else factor, raw, active, continuous
+                taken,
+                raw if np.array_equal(raw, factor) else factor,
+                raw,
+                active,
+                continuous,
+                held=data.is_held_node(k + 1),
             )
             nodes.append(node)
         # The order cannot use a patient's realized arm to predict retention.
@@ -11797,12 +11817,15 @@ class _SequentialEstimator:
             {name: estimate.psi for name, estimate in banded.items()},
             {name: estimate.plugin_std_error for name, estimate in banded.items()},
             alpha=self.alpha_sig,
-            support=band_support(
-                classification,
-                status,
-                (estimate.support for estimate in banded.values()),
-                kind="bootstrap_band",
-                targets=(targets.get(name) for name in banded),
+            support=_flag_band(
+                band_support(
+                    classification,
+                    status,
+                    (estimate.support._ordinary for estimate in banded.values()),
+                    kind="bootstrap_band",
+                    targets=(targets.get(name) for name in banded),
+                ),
+                banded.values(),
             ),
         )
         return replace(result, bootstrap_band=band)
@@ -12126,9 +12149,13 @@ class _SequentialEstimator:
             source = result.estimates if single else draw.estimates
             own = _own_estimates(draw)
             # A mean over a risk whose label the report replaced has a record of its own too.
-            moved = {risk for risk in own if own[risk].support != source[risk].support}
+            moved = {
+                risk
+                for risk in own
+                if own[risk].support._ordinary != source[risk].support._ordinary
+            }
             supports = {
-                name: estimate.support
+                name: estimate.support._ordinary
                 for name, estimate in (_restricted_estimates(stored, own) if moved else {}).items()
                 if not moved.isdisjoint(weights[name][1])
             }
@@ -12718,16 +12745,19 @@ class _SequentialEstimator:
             )
         return replace(
             bands,
-            support=band_support(
-                classification,
-                status,
-                (estimate.support for estimate in estimates.values()),
-                options=(self.multiplier_kind, self.band_scale, self.band_reference),
-                draws=int(self.n_multiplier),
-                shape=band_shape(
-                    weighted=data.is_weighted, repeated=len(repeats) > 1, cluster=data.cluster
+            support=_flag_band(
+                band_support(
+                    classification,
+                    status,
+                    (estimate.support._ordinary for estimate in estimates.values()),
+                    options=(self.multiplier_kind, self.band_scale, self.band_reference),
+                    draws=int(self.n_multiplier),
+                    shape=band_shape(
+                        weighted=data.is_weighted, repeated=len(repeats) > 1, cluster=data.cluster
+                    ),
+                    targets=(targets.get(name) for name in estimates),
                 ),
-                targets=(targets.get(name) for name in estimates),
+                estimates.values(),
             ),
         )
 
@@ -16103,7 +16133,7 @@ def _refit_bound(
     fitted = {name: own.get(name, result.estimates[name]) for name in result.estimates}
     reasons = {
         row: _replay_truncation(result, recipe.estimator, bounds, row)
-        for row in {estimate.support.row for estimate in fitted.values()}
+        for row in {estimate.support._ordinary.row for estimate in fitted.values()}
     }
     # Each estimate reads the floors of its own solves, as the fit's label does.
     read = _label_reads(
@@ -16117,7 +16147,7 @@ def _refit_bound(
         name: _with_support_of(
             replayed[name],
             source,
-            reasons[source.support.row],
+            reasons[source.support._ordinary.row],
             result.restricted_weights,
             few=few,
         )
@@ -16130,7 +16160,7 @@ def _refit_bound(
             # not keep, so the fitted bound takes the fit's text. ``_fitted_replay_matches``
             # compares the status and the counts behind it.
             labelled = {
-                name: replace(estimate, support=result.estimates[name].support)
+                name: replace(estimate, support=result.estimates[name].support._ordinary)
                 if estimate is not estimates[name]
                 else estimate
                 for name, estimate in labelled.items()
@@ -16238,7 +16268,9 @@ def _with_support_of(
 
     def taken(own: ParameterEstimate, source: ParameterEstimate) -> ParameterEstimate:
         # A component without an entry takes the sentence of the contrast that reads it.
-        support = replay_support(source.support, truncation, few.get(own.name, few[replayed.name]))
+        support = replay_support(
+            source.support._ordinary, truncation, few.get(own.name, few[replayed.name])
+        )
         if support.width is not None:
             # A replay can show an interval that the fit withheld, so the width is read for the
             # interval of the replay. A restricted mean keeps its kind, which the interval does
