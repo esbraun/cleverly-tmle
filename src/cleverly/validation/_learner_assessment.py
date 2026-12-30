@@ -535,7 +535,13 @@ def _shared_estimator(result: Any, share: float, seed: int) -> Any:
     outcome_task: _Task = "classification" if result.data.family == "binomial" else "regression"
     folds = int(getattr(estimator, "learner_folds", 5))
     original = {attr: getattr(estimator, attr, None) for attr, _ in _ROLE_TASKS}
-    for attr, secondary_task, fallback_attr in _SECONDARY_ROLES:
+    for (attr, secondary_task, fallback_attr), family in zip(
+        _SECONDARY_ROLES, ("qr", "gr1", "gr2"), strict=True
+    ):
+        if hasattr(estimator, "reduced_families") and family not in estimator.reduced_families(
+            result.data
+        ):
+            continue
         if hasattr(estimator, attr) and getattr(estimator, attr) is None:
             # A secondary regression falls back to a role learner; it keeps the unwrapped one.
             setattr(

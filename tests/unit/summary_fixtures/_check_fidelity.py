@@ -362,9 +362,14 @@ _CORRECTION_WORDS = {
     "D*_g": "treatment",
     "D*_A": "treatment",
     "D*_M": "recording",
+    "point_correction": "total",
+    "nearest_distance": "distance",
 }
 _CHECK_WORDS = {"correction": "size", "identity": "identity", "diagnostic": "described"}
-_GROUP_WORDS = {"mean": "outcome means"}
+_GROUP_WORDS = {
+    "mean": "outcome means",
+    "effect_modification": "conditional-contrast projection",
+}
 _PART_WORDS = {
     "mechanism": "treatment model",
     "reduced": "reduced regression",
@@ -447,7 +452,11 @@ def read_equations(check: Any, text: str) -> None:
             elif title == vocabulary.STEP_EQUATIONS_TITLE:
                 _read_step_label(row[0], name)
             else:
-                part = re.search(r"\((D\*_\w)\)\[(.+?)\]( identity)?(\[draw \d+\])?$", name)
+                part = re.search(
+                    r"\((D\*_\w|point_correction|nearest_distance)\)"
+                    r"\[(.+?)\]( identity)?(\[draw \d+\])?$",
+                    name,
+                )
                 assert part is not None, name
                 assert row[0] == _CORRECTION_WORDS[part[1]], (row, record)
                 assert row[1] == part[2], (row, record)

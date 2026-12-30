@@ -1782,7 +1782,8 @@ projection-evidence,simultaneous_coverage,joint coverage below nominal,se_low
 projection-evidence,simultaneous_coverage,joint coverage in calibration band,se_low
 projection-methods,bias,bias discriminated,control_diffuse
 projection-methods,bias,bias equivalent,bias
-projection-methods,interval_calibration,coverage in calibration band,shift/0.7
+projection-methods,interval_calibration,coverage in calibration band,bias
+projection-methods,interval_calibration,se ratio above band,se_low
 projection-methods,interval_calibration,se ratio below band,se_high
 projection-methods,interval_calibration,se ratio in calibration band,affine
 projection-methods,one_wrong_inference,bias beyond margin on the predicted side,bias
