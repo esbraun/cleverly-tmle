@@ -1050,6 +1050,9 @@ assert that a written-out default gives the same fit as an omitted option. The
 [architecture invariants](../architecture-invariants.md#option-defaults-keep-the-shipped-code-path)
 state the rule that holds the defaults.
 
+The refits of a cluster jackknife or of `replicate_variance="refit"` take these options too
+([cluster jackknife](inference.md#cluster-jackknife) gives what that means for the interval).
+
 #### The three rules
 
 A rule compares the score of each fluctuation column with a threshold. Let $n_u$ be the number of

@@ -2765,6 +2765,25 @@ omitted-variable confidence limits read the influence-curve variance at refitted
 nuisances, so each refuses a jackknife fit with its reason. `to_frame()` adds `variance_source`,
 `influence_curve_std_err`, `jackknife_std_err` and `jackknife_failed_refits`.
 
+Each refit takes the targeting controls of the fit (`stopping`, `step_bound`, `max_iter`,
+`submodel_alpha`, `node_bounds` and the rest), so the variance describes the estimate as it was
+computed, not the one a fully solved targeting step would give. A refit whose targeting stops early
+enters the variance like the others. The fit neither counts it nor warns, because this alone made
+no interval too short in the settings tried. In simulations with 400 samples per setting, 742
+intervals had a converged full fit and at least one such refit. In each of their six groups (one
+per setting and estimate, at least 82 intervals) the root mean square standard error was 1.02 to
+1.90 times the root mean square error around the mean estimate, and coverage was 0.95 to 1. The
+settings were a short step bound with few iterations, and a fixed `submodel_alpha` or a node bound
+that the event rate came close to.
+
+The limit is a full fit that itself did not converge, which the fit reports with a
+`ConvergenceWarning`. Its estimate can be off by more than the interval shows. With a true risk of
+0.05 and a declared node bound of 0.03, the interval of that risk covered in 39% of the 89 samples
+where the full fit did not converge. With `submodel_alpha=0.99` and about 1.5% events, the
+interval of the risk difference covered in 87% of 205 such samples. Remove or widen the bound, or
+use the default `submodel_alpha="auto"`. [Refitted replicate weights](#replicate-weights) have the
+same limit.
+
 The two floor studies compare the jackknife (C) with the shipped reference (A) and with Wang et
 al.'s inflated variance (B), $\frac{J}{J-p}\hat\sigma^2$ on $t_{J-p}$, on the same draws:
 
