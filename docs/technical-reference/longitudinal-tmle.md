@@ -1634,13 +1634,18 @@ is the mirror image. Three quantities of row $i$ turn the limit into a limit of 
   the treatment chance before `g_bounds` and `ratio_trim`. Every row at risk has one, whether or not it
   follows the plan.
 
-The error the cell can hide is at most the reach
+The reach limits the error the cell can hide:
 
 $$R = \max_c\; \hat h(m(c))\, \max\Big(n^{-1}\sum_{\omega_i \ge c} M_i,\;
 n^{-1}\sum_{\text{cell},\, \omega_i \ge c} |C_i|\Big), \qquad \hat h(0) = 1,$$
 
-where $m(c)$ counts the units of the cell that hold a row with $C_i \ne 0$ and $\omega_i \ge c$. The
-cuts matter when the weights differ. A few followers with a large weight can carry the estimate, and
+where $m(c)$ counts the units of the cell that hold a row with $C_i \ne 0$ and $\omega_i \ge c$. With a
+known mass and true treatment chances, the limit has the stated level when the units share one hazard.
+For unlike hazards it is an approximation. It needs many units at least as heavy as the heaviest ones
+that hold risk, and weights that no clipping or trimming lowers. The default `g_bounds` can clip a
+cumulative probability too.
+
+The cuts matter when the weights differ. A few followers with a large weight can carry the estimate, and
 one count over the whole cell would hide them among many followers with a small weight. "No event"
 limits how many rows of a stratum can be at risk, which is the stratum's mass over its weight, so the
 cuts run by weight. When a cluster holds more than one such row in the cell, a second set of cuts
