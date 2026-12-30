@@ -30,6 +30,8 @@ from cleverly.exceptions import CapabilityError, DataError, DataWarning, MethodC
 from cleverly.inference.cluster import influence_variance
 from cleverly.inference.cluster_jackknife import (
     IPSI_JACKKNIFE_CONSTRUCTION,
+    ONE_SPLIT,
+    REPEATED_SPLIT,
     SDR_JACKKNIFE_CONSTRUCTION,
     jackknife_learner_refusal,
 )
@@ -47,6 +49,7 @@ from cleverly.inference.replicate import (
 )
 from cleverly.interventions import Incremental
 from cleverly.learners import GLM
+from cleverly.learners.crossfit import Folds
 from cleverly.longitudinal import (
     IPSI,
     LTMLE,
@@ -465,6 +468,25 @@ def test_t25_refit_without_replicates_refuses() -> None:
     with pytest.raises(CapabilityError) as raised:
         _fit(_ltmle(replicate_variance="refit"), data)
     assert raised.value.refusal == REFIT_WITHOUT_REPLICATES_REFUSAL
+
+
+def test_several_supplied_splits_refuse_the_refit() -> None:
+    """``refit`` takes splits that ``repeats=`` does not count, and the replicate refits read one.
+
+    The report would be the median over the splits with the variance of the first (X369).
+    """
+    frame, design = _jk1_frame()
+    data = LongitudinalData.from_frame(frame, replicates=design, **KW)
+    psu = frame["psu"].to_numpy()
+    splits = (Folds(psu % 3, 3), Folds(psu // 3, 3))
+    refitted = _glm_ltmle(replicate_variance="refit")
+    with pytest.raises(CapabilityError) as raised:
+        refitted.refit(data, frozen_folds=splits)
+    refusal = jackknife_learner_refusal(REPEATED_SPLIT, "refit")
+    assert raised.value.refusal == replace(refusal, alternative=ONE_SPLIT)
+    # One split still runs, and so does the median over both under the linearized variance.
+    assert len(refitted.refit(data, frozen_folds=splits[:1]).repeats) == 1
+    assert len(_glm_ltmle().refit(data, frozen_folds=splits).repeats) == 2
 
 
 def test_t25_methods_refuse_the_sdr_and_ipsi_refit() -> None:

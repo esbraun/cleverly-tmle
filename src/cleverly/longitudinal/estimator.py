@@ -10094,8 +10094,6 @@ class _SequentialEstimator:
         if draws is None:
             draws = self._draws(prepared)
         route = self._refit_route()
-        if route == "refit" and prepared.replicates is None:
-            route = None  # Without a replicate design the option is not read.
         if route is not None and len(draws) > 1:
             # Several splits given to ``refit`` are repeats that ``repeats=`` does not count.
             # Both refit variances read one split, and the report is a median over all of them.
