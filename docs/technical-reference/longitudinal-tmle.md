@@ -1678,16 +1678,22 @@ half, or without its censoring inverse, fails that check.
 mass and true treatment chances. The error exceeds $R$ with probability at most $\alpha/2$ when the
 rows of the cell share one hazard, at any $m$. For any hazards the same holds approximately, when the
 heaviest group of rows that holds risk has many units. With clusters it holds with the cluster as the
-unit, when `g_bounds` clips no chance. In large samples, at a law whose node hazards lie in $(0, 1)$ and whose node risk sets grow with
-$n$, a flagged node has probability at most $(1 - h_{min})^{cn}$, and the supplemented interval
-differs from the ordinary one only on that event. At a true hazard of exactly 0 the node term is
-zero and the supplement only widens a correct interval.
+unit, when `g_bounds` clips no chance. Where the cuts run by $|C_i|$, both statements need a weight
+that `g_bounds` and `ratio_trim` leave alone.
+
+In large samples, at a law whose node hazards lie in $(0, 1)$ and whose node risk sets grow with $n$, a
+flagged node has probability at most $(1 - h_{min})^{cn}$, and the supplemented interval differs from
+the ordinary one only on that event. At a true hazard of exactly 0 the node term is zero and the
+supplement only widens a correct interval.
 
 **What it does not claim.**
 
 - The weights are fitted. A treatment model that gives a thin stratum too large a chance of treatment
   puts the rows in the wrong order, and the reach misses that stratum. The same holds where the cuts run
-  by $|C_i|$ and `g_bounds` or `ratio_trim` lowers that weight.
+  by $|C_i|$ and `g_bounds` or `ratio_trim` lowers that weight. The gap has no general size. In one
+  constructed sample of 5,000 rows a plan treats 99% of a stratum in which 1% are treated, and the 19
+  treated rows there show no event. The true risk is 0.240. Without a bound the interval is 0.158 to
+  0.241. With `g_bounds=(0.25, 1)` it is 0.185 to 0.208.
 - The reach takes the largest cut and does not add the strata. It can fall short when a stratum with few
   followers or none holds risk and a second stratum holds risk as well.
 - The mass is estimated from the followers of earlier nodes, so it is too small when they had more
