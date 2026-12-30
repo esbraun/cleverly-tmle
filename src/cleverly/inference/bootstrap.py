@@ -53,7 +53,7 @@ from .._support import UNCLASSIFIED, Support
 from .._typing import FloatArray, IntArray
 from .._warnings import suppressed as _suppressed
 from .._warnings import warn as _warn
-from ..exceptions import DataError, _UnidentifiedProjectionError
+from ..exceptions import DataError, _UnidentifiedProjectionError, _WeightlessFoldError
 from ..learners._keeping import KeepingError, not_kept
 from ..utils.parallel import map_parallel
 from ..utils.random import note_fresh_entropy
@@ -114,6 +114,10 @@ class _Unidentified:
 
     A type of its own, because a worker process returns a copy and a refit can return text.
     """
+
+
+class _Weightless:
+    """A refit that cannot supply all the terms of its fold average."""
 
 
 @dataclass(frozen=True)
@@ -191,6 +195,11 @@ class BootstrapResult:
         updates. They are part of ``n_failed``. When they are more than half of
         ``n_requested``, :meth:`interval` gives no interval and no standard error
         (:attr:`withheld_reason`).
+    n_weightless : int, default=0
+        Refits in ``n_failed`` that needed a fold average but had a validation fold with
+        no positive weight. If all refits fail and this count is positive, the original
+        estimate and analytic interval stand and :attr:`withheld_reason` explains why
+        there is no bootstrap interval.
     _first_success : frozenset of str or None, default=None
         Original band candidates before padding missing percentile targets.
     _marks : dict, optional
@@ -203,6 +212,7 @@ class BootstrapResult:
     resampling: str
     std_errors: dict[str, FloatArray] = field(default_factory=dict)
     n_unidentified: int = 0
+    n_weightless: int = 0
     _first_success: frozenset[str] | None = None
     _marks: dict[str, _IntervalMarks] = field(default_factory=dict, repr=False)
 
@@ -223,10 +233,21 @@ class BootstrapResult:
     def withheld_reason(self) -> str | None:
         """Why the replicates give no interval, or ``None`` when they may give one.
 
+        If no refit succeeded and a validation fold lacked weight in at least one
+        required fold average, the reason gives the failure counts.
+
         A replicate is lost to the rank rules when its resample holds too few rows of a rare
         feature, so the replicates left are a selected set. Above half of the requested ones
         the interval is withheld. Half is a reporting policy, not a calibrated limit.
         """
+        if self.n_weightless and not any(draw.size for draw in self.draws.values()):
+            other = self.n_failed - self.n_weightless
+            ending = f" and {other} failed for other reasons." if other else "."
+            return (
+                f"The bootstrap interval is withheld: none of the {self.n_requested} resamples "
+                f"could be refitted; {self.n_weightless} left a validation fold without a row of "
+                f"positive weight{ending}"
+            )
         if 2 * self.n_unidentified <= self.n_requested:
             return None
         return (
@@ -1001,13 +1022,15 @@ def _run_draws(
 ) -> BootstrapResult:
     """Run one refit per draw, drop the replicates that raise, and collect the rest."""
 
-    def replicate(draw: _BootstrapDraw) -> Mapping[str, Any] | _Unidentified | None:
+    def replicate(draw: _BootstrapDraw) -> Mapping[str, Any] | _Unidentified | _Weightless | None:
         try:
             return call(draw)
         except KeepingError:
             raise  # a defect in cleverly, never a failed replicate
         except _UnidentifiedProjectionError:
             return _Unidentified()
+        except _WeightlessFoldError:
+            return _Weightless()
         except Exception:
             return None
 
@@ -1022,11 +1045,12 @@ def _run_draws(
     successes = [
         {name: _pair(value) for name, value in row.items()}
         for row in outcomes
-        if row is not None and not isinstance(row, _Unidentified)
+        if row is not None and not isinstance(row, (_Unidentified, _Weightless))
     ]
     n_failed = len(outcomes) - len(successes)
     n_unidentified = sum(isinstance(row, _Unidentified) for row in outcomes)
-    if not successes:
+    n_weightless = sum(isinstance(row, _Weightless) for row in outcomes)
+    if not successes and not n_weightless:
         if n_unidentified == n_failed:
             raise RuntimeError(
                 f"all {n_replicates} bootstrap replicates failed: no resample identified the "
@@ -1048,13 +1072,24 @@ def _run_draws(
             if n_unidentified
             else ""
         )
+        if n_weightless:
+            cause += (
+                f"; in {n_weightless} of them the resample left a validation fold without a row "
+                "of positive weight"
+            )
+            other = n_failed - n_weightless - n_unidentified
+            if other:
+                cause += f"; {other} failed for other reasons"
+            if not successes:
+                cause += ". No draw is left, so the fit reports no bootstrap interval"
         _warn(
             f"{n_failed} of {n_replicates} bootstrap replicates failed and were dropped{cause}",
             UserWarning,
             stacklevel=3,
         )
 
-    names = tuple(successes[0]) if targets is None else targets
+    first = tuple(successes[0]) if successes else (targets or ())
+    names = first if targets is None else targets
     missing = (np.nan, np.nan)
     draws = {
         name: np.array([row.get(name, missing)[0] for row in successes], dtype=float)
@@ -1071,5 +1106,6 @@ def _run_draws(
         resampling=design.resampling,
         std_errors=std_errors,
         n_unidentified=n_unidentified,
-        _first_success=frozenset(successes[0]) if targets is not None else None,
+        n_weightless=n_weightless,
+        _first_success=frozenset(first) if targets is not None else None,
     )

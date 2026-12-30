@@ -429,13 +429,16 @@ def folds_without_projection(
             level = slice(j, j + 1)
             return model.design_tile(rows, level)[:, 0], model.weights_tile(rows, level)[:, 0]
 
+    from .tmle import weightless_folds
+
+    empty = weightless_folds(weights, folds, repeat)
     out: dict[int, str] = {}
     for index, test in enumerate(folds):
+        if index in empty:
+            out[index] = empty[index]
+            continue
         fold = f"validation fold {index}" + ("" if repeat is None else f" of repeat {repeat}")
         rows = test[weights[test] > 0.0]
-        if not rows.size:
-            out[index] = f"{fold} holds no row of positive weight"
-            continue
         gram = np.zeros((len(model.terms), len(model.terms)))
         low, high = np.full(len(model.terms), np.inf), np.full(len(model.terms), -np.inf)
         for j in range(n_levels):
