@@ -763,18 +763,25 @@ def test_a_replay_labels_the_levels_that_the_study_report_drops(
             assert code not in moved[never].evidence
             assert moved[never].label == "experimental"
             assert "g_bounds=(0.4, 1)" in moved[never].reason
-            # A replay that loses the label of a copy is not the fit's.
-            pair = tuple(
-                replace(part, support=moved[part.name]) for part in same.estimates[name].components
-            )
-            stale = replace(
-                same,
-                estimates={
-                    **same.estimates,
-                    name: replace(same.estimates[name], components=pair),
-                },
-            )
-            assert not longitudinal_estimator._fitted_replay_matches(fitted, draw, stale)
+            # A replay whose copies differ in the name, the label or the evidence is not the fit's.
+            parts = same.estimates[name].components
+            other_label = replace(kept[never], label="supported")
+            for pair in (
+                tuple(replace(part, support=moved[part.name]) for part in parts),
+                tuple(replace(part, name=f"{part.name}*") for part in parts),
+                tuple(
+                    replace(part, support=other_label) if part.name == never else part
+                    for part in parts
+                ),
+            ):
+                stale = replace(
+                    same,
+                    estimates={
+                        **same.estimates,
+                        name: replace(same.estimates[name], components=pair),
+                    },
+                )
+                assert not longitudinal_estimator._fitted_replay_matches(fitted, draw, stale)
         assert len(fitted.diagnostics.truncation_curve([fitted.config.g_bounds]))
 
 

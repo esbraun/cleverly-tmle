@@ -3,6 +3,7 @@
 import dataclasses
 import inspect
 import pickle
+import re
 import warnings
 from dataclasses import FrozenInstanceError
 from typing import Any
@@ -2720,6 +2721,17 @@ def test_restricted_means_leave_ipsi_out(tilt: bool) -> None:
             assert caught.value.refusal.alternative == RESTRICTED_IPSI_REFUSAL.alternative
         else:
             assert {"ipsi", *targeted} <= available
+    # The settings that the refusal says to leave out are the ones that rmst() cannot take.
+    asked = {"horizons": (2,), "restricted_horizons": (2,)}
+    named = re.findall(r"(\w+)=", RESTRICTED_IPSI_REFUSAL.alternative.split(", fit")[0])
+    kept = {name: value for name, value in asked.items() if name not in named}
+    result = study.identify(RegimeMean(plans, **kept)).estimate(
+        method="ipsi",
+        outcome_learner=sklearn.linear_model.LinearRegression(),
+        pseudo_learner=sklearn.linear_model.LinearRegression(),
+        treatment_learner=sklearn.linear_model.LogisticRegression(),
+    )
+    assert np.isfinite(result.rmst("high", 2).psi)
 
 
 def test_a_markov_order_leaves_the_parametric_gformula_out() -> None:
@@ -2821,6 +2833,23 @@ def test_the_gformula_is_offered_only_for_a_treatment_it_can_draw() -> None:
     tilt = Incremental({1: 2.0})
     assert "parametric_gformula" not in offered(panel(**arms), (tilt,))
     assert "parametric_gformula" in offered(panel(**arms), (1,))
+
+
+def test_the_gformula_is_not_offered_for_a_visit_with_a_flag_and_a_dose() -> None:
+    from cleverly.longitudinal.estimator import GFORMULA_MIXED_NODE_REFUSAL
+
+    from ..longitudinal_mtp import MIXED_COLUMNS, mixed_regimens
+
+    rng = np.random.default_rng(31)
+    frame = pd.DataFrame({name: rng.integers(2, size=120) for name in ("Y", "F1", "F2", "W", "L2")})
+    frame["D1"], frame["D2"] = rng.random((2, 120))
+    study = CausalStudy(frame, design=LongitudinalTreatment(**MIXED_COLUMNS))
+    effect = study.identify(RegimeMean(mixed_regimens(("dose up",))))
+    row = {row.name: row for row in effect.available_methods()}["parametric_gformula"]
+    assert row.refusal == GFORMULA_MIXED_NODE_REFUSAL
+    for call in (effect.planned_fits, effect.estimate):
+        with pytest.raises(CapabilityError):
+            call(method="parametric_gformula")
 
 
 @pytest.mark.parametrize("known", [False, True])
