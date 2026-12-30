@@ -1,5 +1,9 @@
 # Scope and refusals
 
+A guarded DR-TMLE difference projection refuses `update_order="benkeser"` and any nondefault
+`max_outer` as invalid declarations. [Both forms](conditional-effects.md#the-dr-tmle-projection)
+make one pass.
+
 `cleverly` refuses a composition it has not derived, rather than returning a convenient
 approximation to a different estimand. This page says how to read such a refusal. It also tabulates
 the one axis where the answer is least obvious: which surfaces take more than two treatment arms.

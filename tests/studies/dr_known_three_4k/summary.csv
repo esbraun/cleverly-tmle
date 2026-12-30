@@ -1,0 +1,4 @@
+cell,group,arm,replicates,se_ratio,se_ratio_se,coverage,covered,standardized_bias
+dr_known_three_4k_intercept__dr_three_intercept,dr_known_three_4k,__dr_three_intercept,10000,0.9892553157516087,0.0069384697610694246,0.9478,9478,0.01006738526561756
+dr_known_three_4k_V__dr_three_v,dr_known_three_4k,__dr_three_v,10000,0.9752978107922414,0.006716303543536521,0.9522,9522,-0.08448775346936967
+dr_known_three_4k_W__dr_three_w,dr_known_three_4k,__dr_three_w,10000,0.9843905913122739,0.0069284377233020805,0.9476,9476,0.1067229454484044

@@ -194,7 +194,12 @@ class TestRegistry:
     def test_a_bare_row_id_names_the_engine_of_its_dotted_rows(self) -> None:
         """Where a dotless id is a row, every row under it as a prefix keys the same engine, so
         "row X" names one estimator (X165-F6). The allowlist is pinned to its members."""
-        assert engine_clashes(ALL_ROWS) == {"T49.drtmle", "T49.drtmle.known", "T49.ctmle_oat"}
+        assert engine_clashes(ALL_ROWS) == {
+            "T49.drtmle",
+            "T49.drtmle.known",
+            "T49.drtmle.known.continuous",
+            "T49.ctmle_oat",
+        }
 
     def test_the_engine_check_sees_a_bare_row_of_another_engine(self) -> None:
         """Mutation control: a bare ``G66`` row on the ``tmle`` engine (the learned three-node row

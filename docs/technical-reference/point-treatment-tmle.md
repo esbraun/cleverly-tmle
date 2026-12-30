@@ -1,5 +1,9 @@
 # Point-treatment TMLE
 
+For a [DR-TMLE difference projection](conditional-effects.md#the-dr-tmle-projection), the
+target context sets `corrects_point` when the draw stores a point correction. The same
+ordinary outcome update then serves the projection and its held-out predictions.
+
 ## What this solves
 
 You have one exposure, measured once, and an outcome measured after it. You want the effect of that
@@ -1061,6 +1065,9 @@ The tests in `tests/unit/test_stopping_rule.py`, `test_step_bound.py` and `test_
 assert that a written-out default gives the same fit as an omitted option. The
 [architecture invariants](../architecture-invariants.md#option-defaults-keep-the-shipped-code-path)
 state the rule that holds the defaults.
+
+The refits of a cluster jackknife or of `replicate_variance="refit"` take these options too
+([cluster jackknife](inference.md#cluster-jackknife) gives what that means for the interval).
 
 #### The three rules
 

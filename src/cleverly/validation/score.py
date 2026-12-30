@@ -1123,7 +1123,7 @@ def _rule_bound_se(result: TMLEResult, name: str, estimate: ParameterEstimate) -
     fluctuation = result.repeats[0].fluctuations.get(group)
     if (
         fluctuation is None
-        or fluctuation.reduction is not None
+        or (fluctuation.reduction is not None and fluctuation.reduction.point_correction is None)
         or fluctuation.thresholds is None
         or max(weights) >= fluctuation.thresholds.size
     ):
@@ -1179,6 +1179,17 @@ def _correction_rows(
                     else "the declared stopping rule judges these outcome columns on the "
                     "(reduced) row, so this restatement is held to nothing"
                     if by_rule
+                    else (
+                        "a total correction, the treated arm's mean minus the reference arm's; "
+                        "the estimate subtracts the totals after one joint solve through the "
+                        "projection's matrix"
+                    )
+                    if row.equation == "point_correction"
+                    else "one arm's mean correction; a total correction is the treated arm's minus "
+                    "the reference arm's"
+                    if row.subtracted
+                    else "largest distance to a training probability"
+                    if row.equation == "nearest_distance"
                     else "not among the equations this fit's guard= solves, so the reported "
                     "curve does not subtract it; held to nothing"
                 ),

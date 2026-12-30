@@ -5,16 +5,16 @@
   "generated_with": {
     "subject": {
       "implementation": "cleverly-projection-methods",
-      "cleverly_version": "0.2.7",
-      "cleverly_commit": "d2e5a0e5fcea53c0a3ef908f91e4b483461c6fe8",
+      "cleverly_version": "0.2.12",
+      "cleverly_commit": "8b4df75fc547dd4ca97277f45ddb4dbea131de8d",
       "cleverly_worktree_clean": true,
       "python": "3.13.14",
-      "numpy": "2.5.5",
+      "numpy": "2.5.4",
       "scipy": "1.18.1",
       "pandas": "3.1.1",
       "scikit_learn": "1.9.1",
       "joblib": "1.6.0",
-      "dependency_lock_sha256": "97129a1a44cd0790553fb022322da2d2f02b173723c6e8fadda8a84544278c22"
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
     },
     "reference": null
   },
@@ -32,11 +32,13 @@
         "cate_projection[(intercept)]"
       ]
     },
+    "law_two": "Y=V+W+1.5VW+A(1+V+0.5W)+error, V,W,error independent standard normal, g=expit(.6V-.4W), basis (1,V,W), engine default bounds",
     "law_P": "W1, W2 ~ N(0, 1); g0 = expit(0.6 W1 + 0.3 W2); Qbar0(a, W) = expit(-0.2 + a (0.5 + 0.6 W1) - W1 + 2 W2)",
     "basis": "Linear(['W1']) on the difference scale, in sample",
     "drtmle": "guard=('Q', 'g'), univariate reduction, cubic reduced regressions, g_bounds=(0.01, 0.99)",
     "ctmle": "strategy='oat', oat_design='per_arm', logistic per-arm design",
     "outcome_learners": {
+      "linear": "linear regression on (A,V,W)",
       "wrong": "logistic GLM on (A, W1)",
       "correct": "logistic GLM on (A, W1, W2, A W1)"
     },
@@ -47,6 +49,7 @@
     },
     "groups": {
       "dr_known_4k": "n=4000, R=5600, drtmle, outcome wrong, mechanism known, stream property",
+      "dr_known_three_4k": "n=4000, R=5600, drtmle, outcome linear, mechanism known, stream property",
       "dr_both_4k": "n=4000, R=2400, drtmle, outcome correct, mechanism glm, stream property",
       "dr_slow_4k": "n=4000, R=1000, drtmle, outcome wrong, mechanism slow, stream property_r3",
       "dr_slow_16k": "n=16000, R=1000, drtmle, outcome wrong, mechanism slow, stream property_r3",
@@ -56,13 +59,14 @@
     },
     "declarations": {
       "first_run": "declared at 32f9d8ac, run at c566a4c2; red: dr_glm__intercept__conservative and dr_slow_n1000__intercept__first_order (diagnosis: rows/P1/pilot-diagnosis-pr3.md, published on the study page)",
-      "second_run": "declared under plan rev 3 at this run's commit (generated_with.subject.cleverly_commit): dr_glm_4k at R=17600 and the ladder at 4000, 16000 and 64000 rows on property_r3, the other groups on property; publication_policy reporting"
+      "second_run": "declared under plan rev 3 at d2e5a0e5: dr_glm_4k at R=17600 and the ladder at 4000, 16000 and 64000 rows on property_r3, the other groups on property; publication_policy reporting",
+      "third_run": "the one-pass DR-TMLE projection at this run's commit: every registered group at its registered size and stream, and the new dr_known_three_4k"
     },
     "streams": {
       "property": "property_sample, fold_partition",
       "property_r3": "property_r3_sample, property_r3_fold_partition"
     },
-    "first_run_check": "first-run check: the unchanged groups ['dr_known_4k', 'dr_both_4k', 'ctmle_points_4k'] and the primary equal the first run c566a4c2 exactly",
+    "first_run_check": "first-run check: the unchanged groups ['ctmle_points_4k'] equal the first run c566a4c2 exactly",
     "property_failure_bound": 0.01,
     "margins": {
       "confidence_level": 0.99,
@@ -91,39 +95,41 @@
     }
   },
   "study_module_sha256": {
-    "tests/studies/projection_methods.py": "a40e2b4789a54dd47ff18f4b50def1b40d6ee639b767ddc3a74064109d60ef03",
+    "tests/studies/projection_methods.py": "3452f38a7e3cfc61dc6f5b371d209f655644ee1a2eb88e1860a881d19abcdc3e",
     "tests/studies/projection_methods_law.py": "35f2f05514f590a7568fe4a7ec9bba441e89671fd13d46c49f530f915c357e19",
-    "tests/studies/projection_methods_pilot.py": "211055db9a378fff437f4ed9d45f75b997e2c3effaaf072c3290c0d040ce9e47",
-    "tests/studies/projection_methods_properties.py": "f7a2c88703e9305b72bade4467fd07d994f9119348f6aaef7b4c64173b3dc965",
-    "tests/studies/projection_methods_limit.py": "bd9d971758f449ec83c8e9b56ac85e66cea81f634464795fa11228c00a67dac7",
-    "tests/canonical/projection_methods/first_run.py": "4fae085cc7d6b20e675d402b09676f4e30fefe1f6b2c7cef344383cbe1425966",
-    "tests/studies/drtmle_one_wrong.py": "dd0133d6aa4e845fd90ee38a59c416610103f6b18b28b22e5a8b00c5016f40f0",
+    "tests/studies/projection_methods_pilot.py": "3df83f60c7f525a5cb46239d823eda060bdb48d238d262c6818a837e70ce2af5",
+    "tests/studies/projection_methods_properties.py": "813506727cb722ccb7461e3529f2dd2351ec42988c8c654f6555e17b3538f809",
+    "tests/studies/projection_methods_limit.py": "d4a6c837ab40b0f0c04a8e26ce10926c8cbad3dc7a3e336ee3a1811cb3f7cb6e",
+    "tests/canonical/projection_methods/first_run.py": "ae74678fed057bc6be8c6009f786e721b59fef35282a30fa2aee2b7f67f8e5e7",
+    "tests/studies/drtmle_one_wrong.py": "76547f2f08cfef061002cff72da86ac878caa14e845d19348426643ae5497492",
     "tests/studies/point_reading.py": "0cfac12441058a841922a1d1a324db4dca35ed5e74738cba30c1c186b781b5e1",
-    "tests/studies/repeated_sizing.py": "1530cdae8779eeb2df585c501bf5ce0a925c74955ced6d6d533e92408df7d0a5",
-    "tests/studies/evidence/properties.py": "0983217d38df582900a498db61afd9f6c63a2758ed190abf415c0c91d95fc3ab",
-    "tests/studies/evidence/property_verdicts.py": "91f9f50df353faf0e9024efbbe868bd0fcd277b4cb1bb1ded03a9fae7103d1f2",
-    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/repeated_sizing.py": "7589bdf14fb2137839f55293105a05256cfcaa0aa9af1600bcc19a8bbb44e8e5",
+    "tests/studies/evidence/properties.py": "0ddee0ea9d30bf72b5c2715f3afcc11e1c6e22a872454386d45344053100dcdd",
+    "tests/studies/evidence/property_verdicts.py": "2843fd1f094bd010f89757c4f6e441c5aa0b009ea035aa031296b4bab388e4ee",
+    "tests/studies/evidence/schema.py": "a027d52d4e70a5199afd58e9199e2cce75df59543c8cf554cf033fccce0dc665",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
-    "src/cleverly/estimators/drtmle.py": "4def81d077383534fdcd5b8eb1358e4df4e223c22b8aef0f3e2c4ff1f0512fa9",
-    "src/cleverly/estimators/reduced.py": "362e77cc39513b8120b90749659fe3f799d00cb784dd89461ccdee7d71608286",
-    "src/cleverly/estimators/targeting.py": "a183fcd5e5510241bfa1a59a4fa7a947d2b66c0663523070affe5a97bc420d83",
-    "src/cleverly/estimators/ctmle.py": "c797f02011dbfac7514f86c44a31ec02e0d8b6dd91ec418e80dd6c7328845d83",
-    "src/cleverly/estimators/tmle.py": "8baeaf9cf6324276b9c89d14d2f5718083d08930a48f4717e15178142363d5a5",
-    "src/cleverly/estimators/_nuisance.py": "2516b3b31221006c32ef0954f31617e8da8d771fa119b55128a18f16c0b74dff",
-    "src/cleverly/fluctuation/submodel.py": "7598b2d03ac6d0dea603aad101ccab5bc54f86220db4adda62bcbe70eabf1dda",
-    "src/cleverly/fluctuation/reduced.py": "c8e3424171a86b9eaa768fa1c2f264b27dc1ee87c327546e2b0a72768b88b50c",
-    "src/cleverly/inference/influence.py": "7555b3be17d6427dd5c05d2c24af7338efbb0fab73f3d9b9824f2a9dae9d280d",
-    "src/cleverly/effect_modification.py": "cd6daea60a2605ad3afe5425b930c1d8c2af1fb8ecca953c851dccab65ede04b",
-    "src/cleverly/_inference_status.py": "df0a53bb90a969f92a8bad0112de7abb02b130d6b2971a989cbfd812df1cb91e",
-    "src/cleverly/_support_rows.py": "95eb07e946db7203488adf8c909a863736de83ad4a5e36221921394b6e879c09"
+    "src/cleverly/estimators/drtmle.py": "51ed54bbbb65607028957080b9d5004edc1554560fc319289aef915801bbb720",
+    "src/cleverly/estimators/reduced.py": "0237707368d5c2601d5c9eef2cf159ed3d85ddacd0b34e0adacae9868f6d4802",
+    "src/cleverly/estimators/targeting.py": "9832f3897e8e8730ce1294d817ebb755e9830843cde638d7b3fc1d33531742e7",
+    "src/cleverly/estimators/ctmle.py": "7bd482e07ef418725ba83e9f680740f5e0a0e5e56503998cf31fc6b678ddacc2",
+    "src/cleverly/estimators/tmle.py": "cce18655f2c797a4a996bb108dec79e39b05c2bdc33ee7ae54f83f5ed20e406b",
+    "src/cleverly/estimators/_nuisance.py": "845e8547f88f8188427c71af53e0216ed0d8fbab6901a67d0674b90a7fc1ead1",
+    "src/cleverly/fluctuation/submodel.py": "7314ada3b3246b563324ad20394b3ced602d9f8fb31bc88e0031b06d4f6aba78",
+    "src/cleverly/fluctuation/_span.py": "8c300fb2109785dace0550e922878974ebfe7954883a27aaf4a4d6d59686f822",
+    "tests/unit/_recorded_floor.py": "d10ae8890e4db530db7435f6833398394ffd29302e0586ba6a6367f0ac75ff6c",
+    "src/cleverly/fluctuation/reduced.py": "4aab116a7b8c51b1f941c891772de120ad86bd175b6bbbbab297137664c7b3a9",
+    "src/cleverly/inference/influence.py": "ff2658f7c0b4d8329edea4884b373028cf66aabe16d7f11bc500af41fcf1a841",
+    "src/cleverly/effect_modification.py": "f7034b6884931f5277094aca2f082146bb5c1c9e666b36d32a1dd05710d1e0d9",
+    "src/cleverly/_inference_status.py": "a9e6224d6e11714e7bf2912cd69e670090f04cfc63f59656347ebb9f539fa41e",
+    "src/cleverly/_support_rows.py": "4eb748ce3dd307a72470c2a517d7adaeb1523899378b86e643649d9dbcb67f26"
   },
   "reference_sha256": {},
   "sha256": {
-    "replicates.parquet": "3f1e7ee1be20b15036472b6684ae4eeaaf3113caac60d52381a19d2187d11508",
-    "summary.csv": "a5812bbbeb3c783a10612165a3d3c999cdfa3368ee6549d3be8caa5fcf080a52",
+    "replicates.parquet": "5bb037fbdabc93a0e442b1f9721bf81da3c1a72659019a9c6a9589c616579f0c",
+    "summary.csv": "a2a87a54f50281c3e4258f32beb8ef88d73e0c5c2259bfa4bf7b89b0ee3cb882",
     "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
-    "performance-tests.csv": "3d4191e3303787164d85c1dea050dfe74807c53ecd0468df963354327df224ad",
-    "property-replicates.parquet": "44d1459f2ec8f7575d562339871fd8af9c15b51f54c470f195393bf7063c72bf",
-    "properties.csv": "ce7d5d1b83b499e58c0ea54960e064d3b016d79f5cd1119d1440baefea3c68bf"
+    "performance-tests.csv": "eb016c07c39cb8730cb1a44b697be20902be8aaf120b7cdcb302f9e04fa4379f",
+    "property-replicates.parquet": "d81f744833d79f93b1fd07d7adce4ee4b56bf9079712f8691b97ddc1689d1280",
+    "properties.csv": "26b8abb9ae617492203943b21992e85207b7c794876a85c4e3a8eaf84fa521b9"
   }
 }

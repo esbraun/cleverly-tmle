@@ -1080,7 +1080,7 @@ class AdaptiveIPTW(TMLE):
 
     # ------------------------------------------------------------------ hooks
 
-    def _uses_corrections(self) -> bool:
+    def _uses_corrections(self, data: CausalData) -> bool:
         return False
 
     def _scaler(self, data: CausalData) -> OutcomeScaler:
