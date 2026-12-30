@@ -94,6 +94,7 @@ from tests.studies.evidence import replication
 from tests.studies.evidence.properties import within_cluster_df
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.seeds import draw_replicate, stream_seed
+from tests.studies.fold_floor import few_folds_allowed
 
 PRIMARY_REPLICATES: Final[int] = 1_000
 PRIMARY_CLUSTERS: Final[int] = 10
@@ -521,6 +522,7 @@ def fit_point(fit: str, frame: pd.DataFrame, clusters: int, **overrides: Any) ->
     return point_result(fit, frame, clusters, **overrides)[TARGET]
 
 
+@few_folds_allowed()
 def point_result(
     fit: str,
     frame: pd.DataFrame,

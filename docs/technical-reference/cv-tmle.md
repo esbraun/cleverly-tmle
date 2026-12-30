@@ -151,17 +151,16 @@ derivative of the share mixture with the stratum estimates held fixed. Its contr
 the global share, which leaves a nonzero curve mean, drop the share, and use the unstratified
 fold weights.
 
-The registered [stratified fold-evaluated study](method-evidence/fold-evaluated-strata.md) calibrates
-the interval of the arm means and the ATE at n = 1,000 with five folds and three strata, on a
-bounded and a binary outcome, rows only and with a known weight. Such a fit with `repeats=1` and
-pointwise intervals reads supported. A regime mean or contrast, `repeats` above 1 and the
+The registered [stratified fold-evaluated study](method-evidence/fold-evaluated-strata.md)
+calibrates the interval of the arm means and the ATE at n = 1,000 with five folds and three strata,
+on a bounded and a binary outcome, rows only and with a known weight. Such a fit with `repeats=1`
+and pointwise intervals reads supported. A regime mean or contrast, `repeats` above 1 and the
 simultaneous band read experimental, because no cell measures them
-([X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata)). The key holds neither the
-fold count nor the stratum shares, so the row's limits state the measured size: about 17 treated
-rows per stratum-fold. With more folds or smaller strata a validation fold can lose a stratum-arm,
-and the fit then refuses with a `DataError`. On a binary outcome with few events in one
-stratum-arm the Wald interval of that stratum under-covers, and the stacked stratified fit does
-alike.
+([X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata)). The key holds the five folds
+and not the stratum shares, so the row's limits state the measured size: about 17 treated rows per
+stratum-fold. With more folds or smaller strata a validation fold can lose a stratum-arm, and the
+fit then refuses with a `DataError`. On a binary outcome with few events in one stratum-arm the Wald
+interval of that stratum under-covers, and the stacked stratified fit does alike.
 
 The registered [learned-rule strata study](method-evidence/learned-rule-strata.md) calibrates the
 learned-rule value inside each stratum and marginally under the same construction, with the
@@ -193,14 +192,14 @@ and
 | option | what it changes | is it a different estimator? |
 | --- | --- | --- |
 | `cross_fit=False` | one fold, no splitting. This is ordinary TMLE | **yes**. See [point-treatment TMLE](point-treatment-tmle.md) |
-| `n_folds=` | the outer split count. Default 10. No support key holds it, except that a repeated `StructuralNestedMean` key holds the realized fold count of its splits as `outer_folds`, because the few-fold defect of that estimator was measured ([support label](structural-dynamic-effects.md#support-label)). For the value of the optimal rule, the [allowance for regret](point-treatment-tmle.md#learned-rules) is unreliable with fewer than 5 folds | no |
+| `n_folds=` | the outer split count. Default 10. The support key holds the count the split realizes, not this request. See [the fold count in the support label](#the-fold-count-in-the-support-label). For the value of the optimal rule, the [allowance for regret](point-treatment-tmle.md#learned-rules) is unreliable with fewer than 5 folds | no |
 | `split_plan=` | replaces generated outer assignments with a realized plan. See [reusable outer split plans](#reusable-outer-split-plans) for the counts it must match and the rows it is bound to | no |
 | `learner_folds=` | model-selection folds inside an outer training set. Default 5. It reaches the Super Learner `cleverly` builds when you pass no learner. An explicitly supplied `SuperLearner` keeps its own `n_folds` | no |
 | `repeats=` | repeats the outer split, runs a complete estimator per draw, and reports the median over draws with split-adjusted variance. A learned-rule fit reports the mean over draws instead. The value must be at least 1, and a value above 1 requires `cross_fit=True`. The engine raises `ValueError` and `CrossFitting` raises `MethodConfigurationError`, both at construction | no. It is the same estimator over several draws |
 | `stratify_folds="none"` | draws an unstratified, near-balanced outer partition from the seed alone. This is the default, and it is the only policy a fit that draws a split accepts | no |
 | `stratify_folds="treatment"` or `"treatment+outcome"` | nothing. Every fit that draws a split refuses them, including selector-based C-TMLE at every setting. See [fold and outcome-scale rules](#fold-and-outcome-scale-rules) | no |
 | `targeting_scheme="pooled"` | one targeting regression over the stacked validation rows. The default | this is stacked CV-TMLE |
-| `targeting_scheme="fold"` | one fluctuation fit inside each validation fold. With `msm=` or `effect_modification=`, a fold without a rare feature [has no coefficients of its own](msm-projections.md#a-validation-fold-without-the-feature), and the estimate stays | **yes**. It removes cross-fold coupling through the fluctuation fit. Python `zEpid` 0.9.1 corroborates this construction at two folds |
+| `targeting_scheme="fold"` | one fluctuation fit inside each validation fold. For a stacked estimate, a fold with no positive weight keeps its initial predictions and the fit omits the fold-evaluated report with a warning. With `msm=` or `effect_modification=`, a fold without a rare feature [has no coefficients of its own](msm-projections.md#a-validation-fold-without-the-feature), and the estimate stays | **yes**. It removes cross-fold coupling through the fluctuation fit. Python `zEpid` 0.9.1 corroborates this construction at two folds |
 | `cv_evaluation=True` | fold plug-in evaluation with cross-validated variance | **yes**. This is fold-evaluated CV-TMLE |
 | `treatment_probabilities=` | the declared design mechanism replaces every fold's treatment model. Each fold reads the declaration at its own rows, and only the outcome regression is cross-fitted. See [known treatment mechanism](point-treatment-tmle.md#known-treatment-mechanism) | no. Every CV-TMLE shape above admits it |
 
@@ -483,16 +482,18 @@ Each row gives the shipped remedy in the message's own words.
 | `stratify_by="treatment"` or `"treatment+outcome"` with cross-fitting | `MethodConfigurationError` from `CrossFitting` and `TMLEMethod`, `ValueError` from the engine | "Set stratify_folds='none' (CrossFitting(stratify_by='none')), which is the default. Otherwise fit in sample with cross_fit=False on the engine (CrossFitting(enabled=False)), which draws no split for a policy to apply to." `CrossFitting` and `TMLEMethod` add the learned-rule clause below. On a learned-rule fit, the engine's second sentence reads "Otherwise fit the value of the full-sample rule with cross_fit=False, a different target from the cross-fitted learned-rule value; it draws no split for a policy to apply to." |
 | the same policy on selector-based C-TMLE, at any `cross_fit` setting | `MethodConfigurationError`, or `ValueError` from the engine | the same first sentence, then "A collaborative fit draws those folds whether or not cross_fit is set, so cross_fit=False does not make this policy available." |
 | a copied or modified estimator carrying a refused policy | `CapabilityError`, a subclass of `ValueError`, before any learner of a fit or a refit. A result that holds such an estimator reads `refit_nuisances` false, with the code `point_replay_refit_configuration` | the reason above, then "This fit was configured under a fold policy this version refuses, which a copied or modified estimator can still carry" |
-| cross-fitting with fewer than two folds | `MethodConfigurationError`, or `ValueError` from the engine | "Set n_folds to at least 2, or fit in sample with CrossFitting(enabled=False)". `CrossFitting` and `TMLEMethod` add the learned-rule clause below. On a learned-rule fit the engine reads "Set n_folds to at least 2, or fit the value of the full-sample rule with cross_fit=False, a different target from the cross-fitted learned-rule value" |
+| cross-fitting with fewer than two folds | `MethodConfigurationError`, or `ValueError` from the engine | "Set n_folds to at least 5, or fit in sample with CrossFitting(enabled=False)". `CrossFitting` and `TMLEMethod` add the learned-rule clause below. On a learned-rule fit the engine reads "Set n_folds to at least 5, or fit the value of the full-sample rule with cross_fit=False, a different target from the cross-fitted learned-rule value" |
 | a cross-fitted continuous outcome with `q_bounds=None` | `CapabilityError` before any learner of a fit or a refit. A copied or modified `TMLE` or `DRTMLE` estimator on that scale meets the same refusal at its refit | "Declare the known outcome support (Targeting(q_bounds=(lower, upper))). Without a known finite support, fit in sample with cross_fit=False on the engine (CrossFitting(enabled=False))" |
 | a cross-fitted shift, incremental, regime, MSM, or controlled-direct-effect fit with `delta=` | `CapabilityError` before the first learner | "To estimate them, fit in sample with cross_fit=False on the engine (CrossFitting(enabled=False))". The message names the target family and X53, which holds the missing result. See [X53](../roadmap.md#x53-missing-outcome-cv-tmle-variants) part (d). `TMLE` refuses a continuous-dose MSM with `delta=` before this refusal, at every `cross_fit` setting. That message cites [X10](../roadmap.md#x10-continuous-dose-msm-with-a-second-mechanism) and names no in-sample fit |
 | a cross-fitted longitudinal continuous outcome with `q_bounds=None` | `LongitudinalError` | "Declare the known outcome support (Targeting(q_bounds=(lower, upper))), or fit in sample (CrossFitting(enabled=False), or n_folds=1 on the engine)." |
 | `id=` on a collaborative fit with a strategy other than `"derivative"` | `CapabilityError` | Where ordinary TMLE can fit, the message says "Keep the clusters. Use ordinary TMLE (method='tmle') with settings that fit this design." Otherwise it gives the target restriction, such as a binary outcome requirement. Where the derivative strategy can fit, the message also names `method=CollaborativeTMLEMethod(strategy='derivative')` |
+| `cv_evaluation=True` or a cross-fitted learned rule, and a validation fold with no positive weight | `DataError` before any learner | "Drop the rows of weight 0 before the fit, or use fewer folds (n_folds=), so that every fold keeps several rows." Each fold contributes one estimate. A learned rule records every fold's value even under the stacked report. A stacked `retarget` builds no such record. With `cv_evaluation=True`, `retarget` checks the new weights in each fold, including the cluster count and every arm in every baseline stratum |
+| ATT or ATC under `cv_evaluation=True` or `targeting_scheme="fold"`, and a fold with positive weight where any arm's share falls outside $(0,1)$ | `DataError` before any learner | For ATT, "Use fewer folds (n_folds=), leave out att, or use the pooled update and the stacked report (targeting_scheme="pooled", cv_evaluation=False)." The update needs every arm share, including when a share rounds to one |
 | `cv_evaluation=True` or `targeting_scheme="fold"` with `id=`, and a validation fold that holds 1 cluster | `CapabilityError` before any learner | "Request at most {J // 2} folds (CrossFitting(n_folds=...)), or use the stacked report (cv_evaluation=False, CrossFitting(fold_evaluation=False))." Under fold targeting the second remedy reads "one pooled fluctuation (targeting_scheme="pooled")". A learned-rule fit reads the same remedies, because its stacked report runs. The message names the setting, the cluster count, the fold count and the fold. Each fold's variance compares cluster totals inside the fold |
 | `cv_evaluation=True` with `id=` and no learned rule, when the clusters differ in a requested estimand's denominator mass | `CapabilityError` with code `api_redirection` before any learner | "Use the default, cv_evaluation=False (CrossFitting(fold_evaluation=False) on a method). It estimates the same effect from all folds at once, avoids this amplification, and its interval still accounts for the clustering." For a binary fit with `conditional_form="arm_mean"` and equal total masses it can add "Or leave out att: estimands=("ate", "ey1", "ey0") can use cv_evaluation=True with these clusters.", naming `att and atc` when both differ. A `"known_score"` fit gets only the stacked alternative. The message names the estimand, the range of the mass and the cluster count ([clusters of unequal mass](#clusters-of-unequal-mass)) |
 | `cv_evaluation=True` with `strata=` and a target outside the arm and regime means and their contrasts and the learned-rule value, a missing outcome, an intermediate variable, or `id=` | `CapabilityError` before any learner | for a target, "Request the arm or regime means and their contrasts (estimands=('ate', 'ey') on the arm axis), or use the stacked report (cv_evaluation=False, CrossFitting(fold_evaluation=False))." For the others, "Use the stacked report (cv_evaluation=False, CrossFitting(fold_evaluation=False))." The message names [X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata). A cross-fitted missing treatment meets the composite refusal of X53 first, and a ratio or an MSM coefficient meets the `cv_evaluation=True` refusal of X61 first |
 | `cv_evaluation=True` with `strata=` and a drawn split whose validation fold holds no row of a stratum, or no row of an arm inside a stratum | `DataError` before the first learner | "Either use the stacked report (cv_evaluation=False, CrossFitting(fold_evaluation=False)), declare fewer baseline strata, or collect more observations at the rare level." A learned-rule fit reads the same remedy, because its stacked report runs. The message names the fold, the stratum and the arm |
-| `msm=` or `effect_modification=` under `targeting_scheme="fold"`, and a validation fold whose rows do not [identify its update](msm-projections.md#rows-that-identify-a-point-treatment-model) | `DataError` before the first learner | "Use one pooled fluctuation (targeting_scheme='pooled'), merge the rare level of the modifier into another, or drop the term." The message names the fold, the arm and the terms |
+| `msm=` or `effect_modification=` under `targeting_scheme="fold"`, and a validation fold whose rows do not [identify its update](msm-projections.md#rows-that-identify-a-point-treatment-model) | `DataError` before the first learner | "Use one pooled fluctuation (targeting_scheme='pooled'), merge the rare level of the modifier into another, or drop the term." The message names the fold, the arm and the terms. A fold with no positive weight instead gives a warning that the fold gives "no usable estimate". The stacked coefficients stand and their interval stays withheld |
 | `learned_rule=` with `strata=` and `id=` | `CapabilityError` before any learner | "Fit the clustered learned-rule value without strata=, or the stratified learned-rule value without id=." The message names [X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata) |
 | a `split_plan=` with no generator record | `MethodConfigurationError` at construction, `DataError` at fit time | "Pass result.split_plan from a fit with unstratified folds (stratify_by='none'), or build the plan with SplitPlan.from_folds over random_partition draws" |
 | a `split_plan=` whose labels the record does not draw | `DataError` before the first learner | "A fit accepts only the labels the recorded fold count and seed draw, because other labels could have been chosen by reading the outcome". The message names the repeat and the number of differing rows |
@@ -505,7 +506,7 @@ Each row gives the shipped remedy in the message's own words.
 | `learned_rule=` with `n_bootstrap` above 0 | `CapabilityError` before any learner | cross-fitted: "Keep this fit and set n_bootstrap=0 (Inference(n_bootstrap=0) on the method). It reports the influence-curve interval under either report: the default stacked report (cv_evaluation=False) or the fold-evaluated one (cv_evaluation=True)." The condition names the caller's `n_bootstrap`. In sample: "Fit the value of the full-sample rule with n_bootstrap=0 (Inference(n_bootstrap=0) on the method), which reports its influence-curve interval." The message names [F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions). A data declaration that no setting repairs refuses first. `cross_fit=False` alone fits the value of the full-sample rule ([one rule fitted on all rows](point-treatment-tmle.md#learned-rules)) |
 | `learned_rule=` with `repeats` above 1 and `id=` | `CapabilityError` before any learner | "Fit the clustered learned-rule value with repeats=1 (CrossFitting(repeats=1) on the method)." The message names X11 part (i2). Without `id=`, the fit reports the mean over the splits |
 | `TMLE(learned_rule=...)` with `repeats` above 1 and `cross_fit=False` | `MethodConfigurationError` at construction | the shared sentence, with its in-sample offer worded for the target: "Enable cross-fitting for the cross-fitted learned-rule value, or set repeats=1 and fit the value of the full-sample rule with cross_fit=False, a different target from the cross-fitted learned-rule value" |
-| `CrossFitting(n_folds=1)`, `CrossFitting(enabled=False, repeats=2)`, or a stratified `CrossFitting`, for any estimand | `MethodConfigurationError` at construction, before the estimand is known | the shared sentence, which offers an in-sample fit to other estimands, and then the learned-rule clause: "For LearnedRuleValue, CrossFitting(enabled=False) fits the value of the full-sample rule, a different target from the cross-fitted learned-rule value, which needs CrossFitting(enabled=True) with n_folds of at least 2; CrossFitting(fold_evaluation=True) gives the fold-evaluated report that the registered studies cover." |
+| `CrossFitting(n_folds=1)`, `CrossFitting(enabled=False, repeats=2)`, or a stratified `CrossFitting`, for any estimand | `MethodConfigurationError` at construction, before the estimand is known | the shared sentence, which offers an in-sample fit to other estimands, and then the learned-rule clause: "For LearnedRuleValue, CrossFitting(enabled=False) fits the value of the full-sample rule, a different target from the cross-fitted learned-rule value, which needs CrossFitting(enabled=True) with n_folds of at least 5; CrossFitting(fold_evaluation=True) gives the fold-evaluated report that the registered studies cover." |
 | a learned-rule fit whose treatment arm is held by fewer than two units, or whose drawn split leaves a training complement short | `DataError` before the first learner | "collect more observations at the rare arm, or fit the value of the full-sample rule with cross_fit=False, a different target from the cross-fitted learned-rule value". After a drawn split, the message reads "Either fit the value of the full-sample rule with cross_fit=False, a different target from the cross-fitted learned-rule value, or collect more observations at the rare level." |
 | a cross-fitted learned-rule fit of a continuous outcome with `q_bounds=None` | `CapabilityError` before any learner | "Declare the known outcome support (Targeting(q_bounds=(lower, upper))). Without a known finite support, fit the value of the full-sample rule with cross_fit=False, a different target from the cross-fitted learned-rule value." |
 | `LearnedRule(loss=...)` with a learner that does not suit the loss: a learner beside `loss="plug_in"`, none beside another loss, a classifier for `"blip"`, a regressor for `"weighted_classification"`, a `SuperLearner` that clips the blip, or a classifier (or a `SuperLearner` member) whose `fit` takes no `sample_weight` | `CapabilityError` with code `invalid_declaration` when `LearnedRule` is built | the remedy of each: "Drop learner=, or pass loss='blip' or loss='weighted_classification' to learn the rule with it.", "Pass learner=, such as LinearRegression() for loss='blip' or LogisticRegression() for loss='weighted_classification'.", "Pass a regressor, or loss='weighted_classification' for a classifier.", "Pass a classifier, or loss='blip' for a regressor.", "Pass a SuperLearner with clip=None.", "Pass a classifier whose fit takes sample_weight, such as LogisticRegression(), and for a SuperLearner a library whose every member's fit takes it." |
@@ -814,6 +815,89 @@ Three further witnesses live with the surfaces they check.
 Eleven point-treatment and five longitudinal registered studies were regenerated under these rules.
 The [validation grid](method-evidence/validation-grid.md) carries their verdicts.
 
+## The fold count in the support label
+
+A registered study measures its cells at one fold count. A cross-fitted fit reads that study's
+support row only where the measurement transfers to its own fold count. The support key therefore
+holds the realized fold count (`split_options` in `src/cleverly/_support.py`), and each
+cross-fitted row holds the count its study ran (`src/cleverly/_support_folds.py`).
+
+| fit | option in the key | a row covers |
+| --- | --- | --- |
+| one split, pooled targeting: stacked CV-TMLE, a longitudinal fit, a blip projection, a single-split structural nested mean fit | `single_split_folds` | its count and every larger one |
+| one split whose folds also target or evaluate the estimate: `cv_evaluation=True` or `targeting_scheme="fold"` | `evaluation_folds` | its count alone |
+| `repeats=` above 1, median over the splits | `outer_folds` and `repeats` | the same `outer_folds`, and at least its `repeats` when that number is odd |
+| `repeats=` above 1, mean over the splits (a learned-rule value) | `outer_folds` and `mean_repeats` | none: every learned-rule value reads `experimental` |
+| in sample, `cross_fit=False` or one fold | none | not compared |
+
+With pooled targeting each nuisance trains on $n(V-1)/V$ units, so more folds train on more units.
+A measurement at $V$ folds is taken to carry to more under three conditions, which the label does not
+check:
+
+- the product of the nuisance errors meets the rate condition;
+- no learner's error rises with the size of its training set;
+- when $V$ grows faster than $\sqrt n$, up to leaving one unit out, the learners are stable: replacing
+  one training unit changes an out-of-fold prediction by less than order $n^{-1/2}$ in mean square root.
+
+Velez (2026, [arXiv:2411.01864v2](https://arxiv.org/abs/2411.01864v2)) proves this for the
+debiased-learning estimator that solves one pooled moment equation:
+
+- Theorem 3 and Corollary 1 give a normal limit and valid intervals at any count from 2 to $n$ under
+  stability, and Theorem 1 needs no stability up to order $\sqrt n$ folds;
+- Theorem 5 gives a second-order bias that falls as the count grows, for a scalar estimand and first
+  steps with a linear expansion.
+
+The paper does not know whether deep networks are stable, and it notes that the ordering can fail in
+small samples. It treats no TMLE: the library takes pooled targeting to behave the same way.
+
+So the rule is an asymptotic argument and not a finite-sample guarantee. No support row was measured
+above ten folds. In the study below, four estimators passed every gate at five folds against ten.
+On one coefficient of `BlipProjection`, two folds covered slightly more often than five (0.925
+against 0.920), while five and ten agreed. Its rows were measured at five and ten folds.
+
+Fewer folds can fail: one two-fold split lost coverage for three longitudinal estimators
+([one split of two folds](#one-split-of-two-folds)), and for `StructuralNestedMean` on thin cells
+([its support label](structural-dynamic-effects.md#support-label)). Fold evaluation and fold
+targeting also run a step on $n/V$ units, and that number falls as $V$ grows, so neither direction
+is licensed. An even number of splits has no central split, and the median then averages two
+influence curves.
+
+The realized count can be below `n_folds`. The number of units, the number of clusters and the PSUs
+of the smallest design stratum each cap it. The key reads the capped count, a frozen refit reads the
+count of its frozen folds, and `TMLE._realized_n_folds` gives it before the draw.
+
+The default point-treatment fit covers five folds or more, from the
+[five-fold study](method-evidence/five-fold-cvtmle.md). Many other shipped studies ran 10 folds, the
+default, so a five-fold fit of their configuration reads `experimental`. The reason names both counts: "The fit's split has 5 folds; the nearest row's
+study measured no fewer than 10." The label says that no registered cell measured the fit's fold
+count. It does not say that the interval under-covers.
+
+Five labels come from their own functions and not from a support row, and each has its own floor. A
+cross-fitted fit below the floor reads `experimental`, and the reason names both counts. The same
+argument covers more folds, because each of these fits pools its rows.
+
+| label | fewest folds | constant |
+| --- | --- | --- |
+| [a mediation fit](mediation.md) | 10 | `MEDIATION_MEASURED_FOLDS` |
+| [a dose-response fit](dose-response.md) | 5 | `DOSE_RESPONSE_MEASURED_FOLDS` |
+| [an assessment of an external score](conditional-effects.md) | 10 | `SCORE_MEASURED_FOLDS` |
+| [a targeting curve](conditional-effects.md) | 10 | `TARGETING_MEASURED_FOLDS` |
+| [an EP curve](conditional-effects.md) | 5 | `EP_MEASURED_FOLDS` |
+
+The [continuous-time survival labels](continuous-time-survival.md) cover the default `n_folds=10`
+alone, and [`rank_exposures`](validation-methods.md) covers exactly 5 folds.
+
+A row whose cells ran at more than one count takes, for each claim the label makes, the smallest
+count of a passing cell that carries the claim, and then the largest of these over the claims.
+
+The number of splits a frozen refit combines is the number of distinct partitions among its frozen
+folds, so copies of one split read as one split. Copies beside other splits, and frozen splits of
+different fold counts, match no row.
+
+`tests/unit/test_support_fold_axis.py` checks the comparisons, their mutations and the realized
+counts, and `tests/unit/test_support_rows.py` checks that a fit of each row's own study realizes the
+row's count.
+
 ## Reusable outer split plans
 
 Every point-treatment result exposes its realized outer assignments as `result.split_plan`. Pass
@@ -952,6 +1036,7 @@ missing-outcome CV-TMLE can share a limit while differing in finite samples. Eac
 | where to read the evidence | what is there |
 | --- | --- |
 | [stacked point-treatment CV-TMLE](method-evidence/stacked-point-treatment-cv-tmle.md) | comparator-backed, paired against R `tmle3` CV-TMLE on **identical realized folds**, plus flexible-learner cross-fit versus in-sample controls |
+| [stacked point-treatment CV-TMLE at five folds](method-evidence/five-fold-cvtmle.md) | no comparator. Repeats the row above at one five-fold split against known truth, with the default simultaneous band; every gate passes |
 | [clustered point-treatment CV-TMLE](method-evidence/clustered-point-treatment-cv-tmle.md) | comparator-backed, paired against pinned R `lmtp` and `ife` on identical grouped folds, with cluster-calibration evidence and an IID variance control |
 | [fold-evaluated point-treatment CV-TMLE](method-evidence/fold-evaluated-point-treatment-cv-tmle.md) | no comparator pairs a pooled update with fold evaluation, so the study records a zero-row equivalence artifact and rests on accuracy against known truth and on the theory properties |
 | [fold-targeted point-treatment CV-TMLE](method-evidence/fold-targeted-point-treatment-cv-tmle.md) | comparator-backed, paired against Python `zEpid` on identical equal two-fold assignments, where `cleverly`'s equal $1/V$ aggregation equals zEpid's size weighting; all property cells pass, and the report discloses zEpid's `ddof=1` fold variance. It scored the ATE alone, at two folds, so the arm means of such a fit read `experimental` |
@@ -966,3 +1051,245 @@ targets and evaluates inside each fold. The separate fold-targeted row compares 
 two folds, where zEpid nuisance training is the complete validation-fold complement. zEpid's mean
 over stacked targeted rows size-weights folds; it equals `cleverly`'s $1/V$ fold average here only
 because those folds are equal.
+
+## One split of two folds
+
+A two-fold split trains each nuisance on half the rows. An influence-curve standard error reads one
+realized split, so it cannot see how far the estimate would move with another one (Chernozhukov et
+al. 2018, Remark 3.1). The two-fold study (`tests/studies/two_fold.py`) measured what that costs at
+$n = 500$. It fits `TMLE`, `LTMLE`, `SequentialDR`, `LongitudinalIPSI` and `BlipProjection` at two,
+five and ten folds on the same draws.
+
+**Result.** On one split of two folds, each of the first four loses coverage against ten folds in one of
+its two cells, and `BlipProjection` is undetermined. On one split of five folds, all five pass every gate
+against ten folds.
+
+| estimator | one split of two folds | one split of five folds |
+| --- | --- | --- |
+| `TMLE` | loses coverage in the adaptive cell | passes |
+| `LTMLE` | loses coverage in the parametric cell | passes |
+| `SequentialDR` | loses coverage in the parametric cell | passes |
+| `LongitudinalIPSI` | loses coverage in the parametric cell | passes |
+| `BlipProjection` | undetermined in the parametric cell, passes in the adaptive cell | passes |
+
+**What is refused.** One split that realizes two to four folds raises `MethodConfigurationError` in the first four
+estimators, in a fit and in a refit on frozen splits. The message names `n_folds >= 5` or an in-sample fit.
+
+`TMLE.retarget` works on the nuisances of one split. On a fit that combines several splits it returns the
+estimate of that split, with the support label of a fit of one split, and it refuses a split of two to four
+folds. A sweep such as `truncation_curve()` retargets every split and combines the results as the fit does,
+so it runs on a repeated fit whose splits `retarget` refuses one at a time.
+
+This study did not measure three and four folds. They are refused because they lie between a count that failed and one that
+passed. The refusal also covers the three-fold `TMLE` fit of the
+[learned-density shift study](method-evidence/point-shift-learned-density.md), which passed at $n = 3{,}000$.
+
+The check reads the realized count, so ten folds over three clusters are refused too. These fits still run:
+
+- a fit that combines two or more distinct splits (`repeats=`);
+- `TMLE` with `targeting_scheme="fold"` and `cv_evaluation=True` together, which
+  [its own study](method-evidence/fold-targeted-point-treatment-cv-tmle.md) measured at two folds;
+- a `TMLE` fit whose declared five or more folds the design strata of replicate weights cap at fewer, which the
+  [replicate-weight study](method-evidence/replicate-weight-tmle.md) measured. The three longitudinal estimators are
+  refused there, because no study measured them;
+- the subclasses with another correction, such as `CTMLE`, `DRTMLE`, `SurvivalCTMLE`, `SurvivalDRTMLE` and
+  the Riesz estimators. This study did not measure them. A fit below the count that their own studies measured reads
+  `experimental`, and `SurvivalCTMLE` and `SurvivalDRTMLE` take the same split as `LTMLE`;
+- the nuisance fits inside an EP curve, a dose-response curve and a blip projection;
+- the refits inside a curve check on part of the clusters, which supply predictions and no interval.
+
+Lost is relative to ten folds. In the parametric cell the two-fold intervals of `LTMLE` still covered
+0.955 and 0.951, because its ten-fold intervals covered 0.967 and 0.965. The lowest two-fold coverage was 0.931, for
+`LongitudinalIPSI`.
+
+**`BlipProjection` is not refused, and its support does not reach two folds.** In `blip:cs` the largest
+two-fold excess over its five coefficients is 0.041, with an upper bound of 0.051 against the margin of
+0.04. The declared draws are used up, so the reading stays *undetermined*, which is no evidence of a loss and none of a
+pass. Two-fold coverage there is 0.925 to 0.942, against 0.919 to 0.947 at ten folds. With the adaptive
+learners of `blip:ad` two folds pass every gate. The fits that its
+[support rows](blip-projections.md#status) cover keep the fold counts of their own studies.
+
+**Design.** Each estimator has two deciding cells. A `cs` cell has correctly specified parametric
+nuisances: main-terms logistic models for `TMLE`, and saturated models on a finite two-node law for
+the others. An `ad` cell has a Super Learner of a main-terms GLM, two penalized expansions and a
+boosted tree. Each draw is fitted once at ten folds, once at five, and five times at two. With
+$z = (\hat\psi - \psi)/\widehat{\mathrm{SE}}$, three gates compare $K$ folds with ten:
+
+- *excess*, $\operatorname{Var}(z_K)/\operatorname{Var}(z_{10}) - 1$, with margin 0.04. At 0.04 a Wald
+  interval calibrated at ten folds covers about 0.945 if its error is centered and normal;
+- *shift*, the mean of $\hat\psi_K - \hat\psi_{10}$ in standard deviations of the ten-fold error,
+  with margin 0.1;
+- *blow-up*, the share of $|z| > 5$ less that at ten folds, with margin 0.005.
+
+A gate passes when its upper bound is inside the margin and is a defect when its lower bound is
+outside. Beside a two-fold defect, a coverage clause asks whether coverage stays within 0.01 of the
+ten-fold coverage and at or above 0.93. A cell has one or two looks at 4,000 to 48,000 draws, at one-sided
+levels 0.002 and 0.008. Eighteen controls with a known answer all returned it.
+The next two tables are the first round, which holds all five estimators. A second round read `TMLE` again
+(below).
+
+Where a cell has two
+estimands, the tables give both. For `LTMLE` and `SequentialDR` they are the mean under always
+treating and its difference from never treating. For `LongitudinalIPSI` they are the mean under the tilt and
+its difference from the natural course. For `BlipProjection` the five values are the intercept and the
+coefficient of `W` at the first visit, then the intercept and the coefficients of `L2` and `A1` at the second.
+
+<!-- two-fold:gates:start -->
+| cell | excess, two folds | shift, two folds | gate, two folds | coverage lost | excess, five folds | gate, five folds |
+| --- | --- | --- | --- | --- | --- | --- |
+| `tmle:cs` | 0.03 | 0.00 | pass | not due | 0.01 | pass |
+| `tmle:ad` | 0.07 | -0.09 | **defect** | undetermined | 0.01 | pass |
+| `ltmle:cs` | 0.22, 0.23 | -0.05, -0.04 | **defect** | **lost** | 0.02, 0.02 | pass |
+| `ltmle:ad` | 0.05, 0.05 | -0.02, -0.03 | undetermined | not due | 0.01, 0.01 | pass |
+| `sdr:cs` | 0.29, 0.30 | -0.02, -0.02 | **defect** | **lost** | 0.03, 0.02 | pass |
+| `sdr:ad` | 0.08, 0.11 | -0.02, -0.06 | **defect** | undetermined | 0.00, 0.00 | pass |
+| `ipsi:cs` | 0.09, 0.17 | 0.01, 0.02 | **defect** | **lost** | 0.01, 0.01 | pass |
+| `ipsi:ad` | 0.02, 0.07 | 0.02, 0.06 | **defect** | undetermined | 0.00, 0.01 | pass |
+| `blip:cs` | -0.03, 0.02, 0.01, 0.04, 0.04 | -0.04, -0.01, -0.07, 0.03, 0.04 | undetermined | not due | 0.00, 0.01, 0.01, 0.02, 0.02 | pass |
+| `blip:ad` | 0.03, 0.00, 0.00, -0.01, 0.00 | -0.01, 0.00, 0.02, 0.00, 0.00 | pass | not due | 0.01, 0.00, -0.01, -0.01, -0.01 | pass |
+<!-- two-fold:gates:stop -->
+
+**Calibration of the shipped interval.** The SE ratio is the mean standard error over the standard deviation
+of the error. It is a separate reading and decides no gate. *Calibrated* means that its 99% interval lies in
+[0.93, 1.07] and that the coverage interval's lower end is at least 0.92. *Over-conservative* means that the
+coverage condition holds and the ratio's interval passes 1.07. A *fold effect* is any other failure at
+two or five folds, on an estimand that does not under-cover at ten.
+
+<!-- two-fold:calibration:start -->
+| cell | folds | SE ratio | coverage | reading |
+| --- | ---: | --- | --- | --- |
+| `tmle:cs` | 10 | 1.03 | 0.958 | calibrated |
+| `tmle:cs` | 5 | 1.03 | 0.957 | calibrated |
+| `tmle:cs` | 2 | 1.02 | 0.955 | calibrated |
+| `tmle:ad` | 10 | 1.06 | 0.966 | calibrated |
+| `tmle:ad` | 5 | 1.05 | 0.964 | calibrated |
+| `tmle:ad` | 2 | 1.02 | 0.955 | calibrated |
+| `ltmle:cs` | 10 | 1.07, 1.06 | 0.967, 0.965 | **over-conservative** |
+| `ltmle:cs` | 5 | 1.05, 1.05 | 0.966, 0.964 | calibrated |
+| `ltmle:cs` | 2 | 0.88, 0.90 | 0.955, 0.951 | **fold effect** |
+| `ltmle:ad` | 10 | 1.02, 1.04 | 0.950, 0.956 | calibrated |
+| `ltmle:ad` | 5 | 1.01, 1.03 | 0.952, 0.954 | calibrated |
+| `ltmle:ad` | 2 | 0.99, 1.01 | 0.948, 0.950 | calibrated |
+| `sdr:cs` | 10 | 1.07, 1.07 | 0.968, 0.965 | **over-conservative** |
+| `sdr:cs` | 5 | 1.05, 1.05 | 0.967, 0.964 | calibrated |
+| `sdr:cs` | 2 | 0.85, 0.88 | 0.954, 0.945 | **fold effect** |
+| `sdr:ad` | 10 | 1.02, 1.04 | 0.952, 0.956 | **over-conservative** |
+| `sdr:ad` | 5 | 1.02, 1.04 | 0.954, 0.955 | **over-conservative** |
+| `sdr:ad` | 2 | 0.95, 0.97 | 0.948, 0.947 | calibrated |
+| `ipsi:cs` | 10 | 1.02, 1.01 | 0.956, 0.947 | calibrated |
+| `ipsi:cs` | 5 | 1.01, 0.98 | 0.956, 0.948 | **fold effect** |
+| `ipsi:cs` | 2 | 0.93, 0.87 | 0.947, 0.931 | **fold effect** |
+| `ipsi:ad` | 10 | 1.01, 1.01 | 0.949, 0.950 | calibrated |
+| `ipsi:ad` | 5 | 1.01, 1.00 | 0.950, 0.947 | calibrated |
+| `ipsi:ad` | 2 | 1.00, 0.97 | 0.948, 0.940 | calibrated |
+| `blip:cs` | 10 | 1.00, 1.02, 0.98, 1.00, 1.00 | 0.919, 0.940, 0.932, 0.946, 0.947 | **under-covers** |
+| `blip:cs` | 5 | 1.00, 1.01, 0.98, 0.99, 0.99 | 0.920, 0.939, 0.933, 0.942, 0.945 | **under-covers** |
+| `blip:cs` | 2 | 1.01, 1.01, 0.97, 0.98, 0.98 | 0.925, 0.939, 0.932, 0.941, 0.942 | calibrated |
+| `blip:ad` | 10 | 1.01, 1.01, 1.01, 1.01, 1.02 | 0.941, 0.946, 0.943, 0.950, 0.951 | calibrated |
+| `blip:ad` | 5 | 1.00, 1.01, 1.02, 1.02, 1.03 | 0.940, 0.947, 0.942, 0.950, 0.952 | calibrated |
+| `blip:ad` | 2 | 0.99, 1.02, 1.01, 1.02, 1.02 | 0.939, 0.946, 0.942, 0.952, 0.952 | calibrated |
+<!-- two-fold:calibration:stop -->
+
+- In `ltmle:cs` and `sdr:cs` the ten-fold interval is too wide, with an SE ratio up to 1.07. In a
+  smaller probe at $n$ = 2,000 the ratio was 1.00 to 1.02, and no defect was found.
+- In `sdr:ad` the second estimand reads over-conservative at ten and five folds. With the
+  exact influence curve as a control variate the ratio is 1.036 (99% interval 1.023 to 1.049) at ten
+  folds, inside the band. The declared reading stays.
+- In `ipsi:cs` one draw of 12,000 widens the 99% interval of the second estimand's five-fold ratio to
+  0.906 to 1.018, so the row reads *fold effect*. Without the three largest errors the ratio is 1.005.
+  The coverage is 0.948, and every five-fold gate passes.
+- In `blip:cs` the intercept of the first visit covers 0.919 at ten folds, 0.920 at five and 0.925 at two, so its
+  interval is too short at $n = 500$ whatever the fold count. The study reads this as a defect of the sample size
+  and not of the folds. 26 of the 24,000 draws of `blip:ad` cannot be split into two folds, and they count as failed.
+
+**The `TMLE` rows above describe an earlier standard error.** They are the first round of the study, drawn
+before `TMLE` read its influence curve at the
+[calibrated variance propensity](inference.md#calibrated-variance-propensity). The standard errors of
+`LTMLE`, `SequentialDR` and `LongitudinalIPSI` did not change. All 12,000 first-round draws of `tmle:cs` were fitted again with
+the present standard error. Every estimate is the same, and the standard error is
+smaller by 2.6% on average at two folds, 1.0% at five and 0.7% at ten. The two-fold excess is then 0.07, a
+**defect** where the table above reads pass, and coverage is 0.949 against 0.956 at ten folds. Five folds
+still pass, with an excess of 0.01 and coverage of 0.955.
+
+**The `BlipProjection` rows describe an earlier standard error too.** They were drawn before the
+[leverage correction](inference.md#leverage-of-a-projection-coefficient) of projection coefficients and its bound. The first 3,000
+draws of `blip:cs` were fitted again. The median standard error is larger by 3.9% at two folds, 3.2% at five and
+3.0% at ten. The excess changes by -0.027 to -0.014 at two folds and by -0.011 to 0.000 at five, so five folds still pass:
+three coefficients can rise, by at most 0.008 on one-sided 95% bounds, and none of them then reaches the margin.
+Two folds would do better and not worse, but this refit is no declared reading, so the outcome stays
+*undetermined*. None of the 21,000 refitted splits has a standard error over ten times its median, and no stored
+fit had one.
+
+**Round 2: `TMLE` at its present standard error.** This is the reading that holds for the shipped
+interval. It was declared after that refit was read, and it uses new draws, the same fits, gates and margins, and never
+pools the two rounds. It holds 12,000 draws of `tmle:cs` and 40,000 of `tmle:ad`, and its seven controls
+all returned their known answer.
+
+<!-- two-fold-2:gates:start -->
+| cell | excess, two folds | shift, two folds | gate, two folds | coverage lost | excess, five folds | gate, five folds |
+| --- | --- | --- | --- | --- | --- | --- |
+| `tmle:cs` | 0.07 | 0.00 | **defect** | within the margin | 0.01 | pass |
+| `tmle:ad` | 0.13 | -0.09 | **defect** | **lost** | 0.01 | pass |
+<!-- two-fold-2:gates:stop -->
+
+<!-- two-fold-2:calibration:start -->
+| cell | folds | SE ratio | coverage | reading |
+| --- | ---: | --- | --- | --- |
+| `tmle:cs` | 10 | 1.02 | 0.955 | calibrated |
+| `tmle:cs` | 5 | 1.02 | 0.954 | calibrated |
+| `tmle:cs` | 2 | 0.98 | 0.948 | calibrated |
+| `tmle:ad` | 10 | 1.04 | 0.963 | calibrated |
+| `tmle:ad` | 5 | 1.04 | 0.961 | calibrated |
+| `tmle:ad` | 2 | 0.98 | 0.947 | calibrated |
+<!-- two-fold-2:calibration:stop -->
+
+- **Two folds lose coverage against ten.** The excess is a defect in both cells. In `tmle:ad` coverage is 0.017
+  below that of ten folds, outside the margin of 0.01. The loss is relative: the two-fold interval there covers
+  0.947, just under 0.95, and the ten-fold interval covers 0.963.
+- **Five folds pass every gate in both cells.** In `tmle:ad` the excess is 0.014, with an upper bound of 0.021
+  against the margin of 0.04.
+- Every interval of both cells reads *calibrated*.
+
+**The seed moves a two-fold estimate.** The variance between splits of one data set, over the mean squared standard error, is
+0.5 to 0.9 in `ltmle:cs` and `sdr:cs`, 1.4 to 2.0 in `ipsi:cs`, 0.03 to 0.3 in the adaptive longitudinal cells and
+0.07 to 0.15 for `TMLE` in the first round. The variance of the two-fold estimate, over that of the ten-fold one, is:
+
+| cell | first estimand | second estimand |
+| --- | ---: | ---: |
+| `tmle:cs`, `tmle:ad` | 1.08, 1.14 | |
+| `ltmle:cs` | 1.86 | 1.73 |
+| `sdr:cs` | 2.36 | 2.10 |
+| `ipsi:cs` | 3.09 | 4.73 |
+
+**Repeating the split.** One fit on two folds with `repeats=11` was read against one ten-fold fit, in the first round.
+It covers the four estimators that are refused at two folds.
+No repeated fit of the four shows excess variance or lost coverage. The repeated fit meets every declared
+condition in both cells for `LongitudinalIPSI` only:
+
+| estimator | condition missed | SE ratio of the repeated fits |
+| --- | --- | --- |
+| `TMLE` | in `tmle:ad` the shift of -0.10 stayed undetermined | 1.08 to 1.18 |
+| `LTMLE` | 3.1% of the `ltmle:cs` fits report no standard error, against a bound of 1% | 1.10 to 1.24 |
+| `SequentialDR` | 5.8% of the `sdr:cs` fits report no standard error | 1.11 to 1.26 |
+| `LongitudinalIPSI` | none | 1.02 to 1.09 |
+
+Eleven splits give eleven chances of a split whose standard error cannot be reported. Three limits apply:
+
+- Two to ten splits were never measured, although such fits run.
+- Most repeated intervals are wider than they need to be.
+- The excess, coverage and SE ratio of the repeated `TMLE` fits describe its earlier standard error. The shift does not
+  depend on the standard error.
+
+Five folds pass for all four, so the refusal names five folds and not a repeated split.
+
+**What the study does not say.**
+
+- It measured $n = 500$ only, and no weights, clusters, missing point-treatment outcomes or survival outcomes.
+- On a finite law with near-violations of positivity, reported without a gate, `LTMLE` and `SequentialDR` withhold the standard
+  error of 18% of fits at ten folds, 26% at five, and 52% to 54% at two.
+- A training half can leave a learner's own cross-validation with one member of a class. One of 20,000 two-fold
+  `ltmle:ad` fits (a censoring model) and one of 25,000 `sdr:ad` fits (an outcome regression) stopped with that error.
+- It is a decision study: it decided that a fit on one split of two to four folds is refused. No support row cites it, and a five-fold pass here does
+  not move a row whose own study ran ten folds.
+
+Keep the default of ten folds.

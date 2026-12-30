@@ -103,7 +103,7 @@ def test_the_audited_engine_cell_records_generated_unstratified_folds() -> None:
 @pytest.mark.parametrize(
     ("overrides", "message", "raised"),
     [
-        ({"n_folds": 1}, "Set n_folds to at least 2", ValueError),
+        ({"n_folds": 1}, "Set n_folds to at least 5", ValueError),
         ({"stratify_folds": "treatment"}, "stratify_folds='none'", ValueError),
         ({"stratify_folds": "treatment+outcome"}, "stratify_folds='none'", ValueError),
         ({"targeting_scheme": "fold"}, "targeting_scheme='pooled'", CapabilityError),
@@ -184,7 +184,7 @@ def test_one_fold_under_the_stacked_contract_is_refused_rather_than_fitted_in_sa
     assert str(caught.value) == (
         "cross_fit=True with n_folds=1 leaves one fold, so every nuisance is fitted on the "
         "rows it predicts while the fit reports the cross-fitted estimator's name and "
-        "variance rule. Set n_folds to at least 2, or fit in sample with "
+        "variance rule. Set n_folds to at least 5, or fit in sample with "
         "CrossFitting(enabled=False)"
     )
     assert NeverFit.calls == 0
@@ -205,7 +205,7 @@ def test_one_fold_through_the_public_method_is_refused_before_any_learner_fits()
     assert str(caught.value) == (
         "enabled=True with n_folds=1 leaves one fold, so every nuisance is fitted on the "
         "rows it predicts while the fit reports the cross-fitted estimator's name and "
-        "variance rule. Set n_folds to at least 2, or fit in sample with "
+        "variance rule. Set n_folds to at least 5, or fit in sample with "
         f"CrossFitting(enabled=False). {_LEARNED_RULE_METHOD_CLAUSE}."
     )
     assert NeverFit.calls == 0

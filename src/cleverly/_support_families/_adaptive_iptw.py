@@ -73,10 +73,9 @@ _AI_NO_REPEAT_COMPARATOR: Final[str] = (
 
 _AI_REPEATS: Final[str] = (
     "The report is the median of the draws with the within-plus-between variance, measured at "
-    "repeats=5. The key holds neither the fold count nor the repeat count, so a fit at another "
-    "repeat count matches the row on the argument for any fixed count, and no cell measures "
-    "it. A repeated fit with weights, clusters, strata or missing data matches no row and is "
-    "experimental."
+    "repeats=5. A fit with a larger odd number of splits rests on the argument for any fixed "
+    "number, and no cell measures it. A repeated fit with weights, clusters, strata or missing "
+    "data matches no row and is experimental."
 )
 
 

@@ -24,7 +24,7 @@ from sklearn.preprocessing import PolynomialFeatures
 
 from cleverly import _support as support_module
 from cleverly._summary import vocabulary
-from cleverly._support import LEARNED_RULE_REASON, NO_FOLD_COVARIANCE_REASON
+from cleverly._support import LEARNED_RULE_REASON, NO_FOLD_COVARIANCE_REASON, split_options
 from cleverly._support_rows import point_row
 from cleverly.bases import Modifiers
 from cleverly.estimators import _nuisance as nuisance_module
@@ -33,6 +33,7 @@ from cleverly.inference.delta import Transform, implied_correlation, mover_ci
 from cleverly.inference.results import transform_estimate
 from cleverly.interventions import LearnedRule, NaturalCourse, Static
 from cleverly.interventions.learned import freeze_learned_rule
+from cleverly.learners import crossfit
 from cleverly.sensitivity import benchmark
 from cleverly.validation import refute
 from tests.unit._learned_rule_support import (
@@ -525,13 +526,14 @@ def _qualifier(result: Any) -> bool:
     return "no_fold_covariance" in result.config.support_key.qualifiers
 
 
-def test_a_fit_without_the_term_reads_experimental() -> None:
+def test_a_fit_without_the_term_reads_experimental(monkeypatch: pytest.MonkeyPatch) -> None:
     ours, today = _pair()
     assert not _qualifier(ours) and _qualifier(today)
     assert today[NAME].support.label == "experimental"
     # Only the fit without the term says that its standard error leaves the covariance out.
     assert ours[NAME].support.reason == LEARNED_RULE_REASON
     assert today[NAME].support.reason == f"{LEARNED_RULE_REASON} {NO_FOLD_COVARIANCE_REASON}"
+    monkeypatch.setattr(crossfit, "MIN_SINGLE_SPLIT_FOLDS", 2)
     two = fit(effect_frame(), n_folds=2)
     assert _qualifier(two) and two[NAME].support.label == "experimental"
     # No key holds it in sample, where there are no folds.
@@ -542,7 +544,11 @@ def test_a_fit_without_the_term_reads_experimental() -> None:
 def test_a_row_for_the_family_would_change_the_label(monkeypatch: pytest.MonkeyPatch) -> None:
     """Mutation control: with a withdrawn row back, the default fold-evaluated fit is supported."""
     row = point_row(
-        "T24", ("learned-rule-cvtmle",), families=("P11",), splitting=("fold_evaluated",)
+        "T24",
+        ("learned-rule-cvtmle",),
+        families=("P11",),
+        splitting=("fold_evaluated",),
+        options=split_options(5, fold_evaluated=True),
     )
     frame = effect_frame()
     assert_reads_experimental(fit(frame).estimates)

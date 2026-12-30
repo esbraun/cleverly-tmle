@@ -775,14 +775,14 @@ def test_t10_the_paired_row_of_two_small_scores(
         assert e.support.label == base.support.label
 
 
-@pytest.mark.parametrize("shift,seed", [(1e-5, 21), (1e-5, 26), (3e-6, 7), (1e-4, 0)])
+@pytest.mark.parametrize("shift,seed", [(1e-5, 21), (1e-5, 26), (3e-6, 7), (1e-4, 0), (1e-5, 42)])
 def test_t11_a_rank_that_moves_between_rounds_settles(
     shift: float, seed: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Two scores a constant apart: one direction is as thin as the cut, and beta moves it across."""
     d = frame(pattern(240, 0.0, 1.0), seed=seed)
     s = 0.15 + 0.25 * d.W
-    a = pair_of(d.assign(S=s), "log_ratio", monkeypatch, cross_fit=True, n_folds=3)(s, s + shift)
+    a = pair_of(d.assign(S=s), "log_ratio", monkeypatch, cross_fit=True, n_folds=10)(s, s + shift)
     assert a.status == a.compared.status == "supported" and a.span["out_of_span"] < 1e-8
 
 
@@ -823,14 +823,15 @@ def test_t13_a_score_in_another_unit_leaves_the_rows_of_the_other_alone(
         assert e.deciding[0].row_count == pytest.approx(o.deciding[0].row_count, rel=0.01)
 
 
+@pytest.mark.parametrize("seed", [76, 161])
 def test_t13_an_interval_is_not_withheld_for_the_size_of_the_other_score(
-    monkeypatch: pytest.MonkeyPatch,
+    seed: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    d = frame(pattern(240, 0.0, 1.0), seed=76)
+    d = frame(pattern(240, 0.0, 1.0), seed=seed)
     w = d.W
     s = 0.15 + 0.25 * w
     z = 0.08 + 0.22 * w**2 + 0.02 * d.S
-    run = pair_of(d.assign(S=s), "log_ratio", monkeypatch, cross_fit=True, n_folds=3)
+    run = pair_of(d.assign(S=s), "log_ratio", monkeypatch, cross_fit=True, n_folds=10)
     assert (
         run(s, z).compared[RD].supplies_inference
         and run(1e4 * s, z / 1e4).compared[RD].supplies_inference
@@ -886,7 +887,7 @@ def lost_direction(law: str, seed: int, monkeypatch: pytest.MonkeyPatch) -> Any:
     rng = np.random.default_rng(seed)
     n = 4000
     unit = np.arange(n) % 400
-    kw = {"cross_fit": True, "n_folds": 3, "q_bounds": (-60.0, 60.0)}
+    kw = {"cross_fit": True, "n_folds": 10, "q_bounds": (-60.0, 60.0)}
     shared = law in ("cluster", "replicates")
     m, at = (400, unit) if shared else (n, np.arange(n))
     if law == "replicates":

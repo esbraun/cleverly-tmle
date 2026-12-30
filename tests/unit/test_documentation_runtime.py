@@ -142,7 +142,8 @@ class Shrink(ast.NodeTransformer):
     """Replace two size arguments, and leave every other part of the example alone.
 
     ``n=`` is narrowed to calls named ``make_*`` on purpose: it is a common keyword, and a
-    blanket rewrite would silently resize things like ``n_folds`` or a user's own helper.
+    blanket rewrite would silently resize things like ``n_folds`` or a user's own helper. A
+    clustered sample keeps its size, or it would hold too few clusters to cross-fit.
     """
 
     def visit_Call(self, node: ast.Call) -> ast.AST:
@@ -150,10 +151,12 @@ class Shrink(ast.NodeTransformer):
         name = node.func.attr if isinstance(node.func, ast.Attribute) else None
         if name is None and isinstance(node.func, ast.Name):
             name = node.func.id
+        clustered = any(keyword.arg == "cluster_size" for keyword in node.keywords)
         for keyword in node.keywords:
             if not isinstance(keyword.value, ast.Constant):
                 continue
-            if keyword.arg == "n" and name is not None and name.startswith("make_"):
+            resized = name is not None and name.startswith("make_") and not clustered
+            if keyword.arg == "n" and resized:
                 keyword.value = ast.copy_location(ast.Constant(SMALL_N), keyword.value)
             elif keyword.arg == "density_bins":
                 keyword.value = ast.copy_location(ast.Constant(SMALL_BINS), keyword.value)

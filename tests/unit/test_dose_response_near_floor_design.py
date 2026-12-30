@@ -466,7 +466,7 @@ class TestTheCommittedRun:
             outcome="binary",
             fluctuation="logistic",
             strata=True,
-            cross_fitted=True,
+            n_folds=10,
             weighted=False,
         )[0].limits
         cell = f"At bandwidth {bandwidth:g} and dose {dose:g} in one stratum, at n = {arm.n:,} "

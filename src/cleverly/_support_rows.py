@@ -93,6 +93,7 @@ from ._support_families._tmle import (
     measured_shifts,
     shift_description,
 )
+from ._support_folds import with_measured_splits
 
 __all__ = [
     "ADAPTIVE_LEARNER_NOTES",
@@ -556,28 +557,30 @@ def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
     return tuple(out)
 
 
-POINT_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
-    (
-        *_tmle._t_rows(),
-        *_drtmle._d_rows(),
-        *_ctmle._c_rows(),
-        *_tmle._categorical_point_rows(),
-        *_adaptive_iptw._adaptive_iptw_rows(),
-        *_projection._with_projection_band(
-            (*_projection._projection_rows(), *_projection_composition_rows())
-        ),
-        *_projection._projection_evidence_rows(),
-        *_projection._projection_method_rows(),
-        *_tmle._x76_stopping_point_rows(),
-        *_tmle._x76_by_arm_rows(),
-        *_ctmle._x76_patience_rows(),
-        *_tmle._x76_adjustment_rows(),
-        *_sampling._known_sample_weights_point_rows(),
-        *_tmle._x35_known_score_rows(),
-        *_sampling._replicate_point_rows(),
-        *_sampling._two_phase_rows(),
-        *_sampling._case_control_rows(),
-        *_riesz._riesz_direct_rows(),
+POINT_ROWS: Final[tuple[SupportRow, ...]] = with_measured_splits(
+    _with_shortfalls(
+        (
+            *_tmle._t_rows(),
+            *_drtmle._d_rows(),
+            *_ctmle._c_rows(),
+            *_tmle._categorical_point_rows(),
+            *_adaptive_iptw._adaptive_iptw_rows(),
+            *_projection._with_projection_band(
+                (*_projection._projection_rows(), *_projection_composition_rows())
+            ),
+            *_projection._projection_evidence_rows(),
+            *_projection._projection_method_rows(),
+            *_tmle._x76_stopping_point_rows(),
+            *_tmle._x76_by_arm_rows(),
+            *_ctmle._x76_patience_rows(),
+            *_tmle._x76_adjustment_rows(),
+            *_sampling._known_sample_weights_point_rows(),
+            *_tmle._x35_known_score_rows(),
+            *_sampling._replicate_point_rows(),
+            *_sampling._two_phase_rows(),
+            *_sampling._case_control_rows(),
+            *_riesz._riesz_direct_rows(),
+        )
     )
 )
 
@@ -616,45 +619,47 @@ def _with_targets(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
 
 #: A learned regimen (``LearnedRegimen``, X11 (b) and (b2)) keys the regimen kind ``learned``,
 #: and reads experimental at every node count because its rules may not settle.
-LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_targets(
-    _with_shortfalls(
-        (
-            *_ltmle._g01_to_g08_rows(),
-            *_mtp._g10_rows(),
-            *_ltmle._g11_to_g13_rows(),
-            *_survival._g14_to_g32_rows(),
-            *_ltmle._g19_to_g27_rows(),
-            *_ipsi._g37_rows(),
-            *_sdr._g23_to_g26_rows(),
-            *_ipsi._g33_to_g34_rows(),
-            *_sdr._g38_rows(),
-            *_gformula._g28_rows(),
-            *_gformula._gformula_rows(),
-            *_structural._structural_rows(),
-            *_mtp._g35_to_g36_rows(),
-            *_mtp._continuous_dose_rows(),
-            *_ltmle._g44_rows(),
-            *_survival._g45_rows(),
-            *_ltmle._categorical_long_rows(),
-            *_long_horizon._long_horizon_rows(),
-            *_survival._eliminated_rows(),
-            *_survival._separable_rows(),
-            *_survival._survival_ctmle_rows(),
-            *_survival._survival_dr_tmle_rows(),
-            *_hazard._hazard_msm_rows(),
-            *_hazard._hazard_mtp_rows(),
-            *_ltmle._known_sample_weights_long_rows(),
-            *_ltmle._replicate_long_rows(),
-            *_hazard._hazard_multinode_rows(),
-            *_hazard._hazard_time_varying_rows(),
-            *_hazard._hazard_time_varying_multinode_rows(),
-            *_ltmle._x76_stopping_long_rows(),
-            *_ltmle._x76_trim_rows(),
-            *_hazard._x80_trim_hazard_rows(),
-            *_ltmle._x76_markov_rows(),
-            *_structural._blip_rows(),
-            *_riesz._riesz_regimen_rows(),
-            *_ltmle._deep_ltmle_stack_rows(),
+LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = with_measured_splits(
+    _with_targets(
+        _with_shortfalls(
+            (
+                *_ltmle._g01_to_g08_rows(),
+                *_mtp._g10_rows(),
+                *_ltmle._g11_to_g13_rows(),
+                *_survival._g14_to_g32_rows(),
+                *_ltmle._g19_to_g27_rows(),
+                *_ipsi._g37_rows(),
+                *_sdr._g23_to_g26_rows(),
+                *_ipsi._g33_to_g34_rows(),
+                *_sdr._g38_rows(),
+                *_gformula._g28_rows(),
+                *_gformula._gformula_rows(),
+                *_structural._structural_rows(),
+                *_mtp._g35_to_g36_rows(),
+                *_mtp._continuous_dose_rows(),
+                *_ltmle._g44_rows(),
+                *_survival._g45_rows(),
+                *_ltmle._categorical_long_rows(),
+                *_long_horizon._long_horizon_rows(),
+                *_survival._eliminated_rows(),
+                *_survival._separable_rows(),
+                *_survival._survival_ctmle_rows(),
+                *_survival._survival_dr_tmle_rows(),
+                *_hazard._hazard_msm_rows(),
+                *_hazard._hazard_mtp_rows(),
+                *_ltmle._known_sample_weights_long_rows(),
+                *_ltmle._replicate_long_rows(),
+                *_hazard._hazard_multinode_rows(),
+                *_hazard._hazard_time_varying_rows(),
+                *_hazard._hazard_time_varying_multinode_rows(),
+                *_ltmle._x76_stopping_long_rows(),
+                *_ltmle._x76_trim_rows(),
+                *_hazard._x80_trim_hazard_rows(),
+                *_ltmle._x76_markov_rows(),
+                *_structural._blip_rows(),
+                *_riesz._riesz_regimen_rows(),
+                *_ltmle._deep_ltmle_stack_rows(),
+            )
         )
     )
 )

@@ -96,7 +96,7 @@ def _learners(gaussian: bool = False) -> dict[str, Any]:
 #: Method-field keywords of ``estimate`` -> the engine keyword each one becomes.
 _ENGINE_NAMES = {"n_multiplier": "n_replicates"}
 #: The fold and bin settings both routes share, so the method's 10-fold default is not compared.
-_BASE = {"n_folds": 2, "density_bins": 8, "random_state": 0}
+_BASE = {"n_folds": 5, "density_bins": 8, "random_state": 0}
 
 
 def _study(frame: pd.DataFrame, **design: Any) -> CausalStudy:

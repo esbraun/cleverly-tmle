@@ -1362,7 +1362,7 @@ class TestTheLabelOfFewEventsBelongsToAnEstimate:
             result = LTMLE(
                 {"treated": 1, "control": 0},
                 reference="control",
-                n_folds=2,
+                n_folds=5,
                 random_state=0,
                 **law._learners(),
             ).fit(

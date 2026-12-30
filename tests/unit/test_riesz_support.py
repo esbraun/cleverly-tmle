@@ -161,7 +161,11 @@ def test_a_regimen_row_names_the_riesz_options_a_fit_key_holds(
 ) -> None:
     """The regimen rows end their options as ``longitudinal_key`` ends a Riesz fit's key."""
     key = _regimen_row(row_id).key
-    expected = (*riesz_options(**options).items(), ("fluctuation", "logistic"))
+    expected = (
+        *riesz_options(**options).items(),
+        ("fluctuation", "logistic"),
+        ("single_split_folds", 10),
+    )
     assert key.engine == ("riesz_tmle",)
     assert key.options[-len(expected) :] == expected
 

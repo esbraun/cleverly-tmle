@@ -60,8 +60,12 @@ intervals by 12% to 29%.
 
 A coefficient of a projection or a working model differs from an arm mean. Its linearized curve
 carries a [correction matched to the replicate design](inference.md#leverage-of-a-projection-coefficient).
-The correction restores the variance the design would report without the fit, and is close to 1 where
-many sampling units hold the feature. Under both variances the interval of a coefficient, contrast or
+The linear step matches the design's working variance on the estimable range. A single
+weight then limits excess variance across contrasts, without matching a second time.
+A refit keeps its own estimates and the original estimating curve. Its linearized diagnostic
+uses the final corrected curve.
+
+Under both variances the interval of a coefficient, contrast or
 curve point reads the smaller of the design's degrees of freedom and those of the units that decide it.
 Fewer than 3 such units withhold that estimate alone.
 
@@ -107,6 +111,10 @@ PSUs of stratum $h$ (`cleverly.learners.crossfit.psu_balanced_folds`). At $n_h=2
 Karim's leave-one-PSU-per-stratum split. A stratum with fewer than two positive-weight PSU groups,
 such as a certainty stratum declared with `id=`, cannot be split that way and refuses as an
 invalid declaration.
+
+`TMLE` runs on the few folds that the strata allow. `LTMLE`, `SDR` and `IPSI` refuse one split of two
+to four folds, so under a design with fewer than five PSUs in a stratum they fit in sample or combine
+splits with `repeats=` ([what is refused](cv-tmle.md#one-split-of-two-folds)).
 
 Two cases miss the balance clause. A stratified type (BRR, Fay, JKn) declared without `strata=`
 gets whole-PSU folds that ignore the strata. A declared split plan may hold more folds than the

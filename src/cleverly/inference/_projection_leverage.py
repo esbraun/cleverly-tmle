@@ -26,12 +26,13 @@ its true score under the working covariance, :math:`V = \sum_g V_g`, and
 
 and the corrected score is :math:`A_g \hat s_g` with :math:`A_g = (V_g W_g^{-1})^{1/2}`, the
 principal root.  :math:`V_g W_g^{-1} W_g` is symmetric, so :math:`A_g W_g A_g^\top = V_g`: the sum
-of squares of the corrected scores is unbiased for the variance of every linear combination at
-once under the working covariance, with unequal weights and unequal units included.  The root is
+of squares of the linearly corrected scores on the full-rank range is unbiased for the variance
+of every linear combination under the working covariance, even with unequal weights. The root is
 equivariant, so recoding the basis moves the corrected curve as it moves the coefficients.
 
 The working covariance sets the correction and the degrees of freedom only.  The reported
-variance stays the robust one.
+variance stays the robust one. A shared weight limits excess variance over all contrasts
+after the linear step. Its dependence on the residuals costs the exact working moment.
 
 A replicate-weight design reads the same curve through a form of its own, and a form that
 subtracts stratum means prices part of the leverage already.  :class:`ReplicateForm` matches the
@@ -54,6 +55,7 @@ from functools import cached_property, partial
 from typing import Any, NamedTuple, Protocol
 
 import numpy as np
+from scipy.linalg import eigh
 from scipy.optimize import linprog
 from scipy.sparse import csr_array, eye_array, hstack
 
@@ -524,6 +526,9 @@ class ReplicateForm:
 
         C = V_A^{1/2} (V_A^{-1/2} E_1 V_A^{-1/2})^{-1/2} V_A^{-1/2}
         \quad\text{gives}\quad C E_1 C^\top = V_A .
+
+    This match holds before the shared weight in :func:`correct`. The final curve uses the
+    actual row multipliers and is never matched again.
 
     The variance of a combination :math:`c` of the curve times :math:`C` is
     :math:`\operatorname{tr} S_c` with :math:`S_c = L^\top \Sigma_c L`, and
@@ -1257,11 +1262,14 @@ class Corrected:
         The working variances of its units.
     rows : ndarray or None
         Coefficients of the reported rows in the design's coordinates, or None for the identity.
+    design_curve : ndarray or None
+        Before a refit, the corrected curve in the original coordinates if the rows were mapped.
     """
 
     curve: FloatArray
     design: DecidingDesign
     rows: FloatArray | None = None
+    design_curve: FloatArray | None = field(default=None, repr=False, compare=False)
 
     def mapped(self, rows: FloatArray) -> Corrected:
         """Express the curves and deciding combinations in the requested coordinates.
@@ -1277,7 +1285,10 @@ class Corrected:
             The mapped curve and coefficient rows on the original deciding design.
         """
         return replace(
-            self, curve=self.curve @ rows.T, rows=rows if self.rows is None else rows @ self.rows
+            self,
+            curve=self.curve @ rows.T,
+            rows=rows if self.rows is None else rows @ self.rows,
+            design_curve=self.curve if self.rows is None else self.design_curve,
         )
 
     def keeping(self, first_order: FloatArray, replicates: ReplicateWeights | None) -> Corrected:
@@ -1298,8 +1309,10 @@ class Corrected:
         if replicates is not None:
             from .replicate import replicate_covariance
 
-            design = replace(design, linearized=replicate_covariance(self.curve, replicates))
-        return replace(self, curve=first_order, design=design)
+            # The deciding combination applies the row map when reading this covariance.
+            curve = self.curve if self.design_curve is None else self.design_curve
+            design = replace(design, linearized=replicate_covariance(curve, replicates))
+        return replace(self, curve=first_order, design=design, design_curve=None)
 
     def coefficient(self, column: int, first_order: FloatArray) -> dict[str, Any]:
         """What the estimate of one coefficient records beside its corrected curve.
@@ -1577,6 +1590,132 @@ def _row_ranks(pieces: Sequence[ScorePiece], fixed: FloatArray | None) -> int:
 
 
 def correct(
+    pieces: Sequence[ScorePiece],
+    jacobian: FloatArray,
+    n: int,
+    *,
+    cluster: IntArray | None = None,
+    centring: FloatArray | None = None,
+    fixed: FloatArray | None = None,
+    unread: tuple[Unread, ...] = (),
+    outcomes: Sequence[OutcomeRows] = (),
+    cross_fitted: bool = True,
+    replicates: ReplicateWeights | None = None,
+) -> Corrected:
+    """The corrected influence curve of a coefficient vector, and its deciding units.
+
+    After the linear correction, mix the entire system toward a scaled first-order
+    curve if any contrast exceeds the benchmark by more than its working variance.
+    The estimating equation stays fixed. Silent shares read the resulting covariance.
+
+    Parameters
+    ----------
+    pieces : sequence of ScorePiece
+        The pieces of the first-order curve.  Two pieces are uncorrelated at the truth, so each is
+        corrected on its own.
+    jacobian : ndarray
+        The ``(p, p)`` Jacobian of the projection, a mean over the rows.
+    n : int
+        The rows of the fit.
+    cluster : ndarray or None, default None
+        The ``(n,)`` cluster labels, or ``None`` when the unit is the row.
+    centring : ndarray or None, default None
+        The centring mass the clustered variance reads, ``None`` for one a row.
+    fixed : ndarray or None, default None
+        An ``(n, p)`` curve that solves no equation and is added as it stands.
+    unread : tuple of Unread, default ()
+        Entries of :attr:`DecidingDesign.unread` that the pieces cannot show.
+    outcomes : sequence of OutcomeRows, default ()
+        The rows that show each node their outcome, with loadings in the scores of the
+        projection: the outcome's part of the curve before the inverse Jacobian.
+    cross_fitted : bool, default True
+        Whether the outcome regression is out of fold (:attr:`DecidingDesign.cross_fitted`).
+    replicates : ReplicateWeights or None, default None
+        The replicate-weight design whose variance reads the curve (:class:`ReplicateForm`), with
+        its sampling units in ``cluster``.
+
+    Returns
+    -------
+    Corrected
+        The curve and the working variances.
+    """
+    linear = _linear_correct(
+        pieces,
+        jacobian,
+        n,
+        cluster=cluster,
+        centring=centring,
+        fixed=fixed,
+        unread=unread,
+        outcomes=outcomes,
+        cross_fitted=cross_fitted,
+        replicates=replicates,
+    )
+    raw = first_order_curve(pieces, jacobian, n, fixed)
+    return _guard_curve(linear, raw, cluster, centring, replicates)
+
+
+# Largest scalar variance factor at a deciding share of at most 1 / sqrt(2).
+_BENCHMARK = 1 / (1 - 1 / math.sqrt(2))
+
+
+def _guard_fraction(b: FloatArray, f: FloatArray, t: FloatArray) -> float:
+    """Largest fraction in [0, 1] with a (B - K F) bounded by T on their common range."""
+    h = b + f + t
+    scale = np.sqrt(np.maximum(np.diag(h), 0))
+    scale[scale == 0] = 1
+    values, vectors = eigh(_symmetric(h / np.outer(scale, scale)))
+    keep = values > 1e-12 * max(0, values[-1])
+    if not keep.any():
+        return 1.0
+    u = vectors[:, keep] / np.sqrt(values[keep]) / scale[:, None]
+    allowance = _symmetric(u.T @ t @ u)
+    excess = _symmetric(u.T @ (b - _BENCHMARK * f) @ u)
+    if np.linalg.eigvalsh(excess)[-1] <= 1e-12:
+        return 1.0
+    try:
+        largest = eigh(excess, allowance, eigvals_only=True)[-1]
+    except np.linalg.LinAlgError:
+        # A singular allowance can still constrain a direction of positive excess.
+        low, high = 0.0, 1.0
+        for _ in range(52):
+            mid = (low + high) * 0.5
+            if np.linalg.eigvalsh(mid * excess - allowance)[-1] > 1e-12:
+                high = mid
+            else:
+                low = mid
+        return low
+    return 1 / max(1.0, float(largest))
+
+
+def _guard_curve(
+    linear: Corrected,
+    raw: FloatArray,
+    cluster: IntArray | None,
+    centring: FloatArray | None,
+    replicates: ReplicateWeights | None,
+) -> Corrected:
+    """Mix the whole matched curve once, including fixed and free contributions."""
+    design = linear.design
+    b = design.variance
+    if b is None:
+        b = _reported(linear.curve, cluster, centring, replicates)
+    f = _reported(raw, cluster, centring, replicates)
+    weight = None if design.form is None else design.form.weight
+    t = design.units.total(weight) / len(raw) ** 2
+    if not all(np.isfinite(matrix).all() for matrix in (b, f, t)):
+        return linear
+    fraction = _guard_fraction(b, f, t)
+    if fraction == 1:
+        return linear
+    curve = fraction * linear.curve
+    curve += ((1 - fraction) * math.sqrt(_BENCHMARK)) * raw
+    if design.variance is not None:
+        design = replace(design, variance=_reported(curve, cluster, centring, replicates))
+    return Corrected(curve, design)
+
+
+def _linear_correct(
     pieces: Sequence[ScorePiece],
     jacobian: FloatArray,
     n: int,

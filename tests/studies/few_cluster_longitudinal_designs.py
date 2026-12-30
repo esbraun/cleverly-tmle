@@ -49,6 +49,7 @@ from tests.studies import clustered_panel_laws as law
 from tests.studies import few_cluster_floor as floor
 from tests.studies.evidence import replication
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
+from tests.studies.fold_floor import few_folds_allowed
 
 FAMILIES: Final[tuple[str, ...]] = ("ltmle_in_sample", "ltmle_cross_fitted")
 MECHANISMS: Final[tuple[str, ...]] = ("known", "estimated")
@@ -266,6 +267,7 @@ def subject(
 _UNFOLLOWED = re.compile(r"regimen '([^']+)'")
 
 
+@few_folds_allowed()
 def fit_draw(
     design: law.PanelDesign,
     frame: Any,

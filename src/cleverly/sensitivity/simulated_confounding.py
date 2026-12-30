@@ -26,6 +26,7 @@ from ..data.causal_data import arm_share
 from ..data.known_mechanism import divides_by_declaration
 from ..exceptions import CapabilityError
 from ..learners._sklearn_logistic import logistic_regression
+from ..learners.crossfit import _FitSplits
 from ..utils.frames import emit_frame
 from ..utils.random import resolve_assessment_seed
 from ..validation.simulation import ReplicationFailure
@@ -2381,7 +2382,7 @@ def simulated_confounding(
                 **(
                     {}
                     if request.frozen_folds is None
-                    else {"frozen_folds": list(request.frozen_folds)}
+                    else {"frozen_folds": _FitSplits(request.frozen_folds)}
                 ),
                 **({} if frozen_seeds is None else {"frozen_seeds": frozen_seeds}),
             )

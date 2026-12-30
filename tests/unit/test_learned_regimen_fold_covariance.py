@@ -27,6 +27,11 @@ NAME = two.LABEL
 OFF = LearnedRegimen(fold_covariance=False)
 
 
+def three_folds(frame, *args, **settings):
+    """The shared fit at three folds, whose three pairs these tests count one by one."""
+    return two.fit(frame, *args, **{"n_folds": 3, **settings})
+
+
 def _law(patch, kind):
     patch.setattr(law, "Y_BLIP1", (0.3, 1.2) if kind == "only1" else (0, 0))
     patch.setattr(law, "Y_BLIP2", (-0.1, 1.2, 0) if kind == "only2" else (0, 0, 0))
@@ -408,10 +413,10 @@ def test_zero(monkeypatch):
 @pytest.mark.parametrize("failure", ["prefix", "followers", "value", "runtime", "moves"])
 def test_pair_failure(failure, monkeypatch):
     f = two.panel(503)
-    a = two.fit(f, OFF).folds.assignment
+    a = three_folds(f, OFF).folds.assignment
     if failure == "prefix":
         f.loc[(a == 2) & (f.A1 == 1) & (f.A2 == 1), "A2"] = 0
-    base = two.fit(f, OFF)
+    base = three_folds(f, OFF)
     original = lr._learn_in_fold
     calls = []
 
@@ -436,14 +441,14 @@ def test_pair_failure(failure, monkeypatch):
 
         monkeypatch.setattr(lr, "transfer_from_moves", broken)
         with pytest.raises(ValueError, match="bad sum"):
-            two.fit(f)
+            three_folds(f)
         return
     if failure == "runtime":
         with pytest.raises(RuntimeError, match="defect"):
-            two.fit(f)
+            three_folds(f)
         return
     with pytest.warns(UserWarning, match="without fold 0 and fold 1"):
-        result = two.fit(f)
+        result = three_folds(f)
     assert bool(calls) == (failure != "prefix")
     assert result[NAME].folds is None
     assert result[NAME].psi == base[NAME].psi
@@ -464,13 +469,13 @@ def test_pair_locality(monkeypatch):
         return nodes
 
     monkeypatch.setattr(lr, "untargeted_recursion", capture)
-    a = two.fit(frame).folds.assignment
+    a = three_folds(frame).folds.assignment
     changed = frame.copy()
     changed.loc[a != 2, "Y"] = 1 - frame.Y
-    two.fit(changed)
+    three_folds(changed)
     assert len(captured) == 6
     np.testing.assert_array_equal(captured[0][1], captured[3][1])
-    rules, q, _ = _parts(two.fit(frame, OFF), frame, two.COLUMNS, a == 2, "two")
+    rules, q, _ = _parts(three_folds(frame, OFF), frame, two.COLUMNS, a == 2, "two")
     for idx in (0, 3):
         codes, initial = captured[idx]
         np.testing.assert_array_equal(codes, rules)
@@ -487,7 +492,7 @@ def test_workers(monkeypatch):
     f = two.panel(503)
 
     def fit(jobs):
-        return two.fit(
+        return three_folds(
             f, n_jobs=jobs, pseudo_learner=RandomForestRegressor(n_estimators=4, random_state=7)
         )[NAME]
 

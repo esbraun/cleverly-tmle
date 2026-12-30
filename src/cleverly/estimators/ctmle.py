@@ -412,7 +412,7 @@ from ._oat_stack import (
 from ._outcome_floor import floor_source
 from .base import MEAN_GROUP_ESTIMANDS, TMLEConfig, resolve_estimands
 from .targeting import build_submodel, solve_submodel
-from .tmle import TMLE
+from .tmle import TMLE, weightless_folds
 
 if TYPE_CHECKING:
     from .._summary import Detail, Summary
@@ -1164,7 +1164,9 @@ def _unstudied_stack_conditions(estimator: Any, data: CausalData) -> tuple[Refus
 
     The study ``ctmle-oat-per-arm-parametric-crossfit`` measures the stacked interval at
     ``_STUDIED_FOLDS`` folds and at the repeat counts ``_STUDIED_REPEATS``.
-    The support key holds neither count, so a support row alone cannot tell them apart. Each
+    A support row covers a larger fold count and a larger odd repeat count too, because the
+    nuisances then train on more rows. The stacked variance solves its equations inside each
+    held-out fold, which that argument does not reach, so the preflight stays narrower. Each
     other value that :func:`per_arm_parametric_support` admits returns one condition, and the
     preflight adds it to the fit's conditions. The fit then reports its interval labelled
     ``"experimental"``, with the condition as the reason (RM42b).
@@ -1187,12 +1189,13 @@ def _unstudied_stack_conditions(estimator: Any, data: CausalData) -> tuple[Refus
         return ()
     conditions: list[Refusal] = []
     study = "The study ctmle-oat-per-arm-parametric-crossfit measures the cross-fitted stacked"
-    if estimator.n_folds != _STUDIED_FOLDS:
+    # The realized counts: a refit on frozen folds ignores the declared ones.
+    folds, repeats = estimator._realized_splits(data)
+    if folds != _STUDIED_FOLDS:
         conditions.append(
             Refusal(
                 RefusalReason.INFERENCE_GAP,
-                f"{study} interval at n_folds={_STUDIED_FOLDS} only. This fit has "
-                f"n_folds={estimator.n_folds}.",
+                f"{study} interval at n_folds={_STUDIED_FOLDS} only. This fit has n_folds={folds}.",
                 alternative=(
                     f"Set n_folds={_STUDIED_FOLDS} (CrossFitting(n_folds="
                     f"{_STUDIED_FOLDS})) for the studied fold count."
@@ -1200,12 +1203,12 @@ def _unstudied_stack_conditions(estimator: Any, data: CausalData) -> tuple[Refus
                 roadmap="X58",
             )
         )
-    if estimator.repeats not in _STUDIED_REPEATS:
+    if repeats not in _STUDIED_REPEATS:
         studied = " or ".join(f"repeats={value}" for value in _STUDIED_REPEATS)
         conditions.append(
             Refusal(
                 RefusalReason.INFERENCE_GAP,
-                f"{study} interval at {studied} only. This fit has repeats={estimator.repeats}.",
+                f"{study} interval at {studied} only. This fit has repeats={repeats}.",
                 alternative="Set repeats=3 (CrossFitting(repeats=3)) for a studied repeat count.",
                 roadmap="X58",
             )
@@ -2325,6 +2328,7 @@ default="greedy"
     #: The collaborative mechanism is selected, and no derivation calibrates it after the
     #: fact (X151-F18): the curve keeps it raw.
     _calibrates_variance = False
+    _exempt_fold_floor = True
 
     _assessment_method = "collaborative_tmle"
     #: ``ratio=None`` resolves to the density route on this estimator, which has no
@@ -3267,6 +3271,24 @@ default="greedy"
         ):
             for folds, seed in draws:
                 self._preflight_per_arm_design(data, folds, seed)
+        if is_selector_strategy(self.strategy):
+            empty: list[str] = []
+            for repeat, (_, seed) in enumerate(draws):
+                selection = self._selection_partition(data, seed)
+                empty.extend(
+                    weightless_folds(
+                        data.weights,
+                        [test for _, test in selection],
+                        repeat if len(draws) > 1 else None,
+                        kind="selection fold",
+                    ).values()
+                )
+            if empty:
+                raise DataError(
+                    "C-TMLE scores its candidates in every selection fold, and "
+                    f"{'; '.join(empty)}. Drop the rows of weight 0 before the fit, or use "
+                    "fewer selection folds (selection_folds=)."
+                )
         return draws
 
     def _preflight_per_arm_design(self, data: CausalData, folds: Folds, seed: int | None) -> None:

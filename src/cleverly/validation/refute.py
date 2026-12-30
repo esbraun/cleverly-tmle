@@ -117,6 +117,7 @@ from ..exceptions import (
 from ..inference.bootstrap import Resampling, _bootstrap_design
 from ..inference.influence import _INVERSION_GRID, spread_name
 from ..learners._settled import settles_once
+from ..learners.crossfit import given_splits
 from ..utils.frames import emit_frame
 from ..utils.random import generator_state, note_learner_fit, replay, resolve_assessment_seed
 from . import _interpretation
@@ -1716,6 +1717,17 @@ def _refuse_future_treatment(result: TMLEResult, request: _RefuteRequest) -> Ref
         return _invalid(
             f"future_treatment_control must be finite on every unit at risk at node {node}"
         )
+    if data.cluster is not None and int(getattr(result.estimator, "n_folds", 1) or 1) > 1:
+        from ..learners.crossfit import MIN_SINGLE_SPLIT_FOLDS
+
+        clusters = len(np.unique(np.asarray(data.cluster)[rows]))
+        if clusters < MIN_SINGLE_SPLIT_FOLDS:
+            # The control is one TMLE split, which refuses fewer folds than the floor.
+            return _invalid(
+                f"the future-treatment control of a cross-fitted fit needs "
+                f"{MIN_SINGLE_SPLIT_FOLDS} folds, and the units at risk at node {node} hold "
+                f"{clusters} cluster(s)"
+            )
     history, names = _future_history(data, node)
     column = _matching_column(control, history, rows)
     if column is not None:
@@ -2755,6 +2767,7 @@ def _longitudinal_plasmode_target(
     there and returns ``None``, so the request rules, the capability row and the refit preview
     fit nothing, and :func:`refute` builds the law once (X106 part G2).
     """
+    from ..longitudinal._target_descriptors import _regimen_roles
     from ..longitudinal.regimen import declares_data_dependent, declares_tilt
     from ._longitudinal_plasmode import (
         MAX_DRAWS,
@@ -2788,7 +2801,9 @@ def _longitudinal_plasmode_target(
     if not build:
         return None
     regimens = {regimen.label: regimen for regimen in result.config.regimens}
-    parts = label.split(" vs ") if " vs " in label else [label]
+    parts = _regimen_roles(regimens, result.config.reference)[
+        result.estimates[estimand].scale, label
+    ]
     law = LongitudinalPlasmodeLaw.fit(result)
     # A survival risk or a repeated mean reads the nodes through its horizon, and a risk
     # reads the cause of its parameter.
@@ -2852,20 +2867,24 @@ def _held_parameter(result: Any, estimand: str, name: str) -> tuple[str, str | N
 
 
 def _regimen_doses(
-    result: Any, label: str, horizon: int, name: str, *, static: bool
+    result: Any, estimand: str, horizon: int, name: str, *, static: bool
 ) -> list[np.ndarray | None]:
-    """Per policy of ``label``, the treated decision nodes up to each node through ``horizon``.
+    """Per policy of ``estimand``, the treated decision nodes up to each node through ``horizon``.
 
     ``None`` stands for a policy the process does not read, which only an independent
     process admits. A process that reads the treatment needs a static regimen, because any
     other policy reads the held covariates or the natural treatment.
     """
+    from ..longitudinal._target_descriptors import _regimen_roles
     from ..longitudinal.regimen import Regimen
 
     regimens = {regimen.label: regimen for regimen in result.config.regimens}
     decisions = int(result.data.n_decisions)
     doses: list[np.ndarray | None] = []
-    for part in label.split(" vs ") if " vs " in label else [label]:
+    label = result.parameter_index[estimand][0]
+    for part in _regimen_roles(regimens, result.config.reference)[
+        result.estimates[estimand].scale, label
+    ]:
         regimen = regimens.get(part)
         if not static:
             doses.append(None)
@@ -2978,9 +2997,9 @@ def _longitudinal_generated_target(
             "or run tests=('plasmode',), which draws the history from frozen models",
             reason=RefusalReason.INVALID_DECLARATION,
         )
-    label, _cause, horizon = _held_parameter(result, estimand, name)
+    _, _cause, horizon = _held_parameter(result, estimand, name)
     adjusted = isinstance(process, GaussianAdjustmentOutcome)
-    doses = _regimen_doses(result, label, horizon, name, static=adjusted)
+    doses = _regimen_doses(result, estimand, horizon, name, static=adjusted)
     shift = _generated_adjustment(process, data)
     baseline = float(np.average(shift, weights=np.asarray(data.weights, dtype=float)))
     effect = float(process.known_effect)
@@ -3136,8 +3155,8 @@ def _survival_generated_target(
             "longer the known one the fit declares",
             reason=RefusalReason.INVALID_DECLARATION,
         )
-    label, cause, horizon = _held_parameter(result, estimand, name)
-    doses = _regimen_doses(result, label, horizon, name, static=not process.independent)
+    _, cause, horizon = _held_parameter(result, estimand, name)
+    doses = _regimen_doses(result, estimand, horizon, name, static=not process.independent)
     shift = _hazard_adjustment(process, data)
     weights = np.asarray(data.weights, dtype=float)
     column = 0 if cause is None else list(data.cause_labels).index(cause)
@@ -5739,6 +5758,7 @@ def _future_treatment_fit(
     """
     from ..data import CausalData
     from ..estimators.tmle import TMLE
+    from ..learners.crossfit import MIN_SINGLE_SPLIT_FOLDS
 
     data = result.data
     rows = data.node_present(node)
@@ -5757,6 +5777,10 @@ def _future_treatment_fit(
     )
     template = result.estimator
     folds = max(1, int(getattr(template, "n_folds", 1) or 1))
+    if folds > 1:
+        # The control reads the test of one split, and TMLE refuses one split of fewer folds. A
+        # repeated or collaborative fit can have fewer.
+        folds = max(folds, MIN_SINGLE_SPLIT_FOLDS)
     binary = bool(np.isin(values, (0.0, 1.0)).all())
     cross_fit = folds > 1
     # A continuous control on a cross-fitted fit takes its observed range as its bounds.
@@ -5828,7 +5852,8 @@ def _future_treatment_test(
     The fit is a point-treatment TMLE of the control on the binary treatment at ``node``,
     adjusted for the history the longitudinal fit declares for that treatment, on the units
     at risk at ``node``. It reuses the fit's outcome and treatment learners and its fold
-    count. The reference is 0 (X82 plan 5.7.2), and the reading is descriptive.
+    count, raised to five where a cross-fitted fit used fewer. The reference is 0
+    (X82 plan 5.7.2), and the reading is descriptive.
     """
     fitter, point, rows, names, bounds, folds, swapped = _future_treatment_fit(
         result, control=control, node=node, seed=seed
@@ -6248,7 +6273,7 @@ def _sliced_folds(result: Any, index: np.ndarray) -> tuple[Any, ...] | None:
     scatter it measures. Each drawn unit keeps its original label, so the fold sizes vary
     slightly and no split is redrawn. ``None`` for a stand-in result that holds no repeats.
     """
-    from ..learners.crossfit import Folds
+    from ..learners.crossfit import Folds, _FitSplits
 
     if is_structural(result):
         return structural_frozen_folds(result, index)
@@ -6264,7 +6289,7 @@ def _sliced_folds(result: Any, index: np.ndarray) -> tuple[Any, ...] | None:
         labels = np.asarray(folds.assignment)[index]
         _, compact = np.unique(labels, return_inverse=True)
         sliced.append(Folds(compact.astype(np.int64), int(compact.max()) + 1))
-    return tuple(sliced)
+    return _FitSplits(sliced)
 
 
 def _refute_preflight(
@@ -7444,7 +7469,7 @@ def _refute_fit(
             # A structural fit records each split and its fit seed. Each noise refit reuses
             # them through frozen_seeds alone, so the shift carries no fold or learner-seed
             # noise on an unseeded fit.
-            noise_folds = structural_frozen_folds(result) if structural else None
+            noise_folds = structural_frozen_folds(result) if structural else given_splits(result)
             if structural:
                 repeat_seeds = structural_fit_seeds(result)  # type: ignore[assignment]
             total = replicate_count * (2 if seed_spread else 1)

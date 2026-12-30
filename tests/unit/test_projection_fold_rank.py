@@ -902,7 +902,7 @@ def test_the_unscaled_rule_of_the_model_leaves_a_fold_out() -> None:
     data = frame([0]).assign(V=v)
     result = fit(data, targeting_scheme="fold", **msm(additive=True)).single()
     assert not result.cv_targeting.fold_evaluated
-    said = "are too far apart in validation fold 0, so that fold gives no reliable coefficients"
+    said = "are too far apart in validation fold 0, so that fold gives no usable estimate"
     with pytest.warns(UserWarning, match=said):
         result.estimator.retarget(
             result.data, result.nuisance, estimands=tuple(result.config.estimands)

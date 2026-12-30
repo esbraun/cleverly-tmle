@@ -383,7 +383,8 @@ A flag on $h$ or $r$ matters only beside an outcome-regression error, by the rem
 law S at $n = 2000$ the history test flagged an $h$ fitted without $M_1$ on all 200 data sets,
 where the calibration slope flagged none
 ([the registered study](method-evidence/learner-assessment-families.md)). The support label
-reads no learner. A fit reads `supported` when it is cross-fitted, has two treatment
+reads no learner. A fit reads `supported` when it is cross-fitted on at least
+`MEDIATION_MEASURED_FOLDS` (10) realized folds, the count every study cell ran, has two treatment
 levels, and `MEDIATION_MEASURED` lists its functional, design and outcome type, with its scale:
 
 | functional | $Z$ | outcome | study |

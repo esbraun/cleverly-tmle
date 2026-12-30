@@ -43,7 +43,10 @@ declarations and their refusals.
 With the identity link the clever covariate is $h(a,V)\,\phi(a,V)/g(a\mid W)$, one column per term,
 so the score equation is one per coefficient rather than one per arm. The counterfactuals are still
 the arms. What changed is the summary. A **saturated** working model, with one indicator per arm,
-reproduces the per-arm report exactly, at the point estimate and at the influence curve.
+reproduces the per-arm point estimate and first-order estimating curve. Reported uncertainty
+uses the [joint correction](inference.md#leverage-of-a-projection-coefficient) for the
+coefficients. Choose the nuisance regressions and check their predictions and overlap even
+where the correction limits the reported variance.
 
 On a continuous dose, an integral over the dose range replaces the sum over arms. The estimand
 is the projection on Lebesgue measure over $[d_1, d_K]$, the first and last of the declared
@@ -84,7 +87,7 @@ The targeted residuals $Y-\bar Q^*$ are fitted values of a regression whose weig
 $1/g$ concentrate on a few rows, so they run low exactly where those rows decide the variance.
 When $\bar Q$ is consistent the two residuals give the same asymptotic variance. When it is not,
 they estimate different variances. The initial residual's term has a nonzero sample mean, which
-the centred variance rule takes off. Each coefficient records that mean as its `score_offset`, and
+the centred variance rule takes off. Each coefficient records that mean plus the shift due to correction as its `score_offset`, and
 its `score` (the mean of its curve less the offset) is the targeted equation the fluctuation
 solved, so `score_check` holds the coefficient's influence-curve row to that equation.
 
@@ -402,7 +405,7 @@ projection weight. These places check both declarations.
 | --- | --- |
 | the `MSM` class | when you declare the model |
 | the `TMLE` and `LTMLE` fits | before the first learner and before the first call to the design. A copied or modified model can carry a declaration that the fit refuses. The `TMLE` fit also checks before each refusal of its configuration, for example `cv_evaluation=True`. So a modified model gets the declaration refusal first |
-| `TMLE.retarget()` | before it recomputes an estimate. Each sweep that calls it, such as `truncation_curve()`, meets this check |
+| `TMLE.retarget()` | before it recomputes an estimate. Each sweep that retargets, such as `truncation_curve()`, meets this check |
 | `MSMSet.evaluate` and `evaluate_regimen_msm` | before they call the design or the weight. A direct call and the simulated-confounding replay both meet this check |
 
 Each refusal raises `CapabilityError`. The
@@ -502,7 +505,9 @@ A coefficient rests on the rows where its term varies, such as the treated and u
 rare modifier level. Each coefficient's influence curve carries the leverage correction of those
 rows, and its interval reads a Student $t$ on their number when it is below 40. When fewer than 3
 rows or clusters decide it, the coefficient keeps its value and has no interval
-(`few_deciding_units_plugin`). In a longitudinal model, if every row of a level received one arm,
+(`few_deciding_units_plugin`).
+
+In a longitudinal model, if every row of a level received one arm,
 the terms that read the empty cell are withheld, and the sum that describes the filled cell keeps
 its interval through `result.contrast()`. A point-treatment `msm=` whose terms read an empty cell is
 refused ([the rows that identify the model](#rows-that-identify-a-point-treatment-model)).
@@ -572,12 +577,14 @@ then has no unique solution, although its update is identified: every row it pre
 span of its fitted rows. The fit reports the coefficients, their influence curves and their standard
 errors, because each one projects the stitched targeted predictions of the whole sample and reads no
 fold's coefficients. It leaves the projection out of the fold-evaluated report
-(`result.cv_targeting.fold_evaluated` and `variance`), as it leaves out an ATT that some fold cannot
-evaluate. Under `repeats=` one such draw is enough for that. `fold_estimates` describes the first draw
+(`result.cv_targeting.fold_evaluated` and `variance`). Under `repeats=` one such draw is enough for that. `fold_estimates` describes the first draw
 and leaves the projection out when that draw has such a fold. A warning names the fold and the terms.
 
-The same holds for a fold whose rows all have weight 0, which also keeps its initial predictions. A
-fold is judged on the unit-diagonal Gram matrix of its rows of positive weight, whose reciprocal
+A [fold with no positive weight](cv-tmle.md#the-refusals-a-caller-can-meet) keeps its initial
+predictions. The stacked coefficients remain available, the fold report omits them and the fit
+withholds their intervals (`few_deciding_units_plugin`).
+
+A fold is judged on the unit-diagonal Gram matrix of its rows of positive weight, whose reciprocal
 condition number must exceed $10^{-10}$, and for `msm=` on the unscaled matrix too. A log-ratio
 contrast reads the fold's fitted $\varphi^\top\beta$ in its covariate. That fold solves for it in a
 basis of the directions its rows determine, so the covariate is unique, and its recorded coefficients

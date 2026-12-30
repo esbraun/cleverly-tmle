@@ -317,11 +317,13 @@ resident when it runs:
   ([memory](longitudinal-tmle.md#memory)), its fold-first arrays and its working-model design;
 - **the pre-node stage of node $t$**: the slot values and the $(n, q_t)$ targets of the
   pre-node regressions, with $q_t$ the blip coefficients and the upper triangle of $M_t$;
+- **the correction of a node's coefficients**, with the original and mixed curves,
+  the covariance matrices and the workspace for the [joint variance bound](inference.md#leverage-of-a-projection-coefficient)
+  for one cause at a time;
 - **the end**: the influence curves of the coefficients and the simultaneous band.
 
-The corrected curves and the record of the rows that decide each coefficient have no term of their
-own. For up to 17 features a node they are smaller than the pre-node targets the count already
-holds, and on 60,000 units the measured peak stayed below the prediction.
+The retained curves and deciding records share the existing allowance. For up to 17 features a
+node they are smaller than the pre-node targets the count already holds, and on 60,000 units the measured peak stayed below the prediction.
 
 Resident throughout are the prepared panel, each node's features and weights, the retention
 factors, and the record each earlier node keeps. Each term is a count the fit fixes before any
@@ -395,10 +397,12 @@ predictions rest on too [few events](point-treatment-tmle.md#the-outcome-floor) 
 `experimental`.
 
 The key has engine `blip_tmle` and the family flag `blip_projection`; the family also holds the
-outcome kind, the missingness axis records an `eliminate=` fit, and the options record the
-declared nodes, whether a feature reads a time-varying covariate, and whether a unit is censored
-before a declared node. No row names a learner: the cross-fitted interval needs nuisance fits
-that meet the rate condition, which the analyst checks.
+outcome kind, the missingness axis records an `eliminate=` fit, and the options record the declared
+nodes, whether a feature reads a time-varying covariate, whether a unit is censored before a
+declared node, and [the realized fold count](cv-tmle.md#the-fold-count-in-the-support-label). The
+two-node row with censoring before a declared node covers five folds or more, because its scene with
+learned nuisances ran five. The other rows cover ten or more. No row names a learner: the
+cross-fitted interval needs nuisance fits that meet the rate condition, which the analyst checks.
 
 Each row states what the study found. The interval evidence with censoring before the node and
 on a survival outcome is at $n$ = 16,000. At $n$ = 4,000, on 2,000 pilot draws, the joint Wald
