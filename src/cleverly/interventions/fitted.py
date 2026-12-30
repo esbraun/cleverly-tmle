@@ -2,7 +2,9 @@ r"""A modified treatment policy fitted on each fold's training rows (X75 part (e
 
 A :class:`FittedPolicy` is a fitting step, ``fit(frame) -> policy``, in place of a policy.  The
 fit calls it once per outer fold on that fold's training rows and evaluates fold :math:`v`'s
-held-out rows under fold :math:`v`'s returned policy.  The parameter is the fold average
+held-out rows under fold :math:`v`'s returned policy.  A cluster-jackknife refit
+(``cluster_variance="jackknife"``) keeps each fold's policy and does not call it again.  The
+parameter is the fold average
 
 .. math::
 

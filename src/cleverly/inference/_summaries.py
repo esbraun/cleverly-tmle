@@ -35,6 +35,7 @@ from .._support import (
     BINARY_ASSUMPTION,
     BOUNDS_ASSUMPTION,
     CLUSTER_POPULATION,
+    POLICY_TIE,
     RULE_CONDITIONS,
     RULE_ONE_TREATMENT,
     RULE_SELECTION,
@@ -233,6 +234,7 @@ _CONDITION_MARKS = {
     BOUNDS_ASSUMPTION: "true bounds",
     UNDECLARED_BOUNDS: "rare costs",
     CLUSTER_POPULATION: "see cluster note",
+    POLICY_TIE: "see policy note",
     RULE_SELECTION: "one-sided rule",
     RULE_ONE_TREATMENT: "one treatment for all",
 }
@@ -607,6 +609,8 @@ def bootstrap_summary_summary(summary: BootstrapSummary, detail: Detail) -> Summ
         notes.append(note("outcome_assumption", " ".join(conditions)))
     if CLUSTER_POPULATION in summary.support.reason:
         notes.append(note("cluster_population", CLUSTER_POPULATION))
+    if POLICY_TIE in summary.support.reason:
+        notes.append(note("policy_tie", POLICY_TIE))
     notes += [
         note(c, text) for text, c in RULE_CONDITIONS.items() if text in summary.support.reason
     ]

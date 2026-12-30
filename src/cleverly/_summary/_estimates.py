@@ -32,6 +32,7 @@ from .._inference_status import (
 )
 from .._support import (
     CLUSTER_POPULATION,
+    POLICY_TIE,
     RULE_CONDITIONS,
     UNCLASSIFIED,
     UNDECLARED_BOUNDS,
@@ -786,7 +787,7 @@ def estimates_table(
     population = cluster_population_note(dict(items))
     if population is not None:
         notes.append(population)
-    for text, code in RULE_CONDITIONS.items():
+    for text, code in {POLICY_TIE: "policy_tie", **RULE_CONDITIONS}.items():
         ruled = [
             name
             for name, estimate in items

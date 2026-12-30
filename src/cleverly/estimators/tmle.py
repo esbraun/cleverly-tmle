@@ -253,6 +253,7 @@ from ..inference.cluster import (
 )
 from ..inference.cluster_jackknife import (
     CLUSTER_VARIANCES,
+    REPEATED_SPLIT,
     ClusterVariance,
     RefitRoute,
     jackknife_count_refusal,
@@ -2614,7 +2615,7 @@ class TMLE:
         elif self.targeting_scheme == "fold" and self.cross_fit:
             what = "fold-specific targeting, whose variance is centred within folds"
         elif self.repeats != 1:
-            what = "a repeated split, whose median over splits no leave-one-out refit reproduces"
+            what = REPEATED_SPLIT
         elif self.learned_rule is not None:
             what = "a learned rule, which every refit would learn again"
         elif self.incremental:

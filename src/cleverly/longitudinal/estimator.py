@@ -156,6 +156,7 @@ from .._support import (
     support_for,
     under_width,
     with_floor_condition,
+    with_policy_tie,
     with_score_condition,
     with_separation_condition,
     with_width,
@@ -233,6 +234,8 @@ from ..inference.cluster_jackknife import (
     CLUSTER_VARIANCES,
     IPSI_JACKKNIFE_CONSTRUCTION,
     JACKKNIFE_TRUNCATION_REFUSAL,
+    ONE_SPLIT,
+    REPEATED_SPLIT,
     SDR_JACKKNIFE_CONSTRUCTION,
     RefitRoute,
     jackknife_estimates,
@@ -505,6 +508,7 @@ from .policy_variance import natural_levels, policy_weighted_variance
 from .pooled_hazards import check_hazard_pooling, refuse_pooled_designs
 from .ratio_trim import check_ratio_trim, trim_ratios
 from .regimen import (
+    DynamicRegimen,
     Plan,
     Regimen,
     RegimenSpec,
@@ -5585,6 +5589,57 @@ def sparse_history_labels(
     return out
 
 
+def policy_tie_labels(
+    estimates: Mapping[str, ParameterEstimate],
+    contributors: Mapping[str, tuple[RegimenFit, ...]],
+    plans: Sequence[Plan],
+    data: LongitudinalData,
+) -> dict[str, ParameterEstimate]:
+    """``estimates`` with the limit near a tie stated where one reads a fitted policy.
+
+    A :class:`~cleverly.interventions.FittedPolicy` at a categorical visit can switch between
+    policies that are about equally good, so the folds' choices need not settle and the interval
+    can cover less than its level (:data:`~cleverly._support.POLICY_TIE`). The step is a
+    callable, so no check sees whether it does. The sentence qualifies the interval and never
+    sets the label. An estimate has it when one of the fits it reads is of such a plan, so a
+    fixed plan of the same fit, and a contrast of two fixed plans, stay without it.
+
+    Parameters
+    ----------
+    estimates : mapping of str to ParameterEstimate
+        The report, or one draw's estimates.
+    contributors : mapping of str to tuple of RegimenFit
+        The fits behind each name.
+    plans : sequence of Plan
+        The resolved plans, whose regimens keep their declared nodes.
+    data : LongitudinalData
+        The prepared data, for the kind of each visit.
+
+    Returns
+    -------
+    dict of str to ParameterEstimate
+        The estimates in the same order. Only support records change.
+    """
+    out = dict(estimates)
+    chosen = {
+        plan.regimen.label
+        for plan in plans
+        if any(
+            data.node_kind(time) == "categorical" and declares_fitted((node,))
+            for time, node in enumerate(getattr(plan.regimen, "plan", ()), start=1)
+        )
+    }
+    if not chosen:
+        return out
+    for name, estimate in estimates.items():
+        if estimate.supplies_inference and any(
+            fit.regimen.label in chosen for fit in contributors.get(name, ())
+        ):
+            out[name] = replace(estimate, support=with_policy_tie(estimate.support))
+    _component_support(estimates, out, {})
+    return out
+
+
 def with_target_check(estimate: ParameterEstimate, target: Target | None) -> ParameterEstimate:
     """``estimate`` with its records experimental where its row did not measure ``target``.
 
@@ -7782,6 +7837,11 @@ class _SequentialEstimator:
     #: (:mod:`cleverly.inference.replicate`). :class:`LTMLE`, :class:`SDR` and :class:`IPSI`
     #: take it; only :class:`LTMLE` takes ``"refit"``.
     replicate_variance: str = "linearized"
+    #: Per regimen and outer fold, the nodes of the plan that the full fit resolved, which a
+    #: cluster-jackknife refit reads in place of a fitted policy's ``fit``. Only the private
+    #: copy of :meth:`_jackknife` sets it, and it is no setting: no parameter list, support key
+    #: or fingerprint reads it.
+    _held_policies: tuple[tuple[tuple[Any, ...], ...], ...] | None = None
     #: The memory budget of the J2d guard and the traced-memory limit of a multi-node hazard
     #: path fit, ``None`` for the memory available and the fixed limit.  :class:`LTMLE`,
     #: :class:`SDR` and :class:`IPSI` take it.
@@ -8105,10 +8165,7 @@ class _SequentialEstimator:
             names = {"sdr": SDR_JACKKNIFE_CONSTRUCTION, "ipsi": IPSI_JACKKNIFE_CONSTRUCTION}
             return jackknife_learner_refusal(names.get(engine, f"the {engine} construction"), route)
         if self.repeats != 1:
-            return jackknife_learner_refusal(
-                "a repeated split, whose median over splits no leave-one-out refit reproduces",
-                route,
-            )
+            return jackknife_learner_refusal(REPEATED_SPLIT, route)
         if route == "refit":
             return None
         if self.variance != "influence_curve" or self.n_bootstrap:
@@ -8327,6 +8384,7 @@ class _SequentialEstimator:
         estimates: dict[str, ParameterEstimate],
         draw: tuple[Folds, int | None],
         classification: Classification | None,
+        plans: Sequence[Plan],
     ) -> dict[str, ParameterEstimate]:
         """The estimates with the delete-one-cluster jackknife variance.
 
@@ -8334,6 +8392,11 @@ class _SequentialEstimator:
         drawn split less those units and with the same seed, so no split is redrawn. A refit
         that raises is recorded with its error, never ignored, and a
         :class:`~cleverly.exceptions.DataWarning` names the clusters whose refit failed.
+
+        Each refit keeps the policy that a :class:`~cleverly.interventions.FittedPolicy`
+        returned on each fold of the full fit, and evaluates it on the kept rows. The target is
+        the average over folds at those policies, so a refit that fitted another policy would
+        estimate another target.
 
         Parameters
         ----------
@@ -8345,6 +8408,8 @@ class _SequentialEstimator:
             The full fit's split and seed.
         classification : Classification or None
             The fit's support classification, read for an estimate a failed refit withholds.
+        plans : sequence of Plan
+            The full fit's resolved plans, in the order of the regimens.
 
         Returns
         -------
@@ -8360,6 +8425,11 @@ class _SequentialEstimator:
         refitter = copy.copy(self)
         refitter.keep_learners = False
         refitter.cluster_variance = "influence_curve"
+        # The nodes alone: a plan's arrays have the full fit's rows.
+        refitter._held_policies = tuple(
+            tuple(cast(DynamicRegimen, part.regimen).plan for part in plan.fold_plans)
+            for plan in plans
+        )
         refitter.n_jobs = 1
         cluster = data.cluster
 
@@ -9489,7 +9559,7 @@ class _SequentialEstimator:
             fits=[fit for repeat in repeats for fit in repeat.fits.values()],
         )
         if self.cluster_variance == "jackknife" and prepared.cluster is not None:
-            estimates = self._jackknife(prepared, dict(estimates), draws[0], classification)
+            estimates = self._jackknife(prepared, dict(estimates), draws[0], classification, plans)
         if self._estimator in _SPARSE_HISTORY_ENGINES:
             # The arm leverage correction is not derived for a sequential fluctuation, so a
             # sparse history is labelled, not corrected.
@@ -9498,6 +9568,12 @@ class _SequentialEstimator:
                 [outcome.reported.contributors for outcome in outcomes],
                 classification,
             )
+        if declares_fitted(node for plan in plans for node in getattr(plan.regimen, "plan", ())):
+            # The one draw too: a truncation replay starts from the draw's own labels.
+            read = outcomes[0].reported.contributors
+            estimates = policy_tie_labels(estimates, read, plans, prepared)
+            drawn = policy_tie_labels(repeats[0].estimates, read, plans, prepared)
+            repeats = (replace(repeats[0], estimates=drawn),)
         # After the last step that stamps a label, and before the bands combine the labels.
         row = None if classification is None else classification.row
         targets: dict[str, Target] = {}
@@ -9913,6 +9989,15 @@ class _SequentialEstimator:
             # A tuned cap is fitted before any learner, on each outer fold's training rows as
             # well as on every row at risk, so the split is drawn first (X40 part (e)).
             draws = self._draws(prepared)
+            if len(draws) > 1 and declares_fold_average(regimens):
+                # ``refit`` takes several splits without ``repeats=``, and they are repeats.
+                raise CapabilityError(
+                    f"{len(draws)} supplied splits are not combined with target='fold_average': "
+                    "each split defines its own fold-average parameter, so a median over splits "
+                    "estimates none of them.",
+                    reason=RefusalReason.DIFFERENT_ESTIMAND,
+                    alternative="Pass one split.",
+                )
             tuned_folds = draws[0][0]
             fold_average, labels = _check_tuned_declarations(regimens, prepared, tuned_folds)
             if fold_average:
@@ -9935,7 +10020,9 @@ class _SequentialEstimator:
                 # The first draw's tuners are its learners: the draw opens here, and its
                 # fit files into it (:meth:`_fit_preflighted`).
                 with keeping_draw(tuned_folds, self) as first_draw:
-                    plans = resolve_tuned_plans(regimens, prepared, tuned_folds)
+                    plans = resolve_tuned_plans(
+                        regimens, prepared, tuned_folds, self._held_policies
+                    )
                 # A fold-average plan reports under its own label; a reference that is one
                 # is read under that label too.
                 for declared, plan in zip(regimens, plans, strict=True):
@@ -10006,6 +10093,15 @@ class _SequentialEstimator:
             raise ValueError("resampling='cluster' requires the data to carry cluster ids")
         if draws is None:
             draws = self._draws(prepared)
+        route = self._refit_route()
+        if route == "refit" and prepared.replicates is None:
+            route = None  # Without a replicate design the option is not read.
+        if route is not None and len(draws) > 1:
+            # Several splits given to ``refit`` are repeats that ``repeats=`` does not count.
+            # Both refit variances read one split, and the report is a median over all of them.
+            raise CapabilityError.from_refusal(
+                replace(jackknife_learner_refusal(REPEATED_SPLIT, route), alternative=ONE_SPLIT)
+            )
         if self.cluster_variance == "jackknife" and prepared.cluster is not None:
             # The jackknife holds the drawn split fixed, after the fold count was reduced to
             # the cluster count, so every fold must keep a positive-mass cluster after any one
@@ -13393,7 +13489,9 @@ class LTMLE(_SequentialEstimator):
         estimator once per cluster with that cluster's rows removed, every node's nuisances
         refitted and the targeting redone, on the drawn split less those rows, and reports the
         delete-one-cluster jackknife variance with the same Student t reference
-        (:mod:`cleverly.inference.cluster_jackknife`). A boundary-node supplement is added to
+        (:mod:`cleverly.inference.cluster_jackknife`). A
+        :class:`~cleverly.interventions.FittedPolicy` stays as each fold of the full fit got it, and
+        its ``fit`` is not called again. A boundary-node supplement is added to
         it. It needs ``id=``, GLM nuisances (``LogisticRegression``, ``LinearRegression``,
         :class:`~cleverly.learners.GLM`, a Super Learner of those, or a declared mechanism),
         ``repeats=1``, no bootstrap, the default ``variance``, no learned regimen and no
