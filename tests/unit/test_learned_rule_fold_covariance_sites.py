@@ -19,6 +19,7 @@ import cleverly
 ARMS = "reads arm means or their contrasts, never a learned rule"
 OWN = "an estimator with its own targets, which offers no learned rule"
 WAIVED: dict[tuple[str, str], str] = {
+    ("effect_curves.py", "_pair_lost.error"): OWN,
     ("effect_curves.py", "score_assessment.estimate"): OWN,
     ("estimators/atmle_result.py", "fit_trial_effect"): OWN,
     ("estimators/atmle_result.py", "refit_trial_effect"): OWN,

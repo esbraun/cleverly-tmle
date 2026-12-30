@@ -1255,10 +1255,30 @@ class Corrected:
         The ``(n, p)`` corrected influence curve.
     design : DecidingDesign
         The working variances of its units.
+    rows : ndarray or None
+        Coefficients of the reported rows in the design's coordinates, or None for the identity.
     """
 
     curve: FloatArray
     design: DecidingDesign
+    rows: FloatArray | None = None
+
+    def mapped(self, rows: FloatArray) -> Corrected:
+        """Express the curves and deciding combinations in the requested coordinates.
+
+        Parameters
+        ----------
+        rows : ndarray
+            One linear combination of the current coefficients per output row.
+
+        Returns
+        -------
+        Corrected
+            The mapped curve and coefficient rows on the original deciding design.
+        """
+        return replace(
+            self, curve=self.curve @ rows.T, rows=rows if self.rows is None else rows @ self.rows
+        )
 
     def keeping(self, first_order: FloatArray, replicates: ReplicateWeights | None) -> Corrected:
         """The record of a fit whose variance reads refitted estimates.
@@ -1279,7 +1299,7 @@ class Corrected:
             from .replicate import replicate_covariance
 
             design = replace(design, linearized=replicate_covariance(self.curve, replicates))
-        return Corrected(first_order, design)
+        return replace(self, curve=first_order, design=design)
 
     def coefficient(self, column: int, first_order: FloatArray) -> dict[str, Any]:
         """What the estimate of one coefficient records beside its corrected curve.
@@ -1294,7 +1314,7 @@ class Corrected:
         first_order : ndarray
             The ``(n,)`` curve without the correction.
         """
-        unit = np.eye(self.curve.shape[1])[column]
+        unit = np.eye(self.curve.shape[1])[column] if self.rows is None else self.rows[column]
         return {
             "deciding": (DecidingCombination(self.design, unit),),
             "score_offset": float(np.mean(self.curve[:, column]) - np.mean(first_order)),

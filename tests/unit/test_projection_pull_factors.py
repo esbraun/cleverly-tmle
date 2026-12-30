@@ -270,6 +270,9 @@ def test_the_calibration_of_a_score_moves_as_its_projection(
                 monkeypatch,
             )
         beta = np.array([e.psi for name, e in found.estimates.items() if "calibration" in name])
+        # The calibration is solved in the centred and scaled score.
+        raw = np.column_stack([np.ones(len(rows)), rows["score"]])
+        beta = np.linalg.lstsq(calls[0][1].design[:, 0, :], raw @ beta, rcond=None)[0]
         return Seen(calls[0], beta, {1.0: read[0].q_t, 0.0: read[0].q_r})
 
     seen = _around(frame, run)

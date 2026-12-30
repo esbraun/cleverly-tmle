@@ -595,18 +595,19 @@ def test_the_score_loop_stops_on_the_calibrated_scores(monkeypatch: pytest.Monke
     tol = result.config.targeting_spec.tol
     # A score far from 0 with a small spread: its intercept and slope are large and nearly cancel.
     score = 3.0 + 0.002 * data["W"].to_numpy()
+    axis = effect_curves._axis("S", score, np.ones(N))
     rounds: list[tuple[float, float]] = []
 
     def spy(designs: Any, old: np.ndarray, new: np.ndarray) -> float:
-        design = np.column_stack([np.ones(N), score])
+        design = np.column_stack([np.ones(N), axis.z])
         own = np.max(np.abs(design @ (new - old))) / (1.0 + np.max(np.abs(design @ old)))
         read = targeting.fitted_shift(designs, old, new)
         assert read == pytest.approx(own, rel=1e-6, abs=1e-15)
-        rounds.append((read, coefficient_shift(designs, old, new)))
+        rounds.append((read, coefficient_shift(designs, axis.back @ old, axis.back @ new)))
         return read
 
     monkeypatch.setattr(effect_curves, "fitted_shift", spy)
-    effect_curves._alternate_log_ratio(result, result.data, [score], (1.0, 0.0))
+    effect_curves._alternate_log_ratio(result, result.data, [axis], (1.0, 0.0))
     fitted, coefficients = np.array(rounds).T
     assert fitted[-1] <= tol and np.all(fitted[:-1] > tol)
     # The same rounds read on the coefficients would stop at another one.

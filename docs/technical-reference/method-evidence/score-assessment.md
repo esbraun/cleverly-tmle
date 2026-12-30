@@ -1,14 +1,23 @@
 # Score assessment by TMLE
 
 **Recorded before** the [few-row correction](../inference.md#leverage-of-a-projection-coefficient)
-of the calibration coefficients (X319) and of the risk rows (X336). A paired probe of the committed draws at both versions
-(3,600 intervals) moves the median standard error of a cell by at most 0.2 percent, moves no point
-estimate and changes whether one interval covers. Rescaling the committed standard error ratios by
-that shift leaves every verdict as it is. For the risk rows, 40 paired draws of each design (1,000
-intervals) move the median standard error of a calibration-gated cell by at most 0.2 percent, move no
-point estimate and change whether one interval covers. No verdict moves, so the result stands. The [recorded-before
+of the calibration coefficients (X319) and risk rows (X336), and before the change to
+[score coordinates](../conditional-effects.md#external-scores) (X381). The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
+
+The original probe of 3,600 intervals found no point changes in that sample. One interval
+changed whether it covered, and the median standard error of a cell moved by at most 0.2 percent.
+Rescaling the committed standard error ratios by that shift left every verdict unchanged.
+For the risk rows, 40 paired draws per design (1,000 intervals) also gave no point changes and
+one change in coverage. The median standard error of a calibration-gated risk cell moved by at
+most 0.2 percent, with no change in verdict.
+
+The replay after X381 refitted all 32,400 log-ratio draws and 1,000 draws from each of the six
+difference-scale groups. All 38,400 fits settled. Replacing the 197,000 corresponding property
+rows changed coverage by at most 0.0035 and left all 49 cell verdicts unchanged. In the log-ratio
+group with incorrect outcome regressions, individual estimates differed from the recorded run by
+up to 0.313 standard errors. The earlier probes saw no such change in their smaller samples.
 
 This study validates `IdentifiedEffect.assess_score(...)`, which assesses a conditional-effect
 score fitted on other data. For one score it reports the risk difference against the best
@@ -180,9 +189,9 @@ regression every TMLE risk difference stays within 0.11 SD of the truth, while t
 plug-in lies 4.0 to 49 SD away. The SE that ignores the covariance of the two scores reads SE
 ratios of 3.03 and 4.38, and the SE without the residual term 0.263.
 
-**Reduced-span fits.** A log-ratio fit whose alternation does not settle reruns along the span
-without its thinnest direction, and is accepted only when every original score equation still
-holds (see [External scores](../conditional-effects.md#external-scores)). `comparison.csv`
+**Reduced-span fits.** In the recorded study a log-ratio fit whose alternation did not settle
+retried at a lower rank. Every original score equation still had to hold within tolerance
+(see [External scores](../conditional-effects.md#external-scores)). `comparison.csv`
 counts these fits by group and their coverage, ungated:
 
 | group | reduced-span fits | coverage on those fits |
@@ -192,8 +201,8 @@ counts these fits by group and their coverage, ungated:
 | `paired_crr_dr_4k` | 155 of 2,000 | 0.981, 0.942 and 0.974 on the $S$ rows; 0.981, 0.968 and 0.974 on the $S_B$ rows; 0.948 on the paired row |
 
 No difference-scale fit reduces its span. These fits are a selected set, the draws on which the
-full span would not settle, so nominal coverage is not expected on them, and such a fit reads
-`experimental`. The paired row of `paired_crr_4k` covers on 42 of its 49 (99% Clopper-Pearson
+full span would not settle, so nominal coverage is not expected on them. All these fits read
+`experimental` under the current distance rule. The paired row of `paired_crr_4k` covers on 42 of its 49 (99% Clopper-Pearson
 interval 0.685 to 0.957, one-sided binomial p of 0.011 against 0.95), which is consistent with
 under-coverage on that subset. The gated cells include these fits: 0.18% and 0.32% of the
 supported log-ratio groups' replications, and 7.8% of `paired_crr_dr_4k`'s gated bias cells.
