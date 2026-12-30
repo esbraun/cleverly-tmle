@@ -2736,6 +2736,27 @@ def _held_plan(label: str, plan: Any, n_times: int) -> Any:
     )
 
 
+def refuse_later_decisions(regimens: Any, n_times: int) -> None:
+    """Refuse a plan with a later decision on a design that holds one baseline decision.
+
+    Parameters
+    ----------
+    regimens : Any
+        The ``regimens=`` argument of a longitudinal estimand.
+    n_times : int
+        The node count of the held design.
+
+    Raises
+    ------
+    CapabilityError
+        When a plan sets a later node to anything but the baseline arm.
+    DataError
+        When a repeated arm does not cover every node.
+    """
+    for label, plan in _plans(regimens):
+        _held_plan(str(label), plan, n_times)
+
+
 def _resolve_one(label: str, plan: Any, n_times: int) -> RegimenSpec:
     """Read one plan into the regimen kind it describes.
 

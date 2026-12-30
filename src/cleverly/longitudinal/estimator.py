@@ -816,7 +816,6 @@ def baseline_repeats_refusal(estimator: str) -> Refusal:
     )
 
 
-#: Why a parametric g-formula fit refuses a pseudo-outcome learner.
 #: Why the parametric g-formula refuses a Markov order.
 GFORMULA_MARKOV_REFUSAL = Refusal(
     RefusalReason.API_REDIRECTION,
@@ -829,6 +828,7 @@ GFORMULA_MARKOV_REFUSAL = Refusal(
 )
 
 
+#: Why a parametric g-formula fit refuses a pseudo-outcome learner.
 GFORMULA_PSEUDO_REFUSAL = Refusal(
     RefusalReason.INVALID_DECLARATION,
     "the parametric g-formula fits no sequential pseudo-outcome regression, so pseudo_learner= "
@@ -868,6 +868,28 @@ GFORMULA_TRUNCATION_REFUSAL = Refusal(
     "move it and no truncation curve exists.",
     alternative="Fit SequentialIPW or LTMLE for a truncation curve.",
 )
+
+
+def _check_gformula_plans(data: LongitudinalData, plans: Sequence[Any]) -> None:
+    """Refuse the designs and plans that no setting of the parametric g-formula can fit.
+
+    Each item of ``plans`` holds its resolved regimen as ``regimen``, and no rule is evaluated,
+    so :meth:`IdentifiedEffect.available_methods` asks the same question as the fit.
+    """
+    if data.markov_order is not None:
+        raise CapabilityError(refusal=GFORMULA_MARKOV_REFUSAL)
+    declared_natural(data, plans)
+    tilted_natural(data, plans)
+    for plan in plans:
+        for node in range(1, data.n_times + 1):
+            # A held node repeats the baseline treatment: the plan declares node 1 only.
+            if data.is_held_node(node):
+                continue
+            kind, spec = plan_node(plan.regimen, node)
+            if kind == "mtp" and isinstance(spec, RiskRatioTilt):
+                raise CapabilityError(refusal=GFORMULA_RR_TILT_REFUSAL)
+            if kind == "tilt" and len(data.treatment_levels[node - 1]) != 2:
+                raise CapabilityError(refusal=GFORMULA_CATEGORICAL_TILT_REFUSAL)
 
 
 def baseline_cross_fit_refusal(estimator: str) -> Refusal:
@@ -11880,13 +11902,33 @@ class _SequentialEstimator:
                 for name, estimate in (_restricted_estimates(stored, own) if moved else {}).items()
                 if not moved.isdisjoint(weights[name][1])
             }
+            estimates = {
+                **draw.estimates,
+                **(built if single else _restricted_estimates(stored, draw.estimates)),
+            }
+            replaced = {**draw.replaced_support, **supports}
+            components = dict(draw.replaced_components)
+            for name in built:
+                parts = estimates[name].components
+                if parts is None:
+                    continue
+                # A level copied into the contrast reads as the draw's own level does, and a
+                # replay starts from the record that level had before the report's.
+                copies = []
+                for index, part in enumerate(parts):
+                    if part.name in source and part.support == source[part.name].support:
+                        support = draw.estimates[part.name].support
+                        original = replaced.get(part.name, support)
+                        if original != support:
+                            components[name, index] = original
+                        part = replace(part, support=support)
+                    copies.append(part)
+                estimates[name] = replace(estimates[name], components=(copies[0], copies[1]))
             return replace(
                 draw,
-                estimates={
-                    **draw.estimates,
-                    **(built if single else _restricted_estimates(stored, draw.estimates)),
-                },
-                replaced_support={**draw.replaced_support, **supports},
+                estimates=estimates,
+                replaced_support=replaced,
+                replaced_components=components,
             )
 
         repeats = tuple(with_restricted(draw) for draw in result.repeats)
@@ -15233,20 +15275,7 @@ class ParametricGFormula(_Baseline):
             outcome with no declared scale, or a declared treatment mechanism is missing for a
             unit at a node whose natural treatment the simulation draws.
         """
-        if data.markov_order is not None:
-            raise CapabilityError(refusal=GFORMULA_MARKOV_REFUSAL)
-        declared_natural(data, plans)
-        tilted_natural(data, plans)
-        for plan in plans:
-            for node in range(1, data.n_times + 1):
-                # A held node repeats the baseline treatment: the plan declares node 1 only.
-                if data.is_held_node(node):
-                    continue
-                kind, spec = plan_node(plan.regimen, node)
-                if kind == "mtp" and isinstance(spec, RiskRatioTilt):
-                    raise CapabilityError(refusal=GFORMULA_RR_TILT_REFUSAL)
-                if kind == "tilt" and len(data.treatment_levels[node - 1]) != 2:
-                    raise CapabilityError(refusal=GFORMULA_CATEGORICAL_TILT_REFUSAL)
+        _check_gformula_plans(data, plans)
         variables = resolve_covariates(data, self.covariate_types)
         for argument, learner in (
             ("covariate_learner", self.covariate_learner),
@@ -15842,19 +15871,37 @@ def _refit_bound(
         raise RuntimeError(
             f"longitudinal replay at bounds {bounds} omitted reported parameters {missing}"
         )
+    # The draw's records are the fit's before the sparse-history label, which the row counts of
+    # this replay decide below.
+    own = _own_estimates(draw)
+    fitted = {name: own.get(name, result.estimates[name]) for name in result.estimates}
+    # A report of contrasts alone drops the levels its contrasts hold. The replay labels each
+    # one from the record its copy has, then drops it again.
+    held = {
+        part.name: part
+        for estimate in fitted.values()
+        for part in estimate.components or ()
+        if part.name not in fitted and part.name in contributors
+    }
+    levels = {
+        part.name: part
+        for name in result.estimates
+        for part in replayed[name].components or ()
+        if part.name in held
+    }
     if result.data.replicates is not None:
         # Each re-targeted point reads the linearized replicate variance of its own curve, as
         # the fit's estimates do (X2); the refit route refuses the curve before any replay.
         replayed = replicate_estimates(
             {name: replayed[name] for name in result.estimates}, result.data.replicates
         )
-    # The draw's records are the fit's before the sparse-history label, which the row counts of
-    # this replay decide below.
-    own = _own_estimates(draw)
-    fitted = {name: own.get(name, result.estimates[name]) for name in result.estimates}
     reasons = {
         row: _replay_truncation(result, recipe.estimator, bounds, row)
-        for row in {estimate.support.row for estimate in fitted.values()}
+        for row in {
+            record.support.row
+            for estimate in fitted.values()
+            for record in (estimate, *(estimate.components or ()))
+        }
     }
     # Each estimate reads the floors of its own solves, as the fit's label does.
     read = _label_reads(
@@ -15868,20 +15915,31 @@ def _refit_bound(
         name: _with_support_of(
             replayed[name],
             source,
-            reasons[source.support.row],
+            reasons,
             result.restricted_weights,
             few=few,
         )
         for name, source in fitted.items()
     }
+    estimates.update(
+        {
+            name: _with_support_of(level, held[name], reasons, few=few)
+            for name, level in levels.items()
+        }
+    )
     if result.n_repeats == 1:
         labelled = _replayed_history_labels(estimates, [contributors], recipe.estimator)
         if bounds == result.config.g_bounds and any(draw is kept for kept in result.repeats):
             # The fit wrote its label's reason from its classification, which the result does
             # not keep, so the fitted bound takes the fit's text. ``_fitted_replay_matches``
             # compares the status and the counts behind it.
+            shown = {
+                part.name: part
+                for estimate in result.estimates.values()
+                for part in estimate.components or ()
+            } | dict(result.estimates)
             labelled = {
-                name: replace(estimate, support=result.estimates[name].support)
+                name: replace(estimate, support=shown[name].support)
                 if estimate is not estimates[name]
                 else estimate
                 for name, estimate in labelled.items()
@@ -15897,7 +15955,7 @@ def _refit_bound(
         )
         estimates = labelled
     return _BoundReplay(
-        estimates=estimates,
+        estimates={name: estimates[name] for name in result.estimates},
         fits=fits,
         msm_fits=msm_fits,
         contributors={name: contributors[name] for name in result.estimates},
@@ -15973,7 +16031,7 @@ def _replay_truncation(
 def _with_support_of(
     replayed: ParameterEstimate,
     fitted: ParameterEstimate,
-    truncation: str | None = None,
+    truncation: Mapping[str | None, str | None],
     restricted: Container[str] = (),
     *,
     few: Mapping[str, str | None],
@@ -15983,13 +16041,16 @@ def _with_support_of(
     A replay is built outside the classified fit, so its estimates and the levels a contrast
     records as :attr:`~ParameterEstimate.components` carry no classification until they take
     the fitted estimate's, with the truncation sentence of the replayed bound
-    (:func:`~cleverly._support.replay_support`) and the few-events sentence of its own solves,
-    which ``few`` holds by name. ``restricted`` names the restricted means.
+    (:func:`~cleverly._support.replay_support`), which ``truncation`` holds by support row, and
+    the few-events sentence of its own solves, which ``few`` holds by name. ``restricted``
+    names the restricted means.
     """
 
     def taken(own: ParameterEstimate, source: ParameterEstimate) -> ParameterEstimate:
         # A component without an entry takes the sentence of the contrast that reads it.
-        support = replay_support(source.support, truncation, few.get(own.name, few[replayed.name]))
+        support = replay_support(
+            source.support, truncation[source.support.row], few.get(own.name, few[replayed.name])
+        )
         if support.width is not None:
             # A replay can show an interval that the fit withheld, so the width is read for the
             # interval of the replay. A restricted mean keeps its kind, which the interval does
@@ -16059,10 +16120,10 @@ def _fitted_replay_matches(
 
     # A replay never reruns the bootstrap, so the summaries are stripped on both sides.
     # ``_exact_replay_equal`` recurses into every dataclass field and would otherwise
-    # refuse every bootstrapped fit.  A contrast's ``components`` are its two levels, which
-    # are compared as reported estimates themselves, and the fit stamps their support after
-    # the recursion, so they are stripped too.  The draw's own estimates of the reported
-    # names: on a one-draw fit they are the reported estimates.
+    # refuse every bootstrapped fit.  A contrast's ``components`` are its two levels, whose
+    # numbers build the contrast. They are stripped too, and the label and evidence of each
+    # are compared by themselves.  The draw's own estimates of the reported names: on a
+    # one-draw fit they are the reported estimates.
     reported = result.estimates if result.n_repeats == 1 else _own_estimates(draw)
     fitted = {
         name: replace(reported[name], bootstrap=None, components=None) for name in result.estimates
@@ -16070,8 +16131,19 @@ def _fitted_replay_matches(
     replayed = {
         name: replace(e, bootstrap=None, components=None) for name, e in replay.estimates.items()
     }
+
+    def copies(estimates: Mapping[str, ParameterEstimate]) -> dict[str, list[Any]]:
+        return {
+            name: [
+                (part.name, part.support.label, part.support.evidence)
+                for part in estimates[name].components or ()
+            ]
+            for name in result.estimates
+        }
+
     return (
         _exact_replay_equal(fitted, replayed)
+        and copies(reported) == copies(replay.estimates)
         and _exact_replay_equal(draw.fits, replay.fits)
         and _exact_replay_equal(draw.msm_fits, replay.msm_fits)
     )

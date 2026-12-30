@@ -928,7 +928,8 @@ some of its learners. `tests/unit/test_keep_learners.py` asserts each row.
 `RegimeMean(..., restricted_horizons=(tau,))` and `RegimeContrast(..., restricted_horizons=(tau,))`
 declare restricted means on a time-to-event design
 ([longitudinal TMLE](longitudinal-tmle.md#restricted-means-declared-on-the-estimand)).
-`tests/unit/test_restricted_mean_estimand.py` asserts each row.
+`tests/unit/test_causal_study.py` asserts the `ipsi` row, and
+`tests/unit/test_restricted_mean_estimand.py` the others.
 
 | refused | where | type and code | why |
 | --- | --- | --- | --- |
@@ -938,6 +939,7 @@ declare restricted means on a time-to-event design
 | an exact-time $\tau$ that is not positive and finite, or times not strictly increasing | estimand construction | `DataError` | the engine's own checks of `restricted_horizons=` |
 | `method="drtmle"`, and `SurvivalDRTMLE(restricted_horizons=...)` | `available_methods`, engine construction | `CapabilityError`, `inference_gap`, roadmap X62 | the drift correction regresses residuals on scalar indices of the initial fits (Díaz 2019, Section 5), a pattern whose remainder has not been audited for any new target. `rmst()` and `rmtl()` on its result raise the same reason |
 | `method="gcomp"`, `"ipw"` or `"parametric_gformula"` | `available_methods` | `CapabilityError`, `api_redirection` | the baselines are comparators for the targeted fits and take no restricted means. The alternative is `method='tmle'` or `method='sdr'` |
+| `method="ipsi"` | `available_methods` | `CapabilityError`, `api_redirection` | the engine stores no restricted means. `result.rmst()` on its `RegimeMean` fit sums the risks, when `horizons=` is omitted or names every grid time below $\tau$. For regimens without an odds tilt, the alternative is also `method='tmle'` or `method='sdr'` |
 | engine `restricted_horizons=` with `horizons=` that omit a grid time below $\tau$ | engine `fit`, before any learner | `MethodConfigurationError`, `invalid_declaration` | the restricted mean sums the risk at every grid time below $\tau$ |
 | `rmst()` or `rmtl()` on a `RegimeContrast` result, other than a declared difference against the reference | the call | `CapabilityError`, `api_redirection` | the result reports contrasts against the reference only, so it holds no risk curve of one regimen |
 | `rmst()` or `rmtl()` at an undeclared $\tau$ whose lower risks the binned fit lacks | the call | `ValueError` | the message adds the estimand field to the refit advice |
