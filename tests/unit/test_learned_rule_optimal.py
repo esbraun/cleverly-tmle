@@ -45,7 +45,7 @@ from cleverly import (
     TMLEMethod,
 )
 from cleverly import _support as support_module
-from cleverly._support import FIXED_BESIDE_LEARNED_REASON, OPTIMAL_RULE_REASON
+from cleverly._support import FIXED_BESIDE_LEARNED_REASON, OPTIMAL_RULE_REASON, split_options
 from cleverly._support_rows import point_row
 from cleverly.estimators import TMLE
 from cleverly.exceptions import CapabilityError, RefusalReason
@@ -667,6 +667,7 @@ class TestTheSupportKey:
             families=("P12",),
             splitting=("fold_evaluated",),
             qualifiers=("known_mechanism",),
+            options=split_options(10, fold_evaluated=True),
         )
         rows = (*support_module.registered_rows(), row)
         monkeypatch.setattr(support_module, "registered_rows", lambda: rows)

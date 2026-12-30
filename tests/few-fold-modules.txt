@@ -135,6 +135,7 @@ tests/unit/test_known_mechanism_weights.py
 tests/unit/test_known_mechanism_weights_longitudinal.py
 tests/unit/test_known_node_mechanisms.py
 tests/unit/test_known_treatment_mechanism.py
+tests/unit/test_learned_regimen_fold_covariance.py
 tests/unit/test_learned_rule_bound.py
 tests/unit/test_learned_rule_bound_limits.py
 tests/unit/test_learned_rule_fold_pairs.py

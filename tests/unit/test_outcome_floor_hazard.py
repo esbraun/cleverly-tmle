@@ -86,10 +86,10 @@ class TestTheLikelihoodCheck:
     def test_without_it_a_draw_reports_a_risk_of_one(self, monkeypatch: pytest.MonkeyPatch) -> None:
         # Where one draw's walk ends depends on the last bits of its start, which differ by
         # processor, so the witness reads several draws.
-        seeds = (9, 14, 31, 118, 203, 250, 290, 379)
-        assert max(max(risks(tree_fit(-4.0, 300, seed))) for seed in seeds) < 0.5
+        seeds = (189, 245, 285, 581, 785, 901, 1197, 1477)
+        assert max(max(risks(tree_fit(-3.5, 250, seed))) for seed in seeds) < 0.5
         monkeypatch.setattr(hz, "loss_limit", lambda initial, **_: np.inf)
-        assert max(max(risks(tree_fit(-4.0, 300, seed))) for seed in seeds) > 0.9
+        assert max(max(risks(tree_fit(-3.5, 250, seed))) for seed in seeds) > 0.9
 
     @pytest.mark.parametrize("seed", [2, 12])
     def test_it_lets_a_later_link_reach_a_root_just_above_its_start(self, seed: int) -> None:

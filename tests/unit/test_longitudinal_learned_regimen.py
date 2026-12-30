@@ -322,7 +322,7 @@ def test_wb1_each_fold_is_evaluated_under_its_own_rule_pair(result: Longitudinal
 
 
 #: W-b1c: the first-node threshold of each fold's known pair, different in every fold.
-_THRESHOLDS = (0.0, 0.2, 0.4)
+_THRESHOLDS = (0.0, 0.1, 0.2, 0.3, 0.4)
 
 
 def _newton_intercept(

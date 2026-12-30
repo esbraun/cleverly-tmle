@@ -234,7 +234,7 @@ def test_the_pulls_are_the_moves_of_the_solvers(
     if ratio or CASES[case].get("link") == "log":
         assert _projection_gap(seen, ratio, "flat") > 1e-2
     if "folds" in case or "strata" in case:
-        assert np.unique(seen[1].pieces[0].fold).size == 2
+        assert np.unique(seen[1].pieces[0].fold).size == (5 if "folds" in case else 2)
         assert _fluctuation_gap(seen, "pooled") > 1e-2
 
 

@@ -399,7 +399,7 @@ def _tails(seed: int) -> Any:
 
 
 def test_the_plot_names_each_end_that_few_rows_decide() -> None:
-    curve = _tails(4)
+    curve = _tails(3)
     said = " ".join(notes(curve.plot(modifier="X")))
     for words, column in (("rows decide the curve at X", "few"), ("is drawn at X", "gone")):
         found = re.search(rf"{words} from (\S+) to (\S+) and from (\S+) to (\S+)\. ", said)

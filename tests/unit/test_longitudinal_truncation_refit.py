@@ -77,6 +77,9 @@ SETTINGS = {
     "simultaneous": False,
 }
 
+#: The least folds that a supported row covers, for the tests that read a supported label.
+MEASURED_SPLIT = {**SETTINGS, "n_folds": 5}
+
 
 def _payload(frame: Any) -> dict[str, list[Any]]:
     if isinstance(frame, TruncationCurve):
@@ -658,7 +661,7 @@ def test_the_levels_in_a_restricted_difference_follow_their_own_report(
     monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 57.5)
     frame, _ = make_longitudinal_survival(n=140, seed=0)
     result = LTMLE(
-        {"always": 1, "never": 0}, **SETTINGS, repeats=repeats, restricted_horizons=(2,)
+        {"always": 1, "never": 0}, **MEASURED_SPLIT, repeats=repeats, restricted_horizons=(2,)
     ).fit(frame, **{**COLUMNS, "outcome": ("Y1", "Y2")})
     code = STATUS_RECORDS[SPARSE_ARM_STATUS].reopened_by
     contrast = "rmst_regimen[always vs never @ t=2]"
@@ -731,7 +734,7 @@ def test_a_replay_labels_the_levels_that_the_study_report_drops(
 
     monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 57.5)
     frame, _ = make_longitudinal_survival(n=140, seed=0)
-    settings = {name: value for name, value in SETTINGS.items() if name != "reference"}
+    settings = {name: value for name, value in MEASURED_SPLIT.items() if name != "reference"}
     study = cleverly.CausalStudy(
         frame, design=cleverly.LongitudinalTreatment(**{**COLUMNS, "outcome": ("Y1", "Y2")})
     )
@@ -1696,8 +1699,8 @@ def test_draw_components_follow_and_release_the_report(monkeypatch: Any, lift: b
 
     monkeypatch.setattr(longitudinal_estimator, "_following_report", capture)
     frame, _ = make_longitudinal(n=500, seed=0)
-    result = LTMLE({"always": 1, "never": 0}, **SETTINGS, repeats=2).fit(frame, **COLUMNS)
-    assert len(before) == 2
+    result = LTMLE({"always": 1, "never": 0}, **MEASURED_SPLIT, repeats=3).fit(frame, **COLUMNS)
+    assert len(before) == 3
     for fitted in (result, loads(dumps(result))):
         assert fitted[contrast].components is None
         for draw, own in zip(fitted.repeats, before, strict=True):

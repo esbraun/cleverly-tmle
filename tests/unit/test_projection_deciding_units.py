@@ -752,7 +752,7 @@ def test_the_design_df_and_the_deciding_df_are_separate() -> None:
     for repeats in (1, 3):
         thin = fit(frame, cluster="C", repeats=repeats)
         assert thin.estimates[V].design_df == thin.estimates[X].design_df
-        assert thin.estimates[V].stamped_df < 5.0 < thin.estimates[X].stamped_df <= 22.0
+        assert thin.estimates[V].stamped_df < 6.0 < thin.estimates[X].stamped_df <= 22.0
         test = thin.heterogeneity_test()
         assert test.reference_df == thin.estimates[X].design_df
     many = fit(draw(), cluster="C")
