@@ -222,7 +222,9 @@ def _check_teams(namespace: dict[str, Any]) -> None:
 def _check_few_teams(namespace: dict[str, Any]) -> None:
     """ "With fewer than 40 teams the interval widens ..., and with very few teams `cleverly`
     labels it experimental or reports none".  On this contrast the floor is 5 teams, and the
-    t reference starts at 3; refits on the first 2 and 3 teams show both ends."""
+    t reference starts at 3.  The page's own five-fold method labels 5 teams experimental and
+    refuses 4, which make four folds at most.  In sample, 3 teams are experimental and 2 give no
+    interval."""
     from dataclasses import replace
 
     from cleverly import CausalStudy, CrossFitting, RegimeContrast
@@ -231,22 +233,25 @@ def _check_few_teams(namespace: dict[str, Any]) -> None:
         FEW_CLUSTER_THRESHOLD,
         MINIMUM_T_REFERENCE_CLUSTERS,
     )
-    from cleverly.exceptions import CapabilityError
+    from cleverly.exceptions import CapabilityError, MethodConfigurationError
 
     assert FEW_CLUSTER_THRESHOLD == 40 and MINIMUM_T_REFERENCE_CLUSTERS == 3
     assert CLUSTER_INTERVAL_FLOORS["ltmle_cross_fitted"] == 5
     teams, target = namespace["teams"], namespace["target"]
-    estimates = {}
-    for count in (2, 3):
-        method = replace(namespace["team_method"], cross_fitting=CrossFitting(n_folds=count))
-        estimates[count] = (
-            CausalStudy(teams[teams["team"] < count], design=namespace["team_design"])
-            .identify(RegimeContrast(namespace["schedules"], reference="neither"))
-            .estimate(method=method)[target]
-        )
+    method = namespace["team_method"]
+    in_sample = replace(method, cross_fitting=CrossFitting(enabled=False))
+
+    def first_teams(count: int, chosen: Any) -> Any:
+        study = CausalStudy(teams[teams["team"] < count], design=namespace["team_design"])
+        contrast = RegimeContrast(namespace["schedules"], reference="neither")
+        return study.identify(contrast).estimate(method=chosen)[target]
+
+    with pytest.raises(MethodConfigurationError, match="one split of 4 folds"):
+        first_teams(4, method)
+    for estimate in (first_teams(5, method), first_teams(3, in_sample)):
+        assert estimate.support.label == "experimental" and estimate.std_error > 0
     with pytest.raises(CapabilityError, match="fewer than 3 effective clusters"):
-        estimates[2].std_error  # noqa: B018
-    assert estimates[3].support.label == "experimental" and estimates[3].std_error > 0
+        first_teams(2, in_sample).std_error  # noqa: B018
 
 
 def _check_evalue(namespace: dict[str, Any]) -> None:
