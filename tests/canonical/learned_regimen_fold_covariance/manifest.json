@@ -1,0 +1,216 @@
+{
+  "schema_version": 2,
+  "study": "Covariance between folds of a learned regimen",
+  "slug": "learned-regimen-fold-covariance",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-learned-regimen-fold-covariance",
+      "cleverly_version": "0.2.12",
+      "cleverly_commit": "5638348d4f01a1da8106b3aa52d8e26e23d534c4",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null,
+    "shards": [
+      {
+        "shard": "1/8",
+        "commit": "5638348d4f01a1da8106b3aa52d8e26e23d534c4",
+        "seconds": 37041.8,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "2/8",
+        "commit": "5638348d4f01a1da8106b3aa52d8e26e23d534c4",
+        "seconds": 31002.5,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "3/8",
+        "commit": "5638348d4f01a1da8106b3aa52d8e26e23d534c4",
+        "seconds": 36226.8,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "4/8",
+        "commit": "5638348d4f01a1da8106b3aa52d8e26e23d534c4",
+        "seconds": 37138.3,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "5/8",
+        "commit": "5638348d4f01a1da8106b3aa52d8e26e23d534c4",
+        "seconds": 38374.6,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "6/8",
+        "commit": "5638348d4f01a1da8106b3aa52d8e26e23d534c4",
+        "seconds": 54069.4,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.60GHz"
+        }
+      },
+      {
+        "shard": "7/8",
+        "commit": "5638348d4f01a1da8106b3aa52d8e26e23d534c4",
+        "seconds": 33510.6,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "8/8",
+        "commit": "5638348d4f01a1da8106b3aa52d8e26e23d534c4",
+        "seconds": 42543.8,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      }
+    ]
+  },
+  "configuration": {
+    "replicates": 2000,
+    "n": 2000,
+    "seed": 335,
+    "publication_policy": "reporting",
+    "truth_varies_by_replicate": true,
+    "scenarios": {
+      "primary": [
+        "ey_regimen[learned regimen]"
+      ]
+    },
+    "settings": {
+      "primary": "Cell(draws=2000, n=2000, folds=10, first=(0.0, 0.0), second=(0.0, 0.0, 0.0), learner='declared')",
+      "P1": "Cell(draws=16000, n=2000, folds=10, first=(0.0, 0.0), second=(0.0, 0.0, 0.0), learner='declared')",
+      "P2": "Cell(draws=32000, n=3200, folds=10, first=(0.0, 0.0), second=(0.0, 0.0, 0.0), learner='declared')",
+      "U1": "Cell(draws=8000, n=2000, folds=10, first=(0.0, 0.0), second=(0.0, 0.0, 0.0), learner='declared')",
+      "U2": "Cell(draws=8000, n=2000, folds=10, first=(0, 0.15), second=(0, 0.15, 0), learner='declared')",
+      "U3": "Cell(draws=8000, n=2000, folds=10, first=(0.05, 0), second=(0.05, 0, 0), learner='declared')",
+      "U4": "Cell(draws=16000, n=2000, folds=10, first=(0.3, 1.2), second=(0.0, 0.0, 0.0), learner='declared')",
+      "U5": "Cell(draws=16000, n=2000, folds=10, first=(0.0, 0.0), second=(-0.1, 1.2, 0), learner='declared')",
+      "U6": "Cell(draws=20000, n=3200, folds=10, first=(0.0, 0.0), second=(0.0, 0.0, 0.0), learner='declared')",
+      "U7": "Cell(draws=16000, n=2000, folds=5, first=(0.0, 0.0), second=(0.0, 0.0, 0.0), learner='declared')",
+      "U8": "Cell(draws=8000, n=500, folds=5, first=(0.0, 0.0), second=(0.0, 0.0, 0.0), learner='declared')",
+      "U9": "Cell(draws=26000, n=3200, folds=10, first=(0.0, 0.0), second=(0.0, 0.0, 0.0), learner='declared')",
+      "U10": "Cell(draws=4000, n=3200, folds=10, first=(0.0, 0.0), second=(0.0, 0.0, 0.0), learner='adaptive')",
+      "R1": "Cell(draws=64000, n=2000, folds=10, first=(0.0, 0.0), second=(0.0, 0.0, 0.0), learner='declared')",
+      "O1": "Cell(draws=8000, n=2000, folds=10, first=(0.0, 0.0), second=(0.0, 0.0, 0.0), learner='quadratic')",
+      "O2": "Cell(draws=12000, n=2000, folds=10, first=(0.0, 0.0), second=(0.0, 0.0, 0.0), learner='declared')",
+      "O3": "Cell(draws=11000, n=2000, folds=10, first=(0.0, 0.0), second=(0.0, 0.0, 0.0), learner='declared')",
+      "S1": "Cell(draws=4000, n=2000, folds=10, first=(0.05, 0), second=(0.05, 0, 0), learner='mean')",
+      "S2": "Cell(draws=4000, n=2000, folds=5, first=(0.05, 0), second=(0.05, 0, 0), learner='mean')",
+      "S3": "Cell(draws=4000, n=2000, folds=10, first=(0.0, 0.0), second=(0.0, 0.0, 0.0), learner='binary')",
+      "S4": "Cell(draws=4000, n=2000, folds=10, first=(0.0, 0.0), second=(0.0, 0.0, 0.0), learner='bic')",
+      "S5": "Cell(draws=4000, n=2000, folds=10, first=(0.2, 0), second=(0.2, 0, 0), learner='bic')",
+      "S6": "Cell(draws=1000, n=1000, folds=5, first=(0.0, 0.0), second=(0.0, 0.0, 0.0), learner='boost')",
+      "S7": "Cell(draws=4000, n=2000, folds=10, first=(0.0, 0.0), second=(0.0, 0.0, 0.0), learner='declared')",
+      "N1": "Cell(draws=8000, n=2000, folds=10, first=(0.0, 0.0), second=(0.0, 0.0, 0.0), learner='declared')",
+      "N2": "Cell(draws=2000, n=2000, folds=10, first=(0.0, 0.0), second=(0.0, 0.0, 0.0), learner='declared')"
+    },
+    "property_failure_bound": 0.0,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/learned_regimen_fold_covariance.py": "b99a0f26c8ccf26babff260d51162757931d4ccf64e368a62780645fa02a6c92",
+    "tests/studies/_learned_regimen_fold_covariance_law.py": "eec6360b34f5d5fde383b12579cce8e241d33382e510d97ae173877e453e1856",
+    "tests/studies/learned_regimen_fold_covariance_properties.py": "e95460ed7aa1323879daddfebe486998cfb044031772d5119340ad3ff0acc07e",
+    "tests/studies/_learned_rule_law.py": "6b80c9d430eee835e06358e594a2d3942526888d72346a9910dc1a0fcb46b7ac",
+    "tests/studies/_learned_regimen_law.py": "819a0f26615ccbbe8b39656dee67140e01a878c72c828cffb989b5ab8286cfc0",
+    "tests/studies/_learned_regimen_k3_law.py": "97ea9a36e23eb54a1ee170cf2afdca91a2fc948d2d998a571f15f2aa53eb520a",
+    "tests/studies/_learned_regimen_k.py": "f5da586b05d7366d662272956c98814e70946406126e783091957a74efb75f7e",
+    "src/cleverly/longitudinal/learned.py": "edcc5d2cd49597e0ef0d5727aa1ca96d0b6386f99144ac30ff414fe709746071",
+    "src/cleverly/longitudinal/sequential.py": "3313e54530ff344317746f40bd47a9cddedb78757b55e96542fb538f80608c5e",
+    "src/cleverly/longitudinal/estimator.py": "4d74f3d9fb3bf7f77511e72e2e4fbda5feddee84f7043c97d79590e198666c73",
+    "src/cleverly/inference/fold_covariance.py": "9311a4891d709a2fb19936ed7486f16f479eb52f33d0892513586c2e29ab6da5",
+    "src/cleverly/inference/influence.py": "94b75fb6dea16e2d3995a5cbacae5188d752be8d6ef4c536d6bda1eac6b6bd53"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "f8af9ba01c9f9aff2a478055b9a0c6187e3dd74e785f3ffbb4fd90172a915f8c",
+    "summary.csv": "8a2622d865a41233e4335961b040ea1535c6cb891ae0fc8bccf0c134e552cf99",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "6501d1f78d49f101e4077231c9bc0c1221fcf5bf491ed77b324972de309da41a",
+    "property-replicates.parquet": "fec7672aabf6ed585a3e67e836c6e411f7f69379403e109eb282c2c7bcdae059",
+    "properties.csv": "be9367d476c22dce781ea645263ba9d57ca4a8a167d7d3f8b35318fbfce36c24"
+  }
+}

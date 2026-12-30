@@ -1284,6 +1284,10 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "property",
         "outcome_floor/hazard_fitted__ey0_t1__auto",
     ),
+    # Both were forecast from the sizing pilot and declared before the run
+    # (``EXPECTED_RED`` in ``tests/studies/learned_regimen_fold_covariance.py``).
+    "X335-rare-arm-withheld": _keys("learned-regimen-fold-covariance", "property", "coverage/R1"),
+    "X335-adaptive-long-se": _keys("learned-regimen-fold-covariance", "property", "coverage/U10"),
 }
 
 

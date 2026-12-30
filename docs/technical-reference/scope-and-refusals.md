@@ -418,6 +418,10 @@ The [contract page](mediation.md) states the estimator.
 
 ### Experimental compositions
 
+A [learned regimen](longitudinal-tmle.md#learned-regimens) always reads experimental.
+With two folds, a failed pair or `fold_covariance=False`, its curve interval remains
+available under the usual checks. The fit records `no_fold_covariance`.
+
 A composition that no study covers, and whose code computes the requested quantity, runs. The
 fit returns its estimates under the experimental label. The old refusal text becomes the reason of
 the label, and the roadmap id becomes its evidence. `result.summary()` prints the reason, and

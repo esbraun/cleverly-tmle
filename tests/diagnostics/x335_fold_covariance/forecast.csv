@@ -1,0 +1,29 @@
+study,phase,group,cell,refitted,estimate_moved,added,se_ratio,se_ratio_forecast,coverage,coverage_forecast,passed,passed_forecast
+learned_regimen_ltmle,primary,two_node,ey_regimen[learned regimen],200,8.88178e-16,0.133148,1.01676,1.07824,0.954167,0.966667,True,True
+learned_regimen_ltmle,properties,conservative_coverage,squared_w1__declared,40,0,0.112077,0.959373,1.00866,0.94,0.949583,True,True
+learned_regimen_ltmle,properties,conservative_coverage,squared_w1__shrunken_coverage_control,40,0,0.112077,0.767499,0.808232,0.864583,0.879167,True,True
+learned_regimen_ltmle,properties,fold_locality,two_node__fold_local,40,0,0.108123,0.972483,1.01998,0.944167,0.954167,True,True
+learned_regimen_ltmle,properties,fold_locality,two_node__validation_rows,40,0,6.79373,0.994714,2.6565,0.015,0.683333,True,True
+learned_regimen_ltmle,properties,interval_calibration,two_node__declared,40,0,0.14857,0.978628,1.04559,0.938587,0.952609,True,True
+learned_regimen_ltmle,properties,interval_calibration,two_node__noise_control,0,,,0.702199,0.750713,0.833696,0.8575,True,True
+learned_regimen_ltmle,properties,interval_calibration,two_node__shrunken_se_control,0,,,0.782902,0.835993,0.875217,0.89337,True,True
+learned_regimen_ltmle,properties,targeting_necessity,squared_w1__targeted,40,0,0.184545,0.983406,1.06508,0.9375,0.955833,True,True
+learned_regimen_ltmle,properties,targeting_necessity,squared_w1__untargeted,40,0,0.184545,0.984914,1.06588,0.254167,0.3125,True,True
+learned_regimen_ltmle,properties,targeting_necessity,two_node__targeted,40,0,0.121012,0.964977,1.01718,0.94,0.955,True,True
+learned_regimen_ltmle,properties,targeting_necessity,two_node__untargeted,40,0,0.121012,1.05194,1.10973,0.888333,0.905,True,True
+learned_regimen_ltmle_three_node,primary,three_node,ey_regimen[learned regimen],40,0,0.0808693,0.996506,1.03501,0.943333,0.959167,True,True
+learned_regimen_ltmle_three_node,properties,conservative_coverage,squared_w1_three_node__declared,40,1.67119e-07,0.260279,0.980698,1.09219,0.943125,0.961458,True,True
+learned_regimen_ltmle_three_node,properties,conservative_coverage,squared_w1_three_node__shrunken_coverage_control,40,1.67119e-07,0.260279,0.784559,0.873779,0.871042,0.900625,True,True
+learned_regimen_ltmle_three_node,properties,fold_locality,three_node__fold_local,40,2.81984e-08,0.0931735,1.03114,1.077,0.958333,0.974167,True,True
+learned_regimen_ltmle_three_node,properties,fold_locality,three_node__validation_rows,40,1.99894e-06,6.16965,0.672774,1.57691,0.00166667,0.169167,True,True
+learned_regimen_ltmle_three_node,properties,interval_calibration,three_node__declared,40,1.88479e-06,0.0551212,0.999693,1.02631,0.953889,0.966944,True,True
+learned_regimen_ltmle_three_node,properties,interval_calibration,three_node__noise_control,0,,,0.733983,0.752612,0.846944,0.855,True,True
+learned_regimen_ltmle_three_node,properties,interval_calibration,three_node__shrunken_se_control,0,,,0.799754,0.820341,0.881806,0.889167,True,True
+learned_regimen_ltmle_three_node,properties,targeting_necessity,squared_w1_three_node__targeted,40,0,0.327882,1.02045,1.16043,0.951667,0.969167,True,True
+learned_regimen_ltmle_three_node,properties,targeting_necessity,squared_w1_three_node__untargeted,40,0,0.327882,1.41615,1.62298,0.0391667,0.105,True,True
+learned_regimen_ltmle_three_node,properties,targeting_necessity,three_node__targeted,40,0,0.137394,0.999632,1.06213,0.954167,0.969167,True,True
+learned_regimen_ltmle_three_node,properties,targeting_necessity,three_node__untargeted,40,0,0.137394,1.15388,1.21731,0.860833,0.876667,True,True
+learned_regimen_ltmle_three_node_adaptive,primary,adaptive_three_node,ey_regimen[learned regimen],276,6.04696e-06,0.240331,1.0264,1.13234,0.9525,0.974167,True,False
+learned_regimen_ltmle_three_node_adaptive,properties,interval_calibration,adaptive_three_node__adaptive,40,1.97458e-06,0.242342,0.966383,1.06804,0.945595,0.965238,True,False
+learned_regimen_ltmle_three_node_adaptive,properties,interval_calibration,adaptive_three_node__noise_control,0,,,0.733933,0.812304,0.845476,0.878929,True,True
+learned_regimen_ltmle_three_node_adaptive,properties,interval_calibration,adaptive_three_node__shrunken_se_control,0,,,0.773106,0.854586,0.866786,0.897381,True,True

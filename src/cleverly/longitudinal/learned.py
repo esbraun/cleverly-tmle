@@ -43,8 +43,8 @@ report is the pooled mean, so the target is
 
     \tilde\psi^{s}_{0n} = \sum_v \frac{n_v}{n}\, \Psi_{d_v}(P_0),
 
-the stacked weighting of the point-treatment learned rule, and the variance is the curve's second
-moment centred at the pooled estimate, as for any cross-fitted LTMLE fit.  Theorem 6 of van der
+the stacked weighting of the point-treatment learned rule. The variance adds the positive
+part of the estimated covariance between folds to the pooled curve variance. Theorem 6 of van der
 Laan and Luedtke (2015) gives asymptotic linearity with no Donsker condition when the fold rules
 settle to a fixed limit, and Corollary 3 adds the term of an estimated mechanism.  The source
 states two nodes.  Within a fold the learned rules are fixed, so each fold's target is the value
@@ -64,18 +64,21 @@ from __future__ import annotations
 import itertools
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray
+from .._warnings import warn
 from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
+from ..inference.fold_covariance import FoldTransfer, PairFitError, pair_errors, transfer_from_moves
 from ..learners._keeping import not_kept
 from ..learners.crossfit import Folds
 from ..utils.bounds import OutcomeScaler
 from ..utils.parallel import map_parallel
 from ..utils.phases import PhaseProfile, collect_phases, merge_worker_phases, phase, profiling
 from .data import LongitudinalData
+from .ratio_trim import node_ratio_entries
 from .regimen import Plan
 from .sequential import (
     _FILLER,
@@ -86,10 +89,13 @@ from .sequential import (
     _finish_regimen_fit,
     _fit_node_regression,
     _pooled_targeting,
+    _require_regimen_followers,
     _single_arm_predictions,
+    fit_mechanism,
     seed_carried,
     stitch_fold_assignments,
     untargeted_fold_recursions,
+    untargeted_recursion,
 )
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -110,6 +116,7 @@ __all__ = [
     "learned_regimen_in",
     "learned_regimen_record",
     "learned_regimen_refusal",
+    "pair_fold_transfer",
     "refuse_learned_regimen_data",
     "refuse_learned_regimen_result",
     "refuse_learned_regimen_settings",
@@ -165,6 +172,10 @@ class LearnedRegimen:
     label : str
         The label that the reported parameter carries, as in
         ``ey_regimen[learned regimen]``.
+    fold_covariance : bool, default=True
+        With at least three folds, refit the rules, regressions and mechanism without
+        each pair of folds to estimate their covariance. False skips those fits and
+        can give too short an interval where effects are small. Both fits are experimental.
 
     Raises
     ------
@@ -184,11 +195,17 @@ class LearnedRegimen:
     """
 
     label: str = "learned regimen"
+    fold_covariance: bool = field(default=True, kw_only=True)
 
     #: Read by :func:`cleverly._support.regimen_kinds`, which keys the regimen kind ``learned``.
     learned: ClassVar[bool] = True
 
     def __post_init__(self) -> None:
+        if not isinstance(self.fold_covariance, bool):
+            raise DataError(
+                "LearnedRegimen fold_covariance= must be True or False; "
+                f"got {self.fold_covariance!r}"
+            )
         if not isinstance(self.label, str) or not self.label:
             raise DataError(f"LearnedRegimen label= must be a non-empty string; got {self.label!r}")
 
@@ -959,12 +976,172 @@ def learn_fold_rules(
     )
 
 
+def _regimen_curve(
+    data: LongitudinalData,
+    fitted: tuple[Plan, Mechanism],
+    g_bounds: tuple[float, float],
+    predictions: Mapping[int, FloatArray],
+    outcome: FloatArray,
+) -> FloatArray:
+    """Uncentred unit-scale curve at one plan and its own mechanism."""
+    plan, mechanism = fitted
+    cumulative = mechanism.cumulative(data, plan, g_bounds)
+    masks = plan.masks(data)
+    curve = predictions[1].copy()
+    for time in range(1, data.n_times + 1):
+        rows = masks.following(time)
+        later = predictions.get(time + 1, outcome)
+        curve[rows] += (later[rows] - predictions[time][rows]) / cumulative[rows, time - 1]
+    return curve
+
+
+def pair_fold_transfer(
+    data: LongitudinalData,
+    plan: Plan,
+    mechanism: Mechanism,
+    rules: LearnedRules,
+    initial: Mapping[int, FloatArray],
+    *,
+    scaler: OutcomeScaler,
+    outcome_learner: Learner,
+    pseudo_learner: Learner,
+    treatment_learner: Learner,
+    censoring_learner: Learner,
+    g_bounds: tuple[float, float],
+    bounds: Mapping[int, NodeBound] | None,
+    n_jobs: int,
+) -> FoldTransfer:
+    """Fit each unordered pair once and retain only its two weighted moves.
+
+    The fit's trim threshold is shared. The pair computes its own probabilities
+    under its own rules, even though the two plans have the same label.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared panel.
+    plan : Plan
+        The assignment stitched from the fold rules.
+    mechanism : Mechanism
+        The fold probabilities and any shared trim threshold.
+    rules : LearnedRules
+        The rules and their training split.
+    initial : mapping of int to ndarray
+        Untargeted predictions under the fold rules, by node.
+    scaler : OutcomeScaler
+        The fit's outcome transformation.
+    outcome_learner, pseudo_learner : Learner
+        The terminal and earlier regressions.
+    treatment_learner, censoring_learner : Learner
+        Learners for the factors that the design leaves unknown.
+    g_bounds : tuple of float
+        Bounds for cumulative probabilities.
+    bounds : mapping of int to NodeBound or None
+        Bounds applied at each node.
+    n_jobs : int
+        Maximum parallel jobs.
+
+    Returns
+    -------
+    FoldTransfer
+        Ordered weighted moves on the unit outcome scale.
+
+    Raises
+    ------
+    PairFitError
+        If a pair's training sample cannot support its regressions.
+    """
+    assignment = rules.folds.assignment
+    jobs = list(itertools.combinations(range(rules.folds.n_folds), 2))
+    horizon = data.n_times
+
+    def outside(u: int, v: int) -> BoolArray:
+        return (assignment != u) & (assignment != v)
+
+    for branch in branch_plans(plan):
+        masks = branch.masks(data)
+        followers = masks.following(horizon)
+        for u, v in jobs:
+            with pair_errors(u, (v,), longitudinal=True):
+                _require_regimen_followers(
+                    data,
+                    branch,
+                    horizon,
+                    masks.at_risk(horizon),
+                    followers & outside(u, v),
+                    outer_fold=None,
+                )
+
+    y = seed_carried(data, scaler, horizon=horizon)
+    own = _regimen_curve(data, (plan, mechanism), g_bounds, initial, y)
+    trim = mechanism.ratio_trims.get(plan.label)
+    mass = data.weights / data.weights.sum()
+
+    def run_pair(u: int, v: int) -> tuple[float, float]:
+        train = outside(u, v)
+        with pair_errors(u, (v,), longitudinal=True):
+            codes, _, _ = _learn_in_fold(
+                data,
+                plan,
+                scaler=scaler,
+                outcome_learner=outcome_learner,
+                pseudo_learner=pseudo_learner,
+                train=train,
+                fold=None,
+                bounds=bounds,
+            )
+            pair = plan.with_assignment(codes)
+            refit = fit_mechanism(
+                data,
+                [pair],
+                folds=Folds.single(data.n),
+                fit_rows=train,
+                treatment_learner=treatment_learner,
+                censoring_learner=censoring_learner,
+            )
+            if trim is not None:
+                entries = node_ratio_entries(data, pair, refit)
+                capped = replace(
+                    trim,
+                    entries=entries,
+                    trimmed=entries > trim.threshold,
+                    cumulative=np.cumprod(np.minimum(entries, trim.threshold), axis=1),
+                )
+                refit = replace(refit, ratio_trims={pair.label: capped})
+            nodes = untargeted_recursion(
+                data,
+                pair,
+                masks=pair.masks(data),
+                horizon=horizon,
+                scaler=scaler,
+                cause=None,
+                outcome_learner=outcome_learner,
+                pseudo_learner=pseudo_learner,
+                fit_rows=train,
+                bounds=bounds,
+            )
+        other = _regimen_curve(
+            data, (pair, refit), g_bounds, {node.time: node.initial for node in nodes}, y
+        )
+        moved = mass * (own - other)
+        return float(moved[assignment == u].sum()), float(moved[assignment == v].sum())
+
+    with phase("fold_pairs"), not_kept("learned rule's inner cross-fit"):
+        results = map_parallel(run_pair, jobs, n_jobs=n_jobs)
+    moves = {}
+    for (u, v), (left, right) in zip(jobs, results, strict=True):
+        moves[u, v], moves[v, u] = left, right
+    return transfer_from_moves(moves, data.weights, assignment)
+
+
 def fit_learned_regimen(
     data: LongitudinalData,
     plan: Plan,
     mechanism: Mechanism,
     rules: LearnedRules,
     *,
+    treatment_learner: Learner,
+    censoring_learner: Learner,
     outcome_learner: Learner,
     pseudo_learner: Learner,
     scaler: OutcomeScaler,
@@ -997,6 +1174,10 @@ def fit_learned_regimen(
         The out-of-fold mechanism, evaluated at ``plan``.
     rules : LearnedRules
         Every fold's rules.
+    treatment_learner : Learner
+        Treatment regression for each pair.
+    censoring_learner : Learner
+        Retention regression for each pair.
     outcome_learner : Learner
         The regression at the last node.
     pseudo_learner : Learner
@@ -1062,7 +1243,7 @@ def fit_learned_regimen(
         iterate=iterate,
         node_bounds=node_bounds,
     )
-    return _finish_regimen_fit(
+    fit = _finish_regimen_fit(
         data,
         plan,
         steps,
@@ -1072,6 +1253,34 @@ def fit_learned_regimen(
         cause=None,
         numerator=None,
     )
+    if rules.folds.n_folds < 3 or not cast(LearnedRegimen, plan.regimen).fold_covariance:
+        return fit
+    try:
+        transfer = pair_fold_transfer(
+            data,
+            plan,
+            mechanism,
+            rules,
+            {step.time: step.initial for step in fit.steps},
+            scaler=scaler,
+            outcome_learner=outcome_learner,
+            pseudo_learner=pseudo_learner,
+            treatment_learner=treatment_learner,
+            censoring_learner=censoring_learner,
+            g_bounds=g_bounds,
+            bounds=node_bounds,
+            n_jobs=n_jobs,
+        )
+    except PairFitError as error:
+        warn(
+            "The variance of the learned rule's value leaves out the covariance "
+            f"between folds: the rule cannot be learned {error}. The interval can be too short "
+            "where effects are small.",
+            UserWarning,
+            stacklevel=2,
+        )
+        return fit
+    return replace(fit, folds=transfer)
 
 
 # --------------------------------------------------------------------------- record

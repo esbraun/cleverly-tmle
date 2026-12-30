@@ -820,8 +820,29 @@ SCREEN_READS = frozenset(
         "inference_scale",
         "ci_lower",
         "ci_upper",
+        "shown",
     }
 )
+
+
+def _has_interval(key: str, group: pd.DataFrame, eligible: np.ndarray) -> np.ndarray:
+    """The eligible draws that show an interval.
+
+    Only a withheld interval may lack its ``covered``: a draw is withheld when its row says
+    ``shown`` is False. Any other missing value is a broken row, and stops the screen.
+    """
+    present = np.isfinite(group["covered"].to_numpy(dtype=float))
+    withheld = (
+        (group["shown"] == False).to_numpy(dtype=bool)  # noqa: E712
+        if "shown" in group
+        else np.zeros(len(group), dtype=bool)
+    )
+    broken = int((eligible & ~present & ~withheld).sum())
+    if broken:
+        raise ValueError(
+            f"{key}: {broken} draws lack ``covered`` and no row says they are withheld"
+        )
+    return eligible & present
 
 
 def screen_row(
@@ -898,11 +919,12 @@ def screen_row(
         truth = group["truth"].to_numpy(dtype=float)
         se = group["std_error"].to_numpy(dtype=float)
         finite = np.isfinite(estimate) & np.isfinite(truth) & np.isfinite(se)
+        finite = _has_interval(f"{slug} {key}", group, finite)
         if not finite.any():
             continue
         margin = _screen_margin(key, group, margins.alpha, stopping_rule=stopping_rule)[finite]
         estimate, truth, se = estimate[finite], truth[finite], se[finite]
-        committed = group["covered"].to_numpy(dtype=int)[finite]
+        committed = group["covered"].to_numpy()[finite].astype(int)
         unit = (estimate >= 0.0) & (estimate <= 1.0) & (truth >= 0.0) & (truth <= 1.0)
         if not (unit & (se > 0.0)).all():
             continue

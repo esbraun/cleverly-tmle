@@ -217,6 +217,7 @@ ep-assessment
 ep-cate
 ep-crr
 ep-outcome-types
+learned-regimen-fold-covariance
 learned-regimen-ltmle
 learned-regimen-ltmle-three-node
 learned-regimen-ltmle-three-node-adaptive

@@ -747,6 +747,10 @@ covariance ([learned rules](point-treatment-tmle.md#learned-rules)). Two folds l
 does the same at any number of folds. Every learned-rule value reads experimental ([the label](point-treatment-tmle.md#the-label-of-a-learned-rules-value)), and in
 these two cases the reason names the missing covariance.
 
+A [learned regimen](longitudinal-tmle.md#learned-regimens) weights by fold size.
+Each pair refits the rules, the outcome recursion under those rules and the treatment and
+retention models on the same complement. `LearnedRegimen(fold_covariance=False)` skips them.
+
 A learned-rule fit keeps the equal average even when ratio bias is possible.
 Its target, $V^{-1}\sum_v \Psi_{d_{nv}}(P_0)$, weights the
 values of $V$ different fold rules equally, and the pooled ratio would weight them by fold mass,

@@ -1006,7 +1006,7 @@ def test_the_inventory_fails_on_a_declaration_no_check_scored() -> None:
             MeasuredTarget("level", ("tuned_fold_average",), (2, 2)),
         ),
         ("G10.rr_tilt", MeasuredTarget("level", ("rr0.5",), (2, 2))),
-        ("G47", MeasuredTarget("level", ("rule",), (2, 2))),
+        ("G25", MeasuredTarget("level", ("learned",), (2, 2))),
     ],
 )
 def test_a_wrong_end_of_study_declaration_is_unscored(row: str, wrong: MeasuredTarget) -> None:

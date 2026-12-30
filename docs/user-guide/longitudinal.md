@@ -268,7 +268,8 @@ three or more decisions, with those chances fitted instead, has no study of its 
 experimental. Other analyses, such as treatment doses, repeated outcomes and some risk curves,
 have their own studies, and [evidence by method](../technical-reference/index.md) lists them.
 A [three-node study](../technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
-covers a plan learned from the data, `LearnedRegimen`, at three decisions.
+measured the interval without the extra fits that account for dependence between groups.
+A [learned plan](longitudinal-plans.md#declare-a-dynamic-rule) always reads `experimental`.
 
 Every $L_t$ block accumulates into the history design, so a long panel adds columns
 at each node and needs more customers. `markov_order=` limits each model to the most recent nodes,

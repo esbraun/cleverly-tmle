@@ -1,0 +1,21 @@
+=== learned-regimen-fold-covariance declared run
+command: /tmp/run/wt/.venv/bin/python /tmp/run/wt/tests/canonical/learned_regimen_fold_covariance/regenerate.py --output /tmp/run/out
+commit: 5638348d4f01a1da8106b3aa52d8e26e23d534c4; upstream 5638348d4f01a1da8106b3aa52d8e26e23d534c4
+clean tree: True
+cleverly 0.2.12 from /tmp/run/wt/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 0b857103f1776cf9a2181164d5a70e0a95bfcde4c7c6e688fa97b8984d1e8494
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-30T02:57:23+00:00
+finished: 2026-12-30T02:58:37+00:00
+wall seconds: 74.2
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: c3ccb36130966a05bf7f42c6fe11b36f99b4c51275a9f1fa5e76465261e92f8c
+sha256 performance-tests.csv: 6501d1f78d49f101e4077231c9bc0c1221fcf5bf491ed77b324972de309da41a
+sha256 properties.csv: be9367d476c22dce781ea645263ba9d57ca4a8a167d7d3f8b35318fbfce36c24
+sha256 property-replicates.parquet: fec7672aabf6ed585a3e67e836c6e411f7f69379403e109eb282c2c7bcdae059
+sha256 replicates.parquet: f8af9ba01c9f9aff2a478055b9a0c6187e3dd74e785f3ffbb4fd90172a915f8c
+sha256 summary.csv: 8a2622d865a41233e4335961b040ea1535c6cb891ae0fc8bccf0c134e552cf99
+

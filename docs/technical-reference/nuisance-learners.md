@@ -399,7 +399,7 @@ members by name, per class for a one-vs-rest ensemble.
 These fits are not kept. A learner's own inner fits (a Super Learner's candidates and its
 inner-fold fits, a screener's fit) are held by the kept outer learner. Fits that only select
 run under an explicit not-kept frame: a learned rule's inner cross-fit (a learned regimen's
-too), the EP-loss rule's per-size fits, EP's size step under `size="cv"`, and a tuned cap's
+too), the rules, mechanism and recursion fitted without each pair of folds, the EP-loss rule's per-size fits, EP's size step under `size="cv"`, and a tuned cap's
 preflight. `SurvivalCTMLE`'s collaborative treatment and censoring models and `SurvivalDRTMLE`'s
 drift kernel smoother are fitted by the estimator, not by a learner field, and have no key. Bootstrap
 replicates, cluster-jackknife refits, the replicate-weight refits of `replicate_variance="refit"`

@@ -866,6 +866,9 @@ def registered() -> tuple[StudyRecord, ...]:
         STUDY as INVERSE_WEIGHT_CALIBRATION_LONGITUDINAL,
     )
     from tests.studies.known_score_att import STUDY as KNOWN_SCORE_ATT
+    from tests.studies.learned_regimen_fold_covariance import (
+        STUDY as LEARNED_REGIMEN_FOLD_COVARIANCE,
+    )
     from tests.studies.learned_regimen_ltmle import STUDY as LEARNED_REGIMEN_LTMLE
     from tests.studies.learned_regimen_ltmle_three_node import (
         STUDY as LEARNED_REGIMEN_LTMLE_THREE_NODE,
@@ -1016,6 +1019,7 @@ def registered() -> tuple[StudyRecord, ...]:
         LEARNED_RULE_CVTMLE,
         LEARNED_RULE_CVTMLE_BOUNDARY,
         LEARNED_RULE_FOLD_COVARIANCE,
+        LEARNED_REGIMEN_FOLD_COVARIANCE,
         LEARNED_RULE_COMPOSITIONS,
         LEARNED_RULE_SPLIT_MEAN,
         LEARNED_RULE_LEARNERS,

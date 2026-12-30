@@ -24,23 +24,27 @@ matrices and form :math:`C` afterwards.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
 
 from .._typing import FloatArray, IntArray
-from ..exceptions import CapabilityError, RefusalReason
+from ..exceptions import CapabilityError, LongitudinalError, RefusalReason
 
 __all__ = [
     "ZERO_CURVE_RATIO",
     "FoldTransfer",
+    "PairFitError",
     "combine_folds",
     "fold_covariance_matrix",
     "fold_transfer",
     "mean_folds",
+    "pair_errors",
     "shared_folds",
+    "transfer_from_moves",
 ]
 
 #: A contrast whose curve variance is at most this share of its inputs' is 0 up to rounding: the
@@ -177,6 +181,47 @@ class FoldTransfer:
         )
 
 
+class PairFitError(Exception):
+    """A rule that cannot be fitted without a pair of folds, with the pair and the cause.
+
+    The learned-rule fit catches it: the fit keeps its estimate and drops the covariance
+    between folds.
+    """
+
+
+@contextmanager
+def pair_errors(fold: int, others: Sequence[int], *, longitudinal: bool = False) -> Iterator[None]:
+    """Turn a ``ValueError`` of a pair's fit into a :class:`PairFitError`.
+
+    :class:`~cleverly.exceptions.DataError` and :class:`~cleverly.exceptions.CapabilityError`
+    are both one, and so is what a split, a Super Learner or a scikit-learn estimator raises on
+    too few rows, clusters or cases. A pair leaves fewer of them than a fold does, so the fit
+    can hold where its pair fails. Any other exception is a defect and propagates.
+
+    Parameters
+    ----------
+    fold : int
+        The first fold of the pair, counted from 0.
+    others : sequence of int
+        The second fold, or the second folds of the pairs fitted together.
+
+    longitudinal : bool, default=False
+        Include a longitudinal regression without followers.
+
+    Yields
+    ------
+    None
+        Nothing.
+    """
+    try:
+        yield
+    except (ValueError, LongitudinalError) as error:
+        if isinstance(error, LongitudinalError) and not longitudinal:
+            raise
+        second = f"fold {others[0]}" if len(others) == 1 else f"one of folds {list(others)}"
+        raise PairFitError(f"without fold {fold} and {second}: {error}") from error
+
+
 def fold_transfer(
     blocks: FloatArray,
     rule: IntArray,
@@ -211,7 +256,6 @@ def fold_transfer(
         The record of the value, whose fold weights are the folds' shares of the weight of the
         rows read.
     """
-    n_folds = pairs.shape[1]
     index = np.arange(pairs.shape[0]) if rows is None else np.asarray(rows)
     fold = np.asarray(assignment)[index]
     block = np.asarray(blocks, dtype=float)[index]
@@ -219,9 +263,45 @@ def fold_transfer(
     codes = np.asarray(pairs)[index].astype(np.intp)
     codes[np.arange(index.size), fold] = np.asarray(rule)[index]
     moved = mine - np.take_along_axis(block, codes, axis=1)
+    return transfer_from_moves(moved, weights, assignment, rows)
+
+
+def transfer_from_moves(
+    moves: FloatArray | dict[tuple[int, int], float],
+    weights: FloatArray,
+    assignment: IntArray,
+    rows: IntArray | None = None,
+) -> FoldTransfer:
+    """Weight row moves by mass, or use the weighted fold sums returned by pair jobs.
+
+    Parameters
+    ----------
+    moves : ndarray or mapping
+        Row differences on the selected rows, or weighted sums keyed by ordered fold pair.
+    weights : ndarray
+        Observation weights.
+    assignment : ndarray
+        Fold of each row.
+    rows : ndarray or None, default=None
+        Selected rows for row differences.
+
+    Returns
+    -------
+    FoldTransfer
+        One split's matrix of weighted moves.
+    """
+    if isinstance(moves, dict):
+        size = int(np.max(assignment)) + 1
+        matrix = np.zeros((size, size))
+        for pair, value in moves.items():
+            matrix[pair] = value
+        return FoldTransfer((matrix,), (np.asarray(assignment),))
+    index = slice(None) if rows is None else np.asarray(rows)
+    n_folds = moves.shape[1]
+    fold = np.asarray(assignment)[index]
     mass = np.asarray(weights, dtype=float)[index]
     matrix = np.zeros((n_folds, n_folds))
-    np.add.at(matrix, fold, (mass / mass.sum())[:, None] * moved)
+    np.add.at(matrix, fold, (mass / mass.sum())[:, None] * moves)
     np.fill_diagonal(matrix, 0.0)
     return FoldTransfer((matrix,), (np.asarray(assignment),))
 

@@ -857,8 +857,9 @@ def rule_learner_pairs(
     PairFitError
         If the rule of a pair cannot be fitted.
     """
-    from ..estimators._nuisance import check_pair_support, pair_errors
+    from ..estimators._nuisance import check_pair_support
     from ..exceptions import DataError
+    from ..inference.fold_covariance import pair_errors
     from ..learners.crossfit import random_partition
 
     assignment = np.asarray(folds.assignment, dtype=int)

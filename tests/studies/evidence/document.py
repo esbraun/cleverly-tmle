@@ -587,6 +587,15 @@ def measured(row: Any) -> str:
     str
         The endpoint, named and rendered as a published table cell prints it.
     """
+    if hasattr(row, "shown_fallbacks"):
+        # ``learned-regimen-fold-covariance`` (X335): coverage and SE ratio of the shown intervals,
+        # and the attempts that show none. Its ``calibration`` shares a name with ``ep-assessment``.
+        missing = int(row.withheld) + int(row.refused)
+        return (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}, "
+            f"{missing:,} of {int(row.attempts):,} attempts without an interval"
+        )
     family = str(row.property)
     riesz = _riesz_measured(row, family)
     if riesz is not None:

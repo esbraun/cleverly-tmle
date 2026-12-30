@@ -615,11 +615,7 @@ def _with_targets(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
 
 
 #: A learned regimen (``LearnedRegimen``, X11 (b) and (b2)) keys the regimen kind ``learned``,
-#: and its node count is the length of the treatment axis. The row ``G47`` of the
-#: ``learned-regimen-ltmle`` study covers the cross-fitted censored two-node fit with every
-#: option at its default, and ``G47.three_node`` of ``learned-regimen-ltmle-three-node`` the same
-#: fit at three nodes; every other composition of that kind, four or more nodes included, matches
-#: no row and reads experimental.
+#: and reads experimental at every node count because its rules may not settle.
 LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_targets(
     _with_shortfalls(
         (
@@ -641,7 +637,6 @@ LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_targets(
             *_survival._g45_rows(),
             *_ltmle._categorical_long_rows(),
             *_long_horizon._long_horizon_rows(),
-            *_ltmle._learned_regimen_rows(),
             *_survival._eliminated_rows(),
             *_survival._separable_rows(),
             *_survival._survival_ctmle_rows(),

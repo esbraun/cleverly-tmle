@@ -128,8 +128,13 @@ def test_rule_l4_catches_a_wrong_learner(declared, frame) -> None:
 def test_the_exactness_gate_matches_and_catches_a_moved_variance(
     declared, frame, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    reported = float(declared.estimate.std_error) ** 2
-    assert law.curve_variance(declared.result) == pytest.approx(reported, rel=1e-10)
+    rebuilt = law.curve_variance(declared.result)
+    estimate = declared.estimate
+    assert rebuilt == pytest.approx(float(estimate.curve_std_error) ** 2, rel=1e-10)
+    assert estimate.folds is not None
+    assert float(estimate.std_error) ** 2 == pytest.approx(
+        rebuilt + max(0.0, estimate.folds.covariance), rel=1e-10
+    )
     original = law.curve_variance
     monkeypatch.setattr(law, "curve_variance", lambda result: original(result) * (1 + 1e-6))
     with pytest.raises(law.HarnessMismatch, match="rebuilt variance"):
@@ -147,6 +152,14 @@ def test_the_validation_row_control_learns_other_rules(declared, mutated, frame)
     with pytest.raises(law.HarnessMismatch):
         law.harness(mutated.result, frame, "declared")
     optimism = float(mutated.estimate.psi) - mutated.truth.truth
+    # The validation-row control deliberately leaks the outcomes. Keep its
+    # original displacement in units of the curve SE and check both parts.
+    estimate = mutated.estimate
+    assert optimism > 2 * float(estimate.curve_std_error)
+    assert estimate.folds is not None
+    assert float(estimate.std_error) ** 2 == pytest.approx(
+        law.curve_variance(mutated.result) + max(0.0, estimate.folds.covariance), rel=1e-10
+    )
     assert optimism > 2 * float(mutated.estimate.std_error)
 
 

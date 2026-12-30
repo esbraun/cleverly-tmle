@@ -265,7 +265,7 @@ from ..inference.cluster_jackknife import (
     reads_refits,
     refit_folds,
 )
-from ..inference.fold_covariance import FoldTransfer, fold_transfer
+from ..inference.fold_covariance import FoldTransfer, PairFitError, fold_transfer
 from ..inference.influence import (
     ArmMean,
     ClusterReference,
@@ -470,7 +470,6 @@ from ._nuisance import (
     DrawInference,
     KnownPropensity,
     NuisanceEstimates,
-    PairFitError,
     Propensity,
     RepeatFit,
     _refuse_by_arm_dose,

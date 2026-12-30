@@ -58,7 +58,8 @@ from .base import RegimeSet
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..data.causal_data import CausalData
-    from ..estimators._nuisance import NuisanceEstimates, PairFitError
+    from ..estimators._nuisance import NuisanceEstimates
+    from ..inference.fold_covariance import PairFitError
     from ..inference.influence import ParameterEstimate
     from ..inference.regret import FoldSpread
     from ..learners.crossfit import Folds
@@ -1257,7 +1258,7 @@ def learned_rule_pairs(
     gap : str or None
         Why a fit that asked for the pairs has none, for the warning.  ``None`` otherwise.
     """
-    from ..estimators._nuisance import PairFitError
+    from ..inference.fold_covariance import PairFitError
 
     if not rule.fold_covariance:
         return None, None

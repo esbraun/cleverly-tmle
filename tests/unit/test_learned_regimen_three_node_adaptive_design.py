@@ -135,6 +135,9 @@ def test_the_nuisance_error_reads_the_fits_own_weights() -> None:
 
 
 def test_the_cells() -> None:
+    from cleverly._support_rows import EXEMPT_STUDIES
+
+    assert study.STUDY.slug in EXEMPT_STUDIES
     assert study.SCENARIOS == {"adaptive_three_node": ("ey_regimen[learned regimen]",)}
     assert study.PROPERTY_CELLS == {
         "interval_calibration": (

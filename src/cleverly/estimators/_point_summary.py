@@ -91,6 +91,7 @@ from ._method_summary import method_facts
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..data.causal_data import CausalData
+    from ..longitudinal.estimator import LongitudinalResult
     from .base import TMLEResult
 
 #: The most covariate names the Adjusted for fact lists before it counts the rest.
@@ -943,7 +944,7 @@ def _fit_notes(
     return notes
 
 
-def _fold_covariance_note(result: TMLEResult, spread: str) -> list[Note]:
+def _fold_covariance_note(result: TMLEResult | LongitudinalResult, spread: str) -> list[Note]:
     """The two parts of each standard error that adds the covariance between folds."""
     curves = {
         name: estimate.curve_std_error

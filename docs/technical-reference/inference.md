@@ -1666,6 +1666,11 @@ The [point-treatment reference](point-treatment-tmle.md#missing-outcomes-and-con
 defines the curve. The estimator is scalar, so its rule applies to a one-name `covariance()` and
 to a one-input smooth contrast.
 
+A [learned regimen](longitudinal-tmle.md#learned-regimens) uses the same
+`fold_covariance` record with fold weights $n_v/n$. It refits the mechanism and the
+recursion along with the rules. A smooth contrast multiplies its addition by the
+squared derivative. Score tolerances use only the curve variance.
+
 A cross-fitted [learned rule](point-treatment-tmle.md#learned-rules) adds the covariance between the
 folds to each rule of the table. The joint matrix adds the positive part (negative eigenvalues set
 to 0) of

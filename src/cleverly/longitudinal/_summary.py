@@ -50,6 +50,7 @@ from ..estimators._point_summary import (
     _bands,
     _bootstrap,
     _decimals_of,
+    _fold_covariance_note,
     _listed,
     _study,
     _warning_notes,
@@ -1090,6 +1091,8 @@ def _fit_notes(result: LongitudinalResult, spread: str) -> list[Note]:
     isotonic = _isotonic_note(result)
     if isotonic is not None:
         notes.append(isotonic)
+    if result.learned_regimen is not None:
+        notes.extend(_fold_covariance_note(result, spread))
     notes.extend(_score_notes(result, spread))
     kept = list(result.fit_warnings)
     if capped is not None and method_key(result) not in _PATH_BOUNDED:

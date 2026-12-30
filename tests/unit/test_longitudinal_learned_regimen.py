@@ -25,7 +25,7 @@ W-b5   the variance is ``n^-2 sum_i (Z_i - psi)^2`` with ``Z_i`` rebuilt from th
        and centred at the pooled estimate; the fold-centred form differs (premise)
 record the fold weights, treated shares, gap quantiles, disagreement and summary line
 refuse  every row of the plan's refusal table, before any learner, with its remedy
-label  the default censored fit reads supported from ``G47``
+label  the learned value reads experimental at every fit
 admit   node bounds, ``ratio_trim``, a stopping rule, a continuous outcome and a known
        mechanism run and read experimental
 store   ``save``/``load`` and ``dumps``/``loads`` keep the record and the estimate
@@ -279,7 +279,11 @@ def test_wb1_stubbed_rules_give_the_known_rule_fit_bit_for_bit(
             assert np.array_equal(getattr(step, name), getattr(twin, name)), name
         assert step.fluctuation.epsilon == twin.fluctuation.epsilon
     assert stubbed[LABEL].psi == known[LABEL].psi
-    assert stubbed[LABEL].std_error == known[LABEL].std_error
+    assert stubbed[LABEL].curve_std_error == known[LABEL].std_error
+    assert stubbed[LABEL].folds is not None
+    assert stubbed[LABEL].std_error ** 2 == pytest.approx(
+        known[LABEL].std_error ** 2 + max(0, stubbed[LABEL].folds.covariance), rel=1e-10
+    )
     # The rules are not a static plan: both arms are assigned at both nodes.
     for column in (0, 1):
         share = float(np.mean(known_fit.assignment[:, column]))
@@ -625,7 +629,12 @@ def test_wb5_the_variance_is_the_stacked_curve_centred_at_the_pooled_estimate(
     # The stored rule is the centred one, n / (n - 1) times the plan's form, as for the
     # stacked point-treatment report (the pooled curve's mean is 0 to solver tolerance).
     assert abs(float(np.mean(z - psi))) < 1e-9
-    assert result[LABEL].std_error ** 2 == pytest.approx(variance * n / (n - 1), rel=1e-10)
+    estimate = result[LABEL]
+    assert estimate.curve_std_error**2 == pytest.approx(variance * n / (n - 1), rel=1e-10)
+    assert estimate.folds is not None
+    assert estimate.std_error**2 == pytest.approx(
+        variance * n / (n - 1) + max(0, estimate.folds.covariance), rel=1e-10
+    )
     # The fold-centred form of van der Laan and Luedtke (2015), Appendix B, differs.
     owner = np.asarray(result.folds.assignment)
     centred = sum(float(np.sum((z[owner == k] - z[owner == k].mean()) ** 2)) for k in range(FOLDS))
@@ -728,17 +737,12 @@ def test_the_record_reports_weights_shares_and_gaps(result: LongitudinalResult) 
     assert " ".join(text.split()) in " ".join(str(result.summary(detail="full")).split())
 
 
-def test_the_fit_reads_supported_from_g47(result: LongitudinalResult) -> None:
-    """The cross-fitted censored two-node fit matches the row the ``learned-regimen-ltmle``
-    study registered. The only other row that lists the ``learned`` kind is ``G47.three_node``,
-    the three-node fit, which its node count keeps apart."""
+def test_the_learned_value_is_experimental(result: LongitudinalResult) -> None:
     estimate = result[LABEL]
-    assert (estimate.support.label, estimate.support.row) == ("supported", "G47")
+    assert (estimate.support.label, estimate.support.row) == ("experimental", None)
     key = result.config.support_key
     assert key is not None and "learned" in key.family
-    learned = {row.id: row for row in LONGITUDINAL_ROWS if "learned" in row.key.family}
-    assert sorted(learned) == ["G47", "G47.three_node"]
-    assert len(learned["G47.three_node"].key.treatment) == 3 != len(learned["G47"].key.treatment)
+    assert not any("learned" in row.key.family for row in LONGITUDINAL_ROWS)
     # One parameter, so no simultaneous band is built, and no contrast is reported.
     assert list(result.estimates) == [LABEL]
     assert result.simultaneous is None

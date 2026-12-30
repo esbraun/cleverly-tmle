@@ -192,9 +192,8 @@ def test_the_manifest_lists_the_fit_path() -> None:
 
 
 def test_the_support_row_is_declared_before_the_run() -> None:
-    """One row, ``G47``: its key is the key of the study's fits, and the registered row is the
-    declared one, the only row with that key."""
-    from cleverly._support_rows import LONGITUDINAL_ROWS, long_row
+    """Keep the historical declaration of G47 and check its exemption today."""
+    from cleverly._support_rows import EXEMPT_STUDIES, LONGITUDINAL_ROWS, long_row
 
     declared = study.SUPPORT_ROWS["learned"]
     assert declared == {
@@ -214,10 +213,9 @@ def test_the_support_row_is_declared_before_the_run() -> None:
     assert set(row.kinds) == set(declared["kinds"])
     fitted = law.fit(law.draw(400, 3), "declared", 4)
     assert row.key == fitted.config.support_key
-    (registered,) = [existing for existing in LONGITUDINAL_ROWS if existing.key == row.key]
-    assert registered.id == declared["row"]
-    assert set(registered.kinds) == set(declared["kinds"])
-    assert registered.evidence == (study.STUDY.slug,)
+    assert not any(existing.key == row.key for existing in LONGITUDINAL_ROWS)
+    assert study.STUDY.slug in EXEMPT_STUDIES
+    assert fitted.estimates[law.ESTIMAND].support.label == "experimental"
 
 
 def test_the_declared_gates_are_read() -> None:

@@ -104,8 +104,7 @@ X76_LONGITUDINAL_DEFAULTS: dict[str, Any] = {
     "iterate": "last",
 }
 #: The longitudinal rows, by id prefix, whose study declares an X76 option. ``row_options`` reads
-#: a bare entry for every row of that first segment: a ``G47`` entry here would also apply to
-#: ``G47.three_node``.
+#: a bare entry for every row of that first segment.
 X76_LONGITUDINAL_ROW_OPTIONS: dict[str, dict[str, Any]] = {
     "G56": {"ratio_trim": True},
     "G65": {"ratio_trim": True},
@@ -193,7 +192,7 @@ class TestRegistry:
     def test_the_engine_check_sees_a_bare_row_of_another_engine(self) -> None:
         """Mutation control: a bare ``G66`` row on the ``tmle`` engine (the learned three-node row
         before X165-F6) clashes with the ``blip_tmle`` rows under ``G66``."""
-        learned = ROWS["G47.three_node"]
+        learned = ROWS["G01"]
         clashes = engine_clashes((*ALL_ROWS, replace(learned, id="G66")))
         assert (
             {row for row in clashes if row.startswith("G66.")}
