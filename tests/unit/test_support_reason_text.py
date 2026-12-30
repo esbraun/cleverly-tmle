@@ -557,7 +557,7 @@ class TestFewClusterReasons:
         result = survival_fit(path)
         frame = result.to_frame().set_index("estimand")
         text = flat(result.summary())
-        assert "No validation study sets the fewest clusters" in text
+        assert "The fewest clusters this estimate's interval needs in this kind of fit are" in text
         assert "No validation study measured this estimate" not in text
         # Arm 0 at visit 5 is the risk the registered study measured at 25 clusters; arm 1 and
         # the difference have no study of their own there.

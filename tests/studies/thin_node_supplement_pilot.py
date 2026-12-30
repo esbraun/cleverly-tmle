@@ -2,7 +2,8 @@
 
 It fits each cell on a stream of its own, keeps the rows in ``D`` and writes the counts that the
 design test reads to ``thin_node_supplement_pilot.csv`` beside this file.  The gates' chance to pass
-at the declared size is :func:`pass_probability`.
+at the declared size is :func:`pass_probability`, and the primary row's is
+:func:`primary_probability`.
 """
 
 from __future__ import annotations
@@ -14,11 +15,12 @@ from typing import Any, Final
 import numpy as np
 import pandas as pd
 from joblib import Parallel, delayed
+from scipy.stats import binom
 
 from tests.studies import thin_node_supplement as study
 
 STREAM: Final = "x353-pilot"
-DRAWS: Final = 1_000
+DRAWS: Final = 2_000
 TABLE: Final = Path(__file__).with_suffix(".csv")
 BLOCK: Final = 25
 
@@ -59,7 +61,12 @@ def table(rows: pd.DataFrame, draws: int = DRAWS) -> pd.DataFrame:
             flagged = shown.loc[shown["flagged"] == 1]
             other = rule["covered"].reindex(flagged.index)
             error = (shown["estimate"] - shown["truth"]).to_numpy()
-            ratio, upper = study.width_upper(error, shown["std_error"].to_numpy())
+            std_error = shown["std_error"].to_numpy()
+            ratio, upper = study.width_upper(error, std_error)
+            # The primary row is read on the scale of the risk.
+            level = shown["risk"].to_numpy()
+            risk = level - study.truth(cell, cell.horizon)
+            risk_ratio, risk_upper = study.width_upper(risk, std_error * level * (1.0 - level))
             out.append(
                 {
                     "cell": name,
@@ -83,59 +90,116 @@ def table(rows: pd.DataFrame, draws: int = DRAWS) -> pd.DataFrame:
                     "se_ratio_spread": round(
                         float(np.log(upper / ratio) * np.sqrt(len(shown)) / 2.5758293), 4
                     ),
+                    "se_largest": round(float(std_error.max() / std_error.mean()), 4),
+                    "risk_bias_sd": round(float(risk.mean() / risk.std(ddof=1)), 4),
+                    "risk_se_ratio": round(risk_ratio, 4),
+                    "risk_se_ratio_spread": round(
+                        float(np.log(risk_upper / risk_ratio) * np.sqrt(len(shown)) / 2.5758293), 4
+                    ),
                 }
             )
     return pd.DataFrame(out)
 
 
+def _drawn(
+    rng: np.random.Generator, hits: Any, trials: Any, draws: Any, studies: int
+) -> np.ndarray:
+    """Counts of ``studies`` studies, whose share is drawn from its posterior given the pilot."""
+    return np.asarray(rng.binomial(draws, rng.beta(hits + 0.5, trials - hits + 0.5, studies)))
+
+
 def pass_probability(
-    line: dict[str, pd.Series], cell: study.Cell, *, studies: int = 2_000, seed: int = 353
+    line: dict[str, pd.Series],
+    cell: study.Cell,
+    *,
+    failure_bound: float,
+    studies: int = 50_000,
+    seed: int = 353,
 ) -> dict[str, float]:
     """The chance of each gate, and of all, at the declared draws and the pilot's own readings.
 
-    A simulated study draws its shown and flagged samples, and their coverage in every arm, from the
-    shares of the pilot.  Its shares are drawn first from their posterior given the pilot, so the
-    pilot's own error is in the chance.
+    A simulated study draws its lost fits first, then its flagged samples among the fits that are
+    left, then the rule's coverage of them, and last each other arm's coverage among the samples
+    that the rule covers and among those that it misses.  So the arms are paired as in the study, and
+    a lost fit counts against every gate, as :func:`tests.studies.thin_node_supplement.read_gate`
+    has it.  Each share is drawn first from its posterior given the pilot, so the pilot's own error
+    is in the chance.
+
+    The ``status`` gate has no chance of its own: the rule and its reading agree on every draw or
+    the package has a defect.  The key is there when the pilot moved none.
     """
     rng = np.random.default_rng(seed)
-    rule = line["rule"]
-    passed: dict[str, np.ndarray] = {}
-    share = rng.beta(rule["flagged"] + 0.5, rule["draws"] - rule["flagged"] + 0.5, studies)
-    flagged = rng.binomial(cell.replicates, share)
-
-    def covering(arm: str) -> np.ndarray:
-        hits, trials = line[arm]["flagged_covered"], line[arm]["flagged"]
-        return rng.binomial(flagged, rng.beta(hits + 0.5, trials - hits + 0.5, studies))
-
+    rule, n = line["rule"], cell.replicates
+    lost = _drawn(rng, rule["lost"], rule["draws"], n, studies)
+    fitted = rule["draws"] - rule["lost"]
+    flagged = _drawn(rng, rule["flagged"], fitted, n - lost, studies)
+    covered = _drawn(rng, rule["flagged_covered"], rule["flagged"], flagged, studies)
+    counted = flagged + lost
+    tail = (1.0 - study.LEVEL) / 2.0
+    passed = {"lost fits": lost <= failure_bound * n}
     for gate, arm in study.gates_of(cell):
         own, key = line[arm], f"{gate} {arm}"
+        gained = _drawn(rng, own["gained"], rule["flagged_covered"], covered, studies)
+        missed = rule["flagged"] - rule["flagged_covered"]
+        forgone = _drawn(rng, own["forgone"], missed, flagged - covered, studies)
         if gate == "coverage":
-            ends = [
-                study.exact_interval(k, n)[0] for k, n in zip(covering(arm), flagged, strict=True)
-            ]
-            passed[key] = np.array(ends) >= study.COVERAGE_FLOOR
+            # The lower end reaches the line when this tail is at most its level.
+            passed[key] = binom.sf(covered - 1, counted, study.COVERAGE_FLOOR) <= tail
         elif gate == "control":
-            ends = [
-                study.exact_interval(k, n)[1] for k, n in zip(covering(arm), flagged, strict=True)
-            ]
-            passed[key] = np.array(ends) < study.CONTROL_CEILING
+            hits = covered - gained + forgone + lost
+            passed[key] = binom.cdf(hits, counted, study.CONTROL_CEILING) < tail
         elif gate == "gain":
-            alpha = (own["gained"] + 0.5, own["forgone"] + 0.5)
-            rest = own["flagged"] - own["gained"] - own["forgone"] + 0.5
-            shares = rng.dirichlet((*alpha, rest), studies)
-            found = [rng.multinomial(n, p) for n, p in zip(flagged, shares, strict=True)]
-            passed[key] = np.array([study.gain_lower(int(g), int(w), 1) > 0 for g, w, _ in found])
+            worse = forgone + lost
+            passed[key] = binom.sf(gained - 1, gained + worse, 0.5) < study.GAIN_LEVEL
         elif gate == "width":
+            # A lost fit is read with the largest standard error of the study.
             spread = own["se_ratio_spread"]
+            shown = (n - lost) * own["shown"] / fitted
             centre = np.log(own["se_ratio"]) + rng.normal(
                 0, spread / np.sqrt(own["shown"]), studies
             )
-            shown = cell.replicates * own["shown"] / own["draws"]
-            read = centre + rng.normal(0, spread / np.sqrt(shown), studies)
+            read = centre + rng.normal(0, 1, studies) * spread / np.sqrt(shown)
+            read += np.log1p(lost / shown * (own["se_largest"] - 1.0))
             passed[key] = read + 2.5758293 * spread / np.sqrt(shown) < np.log(study.WIDTH_CEILING)
-    out = {key: float(value.mean()) for key, value in passed.items()}
-    out["all"] = float(np.logical_and.reduce(list(passed.values())).mean()) if passed else 1.0
+        elif own["status_moved"] == 0:
+            passed[key] = np.ones(studies, dtype=bool)
+        else:
+            passed[key] = np.zeros(studies, dtype=bool)
+    out = {key: float(np.mean(value)) for key, value in passed.items()}
+    out["all"] = float(np.logical_and.reduce(list(passed.values())).mean())
     return out
+
+
+def primary_probability(
+    line: pd.Series,
+    draws: int,
+    margins: Any,
+    failure_bound: float,
+    *,
+    studies: int = 50_000,
+    seed: int = 354,
+) -> float:
+    """The chance that the primary row passes: its lost fits and its three truth tests.
+
+    The row is on the scale of the risk.  A withheld estimate is a lost fit there, and each lost fit
+    counts as a miss.
+    """
+    rng = np.random.default_rng(seed)
+    gone = line["draws"] - line["shown"]
+    lost = _drawn(rng, gone, line["draws"], draws, studies)
+    covered = _drawn(rng, line["covered"], line["shown"], draws - lost, studies)
+    tail = (1.0 - study.LEVEL) / 2.0
+    ok = lost <= failure_bound * draws
+    ok &= binom.sf(covered - 1, draws, margins.coverage_floor) <= tail
+    pilot, run = 1.0 / np.sqrt(line["shown"]), 1.0 / np.sqrt(draws)
+    bias = line["risk_bias_sd"] + rng.normal(0, 1, studies) * np.hypot(pilot, run)
+    ok &= np.abs(bias) + 2.5758293 * run < margins.standardized_bias
+    spread = line["risk_se_ratio_spread"]
+    ratio = np.log(line["risk_se_ratio"]) + rng.normal(0, spread, studies) * np.hypot(pilot, run)
+    low, high = np.log(margins.se_ratio_sanity)
+    room = 2.5758293 * spread * run
+    ok &= (ratio - room > low) & (ratio + room < high)
+    return float(ok.mean())
 
 
 def lines(pilot: pd.DataFrame, name: str) -> dict[str, pd.Series]:
@@ -163,7 +227,10 @@ def main() -> None:
     pilot = table(rows, given.draws)
     pilot.to_csv(TABLE, index=False, lineterminator="\n")
     print(pilot.to_string())
-    chances = {n: pass_probability(lines(pilot, n), study.CELLS[n]) for n in given.cells}
+    gated = [name for name in given.cells if study.CELLS[name].role == "gated"]
+    chances = {
+        n: pass_probability(lines(pilot, n), study.CELLS[n], failure_bound=0.01) for n in gated
+    }
     for name, chance in chances.items():
         print(name, {key: round(value, 3) for key, value in chance.items()})
     print("study", round(float(np.prod([chance["all"] for chance in chances.values()])), 3))

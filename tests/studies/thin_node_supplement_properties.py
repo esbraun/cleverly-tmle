@@ -155,12 +155,13 @@ def generate_property_rows(*, n_jobs: int = STUDY_JOBS, budget: int | None = Non
 def generate_property_artifacts(
     *, n_jobs: int = STUDY_JOBS, budget: int | None = None
 ) -> tuple[pd.DataFrame, dict[str, pd.DataFrame]]:
-    """The property rows and, from the same fits, the gates and the readings."""
+    """The property rows and, from the same fits, the gates, the readings and the statuses."""
     rows = generate_property_rows(n_jobs=n_jobs, budget=budget)
     records = fit_records(rows)
     return rows, {
         study.GATES_ARTIFACT: design.gate_table(records),
         study.READINGS_ARTIFACT: design.reading_table(records),
+        study.STATUSES_ARTIFACT: design.status_table(records),
     }
 
 
@@ -237,7 +238,8 @@ def declared_cells() -> tuple[DeclaredCell, ...]:
 
 def synthetic_columns(spec: DeclaredCell, rng: Any) -> dict[str, Any]:
     """The side columns of a synthetic row: a flagged sample that shows its interval."""
-    return {**dict.fromkeys(design.RECORD_COLUMNS, 0.0), "flagged": 1.0, "units": 5.0}
+    columns: dict[str, Any] = dict.fromkeys(design.RECORD_COLUMNS, 0.0)
+    return {**columns, "flagged": 1.0, "units": 5.0, "status": "influence_curve"}
 
 
 # ------------------------------------------------------------------------------ declared rules
@@ -309,7 +311,7 @@ PROPERTY_RULES = (
             _clause("coverage of flagged samples", "S2", "coverage", pf.SUPPORT),
             _clause("no status moves", "S2", "status", pf.SUPPORT),
             _clause("bounded width", "S5", "width", pf.RANGE),
-            _clause("gain over the binomial part", "S7", "gain", pf.SUPPORT),
+            _clause("paired gain over the binomial part", "S7", "gain", pf.SUPPORT),
             _clause("control falls short", "S2", "control", pf.SUPPORT),
         ),
     ),

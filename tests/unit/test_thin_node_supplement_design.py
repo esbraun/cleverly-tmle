@@ -15,6 +15,7 @@ import pandas as pd
 import pytest
 
 from cleverly.exceptions import DataError
+from cleverly.longitudinal import estimator as estimator_module
 from tests.canonical import property_smoke
 from tests.studies import canonical_thin_node_supplement as declared
 from tests.studies import few_cluster_moments
@@ -97,6 +98,30 @@ def test_a_key_writes_every_arm_and_the_gates_read_them_back() -> None:
     assert (inside.astype(int) == shown["covered"]).all()
 
 
+def test_a_report_that_skips_the_rule_for_unseen_histories_turns_the_status_red(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The rule withholds two horizons of this draw, and the reading does not ask the estimate."""
+    cell = study.CELLS["rare"]
+    frame = study.draw(cell, np.random.default_rng(150))
+
+    def read() -> tuple[int, bool]:
+        rows = pd.DataFrame(study.key_records(cell, frame)).assign(replicate=0)
+        withheld = rows.loc[rows["arm"] == "rule", "unseen_status"].sum()
+        return int(withheld), study.read_gate(cell, "status", "rule", rows).passed
+
+    assert read() == (2, True)
+    monkeypatch.setattr(estimator_module, "_judge_unseen_means", lambda *args, **kwargs: args[1])
+    assert read() == (0, False)
+
+
+def test_the_oracle_arm_reads_the_hazards_of_the_law() -> None:
+    """An untreated cell has the hazard .1, and a treated one that of its ``W`` and visit."""
+    cell = study.CELLS["static_late"]
+    frame = pd.DataFrame({"W": [1.0, 0.0, 1.0, 0.0], "A2": [1.0, 1.0, 0.0, 0.0]})
+    np.testing.assert_array_equal(study.true_hazard(cell, frame, 2), [0.0, 0.4, 0.1, 0.1])
+
+
 def test_the_treatment_model_without_w_does_not_read_it() -> None:
     x = np.column_stack([np.arange(40) % 2, np.arange(40) % 5])
     y = (np.arange(40) % 2 == 0).astype(int)
@@ -109,7 +134,13 @@ def test_the_treatment_model_without_w_does_not_read_it() -> None:
 # ------------------------------------------------------------------------------ the gates
 
 #: Coverage on flagged samples of the arms of a cell that behaves.
-GOOD: dict[str, float] = {"rule": 0.96, "binomial": 0.7, "one_cut": 0.7, "share_cuts": 0.0}
+GOOD: dict[str, float] = {
+    "rule": 0.96,
+    "binomial": 0.7,
+    "one_cut": 0.7,
+    "share_cuts": 0.0,
+    "oracle": 0.95,
+}
 
 
 def _rows(name: str, draws: int = 2_400, **given: Any) -> pd.DataFrame:
@@ -140,6 +171,7 @@ def _rows(name: str, draws: int = 2_400, **given: Any) -> pd.DataFrame:
                         "unseen_status": 0,
                         "status_moved": 0,
                         "status_open": 0,
+                        "status": "influence_curve",
                         "risk": 0.5,
                     }
                 )
@@ -210,35 +242,67 @@ def test_the_upper_end_of_the_width_is_that_of_the_moments() -> None:
     assert upper == pytest.approx(want.high, rel=1e-3)
 
 
+def test_the_gain_is_read_by_the_exact_test_of_the_discordant_pairs() -> None:
+    cell = study.CELLS["rare"]
+    read = study.read_gate(cell, "gain", "binomial", _rows("rare", 100, rule=0.96, binomial=0.8))
+    assert read.observed == pytest.approx(8 / 50)
+    assert read.value == pytest.approx(0.5**8)
+    assert read.passed
+    # Seven gains are no longer enough once a lost draw counts against them.
+    few = _rows("rare", 100, rule=0.96, binomial=0.82)
+    assert study.read_gate(cell, "gain", "binomial", few, lost=1).value == pytest.approx(9 / 256)
+    assert not study.read_gate(cell, "gain", "binomial", few, lost=1).passed
+
+
+def test_the_statuses_of_a_cell_add_up() -> None:
+    rows = _rows("light", 100)
+    first = (rows["replicate"] < 10) & (rows["horizon"] == 3)
+    rows.loc[first, ["withheld", "status"]] = 1, "unseen_history_plugin"
+    table = study.status_table(rows).set_index(["horizon", "status"])["share"]
+    assert table[3, "unseen_history_plugin"] == pytest.approx(0.1)
+    assert table.groupby("horizon").sum().to_list() == pytest.approx([1.0, 1.0, 1.0])
+
+
 # ------------------------------------------------------------------------------ the size
 
 
 def test_the_committed_pilot_gives_every_gate_room() -> None:
-    """With the pilot's own error, all gates and the primary pass together nine times in ten."""
+    """With the pilot's own error, all gates and the primary pass together nine times in ten.
+
+    A lost fit counts against every gate, and against the share of lost fits that the run allows.
+    """
     table = pd.read_csv(pilot.TABLE)
     assert set(table["stream"]) == {pilot.STREAM}
     assert set(table["cell"]) == set(study.CELLS)
     assert (table["draws"] == pilot.DRAWS).all()
-    assert (table["status_moved"] == 0).all()
-    chance = 1.0
+    chance = pilot.primary_probability(
+        pilot.lines(table, study.PRIMARY.name)["rule"],
+        declared.PRIMARY_REPLICATES,
+        declared.STUDY.margins,
+        declared.STUDY.failure_bound["cleverly"],
+    )
     for name in GATED:
-        lines = pilot.lines(table, name)
-        # Fewer draws are lost than the harness allows.
-        assert lines["rule"]["lost"] / pilot.DRAWS < properties.FAILURE_BOUND
-        chance *= pilot.pass_probability(lines, study.CELLS[name])["all"]
-    primary = pilot.lines(table, study.PRIMARY.name)["rule"]
-    draws = declared.PRIMARY_REPLICATES
-    margins = declared.STUDY.margins
-    rng = np.random.default_rng(1)
-    hits, trials = primary["covered"], primary["shown"]
-    found = rng.binomial(draws, rng.beta(hits + 0.5, trials - hits + 0.5, 2_000))
-    chance *= np.mean([study.exact_interval(k, draws)[0] >= margins.coverage_floor for k in found])
-    assert abs(primary["bias_sd"]) + 5.0 / math.sqrt(draws) < margins.standardized_bias
-    low, high = margins.se_ratio_sanity
-    room = 5.0 * primary["se_ratio_spread"] / math.sqrt(draws)
-    assert low + room < primary["se_ratio"] < high - room
-    assert primary["shown"] == pilot.DRAWS
+        chance *= pilot.pass_probability(
+            pilot.lines(table, name), study.CELLS[name], failure_bound=properties.FAILURE_BOUND
+        )["all"]
     assert chance >= 0.90
+
+
+def test_the_sizing_counts_a_lost_fit_against_every_gate() -> None:
+    """The predictive study at a pilot with many losses fails where one without them passes."""
+    table = pd.read_csv(pilot.TABLE)
+    cell = study.CELLS["rare"]
+    lines = pilot.lines(table, cell.name)
+    clean = {arm: line.copy() for arm, line in lines.items()}
+    lossy = {arm: line.copy() for arm, line in lines.items()}
+    for line in clean.values():
+        line["lost"] = 0
+    for line in lossy.values():
+        line["lost"] = 0.05 * line["draws"]
+    # The allowance is out of the way, so that only the gates can fail.
+    before = pilot.pass_probability(clean, cell, failure_bound=1.0, studies=2_000)
+    after = pilot.pass_probability(lossy, cell, failure_bound=1.0, studies=2_000)
+    assert before["coverage rule"] > 0.95 > 0.5 > after["coverage rule"]
 
 
 # ------------------------------------------------------------------------ the declaration

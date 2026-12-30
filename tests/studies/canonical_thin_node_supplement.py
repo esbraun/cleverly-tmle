@@ -32,6 +32,7 @@ RESAMPLING_SEED: Final = 2026353502
 FAMILY: Final = "thin_node_supplement"
 GATES_ARTIFACT: Final = "gates.csv"
 READINGS_ARTIFACT: Final = "readings.csv"
+STATUSES_ARTIFACT: Final = "statuses.csv"
 
 #: The names of the draws: the declared run's and a smoke's.  The pilot has its own.
 STREAM: Final = "x353-run"
@@ -89,7 +90,7 @@ STUDY = StudyRecord(
     runner_module="tests.studies.canonical_thin_node_supplement",
     properties_module="tests.studies.thin_node_supplement_properties",
     property_cells=PROPERTY_CELLS,
-    property_artifacts=(GATES_ARTIFACT, READINGS_ARTIFACT),
+    property_artifacts=(GATES_ARTIFACT, READINGS_ARTIFACT, STATUSES_ARTIFACT),
     publication_policy="gated",
 )
 
@@ -103,12 +104,14 @@ CONFIGURATION: Final[Mapping[str, Any]] = {
     "switch": design.SWITCH,
     "untreated_hazard": design.UNTREATED_HAZARD,
     "g_bounds": design.G_BOUNDS,
-    "learners": "unpenalized main-terms logistic regressions",
+    "learners": "unpenalized main-terms logistic regressions; the outcome model is wrong in the "
+    "cells whose treated hazard differs by W",
     "scale": "the rows of the property phase are on the logit scale",
     "lines": {
         "coverage_floor": design.COVERAGE_FLOOR,
         "control_ceiling": design.CONTROL_CEILING,
         "width_ceiling": design.WIDTH_CEILING,
+        "gain_level": design.GAIN_LEVEL,
         "level": design.LEVEL,
     },
     "stream": STREAM,

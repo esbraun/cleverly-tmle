@@ -10,7 +10,11 @@ treated with probability ``p[W]``.  Before each later visit it switches with pro
 event hazard is .1 for an untreated row and ``h[W]`` for a treated one, and a visit loses 3% of the
 rows.  The policy ``stay`` treats at visit 1 with probability ``q[W]`` and then keeps the arm; a
 static cell always treats.  Every nuisance model is an unpenalized main-terms logistic regression,
-which is right for the hazards and, given ``W``, for the treatment, and ``g_bounds`` is .001.
+and ``g_bounds`` is .001.  The regression is right for the treatment and the retention.  It is right
+for the hazards where the treated hazard is the same at both values of ``W``.  In ``unequal``,
+``swapped``, ``static_late``, ``static`` and ``wrong_treatment_model`` it is not, because the hazard
+has a ``W`` by arm term that a main-terms model lacks.  These cells are stress tests with a wrong
+outcome model, and the estimate rests there on the treatment model alone.
 
 **Arms.**  All arms of a draw read one fit.
 
@@ -23,6 +27,8 @@ arm             the variance added for the cells with no event
 ``one_cut``     the shipped rule with every row in one group (``unequal`` at horizon 1)
 ``share_cuts``  the shipped rule with the rows ordered by the policy's share and not by the clever
                 weight at the plan (``swapped`` at horizon 1)
+``oracle``      :math:`\sum C_i^2 h_i(1-h_i) / n^2` with the true hazards, which no analysis knows:
+                the measure of the rule's length, at the gated horizon of every cell
 ==============  ==================================================================================
 
 A sample is *flagged* when its estimate shows an interval and reads a cell with no event.  A withheld
@@ -42,8 +48,10 @@ from typing import Any, Final
 
 import numpy as np
 import pandas as pd
+from scipy.stats import binom
 from sklearn.linear_model import LogisticRegression
 
+from cleverly._inference_status import UNSEEN_HISTORY_STATUS, precedent_status
 from cleverly.inference.node_variance import cell_reach
 from cleverly.interventions import Stochastic
 from cleverly.longitudinal import LTMLE, DynamicRegimen
@@ -59,6 +67,8 @@ COVERAGE_FLOOR: Final = 0.90
 CONTROL_CEILING: Final = 0.90
 #: The upper end of the mean standard error over the spread of the estimates must stay under it.
 WIDTH_CEILING: Final = 2.0
+#: The exact p-value of the paired gain in coverage must stay under it.
+GAIN_LEVEL: Final = (1.0 - LEVEL) / 2.0
 #: The rule for unseen histories withholds a shift of at least this many standard errors.
 UNSEEN_CUTOFF: Final = 0.5
 
@@ -104,7 +114,7 @@ class Cell:
 
     def arms(self, horizon: int) -> tuple[str, ...]:
         """The arms published at ``horizon``."""
-        return ("rule", "binomial", *(self.extra if horizon == self.horizon else ()))
+        return ("rule", "binomial", *((*self.extra, "oracle") if horizon == self.horizon else ()))
 
 
 def _same(value: float) -> Pair:
@@ -124,7 +134,18 @@ CELLS: Final[dict[str, Cell]] = {
     for cell in (
         PRIMARY,
         Cell("light", _same(0.004), _same(0.05), _flat(0.3, 0.3), 3),
-        Cell("rare", _same(0.003), _same(0.2), _flat(0.4, 0.4), 3, "gated", True, ("binomial",)),
+        Cell(
+            "rare",
+            _same(0.003),
+            _same(0.2),
+            _flat(0.4, 0.4),
+            3,
+            "gated",
+            True,
+            ("binomial",),
+            # One draw in 400 holds nobody treated, and each of these counts as a miss.
+            replicates=4_000,
+        ),
         Cell(
             "rare_mid",
             _same(0.003),
@@ -135,7 +156,7 @@ CELLS: Final[dict[str, Cell]] = {
             True,
             ("binomial",),
             # Its coverage and its control lie nearest their lines in the pilot.
-            replicates=4_000,
+            replicates=6_000,
         ),
         Cell("rare_high", _same(0.003), _same(0.15), _flat(0.5, 0.5), 3, "gated", True),
         Cell("rare_low", _same(0.003), _same(0.2), _flat(0.05, 0.05), 3),
@@ -319,6 +340,12 @@ def _policy_share(cell: Cell, frame: pd.DataFrame, rows: np.ndarray) -> np.ndarr
     return np.asarray(q if arm == 1 else 1.0 - q)
 
 
+def true_hazard(cell: Cell, frame: pd.DataFrame, visit: int) -> np.ndarray:
+    """The law's event hazard of every row at ``visit``, by its arm there and ``W``."""
+    treated = np.where(frame["W"].to_numpy() == 1, *cell.hazard[visit - 1])
+    return np.where(frame[f"A{visit}"].to_numpy() == 1, treated, UNTREATED_HAZARD)
+
+
 def added_variance(cell: Cell, frame: pd.DataFrame, level: Any, arm: str) -> tuple[float, int]:
     """The arm's variance of the cells with no event, and the fewest units that carry one.
 
@@ -333,7 +360,10 @@ def added_variance(cell: Cell, frame: pd.DataFrame, level: Any, arm: str) -> tup
         fewest = min(units, fewest) if fewest else units
         h = bound(int(np.count_nonzero(held.rows)))
         spread = h * (1.0 - h) * float(np.sum(size**2)) / N**2
-        if arm != "binomial":
+        if arm == "oracle":
+            risk = true_hazard(cell, frame, held.time)
+            spread = float(np.sum(size**2 * risk * (1.0 - risk))) / N**2
+        elif arm != "binomial":
             if held.order is None or held.mass is None:
                 raise AssertionError("a shown estimate has the order and the mass of its cells")
             order = held.order
@@ -357,6 +387,7 @@ RECORD_COLUMNS: Final = (
     "unseen_status",
     "status_moved",
     "status_open",
+    "status",
     "risk",
 )
 
@@ -365,9 +396,11 @@ def key_records(cell: Cell, frame: pd.DataFrame) -> list[dict[str, Any]]:
     """One record for each horizon and arm of a draw, all of them read off one fit.
 
     ``status_moved`` compares the shipped status with the rule for unseen histories read again from
-    the binomial variance of this module.  ``status_open`` marks the only samples on which it could
-    differ: the shift reaches half of the standard error with the binomial part and not half of the
-    shipped one, so a rule that read the whole supplement would show the interval.
+    the shift that the level's fit records and the binomial variance of this module.  Neither comes
+    from the estimate's own record of the rule, so a report that skips the rule moves the status.
+    ``status_open`` marks the samples on which a rule that read the whole supplement would show the
+    interval: the shift reaches half of the standard error with the binomial part and not half of
+    the shipped one.
     """
     result = fit(cell, frame)
     out = []
@@ -380,10 +413,13 @@ def key_records(cell: Cell, frame: pd.DataFrame) -> list[dict[str, Any]]:
         if estimate.node is not None:
             curve = float(estimate.node.influence_variance)
         binomial, fewest = added_variance(cell, frame, level, "binomial")
-        shift = 0.0 if estimate.unseen is None else float(estimate.unseen.shift)
+        shift = 0.0 if level.unseen_history is None else float(level.unseen_history.shift)
         withholds = shift > 0.0 and shift >= UNSEEN_CUTOFF * math.sqrt(curve + binomial)
         opened = withholds and shift < UNSEEN_CUTOFF * math.sqrt(float(estimate.variance))
-        unseen = estimate.inference == "unseen_history_plugin"
+        unseen = estimate.inference == UNSEEN_HISTORY_STATUS
+        # The status that every other rule leaves, and the one that comes first of the two.
+        others = estimate.design_status if unseen else estimate.inference
+        want = precedent_status((others, UNSEEN_HISTORY_STATUS)) if withholds else others
         psi = min(max(float(estimate.psi), 1e-9), 1.0 - 1e-9)
         for arm in cell.arms(horizon):
             low = high = error = math.nan
@@ -410,8 +446,9 @@ def key_records(cell: Cell, frame: pd.DataFrame) -> list[dict[str, Any]]:
                     "units": fewest,
                     "supported": int(estimate.support.label == "supported"),
                     "unseen_status": int(unseen),
-                    "status_moved": int(unseen != withholds),
+                    "status_moved": int(estimate.inference != want),
                     "status_open": int(opened),
+                    "status": estimate.inference,
                     "risk": float(estimate.psi),
                 }
             )
@@ -431,12 +468,13 @@ def exact_interval(hits: int, draws: int, level: float = LEVEL) -> tuple[float, 
     return low, high
 
 
-def gain_lower(gained: int, lost: int, draws: int) -> float:
-    """The exact McNemar lower end of a paired difference in coverage."""
-    pairs = gained + lost
-    if not pairs or not draws:
-        return 0.0
-    return (2.0 * exact_interval(gained, pairs)[0] - 1.0) * pairs / draws
+def gain_p_value(gained: int, lost: int) -> float:
+    """The exact one-sided McNemar p-value: the chance of so many gains among the discordant pairs.
+
+    It is conditional on the number of discordant pairs, each a gain with chance 1/2 when both arms
+    cover equally often.
+    """
+    return float(binom.sf(gained - 1, gained + lost, 0.5))
 
 
 def width_upper(error: np.ndarray, std_error: np.ndarray) -> tuple[float, float]:
@@ -469,7 +507,11 @@ def _arm(rows: pd.DataFrame, cell: Cell, arm: str) -> pd.DataFrame:
 
 @dataclass(frozen=True)
 class Gate:
-    """One gate's reading.  ``slack`` is not negative where the gate passes."""
+    """One gate's reading.  ``slack`` is not negative where the gate passes.
+
+    ``observed`` is the plain reading behind ``value``: the coverage, the mean standard error over
+    the spread, the paired gain in coverage or the moved statuses.
+    """
 
     cell: str
     arm: str
@@ -478,6 +520,7 @@ class Gate:
     line: float
     slack: float
     draws: int
+    observed: float
 
     @property
     def passed(self) -> bool:
@@ -507,19 +550,22 @@ def read_gate(
     flagged = own.loc[own["flagged"] > 0.5]
     draws, hits = len(flagged) + lost, int((flagged["covered"] > 0.5).sum())
     if gate == "coverage":
-        value = exact_interval(hits, draws)[0]
-        return Gate(cell.name, arm, gate, value, COVERAGE_FLOOR, value - COVERAGE_FLOOR, draws)
+        value, seen = exact_interval(hits, draws)[0], hits / max(draws, 1)
+        slack = value - COVERAGE_FLOOR
+        return Gate(cell.name, arm, gate, value, COVERAGE_FLOOR, slack, draws, seen)
     if gate == "control":
-        value = exact_interval(hits + lost, draws)[1]
+        value, seen = exact_interval(hits + lost, draws)[1], (hits + lost) / max(draws, 1)
         # The gate is strict, so a value on the line fails.
         slack = CONTROL_CEILING - value if value < CONTROL_CEILING else min(-1e-12, 0.9 - value)
-        return Gate(cell.name, arm, gate, value, CONTROL_CEILING, slack, draws)
+        return Gate(cell.name, arm, gate, value, CONTROL_CEILING, slack, draws, seen)
     if gate == "gain":
         rule = _arm(rows, cell, "rule")["covered"].reindex(flagged.index)
         better = int(((rule > 0.5) & (flagged["covered"] < 0.5)).sum())
         worse = int(((rule < 0.5) & (flagged["covered"] > 0.5)).sum()) + lost
-        value = gain_lower(better, worse, draws)
-        return Gate(cell.name, arm, gate, value, 0.0, value if value > 0.0 else -1e-12, draws)
+        value, seen = gain_p_value(better, worse), (better - worse) / max(draws, 1)
+        # The gate is strict here too.
+        slack = GAIN_LEVEL - value if value < GAIN_LEVEL else min(-1e-12, GAIN_LEVEL - value)
+        return Gate(cell.name, arm, gate, value, GAIN_LEVEL, slack, draws, seen)
     if gate == "width":
         error = (own["estimate"] - own["truth"]).to_numpy(dtype=float)
         std_error = own["std_error"].to_numpy(dtype=float)
@@ -527,13 +573,13 @@ def read_gate(
             edge = std_error.max() if fill == "worst" else std_error.min()
             error = np.append(error, np.full(lost, error.mean()))
             std_error = np.append(std_error, np.full(lost, edge))
-        _, value = width_upper(error, std_error)
+        seen, value = width_upper(error, std_error)
         slack = WIDTH_CEILING - value if value < WIDTH_CEILING else min(-1e-12, 2.0 - value)
-        return Gate(cell.name, arm, gate, value, WIDTH_CEILING, slack, len(error))
+        return Gate(cell.name, arm, gate, value, WIDTH_CEILING, slack, len(error), seen)
     if gate == "status":
         every = rows.loc[(rows["cell"] == cell.name) & (rows["arm"] == "rule")]
         moved = float(every["status_moved"].sum())
-        return Gate(cell.name, arm, gate, moved, 0.0, -abs(moved), len(every))
+        return Gate(cell.name, arm, gate, moved, 0.0, -abs(moved), len(every), moved)
     raise ValueError(f"unknown gate {gate!r}")
 
 
@@ -551,8 +597,19 @@ def gate_table(rows: pd.DataFrame, lost: Mapping[str, int] | None = None) -> pd.
             row["horizon"] = cell.horizon
             row["verdict"] = "pass" if read.passed else "red"
             out.append(row)
-    columns = ["cell", "horizon", "arm", "gate", "value", "line", "slack", "draws", "verdict"]
-    return pd.DataFrame(out, columns=columns)
+    columns = ["cell", "horizon", "arm", "gate", "observed", "value", "line", "slack", "draws"]
+    return pd.DataFrame(out, columns=[*columns, "verdict"])
+
+
+def status_table(rows: pd.DataFrame) -> pd.DataFrame:
+    """How many draws of each cell and horizon the package reports under each status."""
+    own = rows.loc[rows["arm"] == "rule"]
+    keys = ["cell", "horizon", "status"]
+    out = own.groupby(keys, sort=False).agg(
+        draws=("replicate", "size"), withheld=("withheld", "max"), flagged=("flagged", "sum")
+    )
+    out["share"] = out["draws"] / own.groupby(keys[:2]).size()
+    return out.reset_index()
 
 
 def reading_table(rows: pd.DataFrame) -> pd.DataFrame:
@@ -560,6 +617,7 @@ def reading_table(rows: pd.DataFrame) -> pd.DataFrame:
     out = []
     order = {name: i for i, name in enumerate(CELLS)}
     keys = ["cell", "horizon", "arm"]
+    oracle = rows.loc[rows["arm"] == "oracle"].set_index([*keys[:2], "replicate"])["std_error"]
     for key, chosen in sorted(rows.groupby(keys), key=lambda item: (order[item[0][0]], *item[0])):
         shown = chosen.loc[chosen["withheld"] == 0]
         flag = shown["flagged"] > 0.5
@@ -581,6 +639,10 @@ def reading_table(rows: pd.DataFrame) -> pd.DataFrame:
             error = (frame["estimate"] - frame["truth"]).to_numpy(dtype=float)
             spread = float(error.std(ddof=1)) if draws > 1 else math.nan
             low_end, high_end = exact_interval(hits, draws)
+            # Both intervals are symmetric on this scale, so their lengths have the ratio of the
+            # standard errors.
+            known = oracle.reindex(pd.MultiIndex.from_frame(frame[[*keys[:2], "replicate"]]))
+            length = frame["std_error"].to_numpy(dtype=float) / known.to_numpy(dtype=float)
             out.append(
                 {
                     **dict(zip(keys, key, strict=True)),
@@ -592,6 +654,7 @@ def reading_table(rows: pd.DataFrame) -> pd.DataFrame:
                     "coverage_high": high_end,
                     "bias_sd": float(error.mean()) / spread if spread else math.nan,
                     "se_ratio": float(frame["std_error"].mean()) / spread if spread else math.nan,
+                    "length_over_oracle": float(np.median(length)),
                     "withheld": float((chosen["withheld"] == 1).mean()),
                     "withheld_unseen": float((chosen["unseen_status"] == 1).mean()),
                     "status_open": int(chosen["status_open"].sum()),
@@ -611,5 +674,6 @@ __all__ = [
     "key_records",
     "read_gate",
     "reading_table",
+    "status_table",
     "truth",
 ]
