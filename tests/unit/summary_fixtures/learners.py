@@ -101,7 +101,7 @@ def dose_checks() -> Any:
                 treatment_learner=LogisticRegression(max_iter=2000),
                 ratio="density",
                 cross_fit=True,
-                n_folds=3,
+                n_folds=5,
                 random_state=2,
                 q_bounds=(-60.0, 60.0),
                 policies=[Shift(0.5, cap=None)],

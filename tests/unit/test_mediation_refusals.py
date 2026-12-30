@@ -271,13 +271,13 @@ def test_a_measured_fit_reads_supported_with_the_claim_conditional_on_its_learne
         "outcome": "binary",
         "arms": 2,
     }
-    support = mediation.mediation_support(cross_fitted=True, **keywords)
+    support = mediation.mediation_support(n_folds=10, **keywords)
     assert support.label == "supported"
     assert support.evidence == ("mediation-static",)
     assert "correctly specified nuisances" in support.reason
     assert "rate conditions of Theorem 3" in support.reason
-    assert mediation.mediation_support(cross_fitted=False, **keywords).label == "experimental"
-    assert mediation.mediation_support(cross_fitted=True, **{**keywords, "arms": 3}).label == (
+    assert mediation.mediation_support(n_folds=1, **keywords).label == "experimental"
+    assert mediation.mediation_support(n_folds=10, **{**keywords, "arms": 3}).label == (
         "experimental"
     )
 
@@ -288,7 +288,7 @@ def test_an_unmeasured_configuration_reads_experimental() -> None:
 
     assert ("natural", False, "continuous") not in mediation.MEDIATION_MEASURED
     support = mediation.mediation_support(
-        functional="natural", confounder=False, outcome="continuous", cross_fitted=True, arms=2
+        functional="natural", confounder=False, outcome="continuous", n_folds=10, arms=2
     )
     assert support.label == "experimental"
     assert support.reason == (
@@ -324,7 +324,7 @@ def test_the_label_reads_the_design_the_effect_and_the_scale(
         confounder=confounder,
         outcome=outcome,
         scale=scale,
-        cross_fitted=True,
+        n_folds=10,
         arms=2,
     )
     if (functional, confounder, outcome, scale) in _MEASURED:
@@ -345,7 +345,7 @@ def test_the_support_needs_the_design() -> None:
 
     with pytest.raises(TypeError, match="confounder"):
         mediation.mediation_support(
-            functional="interventional", outcome="binary", cross_fitted=True, arms=2
+            functional="interventional", outcome="binary", n_folds=10, arms=2
         )
 
 
@@ -358,26 +358,24 @@ def test_a_cross_fitted_binary_incremental_fit_reads_supported() -> None:
     from cleverly.estimators import mediation
 
     keywords = {"functional": "incremental", "confounder": True, "arms": 2}
-    support = mediation.mediation_support(outcome="binary", cross_fitted=True, **keywords)
+    support = mediation.mediation_support(outcome="binary", n_folds=10, **keywords)
     assert support.label == "supported"
     assert support.evidence == ("mediation-incremental",)
     assert "Theorem 4.1 of Hejazi et al. (2023), including its condition C4" in support.reason
     assert "Díaz" not in support.reason
     static = mediation.mediation_support(
-        functional="interventional", confounder=True, outcome="binary", cross_fitted=True, arms=2
+        functional="interventional", confounder=True, outcome="binary", n_folds=10, arms=2
     )
     assert "Theorem 3 of Díaz et al. (2021)" in static.reason
-    continuous = mediation.mediation_support(outcome="continuous", cross_fitted=True, **keywords)
+    continuous = mediation.mediation_support(outcome="continuous", n_folds=10, **keywords)
     assert continuous.label == "experimental"
     assert "No registered study measures incremental mediation effects of a continuous" in (
         continuous.reason
     )
-    in_sample = mediation.mediation_support(outcome="binary", cross_fitted=False, **keywords)
+    in_sample = mediation.mediation_support(outcome="binary", n_folds=1, **keywords)
     assert in_sample.label == "experimental"
     assert "Theorem 4.1 of Hejazi et al. (2023) needs cross-fitting" in in_sample.reason
-    ratio = mediation.mediation_support(
-        outcome="binary", cross_fitted=True, scale="ratio", **keywords
-    )
+    ratio = mediation.mediation_support(outcome="binary", n_folds=10, scale="ratio", **keywords)
     assert ratio.label == "experimental"
 
 
@@ -451,7 +449,7 @@ def test_the_incremental_bound_reason_names_h_and_r() -> None:
     keywords = {
         "confounder": True,
         "outcome": "binary",
-        "cross_fitted": True,
+        "n_folds": 10,
         "arms": 2,
         "n": 1000.0,
     }

@@ -5,6 +5,11 @@ independent rows the usual argument needs a nondegenerate, square-integrable inf
 and consistent variance estimation. Even then the normal approximation can be poor at the
 observed sample size.
 
+A [DR-TMLE difference projection](conditional-effects.md#the-dr-tmle-projection) with declared
+probabilities uses the corrected coefficient in the projection residual. Its additive correction
+is fixed for the leverage calculation. Estimated probabilities still give a point alone under
+a nonempty guard.
+
 ## Rare outcomes in point TMLE
 
 For ordinary point `TMLE` with binary treatment, the following conditions apply to arm means
@@ -2770,6 +2775,52 @@ omitted-variable confidence limits read the influence-curve variance at refitted
 nuisances, so each refuses a jackknife fit with its reason. `to_frame()` adds `variance_source`,
 `influence_curve_std_err`, `jackknife_std_err` and `jackknife_failed_refits`.
 
+Each refit takes the targeting controls of the fit (`stopping`, `step_bound`, `max_iter`,
+`submodel_alpha`, `node_bounds` and the rest). A refit whose targeting stops early enters the
+variance like the others, and the fit neither counts it nor warns. Two cases withhold the interval,
+as above: a refit whose score equation separates, and a hazard refit where a positive lower bound
+meets a regimen with no events.
+
+**A declared node bound can make this standard error much too small, without a warning.** When a
+refit's event proportion falls outside `node_bounds=`, its estimate can stay near the bound.
+Several such refits differ too little from each other, even if the full fit converged. The table is
+from simulated end-of-study `LTMLE` fits with a node bound of 0.03, 12 rows per cluster and 600
+samples per setting. It covers the mean of the regimen near the bound, in the samples where the
+full fit converged, at least one refit did not, and both fits show an interval. The last column is
+the same samples without the bound, whose estimates differ by less than 0.002. Settings with fewer
+than 40 such samples are left out.
+
+| clusters | true risk of the regimen | samples | coverage with the bound | coverage without it |
+| ---: | ---: | ---: | ---: | ---: |
+| 8 | 0.05 | 164 | 0.99 | 1.00 |
+| 8 | 0.08 | 116 | 0.73 | 1.00 |
+| 8 | 0.10 | 85 | 0.42 | 0.87 |
+| 20 | 0.05 | 119 | 0.61 | 1.00 |
+
+In each row the median standard error was 0.61 to 0.68 of the one without the bound. Where every
+refit converged, the two coverages differed by at most 0.01. The risk difference against a regimen
+with a risk of 0.32 lost less: it covered in 93% to 96% of the same samples, with a standard error
+about 0.95 of the one without the bound. A hazard fit (`survival_model="hazard"`) can have the same
+problem. Its loss of coverage was smaller in the one simulation run.
+
+The library does not detect the case. When a bound is near the event proportion of a regimen, or
+near that proportion with one cluster left out, fit again without `node_bounds=`. If the standard
+errors differ, report the fit without the bound. [Refitted replicate weights](#replicate-weights)
+refit in the same way, so expect the same there.
+
+A cap on the steps did no harm in the settings tried. In simulated `TMLE` fits with 20 replicate
+columns, `step_bound=0.1` and `max_iter=5`, 234 samples had a converged full fit and at least one
+refit that stopped early. The risk difference and its standard error equalled those of the default
+controls, because the capped fits had almost solved the score equation. This does not cover a cap
+that stops a refit far from its solution.
+
+A full fit that itself did not converge reports a `ConvergenceWarning`, and its interval can miss
+too. With a true risk of 0.05, 8 clusters and the bound of 0.03, the interval of the regimen's mean
+covered in 39% of 89 such samples, against 100% without the bound. With `submodel_alpha=0.99`, 20
+replicate columns and about 1.5% events, the interval of the risk difference covered in 87% of 205,
+against 93% with the default. Remove or widen the bound, or use the default
+`submodel_alpha="auto"`.
+
 The two floor studies compare the jackknife (C) with the shipped reference (A) and with Wang et
 al.'s inflated variance (B), $\frac{J}{J-p}\hat\sigma^2$ on $t_{J-p}$, on the same draws:
 
@@ -3026,7 +3077,8 @@ multiplier.
 
 For pooled cross-fitting on a binary treatment and outcome (row `T02.binary`), the
 [default band study](method-evidence/default-simultaneous-bands.md) measured
-`default_fit__simultaneous_band` with ten folds. The row requires a 95% band (`alpha=0.05`)
+`default_fit__simultaneous_band` with ten folds, and the
+[five-fold study](method-evidence/five-fold-cvtmle.md) measured the same band with five. The row requires a 95% band (`alpha=0.05`)
 with Mammen multipliers, at least 10,000 draws, `band_scale="logit"` and the normal reference.
 The band must contain exactly `ate`, `att`, `atc`, `ey1`, `ey0`, `rr` and `or` after exclusions.
 Reordering these estimates preserves the maximum in each draw. Adding, dropping or replacing

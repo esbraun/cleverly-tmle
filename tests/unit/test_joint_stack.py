@@ -358,7 +358,11 @@ def test_the_support_key_names_the_construction_and_no_setting() -> None:
     result, _ = _captured()
     options = result.config.support_key.options
     options = tuple(entry for entry in options if "alpha" not in entry[0])
-    assert options[-2:] == (("joint_learner", "deep_ltmle"), ("joint_initial", "stack"))
+    assert options[-3:] == (
+        ("joint_learner", "deep_ltmle"),
+        ("joint_initial", "stack"),
+        ("single_split_folds", 3),
+    )
     text = repr(result.config.support_key)
     assert "td_lambda" not in text and "n_networks" not in text
 

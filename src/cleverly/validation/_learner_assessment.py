@@ -535,7 +535,13 @@ def _shared_estimator(result: Any, share: float, seed: int) -> Any:
     outcome_task: _Task = "classification" if result.data.family == "binomial" else "regression"
     folds = int(getattr(estimator, "learner_folds", 5))
     original = {attr: getattr(estimator, attr, None) for attr, _ in _ROLE_TASKS}
-    for attr, secondary_task, fallback_attr in _SECONDARY_ROLES:
+    for (attr, secondary_task, fallback_attr), family in zip(
+        _SECONDARY_ROLES, ("qr", "gr1", "gr2"), strict=True
+    ):
+        if hasattr(estimator, "reduced_families") and family not in estimator.reduced_families(
+            result.data
+        ):
+            continue
         if hasattr(estimator, attr) and getattr(estimator, attr) is None:
             # A secondary regression falls back to a role learner; it keeps the unwrapped one.
             setattr(
@@ -687,6 +693,7 @@ def _fit_seed(result: Any) -> int | None:
 
 
 def _frozen_options(result: Any) -> dict[str, Any]:
+    from ..learners.crossfit import _FitSplits
     from . import _learner_families as families
 
     if families.is_mediation(result):
@@ -702,7 +709,7 @@ def _frozen_options(result: Any) -> dict[str, Any]:
     if not repeats:
         return {}
     return {
-        "frozen_folds": [repeat.folds for repeat in repeats],
+        "frozen_folds": _FitSplits(repeat.folds for repeat in repeats),
         "frozen_seeds": [repeat.seed for repeat in repeats],
     }
 
@@ -1249,12 +1256,17 @@ def _point_gap_estimator(result: Any) -> tuple[Any, str, dict[str, Any]]:
         other = "cross-fitted" if in_sample else "in-sample"
     elif in_sample:
         estimator.cross_fit = True
+        estimator._exempt_fold_floor = True  # the gap reads held-out losses, and no interval
         if getattr(estimator, "n_folds", None) is None:
             # A cluster is atomic, so the refit's folds are capped at the cluster count.
             estimator.n_folds = resolve_n_folds(5, result.data.n, cluster=result.data.cluster)
         other = "cross-fitted"
     else:
         estimator.cross_fit = False
+        # A fit on given splits keeps them, and one fit in sample has none.
+        estimator._frozen_folds = estimator._frozen_seeds = None
+        if getattr(estimator, "split_plan", None) is not None:
+            estimator.split_plan = None
         if hasattr(estimator, "cv_evaluation"):
             estimator.cv_evaluation = False
         if getattr(estimator, "targeting_scheme", "pooled") == "fold":

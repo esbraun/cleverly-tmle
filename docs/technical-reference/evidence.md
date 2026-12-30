@@ -297,7 +297,12 @@ provenance rather than R numerical parity. It does not establish a published cro
 and it supplies no corrected fold-aggregation result for `targeting_scheme="fold"` or
 `cv_evaluation=True`; both refusals remain pinned in `tests/unit/test_drtmle_fit.py`.
 
-The complete-outcome alternation defaults to `update_order="drtmle"`, the canonical R-package
+For [difference projections](conditional-effects.md#the-dr-tmle-projection), the
+[projection-methods study](method-evidence/projection-methods.md) measured the present fit: the
+interval with declared probabilities on a binary and a continuous outcome, and the point with
+estimated ones.
+
+The complete-outcome arm-mean alternation defaults to `update_order="drtmle"`, the canonical R-package
 sequence; `"benkeser"` names the published six-step recursion. The canonical round refits only
 `gr1`/`gr2` after equation (9) and only `qr` after equation (8). The fit-count mutation in
 `tests/unit/test_reduction_alternation.py` requires six reduced-column fits per two-arm univariate

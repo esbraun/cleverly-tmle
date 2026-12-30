@@ -79,13 +79,13 @@ def _fit(
         covariates = ["x", "s"]
     if kind == "folds":
         names = ("ate", "ey1", "ey0", "par", "paf", "ey_obs")
-        options = {"cross_fit": True, "n_folds": 4, "cv_evaluation": True}
+        options = {"cross_fit": True, "n_folds": 5, "cv_evaluation": True}
         roles["weights"] = "even"
     if kind == "jackknife":
         names = ("ate", "ey1", "ey0", "att")
-        options = {"cross_fit": True, "n_folds": 3, "cluster_variance": "jackknife"}
+        options = {"cross_fit": True, "n_folds": 5, "cluster_variance": "jackknife"}
     if kind == "crossfit":
-        options = {"cross_fit": True, "n_folds": 3, "repeats": repeats}
+        options = {"cross_fit": True, "n_folds": 5, "repeats": repeats}
     if kind == "known":
         names = ("ate", "att", "atc")
         options["conditional_form"] = "known_score"

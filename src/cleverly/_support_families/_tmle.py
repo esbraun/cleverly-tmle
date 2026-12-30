@@ -32,7 +32,7 @@ _ALL_ARM = ("P1", "P2", "P3", "P4")
 
 POINT_RATIOS: Final[dict[str, RatioCell]] = {
     "T01.binary": RatioCell("canonical-tmle", "binary"),
-    "T02.binary": RatioCell("canonical-cvtmle", "binary", stacked=True),
+    "T02.binary": RatioCell("five-fold-cvtmle", "binary", stacked=True),
     "T05.binary": RatioCell("repeated-crossfit-tmle", "binary", stacked=True, repeats=3, folds=5),
     "T06": RatioCell("weighted-tmle", "binary_biased_sample"),
     "T08": RatioCell("canonical-multi-arm-tmle", "multi_arm_binary", arms=3),
@@ -82,7 +82,7 @@ def _t_rows() -> tuple[SupportRow, ...]:
     rows += rows_over(
         point_row(
             "T02",
-            ["canonical-cvtmle"],
+            ["canonical-cvtmle", "five-fold-cvtmle"],
             families=_ALL_ARM,
             splitting=("stacked",),
             cells=["binary", "continuous"],
@@ -110,13 +110,9 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "outcome",
         {"binary": BINARY, "continuous": BOUNDED},
     )
-    # The fold-targeted study reads the fold-evaluated ATE on the binary law as its other leg:
-    # its ``binary`` scenario, which the citation names in both studies.
-    rows[-2] = replace(
-        rows[-2],
-        evidence=("fold-evaluated-cvtmle", "fold-targeted-cvtmle"),
-        cells=("binary",),
-    )
+    # The cells of both rows are named by outcome, so the binary row cites its own. The
+    # fold-targeted study also targets by fold and in two folds: T04 holds its fits, not this row.
+    rows[-2] = replace(rows[-2], cells=("binary",))
     rows.append(
         point_row(
             "T04",
@@ -127,8 +123,8 @@ def _t_rows() -> tuple[SupportRow, ...]:
             limits=[
                 "The study compares the fit with zEpid on one binary-outcome law with complete "
                 "data, and its property cells draw bounded outcomes.",
-                "Every cross-fitted cell has two equal folds. The label does not check the number "
-                "of folds, and more folds leave fewer rows for the update of each fold.",
+                "Every cross-fitted cell has two equal folds. More folds leave fewer rows for the "
+                "update of each fold.",
             ],
             targets=_arm_measured(differences=((1, 0),)),
         )
@@ -599,8 +595,8 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "data, no id and repeats=1. The regime means and their contrasts, which the "
         "construction also reports, are not measured and match no row.",
         "Measured at n = 1,000 with 5 folds and three strata whose smallest share is 0.2, so "
-        "about 200 rows and about 17 treated rows per stratum-fold. The key holds neither the "
-        "fold count nor the stratum shares. With 10 folds at n = 500 the fit refuses about 14% "
+        "about 200 rows and about 17 treated rows per stratum-fold. The key does not hold "
+        "the stratum shares. With 10 folds at n = 500 the fit refuses about 14% "
         "of samples for an empty stratum-fold arm, and that refusal is an error, never a silent "
         "estimate. More folds or smaller strata leave fewer rows per fold plug-in and were not "
         "measured.",
@@ -1423,8 +1419,11 @@ STUDIED_DESIGNS: Final[Mapping[str, tuple[StudiedDesign, ...]]] = {
 
 BAND_CELLS: Final[Mapping[str, tuple[str, ...]]] = {
     # default_bands._default_fit: the shipped TMLE() default, inherited through the study
-    # default-simultaneous-bands.
-    "T02.binary": (_band("default_bands", "default_fit"),),
+    # default-simultaneous-bands. five_fold_cvtmle_properties fits it at five folds.
+    "T02.binary": (
+        _band("default_bands", "default_fit"),
+        _band("five_fold_cvtmle", "default_fit"),
+    ),
     # mar_attributable_properties.BAND_SCENARIOS: each label refits its scenario with
     # canonical_mar_attributable.fit_cleverly, in sample unless the scenario is a CV-TMLE one.
     "T25": (_band("tmle_mar_attributable", "attributable_binary"),),

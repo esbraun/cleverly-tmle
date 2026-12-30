@@ -770,7 +770,7 @@ class TestTruncationCurve:
         def never(*args: object, **kwargs: object) -> object:
             raise AssertionError("the sweep retargeted before it checked estimands=")
 
-        monkeypatch.setattr(type(poor_overlap.estimator), "retarget", never)
+        monkeypatch.setattr(type(poor_overlap.estimator), "_retarget_draw", never)
         with pytest.raises(CapabilityError) as refusal:
             poor_overlap.diagnostics.truncation_curve(estimands=["att"])
 
@@ -790,7 +790,7 @@ class TestTruncationCurve:
         def never(*args: object, **kwargs: object) -> object:
             raise AssertionError("the sweep retargeted before it checked estimands=")
 
-        monkeypatch.setattr(type(poor_overlap.estimator), "retarget", never)
+        monkeypatch.setattr(type(poor_overlap.estimator), "_retarget_draw", never)
         with pytest.raises(CapabilityError) as refusal:
             poor_overlap.diagnostics.truncation_curve(bounds=[0.05], estimands=[])
 

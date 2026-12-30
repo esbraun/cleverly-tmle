@@ -742,6 +742,23 @@ few-cluster-cross-fitted-ltmle,few_cluster_reference,bias equivalent,bias
 few-cluster-cross-fitted-ltmle,few_cluster_reference,coverage floor,se_low
 few-cluster-cross-fitted-ltmle,few_cluster_reference,paired iid/cluster se ratio under its ceiling,pair_collapse
 few-cluster-cross-fitted-ltmle,few_cluster_reference,paired positive se ratio at most the sanity ceiling,se_high
+five-fold-cvtmle,crossfit_overfitting,control se ratio under its ceiling,pair_collapse
+five-fold-cvtmle,crossfit_overfitting,coverage gain,shift/3
+five-fold-cvtmle,crossfit_overfitting,cross-fit se ratio honest,se_low
+five-fold-cvtmle,double_robustness,bias discriminated,pair_collapse
+five-fold-cvtmle,double_robustness,bias equivalent,bias
+five-fold-cvtmle,double_robustness,se ratio in union band,se/0.05
+five-fold-cvtmle,interval_calibration,coverage in calibration band,shift/0.7
+five-fold-cvtmle,interval_calibration,se ratio in calibration band,se/0.05
+five-fold-cvtmle,power,rejection floor,rejection/0.01
+five-fold-cvtmle,root_n_and_efficiency,bias equivalent,bias
+five-fold-cvtmle,root_n_and_efficiency,coverage floor,coverage/0.5
+five-fold-cvtmle,root_n_and_efficiency,se ratio sanity,se_high
+five-fold-cvtmle,root_n_rate,slope in root-n band,contract
+five-fold-cvtmle,simultaneous_coverage,joint coverage below nominal,se_low
+five-fold-cvtmle,simultaneous_coverage,joint coverage in calibration band,se_low
+five-fold-cvtmle,type_i_error,coverage floor,coverage/0.5
+five-fold-cvtmle,type_i_error,rejection ceiling,rejection/0.1
 fold-evaluated-cvtmle,crossfit_overfitting,control se ratio under its ceiling,se_high
 fold-evaluated-cvtmle,crossfit_overfitting,coverage gain,shift/3
 fold-evaluated-cvtmle,crossfit_overfitting,cross-fit se ratio honest,se_low
@@ -1765,7 +1782,8 @@ projection-evidence,simultaneous_coverage,joint coverage below nominal,se_low
 projection-evidence,simultaneous_coverage,joint coverage in calibration band,se_low
 projection-methods,bias,bias discriminated,control_diffuse
 projection-methods,bias,bias equivalent,bias
-projection-methods,interval_calibration,coverage in calibration band,shift/0.7
+projection-methods,interval_calibration,coverage in calibration band,bias
+projection-methods,interval_calibration,se ratio above band,se_low
 projection-methods,interval_calibration,se ratio below band,se_high
 projection-methods,interval_calibration,se ratio in calibration band,affine
 projection-methods,one_wrong_inference,bias beyond margin on the predicted side,bias

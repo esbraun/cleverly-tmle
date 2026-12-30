@@ -37,6 +37,7 @@ from ..data import CausalData
 from ..data.causal_data import arm_share
 from ..estimators._strata import absent_arm_error
 from ..exceptions import CapabilityError, DataError
+from ..learners.crossfit import _FitSplits
 from ..targets.base import parameter_name, stratum_alias
 
 __all__ = [
@@ -89,7 +90,7 @@ def level_reference_options(result: Any) -> dict[str, Any]:
     seeds = [repeat.seed for repeat in repeats]
     return {
         "random_state": result.estimator.random_state,
-        "frozen_folds": [repeat.nuisance.folds for repeat in repeats],
+        "frozen_folds": _FitSplits(repeat.nuisance.folds for repeat in repeats),
         "frozen_seeds": None if any(seed is None for seed in seeds) else [int(s) for s in seeds],
     }
 
@@ -123,6 +124,7 @@ def level_reference_estimator(result: Any) -> Any:
     derived.treatment_learner = result.estimator.intermediate_learner
     derived.intermediate_learner = None
     derived.simultaneous = False
+    derived._exempt_fold_floor = True  # the fit's own splits
     return derived
 
 

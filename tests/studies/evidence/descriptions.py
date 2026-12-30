@@ -2322,6 +2322,7 @@ IMPLEMENTATIONS: dict[str, str] = {
     "cleverly-multi-arm-mar-drtmle": "`cleverly` randomized multi-arm missing-outcome DR-TMLE",
     "cleverly-multi-arm-tmle": "`cleverly` ordinary multi-arm TMLE",
     "cleverly-stacked-cvtmle": "`cleverly` stacked CV-TMLE",
+    "cleverly-five-fold-cvtmle": "`cleverly` stacked CV-TMLE at five folds",
     "cleverly-stacked-mar-arm-indexed-cvtmle": (
         "`cleverly` stacked arm-indexed missing-outcome CV-TMLE"
     ),
@@ -10386,7 +10387,14 @@ _PM_GROUPS = {
         f"{_PM_LAW}, the per-arm outcome-adaptive C-TMLE projection with the correct logistic "
         "outcome regression and a logistic per-arm design, n = 4,000"
     ),
+    "dr_known_three_4k": (
+        "law two (V, W independent standard normal, P(A = 1) = expit(0.6 V - 0.4 W) given V and "
+        "W, and Y = V + W + 1.5 V W + A (1 + V + 0.5 W) + standard normal noise), "
+        f"{_PM_DRTMLE}, the wrong outcome regression (a linear regression on A, V and W) and the "
+        "declared mechanism (treatment_probabilities=), n = 4,000"
+    ),
 }
+_PM_THREE = "of the projection of the CATE on (1, V, W)"
 _PM_TERMS = {"intercept": "intercept", "W1": "W1 slope"}
 _PM_TARGET = "of the projection of the CATE on (1, W1)"
 _PM_BIAS_POSITIVE = "the 99% interval of the standardized bias inside +-0.25"
@@ -10415,6 +10423,27 @@ STUDY_CELLS.update(
         (_PM_SLUG, "interval_calibration", "dr_known_4k_intercept__shrunken_se_control"): (
             f"{_PM_GROUPS['dr_known_4k']}: the reported SE of the intercept times 0.70",
             "the SE-ratio interval must fall below the calibration band",
+        ),
+        **{
+            (
+                _PM_SLUG,
+                "interval_calibration",
+                f"dr_known_three_4k_{term}__dr_three_{term.lower()}",
+            ): (
+                f"{_PM_GROUPS['dr_known_three_4k']}: the influence-curve Wald interval of the "
+                f"{words} {_PM_THREE}",
+                "SE ratio and coverage intervals both inside their calibration bands",
+            )
+            for term, words in {
+                "intercept": "intercept",
+                "V": "V slope",
+                "W": "W slope",
+            }.items()
+        },
+        (_PM_SLUG, "interval_calibration", "dr_known_three_4k_W__inflated_se_control"): (
+            f"{_PM_GROUPS['dr_known_three_4k']}: the SE of the W slope {_PM_THREE} from a fit "
+            "of the same draw with guard=(), whose curve does not subtract the correction",
+            "the SE-ratio interval must lie above the calibration band",
         ),
         **{
             (_PM_SLUG, "bias", f"{group}_{term}"): (

@@ -170,13 +170,13 @@ def test_bare_assess_runs_only_the_cheap_cached_nuisance_retarget(
 ) -> None:
     result = _fit(_study(), ATE())
     calls = []
-    retarget = result.estimator.retarget
+    retarget = result.estimator._retarget_draw
 
     def tracked(*args, **kwargs):
         calls.append("retarget")
         return retarget(*args, **kwargs)
 
-    monkeypatch.setattr(result.estimator, "retarget", tracked)
+    monkeypatch.setattr(result.estimator, "_retarget_draw", tracked)
     monkeypatch.setattr(
         result.estimator, "refit", lambda *_args, **_kwargs: pytest.fail("unexpected refit")
     )
@@ -985,7 +985,7 @@ def test_reported_baseline_fallback_is_identical_live_saved_and_detached(
             tuple(1 + x / raw["ey0"].psi for x in raw["ate"].ci)
         )
         monkeypatch.setattr(
-            raw.estimator, "retarget", lambda *a, **k: pytest.fail("variant retarget")
+            raw.estimator, "_retarget_draw", lambda *a, **k: pytest.fail("variant retarget")
         )
         raw.assessment_cache.clear()
         assert raw.sensitivity.evalue("ate") == before
@@ -1438,7 +1438,7 @@ def test_repeated_exact_ratio_preserves_combination_and_retargets_each_repeat(mo
     source = study.identify(ATE()).estimate(**options)
     expected = study.identify(RiskRatio()).estimate(**options)["rr"]
     calls = []
-    original = source.estimator.retarget
+    original = source.estimator._retarget_draw
 
     def tracked(*args, **kwargs):
         # The omitted-variable rows retarget each draw too; count the risk-ratio retargets.
@@ -1446,7 +1446,7 @@ def test_repeated_exact_ratio_preserves_combination_and_retargets_each_repeat(mo
             calls.append(args[1])
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(source.estimator, "retarget", tracked)
+    monkeypatch.setattr(source.estimator, "_retarget_draw", tracked)
     report = source.assess().report("evalue")
     derived = _derived_risk_ratio(source, "ate")
     assert len(calls) == 2

@@ -161,7 +161,9 @@ def _tuned(target: str, *, method: type = LTMLE, n: int = 1_200, weighted: bool 
     if weighted:
         frame["weight"] = rng.uniform(0.5, 1.5, n)
         columns["weights"] = "weight"
-    settings = tuned_sweep._panel(g_bounds=(0.4, 1.0), censoring_learner=LogisticRegression())
+    settings = tuned_sweep._panel(
+        g_bounds=(0.4, 1.0), censoring_learner=LogisticRegression(), n_folds=5
+    )
     regimens = [tuned_sweep._quantile_regimen(target), tuned_sweep._natural()]
     return _quiet(lambda: method(regimens, **settings).fit(frame, **columns))
 

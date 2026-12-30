@@ -1,5 +1,9 @@
 # Scope and refusals
 
+A guarded DR-TMLE difference projection refuses `update_order="benkeser"` and any nondefault
+`max_outer` as invalid declarations. [Both forms](conditional-effects.md#the-dr-tmle-projection)
+make one pass.
+
 `cleverly` refuses a composition it has not derived, rather than returning a convenient
 approximation to a different estimand. This page says how to read such a refusal. It also tabulates
 the one axis where the answer is least obvious: which surfaces take more than two treatment arms.
@@ -517,7 +521,7 @@ compositions that each contract refuses, and the compositions that it runs with 
 | estimator | `TMLE`. `CTMLE` and `DRTMLE` are refused. `DRTMLE(guard=())` is the ordinary TMLE, and the message names `TMLE` | the same |
 | treatment | two or more arms | two or more arms. With three or more, the scalar `ey_obs` also needs two respondents in each arm |
 | outcome | binary, or continuous with declared `q_bounds`. A continuous outcome without `q_bounds` is refused | binary. A continuous outcome runs as experimental |
-| outer folds | one fold | package-generated folds with `stratify_by="none"` and `n_folds` of at least 2. One fold and stratified folds are refused. `split_plan=` runs as experimental |
+| outer folds | one fold | package-generated folds with `stratify_by="none"` and `n_folds` of at least 5. One fold and stratified folds are refused. `split_plan=` runs as experimental |
 | repeats | `repeats=1`. A larger value fails when `CrossFitting` is constructed, because no split exists to repeat | `repeats=1`. A larger value runs as experimental ([X53](../roadmap.md#x53-missing-outcome-cv-tmle-variants)) |
 | targeting | `Targeting(fluctuation="logistic", algorithm="iterative", target_weights=False)`. A linear fluctuation, one-step targeting, and weighted targeting run as experimental ([X60](../roadmap.md#x60-settings-of-the-stacked-and-natural-course-contracts)) | the same, with `targeting_scheme="pooled"` and `fold_evaluation=False`. Fold targeting and fold evaluation are refused |
 | inference | influence-curve Wald interval. `n_bootstrap > 0` runs as experimental ([X55](../roadmap.md#x55-bootstrap-extensions) part (a)) | influence-curve Wald interval. `n_bootstrap > 0` runs as experimental ([F2](../roadmap.md#f2-targeted-bootstrap-inference) holds the bootstrap of the stacked fit) |
@@ -610,7 +614,7 @@ defines the estimator, its preflight, and its evidence.
 | targets | `ey`, `ey0`, `ey1`, and `ate`. `rr` and `or` for a binary outcome | `att` and `atc` run as experimental, also when the default list or `"all"` includes them. A continuous `rr` or `or` stays refused, as for every fit |
 | treatment | two or more arms | none |
 | outcome | binary, or continuous with a fixed `q_bounds` equal to the known support | continuous with `q_bounds=None` |
-| outer folds | package-generated folds with `stratify_by="none"` and `n_folds` of at least 2 | `split_plan=` runs as experimental. A stratified policy and one fold are refused earlier, by the declaration check |
+| outer folds | package-generated folds with `stratify_by="none"` and `n_folds` of at least 5 | `split_plan=` runs as experimental. A stratified policy and one fold are refused earlier, by the declaration check |
 | repeats and targeting | `repeats=1` and `targeting_scheme="pooled"` | `repeats` above 1 runs as experimental. `targeting_scheme="fold"` is refused |
 | fluctuation | `Targeting(fluctuation="logistic", algorithm="iterative", target_weights=False)` and `fold_evaluation=False` | a linear fluctuation, one-step targeting, weighted targeting, and fold evaluation run as experimental |
 | rows | unweighted iid rows | observation weights, clusters, and baseline strata run as experimental |
@@ -1124,7 +1128,7 @@ fitted policy, at a point treatment or at a longitudinal node.
 | a tuned map with no `target=` (R-e1) | `invalid_declaration` | | declare `target="population"` or `target="fold_average"` |
 | `target="population"` with a `SupportBoundary` whose learner has no finite-dimensional parameter (R-e2) | `inference_gap` | | declare `target="fold_average"`, or tune with `DoseQuantile` or `LinearQuantileRegression` |
 | a tuner that reads the outcome (R-e3) | `implementation_gap` | [X11](../roadmap.md#x11-learned-policy-follow-ups) | tune on the treatment law only, or pass the choice as a `FittedPolicy` with `target="fold_average"`; a map chosen to optimize the outcome is a learned policy |
-| `target="fold_average"` or a `FittedPolicy` with one fold (R-e4) | `invalid_declaration` | | use at least 2 folds, or a finite-dimensional tuner with `target="population"` |
+| `target="fold_average"` or a `FittedPolicy` with one fold (R-e4) | `invalid_declaration` | | use at least five folds, or a finite-dimensional tuner with `target="population"` |
 | a validation fold whose weights sum to zero after scaling to the sample size for a fold-average target | `invalid_declaration` | | use fewer folds or check the range of the weights. Each fold contributes a weighted mean, which requires positive total weight. With baseline strata this applies to each fold's rows in each stratum, and merging strata can also help |
 | two targets on the tuned maps of one policy, or a regimen that mixes a `FittedPolicy` node with a population-target tuned node | `invalid_declaration` | | declare one target per policy or regimen |
 | a tuned cap at a node or component that is not a continuous dose | `invalid_declaration` | | tune a continuous dose, or a continuous component of a `JointPolicy` |
@@ -1271,6 +1275,7 @@ API does not offer the construction.
 
 | refused | code | what goes wrong if it is done anyway |
 | --- | --- | --- |
+| one cross-fitted split that realizes two to four folds, in `TMLE` without fold targeting and fold evaluation together, `LTMLE`, `SDR` and `IPSI` | none, a `MethodConfigurationError` that names `n_folds >= 5` or an in-sample fit | the standard error of one split cannot see how far the estimate moves with another split. At $n = 500$ two-fold intervals covered less often than ten-fold ones ([one split of two folds](cv-tmle.md#one-split-of-two-folds), which lists the exceptions) |
 | a classifier (`LogisticRegression`, a CatBoost or gradient-boosting classifier), or an ensemble of classifiers, as the `outcome_learner=` of a point `TMLE` (and its `DRTMLE`, Riesz and collaborative forms), `DoseResponseTMLE` or `MediationTMLE` fit, an adaptive TMLE fit of a trial with external data, or a longitudinal fit (`LTMLE`, `SDR`, `IPSI`, the sequential baselines, `ParametricGFormula`, and `StructuralNestedMean`, whose `regression_learner=` is checked the same way), whose outcome family is not binomial | `invalid_declaration` | the outcome is regressed, and the regression reads the learner's `predict`. A classifier learns one class per distinct outcome value, so `predict` returns a class label, which the fit would read as the outcome regression: a step function in place of a conditional mean, with no warning. scikit-learn's classifiers fail on a target with non-integer values, after the treatment fits, but not on a binary outcome declared `"gaussian"`, and CatBoost's classifier fits one class per value whatever the values. Each engine refuses before any learner and in `planned_fits`, and names a regressor, or `family="binomial"` for a 0/1 outcome. A `SuperLearner` whose every candidate is a classifier, or that declares `task="classification"`, is refused with them. A `GLM`, and a `SuperLearner` with no declared task and a regressor among its candidates, serve either task and fit. On a binary outcome, `StructuralNestedMean` still regresses a dose target, and a product with a dose or a continuous blip feature, with `regression_learner=` (or `outcome_learner=` when it is unset); a classifier there is refused when that first regression is resolved, before its fit. `tests/unit/test_classifier_outcome_refusal.py`, `tests/unit/test_longitudinal_classifier_outcome.py`, and `tests/unit/test_atmle_refusals.py` for adaptive TMLE |
 | a point-treatment `reference=` that is not one of the treatment's levels, such as the internal arm code `1` when the levels are 10 and 20 | none, a `DataError` that lists the levels | the same number can be one arm's level and another arm's code. With levels -1 and 0, `reference=0` names the second arm, whose code is 1. Reading it as a code gives the effect with the wrong sign |
 | `ratio(..., kind="or")` when the outcome family is not binary | `api_redirection` | the odds of a mean outside $(0, 1)$ is not defined. The refusal applies the rule of the registered `or` target, `TARGETS["or"].requires_family`, and names `kind="rr"` |

@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray, ParameterAxis
+from ..exceptions import DataError
 from ..fluctuation.iterative import InitialFit
 from ..fluctuation.submodel import Submodel, TargetGroup
 from ..inference._projection_leverage import DecidingCombination, PointLeverage
@@ -126,6 +127,18 @@ def aligned_within(
     for rows in groups:
         values[rows] = aligned(values[rows], target[rows], weights[rows])
     return values
+
+
+def _check_parameter_names(entries: Iterable[tuple[str, str]]) -> None:
+    """Refuse the first rendered name claimed by two declared coordinates."""
+    owners: dict[str, str] = {}
+    for name, owner in entries:
+        if name in owners:
+            raise DataError(
+                f"Duplicate parameter {name!r} for {owners[name]} and {owner}. "
+                "Rename one of these labels."
+            )
+        owners[name] = owner
 
 
 def parameter_name(stem: str, *, arm: Any = None, versus: Any = None) -> str:
@@ -502,6 +515,8 @@ class TargetContext:
     #: have no reduced-dimension derivation, and a fit declaring one is refused before it
     #: gets here.
     corrections: dict[float, FloatArray] | None = None
+    #: Apply the mean correction to a projection with declared probabilities.
+    corrects_point: bool = False
     #: ``(n, S + 1, S)`` shift clever covariates, for the ``mtp`` fluctuation; ``None``
     #: otherwise.  Carried only to select the mean function: unlike ``regimes``, whose
     #: densities the plug-in term averages ``Qbar`` against, a shift's plug-in term is
@@ -673,6 +688,7 @@ class TargetContext:
                 self.scaler,
                 self.observed,
                 self.corrections,
+                corrects_point=self.corrects_point,
                 leverage=self.leverage,
                 treatment=self.treatment,
             )

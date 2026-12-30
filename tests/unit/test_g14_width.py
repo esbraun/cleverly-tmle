@@ -508,7 +508,7 @@ def test_other_views_and_removed_pairs(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert combined.support.label == "experimental"
     assert combined.support.width is None or combined.support.width.scope is None
-    split = fit(2000, seed(0), n_folds=2).estimates[NAME]
+    split = fit(2000, seed(0), n_folds=5).estimates[NAME]
     assert split.support.row != ROW and split.support.width is None
 
 

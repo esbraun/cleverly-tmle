@@ -1747,7 +1747,7 @@ class TestThePointModelScope:
             "cross_fit": family != "tmle_in_sample",
         }
         if family != "tmle_in_sample":
-            options["n_folds"] = 4
+            options["n_folds"] = 5
         if isinstance(form, str):
             form = EffectModification(Linear(["V"]), Modifiers(["V"]), form)
         options["msm" if hasattr(form, "link") else "effect_modification"] = form

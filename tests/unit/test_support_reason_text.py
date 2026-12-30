@@ -147,7 +147,7 @@ class TestComparedNumbers:
             outcome="binary",
             fluctuation="logistic",
             strata=False,
-            cross_fitted=True,
+            n_folds=10,
             weighted=False,
             support_floor=floor,
         )
@@ -181,7 +181,7 @@ class TestComparedNumbers:
             functional="incremental",
             confounder=True,
             outcome="binary",
-            cross_fitted=True,
+            n_folds=10,
             arms=2,
             tilt_ratio=2.0000001,
         )
@@ -237,6 +237,7 @@ class TestComparedNumbers:
             **FAST_KWARGS,
             "missingness_learner": glm,
             "cross_fit": cross_fit,
+            "n_folds": 10,
             "nuisance_bound": bound,
             "estimands": ("ate",),
         }
@@ -274,7 +275,7 @@ class TestComparedNumbers:
             functional="interventional",
             confounder=True,
             outcome="binary",
-            cross_fitted=True,
+            n_folds=10,
             arms=2,
             bound=automatic + excess,
             n=n,
@@ -425,7 +426,7 @@ class TestMediationDerived:
             ),
         )
         result = study.identify(IncrementalMediation([Incremental(2.0)])).estimate(
-            **sweep._mediation_learners(), n_folds=2, random_state=0
+            **sweep._mediation_learners(), n_folds=10, random_state=0
         )
         assert {e.support.label for e in result.estimates.values()} == {"supported"}
         blocks = [name for name in result.estimates if name.startswith("ey_med")]

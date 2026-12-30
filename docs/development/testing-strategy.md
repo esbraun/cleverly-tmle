@@ -153,6 +153,10 @@ behavior. This includes these checks:
 Use `tests.conftest.FAST_KWARGS` and explicit parametric learners for estimator tests. Use a
 flexible learner only when flexible learning is the subject.
 
+`TMLE`, `LTMLE`, `SDR` and `IPSI` refuse one split of two to four folds. A module whose subject is
+fold mechanics can keep a small split: list it in `tests/few-fold-modules.txt`, and `tests/conftest.py`
+lowers the limit for it. `tests/unit/test_few_folds.py` runs at the shipped limit.
+
 ### Tests that do not belong
 
 A test earns its place when it fails because a user would get a wrong or missing result, or

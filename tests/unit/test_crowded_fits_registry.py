@@ -550,8 +550,8 @@ def test_a_tilt_needs_a_column_count_for_its_outcome_model_alone(
 
 
 def test_the_covariates_are_no_cause_where_another_axis_differs() -> None:
-    """Five folds have no row, so a fit with ten covariates gets the general note."""
-    tilt = missingness_tilt(_tilted(10, folds=5), [1.0])
+    """Twenty folds have no row, so a fit with ten covariates gets the general note."""
+    tilt = missingness_tilt(_tilted(10, folds=20), [1.0])
     assert tilt.studied == () and _warned(tilt) == ["limits_descriptive"]
 
 

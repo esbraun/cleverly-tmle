@@ -188,7 +188,7 @@ def _structural_rows() -> list[SupportRow]:
         "S3, K, C and M only. The Markov comparisons are descriptive.",
     )
     single = (
-        "Single-split fits use five or more folds. In the few-fold study, single two-fold "
+        "A single split of two to four folds is refused. In the few-fold study, single two-fold "
         "splits under-covered on thin cells.",
     )
     five_fold = (
@@ -242,12 +242,7 @@ def _structural_rows() -> list[SupportRow]:
     ) -> SupportRow:
         options: tuple[tuple[str, Any], ...] = (("covariate_features", covariate_features),)
         if is_repeated:
-            options += (
-                ("split_source", "drawn"),
-                ("outer_folds", 2),
-                ("repeats", 11),
-                ("units", 500),
-            )
+            options += (("split_source", "drawn"), ("units", 500))
         key = SupportKey(
             kind="longitudinal",
             engine=("snmm",),
