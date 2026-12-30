@@ -659,6 +659,12 @@ def test_the_levels_in_a_restricted_difference_follow_their_own_report(
     contrast = "rmst_regimen[always vs never @ t=2]"
     seen = set()
     for fitted in (result, loads(dumps(result))):
+        parts = fitted.estimates[contrast].components
+        if repeats == 1:
+            for part in parts:
+                assert part.support == fitted.estimates[part.name].support
+        else:
+            assert parts is None
         for draw in fitted.repeats:
             replays = [
                 longitudinal_estimator._refit_bound(fitted, draw, bound).estimates
@@ -675,8 +681,101 @@ def test_the_levels_in_a_restricted_difference_follow_their_own_report(
                 for part in parts:
                     assert part.support == estimates[part.name].support
             seen.update(code in e[contrast].components[0].support.evidence for e in replays)
+    # A report of this contrast alone: only its levels name the row whose bound was studied.
+    draw = result.repeats[0]
+    alone = replace(
+        result,
+        estimates={contrast: result.estimates[contrast]},
+        repeats=(
+            replace(
+                draw,
+                estimates={contrast: draw.estimates[contrast]},
+                replaced_support={},
+                replaced_components={
+                    key: support
+                    for key, support in draw.replaced_components.items()
+                    if key[0] == contrast
+                },
+            ),
+        ),
+    )
+    if repeats == 1:
+        (moved,) = longitudinal_estimator._refit_bound(
+            alone, alone.repeats[0], (0.4, 1.0)
+        ).estimates.values()
+        assert moved.support.row not in {part.support.row for part in moved.components}
+        for part in moved.components:
+            assert "g_bounds=(0.4, 1)" in part.support.reason
     # Only a replay of an unrepeated fit labels its own history.
     assert seen == ({True, False} if repeats == 1 else {False})
+
+
+@pytest.mark.parametrize("horizons", [None, (2,)])
+@pytest.mark.parametrize("estimand", ["RegimeMean", "RegimeContrast"])
+def test_a_replay_labels_the_levels_that_the_study_report_drops(
+    estimand: str, horizons: tuple[int, ...] | None, monkeypatch: Any
+) -> None:
+    """The levels inside a contrast follow the replayed bound when no reported row shows them.
+
+    A contrast report drops both risks, and a report of time 2 alone drops the contrasts of
+    time 1, whose support records the draw no longer holds either.
+    """
+    import cleverly
+    from cleverly.datasets import make_longitudinal_survival
+    from cleverly.estimators.serialize import dumps, loads
+
+    monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 57.5)
+    frame, _ = make_longitudinal_survival(n=140, seed=0)
+    settings = {name: value for name, value in SETTINGS.items() if name != "reference"}
+    study = cleverly.CausalStudy(
+        frame, design=cleverly.LongitudinalTreatment(**{**COLUMNS, "outcome": ("Y1", "Y2")})
+    )
+    question = getattr(cleverly, estimand)(
+        {"always": 1, "never": 0},
+        reference="never",
+        horizons=horizons,
+        restricted_horizons=(2,),
+    )
+    result = study.estimate(question, **settings)
+    code = STATUS_RECORDS[SPARSE_ARM_STATUS].reopened_by
+    for fitted in (result, loads(dumps(result))):
+        (draw,) = fitted.repeats
+        assert set(draw.replaced_support) <= set(draw.estimates)
+        assert {name for name, _ in draw.replaced_components} <= set(draw.estimates)
+        same, other = (
+            longitudinal_estimator._refit_bound(fitted, draw, bound)
+            for bound in (fitted.config.g_bounds, (0.4, 1.0))
+        )
+        assert set(same.estimates) == set(fitted.estimates)
+        assert longitudinal_estimator._fitted_replay_matches(fitted, draw, same)
+        for name, estimate in fitted.estimates.items():
+            if estimate.components is None:
+                continue
+            kept = {part.name: part.support for part in estimate.components}
+            replay = {part.name: part.support for part in same.estimates[name].components}
+            assert replay == kept
+            never = next(part for part in kept if "[never" in part)
+            if never != "risk_regimen[never @ t=1]":
+                continue
+            assert code in kept[never].evidence
+            # Above the floor, the narrower bound is the reason left.
+            moved = {part.name: part.support for part in other.estimates[name].components}
+            assert code not in moved[never].evidence
+            assert moved[never].label == "experimental"
+            assert "g_bounds=(0.4, 1)" in moved[never].reason
+            # A replay that loses the label of a copy is not the fit's.
+            pair = tuple(
+                replace(part, support=moved[part.name]) for part in same.estimates[name].components
+            )
+            stale = replace(
+                same,
+                estimates={
+                    **same.estimates,
+                    name: replace(same.estimates[name], components=pair),
+                },
+            )
+            assert not longitudinal_estimator._fitted_replay_matches(fitted, draw, stale)
+        assert len(fitted.diagnostics.truncation_curve([fitted.config.g_bounds]))
 
 
 def test_end_of_study_crossfit_active_replay_solves_every_node_and_stitched_score(result) -> None:  # type: ignore[no-untyped-def]

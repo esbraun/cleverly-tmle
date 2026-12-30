@@ -2791,6 +2791,62 @@ def test_a_known_baseline_treatment_is_tilted_over_a_time_grid() -> None:
         assert result.estimates[f"risk_regimen[odds x2 @ t={time}]"].psi == pytest.approx(risk)
 
 
+def test_the_gformula_is_offered_only_for_a_treatment_it_can_draw() -> None:
+    """It simulates the natural treatment of every unit at a tilted node with two levels."""
+    frame = _survival_frame()
+    frame["C"] = np.arange(len(frame)) % 3
+    frame["q0"] = frame.p0.where(frame.Y1 == 0)
+
+    def offered(design: Any, plan: Any) -> set[str]:
+        effect = CausalStudy(frame, design=design).identify(RegimeMean({"plan": plan}))
+        return {name for name, row in _check_rows(effect).items() if row.available}
+
+    def panel(**settings: Any) -> Any:
+        fields = {
+            "outcome": ("Y1", "Y2"),
+            "treatment": ("A1", "A2"),
+            "baseline": ("u",),
+            "time_varying": ((), ()),
+        }
+        return LongitudinalTreatment(**{**fields, **settings})
+
+    late = (0, Incremental(2.0))
+    assert "parametric_gformula" in offered(panel(), late)
+    # A unit with an event at the first visit has no declared probability at the second.
+    partial = panel(treatment_probabilities={"A2": {0: "q0", 1: "q0"}})
+    assert "parametric_gformula" not in offered(partial, late)
+    assert "parametric_gformula" in offered(partial, (0, 1))
+    # A three-arm decision.
+    arms = {"outcome": "Y1", "treatment": ("C",), "time_varying": ((),)}
+    tilt = Incremental({1: 2.0})
+    assert "parametric_gformula" not in offered(panel(**arms), (tilt,))
+    assert "parametric_gformula" in offered(panel(**arms), (1,))
+
+
+@pytest.mark.parametrize("known", [False, True])
+@pytest.mark.parametrize("causes", [None, {1: "relapse", 2: "death"}])
+def test_a_held_treatment_has_no_later_decision(known: bool, causes: Any) -> None:
+    frame = _survival_frame()
+    if causes:
+        frame["event"] *= 1 + frame.B
+    study = CausalStudy(
+        frame,
+        design=cleverly.TimeToEvent(
+            time="time",
+            event="event",
+            treatment="A",
+            baseline=("u",),
+            causes=causes,
+            treatment_probabilities={0: "p0", 1: "p1"} if known else None,
+        ),
+    )
+    with pytest.raises(CapabilityError, match="declares 2 nodes") as caught:
+        study.identify(RegimeMean({"late": (0, Incremental(2.0))}))
+    assert caught.value.refusal.reason == RefusalReason.DIFFERENT_ESTIMAND
+    repeated = _check_rows(study.identify(RegimeMean({"always": (1, 1)})))
+    assert repeated["tmle"].available
+
+
 def _denied_plans(name: str) -> Any:
     """Cross every method-specific escape route with both splits and both scales."""
     from itertools import product

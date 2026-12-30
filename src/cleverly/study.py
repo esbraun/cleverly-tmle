@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Sized
+from contextlib import suppress
 from dataclasses import dataclass, field, fields, replace
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -127,6 +128,7 @@ from .longitudinal.estimator import (
     BASELINE_MSM_REFUSAL,
     BASELINE_TILT_REFUSAL,
     GFORMULA_MARKOV_REFUSAL,
+    GFORMULA_MIXED_NODE_REFUSAL,
     IPW_MTP_REFUSAL,
     _ReportedRows,
     _restricted_times,
@@ -138,6 +140,7 @@ from .longitudinal.regimen import (
     declares_policy,
     declares_separable,
     declares_tilt,
+    refuse_later_decisions,
     tilt_nodes,
 )
 from .longitudinal.separable import (
@@ -4374,8 +4377,9 @@ RESTRICTED_IPSI_REFUSAL = Refusal(
     "restricted_horizons= adds restricted means to the targeted fits: LTMLE, SDR and the "
     "collaborative TMLE. IPSI takes no restricted means.",
     alternative=(
-        "Identify RegimeMean(...) without restricted_horizons=, fit method='ipsi' and call "
-        "result.rmst(). For regimens without an odds tilt, fit method='tmle' or method='sdr'."
+        "Identify RegimeMean(...) without horizons= or restricted_horizons=, fit method='ipsi' "
+        "and call result.rmst(). For regimens without an odds tilt, fit method='tmle' or "
+        "method='sdr'."
     ),
 )
 
@@ -7075,6 +7079,8 @@ class ExplicitAdjustmentProvider:
         target = "msm_regimen" if isinstance(estimand, MSMProjection) else estimand.name
         data = study.data
         assert isinstance(data, LongitudinalData)
+        if data.treatment_held:
+            refuse_later_decisions(regimens, data.n_times)
         restricted: tuple[float, ...] = tuple(getattr(estimand, "restricted_horizons", ()))
         if restricted:
             # R-g2 and R-g3, from the held data before any learner.
@@ -8039,23 +8045,36 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             contrast = _unwrapped_contrast(self.estimand)
             assert isinstance(contrast, ConditionalContrast)
             support = _log_ratio_support_refusal(data, contrast.scale)
-        fixed = None
-        if (
-            isinstance(data, LongitudinalData)
-            and data.has_continuous_node
-            and self.functional.axis == "regimen"
+        fixed = gformula_refusal = None
+        if isinstance(data, LongitudinalData) and not declares_separable(
+            self.functional.interventions
         ):
+            from .longitudinal.estimator import _check_gformula_plans
             from .longitudinal.regimen import refuse_continuous_assignments, resolve_regimens
 
+            regimens: tuple[Any, ...] = ()
+            # Malformed declarations belong to the planner.
+            with suppress(CapabilityError, DataError):
+                regimens = resolve_regimens(
+                    self.functional.interventions,
+                    data.n_decisions,
+                    held_nodes=data.n_times if data.treatment_held else None,
+                )
+            if data.has_continuous_node and self.functional.axis == "regimen":
+                try:
+                    for regimen in regimens:
+                        refuse_continuous_assignments(regimen, data)
+                except CapabilityError as exc:
+                    if exc.refusal.reason == RefusalReason.DIFFERENT_ESTIMAND:
+                        fixed = exc.refusal
+                except DataError:
+                    pass
             try:
-                for regimen in resolve_regimens(self.functional.interventions, data.n_times):
-                    refuse_continuous_assignments(regimen, data)
+                _check_gformula_plans(data, [SimpleNamespace(regimen=item) for item in regimens])
             except CapabilityError as exc:
-                if exc.refusal.reason == RefusalReason.DIFFERENT_ESTIMAND:
-                    fixed = exc.refusal
-            except DataError:
-                # Malformed declarations belong to the planner.
-                pass
+                gformula_refusal = exc.refusal
+            if any(data.node_kind(time) == "mixed" for time in range(1, data.n_times + 1)):
+                gformula_refusal = gformula_refusal or GFORMULA_MIXED_NODE_REFUSAL
 
         # Neither a training fold nor a pair of folds can supply a response
         # class absent from the entire treatment-recorded sample.
@@ -8117,6 +8136,8 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                             )
                             or refusal
                         )
+                    if row.name == "parametric_gformula":
+                        refusal = refusal or gformula_refusal
             if refusal:
                 row = MethodAvailability(row.name, False, refusal)
             elif row.available:
@@ -9957,6 +9978,16 @@ DoseResponseResult, MediationResult or ContinuousSurvivalResult
             replace(
                 draw,
                 estimates={name: draw.estimates[name] for name in estimates},
+                replaced_support={
+                    name: support
+                    for name, support in draw.replaced_support.items()
+                    if name in estimates
+                },
+                replaced_components={
+                    (name, position): support
+                    for (name, position), support in draw.replaced_components.items()
+                    if name in estimates
+                },
             )
             for draw in raw.repeats
         )
