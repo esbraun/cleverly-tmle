@@ -405,7 +405,9 @@ index's regularity.
 
 ## Inference status
 
-Every `atmle` estimate carries the status `working_model_projection`, under the experimental
+When either trial arm has a single observed outcome value, the effect takes
+`constant_arm_cell_plugin` and has no interval, even if external outcomes vary.
+Otherwise the `atmle` estimate carries the status `working_model_projection`, under the experimental
 label. The interval covers $\Psi_w$ at the working models the fit selected. It covers $\Psi$
 when the oracle-approximation condition of Theorem 1 holds (Theorem 2 for the CV form): the
 selected models approximate $\tau_A$ and $\tau_S$ well enough that the working-model bias is

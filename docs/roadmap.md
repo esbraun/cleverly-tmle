@@ -2687,6 +2687,10 @@ second order. No source read here gives an interval result for a trimmed fit.
 
 ### F31. Inference at a boundary node estimate
 
+A constant cost at the last visit also leaves a variance term unmeasured. When the
+followers span treatment levels and their outcomes vary overall, the check misses a
+constant level among them. The interval can be too narrow.
+
 A hazard risk at a follower limit keeps no interval even where the node supplement supplies a diagnostic standard error.
 
 A longitudinal fit reads a node regression whose fitted rows all hold 0, or all hold 1, as that
@@ -2802,11 +2806,13 @@ reports the `working_model_projection` status. A testable form of the condition 
 
 The [hazard limit rule](technical-reference/longitudinal-tmle.md#a-hazard-cell-with-no-event) also withholds an interval when a declared bound excludes the limit. Two ordinary risks can still have no joint solution when they share their only events. The fit reports nonconvergence and retains its experimental label.
 
-A TMLE mean of a yes/no outcome whose treatment arm holds a single observed outcome value in its
+A TMLE mean of any outcome whose treatment arm holds a single observed outcome value in its
 stratum has an influence curve whose term for that arm is close to zero, although the outcome
 variance there can be positive. A mean under a regime, a learned rule, an IPSI tilt or a policy of
 a discrete treatment that puts weight on that arm has the same defect in proportion to its weight. The plug-in standard error leaves that variance out, so no Wald
-interval on any scale covers: on the registered boundary law the plug-in interval covered the
+interval scale restores the missing variance.
+
+On the registered binary boundary law the plug-in interval covered the
 truth in none of 191 such samples
 ([small-sample-wald](technical-reference/method-evidence/small-sample-wald-intervals.md)). An
 estimate on its bound has no logit interval at all. Both statuses withhold the interval, the

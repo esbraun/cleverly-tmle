@@ -3,6 +3,7 @@
 import dataclasses
 import inspect
 import pickle
+import re
 import warnings
 from dataclasses import FrozenInstanceError
 from typing import Any
@@ -2666,6 +2667,213 @@ def _check_crossed_row(effect: Any, row: Any) -> None:
             assert "no recorded row has a missing outcome" in str(exc)
             continue
         pytest.fail(f"{effect.estimand!r} accepts {method!r} with {settings}")
+
+
+def _survival_frame() -> pd.DataFrame:
+    """Two visits, an event column per visit, no censoring and a known fair treatment."""
+    rng = np.random.default_rng(3)
+    n = 200
+    frame = pd.DataFrame({"u": rng.normal(size=n), "p0": 0.5, "p1": 0.5})
+    first = rng.random(n) < 0.25
+    frame["A1"] = rng.integers(0, 2, n)
+    frame["A2"] = pd.Series(rng.integers(0, 2, n), dtype=float).where(~first)
+    frame["Y1"] = first.astype(int)
+    frame["Y2"] = (first | (rng.random(n) < 0.3)).astype(int)
+    frame["A"], frame["time"] = frame.A1, np.where(first, 1, 2)
+    frame["event"] = frame.Y2
+    frame["B"], frame["L"] = rng.integers(0, 2, (2, n))
+    frame["score"] = frame.u**2 / 10
+    return frame
+
+
+def _check_rows(effect: Any) -> dict[str, Any]:
+    """The rows of the listing by name, each checked against the preview in both directions."""
+    rows = {row.name: row for row in effect.available_methods()}
+    for row in rows.values():
+        _check_crossed_row(effect, row)
+    return rows
+
+
+@pytest.mark.parametrize("tilt", [False, True])
+def test_restricted_means_leave_ipsi_out(tilt: bool) -> None:
+    from cleverly.study import RESTRICTED_IPSI_REFUSAL
+
+    study = CausalStudy(
+        _survival_frame(),
+        design=LongitudinalTreatment(
+            outcome=("Y1", "Y2"),
+            treatment=("A1", "A2"),
+            baseline=("u",),
+            time_varying=((), ()),
+        ),
+    )
+    plans: dict[str, Any] = {"low": (0, 0), "high": Incremental(2.0) if tilt else (1, 1)}
+    targeted = set() if tilt else {"tmle", "sdr"}
+    for restricted in ((), (2,)):
+        effect = study.identify(RegimeMean(plans, restricted_horizons=restricted))
+        rows = _check_rows(effect)
+        available = {name for name, row in rows.items() if row.available}
+        if restricted:
+            assert available == targeted
+            assert rows["ipsi"].refusal == RESTRICTED_IPSI_REFUSAL
+            with pytest.raises(CapabilityError) as caught:
+                effect.estimate(method="ipsi")
+            assert caught.value.refusal.alternative == RESTRICTED_IPSI_REFUSAL.alternative
+        else:
+            assert {"ipsi", *targeted} <= available
+    # The settings that the refusal says to leave out are the ones that rmst() cannot take.
+    asked = {"horizons": (2,), "restricted_horizons": (2,)}
+    named = re.findall(r"(\w+)=", RESTRICTED_IPSI_REFUSAL.alternative.split(", fit")[0])
+    kept = {name: value for name, value in asked.items() if name not in named}
+    result = study.identify(RegimeMean(plans, **kept)).estimate(
+        method="ipsi",
+        outcome_learner=sklearn.linear_model.LinearRegression(),
+        pseudo_learner=sklearn.linear_model.LinearRegression(),
+        treatment_learner=sklearn.linear_model.LogisticRegression(),
+    )
+    assert np.isfinite(result.rmst("high", 2).psi)
+
+
+def test_a_markov_order_leaves_the_parametric_gformula_out() -> None:
+    from cleverly.longitudinal.estimator import GFORMULA_MARKOV_REFUSAL
+
+    for order in (None, 0):
+        design = LongitudinalTreatment(
+            outcome="Y1",
+            treatment=("A", "B"),
+            baseline=("u",),
+            time_varying=((), ("L",)),
+            markov_order=order,
+        )
+        effect = CausalStudy(_survival_frame(), design=design).identify(
+            RegimeContrast({"low": (0, 0), "high": (1, 1)}, reference="low")
+        )
+        row = _check_rows(effect)["parametric_gformula"]
+        assert row.available == (order is None)
+        assert row.refusal == (None if order is None else GFORMULA_MARKOV_REFUSAL)
+
+
+@pytest.mark.parametrize("outcome", ["Y1", "score"])
+def test_mediation_scale_settings(outcome: str) -> None:
+    study = CausalStudy(
+        _survival_frame(),
+        design=cleverly.MediatedTreatment(
+            outcome=outcome, treatment="A", mediators=("L",), adjustment=("u",)
+        ),
+    )
+    for target in (
+        cleverly.InterventionalMediation(),
+        cleverly.NaturalMediation(),
+        cleverly.IncrementalMediation((Incremental(2.0),)),
+    ):
+        effect = study.identify(target)
+        assert _check_rows(effect)["tmle"].only == (None if outcome == "Y1" else _BOUNDS)
+        if outcome == "score":
+            for settings in ({}, {"cross_fit": False}):
+                with pytest.raises(DataError):
+                    effect.planned_fits("tmle", **settings)
+
+
+def test_a_known_baseline_treatment_is_tilted_over_a_time_grid() -> None:
+    """Only the baseline decision of a time-to-event design has a declared mechanism.
+
+    Under a fair known treatment, doubling the odds treats two thirds, so the weights are 4/3
+    and 2/3. Nobody is censored, so the weighted share of early events is the IPW risk.
+    """
+    frame = _survival_frame()
+    for known in (None, {0: "p0", 1: "p1"}):
+        study = CausalStudy(
+            frame,
+            design=cleverly.TimeToEvent(
+                time="time",
+                event="event",
+                treatment="A",
+                baseline=("u",),
+                treatment_probabilities=known,
+            ),
+        )
+        effect = study.identify(IncrementalMean((Incremental(2.0),)))
+        available = {name for name, row in _check_rows(effect).items() if row.available}
+        fits = {"tmle", "gcomp", "ipw"} if known else set()
+        assert available == {"parametric_gformula", *fits}
+    result = effect.estimate(method="ipw")
+    weights = np.where(frame.A == 1, 4 / 3, 2 / 3)
+    for time in (1, 2):
+        risk = np.average(frame[f"Y{time}"], weights=weights)
+        assert result.estimates[f"risk_regimen[odds x2 @ t={time}]"].psi == pytest.approx(risk)
+
+
+def test_the_gformula_is_offered_only_for_a_treatment_it_can_draw() -> None:
+    """It simulates the natural treatment of every unit at a tilted node with two levels."""
+    frame = _survival_frame()
+    frame["C"] = np.arange(len(frame)) % 3
+    frame["q0"] = frame.p0.where(frame.Y1 == 0)
+
+    def offered(design: Any, plan: Any) -> set[str]:
+        effect = CausalStudy(frame, design=design).identify(RegimeMean({"plan": plan}))
+        return {name for name, row in _check_rows(effect).items() if row.available}
+
+    def panel(**settings: Any) -> Any:
+        fields = {
+            "outcome": ("Y1", "Y2"),
+            "treatment": ("A1", "A2"),
+            "baseline": ("u",),
+            "time_varying": ((), ()),
+        }
+        return LongitudinalTreatment(**{**fields, **settings})
+
+    late = (0, Incremental(2.0))
+    assert "parametric_gformula" in offered(panel(), late)
+    # A unit with an event at the first visit has no declared probability at the second.
+    partial = panel(treatment_probabilities={"A2": {0: "q0", 1: "q0"}})
+    assert "parametric_gformula" not in offered(partial, late)
+    assert "parametric_gformula" in offered(partial, (0, 1))
+    # A three-arm decision.
+    arms = {"outcome": "Y1", "treatment": ("C",), "time_varying": ((),)}
+    tilt = Incremental({1: 2.0})
+    assert "parametric_gformula" not in offered(panel(**arms), (tilt,))
+    assert "parametric_gformula" in offered(panel(**arms), (1,))
+
+
+def test_the_gformula_is_not_offered_for_a_visit_with_a_flag_and_a_dose() -> None:
+    from cleverly.longitudinal.estimator import GFORMULA_MIXED_NODE_REFUSAL
+
+    from ..longitudinal_mtp import MIXED_COLUMNS, mixed_regimens
+
+    rng = np.random.default_rng(31)
+    frame = pd.DataFrame({name: rng.integers(2, size=120) for name in ("Y", "F1", "F2", "W", "L2")})
+    frame["D1"], frame["D2"] = rng.random((2, 120))
+    study = CausalStudy(frame, design=LongitudinalTreatment(**MIXED_COLUMNS))
+    effect = study.identify(RegimeMean(mixed_regimens(("dose up",))))
+    row = {row.name: row for row in effect.available_methods()}["parametric_gformula"]
+    assert row.refusal == GFORMULA_MIXED_NODE_REFUSAL
+    for call in (effect.planned_fits, effect.estimate):
+        with pytest.raises(CapabilityError):
+            call(method="parametric_gformula")
+
+
+@pytest.mark.parametrize("known", [False, True])
+@pytest.mark.parametrize("causes", [None, {1: "relapse", 2: "death"}])
+def test_a_held_treatment_has_no_later_decision(known: bool, causes: Any) -> None:
+    frame = _survival_frame()
+    if causes:
+        frame["event"] *= 1 + frame.B
+    study = CausalStudy(
+        frame,
+        design=cleverly.TimeToEvent(
+            time="time",
+            event="event",
+            treatment="A",
+            baseline=("u",),
+            causes=causes,
+            treatment_probabilities={0: "p0", 1: "p1"} if known else None,
+        ),
+    )
+    with pytest.raises(CapabilityError, match="declares 2 nodes") as caught:
+        study.identify(RegimeMean({"late": (0, Incremental(2.0))}))
+    assert caught.value.refusal.reason == RefusalReason.DIFFERENT_ESTIMAND
+    repeated = _check_rows(study.identify(RegimeMean({"always": (1, 1)})))
+    assert repeated["tmle"].available
 
 
 def _denied_plans(name: str) -> Any:

@@ -1191,7 +1191,7 @@ BOUNDARY_NODE_BAND_NOTE: Final[str] = (
 #: (the status ``"constant_arm_cell_plugin"``). ``{names}`` lists them.
 NO_CONSTANT_ARM_BANDS: Final[str] = (
     "No simultaneous band is reported: the estimate {names} reads a treatment arm whose "
-    "observed outcomes in its stratum take a single value, so its standard error leaves that "
+    "observed outcomes are equal within numerical tolerance, so its standard error leaves that "
     "arm's variance out and no critical value can cover it. A band over the remaining "
     "estimates would be a statement about a different family."
 )
@@ -1989,11 +1989,12 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             ),
             reason=(
                 "A longitudinal parameter reports no confidence interval, no p-value and no "
-                "standard error when a node regression of its recursion read a constant target, "
+                "standard error when a node reads a constant target, "
                 "such as a grid node at which no follower of the regimen had the event, and the "
-                "fit is outside the reach of the boundary-node supplement. That regression is its "
-                "maximum-likelihood value, 0 or 1, so the point estimate stands, and the node's "
-                "term of the influence curve is identically zero. On an LTMLE iterated-mean or "
+                "fit is outside the reach of the boundary-node supplement. The final outcomes "
+                "may all be equal within numerical tolerance, as when every follower reports "
+                "the same cost. The curve can then miss the variance at that node. "
+                "On an eligible binary LTMLE iterated-mean or "
                 "hazard fit whose estimate lies inside its bounds, the interval instead bounds the "
                 "error the node can hide, at the exact one-sided binomial bound of its hazard. The "
                 "fits outside that reach keep this status, because no construction here bounds "
@@ -2203,14 +2204,15 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         "constant_arm_cell_plugin": StatusRecord(
             plain_reason=(
                 "One treatment group in this estimate's subgroup shows a single outcome value "
-                "(for example, no events), so the data say nothing about that group's spread and "
+                "(for example, the same cost), so we cannot infer that group's spread and "
                 "no standard error or interval can be estimated. More data in that group, or a "
                 "coarser question, is needed."
             ),
             reason=(
                 "An estimate reports no confidence interval, no p-value and no standard error "
                 "when a treatment arm it reads holds a single observed outcome value within its "
-                "stratum, for example no events. The arm's term of the influence curve is then "
+                "stratum (equal within numerical tolerance), for example a fixed cost. "
+                "The arm's term of the influence curve is then "
                 "close to zero although the true outcome variance there can be positive, so the "
                 "plug-in standard error leaves that arm's variance out, and no "
                 "degrees-of-freedom rule can detect it. On the registered boundary law such "
@@ -2235,7 +2237,12 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             ),
             diagnostic_noun="constant-cell plug-in diagnostic",
             reopened_by="F41",
-            alternative=NO_ALTERNATIVE,
+            alternative=(
+                "If the control cost is fixed by design, subtract it from both limits of the "
+                "treated mean's interval, if available, for the average effect. With complete "
+                "outcomes and equal weights the treated part of ATT is then the sample mean "
+                "among the treated. A constant observed in the sample alone does not suffice."
+            ),
         ),
         "separated_score_plugin": StatusRecord(
             plain_reason=(

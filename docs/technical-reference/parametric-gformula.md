@@ -201,9 +201,12 @@ the registered study `parametric-gformula`, which includes cells at `n_draws = 1
 | fit | status | what the result reports |
 | --- | --- | --- |
 | every model that the estimate reads is a `GLM`, or a covariate, hazard or treatment node with one observed class | `influence_curve` | the stacked curve, with an interval |
-| a binary outcome with one observed class | `constant_node_plugin` | the point estimate, that class. `std_error`, `ci` and `pvalue` raise `CapabilityError`. The plug-in standard error, zero, stays under `plugin_std_error` as a diagnostic |
+| a pooled outcome model with one observed outcome value | `constant_node_plugin` | the point estimate. `std_error`, `ci` and `pvalue` raise `CapabilityError`. The plug-in standard error, zero, stays under `plugin_std_error` as a diagnostic |
 | a model that the estimate reads uses another learner | `adaptive_baseline_plugin` | the point estimate. `std_error`, `ci` and `pvalue` raise `CapabilityError`. A diagnostic curve stays under `plugin_std_error`, and it drops each non-`GLM` block |
 | `weights_estimated=True` | `estimated_weight_plugin` | the stacked curve as an interval under the `experimental` label. The interval conditions on the weights |
+
+A constant cost counts across all scored rows of the pooled model. Constancy among the
+followers of one regimen alone does not remove its interval.
 
 A binary or categorical model whose fit rows hold one class predicts that class with probability
 one. So does a binary outcome model: when every observed outcome is 0, or every one is 1, the

@@ -3018,17 +3018,16 @@ class _SilentScores:
         return silent_cells(sets, self.arm, self.weights > 0.0, self._outcome, binary=self._binary)
 
     def constant_arm(self) -> bool:
-        """Whether the rows of one arm show one value of a binary outcome."""
+        """Whether an arm has one scored outcome value."""
+        from .inference.influence import constant_outcome_cells
+
         informs = np.isfinite(self.arm) & (self.weights > 0.0)
-        seen = (self._outcome[informs & (self.arm == code)] for code in (1.0, 0.0))
-        return self._binary and any(values.size and np.ptp(values) == 0.0 for values in seen)
+        return bool(constant_outcome_cells(self._outcome, self.arm, informs))
 
     def calibration(self, index: int) -> frozenset[float]:
         """The coefficients, 0 or 1, of a score of two values that read a constant cell."""
         from .estimators.tmle import _coefficients_on_constant_cells
 
-        if not self._binary:
-            return frozenset()
         phi = self.loadings[index].phi
         return _coefficients_on_constant_cells(
             self._outcome,

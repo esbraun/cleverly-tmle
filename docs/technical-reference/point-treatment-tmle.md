@@ -991,13 +991,13 @@ one fold whose rows leave the column open is enough.
 
 An estimate whose column the other rows fix keeps its
 interval. That interval leaves out the variance of the separated rows it averages, such as a stratum without
-events in a mean over the whole sample, so every estimate of the fit reads experimental. The exception is a
-yes/no outcome whose separated rows all lie in arms with one outcome value: no estimate that averages those
+events in a mean over the whole sample, so every estimate of the fit reads experimental. The exception applies
+when the separated rows all lie in arms with one outcome value. No estimate that averages those
 rows keeps an interval, so the other arms keep their label. A Riesz stage raises a `CleverlyError` instead.
 
 **Few events.** The rate argument needs events. A fit reads experimental when a group has an initial
 prediction within 0.0005 of an end of the range and fewer than ten effective events at that end, or
-fewer than ten effective residuals. An arm of a yes/no outcome with one outcome value does not count, because
+fewer than ten effective residuals. An arm with one outcome value does not count, because
 its status already withholds. A small score does not lift this label.
 
 A point-treatment fit takes one label for all estimates. A fit over time without a working model labels
@@ -1225,7 +1225,7 @@ the committed draws under MOVER and the skew-widened $t$ moves none either
 | `score_check()`, `DRTMLE` correction rows | under a declared rule, a `D*_Q` or `D*_Y` row is a `"diagnostic"`, because it restates the outcome columns that the `(reduced)` row judges. A `D*_g`, `D*_A` or `D*_M` row and every identity row keep their bars |
 | `score_check()`, estimand rows | kind `"diagnostic"`. They cannot fail. They carry `residual_se` and, under `scaled_var`, `rule_bound_se`. A single-column row (an arm mean, `att` or `atc`) of an unstratified fit that met `scaled_var` also carries `coverage_floor`, the floor of the plain interval at its cap. Every other row carries `nan` there, a stratum's row included, because a stratum block's bound depends on the data |
 | `score_check().to_frame()` | the columns `stopping`, `residual_se`, `coverage_floor` and `rule_bound_se`, only under a declared rule |
-| `score_check()` and the support label | a fit whose check fails reads experimental and keeps its row, and the reason names the unsolved equations. Identity rows are software checks, not equations, and leave the label alone, as does a fit with a constant arm cell, which keeps its own status |
+| `score_check()` and the support label | a fit whose check fails reads experimental and keeps its row, and the reason names the unsolved equations. Identity rows are software checks, not equations, and leave the label alone. The label ignores a withheld estimate's influence curve and the columns of a globally constant arm. Each other column keeps its own threshold in each fold. A joint equation counts if any member remains, and mechanism scores always count |
 
 The residual in standard errors is $\lvert P_n IC\rvert / \mathrm{se}$ on the scale of the
 estimate. The bound before the fit is read is
@@ -1565,6 +1565,10 @@ the longitudinal rule in [a node with no event](longitudinal-tmle.md#a-node-with
 | a treatment-mechanism regression | not read by this rule. A complement without an arm is a positivity failure, and the fit keeps its refusal |
 | the per-arm outcome regression of an in-sample fit, an arm whose observed outcomes hold one value | that arm's regression is the value. The estimates that read the arm withhold the interval through the `constant_arm_cell_plugin` status ([inference status](inference.md#inference-status)) |
 | the pooled outcome regression of an in-sample fit | not read by this rule |
+
+With three or more arms, `att[a]` and `atc[a]` read only arm `a` and the reference.
+A constant third arm does not withhold those intervals. A controlled direct effect checks
+the arms at the fixed intermediate level.
 
 A constant fold changes no status. A sample arm whose outcomes hold one value takes
 `constant_arm_cell_plugin` with or without the rule. The nuisance report of the outcome model

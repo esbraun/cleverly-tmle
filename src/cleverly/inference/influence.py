@@ -1868,6 +1868,17 @@ def curve_acceleration(curve: FloatArray, *, rows: Any = None, centered: bool = 
     return float(np.sum(values**3) / (6.0 * second**1.5))
 
 
+def one_value(values: FloatArray, scale: float) -> bool:
+    """Whether a nonempty cell is constant to rounding precision on the fit's scale."""
+    return bool(values.size and np.ptp(values) <= 8 * np.finfo(float).eps * scale)
+
+
+def scored_outcome_scale(outcome: Any, observed: Any, weights: Any) -> float:
+    """Largest absolute outcome on the fit's observed, positive-weight rows."""
+    scored = np.asarray(observed, dtype=bool) & (np.asarray(weights) > 0)
+    return float(np.max(np.abs(np.asarray(outcome)[scored].astype(float, copy=False)), initial=0.0))
+
+
 def constant_outcome_cells(
     outcome: Any,
     treatment: Any,
@@ -1875,11 +1886,14 @@ def constant_outcome_cells(
     *,
     weights: Any = None,
     observed: Any = None,
+    scale: float | None = None,
 ) -> frozenset[Any]:
     """The treatment arms whose observed outcomes over ``rows`` take a single value.
 
     An arm counts when it has at least one qualifying row: a row of ``rows`` with positive
     weight and an observed outcome. An arm with no qualifying row is not returned.
+    The spread may be at most eight times machine precision times the largest absolute
+    scored outcome of the fit, in the original units.
 
     Parameters
     ----------
@@ -1894,6 +1908,9 @@ def constant_outcome_cells(
     observed : array-like or None, default=None
         ``(n,)`` booleans, ``True`` where the outcome is observed. ``None`` reads every row as
         observed.
+    scale : float or None, default=None
+        Largest absolute scored outcome of the fit. Supply it when ``rows`` selects a
+        stratum. With ``None``, the qualifying rows determine the scale.
 
     Returns
     -------
@@ -1918,10 +1935,12 @@ def constant_outcome_cells(
         keep &= np.asarray(weights, dtype=float).reshape(-1) > 0.0
     if observed is not None:
         keep &= np.asarray(observed, dtype=bool).reshape(-1)
+    if scale is None:
+        scale = float(np.max(np.abs(y[keep].astype(float, copy=False)), initial=0.0))
     arms = []
     for level in np.unique(a[keep]):
         values = y[keep & (a == level)]
-        if np.unique(values).size == 1:
+        if one_value(np.asarray(values, dtype=float), scale):
             arms.append(level.item() if hasattr(level, "item") else level)
     return frozenset(arms)
 

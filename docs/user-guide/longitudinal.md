@@ -297,6 +297,9 @@ so it can refuse a fit that would fit; the error says so, and `max_memory_bytes=
 
 ## Repeated outcomes
 
+Check each visit separately. If the costs of the followers contributing at one visit are all
+the same, that visit can lack an interval while the next visit has one.
+
 A repeated outcome is measured at every node and can return to zero. Declare it with
 `Repeated([...])` as the `outcome`. A `RegimeMean` fit reports each plan's mean outcome at every
 horizon, and a `RegimeContrast` fit, as here, reports the difference between plans.

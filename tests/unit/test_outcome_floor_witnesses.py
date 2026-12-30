@@ -172,11 +172,10 @@ def test_an_arm_that_one_fold_cannot_solve_is_withheld() -> None:
 
 
 @pytest.mark.parametrize("estimands", [("att",), ("ate", "att", "atc")], ids=["att", "all"])
-def test_an_effect_among_the_treated_beside_a_free_arm_reads_experimental(
+def test_an_effect_among_the_treated_beside_a_free_arm_withholds_inference(
     estimands: tuple[str, ...],
 ) -> None:
-    # One column holds both arms, so the costs of arm 1 give the step a solution.  The interval
-    # stands, and it leaves out the variance of the arm that costs nothing.
+    # The joint score can be solved even though the control variance is missing.
     rng = np.random.default_rng(0)
     a = rng.binomial(1, 0.5, 2000)
     frame = pd.DataFrame({"y": a * rng.gamma(4.0, 100.0, 2000), "a": a, "w": rng.normal(size=2000)})
@@ -191,9 +190,9 @@ def test_an_effect_among_the_treated_beside_a_free_arm_reads_experimental(
         .fit(frame, outcome="y", treatment="a", covariates=["w"])
         .single()
     )
-    assert result["att"].inference == "influence_curve"
-    assert result["att"].support.label == "experimental"
-    assert FLOOR_OPENING in result["att"].support.reason
+    assert result["att"].inference == "constant_arm_cell_plugin"
+    assert not result["att"].supplies_inference
+    assert FLOOR_OPENING not in result["att"].support.reason
 
 
 def one_stratum_without_events(n: int = 3000) -> pd.DataFrame:

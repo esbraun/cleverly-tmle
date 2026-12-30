@@ -12,7 +12,7 @@ reported](#when-an-interval-is-reported) gives the reason.
 
 | fit | point estimate | standard error, interval, p-value |
 | --- | --- | --- |
-| complete data, treatment probabilities declared with `treatment_probabilities=` | yes | yes, from the influence curve |
+| complete data, treatment probabilities declared with `treatment_probabilities=` | yes | yes, from the influence curve, unless an arm the estimate reads has one observed outcome value in its stratum |
 | complete data, treatment mechanism estimated | yes | no. The status is `estimated_mechanism_plugin` |
 | missing outcome or missing treatment | yes | no. The response factor is estimated |
 | complete-data `ey_obs` alone | yes, the sample mean | yes. The estimate reads no mechanism |

@@ -53,6 +53,12 @@ Check independent records for extreme values and how often they occur. The warni
 the estimate and interval unchanged. [Rare outcomes in point TMLE](../technical-reference/inference.md#rare-outcomes-in-point-tmle)
 shows how the same sample can hide effects of opposite sign.
 
+When everyone in the control group costs the same amount, the sample cannot tell you
+how much control costs vary. If you know from the study design that control always costs
+zero, use the treated mean's interval for the average effect if that interval is available.
+For a known fixed cost of 5, subtract 5 from each limit. Seeing only fives in the sample
+does not establish a fixed cost.
+
 ## Change the level or add a bootstrap
 
 Pass `alpha=0.1` for 90% intervals. The usual interval of a fitted average treatment

@@ -2604,12 +2604,22 @@ def monte_carlo_share(
 
 
 def _constant_nodes(book: ModelBook, data: LongitudinalData) -> tuple[int, ...]:
-    """The nodes whose outcome or hazard model held one observed class (X166-F7).
+    """The nodes whose pooled outcome or hazard model saw one value (X166-F7).
 
     An end-of-study outcome is the last node's model; a survival fit has a hazard model at each
     node, and one with no event on its rows is the constant "no event".
     """
     if book.outcome is not None:
+        if data.family != "binomial":
+            from ..inference.influence import one_value
+
+            rows = data.uncensored_through(data.n_times) & (data.weights > 0)
+            values = data.outcome_at(data.n_times)[rows]
+            return (
+                (data.n_times,)
+                if one_value(values, float(np.max(np.abs(values), initial=0.0)))
+                else ()
+            )
         return (data.n_times,) if book.outcome.constant is not None else ()
     return tuple(node for node, model in sorted(book.hazard.items()) if model.constant is not None)
 
@@ -2628,7 +2638,7 @@ def _regimen_fit(
 ) -> RegimenFit:
     """One cell's :class:`RegimenFit`: the estimate and curve, with the diagnostic steps.
 
-    ``constant_nodes`` are the nodes whose outcome or hazard model held one observed class
+    ``constant_nodes`` are the nodes whose pooled outcome or hazard model saw one value
     (:func:`_constant_nodes`).  Their curve term is identically zero, so the parameters read the
     ``"constant_node_plugin"`` status, as on the sequential baselines.
     """
