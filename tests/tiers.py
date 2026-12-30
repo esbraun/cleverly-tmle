@@ -505,6 +505,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "cluster_ratio_variance",
         "clustered_cross_fitted_ltmle",
         "clustered_longitudinal_laws",
+        "coefficient_bound",
         "collaborative_learner_messages",
         "composite_missing_data",
         "conditional_contrast",

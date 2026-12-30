@@ -421,11 +421,13 @@ def check_inner(f, inner):
 
 @pytest.mark.parametrize("multiple", [True, False])
 def test_hazard_replay(multiple):
+    from cleverly.longitudinal._omission import omission_error
     from tests.unit.test_hazard_msm import COMPETING, LAW, _fit, _msm
 
     f = _fit(COMPETING if multiple else LAW, _msm(weighted=True))
     replay(f)
     changed = _refit_bound(f, f.repeats[0], (0.4, 1.0))
+    plans = {plan.label: plan for plan in f.repeats[0].replay_recipe.plans}
     offset = 0
     for m in changed.msm_fits:
         loads = m.model.weighted_design @ np.linalg.inv(m.projection.jacobian).T
@@ -436,6 +438,19 @@ def test_hazard_replay(multiple):
                 if c.omitted_curve_scaled is not None
             )
             np.testing.assert_allclose(e.omitted_curve, expected, rtol=1e-9, atol=1e-11)
+            # A hazard cell takes its clipped mass from the mechanism at the bound asked for.
+            error = sum(
+                omission_error(
+                    f.data,
+                    c,
+                    plans[c.regimen.label],
+                    f.repeats[0].mechanism,
+                    (0.4, 1.0),
+                    masses=f.data.weights * abs(loads[:, i, k]),
+                )
+                for i, c in enumerate(m.fits)
+            )
+            assert e.omission_error == pytest.approx(error * f.scaler.range, rel=1e-9)
         offset += len(m.beta)
     assert offset == len(changed.estimates)
 
@@ -924,3 +939,180 @@ def test_node_isolation():
         e.inference == "truncated_cumulative_plugin" for e in f.node_fit(2).estimates.values()
     )
     assert all(e.supplies_inference for e in f.estimates.values())
+
+
+def test_changed_bound_reads_that_bound():
+    f = weighted(LTMLE, 1)
+    replayed = _refit_bound(f, f.repeats[0], (0.3, 1.0)).estimates
+    for name, item in weighted(LTMLE, 1, bound=0.3).items():
+        assert item.bound_ratio != pytest.approx(f[name].bound_ratio, abs=0.01)
+        assert replayed[name].bound_ratio == pytest.approx(item.bound_ratio, rel=1e-9)
+        assert replayed[name].omission_reach == pytest.approx(item.omission_reach, rel=1e-9)
+
+
+def test_withheld_coefficient_drops_the_cluster_reference():
+    from cleverly.inference.results import smooth_contrast
+
+    f = weighted(LTMLE, 1, clusters=39)
+    names = list(f.estimates)
+    # F28 is the reason of a shown interval with few clusters. This coefficient shows none.
+    assert all("F28" not in f[name].support.evidence for name in names)
+    shown = replace(
+        f[names[0]], inference="few_cluster_plugin", reference_df=37.0, deciding_df=37.0
+    )
+    difference = smooth_contrast(
+        dict(f.estimates) | {names[0]: shown},
+        lambda v: v[0] - v[1],
+        names,
+        n=f.data.n,
+        cluster=f.data.cluster,
+        gradient=lambda v: np.array([1.0, -1.0]),
+    )
+    assert difference.inference == "truncated_cumulative_plugin"
+    assert difference.reference_df is difference.deciding_df is None
+
+
+def _several_blocks():
+    """Four visits with events and losses, three levels at each visit, weights and 30 clusters."""
+    rng = np.random.default_rng(3)
+    n = 12000
+    w = rng.normal(size=n)
+    frame = {"W": w}
+    alive = np.ones(n, bool)
+    event = np.zeros(n, bool)
+    for t in range(1, 5):
+        a = rng.integers(0, 3 if t == 3 else 2, n).astype(float)
+        kept = rng.random(n) < expit(0.6 + 0.8 * w + 0.3 * a)
+        died = rng.random(n) < expit(-1.5 + 0.4 * w + 0.4 * a)
+        frame[f"A{t}"] = np.where(alive, a, np.nan)
+        frame[f"C{t}"] = np.where(alive, kept.astype(float), np.nan)
+        frame[f"Y{t}"] = np.where(event, 1.0, np.where(alive & kept, died.astype(float), np.nan))
+        event |= alive & kept & died
+        alive &= kept & ~died
+    frame["w"] = rng.uniform(0.2, 1.8, n)
+    frame["w"][::23] = 0
+    frame["id"] = np.arange(n) % 30
+    return pd.DataFrame(frame)
+
+
+def test_every_horizon_and_level_reads_its_own_cells():
+    """Two prefix visits, two horizons and two contrasts, against sums written from the frame."""
+    from cleverly.learners import GLM
+    from tests.studies.msm_cumulative_bound import _size as size
+
+    d = _several_blocks()
+    n, bound = len(d), 0.35
+    f = BlipProjection(
+        [3],
+        features={3: ["W"]},
+        g_bounds=(bound, 1.0),
+        n_folds=1,
+        outcome_learner=GLM(),
+        pseudo_learner=GLM(),
+        treatment_learner=GLM(),
+        simultaneous=False,
+        random_state=1,
+    ).fit(
+        d,
+        outcome=[f"Y{t}" for t in range(1, 5)],
+        treatment=[f"A{t}" for t in range(1, 5)],
+        censoring=[f"C{t}" for t in range(1, 5)],
+        baseline=["W"],
+        weights="w",
+        id="id",
+    )
+    w, codes = f.data.weights, f.data.cluster
+    # A row that had its event leaves C empty from the next visit on.
+    seen = [d[f"C{t}"].to_numpy() == 1 for t in (1, 2)]
+    survived = [seen[t] & (d[f"Y{t + 1}"].to_numpy() == 0) for t in (0, 1)]
+    at_risk = [np.ones(n, bool), survived[0]]
+    rows = survived[1]
+    raw = np.cumprod(f.retention.factors[:, :2], axis=1)
+    b = np.maximum(raw, bound)
+    node, inner, stage = f.config.nodes[0], f.node_fit(3), f.prefix_fits[0]
+    names = list(f.blip(3)["name"])
+    assert (len(node.slots), len(node.contrasts), len(names)) == (2, 2, 8)
+    phi = np.column_stack([np.ones(rows.sum()), d.W.to_numpy()[rows]])
+    gram = stage.means[-3:]
+    inverse = np.linalg.inv(gram[[0, 1, 1, 2]].reshape(2, 2))
+    values = [*stage.targeted, stage.target]
+    scale = inner.scaler.range
+    cells = {(str(c.regimen.label), c.horizon): c for m in inner.msm_fits for c in m.fits}
+    share = np.bincount(codes, w) / w.sum()
+
+    def spread(curve):
+        total = np.bincount(codes, curve)
+        g = len(total)
+        return (g - 1) / (g * n**2) * np.sum(((total - share * total.sum()) / (1 - share)) ** 2)
+
+    seen_readings = set()
+    for index, name in enumerate(names):
+        block, j = divmod(index, 2)
+        slot, level = divmod(block, 2)
+        horizon = node.slots[slot][1] - 2
+        beta = inverse @ stage.means[2 * block : 2 * block + 2]
+        arms = [cells[str(k), horizon] for k in (node.contrasts[level], node.reference)]
+
+        def project(v, block=block, beta=beta, j=j):
+            moved = np.column_stack(
+                [v[:, -3] * beta[0] + v[:, -2] * beta[1], v[:, -2] * beta[0] + v[:, -1] * beta[1]]
+            )
+            return (v[:, 2 * block : 2 * block + 2] - moved) @ inverse[j]
+
+        steps = [
+            np.where(
+                seen[s],
+                project(np.where(survived[s][:, None], values[s + 1], 0.0) - values[s]),
+                0.0,
+            )
+            for s in (0, 1)
+        ]
+        loading = phi @ inverse[j]
+
+        def curve(product, restored, steps=steps, loading=loading, arms=arms, project=project):
+            total = project(stage.targeted[0] - stage.means)
+            for s in (0, 1):
+                total = total + np.where(seen[s], steps[s] / product[:, s], 0.0)
+            for sign, cell in zip((1, -1), arms, strict=True):
+                for step in cell.steps:
+                    t = step.time - 1
+                    r = cell.cumulative[:, t] / cell.cumulative_unbounded[:, t] if restored else 1.0
+                    part = step.clever * r * (step.pseudo_outcome - step.targeted) * scale
+                    total[rows] += sign * loading / product[rows, 1] * step.trained_on * part
+            return w * total
+
+        first = curve(b, False)
+        omitted = curve(raw, True) - first
+        mass = (w / b[:, 1])[rows]
+        error = later = 0.0
+        for cell in arms:
+            suffix = 0.0
+            for step in reversed(cell.steps):
+                t = step.time - 1
+                g, h = cell.cumulative_unbounded[:, t], cell.cumulative[:, t]
+                residual = scale * (step.pseudo_outcome - step.targeted)
+                on = step.trained_on
+                suffix += size(residual, mass * abs(loading) * step.clever, g, h, on)
+                later += size(residual * loading, mass * step.clever, g, h, on)
+                reached = inner.data.at_risk(cell.assignment, step.time)
+                before = 1 / cell.cumulative[:, t - 1] if t else 1.0
+                gone = mass * abs(loading) * before * np.maximum(0, 1 - g / h)
+                error += suffix * gone[reached].sum() / n
+        for s in (1, 0):
+            later += size(steps[s], w / b[:, s], raw[:, s], b[:, s], seen[s])
+            before = 1 / b[:, 0] if s else 1.0
+            error += later * (w * before * (1 - raw[:, s] / b[:, s]))[at_risk[s]].sum() / n
+        item = f[name]
+        ratio = np.sqrt(spread(first) / (spread(first + omitted) + omitted.mean() ** 2))
+        np.testing.assert_allclose(item.first_order_curve, first, rtol=1e-9, atol=1e-11)
+        np.testing.assert_allclose(item.omitted_curve, omitted, rtol=1e-9, atol=1e-10)
+        np.testing.assert_allclose(
+            [item.bound_ratio, item.omission_reach],
+            [ratio, error / np.sqrt(spread(first))],
+            rtol=1e-9,
+        )
+        assert item.inference == "truncated_cumulative_plugin"
+        assert "F28" not in item.support.evidence
+        seen_readings.add(round(ratio, 6))
+    # Reading another block's cells would repeat a value.
+    assert len(seen_readings) == 8
