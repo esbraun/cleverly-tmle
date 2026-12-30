@@ -879,6 +879,7 @@ def test_cluster_restamping_distinguishes_measured_and_missed_regimens(
     result = _fit(
         _panel(EQUAL, thin, rare=1, seed=seed),
         regimens={"always": [1, 1], "never": [0, 0], "early": [1, 0]},
+        n_folds=10,
     )
     for name in (ALWAYS, CONTRAST):
         estimate = result[name]
@@ -907,7 +908,7 @@ def test_the_all_zero_mean_is_the_reference_mean_when_few_clusters_decide_it(
     frame.loc[rare, "A1"] = 0
     # Both second treatments among the untreated, so the fit passes the cell floor.
     frame.loc[rare, "A2"] = np.arange(28) % 2
-    result = _fit(frame)
+    result = _fit(frame, n_folds=10)
     never = result[NEVER]
     if scattered:
         assert never.reference_df is not None and never.supplies_inference
@@ -925,8 +926,8 @@ def test_a_point_only_check_covers_a_withheld_estimate_but_not_its_interval(
     assert row.targets
     points = replace(row, targets=tuple(replace(t, interval="point") for t in row.targets))
     monkeypatch.setattr(_support, "registered_rows", lambda: (points,))
-    withheld = _fit(_panel(EQUAL, (4, 4), rare=1, seed=3))
-    shown = _fit(_panel(EQUAL, 7, rare=1, seed=1))
+    withheld = _fit(_panel(EQUAL, (4, 4), rare=1, seed=3), n_folds=10)
+    shown = _fit(_panel(EQUAL, 7, rare=1, seed=1), n_folds=10)
     for name in (ALWAYS, CONTRAST):
         assert not withheld[name].supplies_inference
         assert withheld[name].support.label == "supported"
