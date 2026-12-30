@@ -205,6 +205,7 @@ from ..exceptions import (
     Refusal,
     RefusalReason,
     WeightingWarning,
+    _WeightlessFoldError,
     refuse_after_repeats,
 )
 from ..fluctuation._score import (
@@ -1861,6 +1862,12 @@ class TMLE:
         this amplification (:func:`fold_evaluated_cluster_refusal`).
         ``estimands="all"`` drops such an ``att`` or ``atc`` unless this would leave
         ``known_score`` without a conditional target, in which case the fit refuses.
+
+        Each fold needs positive weight for a fold average or a learned rule's record.
+        With a stacked report and fold targeting, a fold without weight keeps its initial
+        predictions and the fit omits the fold average with a warning. Both fold evaluation
+        and fold targeting require every arm share in each positive-weight fold to lie
+        strictly between zero and one for ATT and ATC.
 
         When this setting is true, ``result.cv_targeting`` holds the fold-evaluated
         report and the whole-sample plug-in at the same fold-reweighted fluctuation.
@@ -8800,6 +8807,9 @@ class TMLE:
             # The fold-evaluated stratum estimate needs every stratum, and every arm inside
             # it, in every validation fold of every draw (X28).
             refuse_empty_stratum_folds(data, folds)
+        self._refuse_folds_without_a_value(
+            data, estimands, folds, learned=self.learned_rule is not None
+        )
         # The identification refusal comes before the fold preflights, whose shortfall
         # messages name the in-sample fit as a remedy that this case does not have.
         self._refuse_arm_without_respondent(data, estimands)
@@ -8808,6 +8818,74 @@ class TMLE:
         self._refuse_constant_binary_outcome(data, estimands)
         self._preflight_projection_rank(data, folds, levels)
         return tuple(zip(folds, seeds, strict=True))
+
+    def _refuse_folds_without_a_value(
+        self,
+        data: CausalData,
+        estimands: Sequence[str],
+        folds: Sequence[Folds],
+        *,
+        learned: bool = False,
+    ) -> None:
+        """Check every draw before fitting. Only a fit records each learned rule's value."""
+        by_fold = self.cv_evaluation or self.targeting_scheme == "fold"
+        if not self.cross_fit or not (by_fold or learned):
+            return
+        stems = {parameter_stem(name) for name in estimands}
+        targets = [name for name in ("att", "atc") if name in stems]
+        empty: list[str] = []
+        missing: list[str] = []
+        for repeat, draw in enumerate(folds):
+            if draw.is_single:
+                continue
+            multiple = len(folds) > 1
+            tests = [test for _, test in draw]
+            without = weightless_folds(data.weights, tests, repeat if multiple else None)
+            empty.extend(without.values())
+            if not (by_fold and targets):
+                continue
+            for index, test in enumerate(tests):
+                if index in without:
+                    continue
+                shares = [
+                    arm_share(data.treatment, data.weights, arm, mask=test)
+                    for arm in data.arm_codes
+                ]
+                if all(0.0 < share < 1.0 for share in shares):
+                    continue
+                # If one share rounds to one, the other arms together are too small.
+                rounded = max(shares) >= 1.0
+                arms = [
+                    data.arm_label(arm)
+                    for arm, share in zip(data.arm_codes, shares, strict=True)
+                    if share <= 0.0 or (rounded and share < 1.0)
+                ]
+                fold = f"validation fold {index}" + (f" of repeat {repeat}" if multiple else "")
+                missing.append(
+                    f"{fold} gives arm(s) {arms} a share of its weight that is 0 or too small "
+                    "to tell from 0"
+                    if data.is_weighted
+                    else f"{fold} holds no row in arm(s) {arms}"
+                )
+        if empty and (self.cv_evaluation or learned):
+            reason = (
+                "cv_evaluation=True averages one estimate from every validation fold"
+                if self.cv_evaluation
+                else "a cross-fitted learned rule reports the value of the rule of every fold"
+            )
+            raise _WeightlessFoldError(
+                f"{reason}, and {'; '.join(empty)}. Drop the rows of weight 0 before the fit, "
+                "or use fewer folds (n_folds=), so that every fold keeps several rows."
+            )
+        if missing:
+            setting = "cv_evaluation=True" if self.cv_evaluation else 'targeting_scheme="fold"'
+            names = " and ".join(targets)
+            raise DataError(
+                f"{setting} reads the arm shares of every validation fold for {names}, and "
+                f"{'; '.join(missing)}. Use fewer folds (n_folds=), leave out {names}, or use "
+                'the pooled update and the stacked report (targeting_scheme="pooled", '
+                "cv_evaluation=False)."
+            )
 
     def _preflight_projection_rank(
         self, data: CausalData, folds: Sequence[Folds], levels: Sequence[float]
@@ -10016,6 +10094,9 @@ class TMLE:
             refusal = fold_evaluated_cluster_refusal(data, self, requested, reference)
             if refusal is not None:
                 raise refusal
+            self._preflight_cluster_validation_folds(data, (nuisance.folds,))
+            refuse_empty_stratum_folds(data, (nuisance.folds,))
+        self._refuse_folds_without_a_value(data, requested, (nuisance.folds,))
         mean_bounds = g_bounds or resolve_g_bounds(
             self.g_bounds, self._bounds_n(data), for_att=False
         )
@@ -10409,9 +10490,11 @@ class TMLE:
                 estimates.update(fold_evaluated)
                 continue
             model = targeted.effect_modification or targeted.msm
-            left_out: dict[int, str] = {}
-            if model is not None:
-                left_out = folds_without_projection(model, data.weights, indices, repeat)
+            left_out = (
+                weightless_folds(data.weights, indices, repeat)
+                if model is None
+                else folds_without_projection(model, data.weights, indices, repeat)
+            )
             per_fold = [
                 {}
                 if fold in left_out
@@ -10660,11 +10743,9 @@ class TMLE:
     ) -> dict[str, ParameterEstimate]:
         """Every estimand this group supports, computed inside one validation fold.
 
-        A fold can be degenerate where the whole sample is not: too few units in the
-        conditioning arm for an ATT, or a counterfactual mean at the boundary that leaves
-        a ratio undefined.  Those estimands are dropped from this fold's report rather
-        than allowed to abort the others; :func:`_average_over_folds` then drops them
-        from the fold-evaluated estimate altogether and says so.
+        The caller skips a fold without positive weight. In a fold with weight a
+        counterfactual mean at the boundary can leave a ratio undefined. This fold's
+        report omits the ratio and :func:`_average_over_folds` warns about the omission.
 
         Only a target that declares ``undefined_when`` may be dropped, and only its own
         entry is lost.  This replaces a bare ``except ValueError`` that retried without
@@ -11020,6 +11101,10 @@ class TMLE:
         # therefore correctly keeps the full-sample share above.
         pieces = []
         for _, test in nuisance.folds:
+            if not np.any(data.weights[test] > 0.0):
+                # This fold has no arm shares. Its rows enter no weighted mean.
+                pieces.append((test, restrict(submodel, test)))
+                continue
             fractions = np.array(
                 [arm_share(data.treatment, data.weights, arm, mask=test) for arm in nuisance.arms],
                 dtype=float,
@@ -13161,6 +13246,22 @@ def _carry_cell_status(
     return out
 
 
+def weightless_folds(
+    weights: FloatArray,
+    folds: Sequence[IntArray],
+    repeat: int | None = None,
+    *,
+    kind: str = "validation fold",
+) -> dict[int, str]:
+    """Describe each fold that has no weight, in fold order."""
+    suffix = "" if repeat is None else f" of repeat {repeat}"
+    return {
+        index: f"{kind} {index}{suffix} holds no row of positive weight"
+        for index, rows in enumerate(folds)
+        if not np.any(weights[rows] > 0)
+    }
+
+
 def _fold_centring(
     estimator: Any, data: CausalData, names: Iterable[str], reference: float
 ) -> dict[str, FloatArray]:
@@ -13246,7 +13347,8 @@ def _average_over_folds(
     ``cv_targeting`` diagnostic of a fold-targeted fit with ``cv_evaluation=False`` still
     averages here.
 
-    ``left_out`` says why each fold without a projection of its own has none, for the warning.
+    ``left_out`` names the folds without positive weight or an identified projection.
+    The warning explains why the report omits the entire average.
     """
     out: dict[str, ParameterEstimate] = {}
     dropped: list[str] = []
@@ -13322,16 +13424,16 @@ def _average_over_folds(
         where = "that fold gives" if len(left_out) == 1 else "those folds give"
         _warn(
             f"{stems} is omitted from the fold-evaluated report: {'; '.join(left_out)}, so "
-            f"{where} no reliable coefficients. The reported estimate reads every row "
-            "and does not use the coefficients of a single fold.",
+            f"{where} no usable estimate. The reported estimate reads every row "
+            "and does not use the estimate of a single fold.",
             UserWarning,
             stacklevel=3,
         )
     elif dropped:
         _warn(
             f"{', '.join(dropped)} could not be evaluated inside every validation fold "
-            "(a fold with no units in the conditioning arm, or a counterfactual mean "
-            "at the boundary), so it is omitted from the cross-validated report. Fewer "
+            "(for example, a counterfactual mean at the boundary), so it is omitted "
+            "from the cross-validated report. Fewer "
             "folds (n_folds=) would give each one more units to work with.",
             UserWarning,
             stacklevel=3,

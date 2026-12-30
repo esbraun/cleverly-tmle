@@ -514,7 +514,7 @@ class CVTargeting:
     std_error : dict of str to float
     fold_estimates:
         Per-estimand tuple of fold-specific plug-in estimates, from the first draw.
-        Estimands that some fold could not evaluate (no units in the conditioning arm, a
+        Estimands that some fold could not evaluate (a fold without positive weight, a
         boundary counterfactual mean, a fold whose rows do not identify the coefficients of
         ``msm=`` or ``effect_modification=``) are absent, and their omission was warned about at
         fit time.
