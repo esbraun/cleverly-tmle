@@ -1,5 +1,8 @@
 # Boundary-binding price plans over follow-up lengths
 
+**Recorded before** [X334](../../../tests/canonical/recorded-before.md). X334 adjusts intervals for differences between means that share observations or have correlation above .3. Contrast limits, standard errors and coverage can change. Recomputing the affected gates on the committed draws with the flag left their verdicts unchanged.
+
+
 This study validates a longitudinal modified treatment policy on a price at 2, 3 and 5 nodes. The
 declared support of each price depends on the node's engagement. `LTMLE` and `SDR` read each plan on
 the classifier route with an exact ratio, and the property cells read learned ratios. The

@@ -1,5 +1,15 @@
 # Covariates after baseline beside a treatment at several nodes on the hazard path
 
+The recorded study needs a new run because the interval for several treatment
+decisions has changed. Under X334 revision 15 the rule, policy and cross-fitted
+policy contrasts failed the calibration screen on the probe. With the flag,
+their reported standard errors still average 1.37, 1.24 and 1.22 times the
+empirical SD on diagnostic draws. These intervals are too long on average.
+The new declaration checks SE calibration, efficiency, SE slope and the upper
+limits on pointwise and band coverage without the extra variance. Separate
+floor and length checks apply to the reported intervals. The tables below
+describe the earlier run.
+
 **Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
 walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
 within 1e-13 relative, so the result stands. The [recorded-before

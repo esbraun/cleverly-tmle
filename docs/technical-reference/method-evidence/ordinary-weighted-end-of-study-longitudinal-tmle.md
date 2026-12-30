@@ -7,6 +7,7 @@ by less than 0.01 percent, and changes the coverage of no interval, so the resul
 [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
+X334 adjusts intervals for differences between means that share observations or have correlation above .3. Contrast limits, standard errors and coverage can change. Recomputing the affected gates on the committed draws with the flag left their verdicts unchanged.
 
 This reporting study evaluates `cleverly`'s ordinary weighted LTMLE on a selected sample from a
 known two-time-point law. The canonical comparison uses R `ltmle` 1.3-0 with

@@ -5,7 +5,18 @@ orphan: true
 # Correlated contrast interval
 
 This study is designed to test the [interval for a difference of bounded means](../inference.md#small-sample-scale).
-It has no results yet. Its primary law compares a doubling of treatment odds
+The earlier run tested a superseded interval. The replacement has no
+registered results yet. For several treatment decisions the first reading
+omits the extra variance. The reported interval must clear a separate
+coverage floor where the first reading is a negative control. The new
+`half_hidden` cell requires this improvement and a coverage floor on
+unflagged fits. At `none_hidden` the first reading must pass, the upper
+confidence limit for the flagged share must stay at or below 0.45 and
+the upper limit for the mean SE ratio must stay at or below 1.25.
+The same unflagged floor applies to `none_hidden` and `policy_pair`,
+with an SE ratio limit of 1.10 for `policy_pair`.
+
+The primary law compares a doubling of treatment odds
 with the known natural course. The two risks are 0.045 and 0.0045, with treatment
 probability 0.5. A second independent stream repeats that comparison.
 

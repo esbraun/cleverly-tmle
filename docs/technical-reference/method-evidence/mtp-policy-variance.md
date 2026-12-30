@@ -1,5 +1,14 @@
 # Policy-weighted variance for heavy density ratios
 
+The recorded study needs a new run because the interval for several treatment
+decisions has changed. Under X334 revision 15 the two five-decision pricing
+contrasts failed the SE screen on the probe. With the flag their reported
+standard errors still average 1.39 and 1.36 times the empirical SD on diagnostic
+draws. These intervals are too long on average. The new declaration applies
+the SE and nominal coverage clauses to the option normal interval without the
+extra variance. Separate floor and length checks apply to the reported
+intervals. The tables below describe the earlier run.
+
 This study validates `variance="policy_weighted"` on `LTMLE` and `SDR` for a modified treatment
 policy, and it checks the default Wald interval in the regime where its tail-size rule says the
 interval can be read. The option keeps the default estimate. Its standard error comes from
