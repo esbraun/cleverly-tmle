@@ -60,8 +60,12 @@ intervals by 12% to 29%.
 
 A coefficient of a projection or a working model differs from an arm mean. Its linearized curve
 carries a [correction matched to the replicate design](inference.md#leverage-of-a-projection-coefficient).
-The correction restores the variance the design would report without the fit, and is close to 1 where
-many sampling units hold the feature. Under both variances the interval of a coefficient, contrast or
+The linear step matches the design's working variance on the estimable range. A single
+weight then limits excess variance across contrasts, without matching a second time.
+A refit keeps its own estimates and the original estimating curve. Its linearized diagnostic
+uses the final corrected curve.
+
+Under both variances the interval of a coefficient, contrast or
 curve point reads the smaller of the design's degrees of freedom and those of the units that decide it.
 Fewer than 3 such units withhold that estimate alone.
 

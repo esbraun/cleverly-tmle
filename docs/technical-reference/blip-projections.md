@@ -317,11 +317,13 @@ resident when it runs:
   ([memory](longitudinal-tmle.md#memory)), its fold-first arrays and its working-model design;
 - **the pre-node stage of node $t$**: the slot values and the $(n, q_t)$ targets of the
   pre-node regressions, with $q_t$ the blip coefficients and the upper triangle of $M_t$;
+- **the correction of a node's coefficients**, with the original and mixed curves,
+  the covariance matrices and the workspace for the [joint variance bound](inference.md#leverage-of-a-projection-coefficient)
+  for one cause at a time;
 - **the end**: the influence curves of the coefficients and the simultaneous band.
 
-The corrected curves and the record of the rows that decide each coefficient have no term of their
-own. For up to 17 features a node they are smaller than the pre-node targets the count already
-holds, and on 60,000 units the measured peak stayed below the prediction.
+The retained curves and deciding records share the existing allowance. For up to 17 features a
+node they are smaller than the pre-node targets the count already holds, and on 60,000 units the measured peak stayed below the prediction.
 
 Resident throughout are the prepared panel, each node's features and weights, the retention
 factors, and the record each earlier node keeps. Each term is a count the fit fixes before any

@@ -6813,6 +6813,7 @@ class TMLE:
                 if name_bytes and data.cluster is not None and self.bootstrap_resampling != "iid"
                 else 0
             ),
+            replicate_columns=0 if data.replicates is None else data.replicates.n_replicates,
             coefficients=terms * strata * max(1, int(levels)),
             terms=terms,
             projection=projection,

@@ -2844,7 +2844,7 @@ shares.
 
 Each refit passes the original draws' seeds when the root seed is the fit's own, so the refit at
 zero strength reproduces the estimate. A fit that was itself refitted on `frozen_folds=` passes those
-splits too, because its seeds do not draw them. An explicit seed other than the fit's own redraws them,
+splits too, because its seeds do not draw them, and where every split is in sample no seed redraws anything. An explicit seed other than the fit's own redraws them,
 and `refit_folds="redrawn"` then says that each cell's movement includes fold noise.
 
 Calibration reads each named baseline covariate against each moved node and the outcome. It conditions on

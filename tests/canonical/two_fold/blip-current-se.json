@@ -1,17 +1,17 @@
 {
  "what": "paired refit of stored gated draws of BlipProjection at its present standard error: a probe, not a declared reading",
  "stored_commit": "feec0717",
- "refit_commit": "fcae02df",
+ "refit_commit": "ef521ad4",
  "cells": {
   "blip:cs": {
    "draws": 3000,
    "median_se_ratio": {
-    "2": 1.0389,
+    "2": 1.039,
     "5": 1.0317,
     "10": 1.0304
    },
    "split_fits": 21000,
-   "split_fits_over_10_medians": 46,
+   "split_fits_over_10_medians": 0,
    "stored_over_10_medians": 0,
    "log_sd_ratio": {
     "what": "log(SD(z_K) / SD(z_10)) of each coefficient on the refitted draws; the excess is exp(2 x) - 1",
@@ -25,25 +25,25 @@
        0.0181
       ],
       "present": [
-       -0.0164,
-       0.0014,
-       0.0042,
-       0.0246,
-       0.0093
+       -0.0166,
+       0.0015,
+       0.0044,
+       0.0247,
+       0.0092
       ],
       "change": [
-       -0.0095,
-       -0.0132,
-       -0.0071,
+       -0.0097,
+       -0.0131,
+       -0.0069,
        -0.0116,
-       -0.0088
+       -0.0089
       ],
       "change_se": [
        0.0025,
+       0.0025,
        0.0027,
-       0.0028,
        0.002,
-       0.0023
+       0.0022
       ]
      },
      "5": {
@@ -55,24 +55,24 @@
        0.0125
       ],
       "present": [
-       0.012,
-       0.0034,
-       -0.001,
-       0.0003,
-       0.01
+       0.0118,
+       0.0038,
+       -0.0003,
+       0.0006,
+       0.0097
       ],
       "change": [
-       0.0004,
-       -0.0049,
-       -0.0056,
-       -0.006,
-       -0.0026
+       0.0002,
+       -0.0045,
+       -0.0048,
+       -0.0057,
+       -0.0029
       ],
       "change_se": [
        0.0023,
-       0.0024,
-       0.0044,
-       0.0024,
+       0.0022,
+       0.004,
+       0.0023,
        0.0029
       ]
      }

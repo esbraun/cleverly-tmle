@@ -362,6 +362,38 @@ def test_the_page_states_the_probe_of_the_blip_standard_error() -> None:
     assert (rise > 0).sum() == 3 and (excess + rise)[rise > 0].max() < 0.04
     # Five splits of two folds, one of five and one of ten, on each of the draws named above.
     assert cell["split_fits"] == 7 * cell["draws"]
-    spikes = cell["split_fits_over_10_medians"]
-    assert f"In {spikes} of the {cell['split_fits']:,} refitted splits" in text
-    assert cell["stored_over_10_medians"] == 0
+    assert (
+        f"None of the {cell['split_fits']:,} refitted splits has a standard error over ten" in text
+    )
+    assert cell["split_fits_over_10_medians"] == cell["stored_over_10_medians"] == 0
+
+
+def test_the_probe_of_the_blip_standard_error_recomputes_from_its_rows() -> None:
+    """``blip-current-se.parquet`` holds the refit of every draw, split and coefficient."""
+    cell = json.loads((package.ARTIFACTS / "blip-current-se.json").read_text())["cells"]["blip:cs"]
+    key = ["draw", "folds", "split", "estimand"]
+    stored = pd.read_parquet(
+        package.ARTIFACTS / "round-1" / "rows" / "blip-cs-estimates.parquet",
+        columns=[*key, "psi", "se"],
+        filters=[("draw", "<", cell["draws"]), ("stream", "==", "gated")],
+    )
+    present = pd.read_parquet(package.ARTIFACTS / "blip-current-se.parquet")
+    truth = laws.truths(laws.CELLS["blip:cs"])
+    tables = {}
+    for name, rows in (("stored", stored), ("present", present)):
+        table = rows.assign(estimand=rows["estimand"].astype(str)).set_index(key)
+        assert table.index.is_unique and len(table) == 5 * cell["split_fits"]
+        medians = table["se"].groupby(["folds", "estimand"]).transform("median")
+        assert (table["se"] <= 10.0 * medians)[table["se"].notna()].all()
+        tables[name] = table.sort_index()
+    assert tables["stored"].index.equals(tables["present"].index)
+    ratio = (tables["present"]["se"] / tables["stored"]["se"]).groupby("folds").median()
+    for folds, value in cell["median_se_ratio"].items():
+        assert ratio[int(folds)] == pytest.approx(value, abs=6e-5)
+    for name, table in tables.items():
+        z = (table["psi"] - table.index.get_level_values("estimand").map(truth)) / table["se"]
+        spread = np.log(z.groupby(["folds", "estimand"]).std(ddof=0)).unstack()[list(truth)]
+        for folds, read in cell["log_sd_ratio"]["folds"].items():
+            np.testing.assert_allclose(
+                spread.loc[int(folds)] - spread.loc[10], read[name], atol=6e-5
+            )

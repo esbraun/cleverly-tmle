@@ -4219,6 +4219,11 @@ of rows in a block. The variance and pull sums need one matrix per cluster in th
 block, split by targeting group. The matrix roots use one group at a time and can
 overlap the previous group's roots and maps.
 
+After those blocks are released, the [bound across contrasts](inference.md#leverage-of-a-projection-coefficient)
+needs the first-order curve, the mixture, covariance matrices and a symmetric eigenvalue
+solve. The memory check counts this peak separately, including the workspace for cluster
+totals or replicate deviations.
+
 A cluster bootstrap draws $J$ clusters with replacement from the $J$ observed clusters.
 Let $m_j$ be their sizes, $M$ the largest size and $S$ the row count of one sample.
 For any $a>0$, the Chernoff bound gives

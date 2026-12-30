@@ -1212,12 +1212,12 @@ smaller by 2.6% on average at two folds, 1.0% at five and 0.7% at ten. The two-f
 still pass, with an excess of 0.01 and coverage of 0.955.
 
 **The `BlipProjection` rows describe an earlier standard error too.** They were drawn before the
-[leverage correction](inference.md#leverage-of-a-projection-coefficient) of projection coefficients. The first 3,000
+[leverage correction](inference.md#leverage-of-a-projection-coefficient) of projection coefficients and its bound. The first 3,000
 draws of `blip:cs` were fitted again. The median standard error is larger by 3.9% at two folds, 3.2% at five and
-3.0% at ten. The excess changes by -0.027 to -0.014 at two folds and by -0.012 to 0.001 at five, so five folds still pass:
+3.0% at ten. The excess changes by -0.027 to -0.014 at two folds and by -0.011 to 0.000 at five, so five folds still pass:
 three coefficients can rise, by at most 0.008 on one-sided 95% bounds, and none of them then reaches the margin.
 Two folds would do better and not worse, but this refit is no declared reading, so the outcome stays
-*undetermined*. In 46 of the 21,000 refitted splits a standard error was over ten times its median, and no stored
+*undetermined*. None of the 21,000 refitted splits has a standard error over ten times its median, and no stored
 fit had one.
 
 **Round 2: `TMLE` at its present standard error.** This is the reading that holds for the shipped
