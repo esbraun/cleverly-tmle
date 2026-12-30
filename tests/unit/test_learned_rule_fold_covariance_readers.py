@@ -24,7 +24,7 @@ from sklearn.preprocessing import PolynomialFeatures
 
 from cleverly import _support as support_module
 from cleverly._summary import vocabulary
-from cleverly._support import LEARNED_RULE_REASON, NO_FOLD_COVARIANCE_REASON
+from cleverly._support import LEARNED_RULE_REASON, NO_FOLD_COVARIANCE_REASON, split_options
 from cleverly._support_rows import point_row
 from cleverly.bases import Modifiers
 from cleverly.estimators import _nuisance as nuisance_module
@@ -35,6 +35,7 @@ from cleverly.interventions import LearnedRule, NaturalCourse, Static
 from cleverly.interventions.learned import freeze_learned_rule
 from cleverly.sensitivity import benchmark
 from cleverly.validation import refute
+from tests.studies.fold_floor import few_folds_allowed
 from tests.unit._learned_rule_support import (
     COVARIATES,
     NAME,
@@ -532,7 +533,8 @@ def test_a_fit_without_the_term_reads_experimental() -> None:
     # Only the fit without the term says that its standard error leaves the covariance out.
     assert ours[NAME].support.reason == LEARNED_RULE_REASON
     assert today[NAME].support.reason == f"{LEARNED_RULE_REASON} {NO_FOLD_COVARIANCE_REASON}"
-    two = fit(effect_frame(), n_folds=2)
+    with few_folds_allowed():
+        two = fit(effect_frame(), n_folds=2)
     assert _qualifier(two) and two[NAME].support.label == "experimental"
     # No key holds it in sample, where there are no folds.
     whole = fit(effect_frame(), cross_fit=False, cv_evaluation=False)
@@ -542,7 +544,11 @@ def test_a_fit_without_the_term_reads_experimental() -> None:
 def test_a_row_for_the_family_would_change_the_label(monkeypatch: pytest.MonkeyPatch) -> None:
     """Mutation control: with a withdrawn row back, the default fold-evaluated fit is supported."""
     row = point_row(
-        "T24", ("learned-rule-cvtmle",), families=("P11",), splitting=("fold_evaluated",)
+        "T24",
+        ("learned-rule-cvtmle",),
+        families=("P11",),
+        splitting=("fold_evaluated",),
+        options=split_options(5, fold_evaluated=True),
     )
     frame = effect_frame()
     assert_reads_experimental(fit(frame).estimates)

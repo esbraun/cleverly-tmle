@@ -62,7 +62,7 @@ def tree_fit(c: float, n: int, seed: int, **settings: Any) -> Any:
     return survival(
         panel(n, c, seed),
         VISITS,
-        n_folds=2,
+        n_folds=5,
         outcome_learner=DecisionTreeClassifier(random_state=0),
         treatment_learner=KnownClass(lambda x: expit(x[:, 0])),
         **settings,

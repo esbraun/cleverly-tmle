@@ -146,7 +146,7 @@ def test_a_rule_whose_followers_have_no_event_is_withheld(settings: dict[str, An
 
 
 def test_an_arm_that_one_fold_cannot_solve_is_withheld() -> None:
-    # Arm 0 has one event, so three of the four fold-specific steps have no solution for it.
+    # Arm 0 has one event, so four of the five fold-specific steps have no solution for it.
     # The rows of the fold that has the event fix that fold's coefficient alone.
     rng = np.random.default_rng(0)
     a, y = rng.binomial(1, 0.5, 800), rng.binomial(1, 0.3, 800)
@@ -156,7 +156,7 @@ def test_an_arm_that_one_fold_cannot_solve_is_withheld() -> None:
     result = (
         TMLE(
             targeting_scheme="fold",
-            n_folds=4,
+            n_folds=5,
             estimands=("ey", "ate"),
             outcome_learner=LogisticRegression(),
             treatment_learner=half(),
@@ -166,7 +166,7 @@ def test_an_arm_that_one_fold_cannot_solve_is_withheld() -> None:
         .single()
     )
     fluctuation = result.fluctuations["mean"]
-    assert [record.separation is None for record in fluctuation.folds].count(False) == 3
+    assert [record.separation is None for record in fluctuation.folds].count(False) == 4
     statuses = {name: estimate.inference for name, estimate in result.estimates.items()}
     assert statuses == {"ey[0]": SEPARATED, "ey[1]": "influence_curve", "ate": SEPARATED}
 

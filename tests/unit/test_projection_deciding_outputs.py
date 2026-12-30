@@ -214,7 +214,7 @@ def test_a_saturated_projection_is_the_two_stratum_effects() -> None:
             estimands=("ate",),
             outcome_learner=LinearRegression(),
             treatment_learner=LogisticRegression(tol=1e-10, max_iter=1000),
-            n_folds=2,
+            n_folds=5,
             q_bounds=(-12.0, 14.0),
             random_state=0,
         )

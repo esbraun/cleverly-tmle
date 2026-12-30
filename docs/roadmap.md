@@ -3012,6 +3012,17 @@ $n = 500$. Beside the defects of a two-fold split, which the library refuses, so
 and ten folds read outside the study's calibration band:
 
 <!-- two-fold:open:start -->
+| cell | folds | estimate | SE ratio | coverage | reading |
+| --- | ---: | --- | ---: | ---: | --- |
+| `ltmle:cs` | 10 | `ey_regimen[always]` | 1.071 | 0.967 | **over-conservative** |
+| `ltmle:cs` | 10 | `ate_regimen[always vs never]` | 1.062 | 0.965 | **over-conservative** |
+| `sdr:cs` | 10 | `ey_regimen[always]` | 1.072 | 0.968 | **over-conservative** |
+| `sdr:cs` | 10 | `ate_regimen[always vs never]` | 1.067 | 0.965 | **over-conservative** |
+| `sdr:ad` | 10 | `ate_regimen[always vs never]` | 1.044 | 0.956 | **over-conservative** |
+| `sdr:ad` | 5 | `ate_regimen[always vs never]` | 1.043 | 0.955 | **over-conservative** |
+| `ipsi:cs` | 5 | `ate_regimen[double vs natural]` | 0.978 | 0.948 | **fold effect** |
+| `blip:cs` | 10 | `blip_projection[A1:1.0:intercept]` | 1.002 | 0.919 | **under-covers** |
+| `blip:cs` | 5 | `blip_projection[A1:1.0:intercept]` | 0.998 | 0.920 | **under-covers** |
 <!-- two-fold:open:stop -->
 
 - `blip:cs` is `BlipProjection`. The standard error of the first-visit intercept matches the spread of its

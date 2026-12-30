@@ -137,6 +137,7 @@ tests/unit/test_known_node_mechanisms.py
 tests/unit/test_known_treatment_mechanism.py
 tests/unit/test_learned_rule_bound.py
 tests/unit/test_learned_rule_bound_limits.py
+tests/unit/test_learned_rule_fold_pairs.py
 tests/unit/test_learned_rule_intermediate.py
 tests/unit/test_learned_rule_optimal.py
 tests/unit/test_learned_rule_optimal_compositions.py
@@ -196,6 +197,7 @@ tests/unit/test_mtp_tuned_compositions.py
 tests/unit/test_natural_course_boundary.py
 tests/unit/test_natural_course_crossfit.py
 tests/unit/test_no_censoring_node.py
+tests/unit/test_omitted_variable_fold_limits.py
 tests/unit/test_omitted_variable_plugin_limits.py
 tests/unit/test_omitted_variable_plugin_refusals.py
 tests/unit/test_optimal_rule_sensitivity.py
@@ -311,6 +313,7 @@ tests/unit/test_truncation_curve_grid.py
 tests/unit/test_tuned_caps_atoms.py
 tests/unit/test_tuning_diagnostics.py
 tests/unit/test_two_phase.py
+tests/unit/test_unseen_history_share.py
 tests/unit/test_untasked_super_learner_roles.py
 tests/unit/test_vector_density_route.py
 tests/unit/test_verdict_setting_homes.py

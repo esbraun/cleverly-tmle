@@ -147,7 +147,7 @@ def test_the_controls_read_the_interval_that_they_name() -> None:
 
 def test_a_reading_without_the_allowance_or_the_covariance_is_refused() -> None:
     setting = law.CELLS["covariates_2"]
-    cell = replace(setting, sample=replace(setting.sample, n=500, folds=4))
+    cell = replace(setting, sample=replace(setting.sample, n=500, folds=5))
     estimate = law.fit(cell, law.draw(cell, 0), 0)[0.0].estimates[law.VALUE]
     law.reading(estimate, 0.5, 0.5)
     for field in ("regret", "folds"):

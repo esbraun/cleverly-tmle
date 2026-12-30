@@ -1138,6 +1138,8 @@ coefficient of `W` at the first visit, then the intercept and the coefficients o
 | `sdr:ad` | 0.08, 0.11 | -0.02, -0.06 | **defect** | undetermined | 0.00, 0.00 | pass |
 | `ipsi:cs` | 0.09, 0.17 | 0.01, 0.02 | **defect** | **lost** | 0.01, 0.01 | pass |
 | `ipsi:ad` | 0.02, 0.07 | 0.02, 0.06 | **defect** | undetermined | 0.00, 0.01 | pass |
+| `blip:cs` | -0.03, 0.02, 0.01, 0.04, 0.04 | -0.04, -0.01, -0.07, 0.03, 0.04 | undetermined | not due | 0.00, 0.01, 0.01, 0.02, 0.02 | pass |
+| `blip:ad` | 0.03, 0.00, 0.00, -0.01, 0.00 | -0.01, 0.00, 0.02, 0.00, 0.00 | pass | not due | 0.01, 0.00, -0.01, -0.01, -0.01 | pass |
 <!-- two-fold:gates:stop -->
 
 **Calibration of the shipped interval.** The SE ratio is the mean standard error over the standard deviation
@@ -1173,6 +1175,12 @@ two or five folds, on an estimand that does not under-cover at ten.
 | `ipsi:ad` | 10 | 1.01, 1.01 | 0.949, 0.950 | calibrated |
 | `ipsi:ad` | 5 | 1.01, 1.00 | 0.950, 0.947 | calibrated |
 | `ipsi:ad` | 2 | 1.00, 0.97 | 0.948, 0.940 | calibrated |
+| `blip:cs` | 10 | 1.00, 1.02, 0.98, 1.00, 1.00 | 0.919, 0.940, 0.932, 0.946, 0.947 | **under-covers** |
+| `blip:cs` | 5 | 1.00, 1.01, 0.98, 0.99, 0.99 | 0.920, 0.939, 0.933, 0.942, 0.945 | **under-covers** |
+| `blip:cs` | 2 | 1.01, 1.01, 0.97, 0.98, 0.98 | 0.925, 0.939, 0.932, 0.941, 0.942 | calibrated |
+| `blip:ad` | 10 | 1.01, 1.01, 1.01, 1.01, 1.02 | 0.941, 0.946, 0.943, 0.950, 0.951 | calibrated |
+| `blip:ad` | 5 | 1.00, 1.01, 1.02, 1.02, 1.03 | 0.940, 0.947, 0.942, 0.950, 0.952 | calibrated |
+| `blip:ad` | 2 | 0.99, 1.02, 1.01, 1.02, 1.02 | 0.939, 0.946, 0.942, 0.952, 0.952 | calibrated |
 <!-- two-fold:calibration:stop -->
 
 - In `ltmle:cs` and `sdr:cs` the ten-fold interval is too wide, with an SE ratio up to 1.07. In a
