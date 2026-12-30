@@ -445,7 +445,7 @@ def _longitudinal_kinds(design: _longitudinal_floors.Design) -> tuple[str, ...]:
 def _model_floor(family: str, design: _longitudinal_floors.Design, kind: str, measured: int) -> int:
     """A working-model entry: the measured floor, raised after the run by
     ``_longitudinal_floors.MODEL_ENTRY_RAISES``, and raised where a coefficient can equal a plan's
-    mean or a contrast whose own entry is higher.
+    mean or a contrast whose own entry, with its raise in ``ENTRY_RAISES``, is higher.
 
     Under the identity link the coefficients of a model saturated in its plans are those means and
     contrasts, with nearly the same standard error, so the entry is at least the largest of the
@@ -459,6 +459,11 @@ def _model_floor(family: str, design: _longitudinal_floors.Design, kind: str, me
             measured = max(measured, after_run or 0)
     rows = {(name, key): floors for name, key, floors in _longitudinal_floors.FLOORS}
     entries = dict(zip(_longitudinal_kinds(design), rows[(family, design)], strict=True))
+    entries |= {
+        entry: floor
+        for name, key, entry, floor in _longitudinal_floors.ENTRY_RAISES
+        if (name, key) == (family, design)
+    }
     if kind == "msm_identity":
         return max(measured, *(floor for floor in entries.values() if floor is not None))
     if PanelDesign(*design) == IN_SAMPLE_LTMLE_DESIGN:
