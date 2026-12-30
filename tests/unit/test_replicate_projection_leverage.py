@@ -1,6 +1,6 @@
 """The leverage correction under a replicate variance, on exact finite designs (X336).
 
-Each design fits a weighted regression by hand, so the shipped curve is a linear map of the true
+Each design fits a weighted regression by hand, so the intermediate curve is a linear map of the true
 errors.  The expectation, the degrees of freedom and the joint law of the shipped replicate
 covariance then follow from matrices.  ``test_replicate_projection_fits.py`` reads whole fits.
 """
@@ -26,7 +26,7 @@ from cleverly.inference._projection_leverage import (
     PooledCovariance,
     ReplicateForm,
     ScorePiece,
-    correct,
+    _linear_correct,
 )
 from cleverly.inference.replicate import _centre, replicate_covariance, replicate_statistics
 from tests.unit.test_replicate_weights import _brr, _jk1, _jkn
@@ -134,7 +134,7 @@ class Regression:
 
     @cached_property
     def fitted(self) -> Corrected:
-        """The shipped correction of residuals that are all 1."""
+        """The linear correction of residuals that are all 1."""
         n, p = self.terms.shape
         piece = ScorePiece(
             design=self.terms[:, None, :],
@@ -145,7 +145,7 @@ class Regression:
             loading=np.eye(p),
             fold=None,
         )
-        return correct([piece], self.gram, n, cluster=self.psu, replicates=self.replicates)
+        return _linear_correct([piece], self.gram, n, cluster=self.psu, replicates=self.replicates)
 
     @cached_property
     def deviations(self) -> np.ndarray:
@@ -159,7 +159,7 @@ class Regression:
 
     @property
     def expected(self) -> np.ndarray:
-        """The expectation of the shipped replicate covariance."""
+        """The expectation of the linear replicate covariance."""
         return np.tensordot(self.deviations, self.deviations, axes=([1, 2], [1, 2]))
 
     @cached_property
@@ -253,7 +253,9 @@ def test_a_piece_that_solves_nothing_enters_the_form(kind: str) -> None:
                 **shared,
             ),
         ]
-        return correct(pieces, case.gram, n, cluster=case.psu, replicates=case.replicates).curve
+        return _linear_correct(
+            pieces, case.gram, n, cluster=case.psu, replicates=case.replicates
+        ).curve
 
     parts = [
         curve(1.0, 0.0)[:, :, None] * case.residual[:, None, :],

@@ -10,12 +10,18 @@ floor](../point-treatment-tmle.md#the-outcome-floor) that targeting resolves fro
 moves many `DRTMLE` fits, and a `TMLE` fit by about 0.0001 standard errors on average, with more in a
 log-ratio projection at 9 and 10 clusters and in a nearly degenerate stratum at 6 and 7. A coefficient
 also loses its interval where [rows of one outcome value](../inference.md#rows-of-one-outcome-value)
-decide it (X343). The result stands, because a [screen of these estimates on the
+decide it (X343).
+
+The result stands, because a [screen of these estimates on the
 later code](#screened-on-the-later-code) gives no reason to believe that a pass at or above a floor is
 now false. Below a floor some recorded passes may fail. The
 [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run, and names one change that no verdict reads (X339).
+
+The run predates the [bound across contrasts](../inference.md#leverage-of-a-projection-coefficient)
+(X380). In 2,618 paired fits, 23 of 8,091 supplied standard errors moved. No interval was
+lost or relabelled. The screen gave no indication of a failing floor.
 
 This study sets the clustered interval floor of every other estimate a point-treatment fit
 reports: the ATT and ATC, the risk ratio and odds ratio, the observed-treatment mean and the
