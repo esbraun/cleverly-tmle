@@ -552,7 +552,11 @@ from .targeting import (
     solve_submodel,
     solve_with_mechanism,
     solve_with_projection,
+    solve_projection_once,
     solve_with_reduction,
+    _Companion,
+    CarryItem,
+    ReductionFluctuation,
     stratum_blocks,
 )
 
@@ -2549,7 +2553,7 @@ class TMLE:
         self.replicate_variance = replicate_variance
         self._validate_settings()
 
-    def _uses_corrections(self) -> bool:
+    def _uses_corrections(self, data: CausalData) -> bool:
         return False
 
     #: The R5 ``{what}`` of each subclass construction the jackknife does not cover.
@@ -5590,7 +5594,7 @@ class TMLE:
             config=replace(config, fitted_columns=columns, uncounted_models=uncounted),
             estimator=self,
             fitted_method=self._assessment_method,
-            solved_corrections=self._uses_corrections(),
+            solved_corrections=self._uses_corrections(data),
             provenance=provenance_record(
                 data,
                 fold_draws,
@@ -10145,6 +10149,21 @@ class TMLE:
             # score equation, so its targeting alternates and returns the nuisances
             # re-tilted at the targeted g. `targeted` is what the estimates are read
             # from; `nuisance` stays the initial fit and is what the result reports.
+            known = data.known_treatment
+            declared = (
+                group == "effect_modification"
+                and known is not None
+                and bool(getattr(self, "guard", ()))
+            )
+            if declared and known is not None:
+                moved = nuisance.propensity.truncate(bounds).units
+                if np.any(moved):
+                    raise CapabilityError.from_refusal(
+                        moved_known_values_refusal(
+                            int(np.count_nonzero(moved)), bounds, known.values
+                        )
+                    )
+            corrected = declared and needs_reduction(nuisance, group)
             targeted = nuisance
             targeting_submodel: Submodel | None = None
             # The fitted mechanism's submodel and its targeting submodel when the curves
@@ -10159,7 +10178,7 @@ class TMLE:
                 submodel, fluctuation, targeted, targeting_submodel = self._solve_mechanism(
                     data, nuisance, group, bounds, nuisance_bound, stop=stop
                 )
-            elif needs_reduction(nuisance, group):
+            elif not corrected and needs_reduction(nuisance, group):
                 # A fit carrying reduced-dimension regressions solves two further score
                 # equations, one of which fluctuates g. Nothing about the *reported*
                 # nuisances moves -- the estimand is still the plug-in mean of the targeted
@@ -10231,13 +10250,66 @@ class TMLE:
                     if data.has_strata
                     else submodel
                 )
+                slabs = _Companion.slabs_of(data, nuisance) if corrected else None
+                lower = self.nuisance_bound if nuisance_bound is None else nuisance_bound
                 _, fluctuation = self._solve(
                     data,
                     nuisance,
                     targeting_submodel,
                     stop=stop,
                     intermediate_value=intermediate_value,
+                    carry=() if slabs is None else slabs.outcome_carry(group, bounds, lower),
                 )
+                if corrected:
+                    reduction = self._reduction(data, nuisance)
+                    assert reduction is not None and nuisance.effect_modification is not None
+                    inner = nuisance.inner
+                    if inner is not None:
+                        inner = replace(inner, outcome=tuple(fluctuation.carried))
+                    current = replace(nuisance, outcome=fluctuation.targeted, inner=inner)
+                    reduced, _, _ = reduction.refit(current, ("qr",))
+                    parts = reduced_correction_parts(
+                        nuisance.scaler.scale(data.outcome),
+                        fluctuation.targeted,
+                        data.treatment,
+                        reduced,
+                        reported_mechanism(nuisance, fluctuation, reduced.arms),
+                        bounds=bounds,
+                        guard=reduction.guard,
+                    )
+                    treated, control = nuisance.effect_modification.pair
+                    mean = (
+                        data.weights
+                        @ (parts.d_g[treated] - parts.d_g[control])
+                        / data.weights.sum()
+                    )
+                    empty = np.empty(0)
+                    record = ReductionFluctuation(
+                        reduced,
+                        reduction.guard,
+                        bounds,
+                        empty,
+                        empty,
+                        empty,
+                        empty,
+                        point_correction=nuisance.scaler.unscale_influence(mean),
+                        nearest_distance=reduced.nearest_distance,
+                        trace=(
+                            (
+                                1,
+                                fluctuation.relative_score_norm,
+                                np.nan,
+                                np.nan,
+                                fluctuation.loglik,
+                            ),
+                        ),
+                        rounds=1,
+                        max_outer=1,
+                        converged=fluctuation.converged,
+                        failure=fluctuation.failure,
+                        exit_reason="tolerance" if fluctuation.converged else "cap",
+                    )
+                    fluctuation = replace(fluctuation, reduction=record)
                 if variance is not None and group in _CALIBRATED_GROUPS:
                     # Every reader below takes the curve from these and the point from the
                     # targeted fit, so swapping them after the solve moves the interval only.
@@ -11122,6 +11194,7 @@ class TMLE:
         submodel: Submodel,
         stop: StopContext | None = None,
         intermediate_value: float | None = None,
+        carry: tuple[CarryItem, ...] = (),
     ) -> tuple[Submodel, Fluctuation]:
         """Solve the fluctuation, pooled over folds or one fluctuation per fold.
 
@@ -11184,6 +11257,7 @@ class TMLE:
             self._validation_weights(data, nuisance),
             data.observed,
             floor=floors.at(),
+            carry=carry,
             stop=stop,
         )
 
@@ -11321,6 +11395,18 @@ class TMLE:
                 "no learners for. Retarget with the DRTMLE that fitted them, or drop "
                 "`reduced` to report a plain TMLE under a plain TMLE's name."
             )
+        if group == "effect_modification":
+            submodel, fluctuation = solve_projection_once(
+                data,
+                nuisance,
+                group,
+                self.targeting_spec(),
+                reduction=reduction,
+                bounds=bounds,
+                nuisance_bound=self.nuisance_bound if nuisance_bound is None else nuisance_bound,
+                stop=stop,
+            )
+            return submodel, fluctuation, submodel
         blocks = stratum_blocks(data, nuisance)
         submodel, fluctuation = solve_with_reduction(
             data,
@@ -11444,6 +11530,7 @@ class TMLE:
         floor: OutcomeFloor,
         warn: bool = True,
         stop: StopContext | None = None,
+        carry: tuple[CarryItem, ...] = (),
     ) -> Fluctuation:
         return solve_submodel(
             scaled,
@@ -11454,6 +11541,7 @@ class TMLE:
             self.targeting_spec(),
             floor=floor,
             warn=warn,
+            carry=carry,
             stop=stop,
         )
 
@@ -11865,6 +11953,8 @@ class TMLE:
             reference=reference,
             regimes=None if regimes is None else regimes.values,
             corrections=corrections,
+            corrects_point=fluctuation.reduction is not None
+            and fluctuation.reduction.point_correction is not None,
             policies=None if policies is None else policies.design,
             policy_mixing=None if policies is None else policies.mixing,
             policy_rows=None if policies is None else policies.component_rows,
@@ -12628,6 +12718,7 @@ def correction_parts(
         reduction.reduced,
         mechanism,
         bounds=reduction.bounds,
+        mechanism_index=reduction.mechanism_index,
         guard=tuple(reduction.guard),
     )
 

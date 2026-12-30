@@ -490,7 +490,10 @@ def point_settings(result: Any) -> list[str]:
     ):
         texts.append("looser targeting")
     if is_drtmle:
-        texts.append(f"guard {' and '.join(estimator.guard)}" if estimator.guard else "no guard")
+        guard = estimator.guard_in_force(result.data)
+        if guard != estimator.guard:
+            texts.append("declared probabilities leave out equation (10)")
+        texts.append(f"guard {' and '.join(guard)}" if guard else "no guard")
         texts.append(f"{estimator.reduction} reduction")
         texts.append(f"{estimator.reduced_crossfit} reduced regressions")
         if estimator.update_order != _defaults(DRTMLE)["update_order"]:

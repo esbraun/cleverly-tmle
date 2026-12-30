@@ -6469,6 +6469,7 @@ def reduced_correction_parts(
     *,
     bounds: tuple[float, float],
     guard: tuple[str, ...],
+    mechanism_index: FloatArray | None = None,
 ) -> CorrectionParts:
     """:func:`reduced_corrections`' two terms before they are added, and the clipping bias.
 
@@ -6510,7 +6511,7 @@ def reduced_correction_parts(
         # column here, and counting the cells would report "3800 row(s) of 2000" on a
         # three-armed fit whose bound binds on two arms at most rows.
         clipped = np.asarray((raw != bounded).any(axis=1), dtype=bool)
-    gr = reduced.bounded_gr1(bounds)
+    gr = None if reduced.gr2 is None else reduced.bounded_gr1(bounds)
 
     d_g: dict[float, FloatArray] = {}
     d_q: dict[float, FloatArray] = {}
@@ -6523,10 +6524,14 @@ def reduced_correction_parts(
             indicator = (a == float(arm)).astype(float)[:, None]
             g_a = mechanism[arm][:, None]
             qr_terms = np.asarray(reduced.qr, dtype=float)[:, j, :]
-            d_g[arm] = qr_terms / g_a * (indicator - g_a)
+            divisor = g_a if mechanism_index is None else mechanism_index[:, j, None]
+            d_g[arm] = qr_terms / divisor * (indicator - g_a)
+            clip_bias[arm] = qr_terms / divisor * (untruncated[arm][:, None] - g_a)
+            if gr is None:
+                continue
             ratio_terms = np.asarray(reduced.gr2, dtype=float)[:, j, :] / gr[:, j, None]
             d_q[arm] = indicator * ratio_terms * residual
-            clip_bias[arm] = qr_terms / g_a * (untruncated[arm][:, None] - g_a)
+
         return CorrectionParts(d_g, d_q, clip_bias, clipped, tuple(guard))
     for j, arm in enumerate(reduced.arms):
         # The residual and the mechanism have to denote the same event -- `mechanism` is
@@ -7280,6 +7285,7 @@ def effect_modification_coefficients(
     corrections: Mapping[float, FloatArray] | None = None,
     leverage: PointLeverage | None = None,
     treatment: FloatArray | None = None,
+    corrects_point: bool = False,
 ) -> dict[float, ArmMean]:
     r"""A conditional contrast's projection coefficients and their influence curves.
 
@@ -7362,6 +7368,11 @@ def effect_modification_coefficients(
     predictions = _raw_predictions(targeted, model.arms, scaler)
     fit = model.project(predictions, w)
     beta = fit.beta
+    if corrects_point:
+        assert corrections is not None
+        treated, reference = model.pair
+        correction = scaler.unscale_influence(corrections[treated] - corrections[reference])
+        beta = beta - np.linalg.solve(fit.jacobian, w @ correction / w.sum())
     phi = model.design
     t, r = model.arms.index(model.pair[0]), model.arms.index(model.pair[1])
     difference = model.scale == "difference"

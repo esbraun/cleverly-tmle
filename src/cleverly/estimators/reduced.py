@@ -228,19 +228,23 @@ class ReducedSet:
     """
 
     qr: FloatArray
-    gr1: FloatArray
-    gr2: FloatArray
+    gr1: FloatArray | None
+    gr2: FloatArray | None
     arms: tuple[float, ...]
     g_bounds: tuple[float, float]
     reduction: str = "univariate"
+    nearest_distance: FloatArray | None = None
 
     def __post_init__(self) -> None:
         if self.reduction not in REDUCTIONS:
             raise ValueError(f"reduction must be one of {list(REDUCTIONS)}; got {self.reduction!r}")
         k = len(self.arms)
+        if (self.gr1 is None) != (self.gr2 is None) or (self.gr1 is None and self.n_terms is None):
+            raise ValueError("only a projection can omit both mechanism regressions")
         shapes = {
             name: np.asarray(getattr(self, name), dtype=float).shape
             for name in ("qr", "gr1", "gr2")
+            if getattr(self, name) is not None
         }
         # A projection's set carries one term axis on the two weighted families (P1 PR 3);
         # g_{r,1} is unweighted and stays (n, K).
@@ -258,8 +262,12 @@ class ReducedSet:
             )
         if len({shape[0] for shape in shapes.values()}) != 1:
             raise ValueError(f"the three reduced regressions disagree about n: {shapes}")
-        if not np.all(np.isfinite(self.qr)) or not np.all(np.isfinite(self.gr1)):
+        if not np.all(np.isfinite(self.qr)) or (
+            self.gr1 is not None and not np.all(np.isfinite(self.gr1))
+        ):
             raise ValueError("qr and gr1 must contain only finite values")
+        if self.gr2 is None:
+            return
         gr2 = np.asarray(self.gr2, dtype=float)
         if self.reduction == "univariate" and not np.all(np.isfinite(gr2)):
             raise ValueError("gr2 must be finite for reduction='univariate'")
@@ -293,6 +301,8 @@ class ReducedSet:
         are two separate regressions rather than one probability and its complement, and
         they do not sum to one even before any truncation.
         """
+        if self.gr1 is None:
+            raise ValueError("the declared projection has no reduced mechanism")
         return bound(self.gr1, float(bounds[0]), float(bounds[1]))
 
 
@@ -651,7 +661,8 @@ def fit_reduced(
             )
         if companion is not None:
             raise ValueError("a projection's reduced regressions take no evaluation companion")
-    partial = set(selected) != set(available)
+    declared = terms is not None and data.known_treatment is not None and selected == ("qr",)
+    partial = not declared and set(selected) != set(available)
     base = nuisance.reduced if isinstance(nuisance.reduced, ReducedSet) else None
     if partial and (base is None or base.reduction != reduction):
         raise ValueError(
@@ -712,6 +723,7 @@ def fit_reduced(
         companion_strata = (
             own if companion_strata is None else np.concatenate([companion_strata, own])
         )
+    distances: list[float] = []
     names = selected
     # The alternation refits one family at a time, so each family counts its own rounds:
     # round ``r`` of every family is the ``r``-th alternation iteration, ``0`` the initial fit.
@@ -808,6 +820,29 @@ def fit_reduced(
             # A projection weights the targets of Q_r and g_{r,2} by each basis term, and the
             # foldwise training targets by the same term: phi(V) is data, so every slab
             # carries the production weight. g_{r,1} stays one unweighted regression.
+            if declared:
+                assert fit_mask is not None
+                original = design
+                design = original.copy()
+                eligible = fit_mask & (data.weights > 0)
+                for fold, (train, test) in enumerate(nuisance.folds):
+                    if nuisance.folds.is_single:
+                        train = test
+                    source = original if training is None else training[fold][name][0]
+                    sites = np.unique(source[train[eligible[train]]])
+                    if not sites.size:
+                        raise ValueError("no positive-weight training row for the reduced outcome")
+
+                    def nearest(x: FloatArray, grid: FloatArray = sites) -> FloatArray:
+                        right = np.searchsorted(grid, x)
+                        lo = grid[np.maximum(right - 1, 0)]
+                        hi = grid[np.minimum(right, grid.size - 1)]
+                        return np.where(x - lo <= hi - x, lo, hi)
+
+                    design[test] = nearest(original[test])
+                    if stacked is not None:
+                        stacked[fold] = nearest(stacked[fold])
+                distances.append(float(np.max(np.abs(original - design)[data.weights > 0])))
             weighted = terms is not None and name != "gr1"
             term_weights: list[FloatArray | None] = (
                 [terms[:, j] for j in range(terms.shape[1])]
@@ -892,7 +927,9 @@ def fit_reduced(
                 name: np.stack([column[fold] for column in slab_columns[name]], axis=1)
                 for name in names
             }
-            if partial:
+            if declared:
+                slabs.append(ReducedSet(fresh_slab["qr"], None, None, arms, g_bounds))
+            elif partial:
                 slabs.append(_replace_families(inner.reduced[fold], fresh_slab))
             else:
                 gr1 = fresh_slab["gr1"]
@@ -914,7 +951,11 @@ def fit_reduced(
 
     # Arms on axis 1: ``(n, K)``, or ``(n, K, p)`` for a projection's weighted families.
     fresh = {name: np.stack(columns[name], axis=1) for name in names}
-    if partial:
+    if declared:
+        evaluated = ReducedSet(
+            fresh["qr"], None, None, arms, g_bounds, nearest_distance=np.asarray(distances)
+        )
+    elif partial:
         assert base is not None  # validated above; narrows the type for static checking
         evaluated = _replace_families(base, fresh)
     else:

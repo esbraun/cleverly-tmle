@@ -407,6 +407,7 @@ def _projection_method_rows() -> tuple[SupportRow, ...]:
             families=("P13",),
             engine=("drtmle",),
             qualifiers=("known_mechanism",),
+            options={"guard": ("Q",)},
             cells=["dr_known_4k"],
             # Roadmap: P1.
             limits=known_limits,

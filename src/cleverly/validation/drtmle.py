@@ -327,6 +327,7 @@ class CorrectionRow:
     #: The basis term of a projection's row, or ``None`` on an arm-mean fit: a DR-TMLE
     #: projection solves equations (9) and (10) once per arm and term (P1 PR 3).
     term: str | None = None
+    subtracted: bool = False
 
     @property
     def residual(self) -> float:
@@ -910,6 +911,57 @@ def _term_rows(
     complement = complement_form(nuisance.propensity)
     stored_g = np.zeros(0) if mechanism is None else np.asarray(mechanism.score, dtype=float)
     stored_q = np.asarray(reduction.score, dtype=float)
+    if reduction.point_correction is not None:
+        treated, reference = nuisance.effect_modification.pair
+        diagnostics = []
+        for column, arm in enumerate(arms):
+            diagnostics.append(
+                CorrectionRow(
+                    draw,
+                    arm,
+                    data.arm_label(arm),
+                    "nearest_distance",
+                    np.nan,
+                    float(reduction.nearest_distance[column]),
+                    clipped,
+                    False,
+                    margin=margin,
+                )
+            )
+            for j, term in enumerate(terms):
+                diagnostics.append(
+                    CorrectionRow(
+                        draw,
+                        arm,
+                        f"{data.arm_label(arm)} [{term}]",
+                        "D*_g",
+                        np.nan,
+                        scale * float(np.mean(weights * parts.d_g[arm][:, j])),
+                        clipped,
+                        False,
+                        term=term,
+                        margin=margin,
+                        subtracted=True,
+                    )
+                )
+        for j, term in enumerate(terms):
+            signed = parts.d_g[treated][:, j] - parts.d_g[reference][:, j]
+            diagnostics.append(
+                CorrectionRow(
+                    draw,
+                    treated,
+                    term,
+                    "point_correction",
+                    float(reduction.point_correction[j]),
+                    scale * float(np.mean(weights * signed)),
+                    clipped,
+                    False,
+                    term=term,
+                    margin=margin,
+                    subtracted=True,
+                )
+            )
+        return diagnostics
     gr1_margin = _margin(reduction.reduced.gr1, reduction.bounds)
     initial_clipped = int(np.count_nonzero(nuisance.propensity.truncate(reduction.bounds).clipped))
     rows: list[CorrectionRow] = []
