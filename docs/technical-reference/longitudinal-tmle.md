@@ -1337,7 +1337,7 @@ policy meets every refusal of the fold-average target (R75-5).
 
 With
 `cluster_variance="jackknife"` each refit keeps the policies of the full fit's folds, and the interval
-at a categorical visit states what a near tie does to its coverage
+at a visit with treatment categories states what a near tie does to its coverage
 ([a fitted policy under the jackknife](inference.md#a-fitted-policy-under-the-jackknife)).
 
 At a categorical visit, both the regression and the treatment ratio use the held-out

@@ -5597,12 +5597,13 @@ def policy_tie_labels(
 ) -> dict[str, ParameterEstimate]:
     """``estimates`` with the limit near a tie stated where one reads a fitted policy.
 
-    A :class:`~cleverly.interventions.FittedPolicy` at a categorical visit can switch between
+    A :class:`~cleverly.interventions.FittedPolicy` at a visit with categories can switch between
     policies that are about equally good, so the folds' choices need not settle and the interval
     can cover less than its level (:data:`~cleverly._support.POLICY_TIE`). The step is a
     callable, so no check sees whether it does. The sentence qualifies the interval and never
     sets the label. An estimate has it when one of the fits it reads is of such a plan, so a
-    fixed plan of the same fit, and a contrast of two fixed plans, stay without it.
+    fixed plan of the same fit, and a contrast of two fixed plans, stay without it. The copy of a
+    level inside a contrast follows its own interval, which a failed refit leaves in place.
 
     Parameters
     ----------
@@ -5625,18 +5626,25 @@ def policy_tie_labels(
         plan.regimen.label
         for plan in plans
         if any(
-            data.node_kind(time) == "categorical" and declares_fitted((node,))
+            data.node_kind(time) != "continuous" and declares_fitted((node,))
             for time, node in enumerate(getattr(plan.regimen, "plan", ()), start=1)
         )
     }
     if not chosen:
         return out
+
+    def stated(estimate: ParameterEstimate) -> ParameterEstimate:
+        fits = contributors.get(estimate.name, ())
+        if estimate.supplies_inference and any(fit.regimen.label in chosen for fit in fits):
+            return replace(estimate, support=with_policy_tie(estimate.support))
+        return estimate
+
     for name, estimate in estimates.items():
-        if estimate.supplies_inference and any(
-            fit.regimen.label in chosen for fit in contributors.get(name, ())
-        ):
-            out[name] = replace(estimate, support=with_policy_tie(estimate.support))
-    _component_support(estimates, out, {})
+        labelled = stated(estimate)
+        if estimate.components is not None:
+            left, right = estimate.components
+            labelled = replace(labelled, components=(stated(left), stated(right)))
+        out[name] = labelled
     return out
 
 

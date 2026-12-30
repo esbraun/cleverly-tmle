@@ -228,7 +228,8 @@ jackknife and 88% with the default. This can happen when the step reads the outc
 reads a covariate that changes how well the treatment works.
 
 Treat such an interval as too narrow.
-The result's summary repeats this warning, since the fit cannot see how your step chooses. To learn
+At a visit with treatment categories, the result's summary repeats this warning, since the fit cannot
+see how your step chooses. To learn
 which fixed policy is better, compare the fixed policies in one fit. That answers a different
 question and does not repair this interval.
 

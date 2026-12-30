@@ -475,28 +475,55 @@ class TestTheLimitNearATie:
         assert "policy_tie" in result[fitted].summary().note_codes
         assert "policy_tie" not in result[fixed].summary().note_codes
 
-    def test_a_dose_policy_does_not_take_it(self) -> None:
-        # A fitted dose beside a categorical visit, and a fitted joint policy that moves a dose.
+    @pytest.mark.parametrize("mixed", [False, True])
+    def test_a_visit_takes_it_when_it_holds_categories(self, mixed: bool) -> None:
+        # A fitted dose beside a categorical visit has nothing to switch. A fitted joint policy
+        # of a category and a dose has.
         rng = np.random.default_rng(4)
         frame = fitted_frame().assign(D=rng.normal(size=len(fitted_frame())))
-        shift = FittedPolicy("dose", fit=lambda f: Shift(0.2, cap=None), target="fold_average")
-        joint = FittedPolicy(
-            "joint",
-            fit=lambda f: JointPolicy(
-                "up", {"V1": to_arm(1), "D": Shift(0.2, cap=None)}, policy_kind="known"
-            ),
-            target="fold_average",
+        shift = Shift(0.2, cap=None)
+        arms = iter([1, 0, 1, 1])
+
+        def step(rows: Any) -> Any:
+            if not mixed:
+                return shift
+            return JointPolicy("up", {"V1": to_arm(next(arms)), "D": shift}, policy_kind="known")
+
+        fitted = FittedPolicy("rule", fit=step, target="fold_average")
+        result = fitted_policy_fit(
+            [DynamicRegimen("p", (to_arm(1), fitted))],
+            frame=frame,
+            columns={
+                **FITTED_COLUMNS,
+                "treatment": ["A1", ["V1", "D"] if mixed else "D"],
+                "continuous_treatment": ["D"],
+            },
+            cluster_variance="influence_curve",
         )
-        for treatment, node in ((["A1", "D"], shift), (["A1", ["V1", "D"]], joint)):
-            result = fitted_policy_fit(
-                [DynamicRegimen("p", (to_arm(1), node))],
-                frame=frame,
-                columns={**FITTED_COLUMNS, "treatment": treatment, "continuous_treatment": ["D"]},
-                cluster_variance="influence_curve",
-            )
-            for estimate in result.estimates.values():
-                assert estimate.supplies_inference
-                assert POLICY_TIE not in estimate.support.reason
+        (estimate,) = result.estimates.values()
+        assert estimate.supplies_inference
+        assert (POLICY_TIE in estimate.support.reason) is mixed
+
+    def test_a_copy_that_keeps_its_interval_takes_it_where_the_level_is_withheld(self) -> None:
+        # One value per row: every refit of the fitted plan fails, so the level is withheld.
+        def step(rows: Any) -> Any:
+            values = np.ones(len(fitted_frame()))
+            return ModifiedPolicy("rows", apply=lambda a, h: a * 0 + values, policy_kind="known")
+
+        fitted = FittedPolicy("rule", fit=step, target="fold_average")
+        result = fitted_policy_fit(
+            [DynamicRegimen("p", (1, fitted)), DynamicRegimen("a", (0, 0))],
+            reference="a",
+            # A binary outcome: its contrast keeps a copy of each level.
+            columns={**FITTED_COLUMNS, "outcome": "E2"},
+            outcome_learner=LogisticRegression(),
+            q_bounds=None,
+        )
+        level = result["ey_regimen[p, fold average]"]
+        copy, base = result["ate_regimen[p, fold average vs a]"].components
+        assert not level.supplies_inference and copy.supplies_inference
+        assert copy.support.reason.count(POLICY_TIE) == 1
+        assert POLICY_TIE not in base.support.reason
 
 
 class TestSeveralSuppliedSplits:

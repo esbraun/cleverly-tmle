@@ -2790,6 +2790,12 @@ jackknife at the default bounds.
 independent refits, the fixed split, the nuisance term at 100 clusters, each refusal, and a
 mutation for each.
 
+`replicate_variance="refit"` on a replicate design ships for an in-sample `TMLE` where this
+jackknife is refused. Its JK1 deletions are these refits, and the refusal rests on the floor
+measurement from 5 clusters. The refit route requires a design df of at least
+`REPLICATE_DF_FLOOR` (15, because study `replicate-weight-tmle` passes there and measured no smaller df) on the design and on each
+declared baseline stratum, and refuses below it ([Replicate weights](#replicate-weights)).
+
 #### A fitted policy under the jackknife
 
 The target of a `FittedPolicy` is $V^{-1}\sum_v\Phi(P_0,d_{n,v})$, the average over folds at the
@@ -2802,12 +2808,15 @@ No source gives a jackknife for this target. With a fixed number of folds, the e
 extends to it: $\hat\Sigma_J$ is consistent for the variance of the linear part of
 $\hat\theta-V^{-1}\sum_v\Phi(P_0,d_{n,v})$ as $J$ grows, under these conditions.
 
-- The clusters are independent, and the split is drawn independently of every measurement. The
-  library's own draw is. A split chosen from the data and passed to `refit` is not.
+- The clusters are independent and represent their population. The split is drawn independently of
+  every measurement, and each fold keeps a positive share of the clusters. The library's own draw is
+  independent. A split chosen from the data and passed to `refit` is not.
 - $J$ times the variance of the linear part stays between two positive bounds, and no few clusters
-  decide it. For fixed cluster masses, $\sum_i w_i^2=O(J)$ and $\max_i w_i^2/\sum_i w_i^2\to0$, with
-  bounded moments of the scores, are enough. A largest cluster whose share of the mass vanishes is
-  not.
+  decide it. For fixed cluster masses $w_i$ scaled to mean 1, it is enough that
+  $\sum_i w_i^2=O(J)$ and $\max_i w_i^2/\sum_i w_i^2\to0$, with contributions centred given the
+  masses, bounded cluster means and coefficients, and bounded fourth moments of the scores. Random
+  masses need a bound on the tail of their distribution too. A largest cluster whose share of the
+  mass vanishes is not enough.
 - Each nuisance is a smooth finite-dimensional model with its equations solved, and the bounds on
   the treatment and censoring probabilities are inactive.
 - Each fold's policy settles, as the second condition of Hubbard et al. (2016), Theorem 1, asks, and
@@ -2836,23 +2845,18 @@ Neither variance is the better one in general.
 
 In `LTMLE` fits with 100 clusters whose step reads the outcome, the jackknife covered 0.893 and the
 default 0.877 (300 samples). A step that never reads the outcome can lose as much when it switches on
-a covariate that changes the effect: 0.873 in the worst design tried. A cut on tied values of a
-covariate switches all of them together and loses the same way, while a cut that moves smoothly
-through a covariate does not. In these designs the loss was gone when the policies differed by about
-three standard errors. They are examples and not a bound.
+a covariate that changes the effect: 0.873 at 100 clusters and 0.868 at 300 in one design. A cut on
+tied values of a covariate switches all of them together and loses the same way (0.866 to 0.872),
+while a cut that moves smoothly through a covariate does not. In these designs the loss was gone when
+the policies differed by about three standard errors. They are examples and not a bound.
 
-Each interval that reads a fitted policy at a categorical visit states this limit in its support
-reason, under both variances, and reads `experimental`.
+Each interval that reads a fitted policy at a visit with treatment categories, alone or beside a
+dose, states this limit in its support reason, under both variances, and reads `experimental`. A
+visit that holds one dose does not state it.
 
 `tests/unit/test_cluster_jackknife_fitted.py` compares each refit with a fit that calls `fit` again
 and gets the same policies, for contrasts, weights, survival, competing causes, a repeated outcome, a
 held decision and a vector node, and holds a mutation for the fold, the visit and the regimen.
-
-`replicate_variance="refit"` on a replicate design ships for an in-sample `TMLE` where this
-jackknife is refused. Its JK1 deletions are these refits, and the refusal rests on the floor
-measurement from 5 clusters. The refit route requires a design df of at least
-`REPLICATE_DF_FLOOR` (15, because study `replicate-weight-tmle` passes there and measured no smaller df) on the design and on each
-declared baseline stratum, and refuses below it ([Replicate weights](#replicate-weights)).
 
 ### Replicate weights
 
