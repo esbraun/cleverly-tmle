@@ -878,7 +878,7 @@ $D$ is the covariate of the fluctuation times the slope of its mean, $Q^*(1-Q^*)
 path, and the basis times the slope of the link for a projection. A fit that solves its equations
 within folds or strata has one $B$ for each of them.
 
-**The correction.** Give the residuals of a piece a working covariance $\Sigma_{ki}$, independent
+**The linear correction.** Give the residuals of a piece a working covariance $\Sigma_{ki}$, independent
 over rows. For unit $g$ let $V_g = \sum_{i\in g}U_i^\top\Sigma_iU_i$ be the variance of its true
 score, $V = \sum_g V_g$, and $L_g = \sum_{i\in g}U_i^\top D_iB^{-1}$ its pull. Its fitted score
 has the variance
@@ -888,11 +888,11 @@ W_g = V_g - L_gV_g - V_gL_g^\top + L_gVL_g^\top ,
 $$
 
 and the corrected score is $A_g\hat s_g$ with $A_g = (V_gW_g^{-1})^{1/2}$, the principal root.
-Because $V_gW_g^{-1}W_g$ is symmetric, $A_gW_gA_g^\top = V_g$. So under the working covariance
+Because $V_gW_g^{-1}W_g$ is symmetric, $A_gW_gA_g^\top = V_g$. On the full-rank range under the working covariance,
 the sum of squares of the corrected scores is unbiased for the variance of every linear
 combination of the coefficients, with unequal weights and unequal clusters included. Recoding the
 basis, such as centring a modifier or changing the reference level of a factor, moves the
-corrected curve as it moves the coefficients, so no interval of a fitted value changes. A
+linear correction as it moves the coefficients, provided the numerical rank stays fixed. A
 symmetric root around $V_g^{1/2}$ is also unbiased but depends on the coding.
 `tests/unit/test_projection_leverage.py` checks both properties against explicit residual-maker
 matrices, and `tests/unit/test_longitudinal_projection_pieces.py` checks each pull against small
@@ -929,8 +929,8 @@ C = V_A^{1/2}\left(V_A^{-1/2}E_1V_A^{-1/2}\right)^{-1/2}V_A^{-1/2},
 \qquad\text{so that}\qquad CE_1C^\top = V_A .
 $$
 
-The variance of every combination of the coefficients then has the right expectation under that working
-covariance, and a recoding of the basis changes no fitted value's interval. The degrees of freedom of a
+At this linear stage the variance of every combination has the working expectation on the
+resolved range. The degrees of freedom of a
 combination are $\nu = (\operatorname{tr}S)^2/\operatorname{tr}S^2$, where $S = L^\top\Sigma L$ and
 $\Sigma$ holds the covariances of the corrected unit totals of that combination. They count the strata:
 8 units that fill 4 strata of two give 4.9. The rule for $K$ below reads $\nu + 1$ in its place, and the
@@ -941,6 +941,42 @@ variance. That combination is withheld: it is one whose $V_A$ is at most $10^{-4
 $A_{gg}$ times its working variance. `tests/unit/test_replicate_projection_leverage.py` checks the
 expectation and the degrees of freedom against the matrices written out, and
 `tests/unit/test_replicate_projection_fits.py` checks which variance reads which rule.
+
+**A bound for every contrast.** A unit's correction can move a large residual into a
+coefficient nearly orthogonal to it. Call the curve after the linear correction $Y$, including
+the replicate map where applicable, and the original estimating curve $X$. Let $B$ and $F$
+be their robust covariance matrices under the same reporting rule. Let $T$ be the sum of the
+working covariances of the true unit scores in coefficient units, including fixed and free
+terms, divided by $n^2$. For replicate weights multiply each unit's contribution to $T$ by
+$A_{gg}$ and use the actual row multipliers in $B$ and $F$.
+
+For one direction with variance share $p$ and pull $l$, the fitted share is
+$p(1-p)+(l-p)^2$. The variance correction factor is at most $1/(1-p)$. In the scalar
+unrounded deciding rule, two degrees of freedom require $p\le 1/\sqrt 2$. Use
+$k=1/(1-1/\sqrt 2)$ as a benchmark across directions. Large cluster shares make this
+benchmark more generous because $F$ retains the division by $1-s_c$ that the correction cancels.
+
+Take the largest $a\in[0,1]$ with $a(B-kF)\preceq T$ and report uncertainty from
+$Z=aY+(1-a)\sqrt k X$. One weight applies to every column in the solve, before combining
+splits or selecting contrasts. For a common linear reporting map, convexity of squared
+length bounds the variance of any contrast $c$ by $c^\top(kF+T)c$. The direct contribution
+of $Y$ scales as $a^2$. Either $F$ or $T$ can still allow a large error.
+
+The calculation scales $B+F+T$ to unit diagonal where positive and keeps eigenvalues above
+$10^{-12}$ times the largest. Recoding preserves the bound on a common resolved range.
+A nearly singular recoding can lose a direction and remove the protection. The deciding
+counts and joint reference still use the working law. Joint Wald statistics use the reported
+covariance, and the share for [rows of one outcome value](#rows-of-one-outcome-value)
+divides their missing variance by that variance plus the reported variance.
+
+The random weight costs exact working moments. In the eight independent signs of
+`tests/unit/test_projection_guard.py`,
+the expected uncentred sum of squares for a disjoint coefficient rises from .2500 to .3074
+after division by $n^2$. In six exploratory designs with few clusters, 10% to 54% of fits
+changed. In five designs the other coefficients on those fits had median standard errors
+1.31 to 1.38 times the linear ones, reaching about 1.9 times, and missed the truth in
+0.5% to 1.2% of intervals versus 2.3% to 3.1% before the change (X380 paired checks).
+Separate checks at 11 and 30 clusters changed 1% to 2% of fits.
 
 **The units that decide an estimate.** Let $a$ be the row of $J^{-1}$ of a coefficient, or the
 combination of rows that a contrast, a curve point or a fitted level reads. The working variance
@@ -1086,7 +1122,7 @@ fit, which keep their own floors. A status of the whole design, such as a count 
 - The fluctuation also moves the projection's residual where $\varphi/(g_1g_0)$ is not in the span of
   the basis $\varphi$, as when the propensity depends on more than the modifiers, or on the modifiers
   in a way the basis does not hold. That term is left out. It is of the order of the correction itself.
-- The sum of squares is unbiased, and the reported variance differs from it slightly. On rows it has
+- The linear stage's working moment precedes the bound and the reporting factors. On rows it has
   the factor $n/(n-1)$. On clusters it recentres the cluster totals, which moved the standard error by
   at most 0.3% on designs of about 55 clusters and by 2% on 20 clusters of very unequal size.
 - `DRTMLE` is corrected in part. Its reduced corrections enter as they are.

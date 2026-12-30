@@ -1,8 +1,5 @@
 # The clustered interval floors of the other point estimates
 
-The recorded difference projection with declared probabilities predates the change to one
-correction. A paired check of coverage, bias and standard errors is pending.
-
 **Recorded before** seven later changes. A working-model or projection coefficient reads the clusters
 that decide it (X319, X336): its interval is wider on average, and is [withheld where fewer than three
 clusters decide](../inference.md#leverage-of-a-projection-coefficient), which this study counts as a
@@ -21,6 +18,10 @@ now false. Below a floor some recorded passes may fail. The
 [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run, and names one change that no verdict reads (X339).
+
+The run predates the [bound across contrasts](../inference.md#leverage-of-a-projection-coefficient)
+(X380). In 2,618 paired fits, 23 of 8,091 supplied standard errors moved. No interval was
+lost or relabelled. The screen gave no indication of a failing floor.
 
 This study sets the clustered interval floor of every other estimate a point-treatment fit
 reports: the ATT and ATC, the risk ratio and odds ratio, the observed-treatment mean and the
