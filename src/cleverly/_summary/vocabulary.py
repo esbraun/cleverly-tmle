@@ -1542,6 +1542,8 @@ EQUATION_PARTS: Final[Mapping[str, str]] = MappingProxyType(
         "D*_g": "treatment correction",
         "D*_A": "treatment correction",
         "D*_M": "recording correction",
+        "point_correction": "total correction",
+        "nearest_distance": "distance",
     }
 )
 
@@ -1590,6 +1592,14 @@ HELD_BY_RULE: Final = (
     "{names} restate{s} outcome equations that the reduced-regression row judges by the "
     "declared stopping rule"
 )
+HELD_SUBTRACTED: Final = (
+    "the estimate already subtracts the treatment corrections and their totals, so their size "
+    "is not an error"
+)
+HELD_DISTANCE: Final = (
+    "a distance is how far a prediction of the extra regression reads from the "
+    "nearest probability it was fitted on"
+)
 
 #: The reading sentence of the equation check, by its result.
 EQUATION_READINGS: Final[Mapping[str, str]] = MappingProxyType(
@@ -1637,7 +1647,8 @@ CAP_NAMES: Final[Mapping[str, str]] = MappingProxyType(
 CORRECTION_READINGS: Final[Mapping[str, str]] = MappingProxyType(
     {
         "subtracted": (
-            "The estimate subtracts the mean of this term and the curve subtracts the term."
+            "The estimate subtracts the total corrections, and the standard error's curve "
+            "subtracts each row's own term."
         ),
         "passed": (
             "Every correction is a negligible mean of the same expression the correction "
@@ -1673,9 +1684,9 @@ PREDICTION_WORDS: Final[Mapping[bool, str]] = MappingProxyType(
 #: A line of the correction check's full detail, one per split.
 CORRECTION_MARGINS: Final = (
     "{split}the cap binds on {clipped} of {n} rows at the end; the treatment model comes "
-    "within {margin} of its limits{observation}, and the reduced {regression} within "
-    "{reduced}."
+    "within {margin} of its limits{observation}{reduced}."
 )
+CORRECTION_REDUCED_MARGIN: Final = ", and the reduced {regression} within {reduced}"
 
 #: Titles of the equation and correction checks and their full-detail sections.
 EQUATION_TITLE: Final = "Check of the estimating equations"

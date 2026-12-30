@@ -920,7 +920,7 @@ def _term_rows(
                 CorrectionRow(
                     draw,
                     arm,
-                    data.arm_label(arm),
+                    str(data.arm_label(arm)),
                     "nearest_distance",
                     np.nan,
                     float(reduction.nearest_distance[column]),
