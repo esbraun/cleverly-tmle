@@ -7,10 +7,10 @@ interval verdict red, so the result stands. The
 identifies the recorded run.
 
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
-that targeting resolves from the outcome (X337). A paired reading of 646 committed draws at both
-versions, 600 ordinary ones and 46 chosen because they may come near the floor, moves 1 of the
-chosen ones and no ordinary one, shifts an estimate by less than 0.0001 standard errors, and changes
-the coverage of no interval, so the result stands.
+that targeting resolves from the outcome (X337). 646 committed draws were fitted at both versions:
+600 ordinary ones, 300 of each cell read, and 46 chosen because they may come near the floor. The
+change moves 1 of the chosen ones and no ordinary one, and shifts an estimate by less than 0.0001
+standard errors. No sampled interval changes whether it covers, so the result stands.
 
 The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
 walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree

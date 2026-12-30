@@ -4,12 +4,14 @@
 resolves from the outcome (X337). The change withholds the interval as `separated_score_plugin` in
 36 of 600 committed draws of the `fold_targeting` cells, 12 of 600 of the `levels` cells, 9 of 600
 of the `strata` cells and 19 of 2,300 of the 500-row cells, and in none of 1,290 draws of its other
-gated settings. The study has no rule for a withheld interval: its runner stops at one, so a rerun
-would need one. The committed intervals of those draws covered at about the rate of the rest, 33 of
-36 for the `fold_targeting` value, so the intervals still shown keep every verdict. Counted as
-misses, they would bring the `fold_targeting`, `levels` and `strata` cells below the coverage gate
-of 0.92. No label rests on the study, because every learned-rule value reads `experimental`, so the
-result stands. The [recorded-before
+gated settings. The committed verdicts describe the intervals of the earlier code. They project to
+the intervals that are still shown: 33 of the 36 withheld `fold_targeting` intervals had covered,
+which leaves the coverage of the rest at about 0.940, against 0.939 for all. That is a projection
+and not a verdict, and no SE ratio was projected. Counted as misses, the withheld intervals would
+bring the 99% lower bound of the `fold_targeting`, `levels` and `strata` values below the gate of
+0.92. The study's runner stops at a withheld interval, so it cannot complete on the current code,
+and a rerun must first declare how it reads one. No label rests on the study, because every
+learned-rule value reads `experimental`, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 

@@ -10,8 +10,8 @@ identifies the recorded run.
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
 that targeting resolves from the outcome (X337). 324 committed draws were fitted with the change,
 and 10 of them, all of the `shift` law, bring a prediction near an end of the outcome range. Of the
-24 fitted at both versions 5 move, by less than 0.0001 standard errors, with no change of coverage,
-so the result stands.
+24 fitted at both versions 5 move, by less than 0.0001 standard errors. No sampled interval changes
+whether it covers, so the result stands.
 
 This record publishes the primary reading of the [gated study](two-phase-tmle.md) at a cohort of
 n = 1,000: the same two laws, the same four arms and the same verdicts, on its own seeds. It

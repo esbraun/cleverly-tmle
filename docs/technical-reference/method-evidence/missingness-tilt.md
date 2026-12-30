@@ -8,10 +8,10 @@ The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/
 identifies the recorded run.
 
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
-that targeting resolves from the outcome (X337). A paired reading of 661 committed draws at both
-versions, 600 ordinary ones and 61 chosen because they may come near the floor, moves 3 of the
-chosen ones and no ordinary one, shifts an estimate by less than 0.0001 standard errors, and changes
-the coverage of no interval, so the result stands.
+that targeting resolves from the outcome (X337). 661 committed draws were fitted at both versions:
+600 ordinary ones, 300 of each cell read, and 61 chosen because they may come near the floor. The
+change moves 3 of the chosen ones and no ordinary one, and shifts an estimate by less than 0.0001
+standard errors. No sampled interval changes whether it covers, so the result stands.
 
 This study measures the 95% Wald intervals that `missingness_tilt` reports off $\gamma = 0$. At
 each declared $\gamma$ the function re-targets the tilted functional

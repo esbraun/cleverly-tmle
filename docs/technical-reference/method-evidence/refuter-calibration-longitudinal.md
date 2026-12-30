@@ -9,10 +9,12 @@ ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recor
 identifies the recorded run.
 
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
-that targeting resolves from the outcome (X337). A paired reading of 612 committed draws at both
-versions, 606 ordinary ones and 6 chosen because they may come near the floor, moves 17 of them,
-shifts an estimate by less than 0.0001 standard errors and a cell's average standard error by less
-than 0.01 percent, and changes the coverage of no interval, so the result stands.
+that targeting resolves from the outcome (X337). 459 committed draws were fitted at both versions,
+345 of the primary and 114 of the properties. The study's property runner stops at an error at both
+versions, because its fit configuration holds a set that JSON cannot write. So the property draws
+were fitted with an encoder that sorts the set. The change moves 17 of them. It shifts an estimate
+by less than 0.0001 standard errors and a cell's average standard error by less than 0.01 percent.
+No sampled interval changes whether it covers, so the result stands.
 
 The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
 walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree

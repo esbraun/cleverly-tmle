@@ -1,11 +1,11 @@
 # Selector-based multi-arm C-TMLE
 
 **Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
-resolves from the outcome (X337). A paired probe of 300 committed draws of the one cell that moves,
-`selector_necessity/greedy`, at both versions, moves 46 draws, one by 4.02 standard errors and their
-mean by 0.026, and moves the average standard error by 1.1 percent and changes whether 4 intervals
-cover. That cell already fails its coverage gate, and the committed rows, shifted by the probe's
-changes, keep every verdict, so the result stands. The [recorded-before
+resolves from the outcome (X337). 300 committed draws of the one cell that moves,
+`selector_necessity/greedy`, were fitted at both versions. The change moves 46 of them, one by 4.02
+standard errors and their mean by 0.026. It moves the average standard error by 1.0 percent and
+changes whether 4 intervals cover. That cell already fails its bias equivalence, and the committed
+rows, shifted by the probe's changes, keep every verdict, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 

@@ -1,10 +1,11 @@
 # Omitted-variable bound plug-in standard error
 
 **Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
-resolves from the outcome (X337). A paired reading of 1,218 committed draws at both versions, 1,200
-ordinary ones and 18 chosen because they may come near the floor, moves 25 of them, shifts an
-estimate by at most 0.0002 standard errors and a cell's average standard error by less than 0.01
-percent, and changes the coverage of no interval, so the result stands. The [recorded-before
+resolves from the outcome (X337). 1,218 committed draws were fitted at both versions: 1,200 ordinary
+ones, 300 of each cell read, and 18 chosen because they may come near the floor. Both versions
+refuse 6 of the ordinary ones. The change moves 25 of them. It shifts an estimate by at most 0.0002
+standard errors and a cell's average standard error by less than 0.01 percent. No sampled interval
+changes whether it covers, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 

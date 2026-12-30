@@ -8,10 +8,10 @@ The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/
 identifies the recorded run.
 
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
-that targeting resolves from the outcome (X337). A paired reading of 307 committed draws at both
-versions, 300 ordinary ones and 7 chosen because they may come near the floor, moves 2 of the chosen
-ones and no ordinary one, shifts an estimate by less than 0.0001 standard errors, and changes the
-coverage of no interval, so the result stands.
+that targeting resolves from the outcome (X337). 307 committed draws were fitted at both versions:
+300 ordinary ones, 300 of each cell read, and 7 chosen because they may come near the floor. The
+change moves 2 of the chosen ones and no ordinary one, and shifts an estimate by less than 0.0001
+standard errors. No sampled interval changes whether it covers, so the result stands.
 
 This study measures the simultaneous band built with `band_reference="t"`. The band keeps the
 multiplier critical value $c$ of the default band and gives estimate $j$ its own critical value

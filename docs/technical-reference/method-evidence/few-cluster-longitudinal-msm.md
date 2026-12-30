@@ -11,10 +11,10 @@ figure here is the declared run's.
 
 The run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that
 targeting resolves from the outcome (X337), which moves estimates. The first 10 committed draws of
-each design at 8 clusters, and of the two continuous designs at every count, were fitted at both
-versions. At or above the shipped entries 5 percent of 13,700 estimates move, by at most 0.002
-standard errors, and no interval changes whether it covers. Below them the moves are larger, up to
-2.4 standard errors.
+each design at 8 clusters, and of the two continuous designs at 6, 8, 12, 20 and 39 clusters, were
+fitted at both versions. At or above the shipped entries 5 percent of 13,700 estimates move, by at
+most 0.002 standard errors, and no sampled interval changes whether it covers. Below them the moves
+are larger, up to 2.4 standard errors.
 
 This study sets the clustered interval floor of the coefficients that a longitudinal `LTMLE` fit
 reports under `msm=`, on each of 30 panel designs and for the identity, log and logit links. A floor

@@ -12,10 +12,11 @@ ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recor
 identifies the recorded run.
 
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
-that targeting resolves from the outcome (X337). A paired reading of 345 committed draws at both
-versions, 300 ordinary ones and 45 chosen because they may come near the floor, moves 2 of them,
-shifts an estimate by less than 0.0001 standard errors and a cell's average standard error by less
-than 0.01 percent, and changes the coverage of no interval, so the result stands.
+that targeting resolves from the outcome (X337). 345 committed draws were fitted at both versions:
+300 ordinary ones, 300 of each cell read, and 45 chosen because they may come near the floor. The
+change moves 2 of them. It shifts an estimate by less than 0.0001 standard errors and a cell's
+average standard error by less than 0.01 percent. No sampled interval changes whether it covers, so
+the result stands.
 
 It also predates X332, which adds the [covariance between the
 folds](../point-treatment-tmle.md#the-covariance-between-the-folds) to the variance of the learned
