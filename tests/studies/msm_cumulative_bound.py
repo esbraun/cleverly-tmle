@@ -1,204 +1,375 @@
-"""Paired selection experiment. No declaration, registration or pilot data."""
+"""Selection and coverage of the joint rule on working-model and blip coefficients (X338).
+
+One stream of :data:`tests.studies._msm_cumulative_bound_law.STREAMS` is one law, fit and bound with
+one gated coefficient.  :func:`pair` fits a draw at the bound of its stream and again at
+:data:`REFERENCE_BOUND`, and refuses a draw whose diagnostics differ from an independent calculation.
+:func:`arm_rows` keeps what the gates read, one row for each of the two fits.
+
+The gates (:func:`gates`) read these claims:
+
+* ``C`` and ``I8``: the rule withholds the interval in nearly every draw, the small-bound fit of the
+  same draws covers, and the withheld interval does not.
+* ``S``, ``N`` and ``O``: the rule keeps the interval in nearly every draw, and it covers.  Only
+  ``O`` also bounds the hits lost against the small bound: in the other streams the bound does not
+  touch the gated coefficient, so both fits give one interval.
+* ``E1``, ``E2`` and ``Mix``: draws fall on both sides of the rule, and the shown intervals cover at
+  least .90.  That is the whole claim.  The loss against the small bound is reported beside it.
+* ``Rare`` carries no gate.
+"""
 
 from __future__ import annotations
 
-import hashlib
 import json
-import time
 import warnings
+from collections.abc import Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass
 from itertools import combinations
-from pathlib import Path
+from typing import Any, Final
 from unittest.mock import patch
 
 import numpy as np
+import pandas as pd
 from scipy.stats import betabinom, binom
 
 from cleverly.longitudinal import blip, estimator
 from cleverly.longitudinal.msm import cell_terms
 from tests.studies import _msm_cumulative_bound_law as law
 
-TRUNCATED = "truncated_cumulative_plugin"
+TRUNCATED: Final = "truncated_cumulative_plugin"
+RATIO_CUT: Final = 0.95
+REACH_CUT: Final = 0.65
+REFERENCE_BOUND: Final = 1e-6
+ARMS: Final = ("bounded", "open")
+
+#: The phases of the seeds: the draws of the build probes, the pilot, the declared run, a diagnosis
+#: and a smoke never meet.
+PILOT: Final = 1
+DECLARED: Final = 2
+SMOKE: Final = 4
+
+_PILOT_DRAWS: Final[Mapping[str, int]] = {
+    "Mix": 150_000,
+    "E1": 30_000,
+    "E2": 20_000,
+    "O": 16_000,
+    "N1": 16_000,
+    "C1": 12_000,
+    "C7": 12_000,
+    "I8": 12_000,
+    "Rare": 0,
+}
+_DECLARED_DRAWS: Final[Mapping[str, int]] = {
+    "Mix": 80_000,
+    "E1": 30_000,
+    "E2": 30_000,
+    "Rare": 4_000,
+}
 
 
-def sizes(key):
-    return {
-        "Mix": (30000, 80000),
-        "Rare": (0, 4000),
-        "E1": (12000, 30000),
-        "E2": (12000, 30000),
-    }.get(key, (6000, 16000))
-
-
-def block(key, phase, shard, count=None):
-    """Half-open contiguous ID range for one zero-based shard."""
-    if phase not in (1, 2) or (key == "Rare" and phase == 1):
-        raise ValueError((key, phase))
-    n = sizes(key)[phase - 1]
-    if count is None:
-        count = 2 if phase == 2 and key in {"C2", "C3", "C6", "S2", "S3", "N2", "E2"} else 1
-    if not 0 <= shard < count:
-        raise ValueError(shard)
-    q, r = divmod(n, count)
-    start = q * shard + min(shard, r)
-    return range(start, start + q + (shard < r))
+def draws(key: str, phase: int = DECLARED) -> int:
+    """The draws of a stream in the pilot or in the declared run."""
+    if phase == PILOT:
+        return _PILOT_DRAWS.get(key, 6_000)
+    if phase == DECLARED:
+        return _DECLARED_DRAWS.get(key, 16_000)
+    raise ValueError(phase)
 
 
 @dataclass(frozen=True)
 class Gate:
+    """A count of ``event`` among the first ``n`` draws of ``group``, in the order of the stream."""
+
     name: str
+    #: The fit whose property cell carries the gate.
+    arm: str
     group: str
     event: str
     n: int
     minimum: int
+    #: The rate that the design expects, and one that the gate must refuse.
     design: float
     adverse: float
+    #: The rate that a pass excludes at .005, or ``None`` for a gate on a number of draws.
     null: float | None = None
 
-    def read(self, draws):
-        chosen = [d for d in draws if self.group == "all" or d[self.group]]
-        hits = [d[self.event] for d in chosen]
-        m = len(hits)
-        h = int(sum(hits))
-        fixed = int(sum(hits[: self.n]))
-        p = h / m if m else np.nan
+    def read(self, frame: pd.DataFrame) -> dict[str, Any]:
+        chosen = frame if self.group == "all" else frame.loc[frame[self.group]]
+        events = chosen[self.event].to_numpy(bool)
+        eligible, hits = len(events), int(events.sum())
+        first = int(events[: self.n].sum())
+        # All draws of the group must not contradict the first ones.
+        conflict = self.null is not None and hits <= self.null * eligible
+        passed = eligible >= self.n and first >= self.minimum and not conflict
+        rate = hits / eligible if eligible else np.nan
         return {
-            "eligible": m,
-            "hits": h,
-            "first": fixed,
-            "required": self.minimum,
+            "gate": self.name,
+            "arm": self.arm,
+            "group": self.group,
+            "event": self.event,
+            "eligible": eligible,
+            "hits": hits,
+            "rate": rate,
             "quota": self.n,
-            "passed": m >= self.n and fixed >= self.minimum,
-            "plug_in": float(binom.sf(self.minimum - 1, self.n, p)),
-            "predictive": float(betabinom.sf(self.minimum - 1, self.n, h + 0.5, m - h + 0.5))
-            if m
-            else np.nan,
-            "scenario": float(binom.sf(self.minimum - 1, self.n, self.design)),
-            "adverse": float(binom.sf(self.minimum - 1, self.n, self.adverse)),
+            "first": first,
+            "required": self.minimum,
+            "conflict": conflict,
+            "verdict": "pass" if passed else "red",
+            "plug_in": float(binom.sf(self.minimum - 1, self.n, rate)) if eligible else 0.0,
+            "predictive": float(
+                betabinom.sf(self.minimum - 1, self.n, hits + 0.5, eligible - hits + 0.5)
+            )
+            if eligible
+            else 0.0,
         }
 
 
-def gates(key):
+def gates(key: str) -> list[Gate]:
+    """The gates of a stream.  Each lower limit is an exact one-sided .995 limit."""
     if key == "Rare":
         return []
     if key == "Mix":
         return [
-            Gate("withheld", "all", "caught", 80000, 12000, 0.60, 0.10),
-            *[Gate(g, "all", g, 80000, 20000, 0.31, 0.20) for g in ("shown", "added")],
-            *[
-                Gate(g + "_coverage", g, "hit", 20000, 18110, 0.915, 0.89, 0.90)
-                for g in ("shown", "added")
-            ],
+            Gate("withheld", "bounded", "all", "caught", 80000, 12000, 0.62, 0.10),
+            Gate("shown", "bounded", "all", "shown", 80000, 29000, 0.375, 0.20),
+            Gate("added", "bounded", "all", "added", 80000, 27000, 0.350, 0.20),
+            Gate("shown_coverage", "bounded", "shown", "hit", 29000, 26232, 0.9133, 0.89, 0.90),
+            Gate("added_coverage", "bounded", "added", "hit", 27000, 24427, 0.9118, 0.89, 0.90),
         ]
     if key.startswith("E"):
         return [
-            Gate("shown", "all", "shown", 30000, 9000, 0.43, 0.25),
-            Gate("withheld", "all", "caught", 30000, 4500, 0.35, 0.10),
-            Gate("coverage", "shown", "hit", 9000, 8174, 0.93, 0.88, 0.90),
-            Gate("reference", "shown", "reference", 9000, 8390, 0.945, 0.91, 0.925),
+            Gate("shown", "bounded", "all", "shown", 30000, 12000, 0.42, 0.25),
+            Gate("withheld", "bounded", "all", "caught", 30000, 4500, 0.35, 0.10),
+            Gate("coverage", "bounded", "shown", "hit", 12000, 10885, 0.9346, 0.88, 0.90),
+            Gate("reference", "open", "shown", "reference", 12000, 11175, 0.9418, 0.91, 0.925),
         ]
-    harmful = key.startswith(("C", "I"))
-    chosen = "caught" if harmful else "shown"
-    return [
-        Gate("available", "all", chosen, 16000, 15872, 0.999, 0.98, 0.99),
-        Gate(
-            "coverage", chosen, "reference" if harmful else "hit", 15000, 13958, 0.942, 0.91, 0.925
-        ),
-        Gate("miss", chosen, "miss", 15000, 1673, 0.14, 0.08, 0.105)
-        if harmful
-        else Gate("retained", chosen, "retained", 15000, 14813, 0.997, 0.975, 0.985),
+    if key.startswith(("C", "I")):
+        return [
+            Gate("withheld", "bounded", "all", "caught", 16000, 15872, 0.999, 0.98, 0.99),
+            Gate("reference", "open", "caught", "reference", 15000, 13958, 0.941, 0.91, 0.925),
+            Gate("miss", "bounded", "caught", "miss", 15000, 1673, 0.14, 0.08, 0.105),
+        ]
+    out = [
+        Gate("shown", "bounded", "all", "shown", 16000, 15872, 0.999, 0.98, 0.99),
+        Gate("coverage", "bounded", "shown", "hit", 15000, 13958, 0.942, 0.91, 0.925),
     ]
-
-
-def summarize(rows):
-    """Coverage, paired discordance and calibration for all qualifying IDs."""
-    if not rows:
-        return {"n": 0}
-    estimates = np.array([r["psi"] for r in rows])
-    se = np.sqrt(np.mean([r["se"] ** 2 for r in rows]))
-    spread = np.std(estimates, ddof=1) if len(rows) > 1 else None
-    ref = np.array([r["reference_psi"] for r in rows])
-    ref_sd = np.std(ref, ddof=1) if len(rows) > 1 else None
-    ref_rms = np.sqrt(np.mean([r["reference_se"] ** 2 for r in rows]))
-    return {
-        "n": len(rows),
-        "mean": float(estimates.mean()),
-        "bias": float(estimates.mean() - rows[0]["truth"]),
-        "sd": spread,
-        "rms": se,
-        "ratio": se / spread if spread else None,
-        "reference_mean": float(ref.mean()),
-        "reference_bias": float(ref.mean() - rows[0]["truth"]),
-        "reference_sd": ref_sd,
-        "reference_rms": ref_rms,
-        "reference_ratio": ref_rms / ref_sd if ref_sd else None,
-        "bounded_rate": float(np.mean([r["hit"] for r in rows])),
-        "reference_rate": float(np.mean([r["reference"] for r in rows])),
-        "bounded": sum(r["hit"] for r in rows),
-        "reference": sum(r["reference"] for r in rows),
-        "reference_shown": sum(r["ref_public"] for r in rows),
-        "reference_public_hits": sum(r["ref_public"] and r["ref_hit"] for r in rows),
-        "paired": [
-            sum((r["hit"], r["reference"]) == (i, j) for r in rows)
-            for i in (False, True)
-            for j in (False, True)
-        ],
-    }
-
-
-def report(key, draws):
-    ordered = sorted(draws, key=lambda d: d["id"])
-    ids = [d["id"] for d in ordered]
-    if ids != list(range(len(ids))):
-        raise ValueError("duplicate or missing draw")
-    if any(d["key"] != key for d in ordered) or len({d["phase"] for d in ordered}) != 1:
-        raise ValueError("mixed or empty streams")
-    rows = []
-    for draw in ordered:
-        item = draw["reference"]["values"][draw["bounded"]["target"]]
-        rows.append(draw["selection"] | {"reference_psi": item["psi"], "reference_se": item["se"]})
-    results = {gate.name: gate.read(rows) for gate in gates(key)}
-    groups = {"all": summarize(rows)}
-    for group in ("caught", "shown", "added", "low", "high_reach"):
-        for value in (True, False):
-            groups[group if value else "other_" + group] = summarize(
-                [r for r in rows if r[group] == value]
-            )
-    fixed = {}
-    for gate in gates(key):
-        if gate.group != "all":
-            take = [i for i, r in enumerate(rows) if r[gate.group]][: gate.n]
-            fixed[gate.name] = {
-                "last_id": take[-1] if take else None,
-                "summary": summarize([rows[i] for i in take]),
-            }
-    result = {"gates": results, "groups": groups, "fixed": fixed}
     if key == "O":
-        result["ordinary"] = ordinary(ordered)
-    return result
+        out.append(
+            Gate("retained", "bounded", "shown", "retained", 15000, 14813, 0.998, 0.975, 0.985)
+        )
+    return out
 
 
-def risk(reports):
-    """Union bounds without assuming independence across nested selections."""
+# ---- the tables ---------------------------------------------------------------------------------
 
-    def combine(tables):
-        return {
-            k: max(
-                0.0,
-                1
-                - sum(
-                    1 - g[k] if np.isfinite(g[k]) else 1.0
-                    for table in tables
-                    for g in table["gates"].values()
-                ),
-            )
-            for k in ("plug_in", "predictive", "scenario")
+#: What a row holds beside its key, the truth, the estimate, its error and its coverage.
+RECORD_COLUMNS: Final = (
+    "phase",
+    "low",
+    "high",
+    "ratio",
+    "reach",
+    "status",
+    "before",
+    "eligible",
+    "shown",
+    "zeros",
+    "clipped",
+    "followers",
+    "converged",
+    "warned",
+    "terms",
+    "seconds",
+)
+
+
+def pairs(rows: pd.DataFrame, key: str) -> pd.DataFrame:
+    """The draws of a stream with both fits side by side, in the order of the stream.
+
+    Raises
+    ------
+    ValueError
+        When the rows mix phases, repeat a draw, miss a fit, or show an interval against the rule.
+    """
+    own = rows.loc[rows["stream"] == key]
+    if own["phase"].nunique() > 1:
+        raise ValueError(f"{key} mixes phases")
+    parts = {arm: own.loc[own["arm"] == arm].set_index("replicate") for arm in ARMS}
+    bounded, opened = (parts[arm].sort_index() for arm in ARMS)
+    if not bounded.index.is_unique or not bounded.index.equals(opened.index):
+        raise ValueError(f"{key} repeats a draw or misses a fit")
+    shown, eligible = bounded["shown"].astype(bool), bounded["eligible"].astype(bool)
+    low, high = bounded["ratio"] < RATIO_CUT, bounded["reach"] >= REACH_CUT
+    caught = eligible & (bounded["status"] == TRUNCATED)
+    if (caught != (eligible & low & high)).any() or (shown != (eligible & ~(low & high))).any():
+        raise ValueError(f"{key} holds a status that its ratio and reach do not give")
+    hit, reference = bounded["covered"].astype(bool), opened["covered"].astype(bool)
+    return pd.DataFrame(
+        {
+            "shown": shown,
+            "caught": caught,
+            "low": low,
+            "high_reach": high,
+            "added": shown & low,
+            "reach_only": shown & high,
+            "neither": shown & ~low & ~high,
+            "hit": hit,
+            "miss": ~hit,
+            "reference": reference,
+            "retained": hit | ~reference,
+            "reference_shown": opened["shown"].astype(bool),
+            "psi": bounded["psi"],
+            "se": bounded["se"],
+            "reference_psi": opened["psi"],
+            "reference_se": opened["se"],
+            "truth": bounded["truth"],
+            "terms": bounded["terms"],
         }
+    )
 
-    return {key: combine([table]) for key, table in reports.items()} | {
-        "whole": combine(reports.values())
+
+def gate_table(rows: pd.DataFrame) -> pd.DataFrame:
+    """Every gate of the streams in ``rows``."""
+    out = []
+    for key in _streams(rows):
+        if chosen := gates(key):
+            frame = pairs(rows, key)
+            out += [{"stream": key, **gate.read(frame)} for gate in chosen]
+    return pd.DataFrame(out)
+
+
+def _streams(rows: pd.DataFrame) -> list[str]:
+    held = set(rows["stream"]) if len(rows) else set()
+    return [key for key in law.STREAMS if key in held]
+
+
+GROUPS: Final = ("all", "caught", "shown", "added", "reach_only", "neither")
+
+
+def _summary(frame: pd.DataFrame) -> dict[str, Any]:
+    """Coverage, paired discordance and calibration of a group of draws."""
+
+    def spread(column: str) -> float:
+        return float(frame[column].std(ddof=1)) if len(frame) > 1 else np.nan
+
+    def rms(column: str) -> float:
+        return float(np.sqrt(np.mean(frame[column] ** 2))) if len(frame) else np.nan
+
+    truth = frame["truth"].iloc[0] if len(frame) else np.nan
+    hit, reference = frame["hit"], frame["reference"]
+    out = {"draws": len(frame)}
+    for name, covers, psi, se in (
+        ("bounded", hit, "psi", "se"),
+        ("open", reference, "reference_psi", "reference_se"),
+    ):
+        out |= {
+            f"{name}_hits": int(covers.sum()),
+            f"{name}_coverage": float(covers.mean()) if len(frame) else np.nan,
+            f"{name}_bias": float(frame[psi].mean() - truth) if len(frame) else np.nan,
+            f"{name}_sd": spread(psi),
+            f"{name}_rms_se": rms(se),
+        }
+    return out | {
+        "both": int((hit & reference).sum()),
+        "gained": int((hit & ~reference).sum()),
+        "lost": int((~hit & reference).sum()),
+        "net_loss": float(reference.mean() - hit.mean()) if len(frame) else np.nan,
+        "open_shown": int(frame["reference_shown"].sum()),
     }
+
+
+def reading_table(rows: pd.DataFrame) -> pd.DataFrame:
+    """Every group of each stream, and the first draws that a gate counts."""
+    out = []
+    for key in _streams(rows):
+        frame = pairs(rows, key)
+        for group in GROUPS:
+            chosen = frame if group == "all" else frame.loc[frame[group]]
+            out.append({"stream": key, "group": group, "part": "all", **_summary(chosen)})
+        quotas = {(gate.group, gate.n) for gate in gates(key) if gate.group != "all"}
+        for group, n in sorted(quotas):
+            chosen = frame.loc[frame[group]].iloc[:n]
+            out.append({"stream": key, "group": group, "part": f"first {n}", **_summary(chosen)})
+    return pd.DataFrame(out)
+
+
+#: The facts of one coefficient in one draw, each a character of its code in the column ``terms``:
+#: ``1``, ``0``, or ``-`` where the fact has no meaning.
+FACTS: Final = (
+    "eligible",
+    "shown",
+    "low",
+    "high_reach",
+    "hit",
+    "reference",
+    "plan_withheld",
+    "supported_before",
+    "supported",
+)
+
+
+def term_table(rows: pd.DataFrame) -> pd.DataFrame:
+    """Every coefficient of each stream, with the draws that lose its interval or its label.
+
+    A loss is ``shared`` when a plan mean or contrast that the coefficient reads is withheld too,
+    and ``chargeable`` otherwise.  Only ``O`` and ``Rare`` fit the plans.
+    """
+    out = []
+    for key in _streams(rows):
+        counts = pairs(rows, key)["terms"].value_counts()
+        cells: dict[str, dict[str, int]] = {}
+        for text, times in counts.items():
+            for name, code in json.loads(str(text)).items():
+                fact = dict(zip(FACTS, code, strict=True))
+                shown, eligible = fact["shown"] == "1", fact["eligible"] == "1"
+                lost = eligible and not shown
+                unlabelled = fact["supported_before"] == "1" and fact["supported"] == "0"
+                shared = fact["plan_withheld"] == "1"
+                known = fact["hit"] != "-"
+                adds = {
+                    "draws": 1,
+                    "eligible": eligible,
+                    "shown": shown,
+                    "known": known,
+                    "bounded_hits": known and fact["hit"] == "1",
+                    "open_hits": known and fact["reference"] == "1",
+                    "shown_hits": known and shown and fact["hit"] == "1",
+                    "shown_open_hits": known and shown and fact["reference"] == "1",
+                    "withheld_hits": known and lost and fact["hit"] == "1",
+                    "withheld_open_hits": known and lost and fact["reference"] == "1",
+                    "interval_lost": lost,
+                    "interval_chargeable": lost and not shared,
+                    "supported_before": fact["supported_before"] == "1",
+                    "support_lost": unlabelled,
+                    "support_chargeable": unlabelled and not shared,
+                }
+                cell = cells.setdefault(name, dict.fromkeys(adds, 0))
+                for column, add in adds.items():
+                    cell[column] += int(add) * int(times)
+        out += [{"stream": key, "term": name, **cell} for name, cell in sorted(cells.items())]
+    return pd.DataFrame(out)
+
+
+def ordinary(rows: pd.DataFrame, key: str = "O") -> dict[str, str]:
+    """The stop on losses in an ordinary design: ``clear``, ``stop`` or ``unassessed``.
+
+    ``interval`` and ``support`` stop above 1% of chargeable losses.  ``review`` stops when any
+    coefficient loses more than 1% of its intervals, shared losses included.  A label that no draw
+    held before the rule cannot be lost, so its reading is ``unassessed`` and supports no claim.
+    """
+    table = term_table(rows.loc[rows["stream"] == key])
+    out = {}
+    for kind, base in (("interval", "eligible"), ("support", "supported_before")):
+        held = int(table[base].sum()) if len(table) else 0
+        lost = int(table[f"{kind}_chargeable"].sum()) if len(table) else 0
+        out[kind] = "unassessed" if not held else "stop" if 100 * lost > held else "clear"
+    if not len(table) or not table["eligible"].sum():
+        return out | {"review": "unassessed"}
+    gross = (100 * table["interval_lost"] > table["eligible"]).any()
+    return out | {"review": "stop" if gross else "clear"}
+
+
+# ---- one draw -----------------------------------------------------------------------------------
 
 
 def _history(cell):
@@ -351,7 +522,7 @@ def _verify_blip(f):
 def _reading(e, previous):
     if not np.isfinite(e.psi) or e.bound_ratio is None or e.omission_reach is None:
         raise ValueError(e.name)
-    hit = e.bound_ratio < 0.95 and e.omission_reach >= 0.65
+    hit = e.bound_ratio < RATIO_CUT and e.omission_reach >= REACH_CUT
     if previous.supplies_inference and (e.inference == TRUNCATED) != hit:
         raise AssertionError(e.name)
     return {
@@ -456,180 +627,138 @@ def _one(key, frame, bound, split, learner):
     }
 
 
-def pair(key, index, phase=0):
-    data, split, learner = law.seeds(key, phase, index)
-    split, learner = (int(seed.generate_state(1)[0]) for seed in (split, learner))
-    frame = law.draw(key, np.random.default_rng(data))
-    ref = _one(key, frame, 1e-6, split, learner)
+def sample(key, index, phase):
+    """The data of a draw."""
+    return law.draw(key, np.random.default_rng(law.seeds(key, phase, index)[0]))
+
+
+def _read_plans(key, frame, split, learner, out):
+    """Fit the unprojected plans and mark the coefficients that read a withheld one."""
+    plans = law.fit(key, frame, "auto", split, learner, plans_only=True)
+    out["plans"] = {name: _reading(e, e) for name, e in plans.estimates.items()}
+    names = {
+        index[0]: name
+        for name, index in plans.parameter_index.items()
+        if name.startswith("ey_regimen[")
+    }
+    if set(names) != set(law.ARMS):
+        raise ValueError(names)
+    for row in out["bounded"]["values"].values():
+        terms = [names[p] for p in row["plans"]]
+        for left, right in combinations(terms.copy(), 2):
+            k = left + " - " + right
+            if k not in out["plans"]:
+                e = plans.contrast(
+                    lambda v: v[0] - v[1],
+                    [left, right],
+                    gradient=lambda v: np.array([1.0, -1.0]),
+                )
+                out["plans"][k] = _reading(e, e)
+            terms.append(k)
+        row["shared"] = any(
+            out["plans"][k]["status"] == TRUNCATED
+            and out["plans"][k]["R"] < RATIO_CUT
+            and out["plans"][k]["H"] >= REACH_CUT
+            for k in terms
+        )
+
+
+def pair(key, index, phase, frame=None):
+    """Both fits of a draw, on the same data, split and learner seeds."""
+    split, learner = (int(s.generate_state(1)[0]) for s in law.seeds(key, phase, index)[1:])
+    frame = sample(key, index, phase) if frame is None else frame
+    ref = _one(key, frame, REFERENCE_BOUND, split, learner)
     current = _one(key, frame, law.BOUNDS[key], split, learner)
-    name = current["target"]
-    truth = law.truth(key)[law.TERMS[key]]
-    a, b = current["values"][name], ref["values"][name]
-
-    def covers(limits):
-        return bool(limits is not None and limits[0] <= truth <= limits[1])
-
-    shown = a["public"] is not None
-    hit = covers(a["public"] if shown else a["before_limits"])
-    reference = covers(b["limits"])
-    caught = a["eligible"] and a["R"] < 0.95 and a["H"] >= 0.65 and a["status"] == TRUNCATED
-    selection = {
-        "shown": shown,
-        "caught": caught,
-        "low": a["R"] < 0.95,
-        "high_reach": a["H"] >= 0.65,
-        "added": shown and a["R"] < 0.95,
-        "hit": hit,
-        "miss": not hit,
-        "reference": reference,
-        "retained": hit or not reference,
-        "ref_public": b["public"] is not None,
-        "ref_hit": covers(b["public"]),
-        "psi": a["psi"],
-        "se": a["se"],
-        "truth": truth,
-    }
-    out = {
-        "id": index,
-        "key": key,
-        "phase": phase,
-        "split": split,
-        "learner": learner,
-        "selection": selection,
-        "bounded": current,
-        "reference": ref,
-        "truth": law.truth(key),
-    }
+    out = {"id": index, "key": key, "phase": phase, "bounded": current, "reference": ref}
     if key in {"Rare", "O"}:
-        plans = law.fit(key, frame, "auto", split, learner, plans_only=True)
-        out["plans"] = {name: _reading(e, e) for name, e in plans.estimates.items()}
-        names = {
-            index[0]: name
-            for name, index in plans.parameter_index.items()
-            if name.startswith("ey_regimen[")
-        }
-        if set(names) != set(law.ARMS):
-            raise ValueError(names)
-        for row in current["values"].values():
-            terms = [names[p] for p in row["plans"]]
-            for left, right in combinations(terms.copy(), 2):
-                k = left + " - " + right
-                if k not in out["plans"]:
-                    e = plans.contrast(
-                        lambda v: v[0] - v[1],
-                        [left, right],
-                        gradient=lambda v: np.array([1.0, -1.0]),
-                    )
-                    out["plans"][k] = _reading(e, e)
-                terms.append(k)
-            row["shared"] = any(
-                out["plans"][k]["status"] == TRUNCATED
-                and out["plans"][k]["R"] < 0.95
-                and out["plans"][k]["H"] >= 0.65
-                for k in terms
-            )
+        with warnings.catch_warnings():
+            # The statuses of the plans are read below, so their warnings add nothing.
+            warnings.simplefilter("ignore")
+            _read_plans(key, frame, split, learner, out)
     return out
 
 
-def ordinary(draws):
-    """Assess each denominator separately, keeping gross term losses visible."""
-    terms = {}
-    for d in draws:
-        for name, row in d["bounded"]["values"].items():
-            for kind, before, after in (
-                ("interval", row["eligible"], row["public"] is not None),
-                ("support", row["before_label"] == "supported", row["label"] == "supported"),
-            ):
-                counts = terms.setdefault(
-                    (name, kind), {"eligible": 0, "gross": 0, "shared": 0, "chargeable": 0}
-                )
-                counts["eligible"] += int(before)
-                if before and not after:
-                    counts["gross"] += 1
-                    counts["shared" if row["shared"] else "chargeable"] += 1
-    result = {}
-    for kind in ("interval", "support"):
-        by_term = {k: v for (k, type_), v in terms.items() if type_ == kind}
-        n = sum(r["eligible"] for r in by_term.values())
-        charge = sum(r["chargeable"] for r in by_term.values())
-        result[kind] = {
-            "terms": by_term,
-            "eligible": n,
-            "chargeable": charge,
-            "stop": 100 * charge > n if n else None,
-        }
-    result["review"] = [
-        k for k, r in result["interval"]["terms"].items() if 100 * r["gross"] > r["eligible"]
-    ]
-    return result
+def truth_of(key, name):
+    """The truth of a coefficient by its reported name, or ``None`` where the law gives none.
 
-
-def pilot_review(reports):
-    """A missing stream or unassessed risk cannot authorize declaration."""
-    expected = {k for k in law.STREAMS if sizes(k)[0]}
-    if reports.keys() != expected or any(
-        row["groups"]["all"]["n"] != sizes(key)[0]
-        or row["gates"].keys() != {g.name for g in gates(key)}
-        for key, row in reports.items()
-    ):
-        raise ValueError("incomplete pilot")
-    risks = risk(reports)
-    losses = reports["O"]["ordinary"]
-    review = bool(losses["review"]) or any(losses[k]["stop"] for k in ("interval", "support"))
-    for key, row in reports.items():
-        shown = row["groups"]["shown"]
-        if shown["n"] and shown["bounded"] < 0.90 * shown["n"]:
-            review = True
-        if key.startswith(("C", "I")):
-            caught = row["groups"]["caught"]
-            if not caught["n"] or caught["reference"] - caught["bounded"] <= 0.03 * caught["n"]:
-                review = True
-    return {
-        "risk": risks,
-        "stop": review or any(min(values.values()) < 0.90 for values in risks.values()),
-    }
-
-
-def run_shard(folder, key, phase, shard, *, declaration, code, count=None, clock=time.monotonic):
-    """One serial shard inside the externally metered study job.
-
-    The launcher supplies the frozen declaration bytes and library digest, limits
-    workers and enforces the wall and memory caps. Keep failed IDs for diagnosis.
+    The outer blip of the second visit and the inner fit of its treated plan share a target.
     """
-    if not declaration or not code:
-        raise ValueError("missing frozen inputs")
-    stamp = hashlib.sha256(declaration)
-    stamp.update(code.encode())
-    for source in (__file__, law.__file__):
-        stamp.update(Path(source).read_bytes())
-    stamp.update(json.dumps([key, phase, [s.entropy for s in law.seeds(key, phase, 0)]]).encode())
-    path = Path(folder) / ("pilot" if phase == 1 else "declared") / key / stamp.hexdigest()
-    ids = block(key, phase, shard, count)
-    path.mkdir(exist_ok=True, parents=True)
-    start = clock()
-    longest = 0.0
-    for index in ids:
-        target = path / f"{index}.json"
-        if target.exists():
-            row = json.loads(target.read_text(encoding="utf8"))
-            if (row["id"], row["key"], row["phase"]) != (index, key, phase):
-                raise ValueError("checkpoint mismatch")
-            longest = max(longest, row["elapsed"])
-            continue
-        failure = target.with_suffix(".failure")
-        if failure.exists():
-            raise RuntimeError(f"unresolved failed draw {key} {index}")
-        if clock() - start + longest >= 7 * 3600:
-            return index
-        begin, cpu = clock(), time.process_time()
-        try:
-            row = pair(key, index, phase)
-            row.update(elapsed=clock() - begin, cpu=time.process_time() - cpu)
-            longest = max(longest, row["elapsed"])
-            temp = target.with_suffix(".partial")
-            temp.write_text(json.dumps(row, default=lambda x: x.item()), encoding="utf8")
-            temp.replace(target)
-        except Exception as exc:
-            failure.write_text(repr(exc), encoding="utf8")
-            raise
-    return ids.stop
+    truths = law.truth(key)
+    if key in law.BLIP:
+        if not name.startswith(("blip_projection[A2", "node2:msm_regimen[1.")):
+            return None
+        return truths[name[:-1].rsplit(":", 1)[1]]
+    return truths[name.removeprefix("msm_regimen[")[:-1]]
+
+
+def _covers(limits, truth):
+    return bool(limits[0] <= truth <= limits[1])
+
+
+def _limits(row):
+    """The reported interval, or where none is shown the one from before the rule."""
+    return row["before_limits"] if row["public"] is None else row["public"]
+
+
+def _code(key, name, row, reference):
+    """The characters of :data:`FACTS`."""
+    truth = truth_of(key, name)
+    facts = {
+        "eligible": row["eligible"],
+        "shown": row["public"] is not None,
+        "low": row["R"] < RATIO_CUT,
+        "high_reach": row["H"] >= REACH_CUT,
+        "hit": None if truth is None else _covers(_limits(row), truth),
+        "reference": None if truth is None else _covers(reference["limits"], truth),
+        "plan_withheld": row.get("shared"),
+        "supported_before": row["before_label"] == "supported",
+        "supported": row["label"] == "supported",
+    }
+    return "".join("-" if facts[fact] is None else str(int(facts[fact])) for fact in FACTS)
+
+
+def arm_rows(draw, seconds=0.0):
+    """The two rows of a draw from :func:`pair`.
+
+    The small-bound row is read by its plug-in interval, whatever its own status.
+    """
+    key, target = draw["key"], draw["bounded"]["target"]
+    values, reference = draw["bounded"]["values"], draw["reference"]["values"]
+    terms = json.dumps(
+        {name: _code(key, name, row, reference[name]) for name, row in values.items()}
+    )
+    truth = truth_of(key, target)
+    out = []
+    for arm, fit in zip(ARMS, (draw["bounded"], draw["reference"]), strict=True):
+        row = fit["values"][target]
+        low, high = _limits(row) if arm == "bounded" else row["limits"]
+        steps = [step for cell in fit["history"] for step in cell]
+        out.append(
+            {
+                "stream": key,
+                "arm": arm,
+                "replicate": draw["id"],
+                "n": law.size(key),
+                "truth": float(truth),
+                "psi": row["psi"],
+                "se": row["se"],
+                "covered": int(low <= truth <= high),
+                "phase": draw["phase"],
+                "low": float(low),
+                "high": float(high),
+                "ratio": float(row["R"]),
+                "reach": float(row["H"]),
+                "status": row["status"],
+                "before": row["before"],
+                "eligible": int(row["eligible"]),
+                "shown": int(row["public"] is not None),
+                "zeros": sum(step["zeros"] for step in steps),
+                "clipped": sum(step["clipped"] for step in steps),
+                "followers": min(step["followers"] for step in steps),
+                "converged": int(all(fit["converged"])),
+                "warned": len(fit["warnings"]),
+                "terms": terms if arm == "bounded" else "{}",
+                "seconds": float(seconds),
+            }
+        )
+    return out

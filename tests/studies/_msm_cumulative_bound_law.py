@@ -101,9 +101,13 @@ BOUNDS = dict(
 )
 
 
+#: The root of every seed of the streams.
+ROOT = 338903
+
+
 def seeds(key, phase, index):
     return tuple(
-        np.random.SeedSequence([338903, phase, STREAMS.index(key) + 1, index, p]) for p in (1, 2, 3)
+        np.random.SeedSequence([ROOT, phase, STREAMS.index(key) + 1, index, p]) for p in (1, 2, 3)
     )
 
 
@@ -160,8 +164,8 @@ def outcome(key, w, s, v, a, l, b):
     return expit(-0.5 + 0.7 * w + 0.4 * a + 0.5 * b + 0.6 * l + 0.3 * s)
 
 
-def draw(key, rng):
-    n = size(key)
+def draw(key, rng, n=None):
+    n = size(key) if n is None else n
     if key == "Mix":
         return mixture.law.draw("mix", n, rng)
 
