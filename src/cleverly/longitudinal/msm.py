@@ -129,6 +129,7 @@ from ..msm import (
 )
 from ..utils.bounds import OutcomeScaler, combined_floor
 from ..utils.phases import phase
+from ._omission import _projection_omission
 from .data import LongitudinalData
 from .regimen import Plan
 from .sequential import (
@@ -1601,4 +1602,38 @@ def project_sdr_cells(
         fits=tuple(fits),
         nodes=(),
         fluctuation_design=model.fluctuation_design,
+    )
+
+
+@np.errstate(over="ignore", invalid="ignore", divide="ignore")
+def coefficient_omission(
+    data: LongitudinalData,
+    fit: MSMRegimenFit,
+    column: int,
+    scaler: OutcomeScaler,
+    plans: Sequence[Plan],
+    mechanism: Mechanism,
+    bounds: tuple[float, float],
+    prefix: tuple[FloatArray, FloatArray] | None,
+) -> tuple[FloatArray | None, float]:
+    """Return the omitted curve and error on one coefficient's scale."""
+    baseline = residual = None
+    if prefix is not None:
+        raw, residual = cell_terms(data, [cell.steps for cell in fit.fits], scaler)
+        baseline = raw - fit.model.fitted(fit.beta)
+    return _projection_omission(
+        data,
+        fit.fits,
+        {plan.label: plan for plan in plans},
+        mechanism,
+        bounds,
+        fit.model.design,
+        fit.model.weighted_design,
+        fit.projection.jacobian,
+        column,
+        scaler.range,
+        fit.influence_curves[:, column],
+        prefix,
+        baseline,
+        residual,
     )

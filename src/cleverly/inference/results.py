@@ -1043,6 +1043,10 @@ def _decided(
     (:func:`~cleverly.inference.influence.derived_deciding`).  Any other inputs give it the
     smallest degrees of freedom among them.
     """
+    if status == TRUNCATED_CUMULATIVE_STATUS and any(
+        item.first_order_curve is not None for item in inputs
+    ):
+        return status, None, {}, support, ()
     lowered = [item.deciding_df for item in inputs if item.deciding_df is not None]
     fields: dict[str, Any] = {"deciding_df": min(lowered)} if lowered else {}
     own = derived_deciding(inputs, slopes) if supplies_inference(status) else None
@@ -1352,10 +1356,22 @@ def _derived_omission(
     """
     if any(item.bound_ratio is None for item in inputs):
         return {}, status
+    fields: dict[str, Any] = {}
+    if all(item.first_order_curve is not None for item in inputs):
+        curve = sum(
+            (
+                slope * item.reported_slope * np.asarray(item.first_order_curve)
+                for slope, item in zip(slopes, inputs, strict=True)
+                if slope * item.reported_slope != 0.0
+            ),
+            start=np.zeros_like(curve),
+        )
+        centring = inputs[0].omission_centring
+        fields.update(first_order_curve=curve, omission_centring=centring)
     parts = [
         slope * item.reported_slope * item.omitted_curve
         for slope, item in zip(slopes, inputs, strict=True)
-        if item.omitted_curve is not None and slope != 0.0
+        if item.omitted_curve is not None and slope * item.reported_slope != 0.0
     ]
     omitted = combined_omission(parts)
     ratio = omitted_ratio(curve, omitted, cluster, centring)
@@ -1365,12 +1381,13 @@ def _derived_omission(
     error = sum(
         abs(slope * item.reported_slope) * item.omission_error
         for slope, item in zip(slopes, inputs, strict=True)
-        if item.omission_error and slope != 0.0
+        if item.omission_error and slope * item.reported_slope != 0.0
     )
     reach = omission_reach(error, curve, cluster, centring)
     if bound_hides(ratio, reach):
         status = precedent_status((status, TRUNCATED_CUMULATIVE_STATUS))
     return {
+        **fields,
         "omitted_curve": omitted,
         "bound_ratio": ratio,
         "omission_error": error,
@@ -1582,6 +1599,10 @@ def transform_estimate(
         curve_t_reference=estimate.curve_t_reference,
         rule_widened=estimate.rule_widened,
         # The ratio and the reach do not move with the scale of the curve.
+        first_order_curve=None
+        if estimate.first_order_curve is None
+        else slope * estimate.first_order_curve,
+        omission_centring=estimate.omission_centring,
         omitted_curve=None if estimate.omitted_curve is None else slope * estimate.omitted_curve,
         bound_ratio=estimate.bound_ratio,
         omission_error=None

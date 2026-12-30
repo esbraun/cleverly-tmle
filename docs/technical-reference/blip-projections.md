@@ -410,11 +410,52 @@ $n$ = 4,000 against the cross-fitted SE of the same draw, so the study reports t
 without a verdict. Competing risks, repeated outcomes, `eliminate=`, clusters, observation
 weights and other outcome types have exact-law evidence only and read `experimental`.
 
-A coefficient does not read its node fits' inference statuses. A node fit whose cumulative bound
-clips more than 5% of a scored node's rows raises a `PositivityWarning` that names the node, and
-the coefficient keeps its interval. The withheld status `"truncated_cumulative_plugin"` of
-[longitudinal TMLE](longitudinal-tmle.md) applies to `LTMLE` and `SDR` estimates, and no study
-has measured it for a projection's coefficients.
+Each coefficient has its own [cumulative clipping decision](msm-projections.md#cumulative-clipping).
+The projection keeps the status of the node fits before their new decisions. A refusal on
+`node_fit(t)` alone therefore leaves the outer projections alone. The generic warning above
+5% of scored rows is independent of this decision.
+
+For each slot and level, use the full panel and write $T$ for the rows at risk, $u$ for
+projection weights, $G$ for the targeted Gram matrix and $l=[G^{-1}u\phi]_j$. For the
+stack of cross moments and symmetric Gram entries put
+$F(v)=[G^{-1}(v_b-v_G\beta)]_j$. At each earlier visit $s$, let $p_s$ be cumulative
+retention including elimination, $b_s$ its lower-bounded value, $k_s=1/b_s$ and
+$r_s=b_s/p_s$. Start both multipliers at one. On observed rows $I_s$ apply $F$ to
+the targeted successor minus current moments, zeroing constant components, to obtain
+$e_s$. Death gives a zero successor. Earlier observed increments survive later loss.
+Using final $k,r$ and active minus reference differences gives
+
+$$
+O=w\left[\sum_{s<t} I_s k_s(r_s-1)e_s+
+1_T k l\{(r-1)\Delta U+r\Delta o\}\right].
+$$
+
+Here $U,o$ are the bounded downstream residual sum and its restoration without subpanel
+weights. The first-order curve combines $F$ applied to the prefix curve with $1_Tkl\Delta U$
+before multiplying by $w$. With no prefix the first term becomes
+$1_Tl(\Delta Q-\phi^T\beta)$. For incoming mass
+$M_s=P[w1_{\mathrm{risk}}k_{s-1}(1-p_s/b_s)]$ use the four residual readings $d_s$
+of $e_s$ with weights $wk_s$. Sum over the two downstream arms in
+
+$$
+E=\sum_{s<t}M_s\left(\sum_{v=s}^{t-1}d_v+\sum_c S_c(wk,l)\right)
++\sum_c B_c(wk|l|;n).
+$$
+
+The loading stays inside the first residual size because lost histories have no measured
+features at the visit. A zero product on a scored positive-mass history with an active
+moment or terminal loading makes restoration unknown even if the residual vanished.
+A missing incoming factor or upper clip makes reach infinite.
+
+The inner coefficient instead uses its subpanel of size $N$, with normalized weights and
+$k$ already in $A$. Holding $\beta$ fixed, write $Z_c=Q_c-X_c^T\beta$,
+$J_r=P w r\sum_c A_cX_c^T$, $L'_c=[J_r^{-1}rA_c]_j$ and $a_c=w|L'_c-L_c|$.
+Then $D+O=w\sum_c L'_c(Z_c+U_c+o_c)$ and
+$E=\sum_c[B_c(w|L_c|;N)+P(a_c|Z_c|)+(P a_c)S_c(a_c,1)]$.
+A common finite ratio cancels. At a zero prefix product use one for the auxiliary solve
+and mark each term reading that row unknown with infinite reach. A failed auxiliary solve
+does this for the block. Replaying the inner fit holds prefix products fixed. Refit the
+whole projection to change retention bounds too.
 
 ## Validation
 

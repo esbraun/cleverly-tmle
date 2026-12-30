@@ -54,6 +54,10 @@ the summary table. `result.covariance(names)` gives how the estimates vary toget
 the best possible treatment rule, `point.regret` holds what the interval adds for the
 [gap between the learned rules and the best rule](learned-rules.md).
 
+A longitudinal coefficient with `truncated_cumulative_plugin` keeps its point. Leave the
+interval blank when you export it. The range in `plugin_interval` is a diagnostic. A
+difference that names that coefficient also loses its interval.
+
 Keep `support_reason` with the interval when exporting the table. It can record a population
 assumption even for a supported estimate, about the [outcome](inference.md#when-rare-outcomes-are-missing)
 or, with clusters, about the

@@ -225,6 +225,7 @@ from ..inference.cluster import (
     EffectiveClusters,
     cluster_inference_status,
     cluster_reference_df,
+    cluster_sums,
     effective_clusters,
     influence_variance,
     unmeasured_estimand_status,
@@ -496,6 +497,7 @@ from .learned import (
 from .msm import (
     MSMRegimenFit,
     RegimenMSM,
+    coefficient_omission,
     evaluate_regimen_msm,
     fit_regimens_msm,
     project_sdr_cells,
@@ -1916,6 +1918,7 @@ class _LongitudinalReplayRecipe:
     max_iter: int | None
     tol: float | None
     n_jobs: int
+    prefix_pair: tuple[FloatArray, FloatArray] | None = None
     omissions: tuple[str, ...] = ()
     #: Whether the fit projected each curve with ``isotonic=True``.
     isotonic: bool = False
@@ -2697,6 +2700,9 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         default_factory=dict, kw_only=True
     )
     #: One complete single-draw fit per draw of the cross-fitting split.
+    _node_inference: InferenceStatus | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
     repeats: tuple[LongitudinalRepeat, ...] = field(kw_only=True)
     #: The studentized bootstrap sup-t band over the estimates that supply inference, when
     #: ``n_bootstrap > 0`` and ``simultaneous=True`` and two or more estimates supply it.
@@ -7519,6 +7525,69 @@ def constant_node_parameters(result: LongitudinalResult) -> tuple[str, ...]:
     )
 
 
+def _coefficient_reading(
+    data: LongitudinalData, curve: FloatArray, reading: tuple[FloatArray | None, float]
+) -> _Omission:
+    """Use the sampled population even for a projection onto a small stratum."""
+    mass = data.weights if data.is_weighted and data.cluster is not None else None
+    if data.n < 2:
+        return _Omission(None, None, None, None)
+    if data.cluster is not None:
+        shares = cluster_sums(data.weights, data.cluster)
+        if np.count_nonzero(shares) < 2 or shares.max() >= shares.sum():
+            return _Omission(None, None, None, None)
+    omitted, error = reading
+    with np.errstate(over="raise", invalid="raise"):
+        try:
+            ratio = omitted_ratio(curve, omitted, data.cluster, mass)
+            reach = omission_reach(error, curve, data.cluster, mass)
+        except (OverflowError, FloatingPointError):
+            return _Omission(np.full(data.n, np.inf), 0.0, np.inf, np.inf)
+        if not np.isfinite(ratio) or not error >= 0:
+            return _Omission(np.full(data.n, np.inf), 0.0, np.inf, np.inf)
+        return _Omission(omitted, ratio, error, reach)
+
+
+def _coefficient_status(
+    status: InferenceStatus,
+    curve: FloatArray,
+    reading: _Omission,
+    name: str,
+    data: LongitudinalData,
+) -> InferenceStatus:
+    if reading.bound_ratio is None:
+        return status
+    return _truncation_status(
+        status, curve, reading, (), truncation="fixed", name=name, cluster=data.cluster
+    )
+
+
+def _finish_inner(
+    estimates: Mapping[str, ParameterEstimate], data: LongitudinalData
+) -> dict[str, ParameterEstimate]:
+    """Apply the inner decision after the node has given its original status."""
+    result = dict(estimates)
+    for name, item in estimates.items():
+        if item.first_order_curve is None:
+            continue
+        reading = _Omission(
+            item.omitted_curve, item.bound_ratio, item.omission_error, item.omission_reach
+        )
+        unseen = item.inference == UNSEEN_HISTORY_STATUS
+        previous = item.design_status if unseen and item.design_status else item.inference
+        status = _coefficient_status(previous, item.first_order_curve, reading, name, data)
+        if status == TRUNCATED_CUMULATIVE_STATUS:
+            result[name] = replace(
+                item,
+                inference=item.inference if unseen else status,
+                design_status=status if unseen else None,
+                reference_df=None,
+                deciding_df=None,
+                design_df=None,
+            )
+    return result
+
+
 def _msm_estimates(
     data: LongitudinalData,
     msm_fits: Sequence[MSMRegimenFit],
@@ -7528,6 +7597,14 @@ def _msm_estimates(
     classification: Classification | None = None,
     scope: FloorScope = FloorScope(),
     corrected: bool = True,
+    diagnostic: tuple[
+        OutcomeScaler,
+        Sequence[Plan],
+        Mechanism,
+        tuple[float, float],
+        tuple[FloatArray, FloatArray] | None,
+    ]
+    | None = None,
 ) -> _Reported:
     """One estimate per working-model term per cause, and no contrasts.
 
@@ -7561,9 +7638,11 @@ def _msm_estimates(
         (:data:`~cleverly._inference_status.KIND_RANGES`) and the floor study covers its plans,
         terms and weights
         (:meth:`~cleverly.longitudinal._estimand_kinds.FloorScope.read_model`), and no kind
-        otherwise. A coefficient takes no truncation status, so one whose
+        otherwise. Independently of the coefficient decision, a term whose
         cells clip more than 5% of a node's scored rows, or that meets T2 of
         :func:`_truncation_status` under any bound, reads no kind either.
+    diagnostic : tuple or None
+        The scaler, plans, mechanism, bounds and optional prefix products for this draw.
     corrected : bool, default True
         Whether the coefficients take the curve with the leverage correction
         (:mod:`cleverly.inference._projection_leverage`).  ``False`` under a cluster jackknife and
@@ -7613,7 +7692,7 @@ def _msm_estimates(
         if terms == measured_terms or any(constant):
             reads = cells_read(msm_fit.model, data)
         # The floor study's cells clipped no row, so a cell past the line that the positivity
-        # warning uses is outside it.  No coefficient has a bound ratio yet.
+        # warning uses is outside it.
         clipped = any(
             LongitudinalResult._max_truncated(fit)[0] > _TRUNCATION_WARN_FRACTION
             for fit in msm_fit.fits
@@ -7627,8 +7706,7 @@ def _msm_estimates(
         unsolved = _unsolved_terms(msm_fit)
         for column, term in enumerate(msm_fit.model.terms):
             first_order = msm_fit.influence_curves[:, column]
-            # A coefficient carries no truncation status, so a truncation that would withhold a
-            # mean's interval takes it outside what the floor study covers.
+            # Keep the measured floor exclusion independent of the coefficient decision.
             truncated = _truncation_status(
                 "influence_curve",
                 first_order,
@@ -7679,6 +7757,19 @@ def _msm_estimates(
             # coefficient is a statement about one regimen or one horizon alone.
             contributors[name] = tuple(msm_fit.fits)
             position = msm_fit.corrected_from + column
+            reading = _Omission(None, None, None, None)
+            term_status = (
+                precedent_status((inference, SEPARATED_SCORE_STATUS))
+                if unsolved[column]
+                else inference
+            )
+            if diagnostic is not None:
+                reading = _coefficient_reading(
+                    data, first_order, coefficient_omission(data, msm_fit, column, *diagnostic)
+                )
+                if diagnostic[-1] is None:
+                    term_status = _coefficient_status(term_status, first_order, reading, name, data)
+            df = None if term_status == TRUNCATED_CUMULATIVE_STATUS else reference_df
             estimate = make_estimate(
                 name,
                 float(msm_fit.beta[column]),
@@ -7687,13 +7778,18 @@ def _msm_estimates(
                 cluster=data.cluster,
                 scale="level",
                 alpha=alpha_sig,
-                inference=(
-                    precedent_status((inference, SEPARATED_SCORE_STATUS))
-                    if unsolved[column]
-                    else inference
+                inference=term_status,
+                reference_df=df,
+                support=_support_of(
+                    classification,
+                    term_status if term_status == TRUNCATED_CUMULATIVE_STATUS else inference,
+                    df,
                 ),
-                reference_df=reference_df,
-                support=_support_of(classification, inference, reference_df),
+                first_order_curve=first_order if reading.bound_ratio is not None else None,
+                omission_centring=data.weights
+                if reading.bound_ratio is not None and data.is_weighted and data.cluster is not None
+                else None,
+                **reading._asdict(),
                 outcome_family=family_of(data),
                 rule_widened=any(_rule_widened(fit) for fit in msm_fit.fits),
             )
@@ -7826,6 +7922,8 @@ class _SequentialEstimator:
     #: The cumulative bound a parent fit resolved ``g_bounds="auto"`` to.  A bootstrap
     #: replicate, a refit and a replay use it instead of resolving at their own effective
     #: size, so a resample with a different Kish size estimates the same parameter.
+    _prefix_pair: tuple[FloatArray, FloatArray] | None = None
+    _defer_inner_warning = False
     _frozen_g_bounds: tuple[float, float] | None = None
     #: Whether :meth:`fit` keeps :attr:`_frozen_g_bounds`.  Only the copies that
     #: :meth:`refit`, a bootstrap replicate and a blip projection's inner fit run set it, so
@@ -9567,6 +9665,22 @@ class _SequentialEstimator:
             repeats=repeats,
             estimator=self._frozen_template(bounds),
         )
+        if self._prefix_pair is not None:
+            from .blip import _node_status
+
+            incoming = _node_status(result)
+            estimates = _finish_inner(estimates, prepared)
+            updated = replace(repeats[0], estimates=_finish_inner(repeats[0].estimates, prepared))
+            result = replace(result, estimates=estimates, repeats=(updated,))
+            object.__setattr__(result, "_node_inference", incoming)
+            if not self._defer_inner_warning:
+                _warn_parameter_statuses(
+                    {
+                        name: item
+                        for name, item in estimates.items()
+                        if item.inference == TRUNCATED_CUMULATIVE_STATUS
+                    }
+                )
         centring = _longitudinal_centring_warning(result)
         if centring is not None:
             _warn(centring, UserWarning, stacklevel=3)
@@ -11405,8 +11519,10 @@ class _SequentialEstimator:
             measured_curve=self.survival_model == "iterated_mean" and not self.isotonic,
             measured_bounds=measured_cumulative_bounds(prepared, bounds),
         )
+        if self._prefix_pair is not None:
+            replay_recipe = replace(replay_recipe, prefix_pair=self._prefix_pair)
         truncation = self._truncation_mode()
-        if truncation != "off":
+        if model is None and truncation != "off":
             fits = with_omission_errors(prepared, fits, plans, mechanism, bounds)
         unprojected_fits = fits
         moves: tuple[tuple[str, str | None, int, float, float], ...] = ()
@@ -11437,6 +11553,9 @@ class _SequentialEstimator:
                 else _msm_estimates(
                     prepared,
                     msm_fits,
+                    diagnostic=None
+                    if truncation == "off"
+                    else (scaler, plans, mechanism, bounds, self._prefix_pair),
                     alpha_sig=self.alpha_sig,
                     inference=status,
                     classification=classification,
@@ -11983,6 +12102,7 @@ class _SequentialEstimator:
         """
         template = copy.copy(self)
         # A refit is not the reported fit: it keeps no learners.
+        template._defer_inner_warning = False
         template.keep_learners = False
         template._record_support = False
         template._reported_rows = None
@@ -12029,11 +12149,9 @@ class _SequentialEstimator:
         hazard machinery but read their own support engine, so they take ``"off"``: no study
         measured the status there.  ``SurvivalDRTMLE(guard=())`` runs hazard ``LTMLE`` and
         overrides this method to read the status as ``LTMLE`` does.
-        A fit with ``msm=`` takes ``"off"`` too, because its working-model coefficients are
-        composed without the status, so the truncation warning must not announce it.
         """
         engine = getattr(self, "_support_engine", (self._estimator,))[0]
-        if engine not in _TRUNCATION_ESTIMATORS or self.msm is not None:
+        if engine not in _TRUNCATION_ESTIMATORS:
             return "off"
         return "auto" if isinstance(self.g_bounds, str) else "fixed"
 
@@ -13124,9 +13242,10 @@ class LTMLE(_SequentialEstimator):
         the ``"truncated_cumulative_plugin"`` status, with no interval, when its
         :attr:`~cleverly.inference.ParameterEstimate.bound_ratio` is below 0.95 and its
         :attr:`~cleverly.inference.ParameterEstimate.omission_reach` at least 0.65: the bound then
-        leaves too much out of its standard error or its value.  Under ``"auto"`` it also takes
-        it when a regimen it reads admits a cumulative probability below 0.01 and its influence
-        curve is sparse.  A contrast takes it with either of its levels.
+        leaves too much out of its standard error or its value. Under ``"auto"`` a plan
+        alone also takes it when a regimen it reads admits a cumulative probability below
+        0.01 and its curve is sparse. A coefficient uses the joint rule at either bound. A function
+        inherits the refusal from any named input.
     q_bounds : tuple of float or None
         The bounds that map a continuous outcome onto the ``[0, 1]`` scale of the
         recursion.  ``None`` widens the observed range by 10 % on each side.  Above one fold, a
@@ -13645,7 +13764,8 @@ class SDR(_SequentialEstimator):
         The bound pair applied to each partial path probability
         :math:`\prod_{k=t}^{s} p_k`.  At :math:`t = 1` it is the cumulative bound of
         :class:`LTMLE`, and ``"auto"`` resolves as there, as does the
-        ``"truncated_cumulative_plugin"`` status.
+        ``"truncated_cumulative_plugin"`` status. Working-model coefficients use only the
+        joint ratio and reach decision, including under automatic bounds.
     q_bounds : tuple of float or None
         The bounds of a continuous outcome, as for :class:`LTMLE`.
     alpha_sig : float
@@ -15778,6 +15898,7 @@ def _refit_bound(
             recipe.plans,
             draw.mechanism,
             msm=result.msm,
+            fold_first=recipe.prefix_pair is not None,
             horizons=result.config.horizons,
             outcome_learner=clone(recipe.outcome_learner),
             pseudo_learner=clone(recipe.pseudo_learner),
@@ -15877,6 +15998,9 @@ def _refit_bound(
         reported = _msm_estimates(
             result.data,
             msm_fits,
+            diagnostic=None
+            if truncation == "off"
+            else (result.scaler, recipe.plans, draw.mechanism, bounds, recipe.prefix_pair),
             alpha_sig=result.config.alpha_sig,
             inference=status,
             scope=replay_scope,
@@ -15982,6 +16106,8 @@ def _refit_bound(
             },
         )
         estimates = labelled
+    if recipe.prefix_pair is not None:
+        estimates = _finish_inner(estimates, result.data)
     return _BoundReplay(
         estimates={name: estimates[name] for name in result.estimates},
         fits=fits,

@@ -606,6 +606,10 @@ percentage points. Only simulated data come with the
 truth. Here the true plan means in `trend_truth` are 0.419, 0.644 and 0.780, and the
 least-squares line through them has intercept 0.434 and slope 0.181, inside both intervals.
 
+Check each coefficient's interval separately. If the bound on the probability of following
+a plan hides too much of the uncertainty, you still get the fitted line. An interval for
+the intercept does not guarantee one for the slope. See [the bound checks](longitudinal-estimators.md).
+
 The design function receives each plan's name, the time point the mean is taken at, and the
 covariates, and returns one column per term. `design_kind="known"` declares that you wrote it
 without looking at the data. The fit refuses a design function without that declaration, because

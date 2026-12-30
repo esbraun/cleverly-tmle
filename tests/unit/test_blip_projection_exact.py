@@ -508,6 +508,11 @@ def test_b9_node_one_is_the_shipped_working_model_fit(copies: int) -> None:
         mine = result[f"blip_projection[A1:1.0:{feature}]"]
         theirs = shipped.estimates[f"msm_regimen[1.0:{feature}]"]
         np.testing.assert_allclose(mine.psi, theirs.psi, rtol=1e-10, atol=1e-12)
+        assert mine.bound_ratio == theirs.bound_ratio == 1.0
+        assert mine.omission_error == theirs.omission_error == 0.0
+        np.testing.assert_allclose(
+            mine.first_order_curve, theirs.first_order_curve, atol=1e-11, rtol=1e-9
+        )
         np.testing.assert_allclose(
             mine.influence_curve, theirs.influence_curve, rtol=1e-10, atol=1e-12
         )

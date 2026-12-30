@@ -256,7 +256,8 @@ the rule can withhold an interval that would cover. On a cap tuned to the popula
 derivative term of the curve stays at the bounded mechanism.
 
 [Inference status](inference.md) holds the record, and [F33](../roadmap.md#f33-other-intervention-and-design-compositions) reopens it with a
-bound-selection rule that carries interval theory. An MSM fit, `SurvivalCTMLE` and
+bound-selection rule that carries interval theory. [Working-model coefficients](msm-projections.md#cumulative-clipping) use the joint rule alone,
+including under automatic bounds. `SurvivalCTMLE` and
 `SurvivalDRTMLE` with its drift correction do not read this status. `SurvivalDRTMLE(guard=())`
 runs hazard `LTMLE` and reads it.
 

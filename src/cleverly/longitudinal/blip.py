@@ -77,6 +77,7 @@ from .._inference_status import (
     DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
     FEW_DECIDING_UNITS_STATUS,
     MINIMUM_T_REFERENCE_CLUSTERS,
+    TRUNCATED_CUMULATIVE_STATUS,
     InferenceStatus,
     precedent_status,
     supplies_inference,
@@ -98,7 +99,7 @@ from .._warnings import FitWarning, records_fit
 from .._warnings import suppressed as _suppressed
 from .._warnings import warn as _warn
 from ..estimators._arm_leverage import label_sparse_rows
-from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
+from ..exceptions import CapabilityError, DataError, PositivityWarning, Refusal, RefusalReason
 from ..inference._projection_leverage import (
     Corrected,
     ScorePiece,
@@ -151,19 +152,30 @@ from ..utils.frames import columns_of
 from ..utils.memory import check_max_memory_bytes
 from . import _blip_memory, _memory_guard
 from ._blip_features import _Node, _parse_blip_features, _phi
-from ._prefix import PrefixFit, PrefixRetention, fit_prefix_retention, target_prefix
+from ._omission import _clear, _sizes, omission_error
+from ._prefix import (
+    PrefixFit,
+    PrefixRetention,
+    fit_prefix_retention,
+    prefix_omission,
+    target_prefix,
+)
 from .data import LongitudinalData, Repeated
 from .estimator import (
     LTMLE,
     LongitudinalResult,
     _cluster_reference,
+    _coefficient_reading,
+    _coefficient_status,
     _fit_key,
     _index,
+    _omission_text,
     _reference_df,
     refuse_unsupported,
 )
 from .msm import cell_outcomes, cell_terms, node_pieces, outcome_rows
 from .regimen import _same_label
+from .sequential import RegimenFit, omitted_curve
 
 if TYPE_CHECKING:
     from .._planned_fits import PlannedFits
@@ -492,6 +504,7 @@ class _NodePieces:
     alpha: FloatArray
     curve: FloatArray
     gram: FloatArray
+    omissions: tuple[tuple[FloatArray | None, float], ...] = ()
     corrected: tuple[Corrected, ...] = ()
     prefix: PrefixFit | None = None
 
@@ -614,6 +627,7 @@ class _SlotValues:
     fold_first: FloatArray | None
     observed: BoolArray
     outcomes: FloatArray
+    cells: tuple[RegimenFit, ...] = ()
 
 
 def _slot_values(node: BlipNode, fit: LongitudinalResult) -> list[_SlotValues]:
@@ -643,6 +657,7 @@ def _slot_values(node: BlipNode, fit: LongitudinalResult) -> list[_SlotValues]:
         ]
         out.append(
             _SlotValues(
+                cells=tuple(msm_fit.fits[i] for i in columns),
                 raw=raw[:, columns],
                 residual=residual[:, columns],
                 untargeted=untargeted[:, columns],
@@ -652,6 +667,115 @@ def _slot_values(node: BlipNode, fit: LongitudinalResult) -> list[_SlotValues]:
             )
         )
     return out
+
+
+@np.errstate(over="ignore", invalid="ignore", divide="ignore")
+def _blip_omissions(
+    node: BlipNode,
+    data: LongitudinalData,
+    rows: BoolArray,
+    fit: LongitudinalResult,
+    slots: Sequence[_SlotValues],
+    phi: FloatArray,
+    weight: FloatArray,
+    kappa: FloatArray,
+    gram: FloatArray,
+    betas: Sequence[FloatArray],
+    stage: PrefixFit | None,
+    retention: PrefixRetention | None,
+) -> tuple[tuple[FloatArray | None, float], ...]:
+    """Read both arms of each fitted slot on the original panel's measure."""
+    draw = fit.repeats[0]
+    plans = {plan.label: plan for plan in draw.replay_recipe.plans}
+    w = data.weights[rows] * kappa
+    ratio = np.ones_like(w)
+    zero = np.zeros_like(w, dtype=bool)
+    if stage is not None:
+        assert retention is not None
+        raw = np.prod(retention.factors[rows, : node.time - 1], axis=1)
+        zero = (raw <= 0) | ~np.isfinite(raw)
+        np.divide(retention.through(node.time - 1)[rows], raw, out=ratio, where=~zero)
+    load = np.linalg.solve(gram, (phi * weight[:, None]).T).T
+    ref = _level_index(node, node.reference)
+    result: list[tuple[FloatArray | None, float]] = []
+    p = node.p
+    for block, beta in enumerate(betas):
+        values = slots[block // len(node.contrasts)]
+        active = _level_index(node, node.contrasts[block % len(node.contrasts)])
+        for j in range(p):
+            loading = _clear(load[:, j])
+            read = (w > 0) & (loading != 0)
+            unknown = read & zero
+            extra = np.zeros_like(w)
+            later = error = 0.0
+            changed = bool(np.any(read & (ratio != 1)))
+            for arm, sign in ((active, 1.0), (ref, -1.0)):
+                cell = values.cells[arm]
+                scale = fit.scaler.range
+                error += scale * omission_error(
+                    fit.data,
+                    cell,
+                    plans.get(cell.regimen.label),
+                    draw.mechanism,
+                    fit.config.g_bounds,
+                    masses=w * abs(loading),
+                    denominator=data.n,
+                )
+                if stage is not None:
+                    later += scale * _sizes(cell, w, loading)
+                part = omitted_curve(
+                    cell.steps, cell.cumulative_unbounded, cell.cumulative, np.ones_like(w)
+                )
+                if part is not None:
+                    unknown |= read & ~np.isfinite(part)
+                    keep = read & ~unknown
+                    extra[keep] += sign * scale * part[keep]
+                    changed |= any(
+                        np.any(
+                            read
+                            & step.trained_on
+                            & (step.clever != 0)
+                            & (
+                                cell.cumulative[:, step.time - 1]
+                                != cell.cumulative_unbounded[:, step.time - 1]
+                            )
+                        )
+                        for step in cell.steps
+                    )
+            total = np.zeros(data.n)
+            if stage is not None:
+                assert retention is not None
+                # One row of G^-1(db - dG beta). Each off-diagonal moment enters twice.
+                inverse = np.linalg.solve(gram.T, np.eye(p)[j])
+                mapping = np.zeros_like(stage.means)
+                mapping[block * p : (block + 1) * p] = inverse
+                left, right = np.triu_indices(p)
+                mapping[len(betas) * p :] = -(
+                    inverse[left] * beta[right] + (left != right) * inverse[right] * beta[left]
+                )
+                before, reach = prefix_omission(data, stage, retention, _clear(mapping), later)
+                error += reach
+                if before is not None:
+                    total = before
+                    changed = True
+            keep = read & ~unknown
+            difference = values.residual[:, active] - values.residual[:, ref]
+            extra[keep] = (
+                w[keep]
+                * loading[keep]
+                * ((ratio[keep] - 1) * difference[keep] + ratio[keep] * extra[keep])
+            )
+            extra[unknown] = np.inf
+            total[rows] += extra
+            result.append(
+                (
+                    np.where(np.isfinite(total), total, np.inf)
+                    if changed or unknown.any()
+                    else None,
+                    float(error),
+                )
+            )
+    return tuple(result)
 
 
 def _read_node(
@@ -665,6 +789,7 @@ def _read_node(
     prefix: Callable[[FloatArray, FloatArray], PrefixFit] | None = None,
     *,
     cross_fitted: bool,
+    retention: PrefixRetention | None = None,
 ) -> _NodePieces:
     """The coefficients, the reference projection and the curve of one node.
 
@@ -708,6 +833,9 @@ def _read_node(
                 betas.append(beta)
         curve = np.concatenate(curves, axis=1)
         return _NodePieces(
+            omissions=_blip_omissions(
+                node, data, rows, fit, slots, phi, weight, kappa, gram, betas, None, retention
+            ),
             beta=np.column_stack(betas),
             alpha=np.column_stack(alphas),
             curve=curve,
@@ -762,6 +890,9 @@ def _read_node(
         curves.append(np.linalg.solve(gram, bracket.T).T)
         betas.append(beta)
     return _NodePieces(
+        omissions=_blip_omissions(
+            node, data, rows, fit, slots, phi, weight, kappa, gram, betas, stage, retention
+        ),
         beta=np.column_stack(betas),
         alpha=alpha,
         curve=np.concatenate(curves, axis=1),
@@ -1017,7 +1148,9 @@ class BlipProjection:
         resolves once, at the Kish effective size of the sampling weights (the projection
         weights do not enter), to ``(min(0.01, 5 / (sqrt(n) log n)), 1)``
         (:func:`~cleverly.utils.bounds.resolve_cumulative_g_bounds`); every node's inner fit
-        and a refit use that pair.
+        and a refit use that pair. Each coefficient includes earlier retention in its
+        bound diagnostic. A ratio below 0.95 with reach at least 0.65 withholds inference.
+        Each inner coefficient has a separate decision on its own subpanel.
     q_bounds : tuple of float or None, default=None
         The known support of a continuous outcome.
     alpha : float or "auto", default="auto"
@@ -1398,8 +1531,16 @@ class BlipProjection:
                 if retention is not None and node.time in prefixed
                 else np.ones(int(rows.sum()))
             )
+            pair = (
+                (
+                    np.prod(retention.factors[rows, : node.time - 1], axis=1),
+                    retention.through(node.time - 1)[rows],
+                )
+                if retention is not None and node.time in prefixed
+                else (kappa, kappa)
+            )
             fit = self._fit_node(
-                prepared, node, references, phi, weight * kappa, folds, fit_seed, q_bounds
+                prepared, node, references, phi, weight * kappa, folds, fit_seed, q_bounds, pair
             )
             node_fits.append(fit)
             floors += [row.outcome_floor for row in fit.diagnostics.score_equations().rows]
@@ -1418,6 +1559,7 @@ class BlipProjection:
                     weight,
                     kappa,
                     stage,
+                    retention=retention,
                     cross_fitted=not folds.is_single,
                 )
             )
@@ -1425,10 +1567,49 @@ class BlipProjection:
             # access, so only one node's is alive while the next node fits.
             node_fits[-1] = _slim(fit)
             del fit, stage
-        status = precedent_status(tuple(_node_status(fit) for fit in node_fits))
+        status = precedent_status(
+            tuple(fit._node_inference or _node_status(fit) for fit in node_fits)
+        )
         if classification is not None:
             classification = with_floor_condition(classification, few_event_reason(floors))
         estimates = self._estimates(prepared, nodes, pieces, status, classification)
+        groups = []
+        for node, inner in zip(nodes, node_fits, strict=True):
+            for kind, items in (
+                (
+                    "outer",
+                    {
+                        blip_name(node, level, feature, slot): estimates[
+                            blip_name(node, level, feature, slot)
+                        ]
+                        for slot, level in _blocks(node)
+                        for feature in node.features
+                    },
+                ),
+                ("inner", inner.estimates),
+            ):
+                hidden = [
+                    f"{item.name} ({_omission_text(item)})"
+                    for item in items.values()
+                    if item.inference == TRUNCATED_CUMULATIVE_STATUS
+                ]
+                if hidden:
+                    clipped = (
+                        retention is not None
+                        and node.time in prefixed
+                        and np.any(
+                            np.cumprod(retention.factors[:, : node.time - 1], axis=1)
+                            != retention.cumulative[:, : node.time - 1]
+                        )
+                    )
+                    groups.append(
+                        f"visit {node.time} {kind}, {len(hidden)} withheld"
+                        + (" (retention clipped)" if clipped else "")
+                        + ": "
+                        + ", ".join(hidden[:3])
+                    )
+        if groups:
+            _warn("Cumulative bound: " + "; ".join(groups), PositivityWarning)
         config = BlipConfig(
             nodes=nodes,
             references=references,
@@ -1582,6 +1763,7 @@ class BlipProjection:
         folds: Folds,
         seed: int,
         q_bounds: tuple[float, float] | None,
+        pair: tuple[FloatArray, FloatArray],
     ) -> LongitudinalResult:
         """Stage A of one node: the pooled working-model TMLE on the node's sub-panel.
 
@@ -1594,6 +1776,8 @@ class BlipProjection:
         )
         # The blip projection's own guard has checked the whole call (:meth:`_stage_a_counts`);
         # the node fit's kept estimator guards its own later fits again.
+        inner._prefix_pair = pair
+        inner._defer_inner_warning = True
         inner._check_memory = False
         fit = _at_node(node, lambda: inner.fit(sub))
         kept = getattr(fit, "estimator", None)
@@ -1789,8 +1973,6 @@ class BlipProjection:
         status: InferenceStatus,
         classification: Classification | None,
     ) -> dict[str, ParameterEstimate]:
-        df = _reference_df(data, status)
-        support = support_for(classification, status, df)
         estimates: dict[str, ParameterEstimate] = {}
         # A replicate variance does not read the cluster count.
         corrected = data.replicates is not None or supplies_inference(status)
@@ -1803,6 +1985,12 @@ class BlipProjection:
                 for k, feature in enumerate(node.features):
                     name = blip_name(node, level, feature, slot)
                     first_order = np.array(piece.curve[:, l * node.p + k])
+                    reading = _coefficient_reading(
+                        data, first_order, piece.omissions[l * node.p + k]
+                    )
+                    own = _coefficient_status(status, first_order, reading, name, data)
+                    df = _reference_df(data, own)
+                    support = support_for(classification, own, df)
                     position = (l % each) * node.p + k
                     estimate = make_estimate(
                         name,
@@ -1814,7 +2002,14 @@ class BlipProjection:
                         cluster=data.cluster,
                         scale="difference",
                         alpha=self.alpha_sig,
-                        inference=status,
+                        inference=own,
+                        first_order_curve=first_order if reading.bound_ratio is not None else None,
+                        omission_centring=data.weights
+                        if reading.bound_ratio is not None
+                        and data.is_weighted
+                        and data.cluster is not None
+                        else None,
+                        **reading._asdict(),
                         reference_df=df,
                         support=support,
                         outcome_family=family_of(data),
