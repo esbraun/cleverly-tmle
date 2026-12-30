@@ -365,7 +365,8 @@ def test_estimated_reference(kind):
     H = np.column_stack([-C[0], C[1]])
     from cleverly.fluctuation._span import span_basis
 
-    u, back = span_basis(H, np.ones(len(f)))
+    sizes = np.sqrt(np.mean(np.column_stack(h) ** 2, axis=0))
+    u, back = span_basis(H, np.ones(len(f)), sizes)
     assert u.shape[1] == np.linalg.matrix_rank(H)
     np.testing.assert_allclose(H @ back, u, atol=1e-10)
     gs = expit(logit(g) + H @ move(a, logit(g), H))
@@ -656,3 +657,105 @@ def test_nearest_excludes_weightless_sites():
     np.testing.assert_allclose(record.nearest_distance, [0, 0.125])
     nearest = np.flatnonzero((f.A == 1) & (f.p == 0.625))[0]
     np.testing.assert_allclose(record.reduced.qr[0, 1], record.reduced.qr[nearest, 1])
+
+
+@pytest.mark.parametrize(("origin", "spread"), [(0, 1), (98.2, 0.9)])
+@pytest.mark.parametrize("unit", [1, -1e-6, 1e6])
+def test_span_separates_roundoff_from_signal(origin, spread, unit):
+    from cleverly.fluctuation._span import span_basis, term_sizes
+
+    weights = np.array([1.0, 2.0, 2.0, 1.0, 0.0])
+    sign = np.array([-1.0, 1.0, -1.0, 1.0, 1.0])
+    modifier = unit * (origin + spread * sign)
+    terms = np.column_stack([np.ones(5), modifier])
+    factors = np.array([[2.0], [4.0], [2.0], [4.0], [1e15]])
+    sizes = term_sizes(terms, factors, weights)
+    expected = np.sqrt((4 * (origin - spread) ** 2 + 16 * (origin + spread) ** 2) / 2)
+    np.testing.assert_allclose(sizes, [np.sqrt(10), abs(unit) * expected])
+    noise = np.finfo(float).eps * np.array([1.0, -1.0, -1.0, 1.0, 1e25])
+    signal = 1e-6 * unit * spread * sign
+    h = np.column_stack([noise, signal]) * factors
+    u, back = span_basis(h, weights, sizes)
+    assert u.shape == (5, 1)
+    np.testing.assert_array_equal(back[0], 0)
+    np.testing.assert_allclose(h @ back, u)
+    np.testing.assert_allclose(np.average(u**2, weights=weights, axis=0), 1)
+
+
+def test_all_noise_tilt_is_already_solved():
+    from cleverly.estimators.targeting import _projection_tilt
+
+    a = np.tile([0.0, 1.0], 10)
+    g = np.full_like(a, 0.4)
+    h = np.column_stack([a, 1 - a]) * 1e-15
+    fit = _projection_tilt(
+        a, g, h, np.ones(2), np.ones_like(a), (0.0, 1.0), (0.01, 0.99), ((g, h),)
+    )
+    assert fit.converged and fit.n_iter == 0 and fit.failure is None
+    np.testing.assert_array_equal(fit.epsilon, 0)
+    np.testing.assert_array_equal(fit.propensity, g)
+    np.testing.assert_array_equal(fit.carried[0], g)
+    np.testing.assert_array_equal(fit.score, fit.score_initial)
+
+
+def test_three_arm_tilt_filters_each_term_with_its_own_size():
+    from cleverly.estimators.targeting import _projection_tilt
+
+    a = np.tile([0.0, 1.0, 2.0], 20)
+    g = np.tile([0.25, 0.25, 0.5], (len(a), 1))
+    h = np.full((len(a), 6), 1e-15)
+    # Only term two on the middle arm survives, at exactly 1e-6 of its size.
+    h[:, 4] = 1e-12
+    sizes = np.array([1.0, 1.0, 1.0, 1.0, 1e-6, 1.0])
+    fit = _projection_tilt(a, g, h, sizes, np.ones_like(a), (0.0, 1.0, 2.0), (0.01, 0.99), ())
+    np.testing.assert_array_equal(fit.propensity[:, [0, 2]], g[:, [0, 2]])
+    np.testing.assert_allclose(fit.propensity[:, 1], 1 / 3)
+
+
+@pytest.mark.parametrize(("origin", "spread"), [(0, 1), (98.2, 0.9)])
+def test_projection_uses_target_and_score_divisors(monkeypatch, origin, spread):
+    from cleverly.estimators import targeting
+
+    spans = []
+    original = targeting.span_basis
+
+    def capture(h, w, sizes):
+        spans.append((h, sizes))
+        return original(h, w, sizes)
+
+    monkeypatch.setattr(targeting, "span_basis", capture)
+    frame = sample()
+    frame.V = origin + spread * np.sign(frame.V)
+    r = build(frame, False, mods=("V",))
+    fit = fluct(r)
+    reduced = fit.reduction.reduced
+    bounds = fit.reduction.bounds
+    terms = np.column_stack([np.ones(len(frame)), frame.V])
+    g = np.clip(r.nuisance.propensity.arm(1.0), *bounds)
+    t = np.clip(fit.mechanism.propensity, *reduced.g_bounds)
+    b = np.clip(reduced.gr1, *bounds)
+    (tilt, tilt_sizes), (joint, joint_sizes) = spans
+
+    def rms(x):
+        return np.sqrt(np.mean(x**2, axis=0))
+
+    for j, term in enumerate(terms.T):
+        for a in (0, 1):
+            col = 2 * j + a
+            assert tilt_sizes[col] == pytest.approx(rms(term / (g if a else 1 - g)))
+            target = term / (t if a else 1 - t)
+            score = (frame.A.to_numpy() == a) * target / b[:, a]
+            assert joint_sizes[2 + col] == pytest.approx(rms(score))
+    np.testing.assert_allclose(joint_sizes[:2], rms(joint[:, :2]))
+    assert np.all(rms(tilt) > 1e-12 * tilt_sizes)
+    assert np.all(rms(joint) > 1e-12 * joint_sizes)
+
+
+def test_span_drops_the_boundary_before_scaling():
+    from cleverly.fluctuation._span import span_basis
+
+    h = np.eye(4) * 2e-12
+    u, back = span_basis(h, np.ones(4), np.array([1.0, 2.0, 0.5, 1.0]))
+    assert u.shape == (4, 1)
+    np.testing.assert_array_equal(back[[0, 1, 3]], 0)
+    np.testing.assert_allclose(h @ back, u)

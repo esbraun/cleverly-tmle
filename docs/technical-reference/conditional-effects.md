@@ -937,9 +937,21 @@ A true declaration for the target population gives $E[C\mid W]=0$ for any fixed 
 regression. The interval needs no consistent outcome or reduced regression **provided** both
 converge in mean square to some limits, the weighted scores also converge after summing within
 clusters, and the fits are cross-fitted or belong to a Donsker class such as fixed low-degree
-polynomials. The folds share the coefficients of (8), so small changes in them must also change
-the cross-fitted predictions by vanishing amounts in mean square. Linear smoothers have this
-stability. A tree can change splits. Pooled training targets can depend on the held-out fold.
+polynomials.
+
+For each fold $k$, arm $a$ and term, let $q_{-k,e}$ denote the cross-fitted $Q_r$ at
+coefficients $e$ of (8). The shared estimate $\hat e$ uses treatments and outcomes in the
+held-out fold, so conditioning on covariates or assuming mean-square convergence alone does
+not suffice. For its fixed limit $e_0$, the interval requires
+
+$$
+n^{-1/2}\sum_{i\in k} w_i
+\frac{1\{A_i=a\}-g_{0,a}(W_i)}{g_{0,a}(W_i)}
+\{q_{-k,\hat e}(W_i)-q_{-k,e_0}(W_i)\}
+\xrightarrow{P}0.
+$$
+
+Pooled training targets can depend on the held-out fold.
 
 Equation (10) addresses mechanism error. With known probabilities its estimated direction is
 noise and fitting it can still move the outcome regression by a nonvanishing amount. The fit

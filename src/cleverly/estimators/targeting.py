@@ -54,7 +54,7 @@ from ..fluctuation._score import (
     score_columns,
     score_scale,
 )
-from ..fluctuation._span import span_basis
+from ..fluctuation._span import span_basis, term_sizes
 from ..fluctuation.iterative import (
     CarryItem,
     Fluctuation,
@@ -2008,6 +2008,7 @@ def _projection_tilt(
     treatment: FloatArray,
     propensity: FloatArray,
     columns: FloatArray,
+    sizes: FloatArray,
     weights: FloatArray,
     arms: tuple[float, ...],
     bounds: tuple[float, float],
@@ -2021,7 +2022,7 @@ def _projection_tilt(
         h = columns[:, block]
         raw = propensity if binary else propensity[:, j]
         a = (treatment == arms[j]).astype(float)
-        basis, back = span_basis(h, weights)
+        basis, back = span_basis(h, weights, sizes[block])
         initial, scale = mechanism_score(a, np.clip(raw, *bounds), h, weights)
         if not basis.shape[1]:
             fits.append(
@@ -2108,6 +2109,8 @@ def solve_projection_once(
     )
     if slabs is not None:
         slabs.take_outcome(first.carried)
+    assert nuisance.effect_modification is not None
+    terms = nuisance.effect_modification.design
     current = nuisance
     mechanism = None
     if "Q" in reduction.guard:
@@ -2120,6 +2123,7 @@ def solve_projection_once(
             data.treatment,
             raw,
             reduced_mechanism_covariate(reduced, raw, bounds=bounds),
+            term_sizes(terms, 1 / nuisance.propensity.bounded(bounds), weights),
             weights,
             arms,
             bounds,
@@ -2144,7 +2148,16 @@ def solve_projection_once(
             propensity=raw if mechanism is None else mechanism.propensity,
         )
         joint = _stacked(submodel, extra)
-    basis, back = span_basis(joint.observed, weights)
+    # (8) contains no fitted residual. Its own RMS is its natural size.
+    sizes = np.sqrt(np.average(submodel.observed**2, axis=0, weights=weights))
+    if extra is not None:
+        # (10) divides once in the regression target and again in the observed score.
+        g = current.propensity.bounded(reduced.g_bounds)
+        gr1 = reduced.bounded_gr1(bounds)
+        assert gr1 is not None
+        indicator = data.treatment[:, None] == np.asarray(arms)
+        sizes = np.concatenate([sizes, term_sizes(terms, indicator / g / gr1, weights)])
+    basis, back = span_basis(joint.observed, weights, sizes)
     along = Submodel(
         basis,
         {a: x @ back for a, x in joint.arms.items()},
