@@ -96,6 +96,8 @@ STUDY = StudyRecord(
     n=PRIMARY_N,
     seed=335,
     implementation="cleverly-" + SLUG,
+    # The bound of the next run. This run stated none, which is a bound of 0, and lost no replicate.
+    failure_bound={"cleverly-" + SLUG: 0.01},
     truth_varies_by_replicate=True,
     property_cells={
         "primary": (PRIMARY_SCENARIO,),
