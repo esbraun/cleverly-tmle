@@ -112,6 +112,7 @@ tests/unit/test_fold_policy_rules.py
 tests/unit/test_fold_targeted_cvtmle_study.py
 tests/unit/test_fold_targeted_support.py
 tests/unit/test_fold_training_floor.py
+tests/unit/test_fractional_glm.py
 tests/unit/test_generated_outcome_refutation.py
 tests/unit/test_hazard_block_pin.py
 tests/unit/test_hazard_msm.py

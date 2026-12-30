@@ -126,6 +126,7 @@ PRIMARY = {
     "canonical-multi-arm-tmle": "T08",
     "canonical-stratified-drtmle": "D03",
     "canonical-stratified-msm-identity": "T17",
+    "five-fold-cvtmle": "T02.continuous",
     "fold-evaluated-cvtmle": "T03.continuous",
     "mar-attributable-tmle": "T25",
     "multi-arm-mar-drtmle": "D09",
