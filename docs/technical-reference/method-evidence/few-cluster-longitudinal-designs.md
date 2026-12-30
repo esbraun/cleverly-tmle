@@ -2,26 +2,34 @@
 
 **Recorded before** the [bound ratio and the omission
 reach](../longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) (X340), which
-decide when the cumulative bound withholds an interval. No estimate moves. A replay of the run's
-draws at 12, 20 and 39 clusters changes three of the 448 entries, and they are [raised above their
-measured floor](#entries-raised-after-the-run). Every other figure here is the declared run's.
-The run also predates the rule that withholds an interval where a policy uses [treatment histories that
-no unit has](../longitudinal-tmle.md#histories-that-no-unit-has) (X355). It can only hide intervals of
-the stochastic plan. Every committed draw of the panels with two or three visits was drawn again, and
-those with such a history were fitted. Counted as misses, the lost intervals move no floor. One
-passing cell would now fail: the stochastic mean of `k3_l3_none_end` with an estimated mechanism at 8
-unequal clusters loses 4 of 8,000 intervals, and its lower coverage limit goes from .9004 to .8999.
-That mean ships above its measured floor of 10, so the result stands.
+decide when the cumulative bound withholds an interval. That change moves no estimate. A replay of
+the run's draws at 12, 20 and 39 clusters changes three of the 448 entries, and they are [raised
+above their measured floor](#entries-raised-after-the-run). Every other figure here is the declared
+run's. The run also predates the rule that withholds an interval where a policy uses [treatment
+histories that no unit has](../longitudinal-tmle.md#histories-that-no-unit-has) (X355). It can only
+hide intervals of the stochastic plan. Every committed draw of the panels with two or three visits
+was drawn again, and those with such a history were fitted. Counted as misses, the lost intervals
+move no floor. One passing cell would now fail: the stochastic mean of `k3_l3_none_end` with an
+estimated mechanism at 8 unequal clusters loses 4 of 8,000 intervals, and its lower coverage limit
+goes from .9004 to .8999. That mean ships above its measured floor of 10, so the result stands.
 The run also predates the reach of [a node with no event](../longitudinal-tmle.md#a-node-with-no-event)
 (X353), which widens an interval whose fit has a visit without an event. In 40 replayed draws of each of
 six designs with 7 to 40 clusters, 2% to 14% of the estimates have one, and their standard error grows
 by a factor of 1.1 to 1.4 in the median and at most 3.8. No estimate moves and no interval narrows. A
-cell that passed can now fail the second control clause, which bounds the SE ratio from above. The run is
-also older than the outcome limits of targeting that follow the sample (X337). So 358 of the 364
-entries below 40 ship at 40, [not verified for this version](#entries-not-verified-for-this-version).
-The [recorded-before
+cell that passed can now fail the second control clause, which bounds the SE ratio from above. So 358 of
+the 364 entries below 40 ship at 40, [not verified for this
+version](#entries-not-verified-for-this-version). The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
+
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337), which does move estimates. The first 10 committed
+draws of each design were fitted at both versions, at 6, 8, 12, 20 and 39 clusters. At or above the
+floors that shipped then, 14 percent of 180,528 estimates move, by at most 1.11 standard errors, 17 intervals
+change whether they cover, no interval is newly withheld, and the mean standard error of an entry
+moves by at most 0.15 percent. Below the floors the moves are larger: one estimate moves by 11.8
+standard errors. The reading gives no floor that a rerun would raise. Ten draws cannot settle a count
+that passed close to its limit, so this is a second reason why the 358 entries are not verified.
 
 This study sets the clustered interval floor of the estimates that a longitudinal `LTMLE` fit reports,
 on each of 30 panel designs. A floor is the smallest cluster count from which an estimate's interval
