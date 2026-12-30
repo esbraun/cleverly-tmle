@@ -632,6 +632,10 @@ def fit_reduced(
     would collapse the extreme rows into ties and coarsen the sigma-algebra the reduction
     projects onto, which is the one thing that decides how much of the remainder the
     score equation removes.
+
+    A guarded projection with estimated probabilities is the exception to both paragraphs. Its
+    one-pass fit (:func:`~cleverly.estimators.targeting.solve_projection_once`) fits
+    :math:`Q_r` again on the bounded :math:`\hat g`, so its equation (9) moves with the bounds.
     """
     if reduction not in REDUCTIONS:
         raise ValueError(f"reduction must be one of {list(REDUCTIONS)}; got {reduction!r}")

@@ -2114,9 +2114,9 @@ def solve_projection_once(
     current = nuisance
     mechanism = None
     if "Q" in reduction.guard:
-        # Q_r is a regression on the probability that divides it. Read at the raw one, it would
+        # Q_r is a regression on the probability that divides it. Read at the raw one, it can
         # add a direction that lives on the rows outside the bounds alone, and the bounded
-        # score of (9) often has no root along it.
+        # score of (9) may have no root along it.
         indexed = _retargeted_mechanism(
             nuisance,
             np.clip(raw, *bounds),
