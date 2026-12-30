@@ -262,11 +262,12 @@ def _ipsi_deltas(result: Any, estimand: str) -> tuple[float, ...]:
         indexed = (getattr(result, "parameter_index", None) or {}).get(estimand)
         if indexed is None:
             return ()
-        label = str(indexed[0])
-        reference = getattr(result.config, "reference", None)
-        names = [label]
-        if reference is not None and label.endswith(f" vs {reference}"):
-            names = [label[: -len(f" vs {reference}")], str(reference)]
+        from ..longitudinal._target_descriptors import _regimen_roles
+
+        roles = _regimen_roles(
+            (plan.label for plan in result.config.regimens), result.config.reference
+        )
+        names = list(roles[result.estimates[estimand].scale, indexed[0]])
     found = []
     for name in names:
         entry = regimens.get(name) if isinstance(regimens, Mapping) else None

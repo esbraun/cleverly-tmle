@@ -396,7 +396,7 @@ from ..methods import (
 from ..msm import MSM, refuse_msm_functions
 from ..provenance import Provenance, design_fingerprint, fingerprint_array, fold_fingerprint
 from ..provenance import build as provenance_build
-from ..targets.base import parameter_name
+from ..targets.base import _check_parameter_names, parameter_name
 from ..utils.bounds import (
     CUMULATIVE_BOUND_CAP,
     OutcomeFloor,
@@ -418,7 +418,7 @@ from ._estimand_kinds import (
 from ._fit_cache import in_fit_cache
 from ._node_widths import NodeWidths, WidthLog, logging_widths
 from ._omission import with_omission_errors
-from ._target_descriptors import fit_descriptors, reported_targets
+from ._target_descriptors import _regimen_roles, fit_descriptors, reported_targets
 from .baselines import (
     IPW_NORMALIZATIONS,
     fit_gcomp_cell,
@@ -3314,10 +3314,15 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         regimens = sorted({key[0] for key in levels})
         if regimen not in regimens:
             reference = self.config.reference
-            contrasts = {
-                key[0] for key in (self.parameter_index or {}).values() if " vs " in key[0]
+            roles = _regimen_roles(
+                (plan.label for plan in (*self.config.regimens, *self.config.separable)), reference
+            )
+            sides = {
+                side
+                for name, (label, _, _) in (self.parameter_index or {}).items()
+                if name in self.estimates and self.estimates[name].scale == "difference"
+                for side in roles["difference", label]
             }
-            sides = {side for label in contrasts for side in label.split(" vs ")}
             if regimen in sides:
                 # A contrast study result holds the risk differences only (R-g8), so no
                 # regimen on either side of a contrast, the reference included, has a curve.
@@ -7260,7 +7265,7 @@ def _longitudinal_centring_warning(result: LongitudinalResult) -> str | None:
     if tol is None:
         return None
     span = float(result.scaler.range)
-    index = result.parameter_index or {}
+    levels = result._levels()
     gradients: dict[str, Mapping[int, float]] = {}
     thresholds: list[float] = []
     for fit in result.repeats[0].fits.values():
@@ -7281,19 +7286,15 @@ def _longitudinal_centring_warning(result: LongitudinalResult) -> str | None:
             continue
         # The reported estimate of this regimen, horizon and cause: its curve is the
         # regimen curve on the outcome's scale, so its mean is that curve's t0.
-        names = [
-            name
-            for name, (label, cause, horizon) in index.items()
-            if label == fit.regimen.label and cause == fit.cause and horizon == fit.horizon
-        ]
-        if len(names) != 1:
+        name = levels.get((fit.regimen.label, fit.cause, fit.horizon))
+        if name is None:
             continue
         bound = span * sum(
             float(tol) * float(np.sum(np.asarray(step.fluctuation.score_scale, dtype=float)))
             for step in steps
             if step.fluctuation is not None and step.fluctuation.score_scale is not None
         )
-        gradients[names[0]] = {len(thresholds): 1.0}
+        gradients[name] = {len(thresholds): 1.0}
         thresholds.append(bound)
     if not gradients:
         return None
@@ -8868,6 +8869,38 @@ class _SequentialEstimator:
             fallback=self.outcome_learner,
         )
 
+    def _check_grid_names(
+        self,
+        prepared: LongitudinalData,
+        regimens: Sequence[RegimenSpec],
+        labels: Sequence[str],
+        separable: Sequence[SeparablePlan] = (),
+    ) -> None:
+        """Check the final labels before resolving plans or fitting a policy."""
+        names = [*labels, *(plan.label for plan in separable)]
+        _check_parameter_names((name, f"regimen {i} ({name!r})") for i, name in enumerate(names, 1))
+        _check_parameter_names(
+            (cause, f"cause {i} ({cause!r})") for i, cause in enumerate(prepared.cause_labels, 1)
+        )
+        if not self.restricted_horizons:
+            return
+        # A fold-average reference has its final name at the same declared position.
+        reference = self._reference(regimens)
+        ref = next(label for plan, label in zip(regimens, labels, strict=True) if plan is reference)
+        # Every restriction and cause has the same level and difference labels. One
+        # RMST node therefore witnesses every possible overlap of these two sets.
+        levels = set(names)
+        for name in names:
+            pair = f"{name} vs {ref}"
+            if name != ref and pair in levels:
+                node, _ = restriction(
+                    self.restricted_horizons[0], prepared.n_times, prepared.time_grid, "RMST"
+                )
+                key = parameter_name("rmst_regimen", arm=_index(pair, None, node, True))
+                _check_parameter_names(
+                    ((key, f"level {pair!r}"), (key, f"difference {name!r} against {ref!r}"))
+                )
+
     def _preflight_policies(self, prepared: LongitudinalData) -> None:
         """Run the declared-dose and plan checks of :meth:`fit` on ``prepared``, fitting nothing.
 
@@ -8909,8 +8942,10 @@ class _SequentialEstimator:
             if fold_average:
                 folds._check_validation_mass(prepared.weights)
             _check_report_names(regimens, labels)
+            self._check_grid_names(prepared, regimens, labels)
             resolve_tuned_plans(regimens, prepared, folds)
         else:
+            self._check_grid_names(prepared, regimens, [plan.label for plan in regimens])
             resolve_plans(regimens, prepared, allow_set_dose=self._allow_set_dose)
 
     def _memory_check(
@@ -9835,6 +9870,9 @@ class _SequentialEstimator:
         self._refuse_classifier_outcome(prepared)
         self._refuse_classifier_pseudo(prepared)
         reference = self._reference(regimens)
+        data_dependent = declares_data_dependent(regimens)
+        if not data_dependent:
+            self._check_grid_names(prepared, regimens, [r.label for r in regimens], separable)
         # The declared support and the declared atoms of each continuous dose, and the
         # undeclared-atom check, before any plan or learner (X40 parts (a) and (b)).
         preflight_declared_doses(
@@ -9853,7 +9891,7 @@ class _SequentialEstimator:
             # The plan holds no rule until each training fold learns one, so the preflights
             # below read the four static plans whose followers the fold regressions need.
             plans: tuple[Plan, ...] | None = (learned_plan(learned, prepared),)
-        elif declares_data_dependent(regimens):
+        elif data_dependent:
             has_tuned_cap = any(
                 tuned_maps(node) for regimen in regimens for node in getattr(regimen, "plan", ())
             )
@@ -9882,6 +9920,10 @@ class _SequentialEstimator:
                 tuned_folds._check_validation_mass(prepared.weights)
             if not preview:
                 _check_report_names(regimens, labels)
+            # A suffix duplicate in preview still belongs to the existing check
+            # after the design checks. There is no unique reference to use yet.
+            if not preview or len(set(labels)) == len(labels):
+                self._check_grid_names(prepared, regimens, labels, separable)
             if not self._fits_tuned_policies:
                 plan_tuned_fits(regimens, prepared, tuned_folds)
                 plans = None
@@ -10033,8 +10075,6 @@ class _SequentialEstimator:
                 learned_nodes=int(prepared.n_times) if learned is not None else 0,
                 resolved=checked,
             )
-        # Preview skips resolution, so its remaining design checks still precede
-        # the name check.
         if preview and tuned_folds is not None:
             _check_report_names(regimens, labels)
         return _Preflight(
@@ -13413,7 +13453,8 @@ class LTMLE(_SequentialEstimator):
         On the one-step hazard walk
         (``survival_model="hazard", targeting="one_step"``) they join the walk and move the
         declared risks slightly.  The fit refuses a :math:`\tau` whose lower grid times are
-        not in ``horizons=``, and a fit that reports no risk curve.
+        not in ``horizons=``, and a fit that reports no risk curve. With restriction
+        times, no regimen label may equal a stored difference label ``d vs ref``.
     **refused : Any
         A point-treatment keyword.  Each one raises :class:`CapabilityError` with the
         reason that a longitudinal fit does not support it.
@@ -13723,6 +13764,8 @@ class SDR(_SequentialEstimator):
         Restriction times :math:`\tau`, as for :class:`LTMLE`.  Each adds every regimen's
         restricted means and their differences, read from the SDR risks at the grid times
         below :math:`\tau`, which by linearity is the SDR estimate of the restricted mean.
+        With restriction times, no regimen label may equal a stored difference
+        label ``d vs ref``.
     replicate_variance : {"linearized", "refit"}, default="linearized"
         The variance on data with a replicate design (:mod:`cleverly.data.replicates`).
         ``"linearized"`` replicates each estimate's influence curve under every replicate

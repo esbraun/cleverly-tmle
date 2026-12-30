@@ -103,14 +103,16 @@ def structural_meaning(result: StructuralNestedMeanResult, name: str) -> str:
     if kind == "level":
         return vocabulary.STRUCTURAL_MEANINGS["level"].format(Y=outcome, d=inside)
     if kind == "contrast":
-        labels = {label for label, _ in result.config.regimens}
-        parts = inside.split(" vs ")
-        for cut in range(1, len(parts)):
-            plan, reference = " vs ".join(parts[:cut]), " vs ".join(parts[cut:])
-            if plan in labels and reference in labels:
-                return vocabulary.STRUCTURAL_MEANINGS["contrast"].format(
-                    Y=outcome, d=plan, r=reference
-                )
+        from ._target_descriptors import _regimen_roles
+
+        roles = _regimen_roles(
+            (label for label, _ in result.config.regimens), result.config.reference
+        )
+        sides = roles.get(("difference", inside))
+        if sides is not None:
+            return vocabulary.STRUCTURAL_MEANINGS["contrast"].format(
+                Y=outcome, d=sides[0], r=sides[1]
+            )
     return name
 
 

@@ -60,6 +60,7 @@ from ..inference.cluster_jackknife import jackknife_summary_line
 from ..inference.influence import has_t_reference
 from ..inference.multiplier import band_member, constant_arm_members, out_of_range
 from ..inference.replicate import replicate_reference_note, replicate_summary_line
+from ._target_descriptors import _regimen_roles
 from .estimator import HORIZON_INFIX
 from .regimen import DynamicRegimen, Regimen, _is_mtp, _is_tilt
 from .separable import SeparablePlan, separable_words
@@ -265,16 +266,12 @@ def _gformula_models(result: LongitudinalResult) -> dict[str, str]:
 # ----------------------------------------------------------------- names and meanings
 
 
-def _plans(result: LongitudinalResult) -> set[str]:
-    return {fit.regimen.label for fit in result.fits.values()}
-
-
 def _row(name: str, result: LongitudinalResult) -> tuple[str, str, str | None, str | None, Any]:
     """``(prefix, plan, reference, cause, time)`` of one reported row.
 
     Read from the parameter index each name was built with, so a label that holds a comma or
-    a time grid's times print as the fit means them. A contrast's two plans are the split of
-    its label whose sides are both plans of the fit.
+    a time grid's times print as the fit means them. The scale and the fitted reference identify
+    the two sides even when another plan has the same text as the contrast.
     """
     prefix = name.partition("[")[0].removesuffix("_regimen")
     restricted = result.restricted_index.get(name)
@@ -290,14 +287,12 @@ def _row(name: str, result: LongitudinalResult) -> tuple[str, str, str | None, s
         return prefix, inside, None, cause, None
     label, cause, horizon = key
     time = result._time_of(horizon) if HORIZON_INFIX in name else None
-    plans = _plans(result)
-    if label not in plans:
-        parts = label.split(" vs ")
-        for cut in range(1, len(parts)):
-            plan, reference = " vs ".join(parts[:cut]), " vs ".join(parts[cut:])
-            if plan in plans and reference in plans:
-                return prefix, plan, reference, cause, time
-    return prefix, label, None, cause, time
+    roles = _regimen_roles(
+        (plan.label for plan in (*result.config.regimens, *result.config.separable)),
+        result.config.reference,
+    )
+    sides = roles[result.estimates[name].scale, label]
+    return prefix, sides[0], sides[1] if len(sides) == 2 else None, cause, time
 
 
 def _outcome_word(result: LongitudinalResult, time: Any) -> tuple[str, str]:
