@@ -967,6 +967,43 @@ def test_t15_a_lost_part_that_changes_nothing_is_kept(monkeypatch: pytest.Monkey
     )
 
 
+@pytest.mark.parametrize("scale", SCALES)
+@pytest.mark.parametrize("cells", [8, 30])
+def test_a_paired_row_without_design_variance_keeps_its_answer(cells: int, scale: str) -> None:
+    """Identical clusters leave a standard error of 0 up to rounding, which no lost part can be read against.
+
+    The second score is a function of the first, so the span drops a column and loses nothing."""
+    if cells == 8:
+        one = pd.DataFrame(
+            {
+                "Y": [1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0],
+                "A": [0.0, 0.0, 1.0, 1.0] * 2,
+                "W": [-1.0, 1.0] * 4,
+                "S": [0.0] * 4 + [1.0] * 4,
+            }
+        )
+    else:
+        one = frame(pattern(cells, 0.0, 1.0), seed=5)[["Y", "A", "W", "S"]]
+    d = pd.concat([one] * 80, ignore_index=True).assign(psu=np.repeat(np.arange(80), cells))
+    for z in (-d.S, 0.3 * d.S + 0.1):
+        found = assess(d.assign(Z=z), scale, cluster="psu")
+        assert found.span["rank"] < found.span["columns"]
+        assert found[f"{RISK}[S - Z]"].plugin_std_error < 1e-12
+        assert found.status == "experimental"
+    # A difference that the span did drop is refused all the same.
+    with pytest.raises(DataError, match="too close"):
+        assess(d.assign(Z=d.S + 1e-11 * d.W), scale, cluster="psu")
+
+
+def test_two_scores_that_nearly_agree_and_differ_only_without_an_outcome_are_refused() -> None:
+    d = frame(pattern(600, 0.0, 1.0)).assign(S=lambda x: 0.15 + 0.25 * x.W)
+    absent = np.arange(600) % 7 == 0
+    d = d.assign(D=1 - absent, Z=d.S + 1e-12 * absent * np.sign(d.W))
+    d.loc[absent, "Y"] = np.nan
+    with pytest.raises(DataError, match="too close"):
+        assess(d, missingness="D")
+
+
 def test_t16_a_fitted_curve_is_recognised_on_the_rows_that_have_a_weight() -> None:
     d = frame(pattern(500, 0.0, 1.0), seed=381)
     d.loc[::5, "wt"] = 0
@@ -976,5 +1013,6 @@ def test_t16_a_fitted_curve_is_recognised_on_the_rows_that_have_a_weight() -> No
         ConditionalContrast(Modifiers(["S"]))
     )
     effect._register_curve(curve)
-    with pytest.raises(CapabilityError):
-        effect._external_score("X", ["W"], "external")
+    for read in (effect.assess_score, effect.targeting_curve):
+        with pytest.raises(CapabilityError, match="fitted on"):
+            read("X", computed_from=["W"], score_kind="external")

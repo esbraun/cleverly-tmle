@@ -2974,6 +2974,8 @@ def _pair_lost(
     The first is the part of the row's clever covariate that lies outside the span, over its size.
     The second is the largest error that part can leave in the estimate, over the standard error
     of the row: its mean, which the fluctuation did not solve, and twice its own standard error.
+    A part no larger than the rounding of the projection leaves no error.  Its ratio to a standard
+    error that is itself 0 up to rounding, as with identical clusters, would say nothing.
     """
     inference, reference_df = _cluster_inference(
         data.cluster, np.asarray(data.weights, dtype=float)
@@ -3006,6 +3008,11 @@ def _pair_lost(
     def size(one: FloatArray, two: FloatArray) -> float:
         return float(np.linalg.norm(weights * (pooled.weight_t * one + pooled.weight_r * two)))
 
+    whole = size(at_t, at_r)
+    # The scores may differ only on rows without an outcome, where the covariate is 0.
+    outside = size(lost_t, lost_r) / whole if whole > 0.0 else math.inf
+    if outside <= loading.size * np.finfo(float).eps:
+        return outside, 0.0
     lost = weights * (
         pooled.weight_t * (pooled.y - pooled.q_t) * lost_t
         + pooled.weight_r * (pooled.y - pooled.q_r) * lost_r
@@ -3014,7 +3021,8 @@ def _pair_lost(
     own = error(curve / pair.size)
     # Cluster deletion centres on the mass of each cluster, as for the reported row.
     centred = lost - (weights * mean if data.cluster is not None else mean)
-    return size(lost_t, lost_r) / size(at_t, at_r), (abs(mean) + 2.0 * error(centred)) / own
+    missed = abs(mean) + 2.0 * error(centred)
+    return outside, missed / own if own > 0.0 else math.inf
 
 
 def _corrected_scores(

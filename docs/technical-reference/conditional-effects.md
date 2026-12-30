@@ -457,7 +457,9 @@ The fraction $\|wH(L-PL)\|/\|wH(L)\|$ may be at most 0.01. With
 $V=wH(L-PL)(Y-\bar Q^*)$, the fit also requires
 $|P_n V|+2\,\mathrm{SE}(V)\le 0.02\,\mathrm{SE}(\text{pair})$.
 Both errors use the sampling design and the full first-order paired curve supplies the reference
-before leverage correction.
+before leverage correction. A lost part no larger than the rounding of the projection counts as
+none, so two scores that carry the same information keep their row when the design variance is 0,
+as with identical clusters.
 
 These checks limit the contribution omitted in this fit. A wider
 targeting span can still give a different estimate.
