@@ -1100,8 +1100,6 @@ def test_three_term_pilot():
 
 def test_three_term_declaration():
     folder = pilot.PILOT_CSV.parent / study.THREE
-    if not folder.exists():
-        pytest.skip("the declaration commit adds the independent pilot summary")
     size, probability = pilot.three_size(
         pd.read_csv(folder / "summary.csv"), pd.read_csv(folder / "correlations.csv")
     )
@@ -1147,3 +1145,63 @@ def test_a_draw_with_a_withheld_interval_keeps_every_row() -> None:
     rows = pd.DataFrame(properties._rows(group, 1766, truths, fitted))
     assert len(rows) == 4
     assert np.isfinite(rows["std_error"]).all()
+
+
+def test_the_third_run_passes_as_a_whole() -> None:
+    """Every gated cell of the one-pass run together, at the registered sizes, at least 0.90.
+
+    ``projection_methods_rerun.csv`` holds probes of the one-pass fit on draws that no declared
+    run reads. Each probability averages over the error of its probe.
+    """
+    probes = pd.read_csv(pilot.PILOT_CSV.with_name("projection_methods_rerun.csv"))
+    probes = probes.set_index(["group", "term"])
+
+    def average(center: float, error: float, passes: Any) -> float:
+        grid = np.linspace(center - 6 * error, center + 6 * error, 1_001)
+        weights = stats.norm.pdf(grid, center, error)
+        return float(sum(w * passes(x) for w, x in zip(weights, grid, strict=True)) / weights.sum())
+
+    def ratio(term: str, passes: Any) -> float:
+        row = probes.loc[("dr_glm_4k", term)]
+        return average(row.se_ratio, row.se_ratio_se, lambda r: passes(r, study.DR_GLM_R))
+
+    def unbiased(group: str, term: str) -> float:
+        row = probes.loc[(group, term)]
+        return average(
+            row.standardized_bias,
+            row.standardized_bias_se,
+            lambda b: float(
+                repeated_sizing.bias_equivalent_probability(MARGINS, abs(b), study.BIAS_R)
+            ),
+        )
+
+    def growth(term: str) -> float:
+        low, high = (probes.loc[(f"dr_slow_{n}k", term)] for n in (4, 64))
+        rise = abs(high.standardized_bias) - abs(low.standardized_bias)
+        spread = math.sqrt(
+            (2 + low.standardized_bias**2 / 2 + high.standardized_bias**2 / 2) / study.LADDER_R
+        )
+        z = float(stats.norm.ppf(0.5 + MARGINS.confidence_level / 2.0))
+        total = math.hypot(spread, low.standardized_bias_se, high.standardized_bias_se)
+        return float(stats.norm.cdf((rise - z * spread) / total))
+
+    known = probes.loc["dr_known_4k"]
+    groups = repeated_sizing.calibration_groups(
+        _ratios(*(known.loc[t, "se_ratio"] for t in study.TERMS)),
+        int(known.draws.min()),
+        _correlations(0.0),
+    )
+    folder = pilot.PILOT_CSV.parent / study.THREE
+    chances = [
+        ratio("(intercept)", study.conservative_pass_probability),
+        ratio("W1", study.sanity_pass_probability),
+        *(unbiased(g, t) for g in ("dr_known_4k", "dr_both_4k") for t in study.TERMS),
+        *(growth(t) for t in study.TERMS),
+        repeated_sizing.calibration_family_pass_probability(
+            MARGINS, study.R, groups, repeated_sizing.heterogeneity_bound(groups)
+        ),
+        pilot.three_size(
+            pd.read_csv(folder / "summary.csv"), pd.read_csv(folder / "correlations.csv")
+        )[1],
+    ]
+    assert 1.0 - sum(1.0 - p for p in chances) >= 0.90
