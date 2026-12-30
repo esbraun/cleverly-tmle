@@ -2437,7 +2437,9 @@ One draw, including a learned split mean, supplies $D$ to `cleverly.inference.in
 for the curve-dependent degrees of freedom and skew, except for an unclustered binary mean,
 which reads the reference of the estimate's own curve. The reference applies the estimate's
 interval rule to the bound and its standard error, including the cluster $t$, skew-widened
-$t$ for correlated differences or the arm-specific MOVER multiples where applicable. At zero strength
+$t$ for correlated differences or the arm-specific MOVER multiples where applicable. For a skew-widened difference, the bound uses
+its own curve and keeps the fitted difference's [flag and added variance](inference.md#the-flag-for-several-treatment-decisions)
+at either end, even if its own standard error would give a different decision. At zero strength
 on one draw the two available limits at level $1-\alpha/2$ recover the estimate's `ci`. The median rule in
 *The bound after repeated cross-fitting* combines repeated draws separately.
 

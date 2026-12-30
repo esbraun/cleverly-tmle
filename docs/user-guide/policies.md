@@ -268,6 +268,8 @@ keys are read against the levels of each node in turn.
 A fit with three or more levels carries the label of the registered study
 [categorical incremental policies](../technical-reference/method-evidence/categorical-incremental.md)
 when it matches that study's rows. Any other such fit is labelled `experimental`.
+For a difference between policies, [check the interval's own label](inference.md#when-a-policy-difference-gets-a-flag).
+Even with a moderate tilt, a few people can carry most of the weight.
 
 The studies behind the `supported` label used moderate tilts. Divide the largest factor of a tilt
 by its smallest, counting 1 for a level the tilt leaves alone: the studies reach 2 for a

@@ -71,6 +71,12 @@ When the rule gives every row in the data the same treatment as the plan you com
 difference is 0 with an interval of 0 to 0, and a note says so. That is a fact about this fit, not evidence that the
 rule and the plan have equal value in a new sample.
 
+When a few people distinguish the rule from the other plan, the
+[interval for the difference](inference.md#when-a-policy-difference-gets-a-flag)
+can widen for a second reason. The fit allows for outcomes those people may
+not have shown. If the fit averages several splits, it uses all of them to
+calculate this increase.
+
 ## Why the result reads experimental
 
 Every value of a learned rule, and every comparison with it, reads `experimental`, however you set up

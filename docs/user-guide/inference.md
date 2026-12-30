@@ -205,8 +205,8 @@ treatment drawn from a model fitted to them, and an outcome you declare.
 ### Which interval each estimate carries
 
 In a TMLE fit without clusters, the interval of the mean of a yes/no outcome is built on a scale
-that keeps it between 0 and 1, and the interval of a difference of two such means is built from the
-two means' intervals. For an outcome on a continuous scale, without clusters, the interval uses a t
+that keeps it between 0 and 1, and the interval for their difference depends on whether the policies
+give weight to the same people. For an outcome on a continuous scale, without clusters, the interval uses a t
 distribution and is widened on the side where a skewed outcome makes misses more likely. Each dose
 of a [dose-response curve](policies.md#a-curve-over-a-continuous-dose) takes the same interval, also
 when the outcome is yes/no: near the ends of the dose range a few rows can carry most of the weight. Some
@@ -221,7 +221,7 @@ to the end of the interval on that side. A note under the table gives the amount
 `estimate.regret` holds it ([learned rules](learned-rules.md#learned-treatment-rules)).
 
 Each estimate records which interval it carries in `estimate.interval_scale`: `"range_logit"` for a
-mean kept inside its range, `"mover"` for two distinct arms with low correlation, `"skew_t"` for the
+mean kept inside its range, `"mover"` for separate arms with low correlation or policies that agree on every row, `"skew_t"` for the
 widened t interval and `"identity"` for the ordinary one. `estimate.effective_df` holds the t
 distribution's degrees of freedom. The summary also adds a `df` column on a fit that averages the
 estimates of each fold (`fold_evaluation=True`), where a fold is one of the groups of rows that
@@ -233,6 +233,49 @@ among the people whose treatment changes can make that interval wide. If fewer
 than about 25 people distinguish the policies, the interval can still be too short.
 When none do, the result says `experimental`. Agreement in the sample gives no
 evidence that the policies have equal effects in the population.
+
+#### When a policy difference gets a flag
+
+When the people who matter most to the difference all have the same outcome, the
+usual standard error can miss some uncertainty. For a difference that uses the widened
+t interval, `cleverly` checks how much larger the standard error could be if another
+outcome were possible. With one treatment decision it adds that variance without
+changing the label. A treatment chosen once and held throughout counts as one decision.
+
+With several decisions up to the outcome, the fit adds the variance only if it would
+multiply the standard error by **more than 1.3**. It then marks that difference
+`experimental`. The two means keep their own labels. Changing the confidence level
+after fitting leaves that decision in place.
+
+**A median over repeated splits can give a much too short interval.** The fit adds
+nothing to the median's variance, even with one decision. With several decisions it
+flags the median if the middle multiplier across splits exceeds 1.3. A fit that
+averages the splits checks the average once, as described in the
+[interval calculation](../technical-reference/inference.md#the-flag-for-several-treatment-decisions).
+
+The checks below used simulated data. Coverage is the share of intervals that included
+the true difference when the analysis was repeated. A law specifies how to draw a new
+sample, including the chances of treatment and of each outcome.
+
+1. The cutoff of 1.3, chosen on 27,247 laws, failed two of four checks on 22,118
+   fresh laws. At 20,773 of those laws at least 10% of fits escaped the flag. A screen
+   estimated that their 95% intervals covered at least 94.5% of the time at 99.2% of
+   those laws. Coverage fell below 93% at 17 laws, down to 88%. There is no guaranteed
+   minimum. Laws designed to expose failures gave coverage as low as 73%.
+2. Coverage can be poor when few people follow the treatment paths that distinguish the
+   policies. It can also be poor at any sample size when almost every fit gets a flag.
+3. The flag depends on the outcomes. Keeping only unflagged fits can shift the estimates
+   and put every miss on one side. Do not use one end alone for a one-sided conclusion.
+4. At ordinary risks, flagged intervals can be too long. No coverage claim applies to them.
+5. Even with well-estimated risks, 63% of fits of one contrast in
+   `hazard-time-varying-multinode` got a flag. Two almost identical samples can fall on
+   opposite sides of the cutoff, making one standard error 1.3 times as large. With
+   `variance="policy_weighted"` the interval can grow by less.
+6. With one treatment decision, even a `supported` interval can be long. In one simulation
+   with few events, the standard error averaged 1.4 times the original size, the interval
+   averaged 1.5 times the length of a normal interval and coverage was 99.4%.
+   When variance is added, `estimate.variance_source` reads `"hidden_variance"` and
+   `estimate.to_dict()["hidden_std_err"]` gives the square root of the added amount.
 
 ### Bootstrap options
 

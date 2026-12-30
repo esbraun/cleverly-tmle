@@ -166,8 +166,9 @@ weighted residual contribution from that decision onward. Credit its square
 times $f_i=\min(1,(\sum_g s_g e_{ig})^2/\sum_g e_{ig}^2)$, where $s_g$ is the
 gap sign and a zero denominator gives one. Subtract the total credit divided
 by $n^2$ from $(R_g/z)^2$ and keep the positive part. Sum within each node,
-then sum the node standard deviations and square. Use the larger of this
-variance and the [boundary-node supplement](longitudinal-tmle.md#a-node-with-no-event).
+then sum the node standard deviations and square. Subtract any existing
+[boundary-node supplement](longitudinal-tmle.md#a-node-with-no-event) and take the positive part
+so that the same uncertainty enters at most once.
 The [planned validation](method-evidence/correlated-contrast-interval.md) tests this construction.
 For a learned rule averaged over splits, compute the supplement on each
 split, average the square roots and square the average. A shared row in any
@@ -210,6 +211,8 @@ variances within each cause, then add the two standard deviations and square.
 
 The supplement stays fixed at the fitted confidence level. It changes neither
 correlation nor skewness. A difference of differences has no such supplement.
+A transform or a further contrast inherits the flag of any flagged input, including
+an input median. Its reason states that it carries no added variance.
 
 The large-sample argument requires uniformly positive probabilities, bounded
 weights and density ratios, positive curve variance and an ordering learned on
@@ -219,6 +222,56 @@ For continuous treatment only follower cuts are available, so empty groups are
 invisible. Fewer than about 25 distinguishing rows can give unreliable limits.
 So can frequent binding of the treatment bound, even with a supplement.
 The limits can extend beyond $(-1,1)$.
+
+### The flag for several treatment decisions
+
+Write $T$ for the remaining supplement and $V$ for the reported variance before
+adding it, including any boundary-node contribution and using the policy-weighted
+variance where reported. Count treatment decisions through the outcome, including
+ones where both plans agree. Visits that hold a baseline assignment add no decision.
+Separable effects have one baseline decision.
+
+With one decision, add $T$ without changing the support label. With several,
+add $T$ and mark the contrast `experimental` only if $\sqrt{1+T/V}>1.3$
+with relative tolerance $10^{-9}$. A positive $T$ triggers the flag for $V\leq0$.
+Otherwise add zero.
+
+Replaying the fit at another truncation bound repeats the check.
+Reading another confidence level or evaluating a sensitivity bound keeps the fitted
+decision. A simultaneous band carries the flag if it contains a flagged member.
+
+For a mean over splits, check $(\operatorname{mean}_m\sqrt{T_m})^2$ once against the
+variance of the mean. **A median over repeated splits adds nothing at any number of
+decisions.** With several decisions, compare the median of the split multipliers to
+1.3, applying the tolerance once. A flagged median reports `experimental` and can
+have a much too short interval. Each split keeps its own flag. A split that withholds
+the interval takes precedence.
+
+The checks below used simulated data. Coverage is the share of intervals that included
+the true difference when the analysis was repeated. A law specifies how to draw a new
+sample, including the chances of treatment and of each outcome.
+
+1. The cutoff of 1.3, chosen on 27,247 laws, failed two of four checks on 22,118
+   fresh laws. At 20,773 of those laws at least 10% of fits escaped the flag. A screen
+   estimated that their 95% intervals covered at least 94.5% of the time at 99.2% of
+   those laws. Coverage fell below 93% at 17 laws, down to 88%. There is no guaranteed
+   minimum. Laws designed to expose failures gave coverage as low as 73%.
+2. Coverage can be poor when few people follow the treatment paths that distinguish the
+   policies. It can also be poor at any sample size when almost every fit gets a flag.
+3. The flag depends on the outcomes. Keeping only unflagged fits can shift the estimates
+   and put every miss on one side. Do not use one end alone for a one-sided conclusion.
+4. At ordinary risks, flagged intervals can be too long. No coverage claim applies to them.
+5. Even with well-estimated risks, 63% of fits of one contrast in
+   `hazard-time-varying-multinode` got a flag. Two almost identical samples can fall on
+   opposite sides of the cutoff, making one standard error 1.3 times as large. With
+   `variance="policy_weighted"` the interval can grow by less.
+6. With one treatment decision, even a `supported` interval can be long. In one simulation
+   with few events, the standard error averaged 1.4 times the original size, the interval
+   averaged 1.5 times the length of a normal interval and coverage was 99.4%.
+   When variance is added, `estimate.variance_source` reads `"hidden_variance"` and
+   `estimate.to_dict()["hidden_std_err"]` gives the square root of the added amount.
+
+### The skew-widened t interval
 
 An unclustered estimate of a continuous outcome (`outcome_family == "gaussian"`) takes the
 skew-widened t, and so does every pair of a [smoothed dose-response curve](dose-response.md), whose
@@ -3340,7 +3393,7 @@ The pointwise interval of a band member is its own `ci`, and the band is symmetr
 with half-width $\hat c\,\widehat{se}$. The two share the centre and the standard error, so the band
 contains the pointwise interval exactly when $\hat c$ reaches the member's pointwise critical value
 on each side. That value is 1.96 for a member on the identity scale (the log scale for a ratio).
-A `"skew_t"` member (a continuous outcome, or a dose-response pair of either outcome type) reaches $t + |\hat a| K$ standard
+A `"skew_t"` member (including a policy difference on this scale) reaches $t + |\hat a| K$ standard
 errors on its heavy side and $t$ on the other, where $t$ is its capped $t$ quantile and
 $K = 2z^2 + 1$. A MOVER
 difference (`"mover"`) has two half-widths that differ:
@@ -3487,7 +3540,7 @@ Some inference rules belong to one method each, and each method entry states its
 carries it as a column when a rule other than the influence curve applies. Its eight values are
 `"influence_curve"`, the curve's variance on this page; `"jackknife"`, the
 [cluster jackknife](#cluster-jackknife) above; `"replicate"`, the
-[replicate-weight variance](#replicate-weights) above; and the five rules in the table.
+[replicate-weight variance](#replicate-weights) above; and the rules in the table.
 
 | rule | where it is stated |
 | --- | --- |

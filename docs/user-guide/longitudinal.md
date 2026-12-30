@@ -256,6 +256,11 @@ Each refusal raises `DataError` before any learner. A message about one unit nam
 
 The wide layout raises the same `DataError` for an event on a censored row.
 
+A difference between plans can depend on just a few people who followed one plan
+and had a recorded outcome. Check the [reason for a wide interval](inference.md#when-a-policy-difference-gets-a-flag)
+even if the study covered your design. With several treatment decisions, a large
+increase in the standard error also marks that difference `experimental`.
+
 ### Long horizons
 
 Most registered evidence for `LTMLE` and `SDR` covers two decision nodes. Three studies cover three to

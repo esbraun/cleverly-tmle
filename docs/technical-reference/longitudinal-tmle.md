@@ -2668,6 +2668,14 @@ carried value, the record's at-risk rows and the targeting horizon each fail a c
 
 ## Which estimates a support row covers
 
+For an unclustered difference of two bounded means, the
+[interval rule](inference.md#small-sample-scale) uses the difference's own curve
+when the regimens share rows or their estimated means have correlation above 0.3.
+If no row distinguishes them, the fit keeps MOVER and marks the difference
+`experimental`. A second [check for hidden variance](inference.md#the-flag-for-several-treatment-decisions)
+can change the interval and label at one visit while leaving earlier visits alone.
+A median over repeated splits can carry that flag without any increase in variance.
+
 A support row matches a fit by its configuration: engine, splitting, treatment levels, nodes and
 options. The row also states the targets that its gated cells scored, and the label of each estimate
 is read against them, on a curve and on an outcome measured once. A target is a statistic (a level,

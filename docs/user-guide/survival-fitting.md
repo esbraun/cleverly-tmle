@@ -158,7 +158,9 @@ sequences that nobody followed.
 The
 [multi-node hazard study](../technical-reference/method-evidence/hazard-multinode.md)
 measures this fit with a yes-or-no treatment at three and at four time points, one event type and
-no cross-fitting, under the default `targeting="iterative"`. Those fits are labelled `supported`.
+no cross-fitting, under the default `targeting="iterative"`. Those fits can read `supported`.
+At each visit, check the label of the difference itself. A [flag for sparse outcomes](inference.md#when-a-policy-difference-gets-a-flag)
+can make it `experimental` even when both risks read `supported`.
 Fits outside that, including the same regimens with `targeting="one_step"`, are labelled
 `experimental`.
 [A treatment at several nodes on the hazard path](../technical-reference/longitudinal-tmle.md#a-treatment-at-several-nodes-on-the-hazard-path)
@@ -315,8 +317,10 @@ cannot show that any of them is right. No comparison can detect a confounder tha
 not record. The `tmle` and `sdr` fits read the same models here, so the informative pair is
 `gcomp`, which reads only the event models, against `ipw`, which reads only the treatment and
 dropout models. Here the true drop, -0.127, sits inside every interval and about 0.02 from each
-estimate. The last column is the support label: `cleverly` marks a result experimental when no
-simulation study covers its setup, and of these four fits only the default reads `supported`.
+estimate.
+
+The last column is the [support label](reading-output.md#read-the-support-label).
+Of these four fits only the default reads `supported`.
 
 The sequential g-computation and weighting fits get generalized linear models such as logistic
 regression (`GLM`), because they report an interval only when every model they read is a `GLM`,

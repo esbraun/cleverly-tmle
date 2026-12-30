@@ -99,6 +99,8 @@ describes the first draw. The summary's "Search work" line sums the counts.
 The interval's shape follows the estimate: [small-sample scale](inference.md#small-sample-scale)
 explains when shared rows or correlation above 0.3 lead to the skew-widened
 $t$, and the `interval_scale` column of `to_frame()` names the one each estimate used.
+At a single decision the fit can add [variance for hidden outcomes](inference.md#the-flag-for-several-treatment-decisions)
+without changing the support label.
 
 Theory: van der Laan and Gruber (2010), Gruber and van der Laan (2010), and Ju et al. (2019); see
 [collaborative TMLE](../references.md#collaborative-tmle). Implementation:

@@ -937,6 +937,14 @@ The interval's shape follows the estimate: [small-sample scale](inference.md#sma
 explains when shared rows or correlation above 0.3 lead to the skew-widened
 $t$, and the `interval_scale` column of `to_frame()` names the one each estimate used.
 
+For a categorical modified treatment policy with a binary outcome, the interval
+uses three fields of the nuisance fit. `record_predictions` holds the initial
+outcome predictions by treatment level, keyed by the intermediate level or
+`None` when absent. `record_missingness` and `record_intermediate` hold the
+unbounded probabilities of observation and of intermediate value one,
+respectively, where applicable. All three use propensity column order so that
+the check can evaluate a treatment level even for a person assigned another one.
+
 ### The outcome floor
 
 A logistic update starts at $\operatorname{logit}\hat Q$, so $\hat Q$ must lie inside $(0, 1)$. R `tmle`
@@ -3114,7 +3122,8 @@ share of rows on which a fold's rule could go either way
 - *Its test.* The p-value is the largest one without the allowance over the nulls from the tested
   null minus the upper allowance to the null plus the lower one, so it is 1 when that range holds
   the estimate. It inverts the interval wherever the interval without the allowance grows with its
-  level. A MOVER interval of two nearly equal means with a correlation near 1 can shrink instead.
+  level. The [skew-widened interval](inference.md#small-sample-scale) grows with the level.
+  A difference that still uses MOVER can shrink instead.
   With an allowance above 0, a null outside the parameter's range has p-value 0.
 - *Functions of estimates.* A contrast, a ratio or a transform takes the allowance by its gradient
   on the reported scale, and a negative slope swaps the ends. This is a first-order step. Odds bend

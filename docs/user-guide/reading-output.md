@@ -275,6 +275,12 @@ clusters), or a correction step that stopped before it solved its equation (`res
 fails). The label carries the reason. A label belongs to one estimate, so one fit can hold both. On a
 risk curve, the study may have measured
 [some of the fit's estimates and not others](#why-a-difference-can-be-supported-and-its-risks-not).
+
+For a difference between policies, read the reason before interpreting the interval.
+The fit can [flag the difference](inference.md#when-a-policy-difference-gets-a-flag)
+when few people who matter most to the comparison show both outcomes.
+The interval for a median over repeated splits gets no extra width even when flagged.
+
 The quickstart's `ate` reads `experimental` because the score has
 [no declared bounds](inference.md#when-rare-outcomes-are-missing).
 

@@ -15,6 +15,12 @@ The [implementation validation grid](method-evidence/validation-grid.md) covers 
 registered validation study, which has property cells. This matrix covers every implementation
 family `cleverly` ships, and names the correctness evidence for each.
 
+An individual estimate can carry an additional condition even when a study measured
+its configuration. For a policy difference, the
+[hidden-variance check](inference.md#the-flag-for-several-treatment-decisions)
+can mark the contrast and a band containing it `experimental`. The two component
+means retain their own labels.
+
 You choose and validate the nuisance learners for your analysis. A support label does not
 certify a learner. [Checks of one fit's learners](nuisance-learners.md#checks-of-one-fits-learners)
 lists the diagnostics available for each method.

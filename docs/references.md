@@ -2623,7 +2623,8 @@ sizes only the cluster sum is the delta-method variance of the row mean
 - Tang (2021), [arXiv:2110.12636](https://arxiv.org/abs/2110.12636), section 2.1, display (1).
   The MOVER interval of a difference of independent groups from each group's own interval,
   restated from Howe (1974). The package adds the correlation of the two estimates of one fit,
-  read from the three variances, for a bounded difference
+  read from the three variances, for a bounded difference with disjoint arms and correlation
+  at most 0.3 or when no row distinguishes the two policies
   ([small-sample scale](technical-reference/inference.md#small-sample-scale)).
 - DiCiccio & Efron (1996), [*Bootstrap Confidence
   Intervals*](https://doi.org/10.1214/ss/1032280214), DOI 10.1214/ss/1032280214. Display (6.6)

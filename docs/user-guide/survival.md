@@ -53,7 +53,9 @@ print(curve["ate_regimen[arm1 vs arm0 @ t=4]"].ci, truth["ate_regimen[arm1 vs ar
 `ate_regimen[arm1 vs arm0 @ t=4]` is the difference in the risk of the event by grid time 4
 between treating everyone (`arm1`) and treating no one (`arm0`), and the printed pair is its 95%
 confidence interval. Only simulated data come with the true value. `cleverly` calls each plan a regimen, and
-`horizons=` names the times at which to report.
+`horizons=` names the times at which to report. Count treatment decisions up to that time
+when reading the [interval for a difference](inference.md#when-a-policy-difference-gets-a-flag).
+A treatment chosen once and held over four visits counts as one decision.
 
 `outcome_learner` predicts the event. The method then
 works backward in time, regressing each step's predictions on what was known one step earlier,
