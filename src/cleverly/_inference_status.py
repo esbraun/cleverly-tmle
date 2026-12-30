@@ -1672,12 +1672,12 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "alone sets a coefficient that it reads, or no row of one treatment group holds a "
                 "feature that it reads, or every outcome of such a group is the same, as with no "
                 "event, or the rows that decide it, or that could hold over a tenth of its "
-                "variance, have one outcome value, or a validation fold with its own targeting "
-                "step holds no row of positive weight. The variance of the estimate cannot be "
-                "read there, so no interval is reported. "
+                "variance, have one outcome value, or the fit is updated in each validation fold "
+                "separately and one fold holds no row of positive weight. The variance of the "
+                "estimate cannot be read there, so no interval is reported. "
                 "Dropping the feature that rests on them, or merging its levels with others, can "
-                "give an estimate that more of the data decide. For a fold without weight, use "
-                "pooled targeting or drop the rows of weight 0."
+                "give an estimate that more of the data decide. For a fold without weight, "
+                "update the fit on all rows together or drop the rows of weight 0."
             ),
             reason=(
                 "A coefficient of a projection, a marginal structural model or a structural "
