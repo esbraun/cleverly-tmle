@@ -239,14 +239,15 @@ def test_each_route_withholds_what_rows_of_one_value_decide(route: str, law: str
     assert varying.deciding[0].silent_share < LABELLED_SHARE
 
 
-def test_a_clipped_bound_leaves_the_status_of_a_silent_coefficient() -> None:
-    """The clipped bound hides the plan means of this fit, and a coefficient has no such status."""
+def test_a_clipped_bound_takes_the_place_of_the_status_of_a_silent_coefficient() -> None:
+    """A bound that hides too much comes first, and the silent reading stays on the estimate."""
     data = frame(40, events=False, dose=True)
     means = sequential(data, msm=None, g_bounds=0.4).estimates.values()
     assert any(item.inference == TRUNCATED_CUMULATIVE_STATUS for item in means)
-    clipped = sequential(data, g_bounds=0.4).estimates["msm_regimen[v]"]
-    assert (clipped.inference, clipped.supplies_inference) == (FEW, False)
-    assert clipped.deciding[0].silent
+    for bound, status in ((0.4, TRUNCATED_CUMULATIVE_STATUS), (0.2, FEW)):
+        item = sequential(data, g_bounds=bound).estimates["msm_regimen[v]"]
+        assert (item.inference, item.supplies_inference) == (status, False)
+        assert item.deciding[0].silent
 
 
 # ------------------------------------------------------------------ the loadings
