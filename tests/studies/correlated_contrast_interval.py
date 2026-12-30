@@ -302,6 +302,11 @@ def _row(cell, replicate, drawn):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         e, truth = fit(*drawn)
+    return measure(cell, replicate, drawn, e, truth)
+
+
+def measure(cell, replicate, drawn, e, truth):
+    """Read an already fitted contrast, retaining the paired controls."""
     shown = e.supplies_inference and np.isfinite(e.ci).all()
     low, high = e.ci if shown else (np.nan, np.nan)
     row = {

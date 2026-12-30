@@ -436,6 +436,7 @@ def fit_rows(
     frame: pd.DataFrame,
     *,
     wald_only: bool = False,
+    result: Any = None,
 ) -> list[dict[str, Any]]:
     """The own rows of one replication of one fit set, fitted on its drawn ``frame``.
 
@@ -446,8 +447,9 @@ def fit_rows(
     truth = config.truth()
     roles = own_cells(family, label)
     option = family not in ("interval_calibration", "reporting_calibration") and not wald_only
-    with quiet():
-        result = config.fit(frame, OPTION if option else DEFAULT)
+    if result is None:
+        with quiet():
+            result = config.fit(frame, OPTION if option else DEFAULT)
     values = readings(result, config.names)
 
     def row(cell: str, name: str, kind: str) -> dict[str, Any]:
