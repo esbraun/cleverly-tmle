@@ -168,8 +168,10 @@ The test fails on four states.
 | [`X315-calibrated-variance`](../../roadmap.md#red-cell-owners) | 12 | ordinary multi-arm point-treatment TMLE, omitted-variable bound plug-in standard error, The augmented two-phase TMLE, The case-control TMLE with a known prevalence |
 | [`X313-held-factor`](../../roadmap.md#red-cell-owners) | 1 | outcome-adaptive per-arm C-TMLE with a parametric outcome |
 | [`X337-few-events`](../../roadmap.md#red-cell-owners) | 1 | the targeting floor of the outcome scale |
+| [`X335-rare-arm-withheld`](../../roadmap.md#red-cell-owners) | 1 | Covariance between folds of a learned regimen |
+| [`X335-adaptive-long-se`](../../roadmap.md#red-cell-owners) | 1 | Covariance between folds of a learned regimen |
 | [`X337-overfitting-control`](../../roadmap.md#red-cell-owners) | 2 | longitudinal modified treatment policies |
-| total | 1069 | 55 studies |
+| total | 1071 | 56 studies |
 <!-- /generated -->
 
 ## The red rows
@@ -228,6 +230,8 @@ same text as the "measured" column of its study page.
 | [observational missing-data DR-TMLE with a composite indicator](observational-missing-data-dr-tmle.md) | truth | `drtmle-r-composite/three_arm_mar_outcome_and_treatment/ey[high]` | drtmle-r-composite | its truth gate | bias -0.0054 to 0.0013, coverage 0.9237, SE ratio 0.9349 | [`composite-high-arm`](../../roadmap.md#red-cell-owners) |
 | [CV-TMLE of the fold-local learned-rule value at exceptional and weak-blip laws](learned-rule-cvtmle-boundary.md) | truth | `cleverly-learned-rule-cvtmle/exceptional/ey_learned_rule[learned rule]` | cleverly-learned-rule-cvtmle | its truth gate | bias -0.000748 to 0.000535, coverage 0.8938, SE ratio 0.8211 | [`F27`](../../roadmap.md#f27-learned-policy-value-outside-the-published-conditions) |
 | [CV-TMLE of the fold-local learned-rule value at exceptional and weak-blip laws](learned-rule-cvtmle-boundary.md) | truth | `cleverly-learned-rule-cvtmle/weak_blip/ey_learned_rule[learned rule]` | cleverly-learned-rule-cvtmle | its truth gate | bias -0.000514 to 0.000732, coverage 0.8948, SE ratio 0.8314 | [`F27`](../../roadmap.md#f27-learned-policy-value-outside-the-published-conditions) |
+| [Covariance between folds of a learned regimen](learned-regimen-fold-covariance.md) | property | `coverage/R1` | positive | its own rule | coverage 0.9377 to 0.9428, SE ratio 0.9639 to 0.9825, 7,259 of 64,000 attempts without an interval | [`X335-rare-arm-withheld`](../../roadmap.md#red-cell-owners) |
+| [Covariance between folds of a learned regimen](learned-regimen-fold-covariance.md) | property | `coverage/U10` | positive | its own rule | coverage 0.9491 to 0.9657, SE ratio 1.0163 to 1.0790, 0 of 4,000 attempts without an interval | [`X335-adaptive-long-se`](../../roadmap.md#red-cell-owners) |
 | [Learned treatment rules over three arms](learned-rule-arms.md) | property | `conservative_coverage/missing_quadratic__declared` | positive | its own rule | bias -0.0019 to 0.000403, margin 0.0039, coverage 0.9173 to 0.9541, SE ratio 0.9960 | [`learned-rule-arms-coverage-draws`](../../roadmap.md#red-cell-owners) |
 | [projection coefficients with few deciding rows](projection-thin-cells.md) | property | `thin_projection_calibration/rows_competing__V_1__corrected` | positive | its own rule | coverage 0.9573 to 0.9615, mean-SE ratio 0.9945 | [`X343-event-free-visits`](../../roadmap.md#red-cell-owners) |
 | [projection coefficients with few deciding rows](projection-thin-cells.md) | property | `thin_projection_calibration/rows_competing__V_2__corrected` | positive | its own rule | coverage 0.9613 to 0.9653, mean-SE ratio 1.0072 | [`X343-event-free-visits`](../../roadmap.md#red-cell-owners) |

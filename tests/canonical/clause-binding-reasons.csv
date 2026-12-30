@@ -66,3 +66,11 @@ learner-assessment-longitudinal,longitudinal_history,K2 on P-gdrop__K2,unperturb
 in-sample-design-width-events,names_width,coverage floor,implied by: every completed fit
 in-sample-design-width-longitudinal,early_horizon,coverage floor,implied by: every completed fit
 in-sample-design-width-longitudinal,names_width,coverage floor,implied by: every completed fit
+learned-regimen-fold-covariance,calibration,attempts without an interval at most 2%,unperturbed input: tests.unit.test_learned_regimen_fold_covariance_design:share_witness_rows
+learned-regimen-fold-covariance,calibration,intervals with a fallback pair at most 2%,unperturbed input: tests.unit.test_learned_regimen_fold_covariance_design:share_witness_rows
+learned-regimen-fold-covariance,controls,attempts without an interval at most 2%,unperturbed input: tests.unit.test_learned_regimen_fold_covariance_design:share_witness_rows
+learned-regimen-fold-covariance,controls,intervals with a fallback pair at most 2%,unperturbed input: tests.unit.test_learned_regimen_fold_covariance_design:share_witness_rows
+learned-regimen-fold-covariance,coverage,attempts without an interval at most 2%,unperturbed input: tests.unit.test_learned_regimen_fold_covariance_design:share_witness_rows
+learned-regimen-fold-covariance,coverage,intervals with a fallback pair at most 2%,unperturbed input: tests.unit.test_learned_regimen_fold_covariance_design:share_witness_rows
+learned-regimen-fold-covariance,primary,attempts without an interval at most 2%,unperturbed input: tests.unit.test_learned_regimen_fold_covariance_design:share_witness_rows
+learned-regimen-fold-covariance,primary,intervals with a fallback pair at most 2%,unperturbed input: tests.unit.test_learned_regimen_fold_covariance_design:share_witness_rows

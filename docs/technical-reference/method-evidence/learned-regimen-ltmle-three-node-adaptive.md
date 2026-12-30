@@ -17,8 +17,10 @@ agrees. The [forecast](https://github.com/esbraun/cleverly-tmle/blob/main/tests/
 puts the primary standard-error ratio at about 1.13, up from 1.03, with coverage near 0.97, and the
 calibration ratio at about 1.07, up from 0.97. Both would fail as too long. The verdicts on this
 page therefore describe the curve interval, which `LearnedRegimen(fold_covariance=False)` still
-gives. The interval that ships now is wider than it needs to be on this law. The
-[new study](../learned-regimen-fold-covariance.md) addresses small effects separately.
+gives. The [study of that covariance](learned-regimen-fold-covariance.md)
+measures the interval that ships now with the same law and learners on 4,000 new draws. It reads an
+SE ratio of 1.047 (99% interval 1.016 to 1.079) and coverage of 0.958, so the interval is about 5%
+longer than it needs to be.
 
 This study measures the interval of `LTMLE(LearnedRegimen(), n_folds=10)` at three decision nodes
 when every nuisance is fitted by a data-adaptive sieve. The fit, the law, the size, the folds, the
@@ -115,7 +117,7 @@ The SE ratio reads 0.966, inside the band and below 1, as the pilot predicted (0
 draws). The reported SE is smaller than the spread of the estimates because the curve omits the
 estimation term of the treatment and censoring fits. With correct parametric fits that omission is
 conservative; with the sieves it costs about 3% of the SE here. The mean oracle SE at the fold rule
-sequences is 0.0185, against a mean reported SE of 0.0200 and an empirical SD of 0.0224.
+sequences is 0.0185, against a mean reported SE of 0.0200 and an error SD of 0.0207.
 
 The reported interval is range-logit on the outcome's range. In the calibration positive it covers
 0.946: the truth lies above it on 3.3% of draws and below it on 2.1%. An identity-scale Wald

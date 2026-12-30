@@ -107,8 +107,9 @@ part of the uncertainty. A warning identifies a failed pair.
 The [two-decision study](../technical-reference/method-evidence/learned-regimen-ltmle.md)
 and [three-decision study](../technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
 measured intervals without this extra allowance. Both used correct models for treatment and
-dropout. The [new study design](../technical-reference/learned-regimen-fold-covariance.md)
-also covers small and zero effects.
+dropout. A [third study](../technical-reference/method-evidence/learned-regimen-fold-covariance.md)
+measures the interval with the allowance, also where the treatments make no difference. There the
+95% interval contains the true value in about 94% of samples of 2,000 rows, and in 87% without the allowance.
 
 The fit needs a yes-or-no treatment at each time point. With three or more time points it learns
 one rule for each combination of earlier treatments, so each fold needs rows that took every

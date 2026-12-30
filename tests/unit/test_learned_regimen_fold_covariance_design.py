@@ -17,7 +17,7 @@ from tests.studies import _learned_regimen_fold_covariance_law as law
 from tests.studies import learned_regimen_fold_covariance as study
 from tests.studies import learned_regimen_fold_covariance_properties as props
 from tests.studies.evidence import property_failures as pf
-from tests.studies.evidence.registry import pending
+from tests.studies.evidence.registry import registered
 
 PILOT = pd.read_csv(
     Path(study.__file__).with_name("learned_regimen_fold_covariance_pilot.csv")
@@ -25,7 +25,7 @@ PILOT = pd.read_csv(
 
 
 def test_declaration() -> None:
-    assert study.STUDY in pending()
+    assert study.STUDY in registered()
     assert study.STUDY.properties() is props
     assert PILOT.study.to_dict() == {name: cell.draws for name, cell in study.CELLS.items()}
     assert study.STUDY.replicates == PILOT.loc["primary", "study"]

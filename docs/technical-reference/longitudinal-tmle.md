@@ -2645,8 +2645,9 @@ ordinary training fold has followers.
 
 The $V(V-1)/2$ additional fits run under `n_jobs`. Each fits $2^{K+1}-2$ rule regressions,
 $K$ outcome regressions and up to $2K$ treatment and retention models. A known factor
-needs no regression. The [covariance study](learned-regimen-fold-covariance.md)
-specifies the measurements. `tests/unit/test_learned_regimen_fold_covariance.py` checks
+needs no regression. The [covariance study](method-evidence/learned-regimen-fold-covariance.md)
+measures the interval: it covers 0.943 at two nodes with no effect, and 0.873 without the
+term. `tests/unit/test_learned_regimen_fold_covariance.py` checks
 the identity by enumeration and the moves by independent refits at two to four nodes.
 
 `result.learned_regimen` is a `LearnedRegimenRecord`. It holds each fold's stored rule

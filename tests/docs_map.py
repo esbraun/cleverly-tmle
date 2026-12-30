@@ -572,7 +572,7 @@ AREAS: tuple[Area, ...] = (
             UG + "longitudinal-estimators.md",
         ),
         see=(
-            TR + "learned-regimen-fold-covariance.md",
+            TR + "method-evidence/learned-regimen-fold-covariance.md",
             EX + "sequential-pricing.ipynb",
             EX + "weekly-outcomes.ipynb",
             EX + "two-decision-rules.ipynb",

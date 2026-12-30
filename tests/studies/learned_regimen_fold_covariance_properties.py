@@ -299,3 +299,13 @@ def differential_cells() -> frozenset[str]:
     """The cells the property differential reads: each kind of gate of each family."""
     names = (study.PRIMARY_SCENARIO, "P1", "U1", "U8", "R1", "S1", "N1", "N2")
     return frozenset(f"{FAMILY[name]}/{name}" for name in names)
+
+
+def summary_rows(rows: pd.DataFrame) -> pd.DataFrame:
+    """The rows with ``withheld``, the flag that the accounting's shown-only readings use."""
+    return rows.assign(withheld=(~rows["shown"].astype(bool)).astype(int))
+
+
+SUMMARY_ROWS = summary_rows
+#: Every family reads its SE ratio on the intervals that the package shows.
+SE_RATIO_SHOWN_FAMILIES = frozenset(FAMILY.values())

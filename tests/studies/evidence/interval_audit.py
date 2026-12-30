@@ -898,6 +898,8 @@ def screen_row(
         truth = group["truth"].to_numpy(dtype=float)
         se = group["std_error"].to_numpy(dtype=float)
         finite = np.isfinite(estimate) & np.isfinite(truth) & np.isfinite(se)
+        # A draw whose interval the package withheld has no ``covered`` to compare.
+        finite &= np.isfinite(group["covered"].to_numpy(dtype=float))
         if not finite.any():
             continue
         margin = _screen_margin(key, group, margins.alpha, stopping_rule=stopping_rule)[finite]

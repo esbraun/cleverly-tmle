@@ -15,7 +15,8 @@ A refit of 40 committed draws of each cell lengthens the primary standard error 
 [forecast](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x335_fold_covariance/forecast.csv).
 Every verdict holds: the calibration ratio goes from 1.000 to about 1.03, and the shrunken-error
 control stays below the band. The
-[new study](../learned-regimen-fold-covariance.md) addresses small effects separately.
+[study of that covariance](learned-regimen-fold-covariance.md) measures the interval that ships now on this
+law, with an SE ratio of 1.038 and coverage of 0.959, and at small effects.
 
 This study validates the interval of the cross-validated longitudinal TMLE of a learned regimen
 at three decision nodes, `LTMLE(LearnedRegimen(), n_folds=10)`, on a censored panel with a binary
