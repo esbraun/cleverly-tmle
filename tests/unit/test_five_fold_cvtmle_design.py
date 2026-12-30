@@ -17,6 +17,7 @@ import pandas as pd
 import pytest
 from scipy import stats
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import bounded_cv_laws as laws
 from tests.studies import (
     canonical_cvtmle,
@@ -282,7 +283,7 @@ def _misses(*, adverse: bool, scale: float = 1.0) -> dict[tuple[str, ...], float
             )
         elif name[0] == "type_i_error":
             hits = np.arange(size)
-            upper = stats.beta.ppf(0.995, hits + 1, size - hits)
+            upper = beta_quantile(0.995, hits + 1, size - hits)
             most = hits[upper <= MARGINS.alpha + MARGINS.type_i_margin].max()
             passing = float(stats.binom.cdf(most, size, 1 - coverage))
         elif name[0] == "power":
@@ -312,7 +313,7 @@ def _misses(*, adverse: bool, scale: float = 1.0) -> dict[tuple[str, ...], float
     )
     pointwise = POINTWISE + step * math.sqrt(POINTWISE * (1 - POINTWISE))
     hits = np.arange(size)
-    below = hits[stats.beta.ppf(0.995, hits + 1, size - hits) < 1 - MARGINS.alpha].max()
+    below = hits[beta_quantile(0.995, hits + 1, size - hits) < 1 - MARGINS.alpha].max()
     out["simultaneous_coverage", "control"] = float(stats.binom.sf(below, size, pointwise))
     return out
 
@@ -350,7 +351,7 @@ def test_the_ten_fold_sizes_would_not_reach_it() -> None:
     """Why the counts are not copied: 2,400 calibration draws and 400 null draws leave too much."""
     calibration = repeated_sizing.calibration_pass(MARGINS, 2_400, np.array([1.013]), 0.951)[0]
     hits = np.arange(400)
-    most = hits[stats.beta.ppf(0.995, hits + 1, 400 - hits) <= 0.10].max()
+    most = hits[beta_quantile(0.995, hits + 1, 400 - hits) <= 0.10].max()
     null = stats.binom.cdf(most, 400, 0.05)
     assert calibration * null < 0.90
     for ratio in (0.975, 1.0, 1.03):

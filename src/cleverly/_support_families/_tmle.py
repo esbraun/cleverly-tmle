@@ -1419,7 +1419,6 @@ STUDIED_DESIGNS: Final[Mapping[str, tuple[StudiedDesign, ...]]] = {
 
 BAND_CELLS: Final[Mapping[str, tuple[str, ...]]] = {
     # default_bands._default_fit: the shipped TMLE() default, inherited through the study
-    # default-simultaneous-bands.
     # default-simultaneous-bands. five_fold_cvtmle_properties fits it at five folds.
     "T02.binary": (
         _band("default_bands", "default_fit"),

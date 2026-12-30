@@ -3026,7 +3026,8 @@ and ten folds read outside the study's calibration band:
 <!-- two-fold:open:stop -->
 
 - `blip:cs` is `BlipProjection`. The standard error of the first-visit intercept matches the spread of its
-  estimate, so the shortfall lies in the shape of the error and not in its size.
+  estimate, so the shortfall lies in the shape of the error and not in its size. These rows predate a
+  [change of its standard error](technical-reference/cv-tmle.md#one-split-of-two-folds), which is now about 3% larger.
 - `ltmle:cs`, `sdr:cs` and `sdr:ad` are `LTMLE` and `SequentialDR`. Their intervals are safe and wide. In a
   smaller probe at $n = 2{,}000$ the ratio of the first two was 1.00 to 1.02.
 - `ipsi:cs` is `LongitudinalIPSI`. One draw of 12,000 widens the interval of the SE ratio past the band.

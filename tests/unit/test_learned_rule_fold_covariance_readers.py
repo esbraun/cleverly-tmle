@@ -33,9 +33,9 @@ from cleverly.inference.delta import Transform, implied_correlation, mover_ci
 from cleverly.inference.results import transform_estimate
 from cleverly.interventions import LearnedRule, NaturalCourse, Static
 from cleverly.interventions.learned import freeze_learned_rule
+from cleverly.learners import crossfit
 from cleverly.sensitivity import benchmark
 from cleverly.validation import refute
-from tests.studies.fold_floor import few_folds_allowed
 from tests.unit._learned_rule_support import (
     COVARIATES,
     NAME,
@@ -526,15 +526,15 @@ def _qualifier(result: Any) -> bool:
     return "no_fold_covariance" in result.config.support_key.qualifiers
 
 
-def test_a_fit_without_the_term_reads_experimental() -> None:
+def test_a_fit_without_the_term_reads_experimental(monkeypatch: pytest.MonkeyPatch) -> None:
     ours, today = _pair()
     assert not _qualifier(ours) and _qualifier(today)
     assert today[NAME].support.label == "experimental"
     # Only the fit without the term says that its standard error leaves the covariance out.
     assert ours[NAME].support.reason == LEARNED_RULE_REASON
     assert today[NAME].support.reason == f"{LEARNED_RULE_REASON} {NO_FOLD_COVARIANCE_REASON}"
-    with few_folds_allowed():
-        two = fit(effect_frame(), n_folds=2)
+    monkeypatch.setattr(crossfit, "MIN_SINGLE_SPLIT_FOLDS", 2)
+    two = fit(effect_frame(), n_folds=2)
     assert _qualifier(two) and two[NAME].support.label == "experimental"
     # No key holds it in sample, where there are no folds.
     whole = fit(effect_frame(), cross_fit=False, cv_evaluation=False)

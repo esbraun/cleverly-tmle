@@ -188,6 +188,7 @@ from ..interventions.learned import (
     without_fold_covariance,
 )
 from ..learners._threads import carries_result_threads
+from ..learners.crossfit import _FitSplits
 from ..targets import parameter_stem
 from ..targets.builtin import LEARNED_RULE_CODE
 from ..utils.bounds import g_bounds_for
@@ -4901,7 +4902,7 @@ def _learned_rule_refit(
         short_data,
         intermediate_value=level,
         random_state=seed,
-        frozen_folds=tuple(repeat.nuisance.folds for repeat in result.repeats),
+        frozen_folds=_FitSplits(repeat.nuisance.folds for repeat in result.repeats),
     )
     pairs = zip(result.repeats, short.repeats, strict=True)
     matrices = [(fold_rules(long.nuisance), fold_rules(other.nuisance)) for long, other in pairs]

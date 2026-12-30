@@ -379,7 +379,6 @@ ONCE: frozenset[str] = frozenset(
         "repeated_sizing",
         "replay_committed",
         "replication",
-        "reruns_pending",
         "riesz_direct_design",
         "riesz_point_design",
         "riesz_regimen_design",

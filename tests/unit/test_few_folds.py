@@ -253,6 +253,13 @@ def _structural(**settings: Any) -> Any:
 
 
 @pytest.mark.filterwarnings("ignore")
+def test_the_drift_check_refits_a_fit_whose_split_the_design_caps() -> None:
+    """Its refits reuse the two folds of the fit, which a study measured."""
+    result = _design_fit(TMLE, 5).single()
+    assert learner_assessment(result, checks=("drift",))["drift"].status == "ran"
+
+
+@pytest.mark.filterwarnings("ignore")
 def test_the_structural_model_check_runs_on_a_repeated_two_fold_fit() -> None:
     check = _structural(n_folds=2, repeats=11).check_model()
     with pytest.raises(MethodConfigurationError, match=REFUSED.format(2)):

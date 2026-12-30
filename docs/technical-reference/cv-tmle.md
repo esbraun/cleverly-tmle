@@ -1208,7 +1208,7 @@ still pass, with an excess of 0.01 and coverage of 0.955.
 [leverage correction](inference.md#leverage-of-a-projection-coefficient) of projection coefficients. The first 3,000
 draws of `blip:cs` were fitted again. The median standard error is larger by 3.9% at two folds, 3.2% at five and
 3.0% at ten. The excess changes by -0.027 to -0.014 at two folds and by -0.012 to 0.001 at five, so five folds still pass:
-the one coefficient whose excess can rise, by at most 0.008 on a one-sided 95% bound, has an excess of 0.000 in the study.
+three coefficients can rise, by at most 0.008 on one-sided 95% bounds, and none of them then reaches the margin.
 Two folds would do better and not worse, but this refit is no declared reading, so the outcome stays
 *undetermined*. In 50 of the 24,500 refitted splits a standard error was over ten times its median, and no stored
 fit had one.

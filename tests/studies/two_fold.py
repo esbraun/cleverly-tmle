@@ -122,6 +122,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import two_fold_laws as laws
 
 SLUG = "two-fold-single-split"
@@ -478,8 +479,8 @@ def blowup_p_values(b: int, c: int, size: int) -> tuple[float, float]:
         sizes, which is below the added error of 4e-5.
     """
     error = min(LEVELS) / 50.0
-    low = 0.0 if c == 0 else float(stats.beta.ppf(error / 2, c, size - c + 1))
-    high = float(stats.beta.ppf(1.0 - error / 2, c + 1, size - c))
+    low = 0.0 if c == 0 else float(beta_quantile(error / 2, c, size - c + 1))
+    high = float(beta_quantile(1.0 - error / 2, c + 1, size - c))
     observed = float(_score(b, c, size))
     grid = np.linspace(low, high, 41)
     below = above = 0.0

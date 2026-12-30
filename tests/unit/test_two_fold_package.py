@@ -236,7 +236,7 @@ def test_the_page_tables_come_from_the_reading(packed: Any, tmp_path: Path) -> N
     ]
 
 
-# ---- the committed package.  These fail until the study is packed, which is what they are for ----
+# ---- the committed package ----
 
 PAGE = Path(__file__).resolve().parents[2] / "docs" / "technical-reference" / "cv-tmle.md"
 
@@ -271,32 +271,48 @@ def test_the_roadmap_lists_the_readings_outside_the_band(tmp_path: Path) -> None
     assert len(package.open_readings(_committed(2))["two-fold:open"]) == 2
 
 
-def _five_against_ten(rows: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
-    """The excess and the shift at five folds by estimand, written without the study's code."""
-    rows = rows[(rows["stream"] == "gated") & (rows["split"] == 0) & rows["folds"].isin([5, 10])]
+def _against_ten(rows: pd.DataFrame, folds: int) -> tuple[pd.Series, pd.Series, pd.Series]:
+    """Excess, shift and coverage at ``folds`` by estimand, written without the study's code.
+
+    Two folds were drawn five times on each draw, so their variance and coverage are means over
+    the five splits. A draw counts when every one of its fits has a value.
+    """
+    rows = rows[(rows["stream"] == "gated") & (rows["repeats"] == 1)]
     error = rows["psi"] - rows["truth"]
-    rows = rows.assign(error=error, z=error / rows["se"])
-    table = rows.pivot(index=["estimand", "draw"], columns="folds", values=["error", "z"]).dropna()
+    covered = (rows["lo"] <= rows["truth"]) & (rows["truth"] <= rows["hi"])
+    rows = rows.assign(error=error, z=error / rows["se"], covered=covered.astype(float))
+    table = rows[rows["folds"].isin([folds, 10])].pivot(
+        index=["estimand", "draw"], columns=["folds", "split"], values=["error", "z", "covered"]
+    )
+    table = table.dropna()
     spread = table.groupby("estimand").var(ddof=0)
-    gap = (table["error"][5] - table["error"][10]).groupby("estimand").mean()
-    return spread["z"][5] / spread["z"][10] - 1.0, gap / np.sqrt(spread["error"][10])
+    level = table.groupby("estimand").mean()
+    excess = spread["z"][folds].mean(axis=1) / spread["z"][10][0] - 1.0
+    shift = (level["error"][folds].mean(axis=1) - level["error"][10][0]) / np.sqrt(
+        spread["error"][10][0]
+    )
+    return excess, shift, level["covered"][folds].mean(axis=1)
 
 
 @pytest.mark.parametrize(
     ("number", "cell"),
     [*((1, cell) for cell in study.LOOKS), *((2, cell) for cell in study.ROUND_TWO)],
 )
-def test_the_five_fold_values_recompute_from_the_committed_rows(number: int, cell: str) -> None:
+def test_the_deciding_values_recompute_from_the_committed_rows(number: int, cell: str) -> None:
     found = _committed(number)["cells"][cell]
     tables = {
         name: pd.read_parquet(package._path(package.directory(number), cell, name))
         for name in ("estimates", "fits", "draws")
     }
-    excess, shift = _five_against_ten(package.join_rows(tables))
-    order = found["estimands"]
-    numbers = found["looks"][-1]["numbers"]["k5"]
-    np.testing.assert_allclose(excess[order], numbers["excess"], rtol=0, atol=1e-6)
-    np.testing.assert_allclose(shift[order], numbers["shift"], rtol=0, atol=1e-6)
+    rows, order = package.join_rows(tables), found["estimands"]
+    for folds in (2, 5):
+        numbers = found["looks"][-1]["numbers"][f"k{folds}"]
+        for name, value in zip(
+            ("excess", "shift", "coverage"), _against_ten(rows, folds), strict=True
+        ):
+            # The study keeps the other splits of a draw that has one fit without a value.
+            atol = 1e-9 if folds == 5 else 2e-3
+            np.testing.assert_allclose(value[order], numbers[name], rtol=0, atol=atol)
 
 
 def test_the_page_states_the_probe_of_the_present_standard_error() -> None:
@@ -338,6 +354,12 @@ def test_the_page_states_the_probe_of_the_blip_standard_error() -> None:
     assert f"changes by {low:.3f} to {high:.3f} at two folds" in text
     low, high = changes["5"].min(), changes["5"].max()
     assert f"by {low:.3f} to {high:.3f} at five" in text
+    # The largest one-sided 95% rise of each five-fold excess, against the margin of 0.04.
+    read = {k: np.asarray(v) for k, v in cell["log_sd_ratio"]["folds"]["5"].items()}
+    excess = np.asarray(_committed(1)["cells"]["blip:cs"]["looks"][-1]["numbers"]["k5"]["excess"])
+    rise = np.expm1(2.0 * (read["change"] + 1.645 * read["change_se"])) * (1.0 + excess)
+    assert f"three coefficients can rise, by at most {rise.max():.3f}" in text
+    assert (rise > 0).sum() == 3 and (excess + rise)[rise > 0].max() < 0.04
     spikes = cell["split_fits_over_10_medians"]
     assert f"In {spikes} of the {cell['split_fits']:,} refitted splits" in text
     assert cell["stored_over_10_medians"] == 0

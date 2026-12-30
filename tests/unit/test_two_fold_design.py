@@ -24,6 +24,7 @@ from scipy import stats
 
 from cleverly.datasets import make_longitudinal
 from cleverly.exceptions import CapabilityError
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import two_fold as study
 from tests.studies import two_fold_laws as laws
 from tests.studies import two_fold_package as package
@@ -901,8 +902,8 @@ def test_the_blow_up_grid_misses_less_than_its_allowance() -> None:
     """The largest tail inside the set, on the 41 points and on a fine grid."""
     b, c, size = 130, 5, 20_000
     error = min(study.LEVELS) / 50.0
-    low = stats.beta.ppf(error / 2, c, size - c + 1)
-    high = stats.beta.ppf(1.0 - error / 2, c + 1, size - c)
+    low = beta_quantile(error / 2, c, size - c + 1)
+    high = beta_quantile(1.0 - error / 2, c + 1, size - c)
     observed = study._score(b, c, size)
     counts = np.arange(400)
     table = study._score(counts[None, :], np.arange(80)[:, None], size)

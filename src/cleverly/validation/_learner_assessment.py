@@ -687,6 +687,7 @@ def _fit_seed(result: Any) -> int | None:
 
 
 def _frozen_options(result: Any) -> dict[str, Any]:
+    from ..learners.crossfit import _FitSplits
     from . import _learner_families as families
 
     if families.is_mediation(result):
@@ -702,7 +703,7 @@ def _frozen_options(result: Any) -> dict[str, Any]:
     if not repeats:
         return {}
     return {
-        "frozen_folds": [repeat.folds for repeat in repeats],
+        "frozen_folds": _FitSplits(repeat.folds for repeat in repeats),
         "frozen_seeds": [repeat.seed for repeat in repeats],
     }
 
