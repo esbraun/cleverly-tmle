@@ -1302,7 +1302,9 @@ class RepeatFit:
         curve also keeps the draw's curve and its shipped standard error.  Empty only on a
         draw built by hand.
     estimates : mapping of str to ParameterEstimate or None, default=None
-        This draw's own estimate of every name it reports, with its influence curve.  The
+        This draw's own estimate of every name it reports, with its influence curve.  It is an
+        input of the combination and not a result to report: its interval reads one split, and
+        its label is the label of the combined fit, which is what the studies measured.  The
         joint quantities of a fit that reports the median over draws read them, each
         computed in every draw and then combined:
         :meth:`~cleverly.estimators.base.TMLEResult.covariance` by the matrix rule of

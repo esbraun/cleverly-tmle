@@ -32,6 +32,16 @@ in 28 minutes. They hold no row for that change, because no fit in them is on th
 targets a `ConditionalContrast`, which reads the fitted propensity and takes no leverage factor. Two
 primary draws of each study are bit-identical in both versions. X151-F18 owns these cells.
 
+**No manifest.** `two_fold` (X310) is a decision study. It licenses no label and has no `manifest.json`,
+so it holds no row. Its first round predates two standard errors that ship now: that of `TMLE` (X151's F5
+and F18), which its second round measured on new draws, and that of `BlipProjection` (X319, the leverage
+correction of a projection coefficient, X380, the joint bound on its excess variance, and X337, the
+outcome floor). A paired refit of 3,000 stored draws of `blip:cs`, in `two_fold/blip-current-se.json`
+with its rows in `two_fold/blip-current-se.parquet`, with all three, raises the median standard error by
+3.0% to 3.9%, gives no outlying standard error, and keeps every five-fold gate at a pass, so that reading
+stands. The section [One split of two
+folds](../../docs/technical-reference/cv-tmle.md#one-split-of-two-folds) states both.
+
 | manifest | sha256 | section | change | moved | stands |
 | --- | --- | --- | --- | --- | --- |
 | `boundary_node_ltmle` | `b11a64cefcdcca626a056e0eac6fe252613e07fa0c377b3e1b135253bff27de4` | `boundary-node-ltmle.md#the-boundary-node-supplement-of-ltmle` | the MOVER interval of a contrast (`ParameterEstimate.interval_scale`); X137, the row-block `GLM` and the closed form of the hazard walk's score scale; X337, the outcome floor that targeting resolves from the outcome (`submodel_alpha="auto"`) | interval limits and coverage of the contrasts; the last digits of every number; for X337, estimates, standard errors, interval limits and coverage, where a prediction starts near an end of the outcome range | the level rows already hold range-logit intervals, and MOVER builds each contrast's interval from them; it is asymptotically the Wald interval; ten replicates on both versions agree within 1e-13 relative; for X337, a paired probe of 300 committed draws of each cell that the screen marked, at both versions, moves a cell's mean estimate by at most 0.007 standard errors, one estimate by 1.89, and a cell's average standard error by at most 0.06 percent, and changes whether 10 of 14,391 intervals cover; the committed rows, shifted by the probe's changes, keep every verdict |

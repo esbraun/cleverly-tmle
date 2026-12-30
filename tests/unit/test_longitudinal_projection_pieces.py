@@ -174,18 +174,18 @@ CASES: dict[str, Any] = {
     "mean, binary, logit": lambda: _end("B", link="logit"),
     "mean, log": lambda: _end("P", link="log"),
     "mean, weights and projection weights": lambda: _end(projected=True, weights="weight"),
-    "mean, folds": lambda: _end(n_folds=3),
+    "mean, folds": lambda: _end(n_folds=5),
     "risk": lambda: fit(LTMLE, *panel(causes=1), msm=model("logit")),
     "risk, two causes": lambda: fit(LTMLE, *panel(causes=2), msm=model("logit")),
     "sdr": lambda: _end(estimator=SDR, projected=True, weights="weight"),
-    "sdr, folds": lambda: _end(estimator=SDR, n_folds=3),
+    "sdr, folds": lambda: _end(estimator=SDR, n_folds=5),
     "hazard, one node": lambda: _held(1),
     "hazard, one node, two causes": lambda: _held(2, weights="weight"),
     "hazard, one node, trimmed": lambda: _held(1, ratio_trim=0.9),
     "hazard, two nodes": lambda: _hazard(1, projected=True, weights="weight"),
     "hazard, two nodes, two causes": lambda: _hazard(2),
     "hazard, two nodes, trimmed": lambda: _hazard(2, ratio_trim=0.9),
-    "hazard, folds": lambda: _hazard(1, n_folds=3),
+    "hazard, folds": lambda: _hazard(1, n_folds=5),
 }
 
 

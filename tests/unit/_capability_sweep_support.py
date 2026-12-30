@@ -1091,10 +1091,10 @@ def fit_iptw_regime_missing() -> Any:
     )
 
 
-def fit_iptw_regime_missing_crossfit() -> Any:
-    """The regime fit with missing outcomes, cross-fitted on three folds (X81 (b))."""
+def fit_iptw_regime_missing_crossfit(n_folds: int = 3) -> Any:
+    """The regime fit with missing outcomes, cross-fitted on ``n_folds`` folds (X81 (b))."""
     return (
-        _iptw(interventions=regimes.interventions(), cross_fit=True, n_folds=3)
+        _iptw(interventions=regimes.interventions(), cross_fit=True, n_folds=n_folds)
         .fit(
             discrete_law_mar.frame(),
             outcome="Y",
@@ -1980,7 +1980,7 @@ def fit_mediation_interventional() -> Any:
         ),
     )
     return study.identify(InterventionalMediation()).estimate(
-        **_mediation_learners(), n_folds=2, random_state=0
+        **_mediation_learners(), n_folds=10, random_state=0
     )
 
 
@@ -2001,7 +2001,7 @@ def fit_mediation_natural(*, functional: str = "natural", scale: str = "ratio") 
         confounder=None,
     )
     return MediationTMLE(
-        functional=functional, scale=scale, n_folds=2, random_state=0, **_mediation_learners()
+        functional=functional, scale=scale, n_folds=10, random_state=0, **_mediation_learners()
     ).fit(data)
 
 
@@ -2040,7 +2040,7 @@ def fit_mediation_continuous_outcome(*, confounder: bool = True) -> Any:
     )
     learners = {**_mediation_learners(), "outcome_learner": LinearRegression()}
     return study.identify(InterventionalMediation()).estimate(
-        **learners, n_folds=2, random_state=0, q_bounds=(-3.0, 3.0)
+        **learners, n_folds=10, random_state=0, q_bounds=(-3.0, 3.0)
     )
 
 

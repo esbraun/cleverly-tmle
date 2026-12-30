@@ -41,8 +41,8 @@ end-of-study binary outcome, no weights, no clusters, every option at its defaul
 - The row would not cover a continuous outcome with `q_bounds=`, declared node bounds,
   `ratio_trim=`, an uncensored panel or a known mechanism (admitted experimental and keyed
   apart), a stopping rule (admitted experimental through its fit condition; it has G47's key),
-  or a misspecified treatment or censoring model: no cell measures them. Neither `n` nor the
-  fold count is in the key, so the limits name ten folds and n = 2,000. Every refused
+  or a misspecified treatment or censoring model: no cell measures them. The key holds
+  the fold count and not `n`, so the limits name n = 2,000. Every refused
   composition stays refused.
 
 A red cell is diagnosed before a route is chosen. With no defect found, it is published red

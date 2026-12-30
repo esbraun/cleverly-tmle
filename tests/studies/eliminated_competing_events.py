@@ -88,6 +88,7 @@ from tests.studies.evidence.parity import ParityCell, ParityDeclaration, Referen
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed
+from tests.studies.fold_floor import few_folds_allowed
 
 PRIMARY_REPLICATES = 2_800
 PRIMARY_N = 16_000
@@ -240,6 +241,7 @@ def _learners(scenario: str) -> dict[str, Any]:
     return chosen
 
 
+@few_folds_allowed()
 def fit(frame: pd.DataFrame, scenario: str, **learners: Any) -> Any:
     """The one fit of each primary scenario.  ``learners`` replace the declared ones."""
     key, _, folds = SCENARIOS[scenario]

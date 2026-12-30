@@ -130,11 +130,18 @@ def test_saved_record_refers_to_fitted_columns():
 @pytest.mark.usefixtures("without_arm_leverage")
 def test_direct_arm_support_with_signed_weights():
     from tests.unit.test_riesz_direct import _arm_law, _fit
+    from tests.unit.test_riesz_hidden_variance import _studied_mar
     from tests.unit.test_riesz_mar import _direct_ate
 
-    fit = _fit(_arm_law(400, 1, 4)[0])
+    original = _fit(_arm_law(400, 1, 4)[0])
+    assert all(member.alpha_star.min() < 0 for member in original.nuisance.riesz.members)
+    for short in (original, _direct_ate.__wrapped__()):
+        assert short["ate"].support.label == "experimental"
+    # At ten folds the steeper propensity gives signed weights in both arms.
+    fit = _fit(_arm_law(400, 1, 6)[0], n_folds=10)
     assert all(member.alpha_star.min() < 0 for member in fit.nuisance.riesz.members)
-    for result, row in ((fit, "RZ01"), (_direct_ate.__wrapped__(), "RZ02")):
+    mar = _studied_mar()
+    for result, row in ((fit, "RZ01"), (mar, "RZ02")):
         estimate = result["ate"]
         assert (estimate.support.label, estimate.support.row) == ("supported", row)
 

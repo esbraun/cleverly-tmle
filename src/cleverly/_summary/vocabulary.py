@@ -565,12 +565,17 @@ SUPPORT_MISSING: Final[Mapping[str, str]] = MappingProxyType(
 )
 
 #: Plain names of the key options a support reason names outside "estimator options": a
-#: setting of the data, not a keyword of the estimator, keyed by the option names of
-#: ``cleverly._support.SupportKey.options``.
+#: setting of the data, or a realized count of the splits, not a keyword of the estimator, keyed
+#: by the option names of ``cleverly._support.SupportKey.options``.
 SUPPORT_OPTIONS: Final[Mapping[str, str]] = MappingProxyType(
     {
         "cluster_count": "cluster count",
         "cluster_size": "cluster sizes",
+        "single_split_folds": "the number of cross-fitting folds",
+        "evaluation_folds": "the number of cross-fitting folds",
+        "outer_folds": "the number of cross-fitting folds",
+        "repeats": "the number of repeated splits",
+        "mean_repeats": "the number of repeated splits",
     }
 )
 
@@ -1002,7 +1007,7 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         # The longitudinal, structural and support summaries (X89 T2).
         "in_sample_flexible_longitudinal": (
             "The models were fitted and evaluated on the same rows. With flexible learners "
-            "this can make the interval too narrow; cross-fitting (n_folds of two or more, or "
+            "this can make the interval too narrow; cross-fitting (n_folds of five or more, or "
             "cross_fitting=CrossFitting() on a study) gives out-of-fold predictions."
         ),
         "weights_capped_cumulative": (

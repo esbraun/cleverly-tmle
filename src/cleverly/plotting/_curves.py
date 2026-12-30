@@ -679,6 +679,7 @@ def _select(
     rows: list[_Point],
     regimens: Sequence[str] | None,
     *,
+    pairs: Mapping[str, tuple[str, ...]],
     order: Sequence[str] | None = None,
     sides: Sequence[str] = (),
 ) -> tuple[list[str], list[str]]:
@@ -706,8 +707,7 @@ def _select(
         )
     contrasts = list(dict.fromkeys(row.regimen for row in rows if not row.level))
     if regimens is not None:
-        wanted = {f"{a} vs {b}" for a in chosen for b in chosen if a != b}
-        contrasts = [name for name in contrasts if name in wanted]
+        contrasts = [name for name in contrasts if all(side in chosen for side in pairs[name])]
     if contrast_only and not contrasts:
         raise ValueError(
             f"regimens={chosen} selects no contrast of this fit, because none of its "
@@ -797,22 +797,6 @@ def _nodes_reported(result: Any, rows: list[_Point]) -> bool:
     """
     reported = {row.node for row in rows if row.level} or {row.node for row in rows}
     return reported == set(range(1, int(result.data.n_times) + 1))
-
-
-def _contrast_sides(result: Any, rows: list[_Point]) -> list[str]:
-    """The regimens the fit's contrasts compare, in the fit's own regimen order."""
-    labels = [str(regimen.label) for regimen in result.config.regimens]
-    labels += [str(plan.label) for plan in getattr(result.config, "separable", ())]
-    named = {row.regimen for row in rows if not row.level}
-    return [
-        name
-        for name in labels
-        if any(
-            contrast in named
-            for other in labels
-            for contrast in (f"{name} vs {other}", f"{other} vs {name}")
-        )
-    ]
 
 
 def _counts(
@@ -1117,12 +1101,18 @@ def _over_time(
     truth: Any,
     title: str | None,
 ) -> Figure:
+    from ..longitudinal._target_descriptors import _regimen_roles
+
     view = scale or ("mean" if result.data.is_repeated else "risk")
     rows, chosen_cause = _read_curve(result, view, cause)
     order = _regimen_order(result)
     has_levels = any(row.level for row in rows)
-    sides = [] if has_levels else _contrast_sides(result, rows)
-    chosen, contrasts = _select(rows, regimens, order=order or sides, sides=sides)
+    labels_in_order = [plan.label for plan in (*result.config.regimens, *result.config.separable)]
+    roles = _regimen_roles(labels_in_order, result.config.reference)
+    pairs = {r.regimen: roles["difference", r.regimen] for r in rows if not r.level}
+    compared = {side for pair in pairs.values() for side in pair}
+    sides = [name for name in labels_in_order if name in compared]
+    chosen, contrasts = _select(rows, regimens, pairs=pairs, order=order or sides, sides=sides)
     # The regimens drawn as curves; a fit of contrasts alone draws its difference panel only.
     drawn = chosen if has_levels else []
     slot = _slots(drawn, order)
@@ -1197,9 +1187,8 @@ def _over_time(
         # regimens' curves it is the plan's own curve colour above; differences that share a
         # plan there stay grey, since numbering them in turn would give one a curve's colour
         # it does not belong to.
-        plan_slots = (
-            _plan_slots(contrasts, sides) if not has_levels else _drawn_plan_slots(contrasts, slot)
-        )
+        plans = {name: pairs[name][0] for name in contrasts}
+        plan_slots = _plan_slots(plans, sides) if not has_levels else _drawn_plan_slots(plans, slot)
         for i, contrast in enumerate(contrasts):
             points = _series(rows, contrast, level=False)
             index = i if plan_slots is None else plan_slots[contrast]
@@ -1323,30 +1312,32 @@ def _over_time(
     return fig
 
 
-def _plan_slots(contrasts: Sequence[str], sides: Sequence[str]) -> dict[str, int]:
+def _plan_slots(contrasts: Mapping[str, str], sides: Sequence[str]) -> dict[str, int]:
     """The palette slot of each difference of a fit of differences alone: its plan's slot.
 
     The plan is the side named first (``"always"`` in ``"always vs never"``) and keeps its
     place in the fit's regimen order. Differences that share a plan, or more plans than
     slots, are numbered in turn instead, so no two differences share a colour.
     """
-    plans = [contrast.split(" vs ", 1)[0] for contrast in contrasts]
+    plans = list(contrasts.values())
     if len(set(plans)) == len(plans):
         slots = _slots(plans, sides)
         if len(set(slots.values())) == len(plans) and max(slots.values()) < _core.MAX_SERIES:
-            return {c: slots[p] for c, p in zip(contrasts, plans, strict=True)}
+            return {c: slots[p] for c, p in contrasts.items()}
     return {contrast: i for i, contrast in enumerate(contrasts)}
 
 
-def _drawn_plan_slots(contrasts: Sequence[str], slot: Mapping[str, int]) -> dict[str, int] | None:
+def _drawn_plan_slots(
+    contrasts: Mapping[str, str], slot: Mapping[str, int]
+) -> dict[str, int] | None:
     """Each difference's plan's slot among the drawn curves, or ``None`` to draw them grey.
 
     ``None`` when a plan is not drawn as a curve or two differences share one.
     """
-    plans = [contrast.split(" vs ", 1)[0] for contrast in contrasts]
+    plans = list(contrasts.values())
     if len(set(plans)) != len(plans) or any(plan not in slot for plan in plans):
         return None
-    return {c: slot[p] for c, p in zip(contrasts, plans, strict=True)}
+    return {c: slot[p] for c, p in contrasts.items()}
 
 
 def _truth_pad(truth: Any, count: int, gap: float) -> float:

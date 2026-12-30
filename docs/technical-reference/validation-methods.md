@@ -376,7 +376,7 @@ overlap-population estimand. A moving curve shows extrapolation sensitivity thro
 second-order remainder.
 
 **How.** Point-treatment `result.diagnostics.truncation_curve()` sweeps the `g_bounds` level and
-**retargets** cached nuisances through `TMLE.retarget`. Ordinary, collaborative, and unguarded
+**retargets** the cached nuisances of every split and combines them as the fit does. Ordinary, collaborative, and unguarded
 doubly-robust fits refit no nuisance model, so their curves are retarget operations.
 
 A guarded DR-TMLE fit retargets its cached primary nuisances and refits its reduced regressions at
@@ -2845,7 +2845,8 @@ the models are wrong. `coupling_seed` records the tagged stream of the uniforms,
 shares.
 
 Each refit passes the original draws' seeds when the root seed is the fit's own, so the refit at
-zero strength reproduces the estimate. An explicit seed other than the fit's own redraws them,
+zero strength reproduces the estimate. A fit that was itself refitted on `frozen_folds=` passes those
+splits too, because its seeds do not draw them, and where every split is in sample no seed redraws anything. An explicit seed other than the fit's own redraws them,
 and `refit_folds="redrawn"` then says that each cell's movement includes fold noise.
 
 Calibration reads each named baseline covariate against each moved node and the outcome. It conditions on
@@ -5805,7 +5806,8 @@ history is `W`, the earlier treatments, `L_1` to `L_{t+1}`, and each earlier rep
 test fits a point-treatment TMLE of `C` on `A_{t+1}`, adjusted for `H_{t+1}`, on the units at risk at
 node `t + 1`. `future_treatment_node=t` selects the node, and the default is 1.
 
-The test uses the outcome and treatment learners and the fold count of the fit. The bounds rule
+The test uses the outcome and treatment learners and the fold count of the fit, raised to five
+where a cross-fitted fit used fewer. The bounds rule
 and the learner rule of the negative-control outcome apply to the control. Its p-value is the
 control fit's own Wald test of 0, as for the negative-control outcome.
 
@@ -5825,6 +5827,7 @@ these requests.
 | a point-treatment fit | no later treatment node exists |
 | one decision, or a held design | no later treatment exists |
 | `future_treatment_node` at the last node | no node `t + 1` exists |
+| fewer than five clusters at risk at node `t + 1`, on a cross-fitted fit | the control is one TMLE split, which needs five folds |
 | a control equal to a column of `H_{t+1}` | the fit adjusts for it by design |
 | a control whose cross-fitted residual share on `H_{t+1}` is below `negative_control_floor` | it is nearly a function of the history, so it is associated with `A_{t+1}` by design |
 | a control constant on the units at risk | its estimate is 0 by construction |
@@ -6471,7 +6474,9 @@ binary outcome with `adjust_for_other_candidates=True`, no clusters, weights or 
 indicator, `LogisticRegression` for both learners, in sample or cross-fitted with 5 folds,
 $n \ge$ `MEASURED_N = 4,000`, at most `MEASURED_ROWS = 12` rows, and every row's own estimate
 supported by a measured per-estimate row (`T01.binary` or `T08` in sample, `T02.binary`
-cross-fitted). The [`variable-importance` study](method-evidence/variable-importance.md) measures
+cross-fitted). `T02.binary` covers
+[five folds or more](cv-tmle.md#the-fold-count-in-the-support-label), and the ranking study ran
+five, so a cross-fitted run reads `supported` only at five folds. The [`variable-importance` study](method-evidence/variable-importance.md) measures
 those configurations on six laws of twelve rows at $n = 4{,}000$: the complete-null FWER inside
 $[\alpha/2, 1.5\alpha]$, the FWER with signals present at or below $1.5\alpha$, and the power of
 the strong rows, with controls that fail as they must. Each row's own `support` label is separate

@@ -100,9 +100,9 @@ def _fitted(route: str) -> Any:
     method, folds, weights = {
         "ltmle": (LTMLE, 1, False),
         "weighted": (LTMLE, 1, True),
-        "folds": (LTMLE, 3, True),
+        "folds": (LTMLE, 5, True),
         "sdr": (SDR, 1, True),
-        "sdr_folds": (SDR, 3, False),
+        "sdr_folds": (SDR, 5, False),
     }[route]
     estimator = method(
         PLANS,
@@ -850,7 +850,7 @@ def test_an_interval_is_withheld_by_both_conditions(
     assert bound_hides(ratio, reach) is hidden
 
 
-def _stratum(share: float, *, seed: int = 3, folds: int = 3) -> Any:
+def _stratum(share: float, *, seed: int = 3, folds: int = 5) -> Any:
     """One follower in a stratum of the given share, so that its own fold reads a raw 0."""
     rng = np.random.default_rng(seed)
     n = 6_000

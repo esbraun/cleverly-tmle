@@ -244,6 +244,18 @@ def fit_descriptors(
     return found
 
 
+def _regimen_roles(
+    labels: Iterable[str], reference: str | None
+) -> dict[tuple[str, str], tuple[str, ...]]:
+    """Index the declared sides by scale and the text recorded in the parameter index."""
+    roles: dict[tuple[str, str], tuple[str, ...]] = {}
+    for label in labels:
+        roles["level", label] = (label,)
+        if reference is not None and label != reference:
+            roles["difference", f"{label} vs {reference}"] = (label, reference)
+    return roles
+
+
 def reported_targets(
     estimates: Mapping[str, ParameterEstimate],
     index: Mapping[str, tuple[str, str | None, int]] | None,
@@ -282,7 +294,7 @@ def reported_targets(
         data,
         simulated_rules=config.estimator == "parametric_gformula",
     )
-    contrasts = {f"{label} vs {config.reference}": label for label in found}
+    roles = _regimen_roles(found, config.reference)
     causes = data.cause_labels
     targets: dict[str, Target] = {}
     for name, (label, cause, visit) in index.items():
@@ -290,10 +302,8 @@ def reported_targets(
             continue
         at = int(visit) - 1
         position = 0 if cause is None else causes.index(cause)
-        if estimates[name].scale == "level":
-            regimens: tuple[Descriptor, ...] = (found[label][at],)
-        else:
-            regimens = (found[contrasts[label]][at], found[config.reference][at])
+        sides = roles[estimates[name].scale, label]
+        regimens = tuple(found[side][at] for side in sides)
         targets[name] = Target(
             "level" if len(regimens) == 1 else "difference", regimens, int(visit), position
         )

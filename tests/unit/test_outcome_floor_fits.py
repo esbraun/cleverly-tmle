@@ -75,7 +75,7 @@ def fit(
 ) -> Any:
     options: dict[str, Any] = {
         "treatment_learner": half(),
-        "n_folds": 2,
+        "n_folds": 5,
         "random_state": 0,
         "estimands": ["ate", "ey"],
         **settings,
@@ -282,7 +282,7 @@ class TestTwoVisits:
         return LTMLE(
             {"always": 1, "never": 0},
             q_bounds=(0.0, upper),
-            n_folds=2,
+            n_folds=5,
             random_state=0,
             **{
                 "treatment_learner": half(),

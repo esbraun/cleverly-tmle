@@ -68,7 +68,7 @@ Example
 ...     outcome_learner=LinearRegression(),
 ...     treatment_learner=LogisticRegression(max_iter=1000),
 ...     q_bounds=(0.0, 1.0),
-...     n_folds=2,
+...     n_folds=5,
 ...     random_state=0,
 ... ).fit(frame, outcome="Y", treatment="A").single()
 >>> sorted(res.estimates)
@@ -401,16 +401,25 @@ from ..learners._keeping import draw as keeping_draw
 from ..learners._settled import fits_a_copy
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import (
+    _IN_SAMPLE_REMEDY,
     _POST_DRAW_REMEDY,
+    LEARNED_RULE_IN_SAMPLE,
+    MIN_SINGLE_SPLIT_FOLDS,
     CrossFitPlan,
     Folds,
     SplitPlan,
     _cross_fit_policy_refusal,
+    _FitSplits,
     _fresh_seed,
     make_folds,
     missing_training_support,
     psu_balanced_folds,
+    psu_fold_count,
     random_partition,
+    refuse_few_folds,
+    refuse_repeated_seeds,
+    resolve_n_folds,
+    row_partition,
 )
 from ..learners.library import _validate_learner
 from ..learners.parametric import parametric_outcomes
@@ -984,13 +993,13 @@ def _reads_natural_course(data: CausalData, estimands: tuple[str, ...]) -> bool:
     return _is_natural_course(data, estimands) or _is_joint_natural_course(data, estimands)
 
 
-def _warn_outcome_tail(estimates: Iterable[ParameterEstimate]) -> None:
+def _warn_outcome_tail(estimates: Iterable[ParameterEstimate], stacklevel: int = 3) -> None:
     """Warn once on the final report, outside individual fits and bootstrap refits."""
     for estimate in estimates:
         if estimate.supplies_inference:
             for text in outcome_conditions(estimate.support.reason):
                 if text != BOUNDS_ASSUMPTION:
-                    _warn(text, OutcomeTailWarning, stacklevel=3)
+                    _warn(text, OutcomeTailWarning, stacklevel=stacklevel)
                     return
 
 
@@ -1788,7 +1797,7 @@ class TMLE:
         With missing outcomes (``delta=``), a cross-fitted fit of the arm-indexed means
         and contrasts (``ey``, ``ey0``, ``ey1``, ``ate``, ``rr``, ``or``) follows one
         audited stacked CV-TMLE contract: ``stratify_folds="none"``, ``n_folds`` of at
-        least 2, ``repeats=1``, ``targeting_scheme="pooled"``,
+        least 5, ``repeats=1``, ``targeting_scheme="pooled"``,
         ``cv_evaluation=False``, the logistic iterative fluctuation without
         ``target_weights``, a binary outcome or a continuous one with a fixed
         ``q_bounds``, unweighted iid rows without baseline strata, and no bootstrap.
@@ -1885,7 +1894,7 @@ class TMLE:
         A :class:`~cleverly.interventions.LearnedRule` to estimate the value of the rules
         learned inside each outer training fold (``ey_learned_rule``).  The learned-rule
         contract of ``docs/technical-reference/point-treatment-tmle.md`` states it.  The fit needs
-        ``n_bootstrap=0``, and a cross-fitted fit needs at least two folds.  ``cross_fit=False``
+        ``n_bootstrap=0``, and a cross-fitted fit needs at least five folds.  ``cross_fit=False``
         learns one rule on every row and reports the value of that full-sample rule, a
         different target, whose interval needs a Donsker class (condition C5a of the
         learned-rule contract; experimental).  ``cv_evaluation=True`` reports the
@@ -1943,7 +1952,9 @@ class TMLE:
         treatment compose.
     n_folds, learner_folds:
         Outer cross-fitting folds, and the inner folds a Super Learner uses to score
-        its candidates.
+        its candidates. One split needs at least five realized outer folds: a fit on two to
+        four is refused, unless it combines fold targeting with ``cv_evaluation=True`` or the
+        strata of replicate weights cap the count.
     split_plan:
         Reusable outer-fold assignments in repeat-major order. This controls only the
         outer folds, so ``random_state`` still controls learner and C-TMLE selection folds.
@@ -2382,6 +2393,11 @@ class TMLE:
     #: (``calibrate_propensity``). An engine that targets or selects its own mechanism sets it
     #: off: none has a derivation for calibrating that mechanism after the fact (X151-F18).
     _calibrates_variance: bool = True
+    #: Whether a fit on one split of two to four folds runs
+    #: (:func:`~cleverly.learners.crossfit.refuse_few_folds`).  The study of X310 measured
+    #: ``TMLE`` with pooled targeting, so the subclasses with another correction set it on.  So
+    #: does a copy that refits a fit's own split.
+    _exempt_fold_floor: bool = False
 
     def __init__(
         self,
@@ -4594,9 +4610,12 @@ class TMLE:
             if estimator is self:
                 estimator = copy.copy(self)
             estimator._frozen_folds = tuple(frozen_folds)
+            estimator._exempt_fold_floor |= isinstance(frozen_folds, _FitSplits)
         if frozen_seeds is not None:
             if estimator is self:
                 estimator = copy.copy(self)
+            if estimator._frozen_folds is None:
+                refuse_repeated_seeds(tuple(frozen_seeds))
             estimator._frozen_seeds = tuple(frozen_seeds)
         plan = estimator.split_plan
         if plan is not None and plan.source_fingerprint is not None:
@@ -5595,7 +5614,7 @@ class TMLE:
             repeats=tuple(repeats),
             data=data,
             config=replace(config, fitted_columns=columns, uncounted_models=uncounted),
-            estimator=self,
+            estimator=self._kept_estimator(),
             fitted_method=self._assessment_method,
             solved_corrections=self._uses_corrections(),
             provenance=provenance_record(
@@ -6441,6 +6460,7 @@ class TMLE:
         refitter = copy.copy(self)
         refitter.keep_learners = False
         refitter.replicate_variance = "linearized"
+        refitter._exempt_fold_floor = True  # one split of a fit that passed the floor
         refitter.simultaneous = False
         refitter.n_jobs = 1
 
@@ -8687,6 +8707,49 @@ class TMLE:
             random_state=plan.random_state if seed is None else seed,
         )
 
+    def _realized_n_folds(self, data: CausalData) -> int:
+        """The fold count of the splits a fit on ``data`` draws or is given, before it draws one.
+
+        The support key holds this count (:func:`cleverly._support.point_key`), so it is the
+        realized count and not ``n_folds``: the rows, the clusters, the design strata of a
+        replicate design (:meth:`_folds`) or the phase-two flag of a two-phase design
+        (:func:`~cleverly.estimators.two_phase.cohort_folds`) can cap the request. A frozen
+        refit reads its frozen splits and a declared plan its own labels. ``1`` is an in-sample
+        fit. The splits a repeated fit draws share one count; frozen splits need not, and this is
+        then the smallest (:meth:`_realized_splits` gives each).
+        """
+        if self._frozen_folds is not None:
+            return min(folds.n_folds for folds in self._frozen_folds)
+        plan = self.crossfit_plan(data)
+        if not plan.cross_fit:
+            return 1
+        if self.split_plan is not None:
+            return self.split_plan.n_folds
+        rw = data.replicates
+        if rw is not None and rw.strata is not None:
+            assert data.cluster is not None
+            return psu_fold_count(data.cluster, rw.strata, plan.n_folds, positive=rw.positive)
+        if data.two_phase is not None:
+            stratify, cluster = data.two_phase.phase_two.astype(float), None
+        else:
+            stratify, cluster = self._fold_strata(data), data.cluster
+        return resolve_n_folds(plan.n_folds, data.n, stratify, cluster=cluster, warn=False)
+
+    def _realized_splits(self, data: CausalData) -> tuple[int | tuple[int, ...], int]:
+        """The fold count and the number of splits a fit on ``data`` combines, for its support key.
+
+        Copies of one frozen split are that split, whatever their fold labels
+        (:func:`~cleverly.learners.crossfit.row_partition`), so only distinct partitions count.
+        Frozen splits of different fold counts give the tuple of those counts, which no row
+        measured.
+        """
+        folds, repeats = self._realized_n_folds(data), int(self.repeats)
+        if self._frozen_folds is None:
+            return folds, repeats
+        counts = sorted({draw.n_folds for draw in self._frozen_folds})
+        distinct = len({row_partition(draw) for draw in self._frozen_folds})
+        return folds if len(counts) == 1 else tuple(counts), distinct
+
     def _validate_treatment_route(
         self, data: CausalData, estimands: tuple[str, ...], *, force_treatment: bool
     ) -> str | None:
@@ -8786,6 +8849,7 @@ class TMLE:
                 stratify=stratify,
                 source_fingerprint=data_fingerprint(data),
             )
+        self._refuse_few_folds(data, folds)
         self._preflight_cluster_validation_folds(data, folds)
         if self.cluster_variance == "jackknife" and data.cluster is not None:
             # The jackknife holds this split fixed, so every fold must keep a positive-mass
@@ -8822,6 +8886,38 @@ class TMLE:
         self._refuse_constant_binary_outcome(data, estimands)
         self._preflight_projection_rank(data, folds, levels)
         return tuple(zip(folds, seeds, strict=True))
+
+    def _kept_estimator(self) -> TMLE:
+        """The estimator a result keeps: this one, at its class's fold rule.
+
+        An internal fit lifts the fold floor on its own copy. A user's refit meets it again.
+        """
+        if "_exempt_fold_floor" not in vars(self):
+            return self
+        kept = copy.copy(self)
+        del kept._exempt_fold_floor
+        return kept
+
+    def _refuse_few_folds(self, data: CausalData, folds: Sequence[Folds]) -> None:
+        """Refuse one split of two to four folds, unless a study measured the construction (X310).
+
+        Fold targeting with fold evaluation was measured at two folds and passes
+        (``fold-targeted-cvtmle``).  So does a count that the strata of a replicate design cap,
+        when at least :data:`~cleverly.learners.crossfit.MIN_SINGLE_SPLIT_FOLDS` folds were
+        declared: ``replicate-weight-tmle`` measured it.
+        """
+        fold_targeted = self.cv_evaluation and self.targeting_scheme == "fold"
+        if self._exempt_fold_floor or fold_targeted:
+            return
+        design = data.replicates is not None and data.replicates.strata is not None
+        drawn = self.split_plan is None and self._frozen_folds is None
+        if design and drawn and self.n_folds >= MIN_SINGLE_SPLIT_FOLDS:
+            return
+        refuse_few_folds(
+            folds,
+            estimator=type(self).__name__,
+            in_sample=_IN_SAMPLE_REMEDY if self.learned_rule is None else LEARNED_RULE_IN_SAMPLE,
+        )
 
     def _refuse_folds_without_a_value(
         self,
@@ -9909,7 +10005,61 @@ class TMLE:
         The estimates come before the arm leverage correction and the sparse-arm label
         (X151-F5), which the fit applies once it has combined its draws; a sweep applies them
         to its combined estimates at the bounds it sweeps.
+
+        ``nuisance`` must come from this estimator's own fit, because the estimates take its
+        support label. A fold count that this estimator does not realize on ``data`` raises
+        :class:`~cleverly.exceptions.DataError`. Another split or learner at the same count is
+        not detected.
+
+        A repeated fit reports the combination of its splits, and one nuisance holds one split. So
+        its estimates here read the label of a single split, and a split of two to four folds that
+        a fit refuses raises :class:`~cleverly.exceptions.MethodConfigurationError` here too.
         """
+        realized = self._realized_splits(data)[0]
+        counts = realized if isinstance(realized, tuple) else (realized,)
+        if nuisance.folds.n_folds not in counts:
+            raise DataError(
+                f"the nuisances were fitted with {nuisance.folds.n_folds} fold(s), and this "
+                f"estimator fits these data with {' or '.join(map(str, counts))}. Retarget "
+                "nuisances with the estimator that fitted them."
+            )
+        estimator = self
+        if self._realized_splits(data)[1] > 1:
+            self._refuse_few_folds(data, (nuisance.folds,))
+            estimator = copy.copy(self)
+            estimator.repeats = 1
+            if self.split_plan is not None:
+                # The label of a fit on supplied splits says so, for one of them too.
+                estimator.split_plan = SplitPlan.from_folds((nuisance.folds,))
+            estimator._frozen_folds, estimator._frozen_seeds = (nuisance.folds,), None
+        return estimator._retarget_draw(
+            data,
+            nuisance,
+            estimands=estimands,
+            intermediate_value=intermediate_value,
+            g_bounds=g_bounds,
+            g_bounds_conditional=g_bounds_conditional,
+            missingness=missingness,
+            nuisance_bound=nuisance_bound,
+            alpha_sig=alpha_sig,
+            conditions=conditions,
+        )
+
+    def _retarget_draw(
+        self,
+        data: CausalData,
+        nuisance: NuisanceEstimates,
+        *,
+        estimands: Sequence[str],
+        intermediate_value: float | None = None,
+        g_bounds: tuple[float, float] | None = None,
+        g_bounds_conditional: tuple[float, float] | None = None,
+        missingness: FloatArray | None = None,
+        nuisance_bound: float | None = None,
+        alpha_sig: float | None = None,
+        conditions: Sequence[Refusal] = (),
+    ) -> tuple[dict[str, ParameterEstimate], dict[str, Fluctuation]]:
+        """:meth:`retarget` for one split of the fit, labelled as the combined fit it is part of."""
         model = nuisance.effect_modification or nuisance.msm
         if intermediate_value is not None and model is not None:
             # The fit checked the level it targeted, and this call can name the other one.
@@ -9953,7 +10103,7 @@ class TMLE:
                 weights=np.asarray(data.weights, dtype=float),
             )
         record_fit(classification, estimates=estimates, source="TMLE.retarget")
-        _warn_outcome_tail(estimates.values())
+        _warn_outcome_tail(estimates.values(), stacklevel=4)
         return estimates, fluctuations
 
     def _retarget_classification(

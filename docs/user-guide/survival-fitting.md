@@ -27,6 +27,23 @@ design = TimeToEvent(
 )
 ```
 
+## Name the treatment plans
+
+When you request [restricted mean survival time](survival.md#ratios-and-the-restricted-mean-survival-time)
+with `restricted_horizons=`, give each plan a name distinct from the comparisons the fit
+makes. For example, if you compare `always` with the reference `never`, the fit uses
+`always vs never` for their difference. For a third plan that treats only at the first of
+two visits, choose another name such as `switch vs usual`.
+
+```python
+plans = {"never": 0, "always": 1, "switch vs usual": (1, 0)}
+question = RegimeContrast(plans, reference="never", restricted_horizons=(2,))
+```
+
+The grid fit stores the means and differences before it selects the answers you asked for.
+Even with `RegimeContrast` alone, a shared name stops the fit before training starts.
+Without `restricted_horizons=`, you can use `always vs never` as a plan name too.
+
 ## Keep the risk curve from dipping
 
 A risk by day 60 cannot be lower than the risk by day 30, but the default fit corrects each

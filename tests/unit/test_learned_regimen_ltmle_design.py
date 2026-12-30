@@ -8,6 +8,7 @@ that read them are pinned. The declared seeds are only computed, never drawn fro
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -193,6 +194,7 @@ def test_the_manifest_lists_the_fit_path() -> None:
 
 def test_the_support_row_is_declared_before_the_run() -> None:
     """Keep the historical declaration of G47 and check its exemption today."""
+    from cleverly._support import split_options
     from cleverly._support_rows import EXEMPT_STUDIES, LONGITUDINAL_ROWS, long_row
 
     declared = study.SUPPORT_ROWS["learned"]
@@ -212,7 +214,9 @@ def test_the_support_row_is_declared_before_the_run() -> None:
     )
     assert set(row.kinds) == set(declared["kinds"])
     fitted = law.fit(law.draw(400, 3), "declared", 4)
-    assert row.key == fitted.config.support_key
+    # The key of a fit also holds the fold count that it realized.
+    options = (*row.key.options, *split_options(fitted.folds.n_folds).items())
+    assert replace(row.key, options=options) == fitted.config.support_key
     assert not any(existing.key == row.key for existing in LONGITUDINAL_ROWS)
     assert study.STUDY.slug in EXEMPT_STUDIES
     assert fitted.estimates[law.ESTIMAND].support.label == "experimental"

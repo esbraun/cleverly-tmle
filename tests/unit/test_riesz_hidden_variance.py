@@ -39,15 +39,31 @@ def test_signed_arm_event():
     assert low.interval_scale == "mover" and low._added == 0
 
 
+def _studied_mar():
+    from sklearn.linear_model import LogisticRegression
+
+    from cleverly import ATE
+    from tests.unit.test_riesz_mar import _study
+
+    return (
+        _study()
+        .identify(ATE())
+        .estimate(
+            method="riesz_tmle",
+            outcome_learner=LogisticRegression(max_iter=1000),
+            random_state=0,
+            n_folds=10,
+        )
+    )
+
+
 @pytest.mark.parametrize("leverage", [True, False])
 def test_direct_arm_records(request, leverage):
     from tests.unit.test_riesz_direct import _studied_fit
-    from tests.unit.test_riesz_mar import _direct_ate
 
     if not leverage:
         request.getfixturevalue("without_arm_leverage")
-    for build, row in [(_studied_fit, "RZ01"), (_direct_ate, "RZ02")]:
-        fit = build.__wrapped__()
+    for fit, row in [(_studied_fit.__wrapped__(), "RZ01"), (_studied_mar(), "RZ02")]:
         estimate = fit["ate"]
         label = "experimental" if leverage else "supported"
         assert (estimate.support.row, estimate.support.label) == (row, label)

@@ -68,7 +68,7 @@ def _binary_missing() -> Any:
 def _known_fit(**overrides: Any) -> Any:
     """A cross-fitted fit of the binary point law with the declared mechanism."""
     frame = known.point_frame()
-    settings = {"cross_fit": True, "n_folds": 3, "estimands": ARMS} | overrides
+    settings = {"cross_fit": True, "n_folds": 10, "estimands": ARMS} | overrides
     return _fit(
         _estimator(**settings),
         frame,
@@ -91,9 +91,15 @@ def _shared_fit(form: str, repeats: int) -> Any:
 
 
 @pytest.mark.parametrize("form", ["targeted", "one_step"])
-@pytest.mark.parametrize("repeats", [1, 3])
+@pytest.mark.parametrize("repeats", [1, 3, 5])
 def test_shared_rows(form: str, repeats: int) -> None:
     fit = _shared_fit(form, repeats)
+    if repeats == 3:
+        # Fewer repeats than the measured row, including the nonshared pair.
+        assert all(e.support.label == "experimental" for e in fit.estimates.values())
+        assert fit["ate_regime[some vs never]"].supplies_inference
+        assert not fit["ate_regime[some vs never]"]._added
+        return
     row = f"AI.known_regimes.{form}" + (".repeated" if repeats > 1 else "")
     for report in (fit, *fit.repeats):
         assert {k for k, e in report.estimates.items() if e.support.label == "experimental"} == {
@@ -300,7 +306,7 @@ class TestExperimentalByDesign:
         estimator = _estimator(
             treatment_learner=HistGradientBoostingClassifier(max_iter=20),
             cross_fit=True,
-            n_folds=3,
+            n_folds=10,
             estimands=ARMS,
         )
         support = _fit(estimator, _binary()).estimates["ey1"].support
@@ -356,7 +362,7 @@ class TestSupportedRows:
         ("settings", "row"),
         [
             ({}, "AI.points.in_sample"),
-            ({"cross_fit": True, "n_folds": 3}, "AI.points.cross_fit"),
+            ({"cross_fit": True, "n_folds": 10}, "AI.points.cross_fit"),
         ],
     )
     def test_an_estimated_mechanism_on_a_complete_binary_outcome(
@@ -370,7 +376,7 @@ class TestSupportedRows:
         ("settings", "row"),
         [
             ({}, "AI.points_missing_outcome.in_sample"),
-            ({"cross_fit": True, "n_folds": 3}, "AI.points_missing_outcome.cross_fit"),
+            ({"cross_fit": True, "n_folds": 10}, "AI.points_missing_outcome.cross_fit"),
         ],
     )
     def test_an_estimated_mechanism_with_a_missing_outcome(
@@ -382,7 +388,10 @@ class TestSupportedRows:
     def test_a_cross_fitted_regime_with_a_missing_outcome(self) -> None:
         """The in-sample fit of the same regimes keeps its own row: the splitting axis decides."""
         for result, row in (
-            (sweep.fit_iptw_regime_missing_crossfit(), "AI.points_regime_missing.cross_fit"),
+            (
+                sweep.fit_iptw_regime_missing_crossfit(n_folds=10),
+                "AI.points_regime_missing.cross_fit",
+            ),
             (sweep.fit_iptw_regime_missing(), "AI.points_regime_missing.in_sample"),
         ):
             shared = {"ate_regime[rule vs never]", "ate_regime[tilt vs never]"}
@@ -394,7 +403,7 @@ class TestSupportedRows:
     def test_a_cross_fitted_rule_with_a_missing_treatment(self) -> None:
         rule = regimes.interventions()[1]
         result = _fit(
-            _estimator(interventions=(rule,), cross_fit=True, n_folds=3),
+            _estimator(interventions=(rule,), cross_fit=True, n_folds=10),
             discrete_law_composite.TWO.frame(),
             covariates=("W",),
             delta="Delta",
@@ -407,7 +416,7 @@ class TestSupportedRows:
             treatment_learner=GLM(),
             reduced_outcome_learner=GLM(),
             cross_fit=True,
-            n_folds=3,
+            n_folds=10,
             estimands=ARMS,
         )
         self._assert_supported(_fit(estimator, _binary()), "AI.points.cross_fit")

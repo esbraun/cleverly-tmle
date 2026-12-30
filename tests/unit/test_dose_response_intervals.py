@@ -253,7 +253,7 @@ def _interior(rare: bool, *, doses: tuple[float, ...] = (2.0, 2.5, 3.0)) -> Any:
             outcome_learner=LogisticRegression(max_iter=1000),
             treatment_learner=LogisticRegression(max_iter=1000),
             random_state=0,
-            n_folds=3,
+            n_folds=5,
         ).fit(frame, outcome="Y", treatment="A", covariates=["W"])
 
 
@@ -400,7 +400,7 @@ def test_a_stratified_plot_names_the_pairs_of_its_own_stratum() -> None:
             outcome_learner=LogisticRegression(max_iter=1000),
             treatment_learner=LogisticRegression(max_iter=1000),
             random_state=0,
-            n_folds=3,
+            n_folds=5,
         ).fit(frame, outcome="Y", treatment="A", covariates=["V"], strata=["V"])
     assert result.few_rows_pairs
     assert all(name.endswith("[V=1]") for name in result.few_rows_pairs)
@@ -432,7 +432,7 @@ def test_the_limits_state_each_configurations_own_cells(
     outcome: str, fluctuation: str, strata: bool, near: bool
 ) -> None:
     pairs, band = engine.dose_response_support(
-        outcome=outcome, fluctuation=fluctuation, strata=strata, cross_fitted=True, weighted=False
+        outcome=outcome, fluctuation=fluctuation, strata=strata, n_folds=10, weighted=False
     )
     text = " ".join(pairs.limits)
     for name, (_, n) in engine.DOSE_RESPONSE_SCENARIO_SIZES.items():
@@ -451,7 +451,7 @@ def test_an_unmeasured_configuration_claims_no_cell() -> None:
         outcome="continuous",
         fluctuation="logistic",
         strata=False,
-        cross_fitted=True,
+        n_folds=10,
         weighted=False,
     )
     assert pairs.label == "experimental"

@@ -48,10 +48,10 @@ network per fold ([the Deep LTMLE joint learner](../technical-reference/longitud
 It needs the optional extra `cleverly[torch]`. A fit with the network alone is marked
 experimental.
 
-A fit that blends the network with a chain of regressions,
-`joint_initial="stack"`, is supported on any cross-fitted survival panel of five time points
-with censoring, for the risks of always and never treating and their difference at times 3 to 5, and
-the Wald interval, with a slightly wide interval and a small bias stated as limits.
+With `joint_initial="stack"`, the fit blends the network with a chain of regressions.
+On a survival panel with five time points and censoring, cross-fitting with at least five
+folds can give `supported` for the risks of always and never treating and their difference
+at times 3 to 5. The study found a slightly wide Wald interval and a small bias.
 
 The fit can still
 [flag a difference](inference.md#when-a-policy-difference-gets-a-flag) based on the
@@ -91,7 +91,7 @@ result = study.identify(RegimeContrast({"always": 1, "never": 0}, reference="nev
     pseudo_learner=LinearRegression(),
     treatment_learner=LogisticRegression(),
     censoring_learner=LogisticRegression(),
-    n_folds=2,
+    n_folds=5,
     random_state=0,
     simultaneous=False,
 )
@@ -271,7 +271,8 @@ For a plan mean or a built-in difference, the study must also have checked that 
 difference for those plans. For example, with three binary decisions the gain from always
 treating versus never treating can read `supported` while the mean under always treating reads
 `experimental`. The mean under never treating is `ey_reference` itself, so the two share a label.
-Fits outside the rows, including fits in sample, read `experimental`.
+The rows need ten folds, or five for fits with two binary time points, no weights and no
+clusters. Fits outside the rows, including fits in sample, read `experimental`.
 
 Check whether people with similar histories received different treatments in your data.
 You also choose and
@@ -329,7 +330,9 @@ with its own seed. Each estimate is the median of the R draws, and its variance 
 that median to the draw's own variance, as `LTMLE` does. A regimen contrast and a `contrast()` are
 computed in every draw and then combined, so the reported contrast is the median of the draws'
 contrasts, not the difference of the median levels. `result.repeats[r]` holds draw r's folds, seed
-and estimates, and `result.repeat_spread()` shows how much the split moves each estimate.
+and estimates, and `result.repeat_spread()` shows how much the split moves each estimate. Report the
+combined estimate, not a draw's: a draw's interval reads one split and leaves out how far the
+estimate moves with another.
 
 ```python
 repeated = StructuralNestedMean(
@@ -398,13 +401,15 @@ print(check.summary())
 ```
 
 `check_model()` fits `LTMLE` on the same rows and folds. A cross-fitted check refits both
-estimators on `n_splits` seeded splits (default 5) and averages the difference. It reports a joint
+estimators on `n_splits` seeded splits (default 5) and averages the difference. `check.ltmle` holds
+the `LTMLE` result on the first split, or `None` where that split has two to four folds, which
+`LTMLE` refuses. The check reports a joint
 Wald statistic on the difference of the contrasts. A rejection says that the model fails for these contrasts. A
 non-rejection does not confirm the model.
 
 | the fit | what it reports |
 | --- | --- |
-| `n_folds > 1` | the influence-curve intervals |
+| `n_folds` of 5 or more | the influence-curve intervals |
 | `n_folds=1` and every learner a `GLM` | the influence-curve intervals, valid when every `GLM` is correct and stays [narrow for the rows on each plan](longitudinal-plans.md#count-the-rows-behind-each-plan) |
 | `n_folds=1` and another learner | the point estimate, with a diagnostic standard error |
 
@@ -495,7 +500,8 @@ regressions of the projection's terms.
 
 A cross-fitted fit of a yes/no outcome at the end of study, with censoring after or before the
 node, or of a survival outcome, reads `supported` when it matches a setting the validation study
-checked. With three nodes and drop-out before the node, or with a survival outcome, the study
+checked, which for most settings means ten folds or more; the example uses two to run fast.
+With three nodes and drop-out before the node, or with a survival outcome, the study
 needed 16,000 rows for the intervals to reach their nominal coverage.
 An in-sample fit, a competing-risk or repeated outcome, `eliminate=`, clusters and observation
 weights read `experimental`. [Status](../technical-reference/blip-projections.md#status) lists the
