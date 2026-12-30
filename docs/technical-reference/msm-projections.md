@@ -602,31 +602,35 @@ and beside a continuous modifier. Under `repeats=` the median is taken coefficie
 an intercept that a shift of the modifier mixes with a slope can move. No registered study covers a
 fold-targeted projection, so its estimates read `experimental`.
 
-### Fold targeting with as many terms as rows in each fold
+### Fold targeting with few rows for each term
 
 Under `targeting_scheme="fold"` the leverage correction of a working model reads each fold's own
-update. Two checks stop most fits with thin folds. A fold whose rows do not
-[identify its update](#rows-that-identify-a-point-treatment-model) is refused, and a coefficient with more than
-1% of its variance in directions that one row alone sets has no interval.
+update. Two checks stop most fits whose folds hold only about one or two rows of an arm. A fold whose
+rows do not [identify its update](#rows-that-identify-a-point-treatment-model) is refused, and a
+coefficient with more than 1% of its variance in directions that one row alone sets has no interval.
 
-A gap remains. When every fold holds exactly as many rows as its update fits terms, every
-residual is 0 and neither check fires, so the interval is too narrow. For a model with an intercept and
-an arm, constant nuisances and uniform errors, the variance and the interval were computed from the
-library's formulas over 20,000 draws a line:
+The checks do not cover every thin fold. When a fold holds about as many rows as its update fits
+terms, few residual degrees of freedom are left, and the interval of an `msm=` coefficient can be too
+narrow. The table gives the coverage of the 95% interval of the arm coefficient, with constant
+nuisances, uniform errors, no effect and the same number of rows of each arm in every fold.
 
-| rows of each arm in a fold | folds | coverage of the 95% interval |
-| ---: | ---: | ---: |
-| 1 | 20 | 0.837 |
-| 2 | 20 | 0.970 |
-| 5 | 10 | 0.963 |
-| 30 | 4 | 0.951 |
+| terms of the model | rows in a fold | folds | coverage |
+| --- | ---: | ---: | ---: |
+| intercept, arm | 2 | 20 | 0.837 |
+| intercept, arm | 4 | 20 | 0.970 |
+| intercept, arm | 10 | 10 | 0.963 |
+| intercept, arm | 60 | 4 | 0.951 |
+| intercept, arm, covariate | 4 | 20 | 0.913 |
 
-The first line needs a balanced split that random folds almost never give. The
+The first four lines were computed from the library's formulas over 20,000 draws each. The last one
+counts 1,000 library fits and has a simulation error of 0.009. It shows that the wide intervals of the
+two-term model at four rows do not carry over to a model with more terms. For the two-term model,
+random folds almost never give the balanced split of the first line. The
 [script](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x402_thin_folds/run.py)
 and its
 [readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x402_thin_folds/reading.csv)
-are in the repository. No larger model was computed. With so few rows in a fold, use
-`targeting_scheme="pooled"`, the default, or fewer folds.
+are in the repository. With so few rows in a fold, use `targeting_scheme="pooled"`, the default, or
+fewer folds.
 
 ## Assessing a projection
 

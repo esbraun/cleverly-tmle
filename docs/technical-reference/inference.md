@@ -1129,8 +1129,8 @@ fit, which keep their own floors. A status of the whole design, such as a count 
 - An outcome without noise leaves no residual to read, and can withhold a coefficient.
 - For an outcome that is not binary, the share of the variance in directions that one unit alone sets
   is read on the scale of the fitted residuals. With few residual degrees of freedom left that scale
-  is too small, so the share is understated. Fold targeting with [as many terms as rows in each
-  fold](msm-projections.md#fold-targeting-with-as-many-terms-as-rows-in-each-fold) is the extreme case.
+  is too small, so the share is understated. Fold targeting with [few rows for each
+  term](msm-projections.md#fold-targeting-with-few-rows-for-each-term) is such a case.
 
 If a coefficient is withheld or labelled, merge the rare level of its feature with another, drop
 the feature, or turn cross-fitting on where the fit is in sample.

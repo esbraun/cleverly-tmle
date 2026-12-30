@@ -12,3 +12,4 @@ working-model coefficient,40,20,1,fold,False,20000,0.501,0.8365
 working-model coefficient,80,20,2,fold,False,20000,1.257,0.9697
 working-model coefficient,100,10,5,fold,False,20000,1.103,0.9625
 working-model coefficient,240,4,30,fold,False,20000,1.017,0.9509
+working-model coefficient (three terms),80,20,2,fold,False,1000,0.759,0.913

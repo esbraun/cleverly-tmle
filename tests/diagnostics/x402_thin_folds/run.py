@@ -5,6 +5,9 @@ interval of the average effect holds the truth. ``saturated_model`` writes out t
 the reference of an intercept-and-arm working model by hand, for folds with as many rows of each
 arm as given, and counts the same.
 
+``three_terms`` fits a working model with an intercept, the arm and a covariate on folds that hold
+two rows of each arm.
+
 Run from the repository root; it writes ``reading.csv`` beside this file::
 
     python -m tests.diagnostics.x402_thin_folds.run
@@ -20,10 +23,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from scipy.special import stdtrit
-from sklearn.dummy import DummyClassifier
+from sklearn.dummy import DummyClassifier, DummyRegressor
 from sklearn.linear_model import LinearRegression
 
-from cleverly.estimators import TMLE
+from cleverly.estimators import TMLE, TMLEResult
+from cleverly.msm import MSM
 
 SEED = 700_000
 FITS = 1_000
@@ -147,11 +151,102 @@ def saturated_model(per_arm: int, n_folds: int) -> dict[str, object]:
     }
 
 
+def _three_term_design(arm: float, data: dict[str, np.ndarray]) -> np.ndarray:
+    """An intercept, the arm and the covariate."""
+    x = np.asarray(data["x"], dtype=float)
+    return np.column_stack([np.ones(len(x)), np.broadcast_to(arm, len(x)), x])
+
+
+def _working_model(x: np.ndarray, a: np.ndarray, y: np.ndarray) -> TMLEResult:
+    """The three-term fit on 20 folds. The seed is fixed, so every call draws the same folds."""
+    model = MSM(
+        design=_three_term_design,
+        terms=("intercept", "arm", "x"),
+        link="identity",
+        design_kind="known",
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return (
+            TMLE(
+                n_folds=20,
+                targeting_scheme="fold",
+                msm=model,
+                outcome_learner=DummyRegressor(),
+                treatment_learner=DummyClassifier(),
+                q_bounds=(-4.0, 4.0),
+                random_state=SEED,
+                simultaneous=False,
+            )
+            .fit(
+                pd.DataFrame({"x": x, "a": a, "y": y}), outcome="y", treatment="a", covariates=["x"]
+            )
+            .single()
+        )
+
+
+def _drawn_folds() -> tuple[tuple[int, ...], ...]:
+    """The rows of the 20 folds that :func:`_working_model` draws, read from a pooled fit."""
+    frame = pd.DataFrame({"x": np.arange(80.0), "a": np.arange(80) % 2, "y": np.arange(80) / 80})
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        drawn = (
+            TMLE(
+                n_folds=20,
+                outcome_learner=DummyRegressor(),
+                treatment_learner=DummyClassifier(),
+                q_bounds=(-4.0, 4.0),
+                random_state=SEED,
+                simultaneous=False,
+            )
+            .fit(frame, outcome="y", treatment="a", covariates=["x"])
+            .single()
+        )
+    return tuple(tuple(int(i) for i in test) for _, test in drawn.repeats[0].nuisance.folds)
+
+
+def one_model(task: tuple[int, tuple[tuple[int, ...], ...]]) -> tuple[float, float, bool] | None:
+    """The arm coefficient, its variance and whether its interval holds 0; ``None`` if withheld."""
+    seed, folds = task
+    rng = np.random.default_rng(seed)
+    a = np.zeros(80, dtype=int)
+    for rows in folds:
+        a[rng.permutation(rows)[:2]] = 1
+    result = _working_model(rng.normal(size=80), a, rng.uniform(-(3**0.5), 3**0.5, 80))
+    used = tuple(tuple(int(i) for i in test) for _, test in result.repeats[0].nuisance.folds)
+    assert used == folds
+    estimate = list(result.estimates.values())[1]
+    if not estimate.supplies_inference:
+        return None
+    low, high = estimate.ci
+    return estimate.psi, estimate.variance, bool(low <= 0.0 <= high)
+
+
+def three_terms(pool: ProcessPoolExecutor) -> dict[str, object]:
+    """The arm coefficient of the three-term model on 20 folds of two rows of each arm."""
+    folds = _drawn_folds()
+    assert [len(rows) for rows in folds] == [4] * 20
+    fits = list(pool.map(one_model, [(SEED + i, folds) for i in range(FITS)], chunksize=25))
+    shown = [fit for fit in fits if fit is not None]
+    psi, variance, held = map(np.asarray, zip(*shown, strict=True))
+    return {
+        "estimate": "working-model coefficient (three terms)",
+        "rows": 80,
+        "folds": 20,
+        "rows_per_arm_in_fold": 2,
+        "targeting": "fold",
+        "fold_evaluation": False,
+        "fits": len(shown),
+        "variance_ratio": round(float(variance.mean() / psi.var(ddof=1)), 3),
+        "coverage": round(float(held.mean()), 4),
+    }
+
+
 def main() -> None:
     """Write ``reading.csv``."""
     rows = [saturated_model(*setting) for setting in MODEL_SETTINGS]
     with ProcessPoolExecutor(4) as pool:
-        rows = average_effect(pool) + rows
+        rows = [*average_effect(pool), *rows, three_terms(pool)]
     with Path(__file__).with_name("reading.csv").open("w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0]), lineterminator="\n")
         writer.writeheader()
