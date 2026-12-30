@@ -10,6 +10,10 @@ or event outcome were drawn again, and none has such a set of deciding rows, so 
 [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run predates the [bound across contrasts](../inference.md#leverage-of-a-projection-coefficient)
+(X380). Only diagnostic targets moved in the paired screen of 583 fits. No sampled change
+affected a gate.
+
 The recorded run also predates the
 [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting resolves from the outcome (X337). A paired screen of the first five draws of each cell at both
 versions moves each estimate by less than 0.0001 standard errors and a cell's average standard error

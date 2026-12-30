@@ -208,6 +208,23 @@ def _resampled_rows(sizes: NDArray[np.int64], replicates: int) -> int:
         return min(limit, max(int(sizes.sum()), math.ceil(bound)))
 
 
+def guard_workspace(n: int, p: int, clusters: int, replicates: int) -> int:
+    """Extra doubles after releasing the linear correction's row and unit blocks."""
+    # X stays live while the mixture and one scaled operand are made. Reporting
+    # Z can also hold sums, masks, shares, terms and their stacked columns, or
+    # replicate totals, deviations and weighted deviations. The two paths differ.
+    report = n * p
+    if replicates:
+        report = (3 * p + 1) * replicates + p
+    elif clusters:
+        report = 6 * clusters * p + 4 * n
+    # B, F, T, H, eigenvectors, whitening, the two compressed forms and
+    # solve copies, products and LAPACK work. Rebuilding X uses one score tile.
+    b = min(n, _block_rows(1, p, p))
+    rebuild = n + b * (6 * p + 2 * p * p) + 2 * p * p
+    return n * p + max(rebuild, 16 * p * p + 80 * p, n * p + max(n * p, report) + 4 * p * p)
+
+
 @dataclass(frozen=True)
 class _Projection:
     """One design per draw, shared by intermediate levels and strata.
@@ -356,6 +373,9 @@ class _Projection:
             correction = (
                 n * p + n * (2 * p + 5) + totals + max(tile, roots, self.replicate_workspace(n, p))
             )
+            units = n if resampled and self.clusters else self.clusters
+            guard = guard_workspace(n, p, units, self.replicate_columns)
+            correction = max(correction, n * (2 * p + 5) + guard)
         # Targeting precedes the current level's record. During the LU solve
         # only the first-order matrix of the pooled block has been allocated.
         level = self.retained(n, p, resampled=resampled)
@@ -412,6 +432,8 @@ class PointCounts:
         rows that decide it (:func:`coefficient_vectors`); 0 without one.
     terms : int
         The coefficients of one such model, whose matrix a row the record holds.
+    replicate_columns : int
+        Columns of the replicate design read by a working model, zero without one.
     repeats : int
         Cross-fitting draws.
     held : bool
@@ -465,6 +487,7 @@ class PointCounts:
     estimates: int
     repeats: int = 1
     coefficients: int = 0
+    replicate_columns: int = 0
     bootstrap_clusters: int = 0
     coefficient_name_bytes: int = 0
     terms: int = 0
@@ -890,6 +913,10 @@ def predict(counts: PointCounts) -> PointPrediction:
         + msm
         + draws_kept
     )
+    guard = 0
+    if c.terms:
+        guard = 8 * guard_workspace(c.n, c.terms, c.n if c.clustered else 0, c.replicate_columns)
+        nuisance = max(nuisance, vec + msm + draws_kept + guard)
     band = band_bytes(c.n, c.n_multiplier) + vec + msm + draws_kept if c.band else 0.0
     bootstrap = 0.0
     if c.bootstrap:
@@ -899,7 +926,7 @@ def predict(counts: PointCounts) -> PointPrediction:
             _working_model_records(
                 c.bootstrap, c.coefficients, c.coefficient_name_bytes, c.n, c.bootstrap_clusters
             )
-            + running * (design + max(k * gather + kept, mechanism_bytes(c, k)))
+            + running * (design + max(k * gather + kept, mechanism_bytes(c, k), guard + kept))
             + draws_kept
             + (started if running > 1 else 0.0)
             + vec
@@ -911,7 +938,7 @@ def predict(counts: PointCounts) -> PointPrediction:
             running = min(jobs, refits)
             parallel = parallel or running > 1
             phase = (
-                running * (design + max(gather + kept, mechanism_bytes(c, 1)))
+                running * (design + max(gather + kept, mechanism_bytes(c, 1), guard + kept))
                 + draws_kept
                 + (started if running > 1 else 0.0)
                 + vec
