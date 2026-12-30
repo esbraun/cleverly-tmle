@@ -43,7 +43,10 @@ declarations and their refusals.
 With the identity link the clever covariate is $h(a,V)\,\phi(a,V)/g(a\mid W)$, one column per term,
 so the score equation is one per coefficient rather than one per arm. The counterfactuals are still
 the arms. What changed is the summary. A **saturated** working model, with one indicator per arm,
-reproduces the per-arm report exactly, at the point estimate and at the influence curve.
+reproduces the per-arm point estimate and first-order estimating curve. Reported uncertainty
+uses the [joint correction](inference.md#leverage-of-a-projection-coefficient) for the
+coefficients. Choose the nuisance regressions and check their predictions and overlap even
+where the correction limits the reported variance.
 
 On a continuous dose, an integral over the dose range replaces the sum over arms. The estimand
 is the projection on Lebesgue measure over $[d_1, d_K]$, the first and last of the declared
@@ -84,7 +87,7 @@ The targeted residuals $Y-\bar Q^*$ are fitted values of a regression whose weig
 $1/g$ concentrate on a few rows, so they run low exactly where those rows decide the variance.
 When $\bar Q$ is consistent the two residuals give the same asymptotic variance. When it is not,
 they estimate different variances. The initial residual's term has a nonzero sample mean, which
-the centred variance rule takes off. Each coefficient records that mean as its `score_offset`, and
+the centred variance rule takes off. Each coefficient records that mean plus the shift due to correction as its `score_offset`, and
 its `score` (the mean of its curve less the offset) is the targeted equation the fluctuation
 solved, so `score_check` holds the coefficient's influence-curve row to that equation.
 
@@ -502,7 +505,9 @@ A coefficient rests on the rows where its term varies, such as the treated and u
 rare modifier level. Each coefficient's influence curve carries the leverage correction of those
 rows, and its interval reads a Student $t$ on their number when it is below 40. When fewer than 3
 rows or clusters decide it, the coefficient keeps its value and has no interval
-(`few_deciding_units_plugin`). In a longitudinal model, if every row of a level received one arm,
+(`few_deciding_units_plugin`).
+
+In a longitudinal model, if every row of a level received one arm,
 the terms that read the empty cell are withheld, and the sum that describes the filled cell keeps
 its interval through `result.contrast()`. A point-treatment `msm=` whose terms read an empty cell is
 refused ([the rows that identify the model](#rows-that-identify-a-point-treatment-model)).
