@@ -1308,10 +1308,13 @@ def test_the_reports_name_the_compared_arms() -> None:
     assert "(none compared with coupon)" in constant.summary().facts["Question"]
 
 
-def test_a_singular_heterogeneity_covariance_is_refused_by_name() -> None:
-    """A constant continuous outcome gives every coefficient a zero influence curve, so the
-    joint covariance has rank 0 and the Wald statistic has no inverse to read."""
-    frame = law.frame().assign(Y=3.0, V=lambda f: f["W"] * 0.5)
+@pytest.mark.parametrize("constant", [False, True])
+def test_a_singular_heterogeneity_covariance_is_refused_by_name(constant: bool) -> None:
+    """An exactly predicted cost tests rank unless a constant arm already withholds."""
+    from sklearn.tree import DecisionTreeRegressor
+
+    frame = law.frame().assign(V=lambda f: f["W"] * 0.5)
+    frame["Y"] = 3.0 if constant else 2.0 * frame["W"]
     study = CausalStudy(
         frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W", "V"))
     )
@@ -1320,10 +1323,17 @@ def test_a_singular_heterogeneity_covariance_is_refused_by_name() -> None:
         fit = study.identify(
             ConditionalContrast(Modifiers(["V"], domains={"V": (-1.0, 1.0)}), model=Linear(["V"]))
         ).estimate(
-            outcome_learner=LinearRegression(),
+            outcome_learner=LinearRegression()
+            if constant
+            else DecisionTreeRegressor(random_state=0),
+            fluctuation="logistic" if constant else "linear",
             treatment_learner=LogisticRegression(),
             q_bounds=(-8.0, 8.0),
             random_state=0,
         )
+    if constant:
+        with pytest.raises(CapabilityError, match="single observed outcome value"):
+            fit.heterogeneity_test()
+        return
     with pytest.raises(DataError, match="has rank 0"):
         fit.heterogeneity_test()

@@ -2249,3 +2249,20 @@ def test_a_held_rule_is_capped_at_its_last_node() -> None:
     fig = plotting.weights(result, regimens=["rule"])
     assert "held" not in " ".join(plotting.notes(fig))
     plt.close(fig)
+
+
+@pytest.mark.parametrize("route", ["point", "mediation", "trial"])
+def test_a_constant_cost_leaves_points_in_the_forest(route: str) -> None:
+    from tests.unit.test_constant_arm_any_outcome import frame, held, mediation, point, trial
+
+    data = frame(5.0)
+    if route == "trial":
+        result = trial(data.assign(S=data.V))
+    elif route == "mediation":
+        result = mediation(data)
+    else:
+        result = point(data)
+    assert held(result)
+    assert outcome("forest", result) == "draws"
+    assert result.summary() is not None
+    assert len(result.to_frame()) >= len(held(result))
