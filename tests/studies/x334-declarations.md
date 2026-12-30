@@ -9,8 +9,13 @@ fresh data and review. There is no new support claim in this declaration.
 
 The run at d68f6ab2 passed its primary checks and 15 property cells under
 revision 15. It measured an interval that has changed. Repeat those laws
-and add the two flag laws below, with 4,000 independent draws per cell,
-including a separate primary stream for the rare upward tilt. The seed roots
+and add the two flag laws below. Use 4,000 independent fits per cell,
+including a separate primary stream for the rare upward tilt, except for
+20,000 fits at `thin_tilt`. Its 4,000 subjects per fit stay fixed. Coverage
+was .9738 on 10,000 pilots and .9698 on the earlier 4,000. At 4,000 the
+.98 ceiling would pass only about half to two thirds of the time. The larger
+sample resolves that difference while a true .980 still fails at least
+99.5% of the time. Both paired limits and both tails stay fixed. The seed roots
 are 33419501 and 33419502. The exact old laws, truths, fitted nuisance
 models and row counts come from `correlated_contrast_interval`. Use its
 own fit methods and retain its MOVER, Wald and skew-sign controls.
@@ -76,6 +81,15 @@ readings. The remaining primary contrasts, wrong-model cells and ladder use
 the first row and print flag shares. Keep power, targeting, shrinkage and
 noise controls and the reporting-only iterated differences.
 
+At 2,000 subjects the static contrast covers about .942. The rung claims only
+a .90 floor (742 of 800). Keep the unlucky .9205 ladder pilot and .9315
+both-correct pilot in the pool. At 8,000 one of 2,800 attempts raised
+`HeldCellError`. Count a refusal as a miss. Compute the spread and mean SE
+on survivors and fail a rung with no survivors. The design uses the study's
+bias and SE fills and bounds the slope for every S6 fill and the complete
+cases by taking the extreme weighted log contributions on each inner draw.
+The registered reader runs `property_failures.property_accounting`.
+
 ## MTP policy variance
 
 The old run is invalidated. Under revision 15 pricing at five decisions
@@ -87,6 +101,8 @@ coverage clause and controls now read the option normal interval without T.
 These checks no longer constrain the reported interval. It can be too long
 on average.
 
+Run the entire study. The changed rows preclude a targeted rerun. Price the
+estimated 264 core-hours against the monthly cap before launch.
 Use seeds 33419505 and 33419506. Retain all eight primary fit sets and
 21 property fit sets, their laws, learners, budgets, margins and roles.
 Keep the curve-only Wald reading distinct from both the option normal
@@ -149,8 +165,9 @@ corresponding negative gates.
 
 Use the fixed 2,000 whole-fit resamples in `x334_design`, aligned across
 all readings from each fit set. Use 10,000 inner draws for the repository
-percentile statistics. A joint value below .90 goes to plan review before
-any registered sample. Never change the seeds, laws, margins, counts or
+percentile statistics. The new correlated study must clear .90 jointly. For the two reruns print the
+joint chance and return any individual gate below .90 to review. The rerun
+sizes stay fixed. Never change the seeds, laws, margins, counts or
 gates in response. A missing conditional pilot keeps the joint result open.
 The pilot records do not contain the fitted nuisance arrays. The design
 checks the retained variance and flag identities, conditional on the
@@ -164,13 +181,53 @@ stop the merge and require a new plan. Any required red in either repeated
 study stops the merge and goes back to the plan owner. No retries for a
 different verdict.
 
+## Design samples
+
+Resample fits by seed within law, learner, size and estimand. Keep paired
+arms, controls and band members together. Where an archive stores fewer
+estimands, use its fits only for the readings it contains. The reported,
+flag, label and parts readings for the reruns use only the dedicated pilots.
+
+| Reading | Sources in order |
+| --- | --- |
+| Correlated primary and rare tilt | 1,000 primary, 1,000 rare and 9,000 extension on the same law, with separate resampling streams |
+| Thin tilt | 1,000 plus 9,000 extension |
+| Other correlated cells | 1,000 per cell |
+| Hazard primary | 2,400 committed, 8,000 historical calibration, 200 historical comparison and 1,000 flag pilot per member, plus matching sources below |
+| Hazard calibration | 15,600 committed, 8,000 historical pilot and 1,000 flag pilot per fit type, including one committed cross-fit loss. The in-sample pilot is the primary pilot |
+| Hazard in-sample contrast and policy at 2,000 | Also 1,200 both-correct, 800 ladder and 800 diagnostic hazard fits committed, 200 plus 1,800 each for both-correct and ladder, plus 2,000 review fits when supplied. Rule adds only the both-correct sources |
+| Hazard bands | 15,600 committed, 8,000 historical and 1,000 flag pilot for the original band and pointwise control |
+| Hazard other robustness | 1,200 committed each except outcome-correct 2,800. Add 800 historical and 200 current pilots each and extensions of 1,800 for mechanism and continuation, 1,267 plus 185 overrun for both wrong, 10 each for outcome-correct and its untargeted stream |
+| Hazard ladder at 1,000 and 8,000 | 800 committed, 200 pilots and 10 or 1,800 extension respectively |
+| Hazard supplementary | 1,000 multinode and 1,000 crossfit |
+| MTP primary | 1,800 committed per twin, 400 historical pilot except pricing LTMLE tau3 with 3,000, plus 2 and 20 timing fits. Large twins also use the 400 committed and 22 timing curve readings from the matching tail option |
+| MTP calibration | Registered counts per set, 2,000 historical pilot per interval twin or 400 per policy calibration, plus 2 and 20 timing fits. Large twins also use the 400 committed and 22 timing curve readings from the matching tail option |
+| MTP option | 6,000 committed per tau5, 3,600 per tau2 or boundary. Historical pilot 400 except tau2 LTMLE with 2,000. Add 2 timing fits and 20 extension except boundaries with no extension, plus the dedicated pilots below |
+| MTP supplementary | 1,000 each pricing LTMLE and SDR at tau5, 373 boundary LTMLE and 1,000 boundary SDR at p4 |
+
+The review reports .9440 coverage on 2,000 fresh fits. Its fit file is missing
+from the available revision, so the hazard projection is provisional. An
+aggregate coverage cannot supply paired errors, SEs and controls.
+
+On the available fits, 2,000 outer draws gave joint chances of .9985 for
+correlated contrast, .9540 for hazard and .9930 for MTP. The lowest
+individual gates were .9985 for the thin ceiling, .9680 for the static
+contrast at 2,000 and .9970 for the pricing LTMLE five-decision primary
+contrast. Each study's CSV in `rows/X334/evidence/designs-d3/` gives all
+gates. These projections assume the independent parts implementation passes.
+They do not establish a registered verdict.
+
 ## Execution after review
 
 Use the repository environment with src and the checkout root on PYTHONPATH.
 The design test reads X334_PILOTS pointing to the diagnostic Parquet tables
 and optionally X334_DESIGN_CACHE pointing to dedicated scratch for this
-revision. After the boundary handoff use the merged table under the initial
-cell filename in a separate design directory. Use a fresh cache if inputs
+revision. Build the design directory with `rows/X334/evidence/designs-d3/pools.py` in
+the plans repository. Supply the original pilots, extension files and
+`fresh.parquet` together. The per-source ledger is `fits.csv` beside the script.
+The script uses `verified.csv` to separate the option SE from the reported
+SE in timing samples. Keep the pilot key counts below even for a short file.
+The roots 33419291 and 33419791 are spent. The six new study roots remain unused. Use a fresh cache if inputs
 or analysis change. A smoke accepts an optional repeated --cell family-label
 and runs two diagnostic keys per selected group. The driver writes to an
 external directory. Never mix smoke, registered or different versions'

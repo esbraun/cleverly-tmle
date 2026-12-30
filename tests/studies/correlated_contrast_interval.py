@@ -22,6 +22,7 @@ from cleverly.inference._hidden import _groups
 from cleverly.interventions import Incremental, Rule, Static, Stochastic
 from cleverly.longitudinal import LTMLE, DynamicRegimen
 from tests.parallel import STUDY_JOBS
+from tests.studies import x334_gates
 from tests.studies.evidence import failures, property_verdicts, replication
 from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence.inference import clopper_pearson
@@ -53,15 +54,7 @@ SIZES = {
     "two_ways": 2000,
     "two_stochastic": 3000,
 }
-FLOOR_ONLY = {
-    "hidden_side",
-    "empty_side",
-    "graded_pair",
-    "two_parts",
-    "tied_parts",
-    "low_correlation",
-    "two_stochastic",
-}
+FLOOR_ONLY = x334_gates.FLOOR_ONLY
 PRIMARY_N = SIZES["primary"]
 PRIMARY_REPLICATES = 4000
 PROPERTY_CELLS = {"contrast_interval": tuple(cell for cell in SIZES if cell != "primary")}
@@ -85,7 +78,7 @@ STUDY = StudyRecord(
     seed=3341026,
     resampling_seed=3341027,
     runner_module="tests.studies.correlated_contrast_interval",
-    modules=("tests/studies/correlated_contrast_interval.py",),
+    modules=("tests/studies/correlated_contrast_interval.py", "tests/studies/x334_gates.py"),
     publication_policy="gated",
     failure_bound={"cleverly": FAILURE_BOUND},
 )
@@ -617,7 +610,40 @@ def _clause(name):
     return pf.Clause(name, statistic, applies, read, candidates, imputation=pf.SUPPORT)
 
 
+def _x334_limits(cell):
+    if cell in x334_gates.CONTROLS:
+        limits = {"floor": (0.92, "<")}
+        if cell == "two_stochastic":
+            limits["plain"] = (0.92, "<")
+        return limits
+    return _limits(cell)
+
+
+def _x334_clause(name):
+    def applies(ctx, row):
+        return row.gate == name and name in _x334_limits(row.label)
+
+    def read(ctx, row):
+        threshold, op = _x334_limits(row.label)[name]
+        slack = row.value - threshold if op.startswith(">") else threshold - row.value
+        return pf.Judged(float(slack), bool(slack >= 0 if "=" in op else slack > 0))
+
+    def candidates(ctx, row):
+        return [("lost fits counted by gate", read(ctx, row))]
+
+    statistic = "S7" if name.endswith("_above") else "S9m" if name == "length" else "S2"
+    return pf.Clause(name, statistic, applies, read, candidates, imputation=pf.SUPPORT)
+
+
 PROPERTY_RULES = (
+    pf.FamilyRule(
+        families=frozenset({"x334_contrast"}),
+        shared="x334_gates.contrast",
+        clauses=tuple(
+            _x334_clause(name) for name in sorted({k for cell in SIZES for k in _x334_limits(cell)})
+        ),
+    ),
+    x334_gates.supplementary_rule(),
     pf.FamilyRule(
         families=frozenset(PROPERTY_CELLS),
         shared="correlated_contrast_interval.summarize_properties",

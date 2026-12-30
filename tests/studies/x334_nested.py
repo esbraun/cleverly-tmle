@@ -10,6 +10,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from tests.studies.evidence.property_failures import rung_options
+
 
 def draws(
     values: np.ndarray, seed: int | np.random.SeedSequence, replicates: int = 10000
@@ -108,18 +110,44 @@ def slope(sizes: Any, samples: Any, seeds: Any, statistic: str) -> np.ndarray:
     """Each ladder member has its own inner stream. Sum the weighted logarithms."""
     x = np.log(sizes)
     weights = (x - x.mean()) / np.sum((x - x.mean()) ** 2)
-    total = np.zeros((10000, len(samples[0])))
+    # Bound both the complete-case interval and every S6 completion.
+    # Taking extrema draw by draw dominates every fixed choice of fills,
+    # even when several rungs lose fits.
+    lower = np.zeros((10000, len(samples[0])))
+    upper = np.zeros_like(lower)
     for data, weight, seed in zip(samples, weights, seeds, strict=True):
-        if statistic == "spread":
-            e = data.T - data.mean(axis=1)
-            v = np.column_stack([e, e * e])
-        else:
-            v = np.ascontiguousarray(data.T)
-        start = 0
-        for block in draws(v, seed):
-            if statistic == "spread":
-                a, b = np.split(block, 2, axis=1)
-                block = np.sqrt((b - a * a) * v.shape[0] / (v.shape[0] - 1))
-            total[start : start + len(block)] += weight * np.log(block)
-            start += len(block)
-    return np.quantile(total, [0.005, 0.995], axis=0)
+        valid = np.isfinite(data)
+        counts = valid.sum(axis=1)
+        for count in np.unique(counts):
+            mask = np.flatnonzero(counts == count)
+            if count < 2 or data.shape[1] - count > 0.01 * data.shape[1]:
+                lower[:, mask] = upper[:, mask] = np.nan
+                continue
+            kept = data[mask][valid[mask]].reshape(len(mask), count)
+            missing = data.shape[1] - int(count)
+            choices = [kept]
+            if missing:
+                options = [rung_options(row, missing, statistic, 0.0) for row in kept]
+                choices.extend(
+                    np.stack([v for _, v in group]) for group in zip(*options, strict=True)
+                )
+            lo = np.full((10000, len(mask)), np.inf)
+            hi = -lo
+            for choice in choices:
+                v = np.ascontiguousarray(choice.T)
+                if statistic == "spread":
+                    e = v - v.mean(axis=0)
+                    v = np.column_stack([e, e * e])
+                start = 0
+                for block in draws(v, seed):
+                    if statistic == "spread":
+                        a, b = np.split(block, 2, axis=1)
+                        block = np.sqrt((b - a * a) * len(v) / (len(v) - 1))
+                    term = weight * np.log(block)
+                    rows = slice(start, start + len(block))
+                    np.minimum(lo[rows], term, out=lo[rows])
+                    np.maximum(hi[rows], term, out=hi[rows])
+                    start += len(block)
+            lower[:, mask] += lo
+            upper[:, mask] += hi
+    return np.stack([np.quantile(lower, 0.005, axis=0), np.quantile(upper, 0.995, axis=0)])

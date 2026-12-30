@@ -93,6 +93,7 @@ from tests.studies import canonical_mtp_policy_variance as study
 from tests.studies import mtp_boundaries_common as law_b
 from tests.studies import mtp_pricing_properties as pricing_properties
 from tests.studies import mtp_study_tools as tools
+from tests.studies import x334_gates
 from tests.studies.canonical_mtp_policy_variance import (
     B_REF,
     DEFAULT,
@@ -876,7 +877,11 @@ def policy_rule() -> pf.FamilyRule:
     )
 
 
-PROPERTY_RULES = (property_verdicts.calibration_rule(efficiency_band=None), policy_rule())
+PROPERTY_RULES = (
+    x334_gates.supplementary_rule(),
+    property_verdicts.calibration_rule(efficiency_band=None),
+    policy_rule(),
+)
 
 
 # ---------------------------------------------------------------------------- the factor

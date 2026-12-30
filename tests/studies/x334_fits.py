@@ -21,6 +21,9 @@ from tests.studies import hazard_time_varying_multinode_properties as hp
 from tests.studies import mtp_policy_variance_properties as mp
 from tests.studies import x334_parts as parts
 from tests.studies.evidence.seeds import stream_seed
+from tests.studies.x334_gates import CONDITIONAL as CONDITIONAL
+from tests.studies.x334_gates import LENGTH as LENGTH
+from tests.studies.x334_gates import MULTI as MULTI
 
 LAWS = {
     "half_hidden": ([0.3, 0.2], [0.3, 0.3], [0.7, 0.5], [0.007, 0.004, 0.001, 0.006]),
@@ -100,17 +103,6 @@ def fitted(
 
 
 SIZES = {**c.SIZES, **dict.fromkeys(LAWS, 3000)}
-MULTI = {"policy_pair", "none_hidden", "two_stochastic", "half_hidden"}
-LENGTH = {
-    "none_hidden": 1.25,
-    "policy_pair": 1.10,
-    "multinode_rule": 1.50,
-    "multinode_policy": 1.35,
-    "crossfit_policy": 1.40,
-    **{x + "__ate__option": 1.35 for x in mp.NOMINAL_SETS},
-    **{x + "__ate__option": 1.10 for x in mp.RMS_SETS},
-}
-CONDITIONAL = (set(LENGTH) | {"half_hidden"}) - {"two_stochastic"}
 RECORDS = {}
 for module, seed in [(c, 33419501), (h, 33419503), (m, 33419505)]:
     old = module.STUDY
@@ -155,7 +147,13 @@ class Cell:
 def cells(slug: str) -> Iterator[Cell]:
     if slug == c.STUDY.slug:
         for k, n in SIZES.items():
-            yield Cell(slug, "primary" if k == "primary" else "contrast_interval", k, n, 4000)
+            yield Cell(
+                slug,
+                "primary" if k == "primary" else "contrast_interval",
+                k,
+                n,
+                20000 if k == "thin_tilt" else 4000,
+            )
     elif slug == h.STUDY.slug:
         yield Cell(slug, "primary", "multinode", h.PRIMARY_N, h.PRIMARY_REPLICATES)
         for family, stream, config, n, count, fit in hp.FIT_SETS:

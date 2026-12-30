@@ -17,7 +17,32 @@ from tests.studies.evidence.performance import independent_performance_tests
 from tests.studies.evidence.properties import mean_difference_interval
 from tests.studies.evidence.registry import StudyRecord
 from tests.studies.evidence.seeds import stream_seed
-from tests.studies.x334_fits import CONDITIONAL, LENGTH, MULTI, RECORDS, c, h, hp, m, mp
+
+MULTI = {"policy_pair", "none_hidden", "two_stochastic", "half_hidden"}
+LENGTH = {
+    "none_hidden": 1.25,
+    "policy_pair": 1.10,
+    "multinode_rule": 1.50,
+    "multinode_policy": 1.35,
+    "crossfit_policy": 1.40,
+    **{x + "__ate__option": 1.35 for x in ("pricing_ltmle_tau5", "pricing_sdr_tau5")},
+    **{x + "__ate__option": 1.10 for x in ("boundaries_ltmle_p4", "boundaries_sdr_p4")},
+}
+CONDITIONAL = (set(LENGTH) | {"half_hidden"}) - {"two_stochastic"}
+
+HAZARD = "hazard-time-varying-multinode"
+CORRELATED = "correlated-contrast-interval"
+POLICY = "mtp-policy-variance"
+FLOOR_ONLY = {
+    "hidden_side",
+    "empty_side",
+    "graded_pair",
+    "two_parts",
+    "tied_parts",
+    "low_correlation",
+    "two_stochastic",
+}
+
 
 CONTROLS = {"two_stochastic", "half_hidden"}
 BAND = "simultaneous_coverage"
@@ -30,6 +55,48 @@ def cp(k: Any, n: int) -> Interval:
 
 def conditional(cell: str) -> str:
     return "unflagged" if cell in MULTI or cell.startswith("pricing_ltmle") else "supported"
+
+
+def supplementary_rule() -> pf.FamilyRule:
+    """The supplementary table already includes the loss convention for each reading."""
+
+    def clause(name: str, statistic: str) -> pf.Clause:
+        def applies(ctx: Any, row: Any) -> bool:
+            return str(row.cell).endswith("__" + name)
+
+        def read(ctx: Any, row: Any) -> pf.Judged:
+            if name == "length":
+                slack = LENGTH[row.cell.removesuffix("__length")] - row.upper
+            elif name == "flag_share":
+                slack = 0.45 - row.upper
+            elif name == "parts":
+                slack = min(row["count"] - 1, float(row.value) - row["count"])
+            else:
+                slack = row.lower - 0.92
+                if name != "reported":
+                    slack = min(slack, row["count"] - 2000)
+            return pf.Judged(float(slack), bool(slack >= 0))
+
+        def candidates(ctx: Any, row: Any) -> list[tuple[str, pf.Judged]]:
+            return [("losses included by reading", read(ctx, row))]
+
+        return pf.Clause(name, statistic, applies, read, candidates, imputation=pf.SUPPORT)
+
+    return pf.FamilyRule(
+        families=frozenset({"x334_supplementary"}),
+        shared="x334_gates.extra",
+        clauses=tuple(
+            clause(name, stat)
+            for name, stat in (
+                ("reported", "S2"),
+                ("supported", "S2"),
+                ("unflagged", "S2"),
+                ("flag_share", "S2"),
+                ("length", "S9m"),
+                ("parts", "S16"),
+            )
+        ),
+    )
 
 
 def matrix(x: pd.DataFrame, n: int) -> pd.DataFrame:
@@ -47,7 +114,9 @@ def matrix(x: pd.DataFrame, n: int) -> pd.DataFrame:
     return d
 
 
-def extra(cell: str, x: pd.DataFrame, n: int) -> list[dict[str, Any]]:
+def extra(
+    cell: str, x: pd.DataFrame, n: int, *, contrast_cell: bool = False
+) -> list[dict[str, Any]]:
     """A None verdict means the number is printed only."""
     d = matrix(x, n)
     kept = d[~d.lost]
@@ -114,7 +183,7 @@ def extra(cell: str, x: pd.DataFrame, n: int) -> list[dict[str, Any]]:
             count=len(subset),
             lower=low,
         )
-    if full or primary or cell in c.SIZES:
+    if full or primary or contrast_cell:
         sample = d.iloc[:200]
         tested = sample.loc[~sample.lost, "parts"]
         passed = len(tested) > 0 and tested.eq(True).all() and tested.notna().all()
@@ -127,7 +196,24 @@ def extra(cell: str, x: pd.DataFrame, n: int) -> list[dict[str, Any]]:
     return rows
 
 
-def contrast(cell: str, frame: pd.DataFrame, n: int) -> list[dict[str, Any]]:
+def check_supplementary(
+    module: Any, rows: list[dict[str, Any]], family: str = "x334_supplementary"
+) -> None:
+    rule = pf.rule_for(family, module)
+    if rule is None:
+        raise ValueError("Missing supplementary rule")
+    for data in rows:
+        if data["passed"] is None:
+            continue
+        row = pd.Series(data, dtype=object)
+        checks = [leg.read(None, row).passed for leg in rule.clauses if leg.applies(None, row)]
+        if checks != [bool(data["passed"])]:
+            raise ValueError(f"Undeclared or inconsistent gate {row.cell}")
+
+
+def contrast(
+    cell: str, frame: pd.DataFrame, n: int, record: StudyRecord | None = None
+) -> list[dict[str, Any]]:
     """The old paired readings stay on the same samples as the reported intervals."""
     if frame.replicate.duplicated().any() or not frame.replicate.between(0, n - 1).all():
         raise ValueError("Invalid keys")
@@ -139,6 +225,8 @@ def contrast(cell: str, frame: pd.DataFrame, n: int) -> list[dict[str, Any]]:
         rows.append(
             {
                 "cell": cell if name == "floor" else cell + "__" + name,
+                "label": cell,
+                "gate": name,
                 "value": value,
                 "passed": bool(passed),
                 "lost": missing,
@@ -146,7 +234,7 @@ def contrast(cell: str, frame: pd.DataFrame, n: int) -> list[dict[str, Any]]:
         )
 
     control = cell in CONTROLS
-    floor = cell in c.FLOOR_ONLY or control
+    floor = cell in FLOOR_ONLY or control
     if (
         floor or cell in {"rare_tilt", "rare_tilt_down", "small_tilt", "thin_tilt", "two_ways"}
     ) and not d.interval_scale.eq("skew_t").all():
@@ -159,7 +247,7 @@ def contrast(cell: str, frame: pd.DataFrame, n: int) -> list[dict[str, Any]]:
         for side in ("below", "above"):
             low = cp(d[prefix + side].sum() + missing, n).low
             gate(side, low, low <= 0.040)
-    if cell in c.FLOOR_ONLY and cell != "two_stochastic":
+    if cell in FLOOR_ONLY and cell != "two_stochastic":
         low = cp(d.none_covered.sum() + missing, n).low
         gate("none", low, low < 0.92)
     if cell in {"two_stochastic", "low_correlation"}:
@@ -176,7 +264,8 @@ def contrast(cell: str, frame: pd.DataFrame, n: int) -> list[dict[str, Any]]:
         low = cp(d["mover_below" if cell == "rare_tilt" else "mover_above"].sum(), n).low
         gate("mover", low, low > 0.04)
     if cell == "thin_tilt":
-        record = RECORDS[c.STUDY.slug]
+        if record is None:
+            raise ValueError("Missing paired analysis stream")
         for key, limit in (("wald_above", 0.015), ("reverse_above", 0.010)):
             delta = (d[key].astype(float) - d.above.astype(float)).to_numpy()
             low = mean_difference_interval(
@@ -186,6 +275,8 @@ def contrast(cell: str, frame: pd.DataFrame, n: int) -> list[dict[str, Any]]:
                 seed=stream_seed(record, "paired", cell, key),
             ).low
             gate(key, low, low > limit)
+    if record is not None:
+        check_supplementary(record.properties(), rows, "x334_contrast")
     return rows
 
 
@@ -207,31 +298,31 @@ def inherited(
     losses: pd.DataFrame | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     performance = independent_performance_tests(primary, record=record, n_jobs=1)
-    module = hp if record.slug == h.STUDY.slug else mp
+    module = record.properties()
     with original_rules(module, record):
-        if module is hp:
-            controls = hp.calibration_controls(
+        if record.slug == HAZARD:
+            controls = module.calibration_controls(
                 properties,
                 record,
-                labels=hp.CONTROLLED_LABELS,
-                efficiency_bounds=hp.EFFICIENCY_SD,
-                calibration_n=hp.CALIBRATION_N,
-                shrunken_se_factor=hp.SHRUNKEN_SE_FACTOR,
-                critical=hp.CRITICAL,
+                labels=module.CONTROLLED_LABELS,
+                efficiency_bounds=module.EFFICIENCY_SD,
+                calibration_n=module.CALIBRATION_N,
+                shrunken_se_factor=module.SHRUNKEN_SE_FACTOR,
+                critical=module.CRITICAL,
             )
         else:
-            controls = mp.derived_rows(properties)
+            controls = module.derived_rows(properties)
         complete = pd.concat([properties, controls], ignore_index=True)
         complete = pf.stamp(complete, losses)
         summary = module.summarize_properties(complete)
     return performance, summary, complete
 
 
-def _draw_frame(key: Any) -> Any:
+def _draw_frame(key: Any, module: Any) -> Any:
     spec, i = key
-    if spec.study == h.STUDY.slug:
-        return hp.draw(spec.fit, spec.n, spec.seed(i))
-    return mp.draw_frame(spec.family, spec.label, spec.n, spec.seed(i))
+    if spec.study == HAZARD:
+        return module.draw(spec.fit, spec.n, spec.seed(i))
+    return module.draw_frame(spec.family, spec.label, spec.n, spec.seed(i))
 
 
 def account(
@@ -244,22 +335,22 @@ def account(
     prop_lost: pd.DataFrame,
     artifacts: Any,
     rows: Any,
+    scenarios: Any,
 ) -> Any:
-    from tests.studies.x334_driver import index, scenarios
 
     if not primary_lost.empty:
         audit = failures.truth_accounting(primary, primary_lost, record=record, n_jobs=1)
         artifacts["primary-accounting.csv"] = audit
         rows.append({"cell": "primary__accounting", "passed": failures.red(audit).empty})
     if not prop_lost.empty:
-        module = hp if record.slug == h.STUDY.slug else mp
+        module = record.properties()
         keys = [(s, i) for s in groups if s.family != "primary" for i in range(s.count)]
         witnesses = replication._witness_values(
             keys,
             prop_lost,
             cells_of=lambda key: scenarios(key).split(";"),
-            replicate_of=index,
-            draw=_draw_frame,
+            replicate_of=lambda key: key[1],
+            draw=lambda key: _draw_frame(key, module),
             witness=module.PROPERTY_WITNESS,
             n_jobs=1,
         )
@@ -272,8 +363,11 @@ def account(
         rows.append({"cell": "properties__accounting", "passed": bool(audit.gate_passed.all())})
 
 
-def summarize(groups: Any, records: pd.DataFrame | None = None) -> dict[str, pd.DataFrame]:
-    record = RECORDS[next(iter(groups)).study]
+def summarize(
+    groups: Any, records: pd.DataFrame | None, record: StudyRecord, scenarios: Any
+) -> dict[str, pd.DataFrame]:
+    if any(spec.study != record.slug for spec in groups):
+        raise ValueError("Mixed studies")
     rows = []
     artifacts = {}
     details = []
@@ -301,12 +395,14 @@ def summarize(groups: Any, records: pd.DataFrame | None = None) -> dict[str, pd.
             data["requested_replicates"] = spec.count
             data["failed_replicates"] = lost
             frames[side].append(data)
-        if record.slug == c.STUDY.slug:
-            rows.extend(contrast(spec.label, frames[0][-1], spec.count))
+        if record.slug == CORRELATED:
+            rows.extend(contrast(spec.label, frames[0][-1], spec.count, record))
         x = pd.DataFrame([row for v in valid for row in v[2]])
         if len(x):
             for cell, block in x.groupby("cell"):
-                rows.extend(extra(cell, block, spec.count))
+                readings = extra(cell, block, spec.count, contrast_cell=record.slug == CORRELATED)
+                check_supplementary(record.properties(), readings)
+                rows.extend(readings)
             details.append(x.assign(group=spec.key))
     artifacts["losses.csv"] = pd.DataFrame(failed, columns=["group", "replicate", "seed"])
     if records is None or records.empty:
@@ -326,7 +422,7 @@ def summarize(groups: Any, records: pd.DataFrame | None = None) -> dict[str, pd.
         prop_lost = records[records.phase != "primary"]
         artifacts["failure-records.csv"] = records
     artifacts["details.parquet"] = pd.concat(details, ignore_index=True)
-    if record.slug == c.STUDY.slug:
+    if record.slug == CORRELATED:
         artifacts["replicates.parquet"] = pd.concat(frames[0], ignore_index=True)
     else:
         for side, tag in enumerate(("", "old-")):
@@ -339,7 +435,8 @@ def summarize(groups: Any, records: pd.DataFrame | None = None) -> dict[str, pd.
             artifacts[tag + "property-replicates.parquet"] = complete
             if side:
                 continue
-            if record.slug == m.STUDY.slug:
+            if record.slug == POLICY:
+                m = record.runner()
                 artifacts.update(m.extra_artifacts(primary))
                 for r in artifacts["coverage-controls.csv"].itertuples():
                     rows.append(
@@ -355,7 +452,16 @@ def summarize(groups: Any, records: pd.DataFrame | None = None) -> dict[str, pd.
                         {"cell": "controls__accounting", "passed": failures.red(audit).empty}
                     )
             account(
-                groups, record, primary, complete, summary, primary_lost, prop_lost, artifacts, rows
+                groups,
+                record,
+                primary,
+                complete,
+                summary,
+                primary_lost,
+                prop_lost,
+                artifacts,
+                rows,
+                scenarios,
             )
             for r in perf.itertuples():
                 block = primary[(primary.scenario == r.scenario) & (primary.estimand == r.estimand)]
@@ -393,7 +499,7 @@ def summarize(groups: Any, records: pd.DataFrame | None = None) -> dict[str, pd.
                         "passed": None if r.role == pv.DIAGNOSTIC_ROLE else passed,
                     }
                 )
-    if record.slug != c.STUDY.slug:
+    if record.slug != CORRELATED:
         reported = artifacts["old-performance-tests.csv"]
         old = {r.scenario + "/" + r.estimand: r.passed for r in reported.itertuples()}
         old.update(

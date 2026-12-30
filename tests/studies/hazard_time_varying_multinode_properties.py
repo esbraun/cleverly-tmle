@@ -66,6 +66,7 @@ from tests.parallel import STUDY_JOBS
 from tests.studies import canonical_hazard_time_varying_multinode as study
 from tests.studies import hazard_time_varying_multinode_law as law
 from tests.studies import hazard_time_varying_properties as held
+from tests.studies import x334_gates
 from tests.studies.evidence import property_verdicts
 from tests.studies.evidence.properties import (
     REPLICATE_COLUMNS,
@@ -966,6 +967,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
 
 #: The failure accounting's declared rules.  ``iterated_mean_difference`` states no verdict.
 PROPERTY_RULES = (
+    x334_gates.supplementary_rule(),
     property_verdicts.calibration_rule(efficiency_band=EFFICIENCY_RATIO_BAND),
     *property_verdicts.necessity_rules(TARGETING_NECESSITY),
 )

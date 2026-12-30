@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import binom, t
 
+from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence.registry import StudyRecord
 from tests.studies.evidence.seeds import stream_seed
 from tests.studies.x334_fits import (
@@ -36,6 +37,24 @@ def indices(label: str, draws: int, n: int) -> np.ndarray:
     return rng.integers(draws, size=(SIMULATIONS, n))
 
 
+def paired_indices(label: str, anchor: pd.Series, eligible: pd.Series, n: int) -> np.ndarray:
+    """Use the sampled fit wherever it has the reading, else draw from eligible fits.
+
+    The first stream draw is uniform on the largest pool. Conditional on a
+    shared seed it is uniform on the subset too. Fill the remaining positions
+    from that subset on the continuation of the same stream.
+    """
+    lookup = pd.Index(eligible)
+    positions = lookup.get_indexer(anchor)
+    if (positions >= 0).sum() != len(eligible) or not anchor.is_unique:
+        raise ValueError("Unmatched fit seeds")
+    rng = np.random.default_rng(np.random.SeedSequence([33419401, *label.encode()]))
+    ix = positions[rng.integers(len(anchor), size=(SIMULATIONS, n))]
+    missing = ix < 0
+    ix[missing] = rng.integers(len(eligible), size=missing.sum())
+    return ix
+
+
 def floor(k: Any, n: int | np.ndarray, p: float = 0.92) -> Any:
     # Exact inversion of the two-sided 99% Clopper-Pearson lower end.
     return binom.sf(k - 1, n, p) <= 0.005
@@ -46,7 +65,7 @@ def ceiling(k: Any, n: int | np.ndarray, p: float = 0.98) -> Any:
 
 
 def sample(frame: pd.DataFrame, ix: np.ndarray, col: str, default: Any = 0) -> np.ndarray:
-    return frame[col].fillna(default).to_numpy()[ix]
+    return frame[col].fillna(default).to_numpy(float)[ix]
 
 
 def part_witness(d: pd.DataFrame) -> np.ndarray:
@@ -101,7 +120,7 @@ def additional(d: pd.DataFrame, ix: np.ndarray, key: str) -> dict[str, np.ndarra
 
 
 def correlated(k: str, d: pd.DataFrame) -> dict[str, np.ndarray]:
-    n = 4000
+    n = next(spec.count for spec in cells(c.STUDY.slug) if spec.label == k)
     ix = indices(k, len(d), n)
     out = additional(d, ix, k)
     missing = d.lost.ne(0)
@@ -140,13 +159,17 @@ def correlated(k: str, d: pd.DataFrame) -> dict[str, np.ndarray]:
             seed = stream_seed(RECORDS[c.STUDY.slug], "paired", k, col)
             samples = np.concatenate(list(draws(np.ascontiguousarray(delta.T, dtype=float), seed)))
             out[col] = np.quantile(samples, 0.005, axis=0) > limit
-    out["failure_bound"] = d.replicate.isna().to_numpy()[ix].sum(1) <= 40
+    out["failure_bound"] = d.replicate.isna().to_numpy()[ix].sum(1) <= n * 0.01
     return out
 
 
 def inputs(directory: Path, label: str, count: int) -> pd.DataFrame:
     d = pd.read_parquet(directory / (label + ".parquet")).sort_values("rep")
-    if set(d.rep) != set(range(count)) or d.seed.nunique() != count:
+    if (
+        set(d.rep) != set(range(count))
+        or len(d[["rep", "seed"]].drop_duplicates()) != count
+        or d.seed.nunique() != count
+    ):
         raise ValueError(f"Incomplete pilot {label}")
     return d
 
@@ -156,33 +179,34 @@ def project(slug: str, directory: Path, output: Path) -> pd.DataFrame:
     output = Path(output)
     output.mkdir(exist_ok=True, parents=True)
     pieces = []
-    pending: list[str] = []
-    values: dict[str, np.ndarray] | None
+
+    values: dict[str, np.ndarray]
+    digest_base = hashlib.sha256(Path(__file__).read_bytes())
+    for pilot in sorted(directory.glob("*.parquet")):
+        digest_base.update(pilot.name.encode())
+        digest_base.update(pilot.read_bytes())
     for spec in cells(slug):
         k = spec.label
-        pilot = directory / (k + ".parquet")
-        if slug == h.STUDY.slug and spec.family not in ("primary", "interval_calibration"):
-            pilot = directory / (spec.key + ".parquet")
-        if slug == m.STUDY.slug and k not in mp.NOMINAL_SETS | mp.RMS_SETS:
-            pilot = mp.PILOT_ROWS
-        digest = hashlib.sha256(Path(__file__).read_bytes())
+        digest = digest_base.copy()
         digest.update(repr(spec).encode())
-        if pilot.exists():
-            digest.update(pilot.read_bytes())
         path = output / ("resampled-" + digest.hexdigest() + ".npz")
         if path.exists():
             with np.load(path) as archive:
                 values = dict(archive)
         else:
             if slug == c.STUDY.slug:
-                values = correlated(k, inputs(directory, k, 1000))
+                values = correlated(
+                    k,
+                    inputs(
+                        directory,
+                        spec.key,
+                        {"primary": 11000, "rare_tilt": 11000, "thin_tilt": 10000}.get(k, 1000),
+                    ),
+                )
             elif slug == h.STUDY.slug:
                 values = hazard(spec, directory, output)
             else:
                 values = policy(spec, directory, output)
-            if values is None:
-                pending.append(spec.key)
-                continue
             temp = path.with_suffix(".tmp.npz")
             np.savez_compressed(temp, allow_pickle=False, **values)
             temp.replace(path)
@@ -198,14 +222,14 @@ def project(slug: str, directory: Path, output: Path) -> pd.DataFrame:
                 flush=True,
             )
     combined = pd.concat(pieces, axis=1)
-    if slug == h.STUDY.slug and not pending:
+    if slug == h.STUDY.slug:
         add_rates(combined, directory)
     out = combined[[col for col in combined if "/_" not in col]].astype(bool)
     joint = out.all(axis=1).mean()
     results = out.mean().rename("probability").rename_axis("gate").reset_index()
-    results.loc[len(results)] = ["available_joint" if pending else "joint", joint]
+    results.loc[len(results)] = ["joint", joint]
     results.to_csv(output / (slug + ".csv"), index=False, lineterminator="\n")
-    print(slug, "pending", pending, "joint on available gates", joint, flush=True)
+    print(slug, "joint", joint, flush=True)
     return results
 
 
@@ -287,35 +311,79 @@ def member(frame: pd.DataFrame, name: str, count: int) -> pd.DataFrame:
     return d
 
 
-def hazard(spec: Cell, directory: Path, output: Path) -> dict[str, np.ndarray] | None:
-    k = spec.label
-    family = spec.family
+def pool(directory: Path, key: str) -> pd.DataFrame:
+    frame = pd.read_parquet(directory / (key + ".parquet"))
+    if frame.empty or frame.duplicated(["seed", "name"]).any():
+        raise ValueError(f"Invalid fit pool {key}")
+    return frame
+
+
+def rung_bounds(
+    d: pd.DataFrame, ix: np.ndarray, stats: dict[str, np.ndarray]
+) -> tuple[np.ndarray, np.ndarray]:
+    """S1 keeps the survivor SD as margin. S4 allows separate SE and estimate fills."""
+    errors = (d.estimate - d.truth).to_numpy(float)[ix]
+    se = d.se.to_numpy(float)[ix]
+    valid = np.isfinite(errors) & np.isfinite(se)
+    n = ix.shape[1]
+    bias = stats["equivalent"].copy()
+    ratio = stats["ratio"]
+    sane = (ratio >= 0.8) & (ratio <= 1.2)
+    half = t.isf(0.005, n - 1) / np.sqrt(n)
+    for j in np.flatnonzero(~valid.all(1)):
+        x = errors[j, valid[j]]
+        u = se[j, valid[j]]
+        lost = n - len(x)
+        if len(x) < 2 or lost > pf.allowed(0.01, n):
+            bias[j] = sane[j] = False
+            continue
+        margin = 0.25 * x.std(ddof=1)
+        upper = (u.sum() + lost * u.max()) / n / pf.filled(x, lost, x.mean()).std(ddof=1)
+        sane[j] &= upper <= 1.2
+        for split in range(lost + 1):
+            fill = pf.vertex(x, lost, split)
+            sd = fill.std(ddof=1)
+            bias[j] &= abs(fill.mean()) + half * sd <= margin
+            sane[j] &= (u.sum() + lost * u.min()) / n / sd >= 0.8
+    return bias, sane
+
+
+def hazard(spec: Cell, directory: Path, output: Path) -> dict[str, np.ndarray]:
+    k, family, n = spec.label, spec.family, spec.count
     record = RECORDS[spec.study]
-    n = spec.count
     out: dict[str, np.ndarray] = {}
     if family == hp.DIFFERENCE_FAMILY:
         return out
+    shared = k in ("multinode", "both_correct", "n_2000")
+    frame = pool(directory, "shared" if shared else spec.key)
     if family in ("primary", "interval_calibration"):
-        frame = inputs(directory, k, 1000)
-        ix = indices(spec.key, 1000, n)
-        out["failure_bound"] = np.isin(ix, frame.loc[frame.name.isna(), "rep"]).sum(1) <= n * 0.01
-        if family == "primary":
-            for name in h.ESTIMANDS[k]:
-                d = member(frame, name, 1000)
+        flagged = inputs(directory, k, 1000)
+        anchor = frame[frame.name == hp.ESTIMAND[k + "_contrast"]].sort_values("rep").seed
+        flag_ix = paired_indices(spec.key, anchor, flagged.drop_duplicates("rep").seed, n)
+        arms = (
+            h.ESTIMANDS[k]
+            if family == "primary"
+            else [name for label, name in hp.COEFFICIENTS[k] if label in hp.CALIBRATION_LABELS]
+        )
+        out["failure_bound"] = np.ones(SIMULATIONS, dtype=bool)
+        for name in arms:
+            d = frame[frame.name == name].sort_values("rep")
+            ix = paired_indices(spec.key, anchor, d.seed, n)
+            out["failure_bound"] &= d.se.isna().to_numpy()[ix].sum(1) <= n * 0.01
+            if family == "primary":
                 insert(out, name, primary(d, ix, record, k, name, output))
                 if name in {h.ARMS["rule"], h.ARMS["policy"]}:
                     insert(
                         out,
                         name,
                         additional(
-                            d, ix, "primary_rule" if name == h.ARMS["rule"] else "primary_policy"
+                            member(flagged, name, 1000),
+                            flag_ix,
+                            "primary_rule" if name == h.ARMS["rule"] else "primary_policy",
                         ),
                     )
-            return out
-        for label, name in hp.COEFFICIENTS[k]:
-            if label not in hp.CALIBRATION_LABELS:
                 continue
-            d = member(frame, name, 1000)
+            label = next(label for label, arm in hp.COEFFICIENTS[k] if arm == name)
             insert(
                 out,
                 label,
@@ -324,45 +392,59 @@ def hazard(spec: Cell, directory: Path, output: Path) -> dict[str, np.ndarray] |
                 ),
             )
             if label in CONDITIONAL:
-                insert(out, label, additional(d, ix, label))
+                insert(out, label, additional(member(flagged, name, 1000), flag_ix, label))
             if label == hp.CONTRAST:
-                rejects = (d.lower > 0) | (d.upper < 0)
-                out["power"] = floor(rejects.to_numpy()[ix].sum(1), n, 0.80)
-        if k == "multinode":
-
-            def joint(low: str, high: str) -> np.ndarray:
-                return (
-                    ((frame[low] <= frame.truth) & (frame.truth <= frame[high]))
-                    .groupby(frame.rep)
-                    .all()
-                    .to_numpy()
-                )
-
-            ok = joint("band_low", "band_high")[ix].sum(1)
+                out["power"] = floor(sample(d, ix, "rejected").sum(1), n, 0.80)
+        if family == "interval_calibration" and k == "multinode":
+            bands = pd.read_parquet(directory / "bands.parquet")
+            bix = paired_indices(spec.key, anchor, bands.seed, n)
+            ok = sample(bands, bix, "simultaneous_band").sum(1)
             out["band"] = floor(ok, n) & ceiling(ok, n)
-            out["pointwise_control"] = ceiling(joint("lower", "upper")[ix].sum(1), n, 0.95)
-            shown = joint("reported_band_low", "reported_band_high")
-            out["band__reported"] = floor(shown[ix].sum(1), n)
-            selected = frame.groupby("rep").band_label.first().eq("supported").to_numpy()
-            size = selected[ix].sum(1)
-            out["band__supported"] = (size >= 2000) & floor((shown & selected)[ix].sum(1), size)
+            out["pointwise_control"] = ceiling(
+                sample(bands, bix, "pointwise_joint_control").sum(1), n, 0.95
+            )
+            shown = (
+                (
+                    (flagged.reported_band_low <= flagged.truth)
+                    & (flagged.truth <= flagged.reported_band_high)
+                )
+                .groupby(flagged.rep)
+                .all()
+                .to_numpy()
+            )
+            selected = flagged.groupby("rep").band_label.first().eq("supported").to_numpy()
+            size = selected[flag_ix].sum(1)
+            out["band__reported"] = floor(shown[flag_ix].sum(1), n)
+            out["band__supported"] = (size >= 2000) & floor(
+                (shown & selected)[flag_ix].sum(1), size
+            )
         return out
-    if not (directory / (spec.key + ".parquet")).exists():
-        return None
-    frame = inputs(directory, spec.key, 200)
-    ix = indices(spec.key, 200, n)
-    out["failure_bound"] = np.isin(ix, frame.loc[frame.lost == 1, "rep"]).sum(1) <= n * 0.01
     paired = {}
-    for (prop, name), block in frame.groupby(["property", "name"]):
-        d = block.set_index("rep").reindex(range(200)).rename(columns={"std_error": "se"})
+    out["failure_bound"] = np.ones(SIMULATIONS, dtype=bool)
+    groups = (
+        {
+            f"{label}__{k}": frame[frame.name == hp.ESTIMAND[label]]
+            for label in (h.LADDER_LABELS if k == "n_2000" else hp.CONFIGURATION_ARMS[k])
+        }
+        if shared
+        else dict(list(frame.groupby("name")))
+    )
+    for name, block in groups.items():
+        d = block.sort_values("rep")
+        if shared:
+            anchor = frame[frame.name == hp.ESTIMAND[hp.CONTRAST]].sort_values("rep").seed
+            ix = paired_indices(spec.key, anchor, d.seed, n)
+        else:
+            ix = indices(spec.key, len(d), n)
+        out["failure_bound"] &= d.estimate.isna().to_numpy()[ix].sum(1) <= n * 0.01
+        prop = family if shared else block.property.iloc[0]
+        positive = shared or block.role.iloc[0] == "positive"
         stats = moments(d, ix)
-        positive = block.role.iloc[0] == "positive"
         if prop == "root_n_and_efficiency":
-            count = sample(d, ix, "covered").sum(1)
+            count = sample(d, ix, "base").sum(1)
             if positive:
-                out[name + "/bias"] = stats["equivalent"]
+                out[name + "/bias"], out[name + "/se"] = rung_bounds(d, ix, stats)
                 out[name + "/coverage"] = floor(count, n, 0.90)
-                out[name + "/se"] = within((stats["ratio"], stats["ratio"]), 0.80, 1.20)
             else:
                 out[name + "/resolve"] = ceiling(count, n, 0.95) | floor(count, n, 0.90)
         else:
@@ -387,10 +469,11 @@ def add_rates(combined: Any, directory: Path) -> None:
             samples = []
             for size in sizes:
                 key = f"root_n_and_efficiency-n_{size}"
-                frame = inputs(directory, key, 200)
-                d = frame[frame.name == f"{label}__n_{size}"].set_index("rep").reindex(range(200))
-                ix = indices(key, 200, hp.RATE_REPLICATES)
-                data = d.estimate - d.truth if statistic == "spread" else d.std_error
+                frame = pool(directory, "shared" if size == 2000 else key)
+                name = hp.ESTIMAND[label] if size == 2000 else f"{label}__n_{size}"
+                d = frame[frame.name == name].sort_values("rep")
+                ix = indices(key, len(d), hp.RATE_REPLICATES)
+                data = d.estimate - d.truth if statistic == "spread" else d.se
                 samples.append(data.to_numpy()[ix])
             seeds = np.random.SeedSequence(stream_seed(record, "root_n_rate", label, suffix)).spawn(
                 len(sizes)
@@ -442,47 +525,51 @@ def option(
         )
         noise = rng.normal(scale=mp.law_b.BOUNDS["p4"] / np.sqrt(spec.n), size=n)
         out["noise_control"] = ratio(spec.label + "__noise_control", noise=noise)[1] < 0.93
-    if name in CONDITIONAL:
-        out.update(additional(d, ix, name))
     return out
 
 
-def policy(spec: Cell, directory: Path, output: Path) -> dict[str, np.ndarray] | None:
+PILOT_COUNTS = {
+    "pricing_sdr_tau5": 1000,
+    "pricing_ltmle_tau5": 1000,
+    "boundaries_ltmle_p4": 373,
+    "boundaries_sdr_p4": 1000,
+}
+
+
+def policy(spec: Cell, directory: Path, output: Path) -> dict[str, np.ndarray]:
     k = spec.label
     out: dict[str, np.ndarray] = {}
-    if k in mp.NOMINAL_SETS | mp.RMS_SETS:
-        path = directory / (k + ".parquet")
-        if not path.exists() or pd.read_parquet(path, columns=["rep"]).rep.nunique() != 1000:
-            return None
-        frame = inputs(directory, k, 1000)
-        ix = indices(spec.key, 1000, spec.count)
-        for name in mp.config_of(spec.family, k).names:
-            key = k + ("__ate" if name.startswith("ate") else "__ey") + "__option"
-            insert(out, key, option(member(frame, name, 1000), ix, spec, key, output))
-        out["failure_bound"] = (
-            np.isin(ix, frame.loc[frame.name.isna(), "rep"]).sum(1) <= spec.count * 0.01
-        )
-        return out
     if (
         spec.family
         not in {"primary", "interval_calibration", "policy_variance", "policy_calibration"}
         or k in mp.REPORTING_SETS
     ):
         return out
-    frame = mp.committed_pilot()
-    frame = frame[frame["set"] == k]
-    if frame.empty:
-        return None
-    count = int(frame.replicate.max()) + 1
-    ix = indices(spec.key, count, spec.count)
-    present = frame.replicate.unique()
-    out["failure_bound"] = (~np.isin(ix, present)).sum(1) <= spec.count * 0.01
-    for name, block in frame.groupby("cell"):
-        d = (
-            block.set_index("replicate")
-            .reindex(range(count))
-            .rename(columns={"std_error": "se", "covered": "base"})
+    frame = pool(directory, spec.key)
+    if k in PILOT_COUNTS:
+        count = PILOT_COUNTS[k]
+        flagged = inputs(directory, k, count)
+        key = k + "__ate__option"
+        arm = next(name for name in mp.config_of(spec.family, k).names if name.startswith("ate"))
+        insert(
+            out,
+            key,
+            additional(
+                member(flagged, arm, count),
+                paired_indices(
+                    spec.key,
+                    frame[frame.name == key].sort_values("rep").seed,
+                    flagged.drop_duplicates("rep").seed,
+                    spec.count,
+                ),
+                key,
+            ),
         )
+    out["failure_bound"] = np.ones(SIMULATIONS, dtype=bool)
+    for name, block in frame.groupby("name"):
+        d = block.sort_values("rep")
+        ix = indices(spec.key, len(d), spec.count)
+        out["failure_bound"] &= d.se.isna().to_numpy()[ix].sum(1) <= spec.count * 0.01
         if spec.family == "primary":
             values = primary(d, ix, RECORDS[spec.study], k, name.removeprefix(k + "__"), output)
             narrow = (

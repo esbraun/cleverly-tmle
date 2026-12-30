@@ -148,7 +148,7 @@ def collect(root: Path, slug: str) -> None:
             raise ValueError(f"Incomplete {spec.key}")
         groups[spec] = [values[i] for i in range(spec.count)]
     records = pd.concat(failures, ignore_index=True) if failures else pd.DataFrame()
-    artifacts = summarize(groups, records)
+    artifacts = summarize(groups, records, RECORDS[slug], scenarios)
     for name, table in artifacts.items():
         if name.endswith(".parquet"):
             manifest.write_rows(table, root / name)

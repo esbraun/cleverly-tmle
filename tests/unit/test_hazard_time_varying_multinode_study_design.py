@@ -1250,10 +1250,21 @@ def _pilot_seeds() -> set[int]:
 
 class TestTheCells:
     def test_the_record_lists_every_study_specific_module(self) -> None:
-        from tests.unit.test_study_provenance import _required_from
+        from tests.studies.x334_fits import RECORDS
+        from tests.unit.test_study_provenance import DECLARED_GAPS, _recorded, _required_from
 
-        required = _required_from(study.STUDY.runner_module, study.STUDY.properties_module)
-        assert required <= set(study.STUDY.modules)
+        # The historical record must still name exactly the modules hashed at the run.
+        old = study.STUDY
+        assert set(old.modules) == _recorded(old)
+        required = _required_from(old.runner_module, old.properties_module)
+        assert (
+            required - set(old.modules)
+            == DECLARED_GAPS[old.slug]
+            == {"tests/studies/x334_gates.py"}
+        )
+        # The new declaration must include every dependency, including the new writer.
+        current = RECORDS[old.slug]
+        assert required | set(old.modules) <= set(current.modules)
 
     def test_the_record_declares_every_cell_the_module_writes(self) -> None:
         declared = {
