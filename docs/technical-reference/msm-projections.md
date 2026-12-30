@@ -572,12 +572,14 @@ then has no unique solution, although its update is identified: every row it pre
 span of its fitted rows. The fit reports the coefficients, their influence curves and their standard
 errors, because each one projects the stitched targeted predictions of the whole sample and reads no
 fold's coefficients. It leaves the projection out of the fold-evaluated report
-(`result.cv_targeting.fold_evaluated` and `variance`), as it leaves out an ATT that some fold cannot
-evaluate. Under `repeats=` one such draw is enough for that. `fold_estimates` describes the first draw
+(`result.cv_targeting.fold_evaluated` and `variance`). Under `repeats=` one such draw is enough for that. `fold_estimates` describes the first draw
 and leaves the projection out when that draw has such a fold. A warning names the fold and the terms.
 
-The same holds for a fold whose rows all have weight 0, which also keeps its initial predictions. A
-fold is judged on the unit-diagonal Gram matrix of its rows of positive weight, whose reciprocal
+A [fold with no positive weight](cv-tmle.md#the-refusals-a-caller-can-meet) keeps its initial
+predictions. The stacked coefficients remain available, the fold report omits them and the fit
+withholds their intervals (`few_deciding_units_plugin`).
+
+A fold is judged on the unit-diagonal Gram matrix of its rows of positive weight, whose reciprocal
 condition number must exceed $10^{-10}$, and for `msm=` on the unscaled matrix too. A log-ratio
 contrast reads the fold's fitted $\varphi^\top\beta$ in its covariate. That fold solves for it in a
 basis of the directions its rows determine, so the covariate is unique, and its recorded coefficients
