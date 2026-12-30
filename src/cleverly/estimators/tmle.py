@@ -992,13 +992,13 @@ def _reads_natural_course(data: CausalData, estimands: tuple[str, ...]) -> bool:
     return _is_natural_course(data, estimands) or _is_joint_natural_course(data, estimands)
 
 
-def _warn_outcome_tail(estimates: Iterable[ParameterEstimate]) -> None:
+def _warn_outcome_tail(estimates: Iterable[ParameterEstimate], stacklevel: int = 3) -> None:
     """Warn once on the final report, outside individual fits and bootstrap refits."""
     for estimate in estimates:
         if estimate.supplies_inference:
             for text in outcome_conditions(estimate.support.reason):
                 if text != BOUNDS_ASSUMPTION:
-                    _warn(text, OutcomeTailWarning, stacklevel=3)
+                    _warn(text, OutcomeTailWarning, stacklevel=stacklevel)
                     return
 
 
@@ -9928,6 +9928,10 @@ class TMLE:
         support label. A fold count that this estimator does not realize on ``data`` raises
         :class:`~cleverly.exceptions.DataError`. Another split or learner at the same count is
         not detected.
+
+        A repeated fit reports the combination of its splits, and one nuisance holds one split. So
+        its estimates here read the label of a single split, and a split of two to four folds that
+        a fit refuses raises :class:`~cleverly.exceptions.MethodConfigurationError` here too.
         """
         realized = self._realized_splits(data)[0]
         counts = realized if isinstance(realized, tuple) else (realized,)
@@ -9937,6 +9941,40 @@ class TMLE:
                 f"estimator fits these data with {' or '.join(map(str, counts))}. Retarget "
                 "nuisances with the estimator that fitted them."
             )
+        estimator = self
+        if self._realized_splits(data)[1] > 1:
+            self._refuse_few_folds(data, (nuisance.folds,))
+            estimator = copy.copy(self)
+            estimator.repeats, estimator.split_plan = 1, None
+            estimator._frozen_folds, estimator._frozen_seeds = (nuisance.folds,), None
+        return estimator._retarget_draw(
+            data,
+            nuisance,
+            estimands=estimands,
+            intermediate_value=intermediate_value,
+            g_bounds=g_bounds,
+            g_bounds_conditional=g_bounds_conditional,
+            missingness=missingness,
+            nuisance_bound=nuisance_bound,
+            alpha_sig=alpha_sig,
+            conditions=conditions,
+        )
+
+    def _retarget_draw(
+        self,
+        data: CausalData,
+        nuisance: NuisanceEstimates,
+        *,
+        estimands: Sequence[str],
+        intermediate_value: float | None = None,
+        g_bounds: tuple[float, float] | None = None,
+        g_bounds_conditional: tuple[float, float] | None = None,
+        missingness: FloatArray | None = None,
+        nuisance_bound: float | None = None,
+        alpha_sig: float | None = None,
+        conditions: Sequence[Refusal] = (),
+    ) -> tuple[dict[str, ParameterEstimate], dict[str, Fluctuation]]:
+        """:meth:`retarget` for one split of the fit, labelled as the combined fit it is part of."""
         model = nuisance.effect_modification or nuisance.msm
         if intermediate_value is not None and model is not None:
             # The fit checked the level it targeted, and this call can name the other one.
@@ -9980,7 +10018,7 @@ class TMLE:
                 weights=np.asarray(data.weights, dtype=float),
             )
         record_fit(classification, estimates=estimates, source="TMLE.retarget")
-        _warn_outcome_tail(estimates.values())
+        _warn_outcome_tail(estimates.values(), stacklevel=4)
         return estimates, fluctuations
 
     def _retarget_classification(

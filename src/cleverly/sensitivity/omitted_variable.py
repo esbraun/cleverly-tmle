@@ -1530,7 +1530,7 @@ def _bound_draws(
     target = key.estimand if key is not None else parameter_stem(estimand)
     draws = []
     for index, repeat in enumerate(result.repeats):
-        estimates, _ = estimator.retarget(
+        estimates, _ = estimator._retarget_draw(
             result.data,
             repeat.nuisance,
             estimands=(target,),

@@ -2236,7 +2236,8 @@ class LongitudinalRepeat:
 
     A fit with ``repeats=R`` holds ``R`` of these in :attr:`LongitudinalResult.repeats`.
     Each is the complete single-draw fit at its own fold assignment and seed, so draw ``r``
-    equals a fit with ``repeats=1`` at ``random_state=seed`` in every number and status. Its
+    equals the single split that ``repeats=1`` draws at ``random_state=seed`` in every number and
+    status, also at two to four folds, where a fit of one split is refused. Its
     evidence label is never ``supported`` where the report's is experimental.
 
     Parameters
@@ -2251,7 +2252,9 @@ class LongitudinalRepeat:
     mechanism : Mechanism
         The draw's fitted treatment and observation mechanisms.
     estimates : dict of str to ParameterEstimate
-        Every estimate the draw reports, with its influence curve and its own status.
+        Every estimate the draw reports, with its influence curve and its own status. It is an
+        input of the combination and not a result to report: its interval reads one split, and
+        its label follows the combined fit, which is what the studies measured.
     replay_recipe : object
         The draw's unfitted learner templates and resolved plans, for a truncation replay.
     msm_fits : tuple of MSMRegimenFit
@@ -7828,6 +7831,9 @@ class _SequentialEstimator:
     _exempt_fold_floor: bool = False
     #: One outer split per draw that a refit uses instead of drawing its own (:meth:`refit`).
     _frozen_folds: tuple[Folds, ...] | None = None
+    #: On the template of a result, whether the fit ran on splits given to it
+    #: (:func:`~cleverly.learners.crossfit.given_splits`).
+    _ran_given_folds: bool = False
     #: One seed per draw that a refit uses instead of the seeds of ``random_state``.
     _frozen_seeds: tuple[int, ...] | None = None
     #: The cumulative bound a parent fit resolved ``g_bounds="auto"`` to.  A bootstrap
@@ -11997,6 +12003,8 @@ class _SequentialEstimator:
         template._reported_rows = None
         template.n_bootstrap = 0
         template.simultaneous = False
+        # A refit under the fit's seeds draws its splits again, unless a caller gave them.
+        template._ran_given_folds = self._frozen_folds is not None
         template._frozen_folds = None
         template._frozen_seeds = None
         return template

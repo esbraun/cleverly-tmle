@@ -7,11 +7,11 @@
    "draws": 3000,
    "median_se_ratio": {
     "2": 1.0389,
-    "5": 1.0318,
+    "5": 1.0317,
     "10": 1.0304
    },
-   "split_fits": 24500,
-   "split_fits_over_10_medians": 50,
+   "split_fits": 21000,
+   "split_fits_over_10_medians": 46,
    "stored_over_10_medians": 0,
    "log_sd_ratio": {
     "what": "log(SD(z_K) / SD(z_10)) of each coefficient on the refitted draws; the excess is exp(2 x) - 1",

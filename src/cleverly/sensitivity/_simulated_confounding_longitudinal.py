@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 
 from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
+from ..learners.crossfit import given_splits
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .simulated_confounding import ConfounderStrengthGrid, SimulatedConfoundingResult
@@ -816,7 +817,10 @@ def longitudinal_surface(
                     replacement, outcome=_outcome(data, latent, outcome_strength, request)
                 )
             refitted = result.estimator.refit(
-                replacement, random_state=refit_seed, frozen_seeds=frozen
+                replacement,
+                random_state=refit_seed,
+                frozen_folds=None if frozen is None else given_splits(result),
+                frozen_seeds=frozen,
             )
             refitted_parameter = refitted[estimand]
             cells.append(

@@ -1601,6 +1601,17 @@ class _FitSplits(tuple[Folds, ...]):
     """
 
 
+def given_splits(result: Any) -> _FitSplits | None:
+    """The splits of a longitudinal fit that ran on given ones, as ``frozen_folds``.
+
+    The seeds of its draws do not draw those splits, so a refit that promises the original splits
+    takes them from here. ``None`` on every other fit, whose seeds are enough.
+    """
+    if not getattr(getattr(result, "estimator", None), "_ran_given_folds", False):
+        return None
+    return _FitSplits(draw.folds for draw in result.repeats)
+
+
 def refuse_repeated_seeds(seeds: Sequence[int | None]) -> None:
     """Refuse ``frozen_seeds`` that name one seed twice, where a seed draws its split.
 

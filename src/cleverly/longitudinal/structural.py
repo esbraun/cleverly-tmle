@@ -4651,8 +4651,10 @@ class StructuralModelCheck:
         reported.
     reason : str or None
         Why no test is reported, or ``None``.
-    ltmle : LongitudinalResult
-        The nonparametric fit on the folds of the structural fit.
+    ltmle : LongitudinalResult or None
+        The nonparametric fit on the folds of the structural fit, on the first split of a
+        repeated one.  ``None`` where that split has two to four folds: ``LTMLE`` reports no
+        interval on one such split, and ``nonparametric`` holds the estimates over all splits.
     n_splits : int
         The fold splits behind the estimates: ``1`` for an in-sample fit.
     reference_df : float, default=nan
@@ -5396,7 +5398,7 @@ class StructuralNestedMeanResult:
             df=len(names),
             pvalue=pvalue,
             reason=reason,
-            ltmle=first,
+            ltmle=None if 1 < splits[0].n_folds < MIN_SINGLE_SPLIT_FOLDS else first,
             n_splits=len(splits),
             reference_df=reference_df,
             support=combine_support(

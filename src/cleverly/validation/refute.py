@@ -117,6 +117,7 @@ from ..exceptions import (
 from ..inference.bootstrap import Resampling, _bootstrap_design
 from ..inference.influence import _INVERSION_GRID, spread_name
 from ..learners._settled import settles_once
+from ..learners.crossfit import given_splits
 from ..utils.frames import emit_frame
 from ..utils.random import generator_state, note_learner_fit, replay, resolve_assessment_seed
 from . import _interpretation
@@ -7461,7 +7462,7 @@ def _refute_fit(
             # A structural fit records each split and its fit seed. Each noise refit reuses
             # them through frozen_seeds alone, so the shift carries no fold or learner-seed
             # noise on an unseeded fit.
-            noise_folds = structural_frozen_folds(result) if structural else None
+            noise_folds = structural_frozen_folds(result) if structural else given_splits(result)
             if structural:
                 repeat_seeds = structural_fit_seeds(result)  # type: ignore[assignment]
             total = replicate_count * (2 if seed_spread else 1)

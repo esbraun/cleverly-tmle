@@ -31,6 +31,7 @@ from typing import Any, Final
 import numpy as np
 
 from .._planned_fits import PlannedFits, combined
+from ..learners.crossfit import given_splits
 
 __all__ = [
     "REFITTING_CHECKS",
@@ -122,7 +123,8 @@ def _repeat_options(result: Any) -> dict[str, Any]:
     repeats = getattr(result, "repeats", None) or ()
     seeds = [item.seed for item in repeats]
     if seeds and all(seed is not None for seed in seeds):
-        return {"frozen_seeds": seeds}
+        splits = given_splits(result)
+        return {"frozen_seeds": seeds} | ({} if splits is None else {"frozen_folds": splits})
     return {}
 
 

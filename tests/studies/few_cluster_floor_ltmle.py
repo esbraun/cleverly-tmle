@@ -74,6 +74,7 @@ from tests.studies.evidence import replication
 from tests.studies.evidence.properties import within_cluster_df
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.seeds import draw_replicate, stream_seed
+from tests.studies.fold_floor import few_folds_allowed
 
 LATENT: Final[str] = "scaled"
 PRIMARY_REPLICATES: Final[int] = 1_000
@@ -286,6 +287,7 @@ def subject(clusters: int, *, package_glm: bool = False, **overrides: Any) -> LT
     return LTMLE(dict(REGIMENS), **settings)
 
 
+@few_folds_allowed()
 def fit_estimate(frame: pd.DataFrame, clusters: int, **overrides: Any) -> Any:
     """The target estimate of one draw, its ``reference_df`` checked when it supplies an
     interval (a withheld estimate reports none, review B1)."""

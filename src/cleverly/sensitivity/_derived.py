@@ -51,7 +51,7 @@ def _derived_risk_ratio(
         reports = []
         draws = []
         for repeat in result.repeats:
-            estimates, fluctuations = result.estimator.retarget(
+            estimates, fluctuations = result.estimator._retarget_draw(
                 result.data,
                 repeat.nuisance,
                 estimands=("rr",),

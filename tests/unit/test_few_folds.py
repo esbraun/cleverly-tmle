@@ -261,9 +261,42 @@ def test_the_drift_check_refits_a_fit_whose_split_the_design_caps() -> None:
 
 @pytest.mark.filterwarnings("ignore")
 def test_the_structural_model_check_runs_on_a_repeated_two_fold_fit() -> None:
+    """The check reads every split, and it does not hand out the interval of one of them."""
     check = _structural(n_folds=2, repeats=11).check_model()
-    with pytest.raises(MethodConfigurationError, match=REFUSED.format(2)):
-        check.ltmle.estimator.refit(check.ltmle.data)
+    assert check.n_splits == 11 and np.isfinite(check.pvalue)
+    assert check.ltmle is None
+    assert _structural(n_folds=5).check_model(n_splits=2).ltmle["ey_regimen[always]"].ci
+
+
+@pytest.mark.parametrize("folds", [2, 3, 4])
+def test_the_public_retarget_of_one_draw_meets_the_floor(folds: int) -> None:
+    result = _fit(TMLE, n_folds=folds, repeats=3)
+    with pytest.raises(MethodConfigurationError, match=REFUSED.format(folds)):
+        result.estimator.retarget(result.data, result.nuisance, estimands=["ate"])
+
+
+def test_the_public_retarget_of_one_draw_reads_the_label_of_one_split() -> None:
+    """The row of the median over three splits does not cover one of them."""
+    repeated, single = (_fit(TMLE, n_folds=5, repeats=count) for count in (3, 1))
+    assert repeated["ate"].support.row == "T05.binary"
+    draw, _ = repeated.estimator.retarget(repeated.data, repeated.nuisance, estimands=["ate"])
+    assert draw["ate"].psi == repeated.repeats[0].psi["ate"]
+    assert draw["ate"].support.row == single["ate"].support.row != "T05.binary"
+    assert repeated.estimator.repeats == 3
+
+
+@pytest.mark.parametrize("settings", [{"n_folds": 5}, {"n_folds": 2, "repeats": 3}])
+def test_the_overfit_gap_of_a_refit_on_given_splits_is_the_gap_of_the_fit(settings: Any) -> None:
+    result = _fit(TMLE, **settings)
+    replay = result.estimator.refit(
+        result.data, frozen_folds=tuple(draw.folds for draw in result.repeats)
+    )
+    first, second = (
+        learner_assessment(fit, checks=("overfit_gap",), random_state=0)["overfit_gap"]
+        for fit in (result, replay)
+    )
+    assert first.status == second.status == "ran"
+    assert first.reading == second.reading
 
 
 @pytest.mark.filterwarnings("ignore")

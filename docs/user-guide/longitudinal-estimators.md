@@ -324,7 +324,9 @@ with its own seed. Each estimate is the median of the R draws, and its variance 
 that median to the draw's own variance, as `LTMLE` does. A regimen contrast and a `contrast()` are
 computed in every draw and then combined, so the reported contrast is the median of the draws'
 contrasts, not the difference of the median levels. `result.repeats[r]` holds draw r's folds, seed
-and estimates, and `result.repeat_spread()` shows how much the split moves each estimate.
+and estimates, and `result.repeat_spread()` shows how much the split moves each estimate. Report the
+combined estimate, not a draw's: a draw's interval reads one split and leaves out how far the
+estimate moves with another.
 
 ```python
 repeated = StructuralNestedMean(
@@ -393,7 +395,9 @@ print(check.summary())
 ```
 
 `check_model()` fits `LTMLE` on the same rows and folds. A cross-fitted check refits both
-estimators on `n_splits` seeded splits (default 5) and averages the difference. It reports a joint
+estimators on `n_splits` seeded splits (default 5) and averages the difference. `check.ltmle` holds
+the `LTMLE` result on the first split, or `None` where that split has two to four folds, which
+`LTMLE` refuses. The check reports a joint
 Wald statistic on the difference of the contrasts. A rejection says that the model fails for these contrasts. A
 non-rejection does not confirm the model.
 
