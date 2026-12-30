@@ -1,6 +1,6 @@
 # Ordinary point modified treatment policies
 
-**Recorded before** [X334](../../../tests/canonical/recorded-before.md). X334 adjusts intervals for differences between means that share observations or have correlation above .3. Contrast limits, standard errors and coverage can change. For one treatment decision the variance adjustment is unchanged by the flag. The earlier review found no reversal of a standard error verdict.
+**Recorded before** [X334](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md). X334 adjusts intervals for differences between means that share observations or have correlation above .3. Contrast limits, standard errors and coverage can change. For one treatment decision the variance adjustment is unchanged by the flag. The earlier review found no reversal of a standard error verdict.
 
 
 This study validates point-treatment TMLE under modified treatment policies beyond the additive
