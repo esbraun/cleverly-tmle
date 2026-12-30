@@ -3054,6 +3054,7 @@ def _projection_method_cases() -> tuple[RowCase, ...]:
 
     return (
         case("T49.drtmle.known", "dr_known_4k"),
+        case("T49.drtmle.known.continuous", "dr_known_three_4k"),
         case("T49.drtmle", "dr_both_4k"),
         case("T49.ctmle_oat", "ctmle_points_4k"),
     )

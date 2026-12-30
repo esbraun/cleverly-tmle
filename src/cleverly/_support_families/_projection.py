@@ -7,7 +7,7 @@ from dataclasses import replace
 from typing import Any, Final
 
 from .._support import BandOption, Kind, SupportRow
-from ._build import _POINT, _WALD, _band, _ctmle, point_row
+from ._build import _POINT, _WALD, CONTINUOUS, _band, _ctmle, point_row
 
 CLUSTER_LIMITS: Final[Mapping[str, tuple[float, float]]] = {
     "T49.clustered": (1.0, 1.0),
@@ -343,9 +343,10 @@ def _projection_method_rows() -> tuple[SupportRow, ...]:
     declared mechanism, whose interval the fit reports; ``T49.drtmle`` is the same fit with an
     estimated mechanism, whose interval the fit withholds (``reduced_regression_plugin``), so it
     licenses the point only; ``T49.ctmle_oat`` is the in-sample per-arm outcome-adaptive C-TMLE
-    projection, points only (``generated_design_plugin``).  The rows were added because every
-    declared verdict of the second declared run passed, with no failed fit: both
-    ``interval_calibration`` positives and the shrunken-SE control of ``dr_known_4k``, every
+    projection, points only (``generated_design_plugin``).  ``T49.drtmle.known.continuous`` is the
+    declared fit with a continuous outcome.  The rows stand because every declared verdict of the
+    third declared run passed, with no failed fit: the ``interval_calibration`` positives of
+    ``dr_known_4k`` and ``dr_known_three_4k`` with their shrunken-SE and inflated-SE controls, every
     ``bias`` positive and the wrong-outcome witness, the one-wrong cells of ``dr_glm_4k`` and
     the slow ladder, and the primary test.  The ``dr_glm_4k`` and ``dr_slow`` cells measure the
     withheld plug-in interval and the bias under a slow mechanism, so they license no row.  The
@@ -356,9 +357,9 @@ def _projection_method_rows() -> tuple[SupportRow, ...]:
         "supported and rests on the theory alone."
     )
     known_limits = [
-        "The recorded binary study used the earlier alternation with a declared mechanism, "
-        "a wrong logistic outcome regression and cubic reductions in sample on Linear(['W1']). "
-        "The corrected projection uses the same outcome guard with ('Q',) or ('Q', 'g'). "
+        "The study measures the projection on Linear(['W1']) with a binary outcome, declared "
+        "probabilities, a wrong logistic outcome regression and cubic reduced regressions, in "
+        "sample, at 4,000 rows. The guards ('Q',) and ('Q', 'g') give the same fit. "
         f"{basis}",
         "The declared probabilities must be correct for the target population. The outcome "
         "and reduced regressions may converge to imperfect limits. They must converge in "
@@ -369,6 +370,14 @@ def _projection_method_rows() -> tuple[SupportRow, ...]:
         "Cross-fitting, repeats, bootstrap, weights, clusters, spline reductions and a pair "
         "from several arms are outside this row. The correction can widen the interval. "
         "With an estimated mechanism T49.drtmle covers the point alone.",
+    ]
+    known_continuous_limits = [
+        "The study measures the projection on Linear(['V', 'W']) with a continuous outcome, "
+        "declared probabilities, a wrong linear outcome regression and cubic reduced "
+        "regressions, in sample, at 4,000 rows. Coverage of the three coefficients was 0.948 to "
+        "0.951, and one SE read about 4 percent small. The guards ('Q',) and ('Q', 'g') give "
+        f"the same fit. {basis}",
+        *known_limits[1:],
     ]
     estimated_limits = [
         "The study measures the bias of the point estimate of the projection on "
@@ -407,6 +416,18 @@ def _projection_method_rows() -> tuple[SupportRow, ...]:
             cells=["dr_known_4k"],
             # Roadmap: P1.
             limits=known_limits,
+        ),
+        point_row(
+            "T49.drtmle.known.continuous",
+            ["projection-methods"],
+            families=("P13",),
+            engine=("drtmle",),
+            outcome=CONTINUOUS,
+            qualifiers=("known_mechanism",),
+            options={"guard": ("Q",)},
+            cells=["dr_known_three_4k"],
+            # Roadmap: P1.
+            limits=known_continuous_limits,
         ),
         point_row(
             "T49.drtmle",

@@ -974,35 +974,34 @@ $Q_{r,a}(1_a-g^*_a)/\bar g_a$ and $1_a g_{r2,a}(Y-\bar Q^*_a)/g_{r1,a}$.
 A [linear remainder](dr-tmle/theorem.md#the-conditioning-terms-are-linear-in-one-error)
 can remain, so `reduced_regression_plugin` withholds the interval for a nonempty guard.
 
-**Evidence for the earlier alternation.** The following results predate the change to both forms.
-
-Take $W_1, W_2$ standard normal,
+**Evidence.** Take $W_1, W_2$ standard normal,
 $g_0(1 \mid W) = \mathrm{expit}(0.6 W_1 + 0.3 W_2)$,
 $\bar Q_0(a, W) = \mathrm{expit}(-0.2 + a(0.5 + 0.6 W_1) - W_1 + 2 W_2)$, the basis
 `Linear(["W1"])` and an outcome regression that omits $W_2$. Both fits target that regression, so
 the SDs are taken at its limit after the projection's fluctuation, not at the regression itself.
-Fits at $n = 200{,}000$ give, scaled to $n = 4{,}000$, intercept and slope SDs of about 0.0152
-and 0.0163 for the DR-TMLE projection with the mechanism declared and 0.0163 and 0.0170 for the
-TMLE projection, about 7% and 4% wider (`tests/studies/projection_methods_limit.csv`). Quadrature
-gives 0.0157 and 0.0162 for the DR-TMLE projection. That is the limit without equation (10),
-whose fluctuation along a covariate that vanishes at a correct mechanism moves the outcome
-regression's limit by an amount that does not vanish with $n$. The efficient bound, which needs a
+Fits at $n = 200{,}000$ give, scaled to $n = 4{,}000$, intercept and slope SDs of about 0.0157
+and 0.0162 for the DR-TMLE projection with the mechanism declared and 0.0163 and 0.0170 for the
+TMLE projection, about 4% and 5% wider (`tests/studies/projection_methods_limit.csv`). Quadrature
+gives the same 0.0157 and 0.0162 for the DR-TMLE projection. The efficient bound, which needs a
 correct outcome regression, is 0.0128 and 0.0136.
 
 The registered [projection-methods study](method-evidence/projection-methods.md) fitted the
 DR-TMLE projection with the mechanism declared on this law at $n = 4{,}000$. Over 5,600
-replications its estimates spread with SDs of 0.0153 and 0.0165, and the reported intervals are
-calibrated, with SE ratios of 0.9918 and 0.9729. Row `T49.drtmle.known` labels that in-sample
-composition `supported`. The study did not refit the TMLE projection, so the 7% and 4% gap stays a
-prediction. The gap in SE between the curve with and without $D_A$ lies inside the study's
-calibration band, so the study cannot see whether the fit subtracts $D_A$; the exact-law curve
-test in `tests/unit/test_drtmle_projection.py` checks that term.
+replications its estimates spread with SDs of 0.0158 and 0.0162, and the reported intervals are
+calibrated, with SE ratios of 0.9949 and 0.9935. On a second law with a continuous outcome and the
+basis `Linear(["V", "W"])`, the three SE ratios are 0.9861, 0.9611 and 0.9810, and coverage is 0.948
+to 0.951. Rows `T49.drtmle.known` and `T49.drtmle.known.continuous` label these in-sample
+compositions `supported`. The study did not refit the TMLE projection, so the 4% and 5% gap stays a
+prediction. On the second law the SE of a fit that does not subtract the correction is 1.24 times the
+spread of the $W$ coefficient, so the study shows that the subtraction matters there. On the first law
+the two curves differ by less than the study can see. The exact-law curve test in
+`tests/unit/test_drtmle_projection.py` checks the term on its own.
 
 With an estimated mechanism the study measured the withheld interval and the point. At the
 correct logistic mechanism the plug-in interval is conservative on the intercept (SE ratio
-1.1277) and valid on the slope (0.9794). With both nuisances correct the point is unbiased, and
+1.1606) and valid on the slope (0.9976). With both nuisances correct the point is unbiased, and
 row `T49.drtmle` labels the point `supported`. Under a mechanism error that breaks the level sets
-of $g_0$, the bias grows with $n$, to more than one SD on both coefficients at 64,000 rows.
+of $g_0$, the bias grows with $n$, to 1.54 and 0.91 SD at 64,000 rows.
 
 `tests/unit/test_reduced_projection.py` checks each weighted reduced regression against its
 closed form on exact laws, with ties in $g_0$ and in $\bar Q_0(1, \cdot)$ that catch a weight
@@ -1114,11 +1113,11 @@ its 56 gated property cells and its two primary tests, and the registered
 [projection-evidence study](method-evidence/projection-evidence.md) passed every one of its 37
 gated property cells and its two primary tests, and the registered
 [projection-methods study](method-evidence/projection-methods.md), under the `reporting`
-policy, passed every one of its 21 gated property cells and its primary test. The registered
+policy, passed every one of its 25 gated property cells and its primary test. The registered
 [study of few deciding rows](method-evidence/projection-thin-cells.md), under the `reporting` policy,
 passed all of its gates on thin modifiers of a conditional contrast, and adds the Student $t$ to `T49.known`. Their support rows `T49` (the CATE projection,
 family `P13`) and `T50` (the log-CRR projection, `P14`) label a fit `supported` when its key is
-one a study measured, with binary outcome and treatment, and, except on the `.pooled`, `.drtmle` and `.ctmle_oat` rows, one
+one a study measured, with binary outcome (continuous on the `.continuous` row) and treatment, and, except on the `.pooled`, `.drtmle` and `.ctmle_oat` rows, one
 outcome regression per arm (`outcome_by_arm=True`):
 
 | row | composition | study |
@@ -1137,6 +1136,7 @@ outcome regression per arm (`outcome_by_arm=True`):
 | `T49.pooled`, `T50.pooled` | one pooled outcome regression, iid rows, complete outcomes, stacked cross-fitting | projection-evidence |
 | `T49.intermediate`, `T50.intermediate` | the controlled direct effect with Z held at 0 or 1, stacked cross-fitting | projection-evidence |
 | `T49.drtmle.known` | the DR-TMLE projection in sample with `"Q"` in the guard and `treatment_probabilities=`, with its interval | projection-methods |
+| `T49.drtmle.known.continuous` | the same with a continuous outcome | projection-methods |
 | `T49.drtmle` | the same fit with an estimated mechanism, the point only | projection-methods |
 | `T49.ctmle_oat` | the per-arm outcome-adaptive C-TMLE projection in sample, the point only | projection-methods |
 
