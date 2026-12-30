@@ -153,3 +153,17 @@ def test_the_stage_arms() -> None:
 def test_the_cache_refuses_a_path_in_the_repository() -> None:
     with pytest.raises(SystemExit, match="outside the repository"):
         screen.main(["cache", "--cache", str(study.ROOT / "sd2-cache"), "--n", "300"])
+
+
+def test_one_bin_is_the_shipped_fluctuation() -> None:
+    """The node patch takes every argument the library passes, and one bin changes nothing."""
+    from cleverly.longitudinal import LTMLE
+    from tests.unit.test_positive_weight_nodes import PANEL, _est, _sample
+
+    frame = _sample().assign(wt=1.0)
+    shipped = _est(LTMLE).fit(frame, **PANEL)
+    with screen.strata_fluctuation(1):
+        patched = _est(LTMLE).fit(frame, **PANEL)
+    assert [e.psi for e in patched.estimates.values()] == [
+        e.psi for e in shipped.estimates.values()
+    ]

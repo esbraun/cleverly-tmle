@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pickle
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -568,3 +569,38 @@ def test_iteration_limit_on_other_nodes_remains_visible() -> None:
     assert not result.fits["b @ t=2"].converged
     assert result.fits["a @ t=2"].steps[-1].fluctuation.n_iter == 0
     assert _status(result) == _status(est.fit(d[d.wt > 0].reset_index(drop=True), **PANEL))
+
+
+def test_each_fold_solve_reads_its_own_positive_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fold-average target solves once per fold, on that fold's rows of positive weight."""
+    monkeypatch.setattr(seq, "node_floor", lambda *args, **kwargs: OutcomeFloor(0.001, 0.999))
+    owner = np.array([0, 0, 0, 1, 1, 1])
+    weights = np.array([1.0, 1.0, 0.0, 1.0, 1.0, 1.0])
+    initial = np.array([0.0, 0.0, 0.0, 0.4, 0.4, 0.4])
+    node = SimpleNamespace(
+        pseudo_outcome=np.array([0.0, 0.0, 1.0, 0.0, 1.0, 1.0]),
+        initial=initial,
+        counterfactual=np.ones(6),
+        fitted_on=np.ones(6, bool),
+        initial_by_arm=None,
+    )
+    plan = SimpleNamespace(
+        label="a",
+        folds=SimpleNamespace(assignment=owner, n_folds=2),
+        drawn_probability=lambda data: None,
+    )
+    solved, _ = seq._fold_fluctuations(
+        SimpleNamespace(weights=weights, n=6),  # type: ignore[arg-type]
+        plan,  # type: ignore[arg-type]
+        node,  # type: ignore[arg-type]
+        time=1,
+        alpha=0.05,
+        max_iter=100,
+        tol=1e-9,
+    )
+    assert solved.folds is not None
+    constant, varying = solved.folds
+    assert constant.n_iter == 0 and constant.epsilon == 0.0
+    np.testing.assert_array_equal(solved.targeted.observed[owner == 0], initial[owner == 0])
+    assert varying.n_iter > 0
+    np.testing.assert_allclose(solved.targeted.observed[owner == 1], 2 / 3, atol=1e-8)
