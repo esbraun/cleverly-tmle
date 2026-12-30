@@ -376,8 +376,9 @@ def _projection_method_rows() -> tuple[SupportRow, ...]:
         "declared probabilities, a wrong linear outcome regression and cubic reduced "
         "regressions, in sample, at 4,000 rows. Coverage of the three coefficients was 0.948 to "
         "0.951 (0.940 to 0.946 with the normal quantile on every draw), and one SE read about 4 "
-        "percent small. A coefficient that fewer than 40 rows decide reads a Student t, which this "
-        "row does not cover. The guards ('Q',) and ('Q', 'g') give "
+        "percent small. A coefficient whose effective count of deciding rows rounds to less than "
+        "40 reads a Student t, which this row does not cover, and below three its interval is "
+        "withheld. The guards ('Q',) and ('Q', 'g') give "
         f"the same fit. {basis}",
         *known_limits[1:],
     ]

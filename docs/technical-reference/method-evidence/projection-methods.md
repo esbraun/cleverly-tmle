@@ -214,11 +214,12 @@ The readings do not show the items in this list.
 
 The third run was declared and ran at commit `8b4df75f`, after the change of the fit. It moved no
 law, margin, band, rule, offset or registered size, and it added the group `dr_known_three_4k`.
-Probes of the new fit on streams that no run reads give the whole study a chance of at least 0.93 to
+Probes of the new fit on streams that no run reads give the whole study a chance of about 0.93 to
 pass (`tests/studies/projection_methods_rerun.py`). The figure used for the declaration was 0.955. A
 review after the run found that it left out the limits on lost fits and read some clauses by an
-approximation. The corrected bound stays above the 0.90 that the plan asks for. Every group kept the
-seeds of the second run, so the two runs read the same draws:
+approximation. The corrected figure stays above the 0.90 that the plan asks for. It still leaves out
+one way to fail, a verdict that must also hold when lost fits count against it. The run lost no fit.
+Every group kept the seeds of the second run, so the two runs read the same draws:
 
 | cell | reading | second run | third run |
 | --- | --- | --- | --- |

@@ -1197,8 +1197,9 @@ def test_the_three_term_pilot_summary_is_its_rows() -> None:
 def test_the_third_run_passes_as_a_whole() -> None:
     """Every gated cell of the one-pass run passes together at the registered sizes: 0.90 or more.
 
-    The bound is one minus the sum of the misses, so it needs no independence between cells that
-    share draws. Each probability averages over the error of its probe. A calibration arm reads its
+    The figure is one minus the sum of the misses, so it needs no independence between cells that
+    share draws.  It leaves out one way to fail: a verdict must also hold when the lost fits count
+    against it. Each probability averages over the error of its probe. A calibration arm reads its
     ratio and its coverage apart, and the coverage is that of the normal quantile, which is the
     lower one. A group's lost draws are read at the 99% upper limit of a loss rate whose probe lost
     none. Two gates have no chance

@@ -1180,9 +1180,13 @@ def _correction_rows(
                     "(reduced) row, so this restatement is held to nothing"
                     if by_rule
                     else (
-                        "the estimate subtracts the mean of this term and the curve subtracts "
-                        "the term"
+                        "a total correction, the treated arm's mean minus the reference arm's; "
+                        "the estimate subtracts the totals after one joint solve through the "
+                        "projection's matrix"
                     )
+                    if row.equation == "point_correction"
+                    else "one arm's mean correction; a total correction is the treated arm's minus "
+                    "the reference arm's"
                     if row.subtracted
                     else "largest distance to a training probability"
                     if row.equation == "nearest_distance"

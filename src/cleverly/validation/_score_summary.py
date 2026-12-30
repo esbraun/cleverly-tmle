@@ -347,7 +347,7 @@ def _held_note(check: ScoreCheck, parts: dict[str, tuple[str, str, int | None]])
     for row in check.rows:
         if row.kind != "diagnostic" or row.method != "recomputed":
             continue
-        if row.failure.startswith("the estimate subtracts"):
+        if "total correction" in row.failure:
             subtracted = True
             continue
         if row.failure.startswith("largest distance"):
