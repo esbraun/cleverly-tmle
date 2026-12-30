@@ -192,7 +192,7 @@ def band_rows(
 
 
 def generate_property_rows(*, n_jobs: int = STUDY_JOBS) -> pd.DataFrame:
-    """The deterministic preflight, the shared cells, then the joint cells."""
+    """The deterministic preflight, then the shared cells above the joint cells."""
     (batch,) = sampling_batches()
     cvtmle_properties.assert_double_robustness_preflight(
         VARIANT,
@@ -202,7 +202,9 @@ def generate_property_rows(*, n_jobs: int = STUDY_JOBS) -> pd.DataFrame:
         targeting_scheme="pooled",
         cv_evaluation=False,
     )
-    return pd.concat([batch.run(n_jobs=n_jobs), band_rows(n_jobs=n_jobs)], ignore_index=True)
+    # First, so that a reader of the joint cell alone (``test_support_scope_sources``) reaches it.
+    bands = band_rows(n_jobs=n_jobs)
+    return pd.concat([batch.run(n_jobs=n_jobs), bands], ignore_index=True)
 
 
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
