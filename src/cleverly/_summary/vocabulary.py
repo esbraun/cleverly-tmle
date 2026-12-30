@@ -1593,12 +1593,12 @@ HELD_BY_RULE: Final = (
     "declared stopping rule"
 )
 HELD_SUBTRACTED: Final = (
-    "the estimate already subtracts the treatment corrections and their totals, so their size "
-    "is not an error"
+    "a total is the treated group's mean correction minus the reference group's, and the estimate "
+    "already subtracts the totals on the coefficients' scale, so no size here is an error"
 )
 HELD_DISTANCE: Final = (
-    "a distance is how far a prediction of the extra regression reads from the "
-    "nearest probability it was fitted on"
+    "a distance is the largest gap, over a group's rows with positive weight, between a row's "
+    "probability and the nearest one the extra regression was fitted on"
 )
 
 #: The reading sentence of the equation check, by its result.
@@ -1647,8 +1647,9 @@ CAP_NAMES: Final[Mapping[str, str]] = MappingProxyType(
 CORRECTION_READINGS: Final[Mapping[str, str]] = MappingProxyType(
     {
         "subtracted": (
-            "The estimate subtracts the total corrections, and the standard error's curve "
-            "subtracts each row's own term."
+            "Each total is the treated group's mean correction minus the reference group's. The "
+            "estimate subtracts the totals and the standard error's curve subtracts each row's "
+            "own part, both on the coefficients' scale."
         ),
         "passed": (
             "Every correction is a negligible mean of the same expression the correction "

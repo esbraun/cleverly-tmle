@@ -46,6 +46,20 @@ PROBES: dict[str, tuple[str, int]] = {
     "dr_both_4k": ("smoke", 1_500),
 }
 
+#: The bytes of the probe files. Commit ``f35641e0`` is the last that changed a fit of
+#: the library before they ran and before the declared run.
+DIGESTS: dict[str, str] = {
+    "tests/studies/projection_methods_rerun.parquet": (
+        "25f98d6e19fbf6ee88d52519266a06d4e0560f14f9ab5c669ac1871e6cc78368"
+    ),
+    "tests/studies/dr_known_three_4k/summary.csv": (
+        "3bd2de380a04f6019fdae8dce7ce5a383a0f158dafb4abf9b46e7f661865aa57"
+    ),
+    "tests/studies/dr_known_three_4k/correlations.csv": (
+        "213404bd461b29643c4985b6e6ff4f044667453a8b1791ea8ee32c54da0cbe56"
+    ),
+}
+
 COLUMNS = (
     "group",
     "stream",

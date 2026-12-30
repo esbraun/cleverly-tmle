@@ -20,7 +20,7 @@ This study validates two estimators of the difference-scale projection of a
 fitted in sample: the DR-TMLE projection with
 `guard=("Q", "g")`, the univariate reduction and cubic reduced regressions, and the per-arm
 outcome-adaptive C-TMLE projection. The target is the coefficient vector of the least-squares
-projection of the CATE on $(1, W_1)$. [Conditional effects](../conditional-effects.md#the-dr-tmle-projection)
+projection of the CATE on $(1, W_1)$, and on $(1, V, W)$ in that group. [Conditional effects](../conditional-effects.md#the-dr-tmle-projection)
 gives the targets, the estimators and their conditions. The DR-TMLE projection reports its
 interval only with a declared mechanism; with an estimated mechanism it reports the point under
 `reduced_regression_plugin`. The C-TMLE projection reports points only, under
@@ -140,9 +140,15 @@ inside the calibration bands. The interval of the $V$ ratio, 0.9384 to 0.9849, l
 so that SE is about 4% small at n = 4,000. The three standardized biases are $-0.034$, $-0.100$ and
 $0.119$. The study declared no bias cell for this group.
 
+A gate reads the interval that each fit forms. On law two some coefficients are decided by few rows,
+and their interval uses a wider Student $t$. With the normal quantile on every draw, the three
+coverages are 0.9457, 0.9404 and 0.9461, and their 99% intervals lie inside the calibration band too.
+Row `T49.drtmle.known.continuous` covers the normal interval alone. An interval on the Student $t$
+reads `experimental`. On law P the two readings are equal.
+
 A few draws of law two have a row far in the tail that decides a coefficient, and the fit withholds
 that coefficient's interval as `few_deciding_units_plugin`. The cells above read the plug-in interval
-of those draws too. A second fit of the same draws counted them:
+of those draws too, and all four cover. A second fit of the same draws counted them:
 
 | group | coefficient | draws | withheld | coverage, plug-in interval of every draw | coverage, reported intervals |
 | --- | --- | --- | --- | --- | --- |
@@ -176,8 +182,9 @@ grows with n, as the conditioning term predicts. The intercept reads $-0.7596$, 
 $-1.5439$ SD at n = 4,000, 16,000 and 64,000, and the slope $-0.5701$, $-0.6777$ and
 $-0.9106$ SD. The growth from 4,000 to 64,000 rows is 0.7843 SD on the intercept (99% interval
 0.6340 to 0.9423) and 0.3406 SD on the slope (0.2136 to 0.4706). Coverage falls with n, to
-0.774 and 0.862 at 64,000 rows. A level-set-breaking mechanism error therefore biases the
-DR-TMLE projection at the rate the theory gives, and no interval guards against it.
+0.774 and 0.862 at 64,000 rows. The gates
+show a bias beyond the margin at each size and growth between the end sizes. They do not measure a
+rate. The intervals of this fit, which its status withholds, lose coverage as the bias grows.
 
 ### The points without an interval
 
@@ -192,8 +199,8 @@ the status of each fit withholds its interval.
 The shrunken-SE control reads an SE ratio of 0.6965, its interval ending at 0.7143, below 0.93.
 The plug-in of the wrong outcome regression, with no targeting, lands 0.0839 above the
 intercept's truth and 0.0787 below the slope's, at 5.3237 SD on the intercept. Its slope barely
-moves between draws, so its standardized bias reads $-67.9677$. Targeting therefore does all the
-work on both coefficients.
+moves between draws, so its standardized bias reads $-67.9677$. The targeted fits of the same
+draws pass the bias gate that this plug-in fails.
 
 The readings do not show the items in this list.
 
@@ -207,9 +214,11 @@ The readings do not show the items in this list.
 
 The third run was declared and ran at commit `8b4df75f`, after the change of the fit. It moved no
 law, margin, band, rule, offset or registered size, and it added the group `dr_known_three_4k`.
-Before the declaration, probes of the new fit on streams that no run reads gave the whole study a
-chance of 0.955 to pass (`tests/studies/projection_methods_rerun.py`). Every group kept the seeds of
-the second run, so the two runs read the same draws:
+Probes of the new fit on streams that no run reads give the whole study a chance of at least 0.93 to
+pass (`tests/studies/projection_methods_rerun.py`). The figure used for the declaration was 0.955. A
+review after the run found that it left out the limits on lost fits and read some clauses by an
+approximation. The corrected bound stays above the 0.90 that the plan asks for. Every group kept the
+seeds of the second run, so the two runs read the same draws:
 
 | cell | reading | second run | third run |
 | --- | --- | --- | --- |
@@ -225,8 +234,8 @@ the second run, so the two runs read the same draws:
 | `dr_slow_64k`, intercept and slope | standardized bias | -1.340 and -1.002 | -1.544 and -0.911 |
 | `ctmle_points_4k`, both | every draw | the same | the same |
 
-The new fit removes the slope's bias at a wrong outcome regression and the small slope SE of the
-second run. The bias under the slow mechanism is larger on the intercept and smaller on the slope.
+At a wrong outcome regression the slope's bias is smaller than in the second run, and its SE ratio is
+nearer 1. The bias under the slow mechanism is larger on the intercept and smaller on the slope.
 `tests/canonical/projection_methods/first_run.py` compared the C-TMLE cells with the first run during
 the run.
 
@@ -422,8 +431,9 @@ from the committed results and checked at the precision printed.
 | --- | --- |
 | There is no cross-implementation evidence | R `drtmle` fits no projection and no maintained package fits a C-TMLE projection. The rows rest on accuracy against the known truth and on the theory properties |
 | The interval is licensed only with a declared mechanism | With an estimated mechanism the DR-TMLE projection withholds its interval, and row `T49.drtmle` covers the point only. The study measured the withheld interval as conservative on the intercept and valid on the slope at a correct logistic mechanism, which licenses nothing |
-| A mechanism error that breaks the level sets of $g_0$ biases the point | The ladder measured a bias that grows with n, to more than one SD at 64,000 rows on both coefficients, and coverage falls with it. |
+| A mechanism error that breaks the level sets of $g_0$ biases the point | The ladder measured a bias that grows with n, to 1.54 SD on the intercept and 0.91 SD on the slope at 64,000 rows, and coverage falls with it |
 | The C-TMLE projection reports points only | Its interval is withheld, and its point needs a consistent outcome regression; a correct treatment model alone does not make it consistent |
+| The rows cover the normal interval | The calibration cells also read the Student $t$ interval of a coefficient that few rows decide. That interval reads `experimental` |
 | Two laws, two bases, in sample | The study fits `Linear(["W1"])` with a binary outcome on law P and `Linear(["V", "W"])` with a continuous outcome on law two, with a binary treatment, in sample. The key holds neither the basis nor the law nor n, so another basis, law or n reads supported and rests on the theory alone |
 | No site or group lacks an arm | Where a small part of the population holds one arm only, the interval can cover too little, and the study does not measure it |
 | Small errors at n = 4,000 on law two | The SE of the $V$ slope is about 4% small, and the $V$ and $W$ slopes carry biases of about 0.1 SD under the wrong outcome regression. Coverage is 0.949 and 0.951 |

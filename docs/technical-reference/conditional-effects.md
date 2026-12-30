@@ -999,7 +999,8 @@ the two curves differ by less than the study can see. The exact-law curve test i
 
 With an estimated mechanism the study measured the withheld interval and the point. At the
 correct logistic mechanism the plug-in interval is conservative on the intercept (SE ratio
-1.1606) and valid on the slope (0.9976). With both nuisances correct the point is unbiased, and
+1.1606) and valid on the slope (0.9976). With both nuisances correct the bias of the point lies
+within the margin of 0.25 SD, at $-0.006$ and 0.031 SD, and
 row `T49.drtmle` labels the point `supported`. Under a mechanism error that breaks the level sets
 of $g_0$, the bias grows with $n$, to 1.54 and 0.91 SD at 64,000 rows.
 
@@ -1137,7 +1138,7 @@ outcome regression per arm (`outcome_by_arm=True`):
 | `T49.intermediate`, `T50.intermediate` | the controlled direct effect with Z held at 0 or 1, stacked cross-fitting | projection-evidence |
 | `T49.drtmle.known` | the DR-TMLE projection in sample with `"Q"` in the guard and `treatment_probabilities=`, with its interval | projection-methods |
 | `T49.drtmle.known.continuous` | the same with a continuous outcome | projection-methods |
-| `T49.drtmle` | the same fit with an estimated mechanism, the point only | projection-methods |
+| `T49.drtmle` | the DR-TMLE projection in sample with a binary outcome and an estimated mechanism, the point only | projection-methods |
 | `T49.ctmle_oat` | the per-arm outcome-adaptive C-TMLE projection in sample, the point only | projection-methods |
 
 The simultaneous band has its own label: the Rademacher band with 1,000 draws reads `supported`
