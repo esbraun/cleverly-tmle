@@ -33,6 +33,11 @@ difference up to 1e-9 is noted in ``run.log`` with the stack difference, and any
 a flipped verdict, stops the run as a defect suspect and publishes nothing. The run replaces
 every artifact in this directory, and the ``n1000`` cells cease to exist.
 
+The third run fits the one-pass DR-TMLE projection and adds ``dr_known_three_4k``. Every other
+group keeps its size, stream, margins and controls. Only ``ctmle_points_4k`` must reproduce the
+first run's rows, because every DR-TMLE fit changed. A red calibration arm of the third run means
+that the interval is not shipped as supported.
+
 Red-cell readings, declared before any pilot or run (P1 PR 3 plan rev 2, sections 5.0 and
 5.5). A red cell is diagnosed before a route is chosen. No cell was to be re-sized, re-drawn or
 downgraded after the run. Rev 3 departed from that once, under the design-bug route of

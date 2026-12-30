@@ -13,6 +13,10 @@ the constants of each type and the design degrees of freedom.
 [Replicate-weight designs](../user-guide/data-design.md#replicate-weight-designs) shows a
 declaration.
 
+For a [DR-TMLE projection with known probabilities](conditional-effects.md#the-dr-tmle-projection),
+the point and the influence curve include the same correction. The check on the curve mean
+therefore uses the residual of the ordinary outcome score.
+
 ## The estimand
 
 The estimand stays $\Psi_w(P)=\Psi(P_w)$, with $dP_w=w\,dP/E_P[w]$, as for

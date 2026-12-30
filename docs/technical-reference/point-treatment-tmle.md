@@ -1,5 +1,9 @@
 # Point-treatment TMLE
 
+For a [DR-TMLE difference projection](conditional-effects.md#the-dr-tmle-projection), the
+target context sets `corrects_point` when the draw stores a point correction. The same
+ordinary outcome update then serves the projection and its held-out predictions.
+
 ## What this solves
 
 You have one exposure, measured once, and an outcome measured after it. You want the effect of that

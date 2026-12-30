@@ -3040,9 +3040,10 @@ def _projection_evidence_cases() -> tuple[RowCase, ...]:
 def _projection_method_cases() -> tuple[RowCase, ...]:
     """The cases of ``projection-methods`` (P1 PR 3): the DR-TMLE and per-arm C-TMLE ``T49`` rows.
 
-    Each runs the study's own in-sample fit of one group, on a draw of law P at the group's size,
-    up to the classifier: the DR-TMLE projection with the declared mechanism, with the correct
-    logistic mechanism, and the per-arm outcome-adaptive C-TMLE projection.
+    Each runs the study's own in-sample fit of one group, on a draw of the group's law and size,
+    up to the classifier: the DR-TMLE projection with the declared mechanism on law P and, with a
+    continuous outcome, on law two; with the correct logistic mechanism on law P; and the per-arm
+    outcome-adaptive C-TMLE projection on law P.
     """
     module, slug = "projection_methods", "projection-methods"
 
@@ -3059,6 +3060,7 @@ def _projection_method_cases() -> tuple[RowCase, ...]:
 
     return (
         case("T49.drtmle.known", "dr_known_4k"),
+        case("T49.drtmle.known.continuous", "dr_known_three_4k"),
         case("T49.drtmle", "dr_both_4k"),
         case("T49.ctmle_oat", "ctmle_points_4k"),
     )

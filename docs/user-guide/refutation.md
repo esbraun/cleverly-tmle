@@ -14,6 +14,9 @@ the treatment and the outcome, and a missing one is a confounder the data do not
 [sensitivity analysis](sensitivity.md) asks how strong one would have to be. Passing these tests
 says that the analysis returns known answers on data like yours, not that your estimate is causal.
 
+For a DR-TMLE projection with known treatment probabilities, refitting after adding a random
+covariate also recomputes the correction for each coefficient.
+
 ## The example fit
 
 The examples on this page use one small simulated fit of an average treatment effect: the change in

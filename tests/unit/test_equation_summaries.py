@@ -79,6 +79,17 @@ def test_a_failed_row_is_a_warning_and_the_result_says_failed() -> None:
     assert not {"identity_failure", "row_not_converged"} & set(passing.note_codes)
 
 
+def test_a_subtracted_correction_is_not_called_an_unsolved_equation() -> None:
+    check = equations.subtracted()
+    summary = check.summary()
+    read_equations(check, str(summary))
+    note = summary.note("held_to_nothing").text
+    assert "already subtracts" in note
+    assert "guard=" not in note
+    # The pair: a fit that leaves one correction unsolved does name its guard.
+    assert "guard=" in _check("score_partial_guard").summary().note("held_to_nothing").text
+
+
 def test_the_two_curve_notes_never_print_together() -> None:
     for name in SCORES:
         codes = set(_check(name).summary().note_codes)

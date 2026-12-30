@@ -8,6 +8,11 @@ special about validating it. The pages beneath it carry the production contract:
 [diagnostics](diagnostics.md) to inspect, and
 [what the validation programme established](validation-programme.md).
 
+A [difference projection](../conditional-effects.md#the-dr-tmle-projection) uses one pass.
+The fit record keeps the requested guard and `guard_in_force`. The `declared_projection`
+flag identifies projections with known probabilities. For these fits `reduced_families`
+selects only the reduced outcome regression when the outcome guard applies.
+
 ## The release claim, in brief
 
 **Conditional validity.** The default univariate algorithm computes what Benkeser, Carone, van der

@@ -1,5 +1,9 @@
 # Targeting and cross-fitting, as implemented
 
+The alternation here applies to arm means. A [difference projection](../conditional-effects.md#the-dr-tmle-projection)
+uses ordinary targeting followed by one correction with declared probabilities. With estimated
+probabilities it fits each guarded equation in one pass, holding the tilt columns fixed.
+
 The theorem fixes the estimating equations. It does not fix the order they are solved in, the
 number of rounds, the fold layout, or where the truncation bounds sit. This page records those
 choices and the evidence for each. [The theorem-backed contract](theorem.md) carries what the

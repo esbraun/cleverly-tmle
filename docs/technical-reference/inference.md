@@ -5,6 +5,11 @@ independent rows the usual argument needs a nondegenerate, square-integrable inf
 and consistent variance estimation. Even then the normal approximation can be poor at the
 observed sample size.
 
+A [DR-TMLE difference projection](conditional-effects.md#the-dr-tmle-projection) with declared
+probabilities uses the corrected coefficient in the projection residual. Its additive correction
+is fixed for the leverage calculation. Estimated probabilities still give a point alone under
+a nonempty guard.
+
 ## Rare outcomes in point TMLE
 
 For ordinary point `TMLE` with binary treatment, the following conditions apply to arm means
