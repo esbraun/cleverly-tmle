@@ -1707,12 +1707,17 @@ supplement only widens a correct interval.
 - The limit uses the fit's `alpha`. An interval read later at another level keeps it.
 - Coverage where no node is flagged, but one or two events carry the estimate, is a limit of the
   ordinary interval ([F31](../roadmap.md#f31-inference-at-a-boundary-node-estimate)).
+  [`thin-node-supplement`](method-evidence/thin-node-supplement.md#limitations) reports it on thin
+  laws.
 
 The supplement also reaches `SurvivalDRTMLE(guard=())`, which runs hazard `LTMLE`. With the drift
 correction the curve carries residual-regression terms at the node, and the fit is outside the
 reach.
 
 The registered study [`boundary-node-ltmle`](method-evidence/boundary-node-ltmle.md) measures it.
+[`thin-node-supplement`](method-evidence/thin-node-supplement.md) measures it on the hazard path where
+few units, or few heavy units, show no event. Its interval covers there at the visit that each law
+gates. With a wrong hazard model and few treated rows it covers too rarely at later visits.
 A supplemented estimate carries the support label its fit already has, with one exception. The studies
 [`hazard-multinode`](method-evidence/hazard-multinode.md),
 [`hazard-time-varying`](method-evidence/hazard-time-varying.md),

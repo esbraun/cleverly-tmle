@@ -315,6 +315,7 @@ separable-effects
 survival-ctmle
 survival-dr-tmle
 survival-node-bounds
+thin-node-supplement
 ```
 
 ```{toctree}

@@ -2704,13 +2704,14 @@ error the node can hide, at the exact binomial bound of its hazard, so it report
 rests on fitted treatment chances and on a stratum that the sample shows
 ([limits](technical-reference/longitudinal-tmle.md#a-node-with-no-event)). The registered study
 [`boundary-node-ltmle`](technical-reference/method-evidence/boundary-node-ltmle.md) measures that
-interval at a fixed law (X54 part (i), [delivered](roadmap-delivered.md)). F31 keeps the claims
-below: the rare-event regime, and fits outside the supplement's reach.
+interval at a fixed law (X54 part (i), [delivered](roadmap-delivered.md)), and
+[`thin-node-supplement`](technical-reference/method-evidence/thin-node-supplement.md) measures it where
+few units, or few heavy units, show no event. F31 keeps the claims below: the rare-event regime, and fits outside the supplement's reach.
 
 | kept claim | kind | missing argument |
 | --- | --- | --- |
 | an interval in the rare-event local regime, where the node hazard $h_n$ tends to 0 | asymptotic | a limit theorem for a TMLE parameter whose node hazard shrinks with $n$. Boundary theory, such as Andrews (1997), assumes the truth on the boundary. The review read its abstract only |
-| the coverage of the ordinary interval when no node is flagged but a node holds one or two events | asymptotic | the same regime seen from the other side: a node flagged with probability $f$ holds about $-\ln f$ expected events. `boundary-node-ltmle` publishes this coverage, and its declaration reads a shortfall there as this limit, not as a failure of the supplement |
+| the coverage of the ordinary interval when no node is flagged but a node holds one or two events | asymptotic | the same regime seen from the other side: a node flagged with probability $f$ holds about $-\ln f$ expected events. `boundary-node-ltmle` publishes this coverage, and its declaration reads a shortfall there as this limit, not as a failure of the supplement. `thin-node-supplement` reports coverages of 0.52 to 0.99 in such samples of its thin laws |
 | an interval at a boundary node for a fit outside the supplement's reach | asymptotic | a bound for a dropped node term that is not one residual times one known coefficient: SDR, IPSI, the baselines, repeated fold draws, `variance="policy_weighted"`, drift-corrected, collaborative, separable, learned-rule and fold-average fits, isotonic projections and continuous outcomes ([scope and refusals](technical-reference/scope-and-refusals.md)) |
 
 ### F32. Fold policies that read the treatment or the outcome

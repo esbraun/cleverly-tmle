@@ -182,9 +182,15 @@ def shard_checkpoints(
 
 def fit_records(rows: pd.DataFrame) -> pd.DataFrame:
     """The rows as the gates of :mod:`tests.studies.thin_node_supplement` read them."""
-    names = rows["cell"].astype(str).str.split("__", expand=True)
+    codes, names = pd.factorize(rows["cell"].astype(str))
+    # The names repeat over every draw, so each one is split once.
+    parts = [str(name).split("__") for name in names]
     out = rows.drop(columns=["property", "role"])
-    return out.assign(cell=names[0], horizon=names[1].str[1:].astype(int), arm=names[2])
+    return out.assign(
+        cell=np.array([cell for cell, _, _ in parts], dtype=object)[codes],
+        horizon=np.array([int(horizon[1:]) for _, horizon, _ in parts], dtype=int)[codes],
+        arm=np.array([arm for _, _, arm in parts], dtype=object)[codes],
+    )
 
 
 def cell_verdicts(rows: pd.DataFrame) -> dict[str, bool]:
@@ -233,6 +239,27 @@ def declared_cells() -> tuple[DeclaredCell, ...]:
     return tuple(
         DeclaredCell(study.FAMILY, name, _role(name), design.N)
         for name in study.PROPERTY_CELLS[study.FAMILY]
+    )
+
+
+#: The property differential reads every draw of its cells, because a cell's recorded failures must
+#: account for each draw that it lacks.
+DIFFERENTIAL_BUDGET = max(cell.replicates for cell in design.CELLS.values())
+
+#: A kind costs about 1.4 seconds here, three times what ``SHARD_COST`` takes for as many rows.
+DIFFERENTIAL_COST_FACTOR = 3
+
+
+def differential_cells() -> tuple[str, ...]:
+    """The cells the property differential reads: each gated cell and all that its gates read.
+
+    A status gate reads the shipped rule at every horizon.
+    """
+    gated = {_parts(name)[0].name for name in study.PROPERTY_CELLS[study.FAMILY] if gates_of(name)}
+    return tuple(
+        f"{study.FAMILY}/{name}"
+        for name in study.PROPERTY_CELLS[study.FAMILY]
+        if gates_of(name) or (_parts(name)[0].name in gated and _parts(name)[2] == "rule")
     )
 
 
@@ -302,6 +329,9 @@ def _reads(gate: str) -> Callable[[pf.Context, pd.Series], list[tuple[str, str]]
     return reads
 
 
+#: The family's SE ratio is read on the intervals that the package shows.
+SE_RATIO_SHOWN_FAMILIES = frozenset({study.FAMILY})
+
 #: The failure accounting's declared rules: the gates of :func:`cell_verdicts`.
 PROPERTY_RULES = (
     pf.FamilyRule(
@@ -319,11 +349,15 @@ PROPERTY_RULES = (
 
 
 __all__ = [
+    "DIFFERENTIAL_BUDGET",
+    "DIFFERENTIAL_COST_FACTOR",
     "FAILURE_BOUND",
     "PROPERTY_RULES",
     "PROPERTY_WITNESS",
+    "SE_RATIO_SHOWN_FAMILIES",
     "cell_verdicts",
     "declared_cells",
+    "differential_cells",
     "fit_records",
     "generate_property_artifacts",
     "generate_property_rows",

@@ -22,6 +22,7 @@ from tests.studies import few_cluster_moments
 from tests.studies import thin_node_supplement as study
 from tests.studies import thin_node_supplement_pilot as pilot
 from tests.studies import thin_node_supplement_properties as properties
+from tests.studies.evidence.manifest import read_rows
 from tests.unit.test_study_provenance import _required_from
 
 GATED = [name for name, cell in study.CELLS.items() if cell.role == "gated"]
@@ -393,3 +394,17 @@ def test_the_primary_row_is_the_shipped_interval_of_the_primary_cell() -> None:
     assert row["ci_lower"] < row["estimate"] < row["ci_upper"]
     assert abs(row["estimate"] - row["truth"]) < 5.0 * row["std_error"]
     assert row["initial_estimate"] != row["estimate"]
+
+
+# -------------------------------------------------------------------- the committed run
+
+
+def test_every_committed_truth_is_the_laws_own() -> None:
+    rows = read_rows(declared.STUDY.artifact("property-replicates.parquet"))
+    published = rows.groupby("cell")["truth"].agg(["min", "max"])
+    assert set(published.index) == set(declared.PROPERTY_CELLS[declared.FAMILY])
+    for name, row in published.iterrows():
+        cell, horizon, _ = str(name).split("__")
+        assert row["min"] == row["max"], name
+        risk = study.truth(study.CELLS[cell], int(horizon[1:]))
+        assert row["min"] == pytest.approx(math.log(risk / (1.0 - risk)), rel=1e-12), name
