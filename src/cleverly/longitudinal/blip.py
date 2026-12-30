@@ -1710,8 +1710,8 @@ class BlipProjection:
             else Folds(np.asarray(folds.assignment)[rows], folds.n_folds)
         )
         inner._frozen_folds = (restricted,)
-        inner._exempt_fold_floor = True  # the projection's fold rule is its own
         inner._frozen_seeds = (seed,)
+        inner._exempt_fold_floor = True  # the projection's fold rule is its own
         # The sub-panel is smaller than the panel: "auto" resolves at the panel's size.
         inner._frozen_g_bounds = self._cumulative_bounds(data)
         inner._keeps_frozen_g_bounds = True
