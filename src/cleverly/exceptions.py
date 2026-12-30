@@ -176,6 +176,10 @@ class _UnidentifiedProjectionError(DataError):  # numpydoc ignore=PR01
     """
 
 
+class _WeightlessFoldError(DataError):  # numpydoc ignore=PR01
+    """A required fold average is undefined, so a bootstrap refit cannot supply a draw."""
+
+
 class MethodConfigurationError(CleverlyError, ValueError):  # numpydoc ignore=PR01
     """An estimation-method declaration is invalid or cannot take effect."""
 
