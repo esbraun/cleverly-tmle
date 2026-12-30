@@ -40,6 +40,7 @@ from tests.studies import few_cluster_floor as floor
 from tests.studies import few_cluster_longitudinal_designs as designs
 from tests.studies.evidence import replication
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
+from tests.studies.fold_floor import few_folds_allowed
 
 LINKS: Final[tuple[str, ...]] = ("identity", "log", "logit")
 #: Every fit configuration: ``<family>_<mechanism>_<link>``.
@@ -217,6 +218,7 @@ def estimands(design_name: str) -> tuple[designs.Estimand, ...]:
 UNMEASURED_REASON: Final = "outside the measured magnitudes"
 
 
+@few_folds_allowed()
 def fit_draw(fit: str, design: law.PanelDesign, clusters: int, frame: pd.DataFrame) -> Any:
     """One configuration's result on one draw. A fit that refuses raises."""
     nodes = law.columns(design)
