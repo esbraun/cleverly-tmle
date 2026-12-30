@@ -122,6 +122,7 @@ from .longitudinal import (
     SurvivalDRTMLE,
 )
 from .longitudinal import estimator as _sequential
+from .longitudinal._target_descriptors import _regimen_roles
 from .longitudinal.data import check_markov_order, markov_restriction
 from .longitudinal.drift import RESTRICTED_MEAN_CONDITION
 from .longitudinal.estimator import (
@@ -3120,7 +3121,9 @@ class RegimeMean:
         lost to each cause ``rmtl_regimen[d, cause @ t=.]``. On a binned grid each
         ``tau`` is a grid time (a node index on the wide layout), the name carries its
         node index, and the fit reads it from the targeted risks at every grid time below
-        it. With ``TimeToEvent(grid="continuous")`` the continuous-time walk targets it, and
+        it. A regimen name must differ from every stored comparison name, even
+        when you ask for means alone. With ``TimeToEvent(grid="continuous")`` the
+        continuous-time walk targets it, and
         the name carries ``tau`` itself.
     """
 
@@ -3158,7 +3161,10 @@ class RegimeContrast:
         ``rmst_regimen[d vs ref @ t=.]``, and of its restricted mean time lost to each cause,
         ``rmtl_regimen[d vs ref, cause @ t=.]``. On a binned grid each ``tau`` is a
         grid time (a node index on the wide layout), the name carries its node index, and
-        the fit reads it from the targeted risks at every grid time below it. With
+        the fit reads it from the targeted risks at every grid time below it. The
+        grid fit stores levels before selecting differences, so no regimen can
+        have a comparison's name, such as ``always vs never`` when ``never`` is the
+        reference and ``always`` is another regimen. With
         ``TimeToEvent(grid="continuous")`` the continuous-time walk targets it.
 
     See Also
@@ -10031,12 +10037,10 @@ DoseResponseResult, MediationResult or ContinuousSurvivalResult
         keys: dict[str, ParameterKey] = {}
         if result.parameter_index:
             reference = result.config.reference
-            regimens: dict[str, tuple[str, str | None]] = {}
-            labels = [item.label for item in result.config.regimens]
-            labels += [item.label for item in result.config.separable]
-            for label in labels:
-                regimens[label] = (label, None)
-                regimens[f"{label} vs {reference}"] = (label, reference)
+            regimens = _regimen_roles(
+                (item.label for item in (*result.config.regimens, *result.config.separable)),
+                reference,
+            )
             for alias, (
                 regimen_label,
                 versus,
@@ -10064,12 +10068,14 @@ DoseResponseResult, MediationResult or ContinuousSurvivalResult
                         "parameter index, so its regimen, cause, and horizon are unknown"
                     )
                 label, cause, horizon = result.parameter_index[alias]
-                if label not in regimens:
+                role = (result.estimates[alias].scale, label)
+                if role not in regimens:
                     raise CleverlyError(
                         f"parameter {alias!r} is indexed by {label!r}, which is neither a "
                         f"declared regimen nor a contrast against {reference!r}"
                     )
-                regimen, against = regimens[label]
+                sides = regimens[role]
+                regimen, against = sides[0], sides[1] if len(sides) == 2 else None
                 keys[alias] = ParameterKey(
                     alias,
                     self.functional.target,
