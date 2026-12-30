@@ -229,6 +229,10 @@ it line by line.
 
 ### Labels, warnings and notes
 
+If the control group costs nothing by design, the treated mean and the average effect
+are equal. Use the treated mean's interval if the fit reports one. A sample with zero
+control costs alone cannot justify this step. See [rare outcomes](inference.md#when-rare-outcomes-are-missing).
+
 A `support` column appears when an estimate is `experimental`, and a note below the table says
 why. [Read the support label](#read-the-support-label) explains the two labels.
 

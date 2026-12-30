@@ -190,7 +190,8 @@ withholds the standard error, confidence interval and p-value. Use `plugin_std_e
 On a point effect the numbers of `representer=AnalyticRepresenter()` equal those of
 `method="tmle"` only when its targeting step solves. For a yes/no outcome with one value in a
 whole arm, `riesz_tmle` stops with an error, while `method="tmle"` reports the point estimate
-without an interval (`tests/unit/test_riesz_parity.py`). Over several time points the analytic
+without an interval (`tests/unit/test_riesz_parity.py`). A constant cost in an arm also
+removes the interval for estimates that use that arm. Over several time points the analytic
 numbers equal those of `method="tmle"` when `riesz_tmle` is also given `submodel="weighted"`.
 The default `submodel="covariate"` adjusts the same fit along another path, so its estimate
 differs slightly (`tests/unit/test_riesz_longitudinal.py`).

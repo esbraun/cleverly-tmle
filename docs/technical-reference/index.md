@@ -94,6 +94,9 @@ roadmap, and the row that now owns each part.
 
 ## How to read the evidence column
 
+A support label describes the evidence for a method. Check the inference status of each
+estimate too. A constant outcome in one arm can leave only some estimates without intervals.
+
 The [evidence manifest](evidence.md) distinguishes independent scientific checks from bounded
 implementation witnesses. An exact finite-support law can verify a complete functional but miss a
 term that vanishes at the truth. A Gateaux comparison can verify the influence curve but share a

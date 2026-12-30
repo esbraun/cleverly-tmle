@@ -777,6 +777,9 @@ not list it.
 
 ## Validation issues special to this method
 
+The selected fit uses the same arm check as point-treatment TMLE. A constant cost in an
+arm leaves each estimate that reads it without a Wald interval.
+
 **A favourable comparison against plain TMLE can be won by a selector that selects nothing.** When
 the outcome regression is correctly specified, the *empty* propensity model is a legitimate
 mean-squared-error-minimising choice, and the ordered selector makes it on all five fixed

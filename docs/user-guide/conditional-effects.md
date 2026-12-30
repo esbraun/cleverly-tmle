@@ -140,7 +140,7 @@ Below about 24 such rows with cross-fitting, or 40 without it, the estimate is l
 left out when a grid point rests on few rows.
 
 The rows also have to show some variation in the outcome. If a small group has no event at all, or
-none among its treated patients, the data cannot show how uncertain its estimate is. The estimate is
+if all its treated patients report the same cost, the data cannot show how uncertain its estimate is. The estimate is
 then reported without an interval ([rows of one outcome
 value](../technical-reference/inference.md#rows-of-one-outcome-value)).
 
