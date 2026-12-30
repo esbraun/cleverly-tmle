@@ -486,6 +486,7 @@ bounds that equal the outcome range.
 | solver | the shipped node solver runs on the rescaled outcome. So `stopping=`, `step_bound=`, `step_search=` and `iterate=` act as they do at an unbounded node. The threshold of a declared rule stays in outcome units |
 | cross-fitting | the fold regressions and the pooled fluctuation of a named node are bounded |
 | replay and bootstrap | the replay recipe holds the bounds, so a truncation replay and each bootstrap replicate refit the same bounded nodes |
+| jackknife and refitted replicates | each refit of `cluster_variance="jackknife"` or `replicate_variance="refit"` keeps the bounds. When refits fall outside a bound, the standard error of that regimen's mean can be much too small without a warning. [Cluster jackknife](inference.md#cluster-jackknife) gives the measured coverage |
 | competing risks | a cause mapping applies to the recursion of that cause only |
 | report | `res.summary(detail="full")` prints the declared pairs under Settings. `res.config.node_bounds` holds `(cause, grid time, lower, upper)` |
 
