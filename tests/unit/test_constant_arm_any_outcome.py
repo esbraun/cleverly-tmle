@@ -1141,3 +1141,208 @@ def test_t19_limit(cost, monkeypatch):
         with monkeypatch.context() as m:
             m.setattr(module, "distinct_rows", lambda *a, **kw: distinct(*a, limit=None))
             assert limited == check() == {0.0, 1.0}
+
+
+def test_weighted_fifths():
+    from cleverly.targeting_curves import targeting_fit
+
+    rng = np.random.default_rng(0)
+    n = 600
+    w = rng.normal(size=n)
+    a = rng.binomial(1, 0.5, n)
+    wt = rng.uniform(0.5, 2, n)
+    y = np.where(a, rng.gamma(2, 2.5, n), rng.gamma(2, 2, n))
+    order = np.argsort(-w)
+    rank = np.empty(n)
+    rank[order] = np.cumsum(wt[order]) / wt.sum()
+    # Include both blocks split by the cuts, with room to spare.
+    y[(a == 0) & (rank > 0.58) & (rank < 0.82)] = 5
+    d = pd.DataFrame({"W": w, "A": a, "Y": y, "wt": wt})
+    fit = (
+        TMLE(estimands=("ate",), **settings())
+        .fit(d, outcome="Y", treatment="A", covariates=["W"], weights="wt")
+        .single()
+    )
+    result = targeting_fit(
+        fit, fit.data, {"s": w}, pair=(1.0, 0.0), groups=5, n_half_samples=20, random_state=1
+    )
+    groups = pd.DataFrame(result.estimates).query("quantity == 'group_effect'")
+    assert groups.loc[groups.std_error.isna(), "q"].tolist() == pytest.approx([0.8])
+    assert np.isfinite(groups.estimate).all()
+
+
+def test_fit_scale_by_stratum():
+    from cleverly.sensitivity.marginal import _named_targets, _withheld_status
+
+    d = frame(5.0)
+    d.Y = np.where(d.V, np.where(d.M, 0.1 + 0.2 - 0.3, 0.0), d.W.abs() + 1)
+    fit = point(d, ("ate",), strata="V")
+    assert held(fit) == {"ate[V=1]"}
+    # Bounds can also ask for a mean that the fit did not report.
+    assert _withheld_status(fit, _named_targets(fit)["ey1[V=1]"]) == ARM
+    iptw = (
+        AdaptiveIPTW(
+            treatment_learner=LogisticRegression(),
+            reduced_outcome_learner=LinearRegression(),
+            cross_fit=False,
+            random_state=0,
+            simultaneous=False,
+            estimands=["ate"],
+        )
+        .fit(
+            d,
+            outcome="Y",
+            treatment="A",
+            covariates=["W", "V"],
+            treatment_probabilities=np.full((len(d), 2), 0.5),
+            strata="V",
+        )
+        .single()
+    )
+    assert held(iptw) == {"ate[V=1]"}
+
+
+def _failed_group(fit, group, column=None):
+    from cleverly._support import score_reason
+    from cleverly.estimators.tmle import _score_equations
+    from cleverly.validation.score import score_check
+
+    repeat = fit.repeats[0]
+    f = repeat.fluctuations[group]
+    score = np.ones_like(f.score)
+    if column is not None:
+        score[:] = 0
+        score[column] = 1
+    changed = replace(repeat, fluctuations={**repeat.fluctuations, group: replace(f, score=score)})
+    altered = replace(fit, repeats=(changed,))
+    return score_reason(_score_equations(altered, score_check(altered)))
+
+
+def test_joint_regime_kept():
+    from cleverly.interventions import Static
+
+    fit = (
+        TMLE(**settings(), interventions=[Static(1), Static(0)])
+        .fit(frame(5.0), outcome="Y", treatment="A", covariates=["W", "V"])
+        .single()
+    )
+    assert _failed_group(fit, "regime") is not None
+
+
+def test_withheld_att_dropped():
+    fit = point(frame(5.0), ("att", "ey1"))
+    assert _failed_group(fit, "att") is None
+
+
+def test_corrections_by_arm():
+    from cleverly.estimators import DRTMLE
+    from cleverly.estimators.tmle import _score_equations
+    from cleverly.validation.score import score_check
+
+    fit = (
+        DRTMLE(
+            estimands=("ey0", "ey1"),
+            cross_fit=False,
+            reduced_outcome_learner=LinearRegression(),
+            reduced_treatment_learner=LogisticRegression(),
+            reduced_mechanism_residual_learner=LinearRegression(),
+            **settings(),
+        )
+        .fit(frame(5.0), outcome="Y", treatment="A", covariates=["W", "V"])
+        .single()
+    )
+    check = score_check(fit)
+    rows = tuple(
+        replace(row, score=1e6, passed=False) if row.kind == "correction" else row
+        for row in check.rows
+    )
+    kept = _score_equations(fit, replace(check, rows=rows))
+    corrections = [row for row in kept.rows if row.kind == "correction"]
+    assert corrections and all(row.name.endswith("[1]") for row in corrections)
+    assert corrections == [
+        row for row in rows if row.kind == "correction" and row.name.endswith("[1]")
+    ]
+
+
+def test_score_fixed_level():
+    d = frame(5.0)
+    vary = (d.A == 0) & (d.M == 0)
+    d.loc[vary, "Y"] = np.arange(vary.sum()) % 2
+    fit = TMLE(estimands=("ey0", "ey1"), **settings()).fit(
+        d, outcome="Y", treatment="A", covariates=["W", "V"], intermediate="M"
+    )[1.0]
+    assert _failed_group(fit, "mean", 0) is None
+    assert _failed_group(fit, "mean", 1) is not None
+
+
+def test_regimen_indicators():
+    from cleverly.longitudinal import LTMLE
+    from cleverly.msm import MSM
+
+    def design(label, horizon, rows):
+        return np.column_stack([np.full(len(rows), float(label == k)) for k in ("never", "always")])
+
+    model = MSM(design=design, terms=("never", "always"), design_kind="known")
+    fit = LTMLE({"never": 0, "always": 1}, msm=model, n_folds=2, **settings()).fit(
+        two_visits(5.0), outcome="Y", treatment=["B", "A"], baseline=["W"]
+    )
+    assert held(fit) == {"msm_regimen[never]"}
+    assert fit["msm_regimen[always]"].supplies_inference
+
+
+def test_trial_refit_status():
+    d = frame(5.0)
+    fixed = trial(d.assign(S=d.V))
+    d.loc[d.A == 0, "Y"] = d.W.abs() + 1
+    varying = trial(d.assign(S=d.V))
+    from cleverly.estimators.atmle_result import refit_trial_effect
+
+    assert held(refit_trial_effect(varying, data=fixed.data)) == {"ate"}
+    assert refit_trial_effect(fixed, data=varying.data)["ate"].supplies_inference
+
+
+def test_cost_range():
+    from sklearn.dummy import DummyRegressor
+
+    d = frame(5.0)
+    # Under imbalance a linear fluctuation can move even the scaled mean below zero.
+    p = np.where(d.W > 0, 0.3, 0.7)
+    d.A = np.random.default_rng(1).binomial(1, np.where(d.W > 0, 0.15, 0.85))
+    d.Y = np.where(d.A, 1.0, 80.0) + d.W.abs()
+    fit = (
+        TMLE(
+            estimands=("ate", "ey1"),
+            fluctuation="linear",
+            outcome_learner=DummyRegressor(strategy="constant", constant=0.5),
+            treatment_learner=LogisticRegression(),
+            q_bounds=(0.0, 100.0),
+            cross_fit=True,
+            random_state=1,
+        )
+        .fit(
+            d,
+            outcome="Y",
+            treatment="A",
+            covariates=["W", "V"],
+            treatment_probabilities=np.column_stack([1 - p, p]),
+        )
+        .single()
+    )
+    assert fit["ey1"].psi < 0
+    assert fit["ate"].supplies_inference
+
+
+def test_modifier_scale_by_stratum():
+    from cleverly.msm import MSM
+
+    d = frame(5.0, n=1200)
+    d.Y = np.where(d.V, 1e-4, 10.0) * (1 + d.W.abs())
+    # Both arms vary in each stratum. Only one arm-by-modifier cell is constant.
+    cell = (d.V == 1) & (d.M == 1) & (d.A == 0)
+    d.loc[cell, "Y"] = 1e-4 + np.where(d.W[cell] > 0, 0.1 + 0.2 - 0.3, 0.0)
+    fit = (
+        TMLE(msm=MSM.linear(modifiers=("M",)), **settings())
+        .fit(d, outcome="Y", treatment="A", covariates=["W", "V", "M"], strata="V")
+        .single()
+    )
+    assert held(fit) == {"msm[M][V=1]", "msm[a:M][V=1]"}

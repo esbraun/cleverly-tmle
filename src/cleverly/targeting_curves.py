@@ -1482,20 +1482,25 @@ def targeting_fit(
         facts = _cut_facts(layout, mass, grid_)
         atoms = _has_atoms(layout, data.n)
         m = _block_sums(mass[layout.order], layout.starts)
-        before = np.cumsum(m) - m
+        cumulative = np.cumsum(m)
+        before = cumulative - m
+        total = cumulative[-1:]
         for q in grid_:
             if q < 1:
-                share = _shares(m, before, np.cumsum(m)[-1:], q, "average")[layout.block_of_row]
+                share = _shares(m, before, total, q, "average")[layout.block_of_row]
                 if constant(share > 0):
                     builder.constant_sets.add((name, "gain", q))
                 if (name, "gain", q) in builder.constant_sets or constant(share < 1):
                     builder.constant_sets.add((name, "toc", q))
                     if len(names) == 2:
                         builder.constant_sets.add((" - ".join(names), "toc", q))
-        weights = block_weights(m, grid_, edges)
+        # Normalized gain weights can differ by rounding even above both cuts.
+        lower = np.zeros_like(m)
         for edge in edges:
-            if constant(weights[("group_effect", edge)][layout.block_of_row] > 0):
+            upper = _shares(m, before, total, edge, "average")
+            if constant((upper - lower)[layout.block_of_row] > 0):
                 builder.constant_sets.add((name, "group_effect", edge))
+            lower = upper
         critical_name = builder.score_rows(
             name,
             plug_ins[name],

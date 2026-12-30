@@ -292,7 +292,7 @@ Three cases report no interval, no p-value and no standard error
 
 A constant cost gives the same problem as a treatment arm with no events. Values are equal
 within numerical tolerance when their spread is at most $8\varepsilon M$, where $\varepsilon$
-is machine precision and $M$ is the largest absolute outcome on the scored rows across arms.
+is machine precision and $M$ is the largest absolute outcome on the scored rows across all arms and strata.
 The check uses the original units. Multiplying by 100 leaves the comparison unchanged, but
 adding $10^{15}$ can make 0 and 1 count as equal. For a controlled direct effect only rows
 at the fixed intermediate level count. A custom target without recorded reads counts every arm.

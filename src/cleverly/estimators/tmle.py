@@ -285,6 +285,7 @@ from ..inference.influence import (
     outside_bounds,
     parameter_bounds,
     reduced_correction_parts,
+    scored_outcome_scale,
     stamp_inference,
     unscale,
     with_components,
@@ -11922,6 +11923,7 @@ class TMLE:
         checks_cells = cell_rows is not None
         if checks_cells:
             scored = np.asarray(targeted_rows(data, intermediate_value), dtype=bool)
+            scale = scored_outcome_scale(data.outcome, scored, data.weights)
             keep = (np.asarray(weights) > 0.0) & (scored if index is None else scored[index])
             arm_reads = _arms_read_by_code(
                 codes,
@@ -11970,6 +11972,7 @@ class TMLE:
                                         cell_rows,
                                         weights=data.weights,
                                         observed=scored,
+                                        scale=scale,
                                     )
                                 )
                             if coefficient:
@@ -11977,7 +11980,7 @@ class TMLE:
                                 read = frozenset(codes)
                                 if modifier_cells is None:
                                     modifier_cells = self._modifier_cells(
-                                        data, cell_rows, index, msm, contrast, scored
+                                        data, cell_rows, index, msm, contrast, scored, scale
                                     )
                                 own = recorded if recorded is not None else frozenset(codes)
                                 constant = bool(own & modifier_cells)
@@ -12052,6 +12055,7 @@ class TMLE:
         msm: MSMSet | None,
         contrast: EffectModificationSet | None,
         scored: BoolArray,
+        scale: float,
     ) -> frozenset[float]:
         """The coefficient codes that read a constant arm-by-modifier cell.
 
@@ -12073,6 +12077,8 @@ class TMLE:
             The projection.
         scored : ndarray
             Rows with an observed outcome at the targeted intermediate level.
+        scale : float
+            Largest absolute scored outcome across strata.
 
         Returns
         -------
@@ -12097,6 +12103,7 @@ class TMLE:
             msm=msm,
             contrast=contrast,
             positions=positions,
+            scale=scale,
         )
 
     def _learned_transfers(
@@ -12956,6 +12963,7 @@ def _coefficients_on_constant_cells(
     msm: MSMSet | None,
     contrast: EffectModificationSet | None,
     positions: IntArray | None = None,
+    scale: float | None = None,
 ) -> frozenset[float]:
     r"""The coefficient codes of a saturated working model that read a constant modifier cell.
 
@@ -12990,6 +12998,8 @@ def _coefficients_on_constant_cells(
     positions : ndarray or None
         ``(m,)`` the row of ``msm`` or ``contrast`` each of the ``m`` rows reads, so the caller
         need not copy a design to restrict it; ``None`` when they are on the same rows.
+    scale : float or None
+        Largest absolute scored outcome across strata. Defaults to the qualifying rows.
 
     Returns
     -------
@@ -13025,7 +13035,8 @@ def _coefficients_on_constant_cells(
 
     cells: list[FloatArray] = []
     flags: list[bool] = []
-    scale = float(np.max(np.abs(outcome[qualifying]), initial=0.0))
+    if scale is None:
+        scale = float(np.max(np.abs(outcome[qualifying]), initial=0.0))
     for pattern, at in enumerate(source[first]):
         if contrast is not None:
             cells.append(design[at])

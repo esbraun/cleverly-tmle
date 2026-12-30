@@ -92,6 +92,7 @@ from ..inference.influence import (
     constant_outcome_cells,
     family_of,
     make_estimate,
+    scored_outcome_scale,
     stamp_inference,
 )
 from ..learners._fitting import Task, estimator_type, fit_learner
@@ -2009,7 +2010,8 @@ class AdaptiveIPTW(TMLE):
         """Build every requested target of ``group`` from a context, recording ``family``."""
         out: dict[str, ParameterEstimate] = {}
         keep = (context.weights > 0) & np.asarray(context.observed, dtype=bool)
-        cells = constant_outcome_cells(context.scaled, context.treatment, keep)
+        scale = scored_outcome_scale(data.outcome, data.observed, data.weights)
+        cells = constant_outcome_cells(context.scaled, context.treatment, keep, scale=scale)
         reads = _arms_read_by_code(
             context.arms,
             context.treatment,
