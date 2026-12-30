@@ -101,6 +101,7 @@ from tests.studies.evidence import replication
 from tests.studies.evidence.properties import within_cluster_df
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.seeds import draw_replicate
+from tests.studies.fold_floor import few_folds_allowed
 from tests.studies.point_study_helpers import initial_estimates, primary_rows
 
 PRIMARY_REPLICATES: Final[int] = 1_000
@@ -438,6 +439,7 @@ class ExactPropensity:
         return laws.covariate_propensity(x[:, 0], x[:, 1])
 
 
+@few_folds_allowed()
 def fit(
     frame: pd.DataFrame,
     folds: int,

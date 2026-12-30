@@ -30,6 +30,7 @@ from tests.studies import two_fold_laws as laws
 from tests.studies import two_fold_package as package
 from tests.studies import two_fold_run as run
 from tests.studies import two_fold_sizing as sizing
+from tests.unit._study_support import import_catboost
 
 pytestmark = pytest.mark.xdist_group("two_fold_design")
 
@@ -511,8 +512,10 @@ def _args(**changes: Any) -> argparse.Namespace:
     return argparse.Namespace(**{**base, **changes})
 
 
+@pytest.mark.study
 def test_the_run_key_reads_the_laws_and_the_pilot_rows(monkeypatch: pytest.MonkeyPatch) -> None:
     """A change to a finite law or to the pilot rows, committed or not, changes the key."""
+    import_catboost()
     answers = {"ls-files": "one", "status": ""}
     asked: list[tuple[str, ...]] = []
 
@@ -654,11 +657,13 @@ def test_round_two_draws_tmle_alone_on_its_own_seeds(
         assert not set(first["psi"]) & set(other["psi"])
 
 
+@pytest.mark.study
 @pytest.mark.parametrize("number", [1, 2])
 def test_the_draw_command_writes_the_round_it_was_given(
     number: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The rows, the run key and the default come from the command itself."""
+    import_catboost()
     monkeypatch.setattr(run, "refusals", lambda *args: [])
     monkeypatch.setattr(run, "thread_refusals", list)
     monkeypatch.setattr(run.floor_run, "_tree_state", lambda: "")

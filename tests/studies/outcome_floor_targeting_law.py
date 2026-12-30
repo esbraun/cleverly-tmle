@@ -587,6 +587,7 @@ class Survival(Law):
         known = {"outcome_learner": true, "treatment_learner": half()}
         return {**known, "n_folds": 1, "hazard_pooling": "pooled"}
 
+    @few_folds_allowed()
     def _fit(self, frame: pd.DataFrame, floor: str) -> Reading:
         result = LTMLE(
             {"treated": 1, "control": 0},
