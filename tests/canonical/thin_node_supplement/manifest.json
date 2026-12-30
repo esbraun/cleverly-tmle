@@ -1,0 +1,655 @@
+{
+  "schema_version": 2,
+  "study": "the variance of a node where few units show no event",
+  "slug": "thin-node-supplement",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly",
+      "cleverly_version": "0.2.12",
+      "cleverly_commit": "71d6b4120bbce45a4f6be67b2636145dbbbda861",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.6.0",
+      "scipy": "1.18.1",
+      "pandas": "3.1.2",
+      "scikit_learn": "1.10.0",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 2400,
+    "n": 2000,
+    "seed": 2026353501,
+    "resampling_seed": 2026353502,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly": 0.01
+    },
+    "scenarios": {
+      "primary": [
+        "risk_regimen[stay @ t=3]"
+      ]
+    },
+    "cells": {
+      "primary": {
+        "name": "primary",
+        "treated": [
+          0.01,
+          0.01
+        ],
+        "share": [
+          0.05,
+          0.05
+        ],
+        "hazard": [
+          [
+            0.3,
+            0.3
+          ],
+          [
+            0.3,
+            0.3
+          ],
+          [
+            0.3,
+            0.3
+          ]
+        ],
+        "horizon": 3,
+        "role": "reported",
+        "gain": false,
+        "controls": [],
+        "replicates": 1000,
+        "wrong_treatment": false,
+        "gates": []
+      },
+      "light": {
+        "name": "light",
+        "treated": [
+          0.004,
+          0.004
+        ],
+        "share": [
+          0.05,
+          0.05
+        ],
+        "hazard": [
+          [
+            0.3,
+            0.3
+          ],
+          [
+            0.3,
+            0.3
+          ],
+          [
+            0.3,
+            0.3
+          ]
+        ],
+        "horizon": 3,
+        "role": "gated",
+        "gain": false,
+        "controls": [],
+        "replicates": 2400,
+        "wrong_treatment": false,
+        "gates": [
+          [
+            "coverage",
+            "rule"
+          ],
+          [
+            "status",
+            "rule"
+          ]
+        ]
+      },
+      "rare": {
+        "name": "rare",
+        "treated": [
+          0.003,
+          0.003
+        ],
+        "share": [
+          0.2,
+          0.2
+        ],
+        "hazard": [
+          [
+            0.4,
+            0.4
+          ],
+          [
+            0.4,
+            0.4
+          ],
+          [
+            0.4,
+            0.4
+          ]
+        ],
+        "horizon": 3,
+        "role": "gated",
+        "gain": true,
+        "controls": [
+          "binomial"
+        ],
+        "replicates": 4000,
+        "wrong_treatment": false,
+        "gates": [
+          [
+            "coverage",
+            "rule"
+          ],
+          [
+            "status",
+            "rule"
+          ],
+          [
+            "width",
+            "rule"
+          ],
+          [
+            "gain",
+            "binomial"
+          ],
+          [
+            "control",
+            "binomial"
+          ]
+        ]
+      },
+      "rare_mid": {
+        "name": "rare_mid",
+        "treated": [
+          0.003,
+          0.003
+        ],
+        "share": [
+          0.15,
+          0.15
+        ],
+        "hazard": [
+          [
+            0.25,
+            0.25
+          ],
+          [
+            0.25,
+            0.25
+          ],
+          [
+            0.25,
+            0.25
+          ]
+        ],
+        "horizon": 3,
+        "role": "gated",
+        "gain": true,
+        "controls": [
+          "binomial"
+        ],
+        "replicates": 6000,
+        "wrong_treatment": false,
+        "gates": [
+          [
+            "coverage",
+            "rule"
+          ],
+          [
+            "status",
+            "rule"
+          ],
+          [
+            "width",
+            "rule"
+          ],
+          [
+            "gain",
+            "binomial"
+          ],
+          [
+            "control",
+            "binomial"
+          ]
+        ]
+      },
+      "rare_high": {
+        "name": "rare_high",
+        "treated": [
+          0.003,
+          0.003
+        ],
+        "share": [
+          0.15,
+          0.15
+        ],
+        "hazard": [
+          [
+            0.5,
+            0.5
+          ],
+          [
+            0.5,
+            0.5
+          ],
+          [
+            0.5,
+            0.5
+          ]
+        ],
+        "horizon": 3,
+        "role": "gated",
+        "gain": true,
+        "controls": [],
+        "replicates": 2400,
+        "wrong_treatment": false,
+        "gates": [
+          [
+            "coverage",
+            "rule"
+          ],
+          [
+            "status",
+            "rule"
+          ],
+          [
+            "width",
+            "rule"
+          ],
+          [
+            "gain",
+            "binomial"
+          ]
+        ]
+      },
+      "rare_low": {
+        "name": "rare_low",
+        "treated": [
+          0.003,
+          0.003
+        ],
+        "share": [
+          0.2,
+          0.2
+        ],
+        "hazard": [
+          [
+            0.05,
+            0.05
+          ],
+          [
+            0.05,
+            0.05
+          ],
+          [
+            0.05,
+            0.05
+          ]
+        ],
+        "horizon": 3,
+        "role": "gated",
+        "gain": false,
+        "controls": [],
+        "replicates": 2400,
+        "wrong_treatment": false,
+        "gates": [
+          [
+            "coverage",
+            "rule"
+          ],
+          [
+            "status",
+            "rule"
+          ]
+        ]
+      },
+      "rare_zero": {
+        "name": "rare_zero",
+        "treated": [
+          0.003,
+          0.003
+        ],
+        "share": [
+          0.2,
+          0.2
+        ],
+        "hazard": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0
+          ]
+        ],
+        "horizon": 3,
+        "role": "gated",
+        "gain": false,
+        "controls": [],
+        "replicates": 2400,
+        "wrong_treatment": false,
+        "gates": [
+          [
+            "coverage",
+            "rule"
+          ],
+          [
+            "status",
+            "rule"
+          ]
+        ]
+      },
+      "unequal": {
+        "name": "unequal",
+        "treated": [
+          0.004,
+          0.06
+        ],
+        "share": [
+          0.3,
+          0.003
+        ],
+        "hazard": [
+          [
+            0.3,
+            0.002
+          ],
+          [
+            0.3,
+            0.002
+          ],
+          [
+            0.3,
+            0.002
+          ]
+        ],
+        "horizon": 1,
+        "role": "gated",
+        "gain": true,
+        "controls": [
+          "binomial",
+          "one_cut"
+        ],
+        "replicates": 2400,
+        "wrong_treatment": false,
+        "gates": [
+          [
+            "coverage",
+            "rule"
+          ],
+          [
+            "status",
+            "rule"
+          ],
+          [
+            "width",
+            "rule"
+          ],
+          [
+            "gain",
+            "binomial"
+          ],
+          [
+            "control",
+            "binomial"
+          ],
+          [
+            "control",
+            "one_cut"
+          ]
+        ]
+      },
+      "swapped": {
+        "name": "swapped",
+        "treated": [
+          0.3,
+          0.004
+        ],
+        "share": [
+          0.6,
+          0.15
+        ],
+        "hazard": [
+          [
+            0.0,
+            0.4
+          ],
+          [
+            0.0,
+            0.4
+          ],
+          [
+            0.0,
+            0.4
+          ]
+        ],
+        "horizon": 1,
+        "role": "gated",
+        "gain": true,
+        "controls": [
+          "binomial",
+          "share_cuts"
+        ],
+        "replicates": 2400,
+        "wrong_treatment": false,
+        "gates": [
+          [
+            "coverage",
+            "rule"
+          ],
+          [
+            "status",
+            "rule"
+          ],
+          [
+            "width",
+            "rule"
+          ],
+          [
+            "gain",
+            "binomial"
+          ],
+          [
+            "control",
+            "binomial"
+          ],
+          [
+            "control",
+            "share_cuts"
+          ]
+        ]
+      },
+      "static_late": {
+        "name": "static_late",
+        "treated": [
+          0.3,
+          0.004
+        ],
+        "share": null,
+        "hazard": [
+          [
+            0.15,
+            0.02
+          ],
+          [
+            0.0,
+            0.4
+          ],
+          [
+            0.0,
+            0.4
+          ]
+        ],
+        "horizon": 2,
+        "role": "gated",
+        "gain": true,
+        "controls": [
+          "binomial"
+        ],
+        "replicates": 2400,
+        "wrong_treatment": false,
+        "gates": [
+          [
+            "coverage",
+            "rule"
+          ],
+          [
+            "status",
+            "rule"
+          ],
+          [
+            "width",
+            "rule"
+          ],
+          [
+            "gain",
+            "binomial"
+          ],
+          [
+            "control",
+            "binomial"
+          ]
+        ]
+      },
+      "static": {
+        "name": "static",
+        "treated": [
+          0.3,
+          0.004
+        ],
+        "share": null,
+        "hazard": [
+          [
+            0.0,
+            0.4
+          ],
+          [
+            0.0,
+            0.4
+          ],
+          [
+            0.0,
+            0.4
+          ]
+        ],
+        "horizon": 3,
+        "role": "reported",
+        "gain": false,
+        "controls": [],
+        "replicates": 1000,
+        "wrong_treatment": false,
+        "gates": []
+      },
+      "wrong_treatment_model": {
+        "name": "wrong_treatment_model",
+        "treated": [
+          0.3,
+          0.004
+        ],
+        "share": [
+          0.6,
+          0.15
+        ],
+        "hazard": [
+          [
+            0.0,
+            0.4
+          ],
+          [
+            0.0,
+            0.4
+          ],
+          [
+            0.0,
+            0.4
+          ]
+        ],
+        "horizon": 1,
+        "role": "reported",
+        "gain": false,
+        "controls": [],
+        "replicates": 1000,
+        "wrong_treatment": true,
+        "gates": []
+      }
+    },
+    "visits": 3,
+    "dropout": 0.03,
+    "switch": 0.1,
+    "untreated_hazard": 0.1,
+    "g_bounds": 0.001,
+    "learners": "unpenalized main-terms logistic regressions; the outcome model is wrong in the cells whose treated hazard differs by W",
+    "scale": "the rows of the property phase are on the logit scale",
+    "lines": {
+      "coverage_floor": 0.9,
+      "control_ceiling": 0.9,
+      "width_ceiling": 2.0,
+      "gain_level": 0.0050000000000000044,
+      "level": 0.99
+    },
+    "stream": "x353-run",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/canonical_thin_node_supplement.py": "cb24929de0b75b7203c49ec8a9c429315d53c476abd75fdc3c77d18828b06026",
+    "tests/studies/thin_node_supplement.py": "1448d9ef78ad7e307287ab11e553a420b518446585c8a9eed88f74c40dc9d1cd",
+    "tests/studies/thin_node_supplement_properties.py": "318d3d01099b41c0e26b0977998586d2eb28333a56341e8d4bc1dd6b056dde50",
+    "tests/studies/canonical_ltmle.py": "504fe67fb090a1ff4ecc826d7af0f6f169d39a6dc32678d0fdb2ca79d9bd5cd6",
+    "tests/studies/fractional_glm.py": "f6ebeef17be24990b218225532d487c0412ac462a59090f15b7487c608f63547",
+    "src/cleverly/inference/node_variance.py": "9c53fca6a48cdf995eb8f5c1b255e3334606ee3999b67076d2f0de0b379461ab",
+    "tests/studies/evidence/inference.py": "d626d00aeffd3cfd261b0ce96b1bf4f12a1a77c7ae4868684b58a5a4b9f017d4",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "0ddee0ea9d30bf72b5c2715f3afcc11e1c6e22a872454386d45344053100dcdd",
+    "tests/studies/evidence/property_verdicts.py": "2843fd1f094bd010f89757c4f6e441c5aa0b009ea035aa031296b4bab388e4ee",
+    "tests/studies/evidence/schema.py": "a027d52d4e70a5199afd58e9199e2cce75df59543c8cf554cf033fccce0dc665",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "782691ab581929ebd9c5bfee16ff237ed532eaa50063857bd4c3bffa3be97e73",
+    "summary.csv": "c48ebaae7cc6f017e6c3c4aafb3103e9651828ed84ae5a39782177c6c03e5018",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "bd6e8c4827b476a38ed0ca9df5f31e5a44a98ba9bdc34ebe15de4c9afd7f3a9e",
+    "property-replicates.parquet": "1f15f915645ae0cc8a669a88fc9dbbd647e76ee73cfd8b04e2013bb2cdc2f49e",
+    "properties.csv": "10268fe54de71352df22555570a42d4ce12a7b7af8d3836d8a42995ddbb01c47",
+    "gates.csv": "b700a145d7ad628155cc1d07b50958526bf56e1f519d36b238b7430f6a2c6f8f",
+    "readings.csv": "c75015bd2dafeb0aa69eab3bb54cfa5e58ee38ff5217c9c636fe756080434e26",
+    "statuses.csv": "6d77c4e577c7cbd9bc71d2042638573d231be9526fd922e05f774c93d59b58e5",
+    "property-failures.csv": "b7275e5e37d2edb69bf99365ed7abc5e538c34d48d91b364953cfebd76977a3a",
+    "property-failure-accounting.csv": "f2ac52e6ea16555bdb8a8f3f24d8ce1200495cb0d67fb30fdcbcf699028fa79b",
+    "property-failure-witnesses.parquet": "6f799c979c315978f1949258f969dcb32d8e0c4d90703d0f567ffaa6c94fbb1e"
+  }
+}
