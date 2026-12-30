@@ -995,6 +995,78 @@ def test_a_paired_row_without_design_variance_keeps_its_answer(cells: int, scale
         assess(d.assign(Z=d.S + 1e-11 * d.W), scale, cluster="psu")
 
 
+@pytest.mark.parametrize("scale", SCALES)
+@pytest.mark.parametrize("factor", [1e3, 1e4])
+def test_unequal_weights_leave_a_redundant_pair_without_design_variance(
+    factor: float, scale: str
+) -> None:
+    """The weights magnify the rounding of the lost part, so its size cannot tell what was lost."""
+    one = frame(pattern(30, 0.0, 1.0), seed=5)
+    d = pd.concat([one] * 40, ignore_index=True).assign(psu=np.repeat(np.arange(40), 30))
+    d = d.assign(Z=-d.S, wt=np.where(d.S == 1.0, 1.0, factor))
+    assert assess(d, scale, cluster="psu", weights="wt").status == "experimental"
+
+
+@pytest.mark.parametrize(
+    "scale, first, rank",
+    [("difference", "W", 2), ("log_ratio", "W", 6), ("log_ratio", "S", 7)],
+)
+def test_the_directions_of_two_scores_are_counted_by_algebra(
+    scale: str, first: str, rank: int
+) -> None:
+    """A score of many values with a linear copy, and one of two values beside one of many."""
+    one = frame(pattern(30, 0.0, 1.0), seed=6)
+    d = pd.concat([one] * 80, ignore_index=True).assign(psu=np.repeat(np.arange(80), 30))
+    d = d.assign(S=d[first], Z=-d.W)
+    found = assess(d, scale, cluster="psu")
+    assert found.span["rank"] == rank < found.span["columns"]
+    assert found.status == "experimental"
+
+
+def balanced(copies: int) -> tuple[np.ndarray, ...]:
+    """Score, arm, a sign that lives where the score is 0, and the sign of the noise."""
+    s, a, b, r = np.tile(np.indices((2, 2, 2, 2)).reshape(4, -1), copies).astype(float)
+    return s, a, (2 * b - 1) * (1 - s), 2 * r - 1
+
+
+@pytest.mark.parametrize("scale", SCALES)
+@pytest.mark.parametrize("form", ["apart", "close"])
+def test_a_real_difference_that_was_lost_without_design_variance_is_refused(
+    form: str, scale: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Less than 1% of the clever covariate is lost, and no standard error can judge it.
+
+    One second score is far from the first and not quite linear in it.  The other is linear up to
+    rounding, but so close that the rounding is a part of the difference."""
+    s, a, b, r = balanced(40)
+    y = 0.5 + 0.1 * (2 * a - 1) * b + 0.05 * r
+    d = pd.DataFrame({"Y": y, "A": a, "W": b, "S": s, "psu": np.arange(s.size) // 16})
+    seen, shipped = [], ec._pair_lost
+    monkeypatch.setattr(ec, "_pair_lost", lambda *x: seen.append(shipped(*x)) or seen[-1])
+    if form == "close":
+        s = s + 1.0
+        z = s + 1e-12 * s + 2e-15 * b
+    else:
+        z = -s + 1e-11 * b
+    with pytest.raises(DataError, match="too close"):
+        assess(d.assign(S=s, Z=z), scale, cluster="psu", q_bounds=(0.0, 1.0))
+    assert seen[0][0] < ec._PAIR_OUTSIDE_BOUND
+
+
+def test_a_tiny_lost_part_is_judged_by_its_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The lost share is 5e-13, and the noise there is so much larger that it is the whole error."""
+    s, a, b, r = balanced(80)
+    s = 0.5 * s
+    y = 0.5 + (2 * a - 1) * (0.5 * s + 0.15 * b) + r * np.where(s > 0, 1e-14, 0.05)
+    d = pd.DataFrame({"Y": y, "A": a, "W": b, "S": s})
+    gap = 0.5 + 1e-15 - 0.5
+    seen, shipped = [], ec._pair_lost
+    monkeypatch.setattr(ec, "_pair_lost", lambda *x: seen.append(shipped(*x)) or seen[-1])
+    with pytest.raises(DataError, match="too close"):
+        assess(d.assign(Z=s + 2 * s * gap + gap * 5e-13 * b), q_bounds=(0.0, 1.0))
+    assert seen[0][0] < 1e-11 and seen[0][1] > 1.0
+
+
 def test_two_scores_that_nearly_agree_and_differ_only_without_an_outcome_are_refused() -> None:
     d = frame(pattern(600, 0.0, 1.0)).assign(S=lambda x: 0.15 + 0.25 * x.W)
     absent = np.arange(600) % 7 == 0
