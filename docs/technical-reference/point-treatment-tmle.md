@@ -74,6 +74,18 @@ non-reference arm. `RiskRatio` and `OddsRatio` apply smooth transformations and 
 influence curves. Binary and multi-valued discrete treatments run through the same code. The arm
 label stays a structured parameter-key field rather than a string to parse.
 
+The preview and fit check the names of requested parameters before training. For example,
+with baseline strata `S=0` and `S=1`, regimens `a` and `a][S=1` would both use
+`ey_regime[a][S=1]` for different means. Rename the second regimen to `a-S1` to keep
+the marginal and conditional estimates distinct. A label containing ` vs ` is legal
+when the full names differ. Contrasts use the declared reference.
+
+A tuned policy with a separate cap per baseline stratum adds `, stratum caps` to its name.
+Fold averages append `, fold average` after any cap suffix. Fitted policies use only the
+fold suffix. The fit also checks the component names separately, so with five folds
+`up [fold 1]` conflicts with the first component of a fold-average policy called `up`,
+while `up [fold 6]` is available.
+
 ### Conditional-population effects
 
 `ATT` and `ATC` condition the effect on the population that received one observed arm. Their

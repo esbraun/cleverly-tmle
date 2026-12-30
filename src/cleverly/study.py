@@ -95,7 +95,7 @@ from .inference.multiplier import (
     median_bands,
     simultaneous_bands,
 )
-from .interventions import Incremental, IPSISet, Policy, PolicySet, RegimeSet, Stochastic
+from .interventions import Incremental, Policy, Stochastic
 from .interventions.base import (
     InterventionKind,
     NaturalCourse,
@@ -178,7 +178,6 @@ from .methods import (
 )
 from .msm import (
     MSM,
-    MSMSet,
     reads_numeric_levels,
     refuse_continuous_msm_mechanisms,
     tuple_level_refusal,
@@ -200,7 +199,6 @@ from .targets.base import (
     TRIAL_MEMBERSHIP_MECHANISM,
     Identification,
     Interpretation,
-    arm_alias,
     parameter_name,
     stratum_alias,
 )
@@ -3110,6 +3108,8 @@ class RegimeMean:
         Point-treatment interventions or longitudinal regimens.  On a point-treatment
         design, a sequence of treatment levels and regimes, such as ``(0, Static(1))``.
         ``CausalStudy.identify`` refuses a ``Shift`` or an ``Incremental`` here.
+        Each reported name must be unique after adding any baseline stratum or
+        event label. Rename one regimen if two rows would share a name.
     reference : str or None
         Regimen label used as the reference for related contrasts.
     horizons : sequence of float or None
@@ -3150,6 +3150,8 @@ class RegimeContrast:
         compared with a reference regimen.  On a point-treatment design, a sequence of
         treatment levels and regimes, such as ``(0, Static(1))``.
         ``CausalStudy.identify`` refuses a ``Shift`` or an ``Incremental`` here.
+        Each reported name must be unique after adding any baseline stratum or
+        event label. Rename one regimen if two rows would share a name.
     reference : str or None
         Reference regimen label. ``None`` uses the first regimen.
     horizons : sequence of float or None
@@ -3707,6 +3709,8 @@ class ModifiedTreatmentPolicy:
         Named policies to evaluate, at least one, with distinct names: ``Shift``, ``Scale``,
         ``Piecewise`` or ``ModifiedPolicy``.  A ``RiskRatioTilt`` reports its own estimand,
         ``ey_rr_tilt``, which has no typed request; this class refuses it.
+        Names must stay distinct after the fit labels caps within strata and
+        fold averages, and separately when it names each fold's policy.
     reference : str or None
         Policy label retained as the comparison reference.
 
@@ -4127,7 +4131,10 @@ class IncrementalMediation:
     Parameters
     ----------
     interventions : sequence of Incremental
-        The odds multipliers, each with its own name.
+        The odds multipliers, each with its own name. The fit already uses
+        ``natural`` and adds ``|natural mediator`` to each intervention name for
+        a second mean. For example, use ``up`` and ``up-other`` together in place
+        of ``up`` and ``up|natural mediator``.
 
     See Also
     --------
@@ -9737,77 +9744,30 @@ DoseResponseResult, MediationResult or ContinuousSurvivalResult
         )
 
     def _point_parameter_keys(self, result: TMLEResult) -> dict[str, ParameterKey]:
+        from .estimators._estimand_kinds import _point_aliases, _point_labels
+
         data = result.data
-        target = self.functional.target
-        reference_code = result.config.reference_arm
-        reference = data.arm_label(reference_code) if self.functional.axis == "arm" else None
+        axis, target = self.functional.axis, self.functional.target
+        engine = result.estimator
+        labels = _point_labels(engine, data, result.nuisance)
+        targets: tuple[str, ...] = (target,)
+        if axis == "learned_rule" and target.startswith("ate_"):
+            value = "ey_optimal_rule" if target == "ate_optimal_rule" else "ey_learned_rule"
+            targets = (value, "ey_known_regime", "ey_natural_course", target)
         base: dict[str, ParameterKey] = {}
-        if self.functional.axis == "arm":
-            if target == "ey":
-                for code in data.arm_codes:
-                    value = data.arm_label(code)
-                    alias = parameter_name("ey", arm=value)
-                    base[alias] = ParameterKey(alias, target, value=value)
-            elif target == "ey1":
-                base[target] = ParameterKey(target, target, value=data.arm_label(1.0))
-            elif target == "ey0":
-                base[target] = ParameterKey(target, target, value=data.arm_label(0.0))
-            elif target in {"ate", "att", "atc", "rr", "or"}:
-                for code in data.arm_codes:
-                    if code == reference_code:
-                        continue
-                    value = data.arm_label(code)
-                    alias = arm_alias(
-                        target,
-                        arm=value,
-                        versus=reference,
-                        collapse=data.is_binary_treatment,
-                    )
-                    base[alias] = ParameterKey(alias, target, value=value, reference=reference)
-            elif target in {"par", "paf"}:
-                alias = arm_alias(target, arm=reference, collapse=data.is_binary_treatment)
-                base[alias] = ParameterKey(alias, target, value=reference)
-            elif target == "ey_obs":
-                base[target] = ParameterKey(target, target)
-        else:
-            state = {
-                "regime": result.nuisance.regimes,
-                # The fold-local rule is carried as a one-regime set named by the rule.
-                "learned_rule": result.nuisance.regimes,
-                "policy": result.nuisance.policies,
-                "rr_tilt": result.nuisance.policies,
-                "ipsi": result.nuisance.incremental,
-                "msm": result.nuisance.msm,
-                "effect_modification": result.nuisance.effect_modification,
-            }[self.functional.axis]
-            if state is None:
-                raise CleverlyError(f"the {self.functional.axis} fit lost its structured state")
-            if self.functional.axis in ("msm", "effect_modification"):
-                assert isinstance(state, (MSMSet, EffectModificationSet))
-                names = state.terms
-            else:
-                assert isinstance(state, (RegimeSet, PolicySet, IPSISet))
-                names = state.names
-            reference_name = names[int(state.reference)] if hasattr(state, "reference") else None
-            if self.functional.axis == "learned_rule" and target.startswith("ate_"):
-                base.update(self._learned_contrast_keys(result, tuple(names)))
-            elif target.startswith("ey_"):
-                for name in names:
-                    alias = parameter_name(target, arm=name)
-                    base[alias] = ParameterKey(alias, target, self.functional.axis, value=name)
-            elif target.startswith("ate_"):
-                for name in names:
-                    if name == reference_name:
-                        continue
-                    alias = parameter_name(target, arm=name, versus=reference_name)
-                    base[alias] = ParameterKey(
-                        alias, target, self.functional.axis, value=name, reference=reference_name
-                    )
-            else:
-                stem = "msm" if self.functional.axis == "msm" else target
-                for term in names:
-                    alias = parameter_name(stem, arm=term)
-                    base[alias] = ParameterKey(alias, target, self.functional.axis, term=term)
+        for stem in targets:
+            for alias, level, reference in _point_aliases(
+                axis,
+                stem,
+                labels,
+                result.config.reference_arm,
+                getattr(engine.natural_course, "name", None),
+                engine._natural_course_flip(),
+            ):
+                if axis in ("msm", "effect_modification"):
+                    base[alias] = ParameterKey(alias, stem, axis, term=level)
+                else:
+                    base[alias] = ParameterKey(alias, stem, axis, value=level, reference=reference)
 
         keys = dict(base)
         if data.has_strata:
@@ -9824,34 +9784,6 @@ DoseResponseResult, MediationResult or ContinuousSurvivalResult
                 f"{list(selected)} != {list(result.estimates)}"
             )
         return selected
-
-    def _learned_contrast_keys(
-        self, result: TMLEResult, names: tuple[str, ...]
-    ) -> dict[str, ParameterKey]:
-        """The keys of a learned-rule or optimal-rule contrast fit, one per reported name.
-
-        ``names`` are the regime set's: the rule, then the known regimes.  The natural course
-        sits outside the set, so its name comes from the engine.
-        """
-        target = self.functional.target
-        axis = self.functional.axis
-        rule, known = names[0], names[1:]
-        natural = getattr(result.estimator, "natural_course", None)
-        comparators = (*known, *(() if natural is None else (str(natural.name),)))
-        value_stem = "ey_optimal_rule" if target == "ate_optimal_rule" else "ey_learned_rule"
-        keys: dict[str, ParameterKey] = {}
-        alias = parameter_name(value_stem, arm=rule)
-        keys[alias] = ParameterKey(alias, value_stem, axis, value=rule)
-        for name in known:
-            alias = parameter_name("ey_known_regime", arm=name)
-            keys[alias] = ParameterKey(alias, "ey_known_regime", axis, value=name)
-        if natural is not None:
-            alias = parameter_name("ey_natural_course", arm=str(natural.name))
-            keys[alias] = ParameterKey(alias, "ey_natural_course", axis, value=str(natural.name))
-        for name in comparators:
-            alias = parameter_name(target, arm=rule, versus=name)
-            keys[alias] = ParameterKey(alias, target, axis, value=rule, reference=name)
-        return keys
 
     def _estimate_continuous(self, method: EstimationMethod) -> ContinuousSurvivalResult:
         """Fit the continuous-time one-step TMLE (X91 part G)."""

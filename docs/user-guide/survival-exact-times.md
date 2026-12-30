@@ -234,6 +234,11 @@ gives the method, its conditions and what it refuses.
 
 ## Restricted means and risk ratios with exact times
 
+Choose plan and event names that stay distinct when joined with a comma and a space.
+For example, plan `a, b` with event `c` and plan `a` with event `b, c` both give `a, b, c`.
+Renaming the first plan to `a-b` gives `a-b, c` and keeps both risks. The preview and fit
+also check comparisons and any restricted means you request before training starts.
+
 With exact times, declare each cut-off in `restricted_horizons=` on the plan comparison to get the
 restricted mean survival time (RMST), the average time without either event up to the cut-off,
 and the restricted mean time lost to one event.

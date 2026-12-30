@@ -689,7 +689,9 @@ def test_cluster_samples_count_levels_but_share_repeats_and_strata(
     sizes = np.array([510] + [10] * 49)
     data = dataclasses.replace(data, cluster=np.repeat(np.arange(50), sizes))
     if levels == 1:
-        data = dataclasses.replace(data, strata=np.arange(1000) % 2, strata_levels=((0,), (1,)))
+        data = dataclasses.replace(
+            data, strata=np.arange(1000) % 2, strata_names=("V1",), strata_levels=((0,), (1,))
+        )
     engine._planned_fits(data)
     counts = recorded[-1].counts
     assert counts.jobs == 1 and counts.projection.levels == levels

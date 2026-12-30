@@ -474,6 +474,7 @@ from ._arm_leverage import (
 )
 from ._estimand_kinds import (
     PointModelScope,
+    _check_point_names,
     point_arms_read,
     point_estimand_kind,
     point_model_scope,
@@ -518,6 +519,7 @@ from ._strata import (
 )
 from ._tuned_policies import (
     PointTunedPolicies,
+    _check_policy_names,
     check_point_tunings,
     declares_data_dependent,
     declares_tuned,
@@ -3105,7 +3107,8 @@ class TMLE:
             dataframe.
         strata : Sequence[str] or None
             The columns of a finite baseline partition for conditional target
-            parameters, when ``data`` is a dataframe.
+            parameters, when ``data`` is a dataframe. Each name with its stratum
+            suffix must differ from every other reported name, including marginal names.
         treatment_kind : TreatmentKind or None
             ``"discrete"`` to code the treatment column into arms, ``"continuous"`` to
             keep its own values and model it with a conditional density.  ``None``
@@ -5183,6 +5186,7 @@ class TMLE:
                 and not any(parameter_stem(name) in {"att", "atc"} for name in estimands)
             ):
                 raise first_refusal
+        _check_point_names(self, data, estimands, reference)
         return Preflight(estimands, resolved.conditions)
 
     def _refuse_vector_compositions(self, data: CausalData) -> None:
@@ -8553,6 +8557,12 @@ class TMLE:
         tuned = declares_tuned(self.policies)
         if declares_data_dependent(self.policies):
             refuse_tuned_compositions(self, data)
+            # The in-sample support check fits caps before the nuisance folds are drawn.
+            _check_policy_names(self.policies, data, self._realized_n_folds(data))
+            if tuned and data.has_strata:
+                arms = 0 if data.treatment_kind == "vector" else data.n_arms
+                targets = resolve_estimands(self.estimands, data.family, arms, axis=self._axis)
+                _check_point_names(self, data, targets, self._reference_policy())
         # The planned-fit preview stops before a tuner that fits a learner, so it leaves the
         # checks that read the tuned map to the fit (``PlannedFits.unpreviewed``).  A fitted
         # policy has no map before its per-fold fit calls, so the fit checks each returned
@@ -10239,6 +10249,7 @@ class TMLE:
         level = self.alpha_sig if alpha_sig is None else alpha_sig
         regimes = nuisance.regimes
         reference = self._reference_arm(data, regimes, nuisance.policies)
+        _check_point_names(self, data, requested, reference, nuisance)
         if self.cv_evaluation and not nuisance.folds.is_single:
             # A sweep that changes the weights or the targets cannot reach a fold average
             # the fit refuses.
@@ -10724,7 +10735,7 @@ class TMLE:
                     self._known_score(prepared, "att"),
                 ),
                 reads=point_arms_read(
-                    {*estimates, *pooled_report, *fold_evaluated_report}, prepared, self
+                    {*estimates, *pooled_report, *fold_evaluated_report}, prepared, self, reference
                 ),
             )
         )
@@ -12753,6 +12764,7 @@ class TMLE:
             # A resample that empties a cell the fit reads is a failed replicate, dropped and
             # counted as every failed replicate is (``inference.bootstrap``), before any learner.
             self._refuse_absent_cells(data, (float(intermediate_value),), estimands)
+        _check_point_names(self, data, estimands, self._reference_arm(data))
         scaler = self._scaler(data)
         draws = self._repeat_draws(
             data,

@@ -166,6 +166,7 @@ from ..learners.library import _validate_learner
 from ..learners.super_learner import SuperLearner, resolve_learner
 from ..provenance import Provenance, design_fingerprint, fingerprint_array
 from ..provenance import build as provenance_build
+from ..targets.base import _check_parameter_names
 from ..utils.frames import columns_of
 from ..utils.memory import check_max_memory_bytes
 from ..utils.text import distinct_texts
@@ -1950,7 +1951,9 @@ class StructuralNestedMean:
         for a product.  A blip may read baseline columns, earlier treatments and the
         time-varying covariates through its own node.  The intercept is always included.  A
         feature that reads a time-varying covariate allows the blips and ``ey_reference``
-        only.
+        only. Each ``treatment:level:feature`` must name one coefficient across all nodes.
+        For example, rename column ``A:b`` to ``A-b`` if its level ``c`` would otherwise
+        share a coefficient name with level ``b:c`` of ``A``.
     outcome_learner : learner or None, default=None
         The learner of :math:`q_t`.  ``None`` fits a Super Learner.
     treatment_learner : learner or None, default=None
@@ -2319,6 +2322,7 @@ class StructuralNestedMean:
         self._refuse_design(prepared)
         self._refuse_classifier_regression(prepared)
         nodes = _parse_blip_features(prepared, self.blip_features)
+        _check_blip_names(nodes)
         regimens = _static_regimens(self.regimens, prepared)
         reads_covariates = _reads_covariate(nodes)
         if regimens and reads_covariates:
@@ -2933,6 +2937,7 @@ class StructuralNestedMean:
         self._refuse_design(prepared)
         self._refuse_classifier_regression(prepared)
         nodes = _parse_blip_features(prepared, self.blip_features)
+        _check_blip_names(nodes)
         _refuse_unsupported_levels(prepared, nodes)
         _refuse_weak_cells(prepared, nodes)
         _static_regimens(self.regimens, prepared)
@@ -3151,6 +3156,7 @@ class StructuralNestedMean:
         self._refuse_design(prepared)
         self._refuse_classifier_regression(prepared)
         nodes = _parse_blip_features(prepared, self.blip_features)
+        _check_blip_names(nodes)
         regimens = _static_regimens(self.regimens, prepared)
         if regimens and _reads_covariate(nodes):
             raise CapabilityError.from_refusal(_COVARIATE_FEATURE_REFUSAL)
@@ -3541,6 +3547,18 @@ class StructuralNestedMean:
             random_state=self.random_state,
             run_id=self.run_id,
         )
+
+
+def _check_blip_names(nodes: Sequence[_Node]) -> None:
+    _check_parameter_names(
+        (
+            blip_name(node, level, feature.name),
+            f"node {node.time} ({node.treatment!r}), level {level!r}, feature {feature.name!r}",
+        )
+        for node in nodes
+        for level in node.levels
+        for feature in node.features
+    )
 
 
 def blip_name(node: _Node, level: str, feature: str) -> str:
