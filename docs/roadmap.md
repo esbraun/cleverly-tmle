@@ -2638,7 +2638,7 @@ readings below are those of its first run (commit `fda49c30`), which set these f
 | in-sample `LTMLE`, arm means | `ey_regimen[never]` on `unequal_arms` covers 0.908 at 11 clusters in the first run and 0.921 in the latest rerun, which reads 6; arm-mean floor 12, kept | `few-cluster-arm-means` |
 | cross-fitted `LTMLE`, always against never | every count from 5 passes; at 4 clusters the `unequal40` cell withholds 377 of 4,000 draws and its all-draw coverage is 0.879; floor 5 | `few-cluster-floor-cross-fitted-ltmle` |
 | cross-fitted `LTMLE`, regimen means | on `unequal40` two positives at 4 clusters are red; every count from 5 passes; arm-mean floor 5 | `few-cluster-arm-means-cross-fitted-ltmle` |
-| `LTMLE`, every other estimate and panel design | each design and kind's floor is on the study page. Most entries read 40 on the designs with three nodes of three levels, where few rows follow a plan at every node | `few-cluster-longitudinal-designs` |
+| `LTMLE`, every other estimate and panel design | each design and kind's floor is on the study page. Most entries read 40 until a study verifies a lower one for this version. On the designs with three nodes of three levels most were also measured at 40, because few rows follow a plan at every node | `few-cluster-longitudinal-designs` |
 | `LTMLE`, working-model coefficients | each design and link's floor is on the study page. 60 of the 180 read 40, on the designs with three nodes of three levels and four other competing-risks designs. On the curve designs most floors come from fits that `LTMLE` refuses because one plan's followers share one outcome value | `few-cluster-longitudinal-msm` |
 
 `TMLE` refuses `cluster_variance="jackknife"` in sample, where the floor study found it not

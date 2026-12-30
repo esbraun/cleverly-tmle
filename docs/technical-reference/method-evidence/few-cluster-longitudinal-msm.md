@@ -41,9 +41,9 @@ record.
 A design's name gives its nodes, levels, censoring and outcome: `k2_l3_censored_end` has two nodes
 of three levels, realized censoring and an end-of-study outcome, and `lc` marks a continuous dose.
 One entry covers every coefficient of a model with that link. An entry of 40 means that no count
-below 40 passed from there on, so the coefficients read `experimental` below 40 clusters. 65 of the
-entries below are [raised above the measured floor](#entries-raised-after-the-run), 14 of them to
-40.
+below 40 passed from there on, or that the entry [inherits](#entries-above-the-measured-floor) a 40
+that is no measurement. The coefficients then read `experimental` below 40 clusters. 65 of the entries
+are [raised above the measured floor](#entries-raised-after-the-run), 14 of them to 40.
 
 [Floors of `LTMLE` estimates](../inference.md#floors-of-ltmle-estimates) says which models, plans
 and weights the entries cover. A floor decides only the few-cluster label. The estimate's support
@@ -53,79 +53,86 @@ label also needs a study of that kind of fit, and most of these fits have none.
 
 | design | `msm_identity` | `msm_log` | `msm_logit` |
 | --- | --- | --- | --- |
-| `k1_l2_none_end` | 12 | 12 | 12 |
-| `k1_l2_censored_end` | 6 | 6 | 7 |
-| `k1_l3_none_end` | 8 | 8 | 8 |
-| `k1_l3_censored_end` | 9 | 9 | 9 |
-| `k2_l2_none_end` | 8 | 8 | 8 |
-| `k2_l2_censored_end` | 14 | 13 | 14 |
+| `k1_l2_none_end` | 40 | 12 | 12 |
+| `k1_l2_censored_end` | 40 | 6 | 7 |
+| `k1_l3_none_end` | 40 | 8 | 8 |
+| `k1_l3_censored_end` | 40 | 9 | 9 |
+| `k2_l2_none_end` | 40 | 8 | 8 |
+| `k2_l2_censored_end` | 40 | 13 | 14 |
 | `k2_l3_none_end` | 40 | 40 | 40 |
-| `k2_l3_censored_end` | 39 | 39 | 40 |
-| `k3_l2_none_end` | 20 | 17 | 17 |
-| `k3_l2_censored_end` | 30 | 20 | 39 |
+| `k2_l3_censored_end` | 40 | 39 | 40 |
+| `k3_l2_none_end` | 40 | 17 | 17 |
+| `k3_l2_censored_end` | 40 | 20 | 39 |
 | `k3_l3_none_end` | 40 | 40 | 40 |
 | `k3_l3_censored_end` | 40 | 40 | 40 |
-| `k2_l2_none_survival` | 12 | 12 | 11 |
-| `k2_l2_censored_survival` | 12 | 12 | 12 |
-| `k2_l3_none_survival` | 30 | 20 | 20 |
-| `k2_l3_censored_survival` | 30 | 30 | 30 |
-| `k3_l2_none_survival` | 30 | 30 | 30 |
-| `k3_l2_censored_survival` | 30 | 30 | 30 |
+| `k2_l2_none_survival` | 40 | 12 | 11 |
+| `k2_l2_censored_survival` | 40 | 12 | 12 |
+| `k2_l3_none_survival` | 40 | 20 | 20 |
+| `k2_l3_censored_survival` | 40 | 30 | 30 |
+| `k3_l2_none_survival` | 40 | 30 | 30 |
+| `k3_l2_censored_survival` | 40 | 30 | 30 |
 | `k3_l3_none_survival` | 40 | 40 | 40 |
 | `k3_l3_censored_survival` | 40 | 40 | 40 |
-| `k2_l2_none_competing` | 30 | 30 | 30 |
-| `k2_l2_censored_competing` | 39 | 30 | 30 |
+| `k2_l2_none_competing` | 40 | 30 | 30 |
+| `k2_l2_censored_competing` | 40 | 30 | 30 |
 | `k2_l3_none_competing` | 40 | 40 | 40 |
 | `k2_l3_censored_competing` | 40 | 40 | 40 |
 | `k3_l2_none_competing` | 40 | 40 | 40 |
 | `k3_l2_censored_competing` | 40 | 40 | 40 |
 | `k3_l3_none_competing` | 40 | 40 | 40 |
 | `k3_l3_censored_competing` | 40 | 40 | 40 |
-| `k1_lc_none_end` | 7 | 7 | 7 |
-| `k2_lc_censored_end` | 8 | 8 | 8 |
+| `k1_lc_none_end` | 40 | 7 | 7 |
+| `k2_lc_censored_end` | 40 | 8 | 8 |
 
 ### Cross-fitted `LTMLE`
 
 | design | `msm_identity` | `msm_log` | `msm_logit` |
 | --- | --- | --- | --- |
-| `k1_l2_none_end` | 8 | 8 | 8 |
-| `k1_l2_censored_end` | 10 | 7 | 8 |
-| `k1_l3_none_end` | 11 | 11 | 11 |
-| `k1_l3_censored_end` | 14 | 16 | 9 |
-| `k2_l2_none_end` | 14 | 14 | 9 |
-| `k2_l2_censored_end` | 19 | 15 | 12 |
+| `k1_l2_none_end` | 40 | 40 | 40 |
+| `k1_l2_censored_end` | 40 | 7 | 8 |
+| `k1_l3_none_end` | 40 | 11 | 11 |
+| `k1_l3_censored_end` | 40 | 16 | 9 |
+| `k2_l2_none_end` | 40 | 14 | 9 |
+| `k2_l2_censored_end` | 40 | 15 | 12 |
 | `k2_l3_none_end` | 40 | 40 | 40 |
 | `k2_l3_censored_end` | 40 | 40 | 40 |
 | `k3_l2_none_end` | 40 | 40 | 40 |
-| `k3_l2_censored_end` | 39 | 40 | 39 |
+| `k3_l2_censored_end` | 40 | 40 | 39 |
 | `k3_l3_none_end` | 40 | 40 | 40 |
 | `k3_l3_censored_end` | 40 | 40 | 40 |
-| `k2_l2_none_survival` | 11 | 12 | 11 |
-| `k2_l2_censored_survival` | 13 | 13 | 13 |
-| `k2_l3_none_survival` | 20 | 20 | 20 |
-| `k2_l3_censored_survival` | 30 | 30 | 30 |
-| `k3_l2_none_survival` | 30 | 30 | 30 |
-| `k3_l2_censored_survival` | 30 | 30 | 30 |
+| `k2_l2_none_survival` | 40 | 12 | 11 |
+| `k2_l2_censored_survival` | 40 | 13 | 13 |
+| `k2_l3_none_survival` | 40 | 20 | 20 |
+| `k2_l3_censored_survival` | 40 | 30 | 30 |
+| `k3_l2_none_survival` | 40 | 30 | 30 |
+| `k3_l2_censored_survival` | 40 | 30 | 30 |
 | `k3_l3_none_survival` | 40 | 40 | 40 |
 | `k3_l3_censored_survival` | 40 | 40 | 40 |
-| `k2_l2_none_competing` | 30 | 30 | 30 |
-| `k2_l2_censored_competing` | 39 | 30 | 30 |
+| `k2_l2_none_competing` | 40 | 30 | 30 |
+| `k2_l2_censored_competing` | 40 | 30 | 30 |
 | `k2_l3_none_competing` | 40 | 40 | 40 |
 | `k2_l3_censored_competing` | 40 | 40 | 40 |
 | `k3_l2_none_competing` | 40 | 40 | 40 |
 | `k3_l2_censored_competing` | 40 | 40 | 40 |
 | `k3_l3_none_competing` | 40 | 40 | 40 |
 | `k3_l3_censored_competing` | 40 | 40 | 40 |
-| `k1_lc_none_end` | 7 | 8 | 7 |
-| `k2_lc_censored_end` | 13 | 15 | 12 |
+| `k1_lc_none_end` | 40 | 8 | 7 |
+| `k2_lc_censored_end` | 40 | 15 | 12 |
 
-**Entries above the measured floor.** The study read one working model. Under the identity link, a
+### Entries above the measured floor
+
+The study read one working model. Under the identity link, a
 model with one coefficient per plan reports the plan means and their differences themselves, with
 nearly the same standard errors. An identity entry is therefore at least the largest entry of the
-design's plan means and contrasts, and that raises five entries. On one binary node the intercept of
+design's plan means and contrasts. Most of those entries ship at 40, [not verified for this
+version](few-cluster-longitudinal-designs.md#entries-not-verified-for-this-version), and the identity
+entry of their designs is then 40 too. So are the other two links of `k1_l2_none_end`
+cross-fitted, by the rule for one binary node below. These coefficients take
+`"unmeasured_estimand_plugin"` below 40 clusters. The table at the end of this section shows what the
+measured entries raise by themselves. On one binary node the intercept of
 the measured model is the mean under never on the link's scale. In sample
 [`few-cluster-arm-means`](few-cluster-arm-means.md) read that mean red at 11 clusters, on a law that
-this study did not run, so all three links take its entry of 12.
+this study did not run, so all three links read at least its entry of 12.
 
 With one coefficient per plan, the intervals also agree when the clusters follow the plans alike.
 When few clusters follow a plan, the plan's own interval counts those clusters. The coefficient's

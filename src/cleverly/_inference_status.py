@@ -18,7 +18,7 @@ module level without an import cycle.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Final, Literal, cast
@@ -93,6 +93,7 @@ __all__ = [
     "TRUNCATED_CUMULATIVE_STATUS",
     "T_REFERENCE_NOTE",
     "UNMEASURED_ESTIMAND_STATUS",
+    "UNMEASURED_LONGITUDINAL_ENTRIES",
     "UNMEASURED_REASONS",
     "UNREPORTED_INTERVAL_STATUSES",
     "UNSEEN_HISTORY_STATUS",
@@ -442,10 +443,19 @@ def _longitudinal_kinds(design: _longitudinal_floors.Design) -> tuple[str, ...]:
     return _longitudinal_floors.CATEGORICAL_KINDS
 
 
-def _model_floor(family: str, design: _longitudinal_floors.Design, kind: str, measured: int) -> int:
+def _model_floor(
+    family: str,
+    design: _longitudinal_floors.Design,
+    kind: str,
+    measured: int,
+    unmeasured: Collection[tuple[str, _longitudinal_floors.Design, str]] = (
+        _longitudinal_floors.UNMEASURED_ENTRIES
+    ),
+) -> int:
     """A working-model entry: the measured floor, raised after the run by
     ``_longitudinal_floors.MODEL_ENTRY_RAISES``, and raised where a coefficient can equal a plan's
-    mean or a contrast whose own entry, with its raise in ``ENTRY_RAISES``, is higher.
+    mean or a contrast whose own entry is higher. That entry holds its raise in ``ENTRY_RAISES``,
+    or 40 in ``unmeasured``.
 
     Under the identity link the coefficients of a model saturated in its plans are those means and
     contrasts, with nearly the same standard error, so the entry is at least the largest of the
@@ -462,6 +472,11 @@ def _model_floor(family: str, design: _longitudinal_floors.Design, kind: str, me
     entries |= {
         entry: floor
         for name, key, entry, floor in _longitudinal_floors.ENTRY_RAISES
+        if (name, key) == (family, design)
+    }
+    entries |= {
+        entry: FEW_CLUSTER_THRESHOLD
+        for name, key, entry in unmeasured
         if (name, key) == (family, design)
     }
     if kind == "msm_identity":
@@ -790,7 +805,8 @@ POINT_ESTIMAND_FLOORS: Final[Mapping[tuple[str, str], int]] = MappingProxyType(
 #: and the two arm-mean studies, and keep the larger of the two floors. No entry lies below its
 #: family's floor (:data:`CLUSTER_INTERVAL_FLOORS`). The ``msm_*`` entries are
 #: ``few-cluster-longitudinal-msm``'s, some of them raised by :func:`_model_floor`. Three others
-#: are raised after the run by ``_longitudinal_floors.ENTRY_RAISES``.
+#: are raised after the run by ``_longitudinal_floors.ENTRY_RAISES``, and those of
+#: :data:`UNMEASURED_LONGITUDINAL_ENTRIES` read 40.
 LONGITUDINAL_ESTIMAND_FLOORS: Final[Mapping[tuple[str, PanelDesign, str], int]] = MappingProxyType(
     {
         (family, PanelDesign(*design), kind): floor
@@ -803,10 +819,29 @@ LONGITUDINAL_ESTIMAND_FLOORS: Final[Mapping[tuple[str, PanelDesign, str], int]] 
         for family, design, kind, floor in _longitudinal_floors.ENTRY_RAISES
     }
     | {
+        (family, PanelDesign(*design), kind): FEW_CLUSTER_THRESHOLD
+        for family, design, kind in _longitudinal_floors.UNMEASURED_ENTRIES
+    }
+    | {
         (family, PanelDesign(*design), kind): _model_floor(family, design, kind, floor)
         for family, design, floors in _longitudinal_floors.MODEL_FLOORS
         for kind, floor in zip(_longitudinal_floors.MODEL_KINDS, floors, strict=True)
     }
+)
+
+#: The keys of :data:`LONGITUDINAL_ESTIMAND_FLOORS` whose 40 clusters are no measurement: the
+#: entries of ``_longitudinal_floors.UNMEASURED_ENTRIES``, and a coefficient that reads 40 only
+#: because it inherits one of them (:func:`_model_floor`).
+UNMEASURED_LONGITUDINAL_ENTRIES: Final[frozenset[tuple[str, PanelDesign, str]]] = frozenset(
+    (family, PanelDesign(*design), kind)
+    for family, design, kind in _longitudinal_floors.UNMEASURED_ENTRIES
+) | frozenset(
+    (family, PanelDesign(*design), kind)
+    for family, design, floors in _longitudinal_floors.MODEL_FLOORS
+    for kind, floor in zip(_longitudinal_floors.MODEL_KINDS, floors, strict=True)
+    if _model_floor(family, design, kind, floor, ())
+    < FEW_CLUSTER_THRESHOLD
+    <= _model_floor(family, design, kind, floor)
 )
 
 #: Why no study sets an estimate's floor below 40 clusters: the closed set of reasons an
@@ -821,6 +856,7 @@ UNMEASURED_REASONS: Final[frozenset[str]] = frozenset(
         "outside the measured magnitudes",
         "derived after the fit",
         "no floor study",
+        "floor not verified for this version",
     }
 )
 
@@ -1024,6 +1060,12 @@ def estimand_interval_floor(
             return FEW_CLUSTER_THRESHOLD, UNMEASURED_ESTIMAND_STATUS, "outside the measured designs"
         key = (family, design, kind)
         entry = LONGITUDINAL_ESTIMAND_FLOORS.get((family, design, kind))
+        if key in UNMEASURED_LONGITUDINAL_ENTRIES:
+            return (
+                FEW_CLUSTER_THRESHOLD,
+                UNMEASURED_ESTIMAND_STATUS,
+                "floor not verified for this version",
+            )
     else:
         key = (family, kind)
         entry = POINT_ESTIMAND_FLOORS.get((family, kind))
@@ -1806,8 +1848,10 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         ),
         "unmeasured_estimand_plugin": StatusRecord(
             plain_reason=(
-                "No validation study sets the fewest clusters this estimate's interval needs in "
-                f"this kind of fit, so below {FEW_CLUSTER_THRESHOLD} clusters cleverly marks it "
+                "The fewest clusters this estimate's interval needs in this kind of fit are not "
+                "known: no validation study sets them, or an earlier study set them and they are "
+                f"not verified for this version. So below {FEW_CLUSTER_THRESHOLD} clusters "
+                "cleverly marks it "
                 "experimental; the estimate's floor reason says why (estimand_floor_reasons). A "
                 "study at one cluster count does not set that floor. The interval uses a t "
                 "distribution with the degrees of freedom in the df column."
@@ -1821,15 +1865,17 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "estimate whose kind has no entry in POINT_ESTIMAND_FLOORS or "
                 "LONGITUDINAL_ESTIMAND_FLOORS, whose magnitude or follow share lies outside the "
                 "measured range, whose working model or projection lies outside what the study "
-                "ran, whose panel lies outside the measured designs, or that was "
+                "ran, whose panel lies outside the measured designs, whose floor an earlier study "
+                "measured and no run verified for this version, or that was "
                 "derived after the fit. A registered study may have measured such an estimate "
                 "at one cluster count, which sets no floor. The estimate records its reason, "
                 "one of UNMEASURED_REASONS, in estimand_floor_reasons. F28 in docs/roadmap.md "
                 "records the studies that set the floors."
             ),
             assessment_note=(
-                "the reported interval is experimental: no registered study sets an interval "
-                f"floor for this estimate of the fit below {FEW_CLUSTER_THRESHOLD} clusters, and "
+                "the reported interval is experimental: no registered study sets, for this "
+                "version, an interval floor for this estimate of the fit below "
+                f"{FEW_CLUSTER_THRESHOLD} clusters, and "
                 "the estimate records why; F28 in the roadmap records the studies that set the "
                 "floors"
             ),

@@ -144,6 +144,11 @@ def ship_longitudinal(monkeypatch: pytest.MonkeyPatch, entries: dict[Any, int]) 
         "LONGITUDINAL_ESTIMAND_FLOORS",
         MappingProxyType({**_inference_status.LONGITUDINAL_ESTIMAND_FLOORS, **entries}),
     )
+    monkeypatch.setattr(
+        _inference_status,
+        "UNMEASURED_LONGITUDINAL_ENTRIES",
+        _inference_status.UNMEASURED_LONGITUDINAL_ENTRIES - set(entries),
+    )
 
 
 def ship_follow(monkeypatch: pytest.MonkeyPatch, bounds: dict[Any, float]) -> None:
@@ -1465,11 +1470,15 @@ class TestTheWorkingModelScope:
         ],
     )
     def test_a_plan_followed_in_few_clusters_is_labelled_as_its_mean(
-        self, holding: int, want: str
+        self, monkeypatch: pytest.MonkeyPatch, holding: int, want: str
     ) -> None:
-        """With the shipped tables, a coefficient that reads a plan followed in few clusters takes
+        """With one entry for both, a coefficient that reads a plan followed in few clusters takes
         the status that the plan's own contrast takes."""
         name, plans = "k2_l2_none_end", {"never": 0, "always": 1}
+        key = ("ltmle_in_sample", law.DESIGNS_BY_NAME[name].package)
+        ship_longitudinal(
+            monkeypatch, {(*key, "msm_identity"): 8, (*key, "contrast_always_never"): 8}
+        )
         frame = self.treated_by_cluster(name, holding, clusters=20)
         fitted = self.fit(name, plans, self.saturated(tuple(plans)), frame=frame)
         coefficient = fitted["msm_regimen[always]"]
@@ -1483,7 +1492,9 @@ class TestTheWorkingModelScope:
         assert holding - 2 < coefficient.reference_df <= 18
         assert twin.reference_df == holding - 2
 
-    def test_a_curve_plan_followed_in_few_clusters_reads_no_entry(self) -> None:
+    def test_a_curve_plan_followed_in_few_clusters_reads_no_entry(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         name, plans = "k2_l2_none_survival", {"never": 0, "always": 1}
         base = self.saturated(tuple(plans))
 
@@ -1491,6 +1502,10 @@ class TestTheWorkingModelScope:
             return np.column_stack([base.design(label, horizon, w), np.full(len(w), horizon)])
 
         model = replace(base, design=design, terms=(*base.terms, "t"))
+        family = "ltmle_in_sample"
+        ship_longitudinal(
+            monkeypatch, {(family, law.DESIGNS_BY_NAME[name].package, "msm_identity"): 12}
+        )
         want = {2: (FEW_CLUSTER_THRESHOLD, self.OUTSIDE), 14: (12, None)}
         for holding, reading in want.items():
             frame = self.treated_by_cluster(name, holding)
@@ -1499,11 +1514,14 @@ class TestTheWorkingModelScope:
             assert self.reads(self.fit(name, plans, model, frame=frame)) == reading
 
     @pytest.mark.parametrize("family", ["ltmle_in_sample", "ltmle_cross_fitted"])
-    def test_the_declared_mechanism_reads_the_entry_of_the_known_fits(self, family: str) -> None:
+    def test_the_declared_mechanism_reads_the_entry_of_the_known_fits(
+        self, monkeypatch: pytest.MonkeyPatch, family: str
+    ) -> None:
         """The study's known fits give the true probabilities as learners, which read 40. The same
         probabilities declared give the same numbers and read the entry."""
         name = "k2_l2_censored_end"
         design = law.DESIGNS_BY_NAME[name]
+        ship_longitudinal(monkeypatch, {(family, design.package, "msm_identity"): 8})
         nodes: dict[str, Any] = law.columns(design)
         outcome = nodes.pop("outcome")
         frame = law.draw(design, 10, "equal40", 102)
@@ -1531,11 +1549,8 @@ class TestTheWorkingModelScope:
                 rtol=1e-9,
                 atol=1e-12,
             )
-        entry = _inference_status.LONGITUDINAL_ESTIMAND_FLOORS[
-            (family, design.package, "msm_identity")
-        ]
         assert self.reads(results[0]) == (FEW_CLUSTER_THRESHOLD, self.OUTSIDE)
-        assert self.reads(results[1]) == (entry, None)
+        assert self.reads(results[1]) == (8, None)
 
     def test_a_contrast_of_two_moving_plans_has_no_entry(
         self, monkeypatch: pytest.MonkeyPatch

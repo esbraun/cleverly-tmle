@@ -15,9 +15,11 @@ That mean ships above its measured floor of 10, so the result stands.
 The run also predates the reach of [a node with no event](../longitudinal-tmle.md#a-node-with-no-event)
 (X353), which widens an interval whose fit has a visit without an event. In 40 replayed draws of each of
 six designs with 7 to 40 clusters, 2% to 14% of the estimates have one, and their standard error grows
-by a factor of 1.1 to 1.4 in the median and at most 3.8. No estimate moves and no interval narrows. The
-positive cells gate a lower end of coverage and the bias, and the control reads a standard error over a
-wider one, so no passing cell can fail. A rerun could only lower a floor. The [recorded-before
+by a factor of 1.1 to 1.4 in the median and at most 3.8. No estimate moves and no interval narrows. A
+cell that passed can now fail the second control clause, which bounds the SE ratio from above. The run is
+also older than the outcome limits of targeting that follow the sample (X337). So 358 of the 364
+entries below 40 ship at 40, [not verified for this version](#entries-not-verified-for-this-version).
+The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
@@ -51,7 +53,8 @@ this page is comparator-backed. The publication policy is `reporting`. The floor
 A design's name gives its nodes, levels, censoring and outcome: `k2_l3_censored_end` has two nodes of
 three levels, realized censoring and an end-of-study outcome, and `lc` marks a continuous dose. "none"
 marks a kind that the design does not have. An entry of 40 means that no count below 40 passed from
-there on, so the estimate reads `experimental` below 40 clusters.
+there on, or that the entry is [not verified for
+this version](#entries-not-verified-for-this-version). The estimate then reads `experimental` below 40 clusters.
 
 [Floors of `LTMLE` estimates](../inference.md#floors-of-ltmle-estimates) says what each kind covers and
 which rules, stochastic plans and shifts are inside the measured range. A floor decides only the
@@ -62,91 +65,111 @@ these fits have none.
 
 | design | `contrast_always_never` | `arm_mean_always_never` | `contrast_static` | `arm_mean_static` | `rule_contrast` | `rule_mean` | `stochastic_contrast` | `stochastic_mean` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `k1_l2_none_end` | 6 | 12 | none | none | 6 | 6 | 6 | 6 |
-| `k1_l2_censored_end` | 6 | 6 | none | none | 6 | 6 | 6 | 6 |
-| `k1_l3_none_end` | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 |
-| `k1_l3_censored_end` | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 |
-| `k2_l2_none_end` | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 |
-| `k2_l2_censored_end` | 6 | 6 | 6 | 6 | 6 | 6 | 6 | 6 |
-| `k2_l3_none_end` | 15 | 30 | 12 | 12 | 16 | 20 | 30 | 6 |
-| `k2_l3_censored_end` | 19 | 39 | 16 | 15 | 30 | 30 | 39 | 6 |
-| `k3_l2_none_end` | 11 | 20 | 11 | 16 | 10 | 14 | 16 | 6 |
-| `k3_l2_censored_end` | 16 | 30 | 16 | 20 | 16 | 30 | 30 | 6 |
-| `k3_l3_none_end` | 40 | 40 | 40 | 40 | 40 | 39 | 40 | 40 |
+| `k1_l2_none_end` | 6 | 12 | none | none | 40 | 40 | 40 | 40 |
+| `k1_l2_censored_end` | 40 | 40 | none | none | 40 | 40 | 40 | 40 |
+| `k1_l3_none_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k1_l3_censored_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k2_l2_none_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k2_l2_censored_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k2_l3_none_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k2_l3_censored_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k3_l2_none_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k3_l2_censored_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k3_l3_none_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
 | `k3_l3_censored_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
-| `k2_l2_none_survival` | 7 | 8 | 7 | 6 | 7 | 7 | 6 | 6 |
-| `k2_l2_censored_survival` | 7 | 8 | 7 | 7 | 7 | 7 | 6 | 6 |
-| `k2_l3_none_survival` | 9 | 13 | 9 | 8 | 17 | 20 | 13 | 6 |
-| `k2_l3_censored_survival` | 12 | 19 | 12 | 11 | 30 | 30 | 16 | 6 |
-| `k3_l2_none_survival` | 8 | 11 | 9 | 12 | 9 | 17 | 6 | 6 |
-| `k3_l2_censored_survival` | 9 | 19 | 10 | 30 | 18 | 30 | 18 | 6 |
-| `k3_l3_none_survival` | 40 | 40 | 40 | 40 | 40 | 30 | 40 | 16 |
+| `k2_l2_none_survival` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k2_l2_censored_survival` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k2_l3_none_survival` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k2_l3_censored_survival` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k3_l2_none_survival` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k3_l2_censored_survival` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k3_l3_none_survival` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
 | `k3_l3_censored_survival` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
-| `k2_l2_none_competing` | 7 | 12 | 10 | 12 | 11 | 12 | 6 | 6 |
-| `k2_l2_censored_competing` | 7 | 13 | 10 | 13 | 13 | 13 | 7 | 6 |
-| `k2_l3_none_competing` | 7 | 15 | 7 | 13 | 39 | 17 | 8 | 6 |
-| `k2_l3_censored_competing` | 9 | 14 | 7 | 14 | 39 | 30 | 16 | 6 |
-| `k3_l2_none_competing` | 8 | 13 | 11 | 13 | 13 | 13 | 9 | 6 |
-| `k3_l2_censored_competing` | 8 | 13 | 12 | 13 | 14 | 14 | 10 | 6 |
-| `k3_l3_none_competing` | 40 | 40 | 40 | 40 | 40 | 30 | 40 | 16 |
+| `k2_l2_none_competing` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k2_l2_censored_competing` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k2_l3_none_competing` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k2_l3_censored_competing` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k3_l2_none_competing` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k3_l2_censored_competing` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k3_l3_none_competing` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
 | `k3_l3_censored_competing` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
 
 | design | `policy_contrast` | `policy_mean` |
 | --- | --- | --- |
-| `k1_lc_none_end` | 6 | 6 |
-| `k2_lc_censored_end` | 6 | 6 |
+| `k1_lc_none_end` | 40 | 40 |
+| `k2_lc_censored_end` | 40 | 40 |
 
 ### Cross-fitted `LTMLE`
 
 | design | `contrast_always_never` | `arm_mean_always_never` | `contrast_static` | `arm_mean_static` | `rule_contrast` | `rule_mean` | `stochastic_contrast` | `stochastic_mean` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `k1_l2_none_end` | 5 | 5 | none | none | 5 | 5 | 5 | 5 |
-| `k1_l2_censored_end` | 5 | 5 | none | none | 5 | 5 | 5 | 5 |
-| `k1_l3_none_end` | 5 | 5 | 5 | 5 | 5 | 5 | 5 | 5 |
-| `k1_l3_censored_end` | 5 | 5 | 5 | 5 | 5 | 5 | 5 | 5 |
-| `k2_l2_none_end` | 5 | 5 | 5 | 5 | 5 | 5 | 5 | 5 |
-| `k2_l2_censored_end` | 5 | 5 | 5 | 5 | 5 | 5 | 5 | 5 |
-| `k2_l3_none_end` | 7 | 20 | 7 | 5 | 11 | 12 | 17 | 5 |
-| `k2_l3_censored_end` | 11 | 30 | 9 | 8 | 17 | 18 | 20 | 5 |
-| `k3_l2_none_end` | 5 | 14 | 6 | 5 | 6 | 7 | 10 | 5 |
-| `k3_l2_censored_end` | 8 | 17 | 9 | 10 | 9 | 11 | 15 | 5 |
-| `k3_l3_none_end` | 40 | 40 | 40 | 30 | 40 | 20 | 40 | 40 |
-| `k3_l3_censored_end` | 40 | 40 | 40 | 40 | 40 | 30 | 40 | 40 |
-| `k2_l2_none_survival` | 7 | 7 | 7 | 6 | 7 | 7 | 5 | 5 |
-| `k2_l2_censored_survival` | 8 | 8 | 8 | 7 | 8 | 7 | 6 | 5 |
-| `k2_l3_none_survival` | 11 | 13 | 11 | 8 | 17 | 18 | 11 | 7 |
-| `k2_l3_censored_survival` | 14 | 16 | 14 | 10 | 30 | 30 | 14 | 8 |
-| `k3_l2_none_survival` | 10 | 10 | 10 | 9 | 10 | 10 | 8 | 6 |
-| `k3_l2_censored_survival` | 13 | 17 | 15 | 13 | 17 | 17 | 14 | 9 |
-| `k3_l3_none_survival` | 40 | 40 | 40 | 40 | 40 | 30 | 40 | 30 |
+| `k1_l2_none_end` | 40 | 40 | none | none | 40 | 40 | 40 | 40 |
+| `k1_l2_censored_end` | 40 | 40 | none | none | 40 | 40 | 40 | 40 |
+| `k1_l3_none_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k1_l3_censored_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k2_l2_none_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k2_l2_censored_end` | 5 | 5 | 40 | 40 | 5 | 5 | 40 | 40 |
+| `k2_l3_none_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k2_l3_censored_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k3_l2_none_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k3_l2_censored_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k3_l3_none_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k3_l3_censored_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k2_l2_none_survival` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k2_l2_censored_survival` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k2_l3_none_survival` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k2_l3_censored_survival` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k3_l2_none_survival` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k3_l2_censored_survival` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k3_l3_none_survival` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
 | `k3_l3_censored_survival` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
-| `k2_l2_none_competing` | 7 | 12 | 10 | 12 | 11 | 12 | 7 | 5 |
-| `k2_l2_censored_competing` | 8 | 13 | 12 | 13 | 13 | 13 | 9 | 6 |
-| `k2_l3_none_competing` | 10 | 15 | 11 | 12 | 30 | 16 | 10 | 7 |
-| `k2_l3_censored_competing` | 13 | 14 | 13 | 14 | 39 | 30 | 13 | 9 |
-| `k3_l2_none_competing` | 9 | 13 | 16 | 13 | 17 | 14 | 12 | 6 |
-| `k3_l2_censored_competing` | 13 | 13 | 19 | 13 | 20 | 17 | 14 | 9 |
-| `k3_l3_none_competing` | 40 | 40 | 40 | 40 | 40 | 30 | 40 | 30 |
+| `k2_l2_none_competing` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k2_l2_censored_competing` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k2_l3_none_competing` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k2_l3_censored_competing` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k3_l2_none_competing` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k3_l2_censored_competing` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
+| `k3_l3_none_competing` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
 | `k3_l3_censored_competing` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
 
 | design | `policy_contrast` | `policy_mean` |
 | --- | --- | --- |
-| `k1_lc_none_end` | 5 | 5 |
-| `k2_lc_censored_end` | 5 | 5 |
+| `k1_lc_none_end` | 40 | 40 |
+| `k2_lc_censored_end` | 40 | 40 |
 
-**The floors shipped before.** Four entries were measured by earlier studies on other laws, and this
+**The floors shipped before.** Four of the entries were measured by earlier studies on other laws, and this
 study read them again: always against never and the two plan means, on `k1_l2_none_end` in sample
 ([`few-cluster-floor-tmle`](few-cluster-floor-tmle.md), [`few-cluster-arm-means`](few-cluster-arm-means.md)) and on
 `k2_l2_censored_end` cross-fitted
 ([`few-cluster-floor-cross-fitted-ltmle`](few-cluster-floor-cross-fitted-ltmle.md),
-[`few-cluster-arm-means-cross-fitted-ltmle`](few-cluster-arm-means-cross-fitted-ltmle.md)). None has a red cell at or
-above its entry, so all four stay: 6 and 12 in sample, 5 and 5 cross-fitted. For the in-sample plan means
-this study alone reads 6. The entry keeps the 12 of the earlier study, which measured another law.
+[`few-cluster-arm-means-cross-fitted-ltmle`](few-cluster-arm-means-cross-fitted-ltmle.md)). None had a red cell at or
+above its entry, so all four stayed: 6 and 12 in sample, 5 and 5 cross-fitted. For the in-sample plan means
+this study alone read 6. The entry keeps the 12 of the earlier study, which measured another law.
 
 **Where the floors reach 40.** The run read 81 of the 448 keys at 40, all on the six designs with three nodes of three
 levels. In each, a shipped interval fails coverage at 39 clusters. With both mechanisms estimated, half of those
 failing cells withhold the interval on more than 18% of draws. On 50 of the 81 keys the interval also fails with the
 mechanisms declared, where almost nothing is withheld, because its standard error is too small.
+
+### Entries not verified for this version
+
+The run measured 364 entries below 40, on an earlier version. Two later changes move these intervals:
+
+- Targeting now takes its outcome limits from the sample. This moves an estimate where a predicted risk
+  is small.
+- The variance now includes a bound on the error that [a node with no
+  event](../longitudinal-tmle.md#a-node-with-no-event) can hide. This widens the interval, and the second
+  control clause can then fail at a count that passed.
+
+Six entries can give an estimate a supported label below 40 clusters: always against never and its two
+means on `k1_l2_none_end` in sample, and always against never, its two means and the two rule kinds on
+`k2_l2_censored_end` cross-fitted. These six keep their measured entries. The other 358 ship at 40, on
+end-of-study outcomes and on curves. The tables above show 40 for them, and `point-floors.csv` keeps
+what the run measured.
+
+An estimate below 40 clusters whose entry is one of the 358 takes `"unmeasured_estimand_plugin"`, with
+the reason `"floor not verified for this version"`. The estimate and its interval are the same as with
+the measured entry. The 40 is no measurement: a run on the shipped code can replace it with a lower number.
 
 ### Entries raised after the run
 
@@ -170,11 +193,11 @@ can lose its interval above 40 clusters too.
 
 ### Floors set by a wide interval
 
-On 26 keys the floor sits above the family's smallest count only because the
+On 26 keys the measured floor sits above the family's smallest count only because the
 shipped interval is too wide below it. At the red that decides each key, coverage is 0.910 to 0.983, and the upper
 bound of the SE ratio is above 1.20. All 26 are competing-risks keys on five of the eight competing-risks designs, and
 below these floors the interval errs on the safe side. For example, the cross-fitted `contrast_static` of
-`k3_l2_censored_competing` reads 19 because at 18 clusters the SE ratio is just over the bound, at a coverage of 0.966.
+`k3_l2_censored_competing` was measured at 19 because at 18 clusters the SE ratio is just over the bound, at a coverage of 0.966.
 
 | design | in-sample kinds | cross-fitted kinds |
 | --- | --- | --- |
