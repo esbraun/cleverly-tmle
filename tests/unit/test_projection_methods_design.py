@@ -1133,3 +1133,17 @@ def test_joint_omission(monkeypatch):
     rows.loc[mask, "std_error"] = rows.loc[mask, "estimate"].std()
     summary = properties.summarize_properties(rows)
     assert not summary.loc[summary.cell.str.endswith("__inflated_se_control"), "passed"].item()
+
+
+def test_a_draw_with_a_withheld_interval_keeps_every_row() -> None:
+    """Pilot draw 1766 has a row at V = 5.74 with weight 75 that alone decides a coefficient."""
+    group = study.GROUP_BY_LABEL[study.THREE]
+    frame, truths = study.draw_from_seed(
+        group.label, group.n, properties.sample_seed(group.label, 1766, "pilot")
+    )
+    fold = properties.fold_seed(group.label, 1766, "pilot")
+    fitted = study.fit_group(group, frame, random_state=fold)
+    assert fitted["estimates"]["V"].inference == "few_deciding_units_plugin"
+    rows = pd.DataFrame(properties._rows(group, 1766, truths, fitted))
+    assert len(rows) == 4
+    assert np.isfinite(rows["std_error"]).all()

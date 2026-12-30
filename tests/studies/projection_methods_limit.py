@@ -308,7 +308,7 @@ def version(rows: pd.DataFrame, *, current: bool = False) -> pd.DataFrame:
 
 def main(jobs: int, commit: str) -> None:
     """Append a complete set of one-pass probes and limits to the sizing history."""
-    old = version(pd.read_csv(LIMIT, dtype={"value": str}))
+    old = version(pd.read_csv(LIMIT, dtype={"value": str, "replicate": str}))
     old["commit"] = old["commit"].fillna(HISTORY)
     old_probes = version(pd.read_parquet(PROBES))
     keys = [(mode, r) for mode, count in probe_modes().items() for r in range(count)]

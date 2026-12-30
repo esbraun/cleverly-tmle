@@ -655,7 +655,8 @@ def fit_group(
     dict
         ``"estimates"``: the reported estimate objects by term; ``"controls"`` and
         ``"readings"``: each one's value by term (a coefficient for a bias control, a standard
-        error for a calibration control or a reading).
+        error for a calibration control or a reading). A standard error is the plug-in one, as in
+        every replicate row, so a draw whose interval is withheld stays in the study.
     """
     from contextlib import nullcontext
 
@@ -668,9 +669,11 @@ def fit_group(
     for control, terms in group.controls.items():
         if control == "inflated_se":
             ordinary = fit(group, frame, random_state, guard=())
-            values = [float(ordinary.estimates[group.name(t)].std_error) for t in group.terms]
+            values = [
+                float(ordinary.estimates[group.name(t)].plugin_std_error) for t in group.terms
+            ]
         elif control == "shrunken_se":
-            values = [SHRUNKEN_FACTOR * float(estimates[t].std_error) for t in group.terms]
+            values = [SHRUNKEN_FACTOR * float(estimates[t].plugin_std_error) for t in group.terms]
         elif control == "wrong_q_witness":
             values = list(plugin_initial(result))
         else:
