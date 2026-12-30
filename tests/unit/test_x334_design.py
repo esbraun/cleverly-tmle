@@ -322,3 +322,20 @@ def test_whole_fit_indices_follow_seed_across_partial_and_reordered_tables() -> 
     assert np.array_equal(subset.to_numpy()[paired][eligible], anchor.to_numpy()[full][eligible])
     with pytest.raises(ValueError, match="Unmatched"):
         design.paired_indices("paired", anchor, pd.Series([7, 23]), 3)
+
+
+@pytest.mark.parametrize("lost", ["", "3"])
+def test_a_lost_primary_fit_enters_the_policy_controls(lost: str) -> None:
+    table = pd.DataFrame({"scenario": ["p4_ltmle_tail"], "estimand": ["mean"], "passed": [True]})
+    record = pd.DataFrame(
+        [
+            {
+                "implementation": fits.m.STUDY.implementation,
+                "scenarios": "p4_ltmle_tail",
+                "replicates": lost,
+            }
+        ]
+    )
+    failures = record if lost else record.iloc[:0]
+    audit = fits.m.account_failures(failures, {"coverage-controls.csv": table})
+    assert gates.control_accounting(audit)["passed"] is (not lost)

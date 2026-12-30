@@ -159,7 +159,7 @@ def collect(root: Path, slug: str) -> None:
             root / "manifest.json",
             replace(RECORDS[slug], artifacts=root),
             [root / name for name in artifacts],
-            configuration={"revision": 19, "fit_sets": meta["cells"]},
+            configuration={"revision": 20, "fit_sets": meta["cells"]},
         )
     if not artifacts["gates.csv"].passed.dropna().astype(bool).all():
         raise SystemExit("Red gate. Diagnose on these draws before proceeding.")

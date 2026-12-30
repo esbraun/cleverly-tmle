@@ -363,6 +363,11 @@ def account(
         rows.append({"cell": "properties__accounting", "passed": bool(audit.gate_passed.all())})
 
 
+def control_accounting(audit: pd.DataFrame) -> dict[str, Any]:
+    """The gate of a study's own audits, which carry ``passed`` and no ``gate_passed``."""
+    return {"cell": "controls__accounting", "passed": bool(audit.passed.all())}
+
+
 def summarize(
     groups: Any, records: pd.DataFrame | None, record: StudyRecord, scenarios: Any
 ) -> dict[str, pd.DataFrame]:
@@ -448,9 +453,7 @@ def summarize(
                 if not primary_lost.empty:
                     audit = m.account_failures(primary_lost, artifacts)
                     artifacts["control-accounting.csv"] = audit
-                    rows.append(
-                        {"cell": "controls__accounting", "passed": failures.red(audit).empty}
-                    )
+                    rows.append(control_accounting(audit))
             account(
                 groups,
                 record,
