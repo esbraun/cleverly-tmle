@@ -412,7 +412,7 @@ from ._oat_stack import (
 from ._outcome_floor import floor_source
 from .base import MEAN_GROUP_ESTIMANDS, TMLEConfig, resolve_estimands
 from .targeting import build_submodel, solve_submodel
-from .tmle import TMLE
+from .tmle import TMLE, weightless_folds
 
 if TYPE_CHECKING:
     from .._summary import Detail, Summary
@@ -3267,6 +3267,26 @@ default="greedy"
         ):
             for folds, seed in draws:
                 self._preflight_per_arm_design(data, folds, seed)
+        if is_selector_strategy(self.strategy):
+            # A declared split is shared by every repeat.
+            splits = draws if self.selection_split is None else draws[:1]
+            empty: list[str] = []
+            for repeat, (_, seed) in enumerate(splits):
+                selection = self._selection_partition(data, seed)
+                empty.extend(
+                    weightless_folds(
+                        data.weights,
+                        [test for _, test in selection],
+                        repeat if len(splits) > 1 else None,
+                        kind="selection fold",
+                    ).values()
+                )
+            if empty:
+                raise DataError(
+                    "C-TMLE scores its candidates in every selection fold, and "
+                    f"{'; '.join(empty)}. Drop the rows of weight 0 before the fit, or use "
+                    "fewer selection folds (selection_folds=)."
+                )
         return draws
 
     def _preflight_per_arm_design(self, data: CausalData, folds: Folds, seed: int | None) -> None:
