@@ -30,6 +30,7 @@ from tests.studies import projection_methods_law as law
 from tests.studies import projection_methods_limit as limit
 from tests.studies import projection_methods_pilot as pilot
 from tests.studies import projection_methods_properties as properties
+from tests.studies import projection_methods_rerun as rerun
 from tests.studies.evidence.property_verdicts import DIAGNOSTIC_ROLE, ONE_WRONG_FAMILY
 from tests.studies.evidence.registry import ROOT, registered
 from tests.studies.evidence.seeds import stream_seed
@@ -1147,32 +1148,90 @@ def test_a_draw_with_a_withheld_interval_keeps_every_row() -> None:
     assert np.isfinite(rows["std_error"]).all()
 
 
-def test_the_third_run_passes_as_a_whole() -> None:
-    """Every gated cell of the one-pass run together, at the registered sizes, at least 0.90.
+def test_the_third_runs_probes_are_the_studys_own_fits() -> None:
+    """Every declared draw is there, none failed, and the first of each probe refits to its rows."""
+    rows = pd.read_parquet(rerun.ROWS)
+    assert tuple(rows.columns) == rerun.COLUMNS
+    for label, (stream, draws) in rerun.PROBES.items():
+        assert stream != study.GROUP_BY_LABEL[label].stream
+        cell = rows.loc[(rows["group"] == label) & (rows["stream"] == stream)]
+        terms = study.GROUP_BY_LABEL[label].terms
+        assert (cell.groupby("term")["replicate"].nunique() == draws).all()
+        assert len(cell) == draws * len(terms)
+        assert cell["replicate"].max() == draws - 1
+        fresh = pd.DataFrame(rerun.probe_rows(label, stream, 0)).set_index("term")
+        held = cell.loc[cell["replicate"] == 0].set_index("term")
+        for column in ("estimate", "truth", "std_error", "inflated_se"):
+            np.testing.assert_allclose(fresh[column], held[column], rtol=1e-6)
+    assert np.isfinite(rows[["estimate", "std_error"]]).all(axis=None)
+    assert len(rows) == sum(
+        draws * len(study.GROUP_BY_LABEL[label].terms) for label, (_, draws) in rerun.PROBES.items()
+    )
 
-    ``projection_methods_rerun.csv`` holds probes of the one-pass fit on draws that no declared
-    run reads. Each probability averages over the error of its probe.
+
+def test_the_three_term_pilot_summary_is_its_rows() -> None:
+    rows = pd.read_parquet(rerun.ROWS)
+    probe = rerun.summary(rows.loc[rows["group"] == study.THREE]).droplevel("group")
+    held = pd.read_csv(pilot.PILOT_CSV.parent / study.THREE / "summary.csv").set_index("cell")
+    group = study.GROUP_BY_LABEL[study.THREE]
+    for term in group.terms:
+        row = held.loc[study.calibration_cell(group, term)]
+        for column in ("se_ratio", "standardized_bias"):
+            assert row[column] == pytest.approx(probe.loc[term, column], rel=1e-6)
+        assert probe.loc[term, "coverage"] <= row["coverage"] < probe.loc[term, "coverage"] + 0.01
+
+
+def test_the_third_run_passes_as_a_whole() -> None:
+    """Every gated cell of the one-pass run passes together at the registered sizes: 0.90 or more.
+
+    The bound is one minus the sum of the misses, so it needs no independence between cells that
+    share draws. Each probability averages over the error of its probe. Two gates have no chance
+    to miss: the wrong-outcome witness reads the initial regression, which the one-pass fit does
+    not touch, and the C-TMLE fits return the rows of a run that passed, which
+    ``first_run.check`` compares row by row.
     """
-    probes = pd.read_csv(pilot.PILOT_CSV.with_name("projection_methods_rerun.csv"))
-    probes = probes.set_index(["group", "term"])
+    rows = pd.read_parquet(rerun.ROWS)
+    probes = rerun.summary(rows)
+    three = rows.loc[(rows["group"] == study.THREE) & rows["inflated_se"].notna()]
+    inflated = rerun.summary(three, se="inflated_se").loc[(study.THREE, "W")]
 
     def average(center: float, error: float, passes: Any) -> float:
         grid = np.linspace(center - 6 * error, center + 6 * error, 1_001)
         weights = stats.norm.pdf(grid, center, error)
         return float(sum(w * passes(x) for w, x in zip(weights, grid, strict=True)) / weights.sum())
 
-    def ratio(term: str, passes: Any) -> float:
-        row = probes.loc[("dr_glm_4k", term)]
-        return average(row.se_ratio, row.se_ratio_se, lambda r: passes(r, study.DR_GLM_R))
-
-    def unbiased(group: str, term: str) -> float:
-        row = probes.loc[(group, term)]
+    def bias(row: Any, replicates: int, *, outside: bool = False) -> float:
+        rule = (
+            repeated_sizing.bias_discriminated_probability
+            if outside
+            else repeated_sizing.bias_equivalent_probability
+        )
         return average(
             row.standardized_bias,
             row.standardized_bias_se,
-            lambda b: float(
-                repeated_sizing.bias_equivalent_probability(MARGINS, abs(b), study.BIAS_R)
+            lambda b: float(rule(MARGINS, abs(b), replicates)),
+        )
+
+    def ratio(row: Any, replicates: int, passes: Any) -> float:
+        return average(row.se_ratio, row.se_ratio_se, lambda r: passes(r, replicates))
+
+    def floor(row: Any, replicates: int) -> float:
+        error = math.sqrt(row.coverage * (1.0 - row.coverage) / row.draws)
+        return average(
+            row.coverage,
+            error,
+            lambda c: repeated_sizing.coverage_floor_pass_probability(
+                MARGINS, replicates, min(c, 1.0)
             ),
+        )
+
+    def calibrated(label: str, term: str) -> float:
+        row, group = probes.loc[(label, term)], study.GROUP_BY_LABEL[label]
+        arm = repeated_sizing.calibration_groups(
+            {study.calibration_cell(group, term): row.se_ratio}, int(row.draws), _correlations(0.0)
+        )
+        return repeated_sizing.calibration_family_pass_probability(
+            MARGINS, group.replicates, arm, repeated_sizing.heterogeneity_bound(arm)
         )
 
     def growth(term: str) -> float:
@@ -1185,23 +1244,41 @@ def test_the_third_run_passes_as_a_whole() -> None:
         total = math.hypot(spread, low.standardized_bias_se, high.standardized_bias_se)
         return float(stats.norm.cdf((rise - z * spread) / total))
 
-    known = probes.loc["dr_known_4k"]
-    groups = repeated_sizing.calibration_groups(
-        _ratios(*(known.loc[t, "se_ratio"] for t in study.TERMS)),
-        int(known.draws.min()),
-        _correlations(0.0),
-    )
-    folder = pilot.PILOT_CSV.parent / study.THREE
-    chances = [
-        ratio("(intercept)", study.conservative_pass_probability),
-        ratio("W1", study.sanity_pass_probability),
-        *(unbiased(g, t) for g in ("dr_known_4k", "dr_both_4k") for t in study.TERMS),
-        *(growth(t) for t in study.TERMS),
-        repeated_sizing.calibration_family_pass_probability(
-            MARGINS, study.R, groups, repeated_sizing.heterogeneity_bound(groups)
-        ),
-        pilot.three_size(
-            pd.read_csv(folder / "summary.csv"), pd.read_csv(folder / "correlations.csv")
-        )[1],
-    ]
-    assert 1.0 - sum(1.0 - p for p in chances) >= 0.90
+    primary = probes.loc[(study.PRIMARY_GROUP, "(intercept)")]
+    shrunken = study.SHRUNKEN_FACTOR * primary.se_ratio
+    chances = {
+        "three arms": [calibrated(study.THREE, t) for t in probes.loc[study.THREE].index],
+        "known arms": [calibrated("dr_known_4k", t) for t in study.TERMS],
+        "inflated control": [ratio(inflated, study.THREE_R, study.conservative_pass_probability)],
+        "shrunken control": [
+            repeated_sizing.calibration_control_probability(MARGINS, study.R, shrunken)
+        ],
+        "bias": [
+            bias(probes.loc[(g, t)], study.GROUP_BY_LABEL[g].replicates)
+            for g in ("dr_known_4k", "dr_both_4k", "dr_glm_4k")
+            for t in study.TERMS
+        ],
+        "one wrong": [
+            ratio(
+                probes.loc[("dr_glm_4k", "(intercept)")],
+                study.DR_GLM_R,
+                study.conservative_pass_probability,
+            ),
+            ratio(probes.loc[("dr_glm_4k", "W1")], study.DR_GLM_R, study.sanity_pass_probability),
+            *(floor(probes.loc[("dr_glm_4k", t)], study.DR_GLM_R) for t in study.TERMS),
+        ],
+        "rungs": [
+            bias(probes.loc[(f"dr_slow_{n}k", t)], study.LADDER_R, outside=True)
+            for n in (4, 16, 64)
+            for t in study.TERMS
+        ],
+        "growth": [growth(t) for t in study.TERMS],
+        "primary": [
+            bias(primary, study.PRIMARY_REPLICATES),
+            ratio(primary, study.PRIMARY_REPLICATES, study.sanity_pass_probability),
+            floor(primary, study.PRIMARY_REPLICATES),
+        ],
+    }
+    for n in (4, 16, 64):
+        assert (probes.loc[f"dr_slow_{n}k", "standardized_bias"] < 0).all()
+    assert 1.0 - sum(1.0 - p for cell in chances.values() for p in cell) >= 0.90
