@@ -11,7 +11,13 @@ the stochastic plan. Every committed draw of the panels with two or three visits
 those with such a history were fitted. Counted as misses, the lost intervals move no floor. One
 passing cell would now fail: the stochastic mean of `k3_l3_none_end` with an estimated mechanism at 8
 unequal clusters loses 4 of 8,000 intervals, and its lower coverage limit goes from .9004 to .8999.
-That mean ships above its measured floor of 10, so the result stands. The [recorded-before
+That mean ships above its measured floor of 10, so the result stands.
+The run also predates the reach of [a node with no event](../longitudinal-tmle.md#a-node-with-no-event)
+(X353), which widens an interval whose fit has a visit without an event. In 40 replayed draws of each of
+six designs with 7 to 40 clusters, 2% to 14% of the estimates have one, and their standard error grows
+by a factor of 1.1 to 1.4 in the median and at most 3.8. No estimate moves and no interval narrows. The
+positive cells gate a lower end of coverage and the bias, and the control reads a standard error over a
+wider one, so no passing cell can fail. A rerun could only lower a floor. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 

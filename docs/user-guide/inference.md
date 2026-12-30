@@ -342,6 +342,12 @@ same label below the floor. For the value of a learned rule on a cross-fitted fi
 are all those whose treatment agrees with the rule. When a learned rule gives nearly every row the
 same treatment, the summary warns that its value may be too high.
 
+A survival or longitudinal `LTMLE` interval can be very wide when nobody who follows the plan has the
+event at some visit. The fit reads the risk there as zero, but a few followers without an event say
+little about the true risk. The interval therefore also reaches the risk that these followers could
+hide, and the fit warns with their number at each such visit. [A node with no
+event](../technical-reference/longitudinal-tmle.md#a-node-with-no-event) gives the rule.
+
 A coefficient of an effect curve or of a marginal structural model has
 [a widening of its own](conditional-effects.md#a-modifier-value-that-few-rows-have), for the rows
 that share its modifier values. A fit with no count of those rows, such as one that estimates the

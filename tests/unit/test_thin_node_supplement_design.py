@@ -1,0 +1,330 @@
+"""The design of ``thin-node-supplement``: its truths, its arms, its gates and its size.
+
+Each gate is shown a cell that passes and one that fails for the reason the gate names.  The study
+itself is not run here.
+"""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from cleverly.exceptions import DataError
+from tests.canonical import property_smoke
+from tests.studies import canonical_thin_node_supplement as declared
+from tests.studies import few_cluster_moments
+from tests.studies import thin_node_supplement as study
+from tests.studies import thin_node_supplement_pilot as pilot
+from tests.studies import thin_node_supplement_properties as properties
+from tests.unit.test_study_provenance import _required_from
+
+GATED = [name for name, cell in study.CELLS.items() if cell.role == "gated"]
+
+
+# ------------------------------------------------------------------------------ the law
+
+
+@pytest.mark.parametrize("name", list(study.CELLS))
+def test_the_truths_are_the_weighted_means_of_the_observed_law(name: str) -> None:
+    """The weights are the plan over the known treatment, retention and switching chances."""
+    cell = study.CELLS[name]
+    n = 400_000
+    frame = study.draw(cell, np.random.default_rng(29), n)
+    w = frame["W"].to_numpy() == 1
+    treated = np.where(w, *cell.treated)
+    share = np.ones(n) if cell.share is None else np.where(w, *cell.share)
+    arm = frame["A1"].to_numpy()
+    weight = np.where(arm == 1, share / treated, (1.0 - share) / (1.0 - treated))
+    total = np.zeros(n)
+    for k in study.HORIZONS:
+        if k > 1:
+            kept = (frame[f"A{k}"] == frame["A1"]).to_numpy()
+            weight = weight * kept / (1.0 - study.SWITCH)
+        weight = weight * (frame[f"C{k}"] == 1).to_numpy() / (1.0 - study.DROPOUT)
+        total = total + weight * (frame[f"Y{k}"] == 1).to_numpy()
+        error = total.std() / math.sqrt(n)
+        assert abs(total.mean() - study.truth(cell, k)) < 4.0 * error, k
+
+
+def test_a_plan_of_one_hazard_has_the_risk_of_a_geometric_time() -> None:
+    cell = study.CELLS["rare"]
+    want = 0.2 * (1.0 - 0.6**3) + 0.8 * (1.0 - 0.9**3)
+    assert study.truth(cell, 3) == pytest.approx(want, rel=1e-12)
+
+
+# ------------------------------------------------------------------------------ the arms
+
+
+@pytest.mark.parametrize("name", ["rare", "unequal", "swapped", "static_late"])
+def test_the_arms_are_read_off_the_shipped_fit(name: str) -> None:
+    """The rebuilt binomial part is the one that the fit's own rule for unseen histories reads."""
+    cell, flagged = study.CELLS[name], 0
+    for index in range(6):
+        frame = study.draw(cell, np.random.default_rng(study.seed_of("design", name, index)))
+        result = study.fit(cell, frame)
+        for horizon in study.HORIZONS:
+            estimate = result.estimates[study.level_name(horizon)]
+            if estimate.node is None or not estimate.supplies_inference:
+                continue
+            level = result.fits[f"stay @ t={horizon}"]
+            binomial, units = study.added_variance(cell, frame, level, "binomial")
+            rule, _ = study.added_variance(cell, frame, level, "rule")
+            assert binomial == pytest.approx(estimate.node.decision_variance, rel=1e-9)
+            assert rule == pytest.approx(estimate.node.node_variance, rel=1e-9)
+            flagged += units > 0
+            if horizon == cell.horizon:
+                for arm in cell.extra:
+                    assert study.added_variance(cell, frame, level, arm)[0] <= rule * (1 + 1e-9)
+    assert flagged > 0
+
+
+def test_a_key_writes_every_arm_and_the_gates_read_them_back() -> None:
+    key = next(key for key in properties.payloads(budget=1) if key[0] == "swapped")
+    frame = properties._draw(key)
+    rows = properties._fit_key(key, frame)
+    assert [f"{row['property']}/{row['cell']}" for row in rows] == properties._cells_of(key)
+    want = pd.DataFrame(study.key_records(study.CELLS["swapped"], frame))
+    got = properties.fit_records(pd.DataFrame(rows))
+    pd.testing.assert_frame_equal(got[list(want.columns)], want, check_dtype=False)
+    shown = got.loc[got["withheld"] == 0]
+    # The logit interval of the row is the shipped one, so its coverage is the row's own.
+    inside = (shown["estimate"] - shown["truth"]).abs() <= study.Z * shown["std_error"]
+    assert (inside.astype(int) == shown["covered"]).all()
+
+
+def test_the_treatment_model_without_w_does_not_read_it() -> None:
+    x = np.column_stack([np.arange(40) % 2, np.arange(40) % 5])
+    y = (np.arange(40) % 2 == 0).astype(int)
+    model = study.WithoutW(C=1e6).fit(x, y)
+    other = x.copy()
+    other[:, 0] = 1 - other[:, 0]
+    np.testing.assert_array_equal(model.predict_proba(x), model.predict_proba(other))
+
+
+# ------------------------------------------------------------------------------ the gates
+
+#: Coverage on flagged samples of the arms of a cell that behaves.
+GOOD: dict[str, float] = {"rule": 0.96, "binomial": 0.7, "one_cut": 0.7, "share_cuts": 0.0}
+
+
+def _rows(name: str, draws: int = 2_400, **given: Any) -> pd.DataFrame:
+    """Rows of a cell, half of them flagged, in which each arm covers as declared."""
+    cell = study.CELLS[name]
+    flagged = np.arange(draws) < draws * given.get("flagged", 0.5)
+    rank = np.arange(draws) / max(int(flagged.sum()), 1)
+    noise = np.random.default_rng(7).normal(size=draws)
+    frames = []
+    for horizon in study.HORIZONS:
+        for arm in cell.arms(horizon):
+            covered = np.where(flagged, rank < given.get(arm, GOOD[arm]), True)
+            frames.append(
+                pd.DataFrame(
+                    {
+                        "cell": name,
+                        "horizon": horizon,
+                        "arm": arm,
+                        "replicate": np.arange(draws),
+                        "truth": 0.0,
+                        "estimate": noise,
+                        "std_error": given.get("width", 1.2),
+                        "covered": covered.astype(int),
+                        "withheld": 0,
+                        "flagged": flagged.astype(int),
+                        "units": np.where(flagged, 5, 0),
+                        "supported": 1,
+                        "unseen_status": 0,
+                        "status_moved": 0,
+                        "risk": 0.5,
+                    }
+                )
+            )
+    return pd.concat(frames, ignore_index=True)
+
+
+def _verdicts(name: str, **given: Any) -> dict[tuple[str, str], str]:
+    table = study.gate_table(_rows(name, **given))
+    return dict(zip(zip(table["gate"], table["arm"], strict=True), table["verdict"], strict=True))
+
+
+@pytest.mark.parametrize("name", GATED)
+def test_every_gate_passes_on_a_cell_that_behaves(name: str) -> None:
+    verdicts = _verdicts(name)
+    assert set(verdicts) == set(study.gates_of(study.CELLS[name]))
+    assert set(verdicts.values()) == {"pass"}
+
+
+@pytest.mark.parametrize(
+    ("name", "change", "gate"),
+    [
+        ("rare", {"rule": 0.90}, ("coverage", "rule")),
+        ("rare", {"binomial": 0.96}, ("gain", "binomial")),
+        ("rare", {"binomial": 0.89}, ("control", "binomial")),
+        ("rare", {"width": 2.0}, ("width", "rule")),
+        ("unequal", {"one_cut": 0.89}, ("control", "one_cut")),
+        ("swapped", {"share_cuts": 0.96}, ("control", "share_cuts")),
+        ("light", {"flagged": 0.0}, ("coverage", "rule")),
+    ],
+)
+def test_each_gate_turns_red_for_the_reason_it_names(
+    name: str, change: dict[str, float], gate: tuple[str, str]
+) -> None:
+    assert _verdicts(name, **change)[gate] == "red"
+
+
+def test_one_moved_status_at_any_horizon_is_red() -> None:
+    rows = _rows("light")
+    first = rows.index[(rows["horizon"] == 1) & (rows["arm"] == "rule")][0]
+    rows.loc[first, "status_moved"] = 1
+    table = study.gate_table(rows).set_index("gate")
+    assert table["verdict"].to_dict() == {"coverage": "pass", "status": "red"}
+
+
+def test_the_gates_read_flagged_samples_that_show_an_interval() -> None:
+    """Misses of other samples, and withheld samples, change neither coverage nor control."""
+    rows = _rows("rare")
+    want = study.gate_table(rows).set_index(["gate", "arm"])["value"]
+    rows.loc[rows["flagged"] == 0, "covered"] = 0
+    extra = rows.loc[rows["replicate"] < 100].assign(withheld=1, covered=0, std_error=np.nan)
+    extra["replicate"] += 10_000
+    got = study.gate_table(pd.concat([rows, extra])).set_index(["gate", "arm"])["value"]
+    pd.testing.assert_series_equal(got, want)
+
+
+def test_the_upper_end_of_the_width_is_that_of_the_moments() -> None:
+    rng = np.random.default_rng(3)
+    error = rng.standard_t(8, size=900)
+    std_error = 1.2 * np.exp(0.3 * rng.normal(size=900) - 0.05 * error)
+    sums = {"np": 900.0}
+    sums |= {f"pe{power}": float(np.sum(error**power)) for power in (1, 2, 3, 4)}
+    sums |= {f"ps{power}": float(np.sum(std_error**power)) for power in (1, 2)}
+    sums |= {f"pse{power}": float(np.sum(std_error * error**power)) for power in (1, 2)}
+    want = few_cluster_moments.se_ratio(sums, study.LEVEL)
+    ratio, upper = study.width_upper(error, std_error)
+    assert ratio == pytest.approx(want.ratio, rel=1e-9)
+    assert upper == pytest.approx(want.high, rel=1e-3)
+
+
+# ------------------------------------------------------------------------------ the size
+
+
+def test_the_committed_pilot_gives_every_gate_room() -> None:
+    """With the pilot's own error, all gates and the primary pass together nine times in ten."""
+    table = pd.read_csv(pilot.TABLE)
+    assert set(table["stream"]) == {pilot.STREAM}
+    assert set(table["cell"]) == set(study.CELLS)
+    assert (table["draws"] == pilot.DRAWS).all()
+    assert (table["status_moved"] == 0).all()
+    chance = 1.0
+    for name in GATED:
+        lines = pilot.lines(table, name)
+        # Fewer draws are lost than the harness allows.
+        assert lines["rule"]["lost"] / pilot.DRAWS < properties.FAILURE_BOUND
+        chance *= pilot.pass_probability(lines, study.CELLS[name])["all"]
+    primary = pilot.lines(table, study.PRIMARY.name)["rule"]
+    draws = declared.PRIMARY_REPLICATES
+    margins = declared.STUDY.margins
+    rng = np.random.default_rng(1)
+    hits, trials = primary["covered"], primary["shown"]
+    found = rng.binomial(draws, rng.beta(hits + 0.5, trials - hits + 0.5, 2_000))
+    chance *= np.mean([study.exact_interval(k, draws)[0] >= margins.coverage_floor for k in found])
+    assert abs(primary["bias_sd"]) + 5.0 / math.sqrt(draws) < margins.standardized_bias
+    low, high = margins.se_ratio_sanity
+    room = 5.0 * primary["se_ratio_spread"] / math.sqrt(draws)
+    assert low + room < primary["se_ratio"] < high - room
+    assert primary["shown"] == pilot.DRAWS
+    assert chance >= 0.90
+
+
+# ------------------------------------------------------------------------ the declaration
+
+
+def test_the_record_lists_every_module_the_run_imports() -> None:
+    record = declared.STUDY
+    required = _required_from(record.runner_module, record.properties_module)
+    assert required <= set(record.modules), sorted(required - set(record.modules))
+
+
+def test_the_run_fits_every_declared_draw_once_whatever_the_shards() -> None:
+    whole = properties.payloads()
+    assert len(whole) == len(set(whole)) == sum(cell.replicates for cell in study.CELLS.values())
+    for total in (1, 2, 5):
+        parts = [properties.shard_payloads((i, total)) for i in range(1, total + 1)]
+        assert sorted(key for part in parts for key in part) == sorted(whole)
+    with pytest.raises(ValueError, match="shard"):
+        properties.shard_payloads((0, 2))
+
+
+def test_the_run_the_smoke_and_the_pilot_draw_apart() -> None:
+    assert {key[3] for key in properties.payloads()} == {declared.STREAM}
+    assert {key[3] for key in properties.payloads(budget=2)} == {declared.SMOKE_STREAM}
+    streams = (declared.STREAM, declared.SMOKE_STREAM, pilot.STREAM)
+    assert len({study.seed_of(stream, "rare", 0) for stream in streams}) == 3
+
+
+def test_every_gate_belongs_to_a_cell_that_the_accounting_reads() -> None:
+    roles = {cell.cell: cell.role for cell in properties.declared_cells()}
+    assert set(roles) == set(declared.PROPERTY_CELLS[declared.FAMILY])
+    carried = {(name, gate) for name in roles for gate in properties.gates_of(name)}
+    want = {
+        (declared.cell_name(name, cell.horizon, arm), gate)
+        for name, cell in study.CELLS.items()
+        for gate, arm in study.gates_of(cell)
+    }
+    assert carried == want
+    assert {name for name, role in roles.items() if role != "diagnostic"} == {n for n, _ in want}
+
+
+@pytest.mark.parametrize(("lost", "red"), [(0, False), (9, False), (11, True)])
+def test_a_lost_draw_is_read_at_its_worst(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lost: int, red: bool
+) -> None:
+    """The driver's own property step: 1 lost draw in 100 is allowed, and no more."""
+    draws = 1_000
+    given = _rows("rare_high", draws)
+    records = {index: frame.to_dict("records") for index, frame in given.groupby("replicate")}
+
+    def key_records(cell: Any, frame: pd.DataFrame) -> list[dict[str, Any]]:
+        index = int(frame["index"].iloc[0])
+        if index >= draws - lost:
+            raise DataError("nobody is treated")
+        return records[index]
+
+    monkeypatch.setattr(study, "key_records", key_records)
+    monkeypatch.setattr(
+        properties, "_draw", lambda key: pd.DataFrame({"index": [key[1]], "W": [0.0]})
+    )
+
+    def generate(*, n_jobs: int, budget: int | None = None) -> pd.DataFrame:
+        return properties._fit([("rare_high", i, draws, "design") for i in range(draws)], n_jobs)
+
+    monkeypatch.setattr(properties, "generate_property_rows", generate)
+    summary, files = property_smoke.run(
+        properties, declared.STUDY, generate=generate, output=tmp_path
+    )
+    passed = dict(zip(summary["cell"], summary["passed"].astype(bool), strict=True))
+    assert passed["rare_high__t3__rule"] is not red
+    assert bool(files) == (lost > 0)
+
+
+def test_a_loss_can_turn_a_gate_near_its_line() -> None:
+    cell = study.CELLS["rare"]
+    rows = _rows("rare", rule=0.923)
+    assert study.read_gate(cell, "coverage", "rule", rows).passed
+    assert not study.read_gate(cell, "coverage", "rule", rows, lost=12).passed
+    rows = _rows("rare", binomial=0.876)
+    assert study.read_gate(cell, "control", "binomial", rows).passed
+    assert not study.read_gate(cell, "control", "binomial", rows, lost=12).passed
+
+
+def test_the_primary_row_is_the_shipped_interval_of_the_primary_cell() -> None:
+    frame, truth = declared.draw_scenario(declared.PRIMARY_SCENARIO, study.N, 0)
+    (row,) = declared.cleverly_rows(frame, truth, declared.PRIMARY_SCENARIO, 0)
+    assert row["truth"] == study.truth(study.PRIMARY, study.PRIMARY.horizon)
+    assert row["ci_lower"] < row["estimate"] < row["ci_upper"]
+    assert abs(row["estimate"] - row["truth"]) < 5.0 * row["std_error"]
+    assert row["initial_estimate"] != row["estimate"]

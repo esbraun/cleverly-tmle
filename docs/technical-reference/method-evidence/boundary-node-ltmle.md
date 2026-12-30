@@ -18,10 +18,19 @@ The run also predates the row-block [`GLM`](../nuisance-learners.md) and the clo
 walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
 within 1e-13 relative, so the result stands.
 
+The run also predates the reach of a node with no event (X353). The supplement now bounds the
+[error the node can hide](../longitudinal-tmle.md#a-node-with-no-event), so it is at least as wide as
+the one this run measured. A refit of the 1,000 committed primary draws at both versions moves no
+estimate. Coverage goes from 0.926 to 0.926 for the always risk, from 0.941 to 0.941 for the never risk
+and from 0.946 to 0.948 for the contrast. Their SE ratios go from 1.26 to 1.66, from 0.95 to 0.98 and
+from 1.17 to 1.47, so the two legs that are red by declaration move further above the band and the
+third stays inside it. Every other gate reads a bias, which does not move, or a lower end of coverage or
+of a gain in coverage, which a wider interval cannot lower. The result stands.
+
 This study validates the interval of an `LTMLE` estimate that carries the boundary-node
 supplement. When a node regression's fitted rows hold one value, the node drops out of the
-influence curve. Inside the supplement's reach the estimate adds the node's variance at the exact
-one-sided binomial bound of its hazard (`cleverly.inference.node_variance`). The
+influence curve. In the recorded run the estimate added the node's variance at the exact
+one-sided binomial bound of its hazard. The
 [node with no event](../longitudinal-tmle.md#a-node-with-no-event) section states the
 construction and its reach.
 
