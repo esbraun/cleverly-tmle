@@ -173,9 +173,22 @@ def test_the_check_reads_its_test_and_an_untested_check_says_why() -> None:
     assert len(summary.tables) == 1
 
 
+def test_a_cross_fitted_snmm_names_only_the_unmeasured_difference() -> None:
+    from tests.unit.test_structural_support import LATE, WITH_LATE, fit
+
+    mixed = fit(regimens=WITH_LATE)
+    text = mixed.summary().note("experimental").text
+    assert f"marks {LATE} experimental" in text
+    assert "every row" not in text
+    assert all(name not in text for name in mixed.estimates if name != LATE)
+
+    measured = fixtures.snmm()
+    assert "ey_regimen[never]" in measured.estimates
+    assert all(row.support.label == "supported" for row in measured.estimates.values())
+    assert "experimental" not in measured.summary().note_codes
+
+
 def test_an_in_sample_snmm_says_every_row_is_experimental() -> None:
-    supported = fixtures.snmm().summary()
-    assert "experimental" not in supported.note_codes
     text = fixtures.snmm_in_sample().summary().note("experimental").text
     assert "marks every row experimental" in text
 
@@ -213,8 +226,10 @@ def test_every_row_replaces_the_list_only_when_it_names_every_row_of_a_long_tabl
     from cleverly._summary._estimates import estimates_table
 
     experimental = fixtures.snmm_in_sample().estimates
-    supported = fixtures.snmm().estimates
-    names = list(experimental)
+    other = "ey_reference"
+    supported = fixtures.snmm().estimates[other]
+    assert supported.support.label == "supported"
+    names = [name for name in experimental if name != other]
     assert len(names) > 3
 
     def text(rows: dict) -> str:  # type: ignore[type-arg]
@@ -224,8 +239,7 @@ def test_every_row_replaces_the_list_only_when_it_names_every_row_of_a_long_tabl
     assert "marks every row experimental" in text(dict(experimental))
     short = {name: experimental[name] for name in names[:3]}
     assert f"marks {', '.join(names[:3])} experimental" in text(short)
-    other = next(name for name in supported if name not in names[:4])
-    mixed = {**{name: experimental[name] for name in names[:4]}, other: supported[other]}
+    mixed = {**{name: experimental[name] for name in names[:4]}, other: supported}
     assert "every row" not in text(mixed)
     assert f"marks {', '.join(names[:4])} experimental" in text(mixed)
 

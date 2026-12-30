@@ -260,13 +260,14 @@ class Capture:
 def _captured(*, trace: bool = False) -> Iterator[Capture]:
     """Record the analysis-sample selector, and with ``trace`` its traced path.
 
-    The trace wraps :func:`~cleverly.estimators.ctmle._indexed_path` for the analysis sample
-    only, so it records each try the construction scores there, in order.  The selection
-    folds run the unwrapped function.
+    The trace wraps :func:`~cleverly.estimators.ctmle._indexed_path_iter` for the analysis
+    sample only, so it records each try the construction scores there, in order.  The selection
+    folds run the unwrapped function.  The traced construction gets no ``rebuild``, so every
+    try keeps its arrays, which the estimates of a :class:`Path` read.
     """
     capture = Capture([], [])
-    original = ctmle_module._Selector._indexed_candidates_path
-    construct = ctmle_module._indexed_path
+    original = ctmle_module._Selector._indexed_candidates_iter
+    construct = ctmle_module._indexed_path_iter
 
     def spy(self: Any, rows: Any, train: Any, tag: str) -> Any:
         if train is None:
@@ -275,17 +276,21 @@ def _captured(*, trace: bool = False) -> Iterator[Capture]:
             return original(self, rows, train, tag)
         traced: list[Path] = []
 
-        def recorded(count: int, initial: Any, fluctuate: Any) -> list[Any]:
-            path = _trace(count, initial, fluctuate, construct)
-            traced.append(path)
-            return path.candidates
+        def whole(count: int, initial: Any, fluctuate: Any) -> list[Any]:
+            return list(construct(count, initial, fluctuate))
 
-        with mock.patch.object(ctmle_module, "_indexed_path", recorded):
+        def recorded(count: int, initial: Any, fluctuate: Any, rebuild: Any = None) -> Any:
+            del rebuild
+            path = _trace(count, initial, fluctuate, whole)
+            traced.append(path)
+            return iter(path.candidates)
+
+        with mock.patch.object(ctmle_module, "_indexed_path_iter", recorded):
             out = original(self, rows, train, tag)
         capture.paths.extend(traced)
         return out
 
-    with mock.patch.object(ctmle_module._Selector, "_indexed_candidates_path", spy):
+    with mock.patch.object(ctmle_module._Selector, "_indexed_candidates_iter", spy):
         yield capture
 
 

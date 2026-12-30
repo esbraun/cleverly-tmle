@@ -9,6 +9,15 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+X335 adds the estimated covariance between folds. This study measured the curve interval
+on a law where the rules settle. The estimate and curve are unchanged. A refit of 200 committed
+primary draws lengthens the standard error by 6%, and a refit of 40 committed draws of each other
+cell gives the rest of the [forecast](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x335_fold_covariance/forecast.csv).
+Every verdict holds: the calibration ratio goes from 0.979 to about 1.05, and the shrunken-error
+control stays below the band. The [study of that
+covariance](learned-regimen-fold-covariance.md) measures the interval that ships now on this law, with an SE ratio of
+1.035 and coverage of 0.955, and at small effects.
+
 This study validates the interval of the cross-validated longitudinal TMLE of a learned two-node
 regimen, `LTMLE(LearnedRegimen(), n_folds=10)`, on a censored panel with a binary treatment at
 each node and an end-of-study binary outcome. Each training fold $v$ learns its rule pair
@@ -40,7 +49,7 @@ by cross-validated TMLE. A zero-row equivalence artifact records the absence of 
 | node-2 learner | `LogisticRegression(C=1e6)` on $(W_1, W_2, L_2)$. In the Q-learning that learns the rules it is fitted per stratum $(A_1, A_2)$, where it is a correct model. The estimator's own node-2 regression pools the followers' strata with no treatment column, so there it is an approximation |
 | node-1 learners | `declared`: a cubic polynomial in $(W_1, W_2)$ by least squares, an approximation. `squared_w1`: least squares on $(W_1^2, W_2)$, which keeps the confounder $W_1$ of $A_1$ only through its square |
 | treatment and censoring learners | main-terms logistic models, correct at both nodes, fitted in every cell |
-| support key | regimen kind `learned`, splitting `("cross_fitted",)`, missing `("censoring",)`, two binary nodes, an end-of-study binary outcome and every option at its default, pinned by `tests/unit/test_learned_regimen_ltmle_design.py` |
+| original support key | regimen kind `learned`, splitting `("cross_fitted",)`, missing `("censoring",)`, two binary nodes, an end-of-study binary outcome and every option at its default, pinned by `tests/unit/test_learned_regimen_ltmle_design.py` |
 | truth | per replication: refit each fold's Q-learning on the fit's training rows with scikit-learn alone, require both rules to equal the stored ones on every row, and integrate each fold's pair by the trapezoid rule on 1,001 points of $W_1$ for each $W_2$ and by Gauss-Legendre over $L_2$, split at the fold's node-2 threshold |
 | stored variance | $\frac{1}{n(n-1)}\sum_i (Z_i - \hat\psi)^2$ of the stacked curve centred at the pooled estimate. The harness rebuilds the curve from the stored node steps and stops the run if its variance differs from the reported one by more than a relative $10^{-8}$ |
 | primary budget | 1,200 replications at n = 2,000 |
@@ -114,12 +123,8 @@ draws. Each control fails as declared.
 
 The support row was declared before the run. It needed the primary bias leg, coverage floor and
 SE sanity, every `interval_calibration`, `conservative_coverage`, `targeting_necessity` and
-`fold_locality` verdict to pass. They did, so the registered row `G47` covers the learned
-two-node regimen under the cross-fitted censored fit with every option at its default. Node
-bounds, `ratio_trim=`, a stopping rule, a known mechanism, an uncensored panel and a continuous
-outcome with `q_bounds=` stay experimental. The support key records each of them apart from the
-row, so a learned-regimen fit with a stopping rule matches no row: the stopping-rule rows `G55`
-cover static regimens only.
+`fold_locality` verdict to pass. They passed. The learned regimen now reads experimental at every fit because
+small effects can lead to undercoverage and the data cannot rule them out.
 
 ### The calibration positive
 
@@ -224,12 +229,12 @@ committed results and checked at the precision printed.
 | --- | --- |
 | There is no cross-implementation evidence | No maintained package fits a learned two-node regimen by cross-validated TMLE. The row rests on accuracy against the truth and on the theory properties |
 | The interval targets the learned pairs | The interval covers $\sum_v (n_v / n)\, \Psi_{d_{nv}}(P_0)$, the stacked value of the fit's own learned rule pairs, not the value of the optimal pair |
-| One law, one size, ten folds | The study fits n = 2,000 on one law with two binary nodes, censoring at each node, an end-of-study binary outcome and ten folds. The key does not hold n, so another n or another law reads supported and rests on the theory alone |
+| One law, one size, ten folds | The study fits n = 2,000 on one law with two binary nodes, censoring at each node, an end-of-study binary outcome and ten folds. The evidence is limited to that design. Every learned regimen now reads experimental |
 | Coverage rests on the treatment and censoring models | Those models are correct in every cell. The reported curve omits the $D_g$ term, so it is conservative when they are correct maximum-likelihood fits (Corollary 3 of van der Laan and Luedtke 2015). A misspecified treatment or censoring model was not measured |
 | The outcome regressions are approximations | The node-2 learner is a correct model of each stratum in the Q-learning that learns the rules. The estimator's own outcome regressions pool the followers' strata with no treatment column, so the logistic and the cubic node-1 learner are approximations there. `squared_w1` adds a misspecified node-1 learner with $g$ correct, and claims coverage only |
 | Targeting necessity | Targeting removes the plug-in's bias for `squared_w1`, a limit bias, and for the declared learners, a finite-sample bias at n = 2,000 whose limit is about 0 |
 | A margin at both nodes | The law's limit rules have a margin. A learner whose limit rule has no margin gives a nonregular target whose interval under-covers, and no cell measures that regime |
-| Compositions outside the row | Node bounds, `ratio_trim=`, a stopping rule, `treatment_probabilities=`, an uncensored panel and a continuous outcome with `q_bounds=` read experimental. More than two nodes are keyed apart (row `G47.three_node` at three); `repeats` above 1, `n_folds=1`, weights, clusters, a selecting node-1 learner and the refit surfaces refuse |
+| Compositions outside the row | Node bounds, `ratio_trim=`, a stopping rule, `treatment_probabilities=`, an uncensored panel and a continuous outcome with `q_bounds=` read experimental. Requests for `repeats` above 1, `n_folds=1`, weights, clusters, a selecting node-1 learner and the refit surfaces refuse |
 
 ## Reproduction
 

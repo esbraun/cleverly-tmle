@@ -7,6 +7,12 @@ rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired screen of the first five draws of each
+cell at both versions moves an estimate by at most 0.0009 standard errors and a cell's average
+standard error by less than 0.01 percent, and changes the coverage of no interval, so the result
+stands.
+
 This study measures the interval of the point `TMLE` on a survey design declared with
 `replicates=` ([replicate weights](../replicate-weights.md)). It reads both variance routes. The
 linearized route (L), the default, applies each replicate's weight multipliers to the influence

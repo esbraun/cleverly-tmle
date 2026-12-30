@@ -29,6 +29,10 @@ from cleverly.datasets import make_longitudinal
 from cleverly.longitudinal import LTMLE
 from cleverly.msm import MSM
 
+# The module compares a model's curve with the regimens' curves, which the leverage correction of
+# the coefficients does not touch.
+pytestmark = pytest.mark.usefixtures("first_order_projections")
+
 #: How long each regimen treats for -- the summary the working model is a dose-response
 #: in. A table rather than anything parsed out of the label, which is what ``MSM.linear``
 #: is refused for.
@@ -217,6 +221,9 @@ FOLD_COUNTS = [1, 5]
 #: curve, and the pins below are bounds of the order of ``tol``.  ``1e-12`` sits below the
 #: attainable floor: the inner Newton stops on its step size and reports no convergence.
 REDUCTION_TOL = 1e-11
+#: The default limit of a stacked solve is the smallest over its cells, and that of a separate
+#: solve is its own.  So the identity is that of one fixed limit.
+REDUCTION_ALPHA = 0.9995
 #: The reduction pins, as multiples of the solver tolerance.
 COEFFICIENT_GAP = 10 * REDUCTION_TOL
 CURVE_GAP = 50 * REDUCTION_TOL
@@ -229,7 +236,7 @@ class TestASaturatedModelIsThePerRegimenReport:
         frame, _ = make_longitudinal(n=1500, seed=1)
         labels = ("always", "never", "early")
         spec = {label: SPEC[label] for label in labels}
-        settings = {**FAST, "n_folds": n_folds, "tol": REDUCTION_TOL}
+        settings = {**FAST, "n_folds": n_folds, "tol": REDUCTION_TOL, "alpha": REDUCTION_ALPHA}
         plain = LTMLE(spec, reference="never", **settings).fit(frame, **COLUMNS)
         model = LTMLE(spec, msm=saturated(labels), **settings).fit(frame, **COLUMNS)
         assert plain.converged and model.msm_fits[0].converged
@@ -257,7 +264,7 @@ class TestASaturatedModelIsThePerRegimenReport:
         frame, _ = make_longitudinal(n=1500, seed=1)
         labels = ("always", "never")
         spec = {label: SPEC[label] for label in labels}
-        settings = {**FAST, "n_folds": n_folds, "tol": REDUCTION_TOL}
+        settings = {**FAST, "n_folds": n_folds, "tol": REDUCTION_TOL, "alpha": REDUCTION_ALPHA}
         plain = LTMLE(spec, reference="never", **settings).fit(frame, **COLUMNS)
         design = saturated(labels)
         linked = LTMLE(

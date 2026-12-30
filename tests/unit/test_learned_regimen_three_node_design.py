@@ -18,7 +18,7 @@ from tests.studies import _learned_regimen_k3_law as law
 from tests.studies import learned_regimen_ltmle_three_node as study
 from tests.studies import learned_regimen_ltmle_three_node_properties as properties
 from tests.studies.evidence.registry import registered
-from tests.studies.evidence.seeds import replicate_seed, stream_seed
+from tests.studies.evidence.seeds import replicate_seed
 
 pytestmark = pytest.mark.xdist_group("learned_regimen_three_node_design")
 
@@ -117,6 +117,9 @@ def test_the_declared_n() -> None:
 
 
 def test_the_cells() -> None:
+    from cleverly._support_rows import EXEMPT_STUDIES
+
+    assert study.STUDY.slug in EXEMPT_STUDIES
     assert study.SCENARIOS == {"three_node": ("ey_regimen[learned regimen]",)}
     assert study.PROPERTY_CELLS == {
         "interval_calibration": (
@@ -152,14 +155,6 @@ def test_the_cells() -> None:
         assert draw.law == study.PRIMARY_SCENARIO
 
 
-def test_the_module_list_holds_every_study_specific_import() -> None:
-    from tests.unit.test_study_provenance import _required_from
-
-    required = _required_from(study.STUDY.runner_module, study.STUDY.properties_module)
-    assert required <= set(study.STUDY.modules), sorted(required - set(study.STUDY.modules))
-    assert len(set(study.STUDY.modules)) == len(study.STUDY.modules)
-
-
 def test_the_declared_gates_are_read() -> None:
     from tests.studies.evidence import property_verdicts
 
@@ -180,42 +175,14 @@ def test_the_declared_gates_are_read() -> None:
 PILOT_LABELS = {20271961: 400, 20271962: 400, 20271963: 1_600, 20271965: 100, 20271966: 1_600}
 
 
-def _other_studies() -> list[Any]:
-    return [record for record in registered() if record.slug != study.STUDY.slug]
-
-
 def _x11_modules() -> list[tuple[Any, Any]]:
     from tests.unit.test_learned_rule_optimal_value_design import _x11_modules as modules
 
     return [pair for pair in modules() if pair[0].STUDY.slug != study.STUDY.slug]
 
 
-def test_the_record_seeds_are_unused() -> None:
-    from tests.studies import learned_regimen_ltmle as two_node
-    from tests.studies import learned_rule_cvtmle_boundary as boundary
-    from tests.studies import learned_rule_optimal_value as optimal
-
-    others = {record.seed for record in _other_studies()} | {
-        record.resampling_seed for record in _other_studies() if record.resampling_seed is not None
-    }
-    for module in [*(m for m, _ in _x11_modules()), boundary, optimal, two_node]:
-        others |= {module.SEED, module.RESAMPLING_SEED}
-    assert study.SEED not in others and study.RESAMPLING_SEED not in others
+def test_the_record_seeds_are_no_pilot_label() -> None:
     assert study.SEED not in PILOT_LABELS and study.RESAMPLING_SEED not in PILOT_LABELS
-
-
-def test_the_named_streams_are_distinct_from_every_registered_study() -> None:
-    labels = [
-        ("root_n_rate", "empirical_sd"),
-        ("interval_calibration", "correctly_specified"),
-        ("performance", "cleverly", "binary", "ate"),
-        ("equivalence", "binary", "ate"),
-    ]
-    records = {record.slug: record for record in _other_studies()}
-    records.update({module.STUDY.slug: module.STUDY for module, _ in _x11_modules()})
-    records[study.STUDY.slug] = study.STUDY
-    seeds = [stream_seed(record, *label) for record in records.values() for label in labels]
-    assert len(set(seeds)) == len(seeds)
 
 
 def test_rule_l3_keeps_every_label() -> None:

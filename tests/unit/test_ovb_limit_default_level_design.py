@@ -33,6 +33,7 @@ from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence import schema
 from tests.studies.evidence.failures import FAILURE_COLUMNS
 from tests.studies.evidence.seeds import stream_seed
+from tests.unit._moved_mean_support import moved_mean_sides
 
 pytestmark = pytest.mark.xdist_group("ovb_limit_default_level_design")
 
@@ -114,13 +115,39 @@ def _readings(cell: str) -> dict[str, study.Reading]:
     return study.measured(cell, study.draw(cell, study.PRIMARY_N, sample), fold)
 
 
+@pytest.mark.parametrize(("cell", "label"), [("O1", "ey1"), ("O3", "coin"), ("O5", "plus1")])
+def test_a_moved_mean_reads_both_sides_of_its_end(cell: str, label: str) -> None:
+    """The package reports the outer limit alone, so only this test sees the inner one."""
+    frame = study.draw(cell, study.PRIMARY_N, PROBE_SEEDS[0])
+    result, name = regimes.parameter_result(cell, regimes.fit(cell, frame), label)
+    estimate, elements = result[name], ov.sensitivity_elements(result, name)
+    assert estimate.interval_scale == "range_logit"
+    bounds = ov.omitted_variable_bounds(result, name, cf_y=0.3, cf_d=0.2, level=0.975)
+    strength, leverage = bounds.confounding_strength, estimate.leverage
+    factor = 1.0 if leverage is None else leverage.multiplier
+    own, moved = np.asarray(estimate.influence_curve), strength * np.asarray(elements.psi_max_bias)
+    for side in (-1.0, 1.0):
+        errors = tuple(
+            math.sqrt(regimes.influence_variance(curve, None) * factor)
+            for curve in (own, moved, own + side * moved)
+        )
+        distances = moved_mean_sides(estimate, strength * elements.max_bias, errors, side, 0.975)
+        center, std_error, (low, high) = study._regime_end(result, name, elements, bounds, side)
+        assert std_error == pytest.approx(errors[2], rel=1e-12)
+        assert (center - low, high - center) == pytest.approx(distances, rel=1e-9)
+        assert abs(distances[0] - distances[1]) > 1e-5
+
+
 @pytest.mark.parametrize("cell", ["O1", "O5", "S1", "S5", "S7"])
 def test_each_stored_limit_is_the_packages_at_its_level(cell: str) -> None:
     sample, fold = PROBE_SEEDS
     frame = study.draw(cell, study.PRIMARY_N, sample)
     fitted = rules.fit(cell, frame, fold) if cell in study.RULE_CELLS else regimes.fit(cell, frame)
     for label, reading in _readings(cell).items():
-        assert reading.refusal is None and reading.scope_fault == ""
+        # The estimates of the learned-rule cells have read experimental since X331 and X332, and
+        # that alone withholds their license.
+        fault = "estimate" if cell in study.RULE_CELLS else ""
+        assert reading.refusal is None and reading.scope_fault == fault
         if cell in study.RULE_CELLS:
             parameter = rules.parameter(cell, label)
             result, name = rules.result_of(fitted, cell, parameter), parameter.name

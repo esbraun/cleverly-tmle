@@ -12,6 +12,18 @@ by factors of 0.998 to 1.018, a paired probe of 4 or 20 draws moves the mean sta
 each property cell by factors of 0.946 to 1.045, and no passing verdict turns red when the
 committed rows are rescaled by them.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired probe of 100 committed draws of each cell
+that the screen marked, at both versions, moves a cell's mean estimate by at most 0.004 standard
+errors, one estimate by 0.35, and a cell's average standard error by at most 14.00 percent, and
+changes whether one of 1,900 intervals covers; the committed rows, shifted by the probe's changes,
+keep every verdict, so the result stands.
+
+The run also predates a count of the rows behind a Student $t$ that skips curve values of
+rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
+phase on both versions moves the multiplier of an interval by at most 0.0099 relative, and ten
+replicates of the primary phase change no coverage flag, so the result stands.
+
 This study measures a small-sample rule for the 95% Wald interval of a TMLE estimate in a small
 stratum or a sparse arm. A bounded binary-outcome mean or difference takes the normal interval on
 the range-logit scale, `Transform.range_logit(*bounds)` with `cleverly.inference.wald_ci`. Any

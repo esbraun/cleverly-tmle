@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 import warnings
 from typing import Any, ClassVar
 
@@ -63,10 +62,6 @@ def run(frame: Any, **overrides: Any) -> LongitudinalResult:
         **{key: settings.pop(key) for key in FIT_ARGUMENTS if key in settings},
     }
     return LTMLE(regimens, **settings).fit(frame, **columns)
-
-
-def test_the_signature_defaults_to_the_sample_size_rule() -> None:
-    assert inspect.signature(LTMLE).parameters["g_bounds"].default == "auto"
 
 
 def test_auto_on_a_small_panel_is_ltmle_s_fixed_bound() -> None:
@@ -588,7 +583,7 @@ def test_the_two_alphas_cannot_be_swapped_silently() -> None:
     """
     with pytest.raises(ValueError, match="alpha_sig= is the significance level"):
         LTMLE({"always": 1}, alpha=0.05)
-    with pytest.raises(ValueError, match="alpha= is the probability shrink"):
+    with pytest.raises(ValueError, match="alpha= is the probability bound"):
         LTMLE({"always": 1}, alpha_sig=0.9995)
 
 

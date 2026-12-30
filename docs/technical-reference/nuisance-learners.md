@@ -49,10 +49,11 @@ union, ensemble, search or Super Learner library. So is a non-empty CatBoost `ca
 name or by index, since the matrix holds no categorical column
 (`tests/unit/test_learner_input_refusals.py`).
 
-A learner may write to the matrix it receives, for example to centre it in place. Inside a
-longitudinal fit the history design is built once and shared, read-only, by every node that reads
-it, so `fit_learner`, `predict_mean` and `predict_probabilities` hand a learner its own copy of a
-read-only matrix for the call, in the same memory order (`owned` in
+A learner may write to the matrix it receives, for example to centre it in place. The
+covariates of a study are read-only. Inside a longitudinal fit the history design is also built
+once and shared, read-only, by every node that reads it. So `fit_learner`, `predict_mean` and
+`predict_probabilities` hand a learner its own copy of a read-only matrix for the call, in the
+same memory order (`owned` in
 `src/cleverly/learners/_fitting.py`; `test_a_learner_may_write_to_the_shared_history` in
 `tests/unit/test_survival_memory.py`).
 
@@ -243,7 +244,7 @@ stack with its own.
 
 | learner | model | used by |
 | --- | --- | --- |
-| `GLM` (`src/cleverly/learners/glm.py`) | unpenalized maximum likelihood with a canonical link, in the families of R `glm`: binomial (a fractional target is quasi-binomial), baseline-category multinomial, Gaussian. Main terms, with products up to `interactions`. A column aliased on the weighted fit rows takes a zero coefficient and leaves the score, as in R. A covariate holding NaN or infinity raises `DataError`, as it does in `screen_by_outcome` | the stacked intervals of [sequential g-computation and IPW](sequential-baselines.md) and of the [parametric g-formula](parametric-gformula.md) |
+| `GLM` (`src/cleverly/learners/glm.py`) | unpenalized maximum likelihood with a canonical link, in the families of R `glm`: binomial (a fractional target is quasi-binomial), baseline-category multinomial, Gaussian. Main terms, with products up to `interactions`. A column aliased on the weighted fit rows takes a zero coefficient and leaves the score, as in R. A covariate holding NaN or infinity raises `DataError`, as it does in `screen_by_outcome`. Fits, predictions and score products read the design in blocks of at most 4,096 rows (or as many rows as columns, for a wider design), so a fit holds one block and square matrices of its columns beside the caller's data. A stacked curve reads the score through `score_residual`, `design_dot` and `design_tdot`, which never build the whole design | the stacked intervals of [sequential g-computation and IPW](sequential-baselines.md) and of the [parametric g-formula](parametric-gformula.md) |
 | `ParametricOutcome`, `ParametricMechanism` (`src/cleverly/learners/parametric.py`) | unpenalized logistic regression on a fixed vocabulary of feature maps, solved by Newton steps on equilibrated columns. Non-convergence or an ill-conditioned information matrix raises `DataError` | the stacked interval of the per-arm outcome-adaptive C-TMLE ([parametric per-arm intervals](collaborative-tmle.md#parametric-per-arm-intervals)) |
 
 ## Learners built from classifiers
@@ -398,7 +399,7 @@ members by name, per class for a one-vs-rest ensemble.
 These fits are not kept. A learner's own inner fits (a Super Learner's candidates and its
 inner-fold fits, a screener's fit) are held by the kept outer learner. Fits that only select
 run under an explicit not-kept frame: a learned rule's inner cross-fit (a learned regimen's
-too), the EP-loss rule's per-size fits, EP's size step under `size="cv"`, and a tuned cap's
+too), the rules, mechanism and recursion fitted without each pair of folds, the EP-loss rule's per-size fits, EP's size step under `size="cv"`, and a tuned cap's
 preflight. `SurvivalCTMLE`'s collaborative treatment and censoring models and `SurvivalDRTMLE`'s
 drift kernel smoother are fitted by the estimator, not by a learner field, and have no key. Bootstrap
 replicates, cluster-jackknife refits, the replicate-weight refits of `replicate_variance="refit"`
@@ -593,8 +594,9 @@ of the all-cause survival curve and of the censoring curve the fit used, out of 
 cross-fitted fit, with a Wald test of the bin masses
 ([calibration of the fitted curves](continuous-time-survival.md#calibration-of-the-fitted-curves)).
 It reads one fit's curves and refits nothing. The registered
-[study](method-evidence/survival-calibration-continuous.md) licenses its verdict on ten-fold
-cross-fitted fits inside the scope it measured; any other reading prints its p-value with
+[study](method-evidence/survival-calibration-continuous.md) and a second one, of [models with many
+columns](method-evidence/calibration-columns.md), license its verdict on ten-fold
+cross-fitted fits inside the scope they measured; any other reading prints its p-value with
 `passed=None`. A rejection says the fitted curves are miscalibrated; a non-rejection does not
 certify a learner, because the test is global over the covariates and blind to heavy early
 censoring. `risk_calibration` sets the predicted risk at each target time beside an IPCW observed
@@ -633,7 +635,8 @@ A learner read in the support code takes one of three forms, none of them a cert
 condition of the estimator's theorem (the Donsker class of an in-sample fit, read from the class or
 a declared marker, with the [columns it offers](inference.md#width-of-a-longitudinal-regression)
 against the rows and the events of each regression; the parametric score a stacked variance needs, as on the `G29` parametric
-g-formula rows), a regime that no rate theorem covers (the few-cluster tier), or a part of the
+g-formula rows; the [column count](validation-methods.md#learners-with-no-column-count) of a model
+whose squared error a sensitivity limit or a tilted interval carries), a regime that no rate theorem covers (the few-cluster tier), or a part of the
 estimator itself (the binned density and its bins, the classifier ratio, a joint learner path). The
 paragraphs below state each one.
 
@@ -652,9 +655,11 @@ condition, though it still needs $L_2$ consistency. It is the default for `TMLE`
 not for every estimator: the C-TMLE selection uses its own folds, and the sequential baselines fit
 in sample.
 
-The package reads two properties of a learner. An in-sample fit also reads how many columns the
-outcome model fits, because a linear class is Donsker only at a fixed dimension
-([in-sample width](inference.md#width-of-an-in-sample-outcome-model)). Every fit reads whether the
+The package reads two properties of a learner. One is how many columns it fits. An in-sample fit
+reads it for the outcome model, because a linear class is Donsker only at a fixed dimension
+([in-sample width](inference.md#width-of-an-in-sample-outcome-model)). The label of a sensitivity
+limit or a tilted interval reads it for the models whose [squared
+error](validation-methods.md#learners-with-no-column-count) the interval carries. The other: every fit reads whether the
 class is Donsker (`nuisance_class` in `src/cleverly/_support.py`), as one of four values:
 
 | value | the learner |

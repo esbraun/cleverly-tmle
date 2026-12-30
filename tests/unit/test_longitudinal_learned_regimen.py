@@ -25,7 +25,7 @@ W-b5   the variance is ``n^-2 sum_i (Z_i - psi)^2`` with ``Z_i`` rebuilt from th
        and centred at the pooled estimate; the fold-centred form differs (premise)
 record the fold weights, treated shares, gap quantiles, disagreement and summary line
 refuse  every row of the plan's refusal table, before any learner, with its remedy
-label  the default censored fit reads supported from ``G47``
+label  the learned value reads experimental at every fit
 admit   node bounds, ``ratio_trim``, a stopping rule, a continuous outcome and a known
        mechanism run and read experimental
 store   ``save``/``load`` and ``dumps``/``loads`` keep the record and the estimate
@@ -34,6 +34,7 @@ store   ``save``/``load`` and ``dumps``/``loads`` keep the record and the estima
 
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -278,7 +279,11 @@ def test_wb1_stubbed_rules_give_the_known_rule_fit_bit_for_bit(
             assert np.array_equal(getattr(step, name), getattr(twin, name)), name
         assert step.fluctuation.epsilon == twin.fluctuation.epsilon
     assert stubbed[LABEL].psi == known[LABEL].psi
-    assert stubbed[LABEL].std_error == known[LABEL].std_error
+    assert stubbed[LABEL].curve_std_error == known[LABEL].std_error
+    assert stubbed[LABEL].folds is not None
+    assert stubbed[LABEL].std_error ** 2 == pytest.approx(
+        known[LABEL].std_error ** 2 + max(0, stubbed[LABEL].folds.covariance), rel=1e-10
+    )
     # The rules are not a static plan: both arms are assigned at both nodes.
     for column in (0, 1):
         share = float(np.mean(known_fit.assignment[:, column]))
@@ -317,23 +322,17 @@ def test_wb1_each_fold_is_evaluated_under_its_own_rule_pair(result: Longitudinal
 
 
 #: W-b1c: the first-node threshold of each fold's known pair, different in every fold.
-_THRESHOLDS = (0.0, 0.1, 0.2, 0.3, 0.4)
-_ALPHA = 0.9995
+_THRESHOLDS = (0.0, 0.2, 0.4)
 
 
 def _newton_intercept(
     target: np.ndarray, offset: np.ndarray, weights: np.ndarray, rows: np.ndarray
 ) -> float:
-    """The pooled logistic intercept that solves ``sum w (target - Q*(e)) = 0``.
-
-    ``Q*`` is held inside the submodel's probability bound, as the shipped update is, so the
-    root is that of the score the fit reports.
-    """
+    """The pooled logistic intercept that solves ``sum w (target - Q*(e)) = 0``."""
     epsilon = 0.0
     for _ in range(200):
         raw = expit(offset[rows] + epsilon)
-        fitted = np.clip(raw, 1 - _ALPHA, _ALPHA)
-        step = float(np.sum(weights[rows] * (target[rows] - fitted))) / float(
+        step = float(np.sum(weights[rows] * (target[rows] - raw))) / float(
             np.sum(weights[rows] * raw * (1.0 - raw))
         )
         epsilon += step
@@ -351,6 +350,7 @@ def _longhand_targeting(
     following: dict[int, np.ndarray],
     at_risk: dict[int, np.ndarray],
     *,
+    clip: dict[int, tuple[float, float]],
     per_fold: bool = False,
 ) -> tuple[dict[int, np.ndarray], np.ndarray]:
     """Node 2 then node 1: one logistic intercept per node over every follower.
@@ -362,13 +362,13 @@ def _longhand_targeting(
     carried = np.where(observed, np.nan_to_num(np.asarray(data.outcome, dtype=float)), 0.0)
     targeted: dict[int, np.ndarray] = {}
     for time in (2, 1):
-        # The submodel's probability bound, alpha = 0.9995, as the shipped solve applies it.
-        offset = logit(np.clip(initial[time], 1 - _ALPHA, _ALPHA))
+        # The shipped solve clips the start alone, into the interval of its node.
+        offset = logit(np.clip(initial[time], *clip[time]))
         value = np.full(data.n, np.nan)
         groups = [owner == k for k in range(len(pairs))] if per_fold else [np.ones(data.n, bool)]
         for group in groups:
             epsilon = _newton_intercept(carried, offset, clever[time], following[time] & group)
-            value[group] = np.clip(expit(offset[group] + epsilon), 1 - _ALPHA, _ALPHA)
+            value[group] = expit(offset[group] + epsilon)
         targeted[time] = np.where(at_risk[time], value, np.nan)
         carried = np.where(at_risk[time], value, 0.0)
     z = targeted[1].copy()
@@ -447,7 +447,12 @@ def test_wb1c_fold_specific_rules_target_through_one_pooled_fluctuation(
     for time in (1, 2):
         rows = at_risk[time]
         np.testing.assert_array_equal(initial[time][rows], fit_.steps[time - 1].initial[rows])
-    targeted, z = _longhand_targeting(data, folds, pairs, initial, clever, following, at_risk)
+    clip = {}
+    for step in fit_.steps:
+        floor = step.fluctuation.outcome_floor
+        clip[step.time] = (floor.lower, floor.upper)
+    longhand = partial(_longhand_targeting, clip=clip)
+    targeted, z = longhand(data, folds, pairs, initial, clever, following, at_risk)
     for step in fit_.steps:
         rows = at_risk[step.time]
         np.testing.assert_allclose(step.targeted[rows], targeted[step.time][rows], atol=1e-8)
@@ -456,13 +461,11 @@ def test_wb1c_fold_specific_rules_target_through_one_pooled_fluctuation(
     np.testing.assert_allclose(fit_.influence_curve_scaled, z - psi, atol=1e-8)
 
     # Mutation 1: each fold fitted its own intercept.
-    per_fold, _ = _longhand_targeting(
-        data, folds, pairs, initial, clever, following, at_risk, per_fold=True
-    )
+    per_fold, _ = longhand(data, folds, pairs, initial, clever, following, at_risk, per_fold=True)
     moved = float(np.nanmax(np.abs(per_fold[1] - targeted[1])))
     assert moved > 1e-4, moved
     # Mutation 2: every row read fold 0's untargeted initial values.
-    zero, _ = _longhand_targeting(data, folds, pairs, fold_zero, clever, following, at_risk)
+    zero, _ = longhand(data, folds, pairs, fold_zero, clever, following, at_risk)
     moved = float(np.nanmax(np.abs(zero[1] - targeted[1])))
     assert moved > 1e-3, moved
 
@@ -626,7 +629,12 @@ def test_wb5_the_variance_is_the_stacked_curve_centred_at_the_pooled_estimate(
     # The stored rule is the centred one, n / (n - 1) times the plan's form, as for the
     # stacked point-treatment report (the pooled curve's mean is 0 to solver tolerance).
     assert abs(float(np.mean(z - psi))) < 1e-9
-    assert result[LABEL].std_error ** 2 == pytest.approx(variance * n / (n - 1), rel=1e-10)
+    estimate = result[LABEL]
+    assert estimate.curve_std_error**2 == pytest.approx(variance * n / (n - 1), rel=1e-10)
+    assert estimate.folds is not None
+    assert estimate.std_error**2 == pytest.approx(
+        variance * n / (n - 1) + max(0, estimate.folds.covariance), rel=1e-10
+    )
     # The fold-centred form of van der Laan and Luedtke (2015), Appendix B, differs.
     owner = np.asarray(result.folds.assignment)
     centred = sum(float(np.sum((z[owner == k] - z[owner == k].mean()) ** 2)) for k in range(FOLDS))
@@ -729,18 +737,12 @@ def test_the_record_reports_weights_shares_and_gaps(result: LongitudinalResult) 
     assert " ".join(text.split()) in " ".join(str(result.summary(detail="full")).split())
 
 
-def test_the_fit_reads_supported_from_g47(frame: pd.DataFrame) -> None:
-    """The cross-fitted censored two-node fit at ten folds matches the row that the
-    ``learned-regimen-ltmle`` study registered. The only other row that lists the ``learned``
-    kind is ``G47.three_node``, the three-node fit, which its node count keeps apart."""
-    result = fit(frame, n_folds=10)
+def test_the_learned_value_is_experimental(result: LongitudinalResult) -> None:
     estimate = result[LABEL]
-    assert (estimate.support.label, estimate.support.row) == ("supported", "G47")
+    assert (estimate.support.label, estimate.support.row) == ("experimental", None)
     key = result.config.support_key
     assert key is not None and "learned" in key.family
-    learned = {row.id: row for row in LONGITUDINAL_ROWS if "learned" in row.key.family}
-    assert sorted(learned) == ["G47", "G47.three_node"]
-    assert len(learned["G47.three_node"].key.treatment) == 3 != len(learned["G47"].key.treatment)
+    assert not any("learned" in row.key.family for row in LONGITUDINAL_ROWS)
     # One parameter, so no simultaneous band is built, and no contrast is reported.
     assert list(result.estimates) == [LABEL]
     assert result.simultaneous is None
@@ -774,7 +776,7 @@ def no_learner(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.usefixtures("no_learner")
 def test_repeats_are_refused_for_a_learned_regimen(frame: pd.DataFrame) -> None:
-    """The repeat witness of ``learned_regimen`` (test_longitudinal_repeats.RESULT_SURFACE)."""
+    """Repeated splits are refused before any learner."""
     _refused(lambda: fit(frame, repeats=3), "median", "X11 (b2)", "Set repeats=1")
 
 

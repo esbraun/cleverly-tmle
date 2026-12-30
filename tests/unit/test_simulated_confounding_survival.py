@@ -31,7 +31,6 @@ from cleverly.longitudinal import LTMLE, LongitudinalData, Repeated, Separable
 from cleverly.sensitivity import ConfounderStrengthGrid, simulated_confounding
 from cleverly.sensitivity import _simulated_confounding_survival as survival
 from cleverly.sensitivity._simulated_confounding_longitudinal import (
-    _CENSORING_REFUSAL,
     _KNOWN_CENSORING_REFUSAL,
     _REPEATED_REFUSAL,
     _SEPARABLE_REFUSAL,
@@ -837,14 +836,6 @@ def test_a_repeated_outcome_is_refused_before_work(monkeypatch: pytest.MonkeyPat
             baseline=["W1"],
         )
     _refused_before_work(result, _REPEATED_REFUSAL, monkeypatch)
-
-
-def test_the_refusal_texts_name_their_own_argument() -> None:
-    assert "held over every node" in _SURVIVAL_NOT_HELD_REFUSAL.condition
-    assert "censored end-of-study fit" in _CENSORING_REFUSAL.condition
-    assert "dismissible-component" in _SEPARABLE_REFUSAL.condition
-    assert _SEPARABLE_REFUSAL.roadmap == "X91"
-    assert "declared censoring mechanism" in _KNOWN_CENSORING_REFUSAL.condition
 
 
 def test_the_coupling_stream_aliases_no_other_child_stream() -> None:

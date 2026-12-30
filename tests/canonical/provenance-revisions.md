@@ -179,6 +179,9 @@ header.
 
 | study | manifest field | correction | judgement |
 | --- | --- | --- | --- |
+| `adaptive-tmle-selective` | `configuration.learners` | The [manifest](adaptive_tmle_selective/manifest.json) says NNLS for the outcome. In both S6 forms at `65a9ed7f`, `flexible_learners` left regression weights on `auto`, which resolved to `cc_ls`. | Result-neutral description change. No computation reads this string. The study module now describes the solver that ran. All recorded artifacts remain unchanged. |
+| `blip-projection-ladder` | [`configuration.learners`](blip_projection_ladder/manifest.json) | `thread_count=1` describes training. Prediction omitted the argument and used the backend default. | result-neutral. Only the learner description changed. See [module edits](#study-module-edits-after-a-run). |
+| `blip-projection` | [`configuration.learners.learned`](blip_projection/manifest.json) | `thread_count=1` describes training. Prediction omitted the argument and used the backend default. | result-neutral. Only the learner description changed. See [module edits](#study-module-edits-after-a-run). |
 | `canonical-drtmle` | `configuration.source_law` | the manifest says `Benkeser et al. (2017), Section 4`. The study module now says `Section 5.1`, the section of the published article that states the simulation law. Section 4 of that article is doubly robust inference by one-step estimation | result-neutral: a descriptive string that no computation reads. The law is `draw_from_seed`, which did not change, so every artifact is unchanged. The manifest keeps the text written at generation time |
 | `ovb-limit-coverage` | `configuration.primary_row` | the manifest says `std_error = (lower - ci_lower) / z_0.95 for a lower end and (ci_upper - upper) / z_0.95 for an upper end`. The study module now says the influence standard error of the end's curve, which reproduces the reported one-sided limit under the estimate's interval rule | result-neutral: the two are the same number for the run, whose limit was the end minus or plus `z_0.95` standard errors. "Study module edits after a run" above records the refit evidence |
 | `omitted-variable-bound-se` | `configuration.primary_row` | the manifest says `std_error = (lower - ci_lower) / z_0.95 for a lower bound and (ci_upper - upper) / z_0.95 for an upper bound`. The study module now says the influence standard error of the bound's curve, which reproduces the reported one-sided limit under the estimate's interval rule | result-neutral: the two are the same number for the run, whose limit was the bound minus or plus `z_0.95` standard errors. "Study module edits after a run" above records the refit evidence |
@@ -196,6 +199,8 @@ Remove the row when you regenerate the study. No test parses this table.
 
 | study | source | recorded | current | judgement |
 | --- | --- | --- | --- | --- |
+| `blip-projection-ladder` | `tests/studies/blip_projection.py` | `cf63a6695671e4fb144567f2d39fa47ed230bb60e6f00a49c217fe35d47eec5b` | `43461e760c5e23e1f3f4c30e199dc5bc91f6332c4b791935a74c8cf99beabe48` | result-neutral for the last edit, which takes `4190c923` to `43461e76`: only the adapter docstring and [learner description](#descriptive-manifest-text) changed, and no call changed. The recorded hash is older than four earlier edits, which this row does not judge: `c7defe05ecc` (registration, names and the law of paired rows), `91e81833804` (paired rows read against zero), `a4e33092aa4` (the method that the features-only control patches) and `c28c9754392` (a control follows the leverage correction). |
+| `blip-projection` | `tests/studies/blip_projection.py` | `cf63a6695671e4fb144567f2d39fa47ed230bb60e6f00a49c217fe35d47eec5b` | `43461e760c5e23e1f3f4c30e199dc5bc91f6332c4b791935a74c8cf99beabe48` | result-neutral for the last edit, which takes `4190c923` to `43461e76`: only the adapter docstring and [learner description](#descriptive-manifest-text) changed, and no call changed. The recorded hash is older than four earlier edits, which this row does not judge: `c7defe05ecc` (registration, names and the law of paired rows), `91e81833804` (paired rows read against zero), `a4e33092aa4` (the method that the features-only control patches) and `c28c9754392` (a control follows the leverage correction). |
 | `survival-node-bounds` | `tests/studies/canonical_survival_node_bounds.py` | `ea093f275f5f00b8877edcec97c0d18924b6606380d823014e5f9716a54babfd` | `f3b0ec41c2fecc1ea5a228c07e1a6ee32d3d3a8a1f33da6c2b941fd4c43d1127` | result-neutral: the module docstring now says that the run has finished and the study is registered with its comparator pending. The record drops `comparison_overrides`, and a comment keeps the override for the change that runs the comparator. Only a paired comparison reads the override, and no comparator ran, so no row of this study reads it. Python does not read a docstring or a comment for any value the study computes |
 | `survival-node-bounds` | `tests/studies/survival_node_bounds_properties.py` | `e48974690bb7d28589faa739214f2bec0ad5df83d83bd42150b083076e91f770` | `10cbfb7cb59cdc11efa182557ff17dc05c04108fb84fbc41c2797ab58c6e4254` | result-neutral: `convergence_verdicts` keeps its 1% limit on the unconverged share, and each gated family rule now declares that limit as the clause `unconverged share` through `extra_mean_clause`. The run path, the cells, the seeds and the fits are unchanged. A re-summary of the committed `property-replicates.csv.gz` with the edited module gives the same `passed` and `property_passed` value on every row, and the bias moves by at most about 1e-16 |
 | `survival-node-bounds` | `tests/studies/evidence/properties.py` | `30b4a310d318cc5f5a57c407fb6854fef0a2a9665ea57dcc41a1518a871d0577` | `a800fadfd065dec524bc75f758252b4e0d41b81c52237e4a84fb08e845f69ef5` | result-neutral: the merge of main brought commit `2260c9aa`. `summarize_cells` reads the six fields that it uses in place of whole rows, in the same order and with the same casts. Its commit reports exactly equal summaries on five differential cases |
@@ -377,21 +382,21 @@ now counts such a skipped band as not covered, with the refused-band sentinel, a
 The edit is result-neutral for every committed record: the new branch runs only
 where the old code raised, and a run that raised wrote no record.
 
-## The plain-form `longitudinal-mtp` regeneration (Fix-9)
+## The plain-form `longitudinal-mtp` regeneration (X337)
 
 `longitudinal-mtp` is a planned study of the band wave, so `band_rerun.REGENERATED` holds its
-Fix-9 regeneration to a full run at the listed commit `58538bfa`. Its driver has only the plain
-form, which writes the artifacts into the study directory before `write_manifest` reads
-`git status`. Its manifest therefore records `cleverly_worktree_clean: false`, as every plain-form
-manifest does. `band_rerun.PLAIN_FORM` accepts that flag for this study alone, and only while every
-hash in its `study_module_sha256` and `reference_sha256` equals the file at `58538bfa`. All 27 do.
-Witness: on Linux, replicates 0 and 1 of each of the 20 fit sets and the band (48 rows) were
-refit at `58538bfa` and compared with the committed `property-replicates.parquet`, which Windows
-wrote. 46 rows agree within 1e-12 standard errors in estimate and standard error. The two
-`crossfit_overfitting/in_sample_control` rows, which interpolate with in-sample extra-trees, differ
-by 0.067 and 0.007 standard errors. Every `covered` is equal. A code change on a path these 48 fits run would have moved those
-rows; a change on a path they do not reach would not show here. The hash check reads git history,
-so it runs locally; CI's shallow checkout skips it, as it skips the ancestry check.
+regeneration to a full run at the listed commit `e699880e`. Its driver has only the plain form,
+which writes the artifacts into the study directory before `write_manifest` reads `git status`. Its
+manifest therefore records `cleverly_worktree_clean: false`, as every plain-form manifest does.
+`band_rerun.PLAIN_FORM` accepts that flag for this study alone, and only while every hash in its
+`study_module_sha256` and `reference_sha256` equals the file at `e699880e`. All 28 do.
+Witness: replicates 0 and 1 of each fit set and of the band (76 rows, the calibration controls
+included) were refit at `e699880e` and compared with the committed `property-replicates.parquet`.
+All agree within 1e-12 standard errors in estimate and standard error, and every `covered` is
+equal. A code change on a path these fits run would have moved those rows; a change on a path they
+do not reach would not show here. The hash check reads git history, so it runs locally; CI's
+shallow checkout skips it, as it skips the ancestry check. This run replaces the Fix-9 run at
+`58538bfa`.
 
 ## Completed manifest provenance
 
@@ -1239,25 +1244,17 @@ unchanged (`test_few_cluster_point_estimands_record.py`, `test_few_cluster_floor
 | `tests/studies/few_cluster_point_estimands_pilot.py` | the same, for the pilot's Jeffreys end |
 | `tests/studies/few_cluster_point_estimands.py` | `draw_and_fit` declares its `replication.PhaseResult` return type |
 
-## The X151 property run of `few-cluster-point-estimands` at `9029c60e` (X151 post-release Q3)
+## The property run of `few-cluster-point-estimands` at `ffde0a0dd2e9` (X313)
 
-The X151 F1 and F5 regeneration ran the property stream at `9029c60e` (12 runners, plans branches
-`claude/x151-regen-property-P0` to `-P11`, the 96 declared shards). The combine ran at
-`08a5e5ac`. The declared primary ran on the registration branch, whose library code
-differs from `08a5e5ac` only in comments and the rerun ledger (its commits add the combined
-record, tests and documents), so the manifest records
-the module hashes of that commit, and its `configuration` names the property commit
-(`property_run_commit`). Before the combine, all 736 property keys were replayed at `08a5e5ac`
-over their whole audit blocks (replicates 0 to 99, about 2.27 million rows): the audit rows,
-the draw replacements and the lost counts are bytewise equal, with no tolerance (`step0-replay.csv`, one row per key; the
-replay script, its design review and the per-key outputs are in the plans repository,
-`rows/X151/fixes/regen/step0/`). The rows the property record keeps were therefore written by
-code that writes the same bytes at the primary's commit. The replay is evidence for the sampled
-replicates of every key, not a proof for the unsampled ones.
+The rerun under the clustered arm rule ran the property stream at `ffde0a0dd2e9`, in 120 shards,
+and the combine at the same commit. The declared primary ran at `871dbf76fbf`, which
+adds to `ffde0a0dd2e9` the combined property record and the value of `PROPERTY_RUN_COMMIT`. The manifest records the
+module hashes of that commit, and its `configuration` names the property commit
+(`property_run_commit`). The registering change then edited the study module:
 
 | source | edit |
 | --- | --- |
-| `tests/studies/few_cluster_point_estimands.py` | after the primary run, `registered_floors` reads the kept pre-X151 floors (`point-floors-registered.csv`, X151-F5) and `recorded_floors` the record's own table; neither is read by a draw, fit, seed or verdict |
+| `tests/studies/few_cluster_point_estimands.py` | comments and docstrings that described the earlier record; no draw, fit, seed or verdict reads them |
 
 ## The registration of the incremental mediation studies (X5)
 
@@ -1730,3 +1727,57 @@ Both spellings take the default lbfgs path with zero L2 strength, and
 `test_c_infinity_is_the_penalty_none_fit` in `tests/unit/test_learned_rule_arms_harness.py` compares
 their coefficients at `atol=1e-12`. No cell, seed or published byte moved, so the manifest's
 `study_module_sha256` keeps the bytes that ran.
+
+## The property run of `few-cluster-longitudinal-designs` at `3d1c9e1f` (X54 (l) S-l2)
+
+The sharded property run of `few-cluster-longitudinal-designs` and its resolution run
+ran at `3d1c9e1f`, and the record was combined at `e5c227d3`, before main was merged into the registration branch.
+`property-run.json` names the run commit, and the `configuration` of the manifest repeats it
+(`property_run_commit`). The declared primary ran on the registration branch at `348b2cd9`, so the
+manifest records the module hashes of that commit. Library code differs between the two.
+
+After the merge, draws 0 and 1 of every property key were fitted again at the registration branch
+and compared with the committed audit rows. 1,228 of the 1,379 keys hold audit rows for those draws,
+240,509 rows in all, and the estimate, standard error, IID standard error, degrees of freedom, truth,
+trigger and kind are equal with no tolerance. The other 151 keys held only deferred cells, so they
+never ran. The replay is evidence for the sampled draws, not a proof for the others.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/few_cluster_longitudinal_designs.py` | the study record, the primary's `draw_from_seed`, `draw_scenario`, `cleverly_rows` and `draw_and_fit`, and imports moved to the module head; no property draw, fit, seed or cell changes |
+| `tests/studies/few_cluster_longitudinal_record.py` | `MOMENT_FILES` names the record's files without `properties.csv` |
+| `tests/studies/few_cluster_longitudinal_msm.py` | reads `MOMENT_FILES` and lists three more modules |
+| `tests/studies/clustered_panel_laws.py` | `PanelDesign.package` names a design's package key |
+| `tests/studies/few_cluster_floor.py` | edits merged from main. The fits are covered by the replay above, and the floor rule by `tests/unit/test_few_cluster_longitudinal_committed_record.py`, which recomputes every floor |
+| `tests/studies/fractional_glm.py` | edits merged from main, covered by the replay above |
+| `tests/studies/evidence/property_verdicts.py` | a docstring and the `untargeted_control` entry of a study merged from main; no rule this study reads changes |
+
+The registration of S-l3 later factored the primary's row out of `cleverly_rows` in
+`tests/studies/few_cluster_longitudinal_designs.py` as `primary_row`, renamed `_PublishedCells` to
+`PublishedCells` and gave it the study's declaration, so that both studies share them. No draw, fit,
+seed or cell changes, and `test_the_primary_reads_the_property_fit` in
+`tests/unit/test_few_cluster_longitudinal_committed_record.py` holds the row to the property fit.
+
+## The property run of `few-cluster-longitudinal-msm` at `e5c227d3` (X54 (l) S-l3)
+
+The sharded property run of `few-cluster-longitudinal-msm` and its resolution run ran at `e5c227d3`,
+which `property-run.json` and the manifest's `property_run_commit` name. The declared primary ran on
+the registration branch at `066eec45`, so the manifest records the module hashes of that commit.
+Library code differs between the two.
+
+Draws 0 and 1 of every property key with audit rows were fitted again at `066eec45` and compared with
+those rows. 640 of the 1,231 keys hold audit rows for the two draws, 65,740 rows in all, and the
+estimate, standard error, IID standard error, degrees of freedom, truth, trigger and kind are equal
+with no tolerance. One more key lost both draws to refused fits. The other 590 keys held only
+deferred cells, so they never ran. The replay is evidence for the sampled draws, not a proof for the others.
+
+The branch merged X319 after that replay. X319 is not result-neutral here: it moves no estimate, but
+it changes standard errors and degrees of freedom and withholds more intervals. So the study has a
+row in [`reruns-pending.md`](reruns-pending.md), and `MODEL_ENTRY_RAISES` in
+`src/cleverly/_longitudinal_floors.py` holds the entries that refits of committed draws raised.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/few_cluster_longitudinal_msm.py` | the study record, the primary's `fit_draw`, `draw_from_seed`, `draw_scenario`, `cleverly_rows` and `draw_and_fit`; no property draw, fit, seed or cell changes |
+| `tests/studies/few_cluster_longitudinal_designs.py` | the edits of the two S-l2 paragraphs above |
+| `tests/studies/few_cluster_longitudinal_record.py`, `clustered_panel_laws.py`, `few_cluster_floor.py`, `fractional_glm.py` and `evidence/property_verdicts.py` | the edits of S-l2's table above |

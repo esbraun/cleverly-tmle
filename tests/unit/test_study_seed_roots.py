@@ -411,8 +411,10 @@ SHARED_ROOTS: dict[int, SharedRoot] = {
     ),
     20263001: SharedRoot(
         _holders(_study("learned-rule-cvtmle", *SEED), _study("ctmle-derivative", *SEED)),
-        "legacy: ctmle-derivative (2026-10-12) took learned-rule-cvtmle's seed (2026-09-28)",
-        reseed={"ctmle-derivative": _run("ctmle_derivative", "daf64b255647")},
+        "legacy: ctmle-derivative (2026-10-12) took learned-rule-cvtmle's seed (2026-09-28).  Its "
+        "rerun for X337 (2026-12-27) kept the root: each study is judged by its own rows alone, "
+        "and no reading compares the two",
+        reseed={"ctmle-derivative": _run("ctmle_derivative", "aa647644195f")},
     ),
     20263002: SharedRoot(
         _holders(_study("learned-rule-cvtmle", *RESAMPLING), _module(WITNESS, "SEED")),
@@ -523,14 +525,13 @@ SHARED_ROOTS: dict[int, SharedRoot] = {
         "crc32(cell)]), an entropy pair that no SeedSequence(entropy=root, spawn_key=...) draw "
         "of ep-outcome-types reproduces, and draws no study sample",
     ),
-    20261210: SharedRoot(
+    2026106001: SharedRoot(
         _holders(
-            _study("ep-outcome-types", *RESAMPLING),
-            _module(f"{PILOT}sparse_arm_support", "POWER_SEED"),
+            _study("point-treatment-survival", *RESAMPLING),
+            _module("tests.studies.curve_levels_replay", "SeedSequence() in seed"),
         ),
-        "auxiliary: sparse_arm_support's power forecast seeds default_rng([POWER_SEED, "
-        "crc32(estimand)]), an entropy pair that no SeedSequence(entropy=root, spawn_key=...) "
-        "draw of ep-outcome-types reproduces, and draws no study sample",
+        "auxiliary: curve_levels_replay.seed rebuilds the study's own registered draws on purpose, "
+        "to read the widths of the recorded fits, and draws no sample of its own",
     ),
 }
 
@@ -670,6 +671,10 @@ def test_no_two_owners_share_a_root_unless_listed(roots: dict[int, frozenset[Hol
         "these seed roots are written down by more than one study, pilot or helper; give the "
         f"newer holder a fresh seed that nothing else uses: {unlisted}"
     )
+
+
+def test_no_study_resamples_from_its_own_draw_root() -> None:
+    assert [r.slug for r in registered() if r.seed == r.resampling_seed] == []
 
 
 def test_every_listed_root_is_still_shared(roots: dict[int, frozenset[Holder]]) -> None:

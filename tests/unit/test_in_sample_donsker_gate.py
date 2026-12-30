@@ -192,18 +192,24 @@ def test_a_learned_rule_key_reads_its_learners_itself() -> None:
         cross_fit=False,
         simultaneous=False,
         learned_rule=LearnedRule(),
+        estimands=("ey_optimal_rule",),
         outcome_learner=LogisticRegression(),
         treatment_learner=LogisticRegression(),
     )
-    frame = support_cases.frame(400)
+    frame = support_cases.frame(400, known=True)
     classification = classify(*support_cases._build(estimator, frame))
-    assert classification.row is not None
+    # No learned-rule fit has a row (X331, X332), and a key without one has no shortfall. The
+    # row of another fit is planted, so the key alone decides.
+    assert classification.row is None
     assert "outcome_learner_family" in dict(classification.key.options)
+    plain = _point(TMLE(cross_fit=False, simultaneous=False, outcome_learner=_forest_q()))
+    assert plain.row is not None and adaptive_nuisance_shortfall(plain, "wald") is not None
     forced = dataclasses.replace(
         classification,
         key=dataclasses.replace(
             classification.key, qualifiers=classification.key.qualifiers | {IN_SAMPLE_ADAPTIVE}
         ),
+        row=plain.row,
     )
     assert adaptive_nuisance_shortfall(forced, "wald") is None
 

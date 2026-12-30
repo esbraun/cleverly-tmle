@@ -4,6 +4,10 @@
 
 <!-- The claim this change makes, and the reason for it. Name the file to read first. -->
 
+<!-- The row this change belongs to, such as X315, or none. The `row-hold` check reads this line
+     when neither the title nor the branch names the row. -->
+Row:
+
 ## Evidence
 
 <!-- What moved, what stayed identical, and the gate you ran. For example:
@@ -23,7 +27,6 @@
 - [ ] `mypy` passes
 - [ ] `pytest -q -n auto --dist loadgroup` passes
 - [ ] `python -m tests.docs_impact` passes: every affected page is updated, or waived above with a reason
-- [ ] `python -m tests.prose` findings are fixed, or carry `accepted: <reason>` in `tests/prose-report.md`
 - [ ] `nox -s docs` passes, if a document or a docstring changed
 - [ ] `python -m build`, strict Twine validation, archive checks, and clean install checks pass
 - [ ] regenerated artifacts carry matching manifest hashes and line-feed endings
@@ -32,5 +35,5 @@
 <!-- If implementation behavior changed, name every affected validation study and its
      regeneration command. State which artifacts moved and which stayed byte-identical. -->
 
-<!-- CI runs all of these except the prose report. Running them locally first saves a round trip,
+<!-- CI runs all of these. Running them locally first saves a round trip,
      and `nox -s docs` is the slowest one to learn about from a runner. -->

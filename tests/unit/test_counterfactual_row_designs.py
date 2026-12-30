@@ -13,6 +13,7 @@ from __future__ import annotations
 import dataclasses
 import pickle
 import tracemalloc
+from collections import Counter
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -665,23 +666,65 @@ FITS: dict[str, Callable[[], Any]] = {
 }
 
 
-@pytest.mark.parametrize("name", list(FITS))
-def test_fits_are_bitwise_the_materialized_fits(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    built: list[int] = []
+#: The fits that build a whole design for one prediction at a time: a single fold predicts at
+#: every row, and so does each fold's model of a plug-in rule.
+WHOLE_PREDICTIONS = {
+    "vector, delta + intermediate",
+    "learned rule, intermediate",
+    "learned rule, plug-in",
+    "dose response, single fold",
+    "single fold",
+}
+
+
+def _count_whole_designs(patch: pytest.MonkeyPatch) -> Counter[str]:
+    """Count each ``(n, width)`` design a fit builds, by the method that builds it."""
+    built: Counter[str] = Counter()
+
+    def counted(name: str) -> Any:
+        original = getattr(CausalData, name)
+
+        def build(self: CausalData, *args: Any, **kwargs: Any) -> Any:
+            built[name] += 1
+            return original(self, *args, **kwargs)
+
+        return build
+
+    for name in ("treatment_design", "counterfactual_design"):
+        patch.setattr(CausalData, name, counted(name))
     rows = RowDesign.rows
 
-    def counting(self: RowDesign, index: Any = None) -> Any:
-        built.append(1)
-        return rows(self, index)
+    def gathered(self: RowDesign, index: Any = None) -> Any:
+        out = rows(self, index)
+        built["rows"] += int(len(out) >= self.shape[0])
+        return out
 
+    patch.setattr(RowDesign, "rows", gathered)
+    return built
+
+
+@pytest.mark.parametrize("name", list(FITS))
+def test_fits_are_bitwise_the_materialized_fits(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A fit by rows has the materialized fit's bytes and builds no counterfactual design whole.
+
+    The bytes alone would agree if one reader of the designs (the outcome regression, a
+    missingness or intermediate mechanism, a fold-wise reduction) went back to whole designs.
+    The materialized fit is the control: the count sees its designs.
+    """
     with monkeypatch.context() as patch:
-        patch.setattr(RowDesign, "rows", counting)
+        by_rows = _count_whole_designs(patch)
         lazy = _fingerprint(FITS[name]())
-    # The row route was taken (a process pool builds its rows in the workers, out of sight).
-    assert built or name == "process pool"
     with monkeypatch.context() as patch:
+        whole = _count_whole_designs(patch)
         _materialized(patch)
         full = _fingerprint(FITS[name]())
+    assert by_rows["counterfactual_design"] == 0 < whole["counterfactual_design"]
+    # The mechanism of a missing outcome or an intermediate still trains on one whole design.
+    assert by_rows["treatment_design"] <= whole["treatment_design"]
+    if name == "binary":
+        assert by_rows["treatment_design"] == 0 < whole["treatment_design"]
+    if name not in WHOLE_PREDICTIONS:
+        assert by_rows["rows"] == 0
     assert lazy.keys() == full.keys()
     assert len(lazy) > 4
     assert [key for key in lazy if lazy[key] != full[key]] == []
@@ -763,97 +806,6 @@ def test_the_counterfactual_designs_are_not_held_whole(monkeypatch: pytest.Monke
     assert full - lazy >= 0.6 * design_bytes
 
 
-def test_no_design_reaches_the_outcome_cross_fit_whole(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The outcome regression's training design and every predicted key are ``RowDesign``.
-
-    The observed design is built by rows too (X136): a fold builds its own training rows, and
-    a worker process is sent the covariates once.
-    """
-    seen: list[dict[str, Any]] = []
-    original = _nuisance.cross_fit_companion
-
-    def spy(*args: Any, **kwargs: Any) -> Any:
-        seen.append({"training": args[1], **kwargs["predict_designs"]})
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(_nuisance, "cross_fit_companion", spy)
-    _binary_fit()
-    outcome = [designs for designs in seen if "observed" in designs and len(designs) > 2]
-    assert outcome, "the outcome regression was not seen"
-    for designs in outcome:
-        assert designs["training"] is designs["observed"]
-        assert all(isinstance(design, RowDesign) for design in designs.values())
-
-
-#: Fits whose counterfactual designs reach more than the outcome regression, and the least
-#: number of cross-fits each must hand a ``RowDesign``.
-SECONDARY_ROUTES = {
-    "missing outcomes": 2,  # the outcome regression and the missingness mechanism
-    "intermediate": 2,  # the outcome regression and the intermediate mechanism
-    "adaptive IPTW, missing outcomes": 1,  # fit_fold_mechanisms' missingness slabs
-    "foldwise DR-TMLE": 2,  # the outcome regression and fit_inner_designs
-    "vector, policy shift": 1,  # the outcome regression
-    "vector, delta + intermediate": 1,  # the outcome regression
-}
-
-
-@pytest.mark.parametrize("name", list(SECONDARY_ROUTES))
-def test_every_reader_of_the_designs_gets_rows(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Each cross-fit that predicts at a counterfactual treatment is handed a ``RowDesign``.
-
-    The whole-fit equality above would pass if one of these readers went back to whole
-    designs, so the route is counted per reader here.
-    """
-    routed: list[int] = []
-    original = _nuisance.cross_fit_companion
-
-    def spy(*args: Any, **kwargs: Any) -> Any:
-        designs = kwargs["predict_designs"].values()
-        if any(isinstance(design, RowDesign) for design in designs):
-            routed.append(1)
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(_nuisance, "cross_fit_companion", spy)
-    FITS[name]()
-    assert len(routed) >= SECONDARY_ROUTES[name]
-
-
-def test_a_vector_fits_mechanisms_are_read_from_rows(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The missingness and intermediate mechanisms predict at the policy from ``RowDesign``.
-
-    They go through ``cross_fit_predictions``, which the readers above do not see, and the
-    whole-fit equality would pass if they went back to whole designs (X142 9ab).
-    """
-    shifted: list[Any] = []
-    original = _nuisance.cross_fit_predictions
-
-    def spy(*args: Any, **kwargs: Any) -> Any:
-        designs = kwargs.get("predict_designs") or {}
-        shifted.extend(design for key, design in designs.items() if key != "observed")
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(_nuisance, "cross_fit_predictions", spy)
-    _vector_coarsened_fit()
-    assert len(shifted) >= 2  # one per mechanism
-    assert all(isinstance(design, RowDesign) for design in shifted)
-
-
-def test_a_process_pool_fit_takes_the_row_route(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The pool builds rows in its workers; the parent must still have made row designs."""
-    made: list[int] = []
-    original = CausalData.counterfactual_rows
-
-    def counting(self: CausalData, *args: Any, **kwargs: Any) -> Any:
-        made.append(1)
-        return original(self, *args, **kwargs)
-
-    monkeypatch.setattr(CausalData, "counterfactual_rows", counting)
-    _parallel_fit()
-    assert made
-
-
 def test_the_observed_design_is_not_held_whole(monkeypatch: pytest.MonkeyPatch) -> None:
     """X136: the outcome fit holds no ``(n, 1 + p)`` observed design beside its fold's rows.
 
@@ -876,35 +828,6 @@ def test_the_observed_design_is_not_held_whole(monkeypatch: pytest.MonkeyPatch) 
         patch.setattr(CausalData, "observed_rows", full_observed)
         full = _peak(_memory_fit)
     assert full - lazy >= 0.5 * design_bytes
-
-
-def test_the_outcome_learner_is_fitted_from_rows(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Each outcome fold fit receives the ``RowDesign``, and only its training rows are built."""
-    designs: list[Any] = []
-    widths: list[tuple[int, int]] = []
-    original = _nuisance.fit_on_rows
-    rows = RowDesign.rows
-
-    def spy(learner: Any, design: Any, *args: Any, **kwargs: Any) -> Any:
-        designs.append(design)
-        return original(learner, design, *args, **kwargs)
-
-    def counting(self: RowDesign, index: Any = None) -> Any:
-        built = rows(self, index)
-        widths.append(built.shape)
-        return built
-
-    monkeypatch.setattr(_nuisance, "fit_on_rows", spy)
-    monkeypatch.setattr(RowDesign, "rows", counting)
-    _binary_fit()
-    n = len(_frame())
-    outcome = [design for design in designs if isinstance(design, RowDesign)]
-    # Three folds of the outcome regression; the treatment mechanism reads W itself.
-    assert len(outcome) == 3
-    assert all(design.shape == (n, 4) for design in outcome)
-    assert not any(isinstance(design, np.ndarray) and design.shape == (n, 4) for design in designs)
-    # No call built every row: training and held-out rows only.
-    assert widths and all(shape[0] < n for shape in widths)
 
 
 def _backend_fits() -> Iterator[tuple[str, Callable[[int], Any]]]:
@@ -1095,21 +1018,31 @@ def test_no_rule_design_reaches_the_cross_fit_whole(
     above passes either way, so the route is checked here.
     """
     fit, count = RULE_FITS[name]
-    seen: list[dict[str, Any]] = []
+    seen: list[dict[str, dict[str, Any]]] = []
     original = _nuisance.cross_fit_companion
 
     def spy(*args: Any, **kwargs: Any) -> Any:
-        rules = {k: v for k, v in kwargs["companion_designs"].items() if k.startswith("rule@")}
-        if rules:
+        routes = ("companion_designs", "predict_designs")
+        rules = {
+            route: {k: v for k, v in kwargs[route].items() if k.startswith("rule@")}
+            for route in routes
+        }
+        if rules["companion_designs"]:
             seen.append(rules)
         return original(*args, **kwargs)
 
     monkeypatch.setattr(_nuisance, "cross_fit_companion", spy)
     fit()
-    assert len(seen) == 1
-    (rules,) = seen
-    assert len(rules) == count
-    assert all(isinstance(design, RowDesign) for design in rules.values())
+    whole, *pairs = seen
+    assert len(whole["companion_designs"]) == count
+    assert all(isinstance(design, RowDesign) for design in whole["companion_designs"].values())
+    # The rules learned without a pair of the 3 folds: one call for each fold but the last. The
+    # designs of every row are ``RowDesign``, and the companion holds the rows of one fold.
+    assert len(pairs) == 2
+    for pair in pairs:
+        assert len(pair["predict_designs"]) == len(pair["companion_designs"]) == count
+        assert all(isinstance(design, RowDesign) for design in pair["predict_designs"].values())
+        assert all(design.shape[0] == 200 for design in pair["companion_designs"].values())
 
 
 @pytest.mark.parametrize("name", list(RULE_FITS))

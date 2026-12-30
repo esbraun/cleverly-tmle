@@ -175,6 +175,23 @@ class TestReconciliation:
         with pytest.raises(ValueError):
             validate_replicates(rows, record=record)
 
+    def test_a_withheld_interval_is_a_row_without_limits_that_misses(self) -> None:
+        record = _record()
+        rows = _rows(record)
+        limits = ["ci_lower", "ci_upper"]
+        rows = rows.astype({"covered": int})
+        first = rows.index[0]
+        rows.loc[first, limits] = np.nan
+        rows.loc[first, "covered"] = 0
+        validate_replicates(rows, record=record)
+        with pytest.raises(ValueError, match="disagrees"):
+            validate_replicates(rows.assign(covered=1), record=record)
+        for change in ({"ci_lower": 0.0}, {"implementation": REFERENCE}):
+            broken = rows.copy()
+            broken.loc[first, list(change)] = list(change.values())
+            with pytest.raises(ValueError, match="inverted"):
+                validate_replicates(broken, record=record)
+
     def test_a_subject_failure_covers_the_subjects_missing_rows(self) -> None:
         record = _record()
         rows = _rows(record, subject_failed=(1, 6))
@@ -1143,7 +1160,16 @@ def test_the_score_audit_pairs_around_a_recorded_reference_failure(tmp_path: Pat
 #: Studies whose declared run applied a primary bound of 0, stricter than the usual 0.01, and lost
 #: no replicate. Raising the record now would loosen a bound after its run, and would not match the
 #: manifest. A rerun declares 0.01 and drops its entry.
-ZERO_BOUND_STUDIES: frozenset[str] = frozenset({"snmm-clustered-thin", "snmm-near-floor"})
+ZERO_BOUND_STUDIES: frozenset[str] = frozenset(
+    {
+        "clustered-arm-reference",
+        "outcome-floor-targeting",
+        "projection-thin-cells",
+        "replicate-thin-projections",
+        "snmm-clustered-thin",
+        "snmm-near-floor",
+    }
+)
 
 
 class TestPrimaryBound:

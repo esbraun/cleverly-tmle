@@ -21,8 +21,9 @@ from scipy import stats
 
 import cleverly
 from cleverly import _support
-from cleverly._inference_status import FEW_DECIDING_CLUSTERS_STATUS
+from cleverly._inference_status import FEW_DECIDING_UNITS_STATUS
 from cleverly.exceptions import CapabilityError
+from cleverly.inference import _projection_leverage
 from cleverly.inference.cluster import deciding_clusters_df
 from cleverly.inference.delta import Transform
 from cleverly.inference.influence import ClusterReference
@@ -31,6 +32,8 @@ from cleverly.learners import GLM
 from cleverly.longitudinal import StructuralNestedMean, StructuralNestedMeanResult
 from cleverly.longitudinal import structural as module
 from cleverly.validation import refute
+
+from .test_structural_support import _assert_zero_plan_is_the_reference
 
 INTERVAL = "cleverly-interval"
 FIRST, SECOND, MODIFIER = "blip[A1:1:intercept]", "blip[A2:1:intercept]", "blip[A2:1:A1]"
@@ -86,7 +89,9 @@ def _fit(frame: pd.DataFrame, **settings: Any) -> StructuralNestedMeanResult:
         "simultaneous": False,
         **settings,
     }
-    columns = {"id": "id", "weights": options.pop("weights", None)}
+    columns = {"weights": options.pop("weights", None)}
+    if options.pop("clustered", True):
+        columns["id"] = "id"
     regimens = options.pop("regimens", {"always": [1, 1], "never": [0, 0]})
     options.setdefault("reference", "never")
     with warnings.catch_warnings():
@@ -129,6 +134,26 @@ def test_the_closed_form_is_the_two_moment_match(count: int) -> None:
     for power in (0.5, 1.0, 3.0):
         shares = rng.uniform(size=count) ** power
         assert deciding_clusters_df(shares) == pytest.approx(_moments_df(shares), rel=1e-10)
+
+
+def test_the_match_is_close_and_not_exact_under_unequal_weights() -> None:
+    """A row pulls a weighted mean by its weight and holds the variance of its squared weight."""
+
+    def exact(weights: np.ndarray) -> float:
+        pull, share = weights / weights.sum(), weights**2 / np.sum(weights**2)
+        fitted = np.eye(weights.size) - pull[:, None] - pull + np.sum(pull**2)
+        scaled = np.sqrt(share / np.diag(fitted))
+        return float(1.0 / np.sum((scaled[:, None] * fitted * scaled) ** 2))
+
+    few = np.array([1.0, 1.0, 1.0, 2.0])
+    assert deciding_clusters_df(few**2) == pytest.approx(2.0)
+    assert exact(few) == pytest.approx(1.96552, abs=1e-5)
+    assert (
+        exact(np.ones(6)) == pytest.approx(deciding_clusters_df(np.ones(6))) == pytest.approx(5.0)
+    )
+    for seed in range(20):
+        weights = np.random.default_rng(seed).lognormal(0.0, 1.0, 12)
+        assert deciding_clusters_df(weights**2) == pytest.approx(exact(weights), rel=0.15)
 
 
 def test_equal_shares_give_one_less_than_the_clusters_at_any_scale() -> None:
@@ -197,7 +222,7 @@ def test_the_reference_is_the_smaller_of_the_design_and_the_deciding_clusters(
 @pytest.mark.parametrize("own", [0.0, 1.0, 1.99])
 def test_fewer_than_three_deciding_clusters_supply_no_reference(own: float) -> None:
     reference = ClusterReference(np.repeat(np.arange(200), 3), deciding_df={"e": own})
-    assert reference.withheld_status("e") == FEW_DECIDING_CLUSTERS_STATUS
+    assert reference.withheld_status("e") == FEW_DECIDING_UNITS_STATUS
     with pytest.raises(ValueError, match="decide 'e'"):
         reference.reference_df("e")
 
@@ -423,7 +448,8 @@ def _quadratic(
 
 
 def _count(stage: Any, solution: Any, gradient: np.ndarray, cluster: np.ndarray) -> float:
-    record = module._reference_design(stage, solution, cluster, {}, {}, {})
+    ones = [np.ones((cluster.size, 1)) for _ in stage.z]
+    record = module._reference_design(stage, solution, cluster, {}, {}, {}, ones)
     record.loadings["e"] = np.concatenate([gradient, np.zeros(record.own.shape[1])])
     return float(record.deciding_df({"e": 1.0}))
 
@@ -497,7 +523,7 @@ def _without_the_rule(
 ) -> StructuralNestedMeanResult:
     """The fit with the reference it had before: the count of the whole fit alone."""
     with monkeypatch.context() as patch:
-        patch.setattr(module, "deciding_clusters_df", lambda shares: float("inf"))
+        patch.setattr(_projection_leverage, "deciding_clusters_df", lambda shares: float("inf"))
         return _fit(frame, **settings)
 
 
@@ -533,9 +559,14 @@ def test_clusters_of_one_row_keep_the_reference_of_the_unclustered_fit() -> None
     frame = _panel((1,) * 1_000, 8, shared=0.0)
     result = _fit(frame)
     (cell,) = [w.message for w in result.fit_warnings if "worth of information" in w.message]
-    assert "small-sample correction" in cell and "sized by the clusters" not in cell
-    assert result.repeats[0].reference_design is None
+    assert "small-sample correction" in cell and "sized by the rows that decide them" in cell
+    assert result.repeats[0].reference_design.cluster is None
     assert all(estimate.reference_df is None for estimate in result.values())
+    plain = _fit(frame, clustered=False)
+    assert {name: e.deciding_df for name, e in result.items()} == {
+        name: e.deciding_df for name, e in plain.items()
+    }
+    assert result[MODIFIER].deciding_df == pytest.approx(7.0, abs=1.5)
 
 
 def test_a_fit_of_few_clusters_takes_the_smaller_count() -> None:
@@ -600,7 +631,7 @@ def test_the_band_goes_with_a_thin_member_and_stays_on_a_dense_fit() -> None:
     none = _fit(_panel(EQUAL, 6), **settings)
     assert none.simultaneous is None
     text = " ".join(none.summary(detail="full").section("Settings").lines)
-    assert "because fewer than that decide it" in text
+    assert "because fewer clusters or rows than that decide it" in text
     assert "its degrees of freedom are at most that number less one" in text
 
 
@@ -700,25 +731,26 @@ def test_a_withheld_estimate_leaves_the_rest_of_the_result_working(
     assert result.inference_status == "influence_curve"
     for name in (FIRST, MODIFIER):
         estimate = result[name]
-        assert estimate.inference == FEW_DECIDING_CLUSTERS_STATUS
+        assert estimate.inference == FEW_DECIDING_UNITS_STATUS
         assert np.isfinite(estimate.psi) and estimate.plugin_std_error > 0.0
         assert estimate.reference_df is None
-        with pytest.raises(CapabilityError, match="fewer than 3 clusters decide"):
+        with pytest.raises(CapabilityError, match="fewer than 3 units decide"):
             _ = estimate.ci
     for name in (SECOND, "ey_reference", ALWAYS, NEVER, CONTRAST):
         assert result[name].inference == "influence_curve"
         assert np.all(np.isfinite(result[name].ci))
-    assert "Fewer than 3 clusters decide this estimate" in str(result.summary())
-    assert "few-deciding-clusters" not in str(result.summary())
+    text = " ".join(str(result.summary()).split())
+    assert "Fewer than 3 clusters (rows, on data without clusters) decide this estimate" in text
+    assert "few-deciding-units" not in str(result.summary())
     str(result.summary(detail="full"))
     assert len(result.to_frame()) == len(result)
     result.assess()
     loaded = cleverly.load(result.save(tmp_path / "fit"))
-    assert loaded[FIRST].inference == FEW_DECIDING_CLUSTERS_STATUS
+    assert loaded[FIRST].inference == FEW_DECIDING_UNITS_STATUS
 
     # A function of a withheld input is withheld, and one of shown inputs is shown.
     withheld = result.contrast(_difference, [FIRST, SECOND])
-    assert withheld.inference == FEW_DECIDING_CLUSTERS_STATUS and np.isfinite(withheld.psi)
+    assert withheld.inference == FEW_DECIDING_UNITS_STATUS and np.isfinite(withheld.psi)
     assert result.contrast(_difference, [ALWAYS, NEVER]).supplies_inference
 
 
@@ -754,9 +786,9 @@ def test_a_contrast_that_two_clusters_decide_is_withheld_though_its_inputs_are_s
     frame = _panel((50,) * 60, (4, 4), rare=1, covariate=200.0)
     result = _fit(frame, n_folds=1)
     assert result[ALWAYS].supplies_inference and result[NEVER].supplies_inference
-    assert result[CONTRAST].inference == FEW_DECIDING_CLUSTERS_STATUS
+    assert result[CONTRAST].inference == FEW_DECIDING_UNITS_STATUS
     derived = result.contrast(_difference, [ALWAYS, NEVER])
-    assert derived.inference == FEW_DECIDING_CLUSTERS_STATUS
+    assert derived.inference == FEW_DECIDING_UNITS_STATUS
     assert derived.reference_df is None and derived.psi == pytest.approx(result[CONTRAST].psi)
     with pytest.raises(CapabilityError, match=r"the contrast 'ate_regimen\[always vs never\]'"):
         result.check_model(q_bounds=(-1e3, 1e3))
@@ -773,7 +805,7 @@ def test_the_model_check_runs_when_its_contrasts_are_shown(
 def test_thin_rows_in_one_cluster_are_withheld() -> None:
     result = _fit(_panel((50,) * 60, (8,)), n_folds=1)
     assert _record(result).deciding_df({MODIFIER: 1.0}) == pytest.approx(1.0, abs=0.1)
-    assert result[MODIFIER].inference == FEW_DECIDING_CLUSTERS_STATUS
+    assert result[MODIFIER].inference == FEW_DECIDING_UNITS_STATUS
     assert result[SECOND].supplies_inference
 
 
@@ -781,7 +813,7 @@ def test_three_uneven_clusters_can_count_as_fewer_than_three() -> None:
     """The rule reads an effective count: a third cluster with one row adds little."""
     result = _fit(_panel((50,) * 60, (5, 5, 1)))
     assert 1.0 < _record(result).deciding_df({MODIFIER: 1.0}) < 2.0
-    assert result[MODIFIER].inference == FEW_DECIDING_CLUSTERS_STATUS
+    assert result[MODIFIER].inference == FEW_DECIDING_UNITS_STATUS
     assert result[SECOND].supplies_inference
 
 
@@ -802,7 +834,7 @@ def test_the_warnings_of_a_mixed_fit_name_the_withheld_estimates(
     mixed: StructuralNestedMeanResult,
 ) -> None:
     messages = [warning.message for warning in mixed.fit_warnings]
-    (status,) = [text for text in messages if FEW_DECIDING_CLUSTERS_STATUS in text]
+    (status,) = [text for text in messages if FEW_DECIDING_UNITS_STATUS in text]
     assert status.startswith(f"{FIRST}, {MODIFIER} of this StructuralNestedMean fit take")
     assert "this StructuralNestedMean fit takes" not in status
     (cell,) = [text for text in messages if "worth of information" in text]
@@ -833,10 +865,74 @@ def test_a_thin_and_a_dense_estimate_of_equal_clusters_are_both_supported() -> N
     assert thin.reference_df is not None and dense.reference_df is None
     row = next(row for row in _support.registered_rows() if row.id == "G42.clustered")
     assert {"wald", "wald_t"} <= row.kinds
-    for estimate in (thin, dense):
+    for estimate in (thin, dense, result[ALWAYS], result[NEVER], result[CONTRAST]):
         assert estimate.support.label == "supported"
         assert estimate.support.row == "G42.clustered"
         assert "snmm-clustered-thin" in estimate.support.evidence
+    _assert_zero_plan_is_the_reference(result, "never")
+
+
+@pytest.mark.parametrize(("thin", "seed"), [(7, 1), ((4, 4), 3)])
+def test_cluster_restamping_distinguishes_measured_and_missed_regimens(
+    thin: int | tuple[int, int], seed: int
+) -> None:
+    result = _fit(
+        _panel(EQUAL, thin, rare=1, seed=seed),
+        regimens={"always": [1, 1], "never": [0, 0], "early": [1, 0]},
+    )
+    for name in (ALWAYS, CONTRAST):
+        estimate = result[name]
+        if isinstance(thin, int):
+            assert estimate.reference_df is not None
+        else:
+            assert estimate.inference == FEW_DECIDING_UNITS_STATUS
+            assert not estimate.supplies_inference
+        assert estimate.support.label == "supported"
+    _assert_zero_plan_is_the_reference(result, "never")
+    assert result[NEVER].support.label == "supported"
+    for name in ("ey_regimen[early]", "ate_regimen[early vs never]"):
+        assert result[name].support.label == "experimental"
+        assert result[name].support.row == "G42.clustered"
+        assert result[name].support.row_record is not None
+
+
+@pytest.mark.parametrize("scattered", [True, False])
+def test_the_all_zero_mean_is_the_reference_mean_when_few_clusters_decide_it(
+    scattered: bool,
+) -> None:
+    frame = _panel((14,) * 200)
+    rng = np.random.default_rng(1)
+    rare = rng.choice(len(frame), 28, replace=False) if scattered else np.arange(28)
+    frame["A1"] = 1
+    frame.loc[rare, "A1"] = 0
+    # Both second treatments among the untreated, so the fit passes the cell floor.
+    frame.loc[rare, "A2"] = np.arange(28) % 2
+    result = _fit(frame)
+    never = result[NEVER]
+    if scattered:
+        assert never.reference_df is not None and never.supplies_inference
+    else:
+        assert never.inference == FEW_DECIDING_UNITS_STATUS
+    assert never.support.label == "supported"
+    assert never.support.row == "G42.clustered"
+    _assert_zero_plan_is_the_reference(result, "never")
+
+
+def test_a_point_only_check_covers_a_withheld_estimate_but_not_its_interval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    row = next(row for row in _support.registered_rows() if row.id == "G42.clustered")
+    assert row.targets
+    points = replace(row, targets=tuple(replace(t, interval="point") for t in row.targets))
+    monkeypatch.setattr(_support, "registered_rows", lambda: (points,))
+    withheld = _fit(_panel(EQUAL, (4, 4), rare=1, seed=3))
+    shown = _fit(_panel(EQUAL, 7, rare=1, seed=1))
+    for name in (ALWAYS, CONTRAST):
+        assert not withheld[name].supplies_inference
+        assert withheld[name].support.label == "supported"
+        assert shown[name].supplies_inference
+        assert shown[name].support.label == "experimental"
+        assert shown[name].support.row_record is not None
 
 
 def test_a_t_reads_experimental_without_its_licence(monkeypatch: pytest.MonkeyPatch) -> None:

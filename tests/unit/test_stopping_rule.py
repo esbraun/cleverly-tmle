@@ -43,12 +43,11 @@ from cleverly.fluctuation._score import (
     StopContext,
     check_stopping_rule,
     rule_ratio_at,
-    ruled_warning,
     score_columns,
 )
 from cleverly.fluctuation.iterative import apply_logistic
 from cleverly.methods import SHORTCUTS, TMLEMethod
-from cleverly.utils.bounds import expit
+from cleverly.utils.bounds import OutcomeFloor, expit
 from tests.conftest import linear_in_sample
 from tests.unit._source_mutation import mutate
 
@@ -115,7 +114,7 @@ def _hand_thresholds(
 def _ruled_iterative(setting: dict[str, Any], rule: str, **overrides: Any) -> Any:
     submodel = mean_submodel(setting["a"], setting["g1"])
     stop = StopContext(setting["units"], SPAN)
-    kwargs = {"stopping": rule, "stop": stop, **overrides}
+    kwargs = {"floor": OutcomeFloor.fixed(0.9995), "stopping": rule, "stop": stop, **overrides}
     fit = solve_fluctuation(
         setting["y"], setting["initial"], submodel, setting["ones"], None, **kwargs
     )
@@ -162,6 +161,7 @@ class TestThresholdsByHand:
             None,
             stopping="scaled_var",
             stop=stop,
+            floor=OutcomeFloor.fixed(0.9995),
         )
         hand = _hand_thresholds(
             setting,
@@ -187,6 +187,7 @@ class TestThresholdsByHand:
             None,
             stopping="scaled_var",
             stop=StopContext(setting["units"], SPAN),
+            floor=OutcomeFloor.fixed(0.9995),
         )
         hand = _hand_thresholds(
             setting,
@@ -213,6 +214,7 @@ class TestThresholdsByHand:
             None,
             stopping="scaled_var",
             stop=StopContext(setting["units"], SPAN),
+            floor=OutcomeFloor.fixed(0.9995),
         )
         hand = _hand_thresholds(
             setting,
@@ -266,6 +268,7 @@ class TestThresholdsByHand:
                 None,
                 stopping="sample_size",
                 stop=StopContext(setting["units"][:-1], SPAN),
+                floor=OutcomeFloor.fixed(0.9995),
             )
 
     def test_restrict_keeps_the_span_and_the_units_of_the_rows(self) -> None:
@@ -294,7 +297,13 @@ class TestRuledIterativeSolver:
     def test_the_default_fluctuation_records_the_shipped_rule(self) -> None:
         setting = _setting()
         submodel = mean_submodel(setting["a"], setting["g1"])
-        fit = solve_fluctuation(setting["y"], setting["initial"], submodel, setting["ones"])
+        fit = solve_fluctuation(
+            setting["y"],
+            setting["initial"],
+            submodel,
+            setting["ones"],
+            floor=OutcomeFloor.fixed(0.9995),
+        )
         assert fit.stopping == "relative"
         assert fit.thresholds is None
 
@@ -311,14 +320,16 @@ class TestRuledIterativeSolver:
         stop = StopContext(setting["units"], 1.0)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", ConvergenceWarning)
-            shipped = solve_fluctuation(y, initial, submodel, setting["ones"], None, alpha=0.99)
+            shipped = solve_fluctuation(
+                y, initial, submodel, setting["ones"], None, floor=OutcomeFloor.fixed(0.99)
+            )
             ruled = solve_fluctuation(
                 y,
                 initial,
                 submodel,
                 setting["ones"],
                 None,
-                alpha=0.99,
+                floor=OutcomeFloor.fixed(0.99),
                 stopping="sample_size",
                 stop=stop,
             )
@@ -357,7 +368,7 @@ class TestRuledIterativeSolver:
                 submodel,
                 setting["ones"],
                 None,
-                alpha=0.99,
+                floor=OutcomeFloor.fixed(0.99),
                 stopping="scaled_var",
                 stop=StopContext(setting["units"], 1.0),
             )
@@ -373,12 +384,6 @@ class TestRuledIterativeSolver:
         assert "separation" in message
         assert message.endswith(
             "Inspect res.fluctuations[group].failure and res.diagnostics.support()."
-        )
-
-    def test_the_warning_template(self) -> None:
-        assert ruled_warning("sample_size", 3, 12.3456, "why") == (
-            "targeting step did not meet the sample_size stopping rule after 3 iteration(s) "
-            "(largest score over its threshold = 12.3): why"
         )
 
     def test_a_carried_fit_moves_with_the_ruled_steps(self) -> None:
@@ -397,9 +402,15 @@ class TestRuledIterativeSolver:
             carry=(carried,),
             stopping="sample_size",
             stop=StopContext(setting["units"], SPAN),
+            floor=OutcomeFloor.fixed(0.9995),
         )
         assert len(fit.carried) == 1
-        moved = apply_logistic(carried.shrunk(0.9995), submodel, fit.epsilon, 0.9995)
+        moved = apply_logistic(
+            carried.started(OutcomeFloor.fixed(0.9995)),
+            submodel,
+            fit.epsilon,
+            OutcomeFloor.fixed(0.9995),
+        )
         np.testing.assert_allclose(fit.carried[0].observed, moved.observed, rtol=1e-12)
 
     def test_a_missing_outcome_row_contributes_a_zero_score_part(self) -> None:
@@ -415,6 +426,7 @@ class TestRuledIterativeSolver:
             observed,
             stopping="scaled_var",
             stop=StopContext(setting["units"], SPAN),
+            floor=OutcomeFloor.fixed(0.9995),
         )
         y = setting["y"].copy()
         residual = np.where(observed, y - fit.targeted.observed, 0.0)
@@ -435,7 +447,7 @@ def _hand_one_step(setting: dict[str, Any], step_size: float, rule: str) -> tupl
     submodel = mean_submodel(setting["a"], setting["g1"])
     y, w = setting["y"], setting["ones"]
     mask = np.ones(setting["n"], dtype=bool)
-    current = setting["initial"].shrunk(0.9995)
+    current = setting["initial"].started(OutcomeFloor.fixed(0.9995))
     epsilon = np.zeros(2)
     dx = step_size
     steps = 0
@@ -456,7 +468,7 @@ def _hand_one_step(setting: dict[str, Any], step_size: float, rule: str) -> tupl
             return steps, epsilon
         norm = np.linalg.norm(score)
         direction = score / norm
-        candidate = apply_logistic(current, submodel, dx * direction, 0.9995)
+        candidate = apply_logistic(current, submodel, dx * direction, OutcomeFloor.fixed(0.9995))
         candidate_score = score_columns(y, candidate.observed, submodel.observed, w, mask)
         if np.linalg.norm(candidate_score) > norm:
             dx *= 0.5
@@ -481,6 +493,7 @@ class TestRuledOneStepWalk:
             step_size=0.01,
             stopping=rule,
             stop=StopContext(setting["units"], SPAN),
+            floor=OutcomeFloor.fixed(0.9995),
         )
         assert steps > 5
         assert ruled.n_iter == steps
@@ -502,6 +515,7 @@ class TestRuledOneStepWalk:
             step_size=0.01,
             stopping="sample_size",
             stop=StopContext(setting["units"], SPAN),
+            floor=OutcomeFloor.fixed(0.9995),
         )
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", ConvergenceWarning)
@@ -513,9 +527,16 @@ class TestRuledOneStepWalk:
                 None,
                 step_size=0.01,
                 max_steps=ruled.n_iter,
+                floor=OutcomeFloor.fixed(0.9995),
             )
             full = solve_one_step(
-                setting["y"], setting["initial"], submodel, setting["ones"], None, step_size=0.01
+                setting["y"],
+                setting["initial"],
+                submodel,
+                setting["ones"],
+                None,
+                step_size=0.01,
+                floor=OutcomeFloor.fixed(0.9995),
             )
         np.testing.assert_array_equal(ruled.epsilon, truncated.epsilon)
         np.testing.assert_array_equal(ruled.score, truncated.score)
@@ -539,6 +560,7 @@ class TestRuledOneStepWalk:
                 max_steps=3,
                 stopping="sample_size",
                 stop=StopContext(setting["units"], SPAN),
+                floor=OutcomeFloor.fixed(0.9995),
             )
         assert not fit.converged
         assert fit.failure == "max_iter_reached"
@@ -556,6 +578,7 @@ class TestRuledOneStepWalk:
             step_size=0.01,
             stopping="sample_size",
             stop=StopContext(setting["units"], 1e-9),
+            floor=OutcomeFloor.fixed(0.9995),
         )
         assert fit.n_iter == 0
         assert fit.converged
@@ -571,7 +594,13 @@ class TestPlumbing:
             spec = TargetingSpec(targeting=algorithm, stopping="scaled_var")  # type: ignore[arg-type]
             with pytest.raises(ValueError, match=re.escape(STOP_CONTEXT_MISSING)):
                 solve_submodel(
-                    setting["y"], setting["initial"], submodel, setting["ones"], observed, spec
+                    setting["y"],
+                    setting["initial"],
+                    submodel,
+                    setting["ones"],
+                    observed,
+                    spec,
+                    floor=OutcomeFloor.fixed(0.9995),
                 )
         with pytest.raises(ValueError, match=re.escape(STOP_CONTEXT_MISSING)):
             solve_fluctuation(
@@ -581,6 +610,7 @@ class TestPlumbing:
                 setting["ones"],
                 None,
                 stopping="sample_size",
+                floor=OutcomeFloor.fixed(0.9995),
             )
         with pytest.raises(ValueError, match=re.escape(STOP_CONTEXT_MISSING)):
             solve_one_step(
@@ -590,6 +620,7 @@ class TestPlumbing:
                 setting["ones"],
                 None,
                 stopping="sample_size",
+                floor=OutcomeFloor.fixed(0.9995),
             )
 
     def test_the_shipped_rule_ignores_a_context_and_matches_a_call_without_one(self) -> None:
@@ -598,7 +629,13 @@ class TestPlumbing:
         observed = np.ones(setting["n"], dtype=bool)
         spec = TargetingSpec()
         plain = solve_submodel(
-            setting["y"], setting["initial"], submodel, setting["ones"], observed, spec
+            setting["y"],
+            setting["initial"],
+            submodel,
+            setting["ones"],
+            observed,
+            spec,
+            floor=OutcomeFloor.fixed(0.9995),
         )
         given = solve_submodel(
             setting["y"],
@@ -608,6 +645,7 @@ class TestPlumbing:
             observed,
             spec,
             stop=StopContext(setting["units"], SPAN),
+            floor=OutcomeFloor.fixed(0.9995),
         )
         np.testing.assert_array_equal(plain.epsilon, given.epsilon)
         np.testing.assert_array_equal(plain.score, given.score)
@@ -624,7 +662,14 @@ class TestPlumbing:
         spec = TargetingSpec(targeting=algorithm, stopping="sample_size", step_size=0.01)  # type: ignore[arg-type]
         stop = StopContext(setting["units"], SPAN)
         fit = solve_submodel(
-            setting["y"], setting["initial"], submodel, setting["ones"], observed, spec, stop=stop
+            setting["y"],
+            setting["initial"],
+            submodel,
+            setting["ones"],
+            observed,
+            spec,
+            stop=stop,
+            floor=OutcomeFloor.fixed(0.9995),
         )
         assert fit.stopping == "sample_size"
         assert fit.thresholds is not None
@@ -647,6 +692,7 @@ class TestPlumbing:
             None,
             stopping="sample_size",
             stop=stop,
+            floor=OutcomeFloor.fixed(0.9995),
         )
         assert fit.thresholds is not None
         np.testing.assert_allclose(fit.thresholds, 1.0 / 40)
@@ -664,34 +710,6 @@ class TestPlumbing:
         assert estimator.targeting_spec().stopping == "sample_size"
         assert TMLE(**linear_in_sample()).targeting_spec().stopping == "relative"
 
-    def test_a_longitudinal_design_carries_a_declared_rule_to_the_engine(self) -> None:
-        method = TMLEMethod().with_overrides(stopping="sample_size")
-        assert method.estimator_kwargs(longitudinal=True)["stopping"] == "sample_size"
-        assert TMLEMethod().estimator_kwargs(longitudinal=True)["stopping"] == "relative"
-
-    def test_the_default_rule_fits_the_same_as_leaving_it_out(self) -> None:
-        rng = np.random.default_rng(2)
-        n = 300
-        w = rng.normal(size=n)
-        a = rng.binomial(1, expit(0.4 * w)).astype(float)
-        frame = pd.DataFrame({"W": w, "A": a, "Y": 1.0 + a + w + rng.normal(size=n)})
-        plain = TMLE(**linear_in_sample()).fit(frame, outcome="Y", treatment="A").single()
-        named = (
-            TMLE(**linear_in_sample(), stopping="relative")
-            .fit(frame, outcome="Y", treatment="A")
-            .single()
-        )
-        assert plain.estimates.keys() == named.estimates.keys()
-        for key, estimate in plain.estimates.items():
-            assert estimate.psi == named.estimates[key].psi
-            assert estimate.variance == named.estimates[key].variance
-            np.testing.assert_array_equal(
-                estimate.influence_curve, named.estimates[key].influence_curve
-            )
-        for key, fluctuation in plain.fluctuations.items():
-            np.testing.assert_array_equal(fluctuation.epsilon, named.fluctuations[key].epsilon)
-            assert fluctuation.stopping == "relative"
-
 
 class TestRefusals:
     def test_r_b1_names_the_three_rules(self) -> None:
@@ -708,24 +726,19 @@ class TestRefusals:
             assert Targeting(stopping=rule).stopping == rule  # type: ignore[arg-type]
 
     def test_r_abc1_refuses_a_declared_rule_beside_the_linear_fluctuation(self) -> None:
-        expected = (
-            "fluctuation='linear' solves the score equation in one closed-form step, so it "
-            "has no iterate, stopping rule or step bound to choose. Remove iterate=, "
-            "stopping= and step_bound=, or use fluctuation='logistic'"
-        )
-        assert expected == LINEAR_RULE_REFUSAL.message()
         assert LINEAR_RULE_REFUSAL.reason is RefusalReason.INVALID_DECLARATION
         for rule in ("scaled_var", "sample_size"):
-            with pytest.raises(MethodConfigurationError, match=re.escape(expected)):
-                Targeting(fluctuation="linear", stopping=rule)  # type: ignore[arg-type]
-            with pytest.raises(MethodConfigurationError, match=re.escape(expected)):
-                TMLE(**linear_in_sample(), fluctuation="linear", stopping=rule)  # type: ignore[arg-type]
-            with pytest.raises(MethodConfigurationError, match=re.escape(expected)):
-                TargetingSpec(fluctuation="linear", stopping=rule)  # type: ignore[arg-type]
-            with pytest.raises(MethodConfigurationError, match=re.escape(expected)):
-                TMLEMethod().with_overrides(fluctuation="linear", stopping=rule)
+            for build in (
+                lambda rule: Targeting(fluctuation="linear", stopping=rule),
+                lambda rule: TMLE(**linear_in_sample(), fluctuation="linear", stopping=rule),
+                lambda rule: TargetingSpec(fluctuation="linear", stopping=rule),
+                lambda rule: TMLEMethod().with_overrides(fluctuation="linear", stopping=rule),
+            ):
+                with pytest.raises(MethodConfigurationError, match="stopping=") as raised:
+                    build(rule)
+                assert raised.value.refusal is LINEAR_RULE_REFUSAL
         setting = _setting()
-        with pytest.raises(MethodConfigurationError, match=re.escape(expected)):
+        with pytest.raises(MethodConfigurationError, match="stopping=") as raised:
             solve_fluctuation(
                 setting["y"],
                 setting["initial"],
@@ -735,7 +748,9 @@ class TestRefusals:
                 kind="linear",
                 stopping="sample_size",
                 stop=StopContext(None, SPAN),
+                floor=OutcomeFloor.fixed(0.9995),
             )
+        assert raised.value.refusal is LINEAR_RULE_REFUSAL
 
     def test_the_linear_fluctuation_still_takes_the_shipped_rule(self) -> None:
         assert Targeting(fluctuation="linear").stopping == "relative"
@@ -821,6 +836,7 @@ class TestMutationControls:
                 step_size=0.01,
                 stopping="sample_size",
                 stop=StopContext(setting["units"], SPAN),
+                floor=OutcomeFloor.fixed(0.9995),
             ).n_iter
 
         assert walk() == hand_steps

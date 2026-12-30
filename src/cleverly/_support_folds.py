@@ -23,7 +23,6 @@ from typing import Any, Final
 
 from ._support import (
     EVALUATION_FOLDS,
-    MEAN_REPEATS,
     OUTER_FOLDS,
     REPEATS,
     SINGLE_SPLIT_FOLDS,
@@ -32,7 +31,6 @@ from ._support import (
 )
 
 __all__ = [
-    "MEAN_COMBINED_ROWS",
     "MEASURED_FOLDS",
     "MEASURED_REPEATS",
     "with_measured_splits",
@@ -59,43 +57,11 @@ MEASURED_FOLDS: Final[Mapping[str, int]] = MappingProxyType(
         "T16.natural_course": 10,
         "T-point-shift-learned-density": 3,
         "T-point-mtp-tuning.fitted": 5,
-        "T24": 10,
-        "T37.fold_targeted": 10,
-        "T37.weighted": 10,
-        "T37.clustered": 10,
-        "T37.few_cluster": 10,
-        "T38.split_mean": 10,
-        "T39.blip": 10,
-        "T39.weighted_classification": 10,
         "T40.binary": 5,
         "T40.continuous": 5,
         "T40.binary_weighted": 5,
         "T40.continuous_weighted": 5,
-        "T41.binary": 5,
-        "T41.continuous": 5,
-        "T41.binary_weighted": 5,
-        "T41.continuous_weighted": 5,
-        "T42.rows": 10,
-        "T42.weighted": 10,
-        "T42.clustered": 10,
-        "T42.clustered_equal_sizes": 10,
-        "T44.fold_evaluated": 10,
-        "T44.stacked": 10,
-        "T58.combined.fold_evaluated": 10,
-        "T58.combined.stacked": 10,
-        "T58.stochastic.fold_evaluated": 10,
-        "T58.stochastic.stacked": 10,
-        "T58.natural_course.fold_evaluated": 10,
-        "T58.natural_course.stacked": 10,
-        "T46": 10,
-        "T47": 10,
         "T48": 10,
-        "T57.weighted": 10,
-        "T57.strata": 10,
-        "T57.known_regimes": 10,
-        "T57.intermediate": 10,
-        "T51": 10,
-        "T51.optimal": 10,
         "T26.binary": 10,
         "T26.continuous": 10,
         "T26.three_arm": 10,
@@ -254,8 +220,6 @@ MEASURED_FOLDS: Final[Mapping[str, int]] = MappingProxyType(
         "G43.complete": 5,
         "G46.tmle.categorical_k5_crossfit": 5,
         "G46.sdr.sdr_categorical_k5_crossfit": 5,
-        "G47": 10,
-        "G47.three_node": 10,
         "G48.cross_fitted": 2,
         "G49.cross_fitted": 2,
         # Points only: the row claims no interval.
@@ -288,7 +252,6 @@ MEASURED_REPEATS: Final[Mapping[str, int]] = MappingProxyType(
     {
         "T05.binary": 3,
         "T05.continuous": 3,
-        "T38.split_mean": 5,
         "C05.repeated": 3,
         "C11.repeated": 3,
         "AI.known_arms.targeted.repeated": 5,
@@ -310,9 +273,6 @@ MEASURED_REPEATS: Final[Mapping[str, int]] = MappingProxyType(
     }
 )
 
-#: The repeated rows whose study reports the mean over the splits, not the median.
-MEAN_COMBINED_ROWS: Final[frozenset[str]] = frozenset({"T38.split_mean"})
-
 
 def _split_limit(options: Mapping[str, Any]) -> str:
     """The limit sentence of a row's measured splits."""
@@ -327,11 +287,6 @@ def _split_limit(options: Mapping[str, Any]) -> str:
             "evaluate the estimate: a fit at any other fold count reads experimental."
         )
     folds = options[OUTER_FOLDS]
-    if MEAN_REPEATS in options:
-        return (
-            f"Measured with the mean of {options[MEAN_REPEATS]} splits of {folds} folds: a fit "
-            "with fewer splits or another fold count reads experimental."
-        )
     return (
         f"Measured with the median of {options[REPEATS]} splits of {folds} folds: a fit with "
         "fewer splits, an even number of them or another fold count reads experimental."
@@ -379,7 +334,6 @@ def with_measured_splits(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
             MEASURED_FOLDS[row.id],
             repeats=MEASURED_REPEATS.get(row.id, 1),
             fold_evaluated=splitting[0] not in ("stacked", "cross_fitted"),
-            mean_combined=row.id in MEAN_COMBINED_ROWS,
         )
         options = (*row.key.options, *measured.items())
         if row.key.kind == "point":

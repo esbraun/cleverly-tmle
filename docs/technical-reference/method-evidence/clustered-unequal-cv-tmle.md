@@ -43,15 +43,15 @@ record's size. The realized row count varies by draw.
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 200 clusters of size uniform on 2 to 18, the size in the outcome; truth the row-weighted mean | `ate` | average treatment effect | `cleverly` clustered point-treatment CV-TMLE at unequal cluster sizes | -0.0059 to 0.0011 | 0.9600 | 1.0263 | pass |
-| 200 clusters of size uniform on 2 to 18, the size in the outcome; truth the row-weighted mean | `ey0` | counterfactual mean under no treatment | `cleverly` clustered point-treatment CV-TMLE at unequal cluster sizes | -0.0011 to 0.0028 | 0.9587 | 1.0240 | pass |
-| 200 clusters of size uniform on 2 to 18, the size in the outcome; truth the row-weighted mean | `ey1` | counterfactual mean under treatment | `cleverly` clustered point-treatment CV-TMLE at unequal cluster sizes | -0.0039 to 0.000764 | 0.9537 | 1.0376 | pass |
-| the informative samples weighted by one over the cluster size; truth the cluster-average mean | `ate` | average treatment effect | `cleverly` clustered point-treatment CV-TMLE at unequal cluster sizes | -0.0065 to 0.0013 | 0.9637 | 1.0211 | pass |
-| the informative samples weighted by one over the cluster size; truth the cluster-average mean | `ey0` | counterfactual mean under no treatment | `cleverly` clustered point-treatment CV-TMLE at unequal cluster sizes | -0.0012 to 0.0031 | 0.9675 | 1.0455 | pass |
-| the informative samples weighted by one over the cluster size; truth the cluster-average mean | `ey1` | counterfactual mean under treatment | `cleverly` clustered point-treatment CV-TMLE at unequal cluster sizes | -0.0043 to 0.000928 | 0.9650 | 1.0204 | pass |
-| 200 clusters of size uniform on 2 to 18, the size absent from the outcome | `ate` | average treatment effect | `cleverly` clustered point-treatment CV-TMLE at unequal cluster sizes | -0.0026 to 0.0018 | 0.9375 | 0.9856 | pass |
-| 200 clusters of size uniform on 2 to 18, the size absent from the outcome | `ey0` | counterfactual mean under no treatment | `cleverly` clustered point-treatment CV-TMLE at unequal cluster sizes | -0.000548 to 0.0030 | 0.9463 | 0.9811 | pass |
-| 200 clusters of size uniform on 2 to 18, the size absent from the outcome | `ey1` | counterfactual mean under treatment | `cleverly` clustered point-treatment CV-TMLE at unequal cluster sizes | -0.000889 to 0.0026 | 0.9463 | 1.0117 | pass |
+| 200 clusters of size uniform on 2 to 18, the size in the outcome; truth the row-weighted mean | `ate` | average treatment effect | `cleverly` clustered point-treatment CV-TMLE at unequal cluster sizes | -0.0059 to 0.0011 | 0.9600 | 1.0184 | pass |
+| 200 clusters of size uniform on 2 to 18, the size in the outcome; truth the row-weighted mean | `ey0` | counterfactual mean under no treatment | `cleverly` clustered point-treatment CV-TMLE at unequal cluster sizes | -0.0011 to 0.0028 | 0.9587 | 1.0161 | pass |
+| 200 clusters of size uniform on 2 to 18, the size in the outcome; truth the row-weighted mean | `ey1` | counterfactual mean under treatment | `cleverly` clustered point-treatment CV-TMLE at unequal cluster sizes | -0.0039 to 0.000764 | 0.9537 | 1.0297 | pass |
+| the informative samples weighted by one over the cluster size; truth the cluster-average mean | `ate` | average treatment effect | `cleverly` clustered point-treatment CV-TMLE at unequal cluster sizes | -0.0065 to 0.0013 | 0.9613 | 1.0142 | pass |
+| the informative samples weighted by one over the cluster size; truth the cluster-average mean | `ey0` | counterfactual mean under no treatment | `cleverly` clustered point-treatment CV-TMLE at unequal cluster sizes | -0.0012 to 0.0031 | 0.9675 | 1.0390 | pass |
+| the informative samples weighted by one over the cluster size; truth the cluster-average mean | `ey1` | counterfactual mean under treatment | `cleverly` clustered point-treatment CV-TMLE at unequal cluster sizes | -0.0043 to 0.000928 | 0.9650 | 1.0140 | pass |
+| 200 clusters of size uniform on 2 to 18, the size absent from the outcome | `ate` | average treatment effect | `cleverly` clustered point-treatment CV-TMLE at unequal cluster sizes | -0.0026 to 0.0018 | 0.9363 | 0.9782 | pass |
+| 200 clusters of size uniform on 2 to 18, the size absent from the outcome | `ey0` | counterfactual mean under no treatment | `cleverly` clustered point-treatment CV-TMLE at unequal cluster sizes | -0.000548 to 0.0030 | 0.9463 | 0.9736 | pass |
+| 200 clusters of size uniform on 2 to 18, the size absent from the outcome | `ey1` | counterfactual mean under treatment | `cleverly` clustered point-treatment CV-TMLE at unequal cluster sizes | -0.000889 to 0.0026 | 0.9463 | 1.0040 | pass |
 <!-- /generated -->
 
 ## Repeated-sampling properties
@@ -60,17 +60,17 @@ record's size. The realized row count varies by draw.
 | property | cell | role | what was tested | what must hold | measured | result |
 | --- | --- | --- | --- | --- | --- | --- |
 | `cluster_aggregation_rule` | `cluster_mean` | diagnostic | the cluster mean of the curve, as R tmle 2.1.1 and tmle3 aggregate it | reported only | coverage 0.9570 to 0.9761, SE ratio 1.1419 | reported |
-| `cluster_aggregation_rule` | `cluster_sum` | diagnostic | the cluster sum of the curve, as this package and R ltmle aggregate it | reported only | coverage 0.9388 to 0.9619, SE ratio 1.0285 | reported |
-| `clustered_inference` | `cluster_robust` | positive | five-fold point-treatment TMLE with cluster-robust ATE inference | SE-ratio and coverage intervals both stay inside their calibration bands | coverage 0.9462 to 0.9678, SE ratio 0.9739 to 1.0494, paired coverage gain 0.1875 to 0.2304 | pass |
-| `clustered_inference` | `cluster_robust_drtmle` | positive | cross-fitted DR-TMLE at unequal cluster sizes with cluster-robust inference | SE-ratio and coverage intervals both stay inside their calibration bands | coverage 0.9374 to 0.9608, SE ratio 0.9668 to 1.0429, paired coverage gain 0.1704 to 0.2117 | pass |
-| `clustered_inference` | `cluster_robust_fold_evaluated_cluster_covariate` | positive | fold-evaluated CV-TMLE of the treated mean, 40 clusters in 10 folds, a covariate shared within a cluster, on t with J - V = 30 degrees of freedom | SE-ratio and coverage intervals both stay inside their calibration bands | coverage 0.9541 to 0.9698, SE ratio 1.0184 to 1.0786, paired coverage gain 0.4245 to 0.4650 | **fail** |
-| `clustered_inference` | `iid_control` | control | the identical rows, point estimates, and influence curves treated as independent | the SE-ratio upper endpoint must not exceed the declared IID-control ceiling | coverage 0.7261 to 0.7721, SE ratio 0.5716 to 0.6147, paired coverage gain 0.1875 to 0.2304 | pass |
-| `clustered_inference` | `iid_control_drtmle` | control | the DR-TMLE curve treated as independent rows | the SE-ratio upper endpoint must not exceed the declared IID-control ceiling | coverage 0.7355 to 0.7809, SE ratio 0.5650 to 0.6098, paired coverage gain 0.1704 to 0.2117 | pass |
-| `clustered_inference` | `iid_control_fold_evaluated_cluster_covariate` | control | the same fold-evaluated curve treated as independent rows, with the normal quantile | the SE-ratio upper endpoint must not exceed the declared IID-control ceiling | coverage 0.4973 to 0.5382, SE ratio 0.3489 to 0.3692, paired coverage gain 0.4245 to 0.4650 | pass |
-| `clustered_inference` | `normal_reference_fold_evaluated_cluster_covariate` | diagnostic | the same fold-evaluated point and cluster-robust standard error with the normal quantile, the reference before Fix-4 | reported only | coverage 0.9456 to 0.9628, SE ratio 1.0477 | reported |
+| `cluster_aggregation_rule` | `cluster_sum` | diagnostic | the cluster sum of the curve, as this package and R ltmle aggregate it | reported only | coverage 0.9379 to 0.9611, SE ratio 1.0206 | reported |
+| `clustered_inference` | `cluster_robust` | positive | five-fold point-treatment TMLE with cluster-robust ATE inference | SE-ratio and coverage intervals both stay inside their calibration bands | coverage 0.9453 to 0.9670, SE ratio 0.9664 to 1.0413, paired coverage gain 0.1867 to 0.2296 | pass |
+| `clustered_inference` | `cluster_robust_drtmle` | positive | cross-fitted DR-TMLE at unequal cluster sizes with cluster-robust inference | SE-ratio and coverage intervals both stay inside their calibration bands | coverage 0.9369 to 0.9604, SE ratio 0.9596 to 1.0351, paired coverage gain 0.1700 to 0.2112 | pass |
+| `clustered_inference` | `cluster_robust_fold_evaluated_cluster_covariate` | positive | fold-evaluated CV-TMLE of the treated mean, 40 clusters in 10 folds, a covariate shared within a cluster, on t with J - V = 30 degrees of freedom | SE-ratio and coverage intervals both stay inside their calibration bands | coverage 0.9483 to 0.9651, SE ratio 0.9909 to 1.0495, paired coverage gain 0.4193 to 0.4597 | pass |
+| `clustered_inference` | `iid_control` | control | the identical rows, point estimates, and influence curves treated as independent | the SE-ratio upper endpoint must not exceed the declared IID-control ceiling | coverage 0.7261 to 0.7721, SE ratio 0.5716 to 0.6147, paired coverage gain 0.1867 to 0.2296 | pass |
+| `clustered_inference` | `iid_control_drtmle` | control | the DR-TMLE curve treated as independent rows | the SE-ratio upper endpoint must not exceed the declared IID-control ceiling | coverage 0.7355 to 0.7809, SE ratio 0.5650 to 0.6098, paired coverage gain 0.1700 to 0.2112 | pass |
+| `clustered_inference` | `iid_control_fold_evaluated_cluster_covariate` | control | the same fold-evaluated curve treated as independent rows, with the normal quantile | the SE-ratio upper endpoint must not exceed the declared IID-control ceiling | coverage 0.4973 to 0.5382, SE ratio 0.3489 to 0.3692, paired coverage gain 0.4193 to 0.4597 | pass |
+| `clustered_inference` | `normal_reference_fold_evaluated_cluster_covariate` | diagnostic | the same fold-evaluated point and cluster-robust standard error with the normal quantile, the reference before Fix-4 | reported only | coverage 0.9383 to 0.9566, SE ratio 1.0194 | reported |
 | `estimand_weighting` | `cluster_average_truth` | control | the unweighted interval against the cluster-average mean | exact coverage upper bound falls below 0.50 | coverage 0 to 0.0022 | pass |
-| `estimand_weighting` | `cluster_average_weights` | positive | the interval with weights of one over the cluster size against the cluster-average mean | exact coverage lower bound clears the floor | coverage 0.9481 to 0.9692 | pass |
-| `estimand_weighting` | `individual_average` | positive | the unweighted interval against the row-weighted mean | exact coverage lower bound clears the floor | coverage 0.9453 to 0.9670 | pass |
+| `estimand_weighting` | `cluster_average_weights` | positive | the interval with weights of one over the cluster size against the cluster-average mean | exact coverage lower bound clears the floor | coverage 0.9434 to 0.9656 | pass |
+| `estimand_weighting` | `individual_average` | positive | the unweighted interval against the row-weighted mean | exact coverage lower bound clears the floor | coverage 0.9434 to 0.9656 | pass |
 | `estimand_weighting` | `individual_average_truth` | control | the weighted interval against the row-weighted mean | exact coverage upper bound falls below 0.50 | coverage 0 to 0.0022 | pass |
 <!-- /generated -->
 
@@ -91,18 +91,13 @@ binary cluster totals. The same fits publish a reported arm,
 normal quantile, so the run shows on the same draws what $t_{30}$ adds over the earlier reference.
 That arm states no verdict.
 
-The study was rerun at release 0.2.12, on the same draws, with the smaller sparse-arm leverage
-correction. Every point estimate is unchanged. The covariate pair is the only red one, and it reads
-too wide. The $t_{30}$ interval covers 0.963, with the 99% interval 0.954 to 0.970, and its SE ratio is
-1.048, with the 99% interval 1.018 to 1.079 against the band's 1.07. The earlier run read 1.079. The
-IID control works on its own terms, and is red with its pair.
+The study was rerun, on the same draws, with the rule of
+[Clustered arm estimates](../inference.md#clustered-arm-estimates). Every point estimate is unchanged,
+and every cell passes. The covariate pair, too wide in the two runs before, covers 0.957 on $t_{30}$,
+with the 99% interval 0.948 to 0.965. Its SE ratio is 1.019, with the 99% interval 0.991 to 1.050
+inside the band's 1.07. The runs before read 1.079 and 1.048.
 
-On 40
-[fresh draws](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x315_calibrated_variance/reading.csv)
-the calibrated propensity moves this standard error by 0.1 percent, so the calibration is not the
-cause. The leverage correction is what remains, and it is large with so few clusters. The [red-cell ledger](red-cells.md) lists the pair under `X313-few-cluster-width`.
-
-The normal arm on the same fits covers 0.955, so the $t_{30}$ quantile adds about one percentage point
+The normal arm on the same fits covers 0.948, so the $t_{30}$ quantile adds about one percentage point
 of coverage.
 
 The first run also fitted a fold-evaluated pair on the informative law at 200 clusters. It passed,
@@ -125,10 +120,10 @@ beside the cluster sum.
 | `n` | 2000 | nominal observations per replication |
 | `independent_tests_passed` | 9 | truth tests passing |
 | `independent_tests_total` | 9 | truth tests reported |
-| `property_cells_passed` | 8 | property cells passing |
+| `property_cells_passed` | 10 | property cells passing |
 | `property_cells_total` | 10 | property cells reported |
 | `max_standardized_bias` | 0.0634 | largest primary standardized bias |
-| `min_coverage` | 0.9375 | lowest primary coverage |
+| `min_coverage` | 0.9363 | lowest primary coverage |
 | `margin:confidence_level` | 0.9900 | Monte Carlo confidence level |
 | `margin:alpha` | 0.0500 | nominal test size |
 | `margin:nominal_coverage` | 0.9500 | nominal interval coverage |

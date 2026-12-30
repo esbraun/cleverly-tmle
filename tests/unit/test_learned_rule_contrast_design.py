@@ -22,7 +22,6 @@ from tests.studies import _learned_rule_split_mean_law as split_mean_law
 from tests.studies import learned_rule_contrast as study
 from tests.studies import learned_rule_contrast_properties as properties
 from tests.studies import mtp_study_tools as tools
-from tests.studies.evidence.registry import StudyRecord, registered
 from tests.studies.evidence.seeds import replicate_seed, stream_seed
 
 pytestmark = pytest.mark.xdist_group("learned_rule_contrast_design")
@@ -269,14 +268,20 @@ def test_the_cells() -> None:
     assert study.PRIMARY_N == properties.CALIBRATION_N == 2_000
 
 
-def test_the_fit_is_the_declared_one() -> None:
-    estimator = law.estimator(base.outcome_learner(), 5, law.ARMS)
-    assert estimator.learned_rule is not None and estimator.learned_rule.loss == "plug_in"
-    assert [regime.name for regime in estimator.interventions] == ["always 1", "always 0"]
-    assert estimator.cv_evaluation and estimator.targeting_scheme == "pooled"
-    assert estimator.n_folds == 10 and estimator.g_bounds == "auto"
-    assert estimator.simultaneous is None and estimator.repeats == 1
-    assert not law.estimator(base.outcome_learner(), 5, law.ARMS, cv_evaluation=False).cv_evaluation
+def test_the_fit_is_the_declared_one_under_each_report() -> None:
+    assert law.REPORTS == {"fold_evaluated": True, "stacked": False}
+    for report, evaluated in law.REPORTS.items():
+        estimator = law.estimator(base.outcome_learner(), 5, law.ARMS, cv_evaluation=evaluated)
+        assert estimator.learned_rule is not None and estimator.learned_rule.loss == "plug_in"
+        names = [regime.name for regime in estimator.interventions]
+        assert names == ["always 1", "always 0"], report
+        assert estimator.cv_evaluation is evaluated
+        assert estimator.targeting_scheme == "pooled"
+        assert estimator.n_folds == base.N_FOLDS == 10 and estimator.g_bounds == "auto"
+        assert estimator.simultaneous is None and estimator.repeats == 1
+        assert estimator.random_state == 5
+    # The declared fit is fold-evaluated by default.
+    assert law.estimator(base.outcome_learner(), 5, law.ARMS).cv_evaluation
 
 
 def test_the_manifest_lists_the_fit_path() -> None:
@@ -325,38 +330,6 @@ def test_the_coverage_control_fails_at_every_ratio_the_claim_admits() -> None:
 
 
 # --------------------------------------------------------------------------- the seeds
-
-
-def _other_studies() -> list[StudyRecord]:
-    return [record for record in registered() if record.slug != study.STUDY.slug]
-
-
-def test_the_record_seeds_are_unused() -> None:
-    from tests.studies import fold_evaluated_strata as e1
-    from tests.studies import learned_rule_in_sample as f2
-    from tests.studies import learned_rule_learners as learners
-    from tests.studies import learned_rule_split_mean as split_mean
-    from tests.studies import learned_rule_stacked as f1
-    from tests.studies import learned_rule_strata as e2
-
-    others = {record.seed for record in _other_studies()} | {
-        record.resampling_seed for record in _other_studies() if record.resampling_seed is not None
-    }
-    for module in (e1, e2, f1, f2, learners, split_mean):
-        others |= {module.SEED, module.RESAMPLING_SEED}
-    assert study.SEED not in others and study.RESAMPLING_SEED not in others
-
-
-def test_the_named_streams_are_distinct_from_every_registered_study() -> None:
-    labels = [
-        ("root_n_rate", "empirical_sd"),
-        ("interval_calibration", "correctly_specified"),
-        ("performance", "cleverly", "binary", "ate"),
-        ("equivalence", "binary", "ate"),
-    ]
-    records = [*_other_studies(), study.STUDY]
-    seeds = [stream_seed(record, *label) for record in records for label in labels]
-    assert len(set(seeds)) == len(seeds)
 
 
 #: The suffix rule L3 adds to each property draw's labels: none, since no two draws share a

@@ -36,7 +36,7 @@ The trend and learned-rule rows also apply to a treatment that repeats.
 | What if everyone followed a rule, such as "treat when the score is above 5"? | `RegimeMean`, `RegimeContrast` with a plan: `Static` (treat everyone, or no one) or `Rule` | [known regimes](estimands.md#known-regimes); [theory](../technical-reference/point-treatment-tmle.md#known-regimes) |
 | What if treatment were assigned at random with chances I choose? | `RegimeMean`, `RegimeContrast` with a `Stochastic` plan | [known regimes](estimands.md#known-regimes); [theory](../technical-reference/point-treatment-tmle.md#known-regimes) |
 | How does the average outcome trend across options, or across plans over time, summarized by a line or curve? | `MSMProjection`, a marginal structural model (a line or curve across the options) | [marginal structural models](estimands.md#marginal-structural-models); [summarize several plans with a trend line](longitudinal-plans.md#summarize-several-plans-with-a-trend-line); [theory](../technical-reference/msm-projections.md) |
-| How well would a treatment rule learned from these data work, and how does it compare with a fixed plan? | `LearnedRuleValue`, `OptimalRuleValue` (the best possible rule), `LearnedRuleContrast`, `OptimalRuleContrast`; for rules learned over two or more treatment times, `LTMLE(regimens=LearnedRegimen())`, called directly | [learned treatment rules](learned-rules.md); [declare a dynamic rule](longitudinal-plans.md#declare-a-dynamic-rule); [theory](../technical-reference/point-treatment-tmle.md#learned-rules) |
+| How well would a treatment rule learned from these data work, and how does it compare with a fixed plan? | `LearnedRuleValue`, `OptimalRuleValue` (the best possible rule), `LearnedRuleContrast`, `OptimalRuleContrast`; for rules learned over two or more treatment times, `LTMLE(regimens=LearnedRegimen())`, called directly (experimental) | [learned treatment rules](learned-rules.md); [declare a dynamic rule](longitudinal-plans.md#declare-a-dynamic-rule); [theory](../technical-reference/point-treatment-tmle.md#learned-rules) |
 
 ### Dose shifts and odds changes
 
@@ -149,16 +149,28 @@ treatment policy effect, with the outcome recorded on every row or missing at ra
 fits the mean of a fixed or rule-based treatment plan over several time points, and the contrast
 of two plans, with cross-fitting on. `representer=AnalyticRepresenter()` builds the weights from
 the fitted treatment model. The default, `representer=DirectRiesz()`, learns the weights on the
-same effects without a treatment or censoring model. Its four simulation studies have passed. A
-point fit with the default learned weights, cross-fitted and without weights or clusters, reads
-supported for a binary outcome's arm means, ATE and risk and odds ratios, for a binary arm mean
-with missing outcomes, and for a continuous outcome with declared bounds under a smooth policy
-declared as one piece over a declared treatment range, as the [Riesz reference](../technical-reference/riesz-tmle.md#catalog-refusals-and-evidence)
-lists. Over time, a cross-fitted fit at two time points, without weights or clusters, reads
-supported for the plan means and their contrast on a binary outcome with dropout, with either
-kind of weights at their defaults; any other configuration over time reads experimental, except
-the fit with `AnalyticRepresenter()` and `submodel="weighted"`, which matches `LTMLE` exactly
-and reads as `LTMLE` does.
+same effects without a treatment or censoring model.
+
+With the default direct representer and a binary outcome, both arm means, the ATE,
+the risk ratio and the odds ratio read
+`experimental` (`sparse_arm_plugin`), whether outcomes are complete or missing at random.
+Without treatment probabilities, the fit cannot [check the effective number of rows in each arm](inference.md#treatment-groups-with-few-effective-rows).
+If the fit converges and qualifies for inference, it reports intervals without adjusting
+for the influence of individual rows.
+
+With one round of cross-fitting, no sampling weights or clusters and the default direct weights,
+[study row RZ01](../technical-reference/riesz-tmle.md#catalog-refusals-and-evidence) covers all
+four types of effect with complete outcomes. RZ02 covers the arm means and ATE with outcomes
+missing at random. A smooth policy matching RZ03 reads `supported` (`influence_curve`).
+That study used a continuous outcome with declared bounds and a policy defined in one piece
+over the declared treatment range.
+
+The [study of treatment plans](../technical-reference/method-evidence/riesz-regimen.md)
+covered two time points and a binary outcome with dropout. With one round of cross-fitting
+and no sampling weights or clusters, the plan means and their contrast read supported at
+the defaults for either kind of correction weight. Other settings over time read experimental
+with one exception. A fit with `AnalyticRepresenter()` and `submodel="weighted"` matches
+`LTMLE` exactly and takes its label.
 
 `effect.available_methods()` gives the reason `riesz_tmle` refuses every other effect, and
 [scope and refusals](../technical-reference/scope-and-refusals.md#riesz-representer-tmle) lists
@@ -178,7 +190,8 @@ withholds the standard error, confidence interval and p-value. Use `plugin_std_e
 On a point effect the numbers of `representer=AnalyticRepresenter()` equal those of
 `method="tmle"` only when its targeting step solves. For a yes/no outcome with one value in a
 whole arm, `riesz_tmle` stops with an error, while `method="tmle"` reports the point estimate
-without an interval (`tests/unit/test_riesz_parity.py`). Over several time points the analytic
+without an interval (`tests/unit/test_riesz_parity.py`). A constant cost in an arm also
+removes the interval for estimates that use that arm. Over several time points the analytic
 numbers equal those of `method="tmle"` when `riesz_tmle` is also given `submodel="weighted"`.
 The default `submodel="covariate"` adjusts the same fit along another path, so its estimate
 differs slightly (`tests/unit/test_riesz_longitudinal.py`).
@@ -209,9 +222,32 @@ five codes.
 | `inference_gap` | the estimate exists, and the requested uncertainty calculation is not derived |
 | `api_redirection` | the feature exists through another argument or object |
 
-`effect.available_methods()` carries the same record for each method before any fit. Read
+Use `study.identify(target).available_methods()` to read each method’s reason before
+fitting. The exception can add the method and question to that reason. Read
 [how to read a refusal](../technical-reference/scope-and-refusals.md#how-to-read-a-refusal) for the
 action that each code asks of you.
+The list checks the design before training. For example, a fixed dose at a continuous
+treatment visit rules out methods that require a shift. A shift asks a different question.
+Two-phase and case-control corrections require ordinary point TMLE. The list cannot
+foresee a failure that depends on the drawn training splits or fitted models.
+
+Check the outcome before choosing a method. Risk ratios, odds ratios and the
+population attributable fraction require a binary outcome. The same requirement
+applies to a controlled direct effect on either ratio scale. With clusters and
+baseline strata together, no collaborative TMLE strategy fits the design.
+
+Read `only` for settings the method needs. For a separable effect, pass
+`survival_model="hazard", targeting="one_step"` together. For a continuous outcome,
+direct Riesz learning needs known outcome limits and cross-fitting. To fit in sample
+where an analytic formula applies, import `AnalyticRepresenter` from `cleverly.riesz`
+and pass `representer=AnalyticRepresenter(), cross_fit=False`.
+
+For a continuous outcome with missing values, ordinary TMLE needs known
+`q_bounds=(lower, upper)` for the natural-course mean and population attributable
+risk, even with `cross_fit=False`. For a conditional contrast on the log ratio
+scale with a continuous outcome, use `q_bounds=(0, upper)` only if the outcome
+has that support.
+
 Do not switch to a similarly named estimand to get around a refusal unless it is your question.
 
 ## What is not implemented

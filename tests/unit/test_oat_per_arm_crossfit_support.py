@@ -21,8 +21,6 @@ import pytest
 import cleverly
 from cleverly.estimators import CTMLE, _oat_stack
 from cleverly.estimators.ctmle import (
-    MAX_STACK_FOLDS,
-    MIN_STACK_FOLD_ROWS,
     CTMLEOutcomeAdaptiveFit,
     _unstudied_stack_conditions,
     per_arm_parametric_support,
@@ -282,8 +280,13 @@ class TestTheUnstudiedConditions:
 class TestTheFoldCap:
     """Refused always: the V-fold stack needs a fixed fold count and folds of 30 rows."""
 
-    def test_the_constants(self) -> None:
-        assert (MAX_STACK_FOLDS, MIN_STACK_FOLD_ROWS) == (20, 30)
+    def test_the_limits_are_twenty_folds_and_thirty_held_out_rows(self) -> None:
+        assert _verdict(_frame(600), n_folds=20).admitted
+        too_many = _verdict(_frame(630), n_folds=21)
+        assert (too_many.admitted, too_many.axis) == (False, "n_folds")
+        too_small = _verdict(_frame(290), n_folds=10)
+        assert (too_small.admitted, too_small.axis) == (False, "n_folds")
+        assert "held-out fold of 29 rows" in too_small.detail
 
     def test_twenty_one_folds(self) -> None:
         verdict = _verdict(n_folds=21)
@@ -375,11 +378,11 @@ class TestTheDefaultBand:
 
 class TestTheEngineRefusalsComeFirst:
     def test_stratified_folds(self) -> None:
-        with pytest.raises((MethodConfigurationError, CapabilityError, ValueError)):
+        with pytest.raises(MethodConfigurationError, match="stratify_folds='treatment'"):
             _fit(stratify_folds="treatment")
 
     def test_repeats_in_sample(self) -> None:
-        with pytest.raises((MethodConfigurationError, CapabilityError, ValueError)):
+        with pytest.raises(MethodConfigurationError, match="makes no split"):
             _fit(cross_fit=False, repeats=3)
 
 
@@ -399,7 +402,7 @@ class TestTheEstimandResolution:
         # m6: the detail names the estimands that fail, and no X58 part holds att or atc.
         assert verdict.detail.endswith("got atc, att")
         assert "part (b)" not in verdict.detail
-        with pytest.raises(Exception, match="att"):
+        with pytest.raises(CapabilityError, match="ATT and ATC clever covariates"):
             _fit(estimands=None)
 
 

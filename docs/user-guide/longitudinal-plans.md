@@ -87,26 +87,29 @@ print(learned_value.ci, learned_value.support.label)
 print(learned.learned_regimen.describe())
 ```
 
-Had everyone followed the learned rules, the average outcome would be between 0.735 and 0.811, and
-the fit reads `supported`. The description says how the rules behave. By fold, they treat 97% to
-100% of the people still following them at the first time point and 94% to 100% at the second.
-Across folds, the rules disagree on 3% of rows at the first time point and 14% at the second. Rules
-that treat almost everyone should be worth about as much as treating always, and `truth` gives 0.780
-for that plan.
+Had everyone followed the learned rules, the average outcome would be between 0.730 and 0.815. The
+description says how the rules behave. By fold, they treat 97% to 100% of the people still
+following them at the first time point and 94% to 100% at the second. Across folds, the rules
+disagree on 3% of rows at the first time point and 14% at the second. Rules that treat almost
+everyone should be worth about as much as treating always, and `truth` gives 0.780 for that plan.
 
-A [learned-regimen study](../technical-reference/method-evidence/learned-regimen-ltmle.md) measured
-it with 2,000 rows, ten folds, dropout at each node and correct logistic models for the treatment
-and the dropout. Its 95% interval covered the target 0.954 of the time over 1,200 samples, and
-that coverage rests on those two models being right. A fit with two yes-or-no treatments, dropout
-and one yes-or-no outcome at the end, every option at its default, is marked supported, and other
-fits are marked experimental. Where the best rule is close to indifferent for many units, the
-interval can cover less often, and no study measures that case.
+Every learned plan reads `experimental`. When the treatments make little difference, small
+changes in the training rows can change the rules for many people at once. The interval can
+then miss the value of the learned rules too often, especially if few people took one of the
+treatments at both decisions. The fit cannot tell you whether the effects are small.
 
-A [three-node study](../technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
-measured the same fit with three yes-or-no treatments, 3,200 rows and ten folds, again with
-correct models for the treatment and the dropout. Its interval covered the target 0.943 of the
-time over 1,200 samples and 0.954 over 7,200, so a fit of that shape is marked supported too.
-Fits with four or more treatment times are marked experimental.
+Each group of rows helps choose rules for other groups. To allow for that dependence, the fit
+leaves out each pair of groups in turn and learns the rules again. With ten groups that adds
+45 fits. `LearnedRegimen(fold_covariance=False)` skips them and can give an interval that is
+too short. With just two groups or a pair that cannot be fitted, the fit also leaves out this
+part of the uncertainty. A warning identifies a failed pair.
+
+The [two-decision study](../technical-reference/method-evidence/learned-regimen-ltmle.md)
+and [three-decision study](../technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
+measured intervals without this extra allowance. Both used correct models for treatment and
+dropout. A [third study](../technical-reference/method-evidence/learned-regimen-fold-covariance.md)
+measures the interval with the allowance, also where the treatments make no difference. There the
+95% interval contains the true value in about 94% of samples of 2,000 rows, and in 87% without the allowance.
 
 The fit needs a yes-or-no treatment at each time point. With three or more time points it learns
 one rule for each combination of earlier treatments, so each fold needs rows that took every
@@ -123,6 +126,11 @@ refusal, and [two decisions after discharge](../examples/two-decision-rules.ipyn
 learned pair of rules from the data to the conclusion.
 
 ## Declare a stochastic policy
+
+Check who received each treatment the policy might assign. If it can assign a treatment
+to anyone still at risk with positive weight, at least one person of positive weight
+following the policy must have received it at that visit in each training sample.
+See [survey weights](longitudinal.md#clustered-units-and-survey-weights).
 
 A node can draw its arm from a known distribution. Write the node as a `Stochastic` node with
 `density_kind="known"`, inside a `DynamicRegimen`. The density function receives the history and
@@ -188,6 +196,45 @@ on the plan received at that node raises `LongitudinalError` before any learner.
 [Known stochastic policies](../technical-reference/longitudinal-tmle.md#known-stochastic-policies)
 gives the estimator, its conditions, and its evidence. Code cannot inspect a closure, so the fit
 accepts a false `"known"` declaration.
+
+A policy can also ask for a sequence of treatments that nobody in the data had. Suppose people who
+were untreated at the first visit never start later, and your plan starts some of them at the second
+visit. The model must then guess their outcomes, and the usual standard error does not show how wrong
+the guess may be. The fit warns, and it gives no confidence interval when a wrong guess could move the
+estimate by half a standard error or more. Report an earlier time point, or choose a plan that the
+data can follow. `result.diagnostics.support().to_frame()` shows how much of the plan falls in such
+sequences, in the column `unseen_history_share`.
+[Histories that no unit has](../technical-reference/longitudinal-tmle.md#histories-that-no-unit-has)
+gives the rule.
+
+## Choose a policy from the data
+
+Use `FittedPolicy(name, fit=..., target="fold_average")` inside a `DynamicRegimen` when you
+want to choose a policy from the training rows. For example, one training set might lead you
+to leave the treatment unchanged and another to set it to the lowest level. Return a fixed
+policy from `fit` and use only the rows it receives.
+
+Each group of held-out rows (a fold) gets the policy chosen on the other rows. Both `LTMLE`
+and `SDR` give each fold's mean the same weight, even when folds differ in size.
+For a policy that raises a dose at random, each fold uses its own chance of raising the dose.
+The dose balance check averages each function over the stored choices without calling
+`fit` again.
+
+Both the preview and the fit check that the reported plan names are distinct before
+fitting any policy or learner. A fitted policy or a cap with `target="fold_average"`
+turns the plan name `raise` into `raise, fold average`. A fixed plan called
+`raise, fold average` would have the same name. Call it `raise, fixed` instead.
+
+If there are several problems, both calls first check whether you can use a fold
+average with your settings and whether each validation fold has positive weight.
+The preview can also report a problem such as missing outcome bounds before it checks
+the names. The fit checks the names before it calls your policy.
+
+If a visit combines a dose with categories, the density model keeps a column for each
+combination seen among people still at risk. Only people with positive weight contribute
+to the balance check.
+[Data-tuned caps and fitted policies](../technical-reference/longitudinal-tmle.md#data-tuned-caps-and-fitted-policies)
+gives the conditions for an interval.
 
 ## Shift a continuous dose over time
 
@@ -384,6 +431,9 @@ states which fits it refuses and what it was validated against.
 
 ## Count the rows behind each plan
 
+Look at the spread of the outcome among followers too. If all the followers who contribute
+to the last regression report the same cost, the estimate keeps its point but loses its interval.
+
 By default each prediction comes from models that never saw that row, and this section
 does not apply. With `n_folds=1` (`cross_fit=False` on a study) the outcome models are scored on
 the rows that fitted them, and a model with many columns for its rows makes the interval too narrow.
@@ -501,7 +551,15 @@ Instead of one mean per plan, you can fit a straight line through the plans' mea
 mean outcome against how many time points a plan treats. You choose the line's form, called a
 working model (`MSM`), and ask for its coefficients with `MSMProjection`. The coefficients estimate the best line through the true plan
 means, with each plan weighted equally, whether or not those means fall on a line. Only when they
-do is the slope the effect of one more treated time point.
+do is the slope the effect of one more treated time point. If the model lets the effect differ by a
+trait that few people have, that coefficient's interval widens to match, and with fewer than 3 such
+people it has none ([the rows behind a
+coefficient](conditional-effects.md#a-modifier-value-that-few-rows-have)).
+
+It also has no interval when too few of those people have an event to show how uncertain the
+coefficient is. In a survival fit one visit without an event in the group can be enough. You can use
+fewer visits or longer time intervals, join the group with a similar one, or report the estimate
+without an interval.
 
 ```python
 import numpy as np

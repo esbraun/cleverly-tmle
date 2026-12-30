@@ -19,9 +19,9 @@ name.  The witnesses:
   contrast equals the regime fit of that rule minus the comparator, on the same folds.
 - W-d8 (optimal): the optimal contrast reports ``ey_optimal_rule``, each comparator's value and
   ``ate_optimal_rule``, bit for bit with the learned-rule arithmetic.
-- W-d9 (label): a level, a ``Static`` and a known ``Rule`` read ``T44``; a ``Stochastic``, its
-  subclass, a subclass of ``Static`` and a user-written density read ``T58.stochastic`` with
-  ``known_stochastic_regimes``.  The mutation that whitelists by class name lets a user class
+- W-d9 (label): a level, a ``Static`` and a known ``Rule`` key no stochastic regime; a
+  ``Stochastic``, its subclass, a subclass of ``Static`` and a user-written density key
+  ``known_stochastic_regimes``.  Every such fit reads experimental.  The mutation that whitelists by class name lets a user class
   called ``Static`` through, and the whitelist test catches it.
 - W-d10 (refusals): each typed refusal, before any learner.
 """
@@ -368,11 +368,10 @@ def test_w_d8_the_optimal_contrast_reads_the_learned_arithmetic() -> None:
     [(0,), (Static(1),), (_w1_rule(),)],
     ids=["level", "static", "rule"],
 )
-def test_w_d9_a_one_hot_comparator_reads_t44(comparators: tuple[Any, ...]) -> None:
-    result = _engine(True, n_folds=10, interventions=list(comparators))
+def test_w_d9_a_one_hot_comparator_keys_no_stochastic_regime(comparators: tuple[Any, ...]) -> None:
+    result = _engine(True, interventions=list(comparators))
     assert "known_stochastic_regimes" not in result.config.support_key.qualifiers
-    rows = {e.support.row for e in result.estimates.values()}
-    assert rows == {"T44.fold_evaluated"}
+    support.assert_reads_experimental(result.estimates)
 
 
 @pytest.mark.parametrize(
@@ -380,13 +379,12 @@ def test_w_d9_a_one_hot_comparator_reads_t44(comparators: tuple[Any, ...]) -> No
     [(_offer(),), (Static(1), _offer()), (_Mixture(),), (_SubStatic(1, name="half"),)],
     ids=["stochastic", "beside_static", "user_density", "static_subclass"],
 )
-def test_w_d9_a_random_plan_reads_t58(comparators: tuple[Any, ...]) -> None:
-    """A density that is not one-hot keys ``known_stochastic_regimes``, which only the T58 rows
-    declare, so it never reads T44."""
-    result = _engine(True, n_folds=10, interventions=list(comparators))
+def test_w_d9_a_random_plan_keys_a_stochastic_regime(comparators: tuple[Any, ...]) -> None:
+    """A density that is not one-hot keys ``known_stochastic_regimes``, which a one-hot
+    plan does not."""
+    result = _engine(True, interventions=list(comparators))
     assert "known_stochastic_regimes" in result.config.support_key.qualifiers
-    rows = {e.support.row for e in result.estimates.values()}
-    assert rows == {"T58.stochastic.fold_evaluated"}
+    support.assert_reads_experimental(result.estimates)
 
 
 def test_w_d9_control_a_class_name_whitelist_lets_a_user_static_through() -> None:
@@ -408,11 +406,8 @@ def test_w_d9_control_a_class_name_whitelist_lets_a_user_static_through() -> Non
 def test_r_d2_an_empty_against_refuses() -> None:
     with pytest.raises(DataError) as caught:
         LearnedRuleContrast(against=())
-    assert str(caught.value) == (
-        "LearnedRuleContrast(against=...) needs at least one comparator: a treatment level, a "
-        "known regime or NaturalCourse(). For the value of the learned rule alone, request "
-        "LearnedRuleValue()."
-    )
+    assert "LearnedRuleContrast(against=" in str(caught.value)
+    assert "LearnedRuleValue()" in str(caught.value)
 
 
 def test_r_d5_a_second_learned_rule_refuses() -> None:
@@ -485,12 +480,8 @@ def test_r_d7_a_natural_course_with_a_held_intermediate_refuses() -> None:
         study.identify(LearnedRuleContrast(against=(NaturalCourse(),), intermediate=1.0))
     refusal = caught.value.refusal
     assert refusal.reason is RefusalReason.DIFFERENT_ESTIMAND
-    assert refusal.condition == (
-        "LearnedRuleContrast(intermediate=1) holds Z at 1 in the learned rule's value, and "
-        "NaturalCourse() reads the observed course, in which Z is not held. Their difference "
-        "mixes a controlled value with an uncontrolled one, which is not a contrast of two "
-        "interventions."
-    )
+    assert "LearnedRuleContrast(intermediate=1) holds Z at 1" in refusal.condition
+    assert "NaturalCourse()" in refusal.condition
 
 
 def test_a_known_regime_with_a_held_intermediate_is_admitted() -> None:

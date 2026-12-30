@@ -12,7 +12,7 @@ from tests import discrete_law_multi as law
 from tests.conftest import FAST_KWARGS
 
 
-def _fit(stem: str = "ate", **overrides):  # type: ignore[no-untyped-def]
+def _fit(stem: str = "ate", *, weighted: bool = False, **overrides):  # type: ignore[no-untyped-def]
     settings = {
         **FAST_KWARGS,
         "strategy": "discrete",
@@ -24,7 +24,11 @@ def _fit(stem: str = "ate", **overrides):  # type: ignore[no-untyped-def]
         "reference": "low",
         **overrides,
     }
-    return CTMLE(**settings).fit(law.frame(), outcome="Y", treatment="A").single()
+    frame, columns = law.frame(), {}
+    if weighted:
+        frame["wt"] = np.random.default_rng(7).uniform(0.5, 2.0, len(frame))
+        columns = {"covariates": ["W"], "weights": "wt"}
+    return CTMLE(**settings).fit(frame, outcome="Y", treatment="A", **columns).single()
 
 
 @pytest.mark.parametrize(
@@ -61,8 +65,10 @@ def test_scoring_only_one_contrast_is_a_load_bearing_mutation() -> None:
     assert abs(_penalty_of(curve) - _penalty_of(curve[:, 0])) > 100.0
 
 
-def test_treatment_risk_is_categorical_and_arm_alignment_is_load_bearing() -> None:
-    result = _fit("ate")
+@pytest.mark.parametrize("weighted", [False, True])
+def test_treatment_risk_is_categorical_and_arm_alignment_is_load_bearing(weighted: bool) -> None:
+    result = _fit("ate", weighted=weighted)
+    assert bool(np.ptp(result.data.weights) > 0.5) is weighted
     selection = result.extra["ctmle"]
     propensity = result.nuisance.propensity
     columns = np.array(

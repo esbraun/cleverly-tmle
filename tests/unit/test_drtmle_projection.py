@@ -53,6 +53,9 @@ from tests.unit._natural_course_support import NeverFit
 from tests.unit.test_influence_gateaux_drtmle import Misspecified
 from tests.unit.test_reduced_projection import G_TIED, G_WRONG, Q_TIED, Q_WRONG_ARM1
 
+# These checks read the first-order curve.
+pytestmark = pytest.mark.usefixtures("first_order_projections")
+
 EXACT = 1e-10
 FLOOR = 1e-3
 INERT = (1e-6, 1.0 - 1e-6)
@@ -923,7 +926,11 @@ class TestTheOpenedPaths:
                 .fit(frame, outcome="Y", treatment="A", covariates=["W1", "W2"])
                 .single()
             )
-        assert {e.inference for e in known.estimates.values()} == {"influence_curve"}
+        # Few rows decide the slope at the solution this alternation reaches.
+        assert {e.inference for e in known.estimates.values()} <= {
+            "influence_curve",
+            "sparse_arm_plugin",
+        }
         assert {e.inference for e in estimated.estimates.values()} == {"reduced_regression_plugin"}
         for name, estimate in known.estimates.items():
             assert estimate.support.label == "experimental"

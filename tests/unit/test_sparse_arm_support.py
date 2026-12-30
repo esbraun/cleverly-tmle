@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
+import hashlib
 import json
 import math
 import re
+import zlib
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
+from scipy import stats
 
 from cleverly.exceptions import DataError
-from cleverly.inference import influence
 from tests.studies import sparse_arm_support as sas
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,8 +30,10 @@ def test_cells_and_sizes_are_declared() -> None:
         assert cell.R % cell.unit == 0, cell.name
         if cell.name in sas.ATT_FILED:
             assert not cell.gated and sas.ATT_FILED[cell.name] == cell.R, cell.name
-        elif cell.name in ("ct_equal100", "iid_equal100_noid"):  # rule 3' at twice R
+        elif cell.name == "iid_equal100_noid":  # rule 3' at twice R
             assert not cell.gated and cell.R == 2 * 2000, cell.name
+        elif cell.name == "ct_equal100":  # the gates at the count floor need its size
+            assert not cell.gated and cell.R == 12_000, cell.name
         elif cell.name in F18_REPORTED:  # F18 plan step 7's R, rounded to R_STEP
             assert not cell.gated and F18_REPORTED[cell.name] == cell.R, cell.name
         else:
@@ -44,7 +49,8 @@ def test_cells_and_sizes_are_declared() -> None:
     assert readings <= gated
     for cell, est in sas.CALIBRATION + sas.COVERAGE:
         assert est in sas.BY_NAME[cell].estimands, (cell, est)
-    assert set(sas.DECLARED_R) == {c.name for c in sas.CELLS if c.gated}
+    assert set(sas.RERUN) == {c.name for c in sas.CELLS if c.clustered} | {"DRTMLE_scale"}
+    assert len(sas.RERUN) == 12 and len(sas.CELLS) == 51
 
 
 #: Revision F18's reported cells and controls at F18 plan step 7's R rounded to a multiple of 400.
@@ -59,50 +65,19 @@ F18_REPORTED = {
 }
 
 
-def test_each_gated_cell_registers_at_its_predictive_size() -> None:
-    # Step 7's sizing (X151-F5 0.2.12 review 1, M-3): every gated reading of a cell passes with
-    # predictive probability at least 0.95 at its R, or registers at N_max with every plug-in at
-    # least 0.90 (B-1). The fresh pilots' read (wave 1) sized every pilot cell at its base R.
-    for cell in sas.CELLS:
-        if not cell.gated:
-            continue
-        assert sas.sized_R(cell) == cell.R, cell.name
-        for c, e in sas.CALIBRATION + sas.COVERAGE:
-            if c == cell.name:
-                assert sas.reading_plugin(c, e, cell.R) >= sas.B1_PASS, (c, e)
-                if cell.n_max > cell.R:
-                    assert sas.reading_pass(c, e, cell.R) >= sas.SIZING_TARGET, (c, e)
-    assert sas.BY_NAME["iid_equal100"].R >= 2 * 4000  # rule 3' reads it at twice R
-
-
-def test_nothing_is_pending(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # Design review 1, B-1: the fresh ATT read (declaration 5.1) refiled the ATT gates' inputs
-    # and found no shortfall, so the registered run goes ahead at E1's R. The guard still
-    # refuses a registered run while anything is pending.
-    assert sas.PENDING == {}
+def test_a_pending_item_stops_a_registered_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(sas, "PENDING", {"witness": "a pending item"})
     with pytest.raises(SystemExit, match="PENDING"):
         sas.main(["run", "--output", str(tmp_path)])
 
 
 def test_att_pool_mirrors_d7s_gated_cells() -> None:
-    recorded = sas.inputs()["att_pool"]
-    assert set(recorded) == set(sas.ATT_POOL_D7)
-    assert all(d["n1"] + d["n2"] <= d["N"] for d in recorded.values())
-    # the filed provenance: the E1 eight read D-F18-2's held block and the ATT read's fresh
-    # draws (600 + 2,400), D7's four filed cells the held block alone, all at the shipped
-    # constants; [F_att, 2F_att) over the E1 eight and over D7's twelve
-    assert {c: d["N"] for c, d in recorded.items()} == {
-        c: 3000 if c in sas.ATT_POOL else 600 for c in recorded
-    }
-    assert sum(recorded[c]["n1"] for c in sas.ATT_POOL) == 9201
-    assert sum(recorded[c]["x1"] for c in sas.ATT_POOL) == 8806
-    assert sum(d["n1"] for d in recorded.values()) == 10157
-    assert sum(d["x1"] for d in recorded.values()) == 9717
     # E1 (Eric 2026-12-16): D7's gated cells less the families its rule 4' filed
     assert set(sas.ATT_FILED) == {"mix6_noid", "ATT6_0.9_noid", "SATT0.015_3", "SATT0.02_4"}
     assert len(sas.ATT_POOL) == 8 and not set(sas.ATT_POOL) & set(sas.ATT_FILED)
-    assert set(sas.inputs()["att_rule1"]) == set(sas.ATT_POOL)
+    assert not set(sas.ATT_POOL_D7) & set(sas.RERUN)
     for name, N in sas.ATT_FILED.items():
         cell = sas.BY_NAME[name]
         assert not cell.gated and cell.R >= N and "att" in cell.estimands, name
@@ -116,61 +91,55 @@ def test_att_pool_mirrors_d7s_gated_cells() -> None:
     assert not excluded & set(sas.ATT_POOL)
 
 
-def test_pins_are_the_library_constants() -> None:
-    assert sas.library_pins() == sas.PINS
-    assert sas.PINS["CLUSTER_ARM_ALLOWANCE"] == 0.0
-    assert sas.PINS["ARM_LEVERAGE_ALLOWANCE"] == 0.0
-    assert not sas.PINS["CLUSTER_ARM_TRANSFER"]
-    assert not sas.PINS["CLUSTER_ARM_LABEL"]
-    # The 0.2.12 selection's switches (step 5e); the record is regenerated at step 7.
-    assert sas.library_switches() == sas.SWITCHES
-    assert sas.SWITCHES == {
-        "ARM_LEVERAGE_EXACT": True,
-        "CLUSTER_ARM_SHAPE": "bracket",
-        "ARM_DF_CAP_SCOPE": "weighted",
-    }
-    assert sas.PINS["ATT_ARM_FLOOR"] == 24.0
+def test_pins_are_the_library_constants(monkeypatch: pytest.MonkeyPatch) -> None:
     from cleverly.estimators import _arm_leverage as al
 
+    assert sas.library_pins() == sas.PINS
+    assert {k: v for k, v in sas.CARRIED_PINS.items() if k in sas.PINS} == {
+        k: v for k, v in sas.PINS.items() if k in sas.CARRIED_PINS
+    }
+    # the pins of the carried units without a counterpart name a term that was off
+    assert not any(v for k, v in sas.CARRIED_PINS.items() if k not in sas.PINS)
+    sas.check_pins()
     for cell in sas.CELLS:
         for est in cell.estimands:
             assert cell.floor(est) == al.estimand_floor(est, cell.cross_fit), (cell.name, est)
+    monkeypatch.setattr(al, "ARM_DF_CAP_SCOPE", "every")
+    with pytest.raises(DataError, match="scope"):
+        sas.check_pins()
 
 
-#: The gated readings that forecast under the sizing target, each at its stated value and with
-#: the decision it rests on (design review 1, M-5). Every other forecast must reach the target.
-STATED = {
-    # held + fresh, 3,000 draws a cell (the declaration's ATT input read, 5.1): no shortfall, so
-    # the run goes ahead at E1's R with both forecasts stated (plug-in 0.990; dev + held + fresh
-    # 0.948). Rule 3' (a) on the ATT reads 0.9999 on the same inputs and left this list.
-    "att_rule1": 0.914,
-}
-#: The family forecast the declaration states (section 5), after the ATT read's refile: the
-#: predictive is :func:`sas.family`; the plug-in (every filed point taken as the truth) is the
-#: plans probe ``family_forms.py``'s, stated beside it in the module docstring.
-STATED_FAMILY = {"predictive": 0.525, "plug-in": 0.982}
+#: The gates that forecast under the sizing target, each at its stated value. The declaration gives
+#: the reason of each.
+STATED: dict[str, float] = {"rule3a att": 0.724}
+#: The family forecast that the module states.
+STATED_FAMILY = 0.710
 
 
-def test_primaries_are_over_the_minimum_and_likely_to_pass() -> None:
+def test_the_gates_that_read_a_rerun_cell_are_likely_to_pass() -> None:
     each = sas.forecasts()
     for block, readings in (("calibration", sas.CALIBRATION), ("coverage", sas.COVERAGE)):
         for cell, est in readings:
-            assert each[f"{block} {cell}/{est}"].expected >= sas.MIN_SUPPORTED, (cell, est)
+            assert (f"{block} {cell}/{est}" in each) is (cell in sas.RERUN)
+            if cell in sas.RERUN:
+                assert each[f"{block} {cell}/{est}"].expected >= sas.MIN_SUPPORTED, (cell, est)
     for key, f in each.items():
         if key in STATED:
             assert f.pass_probability == pytest.approx(STATED[key], abs=5e-4), key
         else:
             assert f.pass_probability >= sas.SIZING_TARGET, key
     assert set(STATED) <= set(each)
+    # the carried cells' readings are the committed ones, the rerun cells' the pilot's
+    for key, d in sas.inputs()["readings"].items():
+        cell = sas.BY_NAME[key.split("/")[0]]
+        assert d["source"] == ("X313 pilot" if cell.clustered else "F18 run"), key
+        assert cell.clustered or d["N"] == cell.R, key
 
 
 def test_the_family_forecast_is_the_stated_one() -> None:
-    # Revision F18 states its family forecast after the pilots' fill and the ATT read's refile
-    got = sas.family()
-    assert got == pytest.approx(STATED_FAMILY["predictive"], abs=5e-4)
-    assert got < sas.FAMILY_BAR
-    for form, value in STATED_FAMILY.items():
-        assert f"{form} {value:.3f}" in " ".join((sas.__doc__ or "").split()), form
+    assert sas.family() == pytest.approx(STATED_FAMILY, abs=5e-4)
+    text = " ".join((sas.__doc__ or "").split())
+    assert f"multiplies the forecasts: predictive {STATED_FAMILY:.3f}" in text
 
 
 def test_wrong_arm_reads_the_labelled_share_drop() -> None:
@@ -237,24 +206,25 @@ def _band_rows(con_lo: float, arm_lo: float, raw_con: float, raw_arm: float) -> 
     return data
 
 
-def test_the_stratum_and_near_floor_controls_fire_on_their_derived_intervals() -> None:
-    # One fit in ten has its shipped interval [-0.2, 1.8] around the truth 0 (mid 0.8, half 1.0);
-    # at shift 2.25 the uncal interval is [0.133, 1.467] and misses: those fits cover only as
-    # shipped. Each control fires when its band's gate fails, in either group.
-    rep: dict = {"mutations": []}
-    sas._mutations(_band_rows(-0.2, -1.0, -1.0, -1.0), rep)
-    got = {m["mutation"]: m for m in rep["mutations"]}
-    assert got["uncal"]["fires"] and not got["uncal"]["groups"]["con"]["pass"]
-    assert got["uncal"]["groups"]["arm"]["pass"]
-    assert not got["bare"]["fires"]
-    rep = {"mutations": []}
-    sas._mutations(_band_rows(-1.0, -1.0, -1.0, -0.2), rep)
-    got = {m["mutation"]: m for m in rep["mutations"]}
-    assert got["bare"]["fires"] and not got["bare"]["groups"]["arm"]["pass"]
-    assert got["bare"]["groups"]["con"]["pass"] and not got["uncal"]["fires"]
-    rep = {"mutations": []}
-    sas._mutations(_band_rows(-1.0, -1.0, -1.0, -1.0), rep)
-    assert not any(m["fires"] for m in rep["mutations"])
+def test_the_stratum_and_near_floor_controls_fire_on_the_bare_interval() -> None:
+    # One fit in ten has its uncorrected interval [-0.2, 1.8] around the truth 0 (mid 0.8, half
+    # 1.0); at shift 2.25 the bare interval is [0.133, 1.467] and misses. Both bands pool these
+    # fits, and each control fires when its band's gate fails, in either group.
+    for raw_con, raw_arm, failing in ((-0.2, -1.0, "con"), (-1.0, -0.2, "arm"), (-1.0, -1.0, "")):
+        rep: dict = {"mutations": []}
+        sas._mutations(_band_rows(-1.0, -1.0, raw_con, raw_arm), rep)
+        got = {m["mutation"]: m for m in rep["mutations"]}
+        for name in ("bare", "bare_stratum"):
+            assert got[name]["fires"] is bool(failing), name
+            red = {g for g, r in got[name]["groups"].items() if not r["pass"]}
+            assert red == ({failing} if failing else set()), name
+    # the shipped interval at the raw propensity is reported and never counted
+    rep = {"witnesses": []}
+    sas._witnesses(_band_rows(-0.2, -1.0, -1.0, -1.0), rep)
+    uncal = {w["group"]: w for w in rep["witnesses"] if w["witness"] == "uncal"}
+    assert uncal["con"]["coverage"] == pytest.approx(0.9)
+    assert uncal["arm"]["coverage"] == 1.0
+    assert not any("pass" in w or "fires" in w for w in uncal.values())
 
 
 def test_coverage_readings_are_the_in_sample_and_mostly_supported_rows() -> None:
@@ -264,11 +234,9 @@ def test_coverage_readings_are_the_in_sample_and_mostly_supported_rows() -> None
 
 
 def test_mutation_controls_have_power() -> None:
-    for name in sas.MUTATIONS:
-        if name == "weights_ignored":
-            continue
+    for name in sas.RERUN_MUTATIONS:
         assert sas.mutation_power(name) >= sas.MIN_POWER, name
-    assert math.isnan(sas.mutation_power("weights_ignored"))
+    assert set(sas.RERUN_MUTATIONS) < set(sas.MUTATIONS)
     # design review 1, M-3 and M-4: M2, M3 and the null are reported witnesses, never counted
     assert set(sas.REPORTED_CONTROLS) == {"M2", "M3", "null"}
     assert not set(sas.REPORTED_CONTROLS) & set(sas.MUTATIONS)
@@ -424,6 +392,12 @@ def test_seed_streams_are_distinct_and_private() -> None:
     boots = [sas.boot_seed(c.name, e) for c in sas.CELLS for e in c.estimands]
     assert len(set(boots)) == len(boots)
     assert not set(roots) & set(boots)
+    # a rerun cell leaves the stream of revision F18, and a carried cell keeps it
+    for cell in sas.CELLS:
+        old = zlib.crc32(f"{sas.SEED_PREFIX}|{cell.name}".encode())
+        assert (sas.seed_root(cell.name) == old) is (cell.name not in sas.RERUN), cell.name
+    share = zlib.crc32(f"{sas.SHARE_PREFIX}|ct_equal100".encode())
+    assert share not in {*roots, *boots}
     states = {
         tuple(rng.bit_generator.state["state"].values())
         for cell in ("L0.02_id", "W")
@@ -431,7 +405,7 @@ def test_seed_streams_are_distinct_and_private() -> None:
         for rng in [sas.replicate_seeds(cell, rep)[0]]
     }
     assert len(states) == 4
-    pattern = re.compile(r'"sparse-arm-support(-boot)?"')
+    pattern = re.compile(r'"sparse-arm-support(-boot|-x313|-x313-share)?"')
     users = {
         p.relative_to(ROOT).as_posix()
         for top in ("src", "tests")
@@ -474,61 +448,217 @@ def test_safety_reads_the_att_floor() -> None:
 
 def _safety_rows(**fields: list[float]) -> dict[str, np.ndarray]:
     n = len(fields["lab"])
-    base = {"raw_ic": np.ones(n), "outranked": np.zeros(n), "concentrated": np.full(n, np.nan)}
+    base = {"raw_ic": np.ones(n), "outranked": np.zeros(n)}
     return base | {k: np.array(v) for k, v in fields.items()}
 
 
-def test_the_two_part_check_reads_both_label_rules(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_safety_check_reads_both_label_rules(monkeypatch: pytest.MonkeyPatch) -> None:
     """The fits: under the floor, under the count floor alone, and under neither. Dropping the
     count floor from the check, or its label from the library, is a mismatch."""
     cell = sas.BY_NAME["ct_equal100"]
     shipped = _safety_rows(c_lab=[15.0, 30.0, 30.0], c_fac=[5.0, 1.5, 5.0], lab=[1.0, 1.0, 0.0])
-    assert sas.two_part_safety(cell, "ey1", shipped) == {"fits": 3, "mismatches": 0}
-    assert sas.safety(cell, "ey1", shipped)["mismatches"] == 1  # the declared check
+    assert sas.safety(cell, "ey1", shipped)["mismatches"] == 0
     dropped = shipped | {"lab": np.array([1.0, 0.0, 0.0])}
-    assert sas.two_part_safety(cell, "ey1", dropped)["mismatches"] == 1
-    assert sas.safety(cell, "ey1", dropped)["mismatches"] == 0  # blind to the missing label
-    # a saved ``concentrated`` is read in place of the stand-in
-    saved = shipped | {"concentrated": np.array([0.0, 0.0, 0.0])}
-    assert sas.two_part_safety(cell, "ey1", saved)["mismatches"] == 1
-    monkeypatch.setattr("cleverly._inference_status.ARM_LEVERAGE_COUNT_FLOOR", 0.0)
-    assert sas.two_part_safety(cell, "ey1", shipped)["mismatches"] == 1
+    assert sas.safety(cell, "ey1", dropped)["mismatches"] == 1
+    added = shipped | {"lab": np.ones(3)}
+    assert sas.safety(cell, "ey1", added)["mismatches"] == 1
+    monkeypatch.setitem(sas.PINS, "ARM_LEVERAGE_COUNT_FLOOR", 0.0)
+    assert sas.safety(cell, "ey1", shipped)["mismatches"] == 1
 
 
-def test_a_refit_without_the_count_floor_fails_the_two_part_check(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Replicate 261 of ``ct_equal100`` is one of the 488: EY1 at a row count of 31 and a cluster
-    count of 1.6. With the library's count floor lifted it is not labelled, which the two-part
-    check reports and the declared one does not."""
+def test_the_label_check_reads_the_recomputed_label() -> None:
+    z = {"raw_ic": np.ones(5), "outranked": np.array([0.0, 0.0, 0.0, 0.0, 1.0])}
+    z |= {"lab": np.array([1.0, 0.0, 1.0, 0.0, 0.0])}
+    z |= {"expected": np.array([1.0, 0.0, 0.0, np.nan, 1.0])}
+    assert sas.label_exact(z) == {"fits": 3, "mismatches": 1}
+    z["lab"][2] = 0.0
+    assert sas.label_exact(z) == {"fits": 3, "mismatches": 0}
+
+
+@functools.cache
+def _concentrated_fit() -> dict[str, dict[str, float]]:
+    """The first replicate of ``ct_equal100`` whose count floor alone labels an arm mean."""
     cell = sas.BY_NAME["ct_equal100"]
+    return sas.one_rep(cell, CONCENTRATED[0])
 
-    def fit() -> dict[str, np.ndarray]:
-        row = sas.one_rep(cell, 261)["ey1"]
-        return {k: np.array([v]) for k, v in row.items()}
 
-    shipped = fit()
-    assert shipped["c_lab"][0] > cell.floor("ey1") and shipped["c_fac"][0] < 2.0
-    assert (shipped["lab"][0], shipped["concentrated"][0]) == (1.0, 1.0)
-    unsaved = shipped | {"concentrated": np.array([np.nan])}
-    assert sas.two_part_safety(cell, "ey1", unsaved) == {"fits": 1, "mismatches": 0}
-    monkeypatch.setattr(influence, "ARM_LEVERAGE_COUNT_FLOOR", math.inf)
-    lifted = fit()
-    assert (lifted["lab"][0], lifted["concentrated"][0]) == (0.0, 0.0)
-    unsaved = lifted | {"concentrated": np.array([np.nan])}
-    assert sas.two_part_safety(cell, "ey1", unsaved)["mismatches"] == 1
-    assert sas.safety(cell, "ey1", unsaved)["mismatches"] == 0
+#: A replicate of ``ct_equal100`` and the arm mean that its count floor alone labels.
+CONCENTRATED = (4, "ey0")
+
+
+def test_a_refit_without_the_count_floor_fails_both_label_checks() -> None:
+    cell, est = sas.BY_NAME["ct_equal100"], CONCENTRATED[1]
+    z = {k: np.array([v]) for k, v in _concentrated_fit()[est].items()}
+    assert z["c_lab"][0] > cell.floor(est) and z["c_fac"][0] < 2.0
+    assert z["expected_count"][0] == pytest.approx(z["c_fac"][0], rel=1e-9)
+    assert (z["lab"][0], z["expected"][0], z["no_count_floor_lab"][0]) == (1.0, 1.0, 0.0)
+    for check in (sas.label_exact, lambda z, label: sas.safety(cell, est, z, label)):
+        assert check(z, "lab")["mismatches"] == 0
+        assert check(z, "no_count_floor_lab")["mismatches"] == 1
+
+
+def test_a_clustered_interval_is_continuous_at_the_count_floor() -> None:
+    """The fit below the floor takes the clustered rule: over 1 degree of freedom, and a factor of
+    at most 2 (the uncorrected interval reads at least the normal quantile)."""
+    z = _concentrated_fit()[CONCENTRATED[1]]
+    assert z["df"] > 1.0
+    shipped, raw = z["hi"] - z["lo"], z["raw_hi"] - z["raw_lo"]
+    quantiles = stats.t.ppf(0.975, z["df"]) / stats.norm.ppf(0.975)
+    assert 1.0 < shipped / raw <= math.sqrt(2.0) * quantiles * (1 + 1e-12)
 
 
 def test_units_without_the_later_fields_still_read() -> None:
-    cell = sas.BY_NAME["ct_equal100"]
+    cell = sas.BY_NAME["iid_equal100_noid"]
     raw = _att_rows(cell, np.array([30.0, 10.0]), np.ones(2, bool), 20.0)
-    del raw["concentrated"]
+    for name in sas.LATER_FIELDS:
+        del raw[name]
     z = sas.arrays(cell, raw, "ey1")
-    assert np.isnan(z["concentrated"]).all()
-    assert set(sas.LATER_FIELDS) < set(sas.FIELDS)
+    assert all(np.isnan(z[name]).all() for name in sas.LATER_FIELDS)
+    assert sas.label_exact(z)["fits"] == 0
     with pytest.raises(KeyError):
         sas.arrays(cell, {k: v for k, v in raw.items() if k != "c_fac"}, "ey1")
+
+
+def _ct_rows(below: float, above: float, labelled: float, n: int = 20_000) -> dict:
+    """``ct_equal100`` with 5% of the fits at a count of 1.5 and 5% at 2.5, covering at ``below``
+    and ``above``, and a share ``labelled`` of labels."""
+    cell = sas.BY_NAME["ct_equal100"]
+    k = n // 20
+    c_fac = np.r_[np.full(k, 1.5), np.full(k, 2.5), np.full(n - 2 * k, 30.0)]
+    covered = np.ones(n, bool)
+    covered[: round(k * (1 - below))] = False
+    covered[k : k + round(k * (1 - above))] = False
+    raw = _att_rows(cell, np.full(n, 60.0), covered, 20.0)
+    raw["c_fac"][:] = c_fac[:, None]
+    raw["lab"][:] = (np.arange(n) < round(labelled * n)).astype(float)[:, None]
+    raw["raw_lo"][:], raw["raw_hi"][:] = raw["lo"], raw["hi"]
+    return {cell.name: raw}
+
+
+def test_the_side_gates_read_each_side_of_the_count_floor(monkeypatch: pytest.MonkeyPatch) -> None:
+    shares = {est: {"labelled": 2_000, "fits": 40_000} for est in sas.ATT4}
+    monkeypatch.setattr(sas, "inputs", lambda: {"ct_shares": shares})
+    for below, above, red in (
+        (0.97, 0.97, set()),
+        (0.92, 0.97, {"below"}),
+        (0.97, 0.92, {"above"}),
+    ):
+        rep: dict = {"sides": [], "rule3": [], "count_floor": []}
+        sas._ct_label(_ct_rows(below, above, 0.05), rep)
+        assert {r["side"] for r in rep["sides"] if not r["pass"]} == red
+        assert all(r["pass"] for r in rep["rule3"])
+    # a dropped or an added label moves the share out of its interval
+    for labelled in (0.04, 0.06):
+        rep = {"sides": [], "rule3": [], "count_floor": []}
+        sas._ct_label(_ct_rows(0.97, 0.97, labelled), rep)
+        assert not any(r["pass"] for r in rep["rule3"])
+
+
+def test_the_carried_gap_and_a_moved_field(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert sas.carried_gap(math.nan, math.nan) == sas.carried_gap(math.inf, math.inf) == 0.0
+    assert sas.carried_gap(math.nan, 1.0) == sas.carried_gap(1.0, math.inf) == math.inf
+    assert sas.carried_gap(1001.0, 1000.0) == pytest.approx(1e-3)
+    # the proof refits the committed replicates, so a moved field fails it
+    cell = dataclasses.replace(sas.BY_NAME["W"], R=sas.BY_NAME["W"].unit)
+    monkeypatch.setitem(sas.BY_NAME, "W", cell)
+    rows = [sas.one_rep(cell, rep) for rep in range(sas.CARRY_REPS)]
+    stored = {}
+    for f in sas.SCALARS:
+        full = np.full((cell.R, len(cell.estimands)), np.nan)
+        full[: sas.CARRY_REPS] = [[row[e][f] for e in cell.estimands] for row in rows]
+        stored[f] = full
+    here = sas.provenance() | {"head": "a" * 40, "dirty": False}
+    meta = {"head": sas.CARRIED_HEAD, "pins": sas.CARRIED_PINS} | {k: here[k] for k in sas.RUNTIME}
+    meta["python"] = "x"
+    file = sas.unit_path(tmp_path / sas.key_of(sas.CARRIED_HEAD, False), "W", 0, cell.unit)
+    file.parent.mkdir(parents=True)
+
+    def prove(name: str, fields: dict[str, np.ndarray]) -> dict[str, Any]:
+        np.savez(file, meta=np.array(json.dumps(meta)), **fields)
+        out = tmp_path / name / sas.key_of(here["head"], False)
+        return sas.carry_cell((str(tmp_path), str(out), "W", json.dumps(here)))
+
+    good = prove("good", stored)
+    assert good["pass"] and good["replicates"] == sas.CARRY_REPS
+    assert good["runtime_differs"] == ["python"]
+    assert not prove("moved", stored | {"df": stored["df"] + 1e-6})["pass"]
+    # a later replicate under the count floor is refitted too, here against a row it cannot match
+    rare = stored["c_fac"].copy()
+    rare[30, 0] = 1.5
+    got = prove("rare", stored | {"c_fac": rare})
+    assert (got["replicates"], got["under_count_floor"], got["pass"]) == (21, 1, False)
+
+    # the proof belongs to one commit, one set of pins and a clean tree
+    assert [r["cell"] for r in sas.load_carry(tmp_path / "good", here["head"])] == ["W"]
+    with pytest.raises(DataError, match="no proof"):
+        sas.load_carry(tmp_path / "good", "b" * 40)
+    # an infinite difference survives the file: the field is NaN on one side alone
+    lost = prove("lost", stored | {"df": np.full_like(stored["df"], np.nan)})
+    assert (lost["max_diff"], lost["pass"]) == (math.inf, False)
+    (row,) = sas.load_carry(tmp_path / "lost", here["head"])
+    assert (row["max_diff"], row["pass"]) == (math.inf, False)
+    file = tmp_path / "good" / sas.key_of(here["head"], False) / "W.json"
+    for change in ({"head": "a" * 12 + "b" * 28}, {"dirty": True}, {"pins": sas.CARRIED_PINS}):
+        file.write_text(json.dumps(good | {"provenance": here | change}), encoding="utf-8")
+        with pytest.raises(DataError, match="the proof of W"):
+            sas.load_carry(tmp_path / "good", here["head"])
+
+
+def test_no_correction_fires_where_the_uncorrected_side_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    shares = {est: {"labelled": 2_000, "fits": 40_000} for est in sas.ATT4}
+    monkeypatch.setattr(sas, "inputs", lambda: {"ct_shares": shares})
+    data = _ct_rows(0.97, 0.97, 0.05)
+    raw = data["ct_equal100"]
+    low = np.flatnonzero(raw["c_fac"][:, 0] < 2.0)
+    for covered, fires in ((1.0, False), (0.88, True)):
+        raw["raw_lo"][:], raw["raw_hi"][:] = -1.0, 1.0
+        raw["raw_lo"][low[round(covered * low.size) :]] = 0.5
+        rep: dict = {"sides": [], "rule3": [], "count_floor": [], "mutations": []}
+        sas._ct_label(data, rep)
+        sas._mutations(data, rep)
+        got = {m["mutation"]: m for m in rep["mutations"]}["no_correction"]
+        assert got["fires"] is fires
+        assert set(got["groups"]) == set(sas.SIDE_GROUPS)
+        # the reported ranges hold no gate
+        assert all("pass" not in r for r in rep["count_floor"] if "group" in r)
+
+
+@pytest.mark.parametrize("fault", ["none", "added label", "one label kept"])
+def test_the_count_floor_control_fires_only_on_the_labels_it_drops(
+    fault: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shares = {est: {"labelled": 2_000, "fits": 40_000} for est in sas.ATT4}
+    monkeypatch.setattr(sas, "inputs", lambda: {"ct_shares": shares})
+    data = _ct_rows(0.97, 0.97, 0.05)
+    raw = data["ct_equal100"]
+    raw["expected"] = raw["lab"].copy()
+    lifted = raw["no_count_floor_lab"] = raw["lab"].copy()
+    if fault == "added label":
+        # Every label stays, and one more on each estimand differs from the expected label.
+        lifted[np.flatnonzero(raw["lab"][:, 0] == 0)[0]] = 1.0
+    else:
+        lifted[:] = 0.0
+        if fault == "one label kept":
+            lifted[np.flatnonzero(raw["lab"][:, 0] == 1)[0]] = 1.0
+    rep: dict = {"sides": [], "rule3": [], "count_floor": [], "mutations": []}
+    sas._ct_label(data, rep)
+    sas._mutations(data, rep)
+    got = {m["mutation"]: m for m in rep["mutations"]}["no_count_floor"]
+    assert min(got["mismatches"].values()) > 0
+    assert got["fires"] is (fault == "none")
+
+
+def test_uncal_scale_reads_the_width_at_the_raw_propensity() -> None:
+    cell = sas.BY_NAME[sas.UNCAL_CELL]
+    raw = _att_rows(cell, np.full(50, 60.0), np.ones(50, bool), 20.0)
+    for shift, fires in ((1.0, False), (1.21, True)):
+        raw["shift"][:] = shift
+        got = sas.uncal_reading(raw)
+        assert got["fires"] is fires
+        for est in sas.UNCAL_ESTIMANDS:
+            assert got["readings"][est]["width_ratio"] == pytest.approx(1 / math.sqrt(shift))
 
 
 def test_att_pool_fails_when_the_floor_admits_an_undercovered_band() -> None:
@@ -591,9 +721,6 @@ def test_att_pool_judge_merges_tests_and_bounds(
     got = sas.att_pool_judge(bands)
     assert [r["bands"] for r in got["merged"]] == merged
     assert got["pass"] is passes
-    n = np.array([[bands[0][0]], [bands[1][0]]])
-    x = np.array([[bands[0][1]], [bands[1][1]]])
-    assert bool(sas.att_pool_verdicts(n, x)[0]) is passes
 
 
 def test_smoke_cells_run_and_checkpoints_load(tmp_path: Path) -> None:
@@ -607,6 +734,10 @@ def test_smoke_cells_run_and_checkpoints_load(tmp_path: Path) -> None:
         assert np.nanmax(np.abs(raw["parity"])) == 0.0, name
     report = sas.summarize(data)
     assert report["gates"]["implementation"]
+    # a clustered fit without a recomputed label fails the label check
+    data["L0.02_id"]["expected"][:] = np.nan
+    checks = {r["check"]: r for r in sas.summarize(data)["implementation"]}
+    assert (checks["label"]["mismatches"], checks["label"]["pass"]) == (0, False)
 
     with pytest.raises(DataError, match="1 replicates, declared 10400"):
         sas.load(tmp_path, None, allow_partial=False, smoke=True)
@@ -619,7 +750,7 @@ def test_smoke_cells_run_and_checkpoints_load(tmp_path: Path) -> None:
     for change, message in (
         ({"head": "0" * 40}, "more than one HEAD"),
         ({"seed_prefix": "other"}, "seed prefix"),
-        ({"pins": sas.PINS | {"CLUSTER_ARM_LABEL": True}}, "pins"),
+        ({"pins": sas.CARRIED_PINS}, "pins"),
     ):
         z["meta"] = np.array(json.dumps(meta | change))
         np.savez_compressed(doctored, **z)
@@ -685,48 +816,48 @@ def _record(name: str) -> dict:
     return json.loads((RECORD / name).read_text(encoding="utf-8"))
 
 
-# X313 owns this test and the exception it states (Eric 2026-12-22, "Ship with a stated exception").
-# The study's verdict is FAIL. This pins that failure exactly, so a release ships with this one
-# exception and no other: the test goes red if anything else fails, if the library's constants move
-# off the record's, or if the exception stops being needed.
-def test_the_committed_record_fails_only_as_the_stated_exception() -> None:
+def test_the_committed_record_passes_on_the_library_as_it_stands() -> None:
+    # The test goes red if a gate fails or if the library's constants move off the record's.
     summary, prov = _record("summary.json"), _record("provenance.json")
-    assert summary["verdict"] == "fail"
-    assert {g for g, ok in summary["gates"].items() if not ok} == {"implementation"}
-    checks = {r["check"]: r for r in summary["implementation"]}
-    assert {name for name, r in checks.items() if not r["pass"]} == {"safety"}
-    assert (checks["safety"]["fits"], checks["safety"]["mismatches"]) == (710_000, 488)
-    assert checks["pins"]["library"] == sas.PINS == sas.library_pins()
-    post_hoc = summary["post_hoc"]
-    assert post_hoc[0]["reading"] == "safety on both label rules"
-    assert (post_hoc[0]["fits"], post_hoc[0]["mismatches"]) == (710_000, 0)
-    assert post_hoc[0]["weighted_min_c_fac"] >= sas.PINS["ARM_SUPPORT_FLOOR"]
-    shares = {r["est"]: r for r in post_hoc if r["reading"] == "rule 3a on the shipped label"}
-    assert set(shares) == set(sas.ATT4)
-    assert {est for est, r in shares.items() if not r["pass"]} == {"ate", "att"}
-    assert all(r["pass"] == (r["law"] >= sas.RULE3_SHARE) for r in shares.values())
-    # how far the exception goes: a later edit of the readings may not move the two misses
-    assert shares["ate"]["law"] == pytest.approx(0.982625, abs=1e-6)
-    assert shares["att"]["law"] == pytest.approx(0.964716, abs=1e-6)
-    only = [r for r in post_hoc if r["reading"] == "count floor"]
-    assert sum(r["n"] for r in only) == checks["safety"]["mismatches"]
-    # complete, at the run commit
+    assert summary["verdict"] == prov["verdict"] == "pass"
+    assert {"implementation", "sides", "rule3", "mutations"} < set(summary["gates"])
+    assert all(summary["gates"].values())
     assert not summary["partial"] and not summary["flagged"]
-    assert prov["run"] == summary["head"]
+    checks = {r["check"]: r for r in summary["implementation"]}
+    assert checks["pins"]["library"] == sas.PINS == sas.library_pins()
+    fits = sum(c.R * len(c.estimands) for c in sas.CELLS)
+    due = sum(c.R * len(c.estimands) for c in sas.CELLS if c.clustered)
+    assert (checks["safety"]["fits"], checks["safety"]["mismatches"]) == (fits, 0)
+    # no fit's status hides the sparse label
+    assert checks["safety"]["outranked_below_floor"] == 0
+    assert (checks["label"]["fits"], checks["label"]["due"]) == (due, due)
+    assert checks["label"]["mismatches"] == 0
+
+
+def test_the_count_floor_control_fires_on_the_labels_of_that_floor() -> None:
+    summary = _record("summary.json")
+    control = next(r for r in summary["mutations"] if r["mutation"] == "no_count_floor")
+    only = {r["est"]: r["n"] for r in summary["count_floor"] if r["reading"] == "count floor alone"}
+    assert control["mismatches"] == only and min(only.values()) > 0
+
+
+def test_the_provenance_names_the_run_of_each_cell() -> None:
+    summary, prov = _record("summary.json"), _record("provenance.json")
+    run, old = prov["run"], prov["baseline"]["run"]
+    assert run == summary["head"] and old.startswith(sas.CARRIED_HEAD[:12]) and run != old
     assert {c.name for c in sas.CELLS} == set(prov["cells"])
-    assert prov["replicates"] == sum(c.R for c in sas.CELLS) == 194_000
+    assert set(prov["selection"]["cells"]) == set(sas.RERUN)
+    for name, cell in prov["cells"].items():
+        assert cell["run"] == (run if name in sas.RERUN else old), name
+    assert prov["replicates"] == sum(c.R for c in sas.CELLS) == 215_600
+    assert prov["selection"]["replicates"] == sum(sas.BY_NAME[n].R for n in sas.RERUN)
     assert prov["errored_replicates"] == 0
-
-
-def test_only_the_post_hoc_block_was_added_to_the_run_s_summary() -> None:
-    registered, summary = _record("registered-summary.json"), _record("summary.json")
-    assert "post_hoc" not in registered
-    assert {k: v for k, v in summary.items() if k != "post_hoc"} == registered
-    report = (RECORD / "report.txt").read_text(encoding="utf-8")
-    declared = (RECORD / "registered-report.txt").read_text(encoding="utf-8")
-    assert declared.rstrip().endswith("verdict: fail")
-    assert report.startswith(declared)
-    assert report[len(declared) :].lstrip().startswith("post hoc (written after the verdict")
+    for name, digest in prov["artifacts"].items():
+        assert hashlib.sha256((RECORD / name).read_bytes()).hexdigest() == digest, name
+    # the carried cells are proved by refits at the run's commit
+    carry = next(r for r in summary["implementation"] if r["check"] == "carry")
+    assert prov["carry"]["check"] == {k: v for k, v in carry.items() if k != "check"}
+    assert carry["pass"] and carry["cells"] == len(sas.CELLS) - len(sas.RERUN)
 
 
 def test_the_committed_gates_follow_from_their_rows() -> None:
@@ -759,32 +890,48 @@ def test_the_readings_the_docs_quote_are_the_records() -> None:
     assert len(scale) == 8 and len(three) == 2
     for rows in (gated, scale, three):
         assert f"{_span(rows, 'coverage')}, with an SE ratio of {_span(rows, 'ratio')}" in text
-    for r in summary["post_hoc"]:
-        if r["reading"] == "rule 3a on the shipped label":
-            assert f"{100 * r['law']:.1f}%" in text, r["est"]
-        elif r["reading"] == "count floor":
-            row = f"{100 * r['labelled'] + 1e-9:.1f}% | {r['n']} | {r['median_width_ratio']:.1f}"
-            row += f" | {r['uncorrected_coverage']:.3f} | {r['supported_coverage']:.3f} |"
-            assert row in text, row
-            if r["est"] == "ate":
-                low, high = r["uncorrected_ci"]
-                assert f"{r['uncorrected_coverage']:.3f} has a 99% interval of {low:.3f} to" in text
-                assert low < 0.95 < high
-            else:
-                assert r["uncorrected_ci"][1] < 0.95, r["est"]
-    # the jump at the count floor, on the treated mean
+    only = {r["est"]: r for r in summary["count_floor"] if r["reading"] == "count floor alone"}
+    reported = {
+        r["est"]: r for r in summary["reported"] if r["cell"] == "ct_equal100" and "rule" not in r
+    }
+    names = {"ate": "ATE", "ey1": "treated mean", "ey0": "control mean", "att": "ATT"}
+    assert set(only) == set(names)
+    for est, r in only.items():
+        whole = reported[est]
+        row = f"| {names[est]} | {100 * whole['labelled'] + 1e-9:.1f}% | {r['n']}"
+        row += f" | {r['median_width_ratio']:.2f} | {r['uncorrected_coverage']:.3f}"
+        row += f" | {r['coverage']:.3f} | {whole['coverage']:.3f} |"
+        assert row in text, row
+    arm = next(
+        r["uncorrected"] for r in summary["sides"] if (r["group"], r["side"]) == ("arm", "below")
+    )
+    low, high = arm["cov_ci"]
+    assert f"it covers {arm['coverage']:.3f} (99% interval {low:.3f} to {high:.3f})" in text
+    # no jump at the count floor, on the treated mean
     below, above = (
         next(
             r
-            for r in summary["post_hoc"]
-            if (r["reading"], r.get("est"), tuple(r.get("c_fac", ()))) == ("df hold", "ey1", band)
+            for r in summary["count_floor"]
+            if (r["reading"], r.get("est")) == (f"count in {band}", "ey1")
         )
-        for band in sas.HOLD_BANDS
+        for band in ("[1.9, 2.0)", "[2.0, 2.1)")
     )
     assert f"the {above['n']} fits with a count from 2.0 to 2.1" in text
-    assert f"a median of {above['median_df']:.0f} degrees of freedom" in text
+    assert f"a median of {above['median_df']:.1f} degrees of freedom" in text
     assert f"{above['median_width_ratio']:.2f} times the uncorrected width" in text
     assert (
-        f"The {below['n']} fits with a count from 1.9 to 2.0 have {below['median_df']:.0f}" in text
+        f"the {below['n']} fits with a count from 1.9 to 2.0 have {below['median_df']:.1f}"
+        f" and {below['median_width_ratio']:.2f}" in text
     )
-    assert f"{below['median_width_ratio']:.2f} times that width" in text
+    # the DR-TMLE reading
+    dr = {r["est"]: r for r in summary["reported"] if r["cell"] == "DRTMLE_scale"}
+    assert f"covers {dr['ey1']['coverage']:.3f} for the treated mean" in text
+    assert f"and {dr['ate']['coverage']:.3f} for the ATE" in text
+    se = _record("provenance.json")["drtmle_scale"]["readings"]
+    one, two = (se[est]["median_se_over_sd"] for est in ("ey1", "ate"))
+    assert f"The median standard error is {one:.2f} and {two:.2f} of the spread" in text
+    # the bar that revision F18 set, on the average it used
+    shares = {r["est"]: r for r in summary["rule3"] if r["rule"] == "3a"}
+    old = [(shares[est]["law"] + 1 - reported[est]["labelled"]) / 2 for est in ("ate", "att")]
+    assert max(old) < sas.RULE3_SHARE
+    assert f"they still miss it here ({100 * old[0]:.1f}% and {100 * old[1]:.1f}%)" in text

@@ -1,0 +1,28 @@
+=== projection-thin-cells declared run
+command: /tmp/x343/merge/.venv/bin/python /tmp/x343/merge/tests/canonical/projection_thin_cells/rerun.py --output /tmp/x343/out-rr
+commit: 363cc3d89c0e713cb86f1ee420228f7a991da5f1; upstream 363cc3d89c0e713cb86f1ee420228f7a991da5f1
+clean tree: True
+cleverly 0.2.12 from /tmp/x343/merge/src/cleverly/__init__.py
+python 3.13.18; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 0b857103f1776cf9a2181164d5a70e0a95bfcde4c7c6e688fa97b8984d1e8494
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-29T01:29:06+00:00
+finished: 2026-12-29T02:51:56+00:00
+wall seconds: 4970.1
+exit code: 0
+sha256 attempts.csv: 8e65a5585823dec7df88c5017457e591e2a8c16f1c329ef3343b400ecb0ef40e
+sha256 counts.csv: 561e8d09e7659acf0f1ae893486b7e58f565fc26030b72d31e742550a0d4a7a3
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 gates.csv: 1b88c99b14035e4c68b25fe55e227762f1aa7b4b1e04ac0a34ba9ee2b16e2049
+sha256 manifest.json: 4fdc2381e3fdccd45afe5cf1a881f7315f46bd21a4cfe30ac661af52f0b8394a
+sha256 performance-tests.csv: 46ba3aa961315c6412e1fe1eb502e3d6ee527b7e0b4eae3ebc0dc23dd9ad87ab
+sha256 properties.csv: 7c4d6cd47c296b1a634431756cff21f9d7025a48f70988460d0c25defb0cb937
+sha256 property-replicates.part-001.parquet: 71552c54cf0fbf078abaa2fddbc53e70f5caaa21307d815f0905bc2b41a123e5
+sha256 property-replicates.part-002.parquet: b112beb0455f59edf1faaf0ee12042e895ee7606222e06982ec6170156c1dba9
+sha256 property-replicates.part-003.parquet: 388641a2c5f2a10246fa7b725e40a7bdf8a4e230877499e3561eef50c8bf4aae
+sha256 property-replicates.part-004.parquet: e4533ff11910e75f0699bc6f328a5cec6704c4234014c6ced99ba023f4b553d9
+sha256 property-replicates.part-005.parquet: 2ac8094a6cf64cee71d949bd51146f5db454ff25a387b404f9a01b359dcbf6ca
+sha256 replicates.parquet: cf1e4e71339d23e419b3608d1515d6b7024dccb7a3f11b6841c2db16df7323aa
+sha256 summary.csv: 24273189ec738eab9b49909507a408c8e495399033afdb114fed4be630bd0e95
+

@@ -33,7 +33,6 @@ matplotlib.use("Agg")
 import cleverly.sensitivity.marginal as marginal_module
 import cleverly.sensitivity.omitted_variable as ov
 from cleverly import _reruns_pending as reruns_pending
-from cleverly._summary.vocabulary import NOTE_TEXTS
 from cleverly.assessment import _evalue_item, _limit_reason, _robustness_item
 from cleverly.estimators import TMLE
 from cleverly.inference import interval_reference
@@ -230,18 +229,22 @@ def _edit_rows(monkeypatch: pytest.MonkeyPatch, instrument: str, **axes: Any) ->
 
 @pytest.mark.parametrize("level", [0.95, 1.0 - 0.05, OVB_LEVEL, 0.975, 1.0 - 0.025])
 def test_the_bound_is_licensed_at_the_measured_levels(level: float) -> None:
-    for fit in (_ovb_fit(), _rule_fit()):
-        bounds = _bounds(fit, level)
-        assert bounds.limit_reading.licensed and bounds.limit_reading.causes is None
-        assert _codes(bounds) <= {"limits_descriptive_strength"}  # the robustness value's own
+    bounds = _bounds(_ovb_fit(), level)
+    assert bounds.limit_reading.licensed and bounds.limit_reading.causes is None
+    assert _codes(bounds) <= {"limits_descriptive_strength"}  # the robustness value's own
+    # The learned rule's study measured these levels too, but its estimate reads experimental.
+    rule = _bounds(_rule_fit(), level)
+    assert not rule.limit_reading.licensed
+    assert rule.limit_reading.causes == LimitCauses(estimate=True)
 
 
 @pytest.mark.parametrize("level", [0.8, 0.9, 0.96, 0.99])
 def test_the_bound_is_descriptive_at_another_level(level: float) -> None:
-    for fit in (_ovb_fit(), _rule_fit()):
+    for fit, experimental in ((_ovb_fit(), False), (_rule_fit(), True)):
         bounds = _bounds(fit, level)
         assert bounds.limit_descriptive and bounds.to_dict()["limit_licensed"] is False
-        assert bounds.limit_reading.causes == LimitCauses(levels=(0.95, 0.975))
+        causes = LimitCauses(levels=(0.95, 0.975), estimate=experimental)
+        assert bounds.limit_reading.causes == causes
         shown = f"{100 * level:g}%"
         clause = f"measured one-sided 95% and 97.5% limits and not {shown}"
         assert all(clause in text for text in _sentence_everywhere(bounds))
@@ -344,17 +347,43 @@ def test_the_rows_name_the_levels_their_studies_measured() -> None:
     assert pytest.approx(0.975, abs=1e-4) == OVB_LEVEL
     assert pytest.approx(0.975, abs=1e-4) == rule_law.LIMIT_LEVEL
     assert pytest.approx(0.95, abs=1e-4) == MSM_LEVEL
+    # The plug-in cells read each end plus and minus 1.96 standard errors, and nothing else.
+    plugin = (interpretation.PLUGIN_BOUND, {0.975})
     for row in VERDICT_EVIDENCE:
         if row.instrument in expected:
-            assert row.scope.levels == expected[row.instrument], (row.instrument, row.rule)
+            levels = plugin[1] if row.rule == plugin[0] else expected[row.instrument]
+            assert row.scope.levels == levels, (row.instrument, row.rule)
 
 
-def test_each_rule_of_a_limit_has_one_row() -> None:
-    """:func:`limit_causes` names what *the* row of a rule measured, so there must be one."""
-    counts = Counter(
-        (row.instrument, row.rule) for row in VERDICT_EVIDENCE if row.instrument in INSTRUMENTS
-    )
-    assert counts and set(counts.values()) == {1}
+#: The categorical axes on which two rows of one rule may differ.
+DISJOINT_AXES = ("outcome_families", "cross_fitting", "estimand_kinds")
+
+
+def _overlapping(rows: tuple[VerdictEvidence, ...]) -> list[tuple[str, str]]:
+    """The rules of a limit with two rows that share a value on every one of the axes."""
+    return [
+        (first.instrument, first.rule)
+        for first, second in itertools.combinations(rows, 2)
+        if first.instrument in INSTRUMENTS
+        and (first.instrument, first.rule) == (second.instrument, second.rule)
+        and not any(
+            getattr(first.scope, axis) is not None
+            and getattr(second.scope, axis) is not None
+            and getattr(first.scope, axis).isdisjoint(getattr(second.scope, axis))
+            for axis in DISJOINT_AXES
+        )
+    ]
+
+
+def test_the_rows_of_one_rule_of_a_limit_are_disjoint() -> None:
+    """:func:`limit_causes` names what *the* covering row measured, so at most one may cover."""
+    assert _overlapping(VERDICT_EVIDENCE) == []
+    (row,) = [row for row in VERDICT_EVIDENCE if row.rule == interpretation.PLUGIN_BOUND]
+    other = replace(row, scope=replace(row.scope, outcome_families=frozenset({"binomial"})))
+    assert _overlapping((row, other)) == []
+    # Mutation control: a second row that differs only on a numeric axis overlaps the first.
+    larger = replace(row, scope=replace(row.scope, n_min=5000))
+    assert _overlapping((row, larger)) == [("ovb_limit", interpretation.PLUGIN_BOUND)]
 
 
 def test_a_scope_refuses_no_levels_at_all() -> None:
@@ -399,24 +428,27 @@ def test_a_narrow_outcome_model_keeps_the_licence() -> None:
 
 @pytest.mark.parametrize(("width", "clause"), [("wide", WIDE), ("unread", UNREAD)])
 def test_a_wide_outcome_model_is_named_where_no_row_is_asked(width: str, clause: str) -> None:
-    """The plain bound and the plain E-value have no row, and still name the width."""
-    fit = _width_fit("plain", width)
-    bounds, value = _bounds((fit, "ate")), evalue(fit, "rr")
-    assert bounds.features == ()
-    for read in (bounds, value):
-        assert read.limit_descriptive
-        assert read.limit_reading.causes == LimitCauses(width=width)
-        assert all(clause in text for text in _sentence_everywhere(read))
-        assert _codes(read) == {"limits_descriptive_width"}
+    """The plain E-value asks no row, and still names the width."""
+    value = evalue(_width_fit("plain", width), "rr")
+    assert value.limit_descriptive
+    assert value.limit_reading.causes == LimitCauses(width=width)
+    assert all(clause in text for text in _sentence_everywhere(value))
+    assert _codes(value) == {"limits_descriptive_width"}
 
 
-def test_a_narrow_plain_fit_has_no_reading() -> None:
-    fit = _width_fit("plain", "narrow")
-    bounds, value = _bounds((fit, "ate")), evalue(fit, "rr")
-    for read in (bounds, value):
-        assert read.limit_reading is None and not read.limit_descriptive
-        assert _codes(read) == set()
-    assert "limit_licensed" not in ov.robustness_value(fit, "ate")
+def test_a_narrow_plain_evalue_has_no_reading() -> None:
+    value = evalue(_width_fit("plain", "narrow"), "rr")
+    assert value.limit_reading is None and not value.limit_descriptive
+    assert _codes(value) == set()
+
+
+@pytest.mark.parametrize(("width", "clause"), [("wide", WIDE), ("unread", UNREAD)])
+def test_a_wide_outcome_model_withdraws_a_plain_bound(width: str, clause: str) -> None:
+    bounds = _bounds((_width_fit("plain", width), "ate"))
+    assert bounds.features == () and bounds.limit_descriptive
+    assert bounds.limit_reading.causes.width == width
+    assert all(clause in text for text in _sentence_everywhere(bounds))
+    assert clause in bounds.summary().note("limits_descriptive_width").text
 
 
 @pytest.mark.parametrize("kind", ["response", "stratum", "plain"])
@@ -467,7 +499,8 @@ def test_control_without_the_width_the_wide_fit_is_not_withdrawn(
     monkeypatch.setattr(interpretation, "width_fault", lambda support: None)
     fit = _width_fit(kind, "wide")
     if kind != "stratum":
-        assert not _bounds((fit, "ate")).limit_descriptive
+        causes = _bounds((fit, "ate")).limit_reading.causes
+        assert causes is None or causes.width is None
     if kind != "response":
         name = "rr[V=1]" if kind == "stratum" else "rr"
         assert not evalue(fit, name).limit_descriptive
@@ -501,7 +534,7 @@ def test_a_robustness_value_past_the_strength_is_named_beside_licensed_limits() 
     assert rva / np.sqrt(1.0 - rva) > 0.2739
     assert bounds.limit_reading.licensed and not bounds.rva_reading.licensed
     text = bounds.summary().note("limits_descriptive_strength").text
-    assert "robustness value of the 97.5% limit" in text
+    assert "robustness value of the 97.5% limit" in text and CLAUSES["strength"] in text
 
 
 def test_control_rows_without_a_strength_license_a_strong_confounder(
@@ -603,7 +636,9 @@ def test_an_experimental_estimate_is_a_cause_of_its_own() -> None:
 def test_a_fit_no_study_covers_keeps_the_nearest_one_and_names_its_width() -> None:
     fit = _width_fit("response", "wide")
     configuration = replace(interpretation.fit_configuration(fit, "ate"), n=50, strength=0.1)
-    plain = read_limits("ovb_limit", "response", configuration, 0.975)
+    # The width stands in for the columns, which the row caps too (X328).
+    narrow = interpretation.without_columns(configuration, "wide")
+    plain = read_limits("ovb_limit", "response", narrow, 0.975)
     wide = read_limits("ovb_limit", "response", configuration, 0.975, width="wide")
     assert plain.causes == LimitCauses(configuration=True)
     assert wide.causes == LimitCauses(configuration=True, width="wide")
@@ -627,13 +662,6 @@ def test_a_saved_robustness_value_keeps_its_causes(monkeypatch: pytest.MonkeyPat
     # Mutation control: without the causes the summary has only the generic note.
     value.causes = None
     assert _codes(value) == {"limits_descriptive"}
-
-
-def test_every_note_text_of_a_cause_has_its_slots() -> None:
-    for code in ("limits_descriptive_level", "limits_descriptive_strength"):
-        assert "{what}" in NOTE_TEXTS[code] and "{measured}" in NOTE_TEXTS[code]
-    assert "{what}" in NOTE_TEXTS["limits_descriptive_width"]
-    assert "{cause}" in NOTE_TEXTS["limits_descriptive_width"]
 
 
 # --------------------------------------------------------------------- a row with two studies

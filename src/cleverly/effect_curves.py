@@ -22,7 +22,8 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, NamedTuple
 
 import numpy as np
 from scipy.special import expit
@@ -30,34 +31,85 @@ from scipy.stats import chi2
 from scipy.stats import f as f_distribution
 
 from ._assessment_cache import AssessmentCache
-from ._inference_status import FEW_CLUSTER_THRESHOLD, REPLICATE_DF_FLOOR
+from ._inference_status import (
+    CONSTANT_ARM_CELL_STATUS,
+    CONSTANT_OUTCOME_REASON,
+    FEW_CLUSTER_THRESHOLD,
+    FEW_DECIDING_UNITS_STATUS,
+    MINIMUM_T_REFERENCE_CLUSTERS,
+    NO_T_REFERENCE_BANDS,
+    REPLICATE_DF_FLOOR,
+    SPARSE_ROWS_REASON,
+    STATUS_RECORDS,
+    InferenceStatus,
+    precedent_status,
+    status_record,
+    supplies_inference,
+)
 from ._pooled_targeting import PooledFit, arm_span_basis, solve_pooled, span_basis
+from ._score_cells import (
+    BIAS_SHARE,
+    SilentCells,
+    constant_gap,
+    outcome_room,
+    risk_move,
+    silent_cells,
+)
 from ._support import (
     CLUSTER_SIZE,
     REPLICATE_BELOW_FLOOR_REASON,
     Support,
+    combine_support,
+    experimental_for,
     fit_imbalance,
     option_covered,
     truncation_reason,
     with_cluster_condition,
 )
-from ._typing import FloatArray, IntArray
+from ._typing import BoolArray, FloatArray, IntArray
 from .bases import Modifiers
 from .data.known_mechanism import divides_by_declaration
+from .estimators._arm_leverage import label_sparse_rows
 from .estimators.base import treatment_arms
-from .estimators.targeting import _STALL_FACTOR, _UNSOLVED, DEFAULT_MAX_OUTER
+from .estimators.targeting import (
+    _STALL_FACTOR,
+    _UNSOLVED,
+    DEFAULT_MAX_OUTER,
+    fitted_shift,
+)
 from .exceptions import CapabilityError, DataError, RefusalReason, refuse_inference
 from .fluctuation._score import StopContext, rule_ratio_at
+from .inference._joint_reference import JointPValue, joint_p_value
+from .inference._projection_leverage import (
+    Corrected,
+    DecidingCombination,
+    PointLeverage,
+    ScorePiece,
+    Unread,
+    correct,
+    empty_cells,
+    pooled_covariance,
+)
+from .inference._silent_outcomes import (
+    LABELLED_SHARE,
+    WITHHELD_SHARE,
+    OutcomeRows,
+    one_value_parts,
+    outcome_block,
+)
 from .inference.cluster import (
+    carrying_rows,
     cluster_inference_status,
     cluster_reference_df,
     effective_clusters,
     fewest_clusters,
+    rounded_clusters,
 )
 from .inference.delta import reference_quantile
 from .inference.influence import (
     ClusterReference,
     ParameterEstimate,
+    deciding_reference,
     family_of,
     make_estimate,
     restamp_cluster_reference,
@@ -109,34 +161,49 @@ class HeterogeneityTest:
     heterogeneity": a contrast that varies orthogonally to the basis leaves every
     coefficient but the intercept at zero.
 
+    With one tested term the p-value is that coefficient's own.  With :math:`q \ge 2` the
+    statistic :math:`T` is read against its own law under the fit's working variances, which
+    counts how few rows or clusters the estimated covariance rests on.  On independent rows where
+    no row holds much of that variance, the law is the chi-square on :math:`q` degrees of freedom.
+    Elsewhere the p-value is a mean over simulated covariances with a fixed seed, and never less
+    than the chi-square's.  A very small one is reported as an upper bound.
+
     On a clustered fit with fewer than
-    :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` clusters, where each coefficient's
-    interval reads a Student t reference on :math:`\nu = J - 2` degrees of freedom, the
-    statistic :math:`T` is read by the Hotelling law: :math:`T(\nu - q + 1)/(\nu q)` against
-    :math:`F(q, \nu - q + 1)`, with :math:`q` the number of tested terms.  At one term this
-    is the square of that t reference.  A basis with more tested terms than :math:`\nu` has no
-    reference and is refused.
+    :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` clusters the p-value is also at
+    least that of the Hotelling law on :math:`\nu = J - 2` degrees of freedom:
+    :math:`T(\nu - q + 1)/(\nu q)` against :math:`F(q, \nu - q + 1)`.  A basis with more tested
+    terms than :math:`\nu` has no reference there and is refused.
 
     Parameters
     ----------
     statistic : float
-        The Wald chi-square statistic.
+        The Wald statistic.
     df : int
-        Its degrees of freedom, the number of non-constant terms.
+        The number of non-constant terms.
     p_value : float
-        The upper-tail probability of the reference.
+        The upper-tail probability of the reference, or an upper bound of it
+        (:attr:`p_value_is_bound`).
     terms : tuple of str
         The tested terms.
     scale : {"difference", "log_ratio"}
         The scale of the projected contrast.
     reference_df : float or None
-        The degrees of freedom :math:`\nu = J - 2` of the covariance, which the Hotelling
-        reference reads, or ``None`` for the chi-square reference.
+        The degrees of freedom :math:`\nu = J - 2` that the fit's count of clusters gives, or a
+        replicate design's.  ``None`` when neither applies.
     residual_margin : float
         Under a declared stopping rule, the remaining score of the tested coefficients in the
         statistic's units, :math:`m = (s^\top \Sigma^{-1} s)^{1/2}` for their scores
         :math:`s`; ``0.0`` otherwise.  The p-value then reads
         :math:`\max(0, \sqrt{T} - m)^2` in place of :math:`T`.
+    reference : {"coefficient", "chi-square", "Hotelling F", "simulated covariance"}
+        The law that gave the p-value: the coefficient's own at one term, and otherwise the one
+        with the largest p-value of those that apply.
+    deciding_units : float or None
+        The effective number of rows, or clusters, that decide the tested term that rests on the
+        fewest.  ``None`` when the fit holds no record of them.
+    p_value_is_bound : bool
+        Whether :attr:`p_value` is an upper bound, because the simulation cannot resolve a
+        p-value this small.
     """
 
     statistic: float
@@ -146,12 +213,26 @@ class HeterogeneityTest:
     scale: str
     reference_df: float | None = None
     residual_margin: float = 0.0
+    reference: str = "chi-square"
+    deciding_units: float | None = None
+    p_value_is_bound: bool = False
 
     def __str__(self) -> str:
-        reference = (
+        if self.reference == "coefficient":
+            reference = ", the coefficient's own reference"
+        elif self.reference == "Hotelling F":
+            assert self.reference_df is not None
+            reference = (
+                f", Hotelling F reference on {self.df} and {self.reference_df - self.df + 1:g} df"
+            )
+        elif self.reference == "simulated covariance":
+            reference = ", reference simulated from the units that decide the covariance"
+        else:
+            reference = f", chi-square reference on {self.df} df"
+        units = (
             ""
-            if self.reference_df is None
-            else (f", Hotelling F reference on {self.df} and {self.reference_df - self.df + 1} df")
+            if self.reference != "simulated covariance" or self.deciding_units is None
+            else f", about {self.deciding_units:.0f} of them for the thinnest term"
         )
         margin = (
             ""
@@ -159,8 +240,9 @@ class HeterogeneityTest:
             else f", read at the stopping rule's residual {self.residual_margin:.3g}"
         )
         return (
-            f"Wald chi-square = {self.statistic:.3f} on {self.df} df, p = {self.p_value:.4g} "
-            f"(terms {', '.join(self.terms)}{reference}{margin})"
+            f"Wald statistic = {self.statistic:.3f}, "
+            f"p {'<' if self.p_value_is_bound else '='} {self.p_value:.4g} "
+            f"(terms {', '.join(self.terms)}{reference}{units}{margin})"
         )
 
 
@@ -203,8 +285,9 @@ def heterogeneity_test(
     Raises
     ------
     CapabilityError
-        If the basis has no intercept column, or no non-constant term, or a clustered fit has
-        more tested terms than the degrees of freedom of its Hotelling reference.
+        If the basis has no intercept column, or no non-constant term, if a tested coefficient
+        has no inference, or if a clustered fit has more tested terms than the degrees of freedom
+        of its Hotelling reference.
     DataError
         If the joint covariance of the tested coefficients is singular or not finite, as when
         the outcome is constant within each arm.
@@ -230,12 +313,21 @@ def heterogeneity_test(
         )
     selected = tuple(names[j] for j in keep)
     df = len(keep)
-    # The coefficients' own t reference, max(Kdf - 2, 1) below the few-cluster threshold or a
-    # replicate design's df, which the fit stamped on each estimate; None reads the asymptotic
-    # reference.
-    stamped = [estimates[name].reference_df for name in selected]
-    reference_df = min((d for d in stamped if d is not None), default=None)
+    thin = [n for n in selected if estimates[n].inference == FEW_DECIDING_UNITS_STATUS]
+    for name in selected:
+        operation = "heterogeneity_test()"
+        if thin and estimates[name].inference == FEW_DECIDING_UNITS_STATUS:
+            operation += f", which reads the withheld {', '.join(thin)},"
+        refuse_inference(estimates[name].inference, operation=operation)
     replicate = any(estimates[name].replicate is not None for name in selected)
+    recorded = all(estimates[name].deciding for name in selected)
+    # The df of the design: max(Kdf - 2, 1) below the few-cluster threshold, or a replicate
+    # design's.  A coefficient that few units decide has a smaller reference_df of its own, which
+    # the joint law reads through the units' variances and not as a df.
+    stamped = [
+        estimates[name].design_df if recorded else estimates[name].reference_df for name in selected
+    ]
+    reference_df = min((d for d in stamped if d is not None), default=None)
     if (cluster is not None or replicate) and reference_df is not None and df > reference_df:
         source = (
             f"a replicate design with {reference_df:g} degrees of freedom"
@@ -286,14 +378,28 @@ def heterogeneity_test(
     read = (
         statistic if margin == 0.0 else float(np.clip(np.sqrt(statistic) - margin, 0.0, None)) ** 2
     )
-    if reference_df is None:
-        p_value = float(chi2.sf(read, df))
-    else:
-        # Hotelling: T (nu - q + 1) / (nu q) ~ F(q, nu - q + 1), with nu = J - 2.
-        denominator = reference_df - df + 1
-        p_value = float(
-            f_distribution.sf(read * denominator / (reference_df * df), df, denominator)
+    is_bound = False
+    units = None
+    if recorded:
+        units = 1.0 + min(
+            part.deciding_df for name in selected for part in estimates[name].deciding
         )
+    if df == 1 and (recorded or not replicate):
+        reference, p_value = "coefficient", estimates[selected[0]].pvalue
+    else:
+        reference, p_value = "chi-square", float(chi2.sf(read, df))
+        if recorded:
+            joint = _joint_law(read, [estimates[name] for name in selected])
+            if joint.value > p_value:
+                reference, (p_value, is_bound) = "simulated covariance", joint
+        if reference_df is not None:
+            # Hotelling: T (nu - q + 1) / (nu q) ~ F(q, nu - q + 1), with nu = J - 2.
+            denominator = reference_df - df + 1
+            hotelling = float(
+                f_distribution.sf(read * denominator / (reference_df * df), df, denominator)
+            )
+            if hotelling >= p_value:
+                reference, p_value, is_bound = "Hotelling F", hotelling, False
     return HeterogeneityTest(
         statistic=statistic,
         df=df,
@@ -302,7 +408,35 @@ def heterogeneity_test(
         scale=scale,
         reference_df=reference_df,
         residual_margin=margin,
+        reference=reference,
+        deciding_units=units,
+        p_value_is_bound=is_bound,
     )
+
+
+def _joint_law(statistic: float, tested: Sequence[ParameterEstimate]) -> JointPValue:
+    """The largest p-value of the statistic's own law over the fit's splits."""
+    out = []
+    for split in range(len(tested[0].deciding)):
+        parts = [estimate.deciding[split] for estimate in tested]
+        design = parts[0].design
+        if any(part.design is not design for part in parts):
+            raise ValueError("the tested coefficients of one split must share one design record")
+        try:
+            out.append(
+                joint_p_value(statistic, design, np.stack([part.coefficients for part in parts]))
+            )
+        except np.linalg.LinAlgError:
+            raise DataError(
+                "the working variance of the tested coefficients is singular, so their joint "
+                "statistic has no reference law; their influence curves do not vary "
+                "independently, as when the outcome is constant within each arm",
+                alternative=(
+                    "Read each coefficient's own estimate, or drop a basis term that repeats "
+                    "another on the rows that are scored."
+                ),
+            ) from None
+    return max(out)
 
 
 @dataclass(frozen=True)
@@ -367,6 +501,22 @@ class ProjectionDraw:
     centring: FloatArray | None = None
 
 
+class PointReferences(NamedTuple):
+    """What decides a projection curve at each of its points (:meth:`ProjectionCurve.references`).
+
+    ``df`` is the degrees of freedom of the units that decide the point, or ``inf`` where at least
+    40 do; ``withheld`` marks a point with fewer than 3 or that the data cannot estimate; and
+    ``sparse`` marks one whose count of rows is under the support floor.  ``silent`` is the share
+    of its variance that rows of one outcome value may leave out, whose larger values are among
+    the withheld points.
+    """
+
+    df: FloatArray
+    withheld: BoolArray
+    sparse: BoolArray
+    silent: FloatArray
+
+
 @dataclass(frozen=True)
 class ProjectionCurve:
     r"""The fitted projection :math:`v \mapsto \varphi(v)^\top\hat\beta` and its curves.
@@ -392,10 +542,12 @@ class ProjectionCurve:
     replicate : bool
         Whether :attr:`covariance` is a replicate-weight covariance (X2). A band then draws a
         Gaussian process with that covariance over the grid, not the cluster multiplier, and
-        puts its critical value on :attr:`reference_df`, the design df.
+        puts its critical value on :attr:`reference_df`, the design df, or on the smallest
+        degrees of freedom of a grid point where that is less.
     reference_df : float or None
-        Degrees of freedom of the t reference the coefficients' intervals read, or ``None``
-        for the normal reference.
+        Degrees of freedom of the t reference that every point reads: the fit's count of
+        clusters, or a replicate design's. ``None`` when neither applies. A point that few rows
+        or clusters decide reads its own smaller one (:meth:`references`).
     rule_widened : bool
         Whether the coefficients come from a fit under a declared stopping rule, so each
         interval and band adds :meth:`residual_margin` to its half-width.
@@ -422,6 +574,15 @@ class ProjectionCurve:
         ``(n,)`` the centring mass of a clustered fit's coefficients, which all share it: the
         weights, on the stratum's rows for a stratum's curve. A band draws its cluster terms at
         this mass, as :attr:`covariance` does. ``None`` reads one per row.
+    scores : ndarray or None, default=None
+        ``(p,)`` the coefficients' scores that a declared stopping rule left. ``None`` reads the
+        means of :attr:`influence`, which the leverage correction of the curves moves.
+    deciding : tuple of tuple of DecidingCombination, default ()
+        For each cross-fitting draw, what decides each coefficient. ``()`` for a fit without the
+        leverage correction.
+    supports : tuple of Support, default ()
+        The support of the coefficients that enough rows decide, or of all when there is none.
+        A point that enough rows decide carries it whatever the other coefficients rest on.
     """
 
     basis: Any
@@ -440,6 +601,136 @@ class ProjectionCurve:
     draws: tuple[ProjectionDraw, ...] = ()
     inference: str = "influence_curve"
     centring: FloatArray | None = None
+    scores: FloatArray | None = None
+    deciding: tuple[tuple[DecidingCombination, ...], ...] = ()
+    supports: tuple[Support, ...] = ()
+
+    def references(self, frame: Any) -> PointReferences:
+        """What decides the curve at each row of ``frame``.
+
+        A point is a linear combination of the coefficients, so it has its own count of deciding
+        rows or clusters: more than its thinnest coefficient has, or fewer than any of them.
+
+        Parameters
+        ----------
+        frame : dataframe or mapping
+            Rows holding the modifier columns.
+
+        Returns
+        -------
+        PointReferences
+            The degrees of freedom, the withheld points and the points that few rows decide.
+        """
+        return self._references(self.design(frame))
+
+    def _references(self, phi: FloatArray) -> PointReferences:
+        points = phi.shape[0]
+        own = np.full(points, math.inf)
+        sparse = np.zeros(points, dtype=bool)
+        silent = np.zeros(points)
+        # Repeated points, such as the cells of a categorical modifier, are read once.
+        unique, back = np.unique(phi, axis=0, return_inverse=True)
+        for split in self.deciding if points else ():
+            design = split[0].design
+            combined = unique @ np.stack([part.coefficients for part in split])
+            share = design.silent_shares(combined)
+            df = np.where(design.withheld(combined, share), 0.0, design.deciding_dfs(combined))
+            # A repeated fit reads the draw in which the fewest units decide the point.
+            own = np.minimum(own, df[back.reshape(-1)])
+            sparse |= design.sparse(combined)[back.reshape(-1)]
+            silent = np.maximum(silent, share[back.reshape(-1)])
+        withheld = own + 1.0 < MINIMUM_T_REFERENCE_CLUSTERS
+        thin = np.array([0 <= rounded_clusters(d + 1.0) < FEW_CLUSTER_THRESHOLD for d in own])
+        return PointReferences(np.where(thin, own, math.inf), withheld, sparse, silent)
+
+    def point_supports(self, frame: Any) -> tuple[Support, ...]:
+        """The support of the curve at each row of ``frame``.
+
+        Parameters
+        ----------
+        frame : dataframe or mapping
+            Rows holding the modifier columns.
+
+        Returns
+        -------
+        tuple of Support
+            One record per row, from the kind of reference the row reads, its count of
+            deciding rows and the share of its variance in rows of one outcome value.
+        """
+        if not self.supports:
+            return ()
+        read = self.references(frame)
+        t = self.reference_df is not None
+        plain = combine_support(self.supports)
+        thin = plain if t else combine_support(self.supports, kind="wald_t", interval="wald")
+        reason = STATUS_RECORDS[FEW_DECIDING_UNITS_STATUS].reason
+        withheld = experimental_for(plain, reason)
+
+        def shown(df: float, few: bool, silent: bool) -> Support:
+            own = thin if few or math.isfinite(df) else plain
+            reasons = [SPARSE_ROWS_REASON] * few + [CONSTANT_OUTCOME_REASON] * silent
+            return experimental_for(own, " ".join(reasons)) if reasons else own
+
+        return tuple(
+            withheld if gone else shown(df, bool(few), bool(share > LABELLED_SHARE))
+            for df, gone, few, share in zip(*read, strict=True)
+        )
+
+    def band_refusal(self, grid: Any) -> str | None:
+        """Why there is no band over ``grid``, or ``None`` when there is one.
+
+        Parameters
+        ----------
+        grid : dataframe or mapping
+            The grid points, one row each, holding the modifier columns.
+
+        Returns
+        -------
+        str or None
+            The reason, which names the points that too few rows or clusters decide.
+        """
+        read = self.references(grid)
+        # The band of a replicate fit has a t reference, which covers a thin point too.
+        thin = np.flatnonzero(read.withheld | (np.isfinite(read.df) & (not self.replicate)))
+        if not thin.size:
+            return None
+        silent = thin[read.silent[thin] > WITHHELD_SHARE]
+        if silent.size:
+            at = ", ".join(str(int(i)) for i in silent[:5]) + (", ..." if silent.size > 5 else "")
+            text = (
+                "Rows that all have one outcome value, as with no event, decide the curve at grid "
+                f"point {at} (counted from 0), so its variance cannot be read there."
+            )
+            others = np.setdiff1d(thin, silent)
+            if others.size:
+                at = ", ".join(map(str, others[:5].tolist())) + ", ..." * (others.size > 5)
+                text += (
+                    f" Few rows or clusters decide it at grid point {at}, which rules out a band."
+                )
+            if thin.size == read.df.size:
+                return f"{text} No other grid point is left for a band."
+            return f"{text} Leave such points out of the grid to get a band over the others."
+        shown = ", ".join(str(int(i)) for i in thin[:5]) + (", ..." if thin.size > 5 else "")
+        dense = thin.size < read.df.size
+        if self.replicate:
+            return (
+                f"Fewer than {MINIMUM_T_REFERENCE_CLUSTERS:g} sampling units decide the curve at "
+                + (
+                    f"grid point {shown} (counted from 0). Leave such points out of the grid to "
+                    "get a band over the others."
+                    if dense
+                    else "every grid point."
+                )
+            )
+        return (
+            f"{NO_T_REFERENCE_BANDS} Fewer than {FEW_CLUSTER_THRESHOLD} rows or clusters decide "
+            + (
+                f"the curve at grid point {shown} (counted from 0). Leave such points out of the "
+                "grid to get a band over the others."
+                if dense
+                else "the curve at every grid point. Read the pointwise intervals."
+            )
+        )
 
     def skew_widened(self) -> bool:
         """Whether :meth:`interval` is the skew-widened t at each row."""
@@ -457,7 +748,9 @@ class ProjectionCurve:
         :func:`~cleverly.inference.skew_widened_ci` at ``max(satterthwaite_df, 5)`` and the
         acceleration of the row's influence curve :math:`\\varphi(v)^\\top \\mathrm{IC}`,
         over its non-zero terms, as a coefficient's own interval reads them. Otherwise it is
-        the Wald interval at the reference the coefficients read. Each half-width adds
+        the Wald interval at the reference the coefficients read. A row that few rows or clusters
+        decide reads the smaller of those degrees of freedom and its own (:meth:`references`),
+        and has no interval (``nan``) when fewer than 3 decide it. Each half-width adds
         :meth:`residual_margin`.
 
         Parameters
@@ -478,8 +771,17 @@ class ProjectionCurve:
         estimate = self.predict(frame)
         se = self.std_error(frame)
         margin = self.residual_margin(frame)
+        read = self.references(frame)
+        # A withheld point has no degrees of freedom to read. Its standard error is ``nan``, so
+        # both of its limits are.
+        own = np.where(read.withheld, math.inf, read.df)
         if not self.skew_widened():
-            half = reference_quantile(alpha, self.reference_df) * se + margin
+            design = math.inf if self.reference_df is None else self.reference_df
+            dfs, back = np.unique(np.minimum(own, design), return_inverse=True)
+            quantiles = np.array(
+                [reference_quantile(alpha, float(d) if math.isfinite(d) else None) for d in dfs]
+            )
+            half = quantiles[back.reshape(-1)] * se + margin if dfs.size else se
             return estimate - half, estimate + half
         centered = self.covariance_rule == "centered"
         curves = self.influence @ self.design(frame).T
@@ -487,10 +789,11 @@ class ProjectionCurve:
         upper = np.full(estimate.shape, np.nan)
         for i in range(estimate.shape[0]):
             curve = np.asarray(curves[:, i], dtype=float)
-            rows = curve != 0.0
-            if not rows.any():
+            rows = carrying_rows(curve)
+            if not rows.any() or not math.isfinite(se[i]):
                 continue
             df = max(satterthwaite_df(curve, rows=rows, centered=centered), 5.0)
+            df = min(df, float(own[i]))
             acceleration = curve_acceleration(curve, rows=rows, centered=centered)
             lower[i], upper[i] = skew_widened_ci(
                 float(estimate[i]),
@@ -540,8 +843,8 @@ class ProjectionCurve:
 
         The curve at :math:`v` is the linear functional :math:`\varphi(v)^\top\hat\beta`,
         so the score it leaves is :math:`\varphi(v)^\top s`, with :math:`s` the
-        coefficients' scores (the means of their influence curves), and the margin is its
-        absolute value.  Zero when :attr:`rule_widened` is false.
+        coefficients' scores (:attr:`scores`), and the margin is its absolute value.  Zero when
+        :attr:`rule_widened` is false.
 
         Parameters
         ----------
@@ -556,7 +859,8 @@ class ProjectionCurve:
         phi = self.design(frame)
         if not self.rule_widened:
             return np.zeros(phi.shape[0])
-        return np.asarray(np.abs(phi @ np.mean(self.influence, axis=0)), dtype=float)
+        scores = np.mean(self.influence, axis=0) if self.scores is None else self.scores
+        return np.asarray(np.abs(phi @ scores), dtype=float)
 
     def design(self, frame: Any) -> FloatArray:
         """The basis at the rows of ``frame``, checked against the modifier schema.
@@ -599,7 +903,7 @@ class ProjectionCurve:
         Returns
         -------
         ndarray
-            One standard error per row.
+            One standard error per row, ``nan`` where too few rows or clusters decide the point.
 
         Raises
         ------
@@ -608,9 +912,12 @@ class ProjectionCurve:
         """
         refuse_inference(self.inference, operation="the curve's standard error")
         phi = self.design(frame)
-        if self.repeated:
-            return np.sqrt(self._median_rule(phi)[1])
-        return np.sqrt(np.einsum("ip,pq,iq->i", phi, self.covariance, phi))
+        variance = (
+            self._median_rule(phi)[1]
+            if self.repeated
+            else np.einsum("ip,pq,iq->i", phi, self.covariance, phi)
+        )
+        return np.where(self._references(phi).withheld, np.nan, np.sqrt(variance))
 
     def band(
         self,
@@ -644,13 +951,21 @@ class ProjectionCurve:
         Raises
         ------
         CapabilityError
-            If :attr:`inference` supplies no inference.
+            If :attr:`inference` supplies no inference, or few rows or clusters decide a grid
+            point (:meth:`band_refusal`).
         ValueError
             As :func:`~cleverly.inference.multiplier.check_band_draws` refuses ``alpha`` and
             ``n_replicates``.
         """
         check_band_draws(n_replicates, alpha)
         refuse_inference(self.inference, operation="the curve's band")
+        refusal = self.band_refusal(grid)
+        if refusal is not None:
+            raise CapabilityError(
+                refusal,
+                reason=RefusalReason.INFERENCE_GAP,
+                alternative="Read the pointwise intervals with predict(..., interval=True).",
+            )
         phi = self.design(grid)
         estimate = self.at_design(phi)
         se = self.std_error(grid)
@@ -707,7 +1022,8 @@ class ProjectionCurve:
         else:
             critical = critical_value(self.influence, self.covariance, se, self.centring)
         if self.replicate and self.reference_df is not None:
-            critical = _t_quantile(critical, float(self.reference_df))
+            own = float(np.min(self.references(grid).df, initial=math.inf))
+            critical = _t_quantile(critical, min(own, float(self.reference_df)))
         values = self.modifiers.values(grid, self.basis.columns)
         half = critical * se + self.residual_margin(grid)
         return CurveBand(
@@ -761,6 +1077,8 @@ class EffectCurveResult:
         The upper end of that range.
     band : CurveBand or None
         The simultaneous band over the grid the fit declared, or ``None``.
+    band_reason : str
+        Why a declared grid has no band, or ``""``.
     backend : str
         The dataframe backend of the fit's data.
     identified_effect : Any
@@ -799,6 +1117,7 @@ class EffectCurveResult:
     lower_bound: float
     upper_bound: float
     band: CurveBand | None = None
+    band_reason: str = ""
     backend: str = "pandas"
     identified_effect: Any = field(default=None, repr=False, compare=False)
     provenance: Any = field(default=None, repr=False, compare=False)
@@ -952,7 +1271,9 @@ class EffectCurveResult:
             Rows holding the modifier columns.
         interval : bool
             ``False`` returns the predictions.  ``True`` returns a frame with the
-            estimate, its standard error and the interval.
+            estimate, its standard error and the interval, and the support label of each row
+            with its reason. A row that fewer than 3 rows or clusters of the fit decide has a
+            missing standard error and interval, and its reason says so.
         alpha : float
             The pointwise interval holds at ``1 - alpha``, against the coefficients' own
             reference: the normal, or t on a few-cluster fit.
@@ -999,7 +1320,7 @@ class EffectCurveResult:
         >>> curve.predict({"W": np.array([-0.5, 0.5])}).shape
         (2,)
         >>> list(curve.predict({"W": np.array([0.5])}, interval=True).columns)
-        ['estimate', 'std_err', 'ci_lower', 'ci_upper']
+        ['estimate', 'std_err', 'ci_lower', 'ci_upper', 'support', 'support_reason']
         """
         if interval and self.fitted_method == "ep":
             from .estimators.ep import EP_INTERVAL_REFUSAL
@@ -1014,12 +1335,15 @@ class EffectCurveResult:
         # rule the score the curve leaves there added to each half-width.
         lower, upper = self.model.interval(data, alpha=alpha)
         backend = backend_of(as_frame(data)) if is_dataframe(data) else self.backend
+        supports = self.model.point_supports(data)
         return frame_from_dict(
             {
                 "estimate": estimate,
                 "std_err": se,
                 "ci_lower": lower,
                 "ci_upper": upper,
+                "support": [record.label for record in supports],
+                "support_reason": [record.reason for record in supports],
             },
             backend=backend,
         )
@@ -1247,6 +1571,19 @@ SCORE_REASONS: Final[Mapping[str, str]] = {
         f"fewer than {FEW_CLUSTER_THRESHOLD} clusters, where the interval takes a t(J-2) "
         "reference that no score-assessment study measures"
     ),
+    "few_deciding": (
+        f"a t reference, because fewer than {FEW_CLUSTER_THRESHOLD} rows or clusters decide the "
+        "estimate, which no study of the score assessment measures"
+    ),
+    "silent_outcome": (
+        "rows that all have one outcome value, as with no event, carry an estimate or a part of "
+        "its variance: the interval is withheld above a tenth of the variance, and below that no "
+        "study of the score assessment measures it"
+    ),
+    "constant_cell": (
+        "an arm whose rows show one outcome value at a value of the score, which leaves the "
+        "estimates that read it without an interval"
+    ),
     "missing": (
         "missing outcomes: the fluctuation divides by the response mechanism, with no study "
         "in this configuration"
@@ -1341,6 +1678,7 @@ def score_assessment_codes(
     replicate: bool = False,
     truncated: bool = False,
     unequal_clusters: bool = False,
+    few_deciding: bool = False,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """The reason codes of a score assessment's single-score rows and of its paired row.
 
@@ -1381,6 +1719,9 @@ def score_assessment_codes(
         ``"clusters"`` code already keeps the row experimental. Likewise ``clusters`` below
         :data:`SCORE_CLUSTER_COUNT`, the clusters that cell drew, adds the code
         ``"cluster_count"`` (X182-F14).
+    few_deciding : bool, default False
+        Whether the row has a t reference because few rows or clusters decide it.  It adds the
+        code ``"few_deciding"``, which no study lifts.
 
     Returns
     -------
@@ -1417,6 +1758,7 @@ def score_assessment_codes(
                 and (key, "clusters") in SCORE_COMPOSITIONS_MEASURED,
                 "cluster_count",
             ),
+            (few_deciding, "few_deciding"),
             (missing, "missing"),
             (arms > 2, "multi_arm"),
             (n_folds < 2, "not_cross_fitted"),
@@ -1450,6 +1792,7 @@ def score_assessment_support(
     replicate: bool = False,
     truncated: bool = False,
     unequal_clusters: bool = False,
+    few_deciding: bool = False,
 ) -> tuple[Support, Support]:
     """The support of a score assessment's single-score rows and of its paired row.
 
@@ -1498,6 +1841,9 @@ def score_assessment_support(
     unequal_clusters : bool, default False
         Whether the clusters are more unequal in size, by rows or by weight, than
         :data:`SCORE_CLUSTER_LIMIT`, which no study measures.
+    few_deciding : bool, default False
+        Whether few enough rows or clusters decide the row's coefficient that it reads a t,
+        which no study measures.
 
     Returns
     -------
@@ -1533,6 +1879,7 @@ def score_assessment_support(
         replicate=replicate,
         truncated=truncated,
         unequal_clusters=unequal_clusters,
+        few_deciding=few_deciding,
     )
     key = (scale, outcome, "known" if known_mechanism else "estimated")
     departures = (
@@ -1860,8 +2207,9 @@ def _alternate_log_ratio(
     so this repeats {numerators at :math:`\beta`, fluctuate from :math:`\bar Q^0`,
     :math:`\beta \leftarrow` projection of :math:`\bar Q^*`} as
     :func:`cleverly.estimators.targeting.solve_with_projection` does: each round restarts from
-    :math:`\bar Q^0`, it stops when the relative shift in :math:`\beta` is at most the fit's
-    ``tol`` or a round no longer improves it materially, and at most
+    :math:`\bar Q^0`, it stops when the relative shift of the calibrated scores
+    :math:`\beta_0 + \beta_1 s` (:func:`~cleverly.estimators.targeting.fitted_shift`) is at most
+    the fit's ``tol`` or a round no longer improves it materially, and at most
     :data:`~cleverly.estimators.targeting.DEFAULT_MAX_OUTER` rounds run.
 
     Expanded to second order in :math:`s`, a score's numerators (the arm constants, the risk
@@ -1885,6 +2233,7 @@ def _alternate_log_ratio(
     w = w / w.mean()
     tol = float(fit.config.targeting_spec.tol)
     initial_t, initial_r, _, _ = _pseudo_outcomes(fit.nuisance, data, pair)
+    designs = [np.column_stack([np.ones(int(np.sum(w > 0.0))), s[w > 0.0]]) for s in scores]
 
     def solve(betas: Sequence[FloatArray], rank: int | None) -> tuple[PooledFit, dict[str, float]]:
         at_t, at_r = _log_ratio_numerators(scores, betas)
@@ -1905,8 +2254,7 @@ def _alternate_log_ratio(
         while rounds < DEFAULT_MAX_OUTER:
             rounds += 1
             solved = tuple(_log_ratio_projection(pooled.q_t, pooled.q_r, s, w) for s in scores)
-            old, new = np.concatenate(betas), np.concatenate(solved)
-            shift = float(np.max(np.abs(new - old))) / (1.0 + float(np.max(np.abs(old))))
+            shift = fitted_shift(designs, np.concatenate(betas), np.concatenate(solved))
             best = min(best, (shift, betas), key=lambda item: item[0])
             if shift <= tol:
                 break
@@ -1942,10 +2290,44 @@ def _alternate_log_ratio(
     if shift > _UNSOLVED:
         raise DataError(
             "the score assessment's log-ratio fluctuation and its calibration projection did "
-            f"not settle: the calibration coefficients still moved by {shift:.1e} (relative) "
+            f"not settle: the calibrated scores still moved by {shift:.1e} (relative) "
             f"after {rounds} rounds"
         )
     return _TargetedScores(pooled, betas, span)
+
+
+class _ScoreLoading(NamedTuple):
+    """What the risk difference and the calibration of one score read, by row.
+
+    Parameters
+    ----------
+    risk : tuple of ndarray
+        The derivative of the risk difference in the outcome mean of each arm.
+    plug_in : ndarray
+        The centred plug-in term of its curve.
+    slopes : tuple of ndarray
+        The ``(n, 2)`` numerators of the calibration equations at each arm.
+    phi : ndarray
+        The ``(n, 2)`` design ``(1, s)``.
+    residual, slope : ndarray
+        The residual of the calibration projection and its derivative.
+    jacobian : ndarray
+        The Jacobian of the calibration equations.
+    sign : float
+        The sign of the bracket in the calibration's curve.
+    constant : tuple of float
+        The derivative of the best constant's risk in each arm mean.
+    """
+
+    risk: tuple[FloatArray, FloatArray]
+    plug_in: FloatArray
+    slopes: tuple[FloatArray, FloatArray]
+    phi: FloatArray
+    residual: FloatArray
+    slope: FloatArray
+    jacobian: FloatArray
+    sign: float
+    constant: tuple[float, float]
 
 
 def _one_step_estimates(
@@ -2147,6 +2529,8 @@ def score_assessment(
     def mean(values: FloatArray) -> float:
         return float(np.mean(w * values))
 
+    inference, reference_df = _cluster_inference(data.cluster, raw)
+    loadings: list[_ScoreLoading] = []
     # Each score's (name, point, curve) triples; then the paired row's.
     blocks: list[list[tuple[str, float, FloatArray]]] = []
     risks: list[tuple[float, FloatArray]] = []
@@ -2165,6 +2549,20 @@ def score_assessment(
             ).T
             risks.append((risk, augmented))
             blocks.append(_score_block(name, risk + ate**2, curve, beta, calibration))
+            omega = -2.0 * (s - ate)
+            loadings.append(
+                _ScoreLoading(
+                    risk=(omega, -omega),
+                    plug_in=s**2 - 2.0 * (s - ate) * tau - (risk + 2.0 * ate**2),
+                    slopes=(phi, -phi),
+                    phi=phi,
+                    residual=tau - phi @ beta,
+                    slope=np.ones(n),
+                    jacobian=gram,
+                    sign=1.0,
+                    constant=(-2.0 * ate, 2.0 * ate),
+                )
+            )
     else:
         c = float(np.log(mean(q_t) / mean(q_r)))
 
@@ -2189,6 +2587,21 @@ def score_assessment(
             calibration = -np.linalg.solve(jacobian, contribution.T).T
             risks.append((risk, augmented))
             blocks.append(_score_block(name, risk - risk_c, curve, beta, calibration))
+            at_t, at_r = phi * (e - 1.0)[:, None], phi * e[:, None]
+            at_c = float(np.logaddexp(0.0, -c)), float(np.logaddexp(0.0, c))
+            loadings.append(
+                _ScoreLoading(
+                    risk=(np.logaddexp(0.0, -s) - at_c[0], np.logaddexp(0.0, s) - at_c[1]),
+                    plug_in=(plug_in(s) - risk) - (plug_in(constant) - risk_c),
+                    slopes=(at_t, at_r),
+                    phi=phi,
+                    residual=total * e - q_t,
+                    slope=total * e * (1.0 - e),
+                    jacobian=jacobian,
+                    sign=-1.0,
+                    constant=at_c,
+                )
+            )
     paired: tuple[str, float, FloatArray] | None = None
     if len(names) == 2:
         (risk_1, augmented_1), (risk_2, augmented_2) = risks
@@ -2198,6 +2611,28 @@ def score_assessment(
             psi,
             w * ((augmented_1 - augmented_2) - psi),
         )
+    # A row of the first arm has a weight there, and any other row that informs the pooled
+    # fluctuation is of the reference arm.  A row without an outcome has neither weight.
+    received = pooled.weight_t > 0.0
+    informs = received | (pooled.weight_r > 0.0)
+    arm = np.where(informs, received.astype(float), np.nan)
+    record = (
+        _corrected_scores(fit, data, pooled, w, loadings, arm)
+        if data.replicates is not None or supplies_inference(inference)
+        else None
+    )
+    silent = _SilentScores(
+        data,
+        arm,
+        w,
+        np.column_stack([q_t, q_r]),
+        arrays,
+        loadings,
+        scale,
+        # The configuration holds the resolved scale, which pads the observed range of an outcome
+        # whose range was not declared.
+        getattr(fit.estimator, "q_bounds", None),
+    )
     configuration: dict[str, Any] = {
         "scale": scale,
         "outcome": "binary" if getattr(data, "family", "") == "binomial" else "continuous",
@@ -2225,7 +2660,6 @@ def score_assessment(
     }
     single_codes, paired_codes = score_assessment_codes(**configuration)
     single_support, paired_support = score_assessment_support(**configuration)
-    inference, reference_df = _cluster_inference(data.cluster, raw)
     # The score's effect reads a pair of arms, which only a two-arm fit leaves in no doubt.
     observed = np.asarray(data.observed, dtype=bool)
     two_arms = len(tuple(fit.nuisance.arms)) == 2
@@ -2252,12 +2686,32 @@ def score_assessment(
         block: list[tuple[str, float, FloatArray]],
         extra: tuple[str, float, FloatArray] | None,
         codes: tuple[str, ...],
+        index: int,
     ) -> ScoreAssessment:
         estimates = {
             label: estimate(label, psi, curve, single_support) for label, psi, curve in block
         }
+        if record is not None:
+            for column, (label, psi, curve) in enumerate(block, start=3 * index):
+                own = np.ascontiguousarray(record.curve[:, column])
+                estimates[label] = replace(
+                    estimate(label, psi, own, single_support),
+                    **record.coefficient(column, curve),
+                )
         if extra is not None:
-            estimates[extra[0]] = estimate(*extra, paired_support)
+            label, psi, curve = extra
+            if record is None:
+                estimates[label] = estimate(label, psi, curve, paired_support)
+            else:
+                # The risk of the first score less that of the second.
+                own = record.curve[:, 0] - record.curve[:, 3]
+                unit = np.zeros(record.curve.shape[1])
+                unit[[0, 3]] = 1.0, -1.0
+                estimates[label] = replace(
+                    estimate(label, psi, own, paired_support),
+                    deciding=(DecidingCombination(record.design, unit),),
+                    score_offset=float(np.mean(own) - np.mean(curve)),
+                )
         if data.cluster is not None and data.replicates is None:
             estimates = restamp_cluster_reference(
                 estimates,
@@ -2275,16 +2729,64 @@ def score_assessment(
                 else item
                 for label, item in estimates.items()
             }
+        elif record is not None and data.replicates is None:
+            estimates = restamp_cluster_reference(estimates, None)
+        if record is not None:
+            few = [
+                label
+                for label, item in estimates.items()
+                if item.deciding
+                and not any(part.silent for part in item.deciding)
+                and deciding_reference(item.deciding) != (None, None)
+            ]
+            if few:
+                named = {*codes, *score_assessment_codes(**configuration, few_deciding=True)[0]}
+                codes = tuple(code for code in SCORE_REASONS if code in named)
+                thin, _ = score_assessment_support(**configuration, few_deciding=True)
+                if data.cluster is not None:
+                    thin = with_cluster_condition(thin)
+                for label in few:
+                    estimates[label] = replace(estimates[label], support=thin)
+            for label, item in estimates.items():
+                if any(part.silent for part in item.deciding) and not item.supplies_inference:
+                    reason = _sentence(SCORE_REASONS["silent_outcome"])
+                    estimates[label] = replace(item, support=experimental_for(item.support, reason))
+            estimates = label_sparse_rows(estimates)
         if data.replicates is not None:
             # A replicate design replaces the clustered variance of every centred curve.
             estimates = replicate_estimates(estimates, data.replicates)
             # An estimate on fewer design df than the floor names it, as every replicate
             # route does (_support.replicate_below_floor).
             for label, item in estimates.items():
-                if item.reference_df is not None and item.reference_df < REPLICATE_DF_FLOOR:
+                df = item.design_df if item.deciding else item.reference_df
+                if df is not None and df < REPLICATE_DF_FLOOR:
                     reason = f"{item.support.reason} {REPLICATE_BELOW_FLOOR_REASON}".strip()
                     support = replace(item.support, label="experimental", reason=reason)
                     estimates[label] = replace(item, support=support)
+        # Last, because a replicate variance reads each status again.
+        for label, found in (
+            (block[0][0], silent.risk(index)),
+            *(() if extra is None else ((extra[0], silent.paired()),)),
+        ):
+            estimates[label] = _withhold_silent_risk(estimates[label], found)
+        constant = silent.constant_arm()
+        read = silent.calibration(index)
+        for column, label in enumerate(estimates):
+            if constant or (label != block[0][0] and float(column - 1) in read):
+                estimates[label] = _withheld(estimates[label], CONSTANT_ARM_CELL_STATUS)
+        held = {item.inference for item in estimates.values()}
+        read_rows = [part for item in estimates.values() for part in item.deciding]
+        flags = {
+            # A silent share withholds under the same status and has a reason of its own.
+            "few_deciding": any(
+                item.inference == FEW_DECIDING_UNITS_STATUS
+                and not any(part.silent for part in item.deciding)
+                for item in estimates.values()
+            ),
+            "silent_outcome": any(part.silent or part.silent_label for part in read_rows),
+            "constant_cell": CONSTANT_ARM_CELL_STATUS in held,
+        }
+        codes = tuple(code for code in SCORE_REASONS if code in codes or flags.get(code, False))
         return ScoreAssessment(
             column=name,
             scale=scale,
@@ -2297,11 +2799,310 @@ def score_assessment(
             backend=data.backend,
         )
 
-    compared = None if len(names) == 1 else built(names[1], blocks[1], None, single_codes)
+    compared = None if len(names) == 1 else built(names[1], blocks[1], None, single_codes, 1)
     primary = built(
-        names[0], blocks[0], paired, paired_codes if paired is not None else single_codes
+        names[0],
+        blocks[0],
+        paired,
+        paired_codes if paired is not None else single_codes,
+        0,
     )
     return replace(primary, compare=None if compared is None else names[1], compared=compared)
+
+
+def _corrected_scores(
+    fit: Any,
+    data: Any,
+    pooled: PooledFit,
+    weights: FloatArray,
+    loadings: Sequence[_ScoreLoading],
+    arm: FloatArray,
+) -> Corrected:
+    """The leverage-corrected curves of each score's risk difference and calibration.
+
+    Three columns a score, as :func:`_score_block` orders them.  Their equations read numerators
+    that are a map of the ones the fluctuation solved.  The paired row is the difference of two
+    risk columns, so one record serves every row of the call.
+
+    Parameters
+    ----------
+    fit : TMLEResult
+        The ATE fit.
+    data : CausalData
+        Its rows.
+    pooled : PooledFit
+        The pooled fluctuation.
+    weights : ndarray
+        ``(n,)`` weights of mean 1.
+    loadings : sequence of _ScoreLoading
+        What each score's rows read.
+    arm : ndarray
+        ``(n,)``: 1 on a row that informs the first arm, 0 on one of the second, ``nan`` elsewhere.
+    """
+    spec = fit.config.targeting_spec
+    lower, span = float(fit.nuisance.scaler.lower), float(fit.nuisance.scaler.range)
+    basis_t, basis_r = pooled.numerators_t, pooled.numerators_r
+    metric = basis_t.T @ basis_t + basis_r.T @ basis_r
+    count = len(loadings)
+    at_t, at_r = (
+        np.column_stack([part for item in loadings for part in (item.risk[k], item.slopes[k])])
+        for k in (0, 1)
+    )
+    signs = np.concatenate([[1.0, item.sign, item.sign] for item in loadings])
+    loading = signs[:, None] * np.linalg.solve(metric, basis_t.T @ at_t + basis_r.T @ at_r).T
+    observed = np.asarray(data.observed, dtype=bool)
+    fitted = np.where(pooled.weight_t > 0.0, pooled.q_t, pooled.q_r)
+    leverage = PointLeverage(
+        binary=data.family == "binomial",
+        linear=spec.fluctuation == "linear",
+        target_weights=spec.target_weights,
+    )
+    positive = weights > 0.0
+    active = positive.astype(float)[:, None]
+    pieces = [
+        leverage.fluctuation(
+            basis_t * pooled.weight_t[:, None] + basis_r * pooled.weight_r[:, None],
+            weights,
+            (fitted - lower) / span,
+            np.where(observed, pooled.y - fitted, 0.0),
+            observed,
+            loading=loading,
+            metric=metric / weights.size,
+        )
+    ]
+    jacobian, whole = np.eye(3 * count), np.eye(3 * count)
+    unread: list[Unread] = []
+    outcome = _score_outcomes(pooled, weights, loadings, arm, loading, observed)
+    for index, item in enumerate(loadings):
+        own = slice(3 * index + 1, 3 * index + 3)
+        jacobian[own, own] = item.jacobian
+        pieces.append(
+            ScorePiece(
+                item.phi[:, None, :],
+                weights[:, None],
+                item.slope[:, None],
+                item.residual[:, None],
+                pooled_covariance(item.residual[:, None], active, weights),
+                item.sign * whole[:, own],
+            )
+        )
+        # The risk rows load on no such direction: :func:`_withhold_silent_risks` reads them.
+        unread.extend(
+            entry._replace(read=whole[:, own] @ entry.read, whole=whole[:, own] @ entry.whole)
+            for entry in empty_cells(item.phi, positive, arm, (1.0, 0.0))
+        )
+    # The plug-in terms of two scores are correlated, so they enter as one piece.
+    plug_in = np.column_stack([item.plug_in for item in loadings])
+    pieces.append(
+        ScorePiece(
+            np.broadcast_to(np.eye(count), (weights.size, count, count)),
+            np.repeat(weights[:, None], count, axis=1),
+            np.ones_like(plug_in),
+            plug_in,
+            pooled_covariance(plug_in, np.repeat(active, count, axis=1), weights),
+            whole[:, ::3],
+        )
+    )
+    return correct(
+        pieces,
+        jacobian,
+        weights.size,
+        unread=tuple(unread),
+        outcomes=(outcome,),
+        cluster=data.cluster,
+        centring=data.weights if data.is_weighted else None,
+        cross_fitted=bool(getattr(fit.config, "cross_fit", True)),
+        replicates=data.replicates,
+    )
+
+
+def _score_outcomes(
+    pooled: PooledFit,
+    weights: FloatArray,
+    loadings: Sequence[_ScoreLoading],
+    arm: FloatArray,
+    loading: FloatArray,
+    observed: BoolArray,
+) -> OutcomeRows:
+    """The rows that show the calibrations of :func:`_corrected_scores` their outcome.
+
+    Parameters
+    ----------
+    pooled, weights, loadings, arm
+        As in :func:`_corrected_scores`.
+    loading : ndarray
+        The ``(3 K, q)`` map from the solved numerators to the equations of the scores.
+    observed : ndarray of bool
+        ``(n,)`` the outcome-observation mask.
+
+    Returns
+    -------
+    OutcomeRows
+        One block.  The risk columns load on nothing: :class:`_SilentScores` reads them.
+    """
+    inverse = pooled.weight_t + pooled.weight_r
+    solved = (
+        pooled.numerators_t * pooled.weight_t[:, None]
+        + pooled.numerators_r * pooled.weight_r[:, None]
+    ) @ loading.T
+    solved[:, ::3] = 0.0
+    rows = (weights > 0.0) & (inverse > 0.0) & observed
+    parts = np.zeros(solved.shape)
+    for index, item in enumerate(loadings):
+        own = slice(3 * index + 1, 3 * index + 3)
+        for code, slopes in zip((1.0, 0.0), item.slopes, strict=True):
+            at = np.flatnonzero(rows & (arm == code))
+            found = one_value_parts(item.phi[at], pooled.y[at]) if at.size else None
+            if found is not None:
+                # The numerators are the design times one factor, which the intercept shows.
+                factor = item.sign * weights[at] * inverse[at] * slopes[at, 0]
+                parts[at, own] = factor[:, None] * found
+    squares = np.where(pooled.weight_t > 0.0, pooled.y - pooled.q_t, pooled.y - pooled.q_r) ** 2
+    return outcome_block(
+        weights[:, None] * solved,
+        weights * inverse,
+        pooled.y,
+        squares,
+        float(np.mean(squares[rows])),
+        parts,
+        rows,
+    )
+
+
+def _withheld(estimate: ParameterEstimate, status: InferenceStatus) -> ParameterEstimate:
+    """``estimate`` without its interval, when ``status`` is stricter than its own."""
+    if precedent_status((estimate.inference, status)) != status or estimate.inference == status:
+        return estimate
+    return replace(
+        estimate,
+        inference=status,
+        design_status=estimate.design_status or estimate.inference,
+        reference_df=None,
+        deciding_df=None,
+        support=experimental_for(estimate.support, status_record(status).reason),
+    )
+
+
+@dataclass(frozen=True)
+class _SilentScores:
+    """The rows of a score assessment that cells without information withhold.
+
+    Parameters
+    ----------
+    data : CausalData
+        The rows.
+    arm : ndarray
+        ``(n,)`` as :func:`_corrected_scores` reads it.
+    weights : ndarray
+        ``(n,)`` weights of mean 1.
+    predictions : ndarray
+        The ``(n, 2)`` targeted predictions, by arm.
+    scores : sequence of ndarray
+        The scores.
+    loadings : sequence of _ScoreLoading
+        What each score's rows read.
+    scale : {"difference", "log_ratio"}
+        The scale of the scores.
+    bounds : tuple of float or None
+        The declared range of a continuous outcome (``q_bounds=``).
+    """
+
+    data: Any
+    arm: FloatArray
+    weights: FloatArray
+    predictions: FloatArray
+    scores: Sequence[FloatArray]
+    loadings: Sequence[_ScoreLoading]
+    scale: str
+    bounds: tuple[float, float] | None = None
+
+    @property
+    def _binary(self) -> bool:
+        return bool(self.data.family == "binomial")
+
+    @property
+    def _outcome(self) -> FloatArray:
+        return np.asarray(self.data.outcome, dtype=float)
+
+    @property
+    def _limits(self) -> tuple[float, float]:
+        """The range of the outcome.  A log ratio of a continuous one declares its own from 0."""
+        return (0.0, 1.0) if self._binary else self.bounds or (-math.inf, math.inf)
+
+    @property
+    def _room(self) -> tuple[FloatArray, FloatArray]:
+        informs = np.isfinite(self.arm) & (self.weights > 0.0)
+        low, high = self._limits
+        reach = high - low
+        if not math.isfinite(reach):
+            y, w = self._outcome[informs], self.weights[informs]
+            middle = np.average(y, weights=w)
+            reach = float(np.sqrt(np.average((y - middle) ** 2, weights=w)))
+        return outcome_room(self.predictions, reach, low, high)
+
+    def _cells(self, sets: Sequence[FloatArray]) -> SilentCells:
+        return silent_cells(sets, self.arm, self.weights > 0.0, self._outcome, binary=self._binary)
+
+    def constant_arm(self) -> bool:
+        """Whether an arm has one scored outcome value."""
+        from .inference.influence import constant_outcome_cells
+
+        informs = np.isfinite(self.arm) & (self.weights > 0.0)
+        return bool(constant_outcome_cells(self._outcome, self.arm, informs))
+
+    def calibration(self, index: int) -> frozenset[float]:
+        """The coefficients, 0 or 1, of a score of two values that read a constant cell."""
+        from .estimators.tmle import _coefficients_on_constant_cells
+
+        phi = self.loadings[index].phi
+        return _coefficients_on_constant_cells(
+            self._outcome,
+            self.arm,
+            np.isfinite(self.arm) & (self.weights > 0.0),
+            self.weights > 0.0,
+            msm=None,
+            contrast=SimpleNamespace(design=phi, pair=(1.0, 0.0)),  # type: ignore[arg-type]
+        )
+
+    def risk(self, index: int) -> tuple[SilentCells, float]:
+        """The silent cells of one score's risk difference, and the bound on its move."""
+        item = self.loadings[index]
+        cells = self._cells([self.scores[index][:, None]])
+
+        def gap() -> float:
+            low, high = self._limits
+            return constant_gap(
+                self.weights,
+                cells.silent,
+                self._room,
+                self.predictions,
+                item.constant,
+                scale=self.scale,
+                low=low,
+                high=high,
+            )
+
+        loading = np.column_stack(item.risk)
+        return cells, risk_move(self.weights, cells.silent, loading, self._room, gap)
+
+    def paired(self) -> tuple[SilentCells, float]:
+        """The same of the difference of two risks, in which the constant cancels."""
+        joint = np.column_stack(self.scores)
+        cells = self._cells([joint, *(score[:, None] for score in self.scores)])
+        first, second = (np.column_stack(item.risk) for item in self.loadings)
+        return cells, risk_move(self.weights, cells.silent, first - second, self._room)
+
+
+def _withhold_silent_risk(
+    estimate: ParameterEstimate, found: tuple[SilentCells, float]
+) -> ParameterEstimate:
+    """A risk row without its interval, when silent cells can move it by too much of its error."""
+    cells, move = found
+    if not estimate.supplies_inference or move <= BIAS_SHARE * estimate.std_error:
+        return estimate
+    return _withheld(
+        estimate, FEW_DECIDING_UNITS_STATUS if cells.empty.any() else CONSTANT_ARM_CELL_STATUS
+    )
 
 
 def _score_block(

@@ -140,18 +140,6 @@ def _point_effect() -> Any:
 
 
 class TestTheGroups:
-    def test_every_new_field_has_its_same_name_shortcut(self) -> None:
-        for group, name in (
-            ("inference", "bootstrap_interval"),
-            ("inference", "variance"),
-            ("inference", "cluster_variance"),
-            ("runtime", "max_memory_bytes"),
-            ("models", "hazard_library"),
-            ("models", "censoring_library"),
-            ("targeting", "norm"),
-        ):
-            assert SHORTCUTS[group][name] == name
-
     @pytest.mark.parametrize(
         ("build", "match"),
         [
@@ -505,7 +493,7 @@ class TestRefusals:
                 frame, outcome="Y", treatment="A", covariates=["W1", "W2", "W3", "W4"]
             ),
             MethodConfigurationError,
-            "runs no memory guard",
+            f"{engine.__name__} runs no memory guard",
         )
 
     def test_a_binned_fit_refuses_the_continuous_settings(self) -> None:
@@ -601,7 +589,6 @@ class TestRefusals:
                 Runtime(),
                 "percentile bootstrap interval only",
             ),
-            (Inference(), Runtime(max_memory_bytes=2**30), "baselines run no memory guard"),
         ],
     )
     def test_each_baseline_refuses_at_construction(

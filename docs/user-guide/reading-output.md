@@ -71,8 +71,9 @@ the event questions.
 
 ## The causal question
 
-`study.identify(question)` checks that the design can pose the question and prints a summary before
-any model is fitted; whether the answer is causal still rests on the conditions it lists. The heading names the question with a short code in brackets, such as
+Run `effect = study.identify(question)` to check that the design can pose the question.
+Then run `print(effect.summary())` before fitting a model. A causal answer still depends
+on the listed conditions. The heading names the question with a short code in brackets, such as
 `Causal question (ate)` for an average effect or `(ey_regime)` for the mean outcome under each
 treatment plan over time.
 
@@ -84,10 +85,14 @@ treatment plan over time.
 | Conditions the answer rests on | each condition in plain words, and in the `checkable` column whether the data can check it. `no` means only your knowledge of the study can support it; `partly` means a check after the fit can find a problem but cannot prove the condition |
 | Methods | the estimators that can fit this question, by the name you pass as `method=` |
 
-The methods table lists the methods that fit the question, and a note says how many others cannot;
-`summary(detail="full")` gives each reason. A method whose default settings refuse your data reads
-`yes, see note`, and a note names the setting it needs, such as
-`q_bounds=(lower, upper) or cross_fit=False` for a continuous outcome.
+The Methods table shows `method` and `name`. Notes give the settings some methods need
+and count the methods that cannot fit. Run `print(effect.summary(detail="full"))` to read
+each reason under “Why a method does not fit”.
+
+For all methods, run `print(effect.available_methods().summary())`. In “Estimation methods”,
+the `fits` column reads `yes, see note` when you need to change a setting. On the
+[quickstart](../getting-started/quickstart.md) score, TMLE needs known outcome limits
+(`q_bounds=(lower, upper)`) or a fit without cross-fitting (`cross_fit=False`).
 
 The tutorials use `tmle`, targeted maximum likelihood
 estimation. It fits a model of the outcome and a model of who got the treatment, then corrects the
@@ -186,7 +191,12 @@ no patient.
 Numbered notes follow the table, and they appear only when something changes how to read a number,
 with any warning first. The quickstart's first note explains why the interval is experimental.
 The second describes how skew affects its width. A note can also say that a row has no interval
-and why: where the effective number of clusters is the reason, the note gives that number.
+and why: where the effective number of clusters is the reason, the note gives that number. On the value
+of the best possible rule, a note gives what the interval adds for the gap between the learned rules
+and the best rule, and the share of rows that are unsettled: the folds disagree so much there that
+the rule could go either way ([learned rules](learned-rules.md#learned-treatment-rules)). A `df`
+column on an effect curve's coefficients means that few rows or clusters decide one of them
+([how the interval changes](conditional-effects.md#a-modifier-value-that-few-rows-have)).
 `summary(detail="full")` adds the assumptions under which the effect can be read as caused by the
 treatment, one per line, and the settings that change how to read the numbers, such as the limits on
 predicted chances and how many patients reached them.
@@ -219,6 +229,10 @@ it line by line.
 
 ### Labels, warnings and notes
 
+If the control group costs nothing by design, the treated mean and the average effect
+are equal. Use the treated mean's interval if the fit reports one. A sample with zero
+control costs alone cannot justify this step. See [rare outcomes](inference.md#when-rare-outcomes-are-missing).
+
 A `support` column appears when an estimate is `experimental`, and a note below the table says
 why. [Read the support label](#read-the-support-label) explains the two labels.
 
@@ -233,6 +247,10 @@ On a fit without clusters a note often says that an interval need not be centred
 it was built on the log-odds scale of a proportion, from two proportions' intervals, or widened on
 the side where a skewed outcome or a few heavily weighted rows make misses more likely
 ([confidence intervals](inference.md#confidence-intervals-the-bootstrap-and-bands)).
+For a [learned treatment rule](learned-rules.md#what-the-interval-allows-for), a note gives the
+standard error without its allowance for rules that change with the data, and another says when the
+rule gave every row the same treatment as the plan it is compared with.
+
 Other notes appear only when something changes how to read a number: for example, that a model was
 fitted and scored on the same rows, that a cap on extreme weights (the inverse chances of treatment that the correction step uses) changed
 some people's weights, or that an
@@ -304,8 +322,9 @@ An `experimental` bootstrap can still show an interval beside a `supported` usua
 If the table says `percentile range (diagnostic)`, use the range to describe how much the
 refits vary. It gives no confidence limits for the effect.
 
-A `supported` label does not check your models for the outcome and the treatment. You choose them,
-and the interval assumes their predictions get close to the truth fast enough as the sample grows.
+You choose and [validate the models](../technical-reference/nuisance-learners.md#checks-of-one-fits-learners)
+for the outcome and treatment. A `supported` label does not certify them. The interval assumes
+their predictions get close to the truth fast enough as the sample grows.
 The reason of a `supported` interval from most methods says so and points to `result.assess()`,
 whose checks include how well those models predict rows they were not fitted on. A model that
 predicts poorly can make a `supported` interval wrong. [Choosing and checking
@@ -331,10 +350,10 @@ behind the labels.
 
 | place | what it shows |
 | --- | --- |
-| `repr(estimate)` | `experimental` for an experimental estimate and a short reminder of a condition: `binary only`, `true bounds` or `rare costs` for the outcome, and `see cluster note` for an interval with clusters |
-| `result.summary()` | a `support` column, only when an estimate is experimental, and an `experimental` note below the table that says in plain words why. `summary(detail="full")` prints each reason under Settings. With clusters, a `cluster_population` note gives the number of clusters behind each interval |
+| `repr(estimate)` | `experimental` for an experimental estimate and a short reminder of a condition: `binary only`, `true bounds` or `rare costs` for the outcome, `see cluster note` for an interval with clusters, and `one-sided rule` or `one treatment for all` for the value of the best rule |
+| `result.summary()` | a `support` column, only when an estimate is experimental, and an `experimental` note below the table that says in plain words why. `summary(detail="full")` prints each reason under Settings. With clusters, a `cluster_population` note gives the number of clusters behind each interval. For a learned plan, the note about dependence between folds gives the standard error without that addition when it increases the interval. For a learned rule that gives nearly every row the same treatment, a `one_sided_rule` warning says that its value may look too good, and a `one_treatment_rule` note marks a rule that treats all rows alike |
 | `estimate.support` | a `Support` record with `label`, `reason`, `evidence`, `row` (the support entry) and `limits` |
-| `estimate.to_dict()` and `result.to_frame()` | `support` on every row. An experimental row adds `support_reason` and `support_evidence`. A supported row with a condition on the outcome or on the clusters also includes `support_reason`. A row with limits adds `support_limits` |
+| `estimate.to_dict()` and `result.to_frame()` | `support` on every row. An experimental row adds `support_reason` and `support_evidence`. A supported row with a condition on the outcome, on the clusters or on a rule the fit learned also includes `support_reason`. A row with limits adds `support_limits` |
 | `estimate.bootstrap.support` and `bootstrap_support` | the label of the percentile interval, which a support entry can cover apart from the usual interval built from the standard error (the Wald interval) |
 | `result.simultaneous.support` | the label of the band that covers several estimates at once. It can read `experimental` where every estimate reads `supported` |
 | `simultaneous_support` in `result.to_frame()`, `band_support` in the dose-response table, `curve()` tables and `TargetingCurve.to_frame()` | the same band label, beside the band's limits. `_reason`, `_evidence` and `_limits` columns follow it |
@@ -370,11 +389,15 @@ close cases.
 - When a fit reports no interval, the label describes the estimate itself, which can still read
   `supported`.
 
-The reason in `estimate.support.reason` lists what the study measured. One method does not
-follow these rules yet: for [structural nested mean models](../technical-reference/structural-dynamic-effects.md),
-the label still describes the setup alone. The [technical
-reference](../technical-reference/longitudinal-tmle.md#which-estimates-a-support-row-covers) gives
-what each study measured.
+For [structural nested mean models](../technical-reference/structural-dynamic-effects.md#support-label),
+the study must have checked each requested plan mean or difference for it to read `supported`.
+For example, with three yes/no decisions, the gain from always treating versus never treating
+can read `supported` while the mean under always treating reads `experimental`. For the
+individual effect coefficients and the reference mean (`ey_reference`, the mean under never
+treating), the label still describes the fit setup alone.
+
+Read `estimate.support.reason` for the alternatives the study checked or look up
+[what each study measured](../technical-reference/longitudinal-tmle.md#which-estimates-a-support-row-covers).
 
 The same comparison applies to some fits of a one-time treatment with a yes/no outcome and no
 cross-fitting. These include `TMLE` or `DRTMLE` when both the treatment and the outcome are [missing

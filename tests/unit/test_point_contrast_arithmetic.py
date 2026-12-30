@@ -296,10 +296,12 @@ def test_unequal_clusters_use_the_plugin_reference() -> None:
     for arm, mask in zip((1, 0), masks, strict=True):
         mass = probabilities[mask, fit.nuisance.propensity.column_for(arm)] ** -2
         counts.append(mass.sum() ** 2 / (mass @ mass))
+    # The normal reference and the row cap leave the clusters of the arms to set the degrees of
+    # freedom; tests/unit/test_clustered_leverage.py checks them against a dense calculation.
     cap = min(counts) - 1
-    df = min(reference, cap) if reference is not None else cap
+    df = fit["rr"].leverage.cluster_df
     diagnostic_df = len(sizes) - 2
-    assert np.isfinite(df) and df != pytest.approx(diagnostic_df)
+    assert 40 < df < diagnostic_df < cap
     totals = np.bincount(clusters, weights=curve)
     shares = sizes / sizes.sum()
     adjusted = (totals - shares * totals.sum()) / (1 - shares)
@@ -314,7 +316,7 @@ def test_unequal_clusters_use_the_plugin_reference() -> None:
     for estimate in (registered, fit.ratio(*_NAMES, name="clustered")):
         assert (estimate.support.label, estimate.support.row) == ("supported", "T12")
         assert estimate.reference_df == reference
-        assert estimate.leverage.df == pytest.approx(cap)
+        assert estimate.leverage.label_count - 1 == pytest.approx(cap)
         assert estimate.effective_df == pytest.approx(df)
         assert estimate.psi == pytest.approx(value)
         assert estimate.std_error == pytest.approx(se)
@@ -366,7 +368,8 @@ def test_cluster_reference_binds_before_the_arm_cap() -> None:
     # Each propensity is one half, hence each row count equals its arm size.
     cap = n / 2 - 1
     assert 0 < expected < j - 2 < cap
-    assert registered.leverage.df == pytest.approx(cap)
+    assert registered.leverage.label_count - 1 == pytest.approx(cap)
+    assert expected < registered.leverage.df == registered.leverage.cluster_df < j - 2
     assert registered.reference_df == pytest.approx(expected)
     assert registered.effective_df == pytest.approx(expected)
     assert registered.std_error > 0
@@ -379,7 +382,7 @@ def test_cluster_reference_binds_before_the_arm_cap() -> None:
     # The two arm curves have within-cluster variation. Their minimum
     # reference differs from the fitted log ratio's curve-specific reference.
     input_df = min(fit[name].reference_df for name in _NAMES)
-    assert expected < input_df < cap
+    assert expected < input_df < registered.leverage.df
     assert post.reference_df == pytest.approx(input_df)
     assert post.effective_df == pytest.approx(input_df)
     assert post.std_error == pytest.approx(registered.std_error)

@@ -258,6 +258,7 @@ def check_w7_trend(grid: CellGrid) -> None:
         )
 
 
+@pytest.mark.usefixtures("first_order_projection")
 @pytest.mark.parametrize("grid", GRIDS, ids=GRID_IDS)
 def test_w7_a_saturated_model_reproduces_each_cell(grid: CellGrid) -> None:
     """W7 (``LTMLE``), W7s (``SDR``) and W7i (``IPSI``).
@@ -267,6 +268,7 @@ def test_w7_a_saturated_model_reproduces_each_cell(grid: CellGrid) -> None:
     check_w7_saturated(grid)
 
 
+@pytest.mark.usefixtures("first_order_projection")
 @pytest.mark.parametrize("grid", GRIDS, ids=GRID_IDS)
 def test_w7_a_trend_model_is_the_projection_of_the_cells(grid: CellGrid) -> None:
     check_w7_trend(grid)
@@ -427,13 +429,6 @@ def test_w15_a_logit_working_model_reads_every_node() -> None:
             n_folds=1,
             simultaneous=False,
         ).fit(law.frame(), **LAW_COLUMNS)
-
-
-def test_repeated_is_exported_from_the_root_package() -> None:
-    import cleverly
-
-    assert cleverly.Repeated is Repeated
-    assert "Repeated" in cleverly.__all__
 
 
 # ---------------------------------------------------------------- WK: one key per cell

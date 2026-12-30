@@ -1,5 +1,22 @@
 # Projection methods (DR-TMLE, per-arm C-TMLE)
 
+**Recorded before** the [few-row correction](../inference.md#leverage-of-a-projection-coefficient)
+of the projection coefficients (X319). A paired probe of the committed draws at both versions
+(1,600 intervals) moves the median standard error of a cell by at most 0.3 percent, moves no point
+estimate and changes the coverage of no interval. Rescaling the committed standard error ratios by
+that shift leaves every verdict as it is, so the result stands. Some of these fits now carry the
+`sparse_arm_plugin` label. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired probe of 300 committed draws of each cell
+that the screen marked, at both versions, moves a cell's mean estimate by at most 0.038 standard
+errors, one estimate by 1.46, and a cell's average standard error by at most 1.04 percent, and
+changes whether 42 of 4,200 intervals cover; the committed rows, shifted by the probe's changes,
+keep every verdict in 20 resamples of the draws, except for one cell close to a limit, whose verdict
+changes in at most 10 percent of them, so the result stands.
+
 This study validates two estimators of the difference-scale projection of a
 `ConditionalContrast` on `Linear(["W1"])`, both fitted in sample: the DR-TMLE projection with
 `guard=("Q", "g")`, the univariate reduction and cubic reduced regressions, and the per-arm

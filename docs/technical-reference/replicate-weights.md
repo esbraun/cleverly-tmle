@@ -58,6 +58,20 @@ already reads the leverage. The linearized variance reads a Student $t$ at the d
 freedom, and in the replicate-weight study it was calibrated without the factor, which widened its
 intervals by 12% to 29%.
 
+A coefficient of a projection or a working model differs from an arm mean. Its linearized curve
+carries a [correction matched to the replicate design](inference.md#leverage-of-a-projection-coefficient).
+The correction restores the variance the design would report without the fit, and is close to 1 where
+many sampling units hold the feature. Under both variances the interval of a coefficient, contrast or
+curve point reads the smaller of the design's degrees of freedom and those of the units that decide it.
+Fewer than 3 such units withhold that estimate alone.
+
+A refit counts as failed for a coefficient when it
+has an empty cell that the coefficient reads, because its value is then an extrapolation. A
+point-treatment refit whose rows do not
+[identify the working model](msm-projections.md#rows-that-identify-a-point-treatment-model) fails for
+every coefficient. A refit whose
+own variance alone cannot be read still counts, because the refit variance reads only its value.
+
 ### When to choose the refit
 
 When every nuisance is consistent, the stack's curve and the efficient curve agree in their
@@ -71,10 +85,14 @@ units, reads experimental under either variance. Keep the default for cross-fitt
 learners, which the refit refuses, since no argument covers a refit of them.
 
 The point-TMLE cluster jackknife is refused because `few-cluster-floor-tmle` found it not
-non-inferior to the influence-curve interval. At the family's floor of nine clusters, the 99%
-lower end of the paired coverage difference is $-0.034$ to $-0.039$, below the declared margin
-of $-0.03$, with the treatment mechanism estimated and declared known. At six clusters of ten
-rows, refits withheld the interval on about one draw in ten, and that lower end is $-0.11$. The refit on
+non-inferior to the influence-curve interval over the counts its declared rule compares, from five
+clusters. With clusters of ten rows, the 99% lower end of the paired coverage difference is $-0.16$ to
+$-0.17$ at five clusters and $-0.08$ at six, below the declared margin of $-0.03$, with the
+treatment mechanism declared known and estimated. There refits withheld the interval on about one draw
+in five and one in ten. Each single count from seven passes
+the margin, but the pooled difference has lower ends $-0.012$ and $-0.013$ against $-0.01$.
+
+The refit on
 JK1 columns is that jackknife, so it refuses below `REPLICATE_DF_FLOOR` too. Study
 [`replicate-weight-tmle`](method-evidence/replicate-weight-tmle.md) measured the refit at df 15,
 31 and 63. Every refit row passed, so the declared reading kept the floor at 15.
@@ -221,6 +239,13 @@ At two PSUs per stratum the linearized JKn equals the linearized BRR exactly, so
 more PSUs per stratum rests on the exact tests. `SDR`, `IPSI`, the other types, cross-fitting,
 censoring, more nodes, other outcomes, dynamic or stochastic regimens, survival and repeated
 outcomes read experimental. An R comparison is pending.
+
+The registered study
+[`replicate-thin-projections`](method-evidence/replicate-thin-projections.md) measured projection and
+working-model coefficients, a score assessment and the joint test on linearized JKn, BRR and bootstrap
+weights, where six to nine of 80 PSUs hold the feature. All 54 declared gates passed. Without the
+correction the same intervals cover 0.87 to 0.90. The study adds no support row, so a projection under
+replicate weights still reads experimental.
 
 ## Conditions
 

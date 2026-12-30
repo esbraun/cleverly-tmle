@@ -384,11 +384,13 @@ def _repeated_ratios(means: Any, full: Any, row: str) -> None:
         assert registered.variance == pytest.approx(raw * registered.leverage.multiplier)
         for fit in (means, full):
             post = fit.ratio(*PAIR, kind=kind, name="renamed")
+            # The derived ratio takes the registered one's correction, so its interval is the
+            # one the row's study measured (X313).
             assert post.log_psi == pytest.approx(center)
-            assert post.leverage is None
-            assert post.variance == pytest.approx(raw)
-            assert not np.allclose(post.ci, registered.ci, rtol=1e-8)
-            assert post.support.label == "experimental"
+            assert post.leverage.multiplier == pytest.approx(registered.leverage.multiplier)
+            assert post.variance == pytest.approx(registered.variance)
+            assert post.ci == pytest.approx(registered.ci, rel=1e-10)
+            _supported(post, row, STUDIES[row])
 
 
 def test_repeated_ratios_require_the_registered_split_and_median() -> None:

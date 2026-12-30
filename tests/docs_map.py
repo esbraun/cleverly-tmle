@@ -320,6 +320,7 @@ AREAS: tuple[Area, ...] = (
         (
             S + "_support.py",
             S + "_support_rows.py",
+            S + "_support_families/*",
             S + "_support_folds.py",
             S + "_design_width.py",
             S + "longitudinal/_node_widths.py",
@@ -342,6 +343,8 @@ AREAS: tuple[Area, ...] = (
         "inference statuses and intervals",
         (
             S + "_inference_status.py",
+            S + "_longitudinal_floors.py",
+            S + "_model_scope.py",
             S + "inference/*",
             S + "estimators/_arm_leverage.py",
             S + "estimators/_propensity_calibration.py",
@@ -372,7 +375,12 @@ AREAS: tuple[Area, ...] = (
     ),
     _area(
         "targeting step",
-        (S + "fluctuation/*", S + "estimators/targeting.py", S + "utils/bounds.py"),
+        (
+            S + "fluctuation/*",
+            S + "estimators/targeting.py",
+            S + "estimators/_outcome_floor.py",
+            S + "utils/bounds.py",
+        ),
         (TR + "point-treatment-tmle.md",),
         see=(UG + "settings.md", API + "results-assessment.md"),
     ),
@@ -382,10 +390,12 @@ AREAS: tuple[Area, ...] = (
         (
             S + "estimators/tmle.py",
             S + "estimators/_strata.py",
+            S + "estimators/_projection_rank.py",
             S + "estimators/composite.py",
             S + "estimators/direct_effect.py",
             S + "estimators/two_phase.py",
             S + "_pooled_targeting.py",
+            S + "_score_cells.py",
             S + "targets/*",
         ),
         (TR + "point-treatment-tmle.md",),
@@ -536,6 +546,7 @@ AREAS: tuple[Area, ...] = (
         (
             S + "longitudinal/estimator.py",
             S + "longitudinal/sequential.py",
+            S + "longitudinal/_omission.py",
             S + "longitudinal/regimen.py",
             S + "longitudinal/data.py",
             S + "longitudinal/panel.py",
@@ -544,6 +555,8 @@ AREAS: tuple[Area, ...] = (
             S + "longitudinal/ratio_trim.py",
             S + "longitudinal/frequency.py",
             S + "longitudinal/policy_variance.py",
+            S + "longitudinal/unseen_history.py",
+            S + "inference/unseen_history.py",
             S + "longitudinal/learned.py",
             S + "longitudinal/sdr.py",
             S + "longitudinal/ipsi.py",
@@ -560,6 +573,7 @@ AREAS: tuple[Area, ...] = (
             UG + "longitudinal-estimators.md",
         ),
         see=(
+            TR + "method-evidence/learned-regimen-fold-covariance.md",
             EX + "sequential-pricing.ipynb",
             EX + "weekly-outcomes.ipynb",
             EX + "two-decision-rules.ipynb",
@@ -589,9 +603,9 @@ AREAS: tuple[Area, ...] = (
     ),
     _area(
         "sequential g-computation and IPW",
-        (S + "longitudinal/baselines.py",),
+        (S + "longitudinal/baselines.py", S + "longitudinal/_baseline_memory.py"),
         (TR + "sequential-baselines.md", UG + "longitudinal-estimators.md"),
-        see=(EX + "sequential-offers.ipynb",),
+        see=(EX + "sequential-offers.ipynb", TR + "parametric-gformula.md"),
     ),
     _area(
         "parametric g-formula",
@@ -884,7 +898,9 @@ AREAS: tuple[Area, ...] = (
         (
             ".github/workflows/cancel-closed-pr-runs.yml",
             ".github/workflows/docs-impact.yml",
+            ".github/workflows/row-hold.yml",
             ".github/pull_request_template.md",
+            "scripts/check_row_hold.py",
             "tests/docs_impact.py",
         ),
         (DEV + "pull-requests.md",),

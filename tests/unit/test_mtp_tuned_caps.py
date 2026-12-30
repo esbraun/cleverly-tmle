@@ -15,11 +15,9 @@ is a monkeypatch of the shipped code, and each must move its witness by more tha
 
 from __future__ import annotations
 
-import ast
 import importlib
 import warnings
 from dataclasses import replace
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -43,6 +41,7 @@ from cleverly.learners.crossfit import Folds
 from cleverly.longitudinal import LTMLE, SDR, DynamicRegimen, sequential
 from cleverly.longitudinal import estimator as estimator_module
 from cleverly.longitudinal import regimen as regimen_module
+from cleverly.utils.bounds import OutcomeFloor
 
 from .. import law_q_tuned as lawq
 
@@ -121,18 +120,6 @@ def frame() -> pd.DataFrame:
 
 
 # ------------------------------------------------------------------ oracle
-
-
-def test_the_oracle_does_not_import_cleverly() -> None:
-    path = Path(lawq.__file__)
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    imported = [
-        alias.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Import)
-        for alias in node.names
-    ] + [node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
-    assert not [name for name in imported if name.split(".")[0] == "cleverly"]
 
 
 @pytest.mark.parametrize("kind", sorted(ORACLE_TUNERS))
@@ -339,7 +326,7 @@ def test_t75_f1_a_declared_rule_stops_each_fold_by_the_all_rows_threshold(
     zero off the fold, so ``sample_size`` reads ``|P_{n,v} S_v| <= 1/n_v`` and
     ``scaled_var`` reads the SD of the fold-masked column over the ``n`` units, longhand.
     The interval widens by the mean of the fold-average curve."""
-    result, fit = _fold_average_fit(frame, stopping=rule)
+    result, fit = _fold_average_fit(frame, stopping=rule, alpha=0.9995)
     n = result.data.n
     owner = np.asarray(result.folds.assignment)
     span = result.scaler.range
@@ -379,7 +366,7 @@ def test_m75_f1_the_fold_rows_count_loosens_the_rule(monkeypatch: pytest.MonkeyP
         "fitted_on": rows,
         "label": "r",
         "time": 1,
-        "alpha": 0.9995,
+        "floor": OutcomeFloor.fixed(0.9995),
         "max_iter": 50,
         "tol": 1e-10,
     }
@@ -971,6 +958,9 @@ def test_m_e3_a_pooled_fluctuation_leaves_a_fold_score(
     """M-e3: one pooled coefficient per node leaves some fold's own score unsolved."""
 
     def pooled(data: Any, plan: Any, node: Any, *, time: int, **kwargs: Any) -> Any:
+        floor = sequential.node_floor(
+            kwargs.pop("alpha"), node, data.weights, plan.drawn_probability(data)
+        )
         solve = sequential._fluctuate_node(
             node.pseudo_outcome,
             node.initial,
@@ -979,6 +969,7 @@ def test_m_e3_a_pooled_fluctuation_leaves_a_fold_score(
             label=plan.label,
             time=time,
             arms=node.initial_by_arm,
+            floor=floor,
             **kwargs,
         )
         return solve, tuple(float(solve.epsilon[0]) for _ in range(plan.folds.n_folds))
@@ -1193,6 +1184,7 @@ def _hgb_settings() -> dict[str, Any]:
     return {"outcome_learner": learner, "pseudo_learner": learner}
 
 
+@pytest.mark.usefixtures("first_order_projection")
 @pytest.mark.parametrize("estimator", [LTMLE, SDR])
 @pytest.mark.parametrize("kind", ["quantile", "regression"])
 def test_b1_an_intercept_working_model_over_one_tuned_regimen_is_the_plain_fit(

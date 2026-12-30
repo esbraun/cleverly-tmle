@@ -19,10 +19,14 @@ declared grid.  The whole call is
 where ``pooled`` is the largest pooled phase of a ``hazard_pooling="pooled"`` fit
 (:func:`pooled_bytes`, 0 for a node-wise fit; X168-F6), ``band`` is the simultaneous band's
 draw buffer (:func:`band_bytes`) and, at ``j > 1``
-workers, ``workers = (m(F) - 1) draw + min(j, F) w(F) draw + j WORKER + HELPER`` when the ``F``
-outer folds fan out, and ``bootstrap = min(j, B) (draw + panel) + j WORKER + HELPER`` for ``B``
+workers, ``workers = (m(F) - 1) draw + min(j, F) w(F) draw + c(F) + j WORKER + HELPER`` when
+the ``F`` outer folds fan out (F > 1). The fixed allowance c(F) enters once in bytes, interpolated
+by :func:`share` along with w and m. The replicate term is
+``bootstrap = min(j, B) (draw + panel) + j WORKER + HELPER`` for ``B``
 parallel replicates; at one worker a replicate adds one ``draw``.  A pooled fit's worker and
 replicate terms take ``max(draw, pooled)`` for ``draw``, because each rebuilds the stacks.
+Working models also retain the bootstrap design and coefficient records of all draws once
+in the parent, at any worker count.
 A joint learner (``joint_learner=``, X167-F1) fits its networks before the recursion, so the
 call peaks at ``max(joint, recursion)`` in place of the kept draws and the worker term:
 ``joint = (repeats - 1) draw +`` :func:`joint_bytes` and ``recursion`` the kept draws and the
@@ -54,7 +58,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -62,7 +66,9 @@ import numpy as np
 from ..estimators import _memory as _shared
 from ..estimators._memory import HELPER_BYTES, WORKER_BYTES
 from ..exceptions import MethodConfigurationError, RefusalReason
+from ..inference.bootstrap import _working_model_records
 from ..inference.multiplier import DEFAULT_N_REPLICATES
+from ..learners.glm import _block_rows
 
 __all__ = [
     "CONSTANTS",
@@ -169,24 +175,20 @@ LEARNER_RANGE: dict[str, tuple[int, int]] = {
 }
 
 #: The library's own :class:`~cleverly.learners.GLM` as treatment learner on the binned density
-#: route (X166-F8), per estimator, in the form of :data:`LEARNER_FIXED` and
-#: :data:`LEARNER_ALLOWANCE`.  ``GLM.fit`` holds several copies of the pooled design it is given
-#: (the full design, the active-column copy, the weighted copies inside the information, and the
-#: alias relation's least squares; the bin indicators always alias one column), about 4.5 times the
-#: design where the scikit-learn logistic learner the base calibration used holds 0.3 times.  Fitted
-#: by the same linear program on the GLM base and check cells of
-#: ``tests/diagnostics/x106_j2d_memory/glm/``; ``tests/unit/test_longitudinal_memory_guard.py``
-#: refits and pins them.
-#: X142 part H refitted them with the width cells of ``glm/allowance-h.jsonl`` (60 and 100
-#: design columns) over the part H bare constants.  ``GLM`` holds no native state of its own;
-#: the program's small fixed part for ``LTMLE`` absorbs the bare model's error on narrow cells.
-GLM_FIXED: dict[str, float] = {"LTMLE": 190_000.0, "SDR": 0.0}
-GLM_ALLOWANCE: dict[str, float] = {"LTMLE": 15.55, "SDR": 15.69}
+#: route (X166-F8), per estimator: :data:`GLM_FIXED` bytes plus :data:`GLM_ALLOWANCE` times
+#: :func:`glm_block_bytes`.  ``GLM.fit`` reads the pooled design by row blocks and holds a few
+#: copies of one block and of the information matrix, so its memory grows with the bins and the
+#: design columns and not with the units.  Fitted by the linear program of
+#: :data:`LEARNER_ALLOWANCE` on the GLM base and check cells of
+#: ``tests/diagnostics/x106_j2d_memory/glm/``, measured again after ``GLM`` began to fit by row
+#: blocks (X137); ``tests/unit/test_longitudinal_memory_guard.py`` refits and pins them.
+GLM_FIXED: dict[str, float] = {"LTMLE": 1_380_000.0, "SDR": 0.0}
+GLM_ALLOWANCE: dict[str, float] = {"LTMLE": 2.44, "SDR": 3.8}
 
 #: How far the margined prediction may exceed the traced peak at one worker with a ``GLM``
-#: density learner: the largest reading over its measured cells (1.74), rounded up to a quarter.
+#: density learner: the largest reading over its measured cells (2.38), rounded up to a quarter.
 #: It is under :data:`FACTOR`, which the refusal then states.
-GLM_FACTOR = 1.75
+GLM_FACTOR = 2.5
 
 #: The bounds over which the ``GLM`` allowance was measured, by :data:`RANGE_FIELDS` name; a
 #: ``GLM`` binned fit outside them is an extrapolation (:func:`outside_range`).
@@ -320,6 +322,15 @@ class FitCounts:
         (:func:`refined_bins`), 0 without them or on the classifier route.
     msm : bool
         Whether the fit projects on a regimen working model.
+    bootstrap_clusters : int
+        Cluster member arrays retained by a working-model bootstrap, zero for IID.
+    coefficient_name_bytes : int
+        Storage for the working model’s reported coefficient names in one refit.
+    coefficients : int
+        The coefficients of that model, over the causes; 0 without one.
+    outcome_blocks : int
+        The pairs of a cause and a node that shows that model an outcome, whose rows the record
+        of the coefficients holds (:class:`~cleverly.inference._silent_outcomes.OutcomeRows`).
     repeats : int
         Draws, every one kept by the result.
     bootstrap : int
@@ -360,6 +371,8 @@ class FitCounts:
     learned_nodes : int
         The nodes of a learned regimen (:class:`~cleverly.interventions.LearnedRegimen`), whose
         ``plans`` count is its ``2^K`` branch plans; 0 for any other fit.
+    learned_pairs : int
+        Additional fits without two folds, zero if either the split or the declaration skips them.
     refits : int
         Replicate-weight refits (``replicate_variance="refit"``), one per replicate column.
         Each is a whole draw refitted with no learner kept, as a bootstrap replicate is, so
@@ -410,11 +423,17 @@ class FitCounts:
     glm_density: bool = False
     unmeasured_density: str = ""
     learned_nodes: int = 0
+    #: Number of fits without a pair of folds.
+    learned_pairs: int = 0
     refits: int = 0
     pooled: tuple[tuple[int, int], ...] = ()
     drift: int = 0
     joint: JointCounts | None = None
     table_free_density: bool = False
+    coefficients: int = 0
+    outcome_blocks: int = 0
+    bootstrap_clusters: int = 0
+    coefficient_name_bytes: int = 0
 
     @property
     def steps(self) -> int:
@@ -480,7 +499,7 @@ RANGE_FIELDS: dict[str, Callable[[FitCounts], int]] = {
 #     the ``pB`` term (X142 part H, ``part_h/``).
 # WORKER_SHARE: per family, ``(F, w, m, c)`` at each measured fold count: the share of a draw a
 #     fold worker holds, the multiple of a draw the parent holds, and a fixed term in bytes that
-#     does not grow with the draw (X157-F7; zero for every family but ``ipsi`` and ``sdr``).
+#     does not grow with the draw (X157-F7; also used by ``sdr_continuous_tablefree``).
 # FITTED: per family, ``(low, high)`` of every field of :data:`RANGE_FIELDS` over the fitted
 #     cells.
 # EXTENSIONS: per family, one ``(fields that leave the fitted bounds, the largest value of
@@ -1533,6 +1552,12 @@ def draw_bytes(counts: FitCounts) -> float:
     total = constants.get("c0", 0.0) + 8.0 * counts.n * sum(
         constants.get(name, 0.0) * term(counts) for name, term in TERMS.items()
     )
+    # A working model keeps a corrected curve for each coefficient, and the triangle of a
+    # ``p x p`` matrix a row that records which rows decide them.  Each block of rows that show it
+    # an outcome holds their loadings, the parts along silent directions, a weight, a code and a
+    # squared residual, and at most one row number and one outcome value a row.
+    p = counts.coefficients
+    total += 8.0 * counts.n * (p + p * (p + 1) / 2.0 + counts.outcome_blocks * (2 * p + 5))
     if counts.paths is not None:
         from .hazard import path_peak
 
@@ -2010,13 +2035,32 @@ def density_glm(learner: Any) -> str:
     return ""
 
 
+def glm_block_bytes(counts: FitCounts) -> float:
+    """One row block of the pooled hazard design a ``GLM`` density learner fits, and its
+    information matrix.
+
+    Parameters
+    ----------
+    counts : FitCounts
+        The fit's counts.
+
+    Returns
+    -------
+    float
+        Bytes.
+    """
+    columns = counts.bins + counts.width + 1
+    rows = min(training_rows(counts) * counts.bins, _block_rows(columns))
+    return 8.0 * (rows * columns + columns**2)
+
+
 def learner_bytes(counts: FitCounts) -> float:
     """The density learner's own memory in one process, before :data:`MARGIN`.
 
     ``LEARNER_FIXED + LEARNER_ALLOWANCE * n_train * bins * (bins + width + 1)``, with the
     estimator's constants (:data:`LEARNER_FIXED`, :data:`LEARNER_ALLOWANCE`), when a binned
-    density's treatment learner is the default library (``counts.adaptive_density``); the same
-    form with :data:`GLM_FIXED` and :data:`GLM_ALLOWANCE` when it is a main-terms ``GLM``
+    density's treatment learner is the default library (``counts.adaptive_density``);
+    ``GLM_FIXED + GLM_ALLOWANCE * glm_block_bytes(counts)`` when it is a main-terms ``GLM``
     (``counts.glm_density``, X166-F8); else 0.
     The library holds one node's pooled design at a time and releases it after the fit, so the
     term counts no node factor and is not multiplied by repeats or by one-worker bootstrap
@@ -2034,12 +2078,12 @@ def learner_bytes(counts: FitCounts) -> float:
     """
     if counts.adaptive_density:
         fixed, slope = LEARNER_FIXED[counts.estimator], LEARNER_ALLOWANCE[counts.estimator]
-    elif counts.glm_density:
-        fixed, slope = GLM_FIXED[counts.estimator], GLM_ALLOWANCE[counts.estimator]
-    else:
-        return 0.0
-    columns = counts.bins + counts.width + 1
-    return fixed + slope * training_rows(counts) * counts.bins * columns
+        columns = counts.bins + counts.width + 1
+        return fixed + slope * training_rows(counts) * counts.bins * columns
+    if counts.glm_density:
+        slope = GLM_ALLOWANCE[counts.estimator]
+        return GLM_FIXED[counts.estimator] + slope * glm_block_bytes(counts)
+    return 0.0
 
 
 def predict(counts: FitCounts) -> Prediction:
@@ -2083,6 +2127,12 @@ def predict(counts: FitCounts) -> Prediction:
     if jobs > 1 and counts.folds > 1:
         w, m, c = share(counts.family, counts.folds)
         workers = (m - 1.0) * whole + min(jobs, counts.folds) * w * whole + c + started
+    if counts.learned_pairs:
+        # The branch plans already bound one Q-learning. A pair also holds a
+        # single-plan mechanism and recursion while the fitted draw stays resident.
+        pair = draw_bytes(replace(counts, folds=1, plans=counts.plans + 1))
+        active = min(jobs, counts.learned_pairs)
+        workers = max(workers, active * pair + (started if jobs > 1 else 0))
     # Bootstrap replicates and replicate-weight refits are both whole draws refitted in
     # parallel, and a replicate design refuses the bootstrap, so at most one is nonzero.
     replicates = max(counts.bootstrap, counts.refits)
@@ -2091,6 +2141,14 @@ def predict(counts: FitCounts) -> Prediction:
         bootstrap = (
             whole if jobs == 1 else min(jobs, replicates) * (whole + counts.panel_bytes) + started
         )
+        if counts.msm:
+            bootstrap += _working_model_records(
+                counts.bootstrap,
+                counts.coefficients,
+                counts.coefficient_name_bytes,
+                counts.n,
+                counts.bootstrap_clusters,
+            )
     band = band_bytes(counts)
     # The learner's memory: once in the parent, and once in each worker that fits.
     fitting = 0
@@ -2858,20 +2916,51 @@ def fit_counts(
         if family.endswith("_continuous")
         else ""
     )
+    learned_pairs = 0
+    if learned_nodes and folds >= 3:
+        from .learned import learned_regimen_in
+
+        regimen = learned_regimen_in(estimator.regimens)
+        if regimen is not None and regimen.fold_covariance:
+            learned_pairs = folds * (folds - 1) // 2
+    bootstrap = int(getattr(estimator, "n_bootstrap", 0) or 0)
+    terms = getattr(getattr(estimator, "msm", None), "terms", ())
+    name_bytes = 0
+    if bootstrap and terms:
+        from sys import getsizeof
+
+        suffixes = [f", {cause}" for cause in data.cause_labels] if data.cause_labels else [""]
+        name_bytes = sum(
+            getsizeof(f"msm_regimen[{term}{suffix}]") for term in terms for suffix in suffixes
+        )
+    causes = len(data.cause_labels) if data.cause_labels else 1
+    # Every node of a survival panel shows its event; another panel shows one outcome a horizon.
+    shown = max(horizons, default=0) if data.is_survival else len(horizons)
     return FitCounts(
         estimator=type(estimator).__name__,
+        learned_pairs=learned_pairs,
         family=family,
         n=n,
         n_times=n_times,
         plans=int(plans),
         horizons=tuple(int(h) for h in horizons),
-        causes=len(data.cause_labels) if data.cause_labels else 1,
+        causes=causes,
         folds=int(folds),
         width=width,
         bins=bins,
         msm=getattr(estimator, "msm", None) is not None,
+        coefficient_name_bytes=name_bytes,
+        bootstrap_clusters=(
+            data.n_clusters
+            if name_bytes
+            and data.cluster is not None
+            and getattr(estimator, "bootstrap_resampling", "auto") != "iid"
+            else 0
+        ),
+        coefficients=len(terms) * causes,
+        outcome_blocks=int(shown) * causes if terms else 0,
         repeats=int(repeats),
-        bootstrap=int(getattr(estimator, "n_bootstrap", 0) or 0),
+        bootstrap=bootstrap,
         jobs=effective_jobs(getattr(estimator, "n_jobs", 1)),
         panel_bytes=panel_bytes(data),
         paths=paths,
@@ -2994,10 +3083,10 @@ SELECTION_RANGE: dict[str, tuple[int, int]] = {
 }
 
 #: How far the margined selection prediction may exceed a measured peak over its cells, which
-#: the refusal states.  The widest reading (1.90) is the 40-node, 20-column cell: the width term
-#: is per ``n T`` cell, which the traced 20-node cells need, and it overstates the resident set
-#: at 40 nodes.
-SELECTION_FACTOR = 1.9
+#: the refusal states.  The widest reading (2.05) is the 8,000-unit, 20-node, 20-column cell:
+#: the constants were fitted before X140 lowered the search's peaks, and were kept because they
+#: still cover every cell.
+SELECTION_FACTOR = 2.1
 
 
 @dataclass(frozen=True)
@@ -3079,15 +3168,16 @@ def selection_prediction(
 ) -> SelectionPrediction:
     """The predicted peak of a ``SurvivalCTMLE`` call, with :data:`MARGIN`.
 
-    The search holds each candidate's targeted position (the candidate's treatment and
-    censoring predictions and cumulative products, the targeted hazard state and the targeting
-    inputs, each ``n x T`` per treatment level) only while it can still read it: the latest
-    accepted position, the best of the pass in progress and the one being scored.  The
-    selected full-data position of each arm and horizon is kept until the end.  The pooled
-    censoring fits read the design one block of rows at a time beside four doubles per stacked
-    row (target, weights, linear predictor, mean), and their cached fits keep only
-    coefficients; the block added nothing to a measured peak, which the selection's
-    positions set, so only the row vectors count.  So the call is
+    The search holds a candidate's targeted position (the candidate's treatment and censoring
+    predictions and cumulative products, the targeted hazard state and the targeting inputs,
+    each ``n x T`` per treatment level) only while it can still read it: the latest accepted
+    position, the best of the pass in progress and one under construction.  The other moves are
+    scored as trials, on one arm and the nodes up to the horizon.  The selected full-data
+    position of each arm and horizon is kept until the end.  The pooled censoring fits read the
+    design one block of rows at a time beside four doubles per stacked row (target, weights,
+    linear predictor, mean), and their cached fits keep only coefficients; the block added
+    nothing to a measured peak, which the selection's positions set, so only the row vectors
+    count.  So the call is
 
         MARGIN * (8 n T (base + plan * plans + width * w)
                   + 8 n T kept * plans * horizons

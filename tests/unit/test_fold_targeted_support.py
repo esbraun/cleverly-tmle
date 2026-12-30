@@ -282,22 +282,6 @@ class TestTheReportTheResultDoesNotCarry:
         # folds under fold evaluation, so its pooled report is a third estimator.
         assert gap < 1e-12 if scheme == "fold" else gap > 1e-6
 
-    def test_a_learned_rule_over_splits(self) -> None:
-        from tests.unit import _learned_rule_support as rules
-
-        result = (
-            rules.learned_tmle(n_folds=10, repeats=5)
-            .fit(rules.law_frame(400, 0), outcome="Y", treatment="A", covariates=rules.COVARIATES)
-            .single()
-        )
-        detail = result.cv_targeting
-        assert {item.support.row for item in result.estimates.values()} == {"T38.split_mean"}
-        assert _supported(result.estimates) == set(result.estimates)
-        assert _supported(detail.fold_evaluated) == set(result.estimates)
-        for estimate in detail.pooled.values():
-            assert estimate.support.label == "experimental"
-            assert estimate.support.reason.startswith(POOLED_REASON)
-
     def test_a_pooled_result_gives_the_mirror_image(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _patch_row(monkeypatch, "T04", ("fold_targeted",))
         result = _fit(**{**FOLD, "cv_evaluation": False})

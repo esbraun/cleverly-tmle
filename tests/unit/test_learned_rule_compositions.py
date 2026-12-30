@@ -255,7 +255,7 @@ class TestWeights:
         variance /= len(tests) ** 2
         value = result[support.NAME]
         assert value.psi == pytest.approx(float(np.mean(means)), rel=1e-10)
-        assert value.std_error == pytest.approx(np.sqrt(variance), rel=1e-8)
+        assert value.curve_std_error == pytest.approx(np.sqrt(variance), rel=1e-8)
         # The weights vary, so the weightless curve is a different number.
         weightless = np.sqrt(
             sum(
@@ -274,7 +274,7 @@ class TestWeights:
             )
             / len(tests) ** 2
         )
-        assert value.std_error != pytest.approx(weightless, rel=1e-3)
+        assert value.curve_std_error != pytest.approx(weightless, rel=1e-3)
 
     def test_constant_weights_give_the_unweighted_fit(self) -> None:
         """A smoke test: CausalData normalises a constant weight away."""
@@ -453,7 +453,8 @@ class TestClusters:
         assert clustered.nuisance.scaler.range == 1.0
         fold_means = [float(np.mean(q_rule[test])) for test in plan]
         assert clustered[support.NAME].psi == pytest.approx(np.mean(fold_means), rel=1e-10)
-        assert clustered[support.NAME].std_error == pytest.approx(np.sqrt(variance), rel=1e-8)
+        curve_se = clustered[support.NAME].curve_std_error
+        assert curve_se == pytest.approx(np.sqrt(variance), rel=1e-8)
         # The mutation: the uncentred row form of the fold term gives another SE.
         rows = support.learned_tmle().fit(frame.drop(columns="cluster"), **FIT).single()
         assert rows[support.NAME].psi == pytest.approx(clustered[support.NAME].psi, rel=1e-10)
@@ -463,33 +464,24 @@ class TestClusters:
 
 
 class TestTheLabelAndTheReference:
-    """The settings that ``learned-rule-compositions`` measured read supported with their rows.
+    """Every setting reads experimental: no learned-rule fit has a support row (X332)."""
 
-    The study draws equal cluster sizes, known weights and no weighted clustered fit, so a fit
-    outside those settings stays experimental.
-    """
-
-    def test_each_covered_setting_reads_supported_with_its_row(self) -> None:
+    def test_each_measured_setting_reads_experimental(self) -> None:
         fits = {
-            "T37.fold_targeted": support.fit(
-                support.law_frame(300, 1), n_folds=10, targeting_scheme="fold"
-            ),
-            "T37.weighted": support.learned_tmle(n_folds=10)
+            "fold targeting": support.fit(support.law_frame(300, 1), targeting_scheme="fold"),
+            "weights": support.learned_tmle()
             .fit(_misspecified_limit_frame(300, 1), weights="w", **FIT)
             .single(),
-            "T37.clustered": support.learned_tmle(n_folds=10)
-            # The cells' 200 clusters: the row covers no fewer (X182-F14).
+            "clusters": support.learned_tmle()
             .fit(_clustered_frame(200, 5, 1, 1.5), id="cluster", **FIT)
             .single(),
         }
-        for row, result in fits.items():
-            label = result[support.NAME].support
-            assert label.label == "supported", row
-            assert label.row == row, row
+        for result in fits.values():
+            support.assert_reads_experimental(result.estimates)
 
-    def test_the_few_cluster_row_reads_experimental_below_forty(self) -> None:
-        """``T37.few_cluster`` matches, and S-l1 measured the fit's learned-rule mean floor above
-        30 (X54 (l)), so at 30 clusters the estimate is below its floor."""
+    def test_thirty_clusters_are_below_the_measured_floor(self) -> None:
+        """S-l1 measured the fit's learned-rule mean floor above 30 (X54 (l)), so at 30 clusters
+        the estimate is below its floor."""
         result = (
             support.learned_tmle(n_folds=10)
             .fit(_clustered_frame(30, 10, 1, 1.5), id="cluster", **FIT)
@@ -498,8 +490,7 @@ class TestTheLabelAndTheReference:
         estimate = result[support.NAME]
         assert estimate.inference == "few_cluster_estimand_plugin"
         assert estimate.estimand_floor > 30
-        assert estimate.support.row == "T37.few_cluster"
-        assert estimate.support.label == "experimental"
+        support.assert_reads_experimental(result.estimates)
 
     def test_unequal_sizes_and_weighted_clusters_stay_experimental(self) -> None:
         frame = _clustered_frame(60, 5, 1, 1.5)
@@ -512,14 +503,8 @@ class TestTheLabelAndTheReference:
             .fit(frame.assign(w=1.0 + 1.5 * (frame["W1"] > 0.0)), id="cluster", weights="w", **FIT)
             .single(),
         }
-        for setting, result in fits.items():
-            label = result[support.NAME].support
-            assert label.label == "experimental", setting
-            assert label.row is None, setting
-        # The unequal-size fit is near the clustered row and differs from it on the qualifier.
-        reason = fits["unequal sizes"][support.NAME].support.reason
-        assert "T37.clustered" in reason
-        assert "qualifiers" in reason
+        for result in fits.values():
+            support.assert_reads_experimental(result.estimates)
 
     def test_unequal_cluster_sizes_carry_their_own_qualifier(self) -> None:
         """A learned-rule row for equal sizes never covers a fit with unequal sizes."""

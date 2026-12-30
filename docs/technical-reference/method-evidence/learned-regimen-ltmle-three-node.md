@@ -1,5 +1,23 @@
 # Learned three-node regimens
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). A paired probe of 234 committed draws of each cell that the screen
+marked, at both versions, moves a cell's mean estimate by at most 0.001 standard errors, one
+estimate by 0.01, and a cell's average standard error by less than 0.01 percent, and changes the
+coverage of no interval; the committed rows, shifted by the probe's changes, keep every verdict, so
+the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
+The run also predates X335, which adds the estimated covariance between folds. This study
+measured the curve interval on a law where the rules settle. The estimate and curve are unchanged.
+A refit of 40 committed draws of each cell lengthens the primary standard error by 4% and gives the
+[forecast](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x335_fold_covariance/forecast.csv).
+Every verdict holds: the calibration ratio goes from 1.000 to about 1.03, and the shrunken-error
+control stays below the band. The
+[study of that covariance](learned-regimen-fold-covariance.md) measures the interval that ships now on this
+law, with an SE ratio of 1.038 and coverage of 0.959, and at small effects.
+
 This study validates the interval of the cross-validated longitudinal TMLE of a learned regimen
 at three decision nodes, `LTMLE(LearnedRegimen(), n_folds=10)`, on a censored panel with a binary
 treatment at each node and an end-of-study binary outcome. Each training fold $v$ learns its rule
@@ -31,7 +49,7 @@ comparator.
 | node-3 learner | `LogisticRegression(C=1e6)` on $(W_1, W_2, L_2, L_3)$, which predicts the observed share when a fit sees one class. In the Q-learning that learns the rules it is fitted per arm stratum, where it is a correct model. The estimator's own node-3 regression pools the followers' strata with no treatment column, so there it is an approximation |
 | node-1 and node-2 learners | `declared`: least squares on the cubic basis of the history, each binary column entering once, an approximation. `squared_w1_three_node`: the same basis after squaring $W_1$, which keeps the confounder $W_1$ of $A_1$ only through its square at both nodes |
 | treatment and censoring learners | main-terms logistic models, correct at every node, fitted in every cell |
-| support key | regimen kind `learned`, splitting `("cross_fitted",)`, missing `("censoring",)`, three binary nodes, an end-of-study binary outcome and every option at its default, pinned by `tests/unit/test_learned_regimen_three_node_harness.py` |
+| original support key | regimen kind `learned`, splitting `("cross_fitted",)`, missing `("censoring",)`, three binary nodes, an end-of-study binary outcome and every option at its default, pinned by `tests/unit/test_learned_regimen_three_node_harness.py` |
 | truth | per replication: refit each fold's Q-learning on the fit's training rows with scikit-learn alone, require all three rules to equal the stored ones on every row, and integrate each fold's sequence exactly over $(W_2, L_2, L_3)$ and by 24-point Gauss-Legendre in $W_1$ between every point where some node's rule changes |
 | stored variance | $\frac{1}{n(n-1)}\sum_i (Z_i - \hat\psi)^2$ of the stacked curve centred at the pooled estimate. The harness rebuilds the curve from the stored node steps and stops the run if its variance differs from the reported one by more than a relative $10^{-8}$ |
 | primary budget | 1,200 replications at n = 3,200 |
@@ -106,10 +124,8 @@ draws. Each control fails as declared.
 
 The support row was declared before the run. It needed the primary bias leg, coverage floor and
 SE sanity, every `interval_calibration`, `conservative_coverage`, `targeting_necessity` and
-`fold_locality` verdict to pass. They did, so the registered row `G47.three_node` covers the learned
-regimen at three nodes under the cross-fitted censored fit with every option at its default.
-Four or more nodes match no row and read experimental. The compositions that read experimental
-or refuse at two nodes do so at three as well.
+`fold_locality` verdict to pass. They passed. The learned regimen now reads experimental at every fit because
+small effects can lead to undercoverage and the data cannot rule them out.
 
 ### The calibration positive
 
@@ -222,7 +238,7 @@ Everything else is measured from the committed results and checked at the precis
 | --- | --- |
 | There is no cross-implementation evidence | No maintained package fits a learned multi-node regimen by cross-validated TMLE. The row rests on accuracy against the truth and on the theory properties |
 | The interval targets the learned sequences | The interval covers $\sum_v (n_v / n)\, \Psi_{d_{nv}}(P_0)$, the stacked value of the fit's own learned rule sequences, not the value of the optimal sequence |
-| One law, one size, ten folds, three nodes | The study fits n = 3,200 on one law with three binary nodes, censoring at each node, an end-of-study binary outcome and ten folds. The key does not hold n, so another n or another three-node law reads supported and rests on the theory alone. Four or more nodes match no row and read experimental |
+| One law, one size, ten folds, three nodes | The study fits n = 3,200 on one law with three binary nodes, censoring at each node, an end-of-study binary outcome and ten folds. The evidence is limited to that design. Every learned regimen now reads experimental |
 | Coverage rests on the treatment and censoring models | Those models are correct in every cell. The reported curve omits the $D_g$ term, so it is conservative when they are correct maximum-likelihood fits (Corollary 3 of van der Laan and Luedtke 2015). A misspecified treatment or censoring model was not measured |
 | The learners the pass was measured with | The rules were learned with a cubic basis at nodes 1 and 2 and a logistic regression at node 3. This is information about the measurement, not a claim about other learners. The [adaptive three-node study](learned-regimen-ltmle-three-node-adaptive.md) measures the same fit with every nuisance a data-adaptive sieve. Users pick and validate their own learners. The estimator's own outcome regressions pool the followers' strata with no treatment column, so the declared learners are approximations there. `squared_w1_three_node` adds a misspecified learner at nodes 1 and 2 with $g$ correct, and claims coverage only |
 | A sparse influence curve | Every fit raises `SparseInfluenceWarning`, with a Kish size of about 25 to 60 at n = 3,200. The validated interval is the reported range-logit interval, whose tails balance. A one-sided or identity-scale use of the SE was not measured, and the identity-scale Wald interval misses above about twice as often as below |

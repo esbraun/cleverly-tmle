@@ -32,8 +32,12 @@ import pandas as pd
 import pytest
 from scipy import stats
 
+from cleverly._inference_status import precedent_status
+from cleverly.exceptions import CapabilityError
+from cleverly.inference.influence import BOUND_RATIO_CUT, omitted_ratio
 from cleverly.learners import GLM
 from cleverly.longitudinal import StructuralNestedMean
+from cleverly.longitudinal import estimator as longitudinal_estimator
 from cleverly.longitudinal import structural as module
 
 from ._source_mutation import mutate
@@ -364,3 +368,65 @@ def test_a_broken_satterthwaite_df_fails_the_written_out_formula(
     mutate(monkeypatch, module, module, "_satterthwaite_df", [edit])
     with pytest.raises(AssertionError):
         test_the_satterthwaite_df_is_the_written_out_formula()
+
+
+def _clipped_check(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, list[Any]]:
+    """The check on a draw that clips 0.6% of a regimen's followers, at a bound ratio of 0.84."""
+    fits: list[Any] = []
+    shipped = module.clips_materially
+
+    def record(fit: Any) -> bool:
+        fits.append(fit)
+        return shipped(fit)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(module, "clips_materially", record)
+        check = _fit(_draw(1_500, 1, 3.0), 5, 1).check_model(q_bounds=Q_BOUNDS, n_splits=2)
+    return check, fits
+
+
+def test_the_check_reads_a_curve_whose_interval_the_bound_ratio_withholds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The check compares curves, so it runs under the condition that its size was measured at."""
+    check, fits = _clipped_check(monkeypatch)
+    ratios = [
+        omitted_ratio(fit.influence_curve_scaled, fit.omitted_curve_scaled, None)
+        for fit in fits[0].fits.values()
+    ]
+    assert min(ratios) < BOUND_RATIO_CUT
+    assert {e.inference for e in fits[0].estimates.values()} == {"influence_curve"}
+    assert check.tested
+
+
+def test_the_check_returns_what_it_returns_without_the_ratio(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    shipped, _ = _clipped_check(monkeypatch)
+    monkeypatch.setattr(longitudinal_estimator, "omitted_ratio", lambda *_: 1.0)
+    without, _ = _clipped_check(monkeypatch)
+    assert shipped.pvalue == without.pvalue and shipped.statistic == without.statistic
+
+
+def test_a_second_status_still_stops_the_check_when_the_ratio_is_low(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The ratio's own status comes first in the table and must not hide another one."""
+    shipped = longitudinal_estimator._parameter_status
+
+    def constant(status: Any, *fits: Any, **settings: Any) -> Any:
+        return precedent_status((shipped(status, *fits, **settings), "constant_node_plugin"))
+
+    monkeypatch.setattr(longitudinal_estimator, "_parameter_status", constant)
+    with pytest.raises(CapabilityError, match="constant_node_plugin"):
+        _clipped_check(monkeypatch)
+
+
+def test_the_check_refuses_past_the_share_it_was_measured_at(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With the 5% line moved under this draw's share, the same fit is refused."""
+    monkeypatch.setattr(longitudinal_estimator, "_TRUNCATION_WARN_FRACTION", 0.001)
+    with pytest.raises(CapabilityError, match="Compare the point estimates") as caught:
+        _clipped_check(monkeypatch)
+    assert "more clusters" not in str(caught.value)

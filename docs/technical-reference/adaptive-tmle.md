@@ -129,9 +129,17 @@ goes through the same screen and rank steps. `working_basis=` must be a scikit-l
 with `fit` and `transform`.
 
 The lasso is the R-loss lasso on `cv.glmnet`'s standardized scale, with only the constant
-unpenalized. The penalty is the largest one attaining the smallest cross-validated R-loss risk over
-a 100-point grid (`learner_folds` inner folds); identical fold solutions are scored once, so exact
-ties keep the largest penalty. Each lasso is built from weighted moments of the dictionary, which
+unpenalized. Each selection fits the effect and bias models separately, once on the pooled
+data or once per outer training set in the cross-validated form.
+
+For each model, each of the
+`learner_folds` inner folds uses the full decreasing grid of 100 penalties. Identical fold
+solutions are scored once. The final path on all selection rows stops at the first minimum
+of the cross-validated R-loss risk, so ties keep the largest penalty. If the maximum penalty
+is zero, the grid contains only zero and the final fit skips inner validation. These path
+lengths count grid points independently of learner fits and give no iteration or time estimate.
+
+Each lasso is built from weighted moments of the dictionary, which
 is computed a block of rows at a time and never held whole. Two passes over the selection rows,
 one inner fold's rows at a time, give each fold's moments, and every fold path and the final path
 combines the folds it uses. Each fold's columns are centred on the span of the unpenalized columns
@@ -397,7 +405,9 @@ index's regularity.
 
 ## Inference status
 
-Every `atmle` estimate carries the status `working_model_projection`, under the experimental
+When either trial arm has a single observed outcome value, the effect takes
+`constant_arm_cell_plugin` and has no interval, even if external outcomes vary.
+Otherwise the `atmle` estimate carries the status `working_model_projection`, under the experimental
 label. The interval covers $\Psi_w$ at the working models the fit selected. It covers $\Psi$
 when the oracle-approximation condition of Theorem 1 holds (Theorem 2 for the CV form): the
 selected models approximate $\tau_A$ and $\tau_S$ well enough that the working-model bias is
@@ -467,6 +477,12 @@ rule with a `FoldPartition(form="fold_centered")`, so `covariance()` and `contra
 mean of fold-centred variances as the reported standard error
 ([covariance rules](inference.md#covariance-rules)); the pooled form keeps `"second_moment"`.
 
+For a smooth contrast $f$, the delta-method interval targets $f$ of the working-model
+projection. For example, doubling the estimate gives an interval for twice the projection.
+Interpreting it for twice the trial effect requires the same oracle-approximation condition
+as the original interval. The data cannot verify that condition. The contrast retains the
+`experimental` label and `working_model_projection` status.
+
 ## Differences from the published algorithm and the atmle package
 
 The paper is van der Laan, Qiu, Tarp and van der Laan (arXiv:2405.07186v2; J. Causal Inference
@@ -530,10 +546,15 @@ blocks the method.
 covers $\Psi$ only under the oracle-approximation condition ([Inference status](#inference-status)).
 A study can measure coverage of $\Psi$ only on its own laws, so no result moves the label.
 
-**The fit checks are the four diagnostics.** No refutation or truncation curve is derived, because a
+**The four diagnostic reports read the stored fit.** `result.assess()` collects `support()`,
+`score_equations()`, `nuisance_models()` and `corrections()`. The model inventory
+(`nuisance_models()`) reports the learners and selected terms with status `completed`.
+It applies no prediction quality criterion.
+
+No refutation or truncation curve is derived, because a
 refit selects its own working model, and no sensitivity bound, because the bounds assume a
-point-treatment fit and not a projection onto a selected working model ([Refusals](#refusals)). `support()`, `score_equations()`, `nuisance_models()` and
-`corrections()` read the stored fit, and `result.assess()` collects them. `inverse_weight_calibration(result)`
+point-treatment fit and not a projection onto a selected working model ([Refusals](#refusals)).
+`inverse_weight_calibration(result)`
 and the calibration check of `diagnostics.learners()` read the
 [inverse-weight calibration](validation-methods.md#inverse-weight-calibration) members of $g$,
 $1 - g$ and the missingness model, which the trial-membership covariates and the
@@ -574,9 +595,9 @@ Study S6, `adaptive-tmle-selective`, has a committed result, recorded in the
 covers in 0.944 of replications, and its bias is 0.0291 (0.20 error SDs), from a finite-sample term
 of its targeting step with no defect.
 
-The study is accepted with that reading by a named exception,
-`ACCEPTED_BY_EXCEPTION` in `tests/studies/evidence/red_cells.py`. It was rerun once, for the
-interval's df (X148-F11), and the bias reading did not change.
+The [named exception](method-evidence/adaptive-tmle-selective.md#the-accepted-reading) in
+`tests/studies/evidence/red_cells.py` applies to the bias criterion alone. The rerun at
+`65a9ed7f` for the interval's degrees of freedom (X148-F11) still missed that criterion.
 
 The label of every fit stays
 experimental. No support row covers the method, and a row would not change the label: the
@@ -653,26 +674,24 @@ replicate set that is about 111 core-hours. Study S6 uses a 1,200-replicate pilo
 set, about 364 core-hours. The declared red-cell reading is the one in the
 [benchmarking strategy](../development/method-benchmarking.md#red-cells).
 
-Study A ran as declared: 2,800 replications of each of 17 scenarios, no lost replicate. These are
-the numbers of the fresh run of 2026-11-09 at c6f9e51c, made after the fix to the cross-validated
-form's variance (the fixture README's "Declaration history" gives the reason).
-All 16 gated tests passed, with coverage of the gated target from 0.931 to 0.953 and SE ratios from
-0.946 to 1.023. Every control behaved as declared.
+Study A was declared at `c6f9e51c`. The [rerun at `65a9ed7f`](method-evidence/adaptive-tmle-trial.md)
+completed all 2,800 replications of each of 17 scenarios. The gated range excludes the
+reporting-only binary stress scenario `b1y`.
 
 | item | result |
 | --- | --- |
 | study A, gated scenarios | 16 of 16 tests pass. Coverage 0.9325 to 0.9550, SE ratio 0.946 to 1.023, largest standardized bias 0.151 (the n = 1,000 ladder rung) |
 | study A, reported row `b1y` | coverage of $\Psi$ 0.884, of the projection 0.942, standardized bias -0.46, SE ratio 0.896. Reported, not gated |
 | efficiency contrast | RMSE ratio 0.677 on `a0` (99% interval 0.651 to 0.703), gated. 1.022 on `a1a` and 1.056 on `a1b`, reported |
-| K1 to K3, K5 | naive pooled $\Psi$ coverage 0.846 on `a1b`; main-terms $\Psi$ coverage 0.0175 beside projection coverage 0.954 on `e1`; coverage 0.933 with the $\Pi$ step and 0.531 without it on `a3_pi`; pooled fit against $\Psi_2$ 0.0225 |
+| K1 to K3, K5 | naive pooled $\Psi$ coverage 0.846 on `a1b`; main-terms $\Psi$ coverage 0.0175 beside projection coverage 0.954 on `e1`; coverage 0.9325 with the $\Pi$ step and 0.5311 without it on `a3_pi`; pooled fit against $\Psi_2$ 0.0225 |
 | K4 ladder on `e1` | bias over SE of $\Psi$ 1.80, 2.78 and 4.07 at n = 1,000, 2,000 and 4,000, as expected for a fixed projection offset, with projection coverage 0.946, 0.952 and 0.954 |
-| study S6 | `s6_pooled` inside every margin; `s6_cv` coverage 0.944 and bias 0.0291, whose 99% upper end, 0.0366, is above the 0.0356 margin, so the study was accepted by a named exception ([study page](method-evidence/adaptive-tmle-selective.md)) |
+| study S6 | `s6_pooled` inside every margin; `s6_cv` coverage 0.944 and bias 0.0291, whose 99% upper end, 0.03657, is above the 0.03557 margin, so the study was accepted by a named exception ([study page](method-evidence/adaptive-tmle-selective.md)) |
 | R `atmle` pairing | pending; declared, not blocking |
 
 The [study A page](method-evidence/adaptive-tmle-trial.md) lists every row of study A. The study declares no
 property cell and no registered comparator, so the
 [implementation validation grid](method-evidence/validation-grid.md) does not list it, and the
-method has no grid row. Study S6 is declared the same way, under `reporting`. A property cell declared before a run,
+method has no grid row. Study S6 is declared the same way, also under the `gated` policy. A property cell declared before a run,
 or the R `atmle` pairing record, would give the method a row.
 
 ### Unit tests

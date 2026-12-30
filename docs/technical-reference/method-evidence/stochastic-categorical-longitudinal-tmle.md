@@ -1,5 +1,25 @@
 # Ordinary known stochastic categorical longitudinal TMLE
 
+**Recorded before** the [few-row correction](../inference.md#leverage-of-a-projection-coefficient)
+of the working-model coefficients (X319). A paired probe of the committed draws at both versions
+(200 intervals) moves the median standard error of a cell by at most 0.2 percent, moves no point
+estimate and changes the coverage of no interval. Rescaling the committed standard error ratios by
+that shift leaves every verdict as it is, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired probe of 300 committed draws of each cell
+that the screen marked, at both versions, moves a cell's mean estimate by at most 0.028 standard
+errors, one estimate by 0.71, and a cell's average standard error by at most 0.05 percent, and
+changes whether 6 of 600 intervals cover; the committed rows, shifted by the probe's changes, keep
+every verdict, so the result stands.
+
+The run also predates a count of the rows behind a Student $t$ that skips curve values of
+rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
+phase on both versions moves the multiplier of an interval by at most 0.0027 relative, and ten
+replicates of the primary phase change no coverage flag, so the result stands.
+
 This study validates ordinary longitudinal TMLE under known stochastic categorical policies. The
 law has two nodes and three treatment levels. A policy node draws each unit's arm from a density
 that is fixed before the fit. The

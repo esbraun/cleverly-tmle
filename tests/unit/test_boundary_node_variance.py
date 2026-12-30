@@ -682,6 +682,8 @@ def test_the_bootstrap_of_a_supplemented_estimate_is_a_diagnostic_and_leaves_the
     for name in supplemented:
         summary = result[name].bootstrap
         assert summary.diagnostic and summary.boundary_node
+        reread = result.bootstrap.interval(name)
+        assert reread.diagnostic and reread.boundary_node
         assert "bootstrap_range_lower" in result[name].to_dict()
         assert "keeps the flagged node's one value" in bootstrap_line(result[name])
     quiet = "risk_regimen[treated @ t=1]"
@@ -700,7 +702,7 @@ def test_a_bootstrap_that_ignores_the_node_is_caught(monkeypatch: pytest.MonkeyP
         results_module,
         estimator_module,
         "attach_bootstrap",
-        [("diagnostic=diagnostic or estimate.node is not None,", "diagnostic=diagnostic,")],
+        [("diagnostic=diagnostic or estimate.node is not None or", "diagnostic=diagnostic or")],
     )
     mutate(
         monkeypatch,

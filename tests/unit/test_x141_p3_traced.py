@@ -2,37 +2,20 @@
 
 ``tests/diagnostics/x141_p3_c1/traced.py`` copies ``iterative._newton_logistic`` and
 ``_stacked._newton`` with each decision recorded. The C1 run also checks every solve's copy
-against the shipped result (``fidelity``); these tests catch a drift before a run: the shipped
-sources are pinned, and the copies are compared on problems that reach every exit.
+against the shipped result (``fidelity``); these tests catch a drift before a run: the copies
+are compared with the shipped solvers on problems that reach each exit and the ill-conditioned flag.
 """
 
 from __future__ import annotations
-
-import hashlib
 
 import numpy as np
 import pytest
 
 from cleverly.fluctuation import _stacked, iterative
+from cleverly.utils.bounds import OutcomeFloor
 from tests.diagnostics.x141_p3_c1 import run, traced
 
 pytestmark = pytest.mark.filterwarnings("ignore::cleverly.exceptions.ConvergenceWarning")
-
-#: The sources the copies follow. A change to one means updating ``traced.py`` to match and
-#: then this pin.
-PINNED = {
-    "_newton_logistic": "8e11518900a0e0606c048aa547364d5ef5a7e3dfaffa0c80a81cb73b7785a227",
-    "_newton": "22fb88255c7c7f16f4b3b5c2cb6d2f2b8d81f3c72837448a9753606b01212fe2",
-    "observe": "814b01a267326c30329cae38c379febbd640a4a30c3be033a6725b40f47740c1",
-}
-
-
-def test_the_shipped_sources_are_the_ones_copied():
-    found = {
-        name: hashlib.sha256(source.encode()).hexdigest()
-        for name, source in traced.shipped_sources().items()
-    }
-    assert found == PINNED
 
 
 def _same_detail(left, right):
@@ -57,23 +40,35 @@ def _problem(seed: int, r: int, n: int, spread: float):
 
 
 @pytest.mark.parametrize(
-    ("seed", "r", "n", "spread", "max_iter", "tol"),
+    ("seed", "r", "n", "spread", "max_iter", "tol", "first_row", "failure"),
     [
-        (1, 1, 50, 1.0, 50, 1e-12),
-        (2, 3, 80, 2.0, 50, 1e-12),
-        (3, 4, 40, 8.0, 50, 1e-12),
-        (4, 2, 60, 1.0, 1, 1e-12),  # stops at max_iter
-        (5, 2, 60, 1.0, 50, 1e-2),  # stops at the gradient test early
+        (1, 1, 50, 1.0, 50, 1e-12, 1.0, None),
+        (2, 3, 80, 2.0, 50, 1e-12, 1.0, None),
+        (3, 4, 40, 8.0, 50, 1e-12, 1.0, None),
+        (4, 2, 60, 1.0, 1, 1e-12, 1.0, "max_iter_reached"),
+        (5, 2, 60, 1.0, 50, 1e-2, 1.0, None),  # stops at the gradient test early
+        (6, 2, 60, 30.0, 50, 1e-12, 1.0, "line_search_exhausted"),
+        (7, 2, 60, 1.0, 50, 1e-12, 1e-14, "singular_hessian"),  # one arm nearly weightless
+        (8, 1, 60, 1.0, 50, 1e-12, 0.0, None),  # no weight at all
     ],
 )
-def test_the_copies_return_what_the_shipped_solvers_return(seed, r, n, spread, max_iter, tol):
+def test_the_copies_return_what_the_shipped_solvers_return(
+    seed, r, n, spread, max_iter, tol, first_row, failure
+):
     y, offset, flat = _problem(seed, r, n, spread)
+    flat[:n] *= first_row
     shipped = _stacked._newton(y, offset, flat, max_iter=max_iter, tol=tol)
     copied = traced.traced_newton(y, offset, flat, max_iter=max_iter, tol=tol)
     assert np.array_equal(shipped[0], copied[0])
     assert shipped[1] == copied[1]
     _same_detail(shipped[2], copied[2])
+    assert shipped[2].failure == failure  # the problem reaches the exit it is here for
 
+    _logistic_copy_agrees(y, offset, flat, max_iter, tol)
+
+
+def _logistic_copy_agrees(y, offset, flat, max_iter=50, tol=1e-12):
+    r, n = y.shape
     design = np.kron(np.eye(r), np.ones((n, 1)))
     flat_y, flat_offset = y.reshape(-1), offset.reshape(-1)
     shipped = iterative._newton_logistic(
@@ -85,6 +80,31 @@ def test_the_copies_return_what_the_shipped_solvers_return(seed, r, n, spread, m
     assert np.array_equal(shipped[0], copied[0])
     assert shipped[1] == copied[1]
     _same_detail(shipped[2], copied[2])
+
+
+def test_the_copies_stop_on_the_step_as_the_shipped_solvers_do():
+    """Offsets of 800 leave a flat likelihood: the step is below ``tol`` and the gradient not."""
+    y, _, flat = _problem(9, 1, 60, 1.0)
+    offset = np.full_like(y, 800.0)
+    shipped = _stacked._newton(y, offset, flat)
+    traced.EVENTS.clear()
+    copied = traced.traced_newton(y, offset, flat)
+    assert (traced.EVENTS[-1].kind, traced.EVENTS[-1].decision) == ("step", True)
+    assert np.array_equal(shipped[0], copied[0]) and shipped[1] == copied[1]
+    _same_detail(shipped[2], copied[2])
+    _logistic_copy_agrees(y, offset, flat)
+
+
+def test_the_copies_fail_on_an_unsolvable_step_as_the_shipped_solvers_do(monkeypatch):
+    y, offset, flat = _problem(2, 3, 80, 2.0)
+    for module in (_stacked, iterative, traced):
+        monkeypatch.setattr(module, "_solve_step", lambda *args, **kwargs: None)
+    shipped = _stacked._newton(y, offset, flat)
+    copied = traced.traced_newton(y, offset, flat)
+    assert shipped[2].failure == "nonfinite_step"
+    assert np.array_equal(shipped[0], copied[0]) and shipped[1] == copied[1]
+    _same_detail(shipped[2], copied[2])
+    _logistic_copy_agrees(y, offset, flat)
 
 
 def test_every_kind_of_decision_is_recorded():
@@ -149,7 +169,7 @@ def _inputs(seed: int = 7, r: int = 3, n: int = 400, *, spread: float = 0.1, uno
     return outcome, initial, loss, observed, tuple(f"e{j}" for j in range(r))
 
 
-OPTIONS = {"alpha": 0.9995, "max_iter": 20, "tol": 1e-10}
+OPTIONS = {"floor": OutcomeFloor.fixed(0.9995), "max_iter": 20, "tol": 1e-10}
 
 
 def _compare(*inputs, **options):

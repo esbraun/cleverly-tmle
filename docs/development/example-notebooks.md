@@ -158,6 +158,7 @@ analysis, so it has no `plan`, `association`, `protocol` or `identify` landmark 
 `StudyProtocol`: `point-treatment-tmle` shows those steps for the same design. Its
 `method-evidence` lesson sits under "Go deeper".
 
+The current learned regimen reads experimental and refits each pair of folds for its interval.
 `two-decision-rules` keeps the outline, but no result on it carries the protocol it prints. A
 learned two-node regimen is fitted with `LTMLE` directly, because `CausalStudy` cannot declare it
 ([X11](../roadmap.md#x11-learned-policy-follow-ups) part (b2)). The page prints the record and
@@ -559,14 +560,12 @@ the pull request.
 ## Own one notebook
 
 Each notebook has exactly one owner at a time: the thread or author whose branch edits it. Edit
-only your notebook, its callback module, and the files your change needs. Two rules apply to other
+only your notebook, its callback module, and the files your change needs. One rule applies to other
 files.
 
-- When you rename headings, you may retarget the links to them in other notebooks' markdown cells,
-  so that they become file links. A markdown edit does not change the execution stamp. Bring in
-  `main` first, and change nothing else in those notebooks.
-- Each branch that changes a document makes the `tests/prose-report.md` rows of other branches
-  stale. Rerun `python -m tests.prose --update` after you bring in `main`, just before you merge.
+When you rename headings, you may retarget the links to them in other notebooks' markdown cells,
+so that they become file links. A markdown edit does not change the execution stamp. Bring in
+`main` first, and change nothing else in those notebooks.
 
 Report a change that shared infrastructure needs, and do not make it yourself. The shared files are
 `tests/unit/test_documentation_runtime.py`, `tests/unit/tutorial_semantics/__init__.py`,

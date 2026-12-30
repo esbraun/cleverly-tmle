@@ -47,6 +47,7 @@ fold :math:`v`'s validation rows.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -59,6 +60,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..bases import Modifiers, Sieve
     from ..data.causal_data import CausalData
     from ..estimators._nuisance import NuisanceEstimates
+    from ..inference.regret import FoldSpread
     from ..learners._fitting import Task
     from ..learners.crossfit import Folds
     from ..utils.bounds import OutcomeScaler
@@ -72,7 +74,9 @@ __all__ = [
     "fit_fold_rule",
     "inner_seed",
     "inner_support_refusal",
+    "pair_seed",
     "pseudo_outcome",
+    "rule_learner_pairs",
     "rule_learner_treat",
 ]
 
@@ -103,6 +107,33 @@ def inner_seed(seed: int, fold: int) -> int:
         A seed in ``[0, 2**32 - 1]``.
     """
     state = np.random.SeedSequence([int(seed), int(fold)]).generate_state(1, dtype=np.uint32)
+    return int(state[0])
+
+
+def pair_seed(seed: int, fold: int, other: int) -> int:
+    """Return the seed of the rule fitted without the outer folds ``fold`` and ``other``.
+
+    The larger fold comes last.  A seed sequence pads its entropy with zeros, so a pair that
+    ended in fold 0 would repeat the stream of a fold's own :func:`inner_seed`.
+
+    Parameters
+    ----------
+    seed : int
+        The split's seed.
+    fold : int
+        One outer fold, counted from 0.
+    other : int
+        Another outer fold.
+
+    Returns
+    -------
+    int
+        A seed in ``[0, 2**32 - 1]``, the same for either order of the two folds.
+    """
+    low, high = sorted((int(fold), int(other)))
+    if low == high:
+        raise ValueError(f"a pair names two folds; got {fold} twice")
+    state = np.random.SeedSequence([int(seed), low, high]).generate_state(1, dtype=np.uint32)
     return int(state[0])
 
 
@@ -332,7 +363,7 @@ def fit_fold_rule(
     fold: int | None = None,
     modifiers: Modifiers | None = None,
     sieve: Sieve | None = None,
-    alpha: float | None = None,
+    alpha: float | str | None = None,
 ) -> FoldRule:
     """Fit the rule learner of one outer fold on its training rows.
 
@@ -363,7 +394,7 @@ def fit_fold_rule(
     sieve : Sieve or None
         For ``loss="ep"``, the declared sieve, or ``None`` for
         ``Sieve.default(modifiers)`` with its size chosen by cross-validation.
-    alpha : float or None
+    alpha : float, "auto" or None
         For ``loss="ep"``, the fit's outcome shrinkage (``TMLE(alpha=...)``), which keeps the
         debiasing offset finite.
 
@@ -470,7 +501,7 @@ def ep_fold_curve(
     learner: Any,
     fit_inner: InnerFit,
     g_bounds: tuple[float, float],
-    alpha: float,
+    alpha: float | str,
     seed: int,
     fold: int | None = None,
 ) -> tuple[Any, EPRuleRecord]:
@@ -506,7 +537,7 @@ def ep_fold_curve(
         The inner nuisance fit (:data:`InnerFit`).
     g_bounds : tuple of float
         The fit's truncation bounds of the treatment mechanism.
-    alpha : float
+    alpha : float or "auto"
         The fit's outcome shrinkage.
     seed : int
         The fold's inner seed.
@@ -674,8 +705,8 @@ def rule_learner_treat(
     seed: int,
     modifiers: Modifiers | None = None,
     sieve: Sieve | None = None,
-    alpha: float | None = None,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    alpha: float | str | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, FoldSpread | None]:
     """Return the rule of every row, from the rule learner of the row's outer fold.
 
     Parameters
@@ -700,7 +731,7 @@ def rule_learner_treat(
         For ``loss="ep"``, the declared modifiers.
     sieve : Sieve or None
         For ``loss="ep"``, the declared sieve, or ``None`` for the default.
-    alpha : float or None
+    alpha : float, "auto" or None
         For ``loss="ep"``, the fit's outcome shrinkage.
 
     Returns
@@ -717,11 +748,22 @@ def rule_learner_treat(
         ``(n, V)`` ``int8`` arm indices: column ``v`` is the rule of fold ``v`` at every
         row, evaluated while the fold's fitted learner is in memory.  Its diagonal, the
         entry of each row's own fold, is ``treat``.
+    spread : FoldSpread or None
+        The spread between the folds of the effect their rules read at every row, on the
+        outcome's own scale (:func:`~cleverly.inference.regret.fold_spread`).  ``None`` for one
+        fold and for the classifier, whose score is no effect.
     """
+    from ..inference.regret import fold_spread
+
     covariates = np.asarray(data.covariates, dtype=float)
     treat = np.zeros(data.n, dtype=bool)
     margin = np.zeros(data.n, dtype=float)
     fold_rules = np.zeros((data.n, folds.n_folds), dtype=bool)
+    effects = (
+        np.empty((folds.n_folds, data.n), dtype=np.float32)
+        if folds.n_folds > 1 and loss in ("blip", "ep")
+        else None
+    )
     for fold, (train, test) in enumerate(folds):
         # One fold is the in-sample fit (cross_fit=False): its one rule is learned on every
         # row, and its inner cross-fit runs over all of them.
@@ -744,7 +786,120 @@ def rule_learner_treat(
         rows = np.asarray(test)
         treat[rows] = rule.treat(covariates[rows])
         margin[rows] = rule.margin(covariates[rows])
-        fold_rules[:, fold] = rule.treat(covariates)
+        if effects is None:
+            fold_rules[:, fold] = rule.treat(covariates)
+        else:
+            # The threshold of both losses is 0, so the margin is the effect and its sign the rule.
+            everywhere = rule.margin(covariates)
+            fold_rules[:, fold] = everywhere > 0.0
+            effects[fold] = everywhere
     # The arm index of the plug-in rule's convention (:func:`~cleverly.estimators.
     # _nuisance.plug_in_arm`): at two arms, index 1 is the higher arm code.
-    return treat.astype(np.int8), margin, fold_rules.astype(np.int8)
+    spread = None
+    if effects is not None:
+        # The regression reads the outcome scaled to [0, 1], and the EP curve its own scale.
+        spread = fold_spread(effects).scaled(1.0 if loss == "ep" else scaler.range)
+    return treat.astype(np.int8), margin, fold_rules.astype(np.int8), spread
+
+
+def rule_learner_pairs(
+    data: CausalData,
+    folds: Folds,
+    *,
+    loss: str,
+    learner: Any,
+    fit_inner: InnerFit,
+    scaler: OutcomeScaler,
+    g_bounds: tuple[float, float],
+    seed: int,
+    modifiers: Modifiers | None = None,
+    sieve: Sieve | None = None,
+    alpha: float | str | None = None,
+) -> np.ndarray:
+    """Return the rule learned without each pair of outer folds, at the rows of the two folds.
+
+    Every pair's support and inner support are checked before the first learner. The training
+    rows of one pair are held at a time.
+
+    Parameters
+    ----------
+    data : CausalData
+        The prepared data of the fit.
+    folds : Folds
+        The outer split, of at least three folds.
+    loss : str
+        ``"blip"``, ``"weighted_classification"`` or ``"ep"``.
+    learner : object
+        The declared rule learner, or the EP curve's final learner.
+    fit_inner : callable
+        The inner nuisance fit (:data:`InnerFit`).
+    scaler : OutcomeScaler
+        The fit's outcome scaler.
+    g_bounds : tuple of float
+        The fit's truncation bounds of the treatment mechanism.
+    seed : int
+        The split's seed.  The pair ``u < v`` uses ``pair_seed(seed, u, v)``.
+    modifiers : Modifiers or None
+        For ``loss="ep"``, the declared modifiers.
+    sieve : Sieve or None
+        For ``loss="ep"``, the declared sieve, or ``None`` for the default.
+    alpha : float, "auto" or None
+        For ``loss="ep"``, the fit's outcome shrinkage.
+
+    Returns
+    -------
+    numpy.ndarray
+        ``(n, V)`` ``int8`` arm indices: entry ``[i, u]`` of a row of fold ``v`` is the rule
+        learned without ``u`` and ``v``.  The entries at ``u = v`` are ``-1``.
+
+    Raises
+    ------
+    PairFitError
+        If the rule of a pair cannot be fitted.
+    """
+    from ..estimators._nuisance import check_pair_support
+    from ..exceptions import DataError
+    from ..inference.fold_covariance import pair_errors
+    from ..learners.crossfit import random_partition
+
+    assignment = np.asarray(folds.assignment, dtype=int)
+    pairs = [(u, v) for u in range(folds.n_folds) for v in range(u + 1, folds.n_folds)]
+    check_pair_support(data, folds)
+    with warnings.catch_warnings():
+        # The fit of each pair repeats the partition and its warnings.
+        warnings.simplefilter("ignore")
+        for u, v in pairs:
+            with pair_errors(u, (v,)):
+                inner = data.subset(np.flatnonzero((assignment != u) & (assignment != v)))
+                split = random_partition(
+                    inner.n, INNER_FOLDS, cluster=inner.cluster, seed=pair_seed(seed, u, v)
+                )
+                refusal = inner_support_refusal(inner, split, loss=loss, fold=None)
+                if refusal is not None:
+                    raise DataError(refusal)
+    covariates = np.asarray(data.covariates, dtype=float)
+    out = np.full((data.n, folds.n_folds), -1, dtype=np.int8)
+    for u, v in pairs:
+        with (
+            pair_errors(u, (v,)),
+            kept_as(nuisance="rule", role="learned_rule"),
+            held_out(u, folds),
+            held_out(v, folds),
+        ):
+            rule = fit_fold_rule(
+                data,
+                np.flatnonzero((assignment != u) & (assignment != v)),
+                loss=loss,
+                learner=learner,
+                fit_inner=fit_inner,
+                scaler=scaler,
+                g_bounds=g_bounds,
+                seed=pair_seed(seed, u, v),
+                modifiers=modifiers,
+                sieve=sieve,
+                alpha=alpha,
+            )
+            for own, other in ((u, v), (v, u)):
+                rows = folds.test_index(own)
+                out[rows, other] = rule.treat(covariates[rows])
+    return out

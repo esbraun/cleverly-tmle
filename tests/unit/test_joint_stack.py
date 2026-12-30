@@ -47,6 +47,7 @@ def _shipped() -> Any:
         horizons=HORIZONS,
         outcome_learner=GLM(),
         treatment_learner=GLM(),
+        alpha=ALPHA,
         random_state=7,
     ).fit(_frame(), **fit_kwargs(NODES))
 
@@ -59,12 +60,12 @@ def _stacked(**kwargs: Any) -> LTMLE:
         joint_learner=TDTransformer(),
         joint_initial="stack",
         random_state=7,
-        **{"outcome_learner": GLM(), **kwargs},
+        **{"outcome_learner": GLM(), "alpha": ALPHA, **kwargs},
     )
 
 
 #: The fit's probability bound, which the stack clips both candidates to.
-ALPHA = float(_stacked().alpha)
+ALPHA = 0.9995
 
 
 @functools.cache
@@ -356,6 +357,7 @@ def test_a_truncation_replay_retargets_the_stacked_initials(
 def test_the_support_key_names_the_construction_and_no_setting() -> None:
     result, _ = _captured()
     options = result.config.support_key.options
+    options = tuple(entry for entry in options if "alpha" not in entry[0])
     assert options[-3:] == (
         ("joint_learner", "deep_ltmle"),
         ("joint_initial", "stack"),
@@ -399,9 +401,13 @@ def _row(nodes: int, regimens: Any = REGIMENS, **settings: Any) -> str | None:
 def test_only_a_stacked_five_node_fit_matches_its_row() -> None:
     """``G68`` keys structure alone: the stack, five censored survival nodes, cross-fitting.
 
-    The plain joint fit and a stacked fit at three nodes are its negative controls.
+    The plain joint fit, a stacked fit at three nodes and a declared ``alpha`` are its negative
+    controls. ``"auto"``, the default, matches the row.
     """
-    assert _row(5, joint_initial="stack", outcome_learner=GLM()) == "G68"
+    stacked = {"joint_initial": "stack", "outcome_learner": GLM()}
+    assert _row(5, **stacked) == "G68"
+    assert _row(5, **stacked, alpha="auto") == "G68"
+    assert _row(5, **stacked, alpha=0.9995) != "G68"
     assert _row(5) != "G68"
     assert _row(3, joint_initial="stack", outcome_learner=GLM()) != "G68"
 

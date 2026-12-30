@@ -4,6 +4,14 @@ This page defines the release process for `cleverly`. The
 [Python Packaging User Guide](https://packaging.python.org/en/latest/) supplies the packaging
 standards behind this process.
 
+## Next release
+
+Estimates that use a treatment arm with a single observed outcome now lose their interval
+for costs as well as yes/no outcomes. This includes a constant final outcome among a
+regimen's followers. The estimates stay the same. With three or more treatment arms,
+effects among the treated or untreated can regain an interval when only an unrelated arm
+is constant. See [inference](../technical-reference/inference.md#small-sample-scale).
+
 ## Release history
 
 - [cleverly 0.2.12](release-notes-0.2.12.md)

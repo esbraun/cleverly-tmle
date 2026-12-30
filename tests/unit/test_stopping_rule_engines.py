@@ -58,7 +58,7 @@ from cleverly.fluctuation._score import StopContext
 from cleverly.fluctuation.reduced import missing_outcome_outcome_submodel
 from cleverly.interventions import Incremental, Shift
 from cleverly.msm import MSM
-from cleverly.utils.bounds import expit
+from cleverly.utils.bounds import OutcomeFloor, expit
 from tests.conftest import (
     SELECTOR_CONFIGS,
     linear_drtmle,
@@ -271,7 +271,13 @@ class TestEveryPointGroupFitsUnderADeclaredRule:
                 fluctuation.thresholds > 0.0
             ), group
             if rule == "sample_size":
-                np.testing.assert_allclose(fluctuation.thresholds, 1.0 / n_units, rtol=1e-12)
+                expected = 1.0 / n_units
+                if group == "msm":
+                    # The bar of a user-coded column follows its size: these weights are one, so
+                    # |w h| on the scored rows is |h|.
+                    h = fluctuation.absolute_score_weights
+                    expected = np.sqrt(np.sum(h**2, axis=0) / len(frame)) / n_units
+                np.testing.assert_allclose(fluctuation.thresholds, expected, rtol=1e-12)
         assert all(np.isfinite(e.psi) for e in result.estimates.values())
 
     @pytest.mark.parametrize("rule", RULES)
@@ -458,9 +464,13 @@ class TestFoldSolvesCountTheirOwnUnits:
         fluctuation = result.fluctuations["msm"]
         cluster = _clustered_units(frame)
         assert fluctuation.folds
-        for record in fluctuation.folds:
+        # Unit weights and no missing outcome: |h| of every fold's rows, fold after fold.
+        ends = np.cumsum([record.index.size for record in fluctuation.folds])
+        covariates = np.split(fluctuation.absolute_score_weights, ends[:-1])
+        for record, h in zip(fluctuation.folds, covariates, strict=True):
+            n_units = np.unique(cluster[record.index]).size
             np.testing.assert_allclose(
-                record.thresholds, 1.0 / np.unique(cluster[record.index]).size, rtol=1e-12
+                record.thresholds, np.sqrt(np.mean(h**2, axis=0)) / n_units, rtol=1e-12
             )
 
     def test_the_common_update_fit_uses_every_unit(self, frame: Any) -> None:
@@ -586,7 +596,11 @@ class TestTheSolversRecordTheirRatio:
         s = self._setting()
         submodel = mean_submodel(s["a"], s["g1"])
         stop = StopContext(s["units"], 2.0)
-        kwargs: dict[str, Any] = {"stopping": rule, "stop": stop}
+        kwargs: dict[str, Any] = {
+            "floor": OutcomeFloor.fixed(0.9995),
+            "stopping": rule,
+            "stop": stop,
+        }
         if solver == "iterative":
             fit = solve_fluctuation(s["y"], s["initial"], submodel, s["ones"], None, **kwargs)
         else:
@@ -613,7 +627,9 @@ class TestTheSolversRecordTheirRatio:
     def test_the_shipped_rule_records_no_ratio(self) -> None:
         s = self._setting()
         submodel = mean_submodel(s["a"], s["g1"])
-        fit = solve_fluctuation(s["y"], s["initial"], submodel, s["ones"], None)
+        fit = solve_fluctuation(
+            s["y"], s["initial"], submodel, s["ones"], None, floor=OutcomeFloor.fixed(0.9995)
+        )
         assert fit.rule_ratio is None and fit.thresholds is None
 
 
@@ -1174,5 +1190,13 @@ def test_a_declared_rule_without_the_helper_context_still_fails_loudly() -> None
     submodel = mean_submodel(s["a"], s["g1"])
     spec = TargetingSpec(stopping="scaled_var")
     with pytest.raises(ValueError, match=STOP_CONTEXT_MISSING[:40]):
-        solve_submodel(s["y"], s["initial"], submodel, s["ones"], np.ones(s["n"], bool), spec)
+        solve_submodel(
+            s["y"],
+            s["initial"],
+            submodel,
+            s["ones"],
+            np.ones(s["n"], bool),
+            spec,
+            floor=OutcomeFloor.fixed(0.9995),
+        )
     assert replace(spec, stopping="relative").stopping == "relative"

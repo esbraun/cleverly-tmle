@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 from sklearn.linear_model import LogisticRegression
 
+from cleverly import _inference_status
 from cleverly._inference_status import (
     CLUSTER_INTERVAL_FLOORS,
     FEW_CLUSTER_ESTIMAND_STATUS,
@@ -84,10 +85,13 @@ class TestTheBootstrapBelowTheClusterFloor:
         assert "percentile CI" in bootstrap_line(estimate)
         assert {"bootstrap_ci_lower", "bootstrap_ci_upper"} <= set(estimate.to_dict())
 
-    def test_an_unmeasured_longitudinal_design_has_the_floor_of_forty(self) -> None:
-        """A two-node censored panel is not the in-sample floor's measured design, so every
-        estimate's bootstrap, the always-versus-never contrast included, reads 40 (the
-        ``unmeasured`` branch of ``attach_bootstrap``, X54 (l))."""
+    def test_an_unmeasured_longitudinal_design_has_the_floor_of_forty(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """On a panel design without floor entries every estimate's bootstrap, the
+        always-versus-never contrast included, reads 40 (the ``unmeasured`` branch of
+        ``attach_bootstrap``, X54 (l)). The test takes the entries of a measured panel away."""
+        monkeypatch.setattr(_inference_status, "LONGITUDINAL_ESTIMAND_FLOORS", {})
         columns = {"id": "id", **_end_columns()}
         flags = {}
         for clusters in (15, FEW_CLUSTER_THRESHOLD):

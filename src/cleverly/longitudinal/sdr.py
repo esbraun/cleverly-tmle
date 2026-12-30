@@ -95,6 +95,7 @@ from .sequential import (
     _pseudo_outcome,
     constant_target,
     fit_mechanism,
+    omitted_curve,
     seed_carried,
     tuning_term,
 )
@@ -817,7 +818,11 @@ def _merge(
             )
         }
         clever = np.zeros(data.n)
-        by_arm = None if template.by_arm is None else blank(template.by_arm.shape[1])
+        by_arm = None
+        if template.by_arm is not None:
+            # A fitted mixed policy can have a different branch count in each fold.
+            blocks = (part[index][0].by_arm for part in parts)
+            by_arm = blank(max(block.shape[1] for block in blocks if block is not None))
         probes = None if template.probes is None else blank(template.probes.shape[1])
         diagnostics: list[SuperLearnerDiagnostics] = []
         constant_folds: list[int] = []
@@ -830,7 +835,10 @@ def _merge(
             clever[rows] = node.clever
             if by_arm is not None:
                 assert node.by_arm is not None
-                by_arm[rows] = node.by_arm
+                width = node.by_arm.shape[1]
+                by_arm[rows, :width] = node.by_arm
+                if width < by_arm.shape[1]:
+                    by_arm[rows, width:] = node.by_arm[:, :1]
             if probes is not None:
                 assert node.probes is not None
                 probes[rows] = node.probes
@@ -921,6 +929,7 @@ def _finish(
         cumulative_numerator=plan.cumulative_numerator(data),
         tuning_term=term,
         tuning_derivatives=derivatives,
+        omitted_curve_scaled=omitted_curve(steps, unbounded, bounded, data.weights),
     )
 
 
@@ -944,9 +953,11 @@ def _fold_average_sdr(
     n_folds = plan.folds.n_folds
     estimates = []
     influence = np.zeros(data.n)
+    factor = np.zeros(data.n)
     for k in range(n_folds):
         rows = owner == k
         mass = float(np.sum(data.weights[rows]))
+        factor = np.where(rows, data.n * data.weights / (n_folds * mass), factor)
         psi_k = float(np.average(first[rows], weights=data.weights[rows]))
         estimates.append(psi_k)
         influence = np.where(
@@ -966,4 +977,5 @@ def _fold_average_sdr(
         policy=plan.policy,
         cumulative_numerator=plan.cumulative_numerator(data),
         fold_estimates=tuple(estimates),
+        omitted_curve_scaled=omitted_curve(steps, unbounded, bounded, factor),
     )

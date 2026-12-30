@@ -8,6 +8,7 @@ read positions) has a witness that moves when that part is wrong.
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import functools
 import math
@@ -394,6 +395,12 @@ class TestAccess:
         )
         assert callable(loaded.module)
 
+    def test_a_shallow_copy_keeps_the_hooks(self) -> None:
+        learner = TDTransformer(**SMALL, module=_default_module)
+        twin = copy.copy(learner)
+        assert twin.module is _default_module
+        assert twin.get_params() == learner.get_params()
+
 
 # ---------------------------------------------------------------------------- hooks
 
@@ -434,6 +441,14 @@ class TestHooks:
         assert len(calls) == 4
         assert len({id(module) for module in built}) == 4
         assert calls[0].n_regimens == 2 and calls[0].n_horizons == 2
+
+    def test_a_result_keeps_its_own_learner_and_the_hook_itself(self) -> None:
+        learner = TDTransformer(**SMALL, module=_default_module)
+        result = _ltmle(learner).fit(simulate(N, n_nodes=NODES, seed=2), **fit_kwargs(NODES))
+        learner.d_model, learner.module = 16, None
+        kept = result.estimator.joint_learner
+        assert kept is not learner
+        assert kept.d_model == SMALL["d_model"] and kept.module is _default_module
 
     def test_a_factory_that_changes_the_architecture_is_named(self) -> None:
         calls: list[int] = []

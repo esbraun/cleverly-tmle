@@ -1,0 +1,449 @@
+family,design,package_family,kind,floor,route,shipped,reds,undecided,not_decided,unowned
+ltmle_cross_fitted,k1_l2_censored_end,ltmle_cross_fitted,arm_mean_always_never,5,kept,,5,0,0,0
+ltmle_cross_fitted,k1_l2_censored_end,ltmle_cross_fitted,contrast_always_never,5,kept,,2,0,0,0
+ltmle_cross_fitted,k1_l2_censored_end,ltmle_cross_fitted,rule_contrast,5,kept,,8,0,0,0
+ltmle_cross_fitted,k1_l2_censored_end,ltmle_cross_fitted,rule_mean,5,kept,,4,0,0,0
+ltmle_cross_fitted,k1_l2_censored_end,ltmle_cross_fitted,stochastic_contrast,5,kept,,4,0,0,0
+ltmle_cross_fitted,k1_l2_censored_end,ltmle_cross_fitted,stochastic_mean,5,kept,,2,0,0,0
+ltmle_cross_fitted,k1_l2_none_end,ltmle_cross_fitted,arm_mean_always_never,5,kept,,4,0,4,0
+ltmle_cross_fitted,k1_l2_none_end,ltmle_cross_fitted,contrast_always_never,5,kept,,2,0,0,0
+ltmle_cross_fitted,k1_l2_none_end,ltmle_cross_fitted,rule_contrast,5,kept,,8,0,0,0
+ltmle_cross_fitted,k1_l2_none_end,ltmle_cross_fitted,rule_mean,5,kept,,4,0,0,0
+ltmle_cross_fitted,k1_l2_none_end,ltmle_cross_fitted,stochastic_contrast,5,kept,,4,0,0,0
+ltmle_cross_fitted,k1_l2_none_end,ltmle_cross_fitted,stochastic_mean,5,kept,,2,0,0,0
+ltmle_cross_fitted,k1_l3_censored_end,ltmle_cross_fitted,arm_mean_always_never,5,kept,,4,0,0,0
+ltmle_cross_fitted,k1_l3_censored_end,ltmle_cross_fitted,arm_mean_static,5,kept,,2,0,0,0
+ltmle_cross_fitted,k1_l3_censored_end,ltmle_cross_fitted,contrast_always_never,5,kept,,2,0,0,0
+ltmle_cross_fitted,k1_l3_censored_end,ltmle_cross_fitted,contrast_static,5,kept,,4,0,0,0
+ltmle_cross_fitted,k1_l3_censored_end,ltmle_cross_fitted,rule_contrast,5,kept,,8,0,0,0
+ltmle_cross_fitted,k1_l3_censored_end,ltmle_cross_fitted,rule_mean,5,kept,,8,0,0,0
+ltmle_cross_fitted,k1_l3_censored_end,ltmle_cross_fitted,stochastic_contrast,5,kept,,4,0,0,0
+ltmle_cross_fitted,k1_l3_censored_end,ltmle_cross_fitted,stochastic_mean,5,kept,,2,0,0,0
+ltmle_cross_fitted,k1_l3_none_end,ltmle_cross_fitted,arm_mean_always_never,5,kept,,4,0,0,0
+ltmle_cross_fitted,k1_l3_none_end,ltmle_cross_fitted,arm_mean_static,5,kept,,2,0,0,0
+ltmle_cross_fitted,k1_l3_none_end,ltmle_cross_fitted,contrast_always_never,5,kept,,2,0,0,0
+ltmle_cross_fitted,k1_l3_none_end,ltmle_cross_fitted,contrast_static,5,kept,,4,0,0,0
+ltmle_cross_fitted,k1_l3_none_end,ltmle_cross_fitted,rule_contrast,5,kept,,16,0,0,0
+ltmle_cross_fitted,k1_l3_none_end,ltmle_cross_fitted,rule_mean,5,kept,,8,0,0,0
+ltmle_cross_fitted,k1_l3_none_end,ltmle_cross_fitted,stochastic_contrast,5,kept,,4,0,0,0
+ltmle_cross_fitted,k1_l3_none_end,ltmle_cross_fitted,stochastic_mean,5,kept,,2,0,0,0
+ltmle_cross_fitted,k1_lc_none_end,ltmle_cross_fitted,policy_contrast,5,kept,,2,0,2,0
+ltmle_cross_fitted,k1_lc_none_end,ltmle_cross_fitted,policy_mean,5,kept,,3,0,3,0
+ltmle_cross_fitted,k2_l2_censored_competing,ltmle_cross_fitted,arm_mean_always_never,13,raised: 13,,145,19,19,0
+ltmle_cross_fitted,k2_l2_censored_competing,ltmle_cross_fitted,arm_mean_static,13,raised: 13,,71,10,10,0
+ltmle_cross_fitted,k2_l2_censored_competing,ltmle_cross_fitted,contrast_always_never,8,raised: 8,,31,8,8,0
+ltmle_cross_fitted,k2_l2_censored_competing,ltmle_cross_fitted,contrast_static,12,raised: 12,,203,21,14,0
+ltmle_cross_fitted,k2_l2_censored_competing,ltmle_cross_fitted,rule_contrast,13,raised: 13,,326,54,34,0
+ltmle_cross_fitted,k2_l2_censored_competing,ltmle_cross_fitted,rule_mean,13,raised: 13,,100,14,18,0
+ltmle_cross_fitted,k2_l2_censored_competing,ltmle_cross_fitted,stochastic_contrast,9,raised: 9,,50,11,20,0
+ltmle_cross_fitted,k2_l2_censored_competing,ltmle_cross_fitted,stochastic_mean,6,raised: 6,,8,2,9,0
+ltmle_cross_fitted,k2_l2_censored_end,ltmle_cross_fitted,arm_mean_always_never,5,kept,5,4,0,4,0
+ltmle_cross_fitted,k2_l2_censored_end,ltmle_cross_fitted,arm_mean_static,5,kept,,2,0,1,0
+ltmle_cross_fitted,k2_l2_censored_end,ltmle_cross_fitted,contrast_always_never,5,kept,5,2,0,2,0
+ltmle_cross_fitted,k2_l2_censored_end,ltmle_cross_fitted,contrast_static,5,kept,,80,0,2,0
+ltmle_cross_fitted,k2_l2_censored_end,ltmle_cross_fitted,rule_contrast,5,kept,,200,0,4,0
+ltmle_cross_fitted,k2_l2_censored_end,ltmle_cross_fitted,rule_mean,5,kept,,15,0,0,0
+ltmle_cross_fitted,k2_l2_censored_end,ltmle_cross_fitted,stochastic_contrast,5,kept,,8,1,1,0
+ltmle_cross_fitted,k2_l2_censored_end,ltmle_cross_fitted,stochastic_mean,5,kept,,2,0,0,0
+ltmle_cross_fitted,k2_l2_censored_survival,ltmle_cross_fitted,arm_mean_always_never,8,raised: 8,,30,10,10,0
+ltmle_cross_fitted,k2_l2_censored_survival,ltmle_cross_fitted,arm_mean_static,7,raised: 7,,12,5,4,0
+ltmle_cross_fitted,k2_l2_censored_survival,ltmle_cross_fitted,contrast_always_never,8,raised: 8,,12,2,6,0
+ltmle_cross_fitted,k2_l2_censored_survival,ltmle_cross_fitted,contrast_static,8,raised: 8,,97,10,7,0
+ltmle_cross_fitted,k2_l2_censored_survival,ltmle_cross_fitted,rule_contrast,8,raised: 8,,120,18,18,0
+ltmle_cross_fitted,k2_l2_censored_survival,ltmle_cross_fitted,rule_mean,7,raised: 7,,18,4,10,0
+ltmle_cross_fitted,k2_l2_censored_survival,ltmle_cross_fitted,stochastic_contrast,6,raised: 6,,10,4,11,0
+ltmle_cross_fitted,k2_l2_censored_survival,ltmle_cross_fitted,stochastic_mean,5,kept,,1,0,6,0
+ltmle_cross_fitted,k2_l2_none_competing,ltmle_cross_fitted,arm_mean_always_never,12,raised: 12,,140,23,16,0
+ltmle_cross_fitted,k2_l2_none_competing,ltmle_cross_fitted,arm_mean_static,12,raised: 12,,56,2,8,0
+ltmle_cross_fitted,k2_l2_none_competing,ltmle_cross_fitted,contrast_always_never,7,raised: 7,,31,11,8,0
+ltmle_cross_fitted,k2_l2_none_competing,ltmle_cross_fitted,contrast_static,10,raised: 10,,202,25,12,0
+ltmle_cross_fitted,k2_l2_none_competing,ltmle_cross_fitted,rule_contrast,11,raised: 11,,300,42,28,0
+ltmle_cross_fitted,k2_l2_none_competing,ltmle_cross_fitted,rule_mean,12,raised: 12,,84,6,16,0
+ltmle_cross_fitted,k2_l2_none_competing,ltmle_cross_fitted,stochastic_contrast,7,raised: 7,,34,4,16,0
+ltmle_cross_fitted,k2_l2_none_competing,ltmle_cross_fitted,stochastic_mean,5,kept,,8,0,8,0
+ltmle_cross_fitted,k2_l2_none_end,ltmle_cross_fitted,arm_mean_always_never,5,kept,,4,0,0,0
+ltmle_cross_fitted,k2_l2_none_end,ltmle_cross_fitted,arm_mean_static,5,kept,,2,0,0,0
+ltmle_cross_fitted,k2_l2_none_end,ltmle_cross_fitted,contrast_always_never,5,kept,,2,0,0,0
+ltmle_cross_fitted,k2_l2_none_end,ltmle_cross_fitted,contrast_static,5,kept,,80,0,0,0
+ltmle_cross_fitted,k2_l2_none_end,ltmle_cross_fitted,rule_contrast,5,kept,,157,0,0,0
+ltmle_cross_fitted,k2_l2_none_end,ltmle_cross_fitted,rule_mean,5,kept,,8,0,0,0
+ltmle_cross_fitted,k2_l2_none_end,ltmle_cross_fitted,stochastic_contrast,5,kept,,8,0,0,0
+ltmle_cross_fitted,k2_l2_none_end,ltmle_cross_fitted,stochastic_mean,5,kept,,2,0,0,0
+ltmle_cross_fitted,k2_l2_none_survival,ltmle_cross_fitted,arm_mean_always_never,7,raised: 7,,28,4,4,0
+ltmle_cross_fitted,k2_l2_none_survival,ltmle_cross_fitted,arm_mean_static,6,raised: 6,,5,0,4,0
+ltmle_cross_fitted,k2_l2_none_survival,ltmle_cross_fitted,contrast_always_never,7,raised: 7,,14,2,0,0
+ltmle_cross_fitted,k2_l2_none_survival,ltmle_cross_fitted,contrast_static,7,raised: 7,,101,6,2,0
+ltmle_cross_fitted,k2_l2_none_survival,ltmle_cross_fitted,rule_contrast,7,raised: 7,,134,23,2,0
+ltmle_cross_fitted,k2_l2_none_survival,ltmle_cross_fitted,rule_mean,7,raised: 7,,18,2,2,0
+ltmle_cross_fitted,k2_l2_none_survival,ltmle_cross_fitted,stochastic_contrast,5,kept,,10,2,2,0
+ltmle_cross_fitted,k2_l2_none_survival,ltmle_cross_fitted,stochastic_mean,5,kept,,4,0,0,0
+ltmle_cross_fitted,k2_l3_censored_competing,ltmle_cross_fitted,arm_mean_always_never,14,raised: 14,,94,22,124,0
+ltmle_cross_fitted,k2_l3_censored_competing,ltmle_cross_fitted,arm_mean_static,14,raised: 14,,50,5,61,0
+ltmle_cross_fitted,k2_l3_censored_competing,ltmle_cross_fitted,contrast_always_never,13,raised: 13,,38,16,62,0
+ltmle_cross_fitted,k2_l3_censored_competing,ltmle_cross_fitted,contrast_static,13,raised: 13,,61,12,124,0
+ltmle_cross_fitted,k2_l3_censored_competing,ltmle_cross_fitted,rule_contrast,39,raised: 39,,546,146,212,0
+ltmle_cross_fitted,k2_l3_censored_competing,ltmle_cross_fitted,rule_mean,30,raised: 30,,160,35,122,0
+ltmle_cross_fitted,k2_l3_censored_competing,ltmle_cross_fitted,stochastic_contrast,13,raised: 13,,61,18,122,0
+ltmle_cross_fitted,k2_l3_censored_competing,ltmle_cross_fitted,stochastic_mean,9,raised: 9,,6,2,61,0
+ltmle_cross_fitted,k2_l3_censored_end,ltmle_cross_fitted,arm_mean_always_never,30,raised: 30,,202,45,2,0
+ltmle_cross_fitted,k2_l3_censored_end,ltmle_cross_fitted,arm_mean_static,8,raised: 8,,24,0,1,0
+ltmle_cross_fitted,k2_l3_censored_end,ltmle_cross_fitted,contrast_always_never,11,raised: 11,,76,9,1,0
+ltmle_cross_fitted,k2_l3_censored_end,ltmle_cross_fitted,contrast_static,9,raised: 9,,69,9,2,0
+ltmle_cross_fitted,k2_l3_censored_end,ltmle_cross_fitted,rule_contrast,17,raised: 17,,332,41,4,0
+ltmle_cross_fitted,k2_l3_censored_end,ltmle_cross_fitted,rule_mean,18,raised: 18,,140,25,3,0
+ltmle_cross_fitted,k2_l3_censored_end,ltmle_cross_fitted,stochastic_contrast,20,raised: 20,,196,13,3,0
+ltmle_cross_fitted,k2_l3_censored_end,ltmle_cross_fitted,stochastic_mean,5,kept,,4,2,6,0
+ltmle_cross_fitted,k2_l3_censored_survival,ltmle_cross_fitted,arm_mean_always_never,16,raised: 16,,31,12,70,0
+ltmle_cross_fitted,k2_l3_censored_survival,ltmle_cross_fitted,arm_mean_static,10,raised: 10,,5,2,36,0
+ltmle_cross_fitted,k2_l3_censored_survival,ltmle_cross_fitted,contrast_always_never,14,raised: 14,,19,8,36,0
+ltmle_cross_fitted,k2_l3_censored_survival,ltmle_cross_fitted,contrast_static,14,raised: 14,,26,10,71,0
+ltmle_cross_fitted,k2_l3_censored_survival,ltmle_cross_fitted,rule_contrast,30,raised: 30,,258,55,126,0
+ltmle_cross_fitted,k2_l3_censored_survival,ltmle_cross_fitted,rule_mean,30,raised: 30,,88,24,70,0
+ltmle_cross_fitted,k2_l3_censored_survival,ltmle_cross_fitted,stochastic_contrast,14,raised: 14,,26,10,69,0
+ltmle_cross_fitted,k2_l3_censored_survival,ltmle_cross_fitted,stochastic_mean,8,raised: 8,,1,0,30,0
+ltmle_cross_fitted,k2_l3_none_competing,ltmle_cross_fitted,arm_mean_always_never,15,raised: 15,,159,30,72,0
+ltmle_cross_fitted,k2_l3_none_competing,ltmle_cross_fitted,arm_mean_static,12,raised: 12,,95,12,31,0
+ltmle_cross_fitted,k2_l3_none_competing,ltmle_cross_fitted,contrast_always_never,10,raised: 10,,64,13,26,0
+ltmle_cross_fitted,k2_l3_none_competing,ltmle_cross_fitted,contrast_static,11,raised: 11,,155,6,57,0
+ltmle_cross_fitted,k2_l3_none_competing,ltmle_cross_fitted,rule_contrast,30,raised: 30,,642,99,82,0
+ltmle_cross_fitted,k2_l3_none_competing,ltmle_cross_fitted,rule_mean,16,raised: 16,,208,21,63,0
+ltmle_cross_fitted,k2_l3_none_competing,ltmle_cross_fitted,stochastic_contrast,10,raised: 10,,112,13,51,0
+ltmle_cross_fitted,k2_l3_none_competing,ltmle_cross_fitted,stochastic_mean,7,raised: 7,,22,6,4,0
+ltmle_cross_fitted,k2_l3_none_end,ltmle_cross_fitted,arm_mean_always_never,20,raised: 20,,122,26,7,0
+ltmle_cross_fitted,k2_l3_none_end,ltmle_cross_fitted,arm_mean_static,5,kept,,6,0,2,0
+ltmle_cross_fitted,k2_l3_none_end,ltmle_cross_fitted,contrast_always_never,7,raised: 7,,30,4,3,0
+ltmle_cross_fitted,k2_l3_none_end,ltmle_cross_fitted,contrast_static,7,raised: 7,,29,4,5,0
+ltmle_cross_fitted,k2_l3_none_end,ltmle_cross_fitted,rule_contrast,11,raised: 11,,265,17,13,0
+ltmle_cross_fitted,k2_l3_none_end,ltmle_cross_fitted,rule_mean,12,raised: 12,,110,14,5,0
+ltmle_cross_fitted,k2_l3_none_end,ltmle_cross_fitted,stochastic_contrast,17,raised: 17,,156,6,8,0
+ltmle_cross_fitted,k2_l3_none_end,ltmle_cross_fitted,stochastic_mean,5,kept,,1,0,5,0
+ltmle_cross_fitted,k2_l3_none_survival,ltmle_cross_fitted,arm_mean_always_never,13,raised: 13,,51,16,38,0
+ltmle_cross_fitted,k2_l3_none_survival,ltmle_cross_fitted,arm_mean_static,8,raised: 8,,23,2,12,0
+ltmle_cross_fitted,k2_l3_none_survival,ltmle_cross_fitted,contrast_always_never,11,raised: 11,,25,2,14,0
+ltmle_cross_fitted,k2_l3_none_survival,ltmle_cross_fitted,contrast_static,11,raised: 11,,61,12,34,0
+ltmle_cross_fitted,k2_l3_none_survival,ltmle_cross_fitted,rule_contrast,17,raised: 17,,300,39,63,0
+ltmle_cross_fitted,k2_l3_none_survival,ltmle_cross_fitted,rule_mean,18,raised: 18,,118,21,40,0
+ltmle_cross_fitted,k2_l3_none_survival,ltmle_cross_fitted,stochastic_contrast,11,raised: 11,,43,13,36,0
+ltmle_cross_fitted,k2_l3_none_survival,ltmle_cross_fitted,stochastic_mean,7,raised: 7,,6,1,5,0
+ltmle_cross_fitted,k2_lc_censored_end,ltmle_cross_fitted,policy_contrast,5,kept,,75,0,0,0
+ltmle_cross_fitted,k2_lc_censored_end,ltmle_cross_fitted,policy_mean,5,kept,,3,0,0,0
+ltmle_cross_fitted,k3_l2_censored_competing,ltmle_cross_fitted,arm_mean_always_never,13,raised: 13,,49,10,277,0
+ltmle_cross_fitted,k3_l2_censored_competing,ltmle_cross_fitted,arm_mean_static,13,raised: 13,,34,3,144,0
+ltmle_cross_fitted,k3_l2_censored_competing,ltmle_cross_fitted,contrast_always_never,13,raised: 13,,20,5,127,0
+ltmle_cross_fitted,k3_l2_censored_competing,ltmle_cross_fitted,contrast_static,19,raised: 19,,252,18,236,0
+ltmle_cross_fitted,k3_l2_censored_competing,ltmle_cross_fitted,rule_contrast,20,raised: 20,,408,40,504,0
+ltmle_cross_fitted,k3_l2_censored_competing,ltmle_cross_fitted,rule_mean,17,raised: 17,,70,5,273,0
+ltmle_cross_fitted,k3_l2_censored_competing,ltmle_cross_fitted,stochastic_contrast,14,raised: 14,,44,5,268,0
+ltmle_cross_fitted,k3_l2_censored_competing,ltmle_cross_fitted,stochastic_mean,9,raised: 9,,2,0,114,0
+ltmle_cross_fitted,k3_l2_censored_end,ltmle_cross_fitted,arm_mean_always_never,17,raised: 17,,158,15,25,0
+ltmle_cross_fitted,k3_l2_censored_end,ltmle_cross_fitted,arm_mean_static,10,raised: 10,,43,2,5,0
+ltmle_cross_fitted,k3_l2_censored_end,ltmle_cross_fitted,contrast_always_never,8,raised: 8,,66,8,5,0
+ltmle_cross_fitted,k3_l2_censored_end,ltmle_cross_fitted,contrast_static,9,raised: 9,,125,4,12,0
+ltmle_cross_fitted,k3_l2_censored_end,ltmle_cross_fitted,rule_contrast,9,raised: 9,,279,11,20,0
+ltmle_cross_fitted,k3_l2_censored_end,ltmle_cross_fitted,rule_mean,11,raised: 11,,105,2,10,0
+ltmle_cross_fitted,k3_l2_censored_end,ltmle_cross_fitted,stochastic_contrast,15,raised: 15,,159,12,23,0
+ltmle_cross_fitted,k3_l2_censored_end,ltmle_cross_fitted,stochastic_mean,5,kept,,4,1,0,0
+ltmle_cross_fitted,k3_l2_censored_survival,ltmle_cross_fitted,arm_mean_always_never,17,raised: 17,,23,8,130,0
+ltmle_cross_fitted,k3_l2_censored_survival,ltmle_cross_fitted,arm_mean_static,13,raised: 13,,9,1,70,0
+ltmle_cross_fitted,k3_l2_censored_survival,ltmle_cross_fitted,contrast_always_never,13,raised: 13,,9,1,66,0
+ltmle_cross_fitted,k3_l2_censored_survival,ltmle_cross_fitted,contrast_static,15,raised: 15,,127,6,120,0
+ltmle_cross_fitted,k3_l2_censored_survival,ltmle_cross_fitted,rule_contrast,17,raised: 17,,241,9,272,0
+ltmle_cross_fitted,k3_l2_censored_survival,ltmle_cross_fitted,rule_mean,17,raised: 17,,70,4,139,0
+ltmle_cross_fitted,k3_l2_censored_survival,ltmle_cross_fitted,stochastic_contrast,14,raised: 14,,18,5,128,0
+ltmle_cross_fitted,k3_l2_censored_survival,ltmle_cross_fitted,stochastic_mean,9,raised: 9,,1,0,57,0
+ltmle_cross_fitted,k3_l2_none_competing,ltmle_cross_fitted,arm_mean_always_never,13,raised: 13,,267,33,25,0
+ltmle_cross_fitted,k3_l2_none_competing,ltmle_cross_fitted,arm_mean_static,13,raised: 13,,166,23,12,0
+ltmle_cross_fitted,k3_l2_none_competing,ltmle_cross_fitted,contrast_always_never,9,raised: 9,,122,16,12,0
+ltmle_cross_fitted,k3_l2_none_competing,ltmle_cross_fitted,contrast_static,16,raised: 16,,533,41,20,0
+ltmle_cross_fitted,k3_l2_none_competing,ltmle_cross_fitted,rule_contrast,17,raised: 17,,950,116,44,0
+ltmle_cross_fitted,k3_l2_none_competing,ltmle_cross_fitted,rule_mean,14,raised: 14,,287,30,25,0
+ltmle_cross_fitted,k3_l2_none_competing,ltmle_cross_fitted,stochastic_contrast,12,raised: 12,,211,30,26,0
+ltmle_cross_fitted,k3_l2_none_competing,ltmle_cross_fitted,stochastic_mean,6,raised: 6,,10,1,14,0
+ltmle_cross_fitted,k3_l2_none_end,ltmle_cross_fitted,arm_mean_always_never,14,raised: 14,,87,0,3,0
+ltmle_cross_fitted,k3_l2_none_end,ltmle_cross_fitted,arm_mean_static,5,kept,,8,0,2,0
+ltmle_cross_fitted,k3_l2_none_end,ltmle_cross_fitted,contrast_always_never,5,kept,,23,0,1,0
+ltmle_cross_fitted,k3_l2_none_end,ltmle_cross_fitted,contrast_static,6,raised: 6,,98,0,1,0
+ltmle_cross_fitted,k3_l2_none_end,ltmle_cross_fitted,rule_contrast,6,raised: 6,,249,8,5,0
+ltmle_cross_fitted,k3_l2_none_end,ltmle_cross_fitted,rule_mean,7,raised: 7,,85,4,4,0
+ltmle_cross_fitted,k3_l2_none_end,ltmle_cross_fitted,stochastic_contrast,10,raised: 10,,154,2,3,0
+ltmle_cross_fitted,k3_l2_none_end,ltmle_cross_fitted,stochastic_mean,5,kept,,2,0,0,0
+ltmle_cross_fitted,k3_l2_none_survival,ltmle_cross_fitted,arm_mean_always_never,10,raised: 10,,64,11,31,0
+ltmle_cross_fitted,k3_l2_none_survival,ltmle_cross_fitted,arm_mean_static,9,raised: 9,,38,3,15,0
+ltmle_cross_fitted,k3_l2_none_survival,ltmle_cross_fitted,contrast_always_never,10,raised: 10,,42,8,15,0
+ltmle_cross_fitted,k3_l2_none_survival,ltmle_cross_fitted,contrast_static,10,raised: 10,,218,9,25,0
+ltmle_cross_fitted,k3_l2_none_survival,ltmle_cross_fitted,rule_contrast,10,raised: 10,,432,19,55,0
+ltmle_cross_fitted,k3_l2_none_survival,ltmle_cross_fitted,rule_mean,10,raised: 10,,121,7,30,0
+ltmle_cross_fitted,k3_l2_none_survival,ltmle_cross_fitted,stochastic_contrast,8,raised: 8,,46,5,32,0
+ltmle_cross_fitted,k3_l2_none_survival,ltmle_cross_fitted,stochastic_mean,6,raised: 6,,5,1,7,0
+ltmle_cross_fitted,k3_l3_censored_competing,ltmle_cross_fitted,arm_mean_always_never,40,raised: 40,,16,8,890,0
+ltmle_cross_fitted,k3_l3_censored_competing,ltmle_cross_fitted,arm_mean_static,40,raised: 40,,4,0,444,0
+ltmle_cross_fitted,k3_l3_censored_competing,ltmle_cross_fitted,contrast_always_never,40,raised: 40,,8,4,446,0
+ltmle_cross_fitted,k3_l3_censored_competing,ltmle_cross_fitted,contrast_static,40,raised: 40,,16,8,890,0
+ltmle_cross_fitted,k3_l3_censored_competing,ltmle_cross_fitted,rule_contrast,40,raised: 40,,19,8,743,0
+ltmle_cross_fitted,k3_l3_censored_competing,ltmle_cross_fitted,rule_mean,40,raised: 40,,2,0,446,0
+ltmle_cross_fitted,k3_l3_censored_competing,ltmle_cross_fitted,stochastic_contrast,40,raised: 40,,16,8,890,0
+ltmle_cross_fitted,k3_l3_censored_competing,ltmle_cross_fitted,stochastic_mean,40,raised: 40,,8,4,444,0
+ltmle_cross_fitted,k3_l3_censored_end,ltmle_cross_fitted,arm_mean_always_never,40,raised: 40,,40,13,132,0
+ltmle_cross_fitted,k3_l3_censored_end,ltmle_cross_fitted,arm_mean_static,40,raised: 40,,16,0,66,0
+ltmle_cross_fitted,k3_l3_censored_end,ltmle_cross_fitted,contrast_always_never,40,raised: 40,,20,3,66,0
+ltmle_cross_fitted,k3_l3_censored_end,ltmle_cross_fitted,contrast_static,40,raised: 40,,36,15,132,0
+ltmle_cross_fitted,k3_l3_censored_end,ltmle_cross_fitted,rule_contrast,40,raised: 40,,34,7,132,0
+ltmle_cross_fitted,k3_l3_censored_end,ltmle_cross_fitted,rule_mean,30,raised: 30,,12,2,66,0
+ltmle_cross_fitted,k3_l3_censored_end,ltmle_cross_fitted,stochastic_contrast,40,raised: 40,,40,20,132,0
+ltmle_cross_fitted,k3_l3_censored_end,ltmle_cross_fitted,stochastic_mean,40,raised: 40,,10,4,66,0
+ltmle_cross_fitted,k3_l3_censored_survival,ltmle_cross_fitted,arm_mean_always_never,40,raised: 40,,18,9,428,0
+ltmle_cross_fitted,k3_l3_censored_survival,ltmle_cross_fitted,arm_mean_static,40,raised: 40,,9,0,213,0
+ltmle_cross_fitted,k3_l3_censored_survival,ltmle_cross_fitted,contrast_always_never,40,raised: 40,,9,4,214,0
+ltmle_cross_fitted,k3_l3_censored_survival,ltmle_cross_fitted,contrast_static,40,raised: 40,,18,8,428,0
+ltmle_cross_fitted,k3_l3_censored_survival,ltmle_cross_fitted,rule_contrast,40,raised: 40,,21,8,358,0
+ltmle_cross_fitted,k3_l3_censored_survival,ltmle_cross_fitted,rule_mean,40,raised: 40,,10,0,210,0
+ltmle_cross_fitted,k3_l3_censored_survival,ltmle_cross_fitted,stochastic_contrast,40,raised: 40,,19,9,428,0
+ltmle_cross_fitted,k3_l3_censored_survival,ltmle_cross_fitted,stochastic_mean,40,raised: 40,,8,4,211,0
+ltmle_cross_fitted,k3_l3_none_competing,ltmle_cross_fitted,arm_mean_always_never,40,raised: 40,,46,22,762,0
+ltmle_cross_fitted,k3_l3_none_competing,ltmle_cross_fitted,arm_mean_static,40,raised: 40,,20,6,382,0
+ltmle_cross_fitted,k3_l3_none_competing,ltmle_cross_fitted,contrast_always_never,40,raised: 40,,28,14,381,0
+ltmle_cross_fitted,k3_l3_none_competing,ltmle_cross_fitted,contrast_static,40,raised: 40,,57,28,766,0
+ltmle_cross_fitted,k3_l3_none_competing,ltmle_cross_fitted,rule_contrast,40,raised: 40,,84,25,642,0
+ltmle_cross_fitted,k3_l3_none_competing,ltmle_cross_fitted,rule_mean,30,raised: 30,,9,3,378,0
+ltmle_cross_fitted,k3_l3_none_competing,ltmle_cross_fitted,stochastic_contrast,40,raised: 40,,51,24,768,0
+ltmle_cross_fitted,k3_l3_none_competing,ltmle_cross_fitted,stochastic_mean,30,raised: 30,,12,6,378,0
+ltmle_cross_fitted,k3_l3_none_end,ltmle_cross_fitted,arm_mean_always_never,40,raised: 40,,164,82,70,0
+ltmle_cross_fitted,k3_l3_none_end,ltmle_cross_fitted,arm_mean_static,30,raised: 30,,74,0,35,0
+ltmle_cross_fitted,k3_l3_none_end,ltmle_cross_fitted,contrast_always_never,40,raised: 40,,82,41,35,0
+ltmle_cross_fitted,k3_l3_none_end,ltmle_cross_fitted,contrast_static,40,raised: 40,,145,56,70,0
+ltmle_cross_fitted,k3_l3_none_end,ltmle_cross_fitted,rule_contrast,40,raised: 40,,143,44,70,0
+ltmle_cross_fitted,k3_l3_none_end,ltmle_cross_fitted,rule_mean,20,raised: 20,,64,1,35,0
+ltmle_cross_fitted,k3_l3_none_end,ltmle_cross_fitted,stochastic_contrast,40,raised: 40,,164,73,70,0
+ltmle_cross_fitted,k3_l3_none_end,ltmle_cross_fitted,stochastic_mean,14,raised: 14,,2,0,35,0
+ltmle_cross_fitted,k3_l3_none_survival,ltmle_cross_fitted,arm_mean_always_never,40,raised: 40,,28,9,400,0
+ltmle_cross_fitted,k3_l3_none_survival,ltmle_cross_fitted,arm_mean_static,40,raised: 40,,12,1,200,0
+ltmle_cross_fitted,k3_l3_none_survival,ltmle_cross_fitted,contrast_always_never,40,raised: 40,,15,6,200,0
+ltmle_cross_fitted,k3_l3_none_survival,ltmle_cross_fitted,contrast_static,40,raised: 40,,28,12,402,0
+ltmle_cross_fitted,k3_l3_none_survival,ltmle_cross_fitted,rule_contrast,40,raised: 40,,38,10,334,0
+ltmle_cross_fitted,k3_l3_none_survival,ltmle_cross_fitted,rule_mean,30,raised: 30,,4,2,200,0
+ltmle_cross_fitted,k3_l3_none_survival,ltmle_cross_fitted,stochastic_contrast,40,raised: 40,,36,10,400,0
+ltmle_cross_fitted,k3_l3_none_survival,ltmle_cross_fitted,stochastic_mean,30,raised: 30,,4,2,198,0
+ltmle_in_sample,k1_l2_censored_end,ltmle_in_sample,arm_mean_always_never,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l2_censored_end,ltmle_in_sample,contrast_always_never,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l2_censored_end,ltmle_in_sample,rule_contrast,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l2_censored_end,ltmle_in_sample,rule_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l2_censored_end,ltmle_in_sample,stochastic_contrast,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l2_censored_end,ltmle_in_sample,stochastic_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l2_none_end,ltmle_in_sample,arm_mean_always_never,12,kept,12,0,0,0,0
+ltmle_in_sample,k1_l2_none_end,ltmle_in_sample,contrast_always_never,6,kept,6,0,0,0,0
+ltmle_in_sample,k1_l2_none_end,ltmle_in_sample,rule_contrast,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l2_none_end,ltmle_in_sample,rule_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l2_none_end,ltmle_in_sample,stochastic_contrast,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l2_none_end,ltmle_in_sample,stochastic_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l3_censored_end,ltmle_in_sample,arm_mean_always_never,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l3_censored_end,ltmle_in_sample,arm_mean_static,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l3_censored_end,ltmle_in_sample,contrast_always_never,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l3_censored_end,ltmle_in_sample,contrast_static,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l3_censored_end,ltmle_in_sample,rule_contrast,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l3_censored_end,ltmle_in_sample,rule_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l3_censored_end,ltmle_in_sample,stochastic_contrast,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l3_censored_end,ltmle_in_sample,stochastic_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l3_none_end,ltmle_in_sample,arm_mean_always_never,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l3_none_end,ltmle_in_sample,arm_mean_static,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l3_none_end,ltmle_in_sample,contrast_always_never,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l3_none_end,ltmle_in_sample,contrast_static,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l3_none_end,ltmle_in_sample,rule_contrast,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l3_none_end,ltmle_in_sample,rule_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l3_none_end,ltmle_in_sample,stochastic_contrast,6,kept,,0,0,0,0
+ltmle_in_sample,k1_l3_none_end,ltmle_in_sample,stochastic_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k1_lc_none_end,ltmle_in_sample,policy_contrast,6,kept,,0,0,0,0
+ltmle_in_sample,k1_lc_none_end,ltmle_in_sample,policy_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l2_censored_competing,ltmle_in_sample,arm_mean_always_never,13,raised: 13,,84,0,0,0
+ltmle_in_sample,k2_l2_censored_competing,ltmle_in_sample,arm_mean_static,13,raised: 13,,40,0,0,0
+ltmle_in_sample,k2_l2_censored_competing,ltmle_in_sample,contrast_always_never,7,raised: 7,,4,0,0,0
+ltmle_in_sample,k2_l2_censored_competing,ltmle_in_sample,contrast_static,10,raised: 10,,151,17,0,0
+ltmle_in_sample,k2_l2_censored_competing,ltmle_in_sample,rule_contrast,13,raised: 13,,203,14,0,0
+ltmle_in_sample,k2_l2_censored_competing,ltmle_in_sample,rule_mean,13,raised: 13,,44,0,0,0
+ltmle_in_sample,k2_l2_censored_competing,ltmle_in_sample,stochastic_contrast,7,raised: 7,,2,0,0,0
+ltmle_in_sample,k2_l2_censored_competing,ltmle_in_sample,stochastic_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l2_censored_end,ltmle_in_sample,arm_mean_always_never,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l2_censored_end,ltmle_in_sample,arm_mean_static,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l2_censored_end,ltmle_in_sample,contrast_always_never,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l2_censored_end,ltmle_in_sample,contrast_static,6,kept,,68,0,0,0
+ltmle_in_sample,k2_l2_censored_end,ltmle_in_sample,rule_contrast,6,kept,,149,0,0,0
+ltmle_in_sample,k2_l2_censored_end,ltmle_in_sample,rule_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l2_censored_end,ltmle_in_sample,stochastic_contrast,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l2_censored_end,ltmle_in_sample,stochastic_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l2_censored_survival,ltmle_in_sample,arm_mean_always_never,8,raised: 8,,8,0,0,0
+ltmle_in_sample,k2_l2_censored_survival,ltmle_in_sample,arm_mean_static,7,raised: 7,,1,0,0,0
+ltmle_in_sample,k2_l2_censored_survival,ltmle_in_sample,contrast_always_never,7,raised: 7,,2,0,0,0
+ltmle_in_sample,k2_l2_censored_survival,ltmle_in_sample,contrast_static,7,raised: 7,,72,0,0,0
+ltmle_in_sample,k2_l2_censored_survival,ltmle_in_sample,rule_contrast,7,raised: 7,,72,2,0,0
+ltmle_in_sample,k2_l2_censored_survival,ltmle_in_sample,rule_mean,7,raised: 7,,2,0,0,0
+ltmle_in_sample,k2_l2_censored_survival,ltmle_in_sample,stochastic_contrast,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l2_censored_survival,ltmle_in_sample,stochastic_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l2_none_competing,ltmle_in_sample,arm_mean_always_never,12,raised: 12,,68,0,17,0
+ltmle_in_sample,k2_l2_none_competing,ltmle_in_sample,arm_mean_static,12,raised: 12,,35,0,3,0
+ltmle_in_sample,k2_l2_none_competing,ltmle_in_sample,contrast_always_never,7,raised: 7,,4,0,0,0
+ltmle_in_sample,k2_l2_none_competing,ltmle_in_sample,contrast_static,10,raised: 10,,152,15,0,0
+ltmle_in_sample,k2_l2_none_competing,ltmle_in_sample,rule_contrast,11,raised: 11,,168,10,5,0
+ltmle_in_sample,k2_l2_none_competing,ltmle_in_sample,rule_mean,12,raised: 12,,39,0,8,0
+ltmle_in_sample,k2_l2_none_competing,ltmle_in_sample,stochastic_contrast,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l2_none_competing,ltmle_in_sample,stochastic_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l2_none_end,ltmle_in_sample,arm_mean_always_never,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l2_none_end,ltmle_in_sample,arm_mean_static,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l2_none_end,ltmle_in_sample,contrast_always_never,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l2_none_end,ltmle_in_sample,contrast_static,6,kept,,68,0,0,0
+ltmle_in_sample,k2_l2_none_end,ltmle_in_sample,rule_contrast,6,kept,,105,0,0,0
+ltmle_in_sample,k2_l2_none_end,ltmle_in_sample,rule_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l2_none_end,ltmle_in_sample,stochastic_contrast,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l2_none_end,ltmle_in_sample,stochastic_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l2_none_survival,ltmle_in_sample,arm_mean_always_never,8,raised: 8,,6,0,0,0
+ltmle_in_sample,k2_l2_none_survival,ltmle_in_sample,arm_mean_static,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l2_none_survival,ltmle_in_sample,contrast_always_never,7,raised: 7,,2,0,0,0
+ltmle_in_sample,k2_l2_none_survival,ltmle_in_sample,contrast_static,7,raised: 7,,72,0,0,0
+ltmle_in_sample,k2_l2_none_survival,ltmle_in_sample,rule_contrast,7,raised: 7,,74,2,0,0
+ltmle_in_sample,k2_l2_none_survival,ltmle_in_sample,rule_mean,7,raised: 7,,2,0,0,0
+ltmle_in_sample,k2_l2_none_survival,ltmle_in_sample,stochastic_contrast,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l2_none_survival,ltmle_in_sample,stochastic_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l3_censored_competing,ltmle_in_sample,arm_mean_always_never,14,raised: 14,,113,0,0,0
+ltmle_in_sample,k2_l3_censored_competing,ltmle_in_sample,arm_mean_static,14,raised: 14,,47,0,0,0
+ltmle_in_sample,k2_l3_censored_competing,ltmle_in_sample,contrast_always_never,9,raised: 9,,15,4,0,0
+ltmle_in_sample,k2_l3_censored_competing,ltmle_in_sample,contrast_static,7,raised: 7,,4,0,0,0
+ltmle_in_sample,k2_l3_censored_competing,ltmle_in_sample,rule_contrast,39,raised: 39,,473,137,0,0
+ltmle_in_sample,k2_l3_censored_competing,ltmle_in_sample,rule_mean,30,raised: 30,,153,40,0,0
+ltmle_in_sample,k2_l3_censored_competing,ltmle_in_sample,stochastic_contrast,16,raised: 16,,30,4,0,0
+ltmle_in_sample,k2_l3_censored_competing,ltmle_in_sample,stochastic_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l3_censored_end,ltmle_in_sample,arm_mean_always_never,39,raised: 39,,193,71,0,0
+ltmle_in_sample,k2_l3_censored_end,ltmle_in_sample,arm_mean_static,15,raised: 15,,40,0,3,0
+ltmle_in_sample,k2_l3_censored_end,ltmle_in_sample,contrast_always_never,19,raised: 19,,56,9,0,0
+ltmle_in_sample,k2_l3_censored_end,ltmle_in_sample,contrast_static,16,raised: 16,,41,5,0,0
+ltmle_in_sample,k2_l3_censored_end,ltmle_in_sample,rule_contrast,30,raised: 30,,347,42,0,0
+ltmle_in_sample,k2_l3_censored_end,ltmle_in_sample,rule_mean,30,raised: 30,,151,46,0,0
+ltmle_in_sample,k2_l3_censored_end,ltmle_in_sample,stochastic_contrast,39,raised: 39,,181,27,0,0
+ltmle_in_sample,k2_l3_censored_end,ltmle_in_sample,stochastic_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l3_censored_survival,ltmle_in_sample,arm_mean_always_never,19,raised: 19,,52,2,10,0
+ltmle_in_sample,k2_l3_censored_survival,ltmle_in_sample,arm_mean_static,11,raised: 11,,13,0,2,0
+ltmle_in_sample,k2_l3_censored_survival,ltmle_in_sample,contrast_always_never,12,raised: 12,,11,0,1,0
+ltmle_in_sample,k2_l3_censored_survival,ltmle_in_sample,contrast_static,12,raised: 12,,13,0,4,0
+ltmle_in_sample,k2_l3_censored_survival,ltmle_in_sample,rule_contrast,30,raised: 30,,233,56,12,0
+ltmle_in_sample,k2_l3_censored_survival,ltmle_in_sample,rule_mean,30,raised: 30,,89,20,4,0
+ltmle_in_sample,k2_l3_censored_survival,ltmle_in_sample,stochastic_contrast,16,raised: 16,,19,0,5,0
+ltmle_in_sample,k2_l3_censored_survival,ltmle_in_sample,stochastic_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l3_none_competing,ltmle_in_sample,arm_mean_always_never,15,raised: 15,,99,0,0,0
+ltmle_in_sample,k2_l3_none_competing,ltmle_in_sample,arm_mean_static,13,raised: 13,,41,0,0,0
+ltmle_in_sample,k2_l3_none_competing,ltmle_in_sample,contrast_always_never,7,raised: 7,,5,1,0,0
+ltmle_in_sample,k2_l3_none_competing,ltmle_in_sample,contrast_static,7,raised: 7,,1,0,0,0
+ltmle_in_sample,k2_l3_none_competing,ltmle_in_sample,rule_contrast,39,raised: 39,,346,97,0,0
+ltmle_in_sample,k2_l3_none_competing,ltmle_in_sample,rule_mean,17,raised: 17,,83,0,0,0
+ltmle_in_sample,k2_l3_none_competing,ltmle_in_sample,stochastic_contrast,8,raised: 8,,11,0,0,0
+ltmle_in_sample,k2_l3_none_competing,ltmle_in_sample,stochastic_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l3_none_end,ltmle_in_sample,arm_mean_always_never,30,raised: 30,,164,43,0,0
+ltmle_in_sample,k2_l3_none_end,ltmle_in_sample,arm_mean_static,12,raised: 12,,27,0,0,0
+ltmle_in_sample,k2_l3_none_end,ltmle_in_sample,contrast_always_never,15,raised: 15,,22,0,0,0
+ltmle_in_sample,k2_l3_none_end,ltmle_in_sample,contrast_static,12,raised: 12,,12,0,0,0
+ltmle_in_sample,k2_l3_none_end,ltmle_in_sample,rule_contrast,16,raised: 16,,286,6,0,0
+ltmle_in_sample,k2_l3_none_end,ltmle_in_sample,rule_mean,20,raised: 20,,160,26,1,0
+ltmle_in_sample,k2_l3_none_end,ltmle_in_sample,stochastic_contrast,30,raised: 30,,148,10,0,0
+ltmle_in_sample,k2_l3_none_end,ltmle_in_sample,stochastic_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k2_l3_none_survival,ltmle_in_sample,arm_mean_always_never,13,raised: 13,,34,0,0,0
+ltmle_in_sample,k2_l3_none_survival,ltmle_in_sample,arm_mean_static,8,raised: 8,,8,0,0,0
+ltmle_in_sample,k2_l3_none_survival,ltmle_in_sample,contrast_always_never,9,raised: 9,,7,0,0,0
+ltmle_in_sample,k2_l3_none_survival,ltmle_in_sample,contrast_static,9,raised: 9,,9,0,0,0
+ltmle_in_sample,k2_l3_none_survival,ltmle_in_sample,rule_contrast,17,raised: 17,,174,35,0,0
+ltmle_in_sample,k2_l3_none_survival,ltmle_in_sample,rule_mean,20,raised: 20,,81,24,0,0
+ltmle_in_sample,k2_l3_none_survival,ltmle_in_sample,stochastic_contrast,13,raised: 13,,5,0,0,0
+ltmle_in_sample,k2_l3_none_survival,ltmle_in_sample,stochastic_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k2_lc_censored_end,ltmle_in_sample,policy_contrast,6,kept,,61,0,0,0
+ltmle_in_sample,k2_lc_censored_end,ltmle_in_sample,policy_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k3_l2_censored_competing,ltmle_in_sample,arm_mean_always_never,13,raised: 13,,97,0,0,0
+ltmle_in_sample,k3_l2_censored_competing,ltmle_in_sample,arm_mean_static,13,raised: 13,,41,0,0,0
+ltmle_in_sample,k3_l2_censored_competing,ltmle_in_sample,contrast_always_never,8,raised: 8,,25,9,0,0
+ltmle_in_sample,k3_l2_censored_competing,ltmle_in_sample,contrast_static,12,raised: 12,,274,25,0,0
+ltmle_in_sample,k3_l2_censored_competing,ltmle_in_sample,rule_contrast,14,raised: 14,,465,70,0,0
+ltmle_in_sample,k3_l2_censored_competing,ltmle_in_sample,rule_mean,14,raised: 14,,57,0,0,0
+ltmle_in_sample,k3_l2_censored_competing,ltmle_in_sample,stochastic_contrast,10,raised: 10,,34,8,0,0
+ltmle_in_sample,k3_l2_censored_competing,ltmle_in_sample,stochastic_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k3_l2_censored_end,ltmle_in_sample,arm_mean_always_never,30,raised: 30,,117,0,30,0
+ltmle_in_sample,k3_l2_censored_end,ltmle_in_sample,arm_mean_static,20,raised: 20,,31,0,15,0
+ltmle_in_sample,k3_l2_censored_end,ltmle_in_sample,contrast_always_never,16,raised: 16,,27,0,15,0
+ltmle_in_sample,k3_l2_censored_end,ltmle_in_sample,contrast_static,16,raised: 16,,78,0,30,0
+ltmle_in_sample,k3_l2_censored_end,ltmle_in_sample,rule_contrast,16,raised: 16,,204,0,58,0
+ltmle_in_sample,k3_l2_censored_end,ltmle_in_sample,rule_mean,30,raised: 30,,103,0,30,0
+ltmle_in_sample,k3_l2_censored_end,ltmle_in_sample,stochastic_contrast,30,raised: 30,,149,0,30,0
+ltmle_in_sample,k3_l2_censored_end,ltmle_in_sample,stochastic_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k3_l2_censored_survival,ltmle_in_sample,arm_mean_always_never,19,raised: 19,,41,6,49,0
+ltmle_in_sample,k3_l2_censored_survival,ltmle_in_sample,arm_mean_static,30,raised: 30,,35,0,22,0
+ltmle_in_sample,k3_l2_censored_survival,ltmle_in_sample,contrast_always_never,9,raised: 9,,1,0,25,0
+ltmle_in_sample,k3_l2_censored_survival,ltmle_in_sample,contrast_static,10,raised: 10,,123,0,42,0
+ltmle_in_sample,k3_l2_censored_survival,ltmle_in_sample,rule_contrast,18,raised: 18,,166,0,104,0
+ltmle_in_sample,k3_l2_censored_survival,ltmle_in_sample,rule_mean,30,raised: 30,,52,0,44,0
+ltmle_in_sample,k3_l2_censored_survival,ltmle_in_sample,stochastic_contrast,18,raised: 18,,20,0,38,0
+ltmle_in_sample,k3_l2_censored_survival,ltmle_in_sample,stochastic_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k3_l2_none_competing,ltmle_in_sample,arm_mean_always_never,13,raised: 13,,99,0,0,0
+ltmle_in_sample,k3_l2_none_competing,ltmle_in_sample,arm_mean_static,13,raised: 13,,40,0,0,0
+ltmle_in_sample,k3_l2_none_competing,ltmle_in_sample,contrast_always_never,8,raised: 8,,21,5,0,0
+ltmle_in_sample,k3_l2_none_competing,ltmle_in_sample,contrast_static,11,raised: 11,,284,23,0,0
+ltmle_in_sample,k3_l2_none_competing,ltmle_in_sample,rule_contrast,13,raised: 13,,420,65,0,0
+ltmle_in_sample,k3_l2_none_competing,ltmle_in_sample,rule_mean,13,raised: 13,,50,0,0,0
+ltmle_in_sample,k3_l2_none_competing,ltmle_in_sample,stochastic_contrast,9,raised: 9,,18,4,0,0
+ltmle_in_sample,k3_l2_none_competing,ltmle_in_sample,stochastic_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k3_l2_none_end,ltmle_in_sample,arm_mean_always_never,20,raised: 20,,124,0,1,0
+ltmle_in_sample,k3_l2_none_end,ltmle_in_sample,arm_mean_static,16,raised: 16,,55,0,1,0
+ltmle_in_sample,k3_l2_none_end,ltmle_in_sample,contrast_always_never,11,raised: 11,,23,0,0,0
+ltmle_in_sample,k3_l2_none_end,ltmle_in_sample,contrast_static,11,raised: 11,,86,0,0,0
+ltmle_in_sample,k3_l2_none_end,ltmle_in_sample,rule_contrast,10,raised: 10,,218,0,0,0
+ltmle_in_sample,k3_l2_none_end,ltmle_in_sample,rule_mean,14,raised: 14,,117,0,0,0
+ltmle_in_sample,k3_l2_none_end,ltmle_in_sample,stochastic_contrast,16,raised: 16,,150,0,0,0
+ltmle_in_sample,k3_l2_none_end,ltmle_in_sample,stochastic_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k3_l2_none_survival,ltmle_in_sample,arm_mean_always_never,11,raised: 11,,29,0,4,0
+ltmle_in_sample,k3_l2_none_survival,ltmle_in_sample,arm_mean_static,12,raised: 12,,22,0,0,0
+ltmle_in_sample,k3_l2_none_survival,ltmle_in_sample,contrast_always_never,8,raised: 8,,8,0,1,0
+ltmle_in_sample,k3_l2_none_survival,ltmle_in_sample,contrast_static,9,raised: 9,,147,0,4,0
+ltmle_in_sample,k3_l2_none_survival,ltmle_in_sample,rule_contrast,9,raised: 9,,199,6,10,0
+ltmle_in_sample,k3_l2_none_survival,ltmle_in_sample,rule_mean,17,raised: 17,,44,0,4,0
+ltmle_in_sample,k3_l2_none_survival,ltmle_in_sample,stochastic_contrast,6,kept,,0,0,0,0
+ltmle_in_sample,k3_l2_none_survival,ltmle_in_sample,stochastic_mean,6,kept,,0,0,0,0
+ltmle_in_sample,k3_l3_censored_competing,ltmle_in_sample,arm_mean_always_never,40,raised: 40,,67,32,706,0
+ltmle_in_sample,k3_l3_censored_competing,ltmle_in_sample,arm_mean_static,40,raised: 40,,20,0,348,0
+ltmle_in_sample,k3_l3_censored_competing,ltmle_in_sample,contrast_always_never,40,raised: 40,,32,12,356,0
+ltmle_in_sample,k3_l3_censored_competing,ltmle_in_sample,contrast_static,40,raised: 40,,57,24,700,0
+ltmle_in_sample,k3_l3_censored_competing,ltmle_in_sample,rule_contrast,40,raised: 40,,94,38,591,0
+ltmle_in_sample,k3_l3_censored_competing,ltmle_in_sample,rule_mean,40,raised: 40,,19,8,349,0
+ltmle_in_sample,k3_l3_censored_competing,ltmle_in_sample,stochastic_contrast,40,raised: 40,,72,33,704,0
+ltmle_in_sample,k3_l3_censored_competing,ltmle_in_sample,stochastic_mean,40,raised: 40,,23,11,348,0
+ltmle_in_sample,k3_l3_censored_end,ltmle_in_sample,arm_mean_always_never,40,raised: 40,,48,19,112,0
+ltmle_in_sample,k3_l3_censored_end,ltmle_in_sample,arm_mean_static,40,raised: 40,,24,0,56,0
+ltmle_in_sample,k3_l3_censored_end,ltmle_in_sample,contrast_always_never,40,raised: 40,,24,7,56,0
+ltmle_in_sample,k3_l3_censored_end,ltmle_in_sample,contrast_static,40,raised: 40,,48,17,112,0
+ltmle_in_sample,k3_l3_censored_end,ltmle_in_sample,rule_contrast,40,raised: 40,,48,14,112,0
+ltmle_in_sample,k3_l3_censored_end,ltmle_in_sample,rule_mean,40,raised: 40,,22,6,56,0
+ltmle_in_sample,k3_l3_censored_end,ltmle_in_sample,stochastic_contrast,40,raised: 40,,48,19,112,0
+ltmle_in_sample,k3_l3_censored_end,ltmle_in_sample,stochastic_mean,39,raised: 39,,6,2,58,0
+ltmle_in_sample,k3_l3_censored_survival,ltmle_in_sample,arm_mean_always_never,40,raised: 40,,20,10,376,0
+ltmle_in_sample,k3_l3_censored_survival,ltmle_in_sample,arm_mean_static,40,raised: 40,,6,0,186,0
+ltmle_in_sample,k3_l3_censored_survival,ltmle_in_sample,contrast_always_never,40,raised: 40,,12,6,186,0
+ltmle_in_sample,k3_l3_censored_survival,ltmle_in_sample,contrast_static,40,raised: 40,,22,10,374,0
+ltmle_in_sample,k3_l3_censored_survival,ltmle_in_sample,rule_contrast,40,raised: 40,,28,12,312,0
+ltmle_in_sample,k3_l3_censored_survival,ltmle_in_sample,rule_mean,40,raised: 40,,4,0,186,0
+ltmle_in_sample,k3_l3_censored_survival,ltmle_in_sample,stochastic_contrast,40,raised: 40,,24,10,374,0
+ltmle_in_sample,k3_l3_censored_survival,ltmle_in_sample,stochastic_mean,40,raised: 40,,7,3,186,0
+ltmle_in_sample,k3_l3_none_competing,ltmle_in_sample,arm_mean_always_never,40,raised: 40,,255,101,282,0
+ltmle_in_sample,k3_l3_none_competing,ltmle_in_sample,arm_mean_static,40,raised: 40,,88,6,142,0
+ltmle_in_sample,k3_l3_none_competing,ltmle_in_sample,contrast_always_never,40,raised: 40,,95,46,139,0
+ltmle_in_sample,k3_l3_none_competing,ltmle_in_sample,contrast_static,40,raised: 40,,185,86,284,0
+ltmle_in_sample,k3_l3_none_competing,ltmle_in_sample,rule_contrast,40,raised: 40,,440,188,231,0
+ltmle_in_sample,k3_l3_none_competing,ltmle_in_sample,rule_mean,30,raised: 30,,72,27,140,0
+ltmle_in_sample,k3_l3_none_competing,ltmle_in_sample,stochastic_contrast,40,raised: 40,,282,111,280,0
+ltmle_in_sample,k3_l3_none_competing,ltmle_in_sample,stochastic_mean,16,raised: 16,,19,3,138,0
+ltmle_in_sample,k3_l3_none_end,ltmle_in_sample,arm_mean_always_never,40,raised: 40,,272,129,0,0
+ltmle_in_sample,k3_l3_none_end,ltmle_in_sample,arm_mean_static,40,raised: 40,,136,0,0,0
+ltmle_in_sample,k3_l3_none_end,ltmle_in_sample,contrast_always_never,40,raised: 40,,136,68,0,0
+ltmle_in_sample,k3_l3_none_end,ltmle_in_sample,contrast_static,40,raised: 40,,270,128,0,0
+ltmle_in_sample,k3_l3_none_end,ltmle_in_sample,rule_contrast,40,raised: 40,,269,126,0,0
+ltmle_in_sample,k3_l3_none_end,ltmle_in_sample,rule_mean,39,raised: 39,,132,14,0,0
+ltmle_in_sample,k3_l3_none_end,ltmle_in_sample,stochastic_contrast,40,raised: 40,,272,134,0,0
+ltmle_in_sample,k3_l3_none_end,ltmle_in_sample,stochastic_mean,10,raised: 10,,12,2,0,0
+ltmle_in_sample,k3_l3_none_survival,ltmle_in_sample,arm_mean_always_never,40,raised: 40,,181,81,116,0
+ltmle_in_sample,k3_l3_none_survival,ltmle_in_sample,arm_mean_static,40,raised: 40,,56,6,62,0
+ltmle_in_sample,k3_l3_none_survival,ltmle_in_sample,contrast_always_never,40,raised: 40,,87,37,55,0
+ltmle_in_sample,k3_l3_none_survival,ltmle_in_sample,contrast_static,40,raised: 40,,168,67,122,0
+ltmle_in_sample,k3_l3_none_survival,ltmle_in_sample,rule_contrast,40,raised: 40,,251,81,96,0
+ltmle_in_sample,k3_l3_none_survival,ltmle_in_sample,rule_mean,30,raised: 30,,74,32,54,0
+ltmle_in_sample,k3_l3_none_survival,ltmle_in_sample,stochastic_contrast,40,raised: 40,,193,93,116,0
+ltmle_in_sample,k3_l3_none_survival,ltmle_in_sample,stochastic_mean,16,raised: 16,,15,4,54,0

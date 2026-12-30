@@ -9,6 +9,19 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired screen of the first five draws of each
+cell at both versions moves each estimate by less than 0.0001 standard errors and a cell's average
+standard error by less than 0.01 percent, and changes the coverage of no interval, so the result
+stands.
+
+The recorded run also predates the [few-row
+correction](../inference.md#leverage-of-a-projection-coefficient) of the working-model
+coefficients (X319). A paired probe of the committed draws at both versions (1,200 intervals)
+moves the median standard error of a cell by at most 0.1 percent, moves no point estimate and
+changes the coverage of no interval. Rescaling the committed standard error ratios by that shift
+leaves every verdict as it is, so the result stands.
+
 This study measures the repeated cross-fitted report of the longitudinal estimators. A fit with
 `repeats=3` draws three outer splits and fits each draw completely. It reports the median of the
 draw estimates and the split-adjusted median variance.

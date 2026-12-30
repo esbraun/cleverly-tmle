@@ -114,13 +114,13 @@ def test_t5b_t6_a_misspecified_fit_targets_and_solves_its_score(folds: int) -> N
 
 def test_t5b_the_policy_dose_prediction_moves_by_the_node_coefficient() -> None:
     """The targeted prediction at the policy dose is expit(logit(initial) + epsilon)."""
-    from cleverly.utils.bounds import bound, expit, logit, shrink_probabilities
+    from cleverly.utils.bounds import OutcomeFloor, bound, expit, logit
 
     result = _fit(law.sample(900, 11), ("natural", "up"), **_misspecified())
     for step in result.fits["up"].steps:
         epsilon = float(step.fluctuation.epsilon[0])
         moved = bound(
-            expit(logit(shrink_probabilities(step.initial_by_arm, 0.9995)) + epsilon),
+            expit(logit(OutcomeFloor.fixed(0.9995).start(step.initial_by_arm)) + epsilon),
             1.0 - 0.9995,
             0.9995,
         )
@@ -131,6 +131,7 @@ def test_t5b_the_policy_dose_prediction_moves_by_the_node_coefficient() -> None:
 # ------------------------------------------------------------------ T15, T16
 
 
+@pytest.mark.usefixtures("first_order_projection")
 def test_t15_a_projection_over_policy_cells_is_the_projection_of_the_cell_means() -> None:
     with warnings.catch_warnings(), mtp.exact_bins():
         warnings.simplefilter("ignore")
@@ -149,6 +150,7 @@ def test_t15_a_projection_over_policy_cells_is_the_projection_of_the_cell_means(
     assert abs(float(mapping[1] @ means)) > 0.01
 
 
+@pytest.mark.usefixtures("first_order_projection")
 @pytest.mark.parametrize("folds", [1, 5])
 def test_t16_a_saturated_projection_reproduces_the_policy_fits(folds: int) -> None:
     frame = law.sample(900, 7)

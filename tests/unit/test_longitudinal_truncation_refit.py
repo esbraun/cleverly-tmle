@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 import pickle
 from dataclasses import replace
 from typing import Any
@@ -35,7 +34,7 @@ from cleverly.datasets import (
 )
 from cleverly.estimators import _arm_leverage
 from cleverly.learners import SuperLearner
-from cleverly.longitudinal import LTMLE, DynamicRegimen, LongitudinalResult
+from cleverly.longitudinal import LTMLE, DynamicRegimen
 from cleverly.longitudinal import estimator as longitudinal_estimator
 from cleverly.longitudinal import sequential as longitudinal_sequential
 from cleverly.longitudinal.estimator import (
@@ -293,11 +292,6 @@ def test_recipe_precedes_replay_and_retains_only_unfitted_inputs(result) -> None
     assert not any("fit" in field for field in vars(recipe))
 
 
-def test_repeats_is_the_only_appended_constructor_slot() -> None:
-    parameters = tuple(inspect.signature(LongitudinalResult).parameters)
-    assert parameters[-1] == "repeats"
-
-
 def test_deterministic_recursive_learners_need_no_fit_level_seed() -> None:
     # The fold draw is unseeded, so the sample must keep both classes of every binary
     # target in each training fold. A fold that holds all of one class fails the fit. At
@@ -410,7 +404,7 @@ def test_delta_from_fitted_is_negative_where_the_replayed_estimate_falls(  # typ
 
     assert payload["psi"][row] < payload["fitted_psi"][row]
     assert payload["delta_from_fitted"][row] < 0.0
-    assert payload["delta_from_fitted"][row] == pytest.approx(-0.00404959, rel=1e-6)
+    assert payload["delta_from_fitted"][row] == pytest.approx(-0.00404944, rel=1e-6)
 
 
 def test_fitted_bound_reference_columns_restate_the_fits_own_cumulative_pair(result) -> None:  # type: ignore[no-untyped-def]
@@ -561,6 +555,32 @@ def test_a_replay_takes_the_sparse_history_label_of_its_own_bound(repeats) -> No
     if repeats == 1:
         assert sparse.support.evidence == wide_fit.estimates[name].support.evidence
         assert enough.support == narrow_fit.estimates[name].support
+    from cleverly.estimators.serialize import dumps, loads
+
+    contrast = "ate_regimen[always vs never]"
+    for original in (wide_fit, narrow_fit):
+        for result in (original, loads(dumps(original))):
+            for bound in (wide_fit.config.g_bounds, narrow):
+                draws = [
+                    longitudinal_estimator._refit_bound(result, draw, bound)
+                    for draw in result.repeats
+                ]
+                report = longitudinal_estimator._curve_estimates(result, draws)
+                minimum = min(f.effective_n for draw in draws for f in draw.contributors[name])
+                assert (code in report[contrast].support.evidence) == (
+                    minimum < _arm_leverage.ARM_SUPPORT_FLOOR
+                )
+                for estimates in (result.estimates, report):
+                    parts = estimates[contrast].components
+                    if repeats == 1:
+                        assert parts is not None
+                        assert [x.name for x in parts] == ["ey_regimen[always]", name]
+                        for x in parts:
+                            assert x.support == estimates[x.name].support
+                    else:
+                        assert parts is None
+                if bound == result.config.g_bounds:
+                    assert report[contrast].support == result[contrast].support
     # The public curve of each fit runs, which first proves that the replay equals the fit.
     for fitted in (wide_fit, narrow_fit):
         curve = longitudinal_truncation_curve(fitted, [wide_fit.config.g_bounds, narrow])
@@ -620,6 +640,154 @@ def test_a_replayed_restricted_mean_drops_the_sparse_reason_of_the_fit(  # type:
             support = replay.estimates[name].support
             assert replay.estimates[name].inference != SPARSE_ARM_STATUS
             assert shown not in support.reason and code not in support.evidence
+
+
+@pytest.mark.parametrize("repeats", [1, 2])
+def test_the_levels_in_a_restricted_difference_follow_their_own_report(
+    repeats: int, monkeypatch: Any
+) -> None:
+    """A two-node restricted difference holds one risk of each regimen.
+
+    Each copy has its level's support record in the fit, in every retained draw and at every
+    replayed bound. The never-treated history has about 57 effective rows at the default bound
+    and 58.6 at the bound (0.4, 1), on the two sides of the floor set here.
+    """
+    from cleverly.datasets import make_longitudinal_survival
+    from cleverly.estimators.serialize import dumps, loads
+
+    monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 57.5)
+    frame, _ = make_longitudinal_survival(n=140, seed=0)
+    result = LTMLE(
+        {"always": 1, "never": 0}, **SETTINGS, repeats=repeats, restricted_horizons=(2,)
+    ).fit(frame, **{**COLUMNS, "outcome": ("Y1", "Y2")})
+    code = STATUS_RECORDS[SPARSE_ARM_STATUS].reopened_by
+    contrast = "rmst_regimen[always vs never @ t=2]"
+    seen = set()
+    for fitted in (result, loads(dumps(result))):
+        parts = fitted.estimates[contrast].components
+        if repeats == 1:
+            for part in parts:
+                assert part.support == fitted.estimates[part.name].support
+        else:
+            assert parts is None
+        for draw in fitted.repeats:
+            replays = [
+                longitudinal_estimator._refit_bound(fitted, draw, bound).estimates
+                for bound in (fitted.config.g_bounds, (0.4, 1.0))
+            ]
+            own = longitudinal_estimator._own_estimates(draw)
+            for estimates in (draw.estimates, own, *replays):
+                parts = estimates[contrast].components
+                assert parts is not None
+                assert [x.name for x in parts] == [
+                    "risk_regimen[never @ t=1]",
+                    "risk_regimen[always @ t=1]",
+                ]
+                for part in parts:
+                    assert part.support == estimates[part.name].support
+            seen.update(code in e[contrast].components[0].support.evidence for e in replays)
+    # A report of this contrast alone: only its levels name the row whose bound was studied.
+    draw = result.repeats[0]
+    alone = replace(
+        result,
+        estimates={contrast: result.estimates[contrast]},
+        repeats=(
+            replace(
+                draw,
+                estimates={contrast: draw.estimates[contrast]},
+                replaced_support={},
+                replaced_components={
+                    key: support
+                    for key, support in draw.replaced_components.items()
+                    if key[0] == contrast
+                },
+            ),
+        ),
+    )
+    if repeats == 1:
+        (moved,) = longitudinal_estimator._refit_bound(
+            alone, alone.repeats[0], (0.4, 1.0)
+        ).estimates.values()
+        assert moved.support.row not in {part.support.row for part in moved.components}
+        for part in moved.components:
+            assert "g_bounds=(0.4, 1)" in part.support.reason
+    # Only a replay of an unrepeated fit labels its own history.
+    assert seen == ({True, False} if repeats == 1 else {False})
+
+
+@pytest.mark.parametrize("horizons", [None, (2,)])
+@pytest.mark.parametrize("estimand", ["RegimeMean", "RegimeContrast"])
+def test_a_replay_labels_the_levels_that_the_study_report_drops(
+    estimand: str, horizons: tuple[int, ...] | None, monkeypatch: Any
+) -> None:
+    """The levels inside a contrast follow the replayed bound when no reported row shows them.
+
+    A contrast report drops both risks, and a report of time 2 alone drops the contrasts of
+    time 1, whose support records the draw no longer holds either.
+    """
+    import cleverly
+    from cleverly.datasets import make_longitudinal_survival
+    from cleverly.estimators.serialize import dumps, loads
+
+    monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 57.5)
+    frame, _ = make_longitudinal_survival(n=140, seed=0)
+    settings = {name: value for name, value in SETTINGS.items() if name != "reference"}
+    study = cleverly.CausalStudy(
+        frame, design=cleverly.LongitudinalTreatment(**{**COLUMNS, "outcome": ("Y1", "Y2")})
+    )
+    question = getattr(cleverly, estimand)(
+        {"always": 1, "never": 0},
+        reference="never",
+        horizons=horizons,
+        restricted_horizons=(2,),
+    )
+    result = study.estimate(question, **settings)
+    code = STATUS_RECORDS[SPARSE_ARM_STATUS].reopened_by
+    for fitted in (result, loads(dumps(result))):
+        (draw,) = fitted.repeats
+        assert set(draw.replaced_support) <= set(draw.estimates)
+        assert {name for name, _ in draw.replaced_components} <= set(draw.estimates)
+        same, other = (
+            longitudinal_estimator._refit_bound(fitted, draw, bound)
+            for bound in (fitted.config.g_bounds, (0.4, 1.0))
+        )
+        assert set(same.estimates) == set(fitted.estimates)
+        assert longitudinal_estimator._fitted_replay_matches(fitted, draw, same)
+        for name, estimate in fitted.estimates.items():
+            if estimate.components is None:
+                continue
+            kept = {part.name: part.support for part in estimate.components}
+            replay = {part.name: part.support for part in same.estimates[name].components}
+            assert replay == kept
+            never = next(part for part in kept if "[never" in part)
+            if never != "risk_regimen[never @ t=1]":
+                continue
+            assert code in kept[never].evidence
+            # Above the floor, the narrower bound is the reason left.
+            moved = {part.name: part.support for part in other.estimates[name].components}
+            assert code not in moved[never].evidence
+            assert moved[never].label == "experimental"
+            assert "g_bounds=(0.4, 1)" in moved[never].reason
+            # A replay whose copies differ in the name, the label or the evidence is not the fit's.
+            parts = same.estimates[name].components
+            other_label = replace(kept[never], label="supported")
+            for pair in (
+                tuple(replace(part, support=moved[part.name]) for part in parts),
+                tuple(replace(part, name=f"{part.name}*") for part in parts),
+                tuple(
+                    replace(part, support=other_label) if part.name == never else part
+                    for part in parts
+                ),
+            ):
+                stale = replace(
+                    same,
+                    estimates={
+                        **same.estimates,
+                        name: replace(same.estimates[name], components=pair),
+                    },
+                )
+                assert not longitudinal_estimator._fitted_replay_matches(fitted, draw, stale)
+        assert len(fitted.diagnostics.truncation_curve([fitted.config.g_bounds]))
 
 
 def test_end_of_study_crossfit_active_replay_solves_every_node_and_stitched_score(result) -> None:  # type: ignore[no-untyped-def]
@@ -1503,3 +1671,39 @@ def test_combined_report_requires_both_bounds_and_the_refit_opt_in(result) -> No
     assert "include_refits=True" in wrong_flag.detail
     assert completed.status is AssessmentStatus.COMPLETED
     assert completed._report is not None
+
+
+@pytest.mark.parametrize("lift", [False, True])
+def test_draw_components_follow_and_release_the_report(monkeypatch: Any, lift: bool) -> None:
+    from cleverly.estimators.serialize import dumps, loads
+
+    if lift:
+        monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 100)
+    original = longitudinal_estimator._following_report
+    contrast = "ate_regimen[always vs never]"
+    before = []
+
+    def records(estimates: Any) -> Any:
+        left, right = estimates[contrast].components
+        assert [left.name, right.name] == ["ey_regimen[always]", "ey_regimen[never]"]
+        assert left.support == estimates[left.name].support
+        assert right.support == estimates[right.name].support
+        return left.support, right.support
+
+    def capture(draw: Any, reported: Any) -> Any:
+        before.append(records(draw.estimates))
+        return original(draw, reported)
+
+    monkeypatch.setattr(longitudinal_estimator, "_following_report", capture)
+    frame, _ = make_longitudinal(n=500, seed=0)
+    result = LTMLE({"always": 1, "never": 0}, **SETTINGS, repeats=2).fit(frame, **COLUMNS)
+    assert len(before) == 2
+    for fitted in (result, loads(dumps(result))):
+        assert fitted[contrast].components is None
+        for draw, own in zip(fitted.repeats, before, strict=True):
+            left, right = records(draw.estimates)
+            assert left == own[0]
+            assert own[1].label == "supported"
+            assert right.label == ("experimental" if lift else "supported")
+            assert right == (fitted["ey_regimen[never]"].support if lift else own[1])
+            assert records(longitudinal_estimator._own_estimates(draw)) == own

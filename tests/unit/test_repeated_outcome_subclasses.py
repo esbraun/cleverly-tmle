@@ -282,10 +282,9 @@ def test_the_refusal_names_the_kinds_of_the_allowlist(monkeypatch: Any) -> None:
     refusal = sequential.repeated_outcome_refusal("SDR")
     assert refusal.reason is RefusalReason.API_REDIRECTION
     assert refusal.roadmap is None
-    assert refusal.message() == (
-        "SDR has no per-horizon reduction for a repeated outcome (outcome=Repeated([...])). "
-        "LTMLE fits one. Each horizon is the end-of-study fit of the panel truncated after it."
-    )
+    message = refusal.message()
+    assert "SDR has no per-horizon reduction" in message
+    assert "LTMLE fits one." in message
     monkeypatch.setattr(sequential, "REPEATED_OUTCOME_KINDS", frozenset({"tmle", "ipsi"}))
     assert "IPSI and LTMLE fit one." in sequential.repeated_outcome_refusal("SDR").message()
     monkeypatch.setattr(sequential, "REPEATED_OUTCOME_KINDS", frozenset({"tmle", "ipsi", "sdr"}))

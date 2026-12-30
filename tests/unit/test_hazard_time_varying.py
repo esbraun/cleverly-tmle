@@ -46,6 +46,7 @@ from cleverly.longitudinal.estimator import longitudinal_truncation_curve
 from cleverly.longitudinal.hazard import HazardInputs, HazardState, _held_cells, scores, walk_loss
 from cleverly.longitudinal.hazard_backward import node_curve_terms, soft_held_cells
 from cleverly.msm import MSM
+from cleverly.utils.bounds import OutcomeFloor
 from tests.discrete_law_hazard_time_varying import CellMeans, CellProbabilities, HeldLaw, NoL
 
 TOL = 1e-10
@@ -190,7 +191,7 @@ def test_the_soft_hazard_identity_holds_on_the_shipped_score(n_causes: int) -> N
         inverse=rho[:, :, None],
         q=np.ones((1, n, 1)),
         weights=np.ones(n),
-        alpha=1.0 - 1e-12,
+        floor=OutcomeFloor.fixed(1.0 - 1e-12),
         empty=np.zeros((nodes, 1, n_causes), dtype=bool),
         full=np.zeros((nodes, 1), dtype=bool),
         loss_weight=rho,
@@ -240,7 +241,7 @@ def _review_panel() -> tuple[HazardInputs, np.ndarray, dict[str, np.ndarray]]:
         inverse=np.repeat(inverse[:, :, None], n_slots, axis=2),
         q=q,
         weights=w,
-        alpha=0.999999,
+        floor=OutcomeFloor.fixed(0.999999),
         empty=np.zeros((n_sub, n_slots, n_causes), dtype=bool),
         full=np.zeros((n_sub, n_slots), dtype=bool),
         loss_weight=w[:, None] * inverse,

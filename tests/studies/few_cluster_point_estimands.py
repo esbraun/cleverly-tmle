@@ -46,7 +46,7 @@ from sklearn.linear_model import LogisticRegression
 
 from cleverly.bases import Linear, Modifiers
 from cleverly.effect_modification import EffectModification
-from cleverly.estimators._estimand_kinds import point_estimand_kind
+from cleverly.estimators._estimand_kinds import point_estimand_kind, point_model_scope
 from cleverly.interventions import (
     Incremental,
     LearnedRule,
@@ -759,6 +759,7 @@ def fit_rows(
         truth, fallbacks, treated = truths(option, spec), 0, math.nan
     rows = []
     names = list(result.estimates)
+    scope = point_model_scope(result.nuisance, result.data)
     for estimand, estimate in result.estimates.items():
         if estimand.startswith(REPORTED_ONLY):
             continue  # an optimal-rule value is reported, not gated (plan 1.3)
@@ -772,6 +773,7 @@ def fit_rows(
             data=result.data,
             regimes=getattr(result.nuisance, "regimes", None),
             names=names,
+            scope=scope,
             family=PACKAGE_FAMILIES[family_of(fit)],
         )
         read, target = on_interval_scale(estimate, truth[estimand])
@@ -1335,7 +1337,7 @@ def combine(output: Any) -> dict[str, pd.DataFrame]:
 PROPERTY_TIMING: Final[str] = "property-timing.csv"
 #: Each key's floor, route and red count (test 15).
 POINT_FLOORS: Final[str] = "point-floors.csv"
-#: The floors the package registered, kept under X313-few-cluster-width (:func:`registered_floors`).
+#: The floors the first run read (:func:`registered_floors`).
 REGISTERED_POINT_FLOORS: Final[str] = "point-floors-registered.csv"
 
 
@@ -1486,11 +1488,16 @@ STUDY = StudyRecord(
     property_cells={FAMILY: published_cells()},
     publication_policy="reporting",
     record_kind="moments",
+    moment_files=(
+        "property-moments.parquet",
+        "property-audit-rows.parquet",
+        "property-replacements.csv",
+    ),
 )
 
 
-#: The commit the committed property record's shards ran at (X151 F1 + F5 regeneration).
-PROPERTY_RUN_COMMIT: Final[str] = "9029c60edcc18b29f7da62a8c22462064330eaaa"
+#: The commit the committed property record's shards ran at (X313's rerun).
+PROPERTY_RUN_COMMIT: Final[str] = "ffde0a0dd2e9edc1428c0ebf3fe26ae41e78031b"
 #: The declared configuration the manifest records beside the run.
 CONFIGURATION: Final[dict[str, Any]] = {
     "fits": dict(CONFIGURATIONS),
@@ -1501,8 +1508,8 @@ CONFIGURATION: Final[dict[str, Any]] = {
     "drtmle_max_replacements": MAX_REPLACEMENTS,
     "record_kind": "moments",
     "primary": f"{SCENARIO}: {PRIMARY_FIT}, {PRIMARY_ESTIMAND}, {PRIMARY_CLUSTERS} clusters",
-    # The commit the property shards ran at (X151 post-release Q3); every key's audit block
-    # replayed equal at the primary's commit (``step0-replay.csv``, ``provenance-revisions.md``).
+    # The commit the property shards ran at. The primary ran on it with the combined record
+    # committed, so both used the same library code (``provenance-revisions.md``).
     "property_run_commit": PROPERTY_RUN_COMMIT,
 }
 
@@ -1519,10 +1526,9 @@ def registered_floors() -> dict[tuple[str, str], int]:
     its family's ATE floor. A later reading of a study registered before this one takes the
     larger of its own floor and this one.
 
-    These are the pre-X151 record's floors (``fda49c30``), committed as
-    :data:`REGISTERED_POINT_FLOORS`. The X151 regeneration's own table (:func:`recorded_floors`)
-    reads higher floors from over-wide intervals alone; X313-few-cluster-width owns that, and the
-    package keeps these floors."""
+    These are the first run's floors (``fda49c30``), committed as :data:`REGISTERED_POINT_FLOORS`.
+    A package entry is the larger of its floor here and in the current record
+    (:func:`recorded_floors`)."""
 
     table = pd.read_csv(STUDY.artifacts / REGISTERED_POINT_FLOORS)
     return {(str(row.package_family), str(row.kind)): int(row.floor) for row in table.itertuples()}

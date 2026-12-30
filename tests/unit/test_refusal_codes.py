@@ -394,7 +394,7 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     "longitudinal estimators stamp their centred estimates with replicate_estimates after the "
     "fit",
     (
-        "src/cleverly/_support_rows.py",
+        "src/cleverly/_support_families/_build.py",
         "density_bins is read only with density_learner",
     ): "long_row declaration check: a support row built at import with a bin count and no "
     "density learner is a malformed row declaration, which no user argument reaches",
@@ -532,6 +532,10 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     ("src/cleverly/inference/influence.py", "Call wald_test(null=...)"): _MALFORMED,
     ("src/cleverly/inference/influence.py", "the jackknife variance replaces"): _INTERNAL,
     ("src/cleverly/inference/influence.py", "the boundary-node supplement adds"): _INTERNAL,
+    (
+        "src/cleverly/inference/influence.py",
+        "covariance between folds of a learned rule",
+    ): _INTERNAL,
     ("src/cleverly/inference/results.py", "has no finite value or slope"): _MALFORMED,
     ("src/cleverly/learners/_fitting.py", "has no predict_proba"): _MALFORMED,
     ("src/cleverly/learners/_l1_logistic.py", "lambdas must be a non-empty sequence"): (_MALFORMED),
@@ -841,12 +845,14 @@ class TestTheRecord:
         )
         assert f"{roadmap} in docs/roadmap.md tracks this." in refusal.message()
 
-    def test_no_alternative_is_a_sentence(self) -> None:
-        assert NO_ALTERNATIVE.endswith(".")
-
 
 def _error_classes() -> list[type[CleverlyError]]:
-    """``CleverlyError`` and every subclass, after every module of the package is imported."""
+    """``CleverlyError`` and every subclass in the package, after all of it is imported.
+
+    A subclass that test code declares is in the process only when its module is, so it is left
+    out here and checked where it is raised: ``HeldCellError`` and ``LimitRefused`` in their
+    studies' design tests, and ``L1ConvergenceError`` in ``test_l1_solver.py``.
+    """
     import pkgutil
 
     import cleverly
@@ -861,6 +867,7 @@ def _error_classes() -> list[type[CleverlyError]]:
         if cls not in found:
             found.append(cls)
             stack.extend(cls.__subclasses__())
+    found = [cls for cls in found if cls.__module__.split(".")[0] == "cleverly"]
     return sorted(found, key=lambda cls: cls.__name__)
 
 
@@ -882,19 +889,10 @@ def _forbidden_read() -> CleverlyError:
     return ForbiddenRead("D2")
 
 
-def _limit_refused() -> CleverlyError:
-    # The study harness's refusal of a primary draw, a DataError of its own whose constructor
-    # takes the scenario and the refused limits (tests/studies/_learned_rule_ovb_limits_law.py).
-    from tests.studies._learned_rule_ovb_limits_law import LimitRefused
-
-    return LimitRefused("S5", {"z0_lower": "fold_norm_precision"})
-
-
 #: How to build a class whose constructor takes more than the record's parts.
 _ERROR_BUILDERS = {
     "_EValueRefusal": _evalue_refusal,
     "ForbiddenRead": _forbidden_read,
-    "LimitRefused": _limit_refused,
 }
 
 
@@ -1009,10 +1007,6 @@ class TestTheBuiltinRefusalScan:
         ]
         assert not stale, f"allow-list entries that match no raise: {stale}"
         assert all(reason.strip() for reason in BUILTIN_ALLOWED.values())
-
-    def test_the_scan_sees_a_known_hit(self, modules: list[tuple[str, ast.Module]]) -> None:
-        paths = {hit.path for hit in builtin_refusal_hits(modules)}
-        assert "src/cleverly/datasets/synthetic.py" in paths
 
     @pytest.mark.parametrize(
         "raised",

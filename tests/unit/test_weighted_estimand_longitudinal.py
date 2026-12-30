@@ -413,6 +413,7 @@ class TestAWorkingModelUnderTheSameTilt:
             expected = float(law.weighted_functional(law.PROBS, name, cells))
             assert fit[name].psi == pytest.approx(expected, abs=TILTED_TOLERANCE)
 
+    @pytest.mark.usefixtures("first_order_projection")
     @pytest.mark.parametrize("label", sorted(WEIGHT_FUNCTIONS))
     def test_the_curve_is_the_weighted_gateaux_derivative(self, label: str) -> None:
         cells = law.cell_weights(WEIGHT_FUNCTIONS[label])

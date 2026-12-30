@@ -146,10 +146,15 @@ _LEARNED_RULE_METHOD_CLAUSE = (
 #: Written here rather than beside one of its callers because four of them raise it:
 #: the engine's preflights, the collaborative fold loop, the nuisance fold loop and the
 #: reduced-regression fold loop, and none of those modules can import another.
-_POST_DRAW_REMEDY = (
-    "The split is drawn from the seed alone and reads no treatment or outcome, so trying "
+_NO_REDRAW = (
+    "reads no treatment or outcome, so trying "
     "fold counts or seeds until one fits would choose the partition by the values it must "
-    "not read. Either {remedy}, or collect more observations at the rare level."
+    "not read."
+)
+_POST_DRAW_REMEDY = (
+    "The split is drawn from the seed alone and "
+    + _NO_REDRAW
+    + " Either {remedy}, or collect more observations at the rare level."
 )
 
 #: Why a plan without a generator record is refused, and how to get one that has it.
@@ -432,6 +437,12 @@ class Folds:
     n_folds: int
     origin: FoldOrigin | None = field(default=None, compare=False)
 
+    def __eq__(self, other: object) -> bool:
+        """Whether two splits hold out the same rows in the same folds."""
+        if not isinstance(other, Folds):
+            return NotImplemented
+        return self.n_folds == other.n_folds and np.array_equal(self.assignment, other.assignment)
+
     def __post_init__(self) -> None:
         """Check what an assignment on its own can be wrong about.
 
@@ -533,6 +544,28 @@ class Folds:
     def is_single(self) -> bool:
         """Return whether this object contains one fold."""
         return self.n_folds == 1
+
+    def _check_validation_mass(
+        self, weights: FloatArray, rows: BoolArray | None = None, stratum: str = ""
+    ) -> None:
+        """Each validation mean in a fold-average target needs positive weight.
+
+        ``rows`` restricts the check to the baseline stratum that ``stratum`` names.
+        """
+        owner = self.assignment if rows is None else self.assignment[rows]
+        mass = np.bincount(
+            owner, weights=weights if rows is None else weights[rows], minlength=self.n_folds
+        )
+        empty = np.flatnonzero(mass == 0)
+        if empty.size:
+            where = f" of stratum {stratum}" if stratum else ""
+            merge = ", merge strata" if stratum else ""
+            raise DataError(
+                f"fold-average target: weights in validation folds {empty.tolist()}{where} "
+                "sum to zero after scaling to the sample size",
+                reason=RefusalReason.INVALID_DECLARATION,
+                alternative=f"Use fewer folds{merge} or check the range of the weights.",
+            )
 
 
 @dataclass(frozen=True, repr=False)
@@ -1016,11 +1049,11 @@ class SplitPlan:
             raise DataError(
                 f"split plan was realised on data fingerprinting {self.source_fingerprint}, "
                 f"and these data fingerprint {source_fingerprint}. A plan labels rows by "
-                "position, so a reordering, a replaced column or an added covariate leaves "
-                "every label pointing at a different unit, and the row count cannot see it. "
+                "position. The row count alone cannot confirm that the same units occupy "
+                "the same positions. "
                 "Fit without split_plan= to draw a split for these data, or, when the rows "
                 "are the same units in the same order, hand over plan.unbound() to reuse "
-                "the labels unbound"
+                "the labels unbound."
             )
         # Each vector is read once here rather than once per (repeat x fold): none of them
         # changes as the loop below walks the folds, and neither does the set of values a
@@ -1398,15 +1431,24 @@ def random_partition(
     return folds
 
 
-def _stratum_psu_counts(
-    groups: IntArray, strata: IntArray, positive: BoolArray | None
-) -> tuple[IntArray, list[int]]:
-    """The sorted design strata, and the positive-weight PSU groups each one holds."""
+def _psu_layout(
+    groups: IntArray, strata: IntArray, n_folds: int, positive: BoolArray | None
+) -> tuple[IntArray, IntArray, IntArray, IntArray, IntArray, BoolArray, IntArray, list[int], int]:
+    """Count live PSUs before drawing any fold assignments."""
     codes = np.asarray(groups).reshape(-1)
     layer = np.asarray(strata).reshape(-1)
     live = np.ones(codes.size, dtype=bool) if positive is None else np.asarray(positive)
-    labels = np.unique(layer)
-    return labels, [int(np.unique(codes[live & (layer == h)]).size) for h in labels]
+    labels, inverse = np.unique(codes, return_inverse=True)
+    inverse = inverse.reshape(-1)
+    group_stratum = np.zeros(labels.size, dtype=np.int64)
+    group_stratum[inverse] = layer
+    group_live = np.zeros(labels.size, dtype=bool)
+    group_live[inverse[live]] = True
+    strata_codes = np.unique(layer)
+    live_strata = np.searchsorted(strata_codes, group_stratum[group_live])
+    sizes = np.bincount(live_strata, minlength=strata_codes.size).tolist()
+    resolved = int(min(n_folds, min(sizes)))
+    return codes, layer, labels, inverse, group_stratum, group_live, strata_codes, sizes, resolved
 
 
 def psu_fold_count(
@@ -1437,7 +1479,7 @@ def psu_fold_count(
     >>> psu_fold_count(np.arange(6), np.arange(6) // 2, n_folds=5)
     2
     """
-    return int(min(n_folds, *_stratum_psu_counts(groups, strata, positive)[1]))
+    return _psu_layout(groups, strata, n_folds, positive)[-1]
 
 
 def psu_balanced_folds(
@@ -1495,18 +1537,10 @@ def psu_balanced_folds(
     >>> [sorted(set((groups // 2)[folds.assignment == v].tolist())) for v in range(2)]
     [[0, 1, 2], [0, 1, 2]]
     """
-    codes = np.asarray(groups).reshape(-1)
-    layer = np.asarray(strata).reshape(-1)
-    live = np.ones(codes.size, dtype=bool) if positive is None else np.asarray(positive)
-    labels, inverse = np.unique(codes, return_inverse=True)
-    inverse = inverse.reshape(-1)
-    group_stratum = np.zeros(labels.size, dtype=np.int64)
-    group_stratum[inverse] = layer
-    group_live = np.zeros(labels.size, dtype=bool)
-    group_live[inverse[live]] = True
-    resolved = psu_fold_count(codes, layer, n_folds, positive=live)
+    codes, layer, labels, inverse, group_stratum, group_live, strata_codes, sizes, resolved = (
+        _psu_layout(groups, strata, n_folds, positive)
+    )
     if resolved < 2:
-        strata_codes, sizes = _stratum_psu_counts(codes, layer, live)
         smallest = int(strata_codes[int(np.argmin(sizes))])
         raise CapabilityError(
             "PSU-balanced cross-fitting needs at least two positive-weight PSU groups in every "

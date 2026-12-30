@@ -368,7 +368,7 @@ class TestWd1Reduction:
         assert list(result.estimates) == list(pinned)
         for name, (psi, variance) in pinned.items():
             assert _pinned(result.estimates[name].psi, psi), name
-            assert _pinned(result.estimates[name].variance, variance), name
+            assert _pinned(support.curve_variance(result.estimates[name]), variance), name
         assert _sha(_stored(result)) == PRE_CHANGE[configuration]["rules"]
 
     def test_the_two_arm_bound_is_the_pre_change_bound(self) -> None:
@@ -832,12 +832,11 @@ class TestTheReplaySurfaces:
 
 # ------------------------------------------------------------------------------ the label
 
-#: The label and row of every two-arm configuration on main at 6c9a4cc (after G registered T44), on
-#: ``law_frame(240, 2)`` with the support helper's learners, and its key's treatment.
-#: A cross-fitted one runs its row's folds.
-TWO_ARM_LABELS: dict[str, tuple[dict[str, Any], dict[str, Any], str | None]] = {
-    "fold_evaluated": ({"n_folds": 10}, {}, "T24"),
-    "stacked": ({"n_folds": 10, "cv_evaluation": False}, {}, "T42.rows"),
+#: Every two-arm configuration: the estimator settings and the data options, fitted on
+#: ``law_frame`` with the support helper's learners.
+TWO_ARM_LABELS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
+    "fold_evaluated": ({}, {}),
+    "stacked": ({"cv_evaluation": False}, {}),
     "in_sample_parametric": (
         {
             "cross_fit": False,
@@ -845,7 +844,6 @@ TWO_ARM_LABELS: dict[str, tuple[dict[str, Any], dict[str, Any], str | None]] = {
             "outcome_learner": LogisticRegression(max_iter=1000),
         },
         {},
-        "T43",
     ),
     "in_sample_adaptive": (
         {
@@ -854,14 +852,13 @@ TWO_ARM_LABELS: dict[str, tuple[dict[str, Any], dict[str, Any], str | None]] = {
             "outcome_learner": support.adaptive_learner(),
         },
         {},
-        None,
     ),
-    "contrast": ({"n_folds": 10, "interventions": [Static(1)]}, {}, "T44.fold_evaluated"),
-    "weights": ({"n_folds": 10}, {"weights": "w"}, "T37.weighted"),
-    "clusters": ({"n_folds": 10}, {"id": "c"}, "T37.clustered"),
-    "strata": ({}, {"strata": ("W2",)}, "T41.binary"),
-    "repeats": ({"n_folds": 10, "repeats": 5}, {}, "T38.split_mean"),
-    "fold_targeting": ({"n_folds": 10, "targeting_scheme": "fold"}, {}, "T37.fold_targeted"),
+    "contrast": ({"interventions": [Static(1)]}, {}),
+    "weights": ({}, {"weights": "w"}),
+    "clusters": ({}, {"id": "c"}),
+    "strata": ({}, {"strata": ("W2",)}),
+    "repeats": ({"repeats": 2}, {}),
+    "fold_targeting": ({"targeting_scheme": "fold"}, {}),
 }
 
 
@@ -871,19 +868,10 @@ def _with_design_columns(frame: pd.DataFrame, clusters: int = 40) -> pd.DataFram
 
 class TestTheLabel:
     @pytest.mark.parametrize("configuration", list(TWO_ARM_LABELS))
-    def test_a_two_arm_fit_keeps_its_key_and_its_row(self, configuration: str) -> None:
-        estimator, options, row = TWO_ARM_LABELS[configuration]
-        # T37.clustered's cells drew 200 equal clusters, and the row covers no fewer
-        # (X182-F14): the clustered configuration fits 200 clusters of 5.
+    def test_a_two_arm_fit_keeps_its_key_and_reads_experimental(self, configuration: str) -> None:
+        estimator, options = TWO_ARM_LABELS[configuration]
         clustered = configuration == "clusters"
-        # An in-sample learned rule keeps T43 only on the 2,000 rows its studies ran (X237); at
-        # 240 rows it also takes the sparse-arm label (X151-F5 0.2.12). A stratum's count reads
-        # its own rows: at 240 rows, 120 a stratum, it is under the cross-fitted floor of 20.
-        n = (
-            1000
-            if clustered
-            else {"in_sample_parametric": 2000, "strata": 480}.get(configuration, 240)
-        )
+        n = 1000 if clustered else 240
         frame = _with_design_columns(support.law_frame(n, 2), 200 if clustered else 40)
         with warnings.catch_warnings():
             # The adaptive in-sample configuration warns, and its label is what is read here.
@@ -894,9 +882,7 @@ class TestTheLabel:
                 .single()
             )
         assert result.config.support_key.treatment == ("binary",)
-        for name, estimate in result.estimates.items():
-            assert estimate.support.row == row, name
-            assert estimate.support.label == ("experimental" if row is None else "supported")
+        support.assert_reads_experimental(result.estimates)
 
     def test_a_three_arm_fold_evaluated_fit_on_rows_reads_experimental(self) -> None:
         """T45 was withdrawn: its conservative coverage cell fails under the logit interval."""

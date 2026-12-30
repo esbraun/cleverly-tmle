@@ -37,6 +37,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.neighbors import KNeighborsRegressor
 
 from cleverly import SuperLearner
+from cleverly._support import OPTIMAL_RULE_REASON
 from cleverly.bases import BSpline, Cosine, Modifiers, Sieve
 from cleverly.estimators import TMLE
 from cleverly.estimators import ep as ep_module
@@ -54,7 +55,6 @@ from cleverly.interventions.learned import (
     EP_OPTIMAL_MODIFIERS_REFUSAL,
     OPTIMAL_RULE_TARGET,
     RULE_CLASS,
-    ep_rule_condition,
     freeze_learned_rule,
 )
 from cleverly.learners import crossfit
@@ -501,7 +501,6 @@ def _refit(result: Any, fold: int, rule: LearnedRule, **changes: Any) -> Any:
 
 class TestTheRecord:
     def test_the_rule_class_and_the_description_name_the_ep_curve(self) -> None:
-        assert set(RULE_CLASS) == {"plug_in", "blip", "weighted_classification", "ep"}
         record = _ep_fit().extra["learned_rule"]
         assert record.loss == "ep"
         assert record.rule == RULE_CLASS["ep"]
@@ -554,27 +553,23 @@ class TestTheRecord:
         assert (frozen.loss, frozen.modifiers, frozen.sieve) == ("ep", MODIFIERS, None)
         np.testing.assert_array_equal(frozen.treat, law.rule_of(result))
 
-    def test_the_default_ep_rule_fit_reads_its_registered_row(self) -> None:
-        """The ``learned-rule-ep`` study measures the default sieve, so row ``T51`` covers it."""
-        label = _ep_fit().estimates[support.NAME].support
-        assert label.label == "supported"
-        assert label.row == "T51"
+    def test_the_default_ep_rule_fit_reads_experimental(self) -> None:
+        """No fit of the learned rule's own value has a support row (X332)."""
+        support.assert_reads_experimental(_ep_fit().estimates)
 
     @pytest.mark.parametrize(
         "changes",
         [{"sieve": FIXED}, {"learner": LinearRegression()}],
         ids=["fixed_size", "final_learner"],
     )
-    def test_a_declared_curve_reads_its_registered_row(self, changes: dict[str, Any]) -> None:
-        """EP3: ``learned-rule-ep-declared`` measured both choices, so ``T51`` covers them."""
+    def test_a_declared_curve_adds_no_condition(self, changes: dict[str, Any]) -> None:
+        """EP3: ``learned-rule-ep-declared`` measured both choices, so neither adds a condition."""
         fitted = (
             _fixed_fit()
             if "sieve" in changes
             else support.fit(n_folds=10, learned_rule=ep_rule(**changes))
         )
-        label = fitted.estimates[support.NAME].support
-        assert label.label == "supported"
-        assert label.row == "T51"
+        support.assert_reads_experimental(fitted.estimates)
         assert fitted.config.support_conditions == ()
 
     @staticmethod
@@ -595,51 +590,16 @@ class TestTheRecord:
             .single()
         )
 
-    def test_the_optimal_value_with_a_declared_sieve_reads_its_row(self) -> None:
-        """EP3: the ``optimal__S`` cell passed, so ``T51.optimal`` covers a declared sieve."""
-        fitted = self._optimal_fit(sieve=FIXED)
-        (estimate,) = fitted.estimates.values()
-        assert estimate.support.label == "supported"
-        assert estimate.support.row == "T51.optimal"
-        assert fitted.config.support_conditions == ()
-
-    def test_the_optimal_value_with_a_declared_learner_reads_experimental(self) -> None:
-        """Nonzero witness: ``optimal__L`` states no verdict, so the condition labels the fit."""
-        fitted = self._optimal_fit(sieve=FIXED, learner=LinearRegression())
+    @pytest.mark.parametrize("learner", [None, LinearRegression()])
+    def test_the_optimal_value_reads_experimental(self, learner: Any) -> None:
+        """No row covers the optimal value, whatever sets the rule (X331)."""
+        fitted = self._optimal_fit(sieve=FIXED, learner=learner)
         (estimate,) = fitted.estimates.values()
         assert estimate.support.label == "experimental"
-        assert "F42" in estimate.support.evidence
-        (condition,) = fitted.config.support_conditions
-        assert condition == ep_rule_condition(fitted.estimator)
-        assert "declared final learner (learner=)" in condition.condition
-        assert "learned-rule-ep-declared" in estimate.support.reason
-
-    def test_the_condition_reads_the_learner_and_the_target_only(self) -> None:
-        """Mutation control: the condition needs the optimal target and a declared learner."""
-        learner = LinearRegression()
-        optimal = [OPTIMAL_RULE_TARGET]
-        assert (
-            ep_rule_condition(support.learned_tmle(learned_rule=ep_rule(learner=learner))) is None
-        )
-        assert (
-            ep_rule_condition(
-                support.learned_tmle(learned_rule=ep_rule(sieve=FIXED), estimands=optimal)
-            )
-            is None
-        )
-        assert (
-            ep_rule_condition(
-                support.learned_tmle(learned_rule=ep_rule(learner=learner), estimands=optimal)
-            )
-            is not None
-        )
-        in_sample = support.learned_tmle(
-            learned_rule=ep_rule(learner=learner),
-            estimands=optimal,
-            cross_fit=False,
-            cv_evaluation=False,
-        )
-        assert ep_rule_condition(in_sample) is None
+        assert estimate.support.row is None
+        assert estimate.support.reason == OPTIMAL_RULE_REASON
+        assert fitted.config.support_conditions == ()
+        assert estimate.regret.above > 0.0
 
     def test_the_c3_text_reads_the_ep_limit(self) -> None:
         from cleverly import CausalStudy, LearnedRuleValue, PointTreatment
@@ -667,7 +627,7 @@ class OuterNuisanceCurve(TMLE):
 
     margins: ClassVar[list[np.ndarray]] = []
 
-    def _regimes(self, data: Any, estimates: Any, *, seed: int | None = None) -> RegimeSet:
+    def _regimes(self, data: Any, estimates: Any, **settings: Any) -> RegimeSet:
         assert self.learned_rule is not None
         covariates = np.asarray(data.covariates, dtype=float)
         margin = np.zeros(data.n)
@@ -948,7 +908,7 @@ class TestTheCompositions:
         frame = _weighted_frame()
         fitted = (
             support.learned_tmle(
-                learned_rule=ep_rule(),
+                learned_rule=ep_rule(fold_covariance=False),
                 outcome_learner=WeightSpyOutcome(),
                 treatment_learner=WeightSpyTreatment(),
             )
@@ -975,8 +935,9 @@ class TestTheCompositions:
     def test_the_declared_final_learner_is_fitted_with_the_weights(self) -> None:
         SpyFinal.calls = []
         frame = _weighted_frame()
+        final = ep_rule(sieve=FIXED, learner=SpyFinal(), fold_covariance=False)
         fitted = (
-            support.learned_tmle(learned_rule=ep_rule(sieve=FIXED, learner=SpyFinal()))
+            support.learned_tmle(learned_rule=final)
             .fit(frame, outcome="Y", treatment="A", covariates=support.COVARIATES, weights="w")
             .single()
         )
@@ -1012,7 +973,7 @@ class TestTheCompositions:
 
         monkeypatch.setattr(crossfit, "random_partition", recording)
         frame = support.law_frame(400, 0).assign(c=lambda f: np.arange(len(f)) // 4)
-        support.learned_tmle(learned_rule=ep_rule()).fit(
+        support.learned_tmle(learned_rule=ep_rule(fold_covariance=False)).fit(
             frame, outcome="Y", treatment="A", covariates=support.COVARIATES, id="c"
         )
         inner = [(cluster, folds) for cluster, folds in drawn if folds.n < len(frame)]
@@ -1354,7 +1315,7 @@ def _spied_fit(
 
     monkeypatch.setattr(RowSpyFinal, "fit", owned)
     result = TMLE(
-        learned_rule=ep_rule(sieve=FIXED, learner=spy),
+        learned_rule=ep_rule(sieve=FIXED, learner=spy, fold_covariance=False),
         n_folds=5,
         cv_evaluation=True,
         outcome_learner=law.outcome_learner(),

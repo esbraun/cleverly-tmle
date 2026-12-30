@@ -41,12 +41,14 @@ from cleverly.estimators.targeting import (
 from cleverly.fluctuation._score import score_columns
 from cleverly.fluctuation.iterative import Fluctuation
 from cleverly.fluctuation.reduced import reduced_mechanism_covariate, reduced_outcome_submodel
+from cleverly.utils.bounds import OutcomeFloor
 from tests import discrete_law as law
 from tests.discrete_law_longitudinal import CellMeans
 from tests.unit.test_reduced_regressions import (
     ARMS,
     INERT_BOUNDS,
     causal_data,
+    count_fits,
     fitted,
     nuisances,
 )
@@ -127,6 +129,7 @@ def plain(g_hat: np.ndarray, q_hat: np.ndarray) -> Fluctuation:
         data.weights,
         data.observed,
         SPEC,
+        floor=OutcomeFloor.fixed(0.9995),
     )
 
 
@@ -371,21 +374,11 @@ class TestTheReductionsAreRefittedInsideTheLoop:
         self, monkeypatch, guard, columns_per_round
     ) -> None:
         """Two arms times one Qr or two reduced-mechanism families, never both twice."""
-        from cleverly.estimators import reduced as reduced_module
-
-        calls = 0
-        original = reduced_module._reduced_column
-
-        def counted(*args, **kwargs):
-            nonlocal calls
-            calls += 1
-            return original(*args, **kwargs)
-
-        monkeypatch.setattr(reduced_module, "_reduced_column", counted)
+        fits = count_fits(monkeypatch)
         fluctuation = alternate(WRONG_G, WRONG_Q, guard=guard)
 
         initial_columns = 3 * len(ARMS)
-        assert calls == initial_columns + columns_per_round * fluctuation.reduction.rounds
+        assert len(fits) == initial_columns + columns_per_round * fluctuation.reduction.rounds
 
 
 class TestTheGuardSelectsTheEquations:

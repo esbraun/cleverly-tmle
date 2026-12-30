@@ -38,6 +38,10 @@ blip-projection,interval_calibration,coverage in calibration band,bias
 blip-projection,interval_calibration,se ratio in calibration band,none
 blip-projection,interval_calibration,term dropped se ratio below band,pair_collapse
 blip-projection,simultaneous_coverage,joint coverage in calibration band,se_low
+calibration-columns,calibration_columns,control: Wilson lower above 0.075,se_low
+calibration-columns,calibration_columns,defect suspect: Wilson lower at most 0.075,contract
+calibration-columns,calibration_columns,power: Wilson lower at least 0.75,se_low
+calibration-columns,calibration_columns,size: Wilson upper at most 0.075,contract
 calibration-slope-warning,power,rejection floor,rejection/0.01
 calibration-slope-warning,warning_rate,false warnings under the ceiling,se_low
 calibration-slope-warning,warning_rate,warnings above the ceiling,se_high
@@ -446,6 +450,7 @@ cde-tmle,targeting_necessity,bias equivalent,bias
 cde-tmle,targeting_necessity,least displacement over labels,control_concentrated
 cde-tmle,type_i_error,coverage floor,coverage/0.5
 cde-tmle,type_i_error,rejection ceiling,rejection/0.1
+clustered-arm-reference,clustered_arm_calibration,the declared gates of clustered-arm-reference on the cell,none
 clustered-cross-fitted-ltmle,clustered_inference,control se ratio under its ceiling,se_high
 clustered-cross-fitted-ltmle,clustered_inference,coverage gain,coverage/0.94
 clustered-cross-fitted-ltmle,clustered_inference,coverage in calibration band,shift/0.7
@@ -649,6 +654,7 @@ ctmle-oat-per-arm-strata-missing,root_n_and_efficiency,bias equivalent,affine
 ctmle-oat-per-arm-strata-missing,root_n_and_efficiency,coverage floor,none
 ctmle-oat-per-arm-strata-missing,root_n_and_efficiency,se ratio sanity,se_high
 ctmle-oat-per-arm-strata-missing,root_n_rate,slope in root-n band,contract
+cumulative-bound-omission,cumulative_bound_omission,the declared gates of cumulative-bound-omission on the cell,none
 cumulative-bound-rate,cumulative_bound_rate,the declared gates of cumulative-bound-rate on the cell,bias
 deep-ltmle-stack,interval_calibration,coverage in calibration band,bias
 deep-ltmle-stack,interval_calibration,se ratio in calibration band,none
@@ -879,6 +885,15 @@ known-treatment-mechanism,root_n_rate,slope in root-n band,contract
 known-treatment-mechanism-drtmle,known_mechanism_accuracy,bias equivalent,bias
 known-treatment-mechanism-drtmle,known_mechanism_accuracy,coverage floor,coverage/0.5
 known-treatment-mechanism-drtmle,known_mechanism_accuracy,se ratio in band,se_high
+learned-regimen-fold-covariance,calibration,coverage in calibration band,mixed/0
+learned-regimen-fold-covariance,calibration,se ratio in calibration band,none
+learned-regimen-fold-covariance,controls,coverage without the covariance below the floor,se_high
+learned-regimen-fold-covariance,controls,se ratio of the control above the band,se_low
+learned-regimen-fold-covariance,coverage,coverage at or above the floor,se_low
+learned-regimen-fold-covariance,coverage,se ratio in calibration band,none
+learned-regimen-fold-covariance,primary,bias inside a quarter of the spread,shift/0.15
+learned-regimen-fold-covariance,primary,coverage at or above 0.90,coverage/0.5
+learned-regimen-fold-covariance,primary,se ratio in the sanity band,se_high
 learned-regimen-ltmle,conservative_coverage,coverage at or above the calibration floor,se_low
 learned-regimen-ltmle,conservative_coverage,shrunken coverage below the calibration floor,se_high
 learned-regimen-ltmle,fold_locality,bias discriminated,control_diffuse
@@ -971,6 +986,17 @@ learned-rule-ep-declared,interval_calibration,coverage in calibration band,shift
 learned-rule-ep-declared,interval_calibration,se ratio below band,se_high
 learned-rule-ep-declared,interval_calibration,se ratio in calibration band,affine
 learned-rule-ep-declared,interval_calibration,validation-rule coverage below band,coverage/0.9
+learned-rule-fold-covariance,composition_coverage,coverage at or above the floor,none
+learned-rule-fold-covariance,composition_coverage,se ratio in calibration band,se_high
+learned-rule-fold-covariance,contrast_calls,coverage at or above the floor,se_low
+learned-rule-fold-covariance,rule_learner_coverage,coverage at or above the floor,se/0.97+coverage/0.5
+learned-rule-fold-covariance,rule_learner_coverage,se ratio in calibration band,none
+learned-rule-fold-covariance,settled_calibration,coverage in calibration band,se_low
+learned-rule-fold-covariance,settled_calibration,se ratio in calibration band,none
+learned-rule-fold-covariance,term_necessity,curve-alone coverage below the floor,se_high
+learned-rule-fold-covariance,term_necessity,squared-transfer se ratio above the band,se_low
+learned-rule-fold-covariance,unsettled_coverage,coverage at or above the floor,none
+learned-rule-fold-covariance,unsettled_coverage,se ratio in calibration band,se_high
 learned-rule-in-sample,interval_calibration,coverage in calibration band,bias
 learned-rule-in-sample,interval_calibration,interpolating se ratio below band,pair_collapse
 learned-rule-in-sample,interval_calibration,noise se ratio below band,se_high
@@ -998,6 +1024,9 @@ learned-rule-optimal-compositions,interval_calibration,se ratio below band,se_hi
 learned-rule-optimal-compositions,interval_calibration,se ratio in calibration band,affine
 learned-rule-optimal-compositions,interval_calibration,unnormalised curve se ratio below band,pair_collapse
 learned-rule-optimal-compositions,weighted_target_control,unweighted-target coverage below the calibration floor,affine
+learned-rule-optimal-regret,allowance_necessity,coverage of the altered interval below the floor,se_high
+learned-rule-optimal-regret,regret_coverage,coverage in calibration band,se_low
+learned-rule-optimal-regret,regret_large_sample,coverage at or above the floor,se_low
 learned-rule-optimal-value,interval_calibration,coverage in calibration band,shift/0.7
 learned-rule-optimal-value,interval_calibration,noise se ratio below band,se_high
 learned-rule-optimal-value,interval_calibration,se ratio below band,se_high
@@ -1219,7 +1248,7 @@ longitudinal-msm,targeting_necessity,least displacement over labels,control_conc
 longitudinal-msm,type_i_error,coverage floor,coverage/0.5
 longitudinal-msm,type_i_error,rejection ceiling,rejection/0.1
 longitudinal-mtp,crossfit_overfitting,control se ratio under its ceiling,se_high
-longitudinal-mtp,crossfit_overfitting,coverage gain,coverage/0.5
+longitudinal-mtp,crossfit_overfitting,coverage gain,se_role/control/0.5+coverage/0.5
 longitudinal-mtp,crossfit_overfitting,cross-fit se ratio honest,se_low
 longitudinal-mtp,double_robustness,bias discriminated,pair_collapse
 longitudinal-mtp,double_robustness,bias equivalent,bias
@@ -1764,6 +1793,7 @@ repeated-crossfit-tmle,root_n_and_efficiency,se ratio sanity,se_high
 repeated-crossfit-tmle,root_n_rate,slope in root-n band,contract
 repeated-crossfit-tmle,type_i_error,coverage floor,coverage/0.5
 repeated-crossfit-tmle,type_i_error,rejection ceiling,rejection/0.1
+replicate-thin-projections,replicate_projection_calibration,the declared gates of replicate-thin-projections on the cell,none
 replicate-weight-ltmle,replicate_variance,G0 shown se ratio in calibration band,se_high
 replicate-weight-ltmle,replicate_variance,G1 coverage floor,contract
 replicate-weight-ltmle,replicate_variance,G2 bias equivalent,bias
@@ -1876,6 +1906,7 @@ small-sample-wald,heldout_coverage,"coverage upper leg, shown only",se_high
 small-sample-wald,non_h1,non-H1 control upper end,se_high
 small-sample-wald,non_h1,non-H1 lower end,se_low
 snmm-clustered-thin,clustered_thin_calibration,the declared gates of snmm-clustered-thin on the cell,none
+snmm-few-rows,few_rows_calibration,the declared gates of snmm-few-rows on the cell,none
 snmm-near-floor,near_floor_calibration,the declared gates of snmm-near-floor on the cell,none
 stacked-mar-arm-indexed-cvtmle,crossfit_overfitting,control se ratio under its ceiling,pair_collapse
 stacked-mar-arm-indexed-cvtmle,crossfit_overfitting,coverage gain,shift/3
@@ -1991,7 +2022,7 @@ boundary-node-ltmle,boundary_node,firing floor,se_low
 boundary-node-ltmle,boundary_node,node variance matters,shift/3
 boundary-node-ltmle,boundary_node,paired gain,positive_diffuse
 boundary-node-ltmle,boundary_node,zero-cell coverage,coverage/0.925
-few-cluster-fold-variance,fold_variance_calibration,all-draw coverage floor,se_high
+few-cluster-fold-variance,fold_variance_calibration,all-draw coverage floor,none
 few-cluster-fold-variance,fold_variance_calibration,deflated variance fails the positive rule,se_high
 few-cluster-fold-variance,fold_variance_calibration,median paired iid/cluster se ratio under its ceiling,pair_collapse
 few-cluster-fold-variance,fold_variance_calibration,shown coverage in band,se_high
@@ -2232,6 +2263,13 @@ ovb-limit-default-level,default_level_coverage,paired levels,extra|covered_975|d
 ovb-limit-default-level,level_control,coverage below the band,extra|covered_850|default_level_coverage|O1_ate_lower__measured|scale
 ovb-limit-default-level,upper_level_coverage,coverage floor,none
 ovb-limit-default-level,wide_level_control,coverage above the band,extra|covered_995|default_level_coverage|O1_ate_lower__measured|floor
+ovb-limit-plain,default_level_coverage,coverage band,none
+ovb-limit-plain,default_level_coverage,in-scope share,extra|in_scope|default_level_coverage|B5_ate_lower__default|floor
+ovb-limit-plain,default_level_coverage,paired levels,extra|covered_975|default_level_coverage|B5_ate_lower__default|floor
+ovb-limit-plain,level_control,coverage below the band,extra|covered_850|default_level_coverage|B5_ate_lower__measured|scale
+ovb-limit-plain,moved_logit_control,coverage below the band,extra|covered_old|default_level_coverage|B5_ey1_lower__strong|scale
+ovb-limit-plain,upper_level_coverage,coverage floor,extra|covered_975|default_level_coverage|B5_ate_lower__default|floor
+ovb-limit-plain,wide_level_control,coverage above the band,extra|covered_995|default_level_coverage|B5_ate_lower__measured|floor
 refuter-calibration-longitudinal,refuter_power,detections at least 38 of 50,se_low
 refuter-calibration-longitudinal,refuter_size,rejections at most 17 of 200,se_low
 refuter-calibration-point,refuter_power,detections at least 38 of 50,se_low
@@ -2395,6 +2433,7 @@ option-patience,ordered_late_confounder,bias discriminated,control_diffuse
 option-patience,ordered_whole_path,bias equivalent,bias
 option-patience,patience_bias,bias equivalent,bias
 option-patience,patience_witness,coverage floor,shift/3
+outcome-floor-targeting,outcome_floor,the declared gates of outcome-floor-targeting on the cell,none
 drtmle-foldwise-n1500,double_robustness,bias equivalent,bias
 drtmle-foldwise-n1500,double_robustness,se ratio in union band,se/0.05
 multi-arm-drtmle-foldwise,double_robustness,bias equivalent,bias
@@ -2481,12 +2520,12 @@ few-cluster-arm-means,few_cluster_reference,bias equivalent,none
 few-cluster-arm-means,few_cluster_reference,coverage floor,mixed/4
 few-cluster-arm-means,few_cluster_reference,paired iid/cluster se ratio under its ceiling,mixed/4
 few-cluster-arm-means,few_cluster_reference,paired positive se ratio at most the sanity ceiling,none
-few-cluster-floor-stacked,few_cluster_candidate,candidate coverage gain over the reference,none
+few-cluster-floor-stacked,few_cluster_candidate,candidate coverage gain over the reference,se_low
 few-cluster-floor-stacked,few_cluster_candidate_pooled,pooled candidate coverage gain over the reference,none
 few-cluster-floor-stacked,few_cluster_reference,bias equivalent,none
 few-cluster-floor-stacked,few_cluster_reference,coverage floor,none
 few-cluster-floor-stacked,few_cluster_reference,paired iid/cluster se ratio under its ceiling,mixed/4
-few-cluster-floor-stacked,few_cluster_reference,paired positive se ratio at most the sanity ceiling,none
+few-cluster-floor-stacked,few_cluster_reference,paired positive se ratio at most the sanity ceiling,se_high
 case-control-known-prevalence,design_bias,bias discriminated,affine
 case-control-known-prevalence,interval_calibration,coverage in calibration band,shift/0.7
 case-control-known-prevalence,interval_calibration,noise se ratio below band,se_high
@@ -2514,9 +2553,19 @@ learner-assessment-reassignment,reassignment_rules,c1 L1-4000 on L1-4000-P-mis-m
 learner-assessment-reassignment,reassignment_rules,c1 L2-4000 on L2-4000-P-mis-main__c1,se_low
 learner-assessment-reassignment,reassignment_rules,c2 L1-1000 on L1-1000-P-qg__plain_fail,se_low
 learner-assessment-reassignment,reassignment_rules,c2 L1-4000 on L1-4000-P-qg__plain_fail,se_low
+projection-thin-cells,thin_projection_calibration,the declared gates of projection-thin-cells on the cell,none
+working-model-few-events,silent_outcome_rule,the declared gates of working-model-few-events on the cell,none
+working-model-few-events,thin_hazard_calibration,the declared gates of working-model-few-events on the cell,none
 two-phase-tmle,design_bias,bias discriminated,control_diffuse
 two-phase-tmle,interval_calibration,coverage in calibration band,shift/0.7
 two-phase-tmle,interval_calibration,noise se ratio below band,se_high
 two-phase-tmle,interval_calibration,se ratio above band,se_low
 two-phase-tmle,interval_calibration,se ratio below band,se_high
 two-phase-tmle,interval_calibration,se ratio in calibration band,se/0.05
+band-t-reference-stochastic,simultaneous_coverage,joint coverage below nominal,se_high
+band-t-reference-stochastic,simultaneous_coverage,joint coverage in calibration band,se_low
+in-sample-design-width-clusters,interval_calibration,bias equivalent,bias
+in-sample-design-width-clusters,interval_calibration,coverage in calibration band,coverage/0.5
+in-sample-design-width-clusters,interval_calibration,se ratio below band,se_high
+in-sample-design-width-clusters,interval_calibration,se ratio in calibration band,se/0.05
+in-sample-design-width-clusters,narrow_past_limit,se ratio below ceiling,se_high

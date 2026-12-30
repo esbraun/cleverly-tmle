@@ -197,8 +197,8 @@ def _check_blips(namespace: dict[str, Any]) -> None:
     gain = blips[CONTRAST].psi
     assert sum(part.values()) == pytest.approx(gain, abs=1e-6)
     discharge = part[("offer_discharge", 0)] + part[("offer_discharge", 1)]
-    # "The discharge offer carries 5.98 of the 10.82 points, 4.69 of them from patients who live
-    # alone, though they are only 0.350 of the patients."
+    # "The discharge offer contributes 5.98 of the 10.82 points, 4.69 from patients who live
+    # alone, just 0.350 of the group."
     assert round(discharge, 2) == 5.98
     assert round(part[("offer_discharge", 1)], 2) == 4.69
     assert round(share, 3) == 0.350

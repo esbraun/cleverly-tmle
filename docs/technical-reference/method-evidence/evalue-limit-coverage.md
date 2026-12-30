@@ -7,6 +7,10 @@ rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
+within 1e-13 relative, so the result stands.
+
 This study measures the coverage of the risk-ratio intervals that two part G E-value limits map.
 An E-value limit is a monotone map of its risk-ratio limit, so the coverage of that interval is the
 claim. Each part G configuration resolves its limit through the evidence registry with the

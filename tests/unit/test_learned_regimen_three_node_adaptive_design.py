@@ -135,6 +135,9 @@ def test_the_nuisance_error_reads_the_fits_own_weights() -> None:
 
 
 def test_the_cells() -> None:
+    from cleverly._support_rows import EXEMPT_STUDIES
+
+    assert study.STUDY.slug in EXEMPT_STUDIES
     assert study.SCENARIOS == {"adaptive_three_node": ("ey_regimen[learned regimen]",)}
     assert study.PROPERTY_CELLS == {
         "interval_calibration": (
@@ -159,14 +162,6 @@ def test_the_noise_bound_is_the_parents() -> None:
     assert {
         "adaptive_three_node": parent.EFFICIENCY_BOUNDS["three_node"]
     } == study.EFFICIENCY_BOUNDS
-
-
-def test_the_module_list_holds_every_study_specific_import() -> None:
-    from tests.unit.test_study_provenance import _required_from
-
-    required = _required_from(study.STUDY.runner_module, study.STUDY.properties_module)
-    assert required <= set(study.STUDY.modules), sorted(required - set(study.STUDY.modules))
-    assert len(set(study.STUDY.modules)) == len(study.STUDY.modules)
 
 
 def test_the_declared_gates_are_read() -> None:

@@ -148,11 +148,45 @@ SPARSE_ARM_UNCORRECTED: Final = (
     "no validation study supports it there. Its standard error carries no correction for the "
     "leverage of those rows."
 )
+SPARSE_RULE_UNCORRECTED: Final = (
+    "The inverse-propensity weights behind this estimate sit on few effective rows of those that "
+    "follow the treatment rule, so cleverly marks its interval experimental: no validation study "
+    "supports it there. Its standard error carries no correction for the leverage of those rows."
+)
+#: Opens the support reason of a contrast of an adaptive TMLE estimate. The summary, which reads
+#: ``support.reason``, recognizes the case by this text.
+WORKING_MODEL_CONTRAST_REASON: Final = (
+    "The interval targets the supplied function of the working-model projection."
+)
+WORKING_MODEL_CONTRAST: Final = (
+    "The interval is valid for the supplied function of the effect within the model the fit "
+    "selected. It is valid for that function of the trial effect itself only if that model is "
+    "rich enough to describe how the external data differ from the trial, which the data cannot "
+    "confirm."
+)
 SPARSE_ARM_OWN_VARIANCE: Final = (
     "The inverse-propensity weights behind this estimate sit on few effective rows of one "
     "treatment arm, or mostly on one row or cluster, so cleverly marks its interval experimental: "
     "no validation study supports it there. It keeps its jackknife or replicate-weight standard "
     "error, without a separate correction for the leverage of those rows."
+)
+SPARSE_ROWS: Final = (
+    "Few rows decide this coefficient. cleverly widens its interval "
+    "for the leverage of those rows and marks it experimental: validation studies checked the "
+    "widened interval in a few settings at most."
+)
+CONSTANT_OUTCOME: Final = (
+    "A small part of the variance of this estimate, 1% to 10%, comes from groups of rows whose "
+    "outcome never varies, such as groups with no event. The data cannot show the variance there, "
+    "so the interval can be slightly too short. It can be far too short when such a group could "
+    "have had a value far from all the others, such as one very large cost. cleverly marks it "
+    "experimental."
+)
+SPARSE_ARM_PROJECTION: Final = (
+    "The inverse-propensity weights behind this coefficient sit on few effective rows of one "
+    "treatment arm, or mostly on one row or cluster. Its standard error carries the leverage "
+    "correction of a projection coefficient, and cleverly marks its interval experimental: no "
+    "validation study supports it there."
 )
 SPARSE_ARM_UNCOUNTED: Final = (
     "This fit has no count of the effective rows behind its inverse-propensity weights, so "
@@ -433,6 +467,8 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "experimental": "note",
         "outcome_assumption": "note",
         "cluster_population": "note",
+        "one_sided_rule": "warning",
+        "one_treatment_rule": "note",
         "in_sample_flexible": "warning",
         "wide_design": "warning",
         "weights_capped": "note",
@@ -443,6 +479,10 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "skew_widened": "note",
         "curve_t": "note",
         "mover": "note",
+        "regret_allowance": "note",
+        "regret_copied": "note",
+        "copied_comparator": "note",
+        "fold_covariance": "note",
         "repeated_splits": "note",
         "simultaneous_bands": "note",
         "dose_few_rows": "note",
@@ -551,6 +591,9 @@ SUPPORT_QUALIFIERS: Final[Mapping[str, str]] = MappingProxyType(
         "unbalanced_psu_folds": (
             "cross-fitting folds that do not spread the PSUs evenly within the design strata"
         ),
+        "no_fold_covariance": (
+            "a standard error without the covariance between the folds that learned the rule"
+        ),
         "unmeasured_truncation": "fixed treatment bounds narrower than the measured ones",
         "raw_propensity_variance": (
             "a standard error read at the fitted treatment probabilities, not the calibrated ones"
@@ -619,17 +662,32 @@ EXPERIMENTAL_REASONS: Final[Mapping[str, str]] = MappingProxyType(
             "This fit has a feature the validation study of its kind does not cover, so "
             "cleverly marks {names} experimental."
         ),
+        "optimal_rule": (
+            "When treatment effects are small, an interval for the value of the best rule can "
+            "miss it more often than its level says, and much more often with an outcome model "
+            "that picks its own terms. Nothing in the fit shows when, so cleverly marks {names} "
+            "experimental."
+        ),
         "theory": (
             "The method's published theory does not cover a sieve size chosen by "
             "cross-validation or a final learner you supply, so cleverly marks {names} "
             "experimental whatever a study shows."
         ),
+        "learned_rule": (
+            "When treatment effects are small, an interval for the value of a learned rule can "
+            "miss it more often than its level says, and nothing in the fit shows when, so "
+            "cleverly marks {names} experimental."
+        ),
+        "beside_learned_rule": (
+            "cleverly gives no validated label to a fixed plan or current practice in a fit that "
+            "also learns a rule, so it marks {names} experimental. A fit of that plan alone "
+            "shows the plan's own label."
+        ),
     }
 )
 
 SUBMODEL_ALPHA_NOTE: Final = (
-    "The validation studies do not cover this fit at the chosen logistic outcome bound "
-    "(submodel_alpha)."
+    "The validation studies cover the default logistic outcome bound only, submodel_alpha='auto'."
 )
 
 #: Why a bootstrap range is a diagnostic, by its source (``bootstrap_is_diagnostic``).
@@ -684,7 +742,7 @@ RARE_CLUSTER_READING: Final[Mapping[str, str]] = MappingProxyType(
     {
         "rare": "10%",
         "level": "95%",
-        "coverage": "87.6%",
+        "coverage": "86.6%",
         "design": "26 clusters of unequal size",
     }
 )
@@ -780,12 +838,12 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         ),
         "t_reference": (
             "A row based on fewer than {threshold} effective clusters, in the fit or in its "
-            "stratum, or decided by fewer than that in a structural nested mean model, or "
-            "averaged over cross-fitting folds, takes its interval and p-value "
-            "from a t distribution with the degrees of freedom in the df column, which widens "
-            "them. The effective count is the number of clusters with positive weight mass "
-            "when their masses are equal, and fewer when the mass is concentrated in some of "
-            "them. A row marked "
+            "stratum, or decided by fewer than that many rows or clusters in a structural nested "
+            "mean model, a projection or a working model, or averaged over cross-fitting folds, "
+            "takes its interval and p-value from a t distribution with the degrees of freedom in "
+            "the df column, which widens them. The effective count is the number of clusters "
+            "with positive weight mass when their masses are equal, and fewer when the mass is "
+            "concentrated in some of them. A row marked "
             "normal uses the normal distribution. The full summary gives the rule and its "
             "sources."
         ),
@@ -805,6 +863,16 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "likely, so it need not be centred on the estimate. The p-value is the level at "
             "which the interval would just reach the null value."
         ),
+        "regret_allowance": (
+            "Some intervals include an estimate of the gap between the learned rules and the "
+            "best rule: {rows}. Unsettled means that the folds disagree so much that the rule "
+            "could go either way."
+        ),
+        "regret_copied": (
+            "{names}: every learned rule gave the comparator's treatment to every row, so the "
+            "estimate, its std. error and its interval are zero. That says nothing about how much "
+            "a better rule could gain."
+        ),
         "skew_widened_large_df": (
             "The interval of {names} is widened on the side where {cause} makes misses "
             "more likely, so it need not be centred on the estimate. Its t distribution has "
@@ -815,6 +883,12 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "The interval of {names} is built from a t distribution whose degrees of freedom "
             "fall as fewer rows carry the estimate's uncertainty (the df column shows them below "
             "{df_floor}), so it is wider than a normal interval where events are few."
+        ),
+        "curve_t_clusters": (
+            "The interval of {names} is built from a t distribution whose degrees of freedom "
+            "fall as fewer clusters carry the estimate's uncertainty (the df column shows them "
+            "below {df_floor}), so it is wider than a normal interval where few clusters hold a "
+            "treatment group."
         ),
         "mover": (
             "The interval of {names}, a difference of two proportions, is built from the two "
@@ -833,16 +907,28 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         "repeated_splits_mean": (
             "Each row is the mean over {repeats} random splits into folds. Each split learns "
             "its own treatment rules, so each split has its own target, and the row estimates "
-            "the mean of those targets. Its {spread} is computed from each observation's "
+            "the mean of those targets. Its {spread} starts from each observation's "
             "contribution to the estimate, averaged over the splits."
+        ),
+        "fold_covariance": (
+            "The {spread} of {names} allows for treatment rules that change with the rows they "
+            "are learned from. Without that part it would be {curves}."
+        ),
+        "copied_comparator": (
+            "{names}: The learned rule gave the same treatment as the comparator on every row "
+            "of this fit, so their difference is zero in this fit."
+        ),
+        "copied_comparator_stratum": (
+            "{names}: The learned rule gave the same treatment as the comparator on every row "
+            "of the stratum, so their difference is zero in this fit."
         ),
         "repeated_splits_mean_known": (
             "Each row is the mean over {repeats} random splits into folds. Each split learns "
             "its own treatment rules, so the learned rule's value and each difference with it "
             "have their own target in each split, and the row estimates the mean of those "
             "targets. A fixed rule's value has the same target in every split. Its {spread} "
-            "is computed from each observation's contribution to the estimate, averaged over "
-            "the splits."
+            "starts from each observation's contribution to the estimate, averaged over the "
+            "splits."
         ),
         "dose_few_rows": (
             "A few rows carry most of the uncertainty of the interval of {names}, because of a "
@@ -1481,7 +1567,7 @@ STEP_FAILURES: Final[Mapping[str, str]] = MappingProxyType(
         "nonfinite_step": "a step gave a value that is not finite",
         "line_search_exhausted": "no step size reduced the error",
         "singular_hessian": "the step's curvature matrix was singular",
-        "bounds_pinned": "most predictions sat at their bounds",
+        "bounds_pinned": "too many predictions sat at the ends of the outcome range",
         "separation_suspected": (
             "its step size grew without limit, the sign of treatment groups that the "
             "covariates separate almost perfectly"
@@ -2464,6 +2550,11 @@ STAGE_READING_NONE: Final = "This fit reports no time point with weights."
 STAGE_AT_RISK: Final = (
     "For {node}, {share} of the units still following the plan have almost no chance of doing "
     "what it asks there."
+)
+#: The same where the plan draws its treatment: the share counts draws, or units about to be lost.
+STAGE_AT_RISK_DRAWN: Final = (
+    "For {node}, {share} of the treatments the plan gives, or of the units still following it, "
+    "have almost no counterpart in the data."
 )
 #: The full-detail lines of an SDR or IPSI fit's overlap over time, one per row.
 SDR_LINE: Final = (
@@ -4183,6 +4274,15 @@ DERIVATIVE_SOURCES: Final[Mapping[str, str]] = MappingProxyType(
 IPTW_FORMS: Final[Mapping[str, str]] = MappingProxyType(
     {"targeted": "targeted", "one_step": "one-step"}
 )
+#: Which treatment probabilities enter the reported estimate.
+IPTW_ESTIMATE: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "targeted": "The estimate is the weighted mean using the treatment model "
+        "after the last round.",
+        "one_step": "The one-step estimate corrects the initial weighted mean using "
+        "the initial treatment model and the initial reduced outcome regression.",
+    }
+)
 #: Why the Adaptive IPTW weight adjustment stopped, keyed by ``stop``.
 IPTW_STOPS: Final[Mapping[str, str]] = MappingProxyType(
     {"tolerance": "converged", "cap": "round limit"}
@@ -4363,6 +4463,8 @@ T1_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "levels_separate": "note",
         "null_scale": "note",
         "bootstrap_failed": "warning",
+        "bootstrap_unidentified": "warning",
+        "bootstrap_withheld": "warning",
         "bootstrap_describes": "note",
         "split_spread": "note",
         "spread_missing": "note",
@@ -4409,6 +4511,11 @@ T1_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "those were the resamples where a treatment group was rarest, the remaining "
             "spread, and any interval from it, can be too narrow."
         ),
+        "bootstrap_unidentified": (
+            "In {count} of the {requested} resamples the rows did not identify the working "
+            "model's terms, because a feature was too rare."
+        ),
+        "bootstrap_withheld": "{reason}",
         "bootstrap_describes": (
             "These numbers describe the replicate estimates. The fitted result's summary "
             "says whether they give a confidence interval for this fit."
@@ -4604,10 +4711,12 @@ T4_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "limits_descriptive_gamma": "warning",
         "limits_descriptive_level": "warning",
         "limits_descriptive_width": "warning",
+        "limits_descriptive_crowding": "warning",
         "limits_descriptive_strength": "warning",
         "tilt_descriptive_gamma": "warning",
         "tilt_descriptive_between": "warning",
         "tilt_descriptive_width": "warning",
+        "tilt_descriptive_crowding": "warning",
         "rv_limit": "note",
         "alignment_stated": "note",
         "joint_strength": "note",
@@ -4948,6 +5057,12 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "assume_consistent_mechanism=True the bound is a point bound, and no cited "
             "source gives its standard error. {alternative}"
         ),
+        "limits_withheld_fold_median_stopping": (
+            "No one-sided limits or limit robustness value at any strength. Under the "
+            "declared stopping rule, the central score widens the median estimate's "
+            "interval. A different split can determine the median as confounding strength "
+            "changes, so that margin may be too small. {alternative}"
+        ),
         "limits_withheld_fold_norm": (
             "No one-sided limits or limit robustness value: in at least one fold too few "
             "held-out rows carry the bias scale the learned-rule limits read (the rows where "
@@ -4997,6 +5112,10 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "limits_descriptive_width": (
             "No validation study licenses the {what}: {cause}, so read it as descriptive."
         ),
+        "limits_descriptive_crowding": (
+            "No validation study licenses the {what}: {cause}. This can make these limits too "
+            "short, so read them as descriptive."
+        ),
         "limits_descriptive_strength": (
             "No validation study licenses the {what}: the study of this kind of fit measured "
             "no bias multiplier, which combines rho, cf_y and cf_d, above {measured}, so read "
@@ -5021,6 +5140,11 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "tilt_descriptive_width": (
             "No validation study licenses the interval off a gamma of zero for {names}: {cause}, "
             "so read those rows as descriptive."
+        ),
+        "tilt_descriptive_crowding": (
+            "No validation study licenses the interval off a gamma of zero for {names}: {cause}. "
+            "This can add a bias that a tilted interval leaves out, so read those rows as "
+            "descriptive."
         ),
         "uniform_benchmark": (
             "The value of the best rule has a bound that holds for every rule, so this "
@@ -5208,6 +5332,9 @@ EFFECT_CURVE_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "curve_outside_range": "note",
         "curve_band": "note",
         "curve_experimental": "note",
+        "curve_few_units": "note",
+        "curve_withheld": "warning",
+        "curve_no_band": "note",
         "score_external": "note",
         "score_paired": "note",
         "score_experimental": "note",
@@ -5240,6 +5367,13 @@ EFFECT_CURVE_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "{reason} Its intervals are computed as for a validated fit; read them with more "
             "caution."
         ),
+        "curve_few_units": (
+            "Fewer than {threshold} {units} decide {names}. "
+            "cleverly widens the interval there for the leverage of those {units}, reads it on a "
+            "Student t reference and marks it experimental: no validation study supports it "
+            "there."
+        ),
+        "curve_withheld": "No standard error or interval for {names}. {reason}",
         "ep_target": (
             "The curve estimates {target}. Check it out of fold with diagnostics.calibration() "
             "before acting on it."

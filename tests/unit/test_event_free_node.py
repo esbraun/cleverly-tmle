@@ -25,6 +25,7 @@ from cleverly._summary import vocabulary
 from cleverly.datasets import make_longitudinal
 from cleverly.estimators import _nuisance
 from cleverly.exceptions import CapabilityError, DataWarning
+from cleverly.inference import results as results_module
 from cleverly.longitudinal import LTMLE, SDR, LongitudinalData
 from cleverly.longitudinal import sequential as sequential_module
 from cleverly.longitudinal.estimator import constant_node_parameters
@@ -33,7 +34,7 @@ from cleverly.validation.longitudinal import LONGITUDINAL_CONSTANT_TARGET
 from tests.unit._source_mutation import mutate
 
 
-def _data(n: int = 600, seed: int = 1) -> LongitudinalData:
+def _event_frame(n: int = 600, seed: int = 1) -> pd.DataFrame:
     """Arm 0 has no event at grid nodes 1 and 2, and events at nodes 3 and 4."""
     rng = np.random.default_rng(seed)
     w = rng.integers(0, 2, n)
@@ -41,7 +42,11 @@ def _data(n: int = 600, seed: int = 1) -> LongitudinalData:
     time = rng.integers(1, 5, n).astype(float)
     event = rng.binomial(1, 0.6, n)
     event[(a == 0) & (time <= 2)] = 0
-    frame = pd.DataFrame({"time": time, "event": event, "A": a, "W": w})
+    return pd.DataFrame({"time": time, "event": event, "A": a, "W": w})
+
+
+def _data(n: int = 600, seed: int = 1) -> LongitudinalData:
+    frame = _event_frame(n, seed)
     return LongitudinalData.from_time_to_event(
         frame, time="time", event="event", treatment="A", baseline=["W"], grid=[1, 2, 3, 4]
     )
@@ -316,13 +321,9 @@ def test_a_total_of_constant_node_incidences_reports_no_standard_error() -> None
 
 def test_a_total_without_the_row_status_reports_zero(monkeypatch: pytest.MonkeyPatch) -> None:
     """Mutation control: without the per-row status the total publishes a zero SE."""
-    from cleverly.longitudinal import estimator as estimator_module
-
-    monkeypatch.setattr(
-        estimator_module, "inference_status", lambda estimates, names: "influence_curve"
-    )
     with pytest.warns(DataWarning):
         result = _withholding(n_folds=1).fit(_competing_data())
+    monkeypatch.setattr(results_module, "inference_status", lambda *_: "influence_curve")
     totals = result.incidence_total()
     assert "inference" not in totals.columns
     zero = totals[(totals["regimen"] == "control") & (totals["time"] <= 2.0)]

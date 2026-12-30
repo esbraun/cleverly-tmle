@@ -50,7 +50,6 @@ from cleverly._support import (
 from cleverly.data.causal_data import CausalData
 from cleverly.estimators import CTMLE, DRTMLE, TMLE
 from cleverly.interventions import Incremental, Rule, Scale, Shift, Static, Stochastic
-from cleverly.interventions.learned import LearnedRule
 from cleverly.msm import MSM
 from cleverly.targets import resolve_estimands
 
@@ -864,20 +863,6 @@ def _t_cases() -> tuple[RowCase, ...]:
             {},
         )
     )
-    for slug, cell, source in (
-        ("learned-rule-cvtmle", "non_exceptional", _ST + "_learned_rule_law.py:164"),
-        ("learned-rule-cvtmle", "misspecified_limit", _ST + "_learned_rule_law.py:164"),
-    ):
-        add(
-            _case(
-                "T24",
-                slug,
-                cell,
-                source,
-                _tmle(cross_fit=True, n_folds=10, cv_evaluation=True, learned_rule=LearnedRule()),
-                {},
-            )
-        )
     add(
         _case(
             "T25",
@@ -1789,7 +1774,7 @@ def _long_cases() -> tuple[RowCase, ...]:
         survival,
         "canonical_ltmle_survival.py:246",
         survival,
-        400,
+        2000,
     )
     seeded(
         "G12",
@@ -1943,13 +1928,17 @@ def _long_cases() -> tuple[RowCase, ...]:
         "smart_q_correct",
         400,
     )
-    seeded(
+    # The property fit: the primary fit passes the bound of R ``ltmle``, which no row covers.
+    # On the 2,000 rows of the study's smallest cells: on 400 the few-events rule labels the fit.
+    observed(
         "G27",
         "longitudinal-repeated-outcome",
-        "censored_repeated_outcome",
-        "canonical_ltmle_repeated.py:460",
-        "censored_repeated_outcome",
-        400,
+        "interval_calibration",
+        "ltmle_repeated_properties.py:618",
+        lambda module: _study("canonical_ltmle_repeated").draw_from_seed(
+            "censored_repeated_outcome", 2000, 0
+        )[0],
+        lambda module, frame: module.fit(frame),
     )
 
     # The repeated-outcome ``IPSI`` study: the property cells that license a configuration.
@@ -2283,7 +2272,8 @@ def _long_cases() -> tuple[RowCase, ...]:
     for row, scenario, law, n in (
         ("G44.law_d.tmle", "law_d_ltmle", "d", 600),
         ("G44.law_d.sdr", "law_d_sdr", "d", 600),
-        ("G44.law_s", "law_s", "s", 600),
+        # On 600 rows the few-events rule labels most fits of this law.
+        ("G44.law_s", "law_s", "s", 2000),
         # Law C's cells drew 800 clusters of 10, the count its row covers.
         ("G44.law_c", "law_c", "c", 8000),
         ("G44.law_m", "law_m", "m", 600),
@@ -2383,24 +2373,25 @@ def _gap_cases() -> tuple[RowCase, ...]:
 
 
 def _band_t_reference_cases() -> tuple[RowCase, ...]:
-    """The cases of ``band-t-reference`` (Fix-2): each cell's fit, for each row it licenses.
+    """The cases of the ``t`` band studies: each cell's fit, for each row it licenses.
 
     Each cell refits its source shape with the default band and reads the ``t`` band from the
     same estimates, so the cell's fit classifies as its source fit does.
     """
-    from tests.studies.band_t_reference import CELLS
+    from tests.studies import band_t_reference, band_t_reference_stochastic
 
     return tuple(
         _observed(
             row,
-            "band-t-reference",
+            study.SLUG,
             cell.label,
-            "band_t_reference_properties.py:221",
+            "band_t_reference_properties.py:283",
             "band_t_reference_properties",
-            lambda study, cell=cell: study.shape(cell.source).draw(min(cell.n, 2_000), 0)[0],
-            lambda study, frame, cell=cell: study.shape(cell.source).fit(frame),
+            lambda module, cell=cell: module.shape(cell.source).draw(min(cell.n, 2_000), 0)[0],
+            lambda module, frame, cell=cell: module.shape(cell.source).fit(frame),
         )
-        for cell in CELLS
+        for study in (band_t_reference, band_t_reference_stochastic)
+        for cell in study.CELLS
         for row in cell.rows
     )
 
@@ -2522,112 +2513,6 @@ def _categorical_incremental_cases() -> tuple[RowCase, ...]:
     )
 
 
-def _learned_rule_composition_cases() -> tuple[RowCase, ...]:
-    """The cases of ``learned-rule-compositions`` (X11 PR A).
-
-    Each runs the study's own fit on a draw of its scenario at the declared size, up to the
-    classifier, with the study's outcome learner.
-    """
-    module, slug = "_learned_rule_compositions_law", "learned-rule-compositions"
-
-    def case(row: str, cell: str, scenario: str, n: int) -> RowCase:
-        return _observed(
-            row,
-            slug,
-            cell,
-            f"{module}.py:148",
-            module,
-            lambda study: study.draw(scenario, n, 0),
-            lambda study, frame: study.fit(frame, scenario, study.base.outcome_learner(), 0),
-        )
-
-    return (
-        case("T37.fold_targeted", "fold_targeted", "fold_targeted", 2_000),
-        case("T37.weighted", "weighted", "weighted", 2_000),
-        case("T37.clustered", "clustered", "clustered", 2_000),
-        case("T37.few_cluster", "clustered_few__declared", "clustered_few", 1_020),
-    )
-
-
-def _learned_rule_split_mean_cases() -> tuple[RowCase, ...]:
-    """The cases of ``learned-rule-split-mean`` (X11 PR B).
-
-    Each runs the study's own five-split fit on a draw of its scenario at the declared size, up to
-    the classifier, with the study's outcome learner.
-    """
-    module, slug = "learned_rule_split_mean", "learned-rule-split-mean"
-
-    def case(scenario: str) -> RowCase:
-        return _observed(
-            "T38.split_mean",
-            slug,
-            scenario,
-            "_learned_rule_split_mean_law.py:85",
-            module,
-            lambda study: study.draw_from_seed(scenario, 2_000, 0)[0],
-            lambda study, frame: study.law.fit(frame, study.base.outcome_learner(), 0),
-        )
-
-    return (case("non_exceptional"), case("misspecified_limit"))
-
-
-def _learned_rule_learners_cases() -> tuple[RowCase, ...]:
-    """The cases of ``learned-rule-learners`` (X11 PR C).
-
-    Each runs the study's own declared fit of one rule learner on a draw of its scenario at the
-    primary size, up to the classifier, with the study's outcome learner.
-    """
-    module, slug = "learned_rule_learners", "learned-rule-learners"
-
-    def case(loss: str) -> RowCase:
-        return _observed(
-            f"T39.{loss}",
-            slug,
-            loss,
-            "_learned_rule_law.py:285",
-            module,
-            lambda study: study.draw_from_seed(loss, 2_000, 0)[0],
-            lambda study, frame: study.base.fit(
-                frame, study.base.outcome_learner(), 0, rule=study.law.rule(loss)
-            ),
-        )
-
-    return (case("blip"), case("weighted_classification"))
-
-
-def _learned_rule_ep_cases() -> tuple[RowCase, ...]:
-    """The cases of ``learned-rule-ep`` (P1 part (c)): ``T51`` and ``T51.optimal``.
-
-    ``T51`` runs the study's own declared fit of the EP rule on a draw of each law at the
-    primary size, and ``T51.optimal`` the study's optimal-value fit with ``g0`` supplied on a
-    draw of ``non_exceptional``, each up to the classifier.
-    """
-
-    def case(scenario: str) -> RowCase:
-        return _observed(
-            "T51",
-            "learned-rule-ep",
-            scenario,
-            "_learned_rule_law.py:358",
-            "learned_rule_ep",
-            lambda study: study.draw_from_seed(scenario, 2_000, 0)[0],
-            lambda study, frame: study.base.fit(
-                frame, study.base.outcome_learner(), 0, rule=study.law.rule()
-            ),
-        )
-
-    optimal = _observed(
-        "T51.optimal",
-        "learned-rule-ep",
-        "optimal_known_g__declared",
-        "_learned_rule_ep_law.py:192",
-        "_learned_rule_ep_law",
-        lambda study: study.base.draw("non_exceptional", 2_000, 0),
-        lambda study, frame: study.optimal_measured(frame, 0),
-    )
-    return (case("non_exceptional"), case("misspecified_limit"), optimal)
-
-
 def _point_shift_learned_density_cases() -> tuple[RowCase, ...]:
     """The case of ``point-shift-learned-density`` (X121 b2): ``T-point-shift-learned-density``.
 
@@ -2681,43 +2566,6 @@ def _point_mtp_tuning_cases() -> tuple[RowCase, ...]:
     return tuple(cases)
 
 
-def _learned_rule_ep_declared_cases() -> tuple[RowCase, ...]:
-    """The cases of ``learned-rule-ep-declared`` (P1 PR 1): ``T51`` and ``T51.optimal``.
-
-    ``T51`` runs the study's own fit of each declared curve (``S``, the declared sieve, and
-    ``L``, the declared final learner) on a draw of each law at the primary size, and
-    ``T51.optimal`` its optimal-value fit with the declared sieve and ``g0`` supplied, each up
-    to the classifier. The optimal-value fit with the declared learner states no verdict, so it
-    has no case.
-    """
-    module, slug = "learned_rule_ep_declared", "learned-rule-ep-declared"
-
-    def case(cell: str) -> RowCase:
-        return _observed(
-            "T51",
-            slug,
-            cell,
-            "learned_rule_ep_declared.py:419",
-            module,
-            lambda study: study.draw_from_seed(cell, 2_000, 0)[0],
-            lambda study, frame: study.measured(frame, *study.scenario_of(cell), 0),
-        )
-
-    optimal = _observed(
-        "T51.optimal",
-        slug,
-        "optimal__S",
-        "learned_rule_ep_declared.py:419",
-        module,
-        lambda study: study.base.draw("non_exceptional", 2_000, 0),
-        lambda study, frame: study.measured(frame, "S", "non_exceptional", 0, optimal=True),
-    )
-    return (
-        *(case(cell) for cell in ("S_nonexc_2k", "S_misspec_2k", "L_nonexc_2k", "L_misspec_2k")),
-        optimal,
-    )
-
-
 def _fold_evaluated_strata_cases() -> tuple[RowCase, ...]:
     """The cases of ``fold-evaluated-strata`` (X11 PR E1, X28).
 
@@ -2746,282 +2594,23 @@ def _fold_evaluated_strata_cases() -> tuple[RowCase, ...]:
     return tuple(case(scenario) for scenario in rows)
 
 
-def _learned_rule_strata_cases() -> tuple[RowCase, ...]:
-    """The cases of ``learned-rule-strata`` (X11 PR E2, X11 (m)).
-
-    Each runs the study's own declared fit of one setting on a draw of that setting at the
-    primary size, up to the classifier.
-    """
-    module, slug = "learned_rule_strata", "learned-rule-strata"
-    rows = {
-        "unweighted": "T41.continuous",
-        "weighted": "T41.continuous_weighted",
-        "binary_steep": "T41.binary",
-        "binary_steep_weighted": "T41.binary_weighted",
-    }
-
-    def case(scenario: str) -> RowCase:
-        return _observed(
-            rows[scenario],
-            slug,
-            scenario,
-            "_learned_rule_strata_law.py:356",
-            module,
-            lambda study: study.draw_from_seed(scenario, 1_000, 0)[0],
-            lambda study, frame: study.law.fit(frame, scenario, 0),
-        )
-
-    return tuple(case(scenario) for scenario in rows)
-
-
-def _learned_rule_stacked_cases() -> tuple[RowCase, ...]:
-    """The cases of ``learned-rule-stacked`` (X11 PR F1, X11 (e)).
-
-    Each runs the study's own stacked fit on a draw of its setting at the primary size, up to
-    the classifier. ``T42.clustered_equal_sizes`` runs the same clustered fit on the
-    ``learned-rule-compositions`` cluster draw, 200 clusters of 10 rows, because the study's own
-    cluster law draws unequal sizes.
-    """
-    module, slug = "_learned_rule_stacked_law", "learned-rule-stacked"
-
-    def case(row: str, scenario: str, draw: Callable[[Any], Any]) -> RowCase:
-        return _observed(
-            row,
-            slug,
-            scenario,
-            f"{module}.py:233",
-            module,
-            draw,
-            lambda study, frame: study.fit(frame, scenario, study.base.outcome_learner(), 0),
-        )
-
-    def own(scenario: str) -> Callable[[Any], Any]:
-        return lambda study: study.draw(scenario, 2_000, 0)
-
-    return (
-        case("T42.rows", "rows", own("rows")),
-        case("T42.weighted", "weighted", own("weighted")),
-        case("T42.clustered", "clustered", own("clustered")),
-        case(
-            "T42.clustered_equal_sizes",
-            "clustered",
-            lambda study: study.compositions.draw("clustered", 2_000, 0),
-        ),
-    )
-
-
-def _learned_rule_in_sample_cases() -> tuple[RowCase, ...]:
-    """The cases of ``learned-rule-in-sample`` (X11 PR F2, X11 (a)).
-
-    Each runs the study's own in-sample fit with its declared parametric outcome learner on a
-    draw of its law at the primary size, up to the classifier.
-    """
-    module, slug = "learned_rule_in_sample", "learned-rule-in-sample"
-
-    def case(scenario: str) -> RowCase:
-        return _observed(
-            "T43",
-            slug,
-            scenario,
-            "_learned_rule_in_sample_law.py:258",
-            module,
-            lambda study: study.draw_from_seed(scenario, 2_000, 0)[0],
-            lambda study, frame: study.law.fit(frame, study.law.InteractionLogistic(), 0),
-        )
-
-    return (case("non_exceptional"), case("misspecified_limit"))
-
-
-def _learned_rule_contrast_cases() -> tuple[RowCase, ...]:
-    """The cases of ``learned-rule-contrast`` (X11 PR G, X11 (c)).
-
-    Each runs the study's own fit beside ``Static(1)`` and ``Static(0)`` under one report on a
-    draw of its law at the primary size, up to the classifier.
-    """
-    module, slug = "_learned_rule_contrast_law", "learned-rule-contrast"
-
-    def case(report: str, scenario: str) -> RowCase:
-        return _observed(
-            f"T44.{report}",
-            slug,
-            scenario,
-            f"{module}.py:98",
-            module,
-            lambda study: study.base.draw(scenario, 2_000, 0),
-            lambda study, frame: study.fit(
-                frame,
-                study.base.outcome_learner(),
-                0,
-                study.ARMS,
-                cv_evaluation=study.REPORTS[report],
-            ),
-        )
-
-    return (
-        case("fold_evaluated", "non_exceptional"),
-        case("stacked", "misspecified_limit"),
-    )
-
-
-def _learned_rule_contrast_comparators_cases() -> tuple[RowCase, ...]:
-    """The cases of ``learned-rule-contrast-comparators`` (X123 (d)): ``T58``.
-
-    Each runs the study's own fit, beside ``Static(0)``, two known stochastic regimes and the
-    natural course (``combined``) or beside the natural course alone (``natural_course``), under
-    one report on a draw of its law at the primary size, up to the classifier. The stochastic
-    case drops the natural course from the combined fit's comparators.
-    """
-    module, slug = "_learned_rule_contrast_comparators_law", "learned-rule-contrast-comparators"
-
-    def case(setting: str, report: str, scenario: str) -> RowCase:
-        def fit(study: Any, frame: Any) -> Any:
-            if setting != "stochastic":
-                return study.fit_one(
-                    frame,
-                    study.base.outcome_learner(),
-                    0,
-                    setting,
-                    cv_evaluation=study.REPORTS[report],
-                )
-            estimator = study.TMLE(
-                learned_rule=study.LearnedRule(),
-                interventions=study.regimes("combined")[:-1],
-                n_folds=study.base.N_FOLDS,
-                cv_evaluation=study.REPORTS[report],
-                targeting_scheme="pooled",
-                g_bounds="auto",
-                outcome_learner=study.base.outcome_learner(),
-                treatment_learner=study.base.treatment_learner(),
-                random_state=0,
-            )
-            return estimator.fit(
-                frame, outcome="Y", treatment="A", covariates=list(study.base.COVARIATES)
-            ).single()
-
-        return _observed(
-            f"T58.{setting}.{report}",
-            slug,
-            scenario,
-            f"{module}.py:165",
-            module,
-            lambda study: study.base.draw(scenario, 2_000, 0),
-            fit,
-        )
-
-    return (
-        case("combined", "fold_evaluated", "non_exceptional"),
-        case("combined", "stacked", "misspecified_limit"),
-        case("stochastic", "fold_evaluated", "misspecified_limit"),
-        case("stochastic", "stacked", "non_exceptional"),
-        case("natural_course", "fold_evaluated", "non_exceptional"),
-        case("natural_course", "stacked", "misspecified_limit"),
-    )
-
-
-def _learned_rule_optimal_value_cases() -> tuple[RowCase, ...]:
-    """The cases of ``learned-rule-optimal-value`` (X11 PR I, X11 (f)).
-
-    Each runs the study's own fit of the value of the optimal rule with the known treatment
-    mechanism on a draw of one gated law at its declared size, up to the classifier.
-    """
-    module, slug = "_learned_rule_optimal_law", "learned-rule-optimal-value"
-
-    def case(scenario: str, n: int) -> RowCase:
-        return _observed(
-            "T46",
-            slug,
-            scenario,
-            f"{module}.py:349",
-            module,
-            lambda study: study.draw(scenario, n, 0),
-            lambda study, frame: study.fit(frame, study.LEARNERS[scenario](), 0, known_g=True),
-        )
-
-    return (case("non_exceptional", 2_000), case("wrong_limit", 2_500))
-
-
 def _learned_rule_intermediate_cases() -> tuple[RowCase, ...]:
-    """The cases of ``learned-rule-intermediate`` (X11 PR J, X11 (j)).
+    """The case of ``learned-rule-intermediate`` (X11 PR J, X11 (j)): ``T48``.
 
-    Each runs the study's own fold-evaluated fit with the intermediate held at each level on a
-    draw of its law at the declared size, up to the classifier: the learned rule (T47) and the
-    known rule ``1{W1 > 0}`` through the same controlled-direct-effect path (T48).
+    It runs the study's fold-evaluated fit of the known rule ``1{W1 > 0}`` with the intermediate
+    held at each level on a draw of its law at the declared size, up to the classifier. The
+    study's fits of the learned rule have no row (X332).
     """
-    module, slug = "_learned_rule_intermediate_law", "learned-rule-intermediate"
-
-    def case(row: str, cell: str, known: bool) -> RowCase:
-        return _observed(
-            row,
-            slug,
-            cell,
+    module = "_learned_rule_intermediate_law"
+    return (
+        _observed(
+            "T48",
+            "learned-rule-intermediate",
+            "known_z0",
             f"{module}.py:221",
             module,
             lambda study: study.draw(2_000, 0),
-            lambda study, frame: study.fit(frame, study.declared_learner(), 0, known=known),
-        )
-
-    return (case("T47", "learned_z0", False), case("T48", "known_z0", True))
-
-
-def _learned_rule_optimal_compositions_cases() -> tuple[RowCase, ...]:
-    """The cases of ``learned-rule-optimal-compositions`` (X11 (f3)): ``T57``.
-
-    Each runs the study's own fit of one setting with the known treatment mechanism on a draw of
-    its law at the primary size, up to the classifier.
-    """
-    module, slug = "_learned_rule_optimal_compositions_law", "learned-rule-optimal-compositions"
-
-    def case(setting: str) -> RowCase:
-        return _observed(
-            f"T57.{setting}",
-            slug,
-            setting,
-            f"{module}.py:512",
-            module,
-            lambda study: study.draw(setting, 2_000, 0),
-            lambda study, frame: study.fit(frame, setting, 0),
-        )
-
-    return tuple(
-        case(setting)
-        for setting in ("weighted", "strata", "known_regimes", "in_sample", "intermediate")
-    )
-
-
-def _learned_regimen_cases() -> tuple[RowCase, ...]:
-    """The cases of ``learned-regimen-ltmle`` (X11 PR K, X11 (b)) and its three-node study.
-
-    It runs the study's own declared fit, ``LTMLE(LearnedRegimen(), n_folds=10)`` with the
-    declared learners, on a draw of its law at the declared size, up to the classifier (G47).
-    """
-    module = "_learned_regimen_law"
-    return (
-        _observed(
-            "G47",
-            "learned-regimen-ltmle",
-            "two_node",
-            f"{module}.py:345",
-            module,
-            lambda study: study.draw(2_000, 0),
-            lambda study, frame: study.fit(frame, "declared", 0),
-        ),
-        _observed(
-            "G47.three_node",
-            "learned-regimen-ltmle-three-node",
-            "three_node",
-            "_learned_regimen_k3_law.py:532",
-            "_learned_regimen_k3_law",
-            lambda study: study.draw(3_200, 0),
-            lambda study, frame: study.fit(frame, "declared", 0),
-        ),
-        _observed(
-            "G47.three_node",
-            "learned-regimen-ltmle-three-node-adaptive",
-            "adaptive_three_node",
-            "_learned_regimen_k3_law.py:532",
-            "_learned_regimen_k3_law",
-            lambda study: study.draw(3_200, 0),
-            lambda study, frame: study.fit(frame, "adaptive", 0),
+            lambda study, frame: study.fit(frame, study.declared_learner(), 0, known=True),
         ),
     )
 
@@ -3201,7 +2790,7 @@ def _replicate_weight_cases() -> tuple[RowCase, ...]:
     property family reads.
     """
     module, slug = "replicate_weight_tmle", "replicate-weight-tmle"
-    rows = importlib.import_module("cleverly._support_rows")
+    rows = importlib.import_module("cleverly._support_families._sampling")
     source = (pathlib.Path(__file__).parent / f"{module}.py").read_text(encoding="utf-8")
     line = next(
         i for i, text in enumerate(source.splitlines(), 1) if text.startswith("def estimator(")
@@ -3362,6 +2951,15 @@ def _projection_cases() -> tuple[RowCase, ...]:
     return (
         case("T49", "obs_4k"),
         case("T49.known", "trial_2k"),
+        _observed(
+            "T49.known",
+            "projection-thin-cells",
+            "rows_binary",
+            "projection_thin_cells_law.py:287",
+            "projection_thin_cells",
+            lambda study: study.draw_from_seed("rows_binary", 2000, 0)[0],
+            lambda study, frame: study.laws.fit(study.CELLS["rows_binary"].law, frame),
+        ),
         case("T49.arms3", "multi_4k"),
         case("T49.weighted", "weighted_sl_2k"),
         case("T49.clustered", "clustered_4k"),
@@ -3546,12 +3144,36 @@ def _continuous_dose_cases() -> tuple[RowCase, ...]:
                 lambda module, frame, label=label: module.calibration_fit(label, frame),
             )
         )
-    # Fix-5: the option fits of ``mtp-policy-variance`` that license ``wald_policy``.
+    # Fix-5: the option fits of ``mtp-policy-variance`` that license ``wald_policy``.  Its LTMLE
+    # price fits pass the bound of ``lmtp``, which no row covers, so these cases fit the same
+    # model at ``"auto"``, as ``outcome-floor-targeting`` does.
+    for tau, slug, cell in (
+        (5, "mtp-policy-variance", "pricing_ltmle_tau5__option"),
+        (5, "outcome-floor-targeting", "outcome_floor/pricing_5__ey__auto"),
+        (2, "mtp-policy-variance", "pricing_ltmle_tau2__option"),
+        (2, "outcome-floor-targeting", "outcome_floor/pricing_2__ey__auto"),
+    ):
+        cases.append(
+            _observed(
+                f"G39.ltmle.tau{tau}",
+                slug,
+                cell,
+                "canonical_mtp_policy_variance.py:304",
+                "canonical_mtp_policy_variance",
+                lambda module, tau=tau: _study("mtp_pricing_common").sample(400, 0, tau),
+                lambda module, frame, tau=tau: module.pricing_fit(
+                    frame,
+                    tau,
+                    _study("mtp_pricing_common").LABELS,
+                    "ltmle",
+                    variance=module.OPTION,
+                    alpha="auto",
+                ),
+            )
+        )
     policy = "mtp_policy_variance_properties"
     for row, family, label in (
-        ("G39.ltmle.tau5", "policy_variance", "pricing_ltmle_tau5"),
         ("G39.sdr.tau5", "policy_variance", "pricing_sdr_tau5"),
-        ("G39.ltmle.tau2", "policy_variance", "pricing_ltmle_tau2"),
         ("G39.sdr.tau2", "policy_variance", "pricing_sdr_tau2"),
         ("G10.continuous", "policy_calibration", "p4_ltmle"),
         ("G24.mtp.in_sample", "policy_calibration", "p4_sdr"),
@@ -3743,8 +3365,9 @@ def _adaptive_iptw_repeats_cases() -> tuple[RowCase, ...]:
 
 
 #: The sample a long-horizon case draws. The key reads the structure of a fit, not a value, and
-#: 4,000 units pass the fit's preflight for every plan of every scenario.
-LONG_HORIZON_CASE_N = 4_000
+#: 16,000 units pass the fit's preflight for every plan of every scenario.  The studies drew more.
+#: On 4,000, arm "high" has so few events that the few-events rule labels the fit.
+LONG_HORIZON_CASE_N = 16_000
 
 #: Each long-horizon row to the primary scenarios whose fits it covers, as (study, scenario).
 #: ``tests/unit/test_long_horizon_support.py`` requires every scenario of the three studies in
@@ -4384,23 +4007,10 @@ CASES: tuple[RowCase, ...] = (
     *_long_cases(),
     *_vector_cases(),
     *_categorical_incremental_cases(),
-    *_learned_rule_composition_cases(),
-    *_learned_rule_split_mean_cases(),
-    *_learned_rule_learners_cases(),
-    *_learned_rule_ep_cases(),
-    *_learned_rule_ep_declared_cases(),
     *_point_shift_learned_density_cases(),
     *_point_mtp_tuning_cases(),
     *_fold_evaluated_strata_cases(),
-    *_learned_rule_strata_cases(),
-    *_learned_rule_stacked_cases(),
-    *_learned_rule_in_sample_cases(),
-    *_learned_rule_contrast_cases(),
-    *_learned_rule_optimal_value_cases(),
     *_learned_rule_intermediate_cases(),
-    *_learned_rule_optimal_compositions_cases(),
-    *_learned_rule_contrast_comparators_cases(),
-    *_learned_regimen_cases(),
     *_eliminated_cases(),
     *_separable_cases(),
     *_survival_ctmle_cases(),

@@ -24,6 +24,23 @@ outcome is continuous.
 gives both requirements and their refusals. Missing values are supported only in roles whose design
 explicitly models missingness; a missing adjustment or treatment value is not silently imputed.
 
+### Edit the data after a study is built
+
+A study copies the columns it reads, so a later edit of your frame changes neither the study nor
+its results. To analyze edited data, build a new study from the edited frame:
+
+```python
+from cleverly import CausalStudy, PointTreatment
+
+design = PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
+study = CausalStudy(frame, design=design)
+frame.loc[frame["Y"] > 100, "Y"] = 100
+capped = CausalStudy(frame, design=design)
+```
+
+`study` still answers for the original outcomes, and `capped` for the edited ones. The arrays inside
+a study, such as `study.data.outcome`, are read-only: writing to one raises an error.
+
 ### Column names and text columns
 
 Name every column that has a role with a string. A frame built as `pd.DataFrame(array)` has integer
@@ -37,6 +54,10 @@ category is the one every other is compared with. A boolean column stays one 0/1
 A text column with more than 50 categories is refused: if it holds numbers stored as text, convert
 it to a numeric dtype; if it is a true category, group its rare values first. A generated name that
 equals another column's name is refused, so rename one of the two.
+
+A role that is read as numbers, such as an outcome, a weight, a follow-up time, an event code or an
+external score, takes no text or categories, not even text such as `"2"`. The error names the
+column. Convert it first, for example with `pandas.to_numeric`.
 
 A column with one value, numeric or not, is dropped with a warning, as is an exact copy of another
 column. The fit never uses a dropped copy, so a request that names it, as a modifier, in a
@@ -373,7 +394,9 @@ states the conditions, and [scope and refusals](../technical-reference/scope-and
 lists the refused compositions.
 
 With a missing treatment, collaborative TMLE with `strategy="oat"` (`CollaborativeTMLEMethod`)
-also gives in-sample point estimates of the arm means and their contrasts. Its treatment model reads only the outcome
+also gives in-sample point estimates of the arm means and their contrasts. If outcomes are
+missing too, at least one person with a recorded treatment must have a missing outcome for
+the fit to estimate the chance of observing the outcome. Its treatment model reads only the outcome
 model's prediction for each arm, so these estimates are on target only when the outcome model
 is right. They come with no interval
 ([collaborative TMLE](../technical-reference/collaborative-tmle.md), section "Baseline strata and
@@ -698,7 +721,10 @@ study = CausalStudy(
   it falls. `degf=` declares the design's degrees of freedom from the agency's documentation, and
   caps the count the package makes.
 
-Intervals use a t distribution on the design's degrees of freedom. `Inference(replicate_variance=)`
+Intervals use a t distribution on the design's degrees of freedom. A coefficient or curve point that
+rests on few sampling units, such as the effect in a group that only a few hold, gets fewer degrees of
+freedom and a wider interval. With fewer than three such units it has no interval
+([how they are counted](../technical-reference/inference.md#leverage-of-a-projection-coefficient)). `Inference(replicate_variance=)`
 chooses how the columns are read ([settings](settings.md)). The default applies each column to
 every row's contribution to the estimate, which costs no refit. `"refit"` fits the whole estimator
 again under each column. Its theory needs regression-model nuisances (a fixed number of

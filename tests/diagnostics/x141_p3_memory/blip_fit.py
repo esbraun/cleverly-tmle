@@ -35,6 +35,8 @@ from scipy.optimize import linprog
 from cleverly.estimators._memory import HELPER_BYTES, WORKER_BYTES
 from cleverly.longitudinal import _blip_memory as guard
 
+from .blip_cases import HELD
+
 #: The longitudinal guards' margin, the floor of this family's.
 FLOOR = 1.35
 
@@ -47,6 +49,12 @@ def records(source: Path) -> list[dict[str, Any]]:
     if source.is_dir():
         return [json.loads(path.read_text()) for path in sorted(source.glob("*.json"))]
     return [json.loads(line) for line in source.read_text().splitlines() if line.strip()]
+
+
+def fitted(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The records the constants, the margin and the worker share are fitted on: every record but
+    the held-out cells (``HELD``)."""
+    return [row for row in rows if row["cell"] not in HELD]
 
 
 def counts(record: dict[str, Any]) -> guard.BlipCounts:
@@ -255,19 +263,20 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("source", type=Path)
     args = parser.parse_args()
-    rows = records(args.source)
+    every = records(args.source)
+    rows = fitted(every)
     names = list(guard.BLIP)
     constants = dict(zip(names, fit(readings(rows), names).tolist(), strict=True))
     print("BLIP", constants)
     margin = least_margin(rows, constants)
     share = least_share(rows, constants)
-    for record in rows:
+    for record in every:
         ratio = predicted(record, constants, margin, share) / measured(record)
         print(
-            f"{record['cell']:18s} {record['mode']:8s} whole {measured(record) / 2**20:8.1f} MiB"
+            f"{'held ' if record['cell'] in HELD else ''}{record['cell']:18s} {record['mode']:8s} whole {measured(record) / 2**20:8.1f} MiB"
             f"  ratio {ratio:5.2f}"
         )
-    factor = math.ceil(worst(rows, constants, margin, share) * 4) / 4
+    factor = math.ceil(worst(every, constants, margin, share) * 4) / 4
     print(f"BLIP_MARGIN = {margin}\nWORKER_SHARE = {share}\nBLIP_FACTOR = {factor}")
     print("BLIP_RANGE =", measured_range(rows))
 

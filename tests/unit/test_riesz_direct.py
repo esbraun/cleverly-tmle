@@ -18,8 +18,8 @@ import dataclasses
 import itertools
 import math
 import pickle
-import time
 import warnings
+from collections import Counter
 from collections.abc import Callable
 from copy import copy as shallow_copy
 from functools import cache
@@ -80,8 +80,6 @@ from cleverly.riesz._refusals import (
     DIRECT_POLICY_CONDITION,
     DIRECT_SUPPORT_CONDITION,
     R_D3,
-    RIESZ_FITTED_LEARNERS,
-    RIESZ_LABEL_TEXT,
 )
 from cleverly.riesz.diagnostics import TAIL_ESS_SHARE, TAIL_LEVERAGE, held_out_balance, tails
 from cleverly.riesz.dictionary import (
@@ -529,6 +527,99 @@ def test_the_start_columns_follow_the_replication_rule() -> None:
         gram = columns.T @ columns / cell.size
         assert np.linalg.matrix_rank(gram) == columns.shape[1]
         assert np.linalg.cond(gram) < 1e6
+
+
+@pytest.mark.parametrize(
+    ("strategy", "slots", "low", "high"),
+    [
+        (DirectRiesz(), 36, 24, 144),
+        (DirectRiesz(dictionary=Linear(["W1", "W2", "W3"])), 36, 24, 144),
+        (DirectRiesz(penalty=1.25), 1, 4, 4),
+        (DirectRiesz(tuning="appendix"), 24, 48, 960),
+        (DirectRiesz(tuning="appendix", penalty=1.25, max_iter=1), 1, 4, 4),
+        (DirectRiesz(tuning="appendix", penalty=1.25, max_iter=2), 1, 8, 8),
+    ],
+)
+def test_direct_plan_counts_optimizer_attempts(
+    monkeypatch: pytest.MonkeyPatch, strategy: DirectRiesz, slots: int, low: int, high: int
+) -> None:
+    frame, _ = make_binary_outcome(n=300, seed=1)
+    design = PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2", "W3"))
+    effect = CausalStudy(frame, design=design).identify(ATE())
+    options = {
+        "method": "riesz_tmle",
+        "representer": strategy,
+        "n_folds": 2,
+        "random_state": 0,
+        "outcome_learner": LogisticRegression(max_iter=1000, tol=1e-10),
+    }
+    checks, converged = [], []
+    paths = []
+    path = min_distance._path
+    holds = min_distance.Boundedness.__call__
+    solve = min_distance.coordinate_descent
+
+    def checked(*args: Any, **kwargs: Any) -> bool:
+        checks.append(holds(*args, **kwargs))
+        return checks[-1]
+
+    def traced(*args: Any, **kwargs: Any) -> Any:
+        start = len(checks)
+        result = path(*args, **kwargs)
+        paths.append(checks[start:])
+        return result
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        result = solve(*args, **kwargs)
+        converged.append(result.converged)
+        return result
+
+    monkeypatch.setattr(min_distance.Boundedness, "__call__", checked)
+    monkeypatch.setattr(min_distance, "_path", traced)
+    monkeypatch.setattr(min_distance, "coordinate_descent", counted)
+    plan = effect.planned_fits(**options)
+    assert not checks and not converged
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = effect.estimate(**options)
+    assert sum(checks) == len(converged)
+    assert low <= len(converged) <= high
+    if strategy == DirectRiesz():
+        # Two paths reject the fifth penalty and never check the sixth.
+        assert paths.count([True] * 4 + [False]) == 2
+        assert paths.count([True] * 6) == 22
+        assert len(checks) == 142 and checks.count(False) == 2
+        assert len(converged) == 140 and converged.count(False) == 1
+        assert any(
+            issubclass(w.category, ConvergenceWarning) and "inner fold" in str(w.message)
+            for w in caught
+        )
+        fits = [f for member in result.stacks[0][0].direct.members for f in member.fits]
+        assert [f.c1 for f in fits] == [0.75, 1.25, 0.75, 0.75]
+        assert all(f.converged for f in fits)
+        assert result.estimates["ate"].psi == pytest.approx(0.2352617762)
+    elif strategy.tuning == "theorem":
+        assert len(checks) == len(converged) == high
+    elif strategy.penalty == "cv":
+        assert len(converged) > 4 * slots
+
+    (row,) = (r for r in plan.rows if r.role == "representer")
+    assert row.fits == high and row.candidate_fits == 0
+    assert plan.total_fits == high + 2 and plan.min_fits == low + 2
+    assert plan.exact == (low == high)
+    assert f"{slots} penalty slot" in row.scope
+    table = plan.to_frame()
+    shown = table[table["role"] == "representer"].iloc[0]
+    assert shown["fits"] == high
+    if low == high:
+        assert row.bound == "exact" and row.why is None
+    else:
+        assert row.bound == "upper" and row.why
+        assert shown["min_fits"] == row.min_fits == low
+        assert shown["why"] == row.why
+        assert f"at most {high + 2}" in repr(plan)
+        text = str(plan.summary(detail="full"))
+        assert f"at most {high}" in text and f"at least {low + 2}" in text
 
 
 def test_the_appendix_tuning_reads_experimental() -> None:
@@ -1499,22 +1590,6 @@ def test_one_coefficient_per_stage_group_on_unequal_folds() -> None:
 # ------------------------------------------------------------------ T-D10
 
 
-def test_the_direct_condition_names_assumption_7_and_no_learner() -> None:
-    assert "Assumption 7" in DIRECT_SUPPORT_CONDITION
-    assert "Assumption 9" in DIRECT_POLICY_CONDITION
-    # X129: the condition opens with the label text and names no nuisance learner class.
-    assert DIRECT_SUPPORT_CONDITION.startswith(RIESZ_LABEL_TEXT + " ")
-    for text in ("riesz-point", "nuisance_models()", "refute", "plasmode", "CoverageStudy"):
-        assert text in RIESZ_LABEL_TEXT
-    # The fitted learners are named once, in the informational sentence, which certifies none.
-    assert DIRECT_SUPPORT_CONDITION.count(RIESZ_FITTED_LEARNERS) == 1
-    assert "validates no learner" in RIESZ_FITTED_LEARNERS
-    rest = DIRECT_SUPPORT_CONDITION.replace(RIESZ_FITTED_LEARNERS, "")
-    for condition in (rest, DIRECT_POLICY_CONDITION):
-        for name in ("FLEX", "GLM", "studied beside", "super learner", "boosting"):
-            assert name.lower() not in condition.lower()
-
-
 # ------------------------------------------------------------------ T-MTP-LABEL
 
 
@@ -1709,11 +1784,20 @@ def _empty_level_law(n: int = 800) -> pd.DataFrame:
 
 
 @pytest.mark.parametrize("tuning", ["theorem", "appendix"])
-def test_a_level_the_cell_never_holds_is_refused_before_any_solve(tuning: str) -> None:
-    started = time.perf_counter()
+def test_a_level_the_cell_never_holds_is_refused_before_its_solve(
+    tuning: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The untreated member has a minimizer and may be solved; no unbounded problem is."""
+    descent = min_distance.coordinate_descent
+
+    def spy(gram: Any, moment: Any, penalties: Any, *args: Any, **kwargs: Any) -> Any:
+        if not min_distance.bounded(gram, moment, penalties):
+            pytest.fail("an unbounded problem was solved")
+        return descent(gram, moment, penalties, *args, **kwargs)
+
+    monkeypatch.setattr(min_distance, "coordinate_descent", spy)
     with pytest.raises(CleverlyError, match=r"member '1' at stage 0 \(paper stage 1\)"):
         _fit(_empty_level_law(), CounterfactualMean(), representer=DirectRiesz(tuning=tuning))
-    assert time.perf_counter() - started < 30.0
 
 
 def test_a_solve_at_its_sweep_limit_warns_and_withholds(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2459,14 +2543,16 @@ def test_only_active_fold_support_is_live(monkeypatch: pytest.MonkeyPatch, decla
     # Solve, predict jointly, then two members' diagnostic traversals (two passes each).
     passes = 1 if declared else 4
     order = [(i, c) for i in ids for c in range(1 if declared else 2)]
-    assert gathers == order * passes
+    assert gathers and Counter(gathers) <= Counter(order * passes)
+    # Each sort first checks that its column is unchanged.
     assert digests == [0, 1] + [c for _, c in gathers]
-    assert indices == ids * (1 + passes)
+    assert set(indices) == set(ids)
     assert all(ref() is None for _, ref in live)
     gathers.clear()
     rep.evaluate(1.0)
     direct_diagnostics(rep, 1.0, result.data.weights)
-    assert gathers == ([] if declared else order * 2)
+    # A declared dictionary sorts nothing on replay.
+    assert Counter(gathers) <= Counter([] if declared else order * 2)
     assert all(ref() is None for _, ref in live)
     digests.clear()
     indices.clear()

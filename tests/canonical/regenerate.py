@@ -92,21 +92,13 @@ ARTIFACT_NAMES = (
     "properties.csv",
 )
 
-#: The property record of a ``record_kind="moments"`` study, in place of
-#: ``property-replicates.parquet`` (X54 (l) plan 5.7).
-MOMENT_RECORD_FILES = (
-    "property-moments.parquet",
-    "property-audit-rows.parquet",
-    "property-replacements.csv",
-)
-
 
 def artifact_names_of(record: StudyRecord) -> tuple[str, ...]:
     """The published artefacts of ``record``: :data:`ARTIFACT_NAMES`, a moments record's
-    :data:`MOMENT_RECORD_FILES` in place of its property rows."""
+    ``moment_files`` in place of its property rows."""
     if record.record_kind == "moments":
         names = tuple(n for n in ARTIFACT_NAMES if n != "property-replicates.parquet")
-        return (*names, *MOMENT_RECORD_FILES)
+        return (*names, *record.moment_files)
     return ARTIFACT_NAMES
 
 
@@ -2193,7 +2185,7 @@ def _property_artifacts(
     if record.record_kind == "moments":
         # A moments record is computed by its module's sharded run and combine (plan 5.7); the
         # driver reuses the committed record and hashes it.
-        names = ("properties.csv", *MOMENT_RECORD_FILES)
+        names = ("properties.csv", *record.moment_files)
         if not all(row_file_exists(here / name) for name in names):
             raise RuntimeError(f"{record.slug}: no committed moment record in {here}")
         committed = tuple(name for name in PROPERTY_FAILURE_FILES if row_file_exists(here / name))

@@ -38,6 +38,8 @@ from ..data.weighting import effective_sample_size
 from ..exceptions import CapabilityError, DataError, RefusalReason
 from ..fluctuation.iterative import Fluctuation, InitialFit
 from ..fluctuation.node_arms import NodeArms
+from ..inference.fold_covariance import pair_errors
+from ..inference.regret import FoldSpread, fold_spread
 from ..interventions import Incremental, IPSISet, Policy, PolicySet, RegimeSet
 from ..interventions.policy import (
     JointComponent,
@@ -88,12 +90,14 @@ __all__ = [
     "Truncation",
     "UnfittedOutcome",
     "UnfittedPropensity",
+    "check_pair_support",
     "cross_fit_companion",
     "cross_fit_predictions",
     "fit_fold_mechanisms",
     "fit_inner_designs",
     "fit_nuisances",
     "fit_on_rows",
+    "fit_pair_rules",
     "tilt_missingness",
 ]
 
@@ -516,6 +520,26 @@ class UnfittedOutcome(InitialFit):
         return hash(UnfittedOutcome)
 
 
+class WeightedOutcome(UnfittedOutcome):
+    """The outcome record of a clustered fit that weights the observed outcomes.
+
+    :class:`~cleverly.estimators.iptw.AdaptiveIPTW` fits no regression of the outcome on the
+    covariates, so every read of one still raises. The arm leverage correction of a clustered fit
+    needs the residual part of each mean's curve, which this holds.
+
+    Parameters
+    ----------
+    parts : mapping of float to tuple of ndarray
+        For the code of each mean, the ``(n,)`` residual part ``I (T - Q_r) / g`` of its curve
+        and the ``(n,)`` values whose weighted mean is the estimate, both on the ``[0, 1]`` scale.
+    """
+
+    parts: Mapping[float, tuple[FloatArray, FloatArray]]
+
+    def __init__(self, parts: Mapping[float, tuple[FloatArray, FloatArray]]) -> None:
+        object.__setattr__(self, "parts", dict(parts))
+
+
 @dataclass(frozen=True)
 class InnerDesigns:
     r"""One fold-free copy of the primary nuisances per outer fold: **leave two folds out**.
@@ -809,6 +833,10 @@ class NuisanceEstimates:
     #: must continue from that selected state, while ``outcome`` remains the genuine
     #: initial learner fit used by nuisance diagnostics.
     targeting_outcome: InitialFit | None = None
+    #: The initial fit that sets the outcome floor when :attr:`outcome` is itself a targeted
+    #: fit, on the local copy that ``CTMLE`` hands to its reported solve.  That solve then
+    #: keeps the floor of the search and does not clip its start.  ``None`` everywhere else.
+    floor_outcome: InitialFit | None = None
     #: The partner mechanism ``g+`` of a C-TMLE0 fit (``CTMLE(strategy="derivative")``),
     #: untruncated and out of fold when cross-fitted, or ``None`` for every other fit.
     #: Stored because the derivative columns are rebuilt from it at the bounds of a
@@ -945,6 +973,13 @@ class NuisanceEstimates:
     #: intermediate or without ``fold_plug_in_rules=True``.  A plug-in learned-rule fit moves
     #: each level's matrix into that level's regime set and clears it here.
     fold_plug_in_rules_by_level: dict[float, np.ndarray] = field(default_factory=dict)
+    #: The spread between the folds of the effect :math:`\bar Q_v(1, W_i) - \bar Q_v(0, W_i)`
+    #: at every row, on the scaled outcome, or ``None`` for every fit that did not ask for it
+    #: (``fold_effect_spread=True``, two arms and two or more folds).  A learned-rule fit moves
+    #: it into its regime set with the fold rules and clears it here.
+    fold_effect_spread: FoldSpread | None = None
+    #: :attr:`fold_effect_spread` at every level of the intermediate, or empty.
+    fold_effect_spread_by_level: dict[float, FoldSpread] = field(default_factory=dict)
     #: The regime set of each level of the intermediate, when the regimes depend on the
     #: level: a learned rule beside an intermediate learns its fold rules from the outcome
     #: regression at that level (X11 (j)), so each level has its own.  Empty on every
@@ -1143,6 +1178,8 @@ class NuisanceEstimates:
             changes["regimes"] = self.regimes_by_level[level]
         if self.fold_plug_in_rules_by_level:
             changes["fold_plug_in_rules"] = self.fold_plug_in_rules_by_level[level]
+        if self.fold_effect_spread_by_level:
+            changes["fold_effect_spread"] = self.fold_effect_spread_by_level[level]
         return replace(self, **changes)
 
     def bounded_propensity(self, bounds: tuple[float, float]) -> FloatArray:
@@ -2462,6 +2499,7 @@ def _fit_outcome_by_arm(
     only: Sequence[int] | None = None,
     companion_rows: IntArray | None = None,
     fold_plug_in_rules: bool = False,
+    fold_effect_spread: bool = False,
     constant_folds: list[int] | None = None,
 ) -> tuple[dict[str, FloatArray], dict[str, np.ndarray], list[SuperLearnerDiagnostics]]:
     """Out-of-fold outcome regressions with one learner per treatment arm.
@@ -2581,6 +2619,7 @@ def _fit_outcome_by_arm(
     per_arm_companion: dict[float, dict[str, FloatArray]] = {}
     diagnostics: list[SuperLearnerDiagnostics] = []
     signs: dict[str, np.ndarray] | None = None
+    effects: dict[str, np.ndarray] = {}
     best_slab: dict[str, np.ndarray] | None = None
     best_index: dict[str, np.ndarray] | None = None
     for position, arm in enumerate(arms):
@@ -2597,6 +2636,7 @@ def _fit_outcome_by_arm(
                     index=best_index,
                     position=position,
                     last=position == len(arms) - 1,
+                    effect=fold_effect_spread,
                 )
         with kept_as(arm=float(arm)):
             predictions, at_companion, arm_diagnostics = cross_fit_companion(
@@ -2630,6 +2670,8 @@ def _fit_outcome_by_arm(
             best_index = {key: at_companion[f"index|{key}"] for key in keys}
         else:
             signs = {key: at_companion[f"{_RULE_ARM}|{key}"] for key in keys}
+            if fold_effect_spread:
+                effects = {key: at_companion[f"{_RULE_EFFECT}|{key}"] for key in keys}
     del best_slab, best_index
 
     out = {
@@ -2642,6 +2684,8 @@ def _fit_outcome_by_arm(
     if signs is not None:
         for level in rule_levels:
             at_companion_out[_rule_arm_key(level)] = signs[_rule_design_key(level)]
+            if effects:
+                at_companion_out[_rule_effect_key(level)] = effects[_rule_design_key(level)]
     elif companion_designs:
         where = data if companion is None else companion
         for name, query in companion_queries.items():
@@ -2668,6 +2712,9 @@ def _rule_key(arm: float, level: float | None = None) -> str:
 #: indices.
 _RULE_ARM = "rule_arm"
 
+#: The companion name of every fold's effect at every row, ``(K, n)`` ``float32``.
+_RULE_EFFECT = "rule_effect"
+
 
 def _rule_arm_key(level: float | None) -> str:
     """The companion name of every fold's plug-in rule at intermediate ``level``.
@@ -2675,6 +2722,11 @@ def _rule_arm_key(level: float | None) -> str:
     :data:`_RULE_ARM` itself without an intermediate.
     """
     return _RULE_ARM if level is None else f"{_RULE_ARM}|z@{level}"
+
+
+def _rule_effect_key(level: float | None) -> str:
+    """The companion name of every fold's effect at intermediate ``level``."""
+    return _RULE_EFFECT if level is None else f"{_RULE_EFFECT}|z@{level}"
 
 
 def _rule_design_key(level: float | None) -> str:
@@ -2709,17 +2761,23 @@ def _pooled_rule_arm(
     *,
     arms: Sequence[float],
     levels: Sequence[float | None] = (None,),
+    effect: bool = False,
 ) -> dict[str, np.ndarray]:
     """Reduce one fold's pooled model at every arm of every row to its plug-in rule.
 
     Runs inside the fold worker (:data:`CompanionReduce`), so the worker hands back ``n``
     one-byte indices in place of ``Kn`` floats.  A tie assigns the lowest arm code
     (:func:`plug_in_arm`).  With an intermediate the rule is taken at each of ``levels``,
-    from the model at :math:`(a, z)` (X11 (j)).
+    from the model at :math:`(a, z)` (X11 (j)).  With ``effect`` it also hands back the
+    difference of the two arms in single precision, for the spread between the folds.
     """
     out = dict(values)
     for level in levels:
-        out[_rule_arm_key(level)] = plug_in_arm([out.pop(_rule_key(arm, level)) for arm in arms])
+        predictions = [out.pop(_rule_key(arm, level)) for arm in arms]
+        out[_rule_arm_key(level)] = plug_in_arm(predictions)
+        if effect:
+            low, high = predictions
+            out[_rule_effect_key(level)] = np.asarray(high - low, dtype=np.float32)
     return out
 
 
@@ -2731,6 +2789,7 @@ def _by_arm_rule_step(
     index: Mapping[str, np.ndarray] | None,
     position: int,
     last: bool,
+    effect: bool = False,
 ) -> dict[str, np.ndarray]:
     """Compare one fold's model of arm ``position`` at every row with the fold's running best.
 
@@ -2740,7 +2799,8 @@ def _by_arm_rule_step(
     the arms before it, and ``index`` the index of that arm (``None`` after the first arm,
     whose index is 0).  The new arm replaces the best only where it is strictly larger, so
     a tie keeps the lower arm code, as :func:`plug_in_arm` does.  The last arm hands back
-    the indices only.
+    the indices only.  With ``effect``, on two arms, it adds the second arm's prediction minus
+    the first's in single precision.
     """
     out: dict[str, np.ndarray] = {}
     for key, predictions in values.items():
@@ -2750,6 +2810,10 @@ def _by_arm_rule_step(
         chosen = np.where(better, np.int8(position), previous).astype(np.int8)
         if last:
             out[f"{_RULE_ARM}|{key}"] = chosen
+            if effect:
+                out[f"{_RULE_EFFECT}|{key}"] = np.asarray(
+                    current - best[key][fold], dtype=np.float32
+                )
         else:
             out[f"best|{key}"] = np.where(better, current, best[key][fold])
             out[f"index|{key}"] = chosen
@@ -3018,6 +3082,7 @@ def fit_nuisances(
     outcome_by_arm: bool = False,
     fit_outcome: bool = True,
     fold_plug_in_rules: bool = False,
+    fold_effect_spread: bool = False,
     dose_nodes: Sequence[float] | None = None,
 ) -> NuisanceEstimates:
     """Fit every nuisance model this estimator needs.
@@ -3131,7 +3196,17 @@ def fit_nuisances(
     one ``(n, V)`` matrix per level on
     :attr:`NuisanceEstimates.fold_plug_in_rules_by_level`, and
     :attr:`NuisanceEstimates.fold_plug_in_rules` holds the primary level's (X11 (j)).
+
+    ``fold_effect_spread=True`` beside it, on two arms and two or more folds, keeps the spread
+    between the folds of the second arm's prediction minus the first's at every row, on
+    :attr:`NuisanceEstimates.fold_effect_spread` and its ``_by_level`` twin.  Each fold worker
+    hands back one single-precision ``(n,)`` effect per level, and the parent reduces the
+    ``(V, n)`` slab to two moments per row and drops it.
     """
+    if fold_effect_spread and (not fold_plug_in_rules or data.n_arms != 2 or folds.is_single):
+        raise ValueError(
+            "fold_effect_spread=True needs fold_plug_in_rules=True, two arms and two or more folds"
+        )
     if fold_plug_in_rules and (
         not fit_outcome or data.treatment_kind != "discrete" or companion is not None
     ):
@@ -3550,6 +3625,8 @@ def fit_nuisances(
     companion_estimates: CompanionEstimates | None = None
     fold_rules: np.ndarray | None = None
     fold_rules_by_level: dict[float, np.ndarray] = {}
+    effect_spread: FoldSpread | None = None
+    effect_spread_by_level: dict[float, FoldSpread] = {}
     node_predictions: NodePredictions | None = None
     outcome_constant: list[int] | None = None
     if not fit_outcome:
@@ -3628,7 +3705,10 @@ def fit_nuisances(
                     # chunk of rows at a time: no fit holds an arm's whole design (X161-F1).
                     companion_designs[_rule_key(arm, level)] = designs[_design_key(arm, level)]
             pooled_reduce = functools.partial(
-                _pooled_rule_arm, arms=tuple(arms), levels=tuple(levels)
+                _pooled_rule_arm,
+                arms=tuple(arms),
+                levels=tuple(levels),
+                effect=fold_effect_spread,
             )
         outcome_fit_mask = data.observed if train is None else data.observed & train
         # A binary outcome whose training rows hold one value predicts that value there, as
@@ -3682,6 +3762,7 @@ def fit_nuisances(
                     companion_queries=by_arm_companion,
                     n_jobs=n_jobs,
                     fold_plug_in_rules=fold_plug_in_rules,
+                    fold_effect_spread=fold_effect_spread,
                     constant_folds=outcome_constant,
                 )
         else:
@@ -3757,6 +3838,14 @@ def fit_nuisances(
             fold_rules = rules_by_level[levels[0]]
             if data.has_intermediate:
                 fold_rules_by_level = rules_by_level
+        if fold_effect_spread:
+            spreads = {
+                level: fold_spread(outcome_companion.pop(_rule_effect_key(level)))
+                for level in levels
+            }
+            effect_spread = spreads[levels[0]]
+            if data.has_intermediate:
+                effect_spread_by_level = spreads
 
         companion_estimates = None
         if companion is not None:
@@ -3809,6 +3898,8 @@ def fit_nuisances(
         ),
         fold_plug_in_rules=fold_rules,
         fold_plug_in_rules_by_level=fold_rules_by_level,
+        fold_effect_spread=effect_spread,
+        fold_effect_spread_by_level=effect_spread_by_level,
         outcome_constant_folds=tuple(sorted({fold for fold in outcome_constant or () if fold})),
         node_predictions=node_predictions,
     )
@@ -4358,6 +4449,229 @@ def _check_companion(data: CausalData, companion: CausalData) -> None:
         )
 
 
+def _outcome_without_pairs(
+    learner: Learner,
+    data: CausalData,
+    scaled: FloatArray,
+    folds: Folds,
+    fold: int,
+    *,
+    task: Task,
+    design: Design,
+    queries: Mapping[str, Design] | Mapping[str, ArmQuery],
+    n_jobs: int,
+    constant_folds: list[int] | None,
+) -> tuple[dict[str, FloatArray], dict[str, np.ndarray]]:
+    """The outcome regressions fitted without ``fold`` and each later fold.
+
+    One model per later fold ``m``, trained on the rows outside both folds, evaluated at fold
+    ``m``'s rows and at ``fold``'s own.  :func:`fit_inner_designs` and
+    :func:`fit_pair_rules` both loop over it, so each pair of folds is fitted once.
+
+    Parameters
+    ----------
+    learner : Learner
+        The resolved outcome learner.
+    data : CausalData
+        The prepared data.
+    scaled : ndarray
+        The outcome on the fitted scale.
+    folds : Folds
+        The outer split.
+    fold : int
+        The first fold of every pair.
+    task : {"classification", "regression"}
+        The outcome learner's task.
+    design : Design
+        The observed treatment design a pooled regression trains on.
+    queries : mapping
+        What to predict, by name: a design of every row for a pooled regression, or an
+        :class:`ArmQuery` for each name with one regression per arm.
+    n_jobs : int
+        Parallel jobs of the fold loop.
+    constant_folds : list of int or None
+        As :func:`cross_fit_companion` takes it.
+
+    Returns
+    -------
+    tuple of dict
+        By name, the ``(n,)`` predictions, filled at the rows of the later folds, and the
+        ``(M, n_fold)`` predictions of the ``M`` later folds' models at ``fold``'s rows.
+    """
+    own = folds.test_index(fold)
+    mask = np.asarray(data.observed, dtype=bool) & (np.asarray(folds.assignment) != fold)
+    later = tuple(range(fold + 1, folds.n_folds))
+    by_arm = isinstance(next(iter(queries.values())), ArmQuery)
+    with kept_as(nuisance="outcome", role="outcome_learner"), held_out(fold, folds):
+        if by_arm:
+            arm_queries = cast("Mapping[str, ArmQuery]", queries)
+            predictions, at_own, _ = _fit_outcome_by_arm(
+                learner,
+                data,
+                scaled,
+                folds,
+                task=task,
+                queries=arm_queries,
+                fit_mask=mask,
+                companion_queries={
+                    name: replace(query, arm=query.arm[own])
+                    if isinstance(query.arm, np.ndarray)
+                    else query
+                    for name, query in arm_queries.items()
+                },
+                n_jobs=n_jobs,
+                left_out=fold,
+                only=later,
+                companion_rows=own,
+                constant_folds=constant_folds,
+            )
+        else:
+            row_queries = cast("Mapping[str, Design]", queries)
+            predictions, at_own, _ = cross_fit_companion(
+                learner,
+                design,
+                scaled,
+                data.weights,
+                folds,
+                task=task,
+                predict_designs=row_queries,
+                companion_designs={
+                    name: _design_rows(matrix, own) for name, matrix in row_queries.items()
+                },
+                fit_mask=mask,
+                groups=data.cluster,
+                clip=(0.0, 1.0),
+                n_jobs=n_jobs,
+                constant_folds=constant_folds,
+                only=later,
+                units=design_row_units(data),
+            )
+    return predictions, at_own
+
+
+def check_pair_support(data: CausalData, folds: Folds) -> None:
+    """Refuse a pair of folds whose complement lacks an arm or an outcome class.
+
+    It reads the rows of positive weight and runs before any learner.
+
+    Parameters
+    ----------
+    data : CausalData
+        The prepared data.
+    folds : Folds
+        The outer split.
+
+    Raises
+    ------
+    PairFitError
+        For the first such pair.
+    """
+    assignment = np.asarray(folds.assignment)
+    keep = np.asarray(data.weights, dtype=float) > 0.0
+    treatment = np.asarray(data.treatment, dtype=float)
+    support = [("treatment arm", treatment, tuple(data.arm_codes))]
+    if data.family == "binomial":
+        support.append(("outcome", np.asarray(data.outcome, dtype=float), (0.0, 1.0)))
+    for fold in range(folds.n_folds - 1):
+        for other in range(fold + 1, folds.n_folds):
+            rows = keep & (assignment != fold) & (assignment != other)
+            for what, values, needed in support:
+                missing = np.setdiff1d(needed, values[rows])
+                if missing.size:
+                    value = missing[0] if what == "outcome" else data.arm_label(missing[0])
+                    with pair_errors(fold, (other,)):
+                        raise DataError(f"the other folds hold no row with {what} {value}.")
+
+
+def fit_pair_rules(
+    data: CausalData,
+    folds: Folds,
+    scaler: OutcomeScaler,
+    *,
+    outcome_learner: Learner,
+    levels: Sequence[float | None] = (None,),
+    outcome_by_arm: bool = False,
+    n_jobs: int = 1,
+) -> dict[float | None, np.ndarray]:
+    r"""The plug-in rule fitted without each pair of folds, at the rows of the two folds.
+
+    The rule of the pair :math:`\{u, v\}` is :math:`\arg\max_a \bar Q_{uv}(a, w)`, with
+    :math:`\bar Q_{uv}` fitted on the rows outside both folds, a tie going to the lowest arm
+    code (:func:`plug_in_arm`).  One model serves both folds of the pair, so the cost is
+    ``V (V - 1) / 2`` more fits of the outcome learner.  With an intermediate the same models
+    give the rule at every level.
+
+    Parameters
+    ----------
+    data : CausalData
+        The prepared data.
+    folds : Folds
+        The outer split, of at least three folds.
+    scaler : OutcomeScaler
+        The fit's outcome scaler.
+    outcome_learner : Learner
+        The resolved outcome learner of the split.
+    levels : sequence of float or None
+        The intermediate levels, or ``(None,)`` without an intermediate.
+    outcome_by_arm : bool
+        Whether the outcome regression is fitted per arm.
+    n_jobs : int
+        Parallel jobs per fold loop.
+
+    Returns
+    -------
+    dict
+        By level, ``(n, V)`` ``int8`` arm indices: entry ``[i, u]`` of a row of fold ``v`` is
+        the rule fitted without ``u`` and ``v``.  The entries at ``u = v`` are ``-1``: that
+        rule is the fold's own.
+
+    Raises
+    ------
+    PairFitError
+        If the rows outside a pair lack an arm or an outcome class, which is checked before
+        any learner, or if a pair's fit raises a ``ValueError`` (:func:`pair_errors`).
+    """
+    if folds.n_folds < 3:
+        raise ValueError(f"a rule without two folds needs at least three; got {folds.n_folds}")
+    check_pair_support(data, folds)
+    arms = data.arm_codes
+    names = {(arm, level): _rule_key(arm, level) for level in levels for arm in arms}
+    queries: Any = {
+        name: ArmQuery(arm, level)
+        if outcome_by_arm
+        else data.counterfactual_rows(arm, intermediate_value=level)
+        for (arm, level), name in names.items()
+    }
+    design = data.observed_rows(include_intermediate=data.has_intermediate)
+    scaled = scaler.scale(data.outcome)
+    binomial = data.family == "binomial"
+    held = [folds.test_index(fold) for fold in range(folds.n_folds)]
+    out = {level: np.full((data.n, folds.n_folds), -1, dtype=np.int8) for level in levels}
+    for fold in range(folds.n_folds - 1):
+        own = held[fold]
+        later = range(fold + 1, folds.n_folds)
+        with pair_errors(fold, later):
+            predictions, at_own = _outcome_without_pairs(
+                outcome_learner,
+                data,
+                scaled,
+                folds,
+                fold,
+                task="classification" if binomial else "regression",
+                design=design,
+                queries=queries,
+                n_jobs=n_jobs,
+                constant_folds=[] if binomial else None,
+            )
+        for position, other in enumerate(later):
+            rows = held[other]
+            for level, rules in out.items():
+                keys = [names[arm, level] for arm in arms]
+                rules[rows, fold] = plug_in_arm([predictions[key][rows] for key in keys])
+                rules[own, other] = plug_in_arm([at_own[key][position] for key in keys])
+    return out
+
+
 def fit_inner_designs(
     data: CausalData,
     nuisance: NuisanceEstimates,
@@ -4425,7 +4739,6 @@ def fit_inner_designs(
         designs[f"arm{arm}"] = data.counterfactual_rows(arm)
     scaled = nuisance.scaler.scale(data.outcome)
     assignment = np.asarray(folds.assignment)
-    observed = np.asarray(data.observed, dtype=bool)
     held = [folds.test_index(fold) for fold in range(folds.n_folds)]
 
     # A tilted mechanism is an estimate that read the declaration, and DRTMLE refuses it
@@ -4476,50 +4789,25 @@ def fit_inner_designs(
             for position, other in enumerate(later):
                 mechanism_slabs[fold][held[other]] = mechanism["g"][held[other]]
                 mechanism_slabs[other][own] = at_fold["g"][position]
-        if outcome_by_arm:
-            with kept_as(nuisance="outcome", role="outcome_learner"), held_out(fold, folds):
-                regression, at_own, _ = _fit_outcome_by_arm(
-                    outcome_learner,
-                    data,
-                    scaled,
-                    folds,
-                    task=nuisance.outcome_task,
-                    queries={
-                        "observed": ArmQuery(by_row),
-                        **{f"arm{arm}": ArmQuery(arm) for arm in arms},
-                    },
-                    fit_mask=observed & without,
-                    companion_queries={
-                        "observed": ArmQuery(by_row[own]),
-                        **{f"arm{arm}": ArmQuery(arm) for arm in arms},
-                    },
-                    n_jobs=n_jobs,
-                    left_out=fold,
-                    only=later,
-                    companion_rows=own,
-                    constant_folds=constant,
-                )
-        else:
-            with kept_as(nuisance="outcome", role="outcome_learner"), held_out(fold, folds):
-                regression, at_own, _ = cross_fit_companion(
-                    outcome_learner,
-                    outcome_design,
-                    scaled,
-                    data.weights,
-                    folds,
-                    task=nuisance.outcome_task,
-                    predict_designs=designs,
-                    companion_designs={
-                        name: _design_rows(matrix, own) for name, matrix in designs.items()
-                    },
-                    fit_mask=observed & without,
-                    groups=data.cluster,
-                    clip=(0.0, 1.0),
-                    n_jobs=n_jobs,
-                    constant_folds=constant,
-                    only=later,
-                    units=design_row_units(data),
-                )
+        regression, at_own = _outcome_without_pairs(
+            outcome_learner,
+            data,
+            scaled,
+            folds,
+            fold,
+            task=nuisance.outcome_task,
+            design=outcome_design,
+            queries=(
+                {
+                    "observed": ArmQuery(by_row),
+                    **{f"arm{arm}": ArmQuery(arm) for arm in arms},
+                }
+                if outcome_by_arm
+                else designs
+            ),
+            n_jobs=n_jobs,
+            constant_folds=constant,
+        )
         for position, other in enumerate(later):
             for name, values in regression.items():
                 outcome_slabs[fold][name][held[other]] = values[held[other]]

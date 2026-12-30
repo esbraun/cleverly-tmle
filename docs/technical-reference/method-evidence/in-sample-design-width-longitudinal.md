@@ -1,5 +1,18 @@
 # The width of in-sample longitudinal regressions
 
+**Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
+within 1e-13 relative, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired probe of 300 committed draws of each cell
+that the screen marked, at both versions, moves a cell's mean estimate by at most 0.001 standard
+errors, one estimate by 0.01, and a cell's average standard error by less than 0.01 percent, and
+changes the coverage of no interval; the committed rows, shifted by the probe's changes, keep every
+verdict, so the result stands.
+
 This study measures how many columns the regressions of an in-sample longitudinal fit (`n_folds=1`)
 may hold before its 95% interval is too narrow. It checks the limits that the support label reads at
 each visit: one column per 50 effective rows, people or clusters, .20 columns per cluster where the

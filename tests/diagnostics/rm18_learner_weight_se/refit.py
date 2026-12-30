@@ -162,7 +162,8 @@ def refit_one(payload: Payload) -> list[dict[str, Any]]:
     floored = statistics["always"]["floored"] | statistics["never"]["floored"]
     total = float(np.sum(np.square(influence)))
     share = float(np.sum(np.square(influence[floored])) / total)
-    contrast_std_error = float(result[CONTRAST].std_error)
+    # Reproduce the recorded plug-in spread even when today's fit withholds inference.
+    contrast_std_error = float(result[CONTRAST].plugin_std_error)
     if contrast_std_error != float(row["std_error"]):
         raise RuntimeError("the captured result is not the one the row reports")
     return [

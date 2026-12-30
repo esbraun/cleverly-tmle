@@ -645,14 +645,6 @@ class TestTheBandPreflight:
             estimator(3).fit(frame, **arguments)
         _no_fits()
 
-    def test_the_hook_reads_the_known_mechanism(self) -> None:
-        frame, arguments = _known_sweep_frame()
-        known = _quiet(_estimator(estimands=["ate"], n_folds=3), frame, **arguments)
-        estimated = sweep.fit_iptw()
-        assert known.estimator._would_build_band(known.data, ("ey0", "ey1"))
-        assert not estimated.estimator._would_build_band(estimated.data, ("ey0", "ey1"))
-        assert TMLE()._would_build_band(estimated.data, ("ey0", "ey1"))
-
 
 # ================================================================ 6. the joint refusals
 

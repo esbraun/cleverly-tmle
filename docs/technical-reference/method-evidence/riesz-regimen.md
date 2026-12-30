@@ -1,5 +1,14 @@
 # Riesz TMLE static and dynamic regimen means
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). A paired probe of 300 committed draws of each cell that the screen
+marked, at both versions, moves a cell's mean estimate by at most 0.001 standard errors, one
+estimate by 0.05, and a cell's average standard error by less than 0.01 percent, and changes the
+coverage of no interval; the committed rows, shifted by the probe's changes, keep every verdict, so
+the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures `RieszLTMLE` (`method="riesz_tmle"`) on two static regimens, a dynamic
 regimen and a static contrast, over two treatment nodes with censoring at the second. The
 estimator nests one Riesz stage per node, innermost first, with an analytic representer from the

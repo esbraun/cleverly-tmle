@@ -253,13 +253,22 @@ def test_a_summary_has_a_heading_a_table_and_fits_the_width(key: str, detail: st
 #: than 88, the dose-response fits with experimental rows, whose bracketed pair names and df
 #: column join the support column and cannot print narrower than 81, and the continuous-time survival fit with the candidate t reference on (X6 (a2), not
 #: shipped), whose df column joins a negative difference interval and the support column and
-#: cannot print narrower than 83.
+#: cannot print narrower than 83. Few rows decide the coefficients of the working model and of the
+#: survival blip projection, whose df and support columns cannot print narrower than 80 and 82.
+#: The all-experimental contrast of a learned rule, whose negative interval bound joins the support
+#: column, cannot print narrower than 79.
 WIDER_THAN_WIDTH: frozenset[tuple[str, str]] = frozenset(
     {
         ("longitudinal_records:snmm_in_sample", "short"),
         ("longitudinal_records:snmm_in_sample", "full"),
         ("longitudinal_records:blip_projection", "short"),
         ("longitudinal_records:blip_projection", "full"),
+        ("longitudinal_records:blip_projection_survival", "short"),
+        ("longitudinal_records:blip_projection_survival", "full"),
+        ("longitudinal:working_model", "short"),
+        ("longitudinal:working_model", "full"),
+        ("coverage:learned_rule_that_copies", "short"),
+        ("coverage:learned_rule_that_copies", "full"),
         *(
             (f"point_methods:{case}", detail)
             for case in (
@@ -413,7 +422,10 @@ def test_the_full_summary_holds_every_short_fact(key: str) -> None:
     short, full = _summary(key), _summary(key, "full")
     assert set(short.header) <= set(full.header)
     assert short.note_codes == full.note_codes
-    assert [table.rows for table in short.tables] == [table.rows for table in full.tables]
+    # As text, because a withheld p-value is nan, which equals nothing.
+    assert repr([table.rows for table in short.tables]) == repr(
+        [table.rows for table in full.tables]
+    )
     assert not short.sections
     assert full.sections or not FIXTURES[key].sectioned
 

@@ -21,7 +21,7 @@ from sklearn.dummy import DummyRegressor
 
 from cleverly.longitudinal import LTMLE, msm
 from cleverly.msm import MSM
-from cleverly.utils.bounds import bound, expit, logit, shrink_probabilities
+from cleverly.utils.bounds import OutcomeFloor, bound, expit, logit
 
 from .. import discrete_law_longitudinal as binary_law
 from .. import discrete_law_longitudinal_multivalue as law
@@ -98,6 +98,7 @@ def _projection_map() -> np.ndarray:
     return np.linalg.solve(design.T @ (weights[:, None] * design), design.T * weights)
 
 
+@pytest.mark.usefixtures("first_order_projection")
 def test_a_policy_projection_is_the_projection_of_the_policy_means() -> None:
     """T18: coefficients and curve against the oracle, through the fixed linear map."""
     result = _fit(law.frame(), _trend(), **_exact())
@@ -113,6 +114,7 @@ def test_a_policy_projection_is_the_projection_of_the_policy_means() -> None:
     assert abs(float(mapping[1] @ means)) > 0.01
 
 
+@pytest.mark.usefixtures("first_order_projection")
 @pytest.mark.parametrize("folds", [1, 5])
 def test_a_saturated_projection_reproduces_the_policy_fits(folds: int) -> None:
     """T19: the stacked solve over policy cells is the per-cell recursion, at both fold counts."""
@@ -142,7 +144,7 @@ def test_a_policy_cell_carries_the_arms_moved_along_its_own_design(folds: int) -
         epsilon = step.fluctuation.epsilon
         moved = bound(
             expit(
-                logit(shrink_probabilities(step.initial_by_arm, ALPHA))
+                logit(OutcomeFloor.fixed(ALPHA).start(step.initial_by_arm))
                 + (fitted.fluctuation_design[:, position, :] @ epsilon)[:, None]
             ),
             1.0 - ALPHA,
@@ -199,6 +201,7 @@ def test_a_saturated_logit_projection_reproduces_the_policy_fits(folds: int) -> 
         assert expit(coefficient) == pytest.approx(separate.psi(f"ey_regimen[{label}]"), abs=1e-10)
 
 
+@pytest.mark.usefixtures("first_order_projection")
 def test_a_saturated_survival_projection_over_policy_cells_is_the_per_cell_report() -> None:
     """Regimen-and-horizon cells of a survival policy fit, on the exact censored law."""
     cells = [(label, horizon) for label in ("never", "draw") for horizon in (1, 2)]

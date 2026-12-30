@@ -268,7 +268,8 @@ three or more decisions, with those chances fitted instead, has no study of its 
 experimental. Other analyses, such as treatment doses, repeated outcomes and some risk curves,
 have their own studies, and [evidence by method](../technical-reference/index.md) lists them.
 A [three-node study](../technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
-covers a plan learned from the data, `LearnedRegimen`, at three decisions.
+measured the interval without the extra fits that account for dependence between groups.
+A [learned plan](longitudinal-plans.md#declare-a-dynamic-rule) always reads `experimental`.
 
 Every $L_t$ block accumulates into the history design, so a long panel adds columns
 at each node and needs more customers. `markov_order=` limits each model to the most recent nodes,
@@ -281,7 +282,8 @@ Long panels, many regimens and parallel workers also need memory. Before it fits
 survival fit `SurvivalCTMLE` estimates how much
 memory the whole fit will need and stops with an error
 if that is more than the memory the machine has free. `BlipProjection` and
-`StructuralNestedMean` check the same way. Pass `max_memory_bytes=` to the estimator,
+`StructuralNestedMean` check the same way, and so do the sequential baselines
+(`SequentialGComputation`, `SequentialIPW`) and `ParametricGFormula`. Pass `max_memory_bytes=` to the estimator,
 or to `estimate()` on a study, to set the limit yourself, higher or lower. Where the system does not report its free memory, as on macOS, nothing
 is checked unless you pass it.
 
@@ -294,6 +296,9 @@ estimate counts the smaller fit. Wrapped in a training share or a screen it stil
 so it can refuse a fit that would fit; the error says so, and `max_memory_bytes=` lets the fit run. [Memory](../technical-reference/longitudinal-tmle.md#memory) gives the details.
 
 ## Repeated outcomes
+
+Check each visit separately. If the costs of the followers contributing at one visit are all
+the same, that visit can lack an interval while the next visit has one.
 
 A repeated outcome is measured at every node and can return to zero. Declare it with
 `Repeated([...])` as the `outcome`. A `RegimeMean` fit reports each plan's mean outcome at every
@@ -398,8 +403,14 @@ plans = RegimeContrast({"always": 1, "never": 0}, reference="never")
 for variance in ("influence_curve", "jackknife"):
     clinic_fit = clinic_study.estimate(plans, cluster_variance=variance, **clinic_learners)
     difference = clinic_fit["ate_regimen[always vs never]"]
-    print(variance, difference.ci, difference.reference_df, difference.support.label)
+    if difference.supplies_inference:
+        print(variance, difference.ci, difference.reference_df, difference.support.label)
+    else:
+        print(variance, difference.psi, difference.inference)
 ```
+
+The jackknife leaves out each clinic in turn. If even one of those fits cannot report an
+interval, the example prints the estimate and the reason instead.
 
 The default standard error gives an interval from 0.142 to 0.461 for the difference between
 treating at both time points and at neither. It reads `experimental`, because the study behind its
@@ -420,15 +431,21 @@ Its label asks for more: 20 clusters and five folds, the smallest numbers in the
 the two plans, which `RegimeMean` reports, from 5 clusters.
 
 With a flexible learner (anything but a
-parametric model), the default library included, the fit reads `experimental` below 40 clusters. Any
-other estimate, such as a plan that depends on `L2`, also reads `experimental` below 40 clusters,
-because no study sets a lower floor for it. [Few
+parametric model), the default library included, the fit reads `experimental` below 40 clusters.
+
+Other estimates, such as the mean under a plan that depends on `L2`, have their own floors, which
+depend on the number of time points, treatment levels and the type of outcome. Below its floor an
+estimate reads `experimental`. At or above it the label still needs a study of that kind of
+fit, and many of these fits have none, so read the label and the reason it gives. [Few
 clusters](../technical-reference/inference.md#few-clusters) gives the floor for each kind of fit,
-and the [few-cluster floor
+the [panel design study](../technical-reference/method-evidence/few-cluster-longitudinal-designs.md)
+lists them by design, the [working-model
+study](../technical-reference/method-evidence/few-cluster-longitudinal-msm.md) does so for the
+coefficients of an `msm=` fit, and the [few-cluster floor
 study](../technical-reference/method-evidence/few-cluster-floor-cross-fitted-ltmle.md) and the
 [plan-mean
 study](../technical-reference/method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md) hold the
-measurements.
+measurements. **Rerun pending** for the smallest counts of the `msm=` coefficients.
 
 The second line uses `cluster_variance="jackknife"`, which refits the whole analysis once for each
 clinic left out, here 12 times, and reads the standard error from the spread of those refits. Its
@@ -442,10 +459,21 @@ every fold must hold at least two clinics;
 [Cluster jackknife](../technical-reference/inference.md#cluster-jackknife) lists every setting it
 refuses.
 
+With observation weights, a plan needs at least one person of positive weight following
+it at each visit through the last time you ask for. This also applies to each training
+sample and each [replicate](../technical-reference/inference.md#replicate-weights).
+If everyone following a plan has already had the event, ask for an earlier time or fit
+the other plans on their own.
+
 A plan that few people followed from start to finish rests on those few. When the weights of its
 followers amount to fewer than 20 equally weighted people, an `LTMLE`, `SDR` or `IPSI` estimate that
 reads the plan keeps its interval and reads `experimental`
-([arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)). Without
+([arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)). A coefficient of
+a working model (`msm=`) rests on the people who share its modifier values, and its interval widens
+when they are few ([how they are
+counted](../technical-reference/inference.md#leverage-of-a-projection-coefficient)). It has no interval when
+those people [show too little variation in the
+outcome](../technical-reference/inference.md#rows-of-one-outcome-value), such as a small group without an event. Without
 cross-fitting, the outcome model also needs
 [enough rows and events for its columns](longitudinal-plans.md#count-the-rows-behind-each-plan).
 

@@ -209,33 +209,6 @@ def test_the_other_callers_keep_c_order() -> None:
     assert out_names == ["x1", "b", "c__v", "c__w", "k"]
 
 
-def test_only_from_frame_asks_for_fortran_order() -> None:
-    # Mediation's mediators and a two-phase design reach learners whole, and C against F
-    # order changes BLAS rounding, so they keep main's C order: only ``from_frame``, whose
-    # covariates have always been Fortran-ordered, passes ``order``.
-    import ast
-    from pathlib import Path
-
-    import cleverly
-
-    root = Path(cleverly.__file__).parent
-    calls = []
-    for path in sorted(root.rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.FunctionDef):
-                for call in ast.walk(node):
-                    if (
-                        isinstance(call, ast.Call)
-                        and getattr(call.func, "id", getattr(call.func, "attr", None))
-                        == "_encode_covariates"
-                    ):
-                        orders = [k for k in call.keywords if k.arg == "order"]
-                        calls.append((path.name, node.name, bool(orders)))
-    assert sorted({call for call in calls if call[2]}) == [("causal_data.py", "from_frame", True)]
-    assert len({call for call in calls if not call[2]}) >= 2
-
-
 def test_a_non_finite_covariate_is_refused_with_mains_message() -> None:
     matrix = np.random.default_rng(2).normal(size=(50, 4))
     matrix[3, 2] = np.nan

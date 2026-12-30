@@ -1,5 +1,17 @@
 # The case-control TMLE with a known prevalence
 
+**Recorded before** X313, the new arm interval of a clustered estimate. A paired probe of 200 draws
+moves the mean standard error of a clustered cell by factors of 0.992 to 1, and the forecast turns no
+interval verdict red, so the result stands. The
+[recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired screen of the first five draws of each
+cell at both versions moves each estimate by less than 0.0001 standard errors and a cell's average
+standard error by less than 0.01 percent, and changes the coverage of no interval, so the result
+stands.
+
 This study checks `TMLE` intervals under two case-control designs with known prevalence.
 Both fits normalise the weights to mean one (van der Laan 2008, Definition 1;
 [two-phase and case-control samples](../point-treatment-tmle.md#two-phase-and-case-control-samples)).
@@ -34,7 +46,7 @@ zero-row equivalence artifact records the absence of a comparator.
 | primary | 1,200 samples per design, the primary arm. The framework defaults: the 99% Student bias interval inside 0.25 SD, the lower end of the 99% Clopper-Pearson coverage interval at or above 0.90, and the SE-ratio interval inside 0.80 to 1.20 |
 | property draws | 3,600 per design, every arm of the design on each sample |
 | seeds | `seed=20271721` and `resampling_seed=20271722` |
-| policy | `reporting`: three design-I `interval_calibration` cells read too wide, owned by `X315-calibrated-variance` |
+| policy | `reporting`: three design-I `interval_calibration` cells read too wide, an accepted limit (X315) |
 
 The calibration count was sized at target from a 2,000-draw pilot per design
 (`tests/studies/case_control_known_prevalence_pilot.py`), which confirmed no departure, and stayed
@@ -45,7 +57,7 @@ checks it by Monte Carlo.
 The reading was declared before any run, in the docstring of
 [`tests/studies/case_control_known_prevalence.py`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/case_control_known_prevalence.py).
 The initial registration used that rule. The current reporting record retains both support
-rows with the design-I calibration limitation under `X315-calibrated-variance`.
+rows with this accepted limit on design-I calibration.
 
 ## Accuracy against known truth
 
@@ -140,17 +152,35 @@ rows with the design-I calibration limitation under `X315-calibrated-variance`.
 
 ## Result
 
-All 12 primary checks and 49 of 52 gated property cells passed. The 40 controls passed,
-including all 12 design-bias controls. Nine of 12 positive calibration cells passed, including
-all four matched cells. The eight diagnostics have no verdict. No fit failed in the primary
-or property draws.
+<!-- generated: result -->
+12 of 12 primary checks passed. 49 of 52 scored property checks passed both individually and within their family. 9 of 12 positive checks passed. 40 of 40 control checks passed. The other 8 rows are diagnostics without a verdict.
 
-The committed run is a rerun at release 0.2.12, on the same draws. Every point estimate is
-unchanged. The three matched-design cells that the previous run read as too wide now pass. Three
-design-I cells moved the other way: the mean under no treatment at one and at three controls per
-case, and the risk ratio at one. Their SE ratios are 1.0647, 1.0507 and 1.0436, with upper ends
-of 1.0975, 1.0837 and 1.0760 against 1.07, and their coverage is 0.9569 to 0.9614. All three
-coverage intervals lie within the calibration band.
+Primary coverage ranges from 0.9367 to 0.9675 and the SE ratio from 0.9803 to 1.0875.
+The largest absolute standardized bias is 0.0996 SD.
+
+Calibration requires both full 99% intervals to lie inside their bands.
+The ranges compare point estimates across all positive checks, including those that passed.
+
+| Design | checks | SE ratio | coverage | passed |
+| --- | --- | --- | --- | --- |
+| Independent sampling | 8 | 0.9961 to 1.0647 | 0.9486 to 0.9614 | 5 |
+| Matched sampling | 4 | 1.0130 to 1.0264 | 0.9531 to 0.9597 | 4 |
+
+In design I with J = 1, the untreated mean fails calibration. Its SE ratio is 1.0647, with an upper bound of 1.0975 (0.0275 above 1.0700).
+In design I with J = 1, the log risk ratio fails calibration. Its SE ratio is 1.0436, with an upper bound of 1.0760 (0.0060 above 1.0700).
+In design I with J = 3, the untreated mean fails calibration. Its SE ratio is 1.0507, with an upper bound of 1.0837 (0.0137 above 1.0700).
+
+The controls check whether the study detects artificially small standard errors or extra noise.
+For these controls, an upper bound below the calibration band shows that the reported error is too small.
+
+| Control | checks | SE ratio | largest upper bound |
+| --- | --- | --- | --- |
+| Shrunken standard error | 12 | 0.6973 to 0.7453 | 0.7684 |
+| Added noise | 12 | 0.7064 to 0.7599 | 0.7842 |
+<!-- /generated -->
+
+The 0.2.12 rerun supersedes commit `ee6d8a45256`, where three matched checks failed.
+X315 records the accepted limit for the independent design.
 
 For each of 40
 [fresh draws](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x315_calibrated_variance/reading.csv)
@@ -159,23 +189,9 @@ without it on the same draw. The mean of these paired ratios was 1.0633 for the 
 mean at one control per case, 1.0345 at three controls and 1.0379 for the log risk ratio at
 one control. For the treated mean, the corresponding averages at one and three controls
 were 0.9941 and 0.9989. The
-[red-cell ledger](red-cells.md) holds the three cells under `X315-calibrated-variance`, and both
-support rows stay.
-
-Calibration requires the full 99% confidence intervals to lie inside the declared bands.
-The ranges here describe point estimates.
-
-| sample and targets | cells | SE ratio | coverage |
-| --- | --- | --- | --- |
-| primary, both designs | 12 | 0.9803 to 1.0875 | 0.9367 to 0.9675 |
-| positive calibration, design I | 8 | 0.9961 to 1.0647 | 0.9486 to 0.9614 |
-| positive calibration, design II | 4 | 1.0130 to 1.0264 | 0.9531 to 0.9597 |
+[red-cell ledger](red-cells.md) records the limits of the calibrated variance.
 
 ### What the controls show
-
-The 12 shrunken-SE controls gave SE ratios of 0.6973 to 0.7453 and the 12 noise controls
-0.7064 to 0.7599. Even the largest upper endpoints (0.7684 and 0.7842 respectively) fell
-below 0.93.
 
 In design I, treating rows as independent without centring within outcome strata gave SE
 ratios of 1.5486 and 1.7180 for `ey1` and 1.1973 and 1.1964 for `ey0` ($J = 1, 3$).
@@ -308,7 +324,7 @@ from the committed results and checked at the precision printed.
 | --- | --- |
 | There is no cross-implementation evidence | No package fits this estimator with this variance. The rows rest on accuracy against the known truth and on the property cells |
 | The prevalence is declared exactly | Every fit declared $q_0$ or $q_0(1 \mid m)$ with `prevalence_se = 0`. An estimated prevalence adds a term to the curve that no cell measured. The rows key the exact value, so a design-I fit with `prevalence_se > 0` reads `experimental` |
-| Slightly wide intervals in design I | The SE-ratio upper bounds exceeded 1.07 for the untreated mean at one and three controls per case and the log risk ratio at one control per case (`X315-calibrated-variance`) |
+| Slightly wide intervals in design I | The SE-ratio upper bounds exceeded 1.07 for the untreated mean at one and three controls per case and the log risk ratio at one control per case (accepted limit, X315) |
 | One population and one size | The study measured the arm means, ATE and risk ratio on one logistic population at 2,000 cases. A fit on another population can match the same row. The odds ratio remains `experimental` in both designs |
 | 2,000 matched sets | The design-II row covers a matched fit only with 2,000 matched sets or more, the count its cells drew, and sets no more unequal than they drew; a smaller matched study reads `experimental` (X182-F13, F14) |
 | Correct models | The logistic models were correct for the study population. A support label does not certify your models. You [choose and validate the outcome and treatment learners](../../user-guide/methods-learners.md#choosing-and-checking-learners) on your data |

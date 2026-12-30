@@ -33,6 +33,10 @@ from tests.unit._capability_sweep_support import (
     sweep,
     sweep_arguments,
 )
+from tests.unit._container_arrays_support import containers_of, writable_arrays
+
+#: The kinds whose result keeps no data container.
+HOLD_NO_DATA = frozenset({"dose_response", "exposure_ranking_no_fits"})
 
 
 @pytest.mark.parametrize("kind", list(KINDS))
@@ -67,6 +71,9 @@ def test_every_row_a_request_resolves_available_answers_it(
     assert problems(result, arguments) == []
     assert marked == []
     assert sized == []
+    # No array of the study's data takes a write, whatever kind of fit holds it (X346).
+    assert bool(containers_of(result)) is (kind not in HOLD_NO_DATA)
+    assert writable_arrays(result) == []
     # The nonzero witness: the rows this kind must run did run.
     answered = ran(result, arguments)
     assert KINDS[kind].must_run <= answered
@@ -192,4 +199,4 @@ def test_a_floor_fit_bounds_the_ate_and_refuses_an_arm_mean() -> None:
         )
         assert row.available is runs
         if not runs:
-            assert row.refusal is not None and row.refusal.roadmap == "X54"
+            assert row.refusal is not None and row.refusal.roadmap == "F28"

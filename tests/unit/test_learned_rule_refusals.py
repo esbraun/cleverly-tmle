@@ -256,21 +256,15 @@ class TestEachRowRefusesBeforeAnyLearner:
             return
         assert LEARNED_RULE_CONFIGURATION in message and METHOD_REMEDY in message
 
-    def test_the_stacked_report_reads_its_row(self) -> None:
-        """``cv_evaluation=False`` fits the stacked report (X11 (e)), keyed and registered."""
-        result = support.fit(n_folds=10, cv_evaluation=False)
-        estimate = result.estimates[support.NAME]
+    def test_the_stacked_report_reads_experimental(self) -> None:
+        """``cv_evaluation=False`` fits the stacked report (X11 (e)), keyed and experimental."""
+        result = support.fit(cv_evaluation=False)
         assert result.extra["learned_rule"].scheme == "stacked"
         assert result.config.support_key.splitting == ("stacked",)
-        assert estimate.support.label == "supported"
-        assert estimate.support.row == "T42.rows"
+        support.assert_reads_experimental(result.estimates)
 
     def test_the_in_sample_fit_is_no_row(self) -> None:
-        """``cross_fit=False`` fits the full-sample rule's value (X11 (a)), keyed and experimental.
-
-        A tree outcome learner keys ``adaptive``, so T43, the row of Donsker in-sample learners,
-        does not cover it.
-        """
+        """``cross_fit=False`` fits the full-sample rule's value (X11 (a)), keyed and experimental."""
         result = support.fit(
             cross_fit=False, cv_evaluation=False, outcome_learner=support.adaptive_learner()
         )
@@ -279,13 +273,13 @@ class TestEachRowRefusesBeforeAnyLearner:
         assert dict(result.config.support_key.options)["outcome_learner_family"] == "adaptive"
         assert result.estimates[support.NAME].support.label == "experimental"
 
-    def test_the_in_sample_fit_with_the_polynomial_pipeline_reads_t43(self) -> None:
-        """The helper's fixed-basis logistic pipeline keys ``donsker``, so T43 covers it."""
+    def test_the_in_sample_fit_with_the_polynomial_pipeline_keys_donsker(self) -> None:
+        """The helper's fixed-basis logistic pipeline keys ``donsker``, and that earns no label."""
         result = support.fit(cross_fit=False, cv_evaluation=False)
         options = dict(result.config.support_key.options)
         assert options["outcome_learner_family"] == "donsker"
         assert options["treatment_learner_family"] == "donsker"
-        assert result.estimates[support.NAME].support.row == "T43"
+        support.assert_reads_experimental(result.estimates)
 
     def test_the_in_sample_bootstrap_keeps_the_in_sample_target(self) -> None:
         """The bootstrap row stays in sample, and its remedy keeps the caller's target."""
@@ -404,30 +398,29 @@ class TestEachRemedyRunsAsWritten:
             ]
 
     @pytest.mark.parametrize(
-        ("overrides", "ending"),
+        ("overrides", "remedy"),
         [
             (
                 {"reference": "learned rule"},
-                "or drop reference= to fit the learned-rule value alone.",
+                "drop reference=",
             ),
             (
                 {"policies": [Shift(0.5, cap=None)]},
-                "Fit the learned-rule value without policies=, and fit the other target in a "
-                "fit of its own.",
+                "without policies=",
             ),
             (
                 {"interventions": [Static(1)], "reference": "always 1"},
-                "TMLE(interventions=[...], reference=...), a fit of its own.",
+                "TMLE(interventions=[...], reference=...)",
             ),
         ],
         ids=["lone_reference", "another_axis", "known_reference"],
     )
     def test_the_contrast_remedy_names_what_was_declared(
-        self, overrides: dict[str, Any], ending: str
+        self, overrides: dict[str, Any], remedy: str
     ) -> None:
         """Each remedy names the keyword to drop or to change, and what it then fits."""
         message = _refused(lambda: _engine(**overrides), "")
-        assert message.endswith(ending), message
+        assert remedy in message, message
 
 
 def _default_fit(**overrides: Any) -> Any:

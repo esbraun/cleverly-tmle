@@ -1,5 +1,51 @@
 # Omitted-variable bound limits at the default level
 
+**Recorded before** #1310 (X326), which changed the confidence limits of the bound of a binary mean. The
+committed run read them on the logit scale at the moved end of the bound; the shipped rule moves the
+estimate and the bias term each on its own scale
+([small-sample scale](../inference.md#small-sample-scale)). A refit of 1,000 committed draws of each
+cell with such a limit (4,000 of S7) moves its one-sided coverage by 0 to +0.009, and the 99% interval of every
+gated cell stays inside its band, so the result stands. The [paired
+readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x326_moved_mean_limits/paired-default-level-families.csv)
+give each cell with its gains, losses and gate. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
+It also predates X332, which adds the [covariance between the
+folds](../point-treatment-tmle.md#the-covariance-between-the-folds) to the variance of a learned
+rule's value. The estimates do not move. On committed draws of [the same
+laws](learned-rule-ovb-limits.md), it adds 5% to 6% to the variance in S5 and at most 2.5% in S4.
+The SE ratios here are 0.990 to 1.009 in those cells, so the added variance leaves each below 1.04
+and the result stands. The [refitted
+readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x332_fold_covariance/forecast.csv)
+give each cell.
+
+It also predates the [allowance for the regret](../point-treatment-tmle.md#learned-rules),
+which X331 added to the upper limit of the optimal value (S7). It averages about 0.10 standard
+errors there ([paired
+readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x331_regret_allowance/reading.csv)).
+No run measured the limits with it. By the normal approximation it adds about 0.01 to a one-sided
+coverage of 0.934 to 0.937 and about 0.02 to that of the control read at the level 0.85, recorded at
+0.83, which is short of its limit of 0.92. So the result stands.
+
+The run also predates X329, which counts all rows that follow a learned
+rule as one weight ([arm leverage correction](../inference.md#arm-leverage-correction)). The committed
+run read 27 draws of `S4_s2`, 20 of S5 at $Z = 0$ and 476 at $Z = 1$ as out of scope for a count by
+arm. Refitted, all of them read `supported` with the same estimates and standard errors. The share of
+reported draws in scope rises from 0.970 to 0.993 for S5 at $Z = 1$, and by less than 0.002 in the
+other two. Their in-scope coverage moves by at most 0.004 and stays inside the band.
+
+The run also predates a count of the rows behind a Student $t$ that skips curve values of
+rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
+phase on both versions moves the multiplier of an interval by at most 8e-5 relative, and ten
+replicates of the primary phase change no coverage flag, so the result stands.
+
+This page states the labels at the run. Every fit of the learned rule's own value
+([its label](../point-treatment-tmle.md#the-label-of-a-learned-rules-value)) and of the value of the
+optimal rule ([its label](../point-treatment-tmle.md#the-value-of-the-optimal-rule)) now reads
+`experimental`, and a limit cannot read better than its estimate. So no learned-rule row licenses a
+limit now. The rows keep what this study measured.
+
 `omitted_variable_bounds` reports one-sided confidence limits, at `level=0.95` unless the caller
 names another. [Omitted-variable bound limit coverage](ovb-limit-coverage.md) and [learned-rule
 omitted-variable bound limits](learned-rule-ovb-limits.md) measured each limit at one-sided 97.5%,
@@ -447,17 +493,20 @@ bias.
 | `S5_z1_upper` | 0.943 | 0.950 | 0.954 |
 | `S6_natural_lower` | 0.943 | 0.943 | 0.946 |
 
-- *The range-logit interval.* The limits of a mean of a binary outcome keep inside $[0, 1]$, so
-  above one half the upper limit sits closer to its center than a normal one. It takes 0.6 to 0.9
-  points from the four upper ends above. The contrasts of S6 read an identity interval and lose
-  nothing to it.
+- *The logit scale at the end.* The recorded run read the logit scale at the end of the bound of a
+  binary mean, which the bias term had moved, so above one half the upper limit sat closer to its
+  center than a normal one. That took 0.6 to 0.9 points from the four upper ends above. It was a
+  defect, and the shipped rule no longer does it. The contrasts of S6 read an identity interval and
+  lost nothing to it.
 - *Regret.* The upper end of S7 targets the value of the true optimal rule, and the estimated rule
   falls a little short of it. That biases the end by -0.075 SD at the measured strength and -0.094 SD
   at the default one, which takes 0.8 to 0.9 points.
 - *The standard error.* S6's contrast with the natural course has the lowest SE ratio of the
   gated property cells, 0.986.
 
-None of the three is a coding defect. All are finite-sample effects at $n = 2000$.
+The other two are finite-sample effects at $n = 2000$, not coding defects. The interval of the
+optimal value now adds an allowance for the regret, which moves that upper limit outward. The
+estimate behind S7 also reads experimental now, so its row licenses no limit.
 
 **Inside the scope of the row.** The gates read every reported limit, and a row speaks only for the
 fits inside its scope. Among those fits the coverage of the gated 95% limits is between
@@ -545,7 +594,8 @@ from the committed results and checked at the precision printed.
 | Two levels | A limit at 90% or 99% reads descriptive |
 | Two strengths | A strength between them, or below the first, rests on the pointwise theory. A stronger confounder is outside every row |
 | The coverage band is 0.92 to 0.98 | A licensed 95% limit may cover as little as the table above says |
-| One law and size per cell | The rows do not check the law of the data |
+| One law and size per cell | The rows do not check the law of the data. Above 2,000 rows they admit more covariates and columns than the cells had, as the square root of $n$ |
+| Linear and logistic nuisances only | A cross-fitted treatment model with [no column count](../validation-methods.md#learners-with-no-column-count), such as a tree or the default library, reads descriptive. For the value of the optimal rule it is the outcome model |
 | The settings of the two earlier studies | Their pages list what each cell ran and what stays outside |
 
 ## Reproduction

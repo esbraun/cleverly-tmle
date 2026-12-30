@@ -105,12 +105,16 @@ def test_a_stratum_alias_below_forty_clusters_is_refused_and_the_ate_reads_every
             marginal_sensitivity_bounds(fit, 1.0, estimand=name)
     bounds = marginal_sensitivity_bounds(fit, 1.0, estimand="ate")
     # Witness: 12 and 18 clusters in the strata, 30 in all; the ATE reads every row, 28.
-    assert bounds.reference_df == fit.estimates["ate"].reference_df == 28
+    ate = fit.estimates["ate"]
+    assert ate.reference_df == 28
+    # The degrees of freedom of the arms bind, for the bound as for the estimate.
+    assert bounds.reference_df == ate.effective_df == ate.leverage.df < 28
 
 
 def test_a_cv_tmle_bound_keeps_j_minus_two_beside_the_fold_evaluated_j_minus_v() -> None:
     """The bound pools the cluster variance, so its reference is J - 2, not the J - V the
-    fold-evaluated estimate reads; reading ``estimate.reference_df`` would be the mutation."""
+    fold-evaluated estimate reads; reading ``estimate.reference_df`` would be the mutation.
+    Both then read the degrees of freedom of the arms."""
     frame, _ = make_clustered(n=600, cluster_size=20, seed=7)  # 30 clusters
     fit = (
         TMLE(
@@ -125,12 +129,22 @@ def test_a_cv_tmle_bound_keeps_j_minus_two_beside_the_fold_evaluated_j_minus_v()
         .fit(frame, outcome="Y", treatment="A", id="cluster")
         .single()
     )
-    assert fit.estimates["ate"].reference_df == 25
-    assert marginal_sensitivity_bounds(fit, 1.0, estimand="ate").reference_df == 28
+    estimate = fit.estimates["ate"]
+    assert estimate.reference_df == 25
+    assert marginal._reference_df(fit, marginal._resolve_target(fit, "ate")) == 28
+    bounds = marginal_sensitivity_bounds(fit, 1.0, estimand="ate")
+    assert bounds.reference_df == min(28, estimate.leverage.df)
 
 
 def test_the_t_reference_stops_one_cluster_below_the_threshold() -> None:
-    assert marginal_sensitivity_bounds(_clustered(390, 10), 1.0, estimand="ate").reference_df == 37
+    below = _clustered(390, 10)
+    assert marginal._reference_df(below, marginal._resolve_target(below, "ate")) == 37
+    # At 40 clusters and more the degrees of freedom of the arms are the only ones.
+    above = _clustered(800, 20)
+    assert marginal._reference_df(above, marginal._resolve_target(above, "ate")) is None
+    for fit in (below, above):
+        bounds = marginal_sensitivity_bounds(fit, 1.0, estimand="ate")
+        assert bounds.reference_df == fit.estimates["ate"].leverage.df < 37
 
 
 @pytest.mark.usefixtures("without_sparse_arm_label")

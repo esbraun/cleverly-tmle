@@ -24,13 +24,14 @@ from typing import Any
 
 import pandas as pd
 
-from tests.studies.evidence import descriptions, property_verdicts
+from tests.studies.evidence import descriptions, property_failures, property_verdicts
 from tests.studies.evidence.checkout import refuse_partial
 from tests.studies.evidence.claims import citation, load
 from tests.studies.evidence.comparison import DESCRIPTIVE_CONCLUSION
 from tests.studies.evidence.inference import clopper_pearson
 from tests.studies.evidence.manifest import write_lines
 from tests.studies.evidence.registry import StudyRecord, registered
+from tests.studies.evidence.schema import truth_on_inference_scale
 
 MEASURED_COLUMNS = ("quantity", "value", "source")
 
@@ -192,6 +193,53 @@ def _accuracy_verdict(record: StudyRecord, row: Any) -> str:
     return _verdict(row.passed)
 
 
+def _target_context(
+    estimand: str, truth: float, margin: float, scale: str, *, paired: bool = False
+) -> str:
+    """Express the tolerance on the scale used by its decision."""
+    ratio = estimand.split("[")[0] in {"rr", "or", "rr_regimen", "or_regimen"}
+    unit = "ratio units" if ratio else "probability units"
+    if paired:
+        return f"Target {truth:+.6f}. Paired tolerance ±{margin:.6f} {unit}."
+    target = truth_on_inference_scale(estimand, truth, scale)
+    if scale != "identity":
+        unit = f"{scale} {unit}"
+    note = ""
+    if ratio or estimand.startswith("ate_regimen["):
+        null = truth_on_inference_scale(estimand, float(ratio), scale)
+        if abs(target - null) <= margin:
+            note = " The bias tolerance includes the null."
+    return f"Target {target:+.6f}. Bias tolerance ±{margin:.6f} {unit}.{note}"
+
+
+def _tested(
+    record: StudyRecord, data: dict[str, pd.DataFrame], row: Any, *, paired: bool = False
+) -> str:
+    tested = descriptions.estimand(
+        str(row.estimand), outcome_kind=record.outcome_kind, slug=record.slug
+    )
+    if record.slug != "point-treatment-survival":
+        return tested
+    # The red-cell ledger passes only the verdict tables.
+    summary = data["summary"] if "summary" in data else pd.read_csv(record.artifact("summary.csv"))
+    truth = summary.loc[
+        (summary.scenario == row.scenario)
+        & (summary.estimand == row.estimand)
+        & (summary.implementation == (row.subject if paired else row.implementation)),
+        "truth",
+    ].item()
+    context = _target_context(
+        row.estimand,
+        truth,
+        row.mean_margin if paired else row.bias_margin,
+        "identity" if paired else row.inference_scale,
+        paired=paired,
+    )
+    if paired:
+        context += f" Monte Carlo interval {_interval(row.paired_ci_lower, row.paired_ci_upper)}."
+    return f"{tested}. {context}"
+
+
 def accuracy_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[str]:
     """One row per implementation-estimand test against the law's known truth."""
     frame = data["performance"].sort_values(["scenario", "estimand", "implementation"])
@@ -199,9 +247,7 @@ def accuracy_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
         (
             descriptions.scenario(str(row.scenario), slug=record.slug),
             f"`{row.estimand}`",
-            descriptions.estimand(
-                str(row.estimand), outcome_kind=record.outcome_kind, slug=record.slug
-            ),
+            _tested(record, data, row),
             descriptions.implementation(str(row.implementation)),
             _interval(row.bias_ci_lower, row.bias_ci_upper),
             render(float(row.coverage)),
@@ -220,9 +266,7 @@ def agreement_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[
         (
             descriptions.scenario(str(row.scenario), slug=record.slug),
             f"`{row.estimand}`",
-            descriptions.estimand(
-                str(row.estimand), outcome_kind=record.outcome_kind, slug=record.slug
-            ),
+            _tested(record, data, row, paired=True),
             render(float(row.mean_difference)),
             render(float(row.margin_utilization)),
             render(float(row.rmse_ratio_upper)),
@@ -330,12 +374,36 @@ def property_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
 def _moment_key_table(record: StudyRecord) -> list[str]:
     """A moments record's property table (``record_kind="moments"``, X54 (l) plan 5.7): one row
     per floor key of its committed ``point-floors.csv``, not one per cell. Such a study reads
-    tens of thousands of cells; its ``properties.csv`` holds every one."""
+    tens of thousands of cells; its ``properties.csv`` holds every one. An ``LTMLE`` study's keys
+    also name a panel design, and its sequential run leaves cells below a red undecided, which the
+    row counts. Its reds are rows of ``properties.csv``, two to a cell: the interval and its IID
+    control."""
     table = pd.read_csv(record.artifact("point-floors.csv"), keep_default_na=False)
+    designs = "design" in table.columns
     rows = []
     for row in table.itertuples():
         shipped = f", shipped {int(float(row.shipped))}" if str(row.shipped) else ""
         reds = int(row.reds)
+        if designs:
+            open_cells = int(row.not_decided)
+            rows.append(
+                (
+                    "`few_cluster_reference`",
+                    f"`{row.family}/{row.design}/{row.kind}`",
+                    "key",
+                    f"every `{row.kind}` cell of the `{row.package_family}` fits on `{row.design}`",
+                    "every cell from the floor up passes, or is a control its law cannot power",
+                    f"floor {int(row.floor)} ({row.route}{shipped}); "
+                    + (f"{reds} red row{'s' if reds > 1 else ''}" if reds else "no red row")
+                    + (
+                        f", {open_cells} cell{'s' if open_cells > 1 else ''} not decided"
+                        if open_cells
+                        else ""
+                    ),
+                    "reported" if int(row.unowned) == 0 else "**unowned red**",
+                )
+            )
+            continue
         rows.append(
             (
                 "`few_cluster_reference`",
@@ -407,9 +475,16 @@ _ISOTONIC_SHARE_PREFIXES = (
 )
 
 
-#: The families of ``ovb-limit-default-level``: one limit read at four levels.
+#: The families of ``ovb-limit-default-level`` and ``ovb-limit-plain``: one limit read at four
+#: levels, and in the second study the limit of the rule before X326.
 _LEVEL_FAMILIES = frozenset(
-    {"default_level_coverage", "upper_level_coverage", "level_control", "wide_level_control"}
+    {
+        "default_level_coverage",
+        "upper_level_coverage",
+        "level_control",
+        "wide_level_control",
+        "moved_logit_control",
+    }
 )
 
 
@@ -458,6 +533,43 @@ def _isotonic_measured(row: Any) -> str:
     return measured
 
 
+#: What each gate of ``outcome-floor-targeting`` reads, as its row prints it.
+_OUTCOME_FLOOR_GATES = {
+    "se_ratio": "mean-SE ratio",
+    "policy_se_ratio": "mean-SE ratio",
+    "policy_ratio_control": "mean-SE ratio",
+    "coverage": "coverage",
+    "policy_coverage": "coverage",
+    "policy_coverage_control": "coverage",
+    "policy_wald_control": "coverage",
+    "bias": "standardized bias",
+    "bias_control": "standardized bias",
+    "policy_bias": "standardized bias",
+    "runaway": "runaway rate",
+    "converged_runaway": "converged runaway rate",
+    "converged_share": "converged share minus that at the fixed floor",
+    "mean_difference": "mean difference from the fixed floor, in SDs",
+    "start_control": "mean difference from the fixed floor, in SDs",
+    "bias_difference": "mean difference from the fixed floor, in SDs",
+    "spread": "SD ratio to the fixed floor",
+    "spread_control": "SD ratio to the fixed floor",
+}
+
+
+@functools.cache
+def _outcome_floor_gates() -> dict[str, str]:
+    """The interval of each gate of ``outcome-floor-targeting``, by property cell."""
+    from tests.studies.outcome_floor_targeting import STUDY
+
+    out: dict[str, list[str]] = {}
+    for gate in pd.read_csv(STUDY.artifact("gates.csv")).itertuples(index=False):
+        # ``policy_nominal`` reads the interval that ``policy_coverage`` prints.
+        if gate.gate != "policy_nominal":
+            words = f"{_OUTCOME_FLOOR_GATES[gate.gate]} {_interval(gate.ci_lower, gate.ci_upper)}"
+            out.setdefault(str(gate.cell), []).append(words)
+    return {cell: ", ".join(parts) for cell, parts in out.items()}
+
+
 def measured(row: Any) -> str:
     """The endpoint a cell's own verdict was read from, named and valued.
 
@@ -475,6 +587,15 @@ def measured(row: Any) -> str:
     str
         The endpoint, named and rendered as a published table cell prints it.
     """
+    if hasattr(row, "shown_fallbacks"):
+        # ``learned-regimen-fold-covariance`` (X335): coverage and SE ratio of the shown intervals,
+        # and the attempts that show none. Its ``calibration`` shares a name with ``ep-assessment``.
+        missing = int(row.withheld) + int(row.refused)
+        return (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}, "
+            f"{missing:,} of {int(row.attempts):,} attempts without an interval"
+        )
     family = str(row.property)
     riesz = _riesz_measured(row, family)
     if riesz is not None:
@@ -733,10 +854,15 @@ def measured(row: Any) -> str:
         word = "rejections" if family == "refuter_size" else "detections"
         count = round(float(row.rejection_rate) * int(row.replicates))
         return f"{word} {count} of {int(row.replicates)}"
-    if family in {"censored_pit", "censored_pit_local", "path_calibration"}:
-        # survival-calibration-continuous and -local and longitudinal-calibration (X131 Parts A
-        # to C): each verdict reads the Wilson interval of the cell's rejection count, so the row
-        # prints the count and its rate.
+    if family in {
+        "censored_pit",
+        "censored_pit_local",
+        "path_calibration",
+        "calibration_columns",
+    }:
+        # survival-calibration-continuous and -local, longitudinal-calibration (X131 Parts A to C)
+        # and calibration-columns (X344): each verdict reads the Wilson interval of the cell's
+        # rejection count, so the row prints the count and its rate.
         count = round(float(row.rejection_rate) * int(row.replicates))
         return (
             f"rejections {count} of {int(row.replicates)}, rate {render(float(row.rejection_rate))}"
@@ -1448,6 +1574,14 @@ def measured(row: Any) -> str:
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
         )
+    if family == "cumulative_bound_omission":
+        # X340: the plug-in coverage and SE ratio of all draws of one arm.  The verdict is read
+        # from ``gates.csv``, which also pairs the arms and reads the draws that keep an interval.
+        return (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"SE ratio {render(float(row.se_ratio))}, "
+            f"standardized bias {render(float(row.standardized_bias))}"
+        )
     if family == "cumulative_bound_rate":
         # X164-F5: one arm's plug-in coverage, SE ratio and bias in one cell; the verdict is
         # read from ``gates.csv``, which compares arms, so the row prints the arm's own numbers.
@@ -1462,12 +1596,54 @@ def measured(row: Any) -> str:
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {render(float(row.se_ratio))}"
         )
-    if family in ("near_floor_calibration", "clustered_thin_calibration"):
-        # X231, X318: the gated SE ratio is a root mean square and is in ``gates.csv``; this row prints
+    if family in _FOLD_COVARIANCE_FAMILIES:
+        # ``learned-rule-fold-covariance`` (X332): both statistics its gates and readings use.
+        return (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
+        )
+    if family in _REGRET_FAMILIES:
+        # ``learned-rule-optimal-regret`` (X331): the coverage its gates read, and the coverage of
+        # the same fits without the allowance.
+        return (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"without the allowance {render(float(row.coverage_without))}"
+        )
+    projections = ("thin_projection_calibration", "replicate_projection_calibration")
+    if family in projections and str(row.cell).split("__")[1] == "joint":
+        # X319, X336: a joint test has no interval, so its row prints the rate it is gated on.
+        return (
+            f"rejection rate {_interval(row.rejection_ci_lower, row.rejection_ci_upper)} "
+            f"at {render(float(row.nominal_size))}"
+        )
+    if family in (
+        "near_floor_calibration",
+        "clustered_thin_calibration",
+        "few_rows_calibration",
+        "clustered_arm_calibration",
+        *projections,
+        "thin_hazard_calibration",
+        "silent_outcome_rule",
+    ):
+        # X231, X318, X327, X313, X319, X336, X343: the gated SE ratio is a root mean square and is in ``gates.csv``; this row prints
         # the coverage it gates and the mean-SE ratio every study publishes.
         return (
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"mean-SE ratio {render(float(row.se_ratio))}"
+        )
+    if family == "outcome_floor":
+        # X337: a gated row prints the interval of each of its gates, and another its coverage or bias.
+        gates = _outcome_floor_gates().get(str(row.cell))
+        if gates is not None:
+            return gates
+        if str(row.cell).split("__")[0] in {"pricing_2", "visits_fixed"}:
+            return (
+                f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+                f"mean-SE ratio {render(float(row.se_ratio))}"
+            )
+        spread = float(row.empirical_se)
+        return (
+            f"standardized bias {_interval(row.bias_ci_lower / spread, row.bias_ci_upper / spread)}"
         )
     if family == "slow_g_coverage":
         # X5 (IPSI): a slow-g rung, gated on its coverage's lower end or read; its bias is
@@ -1479,6 +1655,31 @@ def measured(row: Any) -> str:
         )
     return f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
 
+
+#: The families of ``learned-rule-optimal-regret`` (X331).
+_REGRET_FAMILIES = frozenset(
+    {
+        "regret_coverage",
+        "regret_large_sample",
+        "allowance_necessity",
+        "regret_compositions",
+        "regret_limits",
+    }
+)
+
+#: The families of ``learned-rule-fold-covariance`` (X332).
+_FOLD_COVARIANCE_FAMILIES = frozenset(
+    {
+        "settled_calibration",
+        "unsettled_coverage",
+        "contrast_calls",
+        "rule_learner_coverage",
+        "composition_coverage",
+        "composition_contrasts",
+        "coverage_limits",
+        "term_necessity",
+    }
+)
 
 #: The R1 ``riesz_tmle`` families (``riesz-point``, ``riesz-direct``, ``riesz-regimen``,
 #: ``riesz-weak-overlap``) whose endpoints no other family prints. Their
@@ -1726,6 +1927,435 @@ GENERATED = {
 }
 
 
+def _one_wrong(rows: pd.DataFrame) -> list[str]:
+    """Separate the validity and conservatism checks from the first-order controls."""
+    gated = rows[rows.property == "one_wrong_inference"].set_index("cell", verify_integrity=True)
+    figures = []
+    for cell, label in descriptions.ONE_WRONG_EXAMPLES.items():
+        row = gated.loc[cell]
+        projected = render(row.projected_se_ratio) if pd.notna(row.projected_se_ratio) else "n/a"
+        figures.append(
+            (
+                label,
+                render(row.se_ratio),
+                _interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper),
+                projected,
+                render(row.coverage),
+                f"{int(row.nonconverged_fits)}/{int(row.replicates)}",
+                _verdict(row.passed),
+            )
+        )
+    lines = [
+        "With a wrong outcome regression, the known mechanism tests validity. The two fitted",
+        "mechanisms test whether the reported standard error is conservative. A pass there",
+        "means the interval is wider than needed. Projection is a diagnostic calculation.",
+        "",
+        *_table(
+            (
+                "ATE mechanism",
+                "SE ratio",
+                "99% interval",
+                "projected ratio",
+                "coverage",
+                "nonconverged",
+                "rule",
+            ),
+            figures,
+        ),
+        "",
+        "The controls test whether bias persists when one regression converges slowly.",
+        "A pass detects the predicted error. It gives no assurance of valid inference.",
+        "The growth interval is the change in standardized bias from the smallest to the largest size,",
+        "signed so that a positive value is growth in the predicted direction.",
+        "",
+    ]
+    controls = []
+    for stem, label in (
+        ("q_wrong_g_slow", "Slow mechanism"),
+        ("q_slow_g_wrong", "Slow outcome regression"),
+    ):
+        for n in (1000, 4000, 16000):
+            row = gated.loc[f"{stem}_n{n}__ate__first_order"]
+            controls.append(
+                (
+                    label,
+                    "ATE",
+                    str(n),
+                    render(row.standardized_bias),
+                    render(row.coverage),
+                    str(int(row.nonconverged_fits)),
+                    _verdict(row.passed),
+                )
+            )
+        growth = gated.loc[f"{stem}__ate__growth"]
+        controls.append(
+            (
+                label,
+                "ATE growth",
+                "all",
+                _interval(growth.growth_ci_lower, growth.growth_ci_upper),
+                "n/a",
+                "n/a",
+                _verdict(growth.passed),
+            )
+        )
+    for arm in (0, 1):
+        row = gated.loc[f"mar_q_wrong_pi_slow__ey{arm}__first_order"]
+        controls.append(
+            (
+                "Slow response mechanism",
+                f"Arm {arm}",
+                str(int(row.n)),
+                render(row.standardized_bias),
+                render(row.coverage),
+                str(int(row.nonconverged_fits)),
+                _verdict(row.passed),
+            )
+        )
+    return [
+        *lines,
+        *_table(
+            (
+                "Setting",
+                "target",
+                "n",
+                "bias in SDs or 99% growth interval",
+                "coverage",
+                "nonconverged",
+                "rule",
+            ),
+            controls,
+        ),
+        "",
+        "For missing outcomes the two arm means are controls. The ATE is descriptive.",
+        "Fits that did not converge remain in the reported results.",
+    ]
+
+
+def _score_summary(data: dict[str, pd.DataFrame]) -> str:
+    primary = data["performance"]
+    rows = data["properties"]
+    counts = [f"{int(primary.passed.sum())} of {len(primary)} primary checks passed."]
+    if not rows.empty:
+        scored = rows[rows.role != "diagnostic"]
+        passed = scored.passed & scored.property_passed
+        noun = "check" if len(scored) == 1 else "checks"
+        counts.append(
+            f"{int(passed.sum())} of {len(scored)} scored property {noun} passed both individually and within their family."
+        )
+        if scored.role.nunique() > 1:
+            for role in ("positive", "control"):
+                mask = scored.role == role
+                if mask.sum() == 1:
+                    status = "passed" if passed[mask].item() else "failed"
+                    counts.append(f"The {role} check {status} under the joint rule.")
+                elif mask.any():
+                    counts.append(
+                        f"{int(passed[mask].sum())} of {int(mask.sum())} {role} checks passed."
+                    )
+        if len(rows) > len(scored):
+            counts.append(
+                f"The other {len(rows) - len(scored)} rows are diagnostics without a verdict."
+            )
+    return " ".join(counts)
+
+
+def _decision(row: Any) -> str:
+    return "passes" if row.passed else "fails"
+
+
+def _limit(value: float, bound: float) -> str:
+    side = "above" if value > bound else "below"
+    if value == bound:
+        return f"{render(value)}, at the limit"
+    return f"{render(value)} ({render(abs(value - bound))} {side} {render(bound)})"
+
+
+def _page_link(label: str, target: str) -> str:
+    """A link relative to the generated study page."""
+    return f"[{label}]({target})"
+
+
+def _study_reading(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[str]:
+    slug = record.slug
+    primary = data["performance"]
+    rows = data["properties"]
+    cells = rows.set_index(["property", "cell"], verify_integrity=True)
+
+    def cell(family: str, name: str) -> Any:
+        return cells.loc[(family, name), :]
+
+    def margin(name: str) -> float:
+        return float(citation(record, "margin:" + name, data, render))
+
+    if slug == "drtmle-one-wrong":
+        return _one_wrong(rows)
+    if slug == "canonical-drtmle":
+        rung = cell("double_robust_contraction", "treatment_correct_n1500")
+        return [
+            f"With a wrong outcome regression at n = 1,500, the coverage check {_decision(rung)}.",
+            f"The interval covered the truth in {round(rung.coverage * rung.replicates)} of {int(rung.replicates)} draws ({render(rung.coverage)}).",
+            f"The lower 99% bound is {_limit(rung.coverage_ci_lower, margin('coverage_floor'))}.",
+            *(
+                f"At n = {size:,} the same check {_decision(cell('double_robust_contraction', f'treatment_correct_n{size}'))}."
+                for size in (3000, 6000)
+            ),
+            "The slope uses its own budget.",
+        ]
+    if slug == "canonical-multi-arm-drtmle":
+        bias = cell("double_robustness", "treatment_correct")
+        cal = cell("interval_calibration", "correctly_specified")
+        floor = margin("coverage_floor")
+        lines = [
+            f"With only the treatment model correct, the pooled fit {_decision(bias)} the bias check at n = 2,000.",
+            f"The upper bias bound is {_limit(bias.bias_ci_upper, bias.bias_margin)}.",
+            f"Calibration {_decision(cal)}. The lower SE-ratio bound is {_limit(cal.se_ratio_ci_lower, margin('calibration_se_ratio_lower'))}.",
+        ]
+        for family, key, label in (
+            (
+                "double_robust_contraction",
+                "outcome_correct_n4000",
+                "check with only the outcome model correct at n = 4,000",
+            ),
+            ("root_n_and_efficiency", "n_500", "size check at n = 500"),
+        ):
+            rung = cell(family, key)
+            lines.append(
+                f"The {label} {_decision(rung)} with a lower coverage bound of {_limit(rung.coverage_ci_lower, floor)}."
+            )
+        return lines
+    if slug == "canonical-stratified-drtmle":
+        truth = primary[primary.estimand == "ey[1][V=2]"].set_index(
+            "implementation", verify_integrity=True
+        )
+        robustness = rows[
+            (rows.property == "double_robustness") & rows.cell.str.endswith("__treatment_correct")
+        ]
+        marginal = cell("double_robustness", "marginal_ate__treatment_correct")
+        lines = [
+            f"The registered pooled fit has marginal ATE bias of {render(marginal.standardized_bias)} SD on {int(marginal.replicates)} draws.",
+            f"With only the treatment model correct, {int(robustness.bias_equivalent.eq(False).sum())} of {len(robustness)} pooled checks fail bias equivalence.",
+        ]
+        for impl, label in (("cleverly-stratified-drtmle", "Python"), ("drtmle-r-stratified", "R")):
+            arm = truth.loc[impl]
+            lines.append(
+                f"For the treated mean in stratum 2, {label} {_decision(arm)} with coverage {render(arm.coverage)} (lower bound {render(arm.coverage_ci_lower)})."
+            )
+        cal = cell("interval_calibration", "v2_ate__correctly_specified")
+        pair = (
+            data["equivalence"]
+            .set_index(["scenario", "estimand"], verify_integrity=True)
+            .loc[("stratified_both_correct", "ate[V=2]"), :]
+        )
+        return [
+            *lines,
+            f"The stratum 2 ATE calibration check {_decision(cal)}. The empirical efficiency ratio has an upper bound of {_limit(cal.efficiency_empirical_ci_upper, margin('efficiency_ratio_upper'))}.",
+            "",
+            f"The paired ATE comparison is {pair.comparison_conclusion}. Its calibration excess bound is {render(pair.calibration_excess_upper)}",
+            f"against {render(pair.calibration_noninferiority_margin)} at resolution {render(pair.calibration_excess_resolution)}.",
+            "The paired comparison asks whether the package matches R. The truth checks judge each implementation separately.",
+        ]
+    if slug == "multi-arm-mar-drtmle":
+        ate = cell("interval_calibration", "ate__correctly_specified")
+        band = cell("simultaneous_coverage", "arms__simultaneous_band")
+        return [
+            f"On {int(ate.replicates):,} draws the low versus high ATE {_decision(ate)} calibration.",
+            f"The 99% SE-ratio interval runs from {_interval(ate.se_ratio_ci_lower, ate.se_ratio_ci_upper)}.",
+            f"The simultaneous band {_decision(band)} its joint coverage check.",
+            f"The proportion of draws covering all arm means together is {render(band.coverage)} (99% interval {_interval(band.coverage_ci_lower, band.coverage_ci_upper)}).",
+        ]
+    if slug == "canonical-multi-arm-ctmle-selector":
+        cal = cell("interval_calibration", "correctly_specified")
+        size = cell("root_n_and_efficiency", "n_500")
+        null = cell("type_i_error", "sharp_null")
+        control = cell("selector_necessity", "empty_control")
+        paths = rows[(rows.property == "selector_necessity") & (rows.role == "positive")]
+        return [
+            f"On {int(size.replicates)} draws the n = 500 check {_decision(size)} with lower coverage bound {render(size.coverage_ci_lower)}.",
+            f"On {int(null.replicates)} draws the sharp-null check {_decision(null)} with rejection rate {render(null.rejection_rate)} and upper bound {render(null.rejection_ci_upper)}.",
+            f"Calibration {_decision(cal)}. The lower bounds are",
+            f"{_limit(cal.coverage_ci_lower, margin('calibration_coverage_lower'))} for coverage and {_limit(cal.se_ratio_ci_lower, margin('calibration_se_ratio_lower'))} for the SE ratio.",
+            "",
+            f"Across properties, {int((~rows.loc[rows.role != 'diagnostic', 'passed']).sum())} checks fail individually. Of the {len(paths)} selector paths, {int((~paths.passed).sum())} fail the necessity test.",
+            f"The empty control {_decision(control)} individually. Its family {'passes' if control.property_passed else 'fails'} the joint rule.",
+            "",
+            "These checks assess diagnostic intervals. Selection can change the fitted model,",
+            "so the fixed-model calculation does not establish inference after selection.",
+            f"{_page_link('F18', '../../roadmap.md#f18-selector-path-c-tmle-inference')} records that limitation.",
+        ]
+    if slug == "canonical-ctmle-sequences":
+        lines = ["For the binary lasso sequence the coverage rule uses the lower confidence bound."]
+        for row in (
+            primary[primary.scenario == "binary_lasso"].sort_values("implementation").itertuples()
+        ):
+            label = "R" if row.implementation == "r-ctmle" else "Python"
+            lines.append(
+                f"{label} {_decision(row)} with coverage {render(row.coverage)}, lower bound {render(row.coverage_ci_lower)} and SE ratio {render(row.se_ratio)}."
+            )
+        return lines
+    if slug == "canonical-ctmle-oat":
+        return [
+            f"The estimated design {_decision(cell('generated_design', 'estimated'))} calibration and the oracle design {_decision(cell('generated_design', 'oracle_design'))}.",
+            f"These checks describe the shared design's plug-in uncertainty. {_page_link('F19', '../../roadmap.md#f19-outcome-adaptive-c-tmle-generated-design-inference')} tracks the missing inference result.",
+        ]
+    if slug == "ctmle-oat-per-arm-parametric":
+        arm = cell("interval_calibration", "kappa_cubic__ey0__corrected")
+        return [
+            f"On `kappa_cubic` the untreated mean {_decision(arm)} calibration. Its SE ratio is {render(arm.se_ratio)}",
+            f"with upper bound {_limit(arm.se_ratio_ci_upper, margin('calibration_se_ratio_upper'))}.",
+            "This check concerns interval width. The named exception for the sparse arm applies only to this cell.",
+        ]
+    lines = [
+        f"The lowest primary coverage is {render(primary.coverage.min())} and the largest absolute standardized bias is {render(primary.standardized_bias.abs().max())} SD."
+    ]
+    if slug == "stratified-drtmle-foldwise":
+        return [
+            *lines,
+            "The ladder tests whether bias contracts as the sample grows. The primary checks assess accuracy at one size.",
+            f"For the marginal ATE the log-bias slope is {render(cell('stratified_contraction', 'marginal_ate__rate_treatment_correct').slope)} with only the treatment model correct.",
+        ]
+    if slug == "drtmle-foldwise":
+        pooled = cell("fold_locality", "ate__pooled")
+        spline = cell("double_robustness", "ate__spline_qr")
+        return [
+            *lines,
+            f"The pooled control {_decision(pooled)} its leakage test, with coverage {render(pooled.coverage)}.",
+            "A control pass means the test detects bias from sharing information across folds.",
+            f"The outcome-reduction spline {_decision(spline)} with coverage {render(spline.coverage)} and SE ratio {render(spline.se_ratio)}.",
+        ]
+    if slug == "multi-arm-drtmle-foldwise":
+        lines.append(
+            f"The primary SE-ratio intervals span {_interval(primary.se_ratio_ci_lower.min(), primary.se_ratio_ci_upper.max())}."
+        )
+    for row in rows.sort_values("cell").itertuples():
+        model = "outcome" if row.cell == "outcome_correct" else "treatment"
+        lines.append(
+            f"With only the {model} model correct, the ATE {_decision(row)} the bias check with standardized bias {render(row.standardized_bias)} SD and coverage {render(row.coverage)}."
+        )
+    return lines
+
+
+def _pilot_reading() -> list[str]:
+    from tests.studies import drtmle_foldwise_properties as pilot
+
+    source = "https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/drtmle_foldwise_properties.py"
+    biases = pilot.STRATIFIED_TC_PILOT
+    return [
+        f"The [`STRATIFIED_TC_PILOT`]({source}) sizing record at commit `4884d8b96b1` for `pilot_b.csv` uses 200 paired draws at n = {pilot.STRATIFIED_N:,}.",
+        f"With only the treatment model correct, foldwise bias was {biases['marginal_ate'][0]:+.2f} SD overall and {biases['v1_ate'][0]:+.2f} SD in stratum 1.",
+        f"The sizing cutoff was {pilot.STRATIFIED_TC_GATE} SD, so this study tested the outcome-correct regime instead.",
+        f"D03 describes pooled reductions. D13 covers the registered {_page_link('foldwise results', 'stratified-dr-tmle-foldwise.md')}, including the later treatment-correct ladder.",
+    ]
+
+
+def _case_control(data: dict[str, pd.DataFrame], upper: float) -> list[str]:
+    primary = data["performance"]
+    props = data["properties"]
+
+    def span(group: pd.DataFrame, column: str) -> str:
+        return _interval(group[column].min(), group[column].max())
+
+    lines = [
+        f"Primary coverage ranges from {span(primary, 'coverage')} and the SE ratio from {span(primary, 'se_ratio')}.",
+        f"The largest absolute standardized bias is {render(primary.standardized_bias.abs().max())} SD.",
+    ]
+    if props.empty:
+        return [
+            *lines,
+            "This smaller study reports accuracy only. It adds no support row or separate calibration test.",
+        ]
+    positive = props[props.role == "positive"]
+    figures = []
+    for code, label in (("design_i_", "Independent sampling"), ("design_ii_", "Matched sampling")):
+        group = positive[positive.cell.str.startswith("case_control_" + code)]
+        figures.append(
+            (
+                label,
+                str(len(group)),
+                span(group, "se_ratio"),
+                span(group, "coverage"),
+                str(int(group.passed.sum())),
+            )
+        )
+    lines.extend(
+        [
+            "",
+            "Calibration requires both full 99% intervals to lie inside their bands.",
+            "The ranges compare point estimates across all positive checks, including those that passed.",
+            "",
+            *_table(("Design", "checks", "SE ratio", "coverage", "passed"), figures),
+            "",
+        ]
+    )
+    for row in positive[~positive.passed].sort_values("cell").itertuples():
+        design, j, target = (
+            row.cell.removeprefix("case_control_design_").removesuffix("__gated").split("_")
+        )
+        name = {
+            "ey0": "untreated mean",
+            "ey1": "treated mean",
+            "rr": "log risk ratio",
+            "ate": "ATE",
+        }[target]
+        lines.append(
+            f"In design {design.upper()} with J = {j[1:]}, the {name} fails calibration. Its SE ratio is {render(row.se_ratio)}, with an upper bound of {_limit(row.se_ratio_ci_upper, upper)}."
+        )
+    controls = []
+    for suffix, label in (
+        ("shrunken_se_control", "Shrunken standard error"),
+        ("noise_control", "Added noise"),
+    ):
+        group = props[props.cell.str.endswith(suffix)]
+        controls.append(
+            (label, str(len(group)), span(group, "se_ratio"), render(group.se_ratio_ci_upper.max()))
+        )
+    return [
+        *lines,
+        "",
+        "The controls check whether the study detects artificially small standard errors or extra noise.",
+        "For these controls, an upper bound below the calibration band shows that the reported error is too small.",
+        "",
+        *_table(("Control", "checks", "SE ratio", "largest upper bound"), controls),
+    ]
+
+
+RESULT_STUDIES = frozenset(
+    [
+        "drtmle-one-wrong",
+        "canonical-drtmle",
+        "canonical-multi-arm-drtmle",
+        "canonical-stratified-drtmle",
+        "multi-arm-mar-drtmle",
+        "canonical-multi-arm-ctmle-selector",
+        "drtmle-foldwise",
+        "drtmle-foldwise-n1500",
+        "multi-arm-drtmle-foldwise",
+        "stratified-drtmle-foldwise",
+        "canonical-ctmle-sequences",
+        "canonical-ctmle-oat",
+        "ctmle-oat-per-arm-parametric",
+        "case-control-known-prevalence",
+        "case-control-known-prevalence-small",
+    ]
+)
+
+
+def _result_blocks(record: StudyRecord, data: dict[str, pd.DataFrame]) -> dict[str, list[str]]:
+    """Interpret only records with an accompanying result section."""
+    if record.slug not in RESULT_STUDIES:
+        return {}
+    if record.slug.startswith("case-control-"):
+        reading = _case_control(
+            data, float(citation(record, "margin:calibration_se_ratio_upper", data, render))
+        )
+    else:
+        reading = _study_reading(record, data)
+    blocks = {"result": [_score_summary(data), "", *reading]}
+    if record.slug == "drtmle-foldwise":
+        blocks["pilot"] = _pilot_reading()
+    return blocks
+
+
 def _section(lines: list[str], anchor: str, document: object) -> tuple[int, int]:
     """The half-open line range of the level-one section ``anchor`` names."""
 
@@ -1794,6 +2424,11 @@ def fill(record: StudyRecord) -> list[str]:
 
     # Generated tables first.  Each replacement moves every later line, so the section bounds
     # are carried forward rather than recomputed against stale indices.
+    for name, block in _result_blocks(record, data).items():
+        moved, bounds = _replace_block(lines, name, block, bounds)
+        if moved:
+            changed.append(f"{name} reading updated")
+
     for name, renderer in GENERATED.items():
         rendered = renderer(record, data)
         if name == "agreement" and record.reference is None:
@@ -1822,13 +2457,24 @@ def fill(record: StudyRecord) -> list[str]:
         if match is None:
             break
         quantity = match.group("quantity").strip("`")
+        source = match.group("source")
+        if (
+            quantity.startswith(("margin:calibration_coverage_", "margin:calibration_se_ratio_"))
+            and "interval_calibration" in record.property_cells
+        ):
+            rule = property_failures.rule_for("interval_calibration", record.properties())
+            if rule is not None and rule.shared == "calibration_verdicts":
+                source = descriptions.calibration_source(quantity, source, record.property_cells)
         rendered_value = citation(record, quantity, data, render)
         if rendered_value != match.group("value"):
             changed.append(f"{quantity}: {match.group('value')} -> {rendered_value}")
-        lines[index] = (
-            f"| {match.group('quantity')} | {rendered_value} | {match.group('source')} |"
-            + ("\n" if lines[index].endswith("\n") else "")
+        lines[index] = f"| {match.group('quantity')} | {rendered_value} | {source} |" + (
+            "\n" if lines[index].endswith("\n") else ""
         )
+    for label, cells in descriptions.STUDY_SETUP.get(record.slug, {}).items():
+        prefix = f"| {label} | "
+        (index,) = (i for i in range(bounds[0], bounds[1]) if lines[i].startswith(prefix))
+        lines[index] = prefix + " | ".join(cells) + " |\n"
     write_lines(document, "".join(lines))
     return changed
 

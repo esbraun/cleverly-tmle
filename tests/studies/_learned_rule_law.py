@@ -184,7 +184,7 @@ class ValidationRowRule(TMLE):
     cross-fitted nuisances on those rows (:func:`validation_rule`).
     """
 
-    def _regimes(self, data: Any, estimates: Any, *, seed: int | None = None) -> RegimeSet | None:
+    def _regimes(self, data: Any, estimates: Any, **settings: Any) -> RegimeSet | None:
         assert self.learned_rule is not None
         covariates = np.asarray(data.covariates, dtype=float)
         treat = np.zeros(data.n, dtype=bool)

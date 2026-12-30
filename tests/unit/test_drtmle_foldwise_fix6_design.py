@@ -128,7 +128,6 @@ def test_the_record_registers_gated_with_property_cells_and_no_comparator(slug: 
     assert (record.artifacts / "regenerate.py").is_file()
     assert record.runner() is module
     assert record.properties() is properties
-    assert not hasattr(module, "PRIMARY_DESIGN_OPEN")
     assert record.replicates == module.PRIMARY_REPLICATES
     assert module.CONFIGURATION["reduced_crossfit"] == "foldwise"
 
@@ -263,7 +262,9 @@ def test_unit_b_fits_drtmle_foldwise_primary_fit(monkeypatch: pytest.MonkeyPatch
     assert canonical_drtmle.CONFIGURATION["reduced_crossfit"] == "pooled"
 
 
-def test_unit_b_foldwise_fit_is_a_nonzero_witness_against_the_registered_pooled_estimate() -> None:
+def test_unit_b_foldwise_fit_is_a_nonzero_witness_against_the_registered_pooled_estimate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """On one registered draw the fold-wise fit moves, and the pooled refit is the RM18 row.
 
     A record whose fold-wise path were wired pooled would read a zero difference and fail the
@@ -273,6 +274,16 @@ def test_unit_b_foldwise_fit_is_a_nonzero_witness_against_the_registered_pooled_
     frame, truth = unit_b._draw_cell(((scenario, replicate, 2),))
     rows = unit_b._fit_key(((scenario, replicate, 2),), (frame, truth))
     pooled = foldwise.fit_cleverly(frame, scenario, foldwise.Fit(reduced_crossfit="pooled"))
+    # RM18 ran at the fixed limit of 0.0005 on a prediction, before ``submodel_alpha="auto"``.
+    current = foldwise.estimator
+
+    def at_the_recorded_limit(*args: Any) -> Any:
+        fitted = current(*args)
+        fitted.alpha = 0.9995
+        return fitted
+
+    monkeypatch.setattr(foldwise, "estimator", at_the_recorded_limit)
+    replayed = foldwise.fit_cleverly(frame, scenario, foldwise.Fit(reduced_crossfit="pooled"))
     committed = pd.read_parquet(canonical_drtmle.STUDY.artifact("property-replicates.parquet"))
     (registered_estimate,) = committed.loc[
         (committed["property"] == "double_robustness")
@@ -281,7 +292,8 @@ def test_unit_b_foldwise_fit_is_a_nonzero_witness_against_the_registered_pooled_
         "estimate",
     ]
     pooled_estimate = float(pooled.estimates["ate"].psi)
-    assert abs(pooled_estimate - float(registered_estimate)) <= POOLED_REPRODUCTION_TOLERANCE
+    replayed_estimate = float(replayed.estimates["ate"].psi)
+    assert abs(replayed_estimate - float(registered_estimate)) <= POOLED_REPRODUCTION_TOLERANCE
     assert abs(float(rows[0]["estimate"]) - pooled_estimate) > FOLDWISE_WITNESS_FLOOR
     # The declaration reads a property row's bounds as estimate +/- z * SE.
     (row,) = rows
@@ -326,8 +338,6 @@ def test_unit_b_declares_the_rm18_acceptance_verbatim() -> None:
 def test_the_finite_sample_owners_are_named_before_the_run() -> None:
     assert FINITE_SAMPLE_OWNER == "Fix6-finite-sample"
     assert unit_s.SMALL_STRATUM_OWNER == "X8-drtmle-small-stratum"
-    for module in (unit_b, unit_m, unit_s):
-        assert "Fix6-finite-sample" in (module.__doc__ or "")
 
 
 def test_unit_b_publishes_the_pooled_displacement_on_the_paired_draws() -> None:
@@ -648,10 +658,6 @@ def test_the_ladder_is_the_stratified_records_property_cells() -> None:
     }
     assert produced | rates == set(cells)
     assert ladder.PROPERTY_RULES[0].families == frozenset({ladder.FAMILY})
-    assert not hasattr(ladder, "STUDY")
-    assert not (
-        ROOT / "tests" / "canonical" / "stratified_drtmle_foldwise_ladder" / "regenerate.py"
-    ).exists()
 
 
 def test_the_ladder_budgets_are_sized_by_the_predictive_rule() -> None:

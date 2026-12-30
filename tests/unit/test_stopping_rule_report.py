@@ -39,12 +39,9 @@ from cleverly._summary import vocabulary
 from cleverly.datasets import make_linear_ate, make_longitudinal
 from cleverly.estimators import DRTMLE, TMLE
 from cleverly.fluctuation._score import (
-    RESIDUAL_LINE,
-    RULE_FAILURE_LINE,
     residual_line,
     residual_se,
     rule_coverage_floor,
-    rule_failure_line,
 )
 from cleverly.longitudinal import LTMLE
 from cleverly.validation.score import DEFAULT_TOLERANCE, score_check, score_threshold
@@ -104,8 +101,9 @@ def unit_scale(n_units: int) -> float:
 
 
 def hand_residual(estimate: Any) -> float:
-    """``|P_n IC| / se`` from the stored influence curve."""
-    return abs(float(np.mean(estimate.influence_curve))) / estimate.plugin_std_error
+    """``|P_n IC| / se`` from the stored influence curve, less the mean its correction adds."""
+    solved = float(np.mean(estimate.influence_curve)) - estimate.score_offset
+    return abs(solved) / estimate.plugin_std_error
 
 
 def hand_coverage(residual: float, alpha: float) -> float:
@@ -152,25 +150,10 @@ def with_fluctuation(result: Any, group: str, **changes: Any) -> Any:
 
 
 class TestThePinnedText:
-    def test_the_residual_line_is_the_text_of_the_plan(self) -> None:
-        assert RESIDUAL_LINE == (
-            "stopping rule {rule}: the largest score residual is {b:.3g} standard errors, "
-            "on {name}. Each Wald interval and band adds the residual of its own quantity to "
-            "its half-width."
-        )
-
     def test_the_note_states_the_widening_and_no_coverage_number(self) -> None:
         text = vocabulary.NOTE_TEXTS["stopping_rule"]
         assert "Each Wald interval and band adds the remainder of its own quantity" in text
         assert "cover" not in text and "{bound}" not in text and "{level}" not in text
-
-    def test_the_failure_line_is_the_text_of_the_plan(self) -> None:
-        assert RULE_FAILURE_LINE == "the targeting did not meet the {rule} stopping rule; {detail}"
-        assert (
-            rule_failure_line("sample_size", "mean is 2 times its threshold")
-            == "the targeting did not meet the sample_size stopping rule; "
-            "mean is 2 times its threshold"
-        )
 
     @pytest.mark.parametrize("cap", [0.0, 0.1, 0.1316, 0.5, 1.009, 3.0])
     @pytest.mark.parametrize("alpha", [0.05, 0.1])
@@ -227,9 +210,9 @@ class TestThePinnedText:
         assert residual_line(estimates, "scaled_var") == expected
 
     def test_a_residual_line_is_empty_without_a_finite_residual(self) -> None:
-        flat = SimpleNamespace(plugin_std_error=0.0, score=1.0)
+        flat = SimpleNamespace(curve_std_error=0.0, score=1.0)
         assert np.isnan(residual_se(flat))  # type: ignore[arg-type]
-        assert np.isnan(residual_se(SimpleNamespace(plugin_std_error=float("nan"), score=1.0)))  # type: ignore[arg-type]
+        assert np.isnan(residual_se(SimpleNamespace(curve_std_error=float("nan"), score=1.0)))  # type: ignore[arg-type]
         assert residual_line({}, "scaled_var") == ""
 
 

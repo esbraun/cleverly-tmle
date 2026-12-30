@@ -1,5 +1,12 @@
 # Reassignment plasmode readings
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). A paired screen of the first three samples of each arm at both
+versions, with 10 refits a sample, changes the readings of one sample in 57, by less than 0.000001,
+and no verdict, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the fail-only verdict of the `reassignment` refutation
 (`refute(tests=("reassignment",))`, and the `"reassignment"` check of
 `result.diagnostics.learners()`), not the learners it reads. On each sample the test keeps the

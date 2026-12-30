@@ -348,3 +348,9 @@ class TestCellConfigurations:
     def test_a_cell_whose_every_trial_is_sparse_raises(self) -> None:
         with pytest.raises(RuntimeError, match="every trial"):
             properties.cell_configurations(self._rows({"n": 1_000, "inference": SPARSE_ARM_STATUS}))
+
+
+def test_trial_configuration_round_trip() -> None:
+    from tests.unit._refuter_configuration import check_trial
+
+    check_trial(properties, "I2-F")

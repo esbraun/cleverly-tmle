@@ -59,15 +59,16 @@ from .._cost_check import cost_checked, fit_threads, nested
 from .._planned_fits import PlanBuilder, PlannedFits, count_learner, point_shapes
 from .._summary import Detail, Summary, check_detail
 from .._summary._learners import learner_name
-from .._support import Support, combine_support
+from .._support import FLOOR_ALTERNATIVE, Support, combine_support, few_event_reason
 from .._typing import FloatArray
 from .._warnings import FitWarning, records_fit
 from .._warnings import warn as _warn
 from ..data.mediation_data import MediationData
 from ..exceptions import DataError, MethodConfigurationError, PositivityWarning, RefusalReason
 from ..inference import ParameterEstimate
-from ..inference.influence import make_estimate
+from ..inference.influence import bounded_status, constant_outcome_cells, make_estimate
 from ..inference.results import (
+    _DEFAULT_DIFFERENCE,
     estimate_covariance,
     estimate_curves,
     ratio_contrast,
@@ -76,6 +77,7 @@ from ..inference.results import (
 )
 from ..interventions import Incremental
 from ..learners._fitting import refuse_classifier_outcome
+from ..learners._settled import fits_a_copy
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import Folds
 from ..learners.super_learner import resolve_learner
@@ -94,6 +96,7 @@ from ._mediation_targeting import (
     INCREMENTAL_MAX_PASSES,
     IncrementalTargeting,
     StaticTargeting,
+    no_solution,
     target_incremental,
     target_static,
 )
@@ -256,6 +259,8 @@ def mediation_support(
     tilt_ratio: float | None = None,
     bound: float | None = None,
     n: float | None = None,
+    submodel_alpha: float | str = "auto",
+    few_events: str | None = None,
 ) -> Support:
     """The support of a mediation fit's intervals.
 
@@ -302,6 +307,11 @@ def mediation_support(
         first-order remainder the interval does not include.
     n : float or None, default None
         The sample size ``"auto"`` resolves at. Needed with ``bound``.
+    submodel_alpha : float or "auto", default="auto"
+        The bound of the fit's logistic corrections. The studies cover ``"auto"`` only.
+    few_events : str or None, default=None
+        The sentence of :func:`~cleverly._support.few_event_reason` for the fit's outcome
+        floors, or ``None`` when every floor has enough events.
 
     Returns
     -------
@@ -383,6 +393,13 @@ def mediation_support(
                 "remainder the interval does not include. Keep g_bounds='auto', or a bound at "
                 "least as wide."
             )
+    if submodel_alpha != "auto":
+        reasons.append(
+            f"The registered mediation studies cover submodel_alpha='auto' only, and this fit "
+            f"uses submodel_alpha={submodel_alpha}."
+        )
+    if few_events is not None:
+        reasons.append(f"{few_events}. {FLOOR_ALTERNATIVE}")
     if reasons or entry is None:
         return Support("experimental", " ".join(reasons), evidence)
     return Support(
@@ -562,7 +579,7 @@ class MediationResult(Mapping[str, ParameterEstimate]):
         names: Sequence[str],
         *,
         name: str | None = None,
-        scale: Any = "difference",
+        scale: Any = _DEFAULT_DIFFERENCE,
         gradient: Callable[[FloatArray], FloatArray] | None = None,
     ) -> ParameterEstimate:
         """A smooth function of several estimates, by the delta method on their joint curve.
@@ -577,6 +594,8 @@ class MediationResult(Mapping[str, ParameterEstimate]):
             The derived estimate's name.
         scale : str
             Its reported scale.
+            Omitting the scale uses difference inference. Forest plots then say
+            "Contrast" unless the estimate records the two means it subtracts.
         gradient : callable or None
             The analytic gradient; ``None`` takes central differences.
 
@@ -941,8 +960,10 @@ class MediationTMLE:
         The lower bound of ``g``, ``h`` and ``r``; ``"auto"`` is ``5 / (sqrt(n) log n)``.
         Each compared level's probability is bounded below only, so a pair must be
         ``(lower, 1 - lower)``; a pair with a cap of its own is refused.
-    submodel_alpha : float
-        The shrink bound of every offset.
+    submodel_alpha : float or "auto"
+        The bound of every offset.  ``"auto"`` follows the outcome of each regression: a small
+        floor for rare events, and at most 0.0005.  A number ``alpha`` gives the fixed interval
+        ``[1 - alpha, alpha]``.
     q_bounds : tuple of float or None
         The known range of a continuous outcome, which it is rescaled from to ``[0, 1]``.  A
         continuous outcome needs it.
@@ -983,7 +1004,7 @@ class MediationTMLE:
         n_folds: int = 10,
         learner_folds: int = 5,
         g_bounds: Any = "auto",
-        submodel_alpha: float = 0.9995,
+        submodel_alpha: float | str = "auto",
         q_bounds: tuple[float, float] | None = None,
         tol: float = 1e-10,
         interventions: Sequence[Incremental] = (),
@@ -1183,6 +1204,7 @@ class MediationTMLE:
 
     # ------------------------------------------------------------------ fit
 
+    @fits_a_copy
     @records_fit
     @carries_threads
     @cost_checked()
@@ -1226,6 +1248,13 @@ class MediationTMLE:
             alpha=self.submodel_alpha,
             tol=min(self.tol, 1e-12),
         )
+        rootless = [
+            name
+            for name, solve in targeting.tilts.items()
+            if solve.failure == "separation_suspected"
+        ]
+        if rootless:
+            raise DataError(no_solution(rootless))
         relative = {name: solve.relative for name, solve in targeting.tilts.items()}
         relative.update({f"final {name}": value for name, value in targeting.final.items()})
         unsolved = {name: value for name, value in relative.items() if not value <= self.tol}
@@ -1383,6 +1412,9 @@ class MediationTMLE:
         a, c = self.treated, self.control
         names = (block_name(a, a), block_name(a, c), block_name(c, c))
         estimates: dict[str, ParameterEstimate] = {}
+        cells = constant_outcome_cells(
+            data.outcome, data.treatment, data.observed.astype(bool), weights=data.weights
+        )
         for k, name in enumerate(names):
             estimates[name] = make_estimate(
                 name,
@@ -1393,6 +1425,12 @@ class MediationTMLE:
                 scale="level",
                 alpha=self.alpha,
                 support=support,
+                inference=bounded_status(
+                    "influence_curve",
+                    float(targeting.psi[k]),
+                    None,
+                    constant_cell=data.arm_code(a if k < 2 else c) in cells,
+                ),
             )
         direct, indirect, total = effect_names(self.functional, self.scale)
         pairs = {
@@ -1432,6 +1470,9 @@ class MediationTMLE:
         labels = [item.name for item in self.interventions]
         names = incremental_block_names(labels)
         estimates: dict[str, ParameterEstimate] = {}
+        cells = constant_outcome_cells(
+            data.outcome, data.treatment, data.observed.astype(bool), weights=data.weights
+        )
         for k, name in enumerate(names):
             estimates[name] = make_estimate(
                 name,
@@ -1441,6 +1482,12 @@ class MediationTMLE:
                 rule_widened=False,
                 scale="level",
                 alpha=self.alpha,
+                inference=bounded_status(
+                    "influence_curve",
+                    float(targeting.psi[k]),
+                    None,
+                    constant_cell=bool(cells) and (k != 0 or data.has_confounder),
+                ),
                 support=support,
             )
         for j, label in enumerate(labels):
@@ -1482,6 +1529,8 @@ class MediationTMLE:
             if self.functional == "incremental" and self.interventions
             else None
         )
+        floors = targeting.floors
+        few = few_event_reason((floors.q, floors.b, *floors.v))
         support, effect_support = (
             mediation_support(
                 functional=self.functional,
@@ -1493,6 +1542,8 @@ class MediationTMLE:
                 tilt_ratio=tilt_ratio,
                 bound=self._lower_bound(data.n),
                 n=data.n,
+                submodel_alpha=self.submodel_alpha,
+                few_events=few,
             )
             for scale in ("difference", self.scale)
         )

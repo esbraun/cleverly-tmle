@@ -165,6 +165,9 @@ confounder exists.
 
 ## How much to trust the interval
 
+If every control has the same cost, a mean that uses control outcomes has no interval.
+An indirect effect can still have one if both means use treated outcomes.
+
 Each estimate carries a `supported` or `experimental` label. A fit with two treatment levels and
 out-of-fold predictions from at least 10 folds, the default and the number the studies ran, reads `supported` for the interventional, natural and incremental effects of
 a yes/no outcome, as differences. When you declare a confounder, so do the interventional effects of

@@ -12,8 +12,11 @@ drawn as a dollar sign; matplotlib's math text in words you pass yourself, such 
 `outcome_label=`, is kept.
 
 The figure itself carries no notes. `cleverly.plotting.notes(fig)` returns what a reader of that
-fit may need, such as why an interval is missing or which quantities are descriptive. It also
-says whether the estimate or its band is
+fit may need, such as why an interval is missing or which quantities are descriptive. An estimate
+whose interval is withheld draws as a hollow point, and so does a level of a working model that too
+few rows decide.
+
+The notes also say whether the estimate or its band is
 [experimental](../user-guide/reading-output.md#labels-warnings-and-notes), so that its interval
 has no coverage claim. For point TMLE arm estimates, check the notes for
 [assumptions about possible outcomes](../user-guide/inference.md#when-rare-outcomes-are-missing)
@@ -38,6 +41,10 @@ from cleverly.plotting import forest
 fig = forest(result, title="Effect of the offer", xlabel="Change in score", legend="right")
 fig.savefig("effect.png", bbox_inches="tight")
 ```
+
+When comparing fits, `forest` uses each method's short name by default. Pass `labels=`
+to supply your own. A panel with a custom function of unspecified meaning reads
+`Contrast`. Use `xlabel=` to describe what your function computes.
 
 On simulated data, pass the known true values as `truth=` to `forest` or `curve`. Each is drawn
 as a cross beside its estimate, or as a line along a conditional effect curve, and the key names

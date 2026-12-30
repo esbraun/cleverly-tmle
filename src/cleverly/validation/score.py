@@ -112,6 +112,7 @@ from ..fluctuation._score import (
     rule_failure_line,
 )
 from ..inference.influence import ParameterEstimate, spread_name
+from ..utils.bounds import OutcomeFloor
 from ..utils.frames import emit_frame
 from ..utils.records import sentinel_equality
 from ..utils.text import format_negligible
@@ -195,7 +196,7 @@ class ScoreCheckRow:
         Magnitude the score may reach and still pass.
     std_error : float
         Standard error the threshold is expressed in, read through
-        :attr:`~cleverly.ParameterEstimate.plugin_std_error`. It is a scale for the
+        :attr:`~cleverly.ParameterEstimate.curve_std_error`. It is a scale for the
         tolerance. On a fit that supplies no inference it is the plug-in diagnostic and
         not a standard error, and :meth:`ScoreCheck.to_frame` does not publish it.
     passed : bool
@@ -236,6 +237,9 @@ class ScoreCheckRow:
         doubly-robust fit, a fit with several draws, an incremental tilt, a working-model
         coefficient, and a shift, policy, regime or ratio row (``_rule_bound_se`` gives each
         reason).
+    outcome_floor : OutcomeFloor or None
+        The interval the outcome predictions started in, on the ``[0, 1]`` scale. It also
+        holds the smallest effective number of events and the share of scored rows it moved.
     """
 
     name: str
@@ -266,6 +270,9 @@ class ScoreCheckRow:
     residual_se: float = float("nan")
     coverage_floor: float = float("nan")
     rule_bound_se: float = float("nan")
+    #: The interval the outcome predictions started in, and the counts it was resolved from.
+    #: ``None`` on a row that is not an outcome equation, or whose fit clips nothing.
+    outcome_floor: OutcomeFloor | None = None
 
     @property
     def reduction(self) -> float:
@@ -280,6 +287,35 @@ class ScoreCheckRow:
         if self.threshold <= 0:
             return float("nan")
         return abs(self.score) / self.threshold
+
+
+def floor_columns(floors: Iterable[OutcomeFloor | None]) -> dict[str, list[float]]:
+    """The four columns of a score report that describe each row's outcome floor.
+
+    Parameters
+    ----------
+    floors : iterable of OutcomeFloor or None
+        The outcome floor of each row, ``None`` for a row without one.
+
+    Returns
+    -------
+    dict of str to list of float
+        ``outcome_lower`` and ``outcome_upper``, the interval on the ``[0, 1]`` scale;
+        ``effective_events``, the smallest effective number of events of a group; and
+        ``share_floored``, the share of scored rows whose initial prediction it moved.
+        ``nan`` on a row without a floor.
+    """
+    names = {
+        "outcome_lower": "lower",
+        "outcome_upper": "upper",
+        "effective_events": "events",
+        "share_floored": "moved",
+    }
+    known = tuple(floors)
+    return {
+        column: [float(getattr(floor, name, float("nan"))) for floor in known]
+        for column, name in names.items()
+    }
 
 
 @dataclass(frozen=True)
@@ -444,6 +480,7 @@ class ScoreCheck:
             "passed": [row.passed for row in self.rows],
             "n_iter": [row.n_iter for row in self.rows],
             "method": [row.method for row in self.rows],
+            **floor_columns(row.outcome_floor for row in self.rows),
         }
         if self.declared:
             # Only a fit under a declared rule has these columns, so an ordinary fit's frame
@@ -620,15 +657,15 @@ def score_check(result: TMLEResult, *, tolerance: float = DEFAULT_TOLERANCE) -> 
     n = result.data.n
     rows: list[ScoreCheckRow] = []
 
-    # ``plugin_std_error`` and not ``std_error``: every use of this number here is a
+    # ``curve_std_error`` and not ``std_error``: every use of this number here is a
     # *scale* for a convergence tolerance, which is a diagnostic.  A selector-path
     # collaborative fit refuses ``std_error``, and reading it would make ``summary()``
     # raise on every such fit through ``score_verdict``.
     reference_se = max(
         (
-            estimate.plugin_std_error
+            estimate.curve_std_error
             for estimate in result.estimates.values()
-            if np.isfinite(estimate.plugin_std_error)
+            if np.isfinite(estimate.curve_std_error)
         ),
         default=1.0,
     )
@@ -636,7 +673,7 @@ def score_check(result: TMLEResult, *, tolerance: float = DEFAULT_TOLERANCE) -> 
     # study auditing this package against another implementation makes -- see
     # :func:`score_threshold`.
     threshold = score_threshold(
-        (estimate.plugin_std_error for estimate in result.estimates.values()),
+        (estimate.curve_std_error for estimate in result.estimates.values()),
         n,
         tolerance=tolerance,
     )
@@ -689,6 +726,7 @@ def score_check(result: TMLEResult, *, tolerance: float = DEFAULT_TOLERANCE) -> 
                         if fluctuation.folds
                         else None
                     ),
+                    outcome_floor=fluctuation.outcome_floor,
                 )
             )
             # A group whose parameter is defined through the mechanism solves *two*
@@ -786,7 +824,7 @@ def score_check(result: TMLEResult, *, tolerance: float = DEFAULT_TOLERANCE) -> 
         if rule != "relative":
             rows.append(_estimand_diagnostic(result, name, estimate, rule))
             continue
-        threshold = tolerance * estimate.plugin_std_error / np.sqrt(n)
+        threshold = tolerance * estimate.curve_std_error / np.sqrt(n)
         score = abs(estimate.score)
         rows.append(
             ScoreCheckRow(
@@ -794,7 +832,7 @@ def score_check(result: TMLEResult, *, tolerance: float = DEFAULT_TOLERANCE) -> 
                 kind="influence curve",
                 score=float(score),
                 threshold=float(threshold),
-                std_error=estimate.plugin_std_error,
+                std_error=estimate.curve_std_error,
                 passed=bool(score <= threshold),
                 converged=True,
                 n_iter=0,
@@ -932,7 +970,7 @@ def _estimand_diagnostic(
         kind="diagnostic",
         score=float(abs(estimate.score)),
         threshold=float("nan"),
-        std_error=estimate.plugin_std_error,
+        std_error=estimate.curve_std_error,
         passed=True,
         converged=True,
         n_iter=0,
@@ -1078,7 +1116,7 @@ def _rule_bound_se(result: TMLEResult, name: str, estimate: ParameterEstimate) -
     * a doubly-robust fit, whose corrected curve carries terms the outcome columns do not.
     """
     mapped = _column_weights(result, name) if len(result.repeats) == 1 else None
-    error = estimate.plugin_std_error
+    error = estimate.curve_std_error
     if mapped is None or not (np.isfinite(error) and error > 0.0):
         return float("nan")
     group, weights = mapped

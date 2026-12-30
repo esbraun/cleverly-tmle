@@ -17,25 +17,17 @@ failure accounting and the per-key floors ``point-floors.csv``. These tests read
   witnesses of checks 2 and 5 are ``test_few_cluster_moments``'s.
 
 **The exceptions to check 2.** The declared check measured at most 0.002 on part (k). On S-l1's
-light-tailed cells the gap exceeds 0.005 in 148 positive SE-ratio ends. 146 are ratio-scale
+light-tailed cells the gap exceeds 0.005 in 146 positive SE-ratio ends. All are ratio-scale
 working-model and projection slopes (``msm_log``, ``msm_logit``, ``log_crr_projection``) at 6 to
 10 clusters: their errors are heavy-tailed (error kurtosis 9 to 145) though their SEs are not, so
-the delta method's fourth-moment term is itself noisy. The other two are the in-sample attributable
-fraction at 8 clusters on ``equal10`` (:data:`PAF_EXCEPTIONS`, gaps 0.0058 and 0.0051), which the
-X151 F1 and F5 regeneration added: its SE-ratio end sits near 1.18, where the leverage widening
-puts it. One paired end misses too (0.011, a ``DRTMLE`` arm mean at 10 clusters on the
+the delta method's fourth-moment term is itself noisy. One paired end misses too (0.011, a ``DRTMLE`` arm mean at 10 clusters on the
 cluster-randomized law). Every exception lies below its key's floor and reads the same clause
 verdict both ways. The test holds each exception to those conditions and pins their count, so a
 new one fails.
 
-**Over-width (X313-few-cluster-width).** The X151 F1 and F5 regeneration (property shards at
-``9029c60e``, the combine and primary at ``08a5e5ac``) widens many positive intervals past the clause-2 sanity
-ceiling of 1.2 on the SE ratio. Under the registered rule those IID controls read red, and the
-floor table raises 62 keys above the package tables, up to 30 to 40 clusters. No positive reads
-red at or above its package entry. Few-cluster over-width is owned by
-X313-few-cluster-width, and this study is not yet rerun at 0.2.12, so the package keeps its tables:
-``test_the_package_tables_are_the_floor_table`` is a strict xfail, and
-``test_every_raise_over_the_package_tables_is_over_width`` pins the reason.
+**The record.** The property shards, the combine and the primary ran under the clustered arm rule
+(X313). Every positive passes from its key's package entry up. Four ``DRTMLE`` keys read a floor
+above the first run's entry (:data:`RAISED_BY_RERUN`), and the package raised them.
 """
 
 from __future__ import annotations
@@ -44,11 +36,11 @@ import math
 
 import numpy as np
 import pandas as pd
-import pyarrow.parquet as pq
 import pytest
 
 from cleverly import _inference_status as status
 from cleverly.estimators import _estimand_kinds
+from tests.diagnostics.x313_later_code import run as later_code
 from tests.studies import few_cluster_floor as floor
 from tests.studies import few_cluster_moments as fm
 from tests.studies import few_cluster_point_estimands as study
@@ -71,18 +63,12 @@ CLAUSE_TWO = 1.20
 CLAUSE_ONE = 0.80
 #: The kinds whose light-SE cells may miss the agreement (module docstring), and the count.
 RATIO_SLOPE_KINDS = frozenset({"msm_log", "msm_logit", "log_crr_projection"})
-SE_EXCEPTIONS = 148
-#: Of them, the ratio-scale slopes; the rest are :data:`PAF_EXCEPTIONS`, every one present.
-SLOPE_EXCEPTIONS = 146
-#: The two light-tailed SE-ratio exceptions that are not ratio-scale slopes (module docstring).
-PAF_EXCEPTIONS = frozenset(
-    {
-        "tmle_in_sample_estimated-plain-paf__equal10__j8",
-        "tmle_in_sample_known-plain-paf__equal10__j8",
-    }
-)
-#: The keys whose recomputed floor exceeds the package entry (over-width, module docstring).
-OVER_WIDTH_RAISES = 62
+SE_EXCEPTIONS = 146
+#: The entries the rerun under the clustered arm rule raised, each of declared-mechanism ``DRTMLE``.
+RAISED_BY_RERUN = {
+    ("drtmle_cross_fitted_known_mechanism", kind): count
+    for kind, count in {"arms3_mean": 15, "par": 10, "rr": 10, "stratum_arm_mean": 20}.items()
+}
 PAIRED_EXCEPTIONS = 1
 #: The moment columns that depend on the per-cell shift, compared at plan 5.7's tolerance.
 SHIFTED = frozenset({"shift", "pd1", "pd2", "pd3", "pd4"})
@@ -147,20 +133,14 @@ def test_the_floor_table_recomputes_and_every_red_is_owned(summary: pd.DataFrame
         assert None not in route.owners.values()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "X313-few-cluster-width: the F1/F5 regeneration widens positives past the clause-2 "
-        "SE-ratio ceiling of 1.2, so the floor table raises 62 keys (up to 30-40 "
-        "clusters) on IID-control reds alone; this study is not yet rerun at 0.2.12. "
-        "test_every_raise_over_the_package_tables_is_over_width pins it"
-    ),
-)
-def test_the_package_tables_are_the_floor_table() -> None:
-    """Test 15: each point kind's entry is its measured floor raised to its family's ATE floor;
-    each family's ATE floor is the larger of the earlier studies' and S-l1's; every point entry
-    is a measured key."""
-    measured = study.recorded_floors()
+def test_the_package_tables_are_the_largest_reading() -> None:
+    """Test 15: each point kind's entry is the larger of the first run's floor
+    (``point-floors-registered.csv``) and this record's, raised to its family's ATE floor; each
+    family's ATE floor is the largest of the earlier studies' and both records'; every point
+    entry is a measured key. A rerun raises an entry and never lowers one."""
+    registered, recorded = study.registered_floors(), study.recorded_floors()
+    assert set(registered) == set(recorded)
+    measured = {key: max(value, recorded[key]) for key, value in registered.items()}
     for family, before in floor.POINT_CONTRAST_FLOORS_BEFORE_L.items():
         assert status.CLUSTER_INTERVAL_FLOORS[family] == max(before, measured[(family, "ate")])
     expected = {
@@ -171,87 +151,62 @@ def test_the_package_tables_are_the_floor_table() -> None:
     assert dict(status.POINT_ESTIMAND_FLOORS) == expected
 
 
-def test_the_package_tables_are_the_registered_floors() -> None:
-    """Test 15 on the registered floors (X313-few-cluster-width): the package tables are the pre-X151 record's
-    floor table (``point-floors-registered.csv``), read by the same rule, and that table holds
-    the record's keys."""
-    registered = study.registered_floors()
-    assert set(registered) == set(study.recorded_floors())
-    for family, before in floor.POINT_CONTRAST_FLOORS_BEFORE_L.items():
-        assert status.CLUSTER_INTERVAL_FLOORS[family] == max(before, registered[(family, "ate")])
-    expected = {
-        (family, kind): max(value, status.CLUSTER_INTERVAL_FLOORS[family])
-        for (family, kind), value in registered.items()
-        if kind != status.MEASURED_POINT_ESTIMAND
+def test_the_rerun_raises_the_named_entries_alone() -> None:
+    """The entries that this record reads above the first run's (:data:`RAISED_BY_RERUN`)."""
+    registered, recorded = study.registered_floors(), study.recorded_floors()
+    raised = {
+        (family, kind): status.POINT_ESTIMAND_FLOORS[(family, kind)]
+        for (family, kind), value in recorded.items()
+        if value > max(registered[(family, kind)], status.CLUSTER_INTERVAL_FLOORS[family])
     }
-    assert dict(status.POINT_ESTIMAND_FLOORS) == expected
+    assert raised == RAISED_BY_RERUN
 
 
 def test_the_magnitude_bounds_are_the_pilots() -> None:
     """Test 15, its magnitude half: the follow-share and shift bounds are the pilot's declared
-    ones (kept out of the strict xfail above, so their drift still fails)."""
+    ones on the point families."""
     _, follow = pilot.follow_table_bounds(pd.read_csv(ARTIFACTS / pilot.FOLLOW))
-    assert dict(status.MEASURED_FOLLOW_SHARES) == follow
+    point = {key: v for key, v in status.MEASURED_FOLLOW_SHARES.items() if len(key) == 2}
+    assert point == follow
     data = pd.read_csv(ARTIFACTS / pilot.DATA)
-    assert dict(status.MEASURED_SHIFT_BOUNDS) == pilot.shift_bounds(data)
+    shifts = {key: v for key, v in status.MEASURED_SHIFT_BOUNDS.items() if len(key) == 2}
+    assert shifts == pilot.shift_bounds(data)
     assert _estimand_kinds.MEASURED_SHIFT_BOUNDS is status.MEASURED_SHIFT_BOUNDS
 
 
-def test_every_raise_over_the_package_tables_is_over_width(summary: pd.DataFrame) -> None:
-    """The pin of the strict xfail above (X313-few-cluster-width). Every key whose recomputed floor exceeds its
-    package entry is raised by IID-control reds alone, and each raised key holds at least one.
-    At every count from the package entry up, each red is a control whose positive passes, and
-    the control either fails clause 2 on an over-wide positive (its SE-ratio interval wholly
-    above 1, the upper end past the 1.2 ceiling), whether or not its failure accounting also
-    failed, or fails clause 1 on a ``(law, estimate)`` its key does not license (held unpowered,
-    as before the regeneration). Mutations: a positive red, a licensed clause-1 failure or a
-    clause-2 failure on a positive whose SE ratio may be 1 fails here. The raised-key count is
-    pinned, so the over-width cannot spread silently."""
+def test_every_red_from_the_package_entry_up_is_an_unlicensed_control(
+    summary: pd.DataFrame,
+) -> None:
+    """At every count from its key's package entry up, a red is an IID control whose positive
+    passes and whose only failing condition is the first control clause, on a ``(law, estimate)``
+    its key does not license, so the control has nothing to detect. A red positive, a control that
+    fails the second clause on an over-wide positive, or a licensed first-clause failure fails
+    here. The first run after X151 held over-wide positives on 62 keys."""
     rows = summary.set_index("cell")
     lost = {name.rsplit("/", 1)[-1] for name in floor.accounting_failures(ARTIFACTS)}
     routes = properties.routes(summary, floor.accounting_failures(ARTIFACTS))
     licensing = pilot.clause_one_licensing(
         pd.read_csv(ARTIFACTS / pilot.CLAUSE_ONE, keep_default_na=False, na_values=[""])
     )
-    raised = 0
+    examined = 0
     for (family, kind), route in routes.items():
         entry = red_cells.package_floor(study.PACKAGE_FAMILIES[family], kind)
-        if route.floor <= entry:
-            continue
-        raised += 1
-        examined = 0
+        assert route.floor <= entry, (family, kind)
         for red in route.owners:
             name = red.split("/", 1)[1]
             stem, arm = name.rsplit("__", 1)
             if int(stem.rsplit("__j", 1)[1]) < entry:
                 continue
             examined += 1
-            assert arm == properties.CONTROL_ARM, (family, kind, name)
-            positive = rows.loc[f"{stem}__{floor.REFERENCE_ARM}"]
-            assert bool(positive["passed"]), name
-            shown, one, two = floor.control_clauses({"cell": name, **rows.loc[name].to_dict()})
-            assert shown, name
-            head, law = stem.split("__")[:2]
-            licensed = (law, head.split("-", 2)[2]) in set(licensing.get((family, kind), ()))
-            if not one:
-                assert not licensed, name
-            if not two:
-                assert float(positive["se_ratio_ci_lower"]) > 1.0, name
-                continue
+            assert arm == properties.CONTROL_ARM, name
             assert name not in lost, name
-            assert not one, name
-        assert examined > 0, (family, kind)
-    assert raised == OVER_WIDTH_RAISES
-
-
-def test_the_step0_replay_table_covers_every_key() -> None:
-    """``step0-replay.csv`` (``provenance-revisions.md``): one row per declared key, every one
-    replayed equal, over the whole committed audit block."""
-    table = pd.read_csv(ARTIFACTS / "step0-replay.csv")
-    assert sorted(table["key"]) == sorted(map(study.key_label, study.keys()))
-    assert table["equal"].all()
-    audit = pq.ParquetFile(ARTIFACTS / "property-audit-rows.parquet").metadata.num_rows
-    assert int(table["audit_rows"].sum()) == audit
+            assert bool(rows.loc[f"{stem}__{floor.REFERENCE_ARM}", "passed"]), name
+            shown, one, two = floor.control_clauses({"cell": name, **rows.loc[name].to_dict()})
+            assert (shown, one, two) == (True, False, True), name
+            head, law = stem.split("__")[:2]
+            licensed = set(licensing.get((family, kind), ()))
+            assert (law, head.split("-", 2)[2]) not in licensed, name
+    assert examined > 0
 
 
 # ------------------------------------------------------------------------------------ test 17
@@ -301,7 +256,6 @@ def test_the_delta_ends_agree_with_the_committed_bootstrap(cells: pd.DataFrame) 
     light = cells.loc[_se_kurtosis(cells) <= HEAVY_KURTOSIS]
     assert len(light) > 0.9 * len(cells)
     exceptions = {"se": 0, "paired": 0}
-    paf_seen: set[str] = set()
     for name, row in light.iterrows():
         pairs = (
             ("se", fm.se_ratio(row, LEVEL).high, row["pos_se_ratio_ci_upper"], CLAUSE_TWO),
@@ -320,14 +274,10 @@ def test_the_delta_ends_agree_with_the_committed_bootstrap(cells: pd.DataFrame) 
             exceptions[which] += 1
             family, kind = row["package_family"], row["kind"]
             if which == "se":
-                assert kind in RATIO_SLOPE_KINDS or name in PAF_EXCEPTIONS, (name, which)
-                if name in PAF_EXCEPTIONS:
-                    paf_seen.add(name)
+                assert kind in RATIO_SLOPE_KINDS, (name, which)
             assert row["clusters"] < status.POINT_ESTIMAND_FLOORS[(family, kind)], (name, which)
             assert (delta <= threshold) == (committed <= threshold), (name, which)
     assert exceptions == {"se": SE_EXCEPTIONS, "paired": PAIRED_EXCEPTIONS}
-    assert paf_seen == PAF_EXCEPTIONS
-    assert SE_EXCEPTIONS - len(PAF_EXCEPTIONS) == SLOPE_EXCEPTIONS
 
 
 def _counts(values: np.ndarray) -> bool:
@@ -340,7 +290,7 @@ def _counts(values: np.ndarray) -> bool:
 def test_the_audit_block_rebuilds_its_moments(moments: pd.DataFrame, summary: pd.DataFrame) -> None:
     """Check 3: on every 400th estimate cell, the arm rows rebuilt from the audit block give the
     committed block-0 moments exactly; every cell's replicate checksums are those of the
-    requested draws less the lost ones; every declared cell appears once in the summary."""
+    requested draws less the lost ones, and its audit rows are the first ones of them; every declared cell appears once in the summary."""
     audit = pd.read_parquet(ARTIFACTS / "property-audit-rows.parquet")
     block0 = moments.loc[moments["block"] == 0].set_index("cell")
     sample = sorted(block0.index)[::AUDIT_STRIDE]
@@ -374,11 +324,25 @@ def test_the_audit_block_rebuilds_its_moments(moments: pd.DataFrame, summary: pd
         gone = lost.get(name, [])
         assert int(row["rid1"]) == full[0] - sum(gone), name
         assert int(row["rid2"]) == full[1] - sum(r * r for r in gone), name
+    held = audit.groupby("estimate_cell")["replicate"].agg(sorted)
+    block = range(study.AUDIT_REPLICATES)
+    wanted = {name: [r for r in block if r not in set(lost.get(name, []))] for name in whole.index}
+    assert held.to_dict() == {name: draws for name, draws in wanted.items() if draws}
     names = summary.loc[summary["property"] == "few_cluster_reference", "cell"]
     assert not names.duplicated().any()
     assert set(names.str.rsplit("__", n=1).str[0]) == set(whole.index)
     declared = study.declared_cells()
     assert len(whole) == len(declared) == len(declared.drop_duplicates())
+
+
+def test_the_screen_on_later_code_reads_every_cell_it_judges() -> None:
+    """The screen behind the study's row in ``recorded-before.md`` holds one row for each cell from
+    the package's entry up that a later change moves, and each stands."""
+    reading = pd.read_csv(later_code.HERE / "reading.csv")
+    judged = {cell.removesuffix(later_code.POSITIVE) for cell in later_code._judged()}
+    assert not reading["cell"].duplicated().any()
+    assert set(reading["cell"]) == judged
+    assert reading["stands"].all()
 
 
 def _lost_replicates() -> dict[str, list[int]]:

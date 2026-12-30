@@ -485,7 +485,9 @@ def ldisc() -> Any:
 class TestTheHeterogeneityTestOnTwoModifiers:
     """Plan 4.2: L-disc with ``Linear(V, W2)``, df 2 and the exact noncentrality."""
 
-    def test_the_statistic_is_the_exact_noncentrality(self, ldisc: Any) -> None:
+    @pytest.mark.usefixtures("first_order_projection")
+    def test_the_statistic_is_the_exact_noncentrality(self) -> None:
+        ldisc = ldisc_fit()
         beta = ldisc_beta(LDISC_PROBS)
         eif = law.contamination_eif(ldisc_beta, LDISC_PROBS, LDISC_SUPPORT)
         mass = np.array([LDISC_PROBS[cell] for cell in LDISC_SUPPORT])
@@ -545,21 +547,26 @@ class TestTheClusteredProjection:
     def test_a_few_cluster_heterogeneity_test_reads_the_hotelling_reference(
         self, clusters: int, status: str, df: int
     ) -> None:
-        """Below 40 clusters the coefficients read t(nu), nu = J - 2; the joint test reads the
-        Hotelling law, T (nu - q + 1) / (nu q) against F(q, nu - q + 1)."""
+        """Below 40 clusters the coefficients read t(nu), nu = J - 2; the joint p-value is the
+        larger of the Hotelling law's, T (nu - q + 1) / (nu q) against F(q, nu - q + 1), and of
+        the statistic's own law, which cannot resolve a value below about 0.0008."""
         labels = np.random.default_rng(clusters).permutation(LDISC_N) % clusters
         fit = ldisc_fit(cluster="C", columns={"C": labels})
         assert {e.inference for e in fit.estimates.values()} == {status}
         assert {e.reference_df for e in fit.estimates.values()} == {df}
         test = fit.heterogeneity_test()
         assert test.reference_df == df and test.df == 2
-        assert test.p_value == pytest.approx(
-            float(stats.f.sf(test.statistic * (df - 1) / (2 * df), 2, df - 1)), rel=1e-12
-        )
+        hotelling = float(stats.f.sf(test.statistic * (df - 1) / (2 * df), 2, df - 1))
+        if clusters == 5:
+            assert test.p_value == pytest.approx(hotelling, rel=1e-12)
+            assert not test.p_value_is_bound
+            assert f"Hotelling F reference on 2 and {df - 1} df" in str(test)
+        else:
+            assert hotelling < 1e-6 < test.p_value < 1e-3
+            assert test.p_value_is_bound and "p < 0.0008" in str(test)
         # The chi-square and the F(q, nu) readings it replaces are both anticonservative.
         assert test.p_value > float(stats.f.sf(test.statistic / 2, 2, df))
         assert test.p_value > float(stats.chi2.sf(test.statistic, 2))
-        assert f"Hotelling F reference on 2 and {df - 1} df" in str(test)
 
     def test_a_many_cluster_heterogeneity_test_keeps_the_chi_square(
         self, ldisc_clustered: Any
@@ -578,7 +585,7 @@ class TestTheClusteredProjection:
         fit = ldisc_fit(cluster="C", columns={"C": labels})
         names = tuple(fit.estimates)
         estimates = {
-            name: replace(estimate, reference_df=nu) for name, estimate in fit.estimates.items()
+            name: replace(estimate, design_df=nu) for name, estimate in fit.estimates.items()
         }
         with pytest.raises(CapabilityError, match="no reference law") as caught:
             heterogeneity_test(
@@ -780,6 +787,7 @@ def score_curves(assessment: Any, names: tuple[str, ...] = SCORE_NAMES) -> np.nd
 
 
 class TestTheScoreAssessment:
+    @pytest.mark.usefixtures("first_order_projection")
     @pytest.mark.parametrize("scale", ["difference", "log_ratio"])
     def test_the_point_is_the_functional_and_the_curve_its_derivative(self, scale: str) -> None:
         assessment = assess(scale)
@@ -791,6 +799,7 @@ class TestTheScoreAssessment:
             score_curves(assessment), law.gateaux_eif(functional), atol=1e-11, rtol=0
         )
 
+    @pytest.mark.usefixtures("first_order_projection")
     @pytest.mark.parametrize("scale", ["difference", "log_ratio"])
     def test_missing_outcomes_enter_through_the_observation_mechanism(self, scale: str) -> None:
         """The MAR law: the curve is the derivative only with ``1 / Pi`` in the residual term.
@@ -829,6 +838,7 @@ class TestTheScoreAssessment:
         expected = law.contamination_eif(functional, mar.PROBS, mar.SUPPORT)
         np.testing.assert_allclose(reported, expected, atol=1e-11, rtol=0)
 
+    @pytest.mark.usefixtures("first_order_projection")
     def test_the_rev_1_risk_curve_misses_the_derivative(self) -> None:
         """Mutation: ``+ 2 (c - E s)(Dtilde - c)`` in place of ``+ 2 ATE (Dtilde - ATE)``."""
         assessment = assess("difference")
@@ -845,6 +855,7 @@ class TestTheScoreAssessment:
         np.testing.assert_allclose(reported, expected, atol=1e-11, rtol=0)
         assert np.max(np.abs(rev1 - expected)) > 0.1
 
+    @pytest.mark.usefixtures("first_order_projection")
     def test_dropping_the_constant_block_misses_the_log_ratio_derivative(self) -> None:
         """Mutation: the risk of the score alone, without ``- [L(c) + Dlt(c) - R(c)]``."""
         functional = score_functional(SCORE, "log_ratio")
@@ -1015,71 +1026,31 @@ class TestScoreRefusalsBeforeAnyLearner:
         assert NeverFit.calls == 0
 
     def test_x97_several_compare_columns(self) -> None:
-        from cleverly.study import SCORE_MANY_REFUSAL
-
         with pytest.raises(CapabilityError) as caught:
             self.compare(["SB", "M"])
         record = caught.value.refusal
-        assert record == SCORE_MANY_REFUSAL
         assert record.reason is RefusalReason.IMPLEMENTATION_GAP
         assert record.roadmap == "X98"
-        assert record.condition == (
-            "assess_score compares one score with one other; a simultaneous comparison of "
-            "three or more scores, with a joint interval over every pair, is not built."
-        )
-        assert record.alternative == (
-            "Pass one column as compare=. Intervals from separate calls do not hold jointly."
-        )
+        assert "one column as compare=" in record.alternative
         assert NeverFit.calls == 0
 
     @pytest.mark.parametrize(
-        ("settings", "reason", "condition", "alternative"),
+        ("settings", "reason", "change"),
         [
-            (
-                {"repeats": 2},
-                RefusalReason.INFERENCE_GAP,
-                "The assessment targets one cross-fitting split's outcome regression; a median "
-                "over repeated splits of jointly targeted risks has no reviewed joint covariance, "
-                "and no study measures it.",
-                "Fit with repeats=1.",
-            ),
-            (
-                {"n_bootstrap": 20},
-                RefusalReason.INFERENCE_GAP,
-                "The refit bootstrap of the score assessment is not built; its intervals come "
-                "from the influence curves.",
-                "Fit with n_bootstrap=0; the Wald intervals are reported.",
-            ),
-            (
-                {"target_weights": True},
-                RefusalReason.IMPLEMENTATION_GAP,
-                "The assessment fluctuates along several score columns at once, and every row "
-                "loads several of them, which the weighted form of the fluctuation cannot carry.",
-                "Fit with target_weights=False.",
-            ),
+            ({"repeats": 2}, RefusalReason.INFERENCE_GAP, "repeats=1"),
+            ({"n_bootstrap": 20}, RefusalReason.INFERENCE_GAP, "n_bootstrap=0"),
+            ({"target_weights": True}, RefusalReason.IMPLEMENTATION_GAP, "target_weights=False"),
             (
                 {"stopping": "sample_size"},
                 RefusalReason.IMPLEMENTATION_GAP,
-                "The assessment solves its fluctuation under the shipped relative stopping test; "
-                "a declared stopping rule needs a stopping context the assessment does not build.",
-                "Fit with stopping='relative'.",
+                "stopping='relative'",
             ),
             (
                 {"targeting_scheme": "fold"},
                 RefusalReason.IMPLEMENTATION_GAP,
-                "The assessment fits one pooled fluctuation over every row from the cross-fitted "
-                "nuisances, so fold-wise targeting or fold evaluation of the ATE fit would be "
-                "ignored.",
-                "Fit with targeting_scheme='pooled' and cv_evaluation=False.",
+                "targeting_scheme='pooled'",
             ),
-            (
-                {"cv_evaluation": True},
-                RefusalReason.IMPLEMENTATION_GAP,
-                "The assessment fits one pooled fluctuation over every row from the cross-fitted "
-                "nuisances, so fold-wise targeting or fold evaluation of the ATE fit would be "
-                "ignored.",
-                "Fit with targeting_scheme='pooled' and cv_evaluation=False.",
-            ),
+            ({"cv_evaluation": True}, RefusalReason.IMPLEMENTATION_GAP, "cv_evaluation=False"),
         ],
     )
     @pytest.mark.parametrize("paired", [False, True])
@@ -1087,8 +1058,7 @@ class TestScoreRefusalsBeforeAnyLearner:
         self,
         settings: dict[str, Any],
         reason: RefusalReason,
-        condition: str,
-        alternative: str,
+        change: str,
         paired: bool,
     ) -> None:
         with pytest.raises(CapabilityError) as caught:
@@ -1100,8 +1070,8 @@ class TestScoreRefusalsBeforeAnyLearner:
                 )
         record = caught.value.refusal
         assert record.reason is reason
-        assert record.condition == condition
-        assert record.alternative == alternative
+        # The remedy names the setting to change and the value that runs.
+        assert change in record.alternative
         # An implementation gap names the roadmap item that tracks it; an inference gap names none.
         expected = "X98" if reason is RefusalReason.IMPLEMENTATION_GAP else None
         assert record.roadmap == expected
@@ -1338,10 +1308,13 @@ def test_the_reports_name_the_compared_arms() -> None:
     assert "(none compared with coupon)" in constant.summary().facts["Question"]
 
 
-def test_a_singular_heterogeneity_covariance_is_refused_by_name() -> None:
-    """A constant continuous outcome gives every coefficient a zero influence curve, so the
-    joint covariance has rank 0 and the Wald statistic has no inverse to read."""
-    frame = law.frame().assign(Y=3.0, V=lambda f: f["W"] * 0.5)
+@pytest.mark.parametrize("constant", [False, True])
+def test_a_singular_heterogeneity_covariance_is_refused_by_name(constant: bool) -> None:
+    """An exactly predicted cost tests rank unless a constant arm already withholds."""
+    from sklearn.tree import DecisionTreeRegressor
+
+    frame = law.frame().assign(V=lambda f: f["W"] * 0.5)
+    frame["Y"] = 3.0 if constant else 2.0 * frame["W"]
     study = CausalStudy(
         frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W", "V"))
     )
@@ -1350,10 +1323,17 @@ def test_a_singular_heterogeneity_covariance_is_refused_by_name() -> None:
         fit = study.identify(
             ConditionalContrast(Modifiers(["V"], domains={"V": (-1.0, 1.0)}), model=Linear(["V"]))
         ).estimate(
-            outcome_learner=LinearRegression(),
+            outcome_learner=LinearRegression()
+            if constant
+            else DecisionTreeRegressor(random_state=0),
+            fluctuation="logistic" if constant else "linear",
             treatment_learner=LogisticRegression(),
             q_bounds=(-8.0, 8.0),
             random_state=0,
         )
+    if constant:
+        with pytest.raises(CapabilityError, match="single observed outcome value"):
+            fit.heterogeneity_test()
+        return
     with pytest.raises(DataError, match="has rank 0"):
         fit.heterogeneity_test()

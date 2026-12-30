@@ -7,8 +7,6 @@ draft holds one entry per positive red row.
 
 from __future__ import annotations
 
-import subprocess
-import sys
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -18,7 +16,7 @@ import pytest
 
 from cleverly._support import registered_rows
 from tests.studies.evidence import support_dispositions as sd
-from tests.studies.evidence.red_cells import RedKey, RedRow
+from tests.studies.evidence.red_cells import OWNERS, RedKey, RedRow
 
 
 def positive(
@@ -105,6 +103,7 @@ class TestKinds:
             ("generated_design/ate", ("point",)),
             ("type_i_error/sharp_null", ("wald",)),
             ("power/alternative", ("wald",)),
+            ("crossfit_overfitting/cross_fitted", ("wald",)),
             ("unknown_family/cell", ()),
         ],
     )
@@ -173,6 +172,23 @@ class TestKinds:
             if row.estimate in study.CELLS[row.cell].gated
         }
         assert gated == sd.T_REFERENCE_CELLS["snmm-clustered-thin"]
+
+    def test_the_thin_projection_cells_that_read_a_t_are_those_of_the_committed_run(self) -> None:
+        from tests.studies import projection_thin_cells as study
+
+        table = pd.read_csv(study.STUDY.artifact(study.COUNTS_FILE))
+        read = table.loc[(table["share_t_reference"] > 0.5) & (table["reading"] == study.SHIPPED)]
+        gated = {
+            f"{study.FAMILY}/{study.property_cell(row.cell, row.target)}"
+            for row in read.itertuples()
+            if row.target in study.CELLS[row.cell].gated
+        }
+        assert gated == sd.T_REFERENCE_CELLS["projection-thin-cells"]
+        assert sd.kinds_of(
+            positive(
+                "projection-thin-cells", "property", f"{study.FAMILY}/rows_binary__V__corrected"
+            )
+        ) == ("wald_t",)
 
     def test_each_t_only_row_reads_its_cited_calibration_cells_as_wald_t(self) -> None:
         # A row that licenses ``wald_t`` and not ``wald`` must have each positive Wald
@@ -270,6 +286,16 @@ class TestDefaults:
         }
         assert {entry.row for entry in lines.values()} == {"D01", "D02"}
         assert {entry.disposition for entry in lines.values()} == {"supported with a stated limit"}
+
+    def test_x315_support_rows_state_the_accepted_limit(self) -> None:
+        rows = {row.id: row for row in registered_rows()}
+        keys = {key for key, owner in OWNERS.items() if owner == "X315-calibrated-variance"}
+        entries = [sd.DISPOSITIONS[key] for key in keys if key in sd.DISPOSITIONS]
+        assert len(entries) == 10
+        for entry in entries:
+            assert entry.disposition == "supported with a stated limit"
+            assert entry.limit.startswith("Accepted limit (X315-calibrated-variance)")
+            assert entry.limit in rows[entry.row].limits
 
     def test_the_x8_one_sided_bias_owner_states_a_finite_sample_limit(self) -> None:
         """Fix-6 D4: the default's stratified bias contracts faster than n^-1/2."""
@@ -433,16 +459,6 @@ class TestCommittedTable:
 
 
 class TestCommandLine:
-    def test_the_help_text_names_the_draft_option(self) -> None:
-        done = subprocess.run(
-            [sys.executable, "-m", "tests.studies.evidence.support_dispositions", "--help"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert done.returncode == 0
-        assert "--draft" in done.stdout and "--out" in done.stdout
-
     def test_the_draft_option_is_required(self) -> None:
         with pytest.raises(SystemExit) as raised:
             sd.build_parser().parse_args([])

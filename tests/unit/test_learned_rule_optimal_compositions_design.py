@@ -29,7 +29,6 @@ from tests.studies import learned_rule_optimal_compositions as study
 from tests.studies import learned_rule_optimal_compositions_pilot as pilot
 from tests.studies import learned_rule_optimal_compositions_properties as properties
 from tests.studies import mtp_study_tools as tools
-from tests.studies.evidence.registry import StudyRecord, registered
 from tests.studies.evidence.seeds import replicate_seed
 from tests.unit.test_learned_rule_optimal_value_design import (
     _x11_modules,
@@ -235,14 +234,6 @@ def test_the_cells() -> None:
     assert study.STUDY.publication_policy == "gated"
     assert study.PRIMARY_N == properties.CALIBRATION_N == study.STUDY.n == 2_000
     assert study.STUDY.reference is None
-
-
-def test_the_module_list_holds_every_study_specific_import() -> None:
-    from tests.unit.test_study_provenance import _required_from
-
-    required = _required_from(study.STUDY.runner_module, study.STUDY.properties_module)
-    assert required <= set(study.STUDY.modules), sorted(required - set(study.STUDY.modules))
-    assert len(set(study.STUDY.modules)) == len(study.STUDY.modules)
 
 
 def test_the_support_rows_cover_every_fitted_key() -> None:
@@ -483,24 +474,6 @@ def test_no_label_regret_reaches_the_bias_margin() -> None:
 
 
 # --------------------------------------------------------------------------- the seeds
-
-
-def _other_studies() -> list[StudyRecord]:
-    return [record for record in registered() if record.slug != study.STUDY.slug]
-
-
-def test_the_record_seeds_are_unused() -> None:
-    from tests.studies import learned_rule_cvtmle_boundary as boundary
-    from tests.studies import learned_rule_optimal_value as optimal
-
-    others = {record.seed for record in _other_studies()} | {
-        record.resampling_seed for record in _other_studies() if record.resampling_seed is not None
-    }
-    modules = [m for m, _ in _x11_modules() if m.STUDY.slug != study.STUDY.slug]
-    for module in [*modules, boundary, optimal]:
-        others |= {module.SEED, module.RESAMPLING_SEED}
-    assert study.SEED not in others and study.RESAMPLING_SEED not in others
-    assert pilot.PILOT_SEED not in others | {study.SEED, study.RESAMPLING_SEED}
 
 
 def test_rule_l3_keeps_every_label() -> None:

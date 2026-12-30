@@ -477,7 +477,7 @@ class TestTheLabelAtEverySurface:
         )
         assert set(probe.incidence_total()["support"]) == {"experimental"}
         monkeypatch.setattr(
-            longitudinal_estimator, "combine_support", lambda supports, **_: supports[0]
+            results_module, "combine_support", lambda supports, **_: next(iter(supports))
         )
         assert set(probe.incidence_total()["support"]) == {"supported"}
 
@@ -813,15 +813,16 @@ class TestAContinuousDoseMSMLicensesTheInterval:
     binary-arm twin (row T17) pins that the dose fit resolves to the dose rows, not to T17."""
 
     @staticmethod
-    def _fit(link: str, *, dose: bool) -> Any:
+    def _fit(link: str, *, dose: bool, dense: bool = True) -> Any:
+        """A stratified fit. ``dense`` gives each coefficient 40 rows or more that decide it."""
         from cleverly import CausalStudy, MSMProjection, PointTreatment
         from cleverly.msm import MSM
 
         rng = np.random.default_rng(158)
-        n = 400
+        n, pull = (2_000, 0.2) if dense else (400, 1.0)
         v = rng.integers(0, 3, n)
         w = rng.normal(size=n)
-        a = 0.5 * w - 0.4 * v + rng.normal(size=n)
+        a = pull * (0.5 * w - 0.4 * v) + rng.normal(size=n)
         if not dose:
             a = (a > 0).astype(float)
         eta = 0.2 + 0.4 * a + 0.3 * w - 0.2 * v
@@ -872,15 +873,17 @@ class TestAContinuousDoseMSMLicensesTheInterval:
 
     def test_the_shipped_binary_arm_twin_takes_the_sparse_arm_label(self) -> None:
         """The shipped fit of the twin above: its arms sit under the in-sample floor, so the MSM
-        composition reads ``sparse_arm_plugin`` with the uncorrected-arm reason (I10)."""
+        composition reads ``sparse_arm_plugin`` with the count of the arms (I10). The curve of a
+        coefficient carries the leverage correction, so the reason does not say it is missing."""
         from cleverly._inference_status import SPARSE_ARM_STATUS
         from cleverly.estimators._arm_leverage import UNCORRECTED_ARM_REASON
 
-        result = self._fit("identity", dose=False)
+        result = self._fit("identity", dose=False, dense=False)
         assert len(result) > 0
         for name in result:
             assert result[name].inference == SPARSE_ARM_STATUS, name
-            assert UNCORRECTED_ARM_REASON in result[name].support.reason, name
+            assert "weighted by w / g" in result[name].support.reason, name
+            assert UNCORRECTED_ARM_REASON not in result[name].support.reason, name
 
 
 def test_binary_submodel_alpha_changes_interval_and_support() -> None:
@@ -910,12 +913,17 @@ def test_binary_submodel_alpha_changes_interval_and_support() -> None:
     assert default["ate"].support.label == "supported"
     assert default["ate"].support.row == "T01.binary"
     assert "canonical-tmle" in default["ate"].support.evidence
-    nested = TMLEMethod(targeting=Targeting(submodel_alpha=0.9995))
-    for same in (fit(submodel_alpha=0.9995), fit(method=nested)):
+    nested = TMLEMethod(targeting=Targeting(submodel_alpha="auto"))
+    for same in (fit(submodel_alpha="auto"), fit(method=nested)):
         assert same.config.support_key == default.config.support_key
         assert same["ate"].support == default["ate"].support
         assert same["ate"].ci == default["ate"].ci
         assert same["ate"].psi == default["ate"].psi
+
+    # No prediction reaches .9995, so the fixed number changes the label alone.
+    fixed = fit(submodel_alpha=0.9995)["ate"]
+    assert fixed.ci == default["ate"].ci and fixed.psi == default["ate"].psi
+    assert fixed.support.label == "experimental" and "submodel_alpha" in fixed.support.reason
 
     assert clipped.config.targeting_spec.alpha == 0.65
     initial = clipped.nuisance.outcome.observed
@@ -967,7 +975,7 @@ def test_public_derivative_submodel_alpha(fluctuation: Any) -> None:
     study = CausalStudy(
         frame(500), design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
     ).identify(ATE(reference=0))
-    bounds = (0.995, 0.9995) if fluctuation == "logistic" else (0.995, 0.65)
+    bounds = ("auto", 0.995, 0.9995) if fluctuation == "logistic" else ("auto", 0.995, 0.65)
     for alpha in bounds:
         result = study.estimate(
             method=CollaborativeTMLEMethod(
@@ -982,11 +990,11 @@ def test_public_derivative_submodel_alpha(fluctuation: Any) -> None:
             random_state=0,
         )
         record = result["ate"].support
-        mismatch = fluctuation == "logistic" and alpha != 0.995
+        mismatch = fluctuation == "logistic" and alpha != "auto"
         if fluctuation == "linear":
             assert record.label == "experimental" and record.row is None and not record.evidence
             assert "fluctuation" in record.reason and "submodel_alpha" not in record.reason
-        elif alpha == 0.995:
+        elif alpha == "auto":
             assert record.label == "supported" and record.row == "C10.in_sample"
             assert "ctmle-derivative" in record.evidence
         else:

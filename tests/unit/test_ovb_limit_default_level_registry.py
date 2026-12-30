@@ -1,6 +1,6 @@
 """What ``ovb-limit-default-level`` adds to the ``ovb_limit`` rows (X321).
 
-Each row cites the study beside the one that opened it. The study read every limit one side at a
+Each row of a bound with a feature cites the study beside the one that opened it. The study read every limit one side at a
 time, at the 95% level the package reports by default and at 97.5%, so the row covers both levels
 and its sentence gives the lowest coverage of its cells. These tests recompute that from the
 committed artifacts. Three controls show that a red, a missing and a misspelt cell are each seen.
@@ -33,7 +33,13 @@ PAGE = (
     Path(__file__).resolve().parents[2]
     / "docs/technical-reference/method-evidence/ovb-limit-default-level.md"
 )
-ROWS = [row for row in VERDICT_EVIDENCE if row.instrument == "ovb_limit"]
+#: The rows of a bound with a feature. A bound without one has rows of its own studies.
+ROWS = [
+    row
+    for row in VERDICT_EVIDENCE
+    if row.instrument == "ovb_limit"
+    and row.rule not in (interpretation.PLAIN_BOUND, interpretation.PLUGIN_BOUND)
+]
 
 
 @pytest.fixture(scope="module")

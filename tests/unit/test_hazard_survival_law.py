@@ -33,7 +33,6 @@ from cleverly.longitudinal.hazard import (
     SIGMA_FLOOR,
     WALK_LOSS_TOLERANCE,
     HazardState,
-    hazard_inputs,
     influence,
     solve_per_horizon,
     walk_curve,
@@ -46,6 +45,7 @@ from tests.discrete_law_point_survival import (
     static,
     survival_law,
 )
+from tests.unit._hazard_walk_support import fitted_walk_inputs
 
 REGIMENS = {"a0": 0, "a1": 1, "a2": 2}
 ALGORITHMS = ("iterative", "one_step")
@@ -134,15 +134,9 @@ def _same(left: Any, right: Any) -> None:
 
 def _internals(result: Any) -> tuple[Any, HazardState]:
     """The targeting inputs and the initial state a fit started from."""
-    recipe = result.replay_recipe
-    cumulative = [
-        result.mechanism.cumulative(result.data, level, result.config.g_bounds)
-        for level in recipe.hazard.levels
-    ]
-    inputs = hazard_inputs(result.data, recipe.plans, cumulative, alpha=recipe.alpha)
-    return inputs, HazardState.from_hazards(
-        result.initial_hazards.hazards, inputs.bounds, inputs.empty
-    )
+    inputs = fitted_walk_inputs(result)
+    hazards = result.initial_hazards.hazards
+    return inputs, HazardState.from_hazards(hazards, inputs.bounds, inputs.empty)
 
 
 @functools.cache

@@ -207,6 +207,14 @@ test that pins it, and which settings the source audit refuses. The default
 
 ## Reduced-regression cross-fitting
 
+The realized fold count must reach three for leave-two-out training. Balanced folds
+cannot exceed the smallest number of positive-weight primary sampling units in a design
+stratum. Stratified balanced repeated replication (BRR) pairs those units, so adding
+rows inside them cannot lift the two-fold cap. Do not select seeds to obtain a split.
+With pooled reduction, the held-out fold can influence the other folds' predictions
+used to train its reduced regressions. A successful preview guarantees neither a
+successful fit nor valid inference.
+
 `reduced_crossfit` sets where fold `k`'s reduced regressions (`Q_r`, `g_{r,1}`, `g_{r,2}`) train.
 On a cross-fitted fit, fold `k`'s empirical-process term has conditional mean zero only when those
 regressions are functions of the fold-`k` complement.

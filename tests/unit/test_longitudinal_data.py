@@ -406,23 +406,15 @@ def test_a_crossfit_refuses_a_training_fold_without_every_level() -> None:
             learner_folds=2,
             random_state=0,
         ).fit(frame, **COLUMNS)
-    message = str(caught.value)
-    assert (
-        "The split reads no treatment, outcome or covariate, so trying fold counts or "
-        "seeds until one fits would choose the partition by the values it must not read." in message
-    )
-    assert (
-        "Fit in sample (CrossFitting(enabled=False), or n_folds=1 on the engine), or collect "
-        "more observations at the rare level"
-    ) in message
+    assert "n_folds=1" in str(caught.value)
 
 
-def test_single_fold_categorical_support_advice_starts_a_sentence() -> None:
-    """The no-cross-fit branch gives a grammatical remedy without fold advice."""
+def test_an_in_sample_fit_without_every_level_is_offered_no_fold_advice() -> None:
+    """The fit has one fold already, so a fold count cannot be the remedy."""
     target = np.array([0.0, 1.0, 2.0])
     eligible = np.array([True, True, False])
 
-    with pytest.raises(LongitudinalError) as caught:
+    with pytest.raises(LongitudinalError, match=r"A1.*high") as caught:
         _check_categorical_fold_support(
             target,
             eligible,
@@ -433,7 +425,6 @@ def test_single_fold_categorical_support_advice_starts_a_sentence() -> None:
         )
 
     message = str(caught.value)
-    assert ". Collect more observations at the rare level" in message
     assert "fold count" not in message and "n_folds" not in message
 
 
@@ -474,15 +465,7 @@ def test_a_binary_node_keeps_the_degenerate_fold_fallback() -> None:
             learner_folds=2,
             random_state=0,
         ).fit(frame, **COLUMNS)
-    message = str(caught.value)
-    assert (
-        "The split reads no treatment, outcome or covariate, so trying fold counts or "
-        "seeds until one fits would choose the partition by the values it must not read." in message
-    )
-    assert (
-        "Fit in sample (CrossFitting(enabled=False), or n_folds=1 on the engine), or choose a "
-        "supported regimen"
-    ) in message
+    assert "n_folds=1" in str(caught.value)
 
 
 def test_the_refusal_names_the_arms_a_rule_wanted() -> None:

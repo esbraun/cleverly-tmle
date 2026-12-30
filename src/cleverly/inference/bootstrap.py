@@ -42,7 +42,7 @@ import math
 import numbers
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict, TypeVar
 
 import numpy as np
 
@@ -53,6 +53,7 @@ from .._support import UNCLASSIFIED, Support
 from .._typing import FloatArray, IntArray
 from .._warnings import suppressed as _suppressed
 from .._warnings import warn as _warn
+from ..exceptions import DataError, _UnidentifiedProjectionError
 from ..learners._keeping import KeepingError, not_kept
 from ..utils.parallel import map_parallel
 from ..utils.random import note_fresh_entropy
@@ -108,6 +109,13 @@ REFIT_CONTRACT = (
 )
 
 
+class _Unidentified:
+    """What :func:`_run_draws` records for a replicate whose rows did not identify the terms.
+
+    A type of its own, because a worker process returns a copy and a refit can return text.
+    """
+
+
 @dataclass(frozen=True)
 class _BootstrapDraw:
     """One reproducible draw from a resolved bootstrap design."""
@@ -144,6 +152,14 @@ class _BootstrapDesign:
         return replace(sample, cluster=occurrence_codes)
 
 
+class _IntervalMarks(TypedDict, total=False):
+    diagnostic: bool
+    withheld: bool
+    boundary_node: bool
+    below_floor: bool
+    cluster_floor: int | None
+
+
 @dataclass(frozen=True)
 class BootstrapResult:
     """Bootstrap draws for every estimand, plus how many replicates failed.
@@ -169,8 +185,16 @@ class BootstrapResult:
         standard error, or the estimator's own variance where it keeps one for a studentized
         band (the continuous-time TMLE's switched variance).
         Empty for draws derived after the fit, whose replicates carry no curve.
+    n_unidentified : int, default=0
+        The failed replicates whose rows did not identify the working model of a
+        point-treatment ``msm=`` or ``effect_modification=`` fit, or one of its targeting
+        updates. They are part of ``n_failed``. When they are more than half of
+        ``n_requested``, :meth:`interval` gives no interval and no standard error
+        (:attr:`withheld_reason`).
     _first_success : frozenset of str or None, default=None
         Original band candidates before padding missing percentile targets.
+    _marks : dict, optional
+        Reporting flags from the fitted summaries, keyed by estimand.
     """
 
     draws: dict[str, FloatArray]
@@ -178,7 +202,38 @@ class BootstrapResult:
     n_failed: int
     resampling: str
     std_errors: dict[str, FloatArray] = field(default_factory=dict)
+    n_unidentified: int = 0
     _first_success: frozenset[str] | None = None
+    _marks: dict[str, _IntervalMarks] = field(default_factory=dict, repr=False)
+
+    def _with_marks(self, summaries: Mapping[str, BootstrapSummary | None]) -> BootstrapResult:
+        marks = self._marks.copy()
+        for name, summary in summaries.items():
+            if summary is not None:
+                marks[name] = _IntervalMarks(
+                    diagnostic=summary.diagnostic,
+                    withheld=summary.withheld,
+                    boundary_node=summary.boundary_node,
+                    below_floor=summary.below_floor,
+                    cluster_floor=summary.cluster_floor,
+                )
+        return replace(self, _marks=marks)
+
+    @property
+    def withheld_reason(self) -> str | None:
+        """Why the replicates give no interval, or ``None`` when they may give one.
+
+        A replicate is lost to the rank rules when its resample holds too few rows of a rare
+        feature, so the replicates left are a selected set. Above half of the requested ones
+        the interval is withheld. Half is a reporting policy, not a calibrated limit.
+        """
+        if 2 * self.n_unidentified <= self.n_requested:
+            return None
+        return (
+            f"The bootstrap interval is withheld: the rows of {self.n_unidentified} of "
+            f"{self.n_requested} resamples did not identify the working model's terms, which is "
+            "more than half, so the replicates left are a selected set."
+        )
 
     def to_frame(self, backend: str | None = None) -> Any:
         """One row per estimand: the usable replicates and their mean, SD and range.
@@ -302,7 +357,11 @@ class BootstrapResult:
         default: the point of running a bootstrap here is usually that the sampling
         distribution is skewed, and a symmetric interval would throw that information
         away. The BCa interval (:func:`bca_interval`) also corrects the median bias and
-        the skew of the draws.
+        the skew of the draws. The limits and the standard error are ``nan`` with fewer than
+        two finite draws, and when :attr:`withheld_reason` states a reason.
+        On a fitted result the interval retains the estimand's diagnostic, withholding,
+        boundary and cluster-floor flags. Read the attached summary for the support of
+        the interval method used in the fit.
 
         Parameters
         ----------
@@ -336,10 +395,11 @@ class BootstrapResult:
             raise ValueError(f"interval must be 'percentile' or 'bca'; got {interval!r}")
         if interval == "bca" and (estimate is None or acceleration is None):
             raise ValueError("a BCa interval needs the full-sample estimate and acceleration")
+        marks = self._marks.get(name, _IntervalMarks())
         draws = self.draws[name]
         finite = draws[np.isfinite(draws)]
         nan = float("nan")
-        if finite.size < 2:
+        if finite.size < 2 or self.withheld_reason is not None:
             return BootstrapSummary(
                 std_error=nan,
                 ci=(nan, nan),
@@ -352,6 +412,8 @@ class BootstrapResult:
                 n_failed=self.n_failed,
                 draws=finite,
                 interval=interval,
+                withheld_reason=self.withheld_reason,
+                **marks,
             )
         spread = float(np.std(finite, ddof=1))
         if interval == "bca":
@@ -373,6 +435,7 @@ class BootstrapResult:
                 interval="bca",
                 z0=z0,
                 acceleration=float(acceleration),
+                **marks,
             )
         low, high = np.quantile(finite, [alpha / 2.0, 1.0 - alpha / 2.0])
         return BootstrapSummary(
@@ -386,6 +449,7 @@ class BootstrapResult:
             level=1.0 - float(alpha),
             n_failed=self.n_failed,
             draws=finite,
+            **marks,
         )
 
 
@@ -596,14 +660,19 @@ def studentized_critical_value(
     -------
     tuple
         The critical value, and the number of replicates it read. A replicate with a
-        missing estimate or a standard error that is not positive is not read. The value
+        missing estimate, missing or negative standard error is skipped. A zero standard
+        error gives infinite deviation, even at the original estimate. The value
         is ``nan`` when the order statistic lies beyond the replicates read.
     """
     psi = np.asarray(estimates, dtype=float).reshape(1, -1)
     values = np.asarray(draws, dtype=float)
     scale = np.asarray(std_errors, dtype=float)
-    usable = np.all(np.isfinite(values) & np.isfinite(scale) & (scale > 0.0), axis=1)
-    maxima = np.sort(np.max(np.abs(values[usable] - psi) / scale[usable], axis=1))
+    usable = np.all(np.isfinite(values) & np.isfinite(scale) & (scale >= 0.0), axis=1)
+    errors = scale[usable]
+    deviations = np.divide(
+        np.abs(values[usable] - psi), errors, out=np.full_like(errors, np.inf), where=errors > 0
+    )
+    maxima = np.sort(np.max(deviations, axis=1))
     rank = _upper_rank((1.0 - alpha) * (maxima.size + 1))
     if maxima.size == 0 or rank > maxima.size:
         return float("nan"), int(maxima.size)
@@ -617,7 +686,7 @@ def bootstrap_band(
     *,
     alpha: float,
     support: Support = UNCLASSIFIED,
-) -> BootstrapBand:
+) -> BootstrapBand | None:
     """The studentized bootstrap sup-t band over ``estimates``.
 
     Parameters
@@ -637,14 +706,30 @@ def bootstrap_band(
 
     Returns
     -------
-    BootstrapBand
-        One joint interval per alias.
+    BootstrapBand or None
+        One joint interval per alias. If too few usable draws remain for the rank,
+        the critical value and limits are NaN. An infinite critical value gives
+        a warning and no band.
+
+    Raises
+    ------
+    DataError
+        When the replicates give no interval (:attr:`BootstrapResult.withheld_reason`).
     """
+    if bootstrap.withheld_reason is not None:
+        raise DataError(bootstrap.withheld_reason)
     names = list(estimates)
     draws = np.column_stack([bootstrap.draws[name] for name in names])
     scale = np.column_stack([bootstrap.std_errors[name] for name in names])
     centre = np.array([estimates[name] for name in names], dtype=float)
     critical, used = studentized_critical_value(centre, draws, scale, alpha)
+    if np.isinf(critical):
+        _warn(
+            "No bootstrap band because too many draws have a standard error of 0 for an estimate.",
+            UserWarning,
+            stacklevel=2,
+        )
+        return None
     bands = {
         name: (
             float(estimates[name] - critical * std_errors[name]),
@@ -717,6 +802,25 @@ def _bootstrap_draw(
         [group.size for group in selected],
     )
     return index, occurrence_codes
+
+
+def _working_model_records(
+    replicates: int, coefficients: int, name_bytes: int, rows: int, clusters: int
+) -> int:
+    """Parent storage retained across all refits, independent of worker concurrency."""
+    if not replicates or not coefficients:
+        return 0
+    # One design and collection workspace. Only a cluster design keeps row
+    # indices between draws, in one owned int64 array per tuple entry.
+    design = 8192
+    if clusters:
+        from sys import getsizeof
+
+        design += rows * 8 + clusters * (
+            getsizeof(np.empty(0, dtype=np.int64)) + np.dtype(np.intp).itemsize
+        )
+    # Each draw keeps its seed, containers, pairs, output columns and fresh keys.
+    return design + replicates * (1024 + 320 * coefficients + name_bytes)
 
 
 def _bootstrap_design(
@@ -897,11 +1001,13 @@ def _run_draws(
 ) -> BootstrapResult:
     """Run one refit per draw, drop the replicates that raise, and collect the rest."""
 
-    def replicate(draw: _BootstrapDraw) -> Mapping[str, Any] | None:
+    def replicate(draw: _BootstrapDraw) -> Mapping[str, Any] | _Unidentified | None:
         try:
             return call(draw)
         except KeepingError:
             raise  # a defect in cleverly, never a failed replicate
+        except _UnidentifiedProjectionError:
+            return _Unidentified()
         except Exception:
             return None
 
@@ -914,17 +1020,36 @@ def _run_draws(
     # Outside the guard above: a refit that breaks the contract is a programming error, and
     # counting it as a failed replicate would report an interval from no replicates.
     successes = [
-        {name: _pair(value) for name, value in row.items()} for row in outcomes if row is not None
+        {name: _pair(value) for name, value in row.items()}
+        for row in outcomes
+        if row is not None and not isinstance(row, _Unidentified)
     ]
     n_failed = len(outcomes) - len(successes)
+    n_unidentified = sum(isinstance(row, _Unidentified) for row in outcomes)
     if not successes:
+        if n_unidentified == n_failed:
+            raise RuntimeError(
+                f"all {n_replicates} bootstrap replicates failed: no resample identified the "
+                "working model's terms. A feature is too rare to bootstrap; merge the rare level "
+                "of the modifier into another, drop the term, or fit without n_bootstrap."
+            )
+        cause = (
+            f" The rows of {n_unidentified} of them did not identify the working model's terms."
+            if n_unidentified
+            else ""
+        )
         raise RuntimeError(
             f"all {n_replicates} bootstrap replicates failed; the fit is too unstable to "
-            "bootstrap. Check res.diagnostics.support() and consider tighter g_bounds."
+            f"bootstrap.{cause} Check res.diagnostics.support() and consider tighter g_bounds."
         )
     if n_failed:
+        cause = (
+            f"; in {n_unidentified} of them the resample did not identify the working model's terms"
+            if n_unidentified
+            else ""
+        )
         _warn(
-            f"{n_failed} of {n_replicates} bootstrap replicates failed and were dropped",
+            f"{n_failed} of {n_replicates} bootstrap replicates failed and were dropped{cause}",
             UserWarning,
             stacklevel=3,
         )
@@ -945,5 +1070,6 @@ def _run_draws(
         n_failed=n_failed,
         resampling=design.resampling,
         std_errors=std_errors,
+        n_unidentified=n_unidentified,
         _first_success=frozenset(successes[0]) if targets is not None else None,
     )

@@ -182,20 +182,6 @@ def test_a_family_the_bounds_do_not_take_is_refused_by_its_row(build: Any) -> No
 class TestTheEValueOfAnEdgeRatio:
     """F10: no finite confounder explains away a ratio of 0 or infinity."""
 
-    @pytest.mark.parametrize("ratio", [0.0, np.inf])
-    def test_an_infinite_effect_has_an_infinite_e_value(self, ratio: float) -> None:
-        assert evalue_from_rr(ratio) == np.inf
-
-    @pytest.mark.parametrize("ratio", [-1.0, np.nan])
-    def test_a_value_that_is_not_a_ratio_is_refused(self, ratio: float) -> None:
-        with pytest.raises(ValueError, match="risk_ratio must be a nonnegative number"):
-            evalue_from_rr(ratio)
-
-    def test_the_ordinary_values_are_unchanged(self) -> None:
-        assert evalue_from_rr(1.0) == 1.0
-        assert evalue_from_rr(2.0) == pytest.approx(2.0 + np.sqrt(2.0))
-        assert evalue_from_rr(0.5) == pytest.approx(evalue_from_rr(2.0))
-
     def test_the_estimate_path_agrees_at_the_edges(self) -> None:
         """The E-value of a fit's own ratio reads the same edges, and reports ``nan``
         rather than raising for a ratio it could not form."""

@@ -29,7 +29,7 @@ W-K7     the record: shapes, shares, gaps and disagreement by hand, the summary 
 W-K8     ties assign the lower arm at every node
 W-K9     a last-node stratum no training row of a fold took refuses before any learner
 W-K10    one node refuses; the setting refusals run at three nodes
-support  a three-node fit reads supported from G47.three_node; a four-node fit reads experimental
+support  the learned value reads experimental at both three and four nodes
 =======  =====================================================================================
 """
 
@@ -454,7 +454,11 @@ def test_wk1_stubbed_rules_give_the_known_rule_fit_bit_for_bit(
             assert np.array_equal(getattr(step, name), getattr(twin, name)), name
         assert step.fluctuation.epsilon == twin.fluctuation.epsilon
     assert stubbed[LABEL].psi == known[LABEL].psi
-    assert stubbed[LABEL].std_error == known[LABEL].std_error
+    assert stubbed[LABEL].curve_std_error == known[LABEL].std_error
+    assert stubbed[LABEL].folds is not None
+    assert stubbed[LABEL].std_error ** 2 == pytest.approx(
+        known[LABEL].std_error ** 2 + max(0, stubbed[LABEL].folds.covariance), rel=1e-10
+    )
     for column in range(3):
         share = float(np.mean(known_fit.assignment[:, column]))
         assert 0.2 < share < 0.8, (column, share)
@@ -490,7 +494,6 @@ def test_wk1b_each_fold_is_evaluated_under_its_own_rules(result: LongitudinalRes
 
 # --------------------------------------------------------------------------- W-K1c
 
-_ALPHA = 0.9995
 _CUTS = (0.0, 0.2, 0.4)
 
 
@@ -500,8 +503,7 @@ def _newton_intercept(
     epsilon = 0.0
     for _ in range(200):
         raw = expit(offset[rows] + epsilon)
-        fitted = np.clip(raw, 1 - _ALPHA, _ALPHA)
-        step = float(np.sum(weights[rows] * (target[rows] - fitted))) / float(
+        step = float(np.sum(weights[rows] * (target[rows] - raw))) / float(
             np.sum(weights[rows] * raw * (1.0 - raw))
         )
         epsilon += step
@@ -518,9 +520,13 @@ def _longhand_targeting(
     following: dict[int, np.ndarray],
     at_risk: dict[int, np.ndarray],
     *,
+    clip: dict[int, tuple[float, float]],
     per_fold: bool = False,
 ) -> tuple[dict[int, np.ndarray], np.ndarray]:
-    """Node 3, then 2, then 1: one logistic intercept per node over every follower."""
+    """Node 3, then 2, then 1: one logistic intercept per node over every follower.
+
+    The shipped solve clips the start alone, into ``clip``, the interval of its node.
+    """
     horizon = data.n_times
     owner = np.asarray(folds.assignment)
     observed = np.asarray(data.uncensored, dtype=bool).all(axis=1)
@@ -528,12 +534,12 @@ def _longhand_targeting(
     carried = outcome
     targeted: dict[int, np.ndarray] = {}
     for time in range(horizon, 0, -1):
-        offset = logit(np.clip(initial[time], 1 - _ALPHA, _ALPHA))
+        offset = logit(np.clip(initial[time], *clip[time]))
         value = np.full(data.n, np.nan)
         groups = [owner == k for k in range(folds.n_folds)] if per_fold else [np.ones(data.n, bool)]
         for group in groups:
             epsilon = _newton_intercept(carried, offset, clever[time], following[time] & group)
-            value[group] = np.clip(expit(offset[group] + epsilon), 1 - _ALPHA, _ALPHA)
+            value[group] = expit(offset[group] + epsilon)
         targeted[time] = np.where(at_risk[time], value, np.nan)
         carried = np.where(at_risk[time], value, 0.0)
     z = targeted[1].copy()
@@ -604,7 +610,11 @@ def test_wk1c_fold_specific_rules_target_through_one_pooled_fluctuation(
     for time in times:
         rows = at_risk[time]
         np.testing.assert_array_equal(initial[time][rows], fit_.steps[time - 1].initial[rows])
-    targeted, z = _longhand_targeting(data, folds, initial, clever, following, at_risk)
+    clip = {}
+    for step in fit_.steps:
+        floor = step.fluctuation.outcome_floor
+        clip[step.time] = (floor.lower, floor.upper)
+    targeted, z = _longhand_targeting(data, folds, initial, clever, following, at_risk, clip=clip)
     for step in fit_.steps:
         rows = at_risk[step.time]
         np.testing.assert_allclose(step.targeted[rows], targeted[step.time][rows], atol=1e-8)
@@ -612,7 +622,7 @@ def test_wk1c_fold_specific_rules_target_through_one_pooled_fluctuation(
     assert fit_.psi_scaled == pytest.approx(psi, abs=1e-8)
     np.testing.assert_allclose(fit_.influence_curve_scaled, z - psi, atol=1e-8)
     per_fold, _ = _longhand_targeting(
-        data, folds, initial, clever, following, at_risk, per_fold=True
+        data, folds, initial, clever, following, at_risk, clip=clip, per_fold=True
     )
     assert float(np.nanmax(np.abs(per_fold[1] - targeted[1]))) > 1e-4
 
@@ -714,7 +724,12 @@ def test_wk5_the_variance_is_the_stacked_curve_centred_at_the_pooled_estimate(
     psi = float(np.mean(fit_.steps[0].targeted))
     np.testing.assert_allclose(z - psi, fit_.influence_curve_scaled, atol=1e-12)
     variance = float(np.sum((z - psi) ** 2)) / n**2
-    assert result[LABEL].std_error ** 2 == pytest.approx(variance * n / (n - 1), rel=1e-10)
+    estimate = result[LABEL]
+    assert estimate.curve_std_error**2 == pytest.approx(variance * n / (n - 1), rel=1e-10)
+    assert estimate.folds is not None
+    assert estimate.std_error**2 == pytest.approx(
+        variance * n / (n - 1) + max(0, estimate.folds.covariance), rel=1e-10
+    )
     owner = np.asarray(result.folds.assignment)
     centred = sum(float(np.sum((z[owner == k] - z[owner == k].mean()) ** 2)) for k in range(FOLDS))
     assert abs(centred / n**2 - variance) / variance > 1e-4
@@ -1031,9 +1046,7 @@ def test_wk11_a_learned_fit_counts_no_band() -> None:
 # --------------------------------------------------------------------------- support
 
 
-def test_a_three_node_fit_reads_supported_from_g47_three_node(frame: pd.DataFrame) -> None:
-    """Row ``G47.three_node`` licenses the cross-fitted censored three-node fit; four nodes read
-    experimental (``test_wk_l4_four_nodes_fit_and_match_the_longhand``)."""
-    support = fit(frame, n_folds=10)[LABEL].support
-    assert support.label == "supported"
-    assert support.row == "G47.three_node"
+def test_three_nodes_read_experimental(result: LongitudinalResult) -> None:
+    support = result[LABEL].support
+    assert support.label == "experimental"
+    assert support.row is None

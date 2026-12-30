@@ -25,6 +25,7 @@ import pytest
 
 from cleverly.longitudinal import SurvivalDRTMLE, _kernel, drift
 from cleverly.longitudinal._kernel import BINS
+from cleverly.utils.bounds import OutcomeFloor
 from tests.unit.test_survival_drtmle import ARMS, container, glm, sample_frame
 
 GB = (0.01, 1.0)
@@ -311,6 +312,9 @@ def test_regressions_are_released_after_the_products(monkeypatch: pytest.MonkeyP
         held_treatment=False,
         held_censoring=np.zeros(k, dtype=bool),
         held_hazard=np.zeros(k, dtype=bool),
+        margin=5e-4,
+        floors={t: OutcomeFloor.fixed(0.9995) for t in range(1, k + 1)},
+        widest=OutcomeFloor.fixed(0.9995),
     )
 
     def regress(x: np.ndarray, y: np.ndarray, rows: np.ndarray) -> np.ndarray:
@@ -475,7 +479,6 @@ def _target(view: drift.PaperView, tau: int, **overrides: Any) -> bytes:
     settings: dict[str, Any] = {
         "label": "a1",
         "g_bounds": GB,
-        "alpha": 0.9995,
         "max_iter": 200,
         "n_folds": 2,
         "warn": False,
@@ -551,28 +554,6 @@ def test_the_order_sensitive_skip_is_reached(nine_node_views: dict[int, drift.Pa
     assert families.index("d") < families.index("b")
 
 
-def test_the_cache_is_empty_before_the_targeting_loop(
-    nine_node_views: dict[int, drift.PaperView], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Guard for ``release_all``: the loop reads only the fixed products."""
-    seen: list[drift._Reductions] = []
-    sizes: list[int] = []
-    fit_original, covariates_original = drift.fit_coefficients, drift.clever_covariates
-
-    def fit_spy(reductions: drift._Reductions, *args: Any, **kwargs: Any) -> Any:
-        seen.append(reductions)
-        return fit_original(reductions, *args, **kwargs)
-
-    def covariates_spy(*args: Any, **kwargs: Any) -> Any:
-        sizes.append(len(seen[-1]._cache))
-        return covariates_original(*args, **kwargs)
-
-    monkeypatch.setattr(drift, "fit_coefficients", fit_spy)
-    monkeypatch.setattr(drift, "clever_covariates", covariates_spy)
-    _target(nine_node_views[1], 6)
-    assert sizes and set(sizes) == {0}
-
-
 def test_another_e_a_index_reads_the_baseline_ranges(
     nine_node_views: dict[int, drift.PaperView], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -602,6 +583,9 @@ def _synthetic_view(n: int, tau: int, seed: int) -> drift.PaperView:
         held_treatment=False,
         held_censoring=np.zeros(k, dtype=bool),
         held_hazard=np.zeros(k, dtype=bool),
+        margin=5e-4,
+        floors={t: OutcomeFloor.fixed(0.9995) for t in range(1, k + 1)},
+        widest=OutcomeFloor.fixed(0.9995),
     )
 
 
@@ -718,7 +702,6 @@ def test_the_reductions_die_before_the_targeting_loop(monkeypatch: pytest.Monkey
         6,
         label="a1",
         g_bounds=GB,
-        alpha=0.9995,
         max_iter=5,
         n_folds=2,
         warn=False,

@@ -187,11 +187,6 @@ PRIMARIES: dict[str, tuple[tuple[str, str], ...]] = {
         row: tuple((LONG_HORIZON[study], name) for name in names)
         for row, (study, names) in _HORIZON_SCENARIOS.items()
     },
-    "G47": (("learned-regimen-ltmle", "two_node"),),
-    "G47.three_node": (
-        ("learned-regimen-ltmle-three-node", "three_node"),
-        ("learned-regimen-ltmle-three-node-adaptive", "adaptive_three_node"),
-    ),
     "G55.scaled_var.end_of_study": (("option-stopping-ltmle", "L3"),),
     "G56.ltmle.in_sample": (("option-ratio-trim", "LE"),),
     "G57": (("option-markov-order", "LF1"),),
@@ -613,19 +608,6 @@ REPEATED: tuple[tuple[str, str, str, str], ...] = (
         )
         for name, odds in (("0_5", "0.5"), ("2", "2"))
     ),
-    ("learned-regimen-ltmle", ".*/two_node__declared", "G47", "ey_regimen[learned regimen]"),
-    *(
-        (
-            f"learned-regimen-ltmle-three-node{suffix}",
-            f".*/{cell}",
-            "G47.three_node",
-            "ey_regimen[learned regimen]",
-        )
-        for suffix, cell in (
-            ("", "three_node__declared"),
-            ("-adaptive", "adaptive_three_node__adaptive"),
-        )
-    ),
     ("option-stopping-ltmle", ".*/l3_sv_newton__.*", "G55.scaled_var.end_of_study", _STATIC),
     ("option-markov-order", r".*/order\d_ate__.*", "G57", _STATIC),
     ("option-markov-order", ".*/order1_ey__.*", "G57", "ey_regimen[always]"),
@@ -738,14 +720,6 @@ OTHER_TRUTH: tuple[tuple[str, str, str], ...] = (
         )
     ),
     (_SDR, ".*/(static|dynamic)__.*", "the cells calibrate on another law than the primary"),
-    *(
-        (slug, ".*", "the true value follows the rule each draw learned")
-        for slug in (
-            "learned-regimen-ltmle",
-            "learned-regimen-ltmle-three-node",
-            "learned-regimen-ltmle-three-node-adaptive",
-        )
-    ),
     (_FOLDS, ".*/i_contrast_.*", "the row has no primary"),
     (_VARIANCE, ".*/up_oracle_tau5_twin__.*", "the row has its primary in mtp-pricing"),
     ("mtp-tuning", ".*/population_quantile_regression_tau2__.*", "another tuned cap"),

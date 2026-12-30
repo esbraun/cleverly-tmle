@@ -1,5 +1,17 @@
 # Collaborative TMLE of a risk curve
 
+**Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
+within 7e-11 relative, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
+The run also predates the [bound ratio and the omission
+reach](../longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) (X340). They
+withhold intervals of the hazard `LTMLE` arms beside the subject in 2 to 6 of 15 or 16 replayed
+draws of six scenarios. The gates compare the bias and the root mean squared error of the arms,
+which the change leaves alone, and `SurvivalCTMLE` takes no such status, so the result stands.
+
 This study reads the point estimates of `SurvivalCTMLE` at the simulation laws of Stitelman and
 van der Laan (2010), Sections 12 to 14. For each arm of a binary baseline treatment, the
 estimator selects a main-term logistic treatment model and a pooled main-term logistic censoring

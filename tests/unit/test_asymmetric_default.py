@@ -563,19 +563,12 @@ def test_the_working_model_means_read_the_skew_widened_t(msm_fit: Any) -> None:
     "edit",
     [
         (
-            "acceleration=curve_acceleration(curve, rows=rows, centered=centered),",
-            "acceleration=0.0,",
+            "            ),\n            alpha=level,",
+            "            ),\n            outcome_family=None,",
         ),
-        (
-            "acceleration=curve_acceleration(curve, rows=rows, centered=centered),",
-            "acceleration=-curve_acceleration(curve, rows=rows, centered=centered),",
-        ),
-        (
-            'if all(estimate.interval_scale == "skew_t" for estimate in estimates):',
-            "if False:",
-        ),
+        ("gradient=lambda beta, row=row: row,", "gradient=lambda beta, row=row: -row,"),
     ],
-    ids=["no-widening", "sign", "gate"],
+    ids=["no-widening", "sign"],
 )
 def test_a_broken_model_mean_widening_is_caught(
     msm_fit: Any, monkeypatch: pytest.MonkeyPatch, edit: tuple[str, str]
@@ -652,6 +645,16 @@ def test_an_effect_curve_row_reads_the_skew_widened_t(curve_fit: Any) -> None:
     for i, (low, high, acceleration) in enumerate(_hand_curve_rows(curve)):
         assert abs(acceleration) > 0.003, "nonzero witness: the widening must act"
         assert (frame["ci_lower"][i], frame["ci_upper"][i]) == pytest.approx((low, high), rel=1e-12)
+
+
+def test_an_effect_curve_row_does_not_read_rounding_noise(curve_fit: Any) -> None:
+    """A curve that is 0 on half the rows gives one interval, whatever rounding leaves there."""
+    model = curve_fit.effect_curve(random_state=0).model
+    half = np.arange(len(model.influence)) % 2 == 0
+    exact = np.where(half[:, None], model.influence, 0.0)
+    noise = np.where(half[:, None], model.influence, 1e-17 * np.abs(model.influence))
+    limits = [replace(model, influence=held).interval(ROWS) for held in (exact, noise)]
+    np.testing.assert_allclose(limits[1], limits[0], rtol=1e-12)
 
 
 @pytest.mark.parametrize(

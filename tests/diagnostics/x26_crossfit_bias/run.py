@@ -70,12 +70,12 @@ from scipy import stats
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly.estimators import TMLE
-from cleverly.inference import interval_reference
 from cleverly.inference.cluster import influence_variance
 from cleverly.sensitivity import omitted_variable as ov
 from cleverly.utils.parallel import map_parallel
 from tests.studies import omitted_variable_bound_plugin as study
 from tests.studies.evidence.seeds import stream_seed
+from tests.studies.ovb_limit_coverage import end_interval
 
 HERE = Path(__file__).resolve().parent
 
@@ -176,15 +176,16 @@ def end_standard_errors(result: Any, name: str, elements: Any, bounds: Any) -> t
     ):
         end_curve = curve + sign * bias
         se = float(np.sqrt(influence_variance(end_curve, result.data.cluster)))
-        read = interval_reference(
+        lower, upper = end_interval(
             estimate,
             level=bounds.level,
-            sided="one",
-            psi=point,
-            std_error=se * np.sqrt(factor),
-            influence_curve=end_curve,
+            end=sign,
+            center=float(point),
+            bias=bounds.confounding_strength * elements.max_bias,
+            bias_curve=bias,
+            variance=lambda c: factor * float(influence_variance(c, result.data.cluster)),
         )
-        limit = read.lower if sign < 0 else read.upper
+        limit = lower if sign < 0 else upper
         if abs(limit - reported) > LIMIT_TOLERANCE * max(1.0, abs(reported)):
             raise RuntimeError(
                 f"the limit of {name!r} at the rebuilt standard error is not reported"

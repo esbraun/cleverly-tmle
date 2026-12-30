@@ -1,4 +1,4 @@
-"""Which tests run on every supported interpreter, and which run once.
+"""Which tests run first, which run on every supported interpreter, and which run once.
 
 A test belongs on every interpreter when what it checks can differ between Python versions:
 the library's own behavior. A test whose subject is a committed artifact or a declaration (a
@@ -7,14 +7,17 @@ gives the same answer on any interpreter, so it runs once, on the default interp
 (Eric, 2026-11-29: study artifacts are not tested for each Python version; the newest version is
 the default). CI selects a tier with ``CLEVERLY_TEST_TIER`` (``tests/conftest.py``):
 
+- ``static``: the tests that read files and fit nothing. The ``preflight`` job runs them on the
+  default interpreter in a few minutes, and the other test jobs wait for it, so a missed list or
+  a broken link costs one short job and not a whole run.
 - ``every``: the tests to run on each supported interpreter.
 - ``once``: the tests to run on the default interpreter only.
-- unset: both, which is what a local ``pytest`` runs.
+- unset: all of them, which is what a local ``pytest`` runs.
 
-A module's tier is :data:`ONCE` membership: listed, it runs once; not listed, on every
-interpreter. A module that imports study code (``tests.studies`` or ``tests.canonical``) must be
-listed in :data:`ONCE` or in :data:`EVERY_WITH_STUDY_IMPORTS`, so a new study test cannot land on
-every interpreter by default (``tests/unit/test_test_tiers.py`` holds both lists to that).
+A module's tier is its list: :data:`STATIC` or a stem ending in ``_sites``, then :data:`ONCE`, else
+every interpreter. A module that imports study code (``tests.studies`` or ``tests.canonical``)
+must be in one of those lists or in :data:`EVERY_WITH_STUDY_IMPORTS`, so a new study test cannot land on
+every interpreter by default (``tests/unit/test_test_tiers.py`` holds the lists to that).
 Choose :data:`EVERY_WITH_STUDY_IMPORTS` when the module checks library behavior and borrows a
 study's law or helpers as a fixture, or when it refits the library against an external
 comparator's committed fixture: those then also run on the newest releases (the 3.13 ``every``
@@ -29,12 +32,47 @@ from __future__ import annotations
 
 from pathlib import Path
 
-__all__ = ["EVERY_WITH_STUDY_IMPORTS", "ONCE", "TIERS", "TIER_ENV", "tier_of"]
+__all__ = ["EVERY_WITH_STUDY_IMPORTS", "ONCE", "STATIC", "TIERS", "TIER_ENV", "tier_of"]
 
-#: Selects a tier: ``every`` or ``once``. Unset, a run holds both.
+#: Selects a tier of :data:`TIERS`. Unset, a run holds them all.
 TIER_ENV = "CLEVERLY_TEST_TIER"
 
-TIERS = ("every", "once")
+TIERS = ("static", "every", "once")
+
+#: Modules under ``tests/unit`` (stems without ``test_``) whose tests read files, and fit nothing:
+#: the CI ``preflight`` job runs them before any other test job starts. A module whose stem ends in
+#: ``_sites`` joins by its name. It reads the source of ``src/`` for a rule that every call site
+#: must follow.
+STATIC: frozenset[str] = frozenset(
+    {
+        "canonical_line_endings",
+        "canonical_runner_parity",
+        "docs_impact",
+        "docs_map",
+        "documentation_capability_map",
+        "documentation_examples",
+        "documentation_links",
+        "documentation_prose",
+        "documentation_settings",
+        "examples_navigation",
+        "harness_drift",
+        "harness_failures",
+        "lean_checkout",
+        "method_evidence_pages",
+        "oracle_independence",
+        "recorded_before",
+        "red_cell_ledger",
+        "refusal_test_names",
+        "render_for_reader_review",
+        "reruns_pending",
+        "roadmap_layout",
+        "sharding",
+        "study_seed_roots",
+        "support_registry_layout",
+        "test_tiers",
+        "user_guide_navigation",
+    }
+)
 
 #: Modules under ``tests/unit`` (stems without ``test_``) that run once, on the default
 #: interpreter: their subject is a committed artifact, a study declaration or a document.
@@ -57,20 +95,22 @@ ONCE: frozenset[str] = frozenset(
         "band_rerun",
         "band_shortfall_reading",
         "band_t_reference_design",
+        "band_t_reference_stochastic_design",
         "baseline_bootstrap_docstrings",
         "blip_projection_design",
         "blip_projection_run",
         "boundary_node_study_design",
-        "canonical_line_endings",
+        "calibration_columns_design",
+        "calibration_columns_registry",
         "canonical_regenerate",
         "canonical_resume",
-        "canonical_runner_parity",
         "case_control_known_prevalence_design",
         "categorical_incremental_design",
         "categorical_ltmle_method_study",
         "cde_method_study",
         "cluster_limits",
         "cluster_mass_concentration",
+        "clustered_arm_reference_design",
         "clustered_crossfit_ltmle_design",
         "clustered_in_sample_design",
         "clustered_site_composition_design",
@@ -92,6 +132,7 @@ ONCE: frozenset[str] = frozenset(
         "continuous_survival_shards",
         "continuous_survival_variance_design",
         "crossfit_longitudinal_msm_design",
+        "crowded_fits_registry",
         "ctmle_derivative_study_design",
         "ctmle_oat_per_arm_parametric_crossfit_study_design",
         "ctmle_oat_per_arm_parametric_extensions_study_design",
@@ -99,22 +140,17 @@ ONCE: frozenset[str] = frozenset(
         "ctmle_oat_per_arm_strata_missing_study_design",
         "ctmle_oat_per_arm_study_design",
         "ctmle_sequences_design",
+        "cumulative_bound_omission_design",
         "cumulative_bound_rate_design",
+        "curve_levels_columns",
         "declared_run",
         "deep_ltmle_crossfit_design",
         "deep_ltmle_stack_design",
         "deep_ltmle_stack_screen",
         "descriptive_paired_role",
         "docker_hygiene",
-        "docs_impact",
-        "docs_map",
         "documentation_api",
-        "documentation_capability_map",
-        "documentation_examples",
-        "documentation_links",
-        "documentation_prose",
         "documentation_runtime",
-        "documentation_settings",
         "dose_response_design",
         "dose_response_near_floor_design",
         "dose_response_npcausal_design",
@@ -154,14 +190,19 @@ ONCE: frozenset[str] = frozenset(
         "few_cluster_point_estimands_design",
         "few_cluster_point_estimands_record",
         "few_cluster_point_laws",
+        "clustered_panel_laws",
+        "few_cluster_longitudinal_committed_record",
+        "few_cluster_longitudinal_designs",
+        "few_cluster_longitudinal_pilot",
+        "few_cluster_longitudinal_record",
+        "few_cluster_sequential",
         "fix3_postrun_reading",
         "five_fold_cvtmle_design",
         "fold_evaluated_strata_design",
         "fold_evaluated_strata_harness",
         "fold_targeted_cvtmle_study",
         "full_refit_bootstrap_cell_design",
-        "harness_drift",
-        "harness_failures",
+        "g14_width",
         "harness_fixture",
         "hazard_msm_study_design",
         "hazard_mtp_study_design",
@@ -171,6 +212,7 @@ ONCE: frozenset[str] = frozenset(
         "heavy_ratio_probes",
         "heavy_ratio_reading",
         "inference_status_registry",
+        "in_sample_design_width_clusters_design",
         "in_sample_design_width_design",
         "in_sample_design_width_events_design",
         "in_sample_design_width_longitudinal_design",
@@ -185,7 +227,8 @@ ONCE: frozenset[str] = frozenset(
         "known_mechanism_study_design",
         "known_sample_weights_design",
         "known_score_att_design",
-        "lean_checkout",
+        "learned_regimen_fold_covariance",
+        "learned_regimen_fold_covariance_design",
         "learned_regimen_ltmle_design",
         "learned_regimen_ltmle_harness",
         "learned_regimen_three_node_adaptive_design",
@@ -200,6 +243,7 @@ ONCE: frozenset[str] = frozenset(
         "learned_rule_contrast_harness",
         "learned_rule_ep_declared_design",
         "learned_rule_ep_design",
+        "learned_rule_fold_covariance_design",
         "learned_rule_in_sample_design",
         "learned_rule_in_sample_harness",
         "learned_rule_intermediate_design",
@@ -208,6 +252,7 @@ ONCE: frozenset[str] = frozenset(
         "learned_rule_learners_harness",
         "learned_rule_optimal_compositions_design",
         "learned_rule_optimal_compositions_harness",
+        "learned_rule_optimal_regret_design",
         "learned_rule_optimal_value_design",
         "learned_rule_optimal_value_harness",
         "learned_rule_ovb_limits_design",
@@ -284,8 +329,12 @@ ONCE: frozenset[str] = frozenset(
         "option_stopping_ltmle_design",
         "option_stopping_point_design",
         "option_treatment_adjustment_design",
+        "outcome_floor_targeting_design",
         "ovb_limit_default_level_design",
         "ovb_limit_default_level_registry",
+        "ovb_limit_plain_design",
+        "ovb_limit_plain_registry",
+        "ovb_limit_plugin_registry",
         "parametric_gformula_comparator",
         "parametric_gformula_design",
         "per_replicate_truth",
@@ -299,17 +348,17 @@ ONCE: frozenset[str] = frozenset(
         "point_survival_hazard_study",
         "point_survival_method_study",
         "point_survival_policies_method_study",
+        "primary_shards_policy",
         "policy_point_mtp_design",
         "projection_compositions_design",
         "projection_evidence_design",
         "projection_methods_design",
+        "projection_thin_cells_design",
         "property_failures",
         "property_law_parity",
         "property_loops",
         "python_phase_failures",
         "reassignment_pilot",
-        "recorded_before",
-        "red_cell_ledger",
         "refuter_calibration_band_design",
         "refuter_calibration_band_registry",
         "refuter_calibration_continuous_survival_design",
@@ -323,11 +372,12 @@ ONCE: frozenset[str] = frozenset(
         "refuter_sanity_sizing",
         "regenerated_study_routes",
         "repeated_crossfit_properties",
-        "repeated_sizing",
-        "replay_committed",
+        "replicate_thin_projections_design",
         "replicate_weight_design",
         "replicate_weight_ltmle_design",
         "replicate_weight_shards",
+        "repeated_sizing",
+        "replay_committed",
         "replication",
         "reruns_pending",
         "riesz_direct_design",
@@ -343,7 +393,6 @@ ONCE: frozenset[str] = frozenset(
         "rm18_rung_cost_diagnostic",
         "rm18_runtime_diagnostics",
         "rm18_slopes_reading",
-        "roadmap_layout",
         "sample_spill",
         "scenario_sizes",
         "score_assessment_compositions_design",
@@ -364,6 +413,7 @@ ONCE: frozenset[str] = frozenset(
         "snmm_cell_floor_design",
         "snmm_clustered_thin_design",
         "snmm_few_folds_design",
+        "snmm_few_rows_design",
         "snmm_near_floor_design",
         "sparse_arm_support",
         "stochastic_categorical_ltmle_design",
@@ -373,11 +423,11 @@ ONCE: frozenset[str] = frozenset(
         "structural_nested_mean_repeated_design",
         "study_drivers",
         "study_provenance",
-        "study_seed_roots",
         "support_dispositions",
         "support_measurement",
         "support_row_citations",
         "support_rows",
+        "support_scope_sources",
         "survival_calibration_continuous_design",
         "survival_calibration_continuous_registry",
         "survival_calibration_local_design",
@@ -401,9 +451,13 @@ ONCE: frozenset[str] = frozenset(
         "weighted_ltmle_method_study",
         "weighted_ltmle_targeting_design",
         "weighted_tmle_method_study",
+        "uncounted_learner_limits_registry",
         "x16_lasso_coverage_reading",
         "x26_crossfit_bias_reading",
+        "x326_moved_mean_limits_reading",
+        "x341_uncounted_learners_reading",
         "x26_red_cells_reading",
+        "x337_outcome_floor_screen",
         "x59_long_horizon_reference",
         "x59_parity",
         "x59_parity_records",
@@ -411,6 +465,7 @@ ONCE: frozenset[str] = frozenset(
         "x59_smoke",
         "x94_sc_reading",
         "zepid_runner_failures",
+        "working_model_few_events_design",
     }
 )
 
@@ -421,6 +476,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "binary_band_family",
         "few_folds",
         "fit_record",
+        "model_columns",
         "missingness_tilt_targeted",
         "sensitivity_limit_causes",
         "sensitivity_summaries",
@@ -525,6 +581,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "oat_population_weighted",
         "oat_repeated_stack",
         "oat_stack",
+        "outcome_floor_witnesses",
         "omitted_variable_part_g",
         "option_adjustment_witness",
         "option_fixtures",
@@ -566,15 +623,18 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "support_key",
         "support_label",
         "support_review_fixes",
+        "support_same_numbers",
         "truncation_label",
     }
 )
 
 
 def tier_of(path: Path) -> str:
-    """The tier of a test module: ``once`` for a :data:`ONCE` module, else ``every``."""
+    """The tier of a test module: ``static``, ``once``, or ``every`` when no list names it."""
     if path.parent.name == "unit" and path.parent.parent.name == "tests":
         stem = path.stem.removeprefix("test_")
+        if stem in STATIC or stem.endswith("_sites"):
+            return "static"
         if stem in ONCE:
             return "once"
     return "every"

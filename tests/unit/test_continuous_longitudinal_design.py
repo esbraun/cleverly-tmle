@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import re
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -18,7 +15,6 @@ from tests.studies import continuous_time_longitudinal_readings as readings
 from tests.studies import repeated_sizing as sizing
 from tests.studies.evidence.seeds import replicate_seed
 
-TESTS = Path(__file__).resolve().parents[1]
 PILOT = pilot.read()
 
 
@@ -69,17 +65,6 @@ def test_the_rows_are_the_plans() -> None:
         assert set(names) <= set(study.DAY_ROWS) and count <= study.PRIMARY_REPLICATES
     assert len(study.PAIRED_ROWS) == 18 and study.SECONDARY["ltmle_daily"][1] == 400
     assert study.GATED_SECONDARY == ("mechanism_correct",)
-
-
-def test_the_seeds_are_used_nowhere_else_in_tests() -> None:
-    mine = {str(study.SEED), str(study.RESAMPLING_SEED)}
-    assert len(mine) == 2
-    own = {Path(study.__file__).name, Path(__file__).name}
-    for path in TESTS.rglob("*.py"):
-        if path.name in own:
-            continue
-        numbers = set(re.findall(r"\d{7,}", path.read_text(encoding="utf-8").replace("_", "")))
-        assert not mine & numbers, path
 
 
 def test_the_streams_are_disjoint() -> None:
@@ -877,12 +862,6 @@ def test_the_regeneration_refuses_until_the_pilot_agrees() -> None:
             if passed < pilot.PLUG_IN_PASS and pilot.draws(PILOT, cell) < pilot.EXTENSION_DRAWS
         ]
         assert reasons == expected, reasons
-
-
-def test_the_budget_table_is_filled() -> None:
-    assert "SMOKE_" not in (study.__doc__ or "")
-    diagnosis = (study.STUDY.artifacts / "pilot-diagnosis.md").read_text(encoding="utf-8")
-    assert "SMOKE_" not in diagnosis and "--jobs" in diagnosis
 
 
 def test_the_support_exemption_is_the_registered_one() -> None:

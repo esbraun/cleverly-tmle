@@ -13,6 +13,7 @@ nonzero ``epsilon``.
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 from typing import Any, ClassVar
 
@@ -62,11 +63,51 @@ def law_frame(n: int = 400, seed: int = 0) -> pd.DataFrame:
     return pd.DataFrame({"W1": w1, "W2": w2, "A": a, "Y": y})
 
 
+def assert_only_the_allowance_differs(learned: Any, optimal: Any, *, estimated: bool) -> None:
+    """The optimal value's interval is the learned rules' one, moved out by its allowance.
+
+    ``estimated`` says whether the fit has an estimate of the regret.  Without one the two
+    intervals are equal bit for bit.
+    """
+    assert learned.regret is None
+    assert dataclasses.replace(optimal, regret=None).ci == learned.ci
+    if not estimated:
+        assert optimal.regret is None
+        assert optimal.ci == learned.ci
+        return
+    assert optimal.regret is not None
+    assert optimal.regret.total > 0.0
+    floor, ceiling = optimal.bounds or (-np.inf, np.inf)
+    low, high = learned.ci
+    assert optimal.ci == (
+        max(low - optimal.regret.below, floor),
+        min(high + optimal.regret.above, ceiling),
+    )
+
+
+def assert_reads_experimental(estimates: Any) -> None:
+    """Every estimate of a learned-rule fit is experimental (X332), for the reason that fits it.
+
+    The learned rule's value and its contrasts carry ``LEARNED_RULE_REASON``.  A fixed rule or the
+    natural course beside it carries ``FIXED_BESIDE_LEARNED_REASON``.
+    """
+    from cleverly._support import FIXED_BESIDE_LEARNED_REASON, LEARNED_RULE_REASON
+
+    assert estimates
+    for name, estimate in estimates.items():
+        support = estimate.support
+        assert (support.label, support.row) == ("experimental", None), name
+        learned = name.startswith(("ey_learned_rule", "ate_learned_rule"))
+        assert learned or name.startswith(("ey_known_regime", "ey_natural_course")), name
+        start = LEARNED_RULE_REASON if learned else FIXED_BESIDE_LEARNED_REASON
+        assert support.reason.startswith(start), (name, support.reason)
+
+
 def outcome_learner() -> Pipeline:
     """The outcome learner on the design ``(A, W1, W2)``, with every pairwise interaction.
 
     A fixed basis and an unpenalized logistic model: it reads ``donsker``
-    (:func:`cleverly._support.nuisance_class`), so the in-sample row T43 covers it.
+    (:func:`cleverly._support.nuisance_class`), so an in-sample fit does not warn.
     """
     return Pipeline(
         [
@@ -90,6 +131,17 @@ def misspecified_learner() -> Pipeline:
             ("fit", LogisticRegression(max_iter=5000)),
         ]
     )
+
+
+class CovariatesOnly(LogisticRegression):
+    """An outcome learner that never uses the treatment, so every fold's effect is exactly 0."""
+
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> CovariatesOnly:
+        super().fit(np.asarray(X, dtype=float)[:, 1:], y, sample_weight=sample_weight)
+        return self
+
+    def predict_proba(self, X: Any) -> Any:
+        return super().predict_proba(np.asarray(X, dtype=float)[:, 1:])
 
 
 def treatment_learner() -> LogisticRegression:
@@ -131,6 +183,17 @@ def planted() -> Any:
     cached, and every caller only reads it.
     """
     return fit(law_frame(203, 1), outcome_learner=misspecified_learner())
+
+
+def curve_variance(estimate: Any) -> float:
+    """The variance of an estimate's curve, without the covariance between folds.
+
+    ``test_learned_rule_fold_covariance.py`` checks what a learned-rule estimate adds to it.
+    """
+    if estimate.folds is None:
+        return float(estimate.variance)
+    assert estimate.variance == estimate.folds.influence_variance + estimate.folds.added
+    return float(estimate.folds.influence_variance)
 
 
 def blip(model: Any, covariates: np.ndarray) -> np.ndarray:

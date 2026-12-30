@@ -99,9 +99,9 @@ def test_the_ledger_has_no_findings(rows: list[RedRow]) -> None:
     assert findings(rows, OWNERS, POLICIES, owner_ids(), ACCEPTED_BY_EXCEPTION) == []
 
 
-#: The owners of the over-wide reds of the leverage correction (Eric, 2026-12-13: ship them as
-#: they are): the few-cluster rows, and the rest.  Undercoverage is not part of that decision.
-OVER_WIDTH_OWNERS = ("X313-few-cluster-width",)
+#: The owners of the over-wide reds of the variance corrections. An owner here holds
+#: over-coverage alone, never undercoverage.
+OVER_WIDTH_OWNERS = ("X313-held-factor", "X315-calibrated-variance")
 
 
 def _readings(measured: str, name: str) -> list[tuple[float, float]]:
@@ -146,7 +146,7 @@ OWNED_EXCEPTION_KEY = RedKey(
     "cleverly-drtmle-foldwise/stratified_both_correct/ey[1][V=2]",
 )
 #: The owned exceptions: over-wide rows of the two gated studies re-run at 4940e26b, each with the
-#: owner that closes it (Eric, 2026-12-22).
+#: roadmap ID that keeps it visible (Eric, 2026-12-22).
 OWNED_EXCEPTIONS = {
     **{
         RedKey(
@@ -177,11 +177,20 @@ TWO_PHASE_EXCEPTIONS = {
     for route in ("booster", "declared", "parametric")
 }
 OWNED_EXCEPTIONS |= TWO_PHASE_EXCEPTIONS
+#: The one accepted row whose interval is short: declared red before its run, with an owner.
+SHORT_EXCEPTIONS = {
+    RedKey(
+        "clustered-arm-reference",
+        "property",
+        "clustered_arm_calibration/site24__att__shipped",
+    ): "X313-one-cluster-arm"
+}
 #: Each exception and the dated written decision of the project owner that granted it.
 EXCEPTION_DECISIONS = {
     ACCEPTED_KEY: "2026-11-10",
     **dict.fromkeys(OWNED_EXCEPTIONS, "2026-12-22"),
     **dict.fromkeys(TWO_PHASE_EXCEPTIONS, "2026-12-23"),
+    **dict.fromkeys(SHORT_EXCEPTIONS, "2026-12-24"),
 }
 
 
@@ -196,6 +205,18 @@ def test_the_selective_row_is_unowned_and_the_green_stratified_row_is_released()
     assert ACCEPTED_KEY not in OWNERS
     assert OWNED_EXCEPTION_KEY not in OWNERS
     assert {key: OWNERS.get(key) for key in OWNED_EXCEPTIONS} == OWNED_EXCEPTIONS
+    assert {key: OWNERS.get(key) for key in SHORT_EXCEPTIONS} == SHORT_EXCEPTIONS
+
+
+def test_x315_keeps_twelve_red_rows_and_only_seven_named_exceptions() -> None:
+    keys = {key for key, owner in OWNERS.items() if owner == "X315-calibrated-variance"}
+    gated = {key for key in keys if POLICIES[key.slug] == "gated"}
+    assert len(keys) == 12
+    assert len(gated) == 7
+    assert keys.intersection(ACCEPTED_BY_EXCEPTION) == gated
+    for key in gated:
+        reason = ACCEPTED_BY_EXCEPTION[key].reason
+        assert "2026-12-24" in reason and "known limit" in reason
 
 
 def test_the_owned_exceptions_admit_only_over_wide_rows(rows: list[RedRow]) -> None:

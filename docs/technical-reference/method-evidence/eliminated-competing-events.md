@@ -9,6 +9,22 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). A paired probe of 300 committed draws of each cell
+that the screen marked, at both versions, moves a cell's mean estimate by at most 0.001 standard
+errors, one estimate by 0.01, and a cell's average standard error by less than 0.01 percent, and
+changes the coverage of no interval; the committed rows, shifted by the probe's changes, keep every
+verdict, so the result stands.
+
+The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
+within 1e-13 relative, so the result stands.
+
+The run also predates a count of the rows behind a Student $t$ that skips curve values of
+rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). One replicate of every
+phase on both versions moves the multiplier of an interval by at most 2.2e-4 relative, and ten
+replicates of the primary phase change no coverage flag, so the result stands.
+
 This study validates `LTMLE` in `cleverly.longitudinal` with `eliminate=["death"]`: the risk of
 relapse had death been prevented. Young, Stensrud, Tchetgen Tchetgen and Hernán (2020) define
 the estimand and identify it by their g-formula (23), which treats a prevented death as
@@ -36,7 +52,9 @@ on `tests/discrete_law_competing.py` and `tests/discrete_law_point_survival.py`.
 closed-form g-formula (23) written as quotients of cell masses, and each efficiency bound is the
 exact efficient influence curve, a complex-step Gateaux derivative. Every nuisance is a
 saturated cell mean, the nonparametric model on these supports, so the one-fold intervals rest
-on a finite-dimensional class. The cumulative bounds, 0.001, never bind on these laws.
+on a finite-dimensional class. The true probabilities of these laws lie above the cumulative
+bound, 0.001. A cross-fitted cell mean can be exactly 0 for a held-out row, and the bound then
+replaces it.
 
 `SDR` is not measured. With saturated nuisances it returns the iterated `LTMLE` estimate and
 standard error on every sample (`tests/unit/test_eliminated_competing_events_design.py`), so its

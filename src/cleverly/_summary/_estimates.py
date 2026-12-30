@@ -10,6 +10,7 @@ status's plain reason from ``STATUS_RECORDS``.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, cast
@@ -19,14 +20,19 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 from .._inference_status import (
     ARM_COUNT_UNAVAILABLE_REASON,
+    CONSTANT_OUTCOME_REASON,
+    COUNTED_RULE_ROWS,
+    DECIDING_ROWS_NOTE,
     ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_THRESHOLD,
     SPARSE_ARM_STATUS,
+    SPARSE_ROWS_REASON,
     is_labelled,
     status_record,
 )
 from .._support import (
     CLUSTER_POPULATION,
+    RULE_CONDITIONS,
     UNCLASSIFIED,
     UNDECLARED_BOUNDS,
     Support,
@@ -97,10 +103,19 @@ def reason_kind(reason: str) -> str:
     str
         ``"no_row"`` when no validation study covers the configuration, ``"family"`` when
         the study covers other outcome types or interval kinds, ``"target"`` when it covers
-        the configuration but did not measure this estimate, ``"condition"`` otherwise.
+        the configuration but did not measure this estimate, ``"learned_rule"`` for a fit of the
+        value of a rule it learned, ``"optimal_rule"`` for the value of the optimal rule,
+        ``"beside_learned_rule"`` for a fixed rule or the natural
+        course in such a fit, ``"condition"`` otherwise.
     """
     if reason.startswith("No registered study"):
         return "no_row"
+    if reason.startswith("This fit targets the value of a rule that it learned"):
+        return "learned_rule"
+    if reason.startswith("This fit targets the value of the optimal rule."):
+        return "optimal_rule"
+    if reason.startswith("This fit also learns a treatment rule"):
+        return "beside_learned_rule"
     if " licenses the " in reason or " licenses no " in reason:
         return "family"
     if _UNMEASURED_TARGET.search(reason):
@@ -178,8 +193,12 @@ def plain_status_reason(estimate: ParameterEstimate) -> str:
 
     They are the ``plain_reason`` of the status's record, except that a ``sparse_arm_plugin``
     estimate says which case it is: its variance carries the leverage correction, it keeps a
-    jackknife or replicate-weight variance, its estimand has no derived correction, or its fit
-    has no count of the arm's rows.
+    jackknife or replicate-weight variance, few rows decide the coefficient, a
+    part of its variance comes from cells whose outcome never varies, its estimand has no derived
+    correction, or its fit has no count of the arm's rows. A contrast of a trial with external
+    data names the function its interval targets. A projection or working-model
+    coefficient below its cluster floor takes the floor's status, which outranks that one, so its
+    sentences name the few rows or the sparse arm first.
 
     Parameters
     ----------
@@ -194,15 +213,44 @@ def plain_status_reason(estimate: ParameterEstimate) -> str:
     if estimate.inference == SPARSE_ARM_STATUS:
         if ARM_COUNT_UNAVAILABLE_REASON in estimate.support.reason:
             return vocabulary.SPARSE_ARM_UNCOUNTED
+        if CONSTANT_OUTCOME_REASON in estimate.support.reason:
+            few = SPARSE_ROWS_REASON in estimate.support.reason
+            return " ".join([vocabulary.SPARSE_ROWS] * few + [vocabulary.CONSTANT_OUTCOME])
+        if estimate.deciding:
+            words = [vocabulary.SPARSE_ROWS] * any(part.sparse for part in estimate.deciding)
+            words += [vocabulary.CONSTANT_OUTCOME] * any(
+                part.silent_label for part in estimate.deciding
+            )
+            return " ".join(words) or vocabulary.SPARSE_ARM_PROJECTION
+        if SPARSE_ROWS_REASON in estimate.support.reason:
+            return vocabulary.SPARSE_ROWS
         if estimate.jackknife is not None or estimate.replicate is not None:
             return vocabulary.SPARSE_ARM_OWN_VARIANCE
         if estimate.leverage is not None:
             if estimate.leverage.scales_variance:
                 return vocabulary.SPARSE_ARM_WIDENED
             return vocabulary.SPARSE_ARM_OWN_VARIANCE
+        if COUNTED_RULE_ROWS in estimate.support.reason:
+            return vocabulary.SPARSE_RULE_UNCORRECTED
         if estimate.support != UNCLASSIFIED:
             return vocabulary.SPARSE_ARM_UNCORRECTED
-    return status_record(estimate.inference).plain_reason
+    if vocabulary.WORKING_MODEL_CONTRAST_REASON in estimate.support.reason:
+        return vocabulary.WORKING_MODEL_CONTRAST
+    plain = status_record(estimate.inference).plain_reason
+    if estimate.inference in ESTIMAND_FLOOR_STATUSES and estimate.deciding:
+        return " ".join([*_sparse_coefficient(estimate), plain])
+    return plain
+
+
+def _sparse_coefficient(estimate: ParameterEstimate) -> list[str]:
+    """What the sparse-arm label says of a coefficient whose cluster-floor status outranks it."""
+    if any(part.sparse for part in estimate.deciding):
+        return [vocabulary.SPARSE_ROWS]
+    if ARM_COUNT_UNAVAILABLE_REASON in estimate.support.reason:
+        return [vocabulary.SPARSE_ARM_UNCOUNTED]
+    if str(status_record(SPARSE_ARM_STATUS).shown_reason) in estimate.support.reason:
+        return [vocabulary.SPARSE_ARM_PROJECTION]
+    return []
 
 
 def plain_support_reason(reason: str) -> str:
@@ -376,6 +424,7 @@ def df_cell(estimate: ParameterEstimate) -> Cell:
         estimate.interval_scale == "skew_t"
         or estimate.curve_t_reference
         or estimate.leverage is not None
+        or estimate.deciding_df is not None
     ) and estimate.effective_df is not None:
         df = float(estimate.effective_df)
         return Cell(df, f"{df:.1f}" if df < DF_SHOWN_BELOW else f"{DF_SHOWN_BELOW:.0f}+")
@@ -430,6 +479,84 @@ def cluster_population_note(estimates: Mapping[str, Any]) -> Note | None:
     return note("cluster_population", " ".join(sentences))
 
 
+def copies_with_no_allowance(estimate: Any) -> bool:
+    """Whether a contrast of the optimal rule's value is 0 with an interval of ``[0, 0]``.
+
+    Every learned rule then gave the comparator's treatment to every row, and no fold's effect
+    left an allowance.
+    """
+    return bool(
+        estimate.regret is not None
+        and estimate.regret.total == 0.0
+        and estimate.std_error == 0.0
+        and estimate.psi == 0.0
+    )
+
+
+def _regret_note(estimates: Mapping[str, Any]) -> Note:
+    """The note of what intervals add for the regret of the learned rules.
+
+    Parameters
+    ----------
+    estimates : mapping of str to ParameterEstimate
+        The rows with a positive allowance or an unsettled share above 0
+        (:attr:`~cleverly.inference.ParameterEstimate.regret`).
+
+    Returns
+    -------
+    Note
+        For each row, the amount at each end, the same in standard errors on the reported
+        scale, and the share of rows on which the rule could go either way.
+    """
+    parts = []
+    for name, estimate in estimates.items():
+        record = estimate.regret
+        spread = float(estimate.std_error) * abs(estimate.reported_slope)
+        in_errors = math.isfinite(spread) and spread > 0.0
+        ends = " and ".join(
+            f"{amount:.2g}"
+            + (f" ({amount / spread:.2f} standard errors)" if in_errors else "")
+            + f" at the {end} end"
+            for end, amount in (("lower", record.below), ("upper", record.above))
+            if amount > 0.0
+        )
+        parts.append(f"{name} {ends or '0'}, unsettled on {record.unsettled:.0%} of the rows")
+    return note(
+        "regret_allowance", vocabulary.NOTE_TEXTS["regret_allowance"].format(rows="; ".join(parts))
+    )
+
+
+def experimental_reason_lines(estimates: Mapping[str, Any]) -> list[str]:
+    """One line for each reason that estimates of a report are experimental.
+
+    Parameters
+    ----------
+    estimates : mapping of str to ParameterEstimate
+        The report.
+
+    Returns
+    -------
+    list of str
+        The lines. A line names its estimates unless its reason holds for all of them.
+    """
+    reasons: dict[str, list[str]] = {}
+    for name, estimate in estimates.items():
+        if estimate.support.label == vocabulary.EXPERIMENTAL and estimate.support.reason:
+            reasons.setdefault(estimate.support.reason, []).append(name)
+    lines = []
+    for reason, names in reasons.items():
+        subject = "the rows are"
+        if len(names) < len(estimates):
+            subject = f"{', '.join(names)} {'is' if len(names) == 1 else 'are'}"
+        lines.append(f"Why {subject} experimental: {additional_support_reason(reason)}")
+    return lines
+
+
+def _reads_clusters(estimate: ParameterEstimate) -> bool:
+    """Whether the clusters, and not the rows, set the degrees of freedom of a leverage record."""
+    return estimate.leverage is not None and estimate.leverage.cluster_df is not None
+
+
 def estimates_table(
     estimates: Mapping[str, Any],
     *,
@@ -457,12 +584,13 @@ def estimates_table(
     -------
     tuple
         The table (``kind="estimates"``) and the notes: ``no_inference``,
-        ``experimental``, ``spread_scale`` and ``t_reference``, each only when it applies.
+        ``experimental``, ``spread_scale``, ``regret_allowance`` and ``t_reference``, each only
+        when it applies.
     """
     items = list(estimates.items())
     inferential = {name: bool(estimate.supplies_inference) for name, estimate in items}
     whole_diagnostic = not any(inferential.values())
-    t_reference = any(estimate.reference_df is not None for _, estimate in items)
+    t_reference = any(estimate.stamped_df is not None for _, estimate in items)
     skewed = [
         name
         for name, estimate in items
@@ -661,6 +789,14 @@ def estimates_table(
     population = cluster_population_note(dict(items))
     if population is not None:
         notes.append(population)
+    for text, code in RULE_CONDITIONS.items():
+        ruled = [
+            name
+            for name, estimate in items
+            if inferential[name] and text in estimate.support.reason
+        ]
+        if ruled:
+            notes.append(note(code, f"{_names(ruled)}: {text}"))
     ratio = [
         name for name, estimate in items if estimate.scale == "ratio" and estimate.transform is None
     ]
@@ -697,28 +833,49 @@ def estimates_table(
             )
         )
     if curve_t and df_column:
-        notes.append(
-            note(
-                "curve_t",
-                vocabulary.NOTE_TEXTS["curve_t"].format(
-                    names=_names(curve_t), df_floor=f"{DF_SHOWN_BELOW:.0f}"
-                ),
-            )
-        )
+        by_cluster = [name for name in curve_t if _reads_clusters(estimates[name])]
+        by_row = [name for name in curve_t if name not in by_cluster]
+        sentences = [
+            vocabulary.NOTE_TEXTS[key].format(names=_names(names), df_floor=f"{DF_SHOWN_BELOW:.0f}")
+            for key, names in (("curve_t", by_row), ("curve_t_clusters", by_cluster))
+            if names
+        ]
+        notes.append(note("curve_t", " ".join(sentences)))
     mover = [
         name for name, estimate in items if inferential[name] and estimate.interval_scale == "mover"
     ]
     if mover:
         notes.append(note("mover", vocabulary.NOTE_TEXTS["mover"].format(names=_names(mover))))
+    allowed = {
+        name: estimate
+        for name, estimate in items
+        if inferential[name]
+        and estimate.regret is not None
+        # An amount of 0 with unsettled rows is the case where the 0 says least.
+        and (estimate.regret.total > 0.0 or estimate.regret.unsettled > 0.0)
+    }
+    if allowed:
+        notes.append(_regret_note(allowed))
+    copied = [
+        name for name, estimate in items if inferential[name] and copies_with_no_allowance(estimate)
+    ]
+    if copied:
+        notes.append(
+            note(
+                "regret_copied", vocabulary.NOTE_TEXTS["regret_copied"].format(names=_names(copied))
+            )
+        )
     if t_reference:
         # A replicate fit's reference is its design df, which no cluster count sets (X2).
         replicate = replicate_reference_note(dict(items))
         notes.append(
             note(
                 "t_reference",
-                vocabulary.NOTE_TEXTS["t_reference"].format(threshold=FEW_CLUSTER_THRESHOLD)
-                if replicate is None
-                else replicate,
+                replicate
+                if replicate is not None
+                else vocabulary.NOTE_TEXTS["t_reference"].format(threshold=FEW_CLUSTER_THRESHOLD)
+                if any(e.n_clusters < e.n or e.reference_df is not None for _, e in items)
+                else DECIDING_ROWS_NOTE,
             )
         )
     return table, notes

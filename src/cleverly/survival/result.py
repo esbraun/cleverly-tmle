@@ -22,7 +22,7 @@ from ..exceptions import CapabilityError, MethodConfigurationError
 from ..inference.delta import Transform
 from ..inference.influence import ParameterEstimate, Scale, make_estimate
 from ..inference.multiplier import band_columns, band_support_columns
-from ..inference.results import ratio_contrast, smooth_contrast
+from ..inference.results import _DEFAULT_DIFFERENCE, ratio_contrast, smooth_contrast
 from ..inference.sparse import influence_row
 from ..inference.switched import PredictableCovariance
 from ..provenance import Provenance
@@ -767,7 +767,9 @@ def attach_bootstrap(
         )
         return replace(
             result,
-            bootstrap=bootstrap,
+            bootstrap=replace(
+                bootstrap, _marks={name: {"diagnostic": True, "withheld": True} for name in names}
+            ),
             bootstrap_status="bootstrap_unstable",
             bootstrap_failures=failures,
             bootstrap_jump_bounded=jump_bounded,
@@ -1335,7 +1337,11 @@ class _TargetedRisks:
             skew_interval=derived.skew_interval,
             predictable_variance=covariance.quadratic(gradient),
         )
-        return replace(rebuilt, transform=derived.transform)
+        return replace(
+            rebuilt,
+            transform=derived.transform,
+            _unspecified_contrast=derived._unspecified_contrast and derived.components is None,
+        )
 
     @property
     def _alpha(self) -> float:
@@ -1883,7 +1889,7 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
         names: Sequence[str],
         *,
         name: str | None = None,
-        scale: Scale = "difference",
+        scale: Scale = _DEFAULT_DIFFERENCE,
         gradient: Callable[[FloatArray], FloatArray] | None = None,
         transform: Transform | None = None,
     ) -> ParameterEstimate:
@@ -1913,6 +1919,8 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
         scale : str
             The reported scale of the derived estimate.  With ``transform=`` it must be
             ``"level"`` or ``"difference"``.
+            Omitting the scale uses difference inference. Forest plots then say
+            "Contrast" unless the estimate records the two means it subtracts.
         gradient : callable or None
             The analytic gradient.  ``None`` uses central differences.
         transform : Transform or None

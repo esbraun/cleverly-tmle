@@ -98,7 +98,6 @@ class TestTheTable:
         repeated = {name for name, row in ROWS.items() if "repeated" in row.key.splitting}
         assert set(_support_folds.MEASURED_FOLDS) == crossed
         assert set(_support_folds.MEASURED_REPEATS) == repeated
-        assert repeated >= _support_folds.MEAN_COMBINED_ROWS
         assert crossed and repeated and set(ROWS) - crossed
 
     @pytest.mark.parametrize("name", sorted(ROWS))
@@ -108,8 +107,7 @@ class TestTheTable:
         if row.key.splitting == ("in_sample",):
             expected: dict[str, Any] = {}
         elif "repeated" in row.key.splitting:
-            count = "mean_repeats" if name in _support_folds.MEAN_COMBINED_ROWS else "repeats"
-            expected = {"outer_folds": folds, count: _support_folds.MEASURED_REPEATS[name]}
+            expected = {"outer_folds": folds, "repeats": _support_folds.MEASURED_REPEATS[name]}
         elif row.key.splitting[0].startswith("fold_"):
             expected = {"evaluation_folds": folds}
         else:

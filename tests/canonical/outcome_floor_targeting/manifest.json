@@ -1,0 +1,549 @@
+{
+  "schema_version": 2,
+  "study": "the targeting floor of the outcome scale",
+  "slug": "outcome-floor-targeting",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-outcome-floor-targeting",
+      "cleverly_version": "0.2.12",
+      "cleverly_commit": "df7b4bcf8b9477af9d5d65d9612e4387abdf741e",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null,
+    "shards": [
+      {
+        "shard": "1/3",
+        "commit": "12fe60a93a2c3062b1cc57c93a6aa219588af90a",
+        "seconds": 15415.2,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "2/3",
+        "commit": "12fe60a93a2c3062b1cc57c93a6aa219588af90a",
+        "seconds": 8308.9,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "3/3",
+        "commit": "12fe60a93a2c3062b1cc57c93a6aa219588af90a",
+        "seconds": 14286.1,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      }
+    ]
+  },
+  "configuration": {
+    "replicates": 2000,
+    "n": 20000,
+    "seed": 2026122501,
+    "resampling_seed": 2026122502,
+    "publication_policy": "reporting",
+    "failure_bound": {
+      "cleverly-outcome-floor-targeting": 0.0
+    },
+    "scenarios": {
+      "cost_fitted": [
+        "ey1",
+        "ey0",
+        "ate"
+      ]
+    },
+    "fit": "the public estimators, simultaneous=False, random_state=0",
+    "floors": {
+      "auto": "auto",
+      "fixed": "0.9995",
+      "tiny": "0.999999999",
+      "no_residual": "auto"
+    },
+    "step_size": 0.01,
+    "cells": {
+      "cost": {
+        "kind": "bias",
+        "n": 5000,
+        "samples": {
+          "auto": 4000,
+          "fixed": 4000
+        },
+        "gated": [
+          "ey1",
+          "ey0",
+          "ate"
+        ],
+        "controls": {
+          "fixed": [
+            "ey0",
+            "ate"
+          ]
+        }
+      },
+      "cost_fitted": {
+        "kind": "calibration",
+        "n": 20000,
+        "samples": {
+          "auto": 12800
+        },
+        "gated": [
+          "ey1",
+          "ey0",
+          "ate"
+        ],
+        "controls": {}
+      },
+      "rare": {
+        "kind": "bias",
+        "n": 20000,
+        "samples": {
+          "auto": 4000,
+          "fixed": 4000
+        },
+        "gated": [
+          "ey1",
+          "ey0",
+          "ate"
+        ],
+        "controls": {
+          "fixed": [
+            "ey1",
+            "ate"
+          ]
+        }
+      },
+      "hazard": {
+        "kind": "bias",
+        "n": 20000,
+        "samples": {
+          "auto": 4000,
+          "fixed": 100
+        },
+        "gated": [
+          "ey1_t1",
+          "ey0_t1",
+          "ate_t1",
+          "ey1_t6",
+          "ey0_t6",
+          "ate_t6"
+        ],
+        "controls": {
+          "fixed": [
+            "ey0_t6"
+          ]
+        }
+      },
+      "hazard_fitted": {
+        "kind": "calibration",
+        "n": 20000,
+        "samples": {
+          "auto": 6400
+        },
+        "gated": [
+          "ey1_t1",
+          "ey0_t1",
+          "ate_t1",
+          "ey1_t6",
+          "ey0_t6",
+          "ate_t6"
+        ],
+        "controls": {}
+      },
+      "tree_1000": {
+        "kind": "stability",
+        "n": 1000,
+        "samples": {
+          "auto": 3000,
+          "fixed": 3000,
+          "start": 3000
+        },
+        "gated": [
+          "fit",
+          "ey1_t6",
+          "ey0_t6"
+        ],
+        "controls": {
+          "start": [
+            "ey0_t6"
+          ]
+        }
+      },
+      "tree_2000": {
+        "kind": "stability",
+        "n": 2000,
+        "samples": {
+          "auto": 3000,
+          "fixed": 3000,
+          "start": 3000
+        },
+        "gated": [
+          "fit",
+          "ey1_t6",
+          "ey0_t6"
+        ],
+        "controls": {
+          "start": [
+            "ey0_t6"
+          ]
+        }
+      },
+      "tree_4000": {
+        "kind": "stability",
+        "n": 4000,
+        "samples": {
+          "auto": 3000,
+          "fixed": 3000,
+          "start": 3000
+        },
+        "gated": [
+          "fit",
+          "ey1_t6",
+          "ey0_t6"
+        ],
+        "controls": {
+          "start": [
+            "ey0_t6"
+          ]
+        }
+      },
+      "tree_early": {
+        "kind": "stability",
+        "n": 12000,
+        "samples": {
+          "auto": 3000,
+          "fixed": 3000,
+          "start": 3000
+        },
+        "gated": [
+          "fit",
+          "ey1_t4",
+          "ey0_t4"
+        ],
+        "controls": {
+          "start": [
+            "ey0_t4"
+          ]
+        }
+      },
+      "tree_onestep": {
+        "kind": "stability",
+        "n": 8000,
+        "samples": {
+          "auto": 3000,
+          "fixed": 3000,
+          "start": 3000
+        },
+        "gated": [
+          "fit",
+          "ey1_t4",
+          "ey0_t4"
+        ],
+        "controls": {
+          "start": [
+            "ey0_t4"
+          ]
+        }
+      },
+      "tree_causes": {
+        "kind": "stability",
+        "n": 6000,
+        "samples": {
+          "auto": 3000,
+          "fixed": 3000,
+          "start": 3000
+        },
+        "gated": [
+          "fit",
+          "sep_death_t3",
+          "sep_relapse_t3",
+          "a0_death_t3",
+          "a0_relapse_t3"
+        ],
+        "controls": {
+          "start": [
+            "a0_relapse_t3"
+          ]
+        }
+      },
+      "cost_visits": {
+        "kind": "bias",
+        "n": 5000,
+        "samples": {
+          "auto": 4000,
+          "fixed": 4000
+        },
+        "gated": [
+          "ey1",
+          "ey0",
+          "ate"
+        ],
+        "controls": {
+          "fixed": [
+            "ey0"
+          ]
+        }
+      },
+      "msm_arm": {
+        "kind": "bias",
+        "n": 50000,
+        "samples": {
+          "auto": 4000
+        },
+        "gated": [
+          "intercept"
+        ],
+        "controls": {}
+      },
+      "near_4000": {
+        "kind": "spread",
+        "n": 4000,
+        "samples": {
+          "auto": 2000,
+          "fixed": 2000,
+          "tiny": 2000
+        },
+        "gated": [
+          "ey0"
+        ],
+        "controls": {
+          "tiny": [
+            "ey0"
+          ]
+        }
+      },
+      "near_20000": {
+        "kind": "spread",
+        "n": 20000,
+        "samples": {
+          "auto": 2000,
+          "fixed": 2000,
+          "tiny": 2000
+        },
+        "gated": [
+          "ey0"
+        ],
+        "controls": {
+          "tiny": [
+            "ey0"
+          ]
+        }
+      },
+      "near_fixed": {
+        "kind": "bias",
+        "n": 100000,
+        "samples": {
+          "auto": 9000,
+          "no_residual": 9000
+        },
+        "gated": [
+          "ate"
+        ],
+        "controls": {
+          "no_residual": [
+            "ate"
+          ]
+        }
+      },
+      "pricing_2": {
+        "kind": "policy",
+        "n": 5000,
+        "samples": {
+          "auto": 3600,
+          "wald": 3600,
+          "narrow": 3600,
+          "wide": 3600
+        },
+        "gated": [
+          "ey",
+          "ate"
+        ],
+        "controls": {
+          "narrow": [
+            "ey",
+            "ate"
+          ]
+        }
+      },
+      "pricing_5": {
+        "kind": "policy",
+        "n": 5000,
+        "samples": {
+          "auto": 6000,
+          "wald": 6000,
+          "narrow": 6000,
+          "wide": 6000
+        },
+        "gated": [
+          "ey",
+          "ate"
+        ],
+        "controls": {
+          "narrow": [
+            "ey",
+            "ate"
+          ],
+          "wald": [
+            "ey",
+            "ate"
+          ],
+          "wide": [
+            "ey",
+            "ate"
+          ]
+        }
+      },
+      "visits_tree": {
+        "kind": "reported",
+        "n": 4000,
+        "samples": {
+          "auto": 1000,
+          "fixed": 1000,
+          "tiny": 1000
+        },
+        "gated": [],
+        "controls": {}
+      },
+      "visits_near": {
+        "kind": "reported",
+        "n": 4000,
+        "samples": {
+          "auto": 1000,
+          "fixed": 1000,
+          "tiny": 1000
+        },
+        "gated": [],
+        "controls": {}
+      },
+      "visits_fixed": {
+        "kind": "reported",
+        "n": 20000,
+        "samples": {
+          "auto": 1000,
+          "no_residual": 1000
+        },
+        "gated": [],
+        "controls": {}
+      }
+    },
+    "limits": {
+      "bias": [
+        -0.15,
+        0.15
+      ],
+      "se_ratio": [
+        0.93,
+        1.07
+      ],
+      "coverage": [
+        0.92,
+        0.98
+      ],
+      "runaway": 0.01,
+      "converged_runaway": 0.005,
+      "converged_share": -0.05,
+      "mean_difference": [
+        -0.35,
+        0.35
+      ],
+      "spread": {
+        "near_4000": 1.1,
+        "near_20000": 1.25
+      },
+      "bias_difference": [
+        -0.25,
+        0.25
+      ],
+      "policy_bias": [
+        -0.25,
+        0.25
+      ],
+      "policy_coverage": 0.9,
+      "policy_se_ratio": [
+        0.93,
+        1.25
+      ],
+      "policy_nominal": 0.95
+    },
+    "property_failure_bound": 0.0,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/outcome_floor_targeting.py": "d7cc174e6780416a0499b10fb155922a621cd240128b3697398ddc58801369b2",
+    "tests/studies/outcome_floor_targeting_law.py": "b72a7ff39956cc6267f8e3364349b14aadf0fb2344a89a0b47b04f03a873efd2",
+    "tests/studies/outcome_floor_targeting_properties.py": "932163d037a55a97576e9a1e96afbe99802f7fa2bb20ed673ec5f93db06d5ee0",
+    "tests/discrete_law_longitudinal.py": "8c06105e314f91af10da84a590db4e95892ad3c5af018457f17b67f70b6f07f8",
+    "tests/discrete_law_longitudinal_multivalue.py": "7afbe627e3c349d224821b7fd0b56f25444a67ca32b93fb51bdf1fcf160f88d9",
+    "tests/law_q_tuned.py": "f79cd1f308db26c789e57356bccd441b53c47e1ae0400e2672e174cc2211fd53",
+    "tests/studies/canonical_categorical_ltmle.py": "2dc1081ad4c1d871415a41444122a7fe90dd526748710f98c4fb133bc9428311",
+    "tests/studies/canonical_ltmle.py": "38549ae22bb68f170bd78174fbd9e04ad663dd67c6da0c95e06df32ff2903a74",
+    "tests/studies/canonical_mtp_boundaries.py": "574ccf500c1aebb7c7ba2f91868e5f8452087281f0d50ce15b65da60c7562824",
+    "tests/studies/canonical_mtp_policy_variance.py": "503f91e214bc498da3d5223f6392a3716c589b91919125b4419befdb7d053ad5",
+    "tests/studies/canonical_mtp_pricing.py": "5350881568ed55e4ba5c5d3b45ca7d1a05c02dd47cd64c75e030e2bc408f83ee",
+    "tests/studies/canonical_mtp_tuning.py": "a3d7e25f0e78812c68de24f696b5138e05a755fafd17f1abc2d763002d2804e2",
+    "tests/studies/categorical_longitudinal_common.py": "bbd7e2a597f9523ec5c7af2346d3b84c581e4174b9a16fd7613fe46e8ce01447",
+    "tests/studies/fractional_glm.py": "f6ebeef17be24990b218225532d487c0412ac462a59090f15b7487c608f63547",
+    "tests/studies/mtp_boundaries_common.py": "774f328bfc5e580e44db8874a401d03fef8e8c2bf4d51bebd5cab79307448698",
+    "tests/studies/mtp_pricing_common.py": "da1866cf47022adb87eeb7143b19b02c1e5b20f675558d20301864ed99777873",
+    "tests/studies/mtp_pricing_properties.py": "3438a17c8fac4ac1505573cca3e889e527b55ea6a4aa4cd08f83bbe3a4d9f049",
+    "tests/studies/mtp_study_tools.py": "5e97c48a18d2d1f171522bab3a3cf70f122a12fed89ca39e35d0966fda10d994",
+    "tests/studies/oracle_density_bins.py": "b5a894bca20ea595d14c4e862a3832539e4becec8bde956eae76e9b85e515724"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "09bf7a3900030623438374d8d725eeaea94ef50ebeda338d977a76b229038941",
+    "summary.csv": "d7d53722b1d565de4be9a07ceb728725ebbeab94773c56691286d6ff15bc297f",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "ec5cbc55cd05bae09d25efa455f513a1e63e35314e8dfa600f2a53eb4f212ee7",
+    "property-replicates.parquet": "4bf4ad6b08ec5a82b3a2f0963cf2a5f637f217e02280ca9cf4e605f20bf05692",
+    "properties.csv": "d046ea73a80e24d395b13d2670995c7363dab11a306081c8f94e46171e468b19",
+    "gates.csv": "6ece0fa0b99d8bc65dad9421d95b0693585bb92e7e11437a7c30bc0ed58ecef0",
+    "readings.csv": "c5ce5cc9b815c85d326432c4ac45b385aa39973ad745a0ce9a9a64341da6bee9"
+  }
+}

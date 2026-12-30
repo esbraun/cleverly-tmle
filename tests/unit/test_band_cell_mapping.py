@@ -34,6 +34,7 @@ from cleverly._support_rows import (
     PROJECTION_BAND_OPTION,
     SHORTFALLS,
     T_BAND_CELLS,
+    T_BAND_STUDIES,
     UNMAPPED_BAND_CELLS,
 )
 from tests.studies.evidence.registry import ROOT, registered
@@ -44,6 +45,7 @@ PHASE = "simultaneous_coverage"
 T_OPTION = ("mammen", "logit", "t")
 T_SUFFIX = "__t_band"
 T_STUDY = "band_t_reference"
+STOCHASTIC = "band_t_reference_stochastic"
 T_SLUG = "band-t-reference"
 
 
@@ -278,10 +280,10 @@ def t_mapping_problems(
     """Every way ``mapping`` breaks the licence rule, as short sentences.
 
     A row lists the triple exactly when it has an entry; each cell is written by ``_t_band``,
-    is a positive ``__t_band`` row of band-t-reference that passed, and its gated paired
+    is a positive ``__t_band`` row of a study of ``T_BAND_STUDIES`` that passed, and its gated paired
     control passed (the pointwise control; the reference gain is reported and passes, plan rev
     3.3); a row only in this mapping lists the ``t`` triple and not the default; a ``t`` row
-    licenses ``band`` and cites band-t-reference.
+    licenses ``band`` and cites the study of each of its cells, and no other study of the table.
     """
     problems = []
     for row_id in t_band_rows(rows) ^ {row_id for row_id, cells in mapping.items() if cells}:
@@ -290,13 +292,16 @@ def t_mapping_problems(
         row = rows[row_id]
         if "band" not in row.kinds:
             problems.append(f"{row_id}: maps t cells but licenses no band")
-        if T_SLUG not in row.evidence:
-            problems.append(f"{row_id}: maps t cells but does not cite {T_SLUG}")
+        named = {T_BAND_STUDIES.get(cell.split(":", 1)[0]) for cell in cells}
+        for slug in sorted((named & set(T_BAND_STUDIES.values())) - set(row.evidence)):
+            problems.append(f"{row_id}: maps t cells but does not cite {slug}")
+        for slug in sorted((set(T_BAND_STUDIES.values()) & set(row.evidence)) - named):
+            problems.append(f"{row_id}: cites {slug} but maps none of its cells")
         if row_id not in BAND_CELLS and DEFAULT_BAND_OPTION in row.band_options:
             problems.append(f"{row_id}: only t cells, but lists the default band")
         for cell in cells:
             directory, name = cell.split(":", 1)
-            if directory != T_STUDY or not (
+            if directory not in T_BAND_STUDIES or not (
                 name.startswith(f"{PHASE}/") and name.endswith(T_SUFFIX)
             ):
                 problems.append(f"{row_id}: {cell} is not written by _t_band")
@@ -307,15 +312,24 @@ def t_mapping_problems(
     return problems
 
 
-def t_controls_passed(directory: str = T_STUDY) -> dict[str, bool]:
+def t_cells_passed() -> dict[str, bool]:
+    """Each positive ``t`` cell of the licensing studies to whether it passed."""
+    return {
+        cell: verdict
+        for directory in T_BAND_STUDIES
+        for cell, verdict in positive_band_cells(directory, T_SUFFIX).items()
+    }
+
+
+def t_controls_passed() -> dict[str, bool]:
     """Each positive ``t`` cell to whether every paired control of its label passed."""
-    rows = property_rows(directory)
     out = {}
-    for cell in positive_band_cells(directory, T_SUFFIX):
-        label = cell.split("/", 1)[1].removesuffix(T_SUFFIX)
+    for cell in t_cells_passed():
+        directory, name = cell.split(":", 1)
+        label = name.split("/", 1)[1].removesuffix(T_SUFFIX)
         controls = [
             row
-            for row in rows
+            for row in property_rows(directory)
             if row["property"] == PHASE
             and row["cell"].startswith(f"{label}__")
             and row["role"] in {"control", "reference_control"}
@@ -326,23 +340,30 @@ def t_controls_passed(directory: str = T_STUDY) -> dict[str, bool]:
 
 class TestTheTBandMapping:
     def test_the_committed_mapping_and_rows_agree(self) -> None:
-        passed = positive_band_cells(T_STUDY, T_SUFFIX)
+        passed = t_cells_passed()
         assert t_mapping_problems(T_BAND_CELLS, ROWS, passed, t_controls_passed()) == []
         assert t_band_rows() == set(T_BAND_CELLS)
 
-    def test_the_mapping_is_the_rows_the_study_declared(self) -> None:
-        """Each licensing cell's declared rows (``band_t_reference.CELLS``) are its entries."""
-        from tests.studies.band_t_reference import CELLS
+    def test_the_studies_are_the_registered_records(self) -> None:
+        assert {directories()[slug]: slug for slug in T_BAND_STUDIES.values()} == T_BAND_STUDIES
+
+    def test_the_mapping_is_the_rows_the_studies_declared(self) -> None:
+        """Each licensing cell's declared rows (``CELLS`` of its study) are its entries."""
+        from tests.studies import band_t_reference, band_t_reference_stochastic
 
         declared: dict[str, set[str]] = {}
-        for cell in CELLS:
-            for row_id in cell.rows:
-                declared.setdefault(row_id, set()).add(f"{T_STUDY}:{PHASE}/{cell.label}{T_SUFFIX}")
+        for study in (band_t_reference, band_t_reference_stochastic):
+            directory = study.STUDY.artifacts.name
+            assert directory in T_BAND_STUDIES
+            for cell in study.CELLS:
+                for row_id in cell.rows:
+                    name = f"{directory}:{PHASE}/{cell.label}{T_SUFFIX}"
+                    declared.setdefault(row_id, set()).add(name)
         assert {row_id: set(cells) for row_id, cells in T_BAND_CELLS.items()} == declared
 
     def test_every_positive_t_cell_is_mapped_or_named_unmapped(self) -> None:
         mapped = {cell for cells in T_BAND_CELLS.values() for cell in cells}
-        for directory in (T_STUDY, "band_t_reference_held_out"):
+        for directory in (*T_BAND_STUDIES, "band_t_reference_held_out"):
             published = set(positive_band_cells(directory, T_SUFFIX))
             assert published, directory
             assert published - mapped - set(UNMAPPED_BAND_CELLS) == set(), directory
@@ -423,6 +444,24 @@ class TestTheTBandMutationControls:
         evidence = tuple(slug for slug in rows["T30"].evidence if slug != T_SLUG)
         rows["T30"] = replace(rows["T30"], evidence=evidence)
         assert t_mapping_problems(mapping, rows, passed, controls) != []
+
+    def test_a_cell_of_a_study_the_row_does_not_cite_fails(self) -> None:
+        """T30 cites band-t-reference, and a passing cell of the stochastic study is not enough."""
+        mapping, rows, passed, controls = self.fixture()
+        (cell,) = (name for name in mapping["G08.in_sample"] if name.startswith(STOCHASTIC))
+        mapping["T30"] = (*self.CELLS, cell)
+        assert t_mapping_problems(mapping, rows, passed, controls) == [
+            f"T30: maps t cells but does not cite {T_BAND_STUDIES[STOCHASTIC]}"
+        ]
+
+    def test_a_cited_study_without_a_cell_fails(self) -> None:
+        mapping, rows, passed, controls = self.fixture()
+        mapping["G08.in_sample"] = tuple(
+            name for name in mapping["G08.in_sample"] if not name.startswith(STOCHASTIC)
+        )
+        assert t_mapping_problems(mapping, rows, passed, controls) == [
+            f"G08.in_sample: cites {T_BAND_STUDIES[STOCHASTIC]} but maps none of its cells"
+        ]
 
 
 def band_shortfall_problems(

@@ -33,12 +33,13 @@ from typing import Any, ClassVar, Literal
 import numpy as np
 
 from .._inference_status import precedent_status
-from .._planned_fits import Count, FitCounter, PlanBuilder, PlanItem
+from .._planned_fits import FitCounter, PlanBuilder, PlanItem
 from .._support import Preflight, riesz_policy_form
 from .._typing import BoolArray, FloatArray, IntArray
 from ..data.causal_data import CausalData
 from ..estimators import _memory as point_memory
 from ..estimators._nuisance import NuisanceEstimates
+from ..estimators._outcome_floor import floor_source
 from ..estimators.base import TMLEConfig, TMLEResult
 from ..estimators.tmle import TMLE
 from ..exceptions import CapabilityError
@@ -48,7 +49,7 @@ from ..fluctuation.submodel import Submodel, TargetGroup
 from ..inference.influence import ParameterEstimate, stamp_inference
 from ..learners._keeping import LATER_RELEASE_REFUSAL, check_keep_learners, refuse_keeping
 from ..learners.crossfit import Folds
-from ..utils.bounds import OutcomeScaler, g_bounds_for
+from ..utils.bounds import OutcomeFloor, OutcomeScaler, g_bounds_for
 from . import _memory as riesz_memory
 from ._moments import CACHE_BYTES, cache_limit, cache_threshold
 from ._refusals import direct_conditions, strategy_pending_refusal
@@ -60,8 +61,14 @@ from .diagnostics import (
     warn_extreme_tails,
 )
 from .dictionary import dictionary_kind, history_kinds
-from .direct import DirectRepresenter, fit_point, history_columns, plan_dictionaries, point_history
-from .min_distance import APPENDIX_GRID, GRID
+from .direct import (
+    DirectRepresenter,
+    _plan_solves,
+    fit_point,
+    history_columns,
+    plan_dictionaries,
+    point_history,
+)
 from .representers import AnalyticRepresenter, Component, DirectRiesz, Representer
 from .result import RieszResult, RieszStageFit
 from .targeting import StageName, check_direction, route_failure, solve_stage
@@ -93,7 +100,7 @@ def stage_records(
     folds: IntArray,
     representer: Literal["analytic", "direct", "provided"],
     weights: FloatArray | None = None,
-    clip: float | None = None,
+    floor: OutcomeFloor | None = None,
     direct: DirectRepresenter | None = None,
     components: Mapping[int, tuple[Component, ...]] | None = None,
 ) -> tuple[RieszStageFit, ...]:
@@ -125,8 +132,8 @@ def stage_records(
         The strategy.
     weights : ndarray of float or None
         The mean-one weights the diagnostics read; ``None`` records none.
-    clip : float or None
-        The solver's clip, which the clipping shares read.
+    floor : OutcomeFloor or None
+        The interval of the solve, which the clipping shares read.
     direct : DirectRepresenter or None
         A direct fit's representer, stored on each record with its diagnostics.
     components : mapping of int to tuple of Component, or None
@@ -147,14 +154,14 @@ def stage_records(
         targeted_observed = fluctuation.targeted.observed
         targeted_plugin = fluctuation.targeted.arms[level]
         diagnostics = None
-        if weights is not None and clip is not None:
+        if weights is not None and floor is not None:
             w = np.asarray(weights, dtype=float)
             residual = np.where(residual_rows, residual_source - targeted_observed, 0.0)
             diagnostics = StageDiagnostics(
                 score=float(np.mean(w * observed * residual)),
                 tails=tails(observed, residual_rows, w),
                 clipping=clipping(
-                    targeted_observed, targeted_plugin, residual_source, residual_rows, clip
+                    targeted_observed, targeted_plugin, residual_source, residual_rows, floor
                 ),
                 direct=None if direct is None else direct_diagnostics(direct, level, w),
             )
@@ -599,11 +606,8 @@ class RieszTMLE(TMLE):
     ) -> list[PlanItem]:
         """A direct fit's minimum-distance solves: per member and outer fold (plan 3.3).
 
-        Each solve is a Lasso along the penalty grid. With ``penalty="cv"`` a fold runs the
-        grid on each inner fold and once more on its training rows: ``6 x 5 + 6`` solves at
-        the defaults, ``4 x 5 + 4`` under ``tuning="appendix"``, whose loading passes each
-        count as one solve. An oversized dictionary, default or declared, refuses here
-        (R-D4), as the fit does.
+        Count optimizer attempts separately from penalty slots. An oversized
+        dictionary refuses here before any learner, as it does at fit time.
         """
         del seed, counter, builder, config, level
         strategy = self._direct
@@ -612,16 +616,8 @@ class RieszTMLE(TMLE):
         # R-D4 refuses the plan as it refuses the fit, before any learner.
         names, observed, declared = history_columns(data, policy=bool(self.policies))
         plan_dictionaries(names, observed, declared, folds, strategy, metadata_only=True)
-        grid = APPENDIX_GRID if strategy.tuning == "appendix" else GRID
-        searched = len(grid) if strategy.penalty == "cv" else 1
-        inner = int(strategy.inner_folds) * searched if strategy.penalty == "cv" else 0
         members = len(self.policies) if self.policies else len(data.arm_codes)
-        count = Count(fits=members * folds.n_folds * (inner + searched))
-        what = (
-            "minimum-distance Lasso solves of the direct representer: each member's penalty "
-            "path on every inner fold and on each outer training fold"
-        )
-        return [PlanItem("representer", what, "minimum-distance Lasso", count)]
+        return [_plan_solves(strategy, members * folds.n_folds, "member")]
 
     def _warn_on_positivity(
         self,
@@ -668,6 +664,7 @@ class RieszTMLE(TMLE):
         nuisance: NuisanceEstimates,
         submodel: Submodel,
         stop: StopContext | None = None,
+        intermediate_value: float | None = None,
     ) -> tuple[Submodel, Fluctuation]:
         """One pooled fluctuation of the stage group, guarded before and routed after."""
         del stop  # the Riesz method declares no stopping rule
@@ -676,6 +673,9 @@ class RieszTMLE(TMLE):
         scaled = nuisance.scaler.scale(data.outcome)
         members = self._members(data, nuisance, submodel)
         stage = StageName(0, 1)
+        floor = floor_source(
+            data, nuisance, submodel.group, self.alpha, intermediate_value=intermediate_value
+        ).at()
         check_direction(
             submodel.observed,
             scaled,
@@ -684,7 +684,7 @@ class RieszTMLE(TMLE):
             members=members,
             stage=stage,
             kind=self.fluctuation,
-            alpha=self.alpha,
+            floor=floor,
         )
         fluctuation = solve_stage(
             scaled,
@@ -694,7 +694,7 @@ class RieszTMLE(TMLE):
             data.observed,
             form=self.submodel,
             kind=self.fluctuation,
-            alpha=self.alpha,
+            floor=floor,
             max_iter=self.max_iter,
             tol=self.tol,
         )
@@ -772,7 +772,7 @@ class RieszTMLE(TMLE):
                     folds=_fold_ids(nuisance, data.n),
                     representer=self.representer.kind,
                     weights=data.weights,
-                    clip=self.alpha,
+                    floor=floor_source(data, nuisance, group, self.alpha).at(),
                     direct=nuisance.riesz,
                     components=self._components(
                         data, nuisance, group, bounds, reference, submodel, config

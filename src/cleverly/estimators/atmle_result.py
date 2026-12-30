@@ -22,7 +22,12 @@ import numpy as np
 
 from .._assessment_cache import AssessmentCache, result_cache_token
 from .._cost_check import cost_checked_call
-from .._inference_status import STATUS_RECORDS, WORKING_MODEL_STATUS, InferenceStatus
+from .._inference_status import (
+    CONSTANT_ARM_CELL_STATUS,
+    STATUS_RECORDS,
+    WORKING_MODEL_STATUS,
+    InferenceStatus,
+)
 from .._summary import Detail, Summary, check_detail, vocabulary
 from .._support import Support
 from .._trial_family import AUGMENTED_TRIAL_FAMILY
@@ -443,7 +448,7 @@ class AdaptiveTMLEResult(Mapping[str, ParameterEstimate]):
 
     @property
     def inference_status(self) -> InferenceStatus:
-        """The inference status of the fit, ``"working_model_projection"``."""
+        """The working-model status unless a trial arm has a constant outcome."""
         return reported_status(self.estimates)
 
     @property
@@ -517,8 +522,10 @@ class AdaptiveTMLEResult(Mapping[str, ParameterEstimate]):
         -------
         ParameterEstimate
             The derived estimate, on the difference scale, with the status of its inputs.
+            Its interval targets the function of the working-model projection. Interpreting
+            it for the same function of the trial effect requires the oracle approximation.
         """
-        return smooth_contrast(
+        derived = smooth_contrast(
             self.estimates,
             function,
             names,
@@ -526,9 +533,11 @@ class AdaptiveTMLEResult(Mapping[str, ParameterEstimate]):
             cluster=None,
             alpha=self.method.inference.alpha,
             name=name,
-            scale="difference",
             gradient=gradient,
             transform=transform,
+        )
+        return replace(
+            derived, support=replace(derived.support, reason=_support(contrast=True).reason)
         )
 
     def ratio(self, numerator: str, denominator: str, **kwargs: Any) -> ParameterEstimate:
@@ -818,7 +827,17 @@ class AdaptiveTMLEResult(Mapping[str, ParameterEstimate]):
 # ----------------------------------------------------------------------- the fit
 
 
-def _support() -> Support:
+def _trial_status(data: CausalData) -> InferenceStatus:
+    """The trial effect reads both outcome arms in the trial."""
+    from ..inference.influence import constant_outcome_cells
+
+    cells = constant_outcome_cells(
+        data.outcome, data.treatment, data.source == 1, weights=data.weights, observed=data.observed
+    )
+    return CONSTANT_ARM_CELL_STATUS if cells else WORKING_MODEL_STATUS
+
+
+def _support(*, contrast: bool = False) -> Support:
     """The support of every adaptive TMLE estimate: experimental, with the shown reason.
 
     No support row reads an adaptive TMLE fit, so the label does not depend on the
@@ -828,6 +847,15 @@ def _support() -> Support:
     """
     shown = STATUS_RECORDS[WORKING_MODEL_STATUS].shown_reason
     assert shown is not None
+    if contrast:
+        shown = (
+            f"{vocabulary.WORKING_MODEL_CONTRAST_REASON} It covers the same function of the trial "
+            "effect only when the selected working "
+            "model approximates the true conditional effect and bias well enough (the "
+            "oracle-approximation condition of arXiv:2405.07186v2, Theorem 1), and no data "
+            "check can confirm that. F40 in docs/roadmap.md holds the testable condition "
+            "that would reopen it."
+        )
     return Support(
         "experimental",
         "No support row covers an adaptive TMLE fit. The registered study adaptive-tmle-trial "
@@ -1061,7 +1089,14 @@ def plan_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> P
         False,
         0,
     )
-    from .atmle import _parallel_route, _picklable, _resolved_jobs, _route_peak, selection_budget
+    from .atmle import (
+        _N_LAMBDA,
+        _parallel_route,
+        _picklable,
+        _resolved_jobs,
+        _route_peak,
+        selection_budget,
+    )
 
     inner = kwargs["inner_folds"]
     budget = selection_budget(
@@ -1086,9 +1121,13 @@ def plan_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> P
     q_e, q_b = max(budget.widths, key=lambda pair: pair[1])
     problems = selections * 2 * (inner + 1)
     builder.note(
-        f"The working-model lasso solves {problems} penalty paths of 100 penalties each "
-        f"({selections} selections, 2 models, {inner} inner folds and all rows) on "
-        f"dictionaries of up to {q_e} effect and {q_b} bias columns before screening; "
+        f"The working-model lasso solves at most {problems} penalty paths "
+        f"({selections} selections, 2 models per selection). Each of {inner} inner folds "
+        f"uses the full grid of up to {_N_LAMBDA} penalties. The final path on all selection "
+        "rows stops at the first penalty with minimum risk. A grid of zero alone skips "
+        "the inner folds and uses one final penalty. These are separate from learner fits "
+        "and do not predict solver iterations or elapsed time. The dictionaries have up to "
+        f"{q_e} effect and {q_b} bias columns before screening. "
         "peak_bytes is its predicted memory, checked before any learner runs. The working "
         "units are checked again at their selected widths after the learners."
     )
@@ -1176,7 +1215,7 @@ def fit_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> Ad
             if fit.form == "cv"
             else None
         ),
-        inference=WORKING_MODEL_STATUS,
+        inference=_trial_status(data),
         support=_support(),
         outcome_family=family,
     )
@@ -1313,6 +1352,7 @@ def refit_trial_effect(
     original = result.estimates["ate"]
     estimate = replace(
         original,
+        inference=_trial_status(data),
         psi=fit.estimate,
         influence_curve=fit.influence_curve,
         variance=float(fit.std_error**2),

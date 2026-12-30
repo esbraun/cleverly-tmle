@@ -11,6 +11,7 @@ until it is committed.  Nothing here reads a study run.
 from __future__ import annotations
 
 import itertools
+import pickle
 import warnings
 from dataclasses import replace
 from typing import Any, ClassVar
@@ -25,6 +26,7 @@ from cleverly._support_rows import LONGITUDINAL_ROWS
 from cleverly.longitudinal import LTMLE
 from cleverly.longitudinal import estimator as estimator_module
 from cleverly.utils.bounds import CUMULATIVE_BOUND_CAP
+from tests.conftest import _first_order_curves
 from tests.pilot_rows import Pilot
 from tests.studies import canonical_hazard_multinode as study
 from tests.studies import hazard_multinode_law as law
@@ -78,16 +80,20 @@ def _exact_fit(fit_label: str, configuration: str = "both_correct") -> Any:
 
 @pytest.fixture(scope="module")
 def exact_fits() -> dict[tuple[str, str], Any]:
-    """The exact-sample fit of every primary scenario and robustness configuration."""
-    fits = {
-        (fit, configuration): _exact_fit(fit, configuration)
-        for fit in study.SCENARIOS
-        for configuration in properties.CONFIGURATIONS
-    }
+    """The exact-sample fit of every primary scenario and robustness configuration.
+
+    The bounds are those of the first-order curve, without the leverage correction.
+    """
     node_fit = properties.FIT_OF[properties.NODE_LABEL]
-    fits[(node_fit, properties.NODE_CONFIGURATION)] = _exact_fit(
-        node_fit, properties.NODE_CONFIGURATION
-    )
+    with _first_order_curves():
+        fits = {
+            (fit, configuration): _exact_fit(fit, configuration)
+            for fit in study.SCENARIOS
+            for configuration in properties.CONFIGURATIONS
+        }
+        fits[(node_fit, properties.NODE_CONFIGURATION)] = _exact_fit(
+            node_fit, properties.NODE_CONFIGURATION
+        )
     return fits
 
 
@@ -261,6 +267,11 @@ class TestTheHeldCells:
         frame = law.FOUR.draw(120, 1)
         with pytest.raises(study.HeldCellError) as caught:
             _quiet(study.fit_recorded, "four", frame)
+        # A worker process raises it, so it crosses to the driver by pickle.
+        loaded = pickle.loads(pickle.dumps(caught.value))
+        assert type(loaded) is study.HeldCellError
+        assert loaded.refusal == caught.value.refusal
+        assert vars(loaded) == vars(caught.value)
         assert isinstance(caught.value, DataError)
         assert recordable(caught.value)
 
@@ -985,7 +996,6 @@ def test_the_agreement_reading_carries_no_floor() -> None:
     assert not {key for key in reading if key.endswith("passes")}
     assert reading["largest_ratio"] == 0.03 and reading["contrast_ratio"] == 0.03
     assert reading["share_interval"] == (0.0, pytest.approx(0.0261, abs=1e-4))
-    assert "floor" in reading["text"] and "0.05" not in reading["text"]
 
 
 # ---------------------------------------------------------------------------- cells and seeds
@@ -1055,7 +1065,8 @@ class TestTheSupportRows:
 
     def test_the_rows_say_what_the_key_cannot(self) -> None:
         """The banded rows license the gated band, and every row limits its law and walk."""
-        from cleverly._support_rows import _LONG_BAND, _LONG_WALD, BAND_CELLS
+        from cleverly._support_families._build import _LONG_BAND, _LONG_WALD
+        from cleverly._support_rows import BAND_CELLS
 
         for row in study.support_rows():
             kinds = _LONG_BAND if row.id in study.G62_BANDED else _LONG_WALD

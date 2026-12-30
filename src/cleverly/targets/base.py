@@ -29,7 +29,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -38,6 +38,8 @@ import numpy as np
 from .._typing import BoolArray, FloatArray, IntArray, ParameterAxis
 from ..fluctuation.iterative import InitialFit
 from ..fluctuation.submodel import Submodel, TargetGroup
+from ..inference._projection_leverage import DecidingCombination, PointLeverage
+from ..inference.fold_covariance import FoldTransfer
 from ..inference.influence import (
     ArmMean,
     BoundedKind,
@@ -54,6 +56,7 @@ from ..inference.influence import (
     regime_means,
     unscale,
 )
+from ..inference.regret import FoldSpread, RegretAllowance
 from ..utils.bounds import OutcomeScaler
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -529,6 +532,9 @@ class TargetContext:
     #: (:func:`~cleverly.inference.influence.msm_coefficients`, ``initial``).  ``None`` on
     #: an arm MSM, which keeps the targeted residual.
     msm_initial: FloatArray | None = None
+    #: The ``(n, p)`` design and ``(n,)`` weights at the treatment each row received
+    #: (:meth:`~cleverly.msm.MSMSet.received`), for the ``msm`` fluctuation.
+    msm_received: tuple[FloatArray, FloatArray] | None = None
     #: The working model's link, by name.  ``"identity"`` makes the projection least
     #: squares; another link makes it the link's quasi-likelihood (cumulant) loss.  The
     #: clever covariate ``h * phi / g`` is free of ``beta`` under every link.
@@ -577,6 +583,8 @@ class TargetContext:
     #: own code. An estimate whose
     #: target records nothing is absent, and a reader takes it to read every code.
     reads: dict[str, frozenset[float]] = field(default_factory=dict)
+    #: Arms supplying residuals when the target is not a function of arm means.
+    outcome_arms: dict[str, frozenset[float]] = field(default_factory=dict)
     #: The submodel of the fitted mechanism when :attr:`submodel` is the variance-only
     #: covariate of the calibrated propensity (X151-F18), else ``None``.  :attr:`means` and
     #: the ATT and ATC then shift each curve they read the covariate in to the sample mean
@@ -587,6 +595,20 @@ class TargetContext:
     #: each fold's score unsolved by itself, so the fitted curve's fold means are part of the
     #: canonical curve, and the calibrated curve is shifted to them fold by fold.
     align_groups: tuple[IntArray, ...] | None = None
+    #: The spread between the folds of the effect the learned rules read, on the rows of this
+    #: context and the outcome's own scale, or ``None``.  A fit of the value of the optimal rule
+    #: with two arms and two or more folds carries it (X331).
+    fold_spread: FoldSpread | None = None
+    #: The covariance between folds of the learned rule's value on the rows of this context, in
+    #: the outcome's units, with every fold weighed by its mass
+    #: (:func:`~cleverly.inference.fold_covariance.fold_transfer`). ``None`` on a fit without
+    #: one, and in a context of one fold, whose average over folds takes the record later.
+    fold_transfer: FoldTransfer | None = None
+    #: How the fluctuation of a working model or a projection was solved, which the leverage
+    #: correction of its coefficients reads. ``None`` keeps their first-order curves without a
+    #: record of what decides them: under a status that withholds the intervals of the fit, and
+    #: in a fold-level diagnostic.
+    leverage: PointLeverage | None = None
 
     @cached_property
     def observed_mean(self) -> ArmMean:
@@ -651,6 +673,8 @@ class TargetContext:
                 self.scaler,
                 self.observed,
                 self.corrections,
+                leverage=self.leverage,
+                treatment=self.treatment,
             )
         if self.msm_design is not None:
             assert self.msm_weights is not None
@@ -666,6 +690,8 @@ class TargetContext:
                 self.msm_link,
                 arms=self.msm_arms,
                 initial=self.msm_initial,
+                leverage=self.leverage,
+                received=self.msm_received,
             )
         if self.incremental is not None:
             return ipsi_means(
@@ -762,11 +788,16 @@ class TargetContext:
         *,
         log_psi: float | None = None,
         reads: Iterable[float] | None = None,
+        regret: RegretAllowance | None = None,
+        folds: FoldTransfer | None = None,
     ) -> ParameterEstimate:
         """Map back to the outcome's own units and attach inference.
 
         ``reads`` names the codes of :attr:`means` the estimate is a function of, and
-        :attr:`reads` records them under ``name``. ``None`` records nothing.
+        :attr:`reads` records them under ``name``. ``None`` records nothing. ``regret`` is what
+        the interval adds for the regret of learned rules, already on the outcome's own scale.
+        ``folds`` is the covariance between folds of a learned rule, already in the outcome's
+        units (:attr:`fold_transfer`).
 
         ``psi`` and ``ic`` are on the *scaled* outcome scale -- which is the outcome's
         own scale for a binary outcome, and ``[0, 1]`` for a bounded continuous one
@@ -798,6 +829,8 @@ class TargetContext:
             log_psi=log_psi,
             covariance_rule=self.covariance_rule,
             rule_widened=self.rule_widened,
+            regret=regret,
+            folds=folds,
         )
 
     def _record_reads(self, name: str, reads: Iterable[float] | None) -> None:
@@ -814,6 +847,7 @@ class TargetContext:
         *,
         reads: Iterable[float] | None = None,
         score_offset: float = 0.0,
+        deciding: DecidingCombination | None = None,
     ) -> ParameterEstimate:
         """Attach inference to an estimate that is *already* in the outcome's own units.
 
@@ -824,10 +858,12 @@ class TargetContext:
         :func:`~cleverly.inference.influence.msm_coefficients` solves the projection where
         the coefficients are reported. ``reads`` is as in :meth:`finish`. ``score_offset``
         is the curve's mean by construction
-        (:attr:`~cleverly.inference.ParameterEstimate.score_offset`).
+        (:attr:`~cleverly.inference.ParameterEstimate.score_offset`), and ``deciding`` what the
+        rows or clusters hold of a corrected curve
+        (:attr:`~cleverly.inference.ParameterEstimate.deciding`).
         """
         self._record_reads(name, reads)
-        return make_estimate(
+        estimate = make_estimate(
             name,
             psi,
             ic,
@@ -839,3 +875,4 @@ class TargetContext:
             rule_widened=self.rule_widened,
             score_offset=score_offset,
         )
+        return estimate if deciding is None else replace(estimate, deciding=(deciding,))

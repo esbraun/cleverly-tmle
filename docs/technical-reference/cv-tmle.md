@@ -31,6 +31,12 @@ interval, and folds address one of them.
 The last condition is the one a *variant* of the estimator can weaken. That variant is
 [DR-TMLE](dr-tmle/index.md).
 
+You choose the outcome and treatment learners and are responsible for validating them on
+your data. A support label does not certify either learner. Use the
+[learner checks](nuisance-learners.md#checks-of-one-fits-learners) in
+`result.diagnostics.learners()` to assess calibration and compare training and held-out
+performance. These checks cannot establish the product rate.
+
 A worked applied analysis is in the [CV-TMLE tutorial](../examples/cross-fitting.ipynb). It
 measures what an in-sample interval costs under a flexible learner, declares shared teams with
 grouped folds and a team-level standard error, and checks that interval with a team bootstrap.
@@ -45,6 +51,8 @@ different estimators.
 
 **Stacked CV-TMLE is the default.** It stacks all out-of-fold predictions and fits one targeting
 regression over the validation rows. It then evaluates the plug-in parameter on the whole sample.
+The [outcome floor](point-treatment-tmle.md#the-outcome-floor) of a stacked fit reads the stacked out-of-fold
+predictions, and a fold-specific fluctuation reads its own fold's rows.
 Zheng and van der Laan (2011) supplies the original cross-validated TMLE framework. Levy (2018)
 identifies this stacked construction. The pinned `tmle3` `cvtmle=TRUE` source and its `sl3`
 fold-and-full prediction dependency corroborate the engineering semantics.
@@ -72,9 +80,9 @@ is centered at its own plug-in, so its plug-in part sums to zero inside the fold
 of squares over $J_v$ cluster totals keeps only $(J_v-1)/J_v$ of that part's variance. The centered
 rule restores the share. Rows keep the uncentered rule, because there the loss is $1/n_v$.
 
-Clusters can hold unequal masses inside a fold when the fit has a learned rule, for an ATT or ATC with
-`conditional_form="known_score"`, and in the fold-evaluated report beside a `targeting_scheme="fold"`
-fit. Each fold term is then the leveraged variance on the estimate's own mass
+The [cluster mass check](#clusters-of-unequal-mass) applies to both conditional forms.
+Unequal masses can still occur inside a fold on a learned-rule fit or in the fold-evaluated
+diagnostic of a stacked fit with `targeting_scheme="fold"`. Each fold term is then the leveraged variance on the estimate's own mass
 ([covariance rules](inference.md#covariance-rules)). When one cluster holds all of an arm's mass in a
 fold, the ATT or ATC of that report has no variance, and it reads `nan`.
 
@@ -85,7 +93,9 @@ $t_{J-V}$ tends to the normal as $J$ grows, so the rule needs no cutoff. When th
 cluster counts of [unequal cluster sizes](inference.md#the-effective-number-of-clusters) round
 below 40, the reference takes $\max(K_{df}-2,1)$ instead when that is smaller, the stacked rule's
 df on concentrated cluster masses (`fold_evaluated_reference_df`). At equal masses $K_{df}=J$ and
-$J-V\le J-2$ for $V\ge2$, so the fold count sets the df.
+$J-V\le J-2$ for $V\ge2$, so the fold count sets the df of the reference. An estimate of
+inverse-propensity arms also reads the
+[degrees of freedom of its arms](inference.md#clustered-arm-estimates), and takes the smaller.
 
 A fold-evaluated fit with `id=` therefore needs at least 2 clusters in every validation fold, and
 so does a fit with `targeting_scheme="fold"`, which builds each fold's estimate with a clustered
@@ -182,14 +192,14 @@ and
 | option | what it changes | is it a different estimator? |
 | --- | --- | --- |
 | `cross_fit=False` | one fold, no splitting. This is ordinary TMLE | **yes**. See [point-treatment TMLE](point-treatment-tmle.md) |
-| `n_folds=` | the outer split count. Default 10. The support key holds the count the split realizes, not this request. See [the fold count in the support label](#the-fold-count-in-the-support-label) | no |
+| `n_folds=` | the outer split count. Default 10. The support key holds the count the split realizes, not this request. See [the fold count in the support label](#the-fold-count-in-the-support-label). For the value of the optimal rule, the [allowance for regret](point-treatment-tmle.md#learned-rules) is unreliable with fewer than 5 folds | no |
 | `split_plan=` | replaces generated outer assignments with a realized plan. See [reusable outer split plans](#reusable-outer-split-plans) for the counts it must match and the rows it is bound to | no |
 | `learner_folds=` | model-selection folds inside an outer training set. Default 5. It reaches the Super Learner `cleverly` builds when you pass no learner. An explicitly supplied `SuperLearner` keeps its own `n_folds` | no |
 | `repeats=` | repeats the outer split, runs a complete estimator per draw, and reports the median over draws with split-adjusted variance. A learned-rule fit reports the mean over draws instead. The value must be at least 1, and a value above 1 requires `cross_fit=True`. The engine raises `ValueError` and `CrossFitting` raises `MethodConfigurationError`, both at construction | no. It is the same estimator over several draws |
 | `stratify_folds="none"` | draws an unstratified, near-balanced outer partition from the seed alone. This is the default, and it is the only policy a fit that draws a split accepts | no |
 | `stratify_folds="treatment"` or `"treatment+outcome"` | nothing. Every fit that draws a split refuses them, including selector-based C-TMLE at every setting. See [fold and outcome-scale rules](#fold-and-outcome-scale-rules) | no |
 | `targeting_scheme="pooled"` | one targeting regression over the stacked validation rows. The default | this is stacked CV-TMLE |
-| `targeting_scheme="fold"` | one fluctuation fit inside each validation fold | **yes**. It removes cross-fold coupling through the fluctuation fit. Python `zEpid` 0.9.1 corroborates this construction at two folds |
+| `targeting_scheme="fold"` | one fluctuation fit inside each validation fold. With `msm=` or `effect_modification=`, a fold without a rare feature [has no coefficients of its own](msm-projections.md#a-validation-fold-without-the-feature), and the estimate stays | **yes**. It removes cross-fold coupling through the fluctuation fit. Python `zEpid` 0.9.1 corroborates this construction at two folds |
 | `cv_evaluation=True` | fold plug-in evaluation with cross-validated variance | **yes**. This is fold-evaluated CV-TMLE |
 | `treatment_probabilities=` | the declared design mechanism replaces every fold's treatment model. Each fold reads the declaration at its own rows, and only the outcome regression is cross-fitted. See [known treatment mechanism](point-treatment-tmle.md#known-treatment-mechanism) | no. Every CV-TMLE shape above admits it |
 
@@ -218,7 +228,9 @@ The learned-rule value of
 [learned rules](point-treatment-tmle.md#learned-rules) reports the mean of the split
 estimates, with the variance $n^{-2}\sum_i \bar\phi_i^2$ of the mean of the split curves. Under the
 stacked report each split curve is centred at its own pooled estimate, and the variance is the
-centred rule $\{n(n-1)\}^{-1}\sum_i (\bar\phi_i - \bar\phi)^2$ of the mean curve. Each
+centred rule $\{n(n-1)\}^{-1}\sum_i (\bar\phi_i - \bar\phi)^2$ of the mean curve. Each variance
+adds the clipped mean of the splits' covariances between the folds that learned the rules
+([learned rules](point-treatment-tmle.md#learned-rules)). Each
 split of that fit learns its own rules and so defines its own target, and the median of the
 split estimates estimates no defined parameter. The mean is linear, so that fit's
 `covariance()`, `contrast()` and `ratio()` read the mean curve as on one split.
@@ -474,11 +486,12 @@ Each row gives the shipped remedy in the message's own words.
 | a cross-fitted continuous outcome with `q_bounds=None` | `CapabilityError` before any learner of a fit or a refit. A copied or modified `TMLE` or `DRTMLE` estimator on that scale meets the same refusal at its refit | "Declare the known outcome support (Targeting(q_bounds=(lower, upper))). Without a known finite support, fit in sample with cross_fit=False on the engine (CrossFitting(enabled=False))" |
 | a cross-fitted shift, incremental, regime, MSM, or controlled-direct-effect fit with `delta=` | `CapabilityError` before the first learner | "To estimate them, fit in sample with cross_fit=False on the engine (CrossFitting(enabled=False))". The message names the target family and X53, which holds the missing result. See [X53](../roadmap.md#x53-missing-outcome-cv-tmle-variants) part (d). `TMLE` refuses a continuous-dose MSM with `delta=` before this refusal, at every `cross_fit` setting. That message cites [X10](../roadmap.md#x10-continuous-dose-msm-with-a-second-mechanism) and names no in-sample fit |
 | a cross-fitted longitudinal continuous outcome with `q_bounds=None` | `LongitudinalError` | "Declare the known outcome support (Targeting(q_bounds=(lower, upper))), or fit in sample (CrossFitting(enabled=False), or n_folds=1 on the engine)." |
-| `id=` on a collaborative fit | `CapabilityError` | "Drop id= from fit (PointTreatment(cluster=None)), or use the ordinary TMLE (TMLE, or TMLEMethod), which has a clustered result." |
+| `id=` on a collaborative fit with a strategy other than `"derivative"` | `CapabilityError` | Where ordinary TMLE can fit, the message says "Keep the clusters. Use ordinary TMLE (method='tmle') with settings that fit this design." Otherwise it gives the target restriction, such as a binary outcome requirement. Where the derivative strategy can fit, the message also names `method=CollaborativeTMLEMethod(strategy='derivative')` |
 | `cv_evaluation=True` or `targeting_scheme="fold"` with `id=`, and a validation fold that holds 1 cluster | `CapabilityError` before any learner | "Request at most {J // 2} folds (CrossFitting(n_folds=...)), or use the stacked report (cv_evaluation=False, CrossFitting(fold_evaluation=False))." Under fold targeting the second remedy reads "one pooled fluctuation (targeting_scheme="pooled")". A learned-rule fit reads the same remedies, because its stacked report runs. The message names the setting, the cluster count, the fold count and the fold. Each fold's variance compares cluster totals inside the fold |
-| `cv_evaluation=True` with `id=` and no learned rule, when the clusters differ in a requested estimand's denominator mass | `CapabilityError` with code `api_redirection` before any learner | "Use the default, cv_evaluation=False (CrossFitting(fold_evaluation=False) on a method). It estimates the same effect from all folds at once, avoids this bias, and its interval still accounts for the clustering." When only `att` or `atc` triggers and the total masses are equal, it adds "Or leave out att: estimands=("ate", "ey1", "ey0") can use cv_evaluation=True with these clusters.", naming `att and atc` when both differ. The message names the estimand, the range of the mass and the cluster count ([clusters of unequal mass](#clusters-of-unequal-mass)) |
+| `cv_evaluation=True` with `id=` and no learned rule, when the clusters differ in a requested estimand's denominator mass | `CapabilityError` with code `api_redirection` before any learner | "Use the default, cv_evaluation=False (CrossFitting(fold_evaluation=False) on a method). It estimates the same effect from all folds at once, avoids this amplification, and its interval still accounts for the clustering." For a binary fit with `conditional_form="arm_mean"` and equal total masses it can add "Or leave out att: estimands=("ate", "ey1", "ey0") can use cv_evaluation=True with these clusters.", naming `att and atc` when both differ. A `"known_score"` fit gets only the stacked alternative. The message names the estimand, the range of the mass and the cluster count ([clusters of unequal mass](#clusters-of-unequal-mass)) |
 | `cv_evaluation=True` with `strata=` and a target outside the arm and regime means and their contrasts and the learned-rule value, a missing outcome, an intermediate variable, or `id=` | `CapabilityError` before any learner | for a target, "Request the arm or regime means and their contrasts (estimands=('ate', 'ey') on the arm axis), or use the stacked report (cv_evaluation=False, CrossFitting(fold_evaluation=False))." For the others, "Use the stacked report (cv_evaluation=False, CrossFitting(fold_evaluation=False))." The message names [X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata). A cross-fitted missing treatment meets the composite refusal of X53 first, and a ratio or an MSM coefficient meets the `cv_evaluation=True` refusal of X61 first |
 | `cv_evaluation=True` with `strata=` and a drawn split whose validation fold holds no row of a stratum, or no row of an arm inside a stratum | `DataError` before the first learner | "Either use the stacked report (cv_evaluation=False, CrossFitting(fold_evaluation=False)), declare fewer baseline strata, or collect more observations at the rare level." A learned-rule fit reads the same remedy, because its stacked report runs. The message names the fold, the stratum and the arm |
+| `msm=` or `effect_modification=` under `targeting_scheme="fold"`, and a validation fold whose rows do not [identify its update](msm-projections.md#rows-that-identify-a-point-treatment-model) | `DataError` before the first learner | "Use one pooled fluctuation (targeting_scheme='pooled'), merge the rare level of the modifier into another, or drop the term." The message names the fold, the arm and the terms |
 | `learned_rule=` with `strata=` and `id=` | `CapabilityError` before any learner | "Fit the clustered learned-rule value without strata=, or the stratified learned-rule value without id=." The message names [X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata) |
 | a `split_plan=` with no generator record | `MethodConfigurationError` at construction, `DataError` at fit time | "Pass result.split_plan from a fit with unstratified folds (stratify_by='none'), or build the plan with SplitPlan.from_folds over random_partition draws" |
 | a `split_plan=` whose labels the record does not draw | `DataError` before the first learner | "A fit accepts only the labels the recorded fold count and seed draw, because other labels could have been chosen by reading the outcome". The message names the repeat and the number of differing rows |
@@ -582,27 +595,24 @@ its variance ratio is at least 0.8649. Every cell passes from 4 training cluster
 under the study's conditions: equal cluster sizes, equal folds of 2 to 6 clusters at $V = 2$ and
 5, unpenalized logistic learners, and its two binary-outcome laws.
 
-At 2 training clusters the cells pass too, but a control fails there: with the variance cut by 36
-percent, the interval on the covariate law still covers 0.93, inside the band. So the study cannot
-show that a wrong variance would be seen at 2, and the floor stays at 4. Of the `equal10` draws, 5.5%
-withhold their interval there. The intervals are wide at few training clusters: the ratio of the mean
-squared SE to the variance of the estimates reads 1.7 to 2.6 at 2 training clusters, 1.3 to 1.5 at 4,
-and 1.06 to 1.11 at 24.
+At 2 training clusters three of the four cells fail. 5.5% of the `equal10` draws withhold their
+interval, which leaves all-draw coverage below 0.90. On the covariate law a propensity fitted on 2
+clusters adds variance that the standard error does not read, and the interval covers 0.921. The ratio
+of the mean squared SE to the variance of the estimates reads 0.90 to 1.39 at 2 training clusters,
+0.98 to 1.07 at 4, and 0.98 to 1.02 at 24.
 
 `MINIMUM_FOLD_TRAINING_CLUSTERS` keys the floor by mechanism (4 estimated, 4 known), and a fit
 whose smallest training complement holds fewer positive-mass clusters takes
 `"few_cluster_plugin"`. The whole-fit floor still applies. For the ATE it is 8 effective
-clusters, the count from which
-[`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) passes a fold-evaluated fit,
-and a fit below it keeps `"few_cluster_plugin"` even when every complement holds 4 or more. The arm
+clusters, the larger of the counts from which
+[`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) (7) and
+[`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) (8) pass a
+fold-evaluated fit, and a fit below it keeps `"few_cluster_plugin"` even when every complement holds 4 or more. The arm
 means share that floor of 8
 ([`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md)).
 
 The ATT and the ATC share that floor of 8 too
-([`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md)). These floors are
-the pre-X151 readings. The 0.2.12 rerun of `few-cluster-floor-tmle` reads 8 for the ATE again. The
-X151 regeneration of `few-cluster-point-estimands` reads 15 for the ATT and the ATC, which
-`X313-few-cluster-width` owns.
+([`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md)).
 
 Below 40 clusters with positive weight mass, intervals use a Student $t$ reference. The table gives
 what each source recommends. $J$ is the cluster count, which Nugent et al. write as $N$.
@@ -617,17 +627,17 @@ The package follows Nugent et al., on the effective number of clusters $K$
 ([unequal cluster sizes](inference.md#the-effective-number-of-clusters)). Below 40 effective
 clusters, in the fit or in the stratum an estimate reads, each estimate uses $t$ with
 $\max(K_{df}-2,1)$ degrees of freedom ($J-2$ at equal masses), and a fold-evaluated estimate uses
-$J-V$ at every count, or the stacked df when it is smaller. Below the fit's interval floor the fit takes the
+$J-V$ at every count, or the stacked df when it is smaller. An estimate of inverse-propensity arms
+takes the smaller of that and the [degrees of freedom of its arms](inference.md#clustered-arm-estimates),
+at every count. Below the fit's interval floor the fit takes the
 `"few_cluster_plugin"` status. For the ATE the floor is 9 in sample, 9 stacked and 8
 fold-evaluated, the counts from which
 [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md),
 [`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md) and
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) pass each fit.
-**Rerun pending** for the few-cluster floors.
 
 The stacked floor holds for an estimated mechanism at `g_bounds="auto"` or at fixed bounds at least
-as wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10. These are the studies' pre-X151
-readings ([few clusters](inference.md#few-clusters)).
+as wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10 ([few clusters](inference.md#few-clusters)).
 
 Every other estimate takes the floor of its kind that
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) measures: the arm
@@ -655,47 +665,56 @@ $\hat\psi_v = A_v/M_v$ with $A_v=\sum_j A_{vj}$ and $M_v=\sum_j M_{vj}$.
 | requested estimand | denominator mass $M_j$ of cluster $j$ |
 | --- | --- |
 | the arm means, `ate`, `ey_obs`, `par`, `paf`, and the regime, `ipsi`, policy and `rr_tilt` levels and contrasts | the total weight $\sum_i w_{ij}$, the row count when unweighted |
-| `att`, and `att[a]` on more than two arms | the mass of each non-reference arm, $\sum_i w_{ij}1\{A_{ij}=a\}$ |
-| `atc` | the reference arm's mass |
+| `att` | $\sum_i w_{ij} h_{ij}(a)$ for each non-reference arm $a$, checked separately |
+| `atc` | $\sum_i w_{ij} h_{ij}(a)$ for the reference arm $a$ |
 
-The trigger reads $M_j$ over the clusters with positive total weight, the clusters $J$ counts, and
-a cluster with no row in the arm counts with mass 0. It refuses when the range exceeds
-`WEIGHT_MASS_RTOL` ($10^{-9}$) times the largest mass
-(`unequal_positive_cluster_mass` in `cleverly.inference.cluster`). Row counts do not enter on a
-weighted fit, so equal weight mass from unequal row counts passes. A cluster-randomized trial of
-equal sizes has treated masses $\{0, m\}$, so its `att` refuses.
+With `conditional_form="arm_mean"` (the default), $h_{ij}(a)=1\{A_{ij}=a\}$ even when
+the treatment probabilities are known. With `conditional_form="known_score"`,
+$h_{ij}(a)=g_0(a\mid W_{ij})$, the declared probability of arm $a$ for that row.
+For example, in a cluster-randomized trial with $m$ rows per cluster and equal assignment
+probabilities of $1/2$, the observed treated masses are 0 and $m$ without weights.
+The default `att` fails the check. The declared treatment probabilities sum to $m/2$
+in every cluster, so the known-score `att` passes this check.
 
-The message names the first requested estimand in report order whose mass differs, and the
-range and the cluster count it read, in plain words. A weighted range is printed on the scale of
-the weights as supplied, not the stored mean-one weights. The message says that equal fold
-weights "can bias the estimate", because the bias needs outcomes related to the mass (below). The refusal has code `api_redirection`, and its alternative reads "Use the
-default, cv_evaluation=False (CrossFitting(fold_evaluation=False) on a method). It estimates the
-same effect from all folds at once, avoids this bias, and its interval still accounts for the
-clustering." When only `att` or `atc` triggers and the total masses are equal, the message adds
-an explicit request that can keep `cv_evaluation=True`, naming every arm estimand whose mass
-differs ("Or leave out att and atc: ..."): `estimands=("ate", "ey1", "ey0")` on two
-arms, `estimands=("ate", "ey")` on more.
-`estimands="all"` drops such an `att` or `atc` instead of refusing, as it drops the other
-estimands a fit cannot report. A sweep that changes the weights or the estimands meets the same
-refusal. `tests/unit/test_fold_evaluated_cluster_refusal.py` pins the messages and holds a
-witness, an equal-mass twin and a mutation control for each branch of the mass.
+The check includes every cluster with positive total weight, even one with zero mass
+for the requested arm. It refuses when the range of $M_j$ exceeds `WEIGHT_MASS_RTOL`
+($10^{-9}$) times the largest mass (`unequal_positive_cluster_mass` in
+`cleverly.inference.cluster`). Equal sums can pass with different row counts.
+The message names the first failing target in report order, the quantity that differs,
+its range on the supplied weight scale and the number of clusters.
 
-The partition is fixed before any outcome is read, so $M_v$ is random exactly when the $M_j$
-differ. A second-order expansion of the ratio then gives
+The `api_redirection` refusal recommends `cv_evaluation=False`
+(`CrossFitting(fold_evaluation=False)` on a method). This stacked report pools the folds
+for the same target and accounts for clustering in its interval. With the default arm
+form and equal total masses, the message also suggests leaving out the offending targets.
+Dropping both `att` and `atc` would leave `"known_score"` without a target, so that form
+offers only the stacked report.
+
+`estimands="all"` drops each failing conditional target and checks the remaining request.
+If those checks pass but neither conditional target remains under `"known_score"`, the fit
+raises the first conditional mass refusal. A sweep that changes weights or estimands
+faces the same check. `tests/unit/test_fold_evaluated_cluster_refusal.py` checks both
+forms and the alternatives.
+
+Unequal cluster masses allow the fold denominator to vary. A balanced partition can
+still hold the fold totals fixed. To isolate the ratio bias, suppose the cluster
+contributions $(U,M)$ are iid, bounded and have mass bounded away from zero. Write
+$\psi_0=E[U]/E[M]$. For a random fold of $m$ clusters with positive total mass,
+a second-order expansion of the ratio of sums about the population means gives
 
 $$
 E\Bigl[\frac{A_v}{M_v}\Bigr] - \psi_0 \approx
-\frac{\psi_0\,\mathrm{Var}(M_v) - \mathrm{Cov}(A_v, M_v)}{E[M_v]^2} = O(V/J),
+\frac{\psi_0\,\mathrm{Var}(M) - \mathrm{Cov}(U, M)}{m\,E[M]^2}.
 $$
 
-so the equal average $V^{-1}\sum_v \hat\psi_v$ carries about $V$ times the $O(1/J)$ bias of
-the pooled ratio $\sum_v A_v/\sum_v M_v$. Relative to the standard error the bias shrinks only as
-$V/\sqrt{J}$. The $t_{J-V}$ reference corrects the variance and not this bias. The bias vanishes to
-first order when the cluster effect is unrelated to the mass ($A_{vj}=\theta_j M_{vj}$ with
-$\theta_j$ independent of $M_{vj}$). The fit refuses in that case too: from 2 to 40 clusters per
-fold no test of that independence has power, and the stacked report is never worse, with the same
-influence curve, an $O(1/J)$ bias in every case, and a reference with at least as many degrees of
-freedom. On the informative size law of the few-cluster study, before the refusal, the
+For similarly sized random folds with $m\approx J/V$, a nonzero leading term in the
+equal average is about $V$ times its counterpart in the pooled ratio. Pooling avoids
+this amplification and can leave bias of order $1/J$. A $t$ reference does not change
+the point estimate. If $U=\theta M$ for a constant effect $\theta$, every ratio with
+positive denominator equals $\theta$, even if both potential outcome levels vary with
+mass. The guard checks mass alone and therefore refuses this case too.
+
+On the informative size law of the few-cluster study, before the refusal, the
 fold-evaluated point read biases of 0.61, 0.43 and 0.32 empirical SDs at 10, 20 and 30 clusters in
 5 folds, against 0.14, 0.10 and 0.06 for the stacked point, and 0.13 against 0.02 at 200 clusters
 in the unequal-size study. `tests/unit/test_fold_evaluated_ratio_bias.py` rebuilds the
@@ -704,31 +723,42 @@ for the ATT through an unequal treated count.
 
 Any fold aggregation $\sum_v c_v\hat\psi_v$ with $c_v = M_v/M$, $M=\sum_v M_v$, equals
 $\sum_v A_v/M$, the plug-in over all validation rows. Under the stacked fluctuation, which uses the
-unnormalised weights, that is exactly the stacked point. So the only fold aggregation without the
-ratio bias is the stacked report, and the refusal redirects there: it estimates the same
-parameter, with one pooled fluctuation and the cluster-sum variance. The same weights at the
-fold-normalised fluctuation give the `pooled` plug-in that `result.cv_targeting` reports, which
+unnormalised weights, that is exactly the stacked point. The refusal redirects to this
+estimate of the same parameter, with one pooled fluctuation and the cluster-sum variance.
+
+The same weights at the fold-normalised fluctuation give the `pooled` plug-in that
+`result.cv_targeting` reports, which
 leaves $\sum_v (W_v/W - 1/V)\,P_{n,v}D_v$ of its score unsolved. That term is $o_P(J^{-1/2})$,
 but the point is neither the original construction nor a TMLE of its own aggregate. The identity
 is algebra on the same predictions, so it names the redirect and is not evidence of the bias;
 `tests/unit/test_fold_evaluated_cluster_refusal.py` checks it on a frame where the fold plug-ins
 differ.
 
-The mechanism applies to any random fold denominator, rows included: an unclustered weighted fit,
-or an unclustered `att` or `atc`, divides each fold by a sum over $n/V$ independent rows. The
-package refuses clusters only, by decision. There each fold holds few independent units, and
-$V/\sqrt{J}$ is large: about 0.6 SD at 10 clusters and 0.13 SD at 200, both in 5 folds, on the
-study law. Unclustered fits keep the equal average and its $O(V/\sqrt{n})$ ratio term.
+A weighted unclustered fit or an unclustered `att` or `atc` can also have a random fold
+denominator. Under the same expansion for iid rows with about $n/V$ rows per fold,
+the leading bias is of order $V/n$ when nonzero. The package keeps the equal average
+for independent rows and applies the mass check only to clusters.
 
-A learned-rule fit keeps the equal average too, although each of its fold estimates carries the
-same ratio term at unequal masses. Its target, $V^{-1}\sum_v \Psi_{d_{nv}}(P_0)$, weights the
+A learned-rule fit also learns the rule without each pair of folds, $V(V-1)/2$ more fits, because its
+folds are correlated through the rules they learn from each other's rows. Its variance adds that
+covariance ([learned rules](point-treatment-tmle.md#learned-rules)). Two folds leave no rows outside a pair, so a
+2-fold fit reports the curve's variance. `LearnedRule(fold_covariance=False)`
+does the same at any number of folds. Every learned-rule value reads experimental ([the label](point-treatment-tmle.md#the-label-of-a-learned-rules-value)), and in
+these two cases the reason names the missing covariance.
+
+A [learned regimen](longitudinal-tmle.md#learned-regimens) weights by fold size.
+Each pair refits the rules, the outcome recursion under those rules and the treatment and
+retention models on the same complement. `LearnedRegimen(fold_covariance=False)` skips them.
+
+A learned-rule fit keeps the equal average even when ratio bias is possible.
+Its target, $V^{-1}\sum_v \Psi_{d_{nv}}(P_0)$, weights the
 values of $V$ different fold rules equally, and the pooled ratio would weight them by fold mass,
-a different target, so no fold aggregation avoids the term. The known-regime value
+which can change the target. The known-regime value
 (`ey_known_regime`) is reported on the same folds, so that its contrast with the learned rule
 (`ate_learned_rule`) differences two estimates of one fold set. All three keep the
 `unequal_clusters` qualifier and the experimental label at unequal sizes. A regime fit without
-`learned_rule=` and with `cv_evaluation=False` estimates the known-regime value without the
-term.
+`learned_rule=` and with `cv_evaluation=False` estimates the known-regime value with a pooled
+ratio.
 
 The `fold_evaluated` diagnostic of
 `result.cv_targeting` on a fold-targeted fit with `cv_evaluation=False` also keeps the equal
@@ -902,13 +932,13 @@ clusters and a grouped draw needs the cluster labels it split. The draw reads th
 cluster labels, and the seed, and it reads no other column.
 
 **A fold label is a row position.** It is not a pandas index label, and it is not Polars row
-metadata. A plan is therefore meaningful only for the rows it was realized on. Reorder those rows,
-and every label points at a different unit while the row count still agrees.
+metadata. A plan is therefore meaningful only for the rows it was realized on. Reordering can change
+which unit occupies a position even when the row count agrees.
 
 A plan read off a result carries the data fingerprint of the fit that produced it, under
 `source_fingerprint`. Validation compares that value with the fingerprint of the data in hand. It
 refuses a plan whose fingerprint differs. A plan you build by hand carries `None` and binds to no
-data. Call `plan.unbound()` to reuse the labels on other rows deliberately. The method drops the
+data. Call `plan.unbound()` only after verifying that the same units occupy the same positions. The method drops the
 binding and keeps the generator record, so `verify` still draws the labels again.
 
 A clustered design applies one further rule. Every row from one cluster must receive the same fold

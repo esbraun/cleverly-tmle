@@ -88,8 +88,11 @@ from ..inference.influence import (
     ClusterReference,
     OutcomeFamily,
     ParameterEstimate,
+    bounded_status,
+    constant_outcome_cells,
     family_of,
     make_estimate,
+    scored_outcome_scale,
     stamp_inference,
 )
 from ..learners._fitting import Task, estimator_type, fit_learner
@@ -101,7 +104,7 @@ from ..targets import TARGETS, TargetContext, _off_axis_reason, parameter_stem, 
 from ..targets.base import READS_SINK, stratum_alias
 from ..utils.bounds import OutcomeScaler, resolve_g_bounds
 from ._estimand_kinds import point_arms_read
-from ._nuisance import NuisanceEstimates, UnfittedOutcome, fit_fold_mechanisms
+from ._nuisance import NuisanceEstimates, UnfittedOutcome, WeightedOutcome, fit_fold_mechanisms
 from ._option_support import point_option_conditions
 from ._strata import (
     check_stratified_targets,
@@ -111,7 +114,7 @@ from ._strata import (
 from .base import MEAN_GROUP_ESTIMANDS, TMLEConfig, resolve_estimands, treatment_arms
 from .composite import composite_state, composite_view
 from .reduced import _reduced_column
-from .tmle import TMLE, _in_report_order, _is_natural_course
+from .tmle import TMLE, _arms_read_by_code, _in_report_order, _is_natural_course
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
@@ -764,6 +767,28 @@ def _ht_terms(solved: _Solved, form: str) -> tuple[FloatArray, FloatArray, Float
     return x, d, g
 
 
+def _residual_parts(
+    solved: Sequence[_Solved], form: str
+) -> dict[float, tuple[FloatArray, FloatArray]]:
+    """Each mean's residual part ``I (T - Q_r) / g`` and the values it averages, by owner code.
+
+    A curve ``x - d - psi`` is ``I (T - Q_r) / g + Q_r - psi``. A mean over several keys sums
+    theirs.
+    """
+    out: dict[float, tuple[FloatArray, FloatArray]] = {}
+    for item in solved:
+        owner = item.spec.owner
+        if owner is None:
+            continue
+        x, d, _ = _ht_terms(item, form)
+        regression = item.regression_initial if form == "one_step" else item.regression
+        part, values = x - d - regression, x - d
+        if owner in out:
+            part, values = part + out[owner][0], values + out[owner][1]
+        out[owner] = (part, values)
+    return out
+
+
 def _owner_values(
     solved: Sequence[_Solved],
     form: str,
@@ -964,9 +989,11 @@ class AdaptiveIPTW(TMLE):
     their inner folds vary with the draw.  The reduced regression takes the estimator's own
     ``random_state`` in every draw, as in :class:`~cleverly.estimators.DRTMLE`, so that
     :meth:`retarget` refits each draw's reduced regression as that draw fitted it.  A
-    coordinatewise median keeps no identity between estimates, so ``covariance()``,
-    ``contrast()``, ``ratio()`` and a simultaneous band over two or more estimates of a known
-    mechanism are refused.  ``result.extra["adaptive_iptw"]`` describes draw 0.
+    coordinatewise median keeps no identity between estimates, so
+    ``contrast()`` and ``ratio()`` are built in every draw and combined as the report is,
+    ``covariance()`` takes the matrix median rule over the draws, and a simultaneous band over two
+    or more estimates of a known mechanism is refused.
+    ``result.extra["adaptive_iptw"]`` describes draw 0.
 
     Parameters
     ----------
@@ -1695,14 +1722,16 @@ class AdaptiveIPTW(TMLE):
         nuisance_bound: float | None = None,
         alpha_sig: float | None = None,
         classification: Classification | None = None,
+        fold_report: bool = True,
+        repeat: int | None = None,
     ) -> tuple[dict[str, ParameterEstimate], dict[str, Fluctuation], None]:
         """Target every key from the cached nuisances and build the estimates.
 
         The reduced regressions are fitted here, so unlike a TMLE retarget this runs
-        learners.  The signature is the inherited one; ``g_bounds_conditional`` and
-        ``intermediate_value`` are not read.
+        learners.  The signature is the inherited one; ``g_bounds_conditional``,
+        ``intermediate_value``, ``fold_report`` and ``repeat`` are not read.
         """
-        del g_bounds_conditional, intermediate_value
+        del g_bounds_conditional, intermediate_value, fold_report, repeat
         self._refuse_undeclared_functions()
         requested = tuple(estimands)
         off_axis = [
@@ -1975,13 +2004,36 @@ class AdaptiveIPTW(TMLE):
         context: _IptwContext,
         group: str,
         requested: Sequence[str],
-        family: OutcomeFamily | None = None,
+        family: OutcomeFamily | None,
+        data: CausalData,
+        regimes: Any,
     ) -> dict[str, ParameterEstimate]:
         """Build every requested target of ``group`` from a context, recording ``family``."""
         out: dict[str, ParameterEstimate] = {}
+        keep = (context.weights > 0) & np.asarray(context.observed, dtype=bool)
+        scale = scored_outcome_scale(data.outcome, data.observed, data.weights)
+        cells = constant_outcome_cells(context.scaled, context.treatment, keep, scale=scale)
+        reads = _arms_read_by_code(
+            context.arms,
+            context.treatment,
+            keep,
+            data.arm_codes,
+            discrete=True,
+            regimes=regimes,
+            incremental=None,
+            policies=None,
+            msm=None,
+            contrast=None,
+        )
+        assert reads is not None
         for target in targets_for(group, requested):
             for estimate in target.build(context):
-                out[estimate.name] = replace(estimate, outcome_family=family)
+                owners = context.reads.get(estimate.name, frozenset(context.arms))
+                constant = any(cells & reads[code] for code in owners)
+                status = bounded_status(
+                    estimate.inference, estimate.psi, estimate.bounds, constant_cell=constant
+                )
+                out[estimate.name] = replace(estimate, outcome_family=family, inference=status)
         sink = READS_SINK.get()
         if sink is not None:
             sink.update(context.reads)
@@ -2017,7 +2069,7 @@ class AdaptiveIPTW(TMLE):
 
         owner_means, natural = means_on(None, self.form)
         context = self._context(data, nuisance, owner_means, natural, level, reference, None)
-        estimates = self._targets(context, group, requested, family_of(data))
+        estimates = self._targets(context, group, requested, family_of(data), data, regimes)
         stratum_of: dict[str, int] = {}
         if data.strata is not None:
             for code, _ in enumerate(stratum_probabilities(data)):
@@ -2028,7 +2080,12 @@ class AdaptiveIPTW(TMLE):
                 )
                 label = data.stratum_label(code)
                 for estimate in self._targets(
-                    stratum_context, group, requested, family_of(data)
+                    stratum_context,
+                    group,
+                    requested,
+                    family_of(data),
+                    data,
+                    None if regimes is None else regimes.subset(rows),
                 ).values():
                     name = stratum_alias(estimate.name, label)
                     curve = embed_stratum_curve(estimate.influence_curve, rows, data.n)
@@ -2040,6 +2097,7 @@ class AdaptiveIPTW(TMLE):
                         cluster=data.cluster,
                         scale=estimate.scale,
                         alpha=estimate.alpha,
+                        inference=estimate.inference,
                         log_psi=estimate.log_psi,
                         covariance_rule=estimate.covariance_rule,
                         outcome_family=estimate.outcome_family,
@@ -2181,7 +2239,9 @@ class AdaptiveIPTW(TMLE):
         converged = all(relative_score(item.score, item.scale) <= self.tol for item in solved)
         return IptwFluctuation(
             epsilon=np.asarray(epsilon, dtype=float),
-            targeted=UnfittedOutcome(),
+            targeted=UnfittedOutcome()
+            if data.cluster is None
+            else WeightedOutcome(_residual_parts(solved, self.form)),
             score=np.concatenate(score) if score else np.zeros(0),
             converged=converged,
             n_iter=max((len(item.steps) for item in solved), default=0),

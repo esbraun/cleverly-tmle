@@ -132,7 +132,7 @@ class Cell:
         The cell prefix.
     source : str
         The fit shape: a ``default_band_properties.SOURCES`` key, ``strata``,
-        ``crossfit_strata`` or ``six_regimens``.
+        ``crossfit_strata``, ``six_regimens`` or ``static_and_stochastic_ltmle``.
     n : int
         The sample size.
     group : str
@@ -193,7 +193,20 @@ HELD_OUT_CELL = Cell(
     "strata_n1000", "strata", 1_000, HELD_OUT, (), 0.9345, None, arms=(*T_ARMS, *FLOOR_ARMS)
 )
 
-CELL_BY_LABEL: dict[str, Cell] = {cell.label: cell for cell in (*CELLS, HELD_OUT_CELL)}
+#: One in-sample fit of the five static plans of ``canonical-categorical-ltmle`` and the known
+#: stochastic plans ``mix`` and ``taper`` of ``stochastic-categorical-ltmle`` (X342).  Its rows are
+#: published by ``band-t-reference-stochastic``, so it is outside this study's sizing family.
+STOCHASTIC_CELL = Cell(
+    "static_and_stochastic_ltmle",
+    "static_and_stochastic_ltmle",
+    2_000,
+    NO_CLAUSE,
+    ("G08.in_sample",),
+)
+
+CELL_BY_LABEL: dict[str, Cell] = {
+    cell.label: cell for cell in (*CELLS, HELD_OUT_CELL, STOCHASTIC_CELL)
+}
 #: The cells that license a row, and so the sizing family (5.3).
 LICENSING = tuple(cell for cell in CELLS if cell.group != HELD_OUT)
 RED_CELLS = tuple(cell for cell in CELLS if cell.group == RED)
@@ -452,7 +465,7 @@ REFERENCE_THRESHOLDS: dict[str, float | None] = {
 
 @dataclass(frozen=True)
 class Declaration:
-    """What the property engine needs of one of the two ``band-t-reference`` studies.
+    """What the property engine needs of one of the ``band-t-reference`` studies.
 
     Parameters
     ----------
@@ -470,6 +483,8 @@ class Declaration:
         The cells its smoke run fits.
     reference_thresholds : dict
         Each label's committed declared gain value (``None`` for none), reported, not gated.
+    pilot_replicates : int
+        The replicates per cell of its pilot.
     """
 
     record: StudyRecord
@@ -479,6 +494,7 @@ class Declaration:
     pilot_path: Path
     smoke_labels: tuple[str, ...]
     reference_thresholds: Mapping[str, float | None]
+    pilot_replicates: int = PILOT_REPLICATES
 
 
 #: Every study-specific module the runner and the property module reach (the set

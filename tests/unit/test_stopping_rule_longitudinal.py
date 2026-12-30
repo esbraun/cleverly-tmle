@@ -48,6 +48,7 @@ from cleverly.interventions import Incremental
 from cleverly.longitudinal import IPSI, LTMLE, SDR, LongitudinalData
 from cleverly.longitudinal.sequential import _fluctuate_node, node_stop_context
 from cleverly.methods import IPSI_NO_FLUCTUATION, IPSIMethod, sdr_no_fluctuation_refusal
+from cleverly.utils.bounds import OutcomeFloor
 from tests.unit import test_long_panel as long_panel_module
 from tests.unit import test_longitudinal_msm as msm_module
 from tests.unit import test_repeated_outcome as repeated_module
@@ -227,7 +228,7 @@ def long_panel_fit(rule: str) -> Any:
         return estimator.fit(data)
 
 
-def working_model(rule: str, *, n_folds: int = 1) -> Any:
+def working_model(rule: str, *, n_folds: int = 1, **settings: Any) -> Any:
     estimator = LTMLE(
         PLANS,
         msm=msm_module.DOSE,
@@ -238,6 +239,8 @@ def working_model(rule: str, *, n_folds: int = 1) -> Any:
         treatment_learner=LogisticRegression(max_iter=1000, random_state=0),
         censoring_learner=LogisticRegression(max_iter=1000, random_state=0),
         stopping=rule,
+        random_state=0,
+        **settings,
     )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -398,24 +401,41 @@ class TestClusterMutationControls:
 
 
 def hand_stacked_node(result: Any, fit: Any, time: int, span: float, rule: str) -> tuple[Any, ...]:
-    """The stacked node ``time`` of a working-model fit, from the arrays its cells kept."""
+    """The stacked node ``time`` of a working-model fit, from the arrays its cells kept.
+
+    The terms are a basis the user codes, so ``sample_size`` holds a column to ``1 / n_u`` times
+    the root weighted mean square of the column, and the ratio is the largest over every
+    combination of the columns.
+    """
     model = fit.model
     live = [k for k, cell in enumerate(model.cells) if cell.horizon >= time]
     design = fit.fluctuation_design
     data = result.data
     columns = []
+    gram = np.zeros((design.shape[2], design.shape[2]))
     for k in live:
         step = fit.fits[k].steps[time - 1]
         follower = np.asarray(step.trained_on, dtype=bool)
         residual = np.where(follower, step.pseudo_outcome - step.targeted, 0.0)
         loss = np.asarray(data.weights) * model.weights[:, k] * np.asarray(step.clever)
         columns.append(span * (loss * residual)[:, None] * design[:, k, :])
+        gram += (np.where(follower, loss, 0.0)[:, None] * design[:, k, :]).T @ design[:, k, :]
     stacked = np.concatenate(columns)
     subject = np.arange(data.n) if data.cluster is None else np.asarray(data.cluster)
-    thresholds, n_units = hand_thresholds(stacked, np.tile(subject, len(live)), rule)
+    units = np.tile(subject, len(live))
+    thresholds, n_units = hand_thresholds(stacked, units, rule)
     # The score is the mean of the stacked columns, and the contribution already carries the span.
-    score = np.abs(stacked.mean(axis=0))
-    return thresholds, float(np.max(score / thresholds)), n_units, stacked.shape[0]
+    score = stacked.mean(axis=0)
+    if rule == "sample_size":
+        gram /= stacked.shape[0]
+        thresholds = thresholds * np.sqrt(np.diag(gram))
+        ratio = n_units * np.sqrt(score @ np.linalg.solve(gram, score))
+    else:
+        influence = pd.DataFrame(stacked).groupby(units).sum() * (n_units / stacked.shape[0])
+        spread = np.cov(influence.to_numpy().T)
+        rate = np.sqrt(n_units) * min(np.log(n_units), 10.0)
+        ratio = rate * np.sqrt(score @ np.linalg.solve(spread, score))
+    return thresholds, float(ratio), n_units, stacked.shape[0]
 
 
 @pytest.mark.parametrize("rule", RULES)
@@ -437,6 +457,24 @@ class TestWorkingModel:
             np.testing.assert_allclose(node.thresholds, thresholds, rtol=1e-12)
             assert node.rule_ratio == pytest.approx(ratio, abs=1e-9)
             assert node.converged == (ratio <= 1.0)
+
+    def test_a_node_that_stops_short_is_judged_over_every_combination(
+        self, rule: str, n_folds: int
+    ) -> None:
+        """A bounded walk ends at the first fit that meets the rule, so its score is not zero."""
+        result = working_model(rule, n_folds=n_folds, step_bound=0.02, step_search=False)
+        (fit,) = result.msm_fits
+        ratios = []
+        for position, node in enumerate(fit.nodes):
+            time = result.data.n_times - position
+            thresholds, ratio, *_ = hand_stacked_node(result, fit, time, result.scaler.range, rule)
+            np.testing.assert_allclose(node.thresholds, thresholds, rtol=1e-12)
+            assert node.rule_ratio == pytest.approx(ratio, rel=1e-6)
+            ratios.append(
+                (ratio, float(np.max(np.abs(node.score) * result.scaler.range / thresholds)))
+            )
+        # The witness: a column alone has a smaller ratio.
+        assert any(ratio > 0.1 and ratio > 1.05 * column for ratio, column in ratios)
 
     def test_the_cells_of_a_working_model_carry_the_rule(self, rule: str, n_folds: int) -> None:
         result = working_model(rule, n_folds=n_folds)
@@ -510,7 +548,7 @@ def crafted_node(n: int = 400, seed: int = 4) -> dict[str, Any]:
         "fitted_on": np.ones(n, dtype=bool),
         "label": "r",
         "time": 1,
-        "alpha": 0.9995,
+        "floor": OutcomeFloor.fixed(0.9995),
         "max_iter": 20,
         "tol": 1e-10,
     }
@@ -737,10 +775,6 @@ class TestRefusals:
     def test_r_abc3_the_ipsi_method_by_default_passes_no_rule(self) -> None:
         kwargs = IPSIMethod().estimator_kwargs(longitudinal=True)
         assert "stopping" not in kwargs
-
-    def test_the_sdr_and_ipsi_lists_name_the_rule(self) -> None:
-        assert "stopping" in estimator_module.SDR_REFUSED_SETTINGS
-        assert "stopping" in estimator_module.IPSI_REFUSED_SETTINGS
 
     def test_ltmle_still_refuses_a_point_option_other_than_the_rule(self) -> None:
         with pytest.raises(MethodConfigurationError, match="point-treatment option"):

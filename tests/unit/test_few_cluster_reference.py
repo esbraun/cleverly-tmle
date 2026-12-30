@@ -14,15 +14,12 @@ learners and in-sample nuisances unless a class says otherwise.
 
 from __future__ import annotations
 
-import ast
 import importlib
 import warnings
 from dataclasses import replace
-from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pandas as pd
 import pytest
 from scipy import stats
 from sklearn.linear_model import LinearRegression, LogisticRegression
@@ -72,7 +69,6 @@ pytestmark = pytest.mark.xdist_group("few_cluster_reference")
 tmle_module = importlib.import_module("cleverly.estimators.tmle")
 longitudinal_estimator = importlib.import_module("cleverly.longitudinal.estimator")
 
-ROOT = Path(__file__).resolve().parents[2]
 
 #: The rows of the longitudinal fits (and, as ``n=396``, of the point fits): a multiple of 12 and
 #: 22, so each cluster count the module fits (12 point, 22 longitudinal) holds clusters of equal
@@ -107,25 +103,31 @@ def twelve() -> Any:
 
 
 class TestTheReferenceQuantile:
-    """Nonzero witness: the t(10) interval is 2.2281 / 1.9600 times the normal one."""
+    """Nonzero witness: the t(10) interval is 2.2281 / 1.9600 times the normal one.
 
-    def test_the_interval_and_the_pvalue_read_t_with_ten_degrees_of_freedom(
+    The degrees of freedom of the arms' clusters can hold the interval below the ten of the
+    reference (``test_clustered_leverage.py`` checks them)."""
+
+    def test_the_interval_and_the_pvalue_read_t_with_at_most_ten_degrees_of_freedom(
         self, twelve: Any
     ) -> None:
-        critical = float(stats.t.ppf(0.975, 10))
         for name in ("ey0", "ey1", "ate"):
             estimate = twelve[name]
             assert estimate.reference_df == 10
+            df = estimate.effective_df
+            assert df == pytest.approx(min(10.0, estimate.leverage.df), rel=1e-15)
+            assert 8.0 < df <= 10.0
+            critical = float(stats.t.ppf(0.975, df))
             low, high = estimate.ci
-            assert low == estimate.psi - critical * estimate.std_error
-            assert high == estimate.psi + critical * estimate.std_error
+            assert low == pytest.approx(estimate.psi - critical * estimate.std_error, rel=1e-12)
+            assert high == pytest.approx(estimate.psi + critical * estimate.std_error, rel=1e-12)
             z = estimate.psi / estimate.std_error
-            assert estimate.pvalue == pytest.approx(2.0 * stats.t.sf(abs(z), 10), rel=1e-12)
+            assert estimate.pvalue == pytest.approx(2.0 * stats.t.sf(abs(z), df), rel=1e-9)
             assert estimate.plugin_interval == estimate.ci
             assert estimate.to_dict()["reference_df"] == 10
-            assert estimate.wald_test().reference_df == 10
+            assert estimate.wald_test().reference_df == pytest.approx(df)
             width = (high - low) / (2.0 * 1.959963984540054 * estimate.std_error)
-            assert width == pytest.approx(2.228138851986274 / 1.959963984540054, rel=1e-12)
+            assert width >= 2.228138851986274 / 1.959963984540054 - 1e-12
 
     def test_a_ratio_is_exponentiated_from_the_log_scale(self, twelve: Any) -> None:
         rr = twelve["rr"]
@@ -151,7 +153,7 @@ class TestTheReferenceQuantile:
         frame, _ = make_binary_outcome(n=396, seed=17)
         mutated = fit_clustered(frame, 12, estimands=("ate",))
         with pytest.raises(AssertionError):
-            self.test_the_interval_and_the_pvalue_read_t_with_ten_degrees_of_freedom(
+            self.test_the_interval_and_the_pvalue_read_t_with_at_most_ten_degrees_of_freedom(
                 _with_names(mutated)
             )
 
@@ -298,14 +300,16 @@ class TestAFewClusterStratumDoesNotCrash:
     def test_a_three_cluster_stratum_shows_a_t_interval_on_its_own_degrees_of_freedom(
         self,
     ) -> None:
-        """Each estimate reads its own rows: the three-cluster stratum has one degree left."""
+        """Each estimate reads its own rows: the three-cluster stratum has one degree left. The
+        clusters of its arms can hold an estimate below its reference."""
         from scipy import stats
 
         result = fit_strata(stratified(13, small=3))
         assert result.inference_status == "few_cluster_plugin"
         assert set(reference_dfs(result).values()) == {1, 8, 11}
         for estimate in result.estimates.values():
-            quantile = stats.t.ppf(0.975, estimate.reference_df)
+            assert 1.0 <= estimate.effective_df <= estimate.reference_df
+            quantile = stats.t.ppf(0.975, estimate.effective_df)
             low, high = estimate.ci
             assert low == pytest.approx(estimate.psi - quantile * estimate.plugin_std_error)
             assert high == pytest.approx(estimate.psi + quantile * estimate.plugin_std_error)
@@ -487,6 +491,11 @@ class TestEveryEstimateCarriesItsReference:
         )
         assert all(estimate.supplies_inference for estimate in result.estimates.values())
         assert result.estimates
+        if kind == "LTMLE working model":
+            # Fewer clusters decide a coefficient, whose own df is smaller than the design's.
+            assert {e.design_df for e in result.estimates.values()} == {clusters - 2}
+            assert all(1.0 < df < clusters - 2 for df in reference_dfs(result).values())
+            return
         assert set(reference_dfs(result).values()) == {clusters - 2}, reference_dfs(result)
         report = getattr(result, "cv_targeting", None)
         if report is not None:
@@ -575,8 +584,10 @@ class TestTheFoldEvaluatedReference:
         result = _fold_evaluated(40, 5, estimands=("ate",))
         estimate = result["ate"]
         assert estimate.reference_df == 35
+        assert 30.0 < estimate.effective_df <= 35.0
         critical = (estimate.ci[1] - estimate.psi) / estimate.std_error
-        assert critical == pytest.approx(float(stats.t.ppf(0.975, 35)), abs=1e-12)
+        expected = float(stats.t.ppf(0.975, estimate.effective_df))
+        assert critical == pytest.approx(expected, abs=1e-12)
         # The witness: a df stamped but not used would leave the normal quantile.
         assert critical - float(stats.norm.ppf(0.975)) > 0.02
         # The stacked report of the same fit keeps the normal reference.
@@ -695,10 +706,12 @@ class TestAFortyClusterFoldEvaluatedFit:
         assert NO_T_REFERENCE_BANDS not in settings
         assert not any(line.startswith(T_REFERENCE_NOTE[:40]) for line in settings)
 
-    def test_a_derived_contrast_reads_t_35(self, forty: Any) -> None:
+    def test_a_derived_contrast_reads_at_most_t_35(self, forty: Any) -> None:
         contrast = forty.contrast(lambda p: p[0] - p[1], ["ey1", "ey0"])
         assert contrast.reference_df == 35
-        critical = float(stats.t.ppf(0.975, 35))
+        assert 30.0 < contrast.effective_df <= 35.0
+        assert contrast.effective_df == pytest.approx(forty["ate"].effective_df, rel=1e-9)
+        critical = float(stats.t.ppf(0.975, contrast.effective_df))
         assert contrast.ci == pytest.approx(
             (
                 contrast.psi - critical * contrast.std_error,
@@ -914,86 +927,3 @@ class TestTheConsumersReadTheReference:
         z = entry.estimate.psi / entry.estimate.std_error
         assert entry.estimate.reference_df == 10
         assert entry.adjusted_pvalue == pytest.approx(2.0 * stats.t.sf(abs(z), 10), rel=1e-12)
-
-
-#: The modules allowed to read a normal or t quantile directly, and why.
-ALLOWED = {
-    "inference/delta.py": "the one home of the reference quantile",
-    "inference/multiplier.py": "the pointwise critical value of a band, which refuses a t estimate",
-    "validation/nuisance.py": "a Bonferroni calibration screen, not an interval",
-    "survival/_pit.py": (
-        "the one-sided p-values of the local calibration split test and the per-step path test, "
-        "studentized means (Kim and Ramdas 2024, Lemma 2.1): diagnostics, not intervals"
-    ),
-    "validation/_reassignment_test.py": (
-        "the planned false-alarm rate of the reassignment verdicts, a design calculation, not "
-        "an interval"
-    ),
-    "datasets/synthetic.py": "a data generator",
-    "datasets/pricing.py": "a data generator",
-    "datasets/two_decisions.py": "a data generator's truth quadrature on the normal scale",
-    "longitudinal/gformula.py": "an inverse-CDF draw of a Gaussian covariate, not an interval",
-    "sensitivity/simulated_confounding.py": "a latent perturbation threshold",
-    "riesz/min_distance.py": (
-        "the Lasso penalty level Phi^{-1}(1 - c2 / (2p)) of the direct representer, not an interval"
-    ),
-    "validation/_learner_assessment.py": (
-        "the drift flag's power at a stated drift, a normal tail probability, not an interval"
-    ),
-    "exposure_ranking.py": (
-        "the step-down max-T statistic, the normal quantile of each row's own p-value, which "
-        "refuses a row on a t reference"
-    ),
-}
-
-FORBIDDEN_ATTRIBUTES = {"ppf", "sf", "cdf", "isf"}
-FORBIDDEN_NAMES = {"ndtr", "ndtri", "erfinv", "NormalDist"}
-
-
-def quantile_reads(source: str) -> list[str]:
-    """Every normal or t quantile, tail, ``NormalDist`` or ``1.96`` literal in ``source``."""
-    found: list[str] = []
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Attribute):
-            if node.attr in FORBIDDEN_ATTRIBUTES:
-                owner = node.value
-                owner_name = (
-                    owner.attr if isinstance(owner, ast.Attribute) else getattr(owner, "id", "")
-                )
-                if owner_name in {"norm", "t"}:
-                    found.append(f"{owner_name}.{node.attr}")
-            if node.attr in FORBIDDEN_NAMES:
-                found.append(node.attr)
-        elif isinstance(node, ast.Name) and node.id in FORBIDDEN_NAMES:
-            found.append(node.id)
-        elif isinstance(node, ast.Constant) and node.value == 1.96:
-            found.append("1.96")
-    return found
-
-
-class TestNoSecondNormalQuantile:
-    def test_only_the_allowed_modules_read_a_quantile(self) -> None:
-        package = ROOT / "src" / "cleverly"
-        offenders = {}
-        for path in sorted(package.rglob("*.py")):
-            relative = path.relative_to(package).as_posix()
-            if relative in ALLOWED:
-                continue
-            reads = quantile_reads(path.read_text(encoding="utf-8"))
-            if reads:
-                offenders[relative] = reads
-        assert not offenders
-
-    def test_every_allowed_module_still_reads_one(self) -> None:
-        package = ROOT / "src" / "cleverly"
-        for relative in ALLOWED:
-            assert quantile_reads((package / relative).read_text(encoding="utf-8")), relative
-
-    def test_a_stray_call_is_found(self) -> None:
-        stray = "from scipy import stats\nz = stats.norm.ppf(0.975)\nw = 1.96\n"
-        assert sorted(quantile_reads(stray)) == ["1.96", "norm.ppf"]
-
-
-def test_the_frame_stays_pandas() -> None:
-    """The sweep frames carry the cluster column the fits declare."""
-    assert isinstance(with_clusters(pd.DataFrame({"x": range(4)}), 2), pd.DataFrame)

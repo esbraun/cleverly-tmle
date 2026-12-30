@@ -61,7 +61,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
-from typing import TYPE_CHECKING, Any, TypeAlias, cast
+from typing import TYPE_CHECKING, Any, TypeAlias, TypeVar, cast
 
 import numpy as np
 
@@ -709,8 +709,8 @@ class Plan:
         elsewhere.  Empty without one.
     mtp_assignments : tuple
         Per node, each branch of a categorical policy node as ``(probability, codes)``,
-        with ``codes`` the ``(n, K)`` level map of the discrete formula, and ``None``
-        elsewhere.  Empty without one.
+        with a scalar or per-row probability and an ``(n, K)`` level map. Other nodes
+        hold ``None``. Empty without a categorical policy node.
     mtp_numerators : tuple
         Per node, the ratio numerator of a policy node once the mechanism is fitted, and
         ``None`` elsewhere.  Empty until :func:`attach_policy_numerators` sets it.
@@ -738,9 +738,10 @@ class Plan:
     #: ``None`` elsewhere.  Empty without a continuous policy node.
     policy_targets: tuple[tuple[FloatArray, ...] | None, ...] = ()
     #: Per node, each branch of a categorical node's policy as ``(probability, codes)``
-    #: with ``codes`` the ``(n, K)`` level map of the discrete formula, and ``None``
+    #: with scalar probability or one probability per row on a fold average,
+    #: and ``codes`` the ``(n, K)`` level map of the discrete formula, and ``None``
     #: elsewhere.  Empty without a categorical policy node.
-    mtp_assignments: tuple[tuple[tuple[float, IntArray], ...] | None, ...] = ()
+    mtp_assignments: tuple[tuple[tuple[float | FloatArray, IntArray], ...] | None, ...] = ()
     #: Per node, the ``(n,)`` ratio numerator of a policy node once the mechanism is fitted:
     #: :math:`g^d_t(A_t \mid H_t)` at a categorical node and :math:`r_t = g^d_t / g_t` at a
     #: continuous one.  Empty until :func:`attach_policy_numerators` sets it.
@@ -751,8 +752,8 @@ class Plan:
     #: The tuned nodes of a plan whose caps a fit read from the treatment law (X40 part
     #: (e)), in time order.  Empty on every other plan.
     tuning: tuple[NodeTuning, ...] = ()
-    #: Per outer fold, the plan at the tuners fitted on that fold's training rows.  Empty
-    #: in sample and on a plan with no tuned node.
+    #: Per outer fold, the plan resolved on that fold's training rows. Empty
+    #: in sample and on a plan with no tuned or fitted node.
     fold_plans: tuple[Plan, ...] = ()
     #: The outer split the fold plans belong to, or ``None``.
     folds: Folds | None = None
@@ -1048,6 +1049,36 @@ class Plan:
         if not self.has_policy:
             return None
         return cached("numerator", (self, data), None, lambda: self._numerator(data))
+
+    def drawn_probability(self, data: LongitudinalData) -> FloatArray | None:
+        r"""``(n, T)`` the cumulative probability with which the plan draws the observed path.
+
+        It is :meth:`cumulative_numerator`, except at a continuous or mixed policy node.  The
+        numerator there is a density ratio and holds an inverse propensity.  No arm has a
+        mean of its own there, so each row that the policy keeps counts once.  The outcome
+        floor weights the followers by it.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The panel the plan was resolved against.
+
+        Returns
+        -------
+        FloatArray or None
+            One column per node, or ``None`` without a policy node.
+        """
+        if not self.has_policy:
+            return None
+        return cached("drawn", (self, data), None, lambda: self._drawn(data))
+
+    def _drawn(self, data: LongitudinalData) -> FloatArray:
+        """:meth:`drawn_probability` on a plan with a policy node, computed."""
+        density = self.intervention_density(data)
+        for node, targets in enumerate(self.policy_targets):
+            if targets is not None:
+                density[:, node] = density[:, node] > 0.0
+        return np.asarray(np.cumprod(density, axis=1), dtype=float)
 
     def _numerator(self, data: LongitudinalData) -> FloatArray:
         """:meth:`cumulative_numerator` on a plan with a policy node, computed."""
@@ -1419,6 +1450,80 @@ def _regimen_target(regimen: DynamicRegimen) -> str | None:
     return next(iter(targets)) if targets else None
 
 
+def _check_tuned_declarations(
+    regimens: Sequence[RegimenSpec], data: LongitudinalData, folds: Folds
+) -> tuple[bool, list[str]]:
+    """Check inputs in resolution order and return the fold-average flag and report names."""
+    from ..interventions.tuning import tuner_fit_inputs
+
+    fold_average = False
+    labels = []
+    for regimen in regimens:
+        labels.append(regimen.label)
+        if isinstance(regimen, Regimen):
+            refuse_continuous_assignments(regimen, data)
+            data.encode_assignment(regimen.assignment(data), regimen.label)
+            continue
+        target = _regimen_target(regimen)
+        tuned_nodes = [
+            (time, node, component, tuned)
+            for time, node in enumerate(regimen.plan, start=1)
+            for component, tuned, _ in tuned_maps(node)
+        ]
+        refuse_outcome_tuners(
+            [
+                (tuned.name, cast(DoseQuantile | SupportBoundary, tuned.cap))
+                for _, _, _, tuned in tuned_nodes
+            ],
+            _outcome_columns(data),
+        )
+        if target == "fold_average" and folds.is_single:
+            raise CapabilityError(
+                FOLD_AVERAGE_ONE_FOLD if tuned_nodes else FITTED_ONE_FOLD,
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+        if target == "fold_average":
+            fold_average = True
+            regimen = replace(regimen, label=f"{regimen.label}{FOLD_AVERAGE_SUFFIX}")
+            labels[-1] = regimen.label
+        # Resolution reads every source before fitting the first cap. Keep that order
+        # even for quantiles, which contribute no learner fits to the preview.
+        sources = [
+            _tuner_source(regimen, data, time, node, component)
+            for time, node, component, _ in tuned_nodes
+        ]
+        for (time, _, _, tuned), (_, frame) in zip(tuned_nodes, sources, strict=True):
+            cap = cast(DoseQuantile | SupportBoundary, tuned.cap)
+            reachable = data.uncensored_through(time - 1) & data.event_free_through(time - 1)
+            _guarded(regimen, time, frame, partial(tuner_fit_inputs, cap, frame, reachable, data.n))
+            if not folds.is_single:
+                for k in range(folds.n_folds):
+                    training = reachable & (folds.assignment != k)
+                    if not training.any():
+                        tuner_fit_inputs(cap, frame, training, data.n)
+        # A fitted policy may return a joint policy. Its shape and a rule's
+        # assignments are only known once the user function runs.
+        if not any(isinstance(node, FittedPolicy) for node in regimen.plan):
+            refuse_continuous_assignments(regimen, data)
+        if not regimen.has_rule:
+            data.encode_assignment(regimen.assignment(data), regimen.label)
+    return fold_average, labels
+
+
+def _check_report_names(regimens: Sequence[RegimenSpec], labels: Sequence[str]) -> None:
+    """Check the keys for mechanisms and estimates after composition and fold checks."""
+    owners: dict[str, int] = {}
+    for index, label in enumerate(labels):
+        if label in owners:
+            first = owners[label]
+            raise DataError(
+                f"Regimens {first + 1} ({regimens[first].label!r}) and "
+                f"{index + 1} ({regimens[index].label!r}) both report as {label!r}. "
+                "Give the plans distinct names after adding the fold-average suffix."
+            )
+        owners[label] = index
+
+
 def resolve_tuned_plans(
     regimens: Sequence[RegimenSpec],
     data: LongitudinalData,
@@ -1433,7 +1538,7 @@ def resolve_tuned_plans(
     gets the plan at its training rows' fit, :math:`\\theta^{(-k)}`, which that fold's
     untargeted recursion and its classifier read (``test_t_e7_each_fold_trains_at_its_own_tuner``).
     ``target="fold_average"`` resolves one plan per outer fold, at its training rows' fit,
-    and the returned plan holds, at row ``i``, the doses of the fold that holds ``i`` out.
+    and the returned plan holds, at row ``i``, the policy of the fold that holds ``i`` out.
     Each fold plan runs the declared-support and atom checks over every row, since a fold's
     training rows take its map in their pseudo-outcomes.
 
@@ -1454,8 +1559,7 @@ def resolve_tuned_plans(
     Raises
     ------
     CapabilityError
-        R-e3 for a tuner that reads an outcome column, R-e4 for the fold-average target on
-        one fold, a tuned cap at a node that does not hold one dose or a dose component, and
+        A tuned cap at a node that does not hold one dose or a dose component, or
         the joint compositions of
         :func:`~cleverly.interventions.policy.tuned_components`.
     """
@@ -1508,24 +1612,11 @@ def plan_tuned_fits(
         if not _data_dependent(regimen):
             continue
         assert isinstance(regimen, DynamicRegimen)
-        target = _regimen_target(regimen)
         tuned_nodes = [
             (time, node, component, tuned)
             for time, node in enumerate(regimen.plan, start=1)
             for component, tuned, _ in tuned_maps(node)
         ]
-        refuse_outcome_tuners(
-            [
-                (tuned.name, cast(DoseQuantile | SupportBoundary, tuned.cap))
-                for _, _, _, tuned in tuned_nodes
-            ],
-            _outcome_columns(data),
-        )
-        if target == "fold_average" and folds.is_single:
-            raise CapabilityError(
-                FOLD_AVERAGE_ONE_FOLD if tuned_nodes else FITTED_ONE_FOLD,
-                reason=RefusalReason.INVALID_DECLARATION,
-            )
         for time, node, component, tuned in tuned_nodes:
             cap = tuned.cap
             if not (isinstance(cap, SupportBoundary) and not cap.finite_dimensional):
@@ -1572,18 +1663,6 @@ def _resolve_tuned_plan(regimen: DynamicRegimen, data: LongitudinalData, folds: 
         for time, node in enumerate(regimen.plan, start=1)
         for component, tuned, slots in tuned_maps(node)
     ]
-    refuse_outcome_tuners(
-        [
-            (tuned.name, cast(DoseQuantile | SupportBoundary, tuned.cap))
-            for _, _, _, tuned, _ in tuned_nodes
-        ],
-        _outcome_columns(data),
-    )
-    if target == "fold_average" and folds.is_single:
-        raise CapabilityError(
-            FOLD_AVERAGE_ONE_FOLD if tuned_nodes else FITTED_ONE_FOLD,
-            reason=RefusalReason.INVALID_DECLARATION,
-        )
     sources = {
         (time, component): _tuner_source(regimen, data, time, node, component)
         for time, node, component, _, _ in tuned_nodes
@@ -1803,10 +1882,11 @@ def _tuner_source(
     return doses, lazy_frame(partial(data.policy_frame, time))
 
 
-def _guarded(
-    regimen: DynamicRegimen, time: int, frame: Any, fit: Callable[[], FittedTuner]
-) -> FittedTuner:
-    """Fit a tuner, and refuse a tuner that reads a component its map may not read."""
+_T = TypeVar("_T")
+
+
+def _guarded(regimen: DynamicRegimen, time: int, frame: Any, fit: Callable[[], _T]) -> _T:
+    """Check or fit a tuner, and refuse a tuner that reads a component its map may not read."""
     try:
         fitted = fit()
         check = getattr(frame, "check", None)
@@ -1823,17 +1903,80 @@ def _guarded(
     return fitted
 
 
+def _stitched_maps(
+    plans: tuple[Plan, ...], owner: IntArray, index: int
+) -> tuple[tuple[float | FloatArray, IntArray], ...]:
+    """Align categorical branches by position, giving absent branches zero mass."""
+    maps = [p.mtp_assignments[index] for p in plans]
+    result: list[tuple[float | FloatArray, IntArray]] = []
+    for j in range(max(len(branches) for branches in maps if branches is not None)):
+        probability = np.zeros(len(owner))
+        codes = np.zeros_like(plans[0].policy_at(index + 1), dtype=np.int64)
+        for k, branches in enumerate(maps):
+            assert branches is not None
+            if j < len(branches):
+                mass, levels = branches[j]
+                rows = owner == k
+                probability[rows] = mass
+                codes[rows] = levels[rows]
+        # Preserve scalar branch probabilities for a shared law.
+        mass = float(probability[0]) if np.all(probability == probability[0]) else probability
+        result.append((mass, codes))
+    return tuple(result)
+
+
 def _stitched_plan(
     regimen: DynamicRegimen,
     fold_plans: tuple[Plan, ...],
     folds: Folds,
     tunings: tuple[NodeTuning, ...],
 ) -> Plan:
-    """The fold-average plan: at row ``i``, the doses of the fold that holds ``i`` out."""
-    from dataclasses import replace
+    """Give each held-out row its fold's carry, level maps and doses.
 
+    A fitted node always resolves to an MTP, even a map to a single level.
+    Thus mtp_nodes and node_factors are common, and mtp_numerators are
+    still empty. The declaration, tunings and outer split belong to the
+    whole fit. Each fold retains its full plan for training.
+    Values hold observed arms at drawn nodes and fixed assignments elsewhere.
+    Only Stochastic nodes can collapse to rules. Keep a rule when all folds
+    collapse it, otherwise use observed arms and expand the rule to one-hot.
+    """
     first = fold_plans[0]
     owner = np.asarray(folds.assignment)
+    policy = list(first.policy or (None,) * first.values.shape[1])
+    assignments = list(first.mtp_assignments)
+    values = first.values
+    collapsed: list[int] = []
+    for t, node in enumerate(regimen.plan):
+        time = t + 1
+        if any(time in p.point_mass_nodes for p in fold_plans):
+            if values is first.values:
+                values = values.copy()
+            drawn = next((p for p in fold_plans if p.is_policy_node(time)), None)
+            if drawn is None:
+                collapsed.append(time)
+                for k, plan in enumerate(fold_plans):
+                    rows = owner == k
+                    values[rows, t] = plan.arm(time)[rows]
+                continue
+            values[:, t] = drawn.arm(time)
+            width = drawn.policy_at(time).shape[1]
+        elif isinstance(node, FittedPolicy):
+            width = max(p.policy_at(time).shape[1] for p in fold_plans)
+            if assignments and assignments[t] is not None:
+                assignments[t] = _stitched_maps(fold_plans, owner, t)
+        else:
+            continue
+        density = np.zeros((len(owner), width))
+        for k, plan in enumerate(fold_plans):
+            rows = owner == k
+            if plan.is_policy_node(time):
+                own_policy = plan.policy_at(time)
+                density[rows, : own_policy.shape[1]] = own_policy[rows]
+            else:
+                density[rows, plan.arm(time)[rows].astype(int)] = 1.0
+        policy[t] = density
+
     targets: list[tuple[FloatArray, ...] | None] = []
     for time in range(1, int(first.values.shape[1]) + 1):
         branches = first.carry_targets(time)
@@ -1841,17 +1984,24 @@ def _stitched_plan(
             targets.append(None)
             continue
         stitched = []
-        for index in range(len(branches)):
-            column = np.array(branches[index], dtype=float, copy=True)
+        # Repeat a valid target in missing dose or mixed branches. Its carry weight is zero.
+        weights = policy[time - 1]
+        assert weights is not None
+        for index in range(weights.shape[1]):
+            column = np.empty_like(branches[0])
             for k, plan in enumerate(fold_plans):
                 own = plan.carry_targets(time)
                 assert own is not None
-                column[owner == k] = np.asarray(own[index])[owner == k]
+                column[owner == k] = own[index if index < len(own) else 0][owner == k]
             stitched.append(column)
         targets.append(tuple(stitched))
     return replace(
         first,
         regimen=regimen,
+        values=values,
+        point_mass_nodes=tuple(collapsed),
+        policy=tuple(policy) if any(q is not None for q in policy) else (),
+        mtp_assignments=tuple(assignments),
         policy_targets=tuple(targets),
         tuning=tunings,
         fold_plans=fold_plans,
@@ -2584,6 +2734,27 @@ def _held_plan(label: str, plan: Any, n_times: int) -> Any:
             "later nodes keep the baseline value."
         ),
     )
+
+
+def refuse_later_decisions(regimens: Any, n_times: int) -> None:
+    """Refuse a plan with a later decision on a design that holds one baseline decision.
+
+    Parameters
+    ----------
+    regimens : Any
+        The ``regimens=`` argument of a longitudinal estimand.
+    n_times : int
+        The node count of the held design.
+
+    Raises
+    ------
+    CapabilityError
+        When a plan sets a later node to anything but the baseline arm.
+    DataError
+        When a repeated arm does not cover every node.
+    """
+    for label, plan in _plans(regimens):
+        _held_plan(str(label), plan, n_times)
 
 
 def _resolve_one(label: str, plan: Any, n_times: int) -> RegimenSpec:

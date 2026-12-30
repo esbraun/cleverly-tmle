@@ -65,7 +65,6 @@ from cleverly.longitudinal import DynamicRegimen
 from cleverly.longitudinal import estimator as estimator_module
 from cleverly.riesz import AnalyticRepresenter, DirectRiesz
 from cleverly.riesz import longitudinal as riesz_longitudinal
-from cleverly.riesz.adapters import BUILT
 from cleverly.riesz.dictionary import fit_dictionary
 from cleverly.riesz.longitudinal import RieszLTMLE, RieszRegimenFit
 from cleverly.riesz.min_distance import DirectFit
@@ -143,26 +142,24 @@ def _pair(case: str) -> tuple[Any, Any]:
         design = {"weights": True}
     study = _nested_study(2000, 11, **design)
     estimand = _estimand("contrast" if case in ("clustered", "weighted") else case)
-    shipped = _fit(study, estimand, "tmle", **MECHANISMS)
-    riesz = _fit(
-        study,
-        estimand,
-        "riesz_tmle",
-        representer=AnalyticRepresenter(),
-        submodel="weighted",
-        **MECHANISMS,
-    )
+    with pytest.MonkeyPatch.context() as patch:
+        if case == "clustered":
+            # A bound that leaves so much out that both fits withhold an interval.  A Riesz
+            # study takes no g_bounds=, so the default resolves to it.
+            patch.setattr(estimator_module, "resolve_cumulative_g_bounds", lambda *_: (0.2, 1.0))
+        shipped = _fit(study, estimand, "tmle", **MECHANISMS)
+        riesz = _fit(
+            study,
+            estimand,
+            "riesz_tmle",
+            representer=AnalyticRepresenter(),
+            submodel="weighted",
+            **MECHANISMS,
+        )
     return shipped, riesz
 
 
 # ------------------------------------------------------------------ T-PAR-L
-
-
-def test_the_regimen_row_is_built() -> None:
-    assert "longitudinal-regimen" in BUILT
-    effect = _nested_study(200, 0).identify(RegimeMean({"d": DYNAMIC}))
-    record = {item.name: item for item in effect.available_methods()}["riesz_tmle"]
-    assert record.available
 
 
 @pytest.mark.parametrize("case", ["static", "dynamic", "contrast", "clustered", "weighted"])
@@ -175,9 +172,9 @@ def test_the_weighted_analytic_fit_is_ltmle(case: str) -> None:
         assert estimate.psi == other.psi, name
         assert np.array_equal(estimate.influence_curve, other.influence_curve), name
         assert estimate.inference == other.inference, name
+        assert estimate.bound_ratio == other.bound_ratio, name
         if estimate.inference == "truncated_cumulative_plugin":
-            # The clustered panel clips more than 5% of a node's rows, so both fits
-            # withhold the interval and keep the plug-in one as a diagnostic.
+            # Both fits withhold the interval and keep the plug-in one as a diagnostic.
             assert estimate.plugin_std_error == other.plugin_std_error, name
             assert estimate.plugin_interval == other.plugin_interval, name
             # The status withholds what it says: no standard error, not a relabelled one.
@@ -190,6 +187,8 @@ def test_the_weighted_analytic_fit_is_ltmle(case: str) -> None:
             assert estimate.pvalue == other.pvalue, name
         assert estimate.support.label == other.support.label, name
         assert estimate.support.row == other.support.row, name
+    withheld_any = "truncated_cumulative_plugin" in {e.inference for e in riesz.estimates.values()}
+    assert withheld_any == (case == "clustered")
     for key, fit in riesz.repeats[0].fits.items():
         assert isinstance(fit, RieszRegimenFit)
         other = shipped.repeats[0].fits[key]
@@ -1095,6 +1094,26 @@ def test_the_planned_fits_count_each_node_s_direct_solves(monkeypatch: pytest.Mo
         **MECHANISMS,
     ).to_frame()
     assert "representer" not in set(analytic["role"])
+
+
+@pytest.mark.parametrize(("tuning", "low", "high"), [("theorem", 6, 36), ("appendix", 12, 240)])
+def test_repeated_regimen_plan_bounds_direct_attempts(tuning: str, low: int, high: int) -> None:
+    effect = _panel_study(300, 7).identify(CONTRAST)
+    plan = _quiet(
+        effect.planned_fits,
+        method="riesz_tmle",
+        representer=DirectRiesz(tuning=tuning),
+        n_folds=2,
+        repeats=2,
+        random_state=5,
+        simultaneous=False,
+        **PANEL_LEARNERS,
+    )
+    (row,) = (r for r in plan.rows if r.role == "representer")
+    # Two regimens, two nodes, two outer folds and two draws.
+    assert row.bound == "upper" and row.why
+    assert (row.min_fits, row.fits) == (16 * low, 16 * high)
+    assert not plan.exact
 
 
 def test_a_regimen_no_unit_follows_names_no_in_sample_fit() -> None:

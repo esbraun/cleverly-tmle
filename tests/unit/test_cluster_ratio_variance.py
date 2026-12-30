@@ -34,7 +34,6 @@ import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly.estimators import DRTMLE, TMLE
-from cleverly.exceptions import CapabilityError, RefusalReason
 from cleverly.inference import cluster as cluster_module
 from cleverly.inference import influence_variance
 from tests.conftest import OracleTreatment
@@ -327,24 +326,6 @@ class TestUnequalSizesKeepTheInterval:
             # stays, on a t reference with max(K - 2, 1) degrees of freedom.
             assert estimate.reference_df is not None
             assert 30.0 < estimate.reference_df < 38.0
-
-    def test_a_fold_evaluated_fit_refuses_and_redirects(self, sixty_clusters: Any) -> None:
-        """The equal fold average of ratios over unequal clusters carries a ratio bias."""
-        estimator = TMLE(
-            outcome_learner=LogisticRegression(C=1e6, max_iter=1000),
-            treatment_learner=OracleTreatment(ExactPropensity()),
-            n_folds=5,
-            cv_evaluation=True,
-            estimands=("ey0", "ey1", "ate"),
-            simultaneous=False,
-            random_state=0,
-        )
-        with pytest.raises(CapabilityError) as raised:
-            estimator.fit(
-                sixty_clusters, outcome="Y", treatment="A", covariates=["W1", "W2"], id="cluster"
-            )
-        assert raised.value.refusal.reason is RefusalReason.API_REDIRECTION
-        assert "their sizes differ" in str(raised.value)
 
     def test_unequal_weight_mass_and_a_drtmle_fit_keep_the_interval(
         self, sixty_clusters: Any

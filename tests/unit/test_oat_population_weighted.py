@@ -354,7 +354,7 @@ class TestDW1Duplication:
         weighted_fit, doubled_fit, n = duplication
         weighted_stack, doubled_stack = fitted_stack(weighted_fit), fitted_stack(doubled_fit)
         problem = weighted_stack.problem
-        unweighted = StackProblem(problem.features, problem.outcome, problem.arms, problem.alpha)
+        unweighted = StackProblem(problem.features, problem.outcome, problem.arms, problem.floor)
         a_mutant = unweighted.blocks(weighted_stack.theta).jacobian
         u_mutant = _rows_of(problem, weighted_stack.theta, a_mutant)
         a_d = doubled_stack.problem.blocks(doubled_stack.theta).jacobian
@@ -375,7 +375,7 @@ class _UnnormalizedStack(StackProblem):
     """
 
     def __init__(self, problem: FoldStackProblem, mass: np.ndarray) -> None:
-        super().__init__(problem.features, problem.outcome, problem.arms, problem.alpha)
+        super().__init__(problem.features, problem.outcome, problem.arms, problem.floor)
         self.mass = np.asarray(mass, dtype=float)
 
     def blocks(self, theta: np.ndarray, *, jacobian: bool = True) -> Any:
@@ -397,7 +397,7 @@ class TestDW2ScaleInvariance:
         curves = {
             scale: corrected_curves(
                 StackProblem(
-                    problem.features, problem.outcome, problem.arms, problem.alpha, scale * raw
+                    problem.features, problem.outcome, problem.arms, problem.floor, scale * raw
                 ),
                 theta,
             ).curves

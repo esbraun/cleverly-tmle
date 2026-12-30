@@ -35,6 +35,9 @@ from .._support import (
     BINARY_ASSUMPTION,
     BOUNDS_ASSUMPTION,
     CLUSTER_POPULATION,
+    RULE_CONDITIONS,
+    RULE_ONE_TREATMENT,
+    RULE_SELECTION,
     UNDECLARED_BOUNDS,
     outcome_conditions,
     support_conditions,
@@ -121,7 +124,9 @@ def estimate_reference_text(estimate: ParameterEstimate) -> str:
     if estimate.n_clusters < estimate.n or estimate.reference_df is not None:
         return reference_text(estimate._capped_reference())
     if (
-        estimate.curve_t_reference or estimate.leverage is not None
+        estimate.curve_t_reference
+        or estimate.leverage is not None
+        or estimate.deciding_df is not None
     ) and estimate.effective_df is not None:
         return reference_text(estimate.effective_df)
     return reference_text(None)
@@ -228,6 +233,8 @@ _CONDITION_MARKS = {
     BOUNDS_ASSUMPTION: "true bounds",
     UNDECLARED_BOUNDS: "rare costs",
     CLUSTER_POPULATION: "see cluster note",
+    RULE_SELECTION: "one-sided rule",
+    RULE_ONE_TREATMENT: "one treatment for all",
 }
 
 
@@ -242,7 +249,7 @@ def estimate_repr(estimate: ParameterEstimate) -> str:
     Returns
     -------
     str
-        For example ``ParameterEstimate(ate=1.513, 95% CI [1.422, 1.603], n=2000)``.
+        For example ``ParameterEstimate(ate=1.513, 95% CI [1.422, 1.604], n=2000)``.
     """
     facts: list[tuple[str, Any]] = []
     if estimate.supplies_inference:
@@ -461,6 +468,12 @@ def _failed_note(failed: int, requested: int) -> Note:
     )
 
 
+def _withheld_note(reason: str) -> Note:
+    return note(
+        "bootstrap_withheld", vocabulary.NOTE_TEXTS["bootstrap_withheld"].format(reason=reason)
+    )
+
+
 def bootstrap_result_summary(bootstrap: BootstrapResult, detail: Detail) -> Summary:
     """The summary of the full-refit bootstrap replicates.
 
@@ -485,6 +498,18 @@ def bootstrap_result_summary(bootstrap: BootstrapResult, detail: Detail) -> Summ
     notes = [note("bootstrap_describes", vocabulary.NOTE_TEXTS["bootstrap_describes"])]
     if bootstrap.n_failed:
         notes.append(_failed_note(bootstrap.n_failed, bootstrap.n_requested))
+    if bootstrap.withheld_reason is not None:
+        notes.append(_withheld_note(bootstrap.withheld_reason))
+    elif bootstrap.n_unidentified:
+        notes.append(
+            note(
+                "bootstrap_unidentified",
+                vocabulary.NOTE_TEXTS["bootstrap_unidentified"].format(
+                    count=count_text(bootstrap.n_unidentified),
+                    requested=count_text(bootstrap.n_requested),
+                ),
+            )
+        )
     sections: list[SummarySection] = []
     if detail == "full":
         sections.append(
@@ -555,7 +580,9 @@ def bootstrap_summary_summary(summary: BootstrapSummary, detail: Detail) -> Summ
         (vocabulary.INTERVAL_LEVEL, f"{summary.level * 100:g}%"),
     ]
     if diagnostic:
-        if summary.below_floor:
+        if summary.withheld:
+            reason = "withheld"
+        elif summary.below_floor:
             reason = "below_floor"
         elif summary.boundary_node:
             reason = "boundary_node"
@@ -574,10 +601,15 @@ def bootstrap_summary_summary(summary: BootstrapSummary, detail: Detail) -> Summ
         notes = [note("bootstrap_describes", vocabulary.NOTE_TEXTS["bootstrap_describes_one"])]
     if summary.n_failed_refits:
         notes.append(_failed_note(summary.n_failed_refits, requested))
+    if summary.withheld_reason is not None:
+        notes.append(_withheld_note(summary.withheld_reason))
     if conditions := outcome_conditions(summary.support.reason):
         notes.append(note("outcome_assumption", " ".join(conditions)))
     if CLUSTER_POPULATION in summary.support.reason:
         notes.append(note("cluster_population", CLUSTER_POPULATION))
+    notes += [
+        note(c, text) for text, c in RULE_CONDITIONS.items() if text in summary.support.reason
+    ]
     if summary.support.label == vocabulary.EXPERIMENTAL:
         notes.append(
             note(
@@ -710,6 +742,7 @@ def bands_summary(bands: SimultaneousBands, detail: Detail) -> Summary:
         notes.append(note("outcome_assumption", " ".join(conditions)))
     if CLUSTER_POPULATION in bands.support.reason:
         notes.append(note("cluster_population", CLUSTER_POPULATION))
+    notes += [note(c, text) for text, c in RULE_CONDITIONS.items() if text in bands.support.reason]
     sections: list[SummarySection] = []
     if detail == "full":
         lines = [

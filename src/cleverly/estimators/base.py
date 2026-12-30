@@ -17,8 +17,10 @@ import numpy as np
 
 from .._assessment_cache import AssessmentCache, result_cache_token
 from .._inference_status import (
+    FEW_DECIDING_UNITS_STATUS,
     InferenceStatus,
     is_labelled,
+    status_record,
     supplies_inference,
 )
 from .._ratio_route import RatioRoute
@@ -37,6 +39,7 @@ from .._support import (
     classify_point_fit,
     combine_support,
     declares_targets,
+    experimental_for,
     kept_conditions,
     point_contrast_gap,
     qualify_derived,
@@ -64,17 +67,23 @@ from ..inference.cluster import (
 from ..inference.delta import Transform, log_odds_ratio_influence, log_ratio_influence
 from ..inference.influence import (
     ClusterReference,
+    LeverageCorrection,
     ParameterEstimate,
     Scale,
+    apply_leverage,
+    combined_leverage,
+    deciding_reference,
     make_estimate,
     median_estimates,
     minimum_reference_df,
     spread_name,
     stamp_inference,
     with_precedent_status,
+    without_leverage,
 )
 from ..inference.multiplier import SimultaneousBands, band_columns
 from ..inference.results import (
+    _DEFAULT_DIFFERENCE,
     RatioKind,
     RepeatSpread,
     as_reported,
@@ -101,12 +110,13 @@ from ..learners.crossfit import CrossFitPlan, SplitPlan
 from ..provenance import Provenance
 from ..targets import TARGETS, all_names, resolve_estimands
 from ..targets.base import arm_alias, parameter_name
-from ..utils.frames import emit_frame
+from ..utils.frames import columns_of, emit_frame
 from ..utils.memos import without_memos
 from ._nuisance import NuisanceEstimates, RepeatFit
 from .targeting import TargetingSpec
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    from .._design_width import ModelName
     from ..assessment import (
         AssessmentReport,
         DiagnosticsFacade,
@@ -153,6 +163,53 @@ DEFAULT_ESTIMANDS: tuple[str, ...] = tuple(
 
 #: The two summaries of the ATT and ATC after targeting (``TMLE(conditional_form=)``).
 CONDITIONAL_FORMS: tuple[str, ...] = ("arm_mean", "known_score")
+
+
+class _DrawCorrection:
+    """The arm leverage correction of an estimate derived after repeated splits.
+
+    A repeated fit corrects its median report, and its stored draws carry no correction. Each
+    draw's inputs take theirs at that draw's own counts, so the derived estimate reads its arms,
+    the draw enters the median at its uncorrected variance, and the median takes one correction
+    over the draws, as a fitted estimate does. The methods run in the order the draws do. A
+    case-control fit, which maps its curves after the correction, refuses repeated splits.
+    """
+
+    def __init__(self, result: Any) -> None:
+        self._counts = result.estimator._correction_counts(result)
+        self._reference = result.estimator._leverage_reference(result.data, result.estimates)
+        self._started = 0
+        self._records: list[LeverageCorrection] = []
+
+    def corrected(
+        self, estimates: Mapping[str, ParameterEstimate]
+    ) -> Mapping[str, ParameterEstimate]:
+        """The next draw's estimates under the correction at its own counts."""
+        from ._arm_leverage import with_draw_leverage
+
+        index = self._started
+        self._started += 1
+        return (
+            estimates
+            if self._counts is None
+            else with_draw_leverage(estimates, self._counts[index], self._reference)
+        )
+
+    def uncorrected(self, estimate: ParameterEstimate) -> ParameterEstimate:
+        """A draw's derived estimate at its uncorrected variance; its record is kept."""
+        raw, record = without_leverage(estimate)
+        if record is not None:
+            self._records.append(record)
+        return raw
+
+    def applied(self, median: ParameterEstimate) -> ParameterEstimate:
+        """The median under the one correction of its draws."""
+        if self._records:
+            record = replace(
+                combined_leverage(self._records), total_variance=float(median.variance)
+            )
+            median = apply_leverage(median, record)
+        return median
 
 
 def _same_log_interval(
@@ -303,6 +360,14 @@ class TMLEConfig:
     #: retarget of the fit's nuisances labels its estimates with the conditions of the fit
     #: instead of preflighting again on data that may have changed.
     support_conditions: tuple[Refusal, ...] = ()
+    #: The most covariate columns that a nuisance model of the fit built
+    #: (:func:`~cleverly._design_width.fitted_columns`), read when the fit ran. A user may
+    #: change the result's own learners to refit it, and the predictions do not change with them.
+    #: ``"unread"`` on a config that no point fit completed.
+    fitted_columns: float | Literal["unread"] | None = "unread"
+    #: The nuisance models of the fit that hold a part with no column count, such as a tree
+    #: (:func:`~cleverly._design_width.uncounted_models`), read with ``fitted_columns``.
+    uncounted_models: frozenset[ModelName] | Literal["unread"] = "unread"
 
     # Read-through to the spec, so the settings appear once and cannot drift.
     @property
@@ -314,7 +379,7 @@ class TMLEConfig:
         return self.targeting_spec.targeting
 
     @property
-    def alpha(self) -> float:
+    def alpha(self) -> float | str:
         return self.targeting_spec.alpha
 
     @property
@@ -450,7 +515,8 @@ class CVTargeting:
     fold_estimates:
         Per-estimand tuple of fold-specific plug-in estimates, from the first draw.
         Estimands that some fold could not evaluate (no units in the conditioning arm, a
-        boundary counterfactual mean) are absent, and their omission was warned about at
+        boundary counterfactual mean, a fold whose rows do not identify the coefficients of
+        ``msm=`` or ``effect_modification=``) are absent, and their omission was warned about at
         fit time.
     epsilon:
         Per-targeting-group common fluctuation coefficient.  For the fold-specific
@@ -876,10 +942,10 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
 
         Bound to the rows that produced it, through the same data fingerprint
         :attr:`provenance` records.  A fold label is a *position*, so a plan is only
-        meaningful for the rows it was realised on: reuse it on reordered rows, or on
-        rows a refutation replaced, and every label points at a different unit while the
-        row count still agrees.  :meth:`~cleverly.SplitPlan.validate` refuses that, and a
-        caller who means to reuse the labels on other rows says so with
+        meaningful for the rows it was realised on: reordering or replacing rows can change which
+        units the labels refer to without changing the row count.
+        :meth:`~cleverly.SplitPlan.validate` refuses a fingerprint mismatch. If the same
+        units remain in the same order after a column change, reuse the labels with
         :meth:`~cleverly.SplitPlan.unbound`.
 
         The plan carries each repeat's :class:`~cleverly.learners.FoldOrigin` when
@@ -1127,7 +1193,10 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         ]
 
     def _withheld_projection_status(self, names: Sequence[str]) -> str | None:
-        """The first status among ``names`` that supplies no inference, or ``None``.
+        """The first status among ``names`` that withholds inference from all, or ``None``.
+
+        :data:`~cleverly._inference_status.FEW_DECIDING_UNITS_STATUS` is about one coefficient:
+        the others, and each point of the curve, have their own deciding rows or clusters.
 
         It reads the reported estimates and, on a repeated projection fit, each name's
         precedent status over the draws (:func:`with_precedent_status`), so a coefficient
@@ -1138,7 +1207,11 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         stamped = with_precedent_status(draws)[0] if self._median_draws > 1 and draws else {}
         for name in names:
             for estimate in (self.estimates.get(name), stamped.get(name)):
-                if estimate is not None and not supplies_inference(estimate.inference):
+                if (
+                    estimate is not None
+                    and not supplies_inference(estimate.inference)
+                    and estimate.inference != FEW_DECIDING_UNITS_STATUS
+                ):
                     return str(estimate.inference)
         return None
 
@@ -1186,7 +1259,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         names: Sequence[str],
         *,
         name: str | None = None,
-        scale: Scale = "difference",
+        scale: Scale = _DEFAULT_DIFFERENCE,
         gradient: Callable[[FloatArray], FloatArray] | None = None,
         transform: Transform | None = None,
     ) -> ParameterEstimate:
@@ -1233,6 +1306,8 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         scale : str
             Reported scale of the derived estimate. With ``transform=`` it must be
             ``"level"`` or ``"difference"``.
+            Omitting the scale uses difference inference. Forest plots then say
+            "Contrast" unless the estimate records the two means it subtracts.
         gradient : callable or None
             Analytic gradient. ``None`` uses central differences.
         transform : Transform or None
@@ -1251,10 +1326,11 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             # the function of it is a different estimator.
             check_transform_scale(scale, transform)
             chosen = select_estimates(self.estimates, names)
+            correction = _DrawCorrection(self)
 
             def per_draw(estimates: Mapping[str, ParameterEstimate]) -> ParameterEstimate:
-                return smooth_contrast(
-                    estimates,
+                draw = smooth_contrast(
+                    correction.corrected(estimates),
                     function,
                     chosen,
                     n=self.n,
@@ -1265,6 +1341,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                     gradient=gradient,
                     own_target=False,
                 )
+                return correction.uncorrected(draw)
 
             median = median_derived(
                 self._draws_of(chosen, "contrast()"),
@@ -1272,6 +1349,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                 transform=transform,
                 cluster=self.data.cluster,
             )
+            median = correction.applied(median)
             return self._target_checked(self._point_callback(median, chosen), chosen)
         derived = smooth_contrast(
             self.estimates,
@@ -1426,10 +1504,11 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             # Per draw, then the median rule, as contrast() does; no bootstrap is attached.
             select_estimates(self.estimates, (numerator, denominator))
             verified: list[bool] = []
+            correction = _DrawCorrection(self)
 
             def per_draw(estimates: Mapping[str, ParameterEstimate]) -> ParameterEstimate:
-                draw = ratio_contrast(
-                    estimates,
+                corrected = ratio_contrast(
+                    correction.corrected(estimates),
                     numerator,
                     denominator,
                     kind=kind,
@@ -1440,6 +1519,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                     name=label,
                     own_target=True,
                 )
+                draw = correction.uncorrected(corrected)
 
                 # Keep a common provisional record for median_estimates. A failed check
                 # in any split rules out a claim even when the median is unchanged.
@@ -1453,6 +1533,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                 per_draw,
                 cluster=self.data.cluster,
             )
+            median = correction.applied(median)
             if all(verified):
                 median = self._point_ratio(median, numerator, denominator, kind)
             return self._target_checked(median, (numerator, denominator), kind)
@@ -1647,7 +1728,12 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             for draw in self.repeats
         ]
         corrected = with_arm_leverage(
-            combined, counts, cross_fit=config.cross_fit, classification=None
+            combined,
+            counts,
+            cross_fit=config.cross_fit,
+            classification=None,
+            draws=draws,
+            reference=reference,
         )
         if data.case_control is not None:
             # Saved draws precede the case-control curve map. The native report
@@ -2097,7 +2183,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             # convention rather than a promise.
             row["scale"] = "baseline" if _is_intercept(msm.design[..., column]) else ratio
             rows.append(row)
-        return self.data.frame_like({key: [row[key] for row in rows] for key in rows[0]})
+        return self.data.frame_like(columns_of(rows))
 
     def _projection_names(self, stratum: Any = None) -> tuple[Any, tuple[str, ...]]:
         """The evaluated projection of a conditional contrast and its reported names.
@@ -2175,7 +2261,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             else:
                 row["scale"] = "ratio per unit of the basis term"
             rows.append(row)
-        return self.data.frame_like({key: [row[key] for row in rows] for key in rows[0]})
+        return self.data.frame_like(columns_of(rows))
 
     def heterogeneity_test(self, stratum: Any = None) -> Any:
         """The joint Wald test that every non-constant coefficient of the projection is zero.
@@ -2188,6 +2274,11 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
 
         On a fit with ``repeats`` above 1 the statistic reads the reported (median)
         coefficients and their matrix-rule covariance (:meth:`covariance`).
+
+        The reference allows for the estimated covariance.  Where some rows or clusters hold
+        much of a term's variance, the p-value averages over covariances simulated from the
+        units that decide the coefficients, with a fixed seed; elsewhere it is the chi-square's.
+        Below 40 effective clusters it is at least the Hotelling F p-value.
 
         Parameters
         ----------
@@ -2203,8 +2294,8 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         Raises
         ------
         CapabilityError
-            If this fit projects no conditional contrast, or its basis has no intercept
-            column or no non-constant term.
+            If this fit projects no conditional contrast, its basis has no intercept column or
+            no non-constant term, or fewer than 3 rows or clusters decide a tested coefficient.
         DataError
             If the tested coefficients' joint covariance is singular, as when the outcome is
             constant within each arm.
@@ -2302,6 +2393,20 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             if self._median_draws > 1
             else ()
         )
+        # What decides each coefficient, by draw: each point of the curve combines them.
+        records = [self.estimates[name].deciding for name in names]
+        deciding = tuple(zip(*records, strict=True)) if all(records) else ()
+        designs = [self.estimates[name].design_df for name in names]
+        # The records of the coefficients that enough rows decide hold what applies to the whole
+        # fit, so a point that enough rows decide reads those alone.
+        dense = [
+            name
+            for name in names
+            if self.estimates[name].supplies_inference
+            and deciding_reference(self.estimates[name].deciding) == (None, None)
+            and not any(part.sparse or part.silent_label for part in self.estimates[name].deciding)
+        ] or list(names)
+        supports = tuple(dict.fromkeys(self.estimates[name].support for name in dense))
         curve = ProjectionCurve(
             basis=spec.basis,
             modifiers=spec.modifiers,
@@ -2318,7 +2423,11 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             ),
             cluster=self.data.cluster,
             replicate=any(self.estimates[name].replicate is not None for name in names),
-            reference_df=minimum_reference_df([self.estimates[name] for name in names]),
+            reference_df=(
+                min((d for d in designs if d is not None), default=None)
+                if deciding
+                else minimum_reference_df([self.estimates[name] for name in names])
+            ),
             rule_widened=any(self.estimates[name].rule_widened for name in names),
             outcome_family=(
                 families.pop()
@@ -2329,10 +2438,14 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             draws=draws,
             centring=self.estimates[names[0]].centring,
             inference=self._withheld_projection_status(names) or "influence_curve",
+            scores=np.array([self.estimates[name].score for name in names]),
+            deciding=deciding,
+            supports=supports,
         )
+        band_reason = "" if grid is None else curve.band_refusal(grid) or ""
         band = (
             None
-            if grid is None
+            if grid is None or band_reason
             else curve.band(
                 grid,
                 alpha=alpha,
@@ -2342,9 +2455,23 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             )
         )
         if band is not None:
-            band = replace(band, support=self._projection_band_support(names, band, draws))
+            band = replace(band, support=self._projection_band_support(dense, band, draws))
         lower, upper = self.nuisance.scaler.unscale_levels(np.array([0.0, 1.0]))
-        support = combine_support(self.estimates[name].support for name in names)
+        support = combine_support(
+            [
+                # The support of a withheld coefficient is that of its point estimate alone.
+                *(
+                    experimental_for(
+                        self.estimates[name].support,
+                        status_record(FEW_DECIDING_UNITS_STATUS).reason,
+                    )
+                    if self.estimates[name].inference == FEW_DECIDING_UNITS_STATUS
+                    else self.estimates[name].support
+                    for name in names
+                ),
+                *(() if grid is None else dict.fromkeys(curve.point_supports(grid))),
+            ]
+        )
         stem = (
             "conditional average treatment effect"
             if contrast.scale == "difference"
@@ -2374,6 +2501,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             lower_bound=float(lower),
             upper_bound=float(upper),
             band=band,
+            band_reason=band_reason,
             backend=str(self.data.backend),
             identified_effect=self.identified_effect,
             provenance=self.provenance,
@@ -2390,6 +2518,8 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
     ) -> Support | None:
         """The support of a projection band: the coefficients' row read for kind ``band``.
 
+        ``names`` are the coefficients that the band's points can rest on. A band exists only
+        where enough rows decide every point, so a coefficient that few rows decide is not one.
         The fit is classified again from its estimator, which reads no learner, so the band
         meets the row its coefficients were labelled under.  The triple is the multiplier, the
         identity scale (a projection curve is not transformed) and the normal reference.
@@ -2420,9 +2550,11 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             self.nuisances if verify_grid else (self.nuisance,),
             self.config.estimands,
         )
+        carried = [str(self.estimates[name].inference) for name in names]
+        status = str(self.inference_status)
         return band_support(
             classification,
-            str(self.inference_status),
+            status if status in carried else carried[0],
             (self.estimates[name].support for name in names),
             options=(band.kind, "identity", "normal"),
             draws=int(band.n_replicates),

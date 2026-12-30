@@ -70,6 +70,7 @@ from cleverly.validation._level_placebo import level_reference, level_reference_
 from cleverly.validation.refute import _placebo_null, refute_refusal
 from tests import discrete_law_cde as exact
 from tests.conftest import OracleDirectOutcome, OracleIntermediate, OracleTreatment
+from tests.unit import _learned_rule_support as support
 
 #: The reported name of the learned-rule value at each level.
 NAME = "ey_learned_rule[learned rule]"
@@ -437,7 +438,8 @@ class TestWj3Mutation:
         _, _, curve = _scores(result, z)
         tests = [np.asarray(test) for _, test in result.nuisance.folds]
         variance = np.sum([np.sum(curve[t] ** 2) / t.size**2 for t in tests]) / len(tests) ** 2
-        assert result.estimates[NAME].variance == pytest.approx(float(variance), rel=1e-12)
+        curve = support.curve_variance(result.estimates[NAME])
+        assert curve == pytest.approx(float(variance), rel=1e-12)
 
     def test_the_estimate_is_the_mean_of_the_fold_values(self) -> None:
         """The target V^-1 sum_v Psi_{d^z_v}: the record's fold values average to the estimate."""
@@ -1241,19 +1243,15 @@ class TestThePlaceboWithAnIntermediate:
 
 
 class TestTheLabel:
-    def test_every_level_reads_supported_from_t47(self) -> None:
-        """The fold-evaluated fit on rows matches the row the ``learned-rule-intermediate``
-        study registered, at each level."""
-        measured = fit_cde(n_folds=10)
+    def test_every_level_reads_experimental(self) -> None:
+        """The fold-evaluated fit on rows has no support row at either level (X332)."""
         for z in LEVELS:
-            result = measured[z]
+            result = _planted()[z]
             key = result.config.support_key
             assert key.missing == ("intermediate",)
             assert key.family == frozenset({"P11"})
             assert key.splitting == ("fold_evaluated",)
-            support = result.estimates[NAME].support
-            assert support.label == "supported"
-            assert support.row == "T47"
+            support.assert_reads_experimental(result.estimates)
 
     def test_the_known_rule_reads_supported_from_t48(self) -> None:
         """The known rule through the same fold-evaluated controlled-direct-effect path matches
@@ -1760,42 +1758,30 @@ class TestTheEmptyLevelCell:
         )
         assert set(fitted) == set(LEVELS)
 
-    def test_a_bootstrap_replicate_that_empties_a_cell_is_dropped(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """W-r6-8: each replicate meets R6 before its nuisances, and a refused one is counted."""
+    def test_a_bootstrap_replicate_that_empties_a_cell_is_dropped(self, spy: list[int]) -> None:
+        """W-r6-8: each replicate meets R6 before its learners, and a refused one is counted."""
         frame = cde_frame(800, 0).copy()
         treated = frame.index[(frame["A"] == 1) & (frame["Z"] == 1)]
         frame.loc[treated[2:], "Z"] = 0.0
-        events: list[str] = []
-        check, nuisances = TMLE._refuse_absent_cells, TMLE._nuisances
-
-        def checked(self: TMLE, *args: Any, **kwargs: Any) -> None:
-            events.append("check")
-            try:
-                check(self, *args, **kwargs)
-            except DataError:
-                events.append("refused")
-                raise
-
-        def fitted(self: TMLE, *args: Any, **kwargs: Any) -> Any:
-            events.append("nuisances")
-            return nuisances(self, *args, **kwargs)
-
-        monkeypatch.setattr(TMLE, "_refuse_absent_cells", checked)
-        monkeypatch.setattr(TMLE, "_nuisances", fitted)
-        result = fit_cde(
-            frame,
+        settings: dict[str, Any] = {
             **STACKED,
-            cross_fit=False,
-            learned_rule=None,
-            estimands=("ey", "ate"),
-            n_bootstrap=50,
-        )
-        refused = events.count("refused")
+            **_spied(),
+            "cross_fit": False,
+            "learned_rule": None,
+            "estimands": ("ey", "ate"),
+        }
+        fit_cde(frame, **settings)
+        once = len(spy)
+        spy.clear()
+        replicates = 50
+        result = fit_cde(frame, **settings, n_bootstrap=replicates)
+        failed = result[1.0].bootstrap.n_failed
         # About e^-2 of the resamples hold neither row of the (1, 1) cell.
-        assert 0 < refused < 25
-        assert result[1.0].bootstrap.n_failed == refused
+        assert 0 < failed < 25
         assert result[0.0].bootstrap.n_failed == 0
-        replicates = [index for index, event in enumerate(events) if event == "nuisances"]
-        assert replicates and all(events[index - 1] == "check" for index in replicates[1:])
+        for level in LEVELS:
+            for draws in result[level].bootstrap.draws.values():
+                assert np.isfinite(draws).all()
+        # Each level replicates on its own, and a refused replicate fits no learner.
+        assert once > 0
+        assert len(spy) == once * (1 + len(LEVELS) * replicates - failed)

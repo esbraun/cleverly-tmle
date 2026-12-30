@@ -17,7 +17,7 @@ import pytest
 from scipy import stats
 
 from cleverly.exceptions import CleverlyError
-from cleverly.longitudinal import structural
+from cleverly.inference import _projection_leverage
 from cleverly.utils.quantiles import beta_quantile
 from tests.canonical import property_differential
 from tests.studies import snmm_clustered_thin as study
@@ -293,7 +293,7 @@ def test_the_fit_wide_control_is_the_fit_without_the_rule(
 ) -> None:
     """The control equals a fit of the library with the counts of the deciding clusters removed."""
     frame, result, state = _first_fit(name)
-    monkeypatch.setattr(structural, "deciding_clusters_df", lambda shares: math.inf)
+    monkeypatch.setattr(_projection_leverage, "deciding_clusters_df", lambda shares: math.inf)
     with np.testing.suppress_warnings() as quiet:
         quiet.filter(UserWarning)
         before = study.fit(frame, state)

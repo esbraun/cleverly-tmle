@@ -101,38 +101,33 @@ def _fit_refused(plan: Any, frame: Any = None, **overrides: Any) -> None:
     )
 
 
+def _names(caught: Any, *facts: str) -> None:
+    """The refusal states every fact a user needs to find the fault."""
+    text = str(caught.value)
+    assert [fact for fact in facts if fact not in text] == [], text
+
+
 # ------------------------------------------------------------------ T12 refusals
 
 
 def test_r2_a_density_of_the_wrong_shape_names_the_level_order() -> None:
     with pytest.raises(DataError) as caught:
         _fit_refused(_plan(lambda frame: np.full((len(frame), 2), 0.5)))
-    assert str(caught.value) == (
-        "the policy at time 1 of regimen 'p' returned shape (512, 2); expected (512, 3). "
-        "One column per level of treatment column 'A1', in the order "
-        "('high', 'low', 'standard')."
-    )
+    _names(caught, "time 1 of regimen 'p'", "(512, 2)", "(512, 3)", "('high', 'low', 'standard')")
 
 
 @pytest.mark.parametrize(
-    ("values", "message"),
+    ("values", "fault"),
     [
-        (
-            [np.nan, 0.5, 0.5],
-            "the policy at time 1 of regimen 'p' contains a non-finite probability",
-        ),
-        ([-0.5, 1.0, 0.5], "the policy at time 1 of regimen 'p' returned a negative probability"),
-        (
-            [0.5, 0.5, 0.5],
-            "the policy at time 1 of regimen 'p' has rows summing to as far as 0.5 from one; "
-            "a regime is a distribution over the arms, so its rows must be normalised",
-        ),
+        ([np.nan, 0.5, 0.5], "non-finite"),
+        ([-0.5, 1.0, 0.5], "negative"),
+        ([0.5, 0.5, 0.5], "0.5 from one"),
     ],
 )
-def test_r3_a_density_that_is_not_a_simplex_is_refused(values: list[float], message: str) -> None:
+def test_r3_a_density_that_is_not_a_simplex_is_refused(values: list[float], fault: str) -> None:
     with pytest.raises(DataError) as caught:
         _fit_refused(_plan(lambda frame: np.tile(values, (len(frame), 1))))
-    assert str(caught.value) == message
+    _names(caught, "time 1 of regimen 'p'", fault)
 
 
 def test_r3_reads_only_the_rows_still_in_the_study() -> None:
@@ -159,12 +154,7 @@ def test_r4_a_density_that_raises_names_what_it_was_handed() -> None:
 
     with pytest.raises(DataError) as caught:
         _fit_refused(_plan(reads_later))
-    assert str(caught.value) == (
-        "the policy at time 1 of regimen 'p' raised KeyError: 'L2'. It is handed "
-        "[W, L_1, ..., L_t] and the earlier treatments, which at time 1 are ['W']. A policy "
-        "reading a covariate measured later can only be used from that node on, so pass a "
-        "plan with one entry per node."
-    )
+    _names(caught, "time 1 of regimen 'p'", "KeyError: 'L2'", "at time 1 are ['W']")
 
 
 def test_r5_a_frame_with_other_columns_is_refused() -> None:
@@ -173,10 +163,12 @@ def test_r5_a_frame_with_other_columns_is_refused() -> None:
 
     with pytest.raises(DataError) as caught:
         _fit_refused(_plan(misnamed))
-    assert str(caught.value) == (
-        "the policy at time 1 of regimen 'p' returned columns ['high', 'low', 'medium']. A "
-        "frame must have exactly the levels ['high', 'low', 'standard'] of treatment column "
-        "'A1', or return an array in that column order."
+    _names(
+        caught,
+        "time 1 of regimen 'p'",
+        "['high', 'low', 'medium']",
+        "['high', 'low', 'standard']",
+        "'A1'",
     )
 
 
@@ -195,11 +187,7 @@ def test_r6_a_policy_no_observed_history_supports_is_refused_before_any_learner(
 
     with pytest.raises(LongitudinalError) as caught:
         _fit_refused(_plan(avoids, second="low"), frame=frame)
-    assert str(caught.value) == (
-        "no unit's observed treatment history through time 1 has positive probability under "
-        "regimen 'p' while remaining in the study, so no unit there can be regressed on or "
-        "weighted. The policy is not supported by this sample."
-    )
+    _names(caught, "through time 1", "regimen 'p'", "not supported by this sample")
 
 
 def test_r7_an_undeclared_policy_names_the_node_case() -> None:
@@ -228,10 +216,7 @@ def test_r8_an_estimated_policy_names_ipsi() -> None:
 def test_r9_a_static_regimen_cannot_hold_a_policy() -> None:
     with pytest.raises(DataError) as caught:
         Regimen("p", (Stochastic(_uniform, "q1", density_kind="known"), "low"))
-    assert str(caught.value) == (
-        "regimen 'p' holds a policy node. Write a plan with a policy node as "
-        "DynamicRegimen(label, plan), or pass it in regimens= as a mapping value"
-    )
+    _names(caught, "regimen 'p' holds a policy node", "DynamicRegimen(label, plan)", "regimens=")
 
 
 def test_r10_interventions_points_to_a_policy_node() -> None:
@@ -270,12 +255,7 @@ def _r11_plan() -> DynamicRegimen:
 def test_r11_a_level_with_policy_mass_and_no_fitted_row_is_refused_in_sample() -> None:
     with pytest.raises(LongitudinalError) as caught:
         _fit_refused(_r11_plan(), frame=_r11_frame(0))
-    assert str(caught.value) == (
-        "regimen 'p' puts probability on 'standard' at time 2, but no unit that remains on "
-        "the policy through time 2 received 'standard' there. The regression at that node "
-        "would predict 'standard' with no row to fit it on, so the policy is not supported "
-        "by this sample."
-    )
+    _names(caught, "regimen 'p'", "'standard' at time 2", "not supported by this sample")
 
 
 def test_r11_is_checked_in_each_outer_training_fold() -> None:

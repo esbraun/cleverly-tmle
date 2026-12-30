@@ -164,7 +164,9 @@ def test_the_effect_curve_draws_with_its_band(kind: str) -> None:
     from cleverly import plotting
 
     result = KINDS[kind].build()
-    curve = result.effect_curve(grid={"W1": [-1.0, 0.0, 1.0]}, random_state=0)
+    # Further out fewer than 40 of the 400 rows decide the curve in some compositions, and such a
+    # point has no band.
+    curve = result.effect_curve(grid={"W1": [-0.5, 0.0, 0.5]}, random_state=0)
     assert curve.band is not None
     # No registered row licenses the projection band yet (P1 PR 2 plan 3.3): it reads
     # experimental in every composition, and the band's own support says why.

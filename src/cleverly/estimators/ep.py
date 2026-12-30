@@ -73,8 +73,10 @@ from ..learners._keeping import (
     kept_as,
     not_kept,
 )
+from ..learners._settled import fits_a_copy
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.parametric import logistic_newton
+from ._outcome_floor import floor_source
 from .two_phase import refuse_design_estimator
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -1291,7 +1293,7 @@ def nuisance_pieces(
     *,
     pair: tuple[float, float],
     g_bounds: tuple[float, float],
-    alpha: float,
+    alpha: float | str,
     missingness_bound: float | None = None,
 ) -> _Pieces:
     """Read the debiasing inputs of one EP fit off cross-fitted nuisances.
@@ -1310,8 +1312,8 @@ def nuisance_pieces(
         The arm codes ``(t, r)``.
     g_bounds : tuple of float
         The truncation bounds of the treatment mechanism.
-    alpha : float
-        The outcome shrinkage of the logit fluctuation (``TMLE(alpha=...)``), which keeps the
+    alpha : float or "auto"
+        The outcome bound of the logit fluctuation (``TMLE(alpha=...)``), which keeps the
         offset finite.
     missingness_bound : float or None
         The lower bound of the observation mechanism, read when the nuisances carry one.
@@ -1321,7 +1323,8 @@ def nuisance_pieces(
     _Pieces
         The arrays of the debiasing regression, on the scaled outcome.
     """
-    shrunk = nuisance.outcome.shrunk(alpha)
+    floor = floor_source(data, nuisance, "effect_modification", alpha).at()
+    shrunk = nuisance.outcome.started(floor)
     treatment = np.asarray(data.treatment, dtype=float)
     observed = np.asarray(data.observed, dtype=float)
     scaled = nuisance.scaler.scale(np.where(observed > 0.5, np.asarray(data.outcome), 0.0))
@@ -1833,6 +1836,7 @@ class EPEstimator:
         chosen = sizes[int(np.argmin(risks))]
         return chosen, risks, tuple(seeds), tuple(dict.fromkeys(messages))
 
+    @fits_a_copy
     @keeps_learners
     @carries_threads
     @cost_checked()

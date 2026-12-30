@@ -33,7 +33,7 @@ from .._planned_fits import PlanBuilder, PlannedFits, point_shapes
 from .._summary import Detail, Summary, check_detail
 from .._summary._estimates import DF_SHOWN_BELOW
 from .._summary._learners import learner_name
-from .._support import Support, combine_support
+from .._support import FLOOR_ALTERNATIVE, Support, combine_support, few_event_reason
 from .._typing import FloatArray, IntArray, Learner
 from .._warnings import FitWarning, records_fit, warn
 from ..data import CausalData
@@ -51,6 +51,7 @@ from ..dose_response import (
     inverse_density,
     node_kish,
     pair_name,
+    resolve_dose_floor,
     solve_fluctuation,
     starting_regression,
     support_from,
@@ -71,6 +72,7 @@ from ..inference.multiplier import (
 from ..learners._fitting import refuse_classifier_outcome
 from ..learners._keeping import check_keep_learners, keeps_learners
 from ..learners._keeping import draw as keeping_draw
+from ..learners._settled import fits_a_copy
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import Folds
 from ..learners.density import (
@@ -83,7 +85,7 @@ from ..learners.density import (
 from ..learners.kept import FittedLearners
 from ..provenance import record
 from ..utils import memory
-from ..utils.bounds import OutcomeScaler
+from ..utils.bounds import OutcomeFloor, OutcomeScaler
 from ..utils.frames import frame_from_dict
 from ..utils.memory import check_max_memory_bytes
 from ..utils.text import distinct_texts
@@ -246,6 +248,7 @@ def _node_pass(
     codes: IntArray,
     n_strata: int,
     *,
+    floor: OutcomeFloor,
     fluctuation: Literal["logistic", "linear"],
     observe: bool,
 ) -> _NodeReading:
@@ -282,7 +285,7 @@ def _node_pass(
                 np.minimum(minimum[s], g_block[chosen].min(axis=0), out=minimum[s])
         inverse_block = inverse_density(g_block)
         # Every solved cell fluctuates the same initial values: one clipped logit per tile.
-        log_odds = _clipped_logit(q_block, BOUND) if fluctuation == "logistic" else None
+        log_odds = _clipped_logit(q_block, floor) if fluctuation == "logistic" else None
         # Pair by pair: the shift at a node is epsilon w(a_k), the same for every row.
         for pair, members in by_pair.items():
             weights = rule.weights[pair]
@@ -296,7 +299,7 @@ def _node_pass(
                 if i not in integral:
                     continue
                 targeted = (
-                    _fluctuate(q_block, node_weight, cells[i].epsilon, fluctuation, BOUND)
+                    _fluctuate(q_block, node_weight, cells[i].epsilon, fluctuation, floor)
                     if log_odds is None
                     else _fluctuate_from_logit(log_odds, node_weight, cells[i].epsilon)
                 )
@@ -1380,6 +1383,7 @@ def dose_response_support(
     band_reference: str = DEFAULT_BAND_REFERENCE,
     kernel: str = DOSE_RESPONSE_KERNEL,
     support_floor: float = DEFAULT_SUPPORT_FLOOR,
+    few_events: str | None = None,
 ) -> tuple[Support, Support]:
     """The support of a dose-response fit's pointwise intervals and of its band.
 
@@ -1420,6 +1424,9 @@ def dose_response_support(
         The node-Kish and row-count floor below which a pair reads experimental.  The study
         measured the ``supported`` label at the default floor only and validates no lower one,
         so a lower floor reads experimental; a higher floor is stricter and keeps the label.
+    few_events : str or None, default=None
+        The sentence of :func:`~cleverly._support.few_event_reason` for the outcome floor of the
+        logistic fluctuation, or ``None`` when the floor has enough events.
 
     Returns
     -------
@@ -1466,6 +1473,8 @@ def dose_response_support(
             f"registered {DOSE_RESPONSE_STUDY} study measured, so pairs with less node "
             "support than any measured pair would read supported."
         )
+    if few_events is not None:
+        reasons.append(f"{few_events}. {FLOOR_ALTERNATIVE}")
     if configuration not in DOSE_RESPONSE_MEASURED:
         strata_words = " with baseline strata" if strata else ""
         reasons.append(
@@ -1729,6 +1738,7 @@ class DoseResponseTMLE:
         engine._exempt_fold_floor = True  # its nuisances serve another correction
         return engine
 
+    @fits_a_copy
     @keeps_learners
     @records_fit
     @carries_threads
@@ -1948,6 +1958,12 @@ class DoseResponseTMLE:
             raise RuntimeError(
                 "the fitted density does not use the bin edges the rule was built on"
             )
+        floor = resolve_dose_floor(
+            nuisance.scaler.scale(data.outcome),
+            np.asarray(nuisance.outcome.observed, dtype=float),
+            np.asarray(data.weights, dtype=float),
+            data.strata,
+        )
         configured, band_configured = dose_response_support(
             outcome="binary" if data.family == "binomial" else "continuous",
             fluctuation=self.fluctuation,
@@ -1960,9 +1976,14 @@ class DoseResponseTMLE:
             band_reference=self.band_reference,
             kernel=curve.kernel,
             support_floor=curve.support_floor,
+            few_events=(
+                few_event_reason([floor], near=f"{BOUND:g}")
+                if self.fluctuation == "logistic"
+                else None
+            ),
         )
         coarse, refined = self._target(
-            data, nuisance, [(rule, 0), (fine, rule.n_nodes)], configured
+            data, nuisance, [(rule, 0), (fine, rule.n_nodes)], configured, floor
         )
         estimates, supports, scores = coarse
         shift = max(
@@ -2090,15 +2111,15 @@ class DoseResponseTMLE:
         if budget is None:
             return
         cells = len(self.curve.pairs) * (1 if data.strata is None else int(data.n_strata))
-        nodes = node_memory(
-            n=data.n,
-            n_nodes=n_nodes,
-            rule_nodes=rule_nodes,
-            width=data.covariates.shape[1] + 1,
-            cells=cells,
-            n_jobs=int(self.n_jobs),
-            n_folds=int(self.n_folds) if self.cross_fit else 1,
-        )
+        node_counts = {
+            "n": data.n,
+            "n_nodes": n_nodes,
+            "rule_nodes": rule_nodes,
+            "width": data.covariates.shape[1] + 1,
+            "cells": cells,
+            "n_folds": int(self.n_folds) if self.cross_fit else 1,
+        }
+        nodes = node_memory(**node_counts, n_jobs=int(self.n_jobs))
         mechanism, reading, kept = density_fit_memory(
             treatment_learner,
             np.asarray(data.treatment, dtype=float),
@@ -2110,27 +2131,47 @@ class DoseResponseTMLE:
         )
         # Margined as the point guard margins its mechanism phase (X142 9z D2): the table's
         # learner works on copies of its records that no count holds.
-        density = math.ceil(
-            MARGIN * max(_concurrent_folds(folds, int(self.n_jobs)) * mechanism, reading + 2 * kept)
-        )
+        parallel = _concurrent_folds(folds, int(self.n_jobs))
+        tables = parallel * mechanism
+        density = math.ceil(MARGIN * max(tables, reading + 2 * kept))
         after = kept + nodes
         if max(density, after) <= budget:
             return
         source = "the budget max_memory_bytes sets" if explicit else "the memory available now"
+        failures = []
+        # Bins set the density's table and the breaks of the node rule, so they help both phases.
+        advice = ["Fewer density bins can reduce this memory but change the fitted model."]
         if density > budget:
-            what = (
-                f"the treatment density's fit needs about {density / 1024**3:.2f} GiB (its "
-                f"hazard table, {n_bins} bins at {data.n} rows)"
+            allocation = (
+                f"hazard tables and vectors, concurrent folds: {parallel}"
+                if tables >= reading + 2 * kept
+                else "knot reading plus two copies of the fitted density"
             )
-        else:
-            what = (
-                f"the quadrature nodes need about {after / 1024**3:.2f} GiB ({n_nodes} nodes at "
-                f"{data.n} rows, beside the fitted density)"
+            failures.append(
+                f"the treatment density's fit needs about {density / 1024**3:.2f} GiB "
+                f"({allocation}, {n_bins} bins at {data.n} rows)"
             )
+            if parallel > 1 and tables > reading + 2 * kept:
+                advice.append("Fewer concurrent folds (n_jobs) reduce the space for hazard tables.")
+        if after > budget:
+            failures.append(
+                f"the quadrature nodes need about {after / 1024**3:.2f} GiB "
+                f"({n_nodes} nodes at {data.n} rows, beside the fitted density)"
+            )
+            advice.append(
+                "For the node pass, fewer pairs change which estimates you request. "
+                "Fewer nodes_per_piece can reduce quadrature accuracy."
+            )
+            if node_memory(**node_counts, n_jobs=1) < nodes:
+                advice.append("Fewer concurrent folds (n_jobs) reduce the node predictions held.")
+        advice.append(
+            "Raise max_memory_bytes= (in bytes) only if enough RAM is available."
+            if explicit
+            else "Free RAM before retrying. Use max_memory_bytes= only for a budget you can supply."
+        )
         raise DataError(
-            f"{what}, above the {budget / 1024**3:.2f} GiB of {source}; declare fewer pairs "
-            "or fewer nodes_per_piece, or fewer density bins, or pass max_memory_bytes= (in "
-            f"bytes) to set the budget. {LEARNERS}"
+            f"{' and '.join(failures)}, above the {budget / 1024**3:.2f} GiB of {source}. "
+            f"{' '.join(advice)} {LEARNERS}"
         )
 
     def _target(
@@ -2139,6 +2180,7 @@ class DoseResponseTMLE:
         nuisance: NuisanceEstimates,
         rules: Sequence[tuple[QuadratureRule, int]],
         configured: Support,
+        floor: OutcomeFloor,
     ) -> list[tuple[dict[str, ParameterEstimate], tuple[PairSupport, ...], dict[str, float]]]:
         """Every pair in every stratum, on each of ``rules`` (a rule and its first node).
 
@@ -2156,7 +2198,7 @@ class DoseResponseTMLE:
         scaler = nuisance.scaler
         y = scaler.scale(data.outcome)
         q_obs = np.asarray(nuisance.outcome.observed, dtype=float)
-        q_start = starting_regression(q_obs, self.fluctuation)
+        q_start = starting_regression(q_obs, self.fluctuation, floor)
         g_obs = density.density_at(data.treatment)
         if data.strata is None:
             labels: list[str | None] = [None]
@@ -2178,7 +2220,13 @@ class DoseResponseTMLE:
                 continue
             score_weight, cell.capped = cap_score_weight(rows.h_obs, rows.omega)
             cell.epsilon, cell.score, cell.converged = solve_fluctuation(
-                y, q_obs, score_weight, rows.weight_obs, rows.omega, fluctuation=self.fluctuation
+                y,
+                q_obs,
+                score_weight,
+                rows.weight_obs,
+                rows.omega,
+                floor=floor,
+                fluctuation=self.fluctuation,
             )
             del rows
         observing = _untargeted_observer is not None
@@ -2192,6 +2240,7 @@ class DoseResponseTMLE:
                 cells,
                 codes,
                 len(labels),
+                floor=floor,
                 fluctuation=self.fluctuation,
                 observe=observing,
             )

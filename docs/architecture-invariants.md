@@ -66,8 +66,11 @@ validates the estimators and their own parts.
 A learner read in the support code is allowed only in three forms. It may be a condition of the
 estimator's theorem: a Donsker class for an in-sample fit, read from the learner's class or a
 declared marker, with its dimension, read from the class, its fixed basis or a declared width, and
-compared with the rows and events of each regression that an estimate reads, or
-a parametric score that a stacked variance needs. It may mark a regime that no
+compared with the rows and events of each regression that an estimate reads, a
+parametric score that a stacked variance needs, or a [column
+count](technical-reference/validation-methods.md#learners-with-no-column-count) for a model whose
+squared error a sensitivity limit or a tilted interval carries, because the check of that error caps
+the columns. That condition treats every learner without a count alike. It may mark a regime that no
 theorem covers, as the few-cluster tier does. Or it may read a part of the estimator itself, such
 as the binned density and its bins, the classifier ratio or a joint learner path, or an estimator
 that takes only fixed nuisances.
@@ -118,7 +121,7 @@ bagging, neural networks) draws from it. So the seed must reach every learner a 
   the caller's object. `random_state=None` is the caller asking for no seed, and stays unseeded.
 - A user learner fitted outside those two routes takes the seed in scope through `seed_unset`:
   the A-TMLE working basis (the fit's seed), the EP final learner (the TMLE seed), the learned-rule
-  EP learner (each fold's seed), the parametric g-formula learners (the estimator's
+  EP learner (each fold's seed, and one seed for each pair of folds), the parametric g-formula learners (the estimator's
   `random_state`), and the marginal sensitivity bounds' quantile and tail learners (the draw's
   seed, or 0 when the draw has none, as the default candidates take).
 - A custom learner must take its randomness from its `random_state`. A learner that draws from
@@ -182,6 +185,21 @@ and do not pin input memory. Cast numeric roles through narwhals before conversi
 treatment's logical type until treatment encoding. Detect null labels through the logical column
 type, never by branching on pandas or polars.
 
+A study owns its data. An edit of the caller's frame or arrays after a container is built must not
+move a later estimate, a refit or a refutation, and nothing would warn of it. Two mechanisms hold
+this. Every read of a caller's column or array copies it, `column_array` included, and does not
+test `owndata` first, because a nullable pandas column hands over the array it stores. Each
+container and each record inside one passes its arrays through `utils.frames.freeze_arrays`, so an
+ordinary write to them raises. A new container, record or `with_*` method follows both.
+
+`freeze_arrays` takes a view, not a copy. A container or record made by its constructor or by
+`dataclasses.replace` therefore shares the arrays it was given, and library code that does so
+hands over arrays of its own.
+
+The witnesses are `tests/unit/test_data_ownership.py` and the writable-array assertion of
+`tests/unit/test_capability_row_sweep.py`, which reads every kind of fit. A loaded result can hold
+writable arrays, which belong to that result alone.
+
 Per-arm arrays are keyed by treatment level. Use shared arm-mapping helpers and carry original arm
 labels into parameter names, tables, and errors. Do not parse user-visible names to recover arms;
 compose the known names forward and retain a structured index.
@@ -226,6 +244,17 @@ An `IdentifiedEffect` owns the observed-data functional and assumptions. A typed
 learning and runtime configuration.
 The protocol can describe strategies in study language, but it cannot override another object's
 contract. Do not reintroduce root engine constructors or a parallel string-driven convenience path.
+
+A result owns its settings and its question. A change that the caller makes after the fit, to a
+learner, an estimator attribute or a declared regimen, must not move what the result says or
+refits. Two mechanisms in `cleverly.learners._settled` hold this. Every engine entry that builds a
+result carries `fits_a_copy` as its outermost decorator, or passes through one that does, so what
+the fit ran is what the result holds. `IdentifiedEffect.estimate` copies the method and the
+declared question under one memo and hands it to the fit, because later operations compare the
+estimator with the question by learner identity. A second, independent copy would make them
+refuse. The witnesses are in `tests/unit/test_settings_ownership.py`: a walk of every kind of fit,
+and the check that no engine entry lacks the copy. The module's docstring lists what stays shared.
+[The data](#dataframes-and-labels) has its own rule.
 
 One public question must normalize to one evidenced engine request. *Reconsider when* a distinct
 audience has a workflow that cannot use these contracts without losing information. The
@@ -287,10 +316,18 @@ alone would make `truncation_curve()` refuse.
 
 A parameter status sits beside the fit status. `PARAMETER_STATUSES` in
 `src/cleverly/_inference_status.py` names the statuses that one parameter takes, and today it
-holds `constant_node_plugin`, `constant_arm_cell_plugin` and `out_of_range_plugin`. The last two
+holds `constant_node_plugin`, `constant_arm_cell_plugin`, `separated_score_plugin` and
+`out_of_range_plugin`. The estimate builders set `separated_score_plugin` when the estimate's own
+score column, or one it reads, has no finite solution (`separated_columns` in
+`cleverly.fluctuation._score`). `constant_arm_cell_plugin` and `out_of_range_plugin`
 are set by `bounded_status` in `cleverly.inference.influence` and described after the table.
+
 `_estimates` stamps `constant_node_plugin` through `_parameter_status`, in the fit
-and in `_refit_bound` alike, on a fit outside the reach of the node-variance supplement. `_parameter_status` reads one fitted quantity, `constant_nodes(fit)`:
+and in `_refit_bound` alike, on a fit outside the reach of the node-variance supplement. `_parameter_status` also checks `_separated`, including `hazard_limit_excluded`.
+For continuous outcomes, `constant_last_outcome` also checks the observed outcomes of followers
+at the reported horizon in their original units. It leaves the separation check alone.
+
+The boundary check reads `constant_nodes(fit)`,
 the nodes whose regression read a constant 0 or 1 over the whole sample. A level takes the status
 when its own fit has such a node, and a contrast when its fit or its reference fit has one. A fit
 status that withholds inference comes first in `STATUS_RECORDS`, so it stays.
@@ -298,17 +335,19 @@ status that withholds inference comes first in `STATUS_RECORDS`, so it stays.
 `bounded_status` sets the two bounded-mean statuses. `make_estimate` applies it to every estimate
 with `bounds`, so an estimate on or outside its bounds takes `out_of_range_plugin`.
 
-On a binary outcome, TMLE's `_estimates_for` passes `constant_cell=True` to every target with
-`bounds` or with recorded reads (`TargetContext.reads`), ratios and coefficients included, when an
+For any outcome, TMLE's `_estimates_for` uses `TargetContext.reads`, then `outcome_arms`
+for conditional effects, then all codes. It passes `constant_cell=True` when an
 arm it reads holds one outcome value among the rows the estimate reads (`constant_outcome_cells`).
 The arms a code reads come from `_arms_read_by_code`: its own arm on the arm axis, and on a
 regime, learned-rule, IPSI or policy axis of a discrete treatment every arm whose residual term the
 code weights on a kept row. The natural course reads no arm, a working-model or projection
 coefficient of a discrete treatment reads every arm, and a policy of a continuous treatment has no
-arm cells. A coefficient records its own code as its reads. `_coefficients_on_constant_cells`
+arm cells.
+
+A coefficient records its own code as its reads. `_coefficients_on_constant_cells`
 adds the arm-by-modifier cells of a model saturated over them: a coefficient takes the status when
 its row of the inverse cell design weights a constant cell. A model with more cells than terms,
-such as one with a continuous modifier, takes the whole-rows check alone (F41). A target with recorded reads also passes `reads_out_of_range=True` when a mean it reads
+such as one with a continuous modifier, takes the whole-rows check alone (F41). On binary outcomes a target with recorded reads also passes `reads_out_of_range=True` when a mean it reads
 lies on or outside `(0, 1)`.
 
 The longitudinal `_estimates` applies the range check to each level and contrast; its
@@ -324,10 +363,10 @@ inherit them through `inference_status`.
 | `median_estimates` | the status of its repeats. Any mix raises `ValueError`, a parameter status included, because a median would report one draw's refusal under another draw's name |
 | `rank_exposures` | none. Under either `keep_fits` setting, and in `rank_exposures_plan`, which shares its checks, it raises the fold-policy refusal first. On each candidate's prepared data it raises the outcome-scale refusal, then asks the hook. Under `adjustment="max_t"` it then refuses `weights_estimated=True`, then fewer than 40 clusters. It refuses before the first fit. A cross-fitted run of a continuous outcome with no `q_bounds` meets the scale refusal first in two cases. With `delta=`, its fit would raise the arm-indexed refusal first. With a `CTMLE` template, the hook would give its collaborative status |
 | a longitudinal estimator | `cluster_inference_status` on the prepared cluster labels and weights. The fit and the truncation-curve replay pass it through `_estimates` and `_msm_estimates` to each `make_estimate` call. The replay computes the status again from the data and folds of each draw, so the replay of each draw at the fitted bound equals that draw in every field that `_fitted_replay_matches` compares |
-| a longitudinal parameter | `_parameter_status` in `_estimates`: `constant_node_plugin` when `constant_nodes` of its fit, or of its reference fit for a contrast, is not empty and the fit's `boundary_reach` names a kind outside the supplement's reach. Inside the reach the estimate keeps the fit status and carries `node` (`boundary_loadings`). `_msm_estimates` never meets it, because `msm=` refuses a constant cell in the backward pass |
-| a longitudinal parameter, or a point-treatment projection coefficient, under `repeats` above 1 | `with_precedent_status` over the draws, then `median_estimates`. Each draw's estimate of a name takes `precedent_status` of that name's draws, so a `constant_node_plugin` in one draw reaches the report. `median_derived`, `median_covariance` and `median_bands` apply the same stamp before they combine draws. `result.repeats[r].estimates` keep their own statuses |
+| a longitudinal parameter | `_parameter_status` in `_estimates`: `constant_node_plugin` when `constant_nodes` of its fit, or of its reference fit for a contrast, is not empty and the fit's `boundary_reach` names a kind outside the supplement's reach. Inside the reach the estimate keeps the fit status and carries `node` (`boundary_loadings`). For continuous outcomes `_msm_estimates` also checks which coefficients read a constant final outcome, including terms outside the measured set |
+| a longitudinal parameter, or a point-treatment projection coefficient, under `repeats` above 1 | `with_precedent_status` over the draws, then `median_estimates`. Each draw's estimate of a name takes `precedent_status` of that name's draws, so a `constant_node_plugin` in one draw reaches the report. `median_derived`, `median_covariance` and `median_bands` apply the same stamp before they combine draws. The median takes the smallest count of deciding units over the draws, and the support record of the draw that has it. `result.repeats[r].estimates` keep their own statuses |
 | `incidence_total()` | each total's own status, through `inference_status` over the incidences it sums |
-| a band | none. `LTMLE._bands` and `CausalStudy`'s `_narrow_bands` build the band over the estimates that supply inference, and below two of them they build none. Two status rules: a member under `constant_arm_cell_plugin` refuses the whole band (`constant_arm_members`, an `inference_gap` refusal of `simultaneous_bands()`; the fit skips its default band and `summary()` names the reason), and a member under `out_of_range_plugin` stays in the family at its plug-in standard error and keeps the band it had before the status, as `band_member` decides: the logit band refuses it and the identity band covers it. Under `repeats` above 1 both use `median_bands`, which stamps each draw with the precedent status first |
+| a band | none. `LTMLE._bands` and `CausalStudy`'s `_narrow_bands` build the band over the estimates that supply inference, and below two of them they build none. Two status rules: a member under `constant_arm_cell_plugin` or `separated_score_plugin` refuses the whole band (`constant_arm_members`, an `inference_gap` refusal of `simultaneous_bands()`; the fit skips its default band and `summary()` names the reason), and a member under `out_of_range_plugin` stays in the family at its plug-in standard error and keeps the band it had before the status, as `band_member` decides: the logit band refuses it and the identity band covers it. An estimate with a `reference_df` stops the default band, and one with a `deciding_df` stops the band on the normal reference (`bars_default_band`). Under `repeats` above 1 both use `median_bands`, which stamps each draw with the precedent status first |
 
 The same stamp sets the Student $t$ reference of a clustered fit. A builder records the rows an
 estimate reads, and not its degrees of freedom: `_stratum_estimates` returns the stratum code of
@@ -335,9 +374,23 @@ each stratum estimate. `stamp_inference` turns that record into `reference_df`, 
 only when the fit's status supplies inference. A fit at `"no_cluster_variance_plugin"` therefore
 keeps `reference_df=None` on every estimate, and no stratum count below 3 reaches
 `cluster_reference_df`. A fit at `"few_cluster_plugin"` shows its interval, so each estimate
-takes the degrees of freedom of its own rows. A clustered `StructuralNestedMean` fit passes a record
+takes the degrees of freedom of its own rows.
+
+A clustered `StructuralNestedMean` fit passes a record
 of the clusters that decide each estimate, and the stamp takes the smaller degrees of freedom or
-withholds that estimate (`ClusterReference.deciding_df`).
+withholds that estimate (`ClusterReference.deciding_df`). An unclustered fit stamps `deciding_df` from the
+same record, which also holds what withholds an estimate of a rare outcome. A derived estimate reads that
+record at its own gradient, never the statuses of its inputs.
+
+A coefficient of a projection or a
+working model carries the record itself (`ParameterEstimate.deciding`) under every variance: on
+unclustered fits, clusters, replicate weights, the jackknife and refits. The variance decides only
+whether the curve is corrected too,
+and every combination of coefficients reads the units of the combination, never the smallest
+count of its inputs, unless the inputs have different records
+([leverage of a projection coefficient](technical-reference/inference.md#leverage-of-a-projection-coefficient)).
+Code that needs the reference of an estimate reads `ParameterEstimate.stamped_df`, and code that
+needs the degrees of freedom of the fit, such as a joint test, reads `ParameterEstimate.design_df`.
 
 The stamp also sets the clustered variance on the estimate's own centring mass, the $c_i$ of its
 curve $\phi_i-c_i\hat\psi$ ([unequal cluster sizes](technical-reference/inference.md#unequal-cluster-sizes)).
@@ -398,7 +451,12 @@ Configuration groups are immutable and normalized before engine construction. Co
 keywords may map into `ModelSpec`, `CrossFitting`, `Targeting`, `Inference`, and `Runtime`, but may
 not bypass them or reassign design roles. A shortcut whose name is a configuration field sets that
 field; in particular `alpha` is the interval significance level and `submodel_alpha` is the
-logistic-submodel bound.
+logistic-submodel bound. At `"auto"` one resolved `OutcomeFloor` travels from the first solve to every
+later call and every reader (the diagnostics, the label, the variance stack). Two solves keep a
+fixed margin of 0.0005 on purpose, because no outcome bears on them: the pre-node stage of the blip
+projection (`SHRINK` in `cleverly.longitudinal._prefix`), whose scale is padded from its own data, and
+the treatment model of the incremental mediation loop (`mechanism_margin`). A refit receives `"auto"`,
+not the resolved pair.
 
 A supplied `SplitPlan` fixes outer validation assignments by input row position, and a plan read
 off a result binds to that fit's data fingerprint. It does not fix inner learner or
@@ -492,6 +550,7 @@ axis-keyed consumer decides explicitly. The table gives the rules the fit keeps.
 | the rule of a row comes from a fit that never saw the row | the rule reads the out-of-fold outcome regression of the row's fold |
 | fold evaluation | `cv_evaluation=True`, with one pooled fluctuation or one per validation fold; every other report refuses before any learner |
 | the estimate is the `1/V` average of the fold plug-ins | the fold-evaluated report, with each fold's curve centred at its own estimate |
+| the variance holds the covariance between the folds | each split stores the rules learned without each pair of folds, and each estimate its `FoldTransfer`. Code that builds an estimate from a learned one combines those records as it combines the curves, and never adds the added variances. A check of the curve reads `curve_std_error`, and an interval reads `std_error` |
 | no row is refitted | `refute`, the full-refit bootstrap and `repeats` above 1 refuse, because a refit relearns the rules. Every sensitivity analysis refuses too, because no derivation for this target was reviewed |
 | the natural course is not a regime | `NaturalCourse()` sits on the learned-rule state (`TMLE.natural_course`), outside the regime set, the joint fluctuation and the density array. Every reader of `nuisance.regimes` and of the fluctuation sees the fit without it, and a regime fit, a regime target or a longitudinal regimen refuses it before any learner |
 
@@ -586,8 +645,9 @@ inside a combined report pins itself and not the report. `max_bytes` is not a me
 means no budget, and it is outside any facade-level `max_memory_bytes` override.
 `tests/unit/test_assessment_cache_budget.py` holds the witnesses and their mutation controls.
 *Reconsider when* a new site draws entropy, fits a learner outside `fit_learner` from a row the rule
-allows, or starts a pool outside `map_parallel`: that test's site tables then fail until it is
-classified.
+allows, or starts a pool outside `map_parallel`: `tests/unit/test_assessment_cache_sites.py` and
+`tests/unit/test_keep_learners_sites.py` then fail until it is classified. Neither sees a second
+direct fit in a function that `ALLOWED` already lists.
 
 Both assessment facades route through one base. Lookup, refusal, and the combined report are
 written once. A refusal therefore always carries the reason its own capability row declares, and a
@@ -996,6 +1056,12 @@ order keeps each curve non-decreasing. `tests/unit/test_survival_monotone.py` pi
 monotonicity with no tolerance.
 *Reconsider when* the plug-in moves to a reduction whose order changes between horizons.
 
+Direct hazard targets additionally count positive-weight followers across levels for each
+cause and horizon. A limit leaves the score vector with a zero entry, so the other targets
+can move alone. The [limit rule](technical-reference/longitudinal-tmle.md#a-hazard-cell-with-no-event)
+also applies to the backward pass. The policy support check counts demand on all
+positive-weight rows at risk and supply on positive-weight training followers.
+
 A hazard cell with followers at risk and no event of its cause is held at exactly zero. The
 fluctuation never moves it, and each parameter that reads it takes the `constant_node_plugin`
 status. A cell whose followers all have an event is held at an all-cause hazard of exactly one,
@@ -1148,15 +1214,15 @@ request. A docstring must therefore validate on every supported interpreter and 
 left `PR01` and `PR02` firing on a 3.11 build of the same tree. *Reconsider when* the build stops
 paying for its runtime on a request.
 
-**Prose is reported, never gated.** `tests/prose.py` reports on reader-facing writing and
-`tests/unit/test_documentation_prose.py` fails on a finding carrying no recorded judgment, not on
-the writing. Recording `accepted: <reason>` in `tests/prose-report.md` is a passing outcome, so
-the decision stays with the writer. *Reconsider when* a rule is found that is exact enough to
-have no defensible exception. This is a standing decision rather than a preference, and the reason
-is measured. A Vale rule that failed the build on an em dash produced a sweep that stripped dashes
-mechanically, leaving six sentences without a predicate, two enumerations broken mid-list, five
-altered technical claims and four deleted evidence clauses. The rule was correct and the
-enforcement mode did the damage.
+**Prose is reported, never gated.** `tests/prose.py` reports on reader-facing writing, and no test
+reads its findings. *Reconsider when* a rule is found that is exact enough to have no defensible
+exception. This is a standing decision rather than a preference, and the reason is measured twice.
+A Vale rule that failed the build on an em dash produced a sweep that stripped dashes mechanically,
+leaving six sentences without a predicate, two enumerations broken mid-list, five altered technical
+claims and four deleted evidence clauses. A committed ledger of accepted findings replaced it, and
+the fast tier failed on a finding without a row and on a row without a finding. It failed pull
+requests over paragraph lengths and rows that another branch had made stale, and those failures
+found no wrong statement, so the ledger is gone too.
 
 **Docs impact is routed and waivable, and it reads no prose.** `.github/workflows/docs-impact.yml`
 runs `tests/docs_impact.py` on every pull request, which fails when the change touches code that
@@ -1167,7 +1233,7 @@ check that reads the pull request's diff and body, so it cannot run in the fast 
 coverage, which needs neither, is checked in the fast tier by `tests/unit/test_docs_map.py`. It
 is not the dispatch ruled out above: it reads paths, names and waiver reasons, never sentences, so
 it cannot push a writer into the mechanical sweep that the prose gate produced; a waiver is a
-passing outcome, as `accepted: <reason>` is in the prose ledger, and the review reads it. It exists
+passing outcome, and the review reads it. It exists
 because the review of 2026-11-25 found 579 places where pages had drifted from code that no
 fact-specific test reads. *Reconsider when* waivers read as boilerplate in review, or when the map
 routes most changes to pages that need nothing.

@@ -40,13 +40,13 @@ from .._summary import (
 )
 from .._summary._cells import number_cell
 from .._summary._estimates import additional_support_reason, plain_support_reason, without_roadmap
-from .._support import CLUSTER_POPULATION, outcome_conditions
+from .._support import CLUSTER_POPULATION, RULE_CONDITIONS, outcome_conditions
 from ..inference._summaries import _df_text
 from ..inference.influence import spread_name
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._inference_status import InferenceStatus
-    from ..validation._interpretation import LimitCauses, WidthFault
+    from ..validation._interpretation import Crowding, LimitCauses, WidthFault
     from ._mechanism_stack import MechanismRefusal
     from ._objects import MissingnessTilt, RobustnessValue, SensitivityContour
     from .evalue import EValue
@@ -264,6 +264,8 @@ def _limits_withheld(refusal: MechanismRefusal | None) -> Note:
         key = "limits_withheld_jackknife"
     elif refusal.key == "replicate_refit":
         key = "limits_withheld_replicate_refit"
+    elif refusal.key == "fold_median_stopping":
+        key = "limits_withheld_fold_median_stopping"
     elif refusal.key == "fold_norm":
         key = "limits_withheld_fold_norm"
     elif refusal.key == "fold_norm_mechanism":
@@ -302,6 +304,7 @@ def _limit_notes(
     note here.
     """
     from ..validation._interpretation import (
+        CROWDING_CLAUSES,
         LIMIT_NARROW,
         WIDTH_CLAUSES,
         level_texts,
@@ -344,6 +347,15 @@ def _limit_notes(
                 "limits_descriptive_width",
                 TEXTS["limits_descriptive_width"].format(
                     what=what, cause=WIDTH_CLAUSES[causes.width].format(narrow=LIMIT_NARROW)
+                ),
+            )
+        )
+    if causes.crowding is not None and (beside is None or beside.crowding is None):
+        notes.append(
+            note(
+                "limits_descriptive_crowding",
+                TEXTS["limits_descriptive_crowding"].format(
+                    what=what, cause=CROWDING_CLAUSES[causes.crowding]
                 ),
             )
         )
@@ -529,6 +541,7 @@ def bounds_summary(bounds: SensitivityBounds, detail: Detail) -> Summary:
     )
     if learned is not None:
         notes.append(learned)
+    notes += [note(RULE_CONDITIONS[text], text) for text in bounds.rule_conditions]
     if bounds.assumption is not None:
         notes.append(note("consistent_mechanism", TEXTS["consistent_mechanism"]))
 
@@ -661,6 +674,7 @@ def robustness_summary(value: RobustnessValue, detail: Detail) -> Summary:
     )
     if learned is not None:
         notes.append(learned)
+    notes += [note(RULE_CONDITIONS[text], text) for text in value.get("rule_conditions", ())]
     sections: list[SummarySection] = []
     if detail == "full":
         settings = [
@@ -1410,11 +1424,18 @@ def _descriptive_tilt_notes(tilt: MissingnessTilt) -> list[Note]:
     """Why each tilted interval that no study licenses is descriptive.
 
     An estimand outside every study gets one note. Otherwise the level, the outcome model's
-    width, the gammas outside the studied range, and the unmeasured gammas beside an estimate
-    that is not supported each get their own, and every cause that holds prints. Estimands with
-    the same cause and gammas share a note.
+    width, the covariates or columns past the study's, the gammas outside the studied range, and
+    the unmeasured gammas beside an estimate that is not supported each get their own, and every
+    cause that holds prints. Too many covariates stand for the columns that come with them, and a
+    width stands for the columns of the other models. Estimands with the same cause and gammas
+    share a note.
     """
-    from ..validation._interpretation import TILT_NARROW, WIDTH_CLAUSES, level_texts
+    from ..validation._interpretation import (
+        CROWDING_CLAUSES,
+        TILT_NARROW,
+        WIDTH_CLAUSES,
+        level_texts,
+    )
 
     gammas: dict[str, list[float]] = {}
     for name, gamma in tilt.descriptive:
@@ -1429,6 +1450,7 @@ def _descriptive_tilt_notes(tilt: MissingnessTilt) -> list[Note]:
     # Each cause's key holds what its note prints apart from the estimands' names.
     levels: dict[tuple[float, ...], list[str]] = {}
     widths: dict[WidthFault, list[str]] = {}
+    crowded: dict[Crowding, list[str]] = {}
     outside: dict[tuple[tuple[float, ...], tuple[float, ...]], list[str]] = {}
     between: dict[tuple[tuple[float, ...], tuple[float, ...]], list[str]] = {}
     for name, values in gammas.items():
@@ -1440,6 +1462,8 @@ def _descriptive_tilt_notes(tilt: MissingnessTilt) -> list[Note]:
             levels.setdefault(study.levels or (), []).append(name)
         if causes.width is not None:
             widths.setdefault(causes.width, []).append(name)
+        if causes.crowding is not None:
+            crowded.setdefault(causes.crowding, []).append(name)
         if causes.outside:
             outside.setdefault((causes.outside, study.gammas or ()), []).append(name)
         if causes.between:
@@ -1461,6 +1485,15 @@ def _descriptive_tilt_notes(tilt: MissingnessTilt) -> list[Note]:
                 "tilt_descriptive_width",
                 TEXTS["tilt_descriptive_width"].format(
                     names=_names(names), cause=WIDTH_CLAUSES[width].format(narrow=TILT_NARROW)
+                ),
+            )
+        )
+    for crowding, names in crowded.items():
+        notes.append(
+            note(
+                "tilt_descriptive_crowding",
+                TEXTS["tilt_descriptive_crowding"].format(
+                    names=_names(names), cause=CROWDING_CLAUSES[crowding]
                 ),
             )
         )

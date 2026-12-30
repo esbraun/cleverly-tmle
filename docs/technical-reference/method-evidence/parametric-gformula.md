@@ -1,5 +1,17 @@
 # Parametric g-formula
 
+**Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
+walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
+within 1e-13 relative, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
+The run also predates the [bound ratio and the omission
+reach](../longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) (X340). They
+withhold intervals of the `LTMLE` arm in 2 of 20 replayed draws of `shared_g1` and in all 20 of
+`shared_g2`. The former rule already withheld 13 or 14 of those 20. That arm is a comparison that
+no gate reads, and the g-formula takes no such status, so the result stands.
+
 This study validates `ParametricGFormula` (NICE), the parametric g-formula of Robins (1986). It
 simulates forward in time from node-specific main-terms models and averages the simulated outcome
 under each plan. The page

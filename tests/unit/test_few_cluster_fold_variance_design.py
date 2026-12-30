@@ -745,48 +745,67 @@ def test_the_pilot_file_is_committed() -> None:
 # ------------------------------------------------------------------------- the declared run
 
 
-#: The deflated controls the rerun at release 0.2.12 no longer fails, by configuration. Both lie at
-#: 2 training clusters, below the shipped floor of 4.
-UNPOWERED = {
-    "t_reference": "cluster_covariate__v2_j4__deflated_control",
-    "known_propensity": "cluster_covariate__v2_j4__known_deflated_control",
-}
+#: The cell whose short variance the declared route lets no owner hold, and its ledger owner.
+SHORT_CELL = "cluster_covariate__v2_j4__t_reference"
+SHORT_OWNER = "X313-fitted-propensity-floor"
 
 
-def test_the_committed_run_keeps_the_shipped_training_floor() -> None:
-    """The rerun reads unlicensed for one control alone, and holds the shipped floor of 4.
+def test_the_committed_run_takes_the_declared_routes() -> None:
+    """The committed verdicts, read through ``declared_route``, and the ledger's owner keys.
 
-    The declared rule needs every control to work. One deflated control per configuration passes
-    the positive rule at 2 training clusters, so no route ships from the summary. From the shipped
-    floor up, every positive cell passes and every control works, which is what the floor admits.
+    Both configurations read the shipped floor of 4. With the propensity estimated, one cell at 2
+    training clusters reads a short variance, so the route is a defect suspect there and ships
+    nothing. The study page records its diagnosis.
     """
     from cleverly._inference_status import MINIMUM_FOLD_TRAINING_CLUSTERS
-    from tests.studies.evidence.red_cells import OWNERS, RedKey
+    from tests.studies.evidence.red_cells import CLAIMS
 
     summary = pd.read_csv(study.STUDY.artifact("properties.csv"))
-    passed = summary.set_index("cell")["passed"].astype(bool)
-    assert set(passed.index[~passed]) == set(UNPOWERED.values())
-    floors = {"t_reference": "estimated", "known_propensity": "known"}
-    for arm, control in UNPOWERED.items():
-        route = properties.declared_route(summary, arm)
-        assert (route.outcome, route.minimum) == (properties.UNLICENSED, None)
-        assert route.reasons == (f"{control} passes the positive rule",)
-        assert route.owners == {} and route.non_monotone == ()
-        shipped = MINIMUM_FOLD_TRAINING_CLUSTERS[floors[arm]]
-        assert shipped == 4
-        (cell,) = [c for c in study.CELLS if control.startswith(c.name + "__")]
-        assert cell.training < shipped
-        assert RedKey(study.STUDY.slug, "property", f"{properties.FAMILY}/{control}") in OWNERS
-        # With that control repaired, the rule reads no floor above the shipped one.
-        repaired = summary.copy()
-        repaired.loc[repaired["cell"] == control, "passed"] = True
-        assert properties.declared_route(repaired, arm).outcome == properties.CALIBRATED
+    held = (study.RED_OWNER, study.TRAINING_FLOOR_READING)
+    routes = {arm: properties.declared_route(summary, arm) for arm in study.POSITIVE_ARMS}
+    assert {route.floor for route in routes.values()} == {4}
+    assert set(MINIMUM_FOLD_TRAINING_CLUSTERS.values()) == {4}
+    known, estimated = routes["known_propensity"], routes["t_reference"]
+    assert (known.outcome, known.minimum, known.reasons) == (properties.TRAINING_FLOOR, 4, ())
+    assert (estimated.outcome, estimated.minimum) == (properties.DEFECT_SUSPECT, None)
+    assert estimated.reasons == (f"{SHORT_CELL} reads a variance-ratio lower end below 0.8649",)
+    assert all(route.non_monotone == () for route in routes.values())
+    owners = known.owners | estimated.owners
+    assert owners.pop(SHORT_CELL) is None
+    assert set(owners.values()) == {held}
+
+    def claimed(owner: str) -> set[str]:
+        return {key.key.split("/", 1)[1] for key in CLAIMS[owner]}
+
+    assert claimed(study.RED_OWNER) == set(owners)
+    assert claimed(SHORT_OWNER) == {SHORT_CELL}
+    red = set(summary.loc[~summary["passed"].astype(bool), "cell"])
+    assert red == {*owners, SHORT_CELL}
 
 
-def test_every_predicted_red_passes_in_the_rerun() -> None:
-    """The pilot predicted five reds.  Two passed in the first run and all five pass in the rerun."""
+def test_the_short_cell_is_the_fitted_propensity_and_not_the_variance_rule() -> None:
+    """The diagnosis of the page: the same draws with the propensity known read a ratio near 1."""
+    rows = pd.read_parquet(study.STUDY.artifact("property-replicates.parquet"))
+    read = {}
+    for arm in study.POSITIVE_ARMS:
+        cell = rows[rows["cell"] == study.cell_name("cluster_covariate__v2_j4", arm)]
+        shown = cell[cell["withheld"] == 0]
+        read[arm] = (float((shown["std_error"] ** 2).mean()), float(shown["estimate"].var()))
+    fitted, known = read["t_reference"], read["known_propensity"]
+    assert known[0] / known[1] == pytest.approx(1.0, abs=0.02)
+    assert fitted[1] / known[1] == pytest.approx(1.16, abs=0.01)
+    assert fitted[0] / known[0] == pytest.approx(1.05, abs=0.01)
+
+
+def test_the_predicted_reds_that_passed_are_the_known_floor_s_two() -> None:
+    """The pilot predicted a known floor of 6; two of its predicted reds passed, so it is 4."""
     summary = pd.read_csv(study.STUDY.artifact("properties.csv")).set_index("cell")
     passed = summary["passed"].astype(bool)
-    assert sum(len(cells) for cells in study.PREDICTED_RED.values()) == 5
-    for arm, cells in study.PREDICTED_RED.items():
-        assert all(passed[study.cell_name(c, arm)] for c in cells), arm
+    missed = {
+        arm: {c for c in cells if passed[study.cell_name(c, arm)]}
+        for arm, cells in study.PREDICTED_RED.items()
+    }
+    assert missed == {
+        "t_reference": set(),
+        "known_propensity": {"cluster_covariate__v2_j4", "equal10__v2_j8"},
+    }

@@ -220,6 +220,9 @@ PROPERTY_CELLS = {
 #: primary bias leg, a red positive calibration cell, or a control that does not fail is
 #: diagnosed before any route is chosen. With no defect found, the cell is published red under
 #: ``reporting`` with an owner row, and the row is not added.
+#:
+#: This is the declaration as the run read it. The registered rows were withdrawn later, because no
+#: label of the optimal value can tell the samples whose interval misses (X331).
 SUPPORT_ROWS = {
     "fold_evaluated": {
         "splitting": ("fold_evaluated",),

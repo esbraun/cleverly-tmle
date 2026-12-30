@@ -121,6 +121,12 @@ blocks share one fold draw and one set of initial nuisances. For each fold $j$:
 6. Each block tilts $v$ along $1\{A = a^*_k\}$ with weight $1 / g(a^*_k \mid W)$, on the
    pseudo-outcome rescaled to $[0, 1]$. The estimate is the mean of the tilted $v$ at $a^*_k$.
 
+Each tilt's offset starts inside its own [outcome floor](point-treatment-tmle.md#the-outcome-floor), with the observed arms
+as groups. A tilt without a finite solution raises a `CleverlyError`. The incremental loop runs this check once, after
+its last pass, and keeps its treatment tilt in a fixed interval, because no outcome bears on it. An explicit
+`submodel_alpha` skips the check and reads `experimental`, and so does a fit whose clipped predictions rest on too
+[few events](point-treatment-tmle.md#the-outcome-floor). `result.diagnostics.score_equations()` shows each tilt's floor.
+
 Each weighted score equals the clever-covariate score: for the $q$ tilt,
 $\sum_i |H_Z^{(k)}|\, 1\{A_i = a'_k\} \operatorname{sign}(\Delta \hat u_k)(Z_i - \tilde q_k) =
 \sum_i H_Z^{(k)} (Z_i - \tilde q_k)$, and likewise for $b$ and $v$. So the fit solves
@@ -360,6 +366,11 @@ direction of $g$ error and makes no claim about it. The package cannot check the
 user's learners.
 
 ## Learners and the support label
+
+A static block $(a,a')$ checks arm $a$ for a constant outcome. A contrast inherits the
+status of its blocks, so the indirect effect can keep its interval when only the control
+outcome is constant. Incremental blocks check both arms except for the natural block
+without an intermediate confounder, whose curve is the centered outcome.
 
 The user picks the six learners: `treatment_learner` ($g$), `intermediate_learner` ($q$),
 `outcome_learner` ($b$), `mediated_treatment_learner` ($h$), `mediated_intermediate_learner`

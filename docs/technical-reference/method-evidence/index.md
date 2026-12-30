@@ -58,6 +58,7 @@ composite-tmle-targets
 controlled-direct-effect-tmle
 deterministic-point-treatment-regimes
 in-sample-design-width
+in-sample-design-width-clusters
 in-sample-design-width-events
 known-mechanism-sample-weights
 known-score-att
@@ -97,6 +98,7 @@ structural-nested-mean-repeated
 :caption: Clustered data
 :maxdepth: 1
 
+clustered-arm-reference
 clustered-cross-fitted-longitudinal-tmle
 clustered-few-cluster-tmle
 clustered-in-sample-tmle
@@ -111,6 +113,8 @@ few-cluster-floor-cross-fitted-ltmle
 few-cluster-floor-stacked
 few-cluster-floor-tmle
 few-cluster-fold-variance
+few-cluster-longitudinal-designs
+few-cluster-longitudinal-msm
 few-cluster-point-estimands
 ```
 
@@ -214,6 +218,7 @@ ep-assessment
 ep-cate
 ep-crr
 ep-outcome-types
+learned-regimen-fold-covariance
 learned-regimen-ltmle
 learned-regimen-ltmle-three-node
 learned-regimen-ltmle-three-node-adaptive
@@ -225,10 +230,12 @@ learned-rule-cvtmle
 learned-rule-cvtmle-boundary
 learned-rule-ep
 learned-rule-ep-declared
+learned-rule-fold-covariance
 learned-rule-in-sample
 learned-rule-intermediate
 learned-rule-learners
 learned-rule-optimal-compositions
+learned-rule-optimal-regret
 learned-rule-optimal-value
 learned-rule-split-mean
 learned-rule-stacked
@@ -236,6 +243,9 @@ learned-rule-strata
 projection-compositions
 projection-evidence
 projection-methods
+projection-thin-cells
+replicate-thin-projections
+working-model-few-events
 score-assessment
 score-assessment-compositions
 targeting-curves
@@ -250,6 +260,7 @@ cross-fitted-categorical-longitudinal-tmle
 cross-fitted-end-of-study-longitudinal-tmle
 cross-fitted-longitudinal-msm-projection
 cross-fitted-weighted-end-of-study-longitudinal-tmle
+cumulative-bound-omission
 cumulative-bound-rate
 in-sample-design-width-longitudinal
 known-node-mechanisms-ltmle
@@ -267,6 +278,7 @@ replicate-weight-ltmle
 sequential-baselines
 sequentially-doubly-robust-estimation
 snmm-clustered-thin
+snmm-few-rows
 snmm-near-floor
 structural-nested-mean
 ```
@@ -319,6 +331,7 @@ option-ratio-trim-hazard
 option-stopping-ltmle
 option-stopping-point
 option-treatment-adjustment
+outcome-floor-targeting
 ```
 
 ```{toctree}
@@ -328,6 +341,7 @@ option-treatment-adjustment
 asymmetric-wald-intervals
 band-t-reference
 band-t-reference-held-out
+band-t-reference-stochastic
 default-simultaneous-bands
 full-refit-bootstrap-and-derived-contrasts
 small-sample-wald-intervals
@@ -338,6 +352,7 @@ variable-importance
 :caption: Sensitivity, refutation and diagnostics
 :maxdepth: 1
 
+calibration-columns
 calibration-slope-warning
 evalue-limit-coverage
 inverse-weight-calibration
@@ -356,6 +371,7 @@ omitted-variable-bound-plugin-standard-error
 omitted-variable-bound-standard-error
 ovb-limit-coverage
 ovb-limit-default-level
+ovb-limit-plain
 refuter-calibration-band
 refuter-calibration-continuous-survival
 refuter-calibration-longitudinal

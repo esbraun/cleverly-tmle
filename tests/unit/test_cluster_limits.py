@@ -59,9 +59,6 @@ class TestTheTable:
                 assert CLUSTER_SIZE not in dict(row.key.options), row.id
                 assert CLUSTER_COUNT not in dict(row.key.options), row.id
 
-    def test_no_row_declares_the_old_qualifier(self) -> None:
-        assert not any("large_clusters" in row.key.qualifiers for row in registered_rows())
-
 
 @pytest.mark.parametrize("row_id", sorted(CLUSTER_LIMITS))
 def test_the_declared_limit_and_count_are_what_the_cells_drew(row_id: str) -> None:

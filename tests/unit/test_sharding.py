@@ -85,20 +85,12 @@ def test_the_ci_job_shards_each_tier_and_keeps_the_old_check_name() -> None:
             listed.setdefault((version, resolution, tier), []).append((int(shard), int(count)))
             events[version, resolution, tier] = event
     # A pull request runs the library tier on the oldest interpreter and the once tier; the full
-    # profile adds the other interpreters and the newest releases.
+    # profile adds the other interpreters, the newest one on the newest releases.
     assert events == {
         ("3.11", "locked", "every"): "every",
         ("3.12", "locked", "every"): "full",
         ("3.13", "latest", "every"): "full",
         ("3.13", "locked", "once"): "every",
-    }
-    # The library tier on every supported interpreter, the newest on the newest releases; the
-    # once tier on the default interpreter, locked (ci.yml says why).
-    assert set(listed) == {
-        ("3.11", "locked", "every"),
-        ("3.12", "locked", "every"),
-        ("3.13", "latest", "every"),
-        ("3.13", "locked", "once"),
     }
     # The verdict expects the groups each profile runs.
     check = workflow.split("ci_timings.py check timings", 1)[1].split("\n      - ", 1)[0]
@@ -119,6 +111,24 @@ def test_the_ci_job_shards_each_tier_and_keeps_the_old_check_name() -> None:
     assert needs is not None
     assert "tests" in needs.group(1).strip("[]").replace(" ", "").split(",")
     assert "ci_timings.py check" in verdict
+
+
+def test_every_long_test_job_waits_for_the_static_tier() -> None:
+    from tests.conftest import ROOT
+
+    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+
+    def job(name: str) -> str:
+        return re.split(r"\n  (?=[\w-]+:\n|# )", workflow.split(f"\n  {name}:\n", 1)[1])[0]
+
+    assert "CLEVERLY_TEST_TIER: static" in job("preflight")
+    for name in ("tests", "torch-tests", "study-tests", "slow-tests", "property-scope"):
+        assert "    needs: [scope, preflight]\n" in job(name), name
+    # A failed preflight skips the shards, and a skipped shard must not read as green.
+    verdict = job("tests-verdict")
+    assert "    needs: [scope, preflight, tests, torch-tests, study-tests]\n" in verdict
+    first = verdict.split("\n    steps:\n", 1)[1].split("\n      - ")[0]
+    assert 'run: test "${{ needs.preflight.result }}" = success' in first
 
 
 def test_the_balance_partitions_the_units_and_evens_the_measured_work() -> None:

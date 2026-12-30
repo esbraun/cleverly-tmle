@@ -47,6 +47,7 @@ from cleverly.fluctuation._score import (
     score_columns,
 )
 from cleverly.learners import GLM
+from cleverly.utils.bounds import OutcomeFloor
 from tests.canonical.option_fixtures.r_ctmle_discrete import (
     DiscreteRun,
     ctmle_discrete,
@@ -303,6 +304,7 @@ def _compare_walk(
             step_search=bool(options["optim_delta_epsilon"]),
             max_iter=1,
             warn=False,
+            floor=OutcomeFloor.fixed(0.9995),
         )
         steps = 1
     else:
@@ -318,6 +320,7 @@ def _compare_walk(
             iterate="best" if options["use_best"] else "last",
             max_iter=int(options["maxit"]),
             warn=False,
+            floor=OutcomeFloor.fixed(0.9995),
         )
     if flu.n_iter != steps:
         findings.append(f"cleverly walked {flu.n_iter} steps and tmle3 {steps}")
@@ -348,7 +351,9 @@ def _compare_full_step(
     steps = int(result["steps"])
     if steps != 1:
         return [f"tmle3 took {steps} steps; an unconstrained updater should reach its rule in one"]
-    flu = solve_fluctuation(y, fit, submodel, ones, tol=1e-10, warn=False)
+    flu = solve_fluctuation(
+        y, fit, submodel, ones, tol=1e-10, warn=False, floor=OutcomeFloor.fixed(0.9995)
+    )
     findings: list[str] = []
     if _gap(np.asarray(flu.epsilon), epsilons[0]) > TMLE3_EPSILON:
         findings.append(f"epsilon {np.asarray(flu.epsilon)} differs from tmle3's {epsilons[0]}")

@@ -97,7 +97,8 @@ import numpy as np
 
 from .._declarations import FunctionDeclaration, FunctionKind
 from .._summary import Detail, Summary, check_detail
-from .._typing import FloatArray, Learner
+from .._typing import BoolArray, FloatArray, Learner
+from ..estimators._outcome_floor import design_levels
 from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
 from ..fluctuation._score import StopContext
 from ..fluctuation.iterative import (
@@ -106,6 +107,16 @@ from ..fluctuation.iterative import (
     solve_fluctuation,
 )
 from ..fluctuation.submodel import Submodel
+from ..inference._projection_leverage import (
+    Corrected,
+    ScorePiece,
+    Unread,
+    constant_cells,
+    correct_working_model,
+    pooled_covariance,
+    working_model_piece,
+)
+from ..inference._silent_outcomes import OutcomeRows, one_value_parts, outcome_block
 from ..learners.crossfit import Folds
 from ..msm import (
     MSM,
@@ -116,7 +127,7 @@ from ..msm import (
     refuse_msm_functions,
     solve_projection,
 )
-from ..utils.bounds import OutcomeScaler
+from ..utils.bounds import OutcomeScaler, combined_floor
 from ..utils.phases import phase
 from .data import LongitudinalData
 from .regimen import Plan
@@ -132,6 +143,8 @@ from .sequential import (
     _policy_arm,
     _probe_arms,
     constant_target,
+    node_floor,
+    omitted_curve,
     pooled_node_inputs,
     prepare_node,
     seed_carried,
@@ -146,11 +159,16 @@ __all__ = [
     "Cell",
     "MSMRegimenFit",
     "RegimenMSM",
+    "cell_outcomes",
     "cell_terms",
     "evaluate_regimen_msm",
     "fit_regimens_msm",
+    "node_pieces",
+    "outcome_rows",
     "project_sdr_cells",
+    "read_constant_cells",
     "refuse_evaluated_msm_functions",
+    "silent_cell_parts",
 ]
 
 
@@ -547,6 +565,17 @@ class MSMRegimenFit:
     #: models on every row, on the outcome's own scale: fold ``k``'s entry is a function of
     #: fold ``k``'s training rows alone.  ``None`` in sample and without ``keep_first``.
     fold_first: FloatArray | None = None
+    #: The curves with the leverage correction of the coefficients, and what decides each one.
+    #: ``influence_curves`` holds the first-order curves, which a cluster jackknife
+    #: and a replicate refit read.
+    corrected: Corrected | None = None
+    #: The first column of ``corrected`` that is this cause's: the causes of a hazard fit share
+    #: one record, because one walk targets the coefficients of all of them.
+    corrected_from: int = 0
+    #: ``(p,)`` how far an error of the outcome model in treatment histories that no unit has can
+    #: move each coefficient (:mod:`cleverly.longitudinal.unseen_history`).  ``None`` when no
+    #: regimen of the model draws its treatment.
+    unseen_shifts: FloatArray | None = None
 
     @property
     def converged(self) -> bool:
@@ -593,7 +622,7 @@ def fit_regimens_msm(
     folds: Folds,
     scaler: OutcomeScaler,
     g_bounds: tuple[float, float],
-    alpha: float = 0.9995,
+    alpha: float | str = "auto",
     max_iter: int = 20,
     tol: float = 1e-10,
     n_jobs: int = 1,
@@ -633,14 +662,16 @@ def fit_regimens_msm(
     stacked row is still its subject (its cluster, when the data declare one), and a threshold
     counts each subject once.  Counting the copies as separate units would shrink the threshold
     by ``sqrt(C)``.  The score columns are contrasts of the cells in this sense, so the
-    threshold has no a priori bound as a coefficient's standard error.
+    threshold has no a priori bound as a coefficient's standard error.  The rule is asked of
+    every combination of the terms (:func:`~cleverly.fluctuation._score.joint_rule_ratio`).
 
     **A step bound** (``step_bound=``) bounds each node's stacked iteration by the constrained
-    step along the normalised score vector of the working-model terms, as for a point fit with
-    several score columns.  ``step_search`` chooses whether the step searches its length.
+    step, whose direction and length are read in a basis built from the node's own design
+    (:class:`~cleverly.fluctuation._basis.FreeBasis`), as for a point working model.
+    ``step_search`` chooses whether the step searches its length.
 
     **A best iterate** (``iterate="best"``) reports, at each node, the iterate of the stacked
-    walk whose score vector over the working-model terms has the smallest 2-norm.
+    walk whose score over the working-model terms has the smallest norm in that basis.
 
     **``keep_first``** keeps, above one fold, each fold's untargeted first-node value of every
     cell on every row (:attr:`MSMRegimenFit.fold_first`).  It changes no other output.
@@ -705,6 +736,17 @@ def fit_regimens_msm(
             initial_arms, design_arms = _stacked_arms(
                 [prepared[k] for k in live], initial, stacked_design
             )
+            floors = [
+                node_floor(
+                    alpha,
+                    prepared[k],
+                    weights,
+                    plan_of[model.cells[k].label].drawn_probability(data),
+                    rows=model.weights[:, k] > 0.0,
+                    levels=design_levels(fluctuation_design[:, k, :]),
+                )
+                for k in live
+            ]
             with phase("fluctuation"):
                 fluctuation = solve_fluctuation(
                     np.concatenate([prepared[k].pseudo_outcome for k in live]),
@@ -714,6 +756,8 @@ def fit_regimens_msm(
                         design_arms,
                         tuple(f"epsilon[{term}, t={time}]" for term in model.terms),
                         "sequential",
+                        # The columns are the terms of the basis the user codes.
+                        free_basis=True,
                     ),
                     np.concatenate(
                         [weights * model.weights[:, k] * prepared[k].counterfactual for k in live]
@@ -726,7 +770,12 @@ def fit_regimens_msm(
                     # update and ltmle::UpdateQ.  Cross-fitted or not, it is every
                     # follower of every live cell.
                     np.concatenate([prepared[k].fitted_on for k in live]),
-                    alpha=alpha,
+                    # One stacked solve, so one interval: the smallest over the live cells.
+                    floor=combined_floor(
+                        floors,
+                        [int(np.sum(prepared[k].fitted_on)) for k in live],
+                        [prepared[k].initial[prepared[k].fitted_on] for k in live],
+                    ),
                     max_iter=max_iter,
                     tol=tol,
                     warn=warn,
@@ -844,27 +893,41 @@ def fit_regimens_msm(
     influence = _influence(
         data, model, steps, scaler, projection, projection.beta, _tuner_matrix(data, tuned)
     )
+    fits = tuple(
+        _cell_fit(
+            data,
+            model,
+            steps,
+            cause,
+            cumulative_unbounded,
+            cumulative,
+            numerators,
+            plan_of,
+            k,
+            tuned[k],
+        )
+        for k in range(model.n_cells)
+    )
+    corrected = correct_working_model(
+        [
+            *node_pieces(data, model, steps, scaler),
+            _projection_piece(data, model, projection, _raw_first(steps, scaler)),
+        ],
+        projection.jacobian,
+        data,
+        fixed=_tuner_curve(model, projection, scaler.unscale_influence(_tuner_matrix(data, tuned))),
+        unread=read_constant_cells(data, model, fits),
+        outcomes=outcome_rows(data, model, fits, scaler),
+        cross_fitted=not folds.is_single,
+    )
     return MSMRegimenFit(
         model=model,
         cause=cause,
         beta=projection.beta,
         influence_curves=influence,
+        corrected=corrected,
         projection=projection,
-        fits=tuple(
-            _cell_fit(
-                data,
-                model,
-                steps,
-                cause,
-                cumulative_unbounded,
-                cumulative,
-                numerators,
-                plan_of,
-                k,
-                tuned[k],
-            )
-            for k in range(model.n_cells)
-        ),
+        fits=fits,
         nodes=tuple(node_fits),
         fluctuation_design=model.fluctuation_design,
         fold_first=fold_first,
@@ -1118,6 +1181,253 @@ def _influence(
     return np.asarray(np.linalg.solve(projection.jacobian, contribution.T).T, dtype=float)
 
 
+def _tuner_curve(
+    model: RegimenMSM, projection: ProjectionFit, terms: FloatArray
+) -> FloatArray | None:
+    """The coefficients' curve of the cells' weighted tuner terms, which solve no equation."""
+    if not np.any(terms):
+        return None
+    contribution = np.einsum("ikp,ik->ip", model.weighted_design, terms)
+    return np.asarray(np.linalg.solve(projection.jacobian, contribution.T).T, dtype=float)
+
+
+def _projection_piece(
+    data: LongitudinalData, model: RegimenMSM, projection: ProjectionFit, means: FloatArray
+) -> ScorePiece:
+    """The projection residual of the cells' ``(n, C)`` means, on the outcome's own scale."""
+    spec = link_for(str(model.link))
+    fitted = model.fitted(projection.beta)
+    return working_model_piece(
+        model.design,
+        model.weights,
+        np.asarray(data.weights, dtype=float),
+        lambda rows: np.asarray(spec.slope(fitted[rows]), dtype=float),
+        means - fitted,
+    )
+
+
+def node_pieces(
+    data: LongitudinalData,
+    model: RegimenMSM,
+    steps: Sequence[Sequence[SequentialStep]],
+    scaler: OutcomeScaler,
+) -> list[ScorePiece]:
+    r"""One residual piece per node: the residuals of every cell live there, solved together.
+
+    Node :math:`s`'s stacked fluctuation solves
+    :math:`\sum_i \sum_c w_i h_{ic} H^c_{si} \varphi_{ic} (Z^c_{si} - \bar Q^{*c}_{si}) = 0`
+    by moving each cell's logit along :math:`\varphi_{ic}`.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The fitted container.
+    model : RegimenMSM
+        The evaluated working model.
+    steps : sequence of sequence of SequentialStep
+        Each cell's targeted nodes, the first node first.
+    scaler : OutcomeScaler
+        The outcome's scale.
+
+    Returns
+    -------
+    list of ScorePiece
+        One piece per node, each with the working model's terms as its scores.
+    """
+    weights = np.asarray(data.weights, dtype=float)
+    pieces = []
+    for time in range(1, max(cell.horizon for cell in model.cells) + 1):
+        live = [k for k, cell in enumerate(model.cells) if cell.horizon >= time]
+        nodes = [steps[k][time - 1] for k in live]
+        targeted = np.column_stack([node.targeted for node in nodes])
+        residual = scaler.unscale_influence(
+            np.column_stack([node.pseudo_outcome for node in nodes]) - targeted
+        )
+        clever = np.column_stack([node.clever for node in nodes])
+        score = np.asarray(weights[:, None] * model.weights[:, live] * clever, dtype=float)
+        slope = np.clip(targeted * (1.0 - targeted), 1e-12, None)
+        # A binary outcome has its model variance at the node that reads it. Every other
+        # node reads a later node's mean.
+        last = np.array([model.cells[k].horizon == time for k in live])
+        binary = last & (data.family == "binomial")
+        pieces.append(
+            ScorePiece(
+                model.design[:, live, :],
+                score,
+                slope,
+                residual,
+                pooled_covariance(
+                    residual,
+                    (score != 0.0).astype(float),
+                    weights,
+                    spread=np.where(binary, np.sqrt(slope), 1.0) if binary.any() else None,
+                    unit=binary,
+                ),
+                np.eye(model.n_terms),
+            )
+        )
+    return pieces
+
+
+def cell_outcomes(
+    data: LongitudinalData, fits: Sequence[RegimenFit]
+) -> tuple[BoolArray, FloatArray]:
+    """Which rows showed each cell its outcome, and that outcome.
+
+    A row shows it at the last node it reaches in the cell's score: the horizon, or on a survival
+    panel the node of its event.  A row that was censored or left the regimen first shows nothing.
+    A competing event shows that the cell's own cause did not happen.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The fitted container.
+    fits : sequence of RegimenFit
+        The fit of each cell, whose cause and horizon the outcome is read at.
+
+    Returns
+    -------
+    tuple of (ndarray, ndarray)
+        ``(n, C)`` booleans and the ``(n, C)`` outcomes, zero where not observed.
+    """
+    observed = np.zeros((data.n, len(fits)), dtype=bool)
+    values = np.zeros((data.n, len(fits)))
+    for k, fit in enumerate(fits):
+        for node in fit.scored_nodes:
+            ends = np.ones(data.n, dtype=bool)
+            if node.time < fit.horizon:
+                if not data.is_survival:
+                    continue
+                ends = data.event_by(node.time) > 0.0
+            observed[:, k] |= node.trained_on & (node.clever != 0.0) & ends
+        outcome = (
+            data.event_by(fit.horizon, fit.cause)
+            if data.is_survival
+            else np.asarray(data.outcome_at(fit.horizon), dtype=float)
+        )
+        values[observed[:, k], k] = outcome[observed[:, k]]
+    return observed, values
+
+
+def read_constant_cells(
+    data: LongitudinalData, model: RegimenMSM, fits: Sequence[RegimenFit]
+) -> tuple[Unread, ...]:
+    """:func:`~cleverly.inference._projection_leverage.constant_cells` of a working model.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The fitted container.
+    model : RegimenMSM
+        The evaluated working model.
+    fits : sequence of RegimenFit
+        One fit per cell of ``model``, in cell order.
+    """
+    weights = model.weights * np.asarray(data.weights, dtype=float)[:, None]
+    support = link_for(model.link).support
+    limits = {"nonnegative": (0.0,), "unit": (0.0, 1.0)}.get(str(support), ())
+    return constant_cells(model.design, weights, *cell_outcomes(data, fits), limits)
+
+
+def silent_cell_parts(
+    data: LongitudinalData, model: RegimenMSM, fits: Sequence[RegimenFit]
+) -> FloatArray | None:
+    """The part of each cell's design along directions that its outcome value alone reads.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The fitted container.
+    model : RegimenMSM
+        The evaluated working model.
+    fits : sequence of RegimenFit
+        One fit per cell of ``model``, in cell order.
+
+    Returns
+    -------
+    ndarray or None
+        The ``(n, C, p)`` parts (:func:`~cleverly.inference._silent_outcomes.one_value_parts`), 0
+        in a cell that shows no outcome, or ``None`` when no cell has one.
+    """
+    observed, values = cell_outcomes(data, fits)
+    held = observed & (np.asarray(data.weights, dtype=float)[:, None] * model.weights > 0.0)
+    parts = one_value_parts(model.design[held], values[held])
+    if parts is None:
+        return None
+    out = np.zeros(model.design.shape)
+    out[held] = parts
+    return out
+
+
+def outcome_rows(
+    data: LongitudinalData, model: RegimenMSM, fits: Sequence[RegimenFit], scaler: OutcomeScaler
+) -> tuple[OutcomeRows, ...]:
+    r"""The rows that show each node of a working model their outcome.
+
+    The entries of node :math:`t` are the rows with a nonzero clever weight there.  On a survival
+    panel they are read over the cells whose horizon is not earlier, with the event of the fit's
+    cause at the node as the outcome.  On another panel a node shows an outcome to the cells of
+    that horizon alone.  A row's score is :math:`w_i \sum_c h_{ic} H^c_{it} \varphi_{ic}`.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The fitted container.
+    model : RegimenMSM
+        The evaluated working model.
+    fits : sequence of RegimenFit
+        One fit per cell of ``model``, in cell order.
+    scaler : OutcomeScaler
+        The outcome's scale.
+    """
+    weights = np.asarray(data.weights, dtype=float)
+    silent = silent_cell_parts(data, model, fits)
+    horizons = np.array([fit.horizon for fit in fits])
+    blocks = []
+    for time in range(1, int(horizons.max()) + 1):
+        live = [
+            k
+            for k, last in enumerate(horizons.tolist())
+            if last == time or (data.is_survival and last > time)
+        ]
+        if not live:
+            continue
+        nodes = [fits[k].scored_nodes[time - 1] for k in live]
+        clever = np.column_stack([node.clever for node in nodes])
+        read = (weights[:, None] * model.weights[:, live] > 0.0) & (clever != 0.0)
+        read &= np.column_stack([node.trained_on for node in nodes])
+        residual = np.column_stack(
+            [
+                scaler.unscale_influence(step.pseudo_outcome - step.targeted)
+                for step in (fits[k].steps[time - 1] for k in live)
+            ]
+        )
+        squares = np.where(read, residual, 0.0) ** 2
+        entry = np.where(read, weights[:, None] * model.weights[:, live] * clever, 0.0)
+        shows = horizons[live] == time
+        if data.is_survival:
+            outcome = np.asarray(data.event_by(time, fits[0].cause), dtype=float)
+            # A row whose event of any cause comes first shows its outcome at that node.
+            shows = shows | (np.asarray(data.event_by(time), dtype=float) > 0.0)[:, None]
+        else:
+            outcome = np.asarray(data.outcome_at(time), dtype=float)
+        blocks.append(
+            outcome_block(
+                np.einsum("ic,icp->ip", entry, model.design[:, live]),
+                weights * np.max(np.where(read, np.abs(clever), 0.0), axis=1),
+                outcome,
+                # A row that several cells read has the mean of their squares.
+                np.sum(squares, axis=1) / np.maximum(np.sum(read, axis=1), 1),
+                float(np.mean(squares[read])) if read.any() else 0.0,
+                None
+                if silent is None
+                else np.einsum("ic,icp->ip", np.where(shows, entry, 0.0), silent[:, live]),
+                read.any(axis=1),
+            )
+        )
+    return tuple(blocks)
+
+
 def _cell_fit(
     data: LongitudinalData,
     model: RegimenMSM,
@@ -1158,6 +1468,12 @@ def _cell_fit(
         cumulative_numerator=numerators[cell.label],
         tuning_term=tuned[0],
         tuning_derivatives=tuned[1],
+        omitted_curve_scaled=omitted_curve(
+            cell_steps,
+            cumulative_unbounded[cell.label],
+            cumulative[cell.label],
+            data.weights,
+        ),
     )
 
 
@@ -1169,6 +1485,7 @@ def project_sdr_cells(
     *,
     cause: str | None,
     estimator: str = "sdr",
+    cross_fitted: bool,
 ) -> MSMRegimenFit:
     r"""Project each cell's sequentially doubly robust transform onto the working model.
 
@@ -1209,6 +1526,8 @@ def project_sdr_cells(
         The estimator of the cells.  An :class:`~cleverly.longitudinal.IPSI` cell's
         :math:`\varphi_1` is its uncentered influence function, Kennedy (2019), Algorithm 1,
         and the projection reads it as it reads a transform.
+    cross_fitted : bool
+        Whether the cells' node regressions are out of fold.
 
     Returns
     -------
@@ -1263,11 +1582,21 @@ def project_sdr_cells(
     )
     contribution = np.einsum("ikp,ik->ip", covariate, data.weights[:, None] * bracket + tuner_terms)
     influence = np.asarray(np.linalg.solve(projection.jacobian, contribution.T).T, dtype=float)
+    corrected = correct_working_model(
+        [_projection_piece(data, model, projection, raw)],
+        projection.jacobian,
+        data,
+        fixed=_tuner_curve(model, projection, tuner_terms),
+        unread=read_constant_cells(data, model, fits),
+        outcomes=outcome_rows(data, model, fits, scaler),
+        cross_fitted=cross_fitted,
+    )
     return MSMRegimenFit(
         model=model,
         cause=cause,
         beta=beta,
         influence_curves=influence,
+        corrected=corrected,
         projection=projection,
         fits=tuple(fits),
         nodes=(),

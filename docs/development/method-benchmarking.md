@@ -136,7 +136,7 @@ bytes it published before.
 
 | item | rule |
 | --- | --- |
-| declaration | Every property module declares `FAILURE_BOUND`. The value is 0.01 in every module except `snmm_near_floor_properties.py` and `snmm_clustered_thin_properties.py`, whose runs applied 0. The range is 0 to 0.05 |
+| declaration | Every property module declares `FAILURE_BOUND`. The value is 0.01 in every module except `snmm_near_floor_properties.py`, `snmm_clustered_thin_properties.py`, `clustered_arm_reference_properties.py`, `projection_thin_cells_properties.py` and `replicate_thin_projections_properties.py`, whose runs applied 0. The range is 0 to 0.05 |
 | allowance | A cell may lose `floor(b * R)` replicates. The smallest committed cell (`R` = 400) allows 4. A contraction rung of 73,000 replicates allows 730 |
 | gate | A cell above its allowance reads `bound exceeded` before any clause runs. A cell inside it reads `within bound` or `worst case fails`, by its clauses |
 | declared before the run | The value governs a study's next property run. No committed property run lost a replicate, so the value rescues no committed result |
@@ -619,6 +619,13 @@ Diagnose every red cell before you route it. The table gives the route for each 
 | a genuine problem: an algorithm defect, an inconsistent estimator, or a test or design bug that makes the cell measure the wrong thing | fix the code or the test. Then re-run under a fresh declaration commit that states what changed and why. This is allowed after a verdict |
 | no defect, such as a finite-sample limit | publish the cell red under `reporting`, with an owner row. Declare the route before the repeat run |
 
+A run in shards needs no repeat for that route. Commit the change of policy after the shards end, and
+merge them there. `tests/canonical/primary_shards.py` accepts the later commit only if the runner module
+differs in its policy word alone, from `gated` to `reporting`. Elsewhere it accepts changes under `docs/`, unit
+tests, diagnostics, the CI tiers, itself and the data files of other studies. It refuses the rest, the study's
+own modules and its own guards. The study page then says that the shards ran under `gated`. To read the
+verdicts before that commit, merge the shards at their own commit into a scratch directory.
+
 Never game a test. A change whose effect is to make a test less meaningful or easier to pass is
 refused, before or after a verdict. Examples are moving a margin, adding replications to cross a
 bound, weakening the law, dropping or relabelling a cell, and substituting an oracle.
@@ -817,10 +824,9 @@ artifacts, or provenance conventions for each comparison.
    `test_the_matrix_links_every_registered_study` fails while a registered page has no link.
 8. **Place it in its family.** Add the page to one captioned toctree of
    `docs/technical-reference/method-evidence/index.md`, and give its grid row that caption as its
-   `family` cell. Keep toctree entries alphabetical by file name, and grid rows alphabetical by
-   the case-folded method name inside their family, so two branches that each add a study insert
-   at different lines. `TestTheStudyPagesArePlacedByFamily` checks the placement and the order,
-   not the choice of family. Choose it by the first rule that applies:
+   `family` cell. Insert each in alphabetical order, so two branches that each add a study insert
+   at different lines. `TestTheStudyPagesArePlacedByFamily` checks the placement, not the order
+   or the choice of family. Choose it by the first rule that applies:
    1. A study whose subject is a cross-cutting option goes to that option's family: clustered
       data, cross-fitting and CV-TMLE, targeting and fitting options, intervals, bands and the
       bootstrap, or sensitivity, refutation and diagnostics.

@@ -11,7 +11,10 @@ import dataclasses
 import hashlib
 import json
 import re
+import sys
+import types
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -313,11 +316,41 @@ def test_the_runner_renames_terms_to_the_design_columns_of_the_other_side() -> N
     assert {row["term"] for row in pooled} == {fx.INTERCEPT, "W", "Z1", "Z2"}
 
 
-def test_the_runner_registers_the_shims_a_wheel_without_them_needs() -> None:
-    source = Path(runner.__file__).read_text(encoding="utf-8")
-    assert "pygformula.version" in source and "pygformula.plot" in source
-    assert "sim_trunc" in source and '"sim_trunc": False' in source
-    assert "nsamples" in source and '"nsamples": 0' in source
+def test_the_runner_registers_the_shims_a_wheel_without_them_needs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in ("pygformula.version", "pygformula.plot"):
+        # ``setitem`` first, so that the test's end restores what was registered before it.
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    runner._register_shims()
+    assert sys.modules["pygformula.version"].__version__ == "1.2.0"
+    plot = sys.modules["pygformula.plot"]
+    assert plot.plot_natural_course() is None and plot.plot_interventions() is None
+
+
+def test_the_runner_asks_for_no_truncation_and_no_bootstrap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A truncated simulation is another estimand, and a bootstrap would only cost time."""
+    received: list[dict[str, Any]] = []
+
+    class Constructed(Exception):
+        """The comparator got its arguments; the fit itself runs in the image."""
+
+    def comparator(**arguments: Any) -> Any:
+        received.append(arguments)
+        raise Constructed
+
+    monkeypatch.setattr(runner, "load_pygformula", lambda: (comparator, "static"))
+    long = pd.DataFrame(
+        {name: [0.0, 1.0] for name in ("t", "W", "A", "Y", "Z", "B")} | {"id": [1, 1]}
+    )
+    with pytest.raises(Constructed):
+        runner.run_fixture("cov_gaussian", long, [7])
+    (arguments,) = received
+    assert arguments["sim_trunc"] is False
+    assert arguments["nsamples"] == 0
+    assert arguments["seed"] == 7
 
 
 # ------------------------------------------------------------------------------- the sources

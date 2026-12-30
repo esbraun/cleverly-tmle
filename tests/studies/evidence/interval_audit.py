@@ -38,7 +38,6 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -49,7 +48,6 @@ from scipy import stats
 from scipy.special import expit, logit
 
 from cleverly.utils.quantiles import beta_quantile
-from tests.studies.evidence import properties as properties_module
 from tests.studies.evidence.manifest import (
     read_row_columns,
     read_rows,
@@ -469,6 +467,11 @@ RERUN: dict[str, str] = {}
 #: estimates and truths in ``[0, 1]`` as a bounded mean, a superset, so a flip names a group to
 #: explain rather than a moved verdict.
 SCREEN_REASONS: dict[str, str] = {
+    "learned-rule-optimal-regret": (
+        "the committed interval adds the allowance for regret to its upper end, which this screen "
+        "leaves out, so it recomputes the interval without the allowance, as the no_allowance "
+        "control does for covariates_20"
+    ),
     "canonical-multi-arm-drtmle": (
         "root_n_and_efficiency/n_500 reads ate[medium vs high], a difference, which this screen "
         "does not model; asymmetric_audit reads it under MOVER"
@@ -479,6 +482,12 @@ SCREEN_REASONS: dict[str, str] = {
     "ctmle-oat-per-arm-strata-missing": (
         "root_n_and_efficiency/n_2000 and n_4000 read the marginal ate, a difference, which this "
         "screen does not model; asymmetric_audit reads it under MOVER"
+    ),
+    "clustered-arm-reference": (
+        "the flagged rows are arm means (ey0, ey1, bounded means) of clustered fits: every fit of "
+        "the study is clustered (id=), and a clustered mean keeps the identity interval on its t "
+        "reference; the range-logit scale applies to an unclustered mean only "
+        "(ParameterEstimate.interval_scale)"
     ),
     "few-cluster-arm-means": (
         "the flagged rows are arm means (ey0, ey1, ey_regimen[...]) of clustered fits: every fit "
@@ -513,6 +522,11 @@ SCREEN_REASONS: dict[str, str] = {
     "option-patience": (
         "late_confounder_stop/lc3_ordered reads an exclusion share in its covered column, not an "
         "interval; the selector path withholds its interval (the study module states it)"
+    ),
+    "projection-thin-cells": (
+        "the flagged cells are the slope of V in an identity-scale working model (msm=), whose "
+        "estimates happen to lie in [0, 1]; a coefficient is not a mean, and it keeps the identity "
+        "interval"
     ),
     "score-assessment": (
         "the flagged cell is a calibration slope of a CATE score, not a package interval of a mean"
@@ -562,6 +576,11 @@ NOT_INTERVALS: dict[tuple[str, str], str] = {
     ),
     ("longitudinal-calibration", "path_calibration"): (
         "path_calibration rows hold a p-value in estimate and a placeholder std_error of 1; "
+        "covered and rejected record the test's rejection, not an interval, so the screen skips "
+        "them"
+    ),
+    ("calibration-columns", "calibration_columns"): (
+        "calibration_columns rows hold a p-value in estimate and a placeholder std_error of 1; "
         "covered and rejected record the test's rejection, not an interval, so the screen skips "
         "them"
     ),
@@ -672,34 +691,6 @@ def _crosses(before: tuple[float, float], after: tuple[float, float], margins: A
     return sides(before) != sides(after)
 
 
-@contextmanager
-def _shared_ratio_draws() -> Iterator[None]:
-    """Reuse the bootstrap draws of a spread ratio across calls on the same rows.
-
-    The draws read the estimates, standard errors and truths and never ``covered``, so a
-    summary of the rows before and after the screen's recomputation draws them once.
-    """
-    shipped = properties_module.ratio_draws
-    cache: dict[tuple[Any, ...], dict[str, np.ndarray]] = {}
-
-    def shared(group: pd.DataFrame, **options: Any) -> dict[str, np.ndarray]:
-        rows = group.drop(columns=["covered"], errors="ignore")
-        key = (
-            pd.util.hash_pandas_object(rows, index=True).to_numpy().tobytes(),
-            tuple(rows.columns),
-            tuple(sorted(options.items())),
-        )
-        if key not in cache:
-            cache[key] = shipped(group, **options)
-        return cache[key]
-
-    properties_module.ratio_draws = shared
-    try:
-        yield
-    finally:
-        properties_module.ratio_draws = shipped
-
-
 def _moved_verdicts(
     record: StudyRecord,
     committed: pd.DataFrame,
@@ -718,12 +709,11 @@ def _moved_verdicts(
     columns = ["property", "cell", "passed"]
     within = committed["property"].isin(list(families)).to_numpy()
     whole = bool(within.all())
-    with _shared_ratio_draws():
-        try:
-            before = summarize(_handed(committed if whole else committed.loc[within]))
-            after = summarize(_handed(recomputed if whole else recomputed.loc[within]))
-        except Exception:  # a family whose rule reads another family's rows
-            before, after = summarize(_handed(committed)), summarize(_handed(recomputed))
+    try:
+        before = summarize(_handed(committed if whole else committed.loc[within]))
+        after = summarize(_handed(recomputed if whole else recomputed.loc[within]))
+    except Exception:  # a family whose rule reads another family's rows
+        before, after = summarize(_handed(committed)), summarize(_handed(recomputed))
     before = before.loc[:, columns].set_index(["property", "cell"])
     after = after.loc[:, columns].set_index(["property", "cell"])
     joined = before.join(after, how="outer", lsuffix="_before", rsuffix="_after")
@@ -830,8 +820,29 @@ SCREEN_READS = frozenset(
         "inference_scale",
         "ci_lower",
         "ci_upper",
+        "shown",
     }
 )
+
+
+def _has_interval(key: str, group: pd.DataFrame, eligible: np.ndarray) -> np.ndarray:
+    """The eligible draws that show an interval.
+
+    Only a withheld interval may lack its ``covered``: a draw is withheld when its row says
+    ``shown`` is False. Any other missing value is a broken row, and stops the screen.
+    """
+    present = np.isfinite(group["covered"].to_numpy(dtype=float))
+    withheld = (
+        (group["shown"] == False).to_numpy(dtype=bool)  # noqa: E712
+        if "shown" in group
+        else np.zeros(len(group), dtype=bool)
+    )
+    broken = int((eligible & ~present & ~withheld).sum())
+    if broken:
+        raise ValueError(
+            f"{key}: {broken} draws lack ``covered`` and no row says they are withheld"
+        )
+    return eligible & present
 
 
 def screen_row(
@@ -908,11 +919,12 @@ def screen_row(
         truth = group["truth"].to_numpy(dtype=float)
         se = group["std_error"].to_numpy(dtype=float)
         finite = np.isfinite(estimate) & np.isfinite(truth) & np.isfinite(se)
+        finite = _has_interval(f"{slug} {key}", group, finite)
         if not finite.any():
             continue
         margin = _screen_margin(key, group, margins.alpha, stopping_rule=stopping_rule)[finite]
         estimate, truth, se = estimate[finite], truth[finite], se[finite]
-        committed = group["covered"].to_numpy(dtype=int)[finite]
+        committed = group["covered"].to_numpy()[finite].astype(int)
         unit = (estimate >= 0.0) & (estimate <= 1.0) & (truth >= 0.0) & (truth <= 1.0)
         if not (unit & (se > 0.0)).all():
             continue

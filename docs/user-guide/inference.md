@@ -15,7 +15,9 @@ interval each estimate carries](#which-interval-each-estimate-carries) lists the
 The summary adds a `df` column, the degrees of freedom of a t distribution, when the interval uses
 one with fewer than 250 of them, which widens it. A treatment group that shows only one outcome
 value, or an estimate at exactly 0 or 100 percent, gets no interval, and neither do the effects that
-use it. [Small-sample scale](../technical-reference/inference.md#small-sample-scale) gives each
+use it. The same holds for an estimate whose own correction step has no solution, for example the mean of a
+treatment group in a stratum where that group has no events. The mean of that group over all strata keeps
+its interval and reads experimental, because the interval leaves out the uncertainty of that stratum. [Small-sample scale](../technical-reference/inference.md#small-sample-scale) gives each
 formula and every case.
 
 A fit that reports several estimates also prints a band that covers them all at once, wider than
@@ -44,10 +46,18 @@ among the treated or untreated.
   If the measurement fixes the range independently of the sample, pass those limits as
   `q_bounds` to `estimate()`. The summary then notes that even true limits can leave rare
   values unseen. Never use the sample minimum and maximum to justify the range.
+- True limits far above every value in the sample do not pull the estimate toward them
+  ([`submodel_alpha`](settings.md)).
 
 Check independent records for extreme values and how often they occur. The warning leaves
 the estimate and interval unchanged. [Rare outcomes in point TMLE](../technical-reference/inference.md#rare-outcomes-in-point-tmle)
 shows how the same sample can hide effects of opposite sign.
+
+When everyone in the control group costs the same amount, the sample cannot tell you
+how much control costs vary. If you know from the study design that control always costs
+zero, use the treated mean's interval for the average effect if that interval is available.
+For a known fixed cost of 5, subtract 5 from each limit. Seeing only fives in the sample
+does not establish a fixed cost.
 
 ## Change the level or add a bootstrap
 
@@ -93,6 +103,11 @@ For a [supported percentile interval](../technical-reference/inference.md#bootst
 exactly 200 refits at 95% confidence. All 200 must succeed and give a finite value for that
 estimate. More refits can improve precision, but the studies did not check coverage at those
 counts.
+
+If you call `bootstrapped.bootstrap.interval("ate")` again, the result keeps the fit's
+warnings about a diagnostic or withheld interval, a boundary node or too few clusters.
+Changing the interval method can change the limits. Read the attached summary for the
+evidence behind the method you fitted.
 
 The bootstrap interval has its own label in `bootstrapped["ate"].bootstrap.support`.
 The [full-refit bootstrap study](../technical-reference/method-evidence/full-refit-bootstrap-and-derived-contrasts.md)
@@ -205,6 +220,12 @@ effects, such as the effect among the treated or the untreated (`att`, `atc`), k
 interval centred on the estimate, and so does a fit with clusters. On a clustered fit the summary
 also adds the `df` column below 40 clusters ([clusters](#clusters)).
 
+The value of the best possible rule (`OptimalRuleValue`) and its comparisons get one more step. The
+rules learned from the data are a little worse than the best rule, so the estimate sits a little
+too low. On a cross-fitted fit with two treatment options, `cleverly` estimates that gap and adds it
+to the end of the interval on that side. A note under the table gives the amount, and
+`estimate.regret` holds it ([learned rules](learned-rules.md#learned-treatment-rules)).
+
 Each estimate records which interval it carries in `estimate.interval_scale`: `"range_logit"` for a
 mean kept inside its range, `"mover"` for a difference built from two means, `"skew_t"` for the
 widened t interval and `"identity"` for the ordinary one. `estimate.effective_df` holds the t
@@ -231,7 +252,9 @@ A cluster is a group of rows that are not independent of each other, such as pat
 declared when you describe the data ([data and study design](data-design.md)). With clusters, the
 independent unit is the cluster, not the row. A cluster counts when at least one of its rows has a
 nonzero weight. Below 40 such clusters, the interval uses a t distribution with the cluster count
-minus 2 degrees of freedom, and the summary prints a `df` column. When the clusters differ in
+minus 2 degrees of freedom, and the summary prints a `df` column. An estimate that weights
+treatment groups by the propensity model can take fewer, at any number of clusters: the count then
+reflects how evenly the clusters share each group's weight. When the clusters differ in
 size or weight, these rules read the effective number of clusters instead, a smaller count when a
 few clusters hold most of the weight or most of one treatment group, and the summary prints both
 counts ([the effective number of clusters](../technical-reference/inference.md#the-effective-number-of-clusters)).
@@ -254,6 +277,12 @@ A floor under 40 holds only for an estimate that a
 simulation study measured at few clusters for that kind of fit. For example, the average treatment
 effect of an in-sample TMLE fit holds from 9 clusters, the mean outcome under each treatment (the
 arm means) and the effect on the treated from 15, and a mean under a rule the fit learned from 40.
+
+For a treatment over time the floor also depends on the panel. In a cross-fitted `LTMLE` fit with
+dropout, the mean under a fixed plan can hold from 5 clusters with two time points and two treatment
+levels, and needs 40 with three time points and three levels. A fixed `g_bounds` smaller than the
+default also needs 40, unless you declare the treatment and dropout probabilities.
+
 An estimate without a floor study, such as a contrast you build after the fit, has a floor of 40, and
 `result.estimand_floors` and `result.estimand_floor_reasons` give each estimate's floor and why.
 A fit that no study covers at all keeps 10 clusters for a treatment given once and 20 for a
@@ -261,12 +290,15 @@ treatment over time.
 [Few clusters](../technical-reference/inference.md#few-clusters) gives each floor and the
 estimators it covers.
 
-A `StructuralNestedMean` fit also counts the clusters behind each estimate. If only 6 of 250 clinics
+A `StructuralNestedMean` fit also counts the clusters behind each estimate, or the rows where the data have
+no clusters. If only 6 of 250 clinics
 have patients who stopped treatment, the effect of stopping rests on those 6, and its interval uses
 a t distribution sized for them. The count gives less credit when one clinic holds most of those
-patients, so three uneven clinics can count as fewer than 3. Below 3, that estimate reports no
-interval, and the other estimates of the fit keep theirs ([how the clusters are
-counted](../technical-reference/structural-dynamic-effects.md#clusters)).
+patients, so three uneven clinics can count as fewer than 3. The coefficients of an effect curve or a
+working model use the same count, of rows where the data have no clusters. Below 3, or when all the rows behind
+it [have the same outcome](../technical-reference/inference.md#rows-of-one-outcome-value), that estimate reports no
+interval, and the other estimates of the fit keep theirs ([how the units are
+counted](../technical-reference/structural-dynamic-effects.md#deciding-rows-and-clusters)).
 
 For TMLE and `DRTMLE` (a TMLE variant whose interval aims to stay valid when one of the two models
 is wrong), these rules also apply to each reported subgroup (stratum). Below the floor, the fit's
@@ -308,11 +340,21 @@ When the model of who receives each treatment (the propensity model) puts a trea
 weight on a few rows, a TMLE interval for that group's mean, or for an effect that reads it, is
 widened for the leverage of those rows and read from a t distribution. Below a floor of effective
 rows the estimate is labelled `experimental` (`sparse_arm_plugin`), and the note under the table
-says so. An estimate whose weight is not one treatment group's, such as a learned rule, a
-stochastic policy, a marginal structural model, or an `LTMLE`, `SDR` or longitudinal `IPSI` fit, is
-not widened, but it takes the same label below the floor. A fit with no count of those rows, such as
-one that estimates the weights directly (`DirectRiesz`), takes the label too, and its note says that
-the count is missing.
+says so.
+
+An estimate whose weight is not one treatment group's, such as a learned rule, a stochastic policy,
+or a plan's mean from an `LTMLE`, `SDR` or longitudinal `IPSI` fit, is not widened, but it takes the
+same label below the floor. For the value of a learned rule on a cross-fitted fit, the rows counted
+are all those whose treatment agrees with the rule. When a learned rule gives nearly every row the
+same treatment, the summary warns that its value may be too high.
+
+A coefficient of an effect curve or of a marginal structural model has
+[a widening of its own](conditional-effects.md#a-modifier-value-that-few-rows-have), for the rows
+that share its modifier values. A fit with no count of those rows, such as one that estimates the
+weights directly (`DirectRiesz`), takes the label too, and its note says that the count is missing.
+
+The standard error of a learned rule's value also allows for the rule itself changing with the data
+([what the interval allows for](learned-rules.md#what-the-interval-allows-for)).
 
 TMLE also corrects for a treatment model that overstates a small chance of treatment. In a large
 part of the sample where few people were treated, a penalized model tends to do that, and the
@@ -327,15 +369,25 @@ correction terms already do that work.
 `calibrate_propensity=False` switches the adjustment off, and the fit then reads `experimental`.
 
 The widening and its floors were chosen on development simulations. A separate simulation study then
-checked them, and **its verdict is a fail**. The study's rule for when an estimate is labelled was
-incomplete. On the corrected rule, the ATE and the effect on the treated are still labelled more
-often than the study allows. This happens where the treatment is assigned by cluster and one cluster
-carries most of a group's weight. The interval is then labelled and 7 to 11 times wider than the
-uncorrected one, so it says little.
+checked them, and an earlier version of it failed. That version asked that very few intervals carry
+the label, also where the treatment is assigned by cluster. There about 3% of the ATE intervals and
+6% of the intervals for the effect on the treated still carry it. The current version checks those
+intervals directly, and passes.
 
-Read an interval close to the floor with care. With six or fewer clusters some
-intervals are still wider than they need to be, and the interval for the effect on the treated with
-three treatment groups is slightly narrow: its standard error is about 2% to 3% too small.
+Where the treatment is assigned by cluster, one cluster can
+carry most of a group's weight. The interval is then labelled and wider, because few clusters
+inform it: in the study, typically 1.7 to 3.3 times the uncorrected one. If one
+cluster holds nearly the whole comparison group, the interval for the effect on the treated can still
+be too short: in [another study](../technical-reference/method-evidence/clustered-arm-reference.md)
+it held the truth 91% of the time.
+
+Read an interval close to the floor with care. From the floor to
+ten clusters, a 95% interval without the experimental label held the truth about 91% to 96% of the
+time in the studies, depending on the fit. Below the floor it can hold the truth much less often, or
+be withheld.
+The interval for the effect
+on the treated with three treatment groups is slightly narrow: its standard error is about 2% to 3%
+too small.
 [Arm leverage correction](../technical-reference/inference.md#arm-leverage-correction) gives the
 factor, the floors and the limits of the study, and [Calibrated variance
 propensity](../technical-reference/inference.md#calibrated-variance-propensity) gives the adjustment
@@ -397,28 +449,39 @@ Here `study` is the original study and `result` holds the two means. Use the tre
 group names from `result.estimates` and a positive risk in each group.
 
 ```python
+import numpy as np
 from cleverly import ATE
 from cleverly.inference import Transform
 
+
+def quotient(p):
+    return p[0] / p[1]
+
+
+def gradient(p):
+    return np.array([1 / p[1], -p[0] / p[1] ** 2])
+
+
 effect = study.estimate(ATE(reference=0), method=result.method)
-risk_ratio = result.ratio("ey[1]", "ey[0]")
-logged = result.contrast(
-    lambda values: values[0] / values[1],
-    ["ey[1]", "ey[0]"],
-    transform=Transform.log(),
-)
+names = ["ey[1]", "ey[0]"]
+risk_ratio = result.ratio(*names)
+ratio = result.contrast(quotient, names, gradient=gradient, scale="ratio")
+logged = result.contrast(quotient, names, gradient=gradient, transform=Transform.log())
+print(ratio.wald_test(null=1).pvalue, logged.wald_test(null=1).pvalue)
 for estimate in (effect["ate"], risk_ratio, logged):
     print(estimate.psi, estimate.ci, estimate.support.label)
 print(logged.support.reason)
 ```
 
-The two ratios can have the same estimate and limits. The built-in ratio can read `supported`
+The two custom calls use the same formula and its rates of change (`gradient`).
+They give the same p-value when both test a ratio of 1. The built-in ratio
+can give the same estimate and limits. The built-in ratio can read `supported`
 when both inputs qualify and a study checked that comparison and interval for your fit.
 The [in-sample](../technical-reference/method-evidence/canonical-point-treatment-tmle.md)
 and [cross-fitted](../technical-reference/method-evidence/stacked-point-treatment-cv-tmle.md)
 studies checked 95% intervals for risk and odds ratios on the log scale for binary outcomes.
 
-The custom contrast reads `experimental`. Different functions can give the same answer and
+Both custom contrasts read `experimental`. Different functions can give the same answer and
 rate of change at the two fitted risks, yet differ on another sample. Naming the result
 `rr`, supplying its derivative or choosing a log scale cannot establish which question it answers.
 For example, the fraction of the treated risk above the untreated risk is a separate question,
@@ -560,7 +623,8 @@ symmetric curve the two intervals are close.
 **The sup-t band.** Pass `simultaneous=True` with `n_bootstrap` to get `result.bootstrap_band`.
 Each replicate records its own standard error. The band takes the largest studentized deviation
 across the estimates in each replicate. Its critical value is a high order statistic of those
-maxima.
+maxima. When too many replicates give an estimate a standard error of zero, as a small sample with
+few early events can, the fit warns and `result.bootstrap_band` is `None`.
 
 The band is $\hat\psi_j \pm c^* \widehat{SE}_j$ for each estimate. The multiplier band in
 `result.simultaneous` does not change. The summary lists both. A `CausalStudy` fit computes each

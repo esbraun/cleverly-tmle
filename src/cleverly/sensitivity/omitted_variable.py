@@ -82,10 +82,11 @@ row for each single-feature rule and ``learned-rule-ovb-limits`` one for each le
 feature set, on their measured configurations.  ``ovb-limit-default-level`` measured every
 row at one-sided 95% and 97.5%, and any other fit or level prints its limits as descriptive.
 
-Repeated cross-fitting (X82 part G).  A fit with ``repeats`` above one has one bound per
-draw.  The reported bounds are the medians of the draws' bounds, and each one-sided limit
-combines the draws' limits by the median rule of the estimate.  Each draw is retargeted from
-its own nuisances for its influence curve.  :func:`sensitivity_elements` describes one draw,
+Repeated cross-fitting (X82 part G).  A median fit has one bound per draw.
+The reported bounds are the medians of the draws' bounds. Where available, each limit
+combines variances and squared displacements by the median rule of the estimate. Each draw
+is retargeted from its own nuisances for its influence curve.
+:func:`sensitivity_elements` describes one draw,
 named with ``repeat``.
 
 Learned rules (X11 parts (n) and (n2)).  With every fold rule of every split held fixed,
@@ -148,14 +149,15 @@ import numpy as np
 from scipy import optimize
 
 from .._continuous_survival_family import refuse_continuous_survival
-from .._inference_status import InferenceStatus, is_labelled
+from .._inference_status import UNREPORTED_INTERVAL_STATUSES, InferenceStatus, is_labelled
 from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
-from .._support import record_refusal_site
+from .._support import record_refusal_site, rule_conditions
 from .._trial_family import refuse_augmented_trial
-from .._typing import FloatArray
+from .._typing import FloatArray, IntArray
 from .._warnings import suppressed
 from ..assessment import SENSITIVITY_ROUTES
 from ..data.known_mechanism import known_score_fit, known_score_reader_refusal
+from ..estimators.base import conditional_mass
 from ..estimators.composite import composite_state
 from ..estimators.ctmle import (
     CTMLEDerivativeFit,
@@ -183,13 +185,14 @@ from ..interventions.learned import (
     natural_course_of,
     reports_optimal_rule,
     rule_inputs,
+    without_fold_covariance,
 )
 from ..learners._threads import carries_result_threads
 from ..targets import parameter_stem
 from ..targets.builtin import LEARNED_RULE_CODE
 from ..utils.bounds import g_bounds_for
 from ..utils.random import resolve_assessment_seed
-from ._limits import bound_limits
+from ._limits import bound_limits, moved_mean_half_width
 from ._mechanism_stack import (
     MechanismRefusal,
     configuration_refusal,
@@ -1202,6 +1205,38 @@ class _Draw:
     curve: FloatArray | None
     elements: SensitivityElements
     widened: bool = False
+    covariance_rule: str = "centered"
+    tests: tuple[IntArray, ...] = ()
+    mass: FloatArray | None = None
+
+
+def _estimate_draw(
+    result: TMLEResult,
+    repeat: RepeatFit,
+    parameter: ArmParameter,
+    estimate: ParameterEstimate,
+    psi: float,
+    elements: SensitivityElements,
+) -> _Draw:
+    """Keep each retargeted estimate paired with its own validation folds and mass."""
+    tests: tuple[IntArray, ...] = ()
+    mass = estimate.centring
+    if estimate.covariance_rule == "fold_evaluated" and not _split_mean_fit(result):
+        tests = tuple(test for _, test in repeat.nuisance.folds)
+        if result.data.cluster is not None and mass is None:
+            # The fold builder can store only the cluster terms. Reconstruct its
+            # denominator once, before varying the strength in the limit solver.
+            arm = parameter.conditions_on
+            mass = result.data.weights if arm is None else conditional_mass(result.data, arm)
+    return _Draw(
+        psi,
+        estimate.influence_curve,
+        elements,
+        estimate.rule_widened,
+        estimate.covariance_rule,
+        tests,
+        mass,
+    )
 
 
 #: The fitted methods whose bound refusal ``assume_consistent_mechanism=True`` lifts.
@@ -1478,7 +1513,9 @@ def _bound_draws(
             else _elements_for(result, result.repeats[0], parameter, nu2_estimator)
         )
         return (
-            _Draw(float(estimate.psi), estimate.influence_curve, elements, estimate.rule_widened),
+            _estimate_draw(
+                result, result.repeats[0], parameter, estimate, float(estimate.psi), elements
+            ),
         )
     estimator = result.estimator
     if estimator is None:
@@ -1516,9 +1553,7 @@ def _bound_draws(
                 f"{stored!r}. This is a package defect; report it."
             )
         elements = _elements_for(result, repeat, parameter, nu2_estimator)
-        draws.append(
-            _Draw(float(stored), estimate.influence_curve, elements, estimate.rule_widened)
-        )
+        draws.append(_estimate_draw(result, repeat, parameter, estimate, float(stored), elements))
     return tuple(draws)
 
 
@@ -1560,7 +1595,22 @@ def _median_rule(points: FloatArray, std_errors: FloatArray) -> tuple[float, flo
     return center, float(np.sqrt(variance))
 
 
-def _combined_elements(draws: tuple[_Draw, ...], result: TMLEResult) -> SensitivityElements:
+_FOLD_MEDIAN_STOPPING = MechanismRefusal(
+    key="fold_median_stopping",
+    text=(
+        "a declared stopping rule with a median of fold-evaluated estimates. "
+        "The estimate widens its interval by the central score. As confounding strength "
+        "changes, another draw can become central, so the bound needs protection across draws. "
+        "Limits are unavailable at every strength, including zero."
+    ),
+    alternative="Read the point bounds and the point robustness value, which stay available.",
+    reason=RefusalReason.INFERENCE_GAP,
+)
+
+
+def _combined_elements(
+    draws: tuple[_Draw, ...], estimate: ParameterEstimate
+) -> SensitivityElements:
     """The elements a combined bound reports: one draw's, or the medians over draws.
 
     The curves belong to one draw, so a combined record keeps the first draw's curves and
@@ -1575,7 +1625,7 @@ def _combined_elements(draws: tuple[_Draw, ...], result: TMLEResult) -> Sensitiv
         None,
     )
     corrections = [draw.elements.nu2_correction for draw in draws]
-    return replace(
+    combined = replace(
         first,
         sigma2=float(np.median([draw.elements.sigma2 for draw in draws])),
         nu2=float(np.median([draw.elements.nu2 for draw in draws])),
@@ -1594,6 +1644,21 @@ def _combined_elements(draws: tuple[_Draw, ...], result: TMLEResult) -> Sensitiv
         nu2_upper=_median_or_none([draw.elements.nu2_upper for draw in draws]),
         max_bias_upper=_median_or_none([draw.elements.max_bias_upper for draw in draws]),
     )
+    if (
+        refusal is None
+        and estimate.covariance_rule == "fold_evaluated"
+        and estimate.rule_widened
+        and all(_has_limits(draw.elements) for draw in draws)
+    ):
+        return replace(
+            combined,
+            limit_refusal=_FOLD_MEDIAN_STOPPING,
+            psi_max_bias=None,
+            psi_max_bias_limit=None,
+            psi_max_bias_upper_limit=None,
+            limit_scale=None,
+        )
+    return combined
 
 
 def _mean_or_none(values: list[Any]) -> Any:
@@ -1771,21 +1836,25 @@ def _limit_reading(
     result: TMLEResult,
     estimand: str,
     features: tuple[str, ...],
+    nu2_estimator: str,
     strength: float | None,
     level: float,
-) -> Resolution | None:
+) -> Resolution:
     """Ask the registry what the confidence limits of a bound may print.
 
     ``strength`` is the bias multiplier the limits are read at, and ``None`` when the limits
-    have no single strength. ``level`` is the coverage of each one-sided limit. A bound with no
-    feature has no registry row, so it returns ``None``, except when the estimate's support
-    label states an in-sample outcome model past its width limit or one that could not be
-    checked. The import is local because :mod:`cleverly.validation` imports this package.
+    have no single strength. ``level`` is the coverage of each one-sided limit. The rule is the
+    bound's features joined. A bound with no feature takes the rule of its resolved
+    ``nu2_estimator``, which no axis of a registry row names, so a study of one estimator never
+    licenses the other. On two arms the mean ``ey[<level>]`` reads as ``ey1`` or ``ey0``, whose
+    curve it shares. The import is local because :mod:`cleverly.validation` imports this
+    package.
     """
     from ..validation._interpretation import (
+        PLAIN_BOUND,
+        PLUGIN_BOUND,
         fit_configuration,
         read_limits,
-        read_plain_limits,
         width_fault,
     )
 
@@ -1794,16 +1863,19 @@ def _limit_reading(
     except (AttributeError, KeyError, TypeError):
         support = None
     width = width_fault(support)
-    if not features:
-        return read_plain_limits(width)
+    rule = "+".join(features) or (PLUGIN_BOUND if nu2_estimator == "plugin" else PLAIN_BOUND)
     try:
         fit = replace(fit_configuration(result, estimand), strength=strength)
+        if not features and fit.arms == 2:
+            parameter = resolve_parameter(result, estimand)
+            if parameter.stem == "ey":
+                fit = replace(fit, estimand_kind="ey1" if parameter.arm == 1.0 else "ey0")
     except (AttributeError, KeyError, TypeError, ValueError):
         # An unreadable configuration licenses only through an unrestricted, exact row.
         fit = None
     return read_limits(
         OVB_LIMIT_INSTRUMENT,
-        "+".join(features),
+        rule,
         fit,
         level,
         width=width,
@@ -3096,6 +3168,7 @@ class SensitivityBounds:
         (``truncation_active``, ``correction_unstable``, ``corrected_nonpositive``).
     ci_upper : float
         Upper one-sided confidence limit of the adjusted bound. It follows ``ci_lower``.
+        Either limit of a probability can lie outside ``[0, 1]``, as the bound itself can.
     level : float
         Coverage level of those limits.
     robustness_value : float or None
@@ -3125,10 +3198,8 @@ class SensitivityBounds:
         The X82 part G configurations the bound reads (:func:`bound_features`).  Empty
         for the shipped bound.
     limit_reading : Resolution or None, default=None
-        What the registry licenses for the confidence limits of a part G configuration, at
-        ``level``. ``None`` means "not assessed": the limits refuse, or the bound has no
-        feature and so no registry row. The latter gets a reading only when an in-sample
-        outcome model is too wide for its rows or could not be checked.
+        What the registry licenses for the confidence limits of this bound, at ``level``.
+        ``None`` means "not assessed", because the limits refuse.
     rva_reading : Resolution or None, default=None
         What the registry licenses for ``robustness_value_ci``, read at that value's own
         strength (:func:`robustness_value` reads the same). ``None`` where
@@ -3165,6 +3236,9 @@ class SensitivityBounds:
     limit_clamped : tuple of bool, default=(False, False)
         Whether the lower limit, and whether the upper limit, was moved to its end of the
         point bound, because the limit read from ``limit_scale`` fell inside the point bound.
+    rule_conditions : tuple of str, default=()
+        The conditions the estimate carries on a learned rule that gives nearly every row the
+        same treatment. The bounds and limits read that estimate, so the summary prints them.
     """
 
     estimand: str
@@ -3201,6 +3275,7 @@ class SensitivityBounds:
     nu2_upper_estimator: str = "plugin"
     natural_course: bool = False
     rva_reading: Resolution | None = None
+    rule_conditions: tuple[str, ...] = ()
 
     @_accepts_stored_limit_names
     def __init__(
@@ -3236,6 +3311,7 @@ class SensitivityBounds:
         nu2_upper_estimator: str = "plugin",
         natural_course: bool = False,
         rva_reading: Resolution | None = None,
+        rule_conditions: tuple[str, ...] = (),
     ) -> None:
         # Preserve the public constructor while guarding its inferential values.
         for name, value in (
@@ -3270,6 +3346,7 @@ class SensitivityBounds:
             ("nu2_upper_estimator", nu2_upper_estimator),
             ("natural_course", natural_course),
             ("rva_reading", rva_reading),
+            ("rule_conditions", tuple(rule_conditions)),
         ):
             object.__setattr__(self, name, value)
 
@@ -3617,7 +3694,10 @@ def omitted_variable_bounds(
         Which estimator of the Riesz second moment to use.
     benchmark : BenchmarkResult or None
         A benchmark of this fit and this estimand.  Its ``cf_y`` and ``cf_d`` become the
-        assumed strengths, so ``cf_y=`` and ``cf_d=`` must be omitted.
+        assumed strengths, so ``cf_y=`` and ``cf_d=`` must be omitted.  The limits and
+        ``limit_reading`` take the two numbers as fixed.  They leave out the sampling error of
+        the benchmark, so they do not state coverage for a confounder as strong as the
+        covariate is in the population.
     assume_consistent_mechanism : bool
         ``True`` lifts the refusal of a ``DRTMLE`` fit and of a selecting ``CTMLE`` fit, and
         reports a point bound that assumes a consistent treatment mechanism.  The representer
@@ -3634,18 +3714,20 @@ def omitted_variable_bounds(
     Returns
     -------
     SensitivityBounds
-        Adjusted bounds, their confidence limits, and the robustness values. Under
+        Adjusted bounds, their confidence limits, and the robustness values. The limits follow
+        the interval rule of the estimate. A bound of a binary mean can lie outside ``[0, 1]``,
+        and so can its limit, which reads the mean and the bias term each on its own scale. Under
         ``nu2_estimator="plugin"`` the bounds, ``max_bias`` and the point robustness value
         are reported, and the one-sided limits and the confidence-limit robustness value
         refuse when read, unless the mechanism is declared known or is a qualifying
         ``LogisticRegression`` (docs/roadmap.md F26). A zero bias scale also leaves the point
         bounds available but refuses the limits, whose square-root derivative is undefined.
-        An unreachable robustness threshold is ``None``. On a fit with a response mechanism,
-        a missing treatment, an intermediate variable, a stratum parameter, or fold evaluation
-        with baseline strata (X28), ``features`` names them and ``limit_reading`` marks the
-        limits descriptive until a registered study covers them. With ``repeats`` above one,
-        each bound is the median of the draws' bounds, ``max_bias`` the median of their bias
-        scales, and each limit the median rule of the draws' limits.
+        An unreachable robustness threshold is ``None``. ``limit_reading`` says whether a
+        registered study covers the limits of this kind of fit, and marks them descriptive where
+        none does. ``features`` names what the fit adds to the bound of a point treatment, such
+        as a response mechanism, a missing treatment, an intermediate variable, a stratum
+        parameter, or fold evaluation with baseline strata (X28). On a median fit each bound
+        is the median of the draws' bounds and ``max_bias`` the median of their bias scales.
 
     Raises
     ------
@@ -3662,6 +3744,19 @@ def omitted_variable_bounds(
 
     Notes
     -----
+    Each fold-evaluated draw takes the variance of the estimate curve plus the signed
+    bias curve, using the estimate's fold masses for clusters. At zero bias, available
+    limits match the estimate's two-sided interval at ``level = 1 - alpha / 2``.
+    A single draw, including a learned rule's mean over splits, uses that combined curve
+    for its interval reference. For a median, the variance combines the draw variances
+    and squared displacements from the median bound. The reference keeps the estimate's
+    original central curve and design degrees of freedom as strength changes.
+
+    Under a declared stopping rule a fold-evaluated median widens its interval by the
+    central score. The central draw can change with strength, so this margin cannot
+    protect the bound across draws. Only point bounds and point robustness are available
+    at every strength, including zero.
+
     A fit made with ``treatment_adjustment=`` (``treatment_covariates=`` in
     :meth:`cleverly.TMLE.fit`) lets the treatment mechanism read a subset of the adjustment
     set. The Riesz representer of the bound uses that fitted mechanism. So the bound reads the
@@ -3683,8 +3778,8 @@ def omitted_variable_bounds(
         consistent=assume_consistent_mechanism,
         mechanism_learner=mechanism_learner,
     )
-    elements = _combined_elements(draws, result)
     estimate = result[estimand]
+    elements = _combined_elements(draws, estimate)
     strength = _confounding_strength(cf_y, cf_d, rho)
     psis = np.array([draw.psi for draw in draws])
     scales = np.array([_side_scale(draw.elements, -1.0) for draw in draws])
@@ -3713,9 +3808,16 @@ def omitted_variable_bounds(
     # A bound whose limits refuse has nothing for the registry to license.
     reading = rva_reading = None
     if ci_lower is not None:
-        reading = _limit_reading(result, estimand, elements.features, strength, level)
+        reading = _limit_reading(
+            result, estimand, elements.features, elements.nu2_estimator, strength, level
+        )
         rva_reading = _limit_reading(
-            result, estimand, elements.features, _rva_strength(rva, rho), level
+            result,
+            estimand,
+            elements.features,
+            elements.nu2_estimator,
+            _rva_strength(rva, rho),
+            level,
         )
     return SensitivityBounds(
         estimand=estimand,
@@ -3747,6 +3849,7 @@ def omitted_variable_bounds(
         features=elements.features,
         limit_reading=reading,
         rva_reading=rva_reading,
+        rule_conditions=rule_conditions(estimate.support.reason),
         assumption=(
             _consistent_mechanism_assumption(result, mechanism_learner)
             if assume_consistent_mechanism
@@ -3760,43 +3863,37 @@ def _bound_std_error(
     psi_estimate: FloatArray,
     psi_bias: FloatArray,
     result: TMLEResult,
-    learned: bool,
+    draw: _Draw,
     centring: FloatArray | None,
+    added: float = 0.0,
 ) -> float:
-    """Standard error of a bias-adjusted bound, under the estimate's own variance rule.
+    """Apply the draw's variance rule to the estimate curve plus the signed bias curve.
 
-    A cross-fitted learned-rule estimate (``learned``, a parameter with the ``learned_rule``
-    feature) does not read the centred rule
-    (:func:`~cleverly.inference.cluster.influence_variance`, or the linearized replicate
-    variance of a replicate fit) that every other bound uses.  One
-    fold-evaluated split reads :func:`~cleverly.inference.cluster.cross_validated_variance` of
-    the fold curve, which the stored curve scales by ``n / (V n_v)``; several fold-evaluated
-    splits read the uncentred second moment of the mean curve.  So at zero strength the limits
-    are the estimate's own interval.  A known-regime value of the same fit keeps the
-    centred rule, so it reads its regime fit's bound exactly.
+    ``added`` is the covariance between folds of a learned rule
+    (:attr:`~cleverly.inference.fold_covariance.FoldTransfer.added`), which belongs to every
+    standard error that holds the estimate and not to the bias curve's own.
 
-    ``centring`` is the bounded estimate's stored centring mass, which a clustered variance
-    reads (:attr:`~cleverly.inference.ParameterEstimate.centring`; ``None`` for the weights),
-    so at zero strength the limits are the interval of an ATT or a stratum estimate too. A
-    fold-evaluated estimate without a learned rule is the exception: its limits read the
-    centred rule on the weights, not its fold-wise variance. At a
-    nonzero strength the curve adds the bias curve, which is zero outside the same stratum,
-    and the mass stays the estimate's: a convention.
+    Both curves represent full-sample means. For each partition undo the fold
+    scaling on the combined curve and sum second moments by fold, including
+    for independent rows. Clusters keep the target's denominator shares within each
+    fold at every strength. A learned rule's mean over splits has no single
+    partition, so it uses the uncentred squares of the mean curve.
+    A known regime takes the same rule as its standalone estimate. Stacked and in-sample
+    reports retain the headline centring mass and the fit's variance operator, including replicates.
     """
     combined = np.asarray(psi_estimate, dtype=float) + np.asarray(psi_bias, dtype=float)
-    cluster = result.data.cluster
-    record = getattr(result, "extra", {}).get("learned_rule")
-    if learned and getattr(record, "scheme", None) == "fold_evaluated":
+    if draw.covariance_rule == "fold_evaluated":
         n = combined.size
-        if result.n_repeats > 1:
-            return float(np.sqrt(np.sum(combined**2) / n**2))
-        tests = [np.asarray(test) for _, test in result.repeats[0].nuisance.folds]
+        cluster = result.data.cluster
+        if _split_mean_fit(result):
+            return float(np.sqrt(np.sum(combined**2) / n**2 + added))
         fold_curve = np.empty(n)
-        for test in tests:
-            fold_curve[test] = combined[test] * len(tests) * test.size / n
-        mass = None if cluster is None else np.asarray(result.data.weights, dtype=float)
-        return float(np.sqrt(cross_validated_variance(fold_curve, tests, cluster, centring=mass)))
-    return float(np.sqrt(variance_operator(result.data).variance(combined, centring=centring)))
+        for test in draw.tests:
+            fold_curve[test] = combined[test] * len(draw.tests) * test.size / n
+        variance = cross_validated_variance(fold_curve, draw.tests, cluster, centring=draw.mass)
+        return float(np.sqrt(variance + added))
+    variance = variance_operator(result.data).variance(combined, centring=centring)
+    return float(np.sqrt(variance + added))
 
 
 def _limit_scale(elements: SensitivityElements, side: float) -> tuple[float, FloatArray | None]:
@@ -3866,16 +3963,23 @@ def _limit(
 
     The limit reads the interval rule of the bounded estimate
     (:func:`~cleverly.inference.interval_reference`) about the bound and its standard error:
-    its t reference, the range-logit scale of a bounded mean, the skew-widened t of a
-    continuous outcome, and the MOVER multiples of a bounded difference.  At zero strength
-    on one draw the two limits are the one-sided limits of the estimate's own interval, so
-    at ``level = 1 - alpha / 2`` they are its :attr:`~cleverly.inference.ParameterEstimate.ci`.
+    its t reference, the skew-widened t of a continuous outcome, and the MOVER multiples of a
+    bounded difference.  The end of the bound of an unclustered bounded mean is not itself a
+    mean, so its limit does not read the range-logit scale there.  It moves the estimate on
+    its own range-logit scale and the bias term on the log scale
+    (:func:`~cleverly.sensitivity._limits.moved_mean_half_width`), and it can lie outside
+    ``[0, 1]``, as the bound can.  At zero strength on one draw the two limits are the one-sided
+    limits of the estimate's own interval, so at ``level = 1 - alpha / 2`` they are its
+    :attr:`~cleverly.inference.ParameterEstimate.ci`.
 
-    Under a declared stopping rule the limit also adds the absolute mean of the estimate's
-    influence curve, the score the targeting left (the margin of
-    :attr:`~cleverly.inference.ParameterEstimate.rule_widened`).  The bias term is not
-    targeted, so the rule leaves nothing in it.  On several draws the limit adds the largest
-    draw's margin, so it stays conservative.
+    One draw supplies its signed curve for the reference, except for an unclustered bounded
+    mean, which reads the reference of its own curve. On ordinary repeats the
+    original central curve and design degrees of freedom stay fixed while the bound and
+    its median-rule variance change. A fold-evaluated draw uses the estimate's
+    :attr:`~cleverly.inference.ParameterEstimate.residual_margin`, including score offsets.
+    The bias term has no targeting residual. Under declared stopping a fold-evaluated
+    median has no limits, since the central score need not cover a change of central
+    draw. Other repeated median fits retain the largest absolute residual mean.
 
     A limit that reads a scale other than the point scale (:func:`_limit_scale`) is clamped
     at its point end: the lower limit is at most, and the upper at least, the end of the
@@ -3886,10 +3990,15 @@ def _limit(
     :math:`\theta \pm S\sigma\bar\nu`, and it keeps every limit outside its point bound.
     It binds only when the point scale's lead over the limit scale exceeds the limit's
     sampling margin (:math:`z\,\widehat{\rm se}` on the identity scale, its transformed
-    counterpart under the range-logit and MOVER readings), which has a small probability
+    counterpart for a bounded mean or difference), which has a small probability
     where the two population scales are equal and a vanishing one where the limit scale is
     larger.  It is conservative, not exact, at that boundary.
     :attr:`SensitivityBounds.limit_clamped` records which limits it moved.
+
+    An estimate with an allowance for regret
+    (:attr:`~cleverly.inference.ParameterEstimate.regret`) then moves each limit outward by the
+    allowance of its side, at every strength.  Like the bound, the moved limit is not cut at the
+    range of the estimate, where :attr:`~cleverly.inference.ParameterEstimate.ci` is.
     """
     return _clamped_limit(draws, result, strength, side, estimate, level)[0]
 
@@ -3904,47 +4013,90 @@ def _clamped_limit(
 ) -> tuple[float, bool]:
     """The limit of :func:`_limit`, and whether the clamp at the point end moved it."""
     signed_strength = side * strength
+    # The allowance for regret is an amount on the reported scale, so it goes on the finished
+    # limit once. The rule below is read without it: it is read at several points, and the
+    # half-width of a bounded mean carries what it reads by a ratio of standard errors.
+    allowance = 0.0
+    if estimate.regret is not None:
+        allowance = side * (estimate.regret.below if side < 0 else estimate.regret.above)
+        estimate = replace(estimate, regret=None)
     # The estimate's arm leverage correction (X151-F5) multiplies its variance, so the limits
     # take the same multiplier: at zero strength they are the estimate's own interval.
     leverage = estimate.leverage
     inflation = 1.0 if leverage is None or not leverage.scales_variance else leverage.multiplier
-    points, errors, margins = [], [], [0.0]
+    # A bounded mean moved by the bias term is no longer a mean, so its limit moves the
+    # estimate and the bias term each on its own scale, from the standard error of each part.
+    moved_mean = (
+        estimate.interval_scale == "range_logit"
+        and estimate.inference not in UNREPORTED_INTERVAL_STATUSES
+    )
+    # The rules of the folds move with the sample at every strength. The bias curve reads them
+    # too, but the covariance of its own fold means is not estimated.
+    between = 0.0 if estimate.folds is None else estimate.folds.added
+    points, errors = [], []
+    own_errors, biases, bias_errors = [], [], []
+    margin = estimate.residual_margin if estimate.covariance_rule == "fold_evaluated" else 0.0
     for draw in draws:
         scale, psi_bias = _limit_scale(draw.elements, side)
         assert psi_bias is not None and draw.curve is not None
         points.append(draw.psi + signed_strength * scale)
-        learned = "learned_rule" in draw.elements.features
-        error = _bound_std_error(
-            draw.curve, signed_strength * psi_bias, result, learned, estimate.centring
-        )
-        errors.append(error)
-        if draw.widened:
-            margins.append(abs(float(np.mean(draw.curve))))
-    center, error = _median_rule(np.array(points), np.array(errors))
+        bias_curve = signed_strength * np.asarray(psi_bias, dtype=float)
+        still = np.zeros_like(bias_curve)
+
+        def spread(
+            own: FloatArray, bias: FloatArray, added: float = 0.0, draw: _Draw = draw
+        ) -> float:
+            return _bound_std_error(own, bias, result, draw, estimate.centring, added)
+
+        errors.append(spread(draw.curve, bias_curve, between))
+        if moved_mean:
+            own_errors.append(spread(draw.curve, still, between))
+            biases.append(strength * scale)
+            bias_errors.append(spread(still, bias_curve))
+        if draw.widened and draw.covariance_rule != "fold_evaluated":
+            margin = max(margin, abs(float(np.mean(draw.curve))))
     # The fit corrects the combined variance, including displacement between splits.
-    error *= float(np.sqrt(inflation))
-    curve = None
-    if len(draws) == 1:
-        psi_bias = _limit_scale(draws[0].elements, side)[1]
-        assert psi_bias is not None and draws[0].curve is not None
-        curve = np.asarray(draws[0].curve, dtype=float) + signed_strength * np.asarray(
-            psi_bias, dtype=float
+    factor = float(np.sqrt(inflation))
+    center, error = _median_rule(np.array(points), np.array(errors))
+    error *= factor
+    if moved_mean:
+        own_points = np.array([draw.psi for draw in draws])
+        own_error = _median_rule(own_points, np.array(own_errors))[1] * factor
+        bias, bias_error = _median_rule(np.array(biases), np.array(bias_errors))
+        limit = center + side * moved_mean_half_width(
+            estimate,
+            level=level,
+            std_error=own_error,
+            bias=bias,
+            bias_std_error=bias_error * factor,
+            end_std_error=error,
+            end=side,
+            side=side,
+            margin=margin,
         )
-    read = bound_limits(
-        estimate,
-        level=level,
-        sided="one",
-        psi=center,
-        std_error=error,
-        influence_curve=curve,
-        margin=max(margins),
-    )
-    limit = read.lower if side < 0 else read.upper
+    else:
+        curve = None
+        if len(draws) == 1:
+            psi_bias = _limit_scale(draws[0].elements, side)[1]
+            assert psi_bias is not None and draws[0].curve is not None
+            curve = np.asarray(draws[0].curve, dtype=float) + signed_strength * np.asarray(
+                psi_bias, dtype=float
+            )
+        read = bound_limits(
+            estimate,
+            level=level,
+            sided="one",
+            psi=center,
+            std_error=error,
+            influence_curve=curve,
+            margin=margin,
+        )
+        limit = read.lower if side < 0 else read.upper
     if any(_reads_limit_scale(draw.elements, side) for draw in draws):
         point_end = _edge(draws, signed_strength)
         if side * (point_end - limit) > 0.0:
-            return point_end, True
-    return limit, False
+            return point_end + allowance, True
+    return limit + allowance, False
 
 
 def _robustness_values(
@@ -3968,7 +4120,7 @@ def _robustness_values(
     median of the draws' bounds reaches the null where the median draw's bound does.
     """
     side = 1.0 if null_hypothesis > psi else -1.0
-    elements = _combined_elements(draws, result)
+    elements = _combined_elements(draws, estimate)
     psi_bias = _limit_scale(elements, side)[1]
     alignment = abs(rho)
     if not 0.0 <= alignment <= 1.0:
@@ -4741,7 +4893,8 @@ def _learned_rule_refit(
             raise CapabilityError.from_refusal(_axis_benchmark_refusal("regime", names))
     level = result.intermediate_value
     if reports_optimal_rule(result):
-        replay = _short_optimal_estimator(estimator, names)
+        # The benchmark reads the points of the short fit alone.
+        replay = without_fold_covariance(_short_optimal_estimator(estimator, names))
         return replay.refit(short_data, intermediate_value=level, random_state=seed)
     replay = frozen_rule_replay(estimator, frozen_rules_in_place(result, fold_rules=True))
     short = replay.refit(
@@ -4914,7 +5067,15 @@ def robustness_value(
     guess about how strong an unmeasured confounder might be -- it reports the
     threshold and lets the reader judge whether it is plausible.
 
-    The confidence bound is read off the estimate's influence curve, so at a
+    The limit search uses the signed bound curve and the same interval rule as
+    :func:`omitted_variable_bounds`. One draw, including a learned split mean, supplies
+    that curve to the reference. A median retains the estimate's central curve and
+    design degrees of freedom. Under declared stopping, its central score cannot
+    protect against changes of rank across fold-evaluated draws. For that median the
+    mapping gives ``"rv"`` and ``"limit_refusal"`` and omits the limit threshold at every
+    strength, including zero.
+
+    The confidence bound uses the estimate's influence curve, so at a
     non-inferential status ``"rva"`` takes the name
     :func:`~cleverly.inference.influence.spread_name` gives it, ``"rv_plugin_interval"``,
     and the mapping opens with ``"inference"`` naming the status, as
@@ -4952,12 +5113,9 @@ def robustness_value(
         At a non-inferential status, also the
         status under ``"inference"``. Under the plug-in estimator, ``"nu2_estimator"``, and
         ``"limit_refusal"`` in place of the confidence-limit value when the mechanism does not
-        qualify. Wherever :attr:`SensitivityBounds.limit_reading` is not ``None``, also
-        ``"limit_licensed"`` and ``"limit_sentence"``, which say whether the limit is
-        descriptive and why. That is a fit with a feature, such as a second mechanism, a
-        stratum, a regime, a shift or an MSM coefficient, and an in-sample fit whose outcome
-        model is too wide or could not be checked. Without the two keys the limit was not
-        assessed.
+        qualify. Where the limit is computed, also ``"limit_licensed"`` and
+        ``"limit_sentence"``, which say whether a registered study covers it, and why it is
+        descriptive when none does.
         On a fit of the value of the optimal rule, also ``"side"``, the side of the
         asymmetric bound that faces the null, and ``"max_bias"`` and ``"nu2_estimator"``
         are that side's, as ``contour_data(..., bound=side)`` reports them.
@@ -4981,8 +5139,8 @@ def robustness_value(
         consistent=assume_consistent_mechanism,
         mechanism_learner=mechanism_learner,
     )
-    elements = _combined_elements(draws, result)
     estimate = result[estimand]
+    elements = _combined_elements(draws, estimate)
     rv, rva = _robustness_values(
         result, draws, float(estimate.psi), rho, level, null_hypothesis, estimate
     )
@@ -5008,6 +5166,8 @@ def robustness_value(
     if "learned_rule" in elements.features:
         # The summary prints how a rule's bound reads, and how its limits read their scale.
         values["learned_rule"] = True
+        if conditions := rule_conditions(estimate.support.reason):
+            values["rule_conditions"] = list(conditions)
         if _has_limits(elements) and elements.limit_scale is not None:
             values["rule_limits"] = elements.limit_scale
     if estimator != "doubly_robust":
@@ -5033,10 +5193,16 @@ def robustness_value(
         }
         return RobustnessValue(values, **context, refusal=refusal)
     values |= {"rv": rv, spread_name("rva", status): rva, "max_bias": scale}
-    reading = _limit_reading(result, estimand, elements.features, _rva_strength(rva, rho), level)
-    if reading is not None:
-        values |= {"limit_licensed": reading.licensed, "limit_sentence": reading.sentence}
-        context["causes"] = reading.causes
+    reading = _limit_reading(
+        result,
+        estimand,
+        elements.features,
+        elements.nu2_estimator,
+        _rva_strength(rva, rho),
+        level,
+    )
+    values |= {"limit_licensed": reading.licensed, "limit_sentence": reading.sentence}
+    context["causes"] = reading.causes
     return RobustnessValue(values, **context)
 
 
@@ -5118,7 +5284,7 @@ def contour_data(
         mechanism_learner=mechanism_learner,
     )
     sign = -1.0 if bound == "lower" else 1.0
-    elements = _combined_elements(draws, result)
+    elements = _combined_elements(draws, result[estimand])
     # The side that reads the sup scale of the value of the optimal rule (X11 (f3), (n2)).
     upper_side = elements.max_bias_upper is not None and sign * elements.sup_side > 0.0
 

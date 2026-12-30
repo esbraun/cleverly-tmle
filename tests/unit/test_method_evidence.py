@@ -28,13 +28,13 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from scipy import stats
 
 from tests.documents import pipe_table
 from tests.studies.evidence import (
     ci_scope,
     descriptions,
     failures,
-    navigation,
     property_failures,
     property_verdicts,
     replication,
@@ -58,6 +58,8 @@ from tests.studies.evidence.document import (
     GENERATED,
     PENDING_LABEL,
     PROPERTY_COLUMNS,
+    RESULT_STUDIES,
+    _result_blocks,
     _section,
     render,
 )
@@ -292,6 +294,13 @@ _STUDY_CACHES: list[Any] = []
 _CACHED_STUDY: dict[str, str] = {}
 
 
+def forget_the_study() -> None:
+    """Free the frames of the cached study. ``conftest.py`` calls it after a study's last check."""
+    for each in _STUDY_CACHES:
+        each.cache_clear()
+    _CACHED_STUDY.clear()
+
+
 def _one_study_at_a_time(function: Any) -> Any:
     """Cache ``function`` per study, and hold the frames of one study at a time.
 
@@ -306,8 +315,7 @@ def _one_study_at_a_time(function: Any) -> Any:
     @functools.wraps(function)
     def wrapper(slug: str) -> Any:
         if _CACHED_STUDY.get("slug") != slug:
-            for each in _STUDY_CACHES:
-                each.cache_clear()
+            forget_the_study()
             _CACHED_STUDY["slug"] = slug
         return cached(slug)
 
@@ -976,6 +984,43 @@ class TestRepeatStabilityReading:
             _check_repeat_stability(_stability_study(), _stability_published(share=1e-12))
 
 
+def _learned_regimen_verdict(row: Any) -> bool:
+    """The verdict of ``learned-regimen-fold-covariance`` (X335) from the row's published values.
+
+    Coverage, SE ratio, bias and counts are on the row. The 99% bias interval follows from the
+    standardized bias and the number of intervals.
+    """
+    if row.withheld + row.refused > 0.02 * row.attempts or row.intervals < 2:
+        return False
+    if row.shown_fallbacks > 0.02 * row.intervals:
+        return False
+    coverage = (row.coverage_ci_lower, row.coverage_ci_upper)
+    ratio = (row.se_ratio_ci_lower, row.se_ratio_ci_upper)
+    if row.property == "primary":
+        half = stats.t.ppf(0.995, row.intervals - 1) / math.sqrt(row.intervals)
+        unbiased = abs(row.bias) + half < 0.25
+        return bool(unbiased and coverage[0] >= 0.90 and ratio[0] >= 0.80 and ratio[1] <= 1.20)
+    if row.property == "controls":
+        return bool({"N1": coverage[1] < 0.92, "N2": ratio[0] > 1.07}[row.cell])
+    passed = coverage[0] >= 0.92
+    if row.property == "calibration":
+        passed = passed and coverage[1] <= 0.98
+    if row.cell != "U8":
+        passed = passed and ratio[0] >= 0.93 and ratio[1] <= 1.07
+    return bool(passed)
+
+
+def test_the_learned_regimen_verdict_reads_the_bias_interval() -> None:
+    """A standardized bias of 0.20 lies inside the margin, and its interval does not."""
+    table = pd.read_csv(
+        ROOT / "tests" / "canonical" / "learned_regimen_fold_covariance" / "properties.csv"
+    )
+    primary = table.loc[table["property"] == "primary"].iloc[0]
+    assert _learned_regimen_verdict(primary)
+    assert not _learned_regimen_verdict(primary.replace(primary["bias"], 0.20))
+    assert not _learned_regimen_verdict(primary.replace(primary["intervals"], 1))
+
+
 class TestPublishedVerdicts:
     """The deterministic half of the published verdicts, recomputed from the rows."""
 
@@ -1224,6 +1269,28 @@ class TestPublishedVerdicts:
         )
 
     @pytest.mark.verification
+    def test_a_budgeted_gate_table_is_recomputed_whole(self, study: StudyRecord) -> None:
+        """Every value, limit and verdict of ``gates.csv``, where the fast tier reads a subset.
+
+        ``GATE_READS`` names the columns the study's gates read, so that the rows are never held
+        whole.
+        """
+        columns = getattr(study.runner(), "GATE_READS", None)
+        if verification.budget_of(study) is not None or columns is None:
+            pytest.skip("only the every-cell run reads the whole gate table")
+        committed = pd.read_csv(study.artifact(study.runner().GATES_FILE))
+        table = study.runner().gate_table(_property_columns(study, columns))
+
+        def compare(published: pd.DataFrame) -> None:
+            pd.testing.assert_frame_equal(table, published, check_dtype=False, rtol=1e-6)
+
+        compare(committed)
+        moved = committed.copy()
+        moved.loc[moved.index[-1], "value"] += 1e-3
+        with pytest.raises(AssertionError):
+            compare(moved)
+
+    @pytest.mark.verification
     def test_paper_property_verdicts_are_recomputed_from_the_replication_rows(
         self, study: StudyRecord
     ) -> None:
@@ -1253,15 +1320,21 @@ class TestPublishedVerdicts:
             assert gated["passed"].all(), gated.loc[~gated["passed"]].to_string()
             assert gated["property_passed"].all(), gated.loc[~gated["property_passed"]].to_string()
 
-    def test_a_budgeted_summary_publishes_every_declared_cell(self, study: StudyRecord) -> None:
-        """The fast tier recomputes a budgeted study on some cells; the summary holds them all."""
-        if study.slug not in verification.VERIFICATION_BUDGETS:
-            pytest.skip("the fast tier recomputes every cell of this study")
+    def test_the_summary_publishes_every_declared_cell_once(self, study: StudyRecord) -> None:
+        """No other check of a verdict sees a declared cell that has no row, or two."""
+        if not study.property_cells:
+            pytest.skip("the study declares no property cells")
         published = property_verdicts.read_property_table(study)
+        cells = list(zip(published["property"], published["cell"], strict=True))
         declared = {
-            (family, cell) for family, cells in study.property_cells.items() for cell in cells
+            (family, cell) for family, named in study.property_cells.items() for cell in named
         }
-        assert set(zip(published["property"], published["cell"], strict=True)) == declared
+        assert len(cells) == len(set(cells))
+        assert declared <= set(cells)
+        # Some studies publish reported rows beside the declared cells. The fast tier recomputes a
+        # budgeted study on some cells only, so its summary holds the declared ones and no other.
+        if study.slug in verification.VERIFICATION_BUDGETS:
+            assert declared == set(cells)
 
     def test_the_exact_bound_flag_agrees_with_the_module_and_the_published_columns(
         self, study: StudyRecord
@@ -1322,6 +1395,9 @@ class TestPublishedVerdicts:
             families
             - BIAS_GATED_PROPERTIES
             - ENDPOINT_GATED_PROPERTIES
+            - FOLD_COVARIANCE_PROPERTIES
+            - REGRET_PROPERTIES
+            - LEARNED_REGIMEN_PROPERTIES
             - GATED_IN_STUDY.get(study.slug, frozenset())
             - diagnostic
         )
@@ -1442,7 +1518,9 @@ class TestPublishedVerdicts:
                 )
 
         local = published.loc[
-            published["property"].isin({"censored_pit_local", "path_calibration"})
+            published["property"].isin(
+                {"censored_pit_local", "path_calibration", "calibration_columns"}
+            )
         ]
         if not local.empty:
             declared = study.runner()
@@ -1451,7 +1529,10 @@ class TestPublishedVerdicts:
                 cell = declared.CELLS[name]
                 count = round(row.rejection_rate * row.replicates)
                 verdict = declared.reading_verdict(cell, reading, count, int(row.replicates))
-                if verdict["role"] == declared.READING:
+                # X344 writes an ungated reading of a correct model as positive, so that the
+                # failure accounting reads it: too many rejections there are a defect suspect.
+                suspect = row.property == "calibration_columns" and declared.suspect(cell, reading)
+                if verdict["role"] == declared.READING and not suspect:
                     assert row.role == property_verdicts.DIAGNOSTIC_ROLE, row.cell
                 else:
                     assert row.role != property_verdicts.DIAGNOSTIC_ROLE, row.cell
@@ -1525,6 +1606,7 @@ class TestPublishedVerdicts:
             "upper_level_coverage",
             "level_control",
             "wide_level_control",
+            "moved_logit_control",
         }
         limits = published.loc[published["property"].isin(limit_levels)]
         for row in limits.itertuples():
@@ -1542,7 +1624,7 @@ class TestPublishedVerdicts:
                 )
             elif row.property == "upper_level_coverage":
                 expected = row.coverage_ci_lower >= declared.UPPER_FLOOR
-            elif row.property == "level_control":
+            elif row.property in ("level_control", "moved_logit_control"):
                 expected = row.coverage_ci_upper < floor
             else:
                 expected = row.coverage_ci_lower > ceiling
@@ -1644,6 +1726,9 @@ class TestPublishedVerdicts:
         # stretched control's upper end below the band's floor, and a sign share's
         # Clopper-Pearson lower end at or above its floor.
         readings = published.loc[published["property"].isin({"calibration", "risk_comparison"})]
+        if study.slug == "learned-regimen-fold-covariance":
+            # X335 names a family ``calibration`` too. Its own rule below checks it.
+            readings = readings.iloc[:0]
         for row in readings.itertuples():
             if row.role == "diagnostic":
                 expected = True
@@ -1818,6 +1903,30 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own rule"
                 )
 
+        # ``cumulative-bound-omission`` (X340): a positive cell passes when each of its own gates
+        # passes. The gates are recomputed from the committed rows and held to ``gates.csv``.
+        omission = published["property"] == "cumulative_bound_omission"
+        if omission.any():
+            assert study.slug == "cumulative-bound-omission", (
+                f"{study.slug} reuses the cumulative_bound_omission family name, which only X340's "
+                f"rule below checks; give it its own per-row rule"
+            )
+            declared = study.runner()
+            rows = read_rows(study.artifact("property-replicates.parquet"))
+            keys = ["cell", "gate", "verdict"]
+            recomputed = declared.design.gate_table(study.properties().fit_records(rows))[keys]
+            committed = pd.read_csv(study.artifact(declared.GATES_ARTIFACT))[keys]
+            assert recomputed.to_numpy().tolist() == committed.to_numpy().tolist(), (
+                "gates.csv is not the gate table its committed rows render"
+            )
+            expected_cells = study.properties().cell_verdicts(rows)
+            for row in published.loc[omission].itertuples():
+                gated = row.role != property_verdicts.DIAGNOSTIC_ROLE
+                assert (row.cell in expected_cells) is gated, f"{row.cell} has the wrong role"
+                assert bool(row.passed) is expected_cells.get(row.cell, True), (
+                    f"{row.cell} publishes passed={row.passed} against its own gates"
+                )
+
         # ``cumulative-bound-rate`` (X164-F5): a positive cell passes when every gate that
         # reads it passes. The gates are recomputed here from the committed rows by the study's
         # own gate table and held to ``gates.csv``; a cell no gate reads is diagnostic.
@@ -1895,6 +2004,207 @@ class TestPublishedVerdicts:
             for row in gated.itertuples():
                 assert bool(row.passed) is bool(decided[row.cell]), row.cell
             reported = published.loc[clustered_thin & (published["role"] == "diagnostic")]
+            assert reported["passed"].all()
+
+        # ``snmm-few-rows`` (X327): the same rule on its own family.
+        few_rows = published["property"] == "few_rows_calibration"
+        if few_rows.any():
+            assert study.slug == "snmm-few-rows", (
+                f"{study.slug} reuses the few_rows_calibration family name, which only X327's "
+                f"rule below checks; give it its own per-row rule"
+            )
+            declared = study.runner()
+            # The columns the gates read: the rows are wider.
+            read = ["cell", "replicate", "covered", "estimate", "std_error", "returned"]
+            read += ["constant", "mismatched", "fit_attempts", "lost_unclassified"]
+            rows = read_rows(study.artifact("property-replicates.parquet"), columns=read)
+            table = declared.gate_table(rows)
+            committed = pd.read_csv(study.artifact(declared.GATES_FILE))
+            # Values, interval ends and limits as well as verdicts: the bootstrap is seeded.
+            pd.testing.assert_frame_equal(table, committed, check_dtype=False, rtol=1e-6)
+            decided = committed.groupby("cell")["passed"].all()
+            gated = published.loc[few_rows & (published["role"] != "diagnostic")]
+            assert set(gated["cell"]) == set(decided.index)
+            for row in gated.itertuples():
+                assert bool(row.passed) is bool(decided[row.cell]), row.cell
+            reported = published.loc[few_rows & (published["role"] == "diagnostic")]
+            assert reported["passed"].all()
+
+        # ``learned-rule-optimal-regret`` (X331): coverage alone, against the band, the floor or,
+        # for the two controls, the floor from below.
+        regret = published["property"].isin(REGRET_PROPERTIES)
+        if regret.any():
+            assert study.slug == "learned-rule-optimal-regret", (
+                f"{study.slug} reuses a family name of X331, which only the rule below checks; "
+                f"give it its own per-row rule"
+            )
+            for row in published.loc[regret].itertuples():
+                if row.property == "allowance_necessity":
+                    assert row.role == "control", row.cell
+                    expected = row.coverage_ci_upper < 0.92
+                else:
+                    assert row.role == "positive", row.cell
+                    expected = row.coverage_ci_lower >= 0.92
+                    if row.property == "regret_coverage":
+                        expected = expected and row.coverage_ci_upper <= 0.98
+                assert bool(row.passed) is bool(expected), f"{row.property}/{row.cell}"
+
+        # ``learned-regimen-fold-covariance`` (X335): every leg that a row's description names,
+        # against the intervals and counts on its own row.
+        if study.slug == "learned-regimen-fold-covariance":
+            assert {(row.property, row.cell) for row in published.itertuples()} == {
+                (family, cell) for family, cells in study.property_cells.items() for cell in cells
+            }
+            for row in published.loc[published["property"] != "limits"].itertuples():
+                _, required = descriptions.STUDY_CELLS[study.slug, row.property, row.cell]
+                if row.property in ("coverage", "calibration"):
+                    assert ("SE-ratio" in required) == (row.cell != "U8"), row.cell
+                assert row.role == ("control" if row.property == "controls" else "positive")
+                expected = _learned_regimen_verdict(row)
+                assert bool(row.passed) is expected, f"{row.property}/{row.cell}"
+
+        # ``learned-rule-fold-covariance`` (X332): the coverage floor of every gated row, the band
+        # of a settled law, the SE-ratio band where the row's description names it, and the two
+        # kinds of control, each against the interval on its own row.
+        fold_covariance = published["property"].isin(FOLD_COVARIANCE_PROPERTIES)
+        if fold_covariance.any():
+            assert study.slug == "learned-rule-fold-covariance", (
+                f"{study.slug} reuses a family name of X332, which only the rule below checks; "
+                f"give it its own per-row rule"
+            )
+            for row in published.loc[fold_covariance].itertuples():
+                _, required = descriptions.STUDY_CELLS[study.slug, row.property, row.cell]
+                if row.property == "term_necessity":
+                    assert row.role == "control", row.cell
+                    squares = row.cell.endswith("squared_transfers")
+                    expected = (
+                        row.se_ratio_ci_lower > 1.07 if squares else row.coverage_ci_upper < 0.92
+                    )
+                else:
+                    assert row.role == "positive", row.cell
+                    expected = row.coverage_ci_lower >= 0.92
+                    if row.property == "settled_calibration":
+                        expected = expected and row.coverage_ci_upper <= 0.98
+                    if "SE-ratio" in required:
+                        expected = (
+                            expected
+                            and row.se_ratio_ci_lower >= 0.93
+                            and row.se_ratio_ci_upper <= 1.07
+                        )
+                assert bool(row.passed) is bool(expected), f"{row.property}/{row.cell}"
+
+        # ``clustered-arm-reference`` (X313): the same rule on its own family.
+        clustered_arm = published["property"] == "clustered_arm_calibration"
+        if clustered_arm.any():
+            assert study.slug == "clustered-arm-reference", (
+                f"{study.slug} reuses the clustered_arm_calibration family name, which only X313's "
+                f"rule below checks; give it its own per-row rule"
+            )
+            declared = study.runner()
+            # The columns the gates read: the 5.1 million rows are wider.
+            read = ["cell", "replicate", "covered", "estimate", "std_error", "count", "widening"]
+            read += ["labelled", "row_floor", "count_floor", "fit_attempts"]
+            rows = read_rows(study.artifact("property-replicates.parquet"), columns=read)
+            table = declared.gate_table(rows)
+            committed = pd.read_csv(study.artifact(declared.GATES_FILE))
+            # Values, interval ends and limits as well as verdicts: the bootstrap is seeded.
+            pd.testing.assert_frame_equal(table, committed, check_dtype=False, rtol=1e-6)
+            decided = committed.groupby("cell")["passed"].all()
+            gated = published.loc[clustered_arm & (published["role"] != "diagnostic")]
+            assert set(gated["cell"]) == set(decided.index)
+            for row in gated.itertuples():
+                assert bool(row.passed) is bool(decided[row.cell]), row.cell
+            reported = published.loc[clustered_arm & (published["role"] == "diagnostic")]
+            assert reported["passed"].all()
+
+        # ``projection-thin-cells`` (X319) and ``replicate-thin-projections`` (X336): the same rule,
+        # each on its own family.
+        owners = {
+            "thin_projection_calibration": "projection-thin-cells",
+            "replicate_projection_calibration": "replicate-thin-projections",
+        }
+        thin_projection = published["property"].isin(owners)
+        if thin_projection.any():
+            assert {owners[name] for name in published.loc[thin_projection, "property"]} == {
+                study.slug
+            }, (
+                f"{study.slug} reuses a family name of X319 or X336, which only the rule below checks; "
+                f"give it its own per-row rule"
+            )
+            declared = study.runner()
+            # The columns the gates read, on the cells the budget verifies: the standard-error gates
+            # of every cell take six minutes of bootstrap draws.
+            read = [
+                "property",
+                "cell",
+                "replicate",
+                "covered",
+                "rejected",
+                "estimate",
+                "std_error",
+                "width",
+            ]
+            read += ["fit_attempts", "lost_withheld", "lost_unclassified"]
+            cells = _verified(study)
+            assert cells is not None
+            path = study.artifact("property-replicates.parquet")
+            table = declared.gate_table(verification.read_cells(path, cells, read))
+            recomputed = table.set_index(["gate", "cell"])["passed"]
+            every = pd.read_csv(study.artifact(declared.GATES_FILE))
+            chosen = every["cell"].isin({name for _, name in cells})
+            committed = every.loc[chosen].reset_index(drop=True)
+            verdicts = committed.set_index(["gate", "cell"])["passed"]
+            assert recomputed.to_dict() == verdicts.to_dict(), (
+                "gates.csv is not the gate table its committed rows render"
+            )
+            values = ["gate", "cell", "value", "ci_lower", "ci_upper"]
+            pd.testing.assert_frame_equal(table[values], committed[values], rtol=1e-6)
+            decided = every.groupby("cell")["passed"].all()
+            gated = published.loc[thin_projection & (published["role"] != "diagnostic")]
+            assert set(gated["cell"]) == set(decided.index)
+            for row in gated.itertuples():
+                assert bool(row.passed) is bool(decided[row.cell]), row.cell
+            reported = published.loc[thin_projection & (published["role"] == "diagnostic")]
+            assert reported["passed"].all()
+
+        # ``working-model-few-events`` (X343): the same rule on its two families, from every row.
+        silent = published["property"].isin(("silent_outcome_rule", "thin_hazard_calibration"))
+        if silent.any():
+            assert study.slug == "working-model-few-events", (
+                f"{study.slug} reuses a family name of X343, which only the rule below checks; give it "
+                f"its own per-row rule"
+            )
+            declared = study.runner()
+            table = declared.gate_table(
+                pd.read_parquet(study.artifact("property-replicates.parquet"))
+            )
+            committed = pd.read_csv(study.artifact(declared.GATES_FILE))
+            pd.testing.assert_frame_equal(table, committed, check_dtype=False, rtol=1e-6)
+            decided = committed.groupby("cell")["passed"].all()
+            gated = published.loc[published["role"] != "diagnostic"]
+            assert set(gated["cell"]) == set(decided.index)
+            for row in gated.itertuples():
+                assert bool(row.passed) is bool(decided[row.cell]), row.cell
+            assert published.loc[published["role"] == "diagnostic", "passed"].all()
+
+        # ``outcome-floor-targeting`` (X337): the same rule on its own family.
+        outcome_floor = published["property"] == "outcome_floor"
+        if outcome_floor.any():
+            assert study.slug == "outcome-floor-targeting", (
+                f"{study.slug} reuses the outcome_floor family name, which only X337's rule below "
+                f"checks; give it its own per-row rule"
+            )
+            declared = study.runner()
+            table = declared.gate_table(read_rows(study.artifact("property-replicates.parquet")))
+            committed = pd.read_csv(study.artifact(declared.GATES_FILE))
+            # Values, interval ends and limits as well as verdicts: the bootstrap is seeded.
+            pd.testing.assert_frame_equal(table, committed, check_dtype=False, rtol=1e-6)
+            decided = committed.groupby("cell")["passed"].all()
+            gated = published.loc[outcome_floor & (published["role"] != "diagnostic")]
+            assert set(gated["cell"]) == set(decided.index)
+            for row in gated.itertuples():
+                assert bool(row.passed) is bool(decided[row.cell]), row.cell
+            reported = published.loc[outcome_floor & (published["role"] == "diagnostic")]
             assert reported["passed"].all()
 
         gain = published.loc[
@@ -3041,6 +3351,9 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # their own Wilson limits (checked below against the study's declared gates); the other
         # clocks of the power cells, LC's unit sums, LF6's censoring clock and L1 are readings.
         "path_calibration",
+        # X344: the size, power, control and suspect rows of the wide models answer to their own
+        # Wilson limits, as above.
+        "calibration_columns",
         # X45's positive cells answer to the calibration rule at one simulated history per
         # unit; its removed-share rows carry the diagnostic role.
         "monte_carlo_accounting",
@@ -3228,6 +3541,8 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         "upper_level_coverage",
         "level_control",
         "wide_level_control",
+        # ``ovb-limit-plain`` (X326): the same families, and the limit of an older rule.
+        "moved_logit_control",
         # ``mediation-static``: a robustness control read on its declared side, and the
         # two-arm coverage witness of the submodel.  Checked row by row above.
         "mediation_robustness",
@@ -3237,6 +3552,9 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # row by row above.
         "g_targeting_necessity",
         "slow_g_coverage",
+        # ``cumulative-bound-omission`` (X340): a positive cell answers to each declared gate of its
+        # arm, recomputed from the committed rows. Checked row by row above.
+        "cumulative_bound_omission",
         # ``cumulative-bound-rate`` (X164-F5): a positive cell answers to every declared gate
         # that reads it (the absolute and paired-relative lines, the controls, the
         # near-violation floor, the identity and the trigger reconstruction), recomputed from
@@ -3247,6 +3565,19 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         "near_floor_calibration",
         # ``snmm-clustered-thin`` (X318): the same rule on its own family. Checked above.
         "clustered_thin_calibration",
+        # ``snmm-few-rows`` (X327): the same rule on its own family. Checked above.
+        "few_rows_calibration",
+        # ``clustered-arm-reference`` (X313): the same rule on its own family. Checked above.
+        "clustered_arm_calibration",
+        # ``projection-thin-cells`` (X319): the same rule on its own family. Checked above.
+        "thin_projection_calibration",
+        # ``outcome-floor-targeting`` (X337): the same rule on its own family. Checked above.
+        "outcome_floor",
+        # ``replicate-thin-projections`` (X336): the same rule on its own family. Checked above.
+        "replicate_projection_calibration",
+        # ``working-model-few-events`` (X343): the same rule on its two families. Checked above.
+        "silent_outcome_rule",
+        "thin_hazard_calibration",
         # ``dose-response-near-floor`` (X290): a gated pair against its coverage floor and a
         # narrowed control against its ceiling.  Checked row by row above.
         "near_floor_binary",
@@ -3384,6 +3715,8 @@ SAME_DRAW_FAMILIES = {
         frozenset({"narrow_past_limit", "names_width"}),
         frozenset({"learned_rule_bias", "names_width"}),
     ),
+    # Its sibling on few effective clusters (X342), whose label cells carry no verdict.
+    "in-sample-design-width-clusters": (frozenset({"interval_calibration", "label_supported"}),),
     # Its sibling on events.
     "in-sample-design-width-events": (
         frozenset({"interval_calibration", "inside_limit", "label_supported"}),
@@ -3405,6 +3738,19 @@ SAME_DRAW_FAMILIES = {
                 "upper_level_coverage",
                 "level_control",
                 "wide_level_control",
+            }
+        ),
+    ),
+    # ``ovb-limit-plain`` (X326): the same four levels, and the 95% limit of the rule before X326
+    # on the same draws.
+    "ovb-limit-plain": (
+        frozenset(
+            {
+                "default_level_coverage",
+                "upper_level_coverage",
+                "level_control",
+                "wide_level_control",
+                "moved_logit_control",
             }
         ),
     ),
@@ -3623,8 +3969,37 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         "levels",
         # X290: the heavy-tailed, sieve and stratified pairs of the near-floor dose study.
         "near_floor_reported",
+        # ``learned-rule-fold-covariance`` (X332): the contrasts of the compositions, and the
+        # learners and samples where the interval still misses.
+        "composition_contrasts",
+        "coverage_limits",
+        # ``learned-rule-optimal-regret`` (X331): the compositions, and the laws and learners where
+        # the interval can still miss.
+        "regret_compositions",
+        "regret_limits",
+        # ``learned-regimen-fold-covariance`` (X335): the other learners and the rarer arm.
+        "limits",
     }
 )
+
+#: The gated families of ``learned-regimen-fold-covariance`` (X335), checked row by row above.
+LEARNED_REGIMEN_PROPERTIES = frozenset({"primary", "coverage", "controls"})
+
+#: The gated families of ``learned-rule-optimal-regret`` (X331), checked row by row above.
+REGRET_PROPERTIES = frozenset({"regret_coverage", "regret_large_sample", "allowance_necessity"})
+
+#: The gated families of ``learned-rule-fold-covariance`` (X332), checked row by row above.
+FOLD_COVARIANCE_PROPERTIES = frozenset(
+    {
+        "settled_calibration",
+        "unsettled_coverage",
+        "contrast_calls",
+        "rule_learner_coverage",
+        "composition_coverage",
+        "term_necessity",
+    }
+)
+
 
 #: A family name that one study reports with no verdict and another gates.  The family of
 #: ``few-cluster-adaptive-learners`` shares its name with the sequential baselines' reported
@@ -3642,6 +4017,12 @@ def _diagnostic_families(slug: str) -> frozenset[str]:
 
 _SURVIVAL_BAND = "all_reported__simultaneous_band"
 _SURVIVAL_CONTROL = "all_reported__pointwise_joint_control"
+
+
+def _evidence_page(name: str) -> str:
+    """One method-evidence page with its line breaks read as spaces."""
+    page = ROOT / "docs/technical-reference/method-evidence" / name
+    return " ".join(page.read_text(encoding="utf-8").split())
 
 
 def _survival_pair_counts(
@@ -3701,6 +4082,20 @@ def test_survival_joint_coverage_on_matched_calibration_fits() -> None:
         assert row["coverage_ci_upper"] == pytest.approx(interval.high, abs=1e-10)
     assert round(excess / 9600, 5) == 0.20792
 
+    # The page's paragraph states these counts, rates and intervals.
+    page = _evidence_page("ordinary-survival-curve-longitudinal-tmle.md")
+    neither = counts[3]
+    stated = [
+        f"{both:,} fits, the default band alone on {band_only:,}, "
+        f"the pointwise intervals alone on {point_only:,} and neither on {neither:,}",
+        f"{excess / 9600:.5f}",
+    ]
+    for successes in (both + band_only, both + point_only):
+        interval = clopper_pearson(successes, 9600, confidence_level=0.99)
+        stated.append(f"{successes:,}/9,600 ({successes / 9600:.5f})")
+        stated.append(f"[{interval.low:.5f}, {interval.high:.5f}]")
+    assert [text for text in stated if text not in page] == []
+
     # Move each maximum with its own cutoff and indicator, preserving destination keys.
     fields = ["estimate", "std_error", "covered"]
     copied = control.copy()
@@ -3709,6 +4104,18 @@ def test_survival_joint_coverage_on_matched_calibration_fits() -> None:
     swapped = band.copy()
     swapped[fields] = control[fields]
     assert _survival_pair_counts(swapped, copied, 9600) == (6940, 0, 1996, 664, -1996)
+
+
+def test_the_default_band_page_states_how_many_shapes_the_band_passed() -> None:
+    rows = pd.read_csv(ROOT / "tests/canonical/default_bands/properties.csv")
+    band = rows[
+        (rows["property"] == "simultaneous_coverage")
+        & rows["cell"].str.endswith("__simultaneous_band")
+    ]
+    inside = (band["coverage_ci_lower"] >= 0.92) & (band["coverage_ci_upper"] <= 0.98)
+    assert f"For {int(inside.sum())} of the {len(band)} shapes" in _evidence_page(
+        "default-simultaneous-bands.md"
+    )
 
 
 def test_survival_joint_coverage_pairing_and_scales() -> None:
@@ -3741,215 +4148,6 @@ def test_survival_joint_coverage_pairing_and_scales() -> None:
     ):
         with pytest.raises(AssertionError):
             _survival_pair_counts(band, corrupt, 2)
-
-
-_COVERAGE_LIMIT = (
-    "These checks do not test a difference in coverage or isolate the effect of the critical value."
-)
-
-
-def _coverage_passage(page: str, heading: str, subject: str, *claims: str) -> None:
-    """Read one paragraph or one table row, including text after the required claims."""
-    sections = re.split(r"(?m)^#+ (.+)$", page)
-    (section,) = [
-        body for title, body in zip(sections[1::2], sections[2::2], strict=True) if title == heading
-    ]
-    blocks = [" ".join(block.split()) for block in re.split(r"\n\s*\n|\n(?=\|)", section)]
-    matches = [block for block in blocks if subject in block]
-    assert len(matches) == 1, (heading, subject, matches)
-    passage = matches[0]
-    for claim in claims:
-        assert claim in passage, (claim, passage)
-    assert not re.search(
-        r"critical value (?:does work|works|restores|improves|increases)|"
-        r"(?:wider|widening|band|cutoff)[^.]*\brestores? (?:the )?nominal|"
-        r"(?:shows?|proves?|demonstrates?|establishes?|confirms?)[^.]*"
-        r"(?:improv|gain|higher (?:joint )?coverage|increases? (?:joint )?coverage)|"
-        r"(?:band|cutoff) (?:improves|increases) (?:joint )?coverage",
-        passage,
-        re.IGNORECASE,
-    ), f"unsupported coverage claim: {passage}"
-
-
-def test_joint_coverage_documentation_distinguishes_the_two_rules() -> None:
-    root = ROOT / "docs/technical-reference"
-    inference = (root / "inference.md").read_text(encoding="utf-8")
-    evidence = root / "method-evidence"
-    default = (evidence / "default-simultaneous-bands.md").read_text(encoding="utf-8")
-    stacked = (evidence / "stacked-arm-indexed-missing-outcome-cvtmle.md").read_text(
-        encoding="utf-8"
-    )
-    survival = (evidence / "ordinary-survival-curve-longitudinal-tmle.md").read_text(
-        encoding="utf-8"
-    )
-    theory = "Theory properties"
-    _coverage_passage(
-        inference,
-        "Evidence for the default band",
-        "A joint-coverage cell",
-        "99% joint-coverage interval lies inside $[0.92, 0.98]$",
-        "99% upper endpoint is below 0.95",
-        _COVERAGE_LIMIT,
-    )
-
-    _coverage_passage(
-        default, "What was tested", "| band cell |", "99% exact interval", "[0.92, 0.98]"
-    )
-    _coverage_passage(
-        default,
-        "What was tested",
-        "| control cell |",
-        "pointwise 95% intervals",
-        "99% upper endpoint of the joint coverage must lie below 0.95",
-    )
-    _coverage_passage(
-        default,
-        "Result",
-        "Across all 25 shapes",
-        "99% upper endpoint",
-        "pointwise intervals fell below 0.95",
-        "23 of the 25 shapes",
-        "interval lay inside $[0.92, 0.98]$",
-        _COVERAGE_LIMIT,
-    )
-    _coverage_passage(
-        default,
-        "Result",
-        "two bands are red",
-        "reporting",
-        "categorical_ltmle",
-        "cde_z0",
-        "band-finite-sample",
-    )
-    for shape, observed, oracle in (
-        ("categorical_ltmle", "0.9333", "0.9337 at 2.689"),
-        ("cde_z0", "0.9267", "0.9308 at 2.331"),
-    ):
-        _coverage_passage(default, "Result", f"| `{shape}` |", observed, oracle)
-        _coverage_passage(default, theory, f"{shape}__simultaneous_band", "**fail**")
-
-    _coverage_passage(
-        stacked, theory, "Gaussian design calculation", "pointwise control", "less than 90%"
-    )
-    _coverage_passage(
-        stacked,
-        theory,
-        "On all four laws",
-        "99% upper endpoint",
-        "pointwise intervals fell below 0.95",
-        "interval lay inside $[0.92, 0.98]$",
-        "allows coverage below nominal",
-        _COVERAGE_LIMIT,
-    )
-    for law in range(1, 5):
-        _coverage_passage(
-            stacked,
-            theory,
-            f"l{law}__pointwise_joint_control",
-            "| control |",
-            "below the nominal rate",
-            "| pass |",
-        )
-        _coverage_passage(
-            stacked,
-            theory,
-            f"l{law}__simultaneous_band",
-            "| positive |",
-            "inside the calibration coverage band",
-            "| pass |",
-        )
-    _coverage_passage(
-        stacked, theory, "A separate check", "limiting max-t quantile", "quantile accuracy"
-    )
-    _coverage_passage(
-        stacked, theory, "stored band maxima", "Šidák", "Bonferroni", "three of the four", "L3"
-    )
-    _coverage_passage(
-        stacked, theory, "| target | the limiting max-t", "10,000 multiplier draws", "0.94991"
-    )
-    _coverage_passage(stacked, theory, "| mean committed critical value |", "within `0.005`")
-    _coverage_passage(
-        stacked, theory, "| mutation: a Šidák", "Bonferroni", "more than `0.07` above"
-    )
-    _coverage_passage(
-        stacked,
-        theory,
-        "observed absolute offset",
-        "0.005 tolerance",
-        "by more than four Monte Carlo standard errors",
-        "2,000 replications",
-    )
-
-    _coverage_passage(
-        survival,
-        theory,
-        "10,000 Mammen",
-        "logit",
-        "atanh",
-        "dedicated batch",
-        "eight distinct parameters",
-    )
-    _coverage_passage(
-        survival, theory, "former band", "Rademacher", "0.9214", "reuses the same fits"
-    )
-    _coverage_passage(
-        survival,
-        theory,
-        "both procedures covered",
-        "6,940 fits",
-        "default band alone on 1,996",
-        "pointwise intervals alone on 0",
-        "neither on 664",
-        "8,936/9,600 (0.93083)",
-        "6,940/9,600 (0.72292)",
-        "0.20792 is descriptive",
-        "do not imply nesting",
-    )
-    _coverage_passage(
-        survival,
-        theory,
-        "1.92 percentage points below nominal",
-        "[0.92389, 0.93734] lies inside the calibration range [0.92, 0.98]",
-        "upper endpoint fell below 0.95",
-        "[0.71099, 0.73462] ended below 0.95",
-        _COVERAGE_LIMIT,
-        "own scales",
-        "differed on all 9,600 pairs",
-    )
-    for cell, interval in (
-        (_SURVIVAL_BAND, "0.9239 to 0.9373"),
-        (_SURVIVAL_CONTROL, "0.7110 to 0.7346"),
-    ):
-        _coverage_passage(survival, theory, cell, interval, "| pass |")
-    for cell, field, published in (
-        (_SURVIVAL_BAND, "coverage", "0.9308"),
-        (_SURVIVAL_BAND, "coverage_ci_lower", "0.9239"),
-        (_SURVIVAL_BAND, "coverage_ci_upper", "0.9373"),
-        (_SURVIVAL_CONTROL, "coverage", "0.7229"),
-    ):
-        _coverage_passage(survival, "Measured values", f"{cell}]:{field}`", published)
-    _coverage_passage(
-        survival, "Limitations", "band over all ten parameters", "below the nominal 0.95"
-    )
-
-    for page, heading, subject, claim in (
-        (default, "Result", "Across all 25 shapes", "Each band's critical\nvalue does work."),
-        (
-            stacked,
-            theory,
-            "On all four laws",
-            "The band's wider critical value restores\nthe nominal joint rate.",
-        ),
-        (
-            inference,
-            "Evidence for the default band",
-            "A joint-coverage cell",
-            "The checks prove improvement.",
-        ),
-    ):
-        mutated = page.replace(subject, f"{claim}\n{subject}")
-        with pytest.raises(AssertionError, match="unsupported coverage claim"):
-            _coverage_passage(mutated, heading, subject, _COVERAGE_LIMIT)
 
 
 class TestNegativeControls:
@@ -4271,14 +4469,49 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "tests/unit/test_inverse_weight_calibration_longitudinal_design.py::"
         "test_every_committed_property_truth_is_declared binds every committed row"
     ),
+    "cumulative-bound-omission": (
+        "a declared cell names a law of its own and an arm, not a DGP; "
+        "tests/unit/test_cumulative_bound_omission_design.py::"
+        "test_every_committed_truth_is_its_law_s_own binds every committed row"
+    ),
     "cumulative-bound-rate": (
         "a declared cell names a group and an arm, not a DGP, and both of its laws share one "
         "exact (quadrature) truth; tests/unit/test_cumulative_bound_rate_design.py::"
         "test_every_committed_property_truth_is_its_law_s_own binds every committed row"
     ),
+    "clustered-arm-reference": (
+        "a declared cell names a law, an estimate and a reading, and its truth is the law's exact "
+        "integral; tests/unit/test_clustered_arm_reference_design.py::"
+        "test_every_committed_truth_is_the_laws_own binds every committed row"
+    ),
+    "working-model-few-events": (
+        "a declared cell names a fit set, a target and a reading, and its truth is exact for the "
+        "law; tests/unit/test_working_model_few_events_design.py::"
+        "test_every_committed_truth_is_the_laws_own binds every committed row"
+    ),
+    "outcome-floor-targeting": (
+        "a declared cell names a law, a target and a reading, and its truth is exact for the law; "
+        "tests/unit/test_outcome_floor_targeting_design.py::"
+        "test_every_committed_truth_is_the_laws_own binds every committed row"
+    ),
+    "replicate-thin-projections": (
+        "a declared cell names a fit set, a target and a reading, and its truth is exact for the "
+        "law; tests/unit/test_replicate_thin_projections_design.py::"
+        "test_every_committed_truth_is_the_laws_own binds every committed row"
+    ),
+    "projection-thin-cells": (
+        "a declared cell names a fit set, a target and a reading, and its truth is exact for the "
+        "law; tests/unit/test_projection_thin_cells_design.py::"
+        "test_every_committed_truth_is_the_laws_own binds every committed row"
+    ),
     "snmm-clustered-thin": (
         "a declared cell names a fit set, an estimate and a reading, and its truth is a coefficient "
         "of the outcome formula; tests/unit/test_snmm_clustered_thin_design.py::"
+        "test_every_committed_truth_is_the_laws_own binds every committed row"
+    ),
+    "snmm-few-rows": (
+        "a declared cell names a fit set, an estimate and a reading, and its truth is exact for the "
+        "law; tests/unit/test_snmm_few_rows_design.py::"
         "test_every_committed_truth_is_the_laws_own binds every committed row"
     ),
     "snmm-near-floor": (
@@ -4526,12 +4759,39 @@ INERT_REFERENCE_MOVE = 1e-6
 #: that checks every key's seed is distinct instead.
 STREAM_SEEDED_STUDIES: dict[str, str] = {
     # The named test also holds the cell codes distinct; ``SeedSequence`` spawn keys do the rest.
+    "clustered-arm-reference": (
+        "tests/unit/test_clustered_arm_reference_design.py::test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
+    ),
+    "working-model-few-events": (
+        "tests/unit/test_working_model_few_events_design.py::"
+        "test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
+    ),
+    "outcome-floor-targeting": (
+        "tests/unit/test_outcome_floor_targeting_design.py::"
+        "test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
+    ),
+    "replicate-thin-projections": (
+        "tests/unit/test_replicate_thin_projections_design.py::"
+        "test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
+    ),
+    "projection-thin-cells": (
+        "tests/unit/test_projection_thin_cells_design.py::"
+        "test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
+    ),
     "snmm-clustered-thin": (
         "tests/unit/test_snmm_clustered_thin_design.py::"
         "test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
     ),
+    "snmm-few-rows": (
+        "tests/unit/test_snmm_few_rows_design.py::"
+        "test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
+    ),
     "snmm-near-floor": (
         "tests/unit/test_snmm_near_floor_design.py::test_a_smoke_never_draws_a_declared_sample"
+    ),
+    "cumulative-bound-omission": (
+        "tests/unit/test_cumulative_bound_omission_design.py::"
+        "test_the_run_the_smoke_and_the_pilot_draw_apart"
     ),
     "cumulative-bound-rate": (
         "tests/unit/test_cumulative_bound_rate_design.py::"
@@ -4582,7 +4842,9 @@ class TestTheStudyStillMeasuresTheCode:
         """
         runner = study.runner()
         for scenario in study.scenarios:
-            drawn, _ = runner.draw_scenario(scenario, study.n, 0)
+            # One study declares a size for each law, and its runner refuses any other.
+            n = runner.CELLS[scenario].n if study.slug == "clustered-arm-reference" else study.n
+            drawn, _ = runner.draw_scenario(scenario, n, 0)
             # Rebuilt from the published seed through the law's own sampler rather than
             # through the runner again, which is what makes this a check on the seed and not
             # a restatement of whatever the runner did.
@@ -4590,7 +4852,7 @@ class TestTheStudyStillMeasuresTheCode:
             # Through the runner, never through a law this test picked: a fallback here
             # would audit a study against *this module's* scenarios rather than its own,
             # and a study whose laws differ would pass by being redirected.
-            expected, _ = runner.draw_from_seed(scenario, study.n, seed)
+            expected, _ = runner.draw_from_seed(scenario, n, seed)
             pd.testing.assert_frame_equal(drawn, expected)
 
     def test_the_registered_studies_do_not_share_their_samples(self) -> None:
@@ -4817,7 +5079,7 @@ GRID = ROOT / "docs" / "technical-reference" / "method-evidence" / "validation-g
 #: paper.  Every column name says whose implementation its cell is about, because the grid's
 #: subject is ``cleverly`` and a reader has to be able to see that without opening a study.
 #: The ``family`` column is the exception: it repeats the index caption that holds the study's
-#: page, which :class:`TestTheStudyPagesArePlacedByFamily` checks.
+#: page, which ``TestTheStudyPagesArePlacedByFamily`` in ``test_method_evidence_pages.py`` checks.
 GRID_COLUMNS = (
     "family",
     "method in `cleverly`",
@@ -4844,72 +5106,11 @@ HEADLINE = {
     "lowest coverage": "min_coverage",
 }
 
-#: Number words the limitations cell may count with, and what each one counts to.  The cell is
-#: prose, so it spells its count rather than writing a numeral.
-LIMIT_WORDS = {
-    "one": 1,
-    "two": 2,
-    "three": 3,
-    "four": 4,
-    "five": 5,
-    "six": 6,
-    "seven": 7,
-    "eight": 8,
-    "nine": 9,
-    "ten": 10,
-    "eleven": 11,
-    "twelve": 12,
-    "thirteen": 13,
-    "fourteen": 14,
-    "fifteen": 15,
-    "sixteen": 16,
-    "seventeen": 17,
-    "eighteen": 18,
-    "nineteen": 19,
-    "twenty": 20,
-}
-
-DECLARED_LIMITS = re.compile(r"(\w+) declared limit")
-
-LIMIT_HEADING = re.compile(r"^##\s+Limit")
 
 MEASURED_COLUMNS = ("quantity", "value", "source")
 
 LINK = re.compile(r"\]\(([^)\s]+)\)")
 COUNT = re.compile(r"(\d+)/(\d+)")
-
-
-def _declared_limits(path: Path) -> int:
-    """How many limits a study's page declares, counting only what a reader can count.
-
-    A section written as a list declares one limit per top-level bullet, and one written as a
-    table declares one per data row.  A section written as paragraphs declares a number nobody
-    can count the same way twice, and this returns zero for it.
-    """
-    lines = path.read_text(encoding="utf-8").splitlines()
-    start = next((index for index, line in enumerate(lines) if LIMIT_HEADING.match(line)), None)
-    if start is None:
-        return 0
-    body: list[str] = []
-    for line in lines[start + 1 :]:
-        if line.startswith("## "):
-            break
-        body.append(line)
-    bullets = sum(1 for line in body if line.startswith("- "))
-    if bullets:
-        return bullets
-    rows, inside = 0, False
-    for line in body:
-        if not line.startswith("|"):
-            inside = False
-            continue
-        cells = line.strip().strip("|").split("|")
-        if all(cell.strip() and set(cell.strip()) <= set("-: ") for cell in cells):
-            inside = True
-            continue
-        if inside:
-            rows += 1
-    return rows
 
 
 #: Efficiency language, but not the "efficien" inside "coefficient", which an MSM row names.
@@ -5009,60 +5210,6 @@ class TestTheMethodEvidenceGrid:
             f"{column!r} claims {passed} passed; {passed_name} is "
             f"{int(value(study, passed_name, data))}"
         )
-
-    def test_the_limitations_cell_counts_what_the_page_declares(self, study: StudyRecord) -> None:
-        """The limitations column is the one the grid exists for, so its count is gated.
-
-        Five rows carried a count that no longer matched the page: a sibling was corrected by
-        hand at commit ``38a5998`` and the rest drifted on.  The rule is conditional, because
-        five pages state their limits as paragraphs rather than as a list.  A page a reader can
-        count must carry the count, and a page nobody can count the same way twice must not.
-        """
-        cell = _grid()[study.name]["limitations"]
-        declared = _declared_limits(study.document_path)
-        found = DECLARED_LIMITS.search(cell)
-        if not declared:
-            assert found is None, (
-                f"{study.slug}'s row claims {found.group(0)!r} while its page states its "
-                f"limits as prose, so the claim counts nothing a reader can check"
-            )
-            return
-        assert found is not None, (
-            f"{study.slug}'s page declares {declared} countable limits and its row states no "
-            f"count. Write '{declared} declared limits' into the cell"
-        )
-        claimed = LIMIT_WORDS.get(found.group(1).casefold())
-        assert claimed is not None, (
-            f"{study.slug}'s row counts its limits with {found.group(1)!r}, which is not a "
-            f"number word this gate reads"
-        )
-        assert claimed == declared, (
-            f"{study.slug}'s row claims {claimed} declared limits; its page declares {declared}"
-        )
-
-    def test_the_limit_counter_reads_a_list_a_table_and_a_paragraph(self, tmp_path: Path) -> None:
-        """The counter itself, on the three shapes a page uses.
-
-        Without this the conditional rule above passes on a counter that returned zero for
-        everything: every row would then be required to carry no count, and the five corrected
-        counts would be deleted rather than kept right.
-        """
-        listed = tmp_path / "listed.md"
-        listed.write_text(
-            "## Limits\n\n- first\n- second\n  - not a top-level limit\n- third\n",
-            encoding="utf-8",
-        )
-        tabled = tmp_path / "tabled.md"
-        tabled.write_text(
-            "## Limitations\n\n| limitation | what it means |\n| --- | --- |\n"
-            "| a | b |\n| c | d |\n\nA closing paragraph.\n",
-            encoding="utf-8",
-        )
-        prose = tmp_path / "prose.md"
-        prose.write_text("## Limitations\n\nOne paragraph, then another.\n", encoding="utf-8")
-        assert _declared_limits(listed) == 3
-        assert _declared_limits(tabled) == 2
-        assert _declared_limits(prose) == 0
 
     def test_confidence_level_is_described_as_a_bound_not_a_pass_rate(
         self, study: StudyRecord
@@ -5357,6 +5504,113 @@ def _same_printed_table(published: list[str], rendered: list[str]) -> bool:
             if abs(float(a.group(0)) - float(b.group(0))) > unit * (1.0 + 1e-9):
                 return False
     return True
+
+
+@pytest.mark.parametrize("slug", sorted(RESULT_STUDIES))
+def test_result_reading_tracks_the_record(slug: str) -> None:
+    study = STUDY_BY_SLUG[slug]
+    published = _published_block(study, "result")
+    data = _artifacts(slug)
+    shuffled = {key: data[key].iloc[::-1] for key in ("performance", "properties", "equivalence")}
+    assert _same_printed_table(published, _result_blocks(study, {**data, **shuffled})["result"])
+    primary = pd.read_csv(study.artifact("performance-tests.csv"))
+    counts = [(int(hit), int(total)) for hit, total in re.findall(r"(\d+) of (\d+)", published[0])]
+    assert counts[0] == (primary.passed.sum(), len(primary))
+    props = pd.read_csv(study.artifact("properties.csv"))
+    if not props.empty:
+        assert not props.duplicated(["property", "cell"]).any()
+        gated = props[props.role != "diagnostic"]
+        assert counts[1] == ((gated.passed & gated.property_passed).sum(), len(gated))
+    else:
+        assert len(counts) == 1
+
+
+def test_result_intervals_and_counts_follow_the_keyed_cell() -> None:
+    study = STUDY_BY_SLUG["drtmle-one-wrong"]
+    data = _artifacts(study.slug)
+    props = data["properties"].copy()
+    mask = (props.property == "one_wrong_inference") & (
+        props.cell == "q_wrong_g_glm_cf__ate__conservative"
+    )
+    row = props[mask].iloc[0]
+    published = _published_block(study, "result")
+    line = next(line for line in published if line.startswith("| Cross-fitted GLM"))
+    measured = study.document_path.read_text(encoding="utf-8").split("## Measured values")[1]
+    for figure in (
+        row.se_ratio,
+        row.se_ratio_ci_lower,
+        row.se_ratio_ci_upper,
+        row.coverage,
+        row.projected_se_ratio,
+    ):
+        assert render(figure) in line
+    for field in (
+        "se_ratio",
+        "se_ratio_ci_lower",
+        "se_ratio_ci_upper",
+        "coverage",
+        "projected_se_ratio",
+    ):
+        key = f"properties[{row.property}/{row.cell}]:{field}"
+        assert f"`{key}` | {render(row[field])} |" in measured
+    for field, delta in (("se_ratio_ci_upper", 0.01), ("nonconverged_fits", 1)):
+        changed = props.copy()
+        changed.loc[mask, field] += delta
+        assert not _same_printed_table(
+            published, _result_blocks(study, {**data, "properties": changed})["result"]
+        )
+
+
+def test_randomized_ate_reading_follows_the_verdict() -> None:
+    study = STUDY_BY_SLUG["multi-arm-mar-drtmle"]
+    data = _artifacts(study.slug)
+    props = data["properties"].copy()
+    mask = (props.property == "interval_calibration") & (props.cell == "ate__correctly_specified")
+    row = props[mask].iloc[0]
+    published = _published_block(study, "result")
+    assert render(row.se_ratio_ci_lower) in " ".join(published)
+    props.loc[mask, "passed"] = not row.passed
+    changed = _result_blocks(study, {**data, "properties": props})["result"]
+    assert changed[2:] != published[2:]
+
+
+@pytest.mark.parametrize("slug", sorted(s for s in RESULT_STUDIES if s.startswith("case-control-")))
+def test_case_control_ranges_include_passing_cells(slug: str) -> None:
+    study = STUDY_BY_SLUG[slug]
+    data = _artifacts(slug)
+    primary = data["performance"].copy()
+    published = " ".join(_published_block(study, "result"))
+    for column in ("coverage", "se_ratio"):
+        assert f"{render(primary[column].min())} to {render(primary[column].max())}" in published
+    props = data["properties"]
+    if not props.empty:
+        for design in ("design_i_", "design_ii_"):
+            group = props[
+                (props.role == "positive") & props.cell.str.startswith("case_control_" + design)
+            ]
+            for column in ("coverage", "se_ratio"):
+                assert (
+                    f"{render(group[column].min())} to {render(group[column].max())}" in published
+                )
+        for suffix in ("noise_control", "shrunken_se_control"):
+            subset = props[props.cell.str.endswith(suffix)]
+            assert render(subset.se_ratio_ci_upper.max()) in published
+            assert (
+                f"{render(subset.se_ratio.min())} to {render(subset.se_ratio.max())}" in published
+            )
+        for row in props[~props.passed].itertuples():
+            assert render(row.se_ratio_ci_upper) in published
+        # A passing row can set a new maximum even if the set of misses stays fixed.
+        changed_props = props.copy()
+        index = group[group.passed].se_ratio.idxmin()
+        changed_props.loc[index, "se_ratio"] = group.se_ratio.max() + 0.01
+        summary = _result_blocks(study, {**data, "properties": changed_props})["result"]
+        assert render(group.se_ratio.max() + 0.01) in " ".join(summary)
+    primary.loc[primary[primary.passed].se_ratio.idxmin(), "se_ratio"] = (
+        primary.se_ratio.max() + 0.01
+    )
+    changed = _result_blocks(study, {**data, "performance": primary})["result"]
+    assert render(primary.se_ratio.max()) in " ".join(changed)
 
 
 def _first_difference(published: list[str], rendered: list[str]) -> str:
@@ -5764,487 +6018,6 @@ def test_no_margin_resolver_outlives_the_studies_that_reach_it() -> None:
     )
 
 
-MATRIX = ROOT / "docs" / "technical-reference" / "index.md"
-MATRIX_COLUMNS = (
-    "implementation family",
-    "theory and citation",
-    "`cleverly` implementation",
-    "external provenance",
-    "correctness evidence",
-)
-
-#: A publication-policy word in the evidence column of the implementation matrix.
-_POLICY_WORD = re.compile(r"\b(?P<label>gated|reporting(?:-policy)?)\b", re.IGNORECASE)
-_MARKDOWN_LINK = re.compile(r"\[[^\]]*\]\((?P<target>[^)\s]+)\)")
-_EVIDENCE_PAGE = re.compile(r"^method-evidence/(?P<page>[^)#]+\.md)")
-
-
-def _registered_policies() -> dict[str, set[str]]:
-    policies: dict[str, set[str]] = {}
-    for study in STUDIES:
-        policies.setdefault(Path(study.document).name, set()).add(study.publication_policy)
-    return policies
-
-
-def _matrix_policy_findings(
-    matrix: Path, policies: dict[str, set[str]]
-) -> tuple[list[tuple[str, str, list[str]]], list[str], int]:
-    """Read the policy label of every evidence-page link in the matrix's evidence column.
-
-    A link's label is the last policy word before it in the same clause, where a clause ends
-    at a semicolon.  Link text is not searched, so a page title cannot label itself.  So
-    ``gated ordinary and cross-fitted [a](...) and [b](...)`` labels both pages gated, and
-    ``a gated [a](...) and a reporting [b](...)`` labels them apart.
-
-    Returns the links whose label disagrees with the registry, the registered pages linked
-    with no label, and the count of labelled links.
-    """
-    wrong: list[tuple[str, str, list[str]]] = []
-    unlabelled: list[str] = []
-    labelled = 0
-    for page, label in _matrix_evidence_links(matrix):
-        if page not in policies:
-            continue
-        registered_policy = policies[page]
-        if label is None:
-            unlabelled.append(page)
-            continue
-        labelled += 1
-        if registered_policy != {"gated" if label == "gated" else "reporting"}:
-            wrong.append((page, label, sorted(registered_policy)))
-    return wrong, unlabelled, labelled
-
-
-def _matrix_evidence_links(matrix: Path) -> list[tuple[str, str | None]]:
-    """Each method-evidence page the matrix's evidence column links, with its policy label.
-
-    The label is read by the rule :func:`_matrix_policy_findings` documents; ``None`` means no
-    policy word precedes the link in its clause.
-    """
-    found: list[tuple[str, str | None]] = []
-    for row in pipe_table(matrix, MATRIX_COLUMNS):
-        for clause in row["correctness evidence"].split(";"):
-            label: str | None = None
-            cursor = 0
-            for link in _MARKDOWN_LINK.finditer(clause):
-                words = _POLICY_WORD.findall(clause[cursor : link.start()])
-                if words:
-                    label = words[-1].casefold()
-                cursor = link.end()
-                page = _EVIDENCE_PAGE.match(link["target"])
-                if page is not None:
-                    found.append((page["page"], label))
-    return found
-
-
-def test_the_implementation_matrix_names_each_study_s_publication_policy() -> None:
-    """Every registered page the matrix links carries the label of its registered policy.
-
-    Both directions of the label were wrong at once: the selector, outcome-adaptive and
-    continuous-policy studies declared ``reporting`` while the matrix still called them gated.
-    A later audit found links no label reached, including a ``reporting`` study the matrix
-    called only "registered".  The policy is a registry fact, so the label is checked against
-    it rather than re-read, and every linked registered page must carry one.
-    """
-    wrong, unlabelled, labelled = _matrix_policy_findings(MATRIX, _registered_policies())
-    assert labelled, "the implementation matrix labels no evidence page with a policy"
-    assert wrong == [], (
-        f"these matrix labels disagree with the registered publication policy: {wrong}"
-    )
-    assert unlabelled == [], (
-        f"the matrix links these registered evidence pages with no policy label: {unlabelled}"
-    )
-
-
-@pytest.mark.parametrize(
-    ("original", "mutated", "finding"),
-    [
-        pytest.param(
-            "gated [stochastic-regime study]",
-            "reporting [stochastic-regime study]",
-            "wrong",
-            id="gated-page-called-reporting",
-        ),
-        pytest.param(
-            "reporting-policy [complete-outcome]",
-            "GATED [complete-outcome]",
-            "wrong",
-            id="reporting-page-called-gated-in-capitals",
-        ),
-        pytest.param(
-            "a reporting ordinary [survival]",
-            "an ordinary [survival]",
-            "unlabelled",
-            id="label-removed-before-an-adjective",
-        ),
-        pytest.param(
-            "and binary-outcome [clustered CV-TMLE]",
-            "; binary-outcome [clustered CV-TMLE]",
-            "unlabelled",
-            id="clause-break-ends-a-label",
-        ),
-    ],
-)
-def test_the_matrix_policy_check_fails_on_a_mutated_label(
-    tmp_path: Path, original: str, mutated: str, finding: str
-) -> None:
-    """A deliberate mutation of the matrix's labels, on a copy, is reported.
-
-    The live matrix passes, so without this witness a reader that labelled nothing, or that
-    ignored case or clause breaks, would pass too.
-    """
-    text = MATRIX.read_text(encoding="utf-8")
-    assert text.count(original) == 1, f"the mutation target {original!r} moved"
-    copy = tmp_path / "index.md"
-    copy.write_text(text.replace(original, mutated), encoding="utf-8")
-    wrong, unlabelled, _ = _matrix_policy_findings(copy, _registered_policies())
-    assert wrong if finding == "wrong" else unlabelled, f"the mutation {mutated!r} went unreported"
-
-
-def _unlinked_from_the_matrix(matrix: Path) -> list[str]:
-    """The registered study pages that the matrix's evidence column does not link."""
-    linked = {page for page, _ in _matrix_evidence_links(matrix)}
-    return sorted({Path(study.document).name for study in STUDIES} - linked)
-
-
-def test_the_matrix_links_every_registered_study() -> None:
-    """Every registered study page is reachable from the matrix.
-
-    Thirty study pages, among them the ordinary point-treatment TMLE study, were linked
-    from no row, so a reader who started from the matrix never met them.
-    """
-    assert _unlinked_from_the_matrix(MATRIX) == [], (
-        "the implementation matrix links no evidence for these registered study pages; add "
-        "each to its family's row with its policy label"
-    )
-
-
-def test_the_matrix_link_check_fails_when_a_link_is_removed(tmp_path: Path) -> None:
-    """A copy of the matrix with one study link turned into plain text reports that page."""
-    text = MATRIX.read_text(encoding="utf-8")
-    # Joined from parts so the link sweep does not read the mutation target as a link here.
-    original = "".join(("[multi-arm]", "(", "method-evidence/ordinary-multi-arm-tmle.md", ")"))
-    assert text.count(original) == 1, f"the mutation target {original!r} moved"
-    copy = tmp_path / "index.md"
-    copy.write_text(text.replace(original, "multi-arm"), encoding="utf-8")
-    assert _unlinked_from_the_matrix(copy) == ["ordinary-multi-arm-tmle.md"]
-
-
-def _off_grid_findings(page: Path) -> list[str]:
-    """How the index's off-grid block disagrees with the registry, read from ``page``.
-
-    The block must be what :func:`navigation.rendered` returns, and the pages it links must be
-    exactly the registered studies that :func:`_on_the_grid` leaves off the grid.  The second
-    check reads this module's own definition, so a wrong rule in the renderer is caught too.
-    """
-    block = navigation.published("off-grid-studies", page)
-    findings = []
-    if block != navigation.rendered()["off-grid-studies"]:
-        findings.append("the block is not what navigation.rendered() returns")
-    linked = {link["target"] for line in block for link in _MARKDOWN_LINK.finditer(line)}
-    expected = {Path(study.document).name for study in STUDIES if not _on_the_grid(study)}
-    if linked != expected:
-        findings.append(
-            f"links {sorted(linked - expected)} that are on the grid and misses "
-            f"{sorted(expected - linked)}"
-        )
-    return findings
-
-
-def test_the_off_grid_list_is_fresh() -> None:
-    """The index names every off-grid study and no other.
-
-    Its hand-typed sentence named four studies when five were off the grid.  Run
-    ``python -m tests.studies.evidence.navigation`` rather than editing the block.
-    """
-    assert _off_grid_findings(navigation.PAGES["off-grid-studies"]) == []
-
-
-@pytest.mark.parametrize("mutation", ["drop-a-line", "add-an-on-grid-study"])
-def test_the_off_grid_check_fails_on_a_mutated_list(tmp_path: Path, mutation: str) -> None:
-    """A copy of the index with one off-grid line removed, or one on-grid study added, fails."""
-    page = navigation.PAGES["off-grid-studies"]
-    lines = page.read_text(encoding="utf-8").splitlines()
-    head = lines.index(_OPEN.format(name="off-grid-studies"))
-    if mutation == "drop-a-line":
-        assert lines[head + 1].startswith("- ["), "the block has no line to remove"
-        del lines[head + 1]
-    else:
-        on_grid = VALIDATION_STUDIES[0]
-        lines.insert(head + 1, f"- [{on_grid.name}]({Path(on_grid.document).name}): on the grid.")
-    copy = tmp_path / "index.md"
-    copy.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    assert len(_off_grid_findings(copy)) == 2, f"the mutation {mutation} went unreported"
-
-
-def _pending_findings(page: Path) -> list[str]:
-    """How the reading guide's pending-comparator block disagrees with the registry."""
-    block = navigation.published("pending-comparators", page)
-    findings = []
-    if block != navigation.rendered()["pending-comparators"]:
-        findings.append("the block is not what navigation.rendered() returns")
-    rows = [line for line in block[2:] if line.startswith("|")]
-    linked = {link["target"] for row in rows for link in _MARKDOWN_LINK.finditer(row.split("|")[1])}
-    expected = {Path(study.document).name for study in STUDIES if study.pending_reference}
-    if linked != expected:
-        findings.append(f"rows {sorted(linked)} differ from the pending records {sorted(expected)}")
-    return findings
-
-
-def test_the_pending_comparator_block_is_fresh() -> None:
-    """The reading guide has one row for each record with a ``pending_reference``.
-
-    No page listed the declared comparators that have not run, so a reader could not tell
-    which grid label meant a comparison was still owed.  Run
-    ``python -m tests.studies.evidence.navigation`` rather than editing the block.
-    """
-    assert _pending_findings(navigation.PAGES["pending-comparators"]) == []
-
-
-def test_the_pending_comparator_check_fails_when_a_row_is_removed(tmp_path: Path) -> None:
-    """A copy of the reading guide with one generated row removed fails both checks."""
-    page = navigation.PAGES["pending-comparators"]
-    lines = page.read_text(encoding="utf-8").splitlines()
-    head = lines.index(_OPEN.format(name="pending-comparators"))
-    assert lines[head + 3].startswith("| ["), "the block has no data row to remove"
-    del lines[head + 3]
-    copy = tmp_path / "how-to-read.md"
-    copy.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    assert len(_pending_findings(copy)) == 2
-
-
-def test_each_comparator_paired_elsewhere_ran_there() -> None:
-    """A :data:`navigation.PAIRED_ELSEWHERE` entry is pending, and its target compares the same.
-
-    The block tells the reader that the comparison ran in the target study, so the target must
-    be registered with the pending comparator as its ``reference``.
-    """
-    for slug, target in navigation.PAIRED_ELSEWHERE.items():
-        study, pairing = STUDY_BY_SLUG.get(slug), STUDY_BY_SLUG.get(target)
-        assert study is not None and pairing is not None, (slug, target)
-        assert study.pending_reference is not None, f"{slug} has no pending comparator"
-        assert pairing.reference == study.pending_reference, (
-            f"{target} does not register {study.pending_reference} as its reference"
-        )
-
-
-def _title_findings(pages: dict[str, Path]) -> list[str]:
-    """Each study whose page's first level-one heading is not its record name, case-folded."""
-    findings = []
-    for study in STUDIES:
-        lines = pages[study.slug].read_text(encoding="utf-8").splitlines()
-        title = next((line[2:].strip() for line in lines if line.startswith("# ")), "")
-        if title.casefold() != study.name.casefold():
-            findings.append(f"{study.slug}: {title!r} is not {study.name!r}")
-    return findings
-
-
-def test_each_study_page_is_titled_by_its_record_name() -> None:
-    """A study page's title is its record's name, so the grid, the ledger and the page agree.
-
-    Forty-six titles differed: some called the study's subject "Canonical", some abbreviated
-    the record ("MTP pricing", "Adaptive IPTW"), and one carried an internal label.
-    """
-    assert _title_findings({study.slug: study.document_path for study in STUDIES}) == []
-
-
-def test_the_title_check_fails_on_a_retitled_copy(tmp_path: Path) -> None:
-    """A copy of one study page with its title changed is reported, and only that page."""
-    study = STUDY_BY_SLUG["canonical-tmle"]
-    text = study.document_path.read_text(encoding="utf-8")
-    copy = tmp_path / "page.md"
-    copy.write_text(text.replace("# Ordinary point-treatment TMLE", "# Canonical TMLE", 1), "utf-8")
-    pages = {other.slug: other.document_path for other in STUDIES} | {study.slug: copy}
-    assert [finding.split(":")[0] for finding in _title_findings(pages)] == [study.slug]
-
-
-#: The method-evidence index, whose captioned toctrees are the only record of a study's family.
-EVIDENCE_INDEX = GRID.parent / "index.md"
-#: The reading pages, which the index lists first in a toctree with no caption.
-READING_PAGES = ("validation-grid", "how-to-read", "red-cells")
-
-
-def _toctrees(index: Path) -> list[tuple[str | None, list[str]]]:
-    """Each toctree of ``index`` in order, as its caption (``None`` if it has none) and entries."""
-    trees: list[tuple[str | None, list[str]]] = []
-    lines = iter(index.read_text(encoding="utf-8").splitlines())
-    for line in lines:
-        if line.strip() != "```{toctree}":
-            continue
-        caption: str | None = None
-        entries: list[str] = []
-        for body in lines:
-            body = body.strip()
-            if body.startswith("```"):
-                break
-            if body.startswith(":caption:"):
-                caption = body.removeprefix(":caption:").strip() or None
-            elif body and not body.startswith(":"):
-                entries.append(body)
-        trees.append((caption, entries))
-    return trees
-
-
-def _placement_findings(index: Path, grid: Path) -> list[str]:
-    """How the index's family toctrees and the grid's family column disagree with the register.
-
-    The family has no field on the record: the captioned toctree that holds a page is the
-    family, and the grid's ``family`` cell must repeat it.  Each finding starts with the number
-    of the rule it breaks, as listed on :class:`TestTheStudyPagesArePlacedByFamily`.
-    """
-    findings: list[str] = []
-    fenced = [
-        line for line in index.read_text(encoding="utf-8").splitlines() if "{toctree}" in line
-    ]
-    if any(line.strip() != "```{toctree}" for line in fenced):
-        findings.append("0: a toctree is not backtick-fenced, so this reader cannot see it")
-    trees = _toctrees(index)
-    if not trees or trees[0] != (None, list(READING_PAGES)):
-        findings.append(f"1: the first toctree is {trees[:1]}, not the uncaptioned reading pages")
-    families = trees[1:]
-    captions = [caption for caption, _ in families]
-    if None in captions or len(set(captions)) != len(captions):
-        findings.append(f"2: a family toctree has no caption or a repeated one: {captions}")
-    placed: dict[str, list[str]] = {}
-    for caption, entries in families:
-        for entry in entries:
-            placed.setdefault(entry, []).append(str(caption))
-        if entries != sorted(entries):
-            findings.append(f"6: the entries of {caption!r} are not alphabetical")
-    pages = {Path(study.document).stem: study for study in STUDIES}
-    for page in sorted(pages.keys() | placed.keys()):
-        if len(placed.get(page, [])) != 1 or page not in pages:
-            findings.append(f"3: {page} is placed under {placed.get(page, [])}")
-    order = [caption for caption in captions if caption is not None]
-    family_of = {page: homes[0] for page, homes in placed.items() if len(homes) == 1}
-    seen: list[str] = []
-    previous: tuple[str, str] | None = None
-    by_name = {study.name: Path(study.document).stem for study in STUDIES}
-    for row in pipe_table(grid, GRID_COLUMNS):
-        family, method = row["family"], row["method in `cleverly`"]
-        expected = family_of.get(by_name.get(method, ""))
-        if family != expected:
-            findings.append(f"4: {method!r} says {family!r}; its page is under {expected!r}")
-        if family in order and (not seen or seen[-1] != family):
-            if family in seen or (seen and order.index(family) < order.index(seen[-1])):
-                findings.append(f"5: the {family!r} rows are out of caption order or split")
-            seen.append(family)
-        if previous is not None and previous[0] != family:
-            previous = None
-        if previous is not None and method.casefold() < previous[1]:
-            findings.append(f"6: {method!r} is out of order inside {family!r}")
-        previous = (family, method.casefold())
-    return findings
-
-
-GRID_SCRIPT = ROOT / "docs" / "_static" / "custom.js"
-
-
-def _script_finds(column: str, script: str) -> bool:
-    """Whether the grid script looks a column up by its rendered header, backticks dropped."""
-    return f'headers.indexOf("{column.replace("`", "")}")' in script
-
-
-def test_the_grid_script_finds_the_method_cell_by_the_grid_s_header() -> None:
-    """``custom.js`` labels rows by the header text of the method column, so the two must agree.
-
-    The rendered header drops the backticks.  If the column were renamed, the script would find
-    no method cell and label nothing; this ties its lookup string to :data:`GRID_COLUMNS`.
-    """
-    script = GRID_SCRIPT.read_text(encoding="utf-8")
-    assert _script_finds(GRID_COLUMNS[1], script), (
-        f"custom.js does not look up the method column by its rendered header {GRID_COLUMNS[1]!r}"
-    )
-    # The control: a renamed column is a header the script does not look up.
-    assert not _script_finds("method name in `cleverly`", script)
-
-
-class TestTheStudyPagesArePlacedByFamily:
-    """The index groups the study pages by family, and the grid's first column says which.
-
-    The index held one flat toctree of 178 pages and the grid had no family column, so a reader
-    could find a study only by name.  The rules, numbered as the findings are:
-
-    0. every toctree is backtick-fenced, the one form this reader parses;
-    1. the first toctree holds exactly the reading pages, with no caption;
-    2. every other toctree has a non-empty, unique caption;
-    3. each registered study's page is in exactly one captioned toctree, and every captioned
-       entry is a registered study page;
-    4. each grid row's ``family`` cell equals the caption of the toctree holding its page;
-    5. families appear in caption order, each in one contiguous block of rows;
-    6. entries inside a toctree are alphabetical, and rows inside a family are alphabetical by
-       the case-folded method name.
-
-    The test fixes the placement, not the choice of family, which
-    ``method-benchmarking.md`` ("Adding a method row") states as a rule.
-    """
-
-    def test_every_page_is_placed_once_and_the_grid_agrees(self) -> None:
-        assert _placement_findings(EVIDENCE_INDEX, GRID) == []
-
-    @pytest.mark.parametrize(
-        ("mutation", "rule"),
-        [
-            ("page-listed-twice", "3"),
-            ("page-left-out", "3"),
-            ("toctree-without-caption", "2"),
-            ("caption-repeated", "2"),
-            ("colon-fenced-toctree", "0"),
-            ("reading-page-moved", "1"),
-            ("row-with-another-family", "4"),
-            ("family-split-in-two", "5"),
-            ("family-blocks-swapped", "5"),
-            ("entries-out-of-order", "6"),
-            ("rows-out-of-order", "6"),
-        ],
-    )
-    def test_a_mutated_copy_is_reported(self, tmp_path: Path, mutation: str, rule: str) -> None:
-        """Each mutation of a copy of the index or the grid breaks the rule it targets."""
-        index_lines = EVIDENCE_INDEX.read_text(encoding="utf-8").splitlines()
-        grid_lines = GRID.read_text(encoding="utf-8").splitlines()
-        first = index_lines.index(":caption: Point-treatment TMLE")
-        entry = first + 3  # after the caption, the depth option and the blank line
-        assert index_lines[entry] == "canonical-point-treatment-tmle", "the target moved"
-        rows = [number for number, line in enumerate(grid_lines) if line.startswith("| ")][1:]
-        point = [n for n in rows if grid_lines[n].startswith("| Point-treatment TMLE |")]
-        if mutation == "page-listed-twice":
-            twin = index_lines.index("ordinary-multi-arm-tmle")
-            index_lines.insert(twin, "ordinary-multi-arm-tmle")  # sorted still, so only rule 3
-        elif mutation == "page-left-out":
-            del index_lines[entry]
-        elif mutation == "toctree-without-caption":
-            del index_lines[first]
-        elif mutation == "caption-repeated":
-            second = index_lines.index(":caption: Cross-fitting and CV-TMLE")
-            index_lines[second] = index_lines[first]
-        elif mutation == "colon-fenced-toctree":
-            index_lines += ["", ":::{toctree}", ":caption: Extra", "", "how-to-read", ":::"]
-        elif mutation == "reading-page-moved":
-            index_lines.remove("red-cells")
-            index_lines.insert(entry + 1, "red-cells")
-        elif mutation == "row-with-another-family":
-            grid_lines[point[0]] = grid_lines[point[0]].replace(
-                "| Point-treatment TMLE |", "| DR-TMLE |", 1
-            )
-        elif mutation == "family-blocks-swapped":
-            cross = [n for n in rows if grid_lines[n].startswith("| Cross-fitting and CV-TMLE |")]
-            block = [grid_lines[n] for n in point + cross]
-            moved = block[len(point) :] + block[: len(point)]
-            for number, line in zip(point + cross, moved, strict=True):
-                grid_lines[number] = line
-        elif mutation == "family-split-in-two":
-            grid_lines.insert(rows[-1], grid_lines.pop(point[0]))  # now the last row
-        elif mutation == "entries-out-of-order":
-            index_lines[entry], index_lines[entry + 1] = index_lines[entry + 1], index_lines[entry]
-        else:
-            grid_lines[point[0]], grid_lines[point[1]] = grid_lines[point[1]], grid_lines[point[0]]
-        index, grid = tmp_path / "index.md", tmp_path / "validation-grid.md"
-        index.write_text("\n".join(index_lines) + "\n", encoding="utf-8")
-        grid.write_text("\n".join(grid_lines) + "\n", encoding="utf-8")
-        found = {finding.split(":", 1)[0] for finding in _placement_findings(index, grid)}
-        assert rule in found, f"the mutation {mutation} broke rule {rule} unreported: {found}"
-
-
 class TestTheQuantityVocabulary:
     """The name-to-artefact map, which one gate reads and nothing else checks."""
 
@@ -6616,6 +6389,25 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         # ep-assessment: a lost replicate of a refit-based reading has no candidate value.
         ("calibration", "assessment reading"),
         ("risk_comparison", "assessment reading"),
+        # learned-regimen-fold-covariance: a lost attempt has no candidate value, because
+        # whether it shows an interval is lost with its estimate and decides what a gate reads.
+        ("primary", "coverage at or above 0.90"),
+        ("primary", "bias inside a quarter of the spread"),
+        ("primary", "se ratio in the sanity band"),
+        ("calibration", "coverage in calibration band"),
+        ("calibration", "se ratio in calibration band"),
+        ("coverage", "coverage at or above the floor"),
+        ("coverage", "se ratio in calibration band"),
+        ("controls", "coverage without the covariance below the floor"),
+        ("controls", "se ratio of the control above the band"),
+        *(
+            (family, clause)
+            for family in ("primary", "calibration", "coverage", "controls")
+            for clause in (
+                "attempts without an interval at most 2%",
+                "intervals with a fallback pair at most 2%",
+            )
+        ),
         # learner-assessment-point: each gated row reads a rule across cells, and a lost data
         # set has no candidate value the study can defend.
         ("learner_ladder", "separation of P-ins from P-ok at the top rung"),
@@ -6708,6 +6500,12 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         ("reassignment_rules", "B5 L2-1000 on L2-1000-P-qg__false_alarm"),
         ("reassignment_rules", "c1 L2-4000 on L2-4000-P-mis-main__c1"),
         ("reassignment_rules", "S6 on L1-1000-P-ins__below"),
+        # cumulative-bound-omission (X340): each gate pairs the two fits of a draw or reads the
+        # draws that the rule withholds, so a lost pair has no candidate value to defend.
+        (
+            "cumulative_bound_omission",
+            "the declared gates of cumulative-bound-omission on the cell",
+        ),
         # cumulative-bound-rate (X164-F5): each gate reads a paired metric across arms, a
         # control's metric, a floor over the fits that show an interval, an exact identity or a
         # trigger count, and a lost fit has no candidate value the study can defend.
@@ -6718,6 +6516,30 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         # snmm-clustered-thin (X318): the gates pair two references of one fit and bootstrap a root
         # mean square, so a lost fit has no candidate value to defend.
         ("clustered_thin_calibration", "the declared gates of snmm-clustered-thin on the cell"),
+        # snmm-few-rows (X327): the gates read the withholding of every returned attempt, two rules
+        # on one fit and a bootstrapped root mean square, so a lost fit has no value to defend.
+        ("few_rows_calibration", "the declared gates of snmm-few-rows on the cell"),
+        # clustered-arm-reference (X313): the gates read several rules on one fit, a bootstrapped
+        # root mean square and a paired width, so a lost fit has no candidate value to defend.
+        (
+            "clustered_arm_calibration",
+            "the declared gates of clustered-arm-reference on the cell",
+        ),
+        # projection-thin-cells (X319): the same, with the two curves of one fit.
+        ("thin_projection_calibration", "the declared gates of projection-thin-cells on the cell"),
+        # outcome-floor-targeting (X337): the same, with the floors of one sample.
+        ("outcome_floor", "the declared gates of outcome-floor-targeting on the cell"),
+        # replicate-thin-projections (X336): the same, with up to three curves of one fit.
+        (
+            "replicate_projection_calibration",
+            "the declared gates of replicate-thin-projections on the cell",
+        ),
+        # working-model-few-events (X343): the gates read the withholding of every attempt and two readings
+        # of one fit, so a lost fit has no candidate value to defend.
+        *(
+            (family, "the declared gates of working-model-few-events on the cell")
+            for family in ("silent_outcome_rule", "thin_hazard_calibration")
+        ),
     }
 )
 
@@ -6923,53 +6745,30 @@ class TestPropertyDifferential:
         with pytest.raises(ValueError, match="names no subject"):
             job.selected()
 
-    def test_the_ci_job_runs_the_differential(self) -> None:
-        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
-        assert "property-differential:" in workflow
-        assert "tests/canonical/property_differential.py" in workflow
-        job = workflow.split("\n  property-differential:", 1)[1].split("\n  # One check", 1)[0]
-        scope = workflow.split("\n  scope:", 1)[1].split("\n  # ", 1)[0]
-        # M3: the full profile always runs every subject, a pull request runs the subjects
-        # `property-scope` names, a failed diff or a failed selection fails the check rather
-        # than skip the job, and the job cannot hang.
-        select = workflow.split("\n  property-scope:", 1)[1].split("\n  property-differential:", 1)[
-            0
-        ]
-        verdict = workflow.split("\n  property-differential-verdict:", 1)[1].split("\n  # ", 1)[0]
-        assert "if: needs.property-scope.outputs.parts != '[]'" in job
-        assert "PROPERTY_DIFFERENTIAL_SUBJECTS: ${{ needs.property-scope.outputs.subjects }}" in job
-        # A draft, and a scheduled run of a commit that already had one, run nothing.
-        assert (
-            "if: needs.scope.outputs.run == 'true' && needs.scope.outputs.property == 'true'"
-            in select
-        )
-        assert "property_differential --every" in select
-        assert "property_differential --scope" in select
-        assert 'test "$SCOPE_RESULT" = success' in verdict
-        assert 'if [ "$full" = true ]; then\n            property=true' in scope
-        assert "timeout-minutes:" in job
-        assert '="$(git diff' in scope and "|| git diff" not in scope
+    def test_selected_bindings_do_not_read_other_studies(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        job = self._job()
+        slug = "canonical-tmle"
+        monkeypatch.setenv(job.SUBJECTS_ENV, slug)
+        monkeypatch.delenv(job.PART_ENV, raising=False)
 
-    def test_a_draft_is_never_named_or_started_as_a_full_run(self) -> None:
-        """The label workflow reads a run's name, so a draft's empty run must not say ``full``."""
-        workflows = Path(__file__).resolve().parents[2] / ".github" / "workflows"
-        workflow = (workflows / "ci.yml").read_text(encoding="utf-8")
-        name = workflow.split("\nrun-name:", 1)[1].split("\npermissions:", 1)[0]
-        assert "(!github.event.pull_request.draft\n" in name and "\n  ci ${{ " in name
-        assert '[ "$DRAFT" = true ] && run=false' in workflow
-        label = (workflows / "full-ci-label.yml").read_text(encoding="utf-8")
-        assert "&& !github.event.pull_request.draft\n" in label
-        assert 'startswith("ci full")' in label
+        def shards(subject: str) -> int:
+            assert subject == slug
+            return 2
+
+        monkeypatch.setattr(job, "shards", shards)
+        reason = next(iter(job.SHARDED_REASONS)) + ": detail"
+        rows = [(name, "family", "clause", reason) for name in (slug, "weighted-tmle")]
+        monkeypatch.setattr(job, "_table", lambda *_: rows)
+        assert [case.values[0] for case in job._witnesses()] == [rows[0]]
+        assert [case.values for case in job._reasons()] == [(rows[0], 0), (rows[0], 1)]
 
     def test_the_ci_job_runs_these_checks_on_one_interpreter(self) -> None:
-        """This file is in the ``once`` tier, and a locked 3.13 row of ``tests`` runs that tier."""
+        """This file is in the ``once`` tier; ``test_sharding.py`` checks the row that runs it."""
         from tests import tiers
 
         assert tiers.tier_of(Path(__file__)) == "once"
-        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
-        job = workflow.split("\n  tests:", 1)[1].split("\n  # ", 1)[0]
-        assert "CLEVERLY_TEST_TIER: ${{ matrix.tier }}" in job
-        assert '"python-version": "3.13", "resolution": "locked", "tier": "once"' in job
 
     def test_each_binding_witness_names_what_exists(self) -> None:
         job = self._job()
@@ -7171,3 +6970,244 @@ def test_a_range_logit_interval_keeps_the_identity_inference_scale() -> None:
     )
     assert ratio.interval_scale == "log"
     assert ratio.inference_value == truth_on_inference_scale("rr", 1.5, "log")
+
+
+def test_survival_absolute_tolerances_and_shift_replay() -> None:
+    from tests.studies.evidence import document
+
+    study = STUDY_BY_SLUG["point-treatment-survival"]
+    data = load(study)
+    accuracy = GENERATED["accuracy"](study, data)
+    agreement = GENERATED["agreement"](study, data)
+    target = "ate_regimen[arm1 vs arm0, relapse @ t=4]"
+    line = next(x for x in accuracy if target in x and "`cleverly`" in x)
+    assert "includes the null" in line
+    assert "+0.003378" in line and "±0.005129" in line
+    assert any(target in x and "±0.003077" in x for x in agreement)
+    assert all("includes the null" not in x for x in accuracy if "death @ t=2" in x)
+    ratio = load(STUDY_BY_SLUG["adaptive-iptw-pairing"])
+    rr = ratio["performance"].query("estimand == 'rr'").iloc[0]
+    truth = ratio["summary"].query("estimand == 'rr'").iloc[0].truth
+    assert f"{math.log(truth):+.6f}" in document._target_context(
+        "rr", truth, rr.bias_margin, rr.inference_scale
+    )
+    frame = read_rows(study.artifact("replicates.parquet"))
+    subset = frame.loc[frame.estimand.str.endswith(", relapse @ t=4]")]
+    for delta in (0.0, -0.0028, -0.010):
+        shifted = subset.copy()
+        for prefix, factor in (
+            ("ate_regimen", 1.0),
+            ("cif_regimen[arm0", -0.5),
+            ("cif_regimen[arm1", 0.5),
+        ):
+            selected = (shifted.implementation == "cleverly") & shifted.estimand.str.startswith(
+                prefix
+            )
+            shifted.loc[selected, ["estimate", "inference_estimate", "ci_lower", "ci_upper"]] += (
+                factor * delta
+            )
+        shifted["covered"] = shifted.truth.between(shifted.ci_lower, shifted.ci_upper).astype(int)
+        summary = summarize(shifted)
+        perf = independent_performance_tests(shifted, record=study, n_jobs=1)
+        pair = equivalence(shifted, summary, perf, record=study, n_jobs=1)
+        assert len(perf) == 6 and len(pair) == 3
+        assert bool(perf.passed.all() and pair.passed.all()) == (delta != -0.010)
+        mean = summary.loc[
+            (summary.implementation == "cleverly") & (summary.estimand == target), "mean_estimate"
+        ].item()
+        assert (mean > 0) == (delta == 0)
+
+
+@pytest.mark.parametrize(
+    "slug",
+    [
+        "point-treatment-survival",
+        "point-treatment-survival-crossfit",
+        "point-treatment-survival-policies",
+        "point-survival-hazard",
+    ],
+)
+def test_published_calibration_endpoints_follow_the_positive_rule(
+    slug: str, tmp_path: Path
+) -> None:
+    from dataclasses import replace
+
+    from tests.studies.evidence.document import fill
+    from tests.studies.evidence.inference import Interval
+
+    study = STUDY_BY_SLUG[slug]
+    table = load(study)["properties"]
+    positive = table.loc[
+        (table.property == "interval_calibration") & (table.role == "positive") & table.passed
+    ].iloc[[0]]
+    page = study.document_path.read_text(encoding="utf8")
+    draft = tmp_path / study.document_path.name
+    stale = re.sub(
+        r"(?m)^(\| `margin:calibration_(?:coverage|se_ratio)_(?:lower|upper)` \| [^|]+\| ).*",
+        r"\1No cell of this study reads it |",
+        page,
+    )
+    draft.write_text(stale, encoding="utf8")
+    fill(replace(study, document=str(draft)))
+    assert draft.read_text(encoding="utf8") == page
+    for metric in ("coverage", "se_ratio"):
+        for side, offset in (("lower", -0.01), ("upper", 0.01)):
+            endpoint = f"margin:calibration_{metric}_{side}"
+            line = next(x for x in page.splitlines() if endpoint in x)
+            assert "No cell" not in line
+            readers = {"interval_calibration"} | (
+                {"clustered_inference"} & set(study.property_cells)
+                if metric == "se_ratio"
+                else {"clustered_inference", "simultaneous_coverage"} & set(study.property_cells)
+            )
+            assert set(re.findall(r"`([a-z_]+)`", line.rsplit(" | ", 1)[1])) == readers
+            if "simultaneous_coverage" in readers:
+                band = table.loc[
+                    (table.property == "simultaneous_coverage") & (table.role == "positive")
+                ].copy()
+                assert band.passed.all()
+                band[f"coverage_ci_{side}"] = thresholds(study)[endpoint] + offset
+                property_verdicts.simultaneous_coverage_verdicts(band, margins=study.margins)
+                assert not band.passed.any()
+            if "clustered_inference" in readers:
+                ends = {"se_ratio": [0.98, 1.02], "coverage": [0.95, 0.96]}
+                rule = property_verdicts._clustered_positive_rule
+                assert rule(*(Interval(*pair) for pair in ends.values()), study.margins)
+                ends[metric][side == "upper"] = thresholds(study)[endpoint] + offset
+                assert not rule(*(Interval(*pair) for pair in ends.values()), study.margins)
+            changed = positive.copy()
+            changed[f"{metric}_ci_{side}"] = thresholds(study)[endpoint] + offset
+            property_verdicts.calibration_verdicts(
+                changed,
+                margins=study.margins,
+                efficiency_band=study.properties().EFFICIENCY_RATIO_BAND,
+            )
+            assert not changed.passed.item()
+    unused = STUDY_BY_SLUG["clustered-few-cluster-tmle"]
+    assert "interval_calibration" not in unused.property_cells
+    assert any(
+        "margin:calibration_coverage_lower" in line and "No cell" in line
+        for line in unused.document_path.read_text(encoding="utf8").splitlines()
+    )
+
+
+def test_clustered_captions_identify_the_scored_levels() -> None:
+    from tests.studies import longitudinal_incremental_dropout_properties as ipsi
+    from tests.studies import point_survival_properties as survival
+
+    def caption(slug: str, key: str) -> str:
+        return descriptions.cell("clustered_inference", key, slug=slug)[0]
+
+    assert survival.LABELS["clustered_t5"][2] == survival.common.risk_name("arm0", 5)
+    assert "in-sample LTMLE" in caption("point-treatment-survival", "clustered_t5__cluster_robust")
+    assert ipsi.MEAN_X2.startswith("ey_regimen") and ipsi.N_FOLDS == 5
+    assert "five-fold longitudinal IPSI" in caption(
+        "longitudinal-incremental-dropout", "mean_x2__cluster_robust"
+    )
+    assert "C-TMLE0" in caption("ctmle-derivative", "cluster_robust")
+    assert "ATE" in caption("clustered-unequal-cvtmle", "cluster_robust")
+    assert "single-fold" in caption("point-survival-curve", "clustered_t5__cluster_robust")
+
+
+def test_categorical_calibration_reports_working_regressions() -> None:
+    from tests.studies import canonical_longitudinal_mtp as mtp
+    from tests.studies.longitudinal_mtp_common import CATEGORICAL_LAW as law
+    from tests.studies.longitudinal_mtp_common import _minus_one
+
+    q = law.q[:, 0, :, 0]
+    odds = q / (1 - q)
+    assert odds[0, 0] * odds[1, 1] / (odds[0, 1] * odds[1, 0]) == pytest.approx(16 / 17)
+    continuation = (law.g2[:, :2] * law.q[:, :2, :, [_minus_one(i) for i in range(6)]]).sum(axis=-1)
+    p = law.p_l2[:, :2]
+    means = (1 - p) * continuation[:, :, 0] + p * continuation[:, :, 1]
+    assert np.diff(np.diff(means, axis=1), axis=0).item() == pytest.approx(0.001)
+    assert [
+        type(x).__name__ for x in mtp._learners(mtp.CATEGORICAL, pd.DataFrame(), "primary")
+    ] == ["QuasiBinomialGLM", "LinearRegression", "CellProbabilities"]
+    tested, required = descriptions.cell(
+        "interval_calibration",
+        "categorical_mtp__correctly_specified",
+        slug=mtp.STUDY.slug,
+        exact_efficiency=True,
+    )
+    assert "logistic" in tested and "linear" in tested and "efficiency" in required
+
+
+def test_cumulative_bound_learner_roles(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.studies import cumulative_bound_rate as bound
+
+    def capture(*args: Any, **settings: Any) -> Any:
+        return SimpleNamespace(fit=lambda *args, **kwargs: settings)
+
+    monkeypatch.setattr(bound, "_estimator", lambda name: capture)
+    page = STUDY_BY_SLUG["cumulative-bound-rate"].document_path.read_text(encoding="utf8")
+    configuration = json.loads(bound.STUDY.artifact("manifest.json").read_text(encoding="utf8"))[
+        "configuration"
+    ]
+    for model in ("ltmle", "sdr"):
+        for folds in (1, 5):
+            settings = bound.fit(model, pd.DataFrame(), "ref", folds, 0)
+            assert str(settings["g_bounds"]) == configuration["arms"]["ref"]
+            assert f"max_iter={settings['outcome_learner'].max_iter}" in configuration["fit"]
+            assert all(
+                type(settings[role + "_learner"]).__name__ == "LogisticRegression"
+                for role in ("outcome", "treatment", "censoring")
+            )
+            assert type(settings["pseudo_learner"]).__name__ == "LinearRegression"
+    for line in (
+        next(x for x in page.splitlines() if x.startswith("| fits |")),
+        descriptions.implementation("cleverly-cumulative-bound-rate"),
+    ):
+        assert "logistic" in line and "linear" in line
+
+
+def test_arm_floor_evidence_and_status() -> None:
+    from dataclasses import replace
+
+    from cleverly._inference_status import POINT_ESTIMAND_FLOORS
+    from cleverly._support import CLUSTER_COUNT, range_reason
+    from cleverly._support_rows import CLUSTER_COUNTS, POINT_ROWS
+    from cleverly.inference.cluster import effective_clusters, unmeasured_estimand_status
+
+    page = (
+        (ROOT / "docs/technical-reference/inference.md")
+        .read_text(encoding="utf8")
+        .split("### Few clusters")[1]
+        .split("### ")[0]
+    )
+    for name in ("few-cluster-arm-means", "few-cluster-point-estimands"):
+        assert f"method-evidence/{name}.md" in page
+        table = pd.read_csv(STUDY_BY_SLUG[name].artifact("properties.csv"))
+        for fit in ("in_sample", "stacked", "fold_evaluated"):
+            family = f"tmle_{fit}"
+            for arm in ("ey0", "ey1"):
+                prefix = family + "_estimated-" + ("plain-" if name.endswith("estimands") else "")
+                assert table.loc[
+                    table.cell == f"{prefix}{arm}__equal10__j30__t_reference", "passed"
+                ].item()
+            floor = POINT_ESTIMAND_FLOORS[family, "arm_mean"]
+            minimum = CLUSTER_COUNTS[f"T11.{fit}"]
+            key = next(row.key for row in POINT_ROWS if row.id == f"T11.{fit}")
+            for step in (-1, 0, 1):
+                effective = effective_clusters(np.arange(floor + step))
+                status = unmeasured_estimand_status("influence_curve", effective, floor=floor)
+                assert (status == "influence_curve") == (step >= 0)
+                reason = range_reason(replace(key, options=((CLUSTER_COUNT, minimum + step),)), key)
+                assert (reason is None) == (step >= 0)
+                if reason:
+                    assert str(minimum) in reason and str(minimum + step) in reason
+
+
+def test_cluster_ratio_examples_distinguish_variance_records() -> None:
+    page = (ROOT / "docs/technical-reference/inference.md").read_text(encoding="utf8")
+    # Cluster mass summary.json (all draws) and the fixed and conditional
+    # X151-F6 ATT summaries (raw.point by historical and public variance).
+    for commit, values in (
+        ("a8e33bfe5456", (1.073415934081993, 1.1749032920660147)),
+        (
+            "e42b72ba",
+            (1.1443454283241747, 1.2798127744588343, 1.0378796281844267, 1.3561283816892828),
+        ),
+    ):
+        (paragraph,) = (block for block in page.split("\n\n") if commit in block)
+        assert re.findall(r"\b1\.\d{3}\b", paragraph) == [f"{value:.3f}" for value in values]

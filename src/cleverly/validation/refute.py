@@ -116,6 +116,7 @@ from ..exceptions import (
 )
 from ..inference.bootstrap import Resampling, _bootstrap_design
 from ..inference.influence import _INVERSION_GRID, spread_name
+from ..learners._settled import settles_once
 from ..utils.frames import emit_frame
 from ..utils.random import generator_state, note_learner_fit, replay, resolve_assessment_seed
 from . import _interpretation
@@ -934,7 +935,7 @@ _GENERATED_TESTS = ("dummy_outcome", "simulated_outcome", "plasmode")
 #: The refutations whose refit sees a different row set from the fit's own. ``subset`` drops
 #: rows, so the count changes; ``bootstrap_measurement_error`` resamples with replacement
 #: through :meth:`~cleverly.inference.bootstrap._BootstrapDesign.sample`, so the count is
-#: unchanged but a different unit sits at each position -- the same reason the targeted
+#: unchanged but a position can hold a different unit -- the same reason the targeted
 #: bootstrap refuses a supplied plan outright. Every other test here replaces or perturbs a
 #: column and keeps each row in its position, which is what makes a supplied
 #: :class:`~cleverly.SplitPlan` still apply.
@@ -5600,22 +5601,25 @@ def _bandless(result: Any) -> Any:
 
 
 def _in_place_replay(estimator: Any) -> Any:
-    """``estimator`` with a frozen learned rule unbound from its source data (X161-F5).
+    """``estimator`` with a frozen learned rule unbound from its data and folds (X161-F5).
 
     A replay of a rule frozen by :func:`~cleverly.interventions.freeze_learned_rule` refuses
     data that differ from the fit's. The refutations that refit through this estimator keep
     every row in place and change only treatment or outcome values, which is the in-place
     replay :func:`~cleverly.interventions.learned.frozen_rules_in_place` allows; a refit on a
     subset or resample places the rule by its rows instead (:func:`frozen_rule_replay`), or meets
-    the replay's length check.
+    the replay's length check. The rule also drops the rules of its fold pairs: it did not read
+    the changed values, so the covariance between folds is not the refit's.
     """
     from ..interventions.learned import FrozenLearnedRule
 
     rule = getattr(estimator, "learned_rule", None)
-    if not isinstance(rule, FrozenLearnedRule) or rule.source_fingerprint is None:
+    if not isinstance(rule, FrozenLearnedRule) or (
+        rule.source_fingerprint is None and rule.pair_rules is None
+    ):
         return estimator
     unbound = copy.copy(estimator)
-    unbound.learned_rule = replace(rule, source_fingerprint=None)
+    unbound.learned_rule = rule.unbound()
     return unbound
 
 
@@ -5801,10 +5805,12 @@ def _z_clause(estimate: Any, test: Any, z: float, *, unit: str, reference: str) 
     errors. On an asymmetric one (``"mover"``, ``"skew_t"``) the test inverts the interval, so
     its z is the normal-equivalent z of that p-value, ``Phi^-1(1 - p/2)``, and it stops at the
     inversion grid's p-value floor. The clause names it as such, says when it sits at that
-    floor, and prints the distance in standard errors on the inference scale beside it.
+    floor, and prints the distance in standard errors on the inference scale beside it. An
+    estimate with an allowance for regret is read the same way, on any interval.
     """
     asymmetric = estimate._mover_arms() is not None or estimate._skew_reference() is not None
-    if not asymmetric or not np.isfinite(z):
+    allowed = estimate.regret is not None and estimate.regret.total > 0.0
+    if (not asymmetric and not allowed) or not np.isfinite(z):
         return f"z = {z:+.3g} {unit} from {reference}"
     std_error = float(estimate._plugin_std_error())
     distance = (
@@ -5812,6 +5818,13 @@ def _z_clause(estimate: Any, test: Any, z: float, *, unit: str, reference: str) 
         if std_error > 0
         else float("nan")
     )
+    if allowed:
+        # The allowance for the regret of the learned rules moves the reference toward the
+        # estimate, so the z is not the estimate's distance from it.
+        return (
+            f"z = {z:+.3g} after the allowance for the regret of the learned rules; the estimate "
+            f"is {distance:+.3g} {unit} from {reference}"
+        )
     at_floor = float(test.pvalue) <= float(_INVERSION_GRID[0])
     reading = (
         f"z = {z:+.3g}, capped at the p-value floor of the test that inverts the asymmetric "
@@ -6538,6 +6551,7 @@ def checkpoint_session(
     return CheckpointSession(checkpoint, parts, progress, read_only=read_only, drawn=drawn)
 
 
+@settles_once
 def refute(
     result: TMLEResult,
     *,
@@ -7122,6 +7136,9 @@ def _refute_fit(
     # The standard error on the inference scale (log for a ratio). The plug-in accessor
     # answers on a selector-path collaborative fit too, and the reading then says so.
     std_error = result[estimand].plugin_std_error
+    # A subset refit holds the learned rules, and so does the placebo's rounding floor, so both
+    # read the curve's own standard error: fixed rules have no covariance between folds.
+    curve_se = result[estimand].curve_std_error
     # Every refit reruns this estimator, so each test's standard errors carry the fit's
     # own inference status. ``RefutationTest.to_frame`` names its column from it, and a
     # detail below names the unit it counts in from it.
@@ -7312,7 +7329,7 @@ def _refute_fit(
                         psi - placebo_null if direct else _no_effect_difference(psi, placebo_null)
                         for psi in values
                     ],
-                    std_error=std_error,
+                    std_error=curve_se,
                     plugin_std_errors=[se for _, se in fits],
                     scale=original,
                 )
@@ -7571,7 +7588,7 @@ def _refute_fit(
                     estimand=estimand,
                     original=original,
                     fits=fits,
-                    reading=_subset_scatter(fits, std_error, units, size, is_ratio),
+                    reading=_subset_scatter(fits, curve_se, units, size, is_ratio),
                     resolution=_resolve("subset", "rho", fit, replicate_count),
                     is_ratio=is_ratio,
                     units=units,
@@ -7583,7 +7600,7 @@ def _refute_fit(
                             (
                                 fraction,
                                 size,
-                                _subset_scatter(rung, std_error, units, size, is_ratio),
+                                _subset_scatter(rung, curve_se, units, size, is_ratio),
                             )
                             for fraction, rung, units, size in rungs
                         )

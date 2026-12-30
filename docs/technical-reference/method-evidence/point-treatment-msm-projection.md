@@ -9,6 +9,13 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [few-row
+correction](../inference.md#leverage-of-a-projection-coefficient) of the working-model
+coefficients (X319). A paired probe of the committed draws at both versions (6,600 intervals)
+moves the median standard error of a cell by at most 1.2 percent, moves no point estimate and
+changes whether 2 intervals cover. Rescaling the committed standard error ratios by that shift
+leaves every verdict as it is, so the result stands.
+
 This study validates the ordinary identity-link MSM projection in `cleverly`. The working model
 has an intercept, treatment, and baseline term against six counterfactual cells, so it is
 deliberately unsaturated. Its fixed weights are nonuniform. The primary comparison uses the

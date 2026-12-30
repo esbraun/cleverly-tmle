@@ -1,5 +1,13 @@
 # The clustered interval floor of the cross-fitted LTMLE regimen means
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). A paired screen of the first five draws of each cell at both
+versions moves an estimate by at most 0.0013 standard errors and a cell's average standard error by
+at most 0.02 percent, and changes the coverage of no interval, so the result stands. The
+[recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study sets the clustered interval floor of the two static regimen means of cross-fitted
 `LTMLE`, `ey_regimen[always]` and `ey_regimen[never]`: the smallest positive-mass cluster count
 from which their intervals on $t_{J-2}$ carry no experimental label
@@ -13,8 +21,8 @@ is 5, below the longitudinal default of 20 (the first registered run read 9). Th
 4 clusters, below 5, and are held in the [red-cell ledger](red-cells.md) by `X54-estimand-floor`.
 
 The floor holds for the two regimen means on the measured design alone: two binary treatment nodes
-with censoring, an outcome without horizons or causes. Every other estimate of the fit keeps 20,
-and the always-versus-never contrast keeps its own floor of 5 from
+with censoring, an outcome without horizons or causes. Every other estimate and design reads
+its own floor in [`few-cluster-longitudinal-designs`](few-cluster-longitudinal-designs.md), and the always-versus-never contrast keeps its own floor of 5 from
 [`few-cluster-floor-cross-fitted-ltmle`](few-cluster-floor-cross-fitted-ltmle.md).
 
 | part | what it is | status |
@@ -683,7 +691,8 @@ from the committed results and checked at the precision printed.
 
 - **Two regimen means on one design.** The floor holds for `ey_regimen[always]` and
   `ey_regimen[never]` on two binary nodes with censoring. The dynamic regimen's mean, the
-  contrasts other than always against never, curves and other designs keep 20.
+  contrasts other than always against never, curves and other designs read the floors of
+  [`few-cluster-longitudinal-designs`](few-cluster-longitudinal-designs.md).
 - **Parametric learners.** Every node regression is a quasibinomial GLM and the mechanisms are the
   law's own. [`few-cluster-adaptive-learners`](few-cluster-adaptive-learners.md) measures the
   default learner library at 20 clusters.

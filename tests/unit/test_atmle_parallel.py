@@ -3,11 +3,16 @@ processes, bit for bit the serial fit (X141 F2 stage C)."""
 
 from __future__ import annotations
 
+import copy
 import os
 import pathlib
+import pickle
 import tempfile
 import time
-from dataclasses import fields, replace
+import tracemalloc
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, fields, replace
 from typing import Any
 
 import numpy as np
@@ -82,6 +87,72 @@ def test_selections_in_workers_are_the_serial_fit_bit_for_bit(missing: bool) -> 
     assert parallel.parallel == ("selections", 2)
     _assert_same(serial, parallel)
     assert serial_warnings == parallel_warnings
+
+
+def _measured_selection(*args: Any) -> Any:
+    # Install the recorder in the worker, and restore it before the next job.
+    grids = []
+    original = atmle._RLoss.path
+
+    def observed(problem: Any, grid: np.ndarray) -> Any:
+        grids.append(grid.copy())
+        return original(problem, grid)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(atmle._RLoss, "path", observed)
+        result = atmle._selection_task(*args)
+    return result, grids
+
+
+@pytest.mark.parametrize("form", ["cv", "pooled"])
+def test_parallel_penalty_paths_match_preview(monkeypatch: pytest.MonkeyPatch, form: str) -> None:
+    from tests.unit.test_atmle_streamed import _planned_trial
+
+    effect, method, _ = _planned_trial()
+    method = replace(method, form=form)
+    serial = effect.estimate(method=method).fit
+    if form == "pooled":
+        monkeypatch.setattr(atmle, "_PARALLEL_PATH_WIDTH", 1)
+    method = method.with_overrides(n_jobs=2, threads_per_fit=1, max_memory_bytes=8 * GIB)
+    note = " ".join(effect.planned_fits(method=method).notes)
+    grids: list[np.ndarray] = []
+    shipped = atmle._in_order
+    original = atmle._RLoss.path
+
+    def observed(problem: Any, grid: np.ndarray) -> Any:
+        grids.append(grid.copy())
+        return original(problem, grid)
+
+    def measured(func: Any, payloads: Any, jobs: int) -> Any:
+        if func is atmle._selection_task:
+            results = shipped(_measured_selection, payloads, jobs)
+            for _, paths in results:
+                grids.extend(paths)
+            return [value for value, _ in results]
+        if func is atmle._fold_path:
+            grids.extend(grid.copy() for _, grid in payloads)
+            # A last batch of one can run locally. Count its grid only at dispatch.
+            with monkeypatch.context() as patch:
+                patch.setattr(atmle._RLoss, "path", original)
+                return shipped(func, payloads, jobs)
+        return shipped(func, payloads, jobs)
+
+    monkeypatch.setattr(atmle, "_in_order", measured)
+    monkeypatch.setattr(atmle._RLoss, "path", observed)
+    fit = effect.estimate(method=method).fit
+    assert fit.parallel == ("selections" if form == "cv" else "fold paths", 2)
+    _assert_same(serial, fit)
+    paths = iter(grids)
+    for model in fit.working_models:
+        for selected in (model.effect, model.bias):
+            for _ in range(3):
+                np.testing.assert_array_equal(next(paths), selected.grid)
+            np.testing.assert_array_equal(
+                next(paths), selected.grid[: np.argmin(selected.risk) + 1]
+            )
+    assert next(paths, None) is None
+    assert f"at most {len(grids)} penalty paths" in note
+    assert f"up to {max(map(len, grids))} penalties" in note
 
 
 def test_kept_learners_do_not_depend_on_n_jobs() -> None:
@@ -290,13 +361,6 @@ def test_an_assembly_error_waits_for_the_earlier_folds_paths(
             atmle.select_working_model(columns, multiplier, response, 1, inner, workers=3)
 
 
-def _resident() -> int:
-    for line in pathlib.Path("/proc/self/status").read_text().splitlines():
-        if line.startswith("VmRSS:"):
-            return int(line.split()[1]) * 1024
-    raise AssertionError("no VmRSS")
-
-
 @pytest.mark.skipif(not pathlib.Path("/proc/self/status").exists(), reason="reads /proc")
 def test_the_worker_base_is_at_least_a_fresh_worker() -> None:
     """:data:`atmle._WORKER_BYTES` covers a fresh worker's resident memory once it imports
@@ -340,22 +404,6 @@ def _pool_pids(jobs: int) -> list[int]:
     return pool
 
 
-def _start_measurement(pool: list[int]) -> tuple[int, dict[int, int], dict[int, int]]:
-    # Save transient import peaks before resetting the counters to check fit-time growth.
-    startup = {pid: _peak_of(pid) for pid in pool}
-    for pid in [*pool, "self"]:
-        pathlib.Path(f"/proc/{pid}/clear_refs").write_text("5")
-    return _resident(), startup, {pid: _peak_of(pid) for pid in pool}
-
-
-def _worker_peaks(startup: dict[int, int], resting: dict[int, int]) -> dict[int, int]:
-    # VmHWM retains even short-lived peaks. Require a final reading from every original PID.
-    peaks = {pid: _peak_of(pid) for pid in resting}
-    assert all(peaks[pid] >= resting[pid] for pid in resting)
-    assert any(peaks[pid] > resting[pid] for pid in resting)
-    return {pid: max(startup[pid], peaks[pid]) for pid in resting}
-
-
 def _status(pid: int | str, key: str) -> int:
     """A ``/proc/<pid>/status`` field in bytes."""
     for line in pathlib.Path(f"/proc/{pid}/status").read_text().splitlines():
@@ -364,89 +412,105 @@ def _status(pid: int | str, key: str) -> int:
     raise AssertionError(f"missing {key} for process {pid}")
 
 
-def _peak_of(pid: int | str) -> int:
-    return _status(pid, "VmHWM:")
+@dataclass
+class _Memory:
+    """Traced bytes of one fit whose worker tasks ran in this process."""
+
+    parent: int = 0  #: The parent's peak over the whole call, the payloads included.
+    held: int = 0  #: The most the parent held as a task started, the payloads included.
+    sent: int = 0  #: The largest pickled payload.
+    worker: int = 0  #: The largest peak of one task, its own copy of the payload included.
+    tasks: int = 0
+
+    def read_parent(self) -> None:
+        self.parent = max(self.parent, tracemalloc.get_traced_memory()[1])
+        tracemalloc.reset_peak()
 
 
-def _phase_totals(
-    ends: list[tuple[int, int]], start: int, peaks: dict[int, int]
-) -> tuple[int, int]:
-    """The two phases' bounds (:func:`_selection_end`)."""
-    assert len(ends) == 1
-    parent, held = ends[0]
-    return parent - start + sum(peaks.values()), _peak_of("self") - start + held
+@contextmanager
+def _traced(monkeypatch: pytest.MonkeyPatch, run: int | None = None) -> Iterator[_Memory]:
+    """Run each worker task here, and trace the parent and the tasks apart.
 
-
-def _selection_end(monkeypatch: pytest.MonkeyPatch, pool: list[int]) -> list[tuple[int, int]]:
-    """Record, each time the fit's selection map returns, the parent's peak and the workers'
-    summed resident sets; the list is empty until the fit runs.
-
-    Adding the parent's peak over the whole fit to each worker's peak sums highs from phases
-    that never overlap: the least-squares refit, the targeting and the inference run in the
-    parent alone after the selections, when the workers are idle. So each phase is bounded on
-    its own. Up to the end of the selections, the bound is the parent's peak then plus each
-    worker's peak, which is what :func:`atmle._route_peak` predicts. After them, it is the
-    parent's peak over the fit plus the workers' resident sets at the end of the selections,
-    which no worker task raises again; this checks more than the prediction promises, the
-    parent's later work beside the memory the idle workers keep.
+    Tracing counts what the code allocates, and no allocator, import or neighbour memory. The
+    base of a process is checked on its own above. With ``run``, the tasks after the first
+    ``run`` return the last computed result: the parent holds as much, and the solves are skipped.
     """
-    ends: list[tuple[int, int]] = []
-    shipped = atmle._in_order
+    memory = _Memory()
+    last: list[Any] = []
 
-    def recorded(func: Any, payloads: Any, jobs: int) -> Any:
-        out = shipped(func, payloads, jobs)
-        ends.append((_peak_of("self"), sum(_status(pid, "VmRSS:") for pid in pool)))
+    def here(func: Any, payloads: Any, jobs: int) -> Any:
+        assert jobs == 2
+        out = []
+        for payload in payloads:
+            memory.read_parent()
+            memory.held = max(memory.held, tracemalloc.get_traced_memory()[0])
+            memory.tasks += 1
+            if run is None or memory.tasks <= run:
+                sent = pickle.dumps(payload, protocol=pickle.HIGHEST_PROTOCOL)
+                tracemalloc.reset_peak()
+                base = tracemalloc.get_traced_memory()[0]
+                arguments = pickle.loads(sent)
+                last[:] = [func(*arguments)]
+                memory.worker = max(memory.worker, tracemalloc.get_traced_memory()[1] - base)
+                memory.sent = max(memory.sent, len(sent))
+                del sent, arguments
+                tracemalloc.reset_peak()
+            out.append(copy.deepcopy(last[0]))
         return out
 
-    monkeypatch.setattr(atmle, "_in_order", recorded)
-    return ends
+    monkeypatch.setattr(atmle, "_in_order", here)
+    tracemalloc.start()
+    try:
+        yield memory
+        memory.read_parent()
+    finally:
+        tracemalloc.stop()
 
 
-@pytest.mark.skipif(not pathlib.Path("/proc/self/clear_refs").exists(), reason="reads /proc")
-def test_the_fold_path_term_covers_a_two_worker_solve() -> None:
-    """At ``q = 1,200``, the fold-path route's prediction for two workers is not below the
-    parent's peak above its start plus each worker's peak."""
+def test_the_fold_path_term_covers_a_two_worker_solve(monkeypatch: pytest.MonkeyPatch) -> None:
+    """At ``q = 1,200``, the fold-path route's prediction for two workers, less the two
+    process bases, covers the parent, each worker's path and the pickled problems."""
     rng = np.random.default_rng(1)
     n, q = 1_500, 1_200
     columns = rng.normal(size=(n, q))
     multiplier = rng.uniform(0.2, 0.8, n)
     response = columns[:, :20] @ rng.normal(size=20) + rng.normal(size=n)
     inner = np.arange(n) % 5
-    with parallel_config(backend="loky"):
-        pool = _pool_pids(2)
-        start, startup, resting = _start_measurement(pool)
-        with thread_limit(1):
-            atmle.select_working_model(columns, multiplier, response, 1, inner, workers=2)
-        peaks = _worker_peaks(startup, resting)
-    measured = _peak_of("self") - start + sum(peaks.values())
+    # The five folds' problems have one shape, so one solved path shows a worker's peak.
+    with thread_limit(1), _traced(monkeypatch, run=1) as memory:
+        atmle.select_working_model(columns, multiplier, response, 1, inner, workers=2)
+    assert memory.tasks == 5
     budget = SelectionBudget((np.arange(n),), (None,), ((q, q),), 0, retained_bytes=0)
-    predicted = atmle._route_peak(budget, ("fold paths", 2), np.zeros((1, 0)), 5)
+    route = atmle._route_peak(budget, ("fold paths", 2), np.zeros((1, 0)), 5)
     # The prediction's held rows count W; the problem here holds its columns instead.
-    predicted += 8 * n * q
-    assert measured <= predicted, (measured, predicted)
+    route += 8 * n * q
+    needed = memory.parent + 2 * memory.sent + 2 * memory.worker
+    assert needed <= route - 2 * atmle._WORKER_BYTES
 
 
-@pytest.mark.skipif(not pathlib.Path("/proc/self/clear_refs").exists(), reason="reads /proc")
-def test_the_selection_term_covers_a_two_worker_fit(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The selection route's prediction for two workers (:func:`atmle._route_peak`) is not
-    below a two-worker CV fit's memory, the parent's growth above its start plus the workers',
-    bounded in each phase as :func:`_selection_end` describes."""
-    data = _draw(11, 3_000, p=6)
-    with parallel_config(backend="loky"):
-        pool = _pool_pids(2)
-        start, startup, resting = _start_measurement(pool)
-        ends = _selection_end(monkeypatch, pool)
-        fit, _ = _fit(data, 2)
-        peaks = _worker_peaks(startup, resting)
+def _assert_the_selection_term_covers(
+    memory: _Memory, data: dict[str, Any], basis: Any, fit: Any
+) -> None:
     assert fit.parallel == ("selections", 2)
-    selection, later = _phase_totals(ends, start, peaks)
-    split = fit.folds
+    assert memory.tasks == 5
     controls_only = not np.any((data["source"] == 0) & (data["treatment"] == 1))
     budget = atmle.selection_budget(
-        data["covariates"], split, "cv", None, 0, bool(controls_only), 5, missing=False
+        data["covariates"], fit.folds, "cv", basis, 0, bool(controls_only), 5, missing=False
     )
-    predicted = atmle._route_peak(budget, ("selections", 2), data["covariates"], 5)
-    assert max(selection, later) <= predicted, f"{selection=}, {later=}, {predicted=}"
+    route = atmle._route_peak(budget, ("selections", 2), data["covariates"], 5)
+    # What the parent holds during the selections, the four pickled copies sent ahead, and the
+    # two workers. The nuisance fits before and the refit after are not in this prediction.
+    needed = memory.held + 2 * 2 * memory.sent + 2 * memory.worker
+    assert needed <= route - 2 * atmle._WORKER_BYTES
+
+
+def test_the_selection_term_covers_a_two_worker_fit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The selection route's prediction for two workers (:func:`atmle._route_peak`), less the
+    two process bases, covers the parent, the payloads and each worker's selection."""
+    data = _draw(11, 3_000, p=6)
+    with _traced(monkeypatch) as memory:
+        fit, _ = _fit(data, 2)
+    _assert_the_selection_term_covers(memory, data, None, fit)
 
 
 def test_the_route_moves_from_selections_to_fold_paths_as_the_budget_shrinks() -> None:
@@ -562,28 +626,14 @@ def test_a_refusing_cv_fit_fails_and_warns_as_the_serial_one(
     assert rounds == [5]
 
 
-@pytest.mark.skipif(not pathlib.Path("/proc/self/clear_refs").exists(), reason="reads /proc")
 def test_the_selection_term_covers_a_two_worker_fit_on_many_rows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Where the rows dominate (a narrow additive basis on 60,000 rows), the selection route's
-    prediction for two workers covers the parent's growth plus the workers' memory, bounded in
-    each phase as :func:`_selection_end` describes."""
+    """The same bound where the rows dominate: a narrow additive basis on 60,000 rows."""
     from cleverly import WorkingBasis
 
     data = _draw(17, 60_000, p=4)
     basis = WorkingBasis(interactions=False)
-    with parallel_config(backend="loky"):
-        pool = _pool_pids(2)
-        start, startup, resting = _start_measurement(pool)
-        ends = _selection_end(monkeypatch, pool)
+    with _traced(monkeypatch) as memory:
         fit, _ = _fit(data, 2, basis=basis)
-        peaks = _worker_peaks(startup, resting)
-    assert fit.parallel == ("selections", 2)
-    selection, later = _phase_totals(ends, start, peaks)
-    controls_only = not np.any((data["source"] == 0) & (data["treatment"] == 1))
-    budget = atmle.selection_budget(
-        data["covariates"], fit.folds, "cv", basis, 0, bool(controls_only), 5, missing=False
-    )
-    predicted = atmle._route_peak(budget, ("selections", 2), data["covariates"], 5)
-    assert max(selection, later) <= predicted, f"{selection=}, {later=}, {predicted=}"
+    _assert_the_selection_term_covers(memory, data, basis, fit)

@@ -194,10 +194,11 @@ def replicate_zero() -> pd.DataFrame:
 def test_replicate_zero_reproduces_the_committed_estimates(replicate_zero: pd.DataFrame) -> None:
     merged = replicate_zero
     np.testing.assert_allclose(merged["estimate"], merged["estimate_c"], rtol=1e-6, atol=0)
-    # While the study is dated its standard errors move by at most 3.4e-4 relative, so 1e-3 still
-    # fails a standard error read back off the limit. The limits move by at most 1.8e-4.
-    for column in ("std_error", "ci_lower", "ci_upper"):
-        np.testing.assert_allclose(merged[column], merged[f"{column}_c"], rtol=1e-3, atol=0)
+    # While the study is dated its standard errors move by at most 3.4e-4 relative, and those of a
+    # projection coefficient by 3.4e-3 (X319), so 5e-3 still fails a standard error read back off
+    # the limit. The limits move by at most 1.3e-3.
+    for column, rtol in (("std_error", 5e-3), ("ci_lower", 2e-3), ("ci_upper", 2e-3)):
+        np.testing.assert_allclose(merged[column], merged[f"{column}_c"], rtol=rtol, atol=0)
     assert (merged["covered"] == merged["covered_c"]).all()
 
 

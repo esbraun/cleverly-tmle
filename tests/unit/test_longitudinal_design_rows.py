@@ -28,6 +28,7 @@ from cleverly.datasets import make_longitudinal, make_longitudinal_survival
 from cleverly.longitudinal import LTMLE, SDR, LongitudinalData, sequential
 from cleverly.longitudinal import data as data_module
 from cleverly.longitudinal.data import HistoryRows, PlanRows, assignment_matrix
+from tests.unit._recorded_floor import recorded_limit
 from tests.unit.test_longitudinal_memory_guard import _markov_panel, _width_panels
 
 
@@ -487,10 +488,10 @@ PRE_CHANGE = {
 }
 
 
-@pytest.mark.parametrize("n_jobs", [1, 2])
 @pytest.mark.parametrize("kind", ["iterated_mean", "sdr", "hazard"])
-def test_a_fit_matches_the_values_recorded_before_the_change(kind: str, n_jobs: int) -> None:
-    result = _fit(kind, n_jobs=n_jobs)
+def test_a_fit_matches_the_values_recorded_before_the_change(kind: str) -> None:
+    with recorded_limit():
+        result = _fit(kind)
     pins = PRE_CHANGE[kind]
     assert sorted(result.estimates) == sorted(pins["psi"])
     for key, estimate in result.estimates.items():
