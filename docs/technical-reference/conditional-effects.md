@@ -959,9 +959,10 @@ omits it, keeps the probabilities fixed and treats `guard=("g",)` as an empty gu
 declaration goes unrepaired. A small site missing one arm can still have poor coverage. The
 correction can widen an interval, especially with weights, clusters or a pair from several arms.
 
-**Estimated probabilities.** With both guards the fit solves (8), fits $Q_r$ on the raw
-$\hat g$, then tilts the mechanism once from $\hat g$ with columns fixed at $Q_r/\bar g$,
-where $\bar g$ is the initial bounded probability. It fits $g_{r1,a}$ and $g_{r2,j,a}$ by
+**Estimated probabilities.** With both guards the fit solves (8), fits $Q_r$ on the bounded
+initial probability $\bar g$, then tilts the mechanism once from $\hat g$ with columns fixed at
+$Q_r/\bar g$. A regression on the raw $\hat g$ would add a direction that is nonzero only on the
+rows outside the bounds, along which the bounded score of (9) often has no root. It fits $g_{r1,a}$ and $g_{r2,j,a}$ by
 regressing $1_a$ and $\varphi_j(1_a-g^*_a)/g^*_a$ on the first targeted arm prediction.
 It then solves (8) and (10) jointly for all arms. The additional solves use the span of the
 columns and report scores in the original basis. Only the guarded equations contribute.

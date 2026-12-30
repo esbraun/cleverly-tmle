@@ -759,3 +759,41 @@ def test_span_drops_the_boundary_before_scaling():
     assert u.shape == (4, 1)
     np.testing.assert_array_equal(back[[0, 1, 3]], 0)
     np.testing.assert_allclose(h @ back, u)
+
+
+@pytest.mark.parametrize("folds", [0, 3])
+def test_the_tilt_solves_with_probabilities_outside_the_bounds(folds):
+    """Q_r is read at the bounded probability that divides it, in the rows and in each slab."""
+    rng = np.random.default_rng([1, 1000, 7])
+    v, w = rng.normal(size=(2, 1000))
+    p = expit(1.2 * v - 0.8 * w)
+    a = (rng.random(1000) < p).astype(int)
+    y = (rng.random(1000) < expit(-0.3 + 0.4 * a * (1 + v) + 0.8 * v * w + 0.5 * w)).astype(int)
+    frame = pd.DataFrame({"V": v, "W": w, "A": a, "Y": y, "p": p})
+    ranges = []
+
+    class Recording(LinearRegression):
+        def fit(self, X, y, sample_weight=None):
+            ranges.append((X[:, 0].min(), X[:, 0].max()))
+            return super().fit(X, y, sample_weight)
+
+    learner = make_pipeline(PolynomialFeatures(3, include_bias=False), Recording())
+    r = build(
+        frame, False, cross_fit=bool(folds), n_folds=folds or 5, reduced_outcome_learner=learner
+    )
+    fit = fluct(r)
+    low, high = fit.reduction.bounds
+    raw = r.nuisance.propensity.arm(1.0)
+    outside = (raw < low) | (raw > high)
+    assert outside.sum() >= 3
+    assert fit.reduction.converged
+    np.testing.assert_allclose(fit.mechanism.score, 0, atol=1e-9)
+    # The last pass over two arms and three terms trains the Q_r of the tilt.
+    last = np.array(ranges[-6 * max(folds, 1) :])
+    assert last.min() >= low and last.max() <= high
+    assert last.min() == low or last.max() == high
+    # One fit of Q_r gives every row beyond a bound the value at that bound.
+    if not folds:
+        for side in (raw < low, raw > high):
+            rows = fit.reduction.reduced.qr[side]
+            np.testing.assert_allclose(rows, np.broadcast_to(rows[:1], rows.shape), atol=1e-12)

@@ -2114,8 +2114,17 @@ def solve_projection_once(
     current = nuisance
     mechanism = None
     if "Q" in reduction.guard:
+        # Q_r is a regression on the probability that divides it. Read at the raw one, it would
+        # add a direction that lives on the rows outside the bounds alone, and the bounded
+        # score of (9) often has no root along it.
+        indexed = _retargeted_mechanism(
+            nuisance,
+            np.clip(raw, *bounds),
+            arms,
+            None if slabs is None else tuple(np.clip(g, *bounds) for g in slabs.mechanism),
+        )
         reduced, _, sets = reduction.refit(
-            _reduction_inputs(current, first.targeted, raw, reduced, slabs), ("qr",)
+            _reduction_inputs(indexed, first.targeted, raw, reduced, slabs), ("qr",)
         )
         if slabs is not None:
             slabs.take_partial(sets, ("qr",))
