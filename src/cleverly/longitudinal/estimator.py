@@ -160,6 +160,7 @@ from .._support import (
     with_score_condition,
     with_separation_condition,
     with_width,
+    without_policy_tie,
     without_width,
 )
 from .._support_rows import DESIGN_WIDTH_LIMIT
@@ -291,6 +292,7 @@ from ..inference.replicate import BOOTSTRAP_REFUSAL as REPLICATE_BOOTSTRAP_REFUS
 from ..inference.replicate import (
     CROSS_FIT_REFIT_REFUSAL,
     REFIT_LIMIT_REFUSAL,
+    REFIT_SPLIT_ALTERNATIVE,
     REFIT_WITHOUT_REPLICATES_REFUSAL,
     REPLICATE_VARIANCES,
     baseline_refusal,
@@ -5608,9 +5610,11 @@ def policy_tie_labels(
     policies that are about equally good, so the folds' choices need not settle and the interval
     can cover less than its level (:data:`~cleverly._support.POLICY_TIE`). The step is a
     callable, so no check sees whether it does. The sentence qualifies the interval and never
-    sets the label. An estimate has it when one of the fits it reads is of such a plan, so a
-    fixed plan of the same fit, and a contrast of two fixed plans, stay without it. The copy of a
-    level inside a contrast follows its own interval, which a failed refit leaves in place.
+    sets the label. An estimate has it when one of the fits it reads takes such a policy at a
+    visit up to the fit's horizon. A fixed plan of the same fit, a contrast of two fixed plans,
+    and a risk before the first fitted visit stay without it. The copy of a level inside a
+    contrast follows its own interval, which a failed refit leaves in place. An estimate that
+    shows no interval loses the sentence, which a truncation replay can have taken from its fit.
 
     Parameters
     ----------
@@ -5629,22 +5633,21 @@ def policy_tie_labels(
         The estimates in the same order. Only support records change.
     """
     out = dict(estimates)
-    chosen = {
-        plan.regimen.label
-        for plan in plans
-        if any(
-            data.node_kind(time) != "continuous" and declares_fitted((node,))
-            for time, node in enumerate(getattr(plan.regimen, "plan", ()), start=1)
-        )
-    }
-    if not chosen:
+    first: dict[str, int] = {}
+    for plan in plans:
+        for time, node in enumerate(getattr(plan.regimen, "plan", ()), start=1):
+            if data.node_kind(time) != "continuous" and declares_fitted((node,)):
+                first.setdefault(plan.regimen.label, time)
+    if not first:
         return out
 
     def stated(estimate: ParameterEstimate) -> ParameterEstimate:
-        fits = contributors.get(estimate.name, ())
-        if estimate.supplies_inference and any(fit.regimen.label in chosen for fit in fits):
-            return replace(estimate, support=with_policy_tie(estimate.support))
-        return estimate
+        reads = any(
+            first.get(fit.regimen.label, math.inf) <= fit.horizon
+            for fit in contributors.get(estimate.name, ())
+        )
+        change = with_policy_tie if reads and estimate.supplies_inference else without_policy_tie
+        return replace(estimate, support=change(estimate.support))
 
     for name, estimate in estimates.items():
         labelled = stated(estimate)
@@ -8125,6 +8128,36 @@ class _SequentialEstimator:
             return "refit"
         return None
 
+    def _refuse_refit_splits(self, draws: Sequence[tuple[Folds, int | None]]) -> None:
+        """Refuse the realized splits that no refit variance covers, before any fitting step.
+
+        The configuration checks read ``repeats`` and ``n_folds``. Splits given to ``refit``
+        replace both: several are repeats that ``repeats=`` does not count, and one can
+        cross-fit an estimator that declares ``n_folds=1``. Both refit variances read one split,
+        and the replicate refit reads an in-sample fit alone.
+
+        Parameters
+        ----------
+        draws : sequence of tuple of Folds and int or None
+            Every realized split and its seed.
+
+        Raises
+        ------
+        CapabilityError
+            If a refit variance would read several splits, or a replicate refit a cross-fitted one.
+        """
+        route = self._refit_route()
+        if route is None:
+            return
+        if len(draws) > 1:
+            raise CapabilityError.from_refusal(
+                replace(jackknife_learner_refusal(REPEATED_SPLIT, route), alternative=ONE_SPLIT)
+            )
+        if route == "refit" and not draws[0][0].is_single:
+            raise CapabilityError.from_refusal(
+                replace(CROSS_FIT_REFIT_REFUSAL, alternative=REFIT_SPLIT_ALTERNATIVE)
+            )
+
     def _replicate_configuration_refusal(self, replicates: bool = False) -> Refusal | None:
         """The refusals a replicate design or its refit meets at construction, before the route.
 
@@ -10022,6 +10055,7 @@ class _SequentialEstimator:
                     reason=RefusalReason.DIFFERENT_ESTIMAND,
                     alternative="Pass one split.",
                 )
+            self._refuse_refit_splits(draws)
             tuned_folds = draws[0][0]
             fold_average, labels = _check_tuned_declarations(regimens, prepared, tuned_folds)
             if fold_average:
@@ -10117,13 +10151,7 @@ class _SequentialEstimator:
             raise ValueError("resampling='cluster' requires the data to carry cluster ids")
         if draws is None:
             draws = self._draws(prepared)
-        route = self._refit_route()
-        if route is not None and len(draws) > 1:
-            # Several splits given to ``refit`` are repeats that ``repeats=`` does not count.
-            # Both refit variances read one split, and the report is a median over all of them.
-            raise CapabilityError.from_refusal(
-                replace(jackknife_learner_refusal(REPEATED_SPLIT, route), alternative=ONE_SPLIT)
-            )
+        self._refuse_refit_splits(draws)
         if self.cluster_variance == "jackknife" and prepared.cluster is not None:
             # The jackknife holds the drawn split fixed, after the fold count was reduced to
             # the cluster count, so every fold must keep a positive-mass cluster after any one
@@ -16170,6 +16198,8 @@ def _refit_bound(
             },
         )
         estimates = labelled
+    # The replayed bound decides which intervals show, and with them which state the limit.
+    estimates = policy_tie_labels(estimates, contributors, recipe.plans, result.data)
     return _BoundReplay(
         estimates={name: estimates[name] for name in result.estimates},
         fits=fits,

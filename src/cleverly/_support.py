@@ -585,6 +585,22 @@ def with_policy_tie(support: Support) -> Support:
     return _with_condition(support, POLICY_TIE)
 
 
+@under_width
+def without_policy_tie(support: Support) -> Support:
+    """``support`` without that condition, for an estimate that shows no interval it limits.
+
+    The record before the target check loses it too, since other records are built from it.
+    """
+    if POLICY_TIE not in support.reason:
+        return support
+    before = support.row_record
+    return replace(
+        support,
+        reason=_without_text(support.reason, POLICY_TIE),
+        row_record=None if before is None else without_policy_tie(before),
+    )
+
+
 def rule_conditions(reason: str) -> tuple[str, ...]:
     """The members of :data:`RULE_CONDITIONS` that a support reason carries."""
     return tuple(text for text in RULE_CONDITIONS if text in reason)

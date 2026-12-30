@@ -2863,23 +2863,29 @@ $\hat\theta-V^{-1}\sum_v\Phi(P_0,d_{n,v})$ as $J$ grows, under these conditions.
   masses, bounded cluster means and coefficients, and bounded fourth moments of the scores. Random
   masses need a bound on the tail of their distribution too. A largest cluster whose share of the
   mass vanishes is not enough.
-- Each nuisance is a smooth finite-dimensional model with its equations solved, and the bounds on
-  the treatment and censoring probabilities are inactive.
+- Each nuisance is a smooth finite-dimensional model with its equations solved. The derivatives of
+  those equations have bounded inverses near the limit, and the bounds on the treatment and
+  censoring probabilities are inactive.
 - Each fold's policy settles, as the second condition of Hubbard et al. (2016), Theorem 1, asks, and
   the nuisance terms at it converge.
 - The treatment and censoring models are correct. The outcome regressions can be wrong.
-- The remainders are of smaller order, uniformly over the policies that `fit` can return.
+- The remainder of the full fit is $o_P(J^{-1/2})$. The remainders $\rho_g$ of the deletions
+  $\hat\theta^{-g}-\hat\theta$ satisfy $\sum_g\rho_g^2=o_P(J^{-1})$. Both hold uniformly over the
+  policies that `fit` can return.
 
 The library checks none of these. All but the fourth, and the uniformity in the last, are what the
 jackknife of a fixed regimen needs too, the condition on the cluster masses included. For a fixed
 regimen the outcome regressions can also be right in place of the treatment model. When the outcome
-regressions are wrong, the default influence-curve variance differs from the jackknife to first
-order, because it leaves out the estimated treatment and censoring models. Nothing is claimed with
+regressions are wrong, the default influence-curve variance can differ from the jackknife to first
+order, because it leaves out the estimated treatment and censoring models. The two agree where the
+targeted means do not move with those models to first order. Nothing is claimed with
 a wrong treatment or censoring model, or where the policy does not settle.
 
 **The limit near a tie.** A policy does not settle when `fit` switches a whole group between
-policies that are about equally good. The errors of the folds are then tied to each other through
-the choice, and no variance here estimates that part. In two simulated designs with an exact tie and
+policies that are about equally good, however many clusters there are. If the choice is also linked
+to the errors of the estimate, the errors of the folds can depend on each other through it. No
+variance here estimates that part, and the interval can lose coverage. A choice that is independent
+of those errors does not cause this loss. In two simulated designs with an exact tie and
 100 clusters, 95% intervals covered as follows (spread: the mean standard error over the true one):
 
 | design | default variance | this jackknife |
@@ -2896,9 +2902,11 @@ tied values of a covariate switches all of them together and loses the same way 
 while a cut that moves smoothly through a covariate does not. In these designs the loss was gone when
 the policies differed by about three standard errors. They are examples and not a bound.
 
-Each interval that reads a fitted policy at a visit with treatment categories, alone or beside a
-dose, states this limit in its support reason, under both variances, and reads `experimental`. A
-visit that holds one dose does not state it.
+Each interval that reads a policy fitted at a visit with treatment categories states this limit in
+its support reason, under both variances, and reads `experimental`. A risk or a restricted mean that
+ends before the first such visit does not state it, and neither does a visit that holds one dose. A
+visit with categories beside a dose states it under the default variance, the only one that takes
+such a visit.
 
 `tests/unit/test_cluster_jackknife_fitted.py` compares each refit with a fit that calls `fit` again
 and gets the same policies, for contrasts, weights, survival, competing causes, a repeated outcome, a

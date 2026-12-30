@@ -311,6 +311,7 @@ from ..inference.regret import mean_regret
 from ..inference.replicate import BOOTSTRAP_REFUSAL as REPLICATE_BOOTSTRAP_REFUSAL
 from ..inference.replicate import (
     CROSS_FIT_REFIT_REFUSAL,
+    REFIT_SPLIT_ALTERNATIVE,
     REFIT_WITHOUT_REPLICATES_REFUSAL,
     REPLICATE_VARIANCES,
     ReplicateRoute,
@@ -8848,6 +8849,12 @@ class TMLE:
                 source_fingerprint=data_fingerprint(data),
             )
         self._refuse_few_folds(data, folds)
+        if self.replicate_variance == "refit" and not all(draw.is_single for draw in folds):
+            # ``cross_fit=False`` passed the configuration check, and a split given to ``refit``
+            # cross-fits all the same.
+            raise CapabilityError.from_refusal(
+                replace(CROSS_FIT_REFIT_REFUSAL, alternative=REFIT_SPLIT_ALTERNATIVE)
+            )
         self._preflight_cluster_validation_folds(data, folds)
         if self.cluster_variance == "jackknife" and data.cluster is not None:
             # The jackknife holds this split fixed, so every fold must keep a positive-mass

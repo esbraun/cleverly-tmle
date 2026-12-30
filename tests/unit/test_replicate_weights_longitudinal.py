@@ -40,6 +40,7 @@ from cleverly.inference.replicate import (
     CONCENTRATED_PSU_STATUS,
     CROSS_FIT_REFIT_REFUSAL,
     POLICY_WEIGHTED_REFUSAL,
+    REFIT_SPLIT_ALTERNATIVE,
     REFIT_WITHOUT_REPLICATES_REFUSAL,
     baseline_refusal,
     jackknife_beside_replicates,
@@ -47,13 +48,14 @@ from cleverly.inference.replicate import (
     replicate_covariance,
     replicate_variance,
 )
-from cleverly.interventions import Incremental
+from cleverly.interventions import FittedPolicy, Incremental, ModifiedPolicy
 from cleverly.learners import GLM
 from cleverly.learners.crossfit import Folds
 from cleverly.longitudinal import (
     IPSI,
     LTMLE,
     SDR,
+    DynamicRegimen,
     LongitudinalData,
     SequentialGComputation,
 )
@@ -286,9 +288,9 @@ def test_t23_psu_balanced_folds_and_the_median_record() -> None:
 # ---- T24: the refit route -------------------------------------------------------------------
 
 
-def _glm_ltmle(**kwargs: Any) -> LTMLE:
+def _glm_ltmle(regimens: Any = REGIMENS, **kwargs: Any) -> LTMLE:
     return LTMLE(
-        REGIMENS,
+        regimens,
         outcome_learner=GLM(family="binomial"),
         treatment_learner=LogisticRegression(C=np.inf, max_iter=1000),
         n_folds=1,
@@ -470,23 +472,44 @@ def test_t25_refit_without_replicates_refuses() -> None:
     assert raised.value.refusal == REFIT_WITHOUT_REPLICATES_REFUSAL
 
 
-def test_several_supplied_splits_refuse_the_refit() -> None:
-    """``refit`` takes splits that ``repeats=`` does not count, and the replicate refits read one.
+def test_supplied_splits_refuse_the_refit() -> None:
+    """``refit`` takes splits that ``repeats=`` and ``n_folds=`` do not count (X369).
 
-    The report would be the median over the splits with the variance of the first (X369).
+    The replicate refits read one in-sample split. With several, the report would be the median
+    over them with the variance of the first. With one that cross-fits, a fitted policy would be
+    fitted again under each replicate, and the refits would estimate other targets.
     """
-    frame, design = _jk1_frame()
+    frame, design = _jk1_frame(J=20)
     data = LongitudinalData.from_frame(frame, replicates=design, **KW)
     psu = frame["psu"].to_numpy()
-    splits = (Folds(psu % 3, 3), Folds(psu // 3, 3))
+    splits = (Folds(psu % 5, 5), Folds(psu // 4, 5))
+    calls: list[int] = []
+
+    def step(rows: Any) -> Any:
+        calls.append(len(rows))
+        return ModifiedPolicy("on", apply=lambda a, h: np.ones(len(a)), policy_kind="known")
+
+    fitted = [DynamicRegimen("p", (1, FittedPolicy("rule", fit=step, target="fold_average")))]
+    several = replace(jackknife_learner_refusal(REPEATED_SPLIT, "refit"), alternative=ONE_SPLIT)
     refitted = _glm_ltmle(replicate_variance="refit")
     with pytest.raises(CapabilityError) as raised:
         refitted.refit(data, frozen_folds=splits)
-    refusal = jackknife_learner_refusal(REPEATED_SPLIT, "refit")
-    assert raised.value.refusal == replace(refusal, alternative=ONE_SPLIT)
-    # One split still runs, and so does the median over both under the linearized variance.
-    assert len(refitted.refit(data, frozen_folds=splits[:1]).repeats) == 1
+    assert raised.value.refusal == several
+    for regimens in (REGIMENS, fitted):
+        estimator = _glm_ltmle(regimens, replicate_variance="refit")
+        with pytest.raises(CapabilityError) as raised:
+            estimator.refit(data, frozen_folds=splits[:1])
+        assert raised.value.refusal == replace(
+            CROSS_FIT_REFIT_REFUSAL, alternative=REFIT_SPLIT_ALTERNATIVE
+        )
+    assert not calls
+    # An in-sample split runs, and so does each of these under the linearized variance.
+    own = refitted.refit(data, frozen_folds=(Folds.single(data.n),))
+    assert len(own.repeats) == 1
+    assert {estimate.inference for estimate in own.estimates.values()} == {"influence_curve"}
     assert len(_glm_ltmle().refit(data, frozen_folds=splits).repeats) == 2
+    assert len(_glm_ltmle(fitted).refit(data, frozen_folds=splits[:1]).repeats) == 1
+    assert len(calls) == 5
 
 
 def test_t25_methods_refuse_the_sdr_and_ipsi_refit() -> None:

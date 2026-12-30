@@ -25,10 +25,9 @@ from cleverly._support import POLICY_TIE
 from cleverly.estimators.serialize import dumps, loads
 from cleverly.exceptions import CapabilityError, DataWarning, RefusalReason
 from cleverly.inference import cluster_jackknife
-from cleverly.inference.cluster_jackknife import jackknife_covariance
 from cleverly.interventions import FittedPolicy, JointPolicy, ModifiedPolicy, Shift
 from cleverly.learners.crossfit import Folds
-from cleverly.longitudinal import LTMLE, DynamicRegimen, Repeated
+from cleverly.longitudinal import LTMLE, SDR, DynamicRegimen, Repeated
 from tests.unit.test_cluster_jackknife import RaisingLearner
 
 estimator_module = importlib.import_module("cleverly.longitudinal.estimator")
@@ -150,6 +149,22 @@ def fitted_policy_fit(
         return LTMLE(regimens, **options).fit(fitted_frame() if frame is None else frame, **columns)
 
 
+def spread_of(refits: Any) -> Any:
+    """The delete-one-cluster covariance written out here, so an error in the library's shows."""
+    values = np.asarray(refits, dtype=float)
+    centred = values - values.mean(axis=0)
+    count = len(values)
+    return (count - 1) / count * sum(np.multiply.outer(row, row) for row in centred)
+
+
+def complete(result: Any) -> Any:
+    """The jackknife covariance of a fit in which every refit gave every estimate."""
+    record = record_of(result)
+    assert not record.failures
+    assert np.isfinite(record.covariance.leave_one_out).all()
+    return record.covariance
+
+
 def record_of(result: Any) -> Any:
     return next(iter(result.estimates.values())).jackknife
 
@@ -194,7 +209,7 @@ def assert_held(regimens: Any, **settings: Any) -> Any:
     covariance = record_of(result).covariance
     np.testing.assert_allclose(
         covariance.matrix,
-        jackknife_covariance(by_hand[list(covariance.names)].to_numpy()),
+        spread_of(by_hand[list(covariance.names)]),
         rtol=1e-12,
         atol=0,
     )
@@ -284,7 +299,7 @@ class TestAFittedPolicy:
         for pair in pairs:
             left, right = (f"ey_regimen[{x}]" for x in pair[len("ate_regimen[") : -1].split(" vs "))
             spread = loo[left] - loo[right]
-            by_hand = float(jackknife_covariance(spread[:, None])[0, 0])
+            by_hand = float(spread_of(spread))
             assert result[pair].std_error == pytest.approx(np.sqrt(by_hand), rel=1e-10)
             smooth = result.contrast(lambda x: x[0] - x[1], [left, right])
             assert smooth.std_error == pytest.approx(result[pair].std_error, rel=1e-6)
@@ -343,8 +358,8 @@ class TestAFittedPolicy:
         assert len(result.estimates) >= {"survival": 4, "competing": 8, "repeated": 4}.get(route, 1)
 
     def test_threads_give_the_serial_fit(self) -> None:
-        serial = record_of(fitted_policy_fit(scripted_regimens())).covariance
-        threads = record_of(fitted_policy_fit(scripted_regimens(), n_jobs=2)).covariance
+        serial = complete(fitted_policy_fit(scripted_regimens()))
+        threads = complete(fitted_policy_fit(scripted_regimens(), n_jobs=2))
         np.testing.assert_array_equal(threads.leave_one_out, serial.leave_one_out)
 
     def test_a_study_gives_the_fit_of_the_estimator(self) -> None:
@@ -365,9 +380,8 @@ class TestAFittedPolicy:
                 simultaneous=False,
                 cluster_variance="jackknife",
             )
-        serial = record_of(fitted_policy_fit(scripted_regimens())).covariance
-        record = next(iter(result.estimates.values())).jackknife
-        np.testing.assert_array_equal(record.covariance.leave_one_out, serial.leave_one_out)
+        serial = complete(fitted_policy_fit(scripted_regimens()))
+        np.testing.assert_array_equal(complete(result).leave_one_out, serial.leave_one_out)
 
     def test_a_step_that_always_returns_one_policy_moves_nothing(self) -> None:
         script = {"p": ((1,) * FITTED_FOLDS, (2,) * FITTED_FOLDS), "fixed": (1, 2)}
@@ -419,9 +433,7 @@ class TestAFittedPolicy:
         result = fitted_policy_fit([DynamicRegimen("p", (1, step))])
         back = loads(dumps(result))
         assert back.estimator._held_policies is None
-        np.testing.assert_array_equal(
-            record_of(back).covariance.leave_one_out, record_of(result).covariance.leave_one_out
-        )
+        np.testing.assert_array_equal(complete(back).leave_one_out, complete(result).leave_one_out)
         assert POLICY_TIE in next(iter(back.estimates.values())).support.reason
 
     def test_the_preview_counts_the_calls_of_the_step(self) -> None:
@@ -479,6 +491,58 @@ class TestTheLimitNearATie:
         assert fitted in note.text and "ey_regimen[b]" not in note.text
         assert "policy_tie" in result[fitted].summary().note_codes
         assert "policy_tie" not in result[fixed].summary().note_codes
+
+    @pytest.mark.parametrize("engine", [LTMLE, SDR])
+    def test_a_risk_before_the_fitted_visit_does_not_take_it(self, engine: Any) -> None:
+        frame = fitted_frame(60)
+        frame = frame.assign(A2=frame["A2"].where(frame["E1"] == 0))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            result = engine(
+                scripted_regimens({"p": (1, (2, 0, 1, 1, 0)), "a": (0, 0)}),
+                outcome_learner=LogisticRegression(),
+                pseudo_learner=LinearRegression(),
+                treatment_learner=LogisticRegression(),
+                n_folds=FITTED_FOLDS,
+                random_state=0,
+                reference="a",
+                restricted_horizons=[2],
+                simultaneous=False,
+            ).fit(frame, **{**FITTED_COLUMNS, "outcome": ["E1", "E2"]})
+        assert all(estimate.supplies_inference for estimate in result.estimates.values())
+        fitted = "p, fold average"
+        for time in (1, 2):
+            level, base = (f"risk_regimen[{x} @ t={time}]" for x in (fitted, "a"))
+            contrast = result[f"ate_regimen[{fitted} vs a @ t={time}]"]
+            made = [result[level], contrast, contrast.components[0], result.ratio(level, base)]
+            assert [x.support.reason.count(POLICY_TIE) for x in made] == [time - 1] * 4
+            assert POLICY_TIE not in result[base].support.reason
+        # The mean time without the event through visit 2 reads the risk at visit 1 alone.
+        assert POLICY_TIE not in result.rmst(fitted, 2).support.reason
+        stored = [x for name, x in result.estimates.items() if name.startswith("rmst")]
+        assert stored and not any(POLICY_TIE in x.support.reason for x in stored)
+
+    @pytest.mark.parametrize("bounds", [(0.25, 0.01), (0.01, 0.25)])
+    def test_a_truncation_replay_takes_it_with_its_own_interval(self, bounds: Any) -> None:
+        own, other = bounds
+        script = {"p": (1, (1, 0, 2, 1, 0)), "a": (0, 0)}
+        result = fitted_policy_fit(
+            scripted_regimens(script),
+            g_bounds=(own, 1.0),
+            reference="a",
+            cluster_variance="influence_curve",
+        )
+        shown = {}
+        for bound in (own, other):
+            replay = estimator_module._refit_bound(result, result.repeats[0], (bound, 1.0))
+            for name, estimate in replay.estimates.items():
+                want = "fold average" in name and estimate.supplies_inference
+                assert (POLICY_TIE in estimate.support.reason) is want, name
+            shown[bound] = replay.estimates["ey_regimen[p, fold average]"].supplies_inference
+        assert shown == {0.25: False, 0.01: True}
+        replay = estimator_module._refit_bound(result, result.repeats[0], (own, 1.0))
+        for name, estimate in result.estimates.items():
+            assert replay.estimates[name].support == estimate.support
 
     @pytest.mark.parametrize("mixed", [False, True])
     def test_a_visit_takes_it_when_it_holds_categories(self, mixed: bool) -> None:

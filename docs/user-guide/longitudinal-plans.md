@@ -218,8 +218,12 @@ Each group of held-out rows (a fold) gets the policy chosen on the other rows. B
 and `SDR` give each fold's mean the same weight, even when folds differ in size.
 For a policy that raises a dose at random, each fold uses its own chance of raising the dose.
 The dose balance check averages each function over the stored choices without calling
-`fit` again. With `cluster_variance="jackknife"`, which repeats the analysis with one cluster left
-out at a time, each repeat also keeps the policy that each fold already has.
+`fit` again.
+
+A clustered `LTMLE` fit whose treatments are all categories can use `cluster_variance="jackknife"`,
+which repeats the analysis with one cluster left out at a time. Each repeat keeps the policy that
+each fold already has. The
+[cluster jackknife](../technical-reference/inference.md#cluster-jackknife) lists what else it needs.
 
 Be careful when your step chooses between options that are about equally good. The folds may then
 pick different ones, and a 95% interval can cover the true value less than 90% of the time. In
@@ -227,10 +231,9 @@ simulated `LTMLE` fits with 100 clusters and two equally good options, it covere
 jackknife and 88% with the default. This can happen when the step reads the outcome, and also when it
 reads a covariate that changes how well the treatment works.
 
-Treat such an interval as too narrow.
-At a visit with treatment categories, the result's summary repeats this warning, since the fit cannot
-see how your step chooses. To learn
-which fixed policy is better, compare the fixed policies in one fit. That answers a different
+Treat such an interval as too narrow. The fit cannot see how your step chooses, so the result's
+summary repeats this warning for every estimate that depends on a policy fitted at a visit with
+treatment categories. To learn which fixed policy is better, compare the fixed policies in one fit. That answers a different
 question and does not repair this interval.
 
 Both the preview and the fit check that the reported plan names are distinct before
