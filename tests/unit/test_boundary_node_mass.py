@@ -400,6 +400,37 @@ def test_an_iterated_node_is_ordered_at_the_plan_s_arm(label: str, n_folds: int)
     assert node.bound == pytest.approx(limit(node.units))
 
 
+def _clipped() -> tuple[Any, pd.DataFrame]:
+    """A bound above the chance of some rows, which then share one bounded weight."""
+    return _two_treatments(g_bounds=(0.4, 1.0))
+
+
+def test_an_iterated_node_is_ordered_by_the_chance_before_the_bound() -> None:
+    result, frame = _clipped()
+    fit = result.fits["static @ t=2"]
+    assert np.any(fit.cumulative_unbounded[:, 1] < fit.cumulative[:, 1])
+    cell = _iterated_cells(fit)[2]
+    order, _ = _by_hand(result, frame, "static")
+    read = order > 0.0
+    np.testing.assert_allclose(cell.order[read], order[read], rtol=1e-9)
+    assert np.unique(order[read].round(6)).size == 2
+
+
+def test_an_order_by_the_bounded_chance_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mutation: the two strata then share one cut."""
+    mutate(
+        monkeypatch,
+        sequential_module,
+        sequential_module,
+        "_iterated_mass",
+        [("fit.cumulative_unbounded[:, column]", "fit.cumulative[:, column]")],
+    )
+    result, frame = _clipped()
+    cell = _iterated_cells(result.fits["static @ t=2"])[2]
+    order, _ = _by_hand(result, frame, "static")
+    assert np.any(cell.order[order > 0.0] < 0.99 * order[order > 0.0])
+
+
 def test_the_numerator_of_the_node_itself_would_drop_rows(monkeypatch: pytest.MonkeyPatch) -> None:
     """Mutation: a static node after a drawn one has the numerator 0 where a row does not follow."""
     mutate(
@@ -460,6 +491,21 @@ def test_a_regimen_at_its_limit_keeps_its_diagnostic_error(algorithm: str) -> No
     assert estimate.psi == 0.0
     assert estimate.inference == limit_targets.ZERO
     assert estimate.plugin_std_error == pytest.approx(0.0094714, abs=1e-7)
+
+
+def test_a_hazard_fit_at_its_limit_keeps_the_binomial_part() -> None:
+    """No treated row has an event, so the risk is 0 and every visit is a held cell."""
+    rng = np.random.default_rng(3)
+    n = 400
+    frame = pd.DataFrame({"W": rng.integers(0, 2, n), "A": rng.integers(0, 2, n)})
+    frame["Y1"] = ((rng.random(n) < 0.2) & (frame["A"] == 0)).astype(int)
+    frame["Y2"] = np.maximum(frame["Y1"], (rng.random(n) < 0.2) & (frame["A"] == 0)).astype(int)
+    columns = {"treatment": "A", "outcome": ["Y1", "Y2"], "baseline": ["W"]}
+    result = _hazard_fit(1, frame, columns)
+    estimate = next(e for e in result.estimates.values() if e.node is not None and e.psi == 0.0)
+    assert not estimate.supplies_inference
+    assert estimate.node.node_variance == estimate.node.decision_variance > 0.0
+    assert all(node.reach is None for node in estimate.node.loadings.nodes)
 
 
 # ------------------------------------------- T6 and T9: the variance routes and the statuses

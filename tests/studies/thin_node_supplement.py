@@ -134,6 +134,8 @@ CELLS: Final[dict[str, Cell]] = {
             "gated",
             True,
             ("binomial",),
+            # Its coverage and its control lie nearest their lines in the pilot.
+            replicates=4_000,
         ),
         Cell("rare_high", _same(0.003), _same(0.15), _flat(0.5, 0.5), 3, "gated", True),
         Cell("rare_low", _same(0.003), _same(0.2), _flat(0.05, 0.05), 3),
@@ -354,6 +356,7 @@ RECORD_COLUMNS: Final = (
     "supported",
     "unseen_status",
     "status_moved",
+    "status_open",
     "risk",
 )
 
@@ -362,7 +365,9 @@ def key_records(cell: Cell, frame: pd.DataFrame) -> list[dict[str, Any]]:
     """One record for each horizon and arm of a draw, all of them read off one fit.
 
     ``status_moved`` compares the shipped status with the rule for unseen histories read again from
-    the binomial variance of this module.
+    the binomial variance of this module.  ``status_open`` marks the only samples on which it could
+    differ: the shift reaches half of the standard error with the binomial part and not half of the
+    shipped one, so a rule that read the whole supplement would show the interval.
     """
     result = fit(cell, frame)
     out = []
@@ -377,6 +382,7 @@ def key_records(cell: Cell, frame: pd.DataFrame) -> list[dict[str, Any]]:
         binomial, fewest = added_variance(cell, frame, level, "binomial")
         shift = 0.0 if estimate.unseen is None else float(estimate.unseen.shift)
         withholds = shift > 0.0 and shift >= UNSEEN_CUTOFF * math.sqrt(curve + binomial)
+        opened = withholds and shift < UNSEEN_CUTOFF * math.sqrt(float(estimate.variance))
         unseen = estimate.inference == "unseen_history_plugin"
         psi = min(max(float(estimate.psi), 1e-9), 1.0 - 1e-9)
         for arm in cell.arms(horizon):
@@ -405,6 +411,7 @@ def key_records(cell: Cell, frame: pd.DataFrame) -> list[dict[str, Any]]:
                     "supported": int(estimate.support.label == "supported"),
                     "unseen_status": int(unseen),
                     "status_moved": int(unseen != withholds),
+                    "status_open": int(opened),
                     "risk": float(estimate.psi),
                 }
             )
@@ -587,6 +594,7 @@ def reading_table(rows: pd.DataFrame) -> pd.DataFrame:
                     "se_ratio": float(frame["std_error"].mean()) / spread if spread else math.nan,
                     "withheld": float((chosen["withheld"] == 1).mean()),
                     "withheld_unseen": float((chosen["unseen_status"] == 1).mean()),
+                    "status_open": int(chosen["status_open"].sum()),
                 }
             )
     return pd.DataFrame(out)

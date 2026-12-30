@@ -15,8 +15,9 @@ stands.
 The run also predates the reach of [a node with no event](../longitudinal-tmle.md#a-node-with-no-event)
 (X353), which can only widen an interval. In 40 replayed draws of each cell with 4 to 8 clusters, 3 of
 400 fits have such a node, all with 4 or 5 clusters. The positive cells gate a lower end of coverage
-and the bias, which a wider interval cannot turn red, and flagged fits this rare cannot lift a control
-to its line. The result stands.
+and the bias, which a wider interval cannot turn red. The control also gates the upper end of the SE
+ratio at 1.20. Its largest value at these counts is 1.001, and flagged fits this rare cannot lift it to
+that line. The result stands.
 
 This study sets the clustered interval floor of cross-fitted `LTMLE`: the smallest positive-mass
 cluster count from which its interval on $t_{J-2}$ carries no experimental label

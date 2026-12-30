@@ -3628,13 +3628,16 @@ class ParameterEstimate:
 
     @property
     def curve_std_error(self) -> float:
-        """Plug-in standard error of the influence curve, without the covariance between folds.
+        """Plug-in standard error of the influence curve alone.
 
-        :attr:`plugin_std_error` on every estimate but one that carries :attr:`folds`. A
-        numerical tolerance, and a test that holds the learned rules fixed, reads this one:
-        fixed rules have no covariance between folds, and a longer interval must not loosen a
-        tolerance.
+        :attr:`plugin_std_error` on every estimate but one that carries :attr:`folds` or
+        :attr:`node`: it leaves out the covariance between folds and the boundary-node
+        supplement. A numerical tolerance, and a test that holds the learned rules fixed, reads
+        this one: fixed rules have no covariance between folds, and a longer interval must not
+        loosen a tolerance.
         """
+        if self.node is not None:
+            return _root(self.node.influence_variance)
         if self.folds is None:
             return self._plugin_std_error()
         return _root(self.folds.influence_variance)

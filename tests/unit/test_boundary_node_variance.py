@@ -25,6 +25,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly._inference_status import BOUNDARY_NODE_OUT_OF_REACH, OUT_OF_RANGE_STATUS
 from cleverly.exceptions import CapabilityError, DataWarning
+from cleverly.fluctuation._score import residual_se
 from cleverly.inference import influence_variance
 from cleverly.inference import node_variance as node_module
 from cleverly.inference import results as results_module
@@ -496,6 +497,15 @@ def test_the_range_logit_interval_carries_the_supplemented_variance() -> None:
     assert np.log(low / (1.0 - low)) == pytest.approx(center - half, rel=1e-10)
     assert np.log(high / (1.0 - high)) == pytest.approx(center + half, rel=1e-10)
     assert estimate.variance > estimate.node.influence_variance
+
+
+def test_a_tolerance_reads_the_curve_without_the_supplement() -> None:
+    """A wider interval must not make an unsolved score look small."""
+    estimate = _fit(_frame(quiet={1: (2,)}))["risk_regimen[treated @ t=2]"]
+    assert estimate.curve_std_error**2 == pytest.approx(estimate.node.influence_variance, rel=1e-12)
+    assert residual_se(estimate) == pytest.approx(
+        abs(estimate.score) / estimate.curve_std_error, rel=1e-12
+    )
 
 
 # --------------------------------------------------------------------- reach and refusals

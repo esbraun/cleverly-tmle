@@ -139,6 +139,7 @@ def _rows(name: str, draws: int = 2_400, **given: Any) -> pd.DataFrame:
                         "supported": 1,
                         "unseen_status": 0,
                         "status_moved": 0,
+                        "status_open": 0,
                         "risk": 0.5,
                     }
                 )

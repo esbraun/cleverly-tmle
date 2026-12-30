@@ -1675,8 +1675,8 @@ zero and the supplement only widens a correct interval.
 
 - The weights are fitted. A treatment model that gives a thin stratum too large a chance of treatment
   puts the rows in the wrong order, and the reach misses that stratum.
-- A stratum so thin that the sample holds none of its followers can hide an event that no rule can
-  read off the data.
+- The reach takes the largest cut and does not add the strata. It can fall short when a stratum with few
+  followers or none holds risk and a second stratum holds risk as well.
 - The mass is estimated from the followers of earlier nodes, so it is too small when they had more
   events than expected.
 - The supplement does not repair truncation.
@@ -1703,12 +1703,14 @@ share of the variance, so no such paired control has power. Law B measures the c
 hazard-path interval on draws with a flagged node, and the coefficient bound rests on its unit
 witness.
 
-The supplement is a bound, so it costs width. For the risk under `always`, on the flagged draws
-of the law A cells, the supplemented interval is 1.6 to 1.8 times as wide as the one with the
-node's true variance, 3.2 times in the zero cell, and 1.07 times on law B. The primary's standard-error ratio reads 1.26 for the risk under `always` and
-1.17 for the contrast, above the 1.20 band's upper end or with an interval reaching past it,
-while their coverage reads 0.927 and 0.947. Those two SE-ratio legs were declared red before the
-run under the owner `X54-supplement-width`. A draw on which no node is flagged or supplemented
+The supplement is a bound, so it costs width. In the recorded run, on the flagged draws of the law A
+cells, the interval for the risk under `always` was 1.6 to 1.8 times as wide as the one with the
+node's true variance, 3.2 times in the zero cell, and 1.07 times on law B. The primary's
+standard-error ratio read 1.26 for the risk under `always` and 1.17 for the contrast, above the 1.20
+band's upper end or with an interval reaching past it, and their coverage read 0.927 and 0.947. The
+shipped supplement reads 1.66 and 1.47 on the same draws
+([the recorded run](method-evidence/boundary-node-ltmle.md)). Those two SE-ratio legs were declared red
+before the run under the owner `X54-supplement-width`. A draw on which no node is flagged or supplemented
 keeps the ordinary interval at a node with one or two events. The study publishes that coverage,
 whose exact lower end falls below 0.90 at n = 100 and 200, as F31's rare-event limit and not as a
 failure of the supplement (`tests/canonical/boundary_node_ltmle/regenerate.py`).
