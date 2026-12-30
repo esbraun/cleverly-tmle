@@ -6,6 +6,12 @@ interval verdict red, so the result stands. The
 [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). 646 committed draws were fitted at both versions:
+600 ordinary ones, 300 of each cell read, and 46 chosen because they may come near the floor. The
+change moves 1 of the chosen ones and no ordinary one, and shifts an estimate by less than 0.0001
+standard errors. No sampled interval changes whether it covers, so the result stands.
+
 The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
 walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree
 within 1e-13 relative, so the result stands.

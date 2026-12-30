@@ -1,26 +1,24 @@
 === projection-methods declared run
-command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/projection_methods/regenerate.py --output /tmp/pm-run-r3-1 --jobs 4
-commit: d2e5a0e5fcea53c0a3ef908f91e4b483461c6fe8; upstream d2e5a0e5fcea53c0a3ef908f91e4b483461c6fe8
+command: /root/x359-venv/bin/python /home/user/cleverly-tmle/tests/canonical/projection_methods/regenerate.py --jobs 4 --output /root/x359-run3
+commit: 8b4df75fc547dd4ca97277f45ddb4dbea131de8d; upstream 8b4df75fc547dd4ca97277f45ddb4dbea131de8d
 clean tree: True
-cleverly 0.2.7 from /home/user/cleverly-tmle/src/cleverly/__init__.py
-python 3.13.14; numpy 2.5.5; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
-installed distributions: 134, sha256 b487822b8526d5766beaf6c51f187816d950d76fba2984eab4a3bc55afa72a76
+cleverly 0.2.12 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 0b857103f1776cf9a2181164d5a70e0a95bfcde4c7c6e688fa97b8984d1e8494
 threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 cores: 4
-started: 2026-11-25T05:07:41+00:00
-note: first-run check replicates.parquet: 2400 rows, largest relative difference 0
-note: first-run check property-replicates.parquet: 69600 rows, largest relative difference 0
-note: first-run check summary.csv: 1 rows, largest relative difference 0
-note: first-run check properties.csv: 17 rows, largest relative difference 0
-note: first-run check: the unchanged groups ['dr_known_4k', 'dr_both_4k', 'ctmle_points_4k'] and the primary equal the first run c566a4c2 exactly
-finished: 2026-11-25T06:42:24+00:00
-wall seconds: 5683.3
+started: 2026-12-30T16:15:04+00:00
+note: first-run check property-replicates.parquet: 9600 rows, largest relative difference 0
+note: first-run check properties.csv: 4 rows, largest relative difference 0
+note: first-run check: the unchanged groups ['ctmle_points_4k'] equal the first run c566a4c2 exactly
+finished: 2026-12-30T16:28:13+00:00
+wall seconds: 788.8
 exit code: 0
 sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
-sha256 manifest.json: 3d9f21364c9c908ad13e94323ff671e24589577c311e2940b40d4737d43ecf04
-sha256 performance-tests.csv: 3d4191e3303787164d85c1dea050dfe74807c53ecd0468df963354327df224ad
-sha256 properties.csv: ce7d5d1b83b499e58c0ea54960e064d3b016d79f5cd1119d1440baefea3c68bf
-sha256 property-replicates.parquet: 44d1459f2ec8f7575d562339871fd8af9c15b51f54c470f195393bf7063c72bf
-sha256 replicates.parquet: 3f1e7ee1be20b15036472b6684ae4eeaaf3113caac60d52381a19d2187d11508
-sha256 summary.csv: a5812bbbeb3c783a10612165a3d3c999cdfa3368ee6549d3be8caa5fcf080a52
+sha256 manifest.json: 6b81a83dcd20f2164891d1584cf8726f6d4c8f377ca838d3543b462ed7019515
+sha256 performance-tests.csv: eb016c07c39cb8730cb1a44b697be20902be8aaf120b7cdcb302f9e04fa4379f
+sha256 properties.csv: 26b8abb9ae617492203943b21992e85207b7c794876a85c4e3a8eaf84fa521b9
+sha256 property-replicates.parquet: d81f744833d79f93b1fd07d7adce4ee4b56bf9079712f8691b97ddc1689d1280
+sha256 replicates.parquet: 5bb037fbdabc93a0e442b1f9721bf81da3c1a72659019a9c6a9589c616579f0c
+sha256 summary.csv: a2a87a54f50281c3e4258f32beb8ef88d73e0c5c2259bfa4bf7b89b0ee3cb882
 

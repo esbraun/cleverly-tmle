@@ -253,11 +253,17 @@ class TestTheKnownMechanism:
         assert float(np.max(np.abs(right - after)[w == 0])) > FLOOR
         assert float(np.max(np.abs(right - dropped)[w == 2])) > FLOOR
 
-    def test_equation_nine_is_solved_per_arm_and_term(self, known_fit: Any) -> None:
+    def test_declared_correction_is_stored_per_term(self, known_fit: Any) -> None:
         mechanism = known_fit.fluctuations["effect_modification"].mechanism
-        assert mechanism is not None
-        assert np.asarray(mechanism.score).shape == (4,)
-        assert float(np.max(np.abs(mechanism.score))) < 1e-8
+        assert mechanism is None
+        record = known_fit.fluctuations["effect_modification"].reduction
+        assert record.point_correction.shape == (2,)
+        assert not record.score.size
+        np.testing.assert_allclose(record.point_correction, 0, atol=EXACT)
+        check = known_fit.diagnostics.corrections()
+        assert check.passed
+        assert len([r for r in check.rows if r.equation == "point_correction"]) == 2
+        assert len([r for r in check.rows if r.equation == "D*_g" and r.subtracted]) == 4
 
 
 class TestTheEstimatedMechanism:
@@ -433,10 +439,11 @@ def law_p_fit(frame: pd.DataFrame, **options: Any) -> Any:
 
 
 class TestTheFiniteSampleWitness:
-    def test_equation_nine_moves_the_declared_mechanism(self) -> None:
+    def test_declared_mechanism_is_fixed_with_a_live_correction(self) -> None:
         frame = law_p(2000, LAW_P_SEED)
         result = law_p_fit(frame)
-        reduced = result.nuisance.reduced
+        record = result.fluctuations["effect_modification"].reduction
+        reduced = record.reduced
         assert reduced is not None and reduced.n_terms == 2
         g0 = frame["g0"].to_numpy()
         a = frame["A"].to_numpy()
@@ -449,9 +456,11 @@ class TestTheFiniteSampleWitness:
             )
         assert float(np.min(np.abs(initial))) > FLOOR
         mechanism = result.fluctuations["effect_modification"].mechanism
-        assert mechanism is not None
-        assert float(np.max(np.abs(mechanism.score))) < 1e-8
-        assert float(np.max(np.abs(np.asarray(mechanism.propensity) - g0))) > 1e-4
+        assert mechanism is None
+        np.testing.assert_array_equal(result.nuisance.propensity.arm(1.0), g0)
+        np.testing.assert_allclose(
+            record.point_correction, initial * result.nuisance.scaler.range, atol=EXACT
+        )
 
 
 class TestTheEngineAndStudyRoutes:
@@ -592,9 +601,13 @@ class TestTheMultiArmPair:
         # Saturated reductions on a mechanism that separates the cells: the corrected curve is
         # the efficient one, and the plain curve at the targeted wrong regression is not.
         expected = law.contamination_eif(multi_functional("difference"), multi.PROBS, multi.SUPPORT)
-        np.testing.assert_allclose(curves_at(result, multi_first_rows()), expected, atol=1e-9)
         mechanism = result.fluctuations["effect_modification"].mechanism
         assert mechanism is not None and np.asarray(mechanism.score).shape == (6,)
+        score = result.fluctuations["effect_modification"].reduction.score
+        assert score.shape == (6,)
+        np.testing.assert_allclose(score, 0, atol=1e-8)
+        np.testing.assert_allclose(mechanism.score, 0, atol=1e-8)
+        np.testing.assert_allclose(curves_at(result, multi_first_rows()), expected, atol=1e-9)
 
 
 class TestTheStudyAvailability:
@@ -732,6 +745,7 @@ class TestTheCorrectionCheck:
             truncate=lambda bounds: SimpleNamespace(clipped=np.zeros(n, dtype=bool)),
         )
         reduction = SimpleNamespace(
+            point_correction=None,
             reduced=SimpleNamespace(arms=levels, n_terms=p, gr1=np.full((n, arms), 0.5)),
             bounds=(0.01, 0.99),
             score=stored,
@@ -778,6 +792,10 @@ class TestTheCurve:
         routed = curve.diagnostics.corrections()
         assert routed.rows == known_fit.diagnostics.corrections().rows
         assert len(routed.rows) == 8
+        assert sum(row.equation == "nearest_distance" for row in routed.rows) == 2
+        assert sum(row.equation == "point_correction" for row in routed.rows) == 2
+        assert sum(row.subtracted for row in routed.rows) == 6
+        assert routed.to_frame()["subtracted"].sum() == 6
 
     def test_an_empty_guard_curve_has_no_corrections_row(self, law_g: Law) -> None:
         """``guard=()`` solves no correction equation, so the curve's row is the fit's.

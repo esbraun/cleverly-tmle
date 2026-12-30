@@ -2,12 +2,19 @@
 
 **Rerun pending.** The run predates a change to these coefficients' intervals (X319), and the [rerun
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md) names
-it. No estimate moves. An interval that [fewer than three clusters
+it. That change moves no estimate. An interval that [fewer than three clusters
 decide](../inference.md#leverage-of-a-projection-coefficient) is now withheld, which this study
 counts as a miss, so some low counts no longer pass. 65 entries are therefore [raised above their
 measured floor](#entries-raised-after-the-run). Those raises come from refits on the shipped code,
 not from the declared run, and stand until the affected counts are read again in full. Every other
 figure here is the declared run's.
+
+The run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that
+targeting resolves from the outcome (X337), which moves estimates. The first 10 committed draws of
+each design at 8 clusters, and of the two continuous designs at 6, 8, 12, 20 and 39 clusters, were
+fitted at both versions. At or above the shipped entries 5 percent of 13,700 estimates move, by at
+most 0.002 standard errors, and no sampled interval changes whether it covers. Below them the moves
+are larger, up to 2.4 standard errors.
 
 This study sets the clustered interval floor of the coefficients that a longitudinal `LTMLE` fit
 reports under `msm=`, on each of 30 panel designs and for the identity, log and logit links. A floor

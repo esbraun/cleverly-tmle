@@ -7,6 +7,12 @@ rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). 922 committed draws were fitted at both versions:
+900 ordinary ones, 300 of each cell read, and 22 chosen because they may come near the floor. The
+change moves 2 of the chosen ones and no ordinary one, and shifts an estimate by at most 0.0010
+standard errors. No sampled interval changes whether it covers, so the result stands.
+
 This study measures the interval of
 `CTMLE(strategy="oat", oat_design="per_arm", cross_fit=True, n_folds=5)` with `ParametricOutcome`
 and `ParametricMechanism`. The fit is an exact V-fold stacked Z-estimator. Each fold fits one

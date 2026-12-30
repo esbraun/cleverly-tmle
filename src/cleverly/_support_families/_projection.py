@@ -7,7 +7,7 @@ from dataclasses import replace
 from typing import Any, Final
 
 from .._support import BandOption, Kind, SupportRow
-from ._build import _POINT, _WALD, _band, _ctmle, point_row
+from ._build import _POINT, _WALD, CONTINUOUS, _band, _ctmle, point_row
 
 CLUSTER_LIMITS: Final[Mapping[str, tuple[float, float]]] = {
     "T49.clustered": (1.0, 1.0),
@@ -343,9 +343,10 @@ def _projection_method_rows() -> tuple[SupportRow, ...]:
     declared mechanism, whose interval the fit reports; ``T49.drtmle`` is the same fit with an
     estimated mechanism, whose interval the fit withholds (``reduced_regression_plugin``), so it
     licenses the point only; ``T49.ctmle_oat`` is the in-sample per-arm outcome-adaptive C-TMLE
-    projection, points only (``generated_design_plugin``).  The rows were added because every
-    declared verdict of the second declared run passed, with no failed fit: both
-    ``interval_calibration`` positives and the shrunken-SE control of ``dr_known_4k``, every
+    projection, points only (``generated_design_plugin``).  ``T49.drtmle.known.continuous`` is the
+    declared fit with a continuous outcome.  The rows stand because every declared verdict of the
+    third declared run passed, with no failed fit: the ``interval_calibration`` positives of
+    ``dr_known_4k`` and ``dr_known_three_4k`` with their shrunken-SE and inflated-SE controls, every
     ``bias`` positive and the wrong-outcome witness, the one-wrong cells of ``dr_glm_4k`` and
     the slow ladder, and the primary test.  The ``dr_glm_4k`` and ``dr_slow`` cells measure the
     withheld plug-in interval and the bias under a slow mechanism, so they license no row.  The
@@ -356,25 +357,30 @@ def _projection_method_rows() -> tuple[SupportRow, ...]:
         "supported and rests on the theory alone."
     )
     known_limits = [
-        "The study measures the pointwise Wald intervals of the coefficients of the projection "
-        "on Linear(['W1']) fitted by DRTMLE with guard=('Q', 'g'), the univariate reduction and "
-        "cubic reduced regressions, in sample, on a binary treatment whose probabilities are "
-        "declared (treatment_probabilities=), with complete binary outcomes and a wrong outcome "
-        "regression (a logistic GLM on the treatment and W1 that omits W2). The interval also "
-        "needs the reduced regressions to be consistent; cubic polynomials in the scalar index "
-        f"(the treatment probability or the outcome prediction) were used. {basis}",
-        "With the mechanism declared, the conditioning term of Benkeser et al. (2017) vanishes, "
-        "so the interval holds with a wrong outcome regression. With an estimated mechanism the "
-        "fit withholds its interval (reduced_regression_plugin), and row T49.drtmle covers the "
-        "point only. The study measured the withheld plug-in interval at a correct logistic "
-        "mechanism (cell dr_glm_4k: SE ratio 1.13 on the intercept, valid on the slope) and a "
-        "bias that grows with n under a mechanism error that breaks the level sets of the true "
-        "mechanism (ladder dr_slow at 4,000, 16,000 and 64,000 rows).",
-        "Every other DRTMLE composition of a projection reads experimental: another guard, "
-        "cross-fitting, repeats, the bootstrap, weights, clusters and a pair of a multi-arm "
-        "treatment. The log ratio, the bivariate reduction, strata=, missing outcomes or "
-        "treatments, an intermediate, targeting='one_step' and evaluation= refuse. No "
-        "comparator: R drtmle fits no projection.",
+        "The study measures the projection on Linear(['W1']) with a binary outcome, declared "
+        "probabilities, a wrong logistic outcome regression and cubic reduced regressions, in "
+        "sample, at 4,000 rows. The guards ('Q',) and ('Q', 'g') give the same fit. "
+        f"{basis}",
+        "The declared probabilities must be correct for the target population. The outcome "
+        "and reduced regressions may converge to imperfect limits. They must converge in "
+        "mean square, including the weighted scores after cluster summation, with cross-fitting "
+        "and stability under the shared update or a Donsker class such as fixed low-degree "
+        "polynomials of the index.",
+        "The study has no site or group missing an arm. Coverage can be too low there. "
+        "Cross-fitting, repeats, bootstrap, weights, clusters, spline reductions and a pair "
+        "from several arms are outside this row. The correction can widen the interval. "
+        "With an estimated mechanism T49.drtmle covers the point alone.",
+    ]
+    known_continuous_limits = [
+        "The study measures the projection on Linear(['V', 'W']) with a continuous outcome, "
+        "declared probabilities, a wrong linear outcome regression and cubic reduced "
+        "regressions, in sample, at 4,000 rows. Coverage of the three coefficients was 0.948 to "
+        "0.951 (0.940 to 0.946 with the normal quantile on every draw), and one SE read about 4 "
+        "percent small. A coefficient whose effective count of deciding rows rounds to less than "
+        "40 reads a Student t, which this row does not cover, and below three its interval is "
+        "withheld. The guards ('Q',) and ('Q', 'g') give "
+        f"the same fit. {basis}",
+        *known_limits[1:],
     ]
     estimated_limits = [
         "The study measures the bias of the point estimate of the projection on "
@@ -385,7 +391,9 @@ def _projection_method_rows() -> tuple[SupportRow, ...]:
         "only. Under a wrong outcome regression the point is consistent only when the "
         "mechanism is; under a slow mechanism the study measured a bias that grows with n "
         "(ladder dr_slow).",
-        known_limits[2],
+        "Another guard, cross-fitting, repeats, bootstrap, weights, clusters and a pair "
+        "from several arms read experimental. A guarded projection requires the difference "
+        "scale, complete outcomes, univariate reduction and no baseline strata.",
     ]
     ctmle_limits = [
         "The study measures the bias of the point estimate of the projection on "
@@ -407,9 +415,22 @@ def _projection_method_rows() -> tuple[SupportRow, ...]:
             families=("P13",),
             engine=("drtmle",),
             qualifiers=("known_mechanism",),
+            options={"guard": ("Q",)},
             cells=["dr_known_4k"],
             # Roadmap: P1.
             limits=known_limits,
+        ),
+        point_row(
+            "T49.drtmle.known.continuous",
+            ["projection-methods"],
+            families=("P13",),
+            engine=("drtmle",),
+            outcome=CONTINUOUS,
+            qualifiers=("known_mechanism",),
+            options={"guard": ("Q",)},
+            cells=["dr_known_three_4k"],
+            # Roadmap: P1.
+            limits=known_continuous_limits,
         ),
         point_row(
             "T49.drtmle",

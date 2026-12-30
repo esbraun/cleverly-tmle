@@ -718,20 +718,26 @@ def derivative_repr(fit: CTMLEDerivativeFit) -> str:
 
 
 def _guard_text(fit: ReducedFit) -> str:
-    if not fit.guard:
+    if not fit.guard_in_force:
         return "none"
-    return " or ".join(vocabulary.GUARD_WORDS.get(g, g) for g in fit.guard)
+    return " or ".join(vocabulary.GUARD_WORDS.get(g, g) for g in fit.guard_in_force)
 
 
 def _guard_note(fit: ReducedFit) -> Note:
+    if fit.guard != fit.guard_in_force or (
+        getattr(fit, "declared_projection", False) and fit.guard
+    ):
+        return note("guard_scope", vocabulary.GUARD_SENTENCES["declared"])
     if not fit.guard:
         return note("ordinary_tmle", vocabulary.NOTE_TEXTS["ordinary_tmle"])
     return note("guard_scope", " ".join(vocabulary.GUARD_SENTENCES.get(g, g) for g in fit.guard))
 
 
 def _reduced_lines(fit: ReducedFit, sources: Sequence[str] | None) -> list[str]:
-    if not fit.guard:
+    if not fit.guard_in_force:
         return []
+    if fit.declared_projection:
+        return [vocabulary.CORRECTION_READINGS["subtracted"]]
     words = vocabulary.REDUCTION_WORDS.get(fit.reduction, fit.reduction)
     lines = [f"The extra equations come from the regressions in the table ({words})."]
     if fit.missing_data == "composite":
@@ -805,7 +811,9 @@ def reduced_summary(fit: ReducedFit, detail: Detail) -> Summary:
         (vocabulary.GUARD, _guard_text(fit)),
         (
             vocabulary.REDUCTION,
-            vocabulary.REDUCTION_WORDS.get(fit.reduction, fit.reduction) if fit.guard else "none",
+            vocabulary.REDUCTION_WORDS.get(fit.reduction, fit.reduction)
+            if fit.guard_in_force
+            else "none",
         ),
         (vocabulary.PROBABILITY_LIMITS, f"[{low:.4g}, {high:.4g}]"),
     ]

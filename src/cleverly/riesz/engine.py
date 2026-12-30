@@ -41,6 +41,7 @@ from ..estimators import _memory as point_memory
 from ..estimators._nuisance import NuisanceEstimates
 from ..estimators._outcome_floor import floor_source
 from ..estimators.base import TMLEConfig, TMLEResult
+from ..estimators.targeting import CarryItem
 from ..estimators.tmle import TMLE
 from ..exceptions import CapabilityError
 from ..fluctuation._score import StopContext
@@ -665,8 +666,10 @@ class RieszTMLE(TMLE):
         submodel: Submodel,
         stop: StopContext | None = None,
         intermediate_value: float | None = None,
+        carry: tuple[CarryItem, ...] = (),
     ) -> tuple[Submodel, Fluctuation]:
         """One pooled fluctuation of the stage group, guarded before and routed after."""
+        assert not carry  # Only a DR-TMLE projection carries reduced regression slabs.
         del stop  # the Riesz method declares no stopping rule
         if self.targeting_scheme != "pooled" or self.cv_evaluation:  # pragma: no cover
             raise RuntimeError("the Riesz method refuses fold targeting before any learner")

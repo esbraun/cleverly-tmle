@@ -155,13 +155,14 @@ def reduced_outcome_submodel(
         )
     if reduced.n_terms is not None:
         return _term_outcome_submodel(a, reduced, bounds=bounds)
+    gr = reduced.bounded_gr1(bounds)
+    assert gr is not None
     if reduced.reduction == "univariate":
-        ratio = np.asarray(reduced.gr2, dtype=float) / reduced.bounded_gr1(bounds)
+        ratio = np.asarray(reduced.gr2, dtype=float) / gr
     else:
         if propensity is None:
             raise ValueError("the bivariate outcome reduction needs the current propensity")
         mechanism = _bounded_armwise_propensity(reduced, propensity, bounds=bounds)
-        gr = reduced.bounded_gr1(bounds)
         ratio = (gr - mechanism) / (mechanism * gr)
     zeros = np.zeros(a.shape[0])
     return Submodel(
@@ -190,7 +191,9 @@ def _term_outcome_submodel(
     """
     arms = reduced.arms
     k, p = len(arms), int(reduced.n_terms or 0)
-    ratio = np.asarray(reduced.gr2, dtype=float) / reduced.bounded_gr1(bounds)[:, :, None]
+    gr = reduced.bounded_gr1(bounds)
+    assert gr is not None
+    ratio = np.asarray(reduced.gr2, dtype=float) / gr[:, :, None]
     observed = np.empty((a.shape[0], p * k))
     counterfactual = {arm: np.zeros((a.shape[0], p * k)) for arm in arms}
     names: list[str] = []

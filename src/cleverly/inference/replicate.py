@@ -563,7 +563,13 @@ def replicate_centring_warning(result: Any) -> str | None:
     flagged: list[str] = []
     for group, gradients in by_group.items():
         fluctuation = repeat.fluctuations.get(group)
-        if fluctuation is None or not fluctuation.converged or fluctuation.reduction is not None:
+        if (
+            fluctuation is None
+            or not fluctuation.converged
+            or (
+                fluctuation.reduction is not None and fluctuation.reduction.point_correction is None
+            )
+        ):
             continue
         if fluctuation.stopping == "relative":
             if fluctuation.score_scale is None:

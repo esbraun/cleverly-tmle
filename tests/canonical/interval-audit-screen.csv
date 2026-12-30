@@ -204,7 +204,7 @@ point-treatment-survival-policies,neutral,12,9,0.003125,,,0,
 policy-point-mtp,neutral,6,2,0.018333,,power/x1_25__alternative;root_n_and_efficiency/x1_25__n_8000,0,
 projection-compositions,neutral,6,6,0.008284,,,0,
 projection-evidence,neutral,3,3,0.022917,,,4,
-projection-methods,neutral,10,10,0.025,,,0,
+projection-methods,neutral,11,11,0.01375,,one_wrong_inference/dr_glm__intercept__conservative,0,
 projection-thin-cells,declared,6,6,0.03485,thin_projection_calibration/dense100_msm__V__corrected;thin_projection_calibration/dense50_msm__V__corrected,thin_projection_calibration/dense100_msm__V__corrected,0,"the flagged cells are the slope of V in an identity-scale working model (msm=), whose estimates happen to lie in [0, 1]; a coefficient is not a mean, and it keeps the identity interval"
 refuter-calibration-band,neutral,0,0,0.0,,,0,
 refuter-calibration-continuous-survival,neutral,0,0,0.0,,,0,
