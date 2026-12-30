@@ -3268,16 +3268,14 @@ default="greedy"
             for folds, seed in draws:
                 self._preflight_per_arm_design(data, folds, seed)
         if is_selector_strategy(self.strategy):
-            # A declared split is shared by every repeat.
-            splits = draws if self.selection_split is None else draws[:1]
             empty: list[str] = []
-            for repeat, (_, seed) in enumerate(splits):
+            for repeat, (_, seed) in enumerate(draws):
                 selection = self._selection_partition(data, seed)
                 empty.extend(
                     weightless_folds(
                         data.weights,
                         [test for _, test in selection],
-                        repeat if len(splits) > 1 else None,
+                        repeat if len(draws) > 1 else None,
                         kind="selection fold",
                     ).values()
                 )

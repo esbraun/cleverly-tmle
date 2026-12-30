@@ -135,6 +135,17 @@ def test_retarget_design(case: str) -> None:
     assert again(b, np.ones(N))[0]["ate"].psi == b.estimates["ate"].psi
 
 
+@pytest.mark.parametrize("target", ["att", "atc"])
+@pytest.mark.parametrize("scheme, cv", [("fold", False), ("pooled", True)])
+def test_retarget_arm_shares(target: str, scheme: str, cv: bool) -> None:
+    d = frame([1]).assign(wt=1.0)
+    b = fit(d, target, targeting_scheme=scheme, cv_evaluation=cv)
+    w = np.where((LABELS == 1) & (d.A == 1), 0.0, 1.0)
+    with pytest.raises(DataError, match=rf"for {target}, and validation fold 1 gives arm\(s\) \[1"):
+        again(b, w, target)
+    assert again(b, np.ones(N), target)[0][target].psi == b.estimates[target].psi
+
+
 @pytest.mark.parametrize("arms", [2, 3])
 @pytest.mark.parametrize("weighted", [False, True])
 @pytest.mark.parametrize("target", ["att", "atc"])
@@ -161,7 +172,7 @@ def test_arm_shares(arms: int, weighted: bool, target: str) -> None:
 def test_rounded_share() -> None:
     d = frame([1])
     d["wt"] = np.where((LABELS == 1) & (d.A == 1), 1e-300, 1.0)
-    with pytest.raises(DataError, match="too small"):
+    with pytest.raises(DataError, match=r"gives arm\(s\) \[1(?:\.0)?\] a share .*too small"):
         fit(d, "att", targeting_scheme="fold", **NEVER)
 
 
@@ -369,3 +380,8 @@ def test_selection_support() -> None:
     outer = d.assign(wt=(LABELS != 0).astype(float))
     b = fit(outer, "ate", estimator=CTMLE, selection_folds=4)
     assert np.isfinite(b.estimates["ate"].psi)
+    # The outcome-adaptive mechanism scores no selection fold, so it needs no weight in one.
+    oat = fit(outer, "ate", estimator=CTMLE, strategy="oat")
+    selection = oat.estimator._selection_partition(oat.data, 0)
+    assert any(not oat.data.weights[test].any() for _, test in selection)
+    assert np.isfinite(oat.estimates["ate"].psi)
