@@ -597,6 +597,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "policy_map_label",
         "policy_variance",
         "projection_band_support",
+        "projection_guard",
         "projection_compositions",
         "ratio_route",
         "refute_sampled",

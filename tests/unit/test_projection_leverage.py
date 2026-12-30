@@ -18,6 +18,7 @@ from cleverly.inference._projection_leverage import (
     EventCovariance,
     PooledCovariance,
     ScorePiece,
+    _linear_correct,
     combine,
     correct,
     first_order_curve,
@@ -126,7 +127,7 @@ def _curve_map(case: Case, **changes: object) -> np.ndarray:
     for entry in range(n * r):
         residual = np.zeros(n * r)
         residual[entry] = 1.0
-        curve = correct(
+        curve = _linear_correct(
             [case.piece(residual.reshape(n, r), **changes)],
             np.eye(q),
             n,

@@ -112,6 +112,8 @@ class BlipCounts:
         The band's multiplier draws.
     nodes : tuple of NodeCounts
         The declared nodes, in time order.
+    replicate_columns : int
+        Replicate multipliers per row, zero without a replicate design.
     eliminated : bool
         Whether the panel eliminates competing causes, which adds a competing factor to the
         retention.
@@ -128,6 +130,7 @@ class BlipCounts:
     n_multiplier: int
     nodes: tuple[NodeCounts, ...] = field(default_factory=tuple)
     eliminated: bool = False
+    replicate_columns: int = 0
 
     @property
     def retention_nodes(self) -> int:
@@ -179,6 +182,7 @@ def blip_counts(
         n_multiplier=int(n_multiplier),
         nodes=tuple(nodes),
         eliminated=bool(data.eliminated),
+        replicate_columns=0 if data.replicates is None else data.replicates.n_replicates,
     )
 
 
@@ -396,6 +400,8 @@ class BlipPrediction:
             return "the pre-node retention fits"
         if name == "final":
             return "the estimates and the simultaneous band"
+        if name.startswith("G"):
+            return f"the coefficient correction of node {name[1:]}"
         what = "stage A" if name.startswith("A") else "the pre-node stage"
         return f"{what} of node {name[1:]}"
 
@@ -430,6 +436,12 @@ def blip_prediction(counts: BlipCounts) -> BlipPrediction:
         The prediction and its phases.
     """
     sizes = {name: _phase_bytes(terms) for name, terms in phases(counts).items()}
+    for node in counts.nodes:
+        # One cause at a time. A prefix can add fixed contributions on the full panel.
+        p = node.features * node.contrasts * _horizons(counts, node)
+        work = _shared.guard_workspace(counts.n, p, counts.n, counts.replicate_columns)
+        resident = {**entry_terms(counts), **resident_terms(counts, node.time + 1)}
+        sizes[f"G{node.time}"] = _phase_bytes(resident) + 8 * work
     largest = max(sizes.values())
     workers = 0.0
     started = started_workers(counts)
