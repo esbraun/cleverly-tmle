@@ -281,6 +281,7 @@ from ..inference.influence import (
     median_estimates,
     missing_outcome_correction_parts,
     natural_course_mean,
+    one_value,
     outside_bounds,
     parameter_bounds,
     reduced_correction_parts,
@@ -1504,6 +1505,92 @@ def _fit_defaults() -> dict[str, Any]:
     }
 
 
+def _score_equations(result: TMLEResult, check: Any) -> Any:
+    """Keep the equations that judge reported parameters outside constant cells."""
+    data = result.data
+    withheld = {
+        name for name, e in result.estimates.items() if e.inference == CONSTANT_ARM_CELL_STATUS
+    }
+    if not withheld:
+        return check
+    cells = constant_outcome_cells(
+        data.outcome,
+        data.treatment,
+        targeted_rows(data, result.intermediate_value),
+        weights=data.weights,
+    )
+    labels = {str(data.arm_label(code)) for code in cells}
+    rows = []
+    for row in check.rows:
+        if row.kind == "influence curve" and row.name in withheld:
+            continue
+        stem, _, suffix = row.name.rpartition("[draw ")
+        if not suffix.endswith("]") or not suffix[:-1].isdigit():
+            stem = ""
+        draw = int(suffix[:-1]) if stem else 0
+        name = stem or row.name
+        if row.kind == "correction" and any(name.endswith(f"[{label}]") for label in labels):
+            continue
+        if row.kind != "fluctuation":
+            rows.append(row)
+            continue
+        group = name.removesuffix(" (reduced)")
+        repeat = result.repeats[draw]
+        fit = repeat.fluctuations.get(group)
+        if fit is None:
+            rows.append(row)
+            continue
+        if group != "mean":
+            members = [
+                key
+                for key in result.estimates
+                if parameter_stem(key) in TARGETS and TARGETS[parameter_stem(key)].group == group
+            ]
+            if members and all(key in withheld for key in members):
+                continue
+            rows.append(replace(row, name=f"{row.name} (joint)"))
+            continue
+        record = fit.reduction if name != group else fit
+        assert record is not None
+        columns = record.names
+        records = (
+            record.folds
+            if record is fit and record.folds and row.stopping != "relative"
+            else (record,)
+        )
+        arms = {f"h{code:g}": code for code in data.arm_codes}
+        if not columns or any(
+            len(part.score) != len(columns)
+            or (
+                row.stopping != "relative"
+                and (part.thresholds is None or len(part.thresholds) != len(columns))
+            )
+            for part in records
+        ):
+            rows.append(replace(row, name=f"{row.name} (joint)"))
+            continue
+        for fold, part in enumerate(records):
+            location = f"{name} draw {draw}" + (f" fold {fold}" if part is not record else "")
+            for j, column in enumerate(columns):
+                arm = arms.get(column.split(" | ")[0])
+                if arm is None and name != group and len(columns) == len(data.arm_codes):
+                    arm = data.arm_codes[j]
+                if arm in cells:
+                    continue
+                score = abs(float(part.score[j])) * repeat.nuisance.scaler.range
+                bar = row.threshold if row.stopping == "relative" else float(part.thresholds[j])
+                rows.append(
+                    replace(
+                        row,
+                        name=f"{location} column {j} ({column})",
+                        score=score,
+                        threshold=bar,
+                        passed=score <= bar,
+                    )
+                )
+    return replace(check, rows=tuple(rows))
+
+
 def score_verdict_support(
     result: TMLEResult, classification: Classification | None
 ) -> tuple[TMLEResult, Classification | None]:
@@ -1512,9 +1599,8 @@ def score_verdict_support(
     A fit whose ``score_check()`` fails at the default tolerance reads experimental and names
     the unsolved equations (X150-F6). So does a fit whose predictions near an end of the
     outcome range rest on few events (:func:`~cleverly._support.floor_reason`), and a fit
-    whose targeting has no finite solution on rows outside a constant arm. The score of a
-    fit with a constant arm cell is left to its ``constant_arm_cell_plugin`` status, which is
-    the documented handling of that case. The
+    whose targeting has no finite solution on rows outside a constant arm. Equations
+    specific to a withheld constant arm do not decide the label. The
     estimates, the draws' projections and the fold-level reports are stamped again from the
     new classification, so every record equals what a later
     :func:`~cleverly._support.support_for` call builds. A check that refuses or fails to run
@@ -1540,18 +1626,12 @@ def score_verdict_support(
         check = score_check(result)
         few = floor_reason(check)
         separated = _separated_outside_constant_arms(result)
-        # A constant arm cell leaves its arm's equation unsolvable by construction, and its
-        # status already withholds the intervals that read the cell and keeps the others.
-        constant = any(
-            estimate.inference == CONSTANT_ARM_CELL_STATUS for estimate in result.estimates.values()
-        )
-        reason = None if constant else score_reason(check)
     except Exception:
         return result, classification
+    reason = score_reason(_score_equations(result, check))
     updated = with_floor_condition(classification, few)
     updated = with_separation_condition(updated, separated)
-    if not constant:
-        updated = with_score_condition(updated, reason)
+    updated = with_score_condition(updated, reason)
     if updated == classification:
         return result, classification
     repeats = tuple(
@@ -1580,7 +1660,7 @@ def score_verdict_support(
 def _separated_outside_constant_arms(result: TMLEResult) -> bool:
     """Whether a targeting step has no finite solution on a row outside a constant arm.
 
-    A constant arm of a yes/no outcome is left to its status, which withholds every estimate
+    A constant arm is left to its status, which withholds every estimate
     that averages its rows (:func:`~cleverly.estimators._outcome_floor.constant_arm_rows`).
     Elsewhere an estimate can keep its interval and still average such rows, as a mean over
     the whole sample does when one stratum of its arm has no events.
@@ -10186,6 +10266,7 @@ class TMLE:
                             reference,
                             variance,
                             natural_course,
+                            intermediate_value,
                         )
                     )
             fluctuations[group] = fluctuation
@@ -10229,6 +10310,7 @@ class TMLE:
                     raw_submodel=None if raw is None else raw[0],
                     align_folds=_alignment_groups(fluctuation, data),
                     fold_transfer=None if transfers is None else transfers[0],
+                    intermediate_value=intermediate_value,
                 )
             )
             _claim_names(pooled, pooled_report, group)
@@ -10255,6 +10337,7 @@ class TMLE:
                     raw=raw,
                     align_folds=_alignment_groups(fluctuation, data),
                     fold_transfers=None if transfers is None else transfers[1:],
+                    intermediate_value=intermediate_value,
                 )
                 stratum_of.update(codes)
                 if raw is not None:
@@ -10271,6 +10354,7 @@ class TMLE:
                         level,
                         reference,
                         natural_course=natural_course_strata if group == "mean" else None,
+                        intermediate_value=intermediate_value,
                     )
                     assert fluctuation.variance_mechanism is not None
                     calibration.update(
@@ -10875,6 +10959,7 @@ class TMLE:
         reference: float,
         variance: VarianceMechanism,
         natural_course: ArmMean | None = None,
+        intermediate_value: float | None = None,
     ) -> dict[str, PropensityCalibration]:
         """Each estimate's plug-in variance at the variance propensity over the one at raw ``g``."""
         before, after = (
@@ -10889,6 +10974,7 @@ class TMLE:
                 reference,
                 natural_course=natural_course if group == "mean" else None,
                 raw_submodel=aligned_to,
+                intermediate_value=intermediate_value,
                 align_folds=_alignment_groups(fluctuation, data),
             )
             for submodel, aligned_to in ((raw, None), (calibrated, raw))
@@ -11671,14 +11757,13 @@ class TMLE:
         raw_submodel: Submodel | None = None,
         align_folds: Sequence[IntArray] | None = None,
         fold_transfer: FoldTransfer | None = None,
+        intermediate_value: float | None = None,
     ) -> dict[str, ParameterEstimate]:
         """Build every estimand that this fluctuation supports.
 
         ``cell_rows`` are the rows the constant-cell check reads
-        (:func:`~cleverly.inference.influence.bounded_status`) on a binary outcome: the
-        stratum's rows for a stratum estimate. The check runs on every estimate with
-        ``bounds``, with reads its target records, or that is a working-model or projection
-        coefficient. ``None`` reads every row on the whole sample and sets no status on a
+        (:func:`~cleverly.inference.influence.bounded_status`) on the stratum or sample.
+        ``None`` reads every row on the whole sample and sets no status on a
         fold-evaluated call, whose estimates take the whole-sample status
         (:func:`_carry_cell_status`).
 
@@ -11833,15 +11918,11 @@ class TMLE:
         cells: frozenset[float] | None = None
         modifier_cells: frozenset[float] | None = None
         arm_reads: dict[float, frozenset[float]] | None = None
-        # The withheld statuses read the arms of a binary outcome on the rows the estimate
-        # reads; a fold-evaluated call (``cell_rows`` None) takes them from the whole-sample
-        # estimates instead (``_carry_cell_status``). A score equation without a finite
-        # solution asks the same question of a bounded continuous outcome.
-        checks_cells = cell_rows is not None and (
-            data.family == "binomial" or not fluctuation.rooted
-        )
+        # Fold estimates inherit the whole-sample status through _carry_cell_status.
+        checks_cells = cell_rows is not None
         if checks_cells:
-            keep = (np.asarray(weights) > 0.0) & np.asarray(observed, dtype=bool)
+            scored = np.asarray(targeted_rows(data, intermediate_value), dtype=bool)
+            keep = (np.asarray(weights) > 0.0) & (scored if index is None else scored[index])
             arm_reads = _arms_read_by_code(
                 codes,
                 np.asarray(treatment),
@@ -11875,7 +11956,7 @@ class TMLE:
                     # A working-model or projection coefficient reads the arms its model spans,
                     # and records its own code.
                     coefficient = msm is not None or contrast is not None
-                    if checks_cells and (bounds is not None or recorded is not None or coefficient):
+                    if checks_cells:
                         assert cell_rows is not None
                         constant = False
                         inherited = False
@@ -11888,7 +11969,7 @@ class TMLE:
                                         data.treatment,
                                         cell_rows,
                                         weights=data.weights,
-                                        observed=data.observed,
+                                        observed=scored,
                                     )
                                 )
                             if coefficient:
@@ -11896,13 +11977,17 @@ class TMLE:
                                 read = frozenset(codes)
                                 if modifier_cells is None:
                                     modifier_cells = self._modifier_cells(
-                                        data, cell_rows, index, msm, contrast
+                                        data, cell_rows, index, msm, contrast, scored
                                     )
                                 own = recorded if recorded is not None else frozenset(codes)
                                 constant = bool(own & modifier_cells)
                             else:
                                 # A target that records no reads counts as reading every code.
-                                read = recorded if recorded is not None else frozenset(codes)
+                                read = (
+                                    recorded
+                                    if recorded is not None
+                                    else context.outcome_arms.get(estimate.name, frozenset(codes))
+                                )
                             arms = frozenset().union(
                                 *(arm_reads.get(code, frozenset()) for code in read)
                             )
@@ -11911,7 +11996,8 @@ class TMLE:
                             # mean's status. Only a target that records its reads names the
                             # means it is a function of; a coefficient's code names itself.
                             inherited = (
-                                not coefficient
+                                data.family == "binomial"
+                                and not coefficient
                                 and recorded is not None
                                 and any(
                                     code in context.means
@@ -11965,6 +12051,7 @@ class TMLE:
         index: IntArray | None,
         msm: MSMSet | None,
         contrast: EffectModificationSet | None,
+        scored: BoolArray,
     ) -> frozenset[float]:
         """The coefficient codes that read a constant arm-by-modifier cell.
 
@@ -11984,6 +12071,8 @@ class TMLE:
             The working model.
         contrast : EffectModificationSet or None
             The projection.
+        scored : ndarray
+            Rows with an observed outcome at the targeted intermediate level.
 
         Returns
         -------
@@ -11997,7 +12086,7 @@ class TMLE:
             return frozenset()
         positions = cell_rows if index is None else np.arange(cell_rows.size)
         weights = np.asarray(data.weights, dtype=float)[cell_rows]
-        observed = np.asarray(data.observed, dtype=bool)[cell_rows]
+        observed = scored[cell_rows]
         # The scan reads the model's rows through ``positions`` rather than a subset, which
         # would copy the whole design (X159-F5).
         return _coefficients_on_constant_cells(
@@ -12132,6 +12221,7 @@ class TMLE:
         raw: tuple[Submodel, Submodel | None] | None = None,
         align_folds: Sequence[IntArray] | None = None,
         fold_transfers: Sequence[FoldTransfer] | None = None,
+        intermediate_value: float | None = None,
     ) -> tuple[dict[str, ParameterEstimate], dict[str, int]]:
         """Conditional plug-ins and full-sample influence curves for every stratum.
 
@@ -12182,6 +12272,7 @@ class TMLE:
                 raw_submodel=_raw_block(raw, group, block, probability),
                 align_folds=align_folds,
                 fold_transfer=None if fold_transfers is None else fold_transfers[code],
+                intermediate_value=intermediate_value,
             )
             label = data.stratum_label(code)
 
@@ -12922,19 +13013,25 @@ def _coefficients_on_constant_cells(
     # loop below could only end in the empty answer. Leaving as soon as the scan finds one
     # pattern too many skips the rest of the scan and the cell loop, which is quadratic for
     # a continuous modifier.
-    found = distinct_rows(design, weights, source, limit=terms if contrast is not None else None)
+    if weights is not None:
+        active = np.max(weights, axis=1)[source] > 0
+        rows, source = rows[active], source[active]
+        if not rows.size:
+            return frozenset()
+    found = distinct_rows(design, weights, source, limit=terms)
     if found is None:
         return frozenset()
     first, label = found
 
     cells: list[FloatArray] = []
     flags: list[bool] = []
+    scale = float(np.max(np.abs(outcome[qualifying]), initial=0.0))
     for pattern, at in enumerate(source[first]):
         if contrast is not None:
             cells.append(design[at])
             flags.append(
                 _pattern_has_constant_cell(
-                    rows[label == pattern], contrast.pair, outcome, treatment, qualifying
+                    rows[label == pattern], contrast.pair, outcome, treatment, qualifying, scale
                 )
             )
             continue
@@ -12945,7 +13042,7 @@ def _coefficients_on_constant_cells(
                 cells.append(design[at, position])
                 flags.append(
                     _pattern_has_constant_cell(
-                        rows[label == pattern], (arm,), outcome, treatment, qualifying
+                        rows[label == pattern], (arm,), outcome, treatment, qualifying, scale
                     )
                 )
         if len(cells) > terms:
@@ -12969,6 +13066,7 @@ def _pattern_has_constant_cell(
     outcome: FloatArray,
     treatment: FloatArray,
     qualifying: BoolArray,
+    scale: float,
 ) -> bool:
     """Whether a modifier pattern's qualifying rows show one outcome value in one of ``arms``.
 
@@ -12984,6 +13082,8 @@ def _pattern_has_constant_cell(
         ``(m,)`` treatment codes.
     qualifying : ndarray
         ``(m,)`` booleans, the rows of positive weight with an observed outcome.
+    scale : float
+        Largest absolute outcome over all qualifying rows.
 
     Returns
     -------
@@ -12992,7 +13092,7 @@ def _pattern_has_constant_cell(
     """
     for arm in arms:
         cell = members[qualifying[members] & (treatment[members] == arm)]
-        if cell.size and np.unique(outcome[cell]).size == 1:
+        if one_value(outcome[cell], scale):
             return True
     return False
 

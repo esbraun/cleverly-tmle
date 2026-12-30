@@ -583,6 +583,8 @@ class TargetContext:
     #: own code. An estimate whose
     #: target records nothing is absent, and a reader takes it to read every code.
     reads: dict[str, frozenset[float]] = field(default_factory=dict)
+    #: Arms supplying residuals when the target is not a function of arm means.
+    outcome_arms: dict[str, frozenset[float]] = field(default_factory=dict)
     #: The submodel of the fitted mechanism when :attr:`submodel` is the variance-only
     #: covariate of the calibrated propensity (X151-F18), else ``None``.  :attr:`means` and
     #: the ATT and ATC then shift each curve they read the covariate in to the sample mean

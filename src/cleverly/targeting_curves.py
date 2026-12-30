@@ -196,6 +196,7 @@ REASONS: Final[Mapping[str, str]] = {
 
 #: Why an interval is withheld, by cause.
 WITHHELD: Final[Mapping[str, str]] = {
+    "constant": "no interval: an arm is empty or its outcomes are equal within numerical tolerance",
     "top_rows": "no interval: fewer than {guard} rows in the top fraction",
     "few_clusters": "no interval: fewer than {guard} clusters for the half-sample bootstrap",
     "anchor": "no interval: TOC(1) is 0 by definition",
@@ -1450,6 +1451,20 @@ def targeting_fit(
         cross_fitted=bool(getattr(fit.config, "cross_fit", True)),
     )
     z = reference_quantile(float(alpha))
+    from .inference.influence import one_value
+
+    scored = (mass > 0) & np.asarray(data.observed, dtype=bool)
+    y = np.asarray(data.outcome, dtype=float)
+    scale = float(np.max(np.abs(y[scored]), initial=0.0))
+    arms = [scored & (data.treatment == code) for code in pair]
+
+    def constant(rows: np.ndarray) -> bool:
+        for arm in arms:
+            values = y[arm & rows]
+            if not values.size or one_value(values, scale):
+                return True
+        return False
+
     builder = _TargetingRows(
         z=z,
         alpha=float(alpha),
@@ -1457,6 +1472,7 @@ def targeting_fit(
         few_clusters=few_clusters,
         scale=float(np.max(np.abs(targeted.targeted))) if targeted.targeted.size else 1.0,
     )
+    builder.constant_sample = constant(scored)
     names = list(arrays)
     plug_ins: dict[str, dict[tuple[str, float], float]] = {}
     critical = float("nan")
@@ -1465,6 +1481,21 @@ def targeting_fit(
         plug_ins[name] = _point_values(layout, targeted.tau, mass, grid_, edges)
         facts = _cut_facts(layout, mass, grid_)
         atoms = _has_atoms(layout, data.n)
+        m = _block_sums(mass[layout.order], layout.starts)
+        before = np.cumsum(m) - m
+        for q in grid_:
+            if q < 1:
+                share = _shares(m, before, np.cumsum(m)[-1:], q, "average")[layout.block_of_row]
+                if constant(share > 0):
+                    builder.constant_sets.add((name, "gain", q))
+                if (name, "gain", q) in builder.constant_sets or constant(share < 1):
+                    builder.constant_sets.add((name, "toc", q))
+                    if len(names) == 2:
+                        builder.constant_sets.add((" - ".join(names), "toc", q))
+        weights = block_weights(m, grid_, edges)
+        for edge in edges:
+            if constant(weights[("group_effect", edge)][layout.block_of_row] > 0):
+                builder.constant_sets.add((name, "group_effect", edge))
         critical_name = builder.score_rows(
             name,
             plug_ins[name],
@@ -1601,6 +1632,8 @@ class _TargetingRows:
         scale: float = 1.0,
     ) -> None:
         # A spread at or below this is rounding in means of scores of size ``scale``.
+        self.constant_sample = False
+        self.constant_sets: set[tuple[str, str, float]] = set()
         self.zero_spread = _ZERO_SPREAD * max(float(scale), np.finfo(float).tiny)
         self.z = z
         self.alpha = alpha
@@ -1627,6 +1660,10 @@ class _TargetingRows:
         band: tuple[float, float] = (float("nan"), float("nan")),
         p_value: bool = False,
     ) -> tuple[str, bool]:
+        if draws is not None and (
+            self.constant_sample or (score, quantity, q) in self.constant_sets
+        ):
+            withheld = WITHHELD["constant"]
         se = float("nan") if draws is None or withheld else _spread(draws)
         if withheld is None and self.few_clusters and draws is not None:
             withheld = WITHHELD["few_clusters"].format(guard=TARGETING_MIN_CLUSTERS)
@@ -1795,6 +1832,8 @@ class _TargetingRows:
         se = np.array([_spread(draws[("toc", q)]) for q in below])
         band_withheld = (
             self.few_clusters
+            or self.constant_sample
+            or any((name, "toc", q) in self.constant_sets for q in below)
             or any(point_state[q][1] for q in below)
             or not np.all(np.isfinite(se))
             or bool(np.any(se <= self.zero_spread))

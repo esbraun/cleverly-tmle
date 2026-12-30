@@ -543,6 +543,7 @@ from .sequential import (
     at_risk_positivity,
     at_risk_threshold,
     boundary_loadings,
+    constant_last_outcome,
     constant_nodes,
     fit_mechanism,
     fit_regimen,
@@ -6430,7 +6431,7 @@ def _estimates(
         omission = _omission(data, scaler, truncation, level_curve, fit)
         status = _truncation_status(
             bounded_status(
-                _parameter_status(own_level, fit, supplemented=supplemented), level, bounds
+                _parameter_status(data, own_level, fit, supplemented=supplemented), level, bounds
             ),
             level_curve,
             omission,
@@ -6487,7 +6488,7 @@ def _estimates(
         # ``levels``; the contrast's own curve then reads T2 for the admitted weights.
         levels = tuple(
             bounded_status(
-                _parameter_status(inference, read, supplemented=supplemented),
+                _parameter_status(data, inference, read, supplemented=supplemented),
                 level_of[id(read)].psi,
                 mean_bounds,
             )
@@ -6503,7 +6504,7 @@ def _estimates(
             bounded_status(
                 precedent_status(
                     (
-                        _parameter_status(own, fit, base, supplemented=supplemented),
+                        _parameter_status(data, own, fit, base, supplemented=supplemented),
                         *levels,
                     )
                 ),
@@ -6755,7 +6756,7 @@ def _policy_estimates(
         level_curve = scaler.unscale_influence(fit.influence_curve_scaled)
         omission = _omission(data, scaler, truncation, level_curve, fit)
         status = _truncation_status(
-            bounded_status(_parameter_status(inference, fit), level, bounds),
+            bounded_status(_parameter_status(data, inference, fit), level, bounds),
             level_curve,
             omission,
             (admits[id(fit)],),
@@ -6803,7 +6804,7 @@ def _policy_estimates(
             bounded_status(
                 precedent_status(
                     (
-                        _parameter_status(inference, fit, base),
+                        _parameter_status(data, inference, fit, base),
                         level_of[id(fit)].inference,
                         level_of[id(base)].inference,
                     )
@@ -7114,7 +7115,10 @@ def _policy_matrix(
 
 
 def _parameter_status(
-    inference: InferenceStatus, *read: RegimenFit, supplemented: bool = False
+    data: LongitudinalData,
+    inference: InferenceStatus,
+    *read: RegimenFit,
+    supplemented: bool = False,
 ) -> InferenceStatus:
     """The status of a parameter that reads ``read``: the fit's, or the constant-node one.
 
@@ -7127,10 +7131,13 @@ def _parameter_status(
     :data:`~cleverly._inference_status.CONSTANT_NODE_STATUS`.  A fit status that withholds
     inference already, such as ``"few_cluster_plugin"``, comes first in the table and so
     stays.  A node whose targeting has no finite solution gives
-    :data:`~cleverly._inference_status.SEPARATED_SCORE_STATUS`.
+    :data:`~cleverly._inference_status.SEPARATED_SCORE_STATUS`. For a cost, a constant
+    observed outcome among followers at the horizon also takes the constant-node status.
     """
     if any(constant_nodes(fit) for fit in read) and not supplemented:
         return precedent_status((inference, CONSTANT_NODE_STATUS))
+    if any(constant_last_outcome(data, fit) for fit in read):
+        inference = precedent_status((inference, CONSTANT_NODE_STATUS))
     if any(_separated(fit) for fit in read):
         return precedent_status((inference, SEPARATED_SCORE_STATUS))
     return inference
@@ -7327,6 +7334,7 @@ def _warn_parameter_statuses(
     boundary_reach: str | None = None,
     *,
     fits: Iterable[RegimenFit] = (),
+    data: LongitudinalData | None = None,
 ) -> None:
     r"""Warn once per parameter status of the fit, with a count and the first names.
 
@@ -7376,6 +7384,22 @@ def _warn_parameter_statuses(
                 stacklevel=3,
             )
             continue
+        advice = ""
+        if data is not None and data.is_survival:
+            advice = (
+                " Report horizons at which the followers of every regimen hold both "
+                "outcome values, or declare a coarser grid, for intervals there."
+            )
+        elif data is not None:
+            labels = sorted(
+                {
+                    fit.regimen.label
+                    for fit in fits
+                    if constant_nodes(fit) or constant_last_outcome(data, fit)
+                }
+            )
+            if labels:
+                advice = " Regimens with a constant outcome: " + ", ".join(labels) + "."
         kind = ""
         if boundary_reach is not None and boundary_reach in BOUNDARY_NODE_OUT_OF_REACH:
             what, why = BOUNDARY_NODE_OUT_OF_REACH[boundary_reach]
@@ -7385,8 +7409,7 @@ def _warn_parameter_statuses(
             "(constant_node_parameters(result) lists them). "
             + status_record(status).reason
             + kind
-            + " Report horizons at which the followers of every regimen hold both outcome "
-            "values, or declare a coarser grid, for intervals there",
+            + advice,
             DataWarning,
             stacklevel=3,
         )
@@ -7449,7 +7472,7 @@ def constant_node_parameters(result: LongitudinalResult) -> tuple[str, ...]:
     """The reported parameters that take the constant-node status.
 
     The status is :data:`~cleverly._inference_status.CONSTANT_NODE_STATUS`: the parameter's
-    recursion read a node regression as a constant 0 or 1, so it reports no interval.
+    recursion read a constant node or a single final outcome value, so it reports no interval.
 
     Parameters
     ----------
@@ -7558,6 +7581,8 @@ def _msm_estimates(
         kinds = [outside] * terms
         if terms == measured_terms:
             kinds = scope.read_model(f"msm_{msm_fit.model.link}", msm_fit.model, msm_fit.fits, data)
+        constant = [constant_last_outcome(data, fit) for fit in msm_fit.fits]
+        if terms == measured_terms or any(constant):
             reads = cells_read(msm_fit.model, data)
         # The floor study's cells clipped no row, so a cell past the line that the positivity
         # warning uses is outside it.  No coefficient has a bound ratio yet.
@@ -7614,6 +7639,8 @@ def _msm_estimates(
                 floor=floor,
                 below=below,
             )
+            if any(constant) and np.any(reads[:, column] & constant):
+                inference = precedent_status((inference, CONSTANT_NODE_STATUS))
             # Composed forward, as every other name here is: a term may contain a
             # bracket, and a cause may contain the separator.
             inside = term if msm_fit.cause is None else f"{term}{CAUSE_INFIX}{msm_fit.cause}"
@@ -9395,6 +9422,7 @@ class _SequentialEstimator:
         _warn_parameter_statuses(
             estimates,
             repeats[0].replay_recipe.boundary_reach,
+            data=prepared,
             fits=[fit for repeat in repeats for fit in repeat.fits.values()],
         )
         if self.cluster_variance == "jackknife" and prepared.cluster is not None:

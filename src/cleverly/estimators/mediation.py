@@ -66,7 +66,7 @@ from .._warnings import warn as _warn
 from ..data.mediation_data import MediationData
 from ..exceptions import DataError, MethodConfigurationError, PositivityWarning, RefusalReason
 from ..inference import ParameterEstimate
-from ..inference.influence import make_estimate
+from ..inference.influence import bounded_status, constant_outcome_cells, make_estimate
 from ..inference.results import (
     _DEFAULT_DIFFERENCE,
     estimate_covariance,
@@ -1392,6 +1392,9 @@ class MediationTMLE:
         a, c = self.treated, self.control
         names = (block_name(a, a), block_name(a, c), block_name(c, c))
         estimates: dict[str, ParameterEstimate] = {}
+        cells = constant_outcome_cells(
+            data.outcome, data.treatment, data.observed.astype(bool), weights=data.weights
+        )
         for k, name in enumerate(names):
             estimates[name] = make_estimate(
                 name,
@@ -1402,6 +1405,12 @@ class MediationTMLE:
                 scale="level",
                 alpha=self.alpha,
                 support=support,
+                inference=bounded_status(
+                    "influence_curve",
+                    float(targeting.psi[k]),
+                    None,
+                    constant_cell=data.arm_code(a if k < 2 else c) in cells,
+                ),
             )
         direct, indirect, total = effect_names(self.functional, self.scale)
         pairs = {
@@ -1441,6 +1450,9 @@ class MediationTMLE:
         labels = [item.name for item in self.interventions]
         names = incremental_block_names(labels)
         estimates: dict[str, ParameterEstimate] = {}
+        cells = constant_outcome_cells(
+            data.outcome, data.treatment, data.observed.astype(bool), weights=data.weights
+        )
         for k, name in enumerate(names):
             estimates[name] = make_estimate(
                 name,
@@ -1450,6 +1462,12 @@ class MediationTMLE:
                 rule_widened=False,
                 scale="level",
                 alpha=self.alpha,
+                inference=bounded_status(
+                    "influence_curve",
+                    float(targeting.psi[k]),
+                    None,
+                    constant_cell=bool(cells) and (k != 0 or data.has_confounder),
+                ),
                 support=support,
             )
         for j, label in enumerate(labels):

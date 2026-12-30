@@ -1868,6 +1868,11 @@ def curve_acceleration(curve: FloatArray, *, rows: Any = None, centered: bool = 
     return float(np.sum(values**3) / (6.0 * second**1.5))
 
 
+def one_value(values: FloatArray, scale: float) -> bool:
+    """Whether a nonempty cell is constant to rounding precision on the fit's scale."""
+    return bool(values.size and np.ptp(values) <= 8 * np.finfo(float).eps * scale)
+
+
 def constant_outcome_cells(
     outcome: Any,
     treatment: Any,
@@ -1880,6 +1885,8 @@ def constant_outcome_cells(
 
     An arm counts when it has at least one qualifying row: a row of ``rows`` with positive
     weight and an observed outcome. An arm with no qualifying row is not returned.
+    The spread may be at most eight times machine precision times the largest absolute
+    outcome over all qualifying rows, in the original units.
 
     Parameters
     ----------
@@ -1918,10 +1925,11 @@ def constant_outcome_cells(
         keep &= np.asarray(weights, dtype=float).reshape(-1) > 0.0
     if observed is not None:
         keep &= np.asarray(observed, dtype=bool).reshape(-1)
+    scale = float(np.max(np.abs(y[keep].astype(float, copy=False)), initial=0.0))
     arms = []
     for level in np.unique(a[keep]):
         values = y[keep & (a == level)]
-        if np.unique(values).size == 1:
+        if one_value(np.asarray(values, dtype=float), scale):
             arms.append(level.item() if hasattr(level, "item") else level)
     return frozenset(arms)
 

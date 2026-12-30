@@ -58,7 +58,7 @@ class FloorSource:
         Whether the solve starts at a fit that was already targeted, so that it keeps the
         floor of the first call and clips nothing at its start.
     constant : ndarray of bool, optional
-        The rows of the arms of a yes/no outcome that hold one value.  Every estimate that
+        The rows of the arms that hold one value.  Every estimate that
         reads such an arm takes ``"constant_arm_cell_plugin"``, so the arm does not count as
         a group with few events.
     """
@@ -132,11 +132,9 @@ def floor_source(
 
 
 def constant_arm_rows(data: CausalData, scored: BoolArray) -> BoolArray | None:
-    """The rows of the arms of a yes/no outcome whose scored outcomes all hold one value.
+    """The rows of arms whose scored outcomes are equal within numerical tolerance.
 
-    Every estimate that reads such an arm withholds its interval.  That is not so for a
-    continuous outcome.  Its effect among the treated has one score column over both arms, so
-    it keeps an interval when the control arm costs nothing, and that interval is too short.
+    Every estimate that reads such an arm withholds its interval.
 
     Parameters
     ----------
@@ -151,8 +149,6 @@ def constant_arm_rows(data: CausalData, scored: BoolArray) -> BoolArray | None:
         One entry per row, or ``None`` when no arm is constant.  A dose and a vector
         treatment have no arms.
     """
-    if data.family != "binomial":
-        return None
     if data.treatment_kind == "vector" or data.is_continuous_treatment:
         return None
     treatment = np.asarray(data.treatment, dtype=float)
