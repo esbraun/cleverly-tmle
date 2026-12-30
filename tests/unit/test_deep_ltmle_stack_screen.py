@@ -156,14 +156,21 @@ def test_the_cache_refuses_a_path_in_the_repository() -> None:
 
 
 def test_one_bin_is_the_shipped_fluctuation() -> None:
-    """The node patch takes every argument the library passes, and one bin changes nothing."""
+    """The node patch takes every argument the library passes, and one bin changes nothing.
+
+    At visit 2 a row of weight 0 disagrees with every weighted follower of one regimen, so
+    dropping the observation weights on the way changes the solve.
+    """
     from cleverly.longitudinal import LTMLE
     from tests.unit.test_positive_weight_nodes import PANEL, _est, _sample
 
-    frame = _sample().assign(wt=1.0)
+    frame = _sample()
     shipped = _est(LTMLE).fit(frame, **PANEL)
     with screen.strata_fluctuation(1):
         patched = _est(LTMLE).fit(frame, **PANEL)
-    assert [e.psi for e in patched.estimates.values()] == [
-        e.psi for e in shipped.estimates.values()
+    assert [step.fluctuation.n_iter for step in patched.fits["a @ t=2"].steps] == [
+        step.fluctuation.n_iter for step in shipped.fits["a @ t=2"].steps
+    ]
+    assert [(e.psi, e.inference) for e in patched.estimates.values()] == [
+        (e.psi, e.inference) for e in shipped.estimates.values()
     ]
