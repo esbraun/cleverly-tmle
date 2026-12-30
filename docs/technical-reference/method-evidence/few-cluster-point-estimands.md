@@ -10,9 +10,7 @@ floor](../point-treatment-tmle.md#the-outcome-floor) that targeting resolves fro
 moves many `DRTMLE` fits, and a `TMLE` fit by about 0.0001 standard errors on average, with more in a
 log-ratio projection at 9 and 10 clusters and in a nearly degenerate stratum at 6 and 7. A coefficient
 also loses its interval where [rows of one outcome value](../inference.md#rows-of-one-outcome-value)
-decide it (X343).
-
-The result stands, because a [screen of these estimates on the
+decide it (X343). The result stands, because a [screen of these estimates on the
 later code](#screened-on-the-later-code) gives no reason to believe that a pass at or above a floor is
 now false. Below a floor some recorded passes may fail. The
 [recorded-before
