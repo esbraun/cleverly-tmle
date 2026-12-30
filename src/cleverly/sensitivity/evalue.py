@@ -664,8 +664,7 @@ def _survival_risks(result: Any) -> _SurvivalRisks:
     # A separable plan is declared apart from the regimens, and its risks are reported too.
     plans = {plan.label for plan in (*regimens, *result.config.separable)}
     return _SurvivalRisks(
-        # A contrast carries the label "a vs b", which names no regimen of the fit.
-        risks={name: key for name, key in index.items() if key[0] in plans},
+        risks={name: key for key, name in result._levels().items()},
         times=tuple(sorted({key[2] for key in index.values()})),
         static=frozenset(plan.label for plan in regimens if type(plan) is Regimen),
         n_regimens=len(plans),
