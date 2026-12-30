@@ -34,10 +34,10 @@ from tests.unit.test_cluster_jackknife import RaisingLearner
 estimator_module = importlib.import_module("cleverly.longitudinal.estimator")
 
 #: The clusters, the rows of each and the folds of the fitted-policy frames.
-FITTED_CLUSTERS, FITTED_SIZE, FITTED_FOLDS = 12, 20, 4
+FITTED_CLUSTERS, FITTED_SIZE, FITTED_FOLDS = 15, 20, 5
 #: Regimen, visit and fold to an arm. The pattern differs by all three and is no palindrome, so
 #: a refit that reads another regimen, visit or fold moves a value.
-SCRIPT = {"p": ((1, 0, 0, 0), (2, 0, 1, 1)), "q": ((0, 0, 1, 0), (1, 1, 0, 2))}
+SCRIPT = {"p": ((1, 0, 0, 0, 0), (2, 0, 1, 1, 0)), "q": ((0, 0, 0, 1, 0), (1, 1, 0, 2, 1))}
 
 
 def to_arm(arm: Any) -> ModifiedPolicy:
@@ -85,7 +85,7 @@ def scripted_regimens(script: Any = SCRIPT, *, refits: bool = False) -> list[Dyn
 
 @cache
 def fitted_frame(size: int = FITTED_SIZE) -> pd.DataFrame:
-    """Two visits, of two and three arms, over 12 clusters, with an event at each visit."""
+    """Two visits, of two and three arms, over 15 clusters, with an event at each visit."""
     rng = np.random.default_rng(3)
     cluster = np.repeat(np.arange(FITTED_CLUSTERS), size)
     n = cluster.size
@@ -236,7 +236,10 @@ class TestAFittedPolicy:
         self, mutation: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         # Two arms at each visit, so that swapped visits still name arms the data hold.
-        script = {"p": ((1, 0, 0, 0), (0, 0, 1, 1)), "q": ((0, 0, 1, 0), (1, 1, 0, 1))}
+        script = {
+            "p": ((1, 0, 0, 0, 0), (0, 0, 1, 1, 0)),
+            "q": ((0, 0, 0, 1, 0), (1, 1, 0, 1, 0)),
+        }
         by_hand = refits_by_hand(lambda: scripted_regimens(script, refits=True))
         original = estimator_module.resolve_tuned_plans
 
@@ -318,7 +321,7 @@ class TestAFittedPolicy:
         elif route == "held decision":
             columns |= {"treatment": "A2", "outcome": ["E1", "E2"]}
             settings = binary
-            made = partial(scripted_regimens, {"p": ((2, 0, 1, 1),), "q": ((1, 1, 0, 2),)})
+            made = partial(scripted_regimens, {"p": ((2, 0, 1, 1, 0),), "q": ((1, 1, 0, 2, 1),)})
         else:
             columns["treatment"] = ["A1", ["V1", "V2"]]
 
@@ -326,7 +329,9 @@ class TestAFittedPolicy:
                 off, on = to_arm(0), to_arm(1)
                 nodes = [
                     JointPolicy(str(k), {"V1": x, "V2": y}, policy_kind="known")
-                    for k, (x, y) in enumerate([(on, off), (off, off), (off, on), (on, on)])
+                    for k, (x, y) in enumerate(
+                        [(on, off), (off, off), (off, on), (on, on), (off, off)]
+                    )
                 ]
                 return [DynamicRegimen("p", (1, scripted(nodes, refits=refits)[0]))]
 
@@ -365,7 +370,7 @@ class TestAFittedPolicy:
         np.testing.assert_array_equal(record.covariance.leave_one_out, serial.leave_one_out)
 
     def test_a_step_that_always_returns_one_policy_moves_nothing(self) -> None:
-        script = {"p": ((1,) * 4, (2,) * 4), "fixed": (1, 2)}
+        script = {"p": ((1,) * FITTED_FOLDS, (2,) * FITTED_FOLDS), "fixed": (1, 2)}
         result = assert_held(partial(scripted_regimens, script))
         covariance = record_of(result).covariance
         # The refits of a constant step and of the plan it equals differ in the average over
@@ -395,7 +400,7 @@ class TestAFittedPolicy:
         assert POLICY_TIE not in estimate.support.reason  # No interval, so nothing to qualify.
 
     def test_the_held_policies_never_reach_the_stored_estimator(self) -> None:
-        node, calls = scripted([to_arm(arm) for arm in (2, 0, 1, 1)])
+        node, calls = scripted([to_arm(arm) for arm in (2, 0, 1, 1, 0)])
         result = fitted_policy_fit([DynamicRegimen("p", (1, node))])
         assert result.estimator._held_policies is None
         # The step ran once per fold for the fit and all its refits.
@@ -420,7 +425,7 @@ class TestAFittedPolicy:
         assert POLICY_TIE in next(iter(back.estimates.values())).support.reason
 
     def test_the_preview_counts_the_calls_of_the_step(self) -> None:
-        made = [scripted([to_arm(a) for a in arms]) for arms in ((1, 0, 0, 0), (2, 0, 1, 1))]
+        made = [scripted([to_arm(a) for a in arms]) for arms in ((1, 0, 0, 0, 0), (2, 0, 1, 1, 0))]
         regimen = [DynamicRegimen("p", tuple(node for node, _ in made))]
         preview = LTMLE(
             regimen,
@@ -443,7 +448,7 @@ class TestTheLimitNearATie:
 
     @pytest.mark.parametrize("variance", ["influence_curve", "jackknife"])
     def test_it_follows_the_plans_that_an_estimate_reads(self, variance: str) -> None:
-        script = {"p": (1, (2, 0, 1, 1)), "a": (0, 0), "b": (1, 1)}
+        script = {"p": (1, (2, 0, 1, 1, 0)), "a": (0, 0), "b": (1, 1)}
         result = fitted_policy_fit(
             scripted_regimens(script, refits=True), reference="a", cluster_variance=variance
         )
@@ -482,7 +487,7 @@ class TestTheLimitNearATie:
         rng = np.random.default_rng(4)
         frame = fitted_frame().assign(D=rng.normal(size=len(fitted_frame())))
         shift = Shift(0.2, cap=None)
-        arms = iter([1, 0, 1, 1])
+        arms = iter([1, 0, 1, 1, 0])
 
         def step(rows: Any) -> Any:
             if not mixed:
@@ -539,7 +544,7 @@ class TestSeveralSuppliedSplits:
 
     @pytest.mark.parametrize("variance", ["influence_curve", "jackknife"])
     def test_a_fitted_policy_refuses_before_its_step(self, splits: Any, variance: str) -> None:
-        node, calls = scripted([to_arm(arm) for arm in (2, 0, 1, 1)])
+        node, calls = scripted([to_arm(arm) for arm in (2, 0, 1, 1, 0)])
         result = fitted_policy_fit([DynamicRegimen("p", (1, node))], cluster_variance=variance)
         calls.clear()
         with pytest.raises(CapabilityError, match="2 supplied splits are not combined") as error:
