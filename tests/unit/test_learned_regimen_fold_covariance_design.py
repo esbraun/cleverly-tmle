@@ -50,12 +50,22 @@ def _chance(name: str, *, conservative: bool = True) -> float:
     )
 
 
+def _forecast(pilot: pd.DataFrame) -> set[tuple[str, str]]:
+    """The gated legs that the pilot's readings miss, as ``(cell, leg)``."""
+    gated = pilot.loc[[name for name in study.GATED if name != "U8"]]
+    return {(name, "without interval") for name in pilot.index[pilot.missing > 0.02]} | {
+        (name, "SE ratio") for name in gated.index[~gated.ratio.between(0.93, 1.07)]
+    }
+
+
 def test_only_the_declared_red_legs_are_forecast() -> None:
     """The pilot misses the 2% limit in R1 alone, and the ratio band in U10 alone."""
-    forecast = dict.fromkeys(PILOT.index[PILOT.missing > 0.02], ("without interval",))
-    gated = PILOT.loc[[name for name in study.GATED if name != "U8"]]
-    forecast |= dict.fromkeys(gated.index[~gated.ratio.between(0.93, 1.07)], ("SE ratio",))
-    assert forecast == study.EXPECTED_RED
+    declared = {(name, leg) for name, legs in study.EXPECTED_RED.items() for leg in legs}
+    assert _forecast(PILOT) == declared
+    # A second miss of a cell that is already red counts too.
+    second = PILOT.copy()
+    second.loc["U10", "missing"] = 0.03
+    assert _forecast(second) == declared | {("U10", "without interval")}
 
 
 @pytest.mark.parametrize("name", ["P1", "P2"])
@@ -170,6 +180,22 @@ def test_r1_mutation(fault: str | None, leg: str) -> None:
     assert bad.cell == "R1" and leg in bad.red
     assert not bad.passed and not bad.property_passed
     assert bad.after_diagnosis == "wait"
+
+
+def test_a_broken_flag_stops_the_summary() -> None:
+    """A missing hit of N1 would leave the sum and stay in the count, and turn the control green."""
+    rows = _attempts(None).assign(cell="N1", property="controls", role="control")
+    props.summarize_properties(rows)
+    lost = rows.astype({"covered": float})
+    lost.loc[0, "covered"] = np.nan
+    with pytest.raises(ValueError, match="does not say whether it covers"):
+        props.summarize_properties(lost)
+    lost.loc[0, "shown"] = False
+    assert props.summarize_properties(lost).iloc[0].withheld == 1
+    for broken in (rows.shown.astype(str), rows.shown.astype(float).where(rows.index > 0)):
+        for read in (props.summarize_properties, props.summary_rows):
+            with pytest.raises(ValueError, match="whether its interval is shown"):
+                read(rows.assign(shown=broken))
 
 
 def test_refusal_is_an_attempt(monkeypatch: pytest.MonkeyPatch) -> None:

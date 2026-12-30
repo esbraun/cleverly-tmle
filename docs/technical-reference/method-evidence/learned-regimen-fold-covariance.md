@@ -94,8 +94,8 @@ the term out because a pair of folds failed.
 The primary and 17 of the 19 cells with a verdict pass, both controls included. No fit failed and no
 pair of folds failed.
 
-**Where the rules do not settle**, the interval covers 0.938 to 0.952 at 2,000 and 3,200 rows. At 500
-rows it covers 0.966 and its standard error is about 10% too long.
+**Where the rules do not settle**, the interval covers 0.938 to 0.951 in the `coverage` cells at 2,000
+and 3,200 rows. At 500 rows it covers 0.966 and its standard error is about 10% too long.
 
 **Where the rules settle**, it covers 0.955 at two nodes and 0.959 at three. The standard error is
 about 4% too long, inside the band.

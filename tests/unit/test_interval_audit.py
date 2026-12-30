@@ -428,6 +428,21 @@ def test_the_screen_finds_the_flip_that_forced_the_learned_rule_arms_rerun(
     assert mutated["flips"] == mutated["crossings"] == ""
 
 
+def test_the_screen_skips_a_missing_reading_of_a_withheld_interval_only(tmp_path: Path) -> None:
+    """R1 withholds intervals. A shown interval without its ``covered`` is a broken row."""
+    record = audit.record_for("learned-regimen-fold-covariance")
+    cells = frozenset({("coverage", "R1")})
+    path = tmp_path / "property-replicates.parquet"
+    rows = audit.read_cells(record.artifacts / path.name, cells)
+    broken = replace(record, artifacts=tmp_path)
+    rows.to_parquet(path, index=False)
+    assert audit.screen_row(broken, cells=cells)["candidate_groups"] == 1
+    lost = rows.index[rows["shown"].to_numpy(dtype=bool)][0]
+    rows.assign(covered=rows["covered"].where(rows.index != lost)).to_parquet(path, index=False)
+    with pytest.raises(ValueError, match="coverage/R1: 1 draws lack"):
+        audit.screen_row(broken, cells=cells)
+
+
 # At 7d33cb3871 the point study used identity-normal intervals. Keep only the historical
 # SE, coverage and truth endpoints for ey1 and the positive widened cells. Estimates,
 # truths and the absolute score are unchanged by the X151 variance correction.

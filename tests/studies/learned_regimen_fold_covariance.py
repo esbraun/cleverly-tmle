@@ -218,6 +218,11 @@ def declared_limit(name: str, red: list[str], causes: set[str], ratio: Interval)
 def counts(rows: list[dict[str, Any]] | pd.DataFrame) -> dict[str, Any]:
     """Account for every attempt in study, sizing and smoke streams."""
     group = pd.DataFrame(rows)
+    # A missing hit would leave the count of hits and stay in the number of intervals.
+    if not pd.api.types.is_bool_dtype(group.shown):
+        raise ValueError("an attempt does not say whether its interval is shown")
+    if not group.loc[group.shown, "covered"].isin([0, 1]).all():
+        raise ValueError("a shown interval does not say whether it covers")
     completed = group[group.status != "refused"]
     shown = group[group.shown]
     n = len(shown)

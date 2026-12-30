@@ -28,6 +28,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from scipy import stats
 
 from tests.documents import pipe_table
 from tests.studies.evidence import (
@@ -983,6 +984,43 @@ class TestRepeatStabilityReading:
             _check_repeat_stability(_stability_study(), _stability_published(share=1e-12))
 
 
+def _learned_regimen_verdict(row: Any) -> bool:
+    """The verdict of ``learned-regimen-fold-covariance`` (X335) from the row's published values.
+
+    Coverage, SE ratio, bias and counts are on the row. The 99% bias interval follows from the
+    standardized bias and the number of intervals.
+    """
+    if row.withheld + row.refused > 0.02 * row.attempts or row.intervals < 2:
+        return False
+    if row.shown_fallbacks > 0.02 * row.intervals:
+        return False
+    coverage = (row.coverage_ci_lower, row.coverage_ci_upper)
+    ratio = (row.se_ratio_ci_lower, row.se_ratio_ci_upper)
+    if row.property == "primary":
+        half = stats.t.ppf(0.995, row.intervals - 1) / math.sqrt(row.intervals)
+        unbiased = abs(row.bias) + half < 0.25
+        return bool(unbiased and coverage[0] >= 0.90 and ratio[0] >= 0.80 and ratio[1] <= 1.20)
+    if row.property == "controls":
+        return bool({"N1": coverage[1] < 0.92, "N2": ratio[0] > 1.07}[row.cell])
+    passed = coverage[0] >= 0.92
+    if row.property == "calibration":
+        passed = passed and coverage[1] <= 0.98
+    if row.cell != "U8":
+        passed = passed and ratio[0] >= 0.93 and ratio[1] <= 1.07
+    return bool(passed)
+
+
+def test_the_learned_regimen_verdict_reads_the_bias_interval() -> None:
+    """A standardized bias of 0.20 lies inside the margin, and its interval does not."""
+    table = pd.read_csv(
+        ROOT / "tests" / "canonical" / "learned_regimen_fold_covariance" / "properties.csv"
+    )
+    primary = table.loc[table["property"] == "primary"].iloc[0]
+    assert _learned_regimen_verdict(primary)
+    assert not _learned_regimen_verdict(primary.replace(primary["bias"], 0.20))
+    assert not _learned_regimen_verdict(primary.replace(primary["intervals"], 1))
+
+
 class TestPublishedVerdicts:
     """The deterministic half of the published verdicts, recomputed from the rows."""
 
@@ -1282,15 +1320,21 @@ class TestPublishedVerdicts:
             assert gated["passed"].all(), gated.loc[~gated["passed"]].to_string()
             assert gated["property_passed"].all(), gated.loc[~gated["property_passed"]].to_string()
 
-    def test_a_budgeted_summary_publishes_every_declared_cell(self, study: StudyRecord) -> None:
-        """The fast tier recomputes a budgeted study on some cells; the summary holds them all."""
-        if study.slug not in verification.VERIFICATION_BUDGETS:
-            pytest.skip("the fast tier recomputes every cell of this study")
+    def test_the_summary_publishes_every_declared_cell_once(self, study: StudyRecord) -> None:
+        """No other check of a verdict sees a declared cell that has no row, or two."""
+        if not study.property_cells:
+            pytest.skip("the study declares no property cells")
         published = property_verdicts.read_property_table(study)
+        cells = list(zip(published["property"], published["cell"], strict=True))
         declared = {
-            (family, cell) for family, cells in study.property_cells.items() for cell in cells
+            (family, cell) for family, named in study.property_cells.items() for cell in named
         }
-        assert set(zip(published["property"], published["cell"], strict=True)) == declared
+        assert len(cells) == len(set(cells))
+        assert declared <= set(cells)
+        # Some studies publish reported rows beside the declared cells. The fast tier recomputes a
+        # budgeted study on some cells only, so its summary holds the declared ones and no other.
+        if study.slug in verification.VERIFICATION_BUDGETS:
+            assert declared == set(cells)
 
     def test_the_exact_bound_flag_agrees_with_the_module_and_the_published_columns(
         self, study: StudyRecord
@@ -2006,33 +2050,18 @@ class TestPublishedVerdicts:
                 assert bool(row.passed) is bool(expected), f"{row.property}/{row.cell}"
 
         # ``learned-regimen-fold-covariance`` (X335): every leg that a row's description names,
-        # against the intervals and counts on its own row. The bias interval is not published, so
-        # the primary row is read against its point.
+        # against the intervals and counts on its own row.
         if study.slug == "learned-regimen-fold-covariance":
+            assert {(row.property, row.cell) for row in published.itertuples()} == {
+                (family, cell) for family, cells in study.property_cells.items() for cell in cells
+            }
             for row in published.loc[published["property"] != "limits"].itertuples():
                 _, required = descriptions.STUDY_CELLS[study.slug, row.property, row.cell]
-                coverage = (row.coverage_ci_lower, row.coverage_ci_upper)
-                ratio = (row.se_ratio_ci_lower, row.se_ratio_ci_upper)
-                expected = (
-                    row.withheld + row.refused <= 0.02 * row.attempts
-                    and row.shown_fallbacks <= 0.02 * row.intervals
-                )
-                if row.property == "primary":
-                    expected = expected and coverage[0] >= 0.90 and abs(row.bias) < 0.25
-                    expected = expected and ratio[0] >= 0.80 and ratio[1] <= 1.20
-                elif row.cell == "N1":
-                    expected = expected and coverage[1] < 0.92
-                elif row.cell == "N2":
-                    expected = expected and ratio[0] > 1.07
-                else:
-                    expected = expected and coverage[0] >= 0.92
-                    if row.property == "calibration":
-                        expected = expected and coverage[1] <= 0.98
+                if row.property in ("coverage", "calibration"):
                     assert ("SE-ratio" in required) == (row.cell != "U8"), row.cell
-                    if row.cell != "U8":
-                        expected = expected and ratio[0] >= 0.93 and ratio[1] <= 1.07
                 assert row.role == ("control" if row.property == "controls" else "positive")
-                assert bool(row.passed) is bool(expected), f"{row.property}/{row.cell}"
+                expected = _learned_regimen_verdict(row)
+                assert bool(row.passed) is expected, f"{row.property}/{row.cell}"
 
         # ``learned-rule-fold-covariance`` (X332): the coverage floor of every gated row, the band
         # of a settled law, the SE-ratio band where the row's description names it, and the two

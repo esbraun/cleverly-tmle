@@ -303,7 +303,9 @@ def differential_cells() -> frozenset[str]:
 
 def summary_rows(rows: pd.DataFrame) -> pd.DataFrame:
     """The rows with ``withheld``, the flag that the accounting's shown-only readings use."""
-    return rows.assign(withheld=(~rows["shown"].astype(bool)).astype(int))
+    if not pd.api.types.is_bool_dtype(rows["shown"]):
+        raise ValueError("an attempt does not say whether its interval is shown")
+    return rows.assign(withheld=(~rows["shown"]).astype(int))
 
 
 SUMMARY_ROWS = summary_rows
