@@ -1,5 +1,11 @@
 # Vector modified treatment policies
 
+**Recorded before**
+[X334](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md). X334
+adjusts intervals for differences between means that share observations or have correlation above
+.3. Contrast limits, standard errors and coverage can change. The draws behind every gate that this
+could turn were refitted, and no verdict changed.
+
 This study validates modified treatment policies on a vector treatment. A vector holds a binary
 flag and one or two doses. The point `TMLE` fits it with `policies=`, and `LTMLE` fits it as a
 node. Both read the ratio from the joint density that a `JointPolicy` induces

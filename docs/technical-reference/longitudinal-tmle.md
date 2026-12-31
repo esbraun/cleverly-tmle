@@ -486,7 +486,7 @@ bounds that equal the outcome range.
 | solver | the shipped node solver runs on the rescaled outcome. So `stopping=`, `step_bound=`, `step_search=` and `iterate=` act as they do at an unbounded node. The threshold of a declared rule stays in outcome units |
 | cross-fitting | the fold regressions and the pooled fluctuation of a named node are bounded |
 | replay and bootstrap | the replay recipe holds the bounds, so a truncation replay and each bootstrap replicate refit the same bounded nodes |
-| jackknife and refitted replicates | each refit of `cluster_variance="jackknife"` or `replicate_variance="refit"` keeps the bounds. When refits fall outside a bound, the standard error of that regimen's mean can be much too small without a warning. [Cluster jackknife](inference.md#cluster-jackknife) gives the measured coverage |
+| jackknife and refitted replicates | each refit of `cluster_variance="jackknife"` or `replicate_variance="refit"` keeps the bounds. If targeting stops short at a bounded node, a `DataWarning` gives the count of matching refits and the first match's bounds in outcome units. [Check sensitivity](inference.md#checking-node-bounds-in-variance-refits) even after convergence if the event proportion is near a bound |
 | competing risks | a cause mapping applies to the recursion of that cause only |
 | report | `res.summary(detail="full")` prints the declared pairs under Settings. `res.config.node_bounds` holds `(cause, grid time, lower, upper)` |
 
@@ -2215,6 +2215,7 @@ logits of the [contract table](#hazard-based-survival-targeting).
 | information | $\sum_j (s_j h_j)^2 p_j (1 - p_j)$ at a bounded node, with $p_j = \operatorname{expit}(\theta_j)$ and no cross-cause term |
 | initial hazards | the shipped pseudo-hazards, clipped into $[l_j + f s_j, l_j + c s_j]$. `HazardFit.share_clipped` holds the clipped share of `(unit, level)` cells per bounded node and cause |
 | held cells | the regimen limit rule above applies across levels. Within a level, an empty cell is held at zero only when $l_j = 0$. Any other empty cell, and every full cell, is an ordinary cell that the clip pins. `HazardFit.bound_excludes_data` lists such cells, the fit warns with `ConvergenceWarning`, and the cells take no `constant_node_plugin` status. An unconverged horizon reports `failure="bound_excludes_data"` only when such a cell lies at a node at or before the horizon. Otherwise the failure reads the step count |
+| variance refits | an unconverged walk with a bound through the fitted horizon can trigger the [variance refit warning](inference.md#checking-node-bounds-in-variance-refits) even with no excluded cells. The warning lists the targeted regimens and horizons and applicable hazard bounds without assigning the failure to one cause or node |
 | report | `res.summary(detail="full")` prints the declared bounds on the hazard scale under Settings, and the largest clipped share |
 
 The fixed scale is a choice. `survtmle` uses $\min(u_j, 1 - \sum_{i \ne j} \lambda_i) - l_j$ and

@@ -8317,6 +8317,81 @@ def _needs_hazard(method: str, model: object) -> bool:
     return method != "tmle" or model != "hazard"
 
 
+_VarianceRefit = tuple[tuple[int, dict[str, ParameterEstimate] | None, str], str | None]
+
+
+def _bound_refit_witness(result: LongitudinalResult) -> str | None:
+    """Describe the first bounded solve that stopped short in this returned refit."""
+    grid = result.data.time_grid
+
+    def horizon(node: int) -> float:
+        """The horizon as ``horizons=`` declares it, a grid time on a fit with a grid."""
+        return node if grid is None else float(grid[node - 1])
+
+    for draw in result.repeats:
+        bounds = draw.replay_recipe.node_bounds
+        if not bounds:
+            continue
+        for fit in draw.fits.values():
+            hazard = fit.hazard
+            if hazard is None:
+                nodes = bounds.get(fit.cause, {})
+                for step in fit.steps:
+                    solve = step.fluctuation
+                    if step.time in nodes and solve is not None and not solve.converged:
+                        bound = nodes[step.time]
+                        return (
+                            f"Regimen {fit.regimen.label!r}, cause {fit.cause!r}, "
+                            f"horizon {horizon(fit.horizon)!r}, node {step.time} "
+                            f"(grid time {float(bound.time)!r}, outcome bounds {bound.reported!r})."
+                        )
+            elif not hazard.converged:
+                # A joint walk cannot locate the failure in one arm, cause or node.
+                applicable = [
+                    f"cause {cause!r}, node {time} (grid time {float(bound.time)!r}, "
+                    f"bounds {bound.reported!r})"
+                    for cause, nodes in bounds.items()
+                    for time, bound in nodes.items()
+                    if time <= fit.horizon
+                ]
+                if applicable:
+                    labels = tuple(dict.fromkeys(target[0] for target in hazard.targets))
+                    horizons = tuple(
+                        dict.fromkeys(
+                            horizon(target[2]) for target in hazard.targets if len(target) >= 3
+                        )
+                    )
+                    more = (
+                        f" Not listed: {len(applicable) - _WARNED_NAMES} more."
+                        if len(applicable) > _WARNED_NAMES
+                        else ""
+                    )
+                    return (
+                        f"Hazard targeting for regimens {labels!r}, horizons {horizons!r}. "
+                        f"Declared hazard bounds by node: {', '.join(applicable[:_WARNED_NAMES])}."
+                        f"{more}"
+                    )
+    return None
+
+
+def _bound_refit_message(
+    matches: list[tuple[int, str]], columns: Sequence[str] | None = None
+) -> str:
+    """Count tasks once and identify the first in input order."""
+    code, detail = matches[0]
+    if columns is None:
+        route = "cluster jackknife"
+        first = f"omitted internal cluster code {code}"
+    else:
+        route = "positive-scale replicate"
+        first = f"used column {columns[code]!r}"
+    return (
+        f"Targeting did not converge in {len(matches)} returned {route} refit(s) "
+        f"with node_bounds. The first {first}. {detail} "
+        "Standard errors can be too small. Fit again without node_bounds and compare."
+    )
+
+
 class _SequentialEstimator:
     """The machinery :class:`LTMLE` and :class:`SDR` share.
 
@@ -8867,11 +8942,15 @@ class _SequentialEstimator:
             for step in fit.steps
         ]
 
-        def one(r: int) -> tuple[int, dict[str, ParameterEstimate] | None, str]:
+        def one(r: int) -> _VarianceRefit:
             mass = rw.multipliers[:, r] * data.weights
             for label, time, rows in followers:
                 if rows.any() and not np.any(mass[rows] > 0):
-                    return r, None, f"no follower of {label!r} has replicate weight at node {time}"
+                    return (
+                        r,
+                        None,
+                        f"no follower of {label!r} has replicate weight at node {time}",
+                    ), None
             try:
                 with _suppressed(), not_kept("replicate refit"):
                     result = refitter.refit(
@@ -8882,10 +8961,12 @@ class _SequentialEstimator:
             except KeepingError:
                 raise  # a defect in cleverly, never a failed refit
             except Exception as error:  # recorded on the estimate, never ignored
-                return r, None, f"{type(error).__name__}: {str(error)[:80]}"
-            return r, dict(result.estimates), ""
+                return (r, None, f"{type(error).__name__}: {str(error)[:80]}"), None
+            witness = _bound_refit_witness(result) if rw.rscales[r] > 0 else None
+            return (r, dict(result.estimates), ""), witness
 
-        refits = map_parallel(one, list(range(rw.n_replicates)), n_jobs=self.n_jobs)
+        tasks = map_parallel(one, list(range(rw.n_replicates)), n_jobs=self.n_jobs)
+        refits = [refit for refit, _ in tasks]
 
         def stamp(items: dict[str, ParameterEstimate]) -> dict[str, ParameterEstimate]:
             return refit_estimates(
@@ -8921,6 +9002,9 @@ class _SequentialEstimator:
                 DataWarning,
                 stacklevel=3,
             )
+        matches = [(refit[0], detail) for refit, detail in tasks if detail is not None]
+        if matches:
+            _warn(_bound_refit_message(matches, rw.columns), DataWarning, stacklevel=3)
         return out
 
     def _replicate_data_refusal(self, data: LongitudinalData) -> Refusal | None:
@@ -9001,7 +9085,7 @@ class _SequentialEstimator:
         refitter.n_jobs = 1
         cluster = data.cluster
 
-        def one(code: int) -> tuple[int, dict[str, ParameterEstimate] | None, str]:
+        def one(code: int) -> _VarianceRefit:
             keep = leave_one_cluster_out(cluster, code)
             try:
                 with _suppressed(), not_kept("cluster jackknife refit"):
@@ -9013,13 +9097,14 @@ class _SequentialEstimator:
             except KeepingError:
                 raise  # a defect in cleverly, never a failed refit
             except Exception as error:  # recorded on the estimate, never ignored
-                return code, None, f"{type(error).__name__}: {str(error)[:80]}"
-            return code, dict(result.estimates), ""
+                return (code, None, f"{type(error).__name__}: {str(error)[:80]}"), None
+            witness = _bound_refit_witness(result)
+            return (code, dict(result.estimates), ""), witness
 
-        refits = map_parallel(one, [int(code) for code in codes], n_jobs=self.n_jobs)
+        tasks = map_parallel(one, [int(code) for code in codes], n_jobs=self.n_jobs)
         out = jackknife_estimates(
             estimates,
-            refits,
+            [refit for refit, _ in tasks],
             support_of=lambda name, status: _support_of(
                 classification, cast(InferenceStatus, status), None, name=name
             ),
@@ -9041,6 +9126,9 @@ class _SequentialEstimator:
                 DataWarning,
                 stacklevel=3,
             )
+        matches = [(refit[0], detail) for refit, detail in tasks if detail is not None]
+        if matches:
+            _warn(_bound_refit_message(matches), DataWarning, stacklevel=3)
         return out
 
     def _validate_variance(self) -> None:
@@ -14119,6 +14207,13 @@ class LTMLE(_SequentialEstimator):
         are clipped into the bounds, and the record holds the clipped share.  A node that
         bounds some causes and not others, or whose upper bounds sum to more than one, raises
         :class:`~cleverly.exceptions.CapabilityError` before any learner.
+        In jackknife and positive-scale replicate refits, failure to converge at a bounded
+        node or in a hazard walk with an applicable bound triggers one
+        :class:`~cleverly.exceptions.DataWarning` per variance calculation. It gives the first
+        match's bounds in outcome or hazard units. A joint walk identifies the target set only.
+        See
+        "Checking node bounds in variance refits" in the
+        :doc:`inference reference </technical-reference/inference>` for the sensitivity check.
     variance : {"influence_curve", "policy_weighted"}
         The variance of every reported interval.  ``"influence_curve"`` reads it from the
         influence curve of the fitted rows.  ``"policy_weighted"`` also computes the
