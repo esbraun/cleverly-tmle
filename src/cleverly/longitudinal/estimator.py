@@ -3951,7 +3951,9 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     )
                 )
         flagged = [row[4] for row in totals if not supplies_inference(row[4])]
-        mixed = supplies_inference(status) and bool(flagged)
+        mixed = bool(flagged) and (supplies_inference(status) or len(flagged) < len(totals))
+        if mixed or not flagged:
+            column = "std_err"
         plugin = spread_name("std_err", flagged[0]) if mixed else None
         rows: dict[str, list[Any]] = {
             "regimen": [row[0] for row in totals],
@@ -3963,9 +3965,11 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                 if mixed or any(is_labelled(row[4]) for row in totals)
                 else {}
             ),
-            column: [np.nan if mixed and row[4] != status else row[3] for row in totals],
+            column: [
+                np.nan if mixed and not supplies_inference(row[4]) else row[3] for row in totals
+            ],
             **(
-                {plugin: [row[3] if row[4] != status else np.nan for row in totals]}
+                {plugin: [row[3] if not supplies_inference(row[4]) else np.nan for row in totals]}
                 if plugin
                 else {}
             ),
