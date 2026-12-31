@@ -492,13 +492,13 @@ def direct_regimen_representer(
 # ------------------------------------------------------------------ the targeting
 
 
-def _constant_node(node: NodeInputs, name: str) -> Fluctuation | None:
+def _constant_node(node: NodeInputs, name: str, obs_weights: FloatArray) -> Fluctuation | None:
     """The zero fluctuation of a node whose regression already equals its constant target.
 
     The constant-target short circuit of the shipped node fluctuation: the score is zero at
     ``epsilon = 0``, and the logistic solver would chase a prediction of 0 or 1.
     """
-    rows = node.fitted_on
+    rows = node.fitted_on & (obs_weights > 0.0)
     constant = constant_target(node.pseudo_outcome, rows)
     if constant is None or not np.all(np.asarray(node.initial)[rows] == constant):
         return None
@@ -538,7 +538,7 @@ def _target_node(
         (name,),
         "sequential",
     )
-    constant = _constant_node(node, name)
+    constant = _constant_node(node, name, weights)
     if constant is not None:
         return submodel, constant
     check_direction(
