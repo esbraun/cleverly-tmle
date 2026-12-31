@@ -1320,31 +1320,45 @@ def test_missing_point(form):
 
 
 def test_partition_weights(monkeypatch):
-    import scipy.linalg
+    from cleverly import _model_scope
 
     a = panel().V.to_numpy()
     x = np.c_[np.ones(len(a)), 0.7 * a]
     wt = np.where(a, 1e8, 1.0)
-    seen = []
-    qr = scipy.linalg.qr
-    cond = np.linalg.cond
+    seen, conditions = [], []
+    basis, cond = _model_scope._basis_rows, np.linalg.cond
 
-    def pivot(m, **kwargs):
-        seen.append(m.T.copy())
-        return qr(m, **kwargs)
+    def pivot(m):
+        seen.append(m.copy())
+        return basis(m)
 
     def condition(m):
-        seen.append(m.copy())
-        return cond(m)
+        conditions.append(cond(m))
+        return conditions[-1]
 
-    monkeypatch.setattr(scipy.linalg, "qr", pivot)
+    monkeypatch.setattr(_model_scope, "_basis_rows", pivot)
     monkeypatch.setattr(np.linalg, "cond", condition)
     for weights, mass in [(None, None), (wt, None), (None, wt)]:
         _, on, bad = parts(x, weights=weights, mass=mass)
         assert not bad.any()
         assert not on[a == 1, 0, 0].any() and on[a == 1, 0, 1].all()
-    assert len(seen) == 6
-    assert all(np.array_equal(m, x / abs(x).max(0)) for m in seen)
+    scaled = x / abs(x).max(0)
+    assert len(seen) == len(conditions) == 3
+    assert all(np.array_equal(m, scaled) for m in seen)
+    np.testing.assert_allclose(conditions, cond(scaled), rtol=1e-9)
+
+
+def test_basis_rows():
+    """The farthest row at each step, as in a pivoted QR, and a refusal of too few rows."""
+    from scipy.linalg import qr
+
+    from cleverly._model_scope import _basis_rows
+
+    x = np.random.default_rng(3).normal(size=(40, 5))
+    assert _basis_rows(x) == qr(x.T, mode="r", pivoting=True)[1][:5].tolist()
+    for short in (x[:4], np.zeros((8, 2))):
+        with pytest.raises(np.linalg.LinAlgError):
+            _basis_rows(short)
 
 
 def test_early_empty():

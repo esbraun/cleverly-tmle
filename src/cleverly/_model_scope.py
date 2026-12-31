@@ -177,6 +177,30 @@ def cluster_shares(
     return np.array([count(part) / fit for part in np.sum(loads**2, axis=1).T])
 
 
+def _basis_rows(a: np.ndarray) -> list[int]:
+    """One row of ``a`` for each column, each the farthest from the span of those before it.
+
+    This is the row choice of a pivoted QR factorization of ``a.T``. LAPACK's workspace for that
+    wide matrix holds 32 values for each row of ``a``, which is the largest array of a fit with
+    many rows. This loop holds one copy of ``a``.
+    """
+    if a.shape[0] < a.shape[1]:
+        raise np.linalg.LinAlgError
+    left = a.copy()
+    rows: list[int] = []
+    for _ in range(a.shape[1]):
+        sizes = np.einsum("ij,ij->i", left, left)
+        row = int(np.argmax(sizes))
+        if not sizes[row] > 0:
+            raise np.linalg.LinAlgError
+        rows.append(row)
+        unit = left[row] / np.sqrt(sizes[row])
+        along = left @ unit
+        for column, part in enumerate(unit):
+            left[:, column] -= part * along
+    return rows
+
+
 def _row_support(
     design: np.ndarray, weights: np.ndarray, mass: np.ndarray, slope: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -185,8 +209,6 @@ def _row_support(
     Only the live design decides the partition. Within a block the inverse
     score derivative decides which rows contribute to a given coefficient.
     """
-    from scipy.linalg import qr
-
     n, cells, terms = design.shape
     live = (weights[:, None] > 0) & (mass > 0) & np.any(design != 0, axis=2)
     groups = np.full((n, cells), -1)
@@ -196,11 +218,12 @@ def _row_support(
         with np.errstate(all="raise", under="ignore"):
             a = np.asarray(design[live], dtype=float)
             a /= np.max(np.abs(a), axis=0)
-            pivots = qr(a.T, mode="r", pivoting=True)[1][:terms]
-            inverse = np.linalg.inv(a[pivots])
+            inverse = np.linalg.inv(a[_basis_rows(a)])
+            # The triangle has the singular values of ``a`` and needs no copy of its left vectors.
+            condition = np.linalg.cond(np.linalg.qr(a, mode="r"))
+            tol = max(1e-9, 100 * np.finfo(float).eps * condition)
             coords = a @ inverse
-            tol = max(1e-9, 100 * np.finfo(float).eps * np.linalg.cond(a))
-            del a, pivots
+            del a
             for matrix in (coords, inverse):
                 if not np.isfinite(matrix).all() or not np.isfinite(tol):
                     raise np.linalg.LinAlgError
