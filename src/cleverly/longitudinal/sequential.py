@@ -5351,11 +5351,12 @@ def constant_last_outcome(data: LongitudinalData, fit: RegimenFit) -> bool:
         or fit.hazard_clever is not None
     ):
         return False
-    from ..inference.influence import one_value
+    from ..inference.influence import one_value, scored_outcome_scale
 
-    scored = scored_rows(data, fit)
-    outcome = data.outcome_at(fit.horizon)[scored]
-    return one_value(outcome, float(np.max(np.abs(outcome), initial=0.0)))
+    # Rounding is judged against every observed outcome, not the scored ones alone.
+    outcome = data.outcome_at(fit.horizon)
+    scale = scored_outcome_scale(outcome, data.uncensored_through(fit.horizon), data.weights)
+    return one_value(outcome[scored_rows(data, fit)], scale)
 
 
 def constant_nodes(fit: RegimenFit) -> tuple[int, ...]:
