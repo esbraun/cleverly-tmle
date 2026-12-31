@@ -62,6 +62,14 @@ network, one chain, 2,000 people and one simulated population.
 [One network for every time point](methods-learners.md#one-network-for-every-time-point)
 shows a fit.
 
+### Check the total across causes
+
+When you add risks such as readmission and death, check the
+[total at each visit](inference.md#when-every-patient-has-had-an-event).
+The last visit can lose its interval even if each cause has one.
+You choose the prediction models and [check how well they work](assessment.md#run-every-check-at-once).
+One person who stays free of both events can keep an interval available without making it reliable.
+
 ## Fit the sequentially doubly robust estimator
 
 Pass `method="sdr"` to `estimate()` to fit the sequentially doubly robust estimator. It reports

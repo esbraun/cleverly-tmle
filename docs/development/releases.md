@@ -12,6 +12,12 @@ regimen's followers. The estimates stay the same. With three or more treatment a
 effects among the treated or untreated can regain an interval when only an unrelated arm
 is constant. See [inference](../technical-reference/inference.md#small-sample-scale).
 
+When every follower still at risk has an event, a
+[sum of competing risks](../technical-reference/longitudinal-tmle.md#when-every-follower-has-had-an-event)
+can now lose its interval even if each cause has one. The estimate and diagnostic spread
+stay available. In a mixed `incidence_total()` table, each row that supplies inference
+keeps its standard error.
+
 ## Release history
 
 - [cleverly 0.2.12](release-notes-0.2.12.md)

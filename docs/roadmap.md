@@ -2690,6 +2690,13 @@ second order. No source read here gives an interval result for a trimmed fit.
 
 ### F31. Inference at a boundary node estimate
 
+When all observed followers fail, the
+[derived incidence check](technical-reference/longitudinal-tmle.md#when-every-follower-has-had-an-event)
+can withhold a sum without supplying an interval for the missing survival probability.
+An interval valid with censoring, clusters and unequal weights remains open. So does
+calibration when a single survivor or early event keeps inference available, or a
+person-varying projection hides a subgroup total.
+
 A constant cost at the last visit also leaves a variance term unmeasured. When the
 followers span treatment levels and their outcomes vary overall, the check misses a
 constant level among them. The interval can be too narrow.

@@ -352,7 +352,10 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..learners.kept import FittedLearners
     from .collaborative import SurvivalSelection
     from .drift import DriftRecord
+from .._model_scope import _loadings
 from .._summary import Detail, Summary, check_detail
+from ..inference._incidence import Leaf, loaded
+from ..inference._incidence import Path as IncidencePath
 from ..interventions.learned import _unweighted_member
 from ..interventions.policy import Support as DeclaredSupport
 from ..interventions.policy import declares_fitted, tuned_maps
@@ -551,6 +554,7 @@ from .sequential import (
     Mechanism,
     NodeBound,
     RegimenFit,
+    ScoredNode,
     SequentialStep,
     StitchedInitial,
     SuppliedFactors,
@@ -558,6 +562,7 @@ from .sequential import (
     at_risk_lower,
     at_risk_positivity,
     at_risk_threshold,
+    boundary_cells,
     boundary_loadings,
     constant_last_outcome,
     constant_nodes,
@@ -2989,6 +2994,15 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
     ) -> ParameterEstimate:
         """Return a smooth contrast with joint delta-method inference.
 
+        A combination of competing incidences can take ``constant_node_plugin`` even
+        when each cause supplies inference. When the check on the observed range
+        withholds inference, interpret it as follows.
+
+        Every observed follower still at risk had an event by the final visit.
+        The spread of this combination can miss variation from people who would
+        remain event-free. Read the point estimate only. An earlier horizon may
+        have survivors.
+
         Parameters
         ----------
         function : callable
@@ -3414,6 +3428,15 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         measured the Wald difference between static arms. The four-decision studies
         measured that difference and the level under always assigning arm 1. Only that
         level without cross-fitting has percentile calibration.
+
+        A combination of competing incidences can take ``constant_node_plugin`` even
+        when each cause supplies inference. When the check on the observed range
+        withholds inference, interpret it as follows.
+
+        Every observed follower still at risk had an event by the final visit.
+        The spread of this combination can miss variation from people who would
+        remain event-free. Read the point estimate only. An earlier horizon may
+        have survivors.
 
         When the fit stored this restricted mean (``restricted_horizons=`` on the fit or on
         the study estimand), it returns the stored estimate, which is the same sum: the
@@ -3898,14 +3921,19 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         seeing: a total far from one says the causes disagree about how much risk there
         was, which is a statement about the nuisance fits and not about the parameter.
 
-        The ``total`` column carries a standard error because the sum is itself a
-        parameter with an influence curve -- the sum of the causes' curves -- so
-        ``excess`` can be read against it rather than eyeballed.  On a fit whose status
-        supplies no inference the column is ``plugin_std_err``, a diagnostic, as
-        :meth:`to_frame` names the same spread.  Each total takes the status of the
-        incidences it sums.  On a fit that supplies inference, a total that reads a
-        constant-node incidence has NaN under ``std_err``, its spread under
-        ``plugin_std_err``, and its status in an ``inference`` column.
+        A combination of competing incidences can take ``constant_node_plugin`` even
+        when each cause supplies inference. When the check on the observed range
+        withholds inference, interpret it as follows.
+
+        Every observed follower still at risk had an event by the final visit.
+        The spread of this combination can miss variation from people who would
+        remain event-free. Read the point estimate only. An earlier horizon may
+        have survivors.
+
+        The total's influence curve sums the causes' curves. A mixed table shows
+        ``std_err`` on rows that supply inference. A withheld row has NaN there,
+        its diagnostic spread under ``plugin_std_err`` and its status under
+        ``inference``. An entirely diagnostic fit shows only the diagnostic spread.
 
         Returns
         -------
@@ -3963,7 +3991,9 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     )
                 )
         flagged = [row[4] for row in totals if not supplies_inference(row[4])]
-        mixed = supplies_inference(status) and bool(flagged)
+        mixed = bool(flagged) and (supplies_inference(status) or len(flagged) < len(totals))
+        if mixed or not flagged:
+            column = "std_err"
         plugin = spread_name("std_err", flagged[0]) if mixed else None
         rows: dict[str, list[Any]] = {
             "regimen": [row[0] for row in totals],
@@ -3975,9 +4005,11 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                 if mixed or any(is_labelled(row[4]) for row in totals)
                 else {}
             ),
-            column: [np.nan if mixed and row[4] != status else row[3] for row in totals],
+            column: [
+                np.nan if mixed and not supplies_inference(row[4]) else row[3] for row in totals
+            ],
             **(
-                {plugin: [row[3] if row[4] != status else np.nan for row in totals]}
+                {plugin: [row[3] if not supplies_inference(row[4]) else np.nan for row in totals]}
                 if plugin
                 else {}
             ),
@@ -6012,6 +6044,138 @@ class _Reported:
     estimates: dict[str, ParameterEstimate]
     index: dict[str, tuple[str, str | None, int]] | None
     contributors: dict[str, tuple[RegimenFit, ...]]
+
+
+def _incidence_path(
+    data: LongitudinalData,
+    label: str,
+    horizon: int,
+    nodes: Iterable[ScoredNode],
+) -> tuple[IncidencePath, BoolArray]:
+    """Pool scored rows by visit across causes before counting first events."""
+    masks = {t: np.zeros(len(data.weights), bool) for t in range(1, horizon + 1)}
+    for node in nodes:
+        t = node.time
+        rows = (
+            node.trained_on & (node.clever != 0) & (data.weights > 0) & data.uncensored_through(t)
+        )
+        if t > 1:
+            rows &= data.event_by(t - 1) == 0
+        masks[t] |= rows
+    seen = tuple(
+        (c, t)
+        for c in data.cause_labels
+        for t, mask in masks.items()
+        if np.any(data.event_by(t, c)[mask] == 1)
+    )
+    last = masks[horizon]
+    survivor = bool(np.any(data.event_by(horizon)[last] == 0))
+    return IncidencePath(label, horizon, seen, survivor, bool(last.any() and not survivor)), last
+
+
+def _covered_terminal(data: LongitudinalData, fit: RegimenFit, terminal: BoolArray) -> bool:
+    """All followers must belong to mass-bearing all-event cells of this level."""
+    if fit.hazard_clever is None or not isinstance(fit.regimen, Regimen):
+        return False
+    covered = np.zeros_like(terminal)
+    events = data.event_by(fit.horizon)
+    for cell in boundary_cells(fit):
+        if cell.time == fit.horizon and cell.mass is not None:
+            rows = cell.rows & (data.weights > 0)
+            if rows.any() and np.all(events[rows] == 1):
+                covered |= rows
+    return bool(covered[terminal].all())
+
+
+def _incidence_loadings(fit: MSMRegimenFit, w: FloatArray) -> FloatArray:
+    """Derivative in every projection input, in the emitted coefficient's units."""
+    model = fit.model
+    d, h = model.design, model.weights
+    if model.link == "identity":
+        scale = np.maximum(np.abs(d[w > 0]).max(axis=(0, 1)), np.finfo(float).tiny)
+        scaled = np.where(w[:, None, None] > 0, d, 0.0) / scale
+        gram = np.einsum("ic,icp,icq->pq", w[:, None] * h, scaled, scaled, optimize=True)
+        singular = np.linalg.svd(gram, compute_uv=False)
+        if singular[-1] > 1e-15 * singular[0]:
+            return _loadings(d, h, w) / scale
+    # The solver's Jacobian includes the inverse-link derivative and is
+    # normalised by the observation mass. The right hand side is not a
+    # derivative in the linear predictor, so has no link factor.
+    rhs = d * (w[:, None] * h / w.sum())[:, :, None]
+    return np.asarray(
+        np.linalg.solve(fit.projection.jacobian, rhs.reshape(-1, d.shape[-1]).T).T.reshape(d.shape),
+        dtype=float,
+    )
+
+
+def _with_incidence(
+    data: LongitudinalData, report: _Reported, msm_fits: Sequence[MSMRegimenFit]
+) -> _Reported:
+    """Attach draw-local event support to levels, differences and projections."""
+    if len(data.cause_labels) < 2:
+        return report
+    by_plan: dict[str, dict[int, RegimenFit]] = {}
+    levels = {}
+    for name, parts in report.contributors.items():
+        for fit in parts:
+            if fit.simulation is None and fit.at_risk_levels is None:
+                by_plan.setdefault(fit.regimen.label, {})[id(fit)] = fit
+                if not msm_fits and len(parts) == 1:
+                    levels[id(fit)] = name
+    paths = {}
+    for label, fits in by_plan.items():
+        horizon = max(f.horizon for f in fits.values())
+        final = [f for f in fits.values() if f.horizon == horizon]
+        path, last = _incidence_path(
+            data, label, horizon, (node for f in final for node in f.scored_nodes)
+        )
+        observed = {c for c, _ in path.seen}
+        if (
+            path.full
+            and not msm_fits
+            and observed
+            and observed <= {f.cause for f in final}
+            and all(
+                id(f) in levels
+                and loaded(report.estimates[levels[id(f)]], levels[id(f)], horizon, unit=True)
+                and _covered_terminal(data, f, last)
+                for f in final
+                if f.cause in observed
+            )
+        ):
+            path = replace(path, supplemented=True)
+        paths[label] = path
+    if not any(p.full for p in paths.values()):
+        return report
+
+    def leaf(f: RegimenFit, value: float) -> Leaf:
+        assert f.cause is not None
+        return Leaf(paths[f.regimen.label], f.cause, f.horizon, value, levels.get(id(f), ""))
+
+    estimates = dict(report.estimates)
+    if msm_fits:
+        for model in msm_fits:
+            loads = _incidence_loadings(model, data.weights)
+            for k, term in enumerate(model.model.terms):
+                name = f"msm_regimen[{term}{CAUSE_INFIX}{model.cause}]"
+                leaves = tuple(
+                    leaf(f, float(v))
+                    for f, u in zip(model.fits, loads[:, :, k].T, strict=True)
+                    if f.regimen.label in paths
+                    for v in (u[u > 0].sum(dtype=float), u[u < 0].sum(dtype=float))
+                    if v != 0
+                )
+                estimates[name] = replace(estimates[name], _incidence=leaves)
+    else:
+        for name, parts in report.contributors.items():
+            leaves = tuple(
+                leaf(f, 1.0 if k == 0 else -1.0)
+                for k, f in enumerate(parts)
+                if f.regimen.label in paths
+            )
+            if leaves:
+                estimates[name] = replace(estimates[name], _incidence=leaves)
+    return replace(report, estimates=estimates)
 
 
 def _inference_status(
@@ -12131,6 +12295,7 @@ class _SequentialEstimator:
                 if moves
                 else None
             )
+        reported = _with_incidence(prepared, reported, msm_fits)
         draw = LongitudinalRepeat(
             folds=folds,
             seed=seed,
@@ -16598,6 +16763,7 @@ def _refit_bound(
             scope=replay_scope,
             corrected=all(item.jackknife is None for item in result.estimates.values()),
         )
+    reported = _with_incidence(result.data, reported, msm_fits)
     replayed = dict(reported.estimates)
     contributors = dict(reported.contributors)
     if result.restricted_weights and all(

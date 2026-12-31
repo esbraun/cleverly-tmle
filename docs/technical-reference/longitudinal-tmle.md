@@ -565,28 +565,14 @@ this cause's event than one that already had it.
 `curve(scale="survival")` reports the complement of a risk curve. It mirrors a level interval and
 it negates a contrast interval. A fit that declares two or more causes refuses this view, because
 one minus a cause-specific incidence is not all-cause survival. A fit that declares one cause
-reports the view, because the sum over the causes is that one incidence. `incidence_total()` sums
-the cause-specific influence curves and reports their joint standard error.
+reports the view, because the sum over the causes is that one incidence.
 
-**The interval of a total can be far too narrow at the last horizon.** It can happen when two
-or more causes occur during follow-up and every follower of the regimen with positive weight who is
-still at risk has an event by that horizon. The estimated total is then 1, up to targeting error. When the incidences it
-sums keep their intervals and their influence curves nearly cancel, the total keeps its interval too,
-with a standard error near 0, and that interval can miss a true total below 1. The curves need not
-cancel: when the last events all come from one cause, for example, the standard error can stay
-larger.
-
-This can affect both survival models. With `survival_model="hazard"`, the total of a static regimen
-keeps a larger standard error. A `contrast()` that adds the causes behaves as the total does, and a
-restricted mean, or a difference between regimens, that reads such a total can have too narrow an
-interval as well. To check, refit with one outcome for an event of any cause: that fit
-[withholds the interval](inference.md#inference-status) of a risk estimated at 1. These fits print
-`experimental`.
-
-On a fit whose status supplies no inference, `incidence_total()` names its `std_err` column
-`plugin_std_err`, a diagnostic. On such a fit, `curve()` renames its three spread columns as
-`to_frame()` does, and it adds an `inference` column
-([inference status](inference.md#inference-status)).
+`incidence_total()` sums
+the cause-specific influence curves. Each total has its own
+[check for missing survival variation](#when-every-follower-has-had-an-event).
+A mixed table shows `std_err` on each inferential row and `plugin_std_err` on each withheld
+row. A fit without inference reports diagnostic spread alone, and `curve()` renames its
+spread columns as `to_frame()` does ([inference status](inference.md#inference-status)).
 
 On a fit with a simultaneous band, `to_frame()` adds the band's limits and label under the prefix
 `simultaneous`, and `curve()` adds them under `band`, on the requested view
@@ -614,6 +600,117 @@ Two reductions pin these as generalisations rather than as second estimators. A 
 only happen at the last node reproduces the end-of-study fit **bit for bit**. A fit declaring a
 single cause reproduces a single-event survival fit **bit for bit**. Stitelman, De Gruttola and van
 der Laan (2012) is the survival implementation reference.
+
+### When every follower has had an event
+
+A sum over competing causes can have almost no estimated variance even though each cause
+varies. In a saturated cell, the sum of the first-event indicators is one on every failure.
+Centring removes that variation. An interior event probability $p$ would still give variance
+$p(1-p)$. The data cannot distinguish certainty from a small chance of survival.
+
+For a derived result marked `constant_node_plugin` by this check, read the following note.
+
+> Every observed follower still at risk had an event by the final visit. The spread of this combination can miss variation from people who would remain event-free. Read the point estimate only. An earlier horizon may have survivors.
+
+Check both visits in this example. Each baseline stratum has ten people per treatment.
+Everyone following the plan to treat has an event by visit two.
+
+```python
+import numpy as np
+import pandas as pd
+from sklearn.linear_model import LinearRegression, LogisticRegression
+
+from cleverly.longitudinal import LTMLE
+
+w, a, i = np.indices((2, 2, 10)).reshape(3, -1)
+data = pd.DataFrame({"W": w, "A": a})
+for t in (1, 2):
+    event = i < np.where(a == 1, 5 * t, 2 * t)
+    data[f"P{t}"] = (event & (i % 2 == 0)).astype(int)
+    data[f"Q{t}"] = (event & (i % 2 == 1)).astype(int)
+
+fit = LTMLE(
+    {"treat": 1, "control": 0},
+    horizons=[1, 2],
+    n_folds=1,
+    outcome_learner=LogisticRegression(random_state=408002),
+    pseudo_learner=LinearRegression(),
+    treatment_learner=LogisticRegression(random_state=408003),
+    random_state=408004,
+).fit(data, treatment="A", baseline=["W"], outcome={"P": ["P1", "P2"], "Q": ["Q1", "Q2"]})
+table = fit.incidence_total().set_index(["regimen", "time"])
+assert np.isfinite(table.loc[("treat", 1), "std_err"])
+assert table.loc[("treat", 2), "inference"] == "constant_node_plugin"
+assert np.isnan(table.loc[("treat", 2), "std_err"])
+```
+
+At visit one the treated group includes survivors. At visit two `plugin_std_err` gives the
+diagnostic spread. The row has no public standard error. A fit of a single indicator of
+any event makes its own [range check](inference.md#inference-status) and can withhold at
+one even where the sum retains inference.
+
+#### The observed range of a combination
+
+The check applies to a derived function with at least two declared causes. Within a complete
+fold draw, take each plan's last fitted visit $H$. At each visit through $H$, use the union
+over causes of the rows scored by the $H$ fits with nonzero clever covariate, positive
+observation weight, uncensored through that visit and event-free before it. Record the first
+events by cause and visit, including visits whose risks the fit does not report. A full plan
+has at least one such row at $H$ and no survivor there. Simulations and split interventions
+without a single follower path do not contribute.
+
+Let $b_{djh}$ be the reported-scale derivative with respect to the incidence of cause $j$
+by visit $h$ under plan $d$. Expand differences with opposite signs and use the supplied
+gradient or the same central differences as the delta method. A failure at $s$ contributes
+$A_d(j,s)=\sum_{h\ge s} b_{djh}$. Treat a sum within $10^{-6}$ times the sum of the
+absolute contributions as zero, using contributions before cancellation. A survivor
+contributes zero. Let $[l_d,u_d]$ span the observed scores, skipping empty sets.
+
+For a full plan set $g_d=\max(0,l_d,-u_d)$, its distance to survival. Otherwise set $g_d=0$.
+With $G=\max_d g_d$ and $W=\sum_d(u_d-l_d)$, withhold when $G>0$ and
+$W<(1-10^{-6})G$.
+
+If every input slope is exactly zero, also withhold when the selected
+inputs include the last visit for every observed cause of a full plan. For instance, a
+large additive constant can erase the numerical increment. An earlier refusal stands.
+Neither the point nor its curve changes.
+
+A total has distance one and range zero. Subtracting a control total with failures and survivors
+adds a range of one. Subtracting 0.9 times that control total adds only 0.9, so the check can
+remove a covering interval. Even one survivor can change the decision. The ranges allow plans
+to vary separately even when they share people, so keeping an interval gives no coverage
+guarantee. With a small first hazard even a retained restricted-mean interval can miss badly, because one early event can supply the whole observed range.
+
+#### Static hazards and working models
+
+Exclude a full static hazard plan from both distance and range when the
+[node supplement](#a-hazard-cell-with-no-event) covers its missing direction. Every seen
+cause's terminal level must carry its own unit gradient and positive terminal loading.
+Mass-bearing all-event cells must cover every terminal follower for each such cause. Every
+positive-weight member of each cell must fail there, including nonfollowers.
+
+A variance
+replacement must retain the loading on each input that still reads the level. The exemption
+belongs to that plan alone. A dynamic plan, a projection or an iterated mean cannot use it.
+An interval for a protected sum may extend above one.
+
+For a working model let $D_{ic}$ be the design row in plan and visit cell $c$, $w_i$ the
+observation weight and $h_{ic}$ the projection weight. Differentiating the projection score
+gives the row of coefficient derivatives
+$w_i h_{ic} D_{ic}(\sum_{i,c} w_i h_{ic} \sigma_{ic} D_{ic}^T D_{ic})^{-1}$.
+The inverse-link slope $\sigma$ is one for identity, the fitted mean for log and the mean
+times its complement for logit.
+
+Sum the rows within cell, keeping positive and negative
+contributions separate for the tolerance. When row loadings are proportional to observation
+weights within cell, these are derivatives in the marginal risks. With person-varying designs
+or projection weights they describe a common shift in conditional inputs. They need not
+reconstruct a coefficient from marginal risks or detect a subgroup total.
+
+You choose the learners and check their performance for your data.
+[Assess the fit](../user-guide/assessment.md#run-every-check-at-once) before interpreting a
+retained interval. The remaining uncertainty is tracked under
+[F31](../roadmap.md#f31-inference-at-a-boundary-node-estimate).
 
 ### Eliminated competing events
 
@@ -1623,6 +1720,9 @@ the rule and sees that error return.
 
 ### A node with no event
 
+The [check on a sum of incidences](#when-every-follower-has-had-an-event) can also withhold
+a derived interval when the individual causes vary.
+
 At each reported horizon, the final observed outcomes of followers with positive weight
 and nonzero clever covariate are checked in their original units. A single value within
 [numerical tolerance](inference.md#small-sample-scale), including a constant cost inside
@@ -2065,6 +2165,8 @@ The registered studies under "Evidence" below measure the interval in repeated s
 below are the exact-law and mutation evidence.
 
 #### A hazard cell with no event
+
+For a sum over causes, see [which static plans retain inference](#static-hazards-and-working-models).
 
 A hazard cell is one node, one treatment level and one cause. Its followers are the rows at risk at
 the node, with positive weight, that received the level. The fit holds a cell's hazard at exactly
@@ -3631,6 +3733,10 @@ The argument holds on any inference scale that is differentiable at $\psi_0$. Co
 Chernozhukov et al. (2018) states the analogue for the DML estimators. It is not the licence. A
 single curve does not represent the split variability of the median in a finite sample.
 Asymptotically at a fixed `R` the median has the curve of each draw.
+
+The [range of a combination](#the-observed-range-of-a-combination) is computed within
+each draw before the median. A resample that loses its last survivor does not change the
+full sample's decision.
 
 **Status across draws.** A node regression can read a constant target in the training rows of one
 draw only. That draw then stamps `constant_node_plugin` on the level. Every route that combines
