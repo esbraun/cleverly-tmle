@@ -583,6 +583,11 @@ def _check(item, d, o, error):
     )
 
 
+def _zeroed(values, largest):
+    """The loadings with rounding cleared, as section 2 of the plan states for every loading."""
+    return np.where(abs(values) < 1e-9 * largest, 0.0, values)
+
+
 def _verify(f, ratio=None):
     m = f.msm_fits[0]
     n = f.data.n
@@ -599,15 +604,15 @@ def _verify(f, ratio=None):
         d = m.influence_curves[:, j]
         error = 0.0
         o = np.zeros(n)
+        most, turned = abs(loads[:, :, j]).max(), abs(rotated[:, :, j]).max()
         for c, cell in enumerate(m.fits):
-            l = loads[:, c, j]
-            l = np.where(abs(l) < 1e-9 * abs(loads[:, :, j]).max(), 0, l)
+            l = _zeroed(loads[:, c, j], most)
             part, b, _ = _cell(f, cell, abs(l), n)
             error += b
-            restored = rotated[:, c, j] if rotated is not loads else l
+            restored = _zeroed(rotated[:, c, j], turned)
             if rotated is not loads:
-                delta = restored - l
-                o += delta * (z[:, c] + u[:, c])
+                delta = _zeroed(rotated[:, c, j] - loads[:, c, j], max(most, turned))
+                o += (restored - l) * (z[:, c] + u[:, c])
                 error += (
                     np.mean(abs(delta * z[:, c]))
                     + np.mean(abs(delta)) * _cell(f, cell, abs(delta), n)[2]
@@ -644,6 +649,7 @@ def _verify_blip(f):
         l = loads[:, j]
         d = project(stage.curve)[:, j]
         d[rows] += k * l * (u[:, 1] - u[:, 0])
+        l = _zeroed(l, abs(l).max())
         post = 0.0
         parts = []
         size = _size(pre[:, j], 1 / b, raw, b, rows)

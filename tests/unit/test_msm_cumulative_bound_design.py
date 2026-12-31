@@ -465,6 +465,11 @@ def test_a_label_that_no_draw_held_is_unassessed() -> None:
     assert set(study.ordinary(_rows("C4", 10)).values()) == {"unassessed"}
 
 
+def test_the_second_calculation_clears_a_loading_that_is_rounding() -> None:
+    """One row of this draw has a restored loading of 6e-10 of the largest, which reads as zero."""
+    assert study.pair("I8", 5_737, study.PILOT)["bounded"]["values"]
+
+
 @pytest.mark.parametrize("key", ["C4", "C3", "C8", "I8", "Mix", "O"])
 def test_a_draw_writes_both_fits_and_every_coefficient(key: str) -> None:
     drawn = study.pair(key, 0, study.SMOKE)
