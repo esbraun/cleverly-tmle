@@ -36,6 +36,10 @@ the estimate (status :data:`TRUNCATED`).  Every row builder of this module then 
 family from the same plug-in curves (:func:`plugin_family`), so a cell keeps one family over all
 its draws, as its rows of a single estimate keep ``plugin_interval``.
 
+A band missing exactly the constant-node estimates is a miss for the declared family.
+The critical value uses every retained curve. The pointwise control still tests every
+plug-in interval. The observer records coverage of the available subset for replay.
+
 While :data:`BAND_OBSERVER` holds a list, :func:`joint_coverage_rows` appends one record per
 band it reads (its label, whether the band was refused, the number of estimates outside their
 range, the smallest Kish count of the banded influence curves and the band's options).  The
@@ -52,6 +56,7 @@ from typing import Any
 
 import numpy as np
 
+from cleverly._inference_status import CONSTANT_NODE_STATUS
 from cleverly.inference import kish_count
 from cleverly.inference.multiplier import (
     constant_arm_members,
@@ -530,18 +535,33 @@ def joint_coverage_rows(
     :func:`refused_scale`), or skipped its band over a constant arm cell
     (:func:`skipped_band_members`), gets the not-covered band row of the module docstring, with
     :func:`refused_critical_value` as its critical value.  The skipped band is a miss, not a
-    lost replicate, as the band-t-reference study counts it.
+    lost replicate, as the band-t-reference study counts it. If only constant
+    nodes are missing, the same sentinel uses all retained curves. A missing
+    band then requires fewer than two available members. The pointwise control
+    always reads the whole family.
     """
     result = plugin_family(result, names)
     estimates = {name: result[name] for name in names}
     bands = result.simultaneous
     refused = refused_scale(result, estimates)
     constant = skipped_band_members(result, estimates)
+    nodes = {
+        name
+        for name, value in estimates.items()
+        if getattr(value, "inference", None) == CONSTANT_NODE_STATUS
+    }
+    available = {name: value for name, value in estimates.items() if name not in nodes}
+    incomplete = bool(nodes) and not constant and refused is None
+    subset_hit = None
+    if incomplete and any(
+        not math.isfinite(estimates[name].psi)
+        or not math.isfinite(estimates[name].plugin_std_error)
+        for name in nodes
+    ):
+        raise AssertionError(f"the {label} family has a non-finite constant member")
     if bands is None:
-        if refused is None and not constant:
+        if refused is None and not constant and (not nodes or len(available) >= 2):
             raise AssertionError(f"the {label} fit reported no simultaneous band")
-        critical = refused_critical_value(result, estimates)
-        band_statistic, band_critical, band = critical + REFUSED_MARGIN, critical, False
     else:
         if refused is not None:
             raise AssertionError(f"the {label} fit built a band over an out-of-range estimate")
@@ -549,12 +569,30 @@ def joint_coverage_rows(
             raise AssertionError(
                 f"the {label} fit built a band over the constant arm cells {list(constant)}"
             )
-        if set(bands.bands) != set(names):
+        if set(bands.bands) != set(available) or (nodes and len(available) < 2):
             raise AssertionError(
-                f"the {label} band covers {sorted(bands.bands)}, not {sorted(names)}"
+                f"the {label} band covers {sorted(bands.bands)}, not {sorted(available)}"
             )
-        band_statistic, band_critical, band = _band_reading(bands, estimates, truth)
+        band_statistic, band_critical, band = _band_reading(bands, available, truth)
+        if incomplete:
+            _checked(band_statistic, band_critical, band, label)
+            subset_hit = band
+    if bands is None or incomplete:
+        family = estimates
+        if incomplete:
+            if any(not value.supplies_inference for value in available.values()):
+                raise AssertionError(f"the {label} family has another withheld member")
+            family = {
+                name: replace(value, inference="influence_curve") if name in nodes else value
+                for name, value in estimates.items()
+            }
+        critical = refused_critical_value(result, family)
+        band_statistic, band_critical, band = critical + REFUSED_MARGIN, critical, False
     _observe(label, result, estimates, bands, refused)
+    if BAND_OBSERVER is not None:
+        BAND_OBSERVER[-1].update(
+            replicate=replicate, incomplete=incomplete, subset_covered=subset_hit, covered=band
+        )
     point_statistic, pointwise = _pointwise_reading(estimates, truth, pointwise_critical)
     band_cell, control_cell = joint_cells(label)
     return [

@@ -193,7 +193,7 @@ from tests.discrete_law_longitudinal import CellMeans
 from tests.parallel import STUDY_JOBS
 from tests.studies import ltmle_repeated_law as law
 from tests.studies import repeated_sizing as sizing
-from tests.studies.canonical_ltmle import CONSTANT_LEVELS, G_BOUNDS, regimen_interval
+from tests.studies.canonical_ltmle import G_BOUNDS
 from tests.studies.canonical_ltmle_repeated import (
     COLUMNS,
     GATED_LABELS,
@@ -227,6 +227,7 @@ from tests.studies.evidence.properties import (
     control_row,
     payload_cell,
     payload_replicate,
+    replicate_row,
     se_ratio_interval,
     summary_interval,
 )
@@ -243,6 +244,7 @@ from tests.studies.evidence.property_verdicts import (
     simultaneous_coverage_verdicts,
 )
 from tests.studies.evidence.replication import fit_properties, splat_draw, splat_drawn
+from tests.studies.evidence.schema import CONSTANT_LEVELS, reported_inference
 from tests.studies.evidence.seeds import stream_seed
 from tests.studies.evidence.simultaneous import FAMILY as JOINT_FAMILY
 from tests.studies.evidence.simultaneous import (
@@ -573,29 +575,18 @@ def _row(
     estimate: Any,
     n: int,
 ) -> dict[str, Any]:
-    se, low, high = regimen_interval(estimate)
-    held = estimate.inference in CONSTANT_LEVELS
-    rejected = 0
-    if not held:
-        p = estimate.pvalue
-        if not np.isfinite(p):
-            raise RuntimeError("non-finite SDR p-value")
-        rejected = int(p < MARGINS.alpha)
-    return {
-        "property": family,
-        "cell": cell,
-        "role": role,
-        "replicate": replicate,
-        "n": n,
-        "requested_replicates": requested,
-        "failed_replicates": 0,
-        "truth": truth,
-        "estimate": float(estimate.psi),
-        "std_error": se,
-        "covered": int(low <= truth <= high),
-        "rejected": rejected,
-        "withheld": int(held),
-    }
+    return replicate_row(
+        property_name=family,
+        cell=cell,
+        role=role,
+        replicate=replicate,
+        n=n,
+        requested=requested,
+        truth=truth,
+        estimate=estimate,
+        alpha=MARGINS.alpha,
+        strict=True,
+    )
 
 
 def _paired(
@@ -1981,7 +1972,7 @@ def primary_pilot_task(payload: tuple[str, int, int]) -> list[dict[str, Any]]:
     for name in LABELS:
         estimand = label_estimand(name)
         estimate = result[estimand]
-        se, low, high = regimen_interval(estimate)
+        se, low, high = reported_inference(estimate, strict=True)
         rows.append(
             {
                 "scenario": scenario,

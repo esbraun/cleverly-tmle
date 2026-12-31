@@ -110,6 +110,7 @@ from tests.studies import _learned_rule_optimal_law as optimal
 from tests.studies import _learned_rule_split_mean_law as split_mean
 from tests.studies import _learned_rule_stacked_law as stacked
 from tests.studies import _learned_rule_strata_law as strata
+from tests.studies.evidence.schema import CONSTANT_LEVELS, reported_inference
 
 HarnessMismatch = base.HarnessMismatch
 
@@ -1037,7 +1038,7 @@ def end_reading(
 
     if not np.isfinite([center, std_error]).all():
         raise RuntimeError("non-finite bound end or standard error (rule L4)")
-    if estimate.inference in base.CONSTANT_LEVELS:
+    if estimate.inference in CONSTANT_LEVELS:
         return EndReading(center=center, std_error=std_error, limit=np.nan)
 
     def half_widths(factor: float) -> tuple[float, float]:
@@ -1378,7 +1379,7 @@ def measured(scenario: str, frame: pd.DataFrame, fold_seed: int) -> Measured:
         for parameter in PARAMETERS[cell]:
             result = result_of(fitted, cell, parameter)
             estimate = result[parameter.name]
-            base.interval(estimate)
+            reported_inference(estimate, strict=True)
             with fold_t_ratios() as ratios:
                 at = {s: bounds_at(result, parameter.name, s) for s in STRENGTHS}
             fold_t[parameter.label] = min(ratios, default=float("nan"))
@@ -1415,7 +1416,7 @@ def measured(scenario: str, frame: pd.DataFrame, fold_seed: int) -> Measured:
                 truth=truth,
                 calibration=calibration,
                 necessity=necessity,
-                constant_level=estimate.inference in base.CONSTANT_LEVELS,
+                constant_level=estimate.inference in CONSTANT_LEVELS,
                 controls=control_centers(cell, fitted, parameter, strength_of(*NECESSITY_STRENGTH)),
                 support_label=str(estimate.support.label),
                 min_fold_t=fold_t[parameter.label],

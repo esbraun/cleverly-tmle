@@ -32,8 +32,8 @@ arm             the variance added for the cells with no event
 ==============  ==================================================================================
 
 A sample reading a cell with no event is flagged when shown or withheld for a constant
-level. A constant level keeps its diagnostic spread and counts as a miss.  Estimates, truths and standard errors are on the logit scale, the scale of
-the shipped interval of a risk.
+level. A constant level keeps its diagnostic spread and counts as a miss. Estimates, truths
+and standard errors use the logit scale of the shipped risk interval.
 """
 
 from __future__ import annotations
@@ -431,18 +431,17 @@ def key_records(cell: Cell, frame: pd.DataFrame) -> list[dict[str, Any]]:
         psi = min(max(float(estimate.psi), 1e-9), 1.0 - 1e-9)
         for arm in cell.arms(horizon):
             low = high = error = math.nan
-            if constant:
-                error = float(estimate.plugin_std_error) / (psi * (1.0 - psi))
-            if shown:
+            if shown or constant:
                 version = estimate
                 if arm != "rule":
                     added = binomial
                     if arm != "binomial":
                         added, _ = added_variance(cell, frame, level, arm)
                     version = dataclasses.replace(estimate, node=None, variance=curve + added)
-                low, high = (float(end) for end in version.plugin_interval)
                 error = float(version.plugin_std_error) / (psi * (1.0 - psi))
-                if not np.isfinite([low, high]).all():
+                if shown:
+                    low, high = version.plugin_interval
+                if shown and not np.isfinite([low, high]).all():
                     raise RuntimeError("non-finite risk limits")
             if (constant or shown) and not np.isfinite(error):
                 raise RuntimeError("non-finite risk standard error")

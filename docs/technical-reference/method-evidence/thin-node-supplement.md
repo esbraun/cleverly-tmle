@@ -43,8 +43,9 @@ lacks a $W$ by treatment term, so the estimate rests on the treatment model alon
 Every reading of a sample comes from one fit. `rule` is the shipped interval. `binomial` is the variance
 used before, $\hat h(1-\hat h)\sum C_i^2/n^2$. `one_cut` is the shipped rule with all rows in one
 group, and `share_cuts` orders the rows by the policy's share and not by their weight at the plan.
-`oracle` adds the variance at the true hazards, which no analysis knows. A sample is *flagged* when it
-shows an interval and its estimate reads a visit where a treatment path has no event.
+`oracle` adds the variance at the true hazards, which no analysis knows. A sample is *flagged* if its estimate reads a
+visit where a treatment path has no event and the interval is shown or withheld for a constant
+level. In the latter case the fit counts as a miss and each arm keeps its own standard error.
 
 | gate | rule |
 | --- | --- |
@@ -76,7 +77,7 @@ None claimed. [0/0 external comparisons; the row rests on the other two columns]
 
 Estimates and standard errors are on the logit scale of the risk. A row with a verdict prints what its
 gates read. Any other row prints the coverage over all fitted samples, in which a withheld interval
-counts as a miss, and the SE ratio over the shown ones.
+counts as a miss, and the SE ratio over fits with a measured spread.
 
 <!-- generated: properties -->
 | property | cell | role | what was tested | what must hold | measured | result |
@@ -242,7 +243,7 @@ the committed results and checked at the precision printed.
 | one or two units without an event | the coverage of those samples is 0.88 in `rare` and in `rare_mid` by visit 2, a reading without a gate |
 | samples without such a visit | they keep the ordinary interval, which covers 0.87 in `rare` by visit 1 and 0.52 in `static` by visit 3. One or two events carry those estimates ([F31](../../roadmap.md#f31-inference-at-a-boundary-node-estimate)) |
 | a wrong treatment model | no variance repairs it. With $W$ left out, no interval of `wrong_treatment_model` covers |
-| withheld intervals | the coverage gates read shown intervals. Up to 9% of the samples of the `rare` cells show none at visit 3 |
+| withheld intervals | the recorded coverage gates read shown intervals. Up to 9% of the samples of the `rare` cells show none at visit 3 |
 | lost samples | 58 of 29,800 samples have no treated follower at visit 1. The fit refuses them, and each gate counts them at their worst |
 | scope | one cause, one fold, a binary treatment, a binary covariate, a fixed policy, n = 2,000, and no weights or clusters. The iterated-mean path is measured by [`boundary-node-ltmle`](boundary-node-ltmle.md) |
 

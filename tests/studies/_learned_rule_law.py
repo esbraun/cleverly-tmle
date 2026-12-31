@@ -44,7 +44,6 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import PolynomialFeatures
 
-from cleverly._inference_status import CONSTANT_ARM_CELL_STATUS, CONSTANT_NODE_STATUS
 from cleverly.estimators import TMLE
 from cleverly.estimators._nuisance import fit_on_rows
 from cleverly.exceptions import ConvergenceWarning as CleverlyConvergenceWarning
@@ -599,49 +598,6 @@ def harness(
         fold_values=tuple(values),
         rows_checked=checked,
     )
-
-
-CONSTANT_LEVELS = (CONSTANT_NODE_STATUS, CONSTANT_ARM_CELL_STATUS)
-
-
-def interval(estimate: Any) -> tuple[float, float, float]:
-    """Read a learned value without assigning coverage to its diagnostic interval."""
-    if estimate.inference in CONSTANT_LEVELS:
-        se = float(estimate.plugin_std_error)
-        limits = (np.nan, np.nan)
-    else:
-        se = float(estimate.std_error)
-        limits = estimate.ci
-        if not np.isfinite(limits).all():
-            raise RuntimeError("non-finite learned-rule limits (rule L4)")
-    if not np.isfinite([estimate.psi, se]).all():
-        raise RuntimeError("a non-finite estimate or standard error (rule L4)")
-    return se, *limits
-
-
-def value_row(
-    *, estimate: Any, alpha: float, property_name: str, requested: int, **fields: Any
-) -> dict[str, Any]:
-    """Property row for a learned value, including a miss when inference is withheld."""
-    se, low, high = interval(estimate)
-    held = estimate.inference in CONSTANT_LEVELS
-    rejected = 0
-    if not held:
-        p = estimate.pvalue
-        if not np.isfinite(p):
-            raise RuntimeError("non-finite learned-rule p-value (rule L4)")
-        rejected = int(p < alpha)
-    return {
-        **fields,
-        "property": property_name,
-        "requested_replicates": requested,
-        "failed_replicates": 0,
-        "estimate": float(estimate.psi),
-        "std_error": se,
-        "covered": int(low <= fields["truth"] <= high),
-        "rejected": rejected,
-        "withheld": int(held),
-    }
 
 
 def count_withheld(summary: pd.DataFrame, rows: pd.DataFrame) -> None:

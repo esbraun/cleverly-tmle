@@ -620,7 +620,6 @@ def cleverly_rows(
         scenario,
         replicate,
         n=n,
-        withhold_constant=True,
     )
 
 

@@ -119,6 +119,8 @@ biases of 0.156 (`non_exceptional`) and 0.211 (`misspecified_limit`), coverage o
 and coverage of 0.9510 and 0.9465, and every interval lies inside its band. Each control fails
 as declared, the interpolating tree by far: an SE ratio of 0.391, coverage of 0, and a
 standardized bias of 7.93 against its own rule's value.
+The package now shows no interval for this control in any fit examined, so the control tests
+whether the gate detects an underestimated spread, not how well the package's intervals cover.
 
 | reading | value | source |
 | --- | --- | --- |

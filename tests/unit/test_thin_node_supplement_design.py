@@ -85,6 +85,42 @@ def test_the_arms_are_read_off_the_shipped_fit(name: str) -> None:
     assert flagged > 0
 
 
+def test_constant_draws_keep_each_arms_width() -> None:
+    cell = study.CELLS["unequal"]
+    records = []
+    for index in (0, 1, 2):
+        frame = study.draw(cell, np.random.default_rng(study.seed_of("design", cell.name, index)))
+        for row in study.key_records(cell, frame):
+            if row["horizon"] == cell.horizon:
+                if index != 1:
+                    assert row["withheld"] and not row["covered"]
+                records.append(dict(row, replicate=index))
+    rows = pd.DataFrame(records)
+    widths = {arm: study.read_gate(cell, "width", arm, rows) for arm in rows["arm"].unique()}
+    assert all(gate.draws == 3 for gate in widths.values())
+    pilot_rows = pilot.table(rows, draws=3)
+    assert pilot_rows["constant"].eq(2).all()
+    assert pilot_rows["lost"].eq(0).all() and pilot_rows["shown"].eq(1).all()
+    assert 0 < widths["binomial"].observed < widths["oracle"].observed < widths["rule"].observed
+    held = rows.loc[rows["withheld"] == 1].pivot(
+        index="replicate", columns="arm", values="std_error"
+    )
+    np.testing.assert_allclose(held["one_cut"], held["binomial"])
+    assert (held["binomial"] < held["oracle"]).all()
+    assert (held["oracle"] < held["rule"]).all()
+
+
+def test_constant_primary_draws_miss_without_spending_the_failure_bound() -> None:
+    line = pilot.lines(pd.read_csv(pilot.TABLE), study.PRIMARY.name)["rule"].copy()
+    line["constant"] = 0.02 * line["draws"]
+    line["shown"] = line["draws"] - line["constant"]
+    line["covered"] = 0.95 * line["draws"]
+    chance = pilot.primary_probability(
+        line, declared.PRIMARY_REPLICATES, declared.STUDY.margins, 0.01, studies=1000
+    )
+    assert chance > 0.9
+
+
 def test_a_key_writes_every_arm_and_the_gates_read_them_back() -> None:
     key = next(key for key in properties.payloads(budget=1) if key[0] == "swapped")
     frame = properties._draw(key)

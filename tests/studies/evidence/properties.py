@@ -32,7 +32,7 @@ from tests.studies.evidence.inference import (
     standardized_bias_verdict,
 )
 from tests.studies.evidence.replication import _Recorded, fit_properties, release_memory
-from tests.studies.evidence.schema import reported_inference, reported_pvalue
+from tests.studies.evidence.schema import CONSTANT_LEVELS, reported_inference, reported_pvalue
 
 REPLICATE_COLUMNS = (
     "property",
@@ -536,6 +536,8 @@ def replicate_row(
     truth: float,
     estimate: Any,
     alpha: float,
+    diagnostic: bool = False,
+    strict: bool = False,
 ) -> dict[str, Any]:
     """One :data:`REPLICATE_COLUMNS` row, off an estimate that carries its own interval.
 
@@ -549,8 +551,14 @@ def replicate_row(
     :func:`~tests.studies.evidence.schema.reported_inference` and
     :func:`~tests.studies.evidence.schema.reported_pvalue`, so a row is written under any
     inference status and an inferential row keeps its numbers bit for bit.
+    A diagnostic opts into the retained limits and test. Strict studies also
+    record the constant-level flag and stop on other unavailable inference.
     """
-    std_error, low, high = reported_inference(estimate)
+    std_error, low, high = reported_inference(estimate, diagnostic=diagnostic, strict=strict)
+    pvalue = reported_pvalue(estimate, diagnostic=diagnostic)
+    held = strict and estimate.inference in CONSTANT_LEVELS
+    if strict and not held and not np.isfinite(pvalue):
+        raise RuntimeError("non-finite p-value")
     return {
         "property": property_name,
         "cell": cell,
@@ -563,7 +571,8 @@ def replicate_row(
         "estimate": float(estimate.psi),
         "std_error": std_error,
         "covered": int(low <= truth <= high),
-        "rejected": int(reported_pvalue(estimate) < alpha),
+        "rejected": int(pvalue < alpha),
+        **({"withheld": int(held)} if strict else {}),
     }
 
 

@@ -71,6 +71,7 @@ from cleverly.exceptions import InSampleLearnerWarning
 from cleverly.interventions import LearnedRule
 from cleverly.learners.crossfit import make_folds
 from tests.studies import _learned_rule_law as base
+from tests.studies.evidence.schema import reported_inference
 
 #: The reported parameter of every fit.
 ESTIMAND = base.ESTIMAND
@@ -343,7 +344,7 @@ def measured(frame: pd.DataFrame, law: str, kind: str, seed: int) -> tuple[Any, 
         truth = base.harness(result, learner(), law)
     check_key(result, kind)
     estimate = result.estimates[ESTIMAND]
-    base.interval(estimate)
+    reported_inference(estimate, strict=True)
     return result, truth, counts
 
 

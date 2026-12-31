@@ -31,6 +31,7 @@ from tests.studies import sdr_repeated_properties as properties
 from tests.studies.canonical_ltmle_repeated import DUPLICATES, RULE_LABEL
 from tests.studies.evidence import property_failures, property_verdicts, replication
 from tests.studies.evidence.registry import registered
+from tests.studies.evidence.schema import reported_inference
 from tests.unit.test_method_evidence import UNCOMMITTED_MODULES
 
 pytestmark = pytest.mark.filterwarnings("ignore")
@@ -331,7 +332,7 @@ def test_the_control_fits_report_the_declared_estimand_names(horizon: int) -> No
                 continue
             fitted = result[properties._end_of_study_name(name)]
             assert np.isfinite(fitted.psi)
-            assert properties.regimen_interval(fitted)[0] > 0.0
+            assert reported_inference(fitted, strict=True)[0] > 0.0
 
 
 def test_the_booster_arm_is_gated_one_sided_and_the_other_arms_are_two_sided() -> None:

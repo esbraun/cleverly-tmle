@@ -43,6 +43,7 @@ from tests.studies.evidence.properties import (
     control_row,
     payload_cell,
     payload_replicate,
+    replicate_row,
 )
 from tests.studies.evidence.property_verdicts import (
     DIAGNOSTIC_ROLE,
@@ -54,6 +55,7 @@ from tests.studies.evidence.property_verdicts import (
 )
 from tests.studies.evidence.registry import StudyRecord
 from tests.studies.evidence.replication import fit_properties
+from tests.studies.evidence.schema import CONSTANT_LEVELS, reported_inference
 from tests.studies.evidence.seeds import stream_seed
 from tests.studies.learned_rule_optimal_value import (
     CALIBRATION_LABEL,
@@ -205,15 +207,16 @@ def _row(family: str, where: tuple[int, int, int], fitted: law.Measured) -> dict
             requested=requested,
             truth=truth,
             estimate=float(estimate.psi),
-            standard_error=base.interval(estimate)[0],
+            standard_error=reported_inference(estimate, strict=True)[0],
             critical=base.CRITICAL,
             role=role,
         )
-        row["withheld"] = int(estimate.inference in base.CONSTANT_LEVELS)
+        row["withheld"] = int(estimate.inference in CONSTANT_LEVELS)
         if row["withheld"]:
             row.update(covered=0, rejected=0)
     else:
-        row = base.value_row(
+        row = replicate_row(
+            strict=True,
             property_name=family,
             cell=cell,
             role=role,
