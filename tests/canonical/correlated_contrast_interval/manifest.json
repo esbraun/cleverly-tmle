@@ -1,0 +1,377 @@
+{
+  "schema_version": 2,
+  "study": "Correlated contrast interval",
+  "slug": "correlated-contrast-interval",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly",
+      "cleverly_version": "0.2.12",
+      "cleverly_commit": "d14599928a623e604ed672e0abc268757b14a1b0",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.6.0",
+      "scipy": "1.18.1",
+      "pandas": "3.1.2",
+      "scikit_learn": "1.10.0",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null,
+    "shards": [
+      {
+        "shard": 0,
+        "cleverly_version": "0.2.12",
+        "cleverly_commit": "d14599928a623e604ed672e0abc268757b14a1b0",
+        "cleverly_worktree_clean": true,
+        "python": "3.13.14",
+        "numpy": "2.6.0",
+        "scipy": "1.18.1",
+        "pandas": "3.1.2",
+        "scikit_learn": "1.10.0",
+        "joblib": "1.6.0",
+        "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+      },
+      {
+        "shard": 1,
+        "cleverly_version": "0.2.12",
+        "cleverly_commit": "d14599928a623e604ed672e0abc268757b14a1b0",
+        "cleverly_worktree_clean": true,
+        "python": "3.13.14",
+        "numpy": "2.6.0",
+        "scipy": "1.18.1",
+        "pandas": "3.1.2",
+        "scikit_learn": "1.10.0",
+        "joblib": "1.6.0",
+        "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+      },
+      {
+        "shard": 2,
+        "cleverly_version": "0.2.12",
+        "cleverly_commit": "d14599928a623e604ed672e0abc268757b14a1b0",
+        "cleverly_worktree_clean": true,
+        "python": "3.13.14",
+        "numpy": "2.6.0",
+        "scipy": "1.18.1",
+        "pandas": "3.1.2",
+        "scikit_learn": "1.10.0",
+        "joblib": "1.6.0",
+        "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+      },
+      {
+        "shard": 3,
+        "cleverly_version": "0.2.12",
+        "cleverly_commit": "d14599928a623e604ed672e0abc268757b14a1b0",
+        "cleverly_worktree_clean": true,
+        "python": "3.13.14",
+        "numpy": "2.6.0",
+        "scipy": "1.18.1",
+        "pandas": "3.1.2",
+        "scikit_learn": "1.10.0",
+        "joblib": "1.6.0",
+        "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+      },
+      {
+        "shard": 4,
+        "cleverly_version": "0.2.12",
+        "cleverly_commit": "d14599928a623e604ed672e0abc268757b14a1b0",
+        "cleverly_worktree_clean": true,
+        "python": "3.13.14",
+        "numpy": "2.6.0",
+        "scipy": "1.18.1",
+        "pandas": "3.1.2",
+        "scikit_learn": "1.10.0",
+        "joblib": "1.6.0",
+        "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+      },
+      {
+        "shard": 5,
+        "cleverly_version": "0.2.12",
+        "cleverly_commit": "d14599928a623e604ed672e0abc268757b14a1b0",
+        "cleverly_worktree_clean": true,
+        "python": "3.13.14",
+        "numpy": "2.6.0",
+        "scipy": "1.18.1",
+        "pandas": "3.1.2",
+        "scikit_learn": "1.10.0",
+        "joblib": "1.6.0",
+        "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+      },
+      {
+        "shard": 6,
+        "cleverly_version": "0.2.12",
+        "cleverly_commit": "d14599928a623e604ed672e0abc268757b14a1b0",
+        "cleverly_worktree_clean": true,
+        "python": "3.13.14",
+        "numpy": "2.6.0",
+        "scipy": "1.18.1",
+        "pandas": "3.1.2",
+        "scikit_learn": "1.10.0",
+        "joblib": "1.6.0",
+        "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+      },
+      {
+        "shard": 7,
+        "cleverly_version": "0.2.12",
+        "cleverly_commit": "d14599928a623e604ed672e0abc268757b14a1b0",
+        "cleverly_worktree_clean": true,
+        "python": "3.13.14",
+        "numpy": "2.6.0",
+        "scipy": "1.18.1",
+        "pandas": "3.1.2",
+        "scikit_learn": "1.10.0",
+        "joblib": "1.6.0",
+        "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+      }
+    ]
+  },
+  "configuration": {
+    "replicates": 4000,
+    "n": 4000,
+    "seed": 33419501,
+    "resampling_seed": 33419502,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly": 0.01
+    },
+    "scenarios": {
+      "primary": [
+        "difference"
+      ]
+    },
+    "revision": 20,
+    "fit_sets": [
+      {
+        "study": "correlated-contrast-interval",
+        "family": "primary",
+        "label": "primary",
+        "n": 4000,
+        "count": 4000,
+        "config": "",
+        "fit": ""
+      },
+      {
+        "study": "correlated-contrast-interval",
+        "family": "contrast_interval",
+        "label": "rare_tilt",
+        "n": 4000,
+        "count": 4000,
+        "config": "",
+        "fit": ""
+      },
+      {
+        "study": "correlated-contrast-interval",
+        "family": "contrast_interval",
+        "label": "rare_tilt_down",
+        "n": 20000,
+        "count": 4000,
+        "config": "",
+        "fit": ""
+      },
+      {
+        "study": "correlated-contrast-interval",
+        "family": "contrast_interval",
+        "label": "small_tilt",
+        "n": 1000,
+        "count": 4000,
+        "config": "",
+        "fit": ""
+      },
+      {
+        "study": "correlated-contrast-interval",
+        "family": "contrast_interval",
+        "label": "thin_tilt",
+        "n": 4000,
+        "count": 20000,
+        "config": "",
+        "fit": ""
+      },
+      {
+        "study": "correlated-contrast-interval",
+        "family": "contrast_interval",
+        "label": "subset_pair",
+        "n": 1000,
+        "count": 4000,
+        "config": "",
+        "fit": ""
+      },
+      {
+        "study": "correlated-contrast-interval",
+        "family": "contrast_interval",
+        "label": "hidden_side",
+        "n": 6000,
+        "count": 4000,
+        "config": "",
+        "fit": ""
+      },
+      {
+        "study": "correlated-contrast-interval",
+        "family": "contrast_interval",
+        "label": "graded_pair",
+        "n": 6000,
+        "count": 4000,
+        "config": "",
+        "fit": ""
+      },
+      {
+        "study": "correlated-contrast-interval",
+        "family": "contrast_interval",
+        "label": "empty_side",
+        "n": 6000,
+        "count": 4000,
+        "config": "",
+        "fit": ""
+      },
+      {
+        "study": "correlated-contrast-interval",
+        "family": "contrast_interval",
+        "label": "low_correlation",
+        "n": 4000,
+        "count": 4000,
+        "config": "",
+        "fit": ""
+      },
+      {
+        "study": "correlated-contrast-interval",
+        "family": "contrast_interval",
+        "label": "policy_pair",
+        "n": 3000,
+        "count": 4000,
+        "config": "",
+        "fit": ""
+      },
+      {
+        "study": "correlated-contrast-interval",
+        "family": "contrast_interval",
+        "label": "static_pair",
+        "n": 2000,
+        "count": 4000,
+        "config": "",
+        "fit": ""
+      },
+      {
+        "study": "correlated-contrast-interval",
+        "family": "contrast_interval",
+        "label": "two_parts",
+        "n": 6000,
+        "count": 4000,
+        "config": "",
+        "fit": ""
+      },
+      {
+        "study": "correlated-contrast-interval",
+        "family": "contrast_interval",
+        "label": "tied_parts",
+        "n": 6000,
+        "count": 4000,
+        "config": "",
+        "fit": ""
+      },
+      {
+        "study": "correlated-contrast-interval",
+        "family": "contrast_interval",
+        "label": "two_ways",
+        "n": 2000,
+        "count": 4000,
+        "config": "",
+        "fit": ""
+      },
+      {
+        "study": "correlated-contrast-interval",
+        "family": "contrast_interval",
+        "label": "two_stochastic",
+        "n": 3000,
+        "count": 4000,
+        "config": "",
+        "fit": ""
+      },
+      {
+        "study": "correlated-contrast-interval",
+        "family": "contrast_interval",
+        "label": "half_hidden",
+        "n": 3000,
+        "count": 4000,
+        "config": "",
+        "fit": ""
+      },
+      {
+        "study": "correlated-contrast-interval",
+        "family": "contrast_interval",
+        "label": "none_hidden",
+        "n": 3000,
+        "count": 4000,
+        "config": "",
+        "fit": ""
+      }
+    ],
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/correlated_contrast_interval.py": "352930a1c4291b2f72f1ba3be3f54b0ba812230d7beaed94fe7ec0f05a523310",
+    "tests/studies/x334_gates.py": "6be6c5eb45856603b23c0980729b20a0f82e410d11f6695c8468b68103a6d2f9",
+    "tests/studies/canonical_hazard_time_varying_multinode.py": "317f718d22f91eb82ad896d8a36d80e8ef1b386b9425907bdb5fe23323dda31f",
+    "tests/studies/hazard_time_varying_multinode_properties.py": "8bed6eadf71fa5aa50cca390befa90a31b39badba3f40f42419b4197fa7f16b3",
+    "tests/studies/hazard_time_varying_multinode_law.py": "20f186bca063edbbb553ffde39c43107fb58065d05616bbcc9a597ac6c4185f4",
+    "tests/studies/canonical_hazard_time_varying.py": "75634ace45cfb3c1f098d3101095cad71f5a1ffba6ef3d075f1390bc7c1bd3da",
+    "tests/studies/hazard_time_varying_properties.py": "a672bf916a4bde06adc0fa27e961249eee22d81af0523646659d620e748e8622",
+    "tests/studies/hazard_time_varying_law.py": "443278ff260b44ee50c7043f041a49f5694660929b6732ec429182202590737e",
+    "src/cleverly/longitudinal/hazard.py": "644ecc34560eb449d1720f59840f3d7e98001bd177b6e5bdba84d3aea65bd3ac",
+    "src/cleverly/longitudinal/hazard_backward.py": "5146ffa88f19aa2eacf85cf8d2864902832661903dd0233b2641063d3761c088",
+    "tests/studies/evidence/inference.py": "d626d00aeffd3cfd261b0ce96b1bf4f12a1a77c7ae4868684b58a5a4b9f017d4",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "0ddee0ea9d30bf72b5c2715f3afcc11e1c6e22a872454386d45344053100dcdd",
+    "tests/studies/evidence/property_verdicts.py": "2843fd1f094bd010f89757c4f6e441c5aa0b009ea035aa031296b4bab388e4ee",
+    "tests/studies/evidence/schema.py": "a027d52d4e70a5199afd58e9199e2cce75df59543c8cf554cf033fccce0dc665",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
+    "tests/studies/evidence/simultaneous.py": "8b8b8945f1e7fb639e3e821a25ad9d8611a2976ca4f55a1d929ba50d858a217c",
+    "tests/studies/canonical_mtp_policy_variance.py": "503f91e214bc498da3d5223f6392a3716c589b91919125b4419befdb7d053ad5",
+    "tests/studies/mtp_policy_variance_properties.py": "e360dab8ff5bf9cc44af18647fa46602d4bb7689cdb028912455b652625f7dce",
+    "tests/studies/canonical_mtp_boundaries.py": "574ccf500c1aebb7c7ba2f91868e5f8452087281f0d50ce15b65da60c7562824",
+    "tests/studies/canonical_mtp_pricing.py": "5350881568ed55e4ba5c5d3b45ca7d1a05c02dd47cd64c75e030e2bc408f83ee",
+    "tests/studies/mtp_boundaries_common.py": "774f328bfc5e580e44db8874a401d03fef8e8c2bf4d51bebd5cab79307448698",
+    "tests/studies/mtp_boundaries_properties.py": "1412fc9c418b132d4c84a4bebbc1e750cd36439acf363b9f236b22c501468898",
+    "tests/studies/mtp_pricing_common.py": "da1866cf47022adb87eeb7143b19b02c1e5b20f675558d20301864ed99777873",
+    "tests/studies/mtp_pricing_properties.py": "3438a17c8fac4ac1505573cca3e889e527b55ea6a4aa4cd08f83bbe3a4d9f049",
+    "tests/studies/mtp_study_tools.py": "5e97c48a18d2d1f171522bab3a3cf70f122a12fed89ca39e35d0966fda10d994",
+    "tests/studies/fractional_glm.py": "f6ebeef17be24990b218225532d487c0412ac462a59090f15b7487c608f63547",
+    "tests/studies/oracle_density_bins.py": "b5a894bca20ea595d14c4e862a3832539e4becec8bde956eae76e9b85e515724",
+    "tests/diagnostics/fix5_heavy_ratios/law_p_moments.csv": "1eb01db6ec9695b7dd1f75442f3b0f3bac403efc844c03a6e2911f713424cc60",
+    "tests/diagnostics/fix5_heavy_ratios/quadrature.csv": "272cb47ba03138c1b2d03856e5ce6a3a2010349425943b422a60c274522d2242",
+    "tests/diagnostics/fix5_heavy_ratios/law_b_own_moments.csv": "ffa3ffb0552dbb8b96cca6d366d86ee80cffbe8d1a1a5ce38ba1f9e2464cb9fa",
+    "tests/studies/mtp_policy_variance_screen.csv.gz": "5109374186141af0b487c14ffc758d7dbf6cfa0ca76112142e542419eb3f53ae",
+    "tests/studies/mtp_policy_variance_pilot.csv.gz": "16e4448ab701fc6cd134c5e775566871fe56b631b25f160b5dcf07dfa230f800",
+    "tests/studies/x334_driver.py": "ed44dfa43d9d15eb8847addd474a81d3657e8847ee0660918f1b5959d72eab3a",
+    "tests/studies/x334_parts.py": "c46fcc3194dc13f382f50cac35a4542cf59a5c01184156a4875f0e26a4c57290",
+    "tests/studies/x334_fits.py": "246ec89f2aad0689d9be3ec5fe422ee3691dd15d93a9667f4d2599045b1a53b8"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "losses.csv": "a711101a3596f97f682251120f1e15eac6248788200db78d2bbd53d9e943e953",
+    "details.parquet": "29a577f8673be753bb2bd9242ddc02a47c3b44ee08ee1728bfed91fba6642428",
+    "replicates.parquet": "d7823af36d724d299c76d0b47db1670402e2ddaa58293672b66cc4730dda22ac",
+    "gates.csv": "e4fab0c4997087690ea4d92864752fc6622c8d5d4ce7e0ff69351c3a21f7601c"
+  }
+}
