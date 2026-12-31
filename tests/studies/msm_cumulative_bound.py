@@ -582,8 +582,10 @@ def _check(item, d, o, error):
         rtol=1e-9,
     )
     # Two values this close can still stand on two sides of a cut.
-    assert (item.bound_ratio < RATIO_CUT) == (ratio < RATIO_CUT), item.name
-    assert (item.omission_reach >= REACH_CUT) == (reach >= REACH_CUT), item.name
+    if (item.bound_ratio < RATIO_CUT) != (ratio < RATIO_CUT) or (
+        (item.omission_reach >= REACH_CUT) != (reach >= REACH_CUT)
+    ):
+        raise AssertionError(f"{item.name}: the two calculations decide differently")
 
 
 def _zeroed(values, largest):
@@ -614,6 +616,7 @@ def _verify(f, ratio=None):
             part, b, _ = _cell(f, cell, abs(l), n)
             error += b
             restored = l
+            # Section 2: a mass that moves no loading by 1e-9 of the largest counts as constant.
             if moves.any():
                 restored, delta = _zeroed(rotated[:, c, j], turned), moves[:, c]
                 # The curve that it is compared with holds the loadings before any rounding.
