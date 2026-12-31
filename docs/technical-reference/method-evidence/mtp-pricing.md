@@ -1,5 +1,8 @@
 # Boundary-binding price plans over follow-up lengths
 
+**Recorded before** [X334](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md). X334 adjusts intervals for differences between means that share observations or have correlation above .3. Contrast limits, standard errors and coverage can change. Recomputing the affected gates on the committed draws with the flag left their verdicts unchanged.
+
+
 This study validates a longitudinal modified treatment policy on a price at 2, 3 and 5 nodes. The
 declared support of each price depends on the node's engagement. `LTMLE` and `SDR` read each plan on
 the classifier route with an exact ratio, and the property cells read learned ratios. The
@@ -67,15 +70,17 @@ A Wald reading is gated only at an $n$ of at least twice the tail size of its qu
 (`tests/diagnostics/fix5_heavy_ratios/law_p_moments.csv`). The
 [`mtp-policy-variance`](mtp-policy-variance.md) study runs a gated twin of each at the first
 multiple of 400 above the rule. The five-node `price_down` rows are far below it; their twins at
-72,800 and 73,600 rows cover 0.929 to 0.945 and pass the floor, and on these rows
-`variance="policy_weighted"` covers 0.980 to 0.983 with the exact ratio.
+72,800 and 73,600 rows cover 0.949 to 0.958 and pass the floor. At 5,000 rows
+with the exact ratio, the policy-weighted normal interval covers 0.981 to 0.982.
+The [reported contrast intervals](mtp-policy-variance.md#reported-intervals-for-policy-contrasts)
+are far too long.
 
 The three-node `price_down` rows are below it
-at 5,000 (twice the tail size is at most 5,324); their 5,600-row twins cover 0.945 to 0.955 with
-an SE ratio of 0.983 to 1.029. The five-node `price_up` rows are gated at 5,000 by a margin of at
-least 72 rows. The `up_oracle_tau5` cell's 4,000-row twin reads coverage 0.944 and an SE ratio of 0.984
-(0.962 to 1.006). The `up_learned_classifier_tau5` cell's tail size is known only as a lower bound
-for a learned ratio, so its twin reports: coverage 0.941, SE ratio 0.978.
+at 5,000 (twice the tail size is at most 5,324); their 5,600-row twins cover 0.942 to 0.954 with
+an SE ratio of 0.993 to 1.023. The five-node `price_up` rows are gated at 5,000 by a margin of at
+least 72 rows. The `up_oracle_tau5` cell's 4,000-row twin reads coverage 0.943 and an SE ratio of 0.990
+(0.969 to 1.013). The `up_learned_classifier_tau5` cell's tail size is known only as a lower bound
+for a learned ratio, so its twin reports coverage of 0.940 and an SE ratio of 0.977.
 
 The committed rows record the shipped intervals: the interval of an unclustered mean of a
 yes/no outcome on the logit scale ([small-sample scale](../inference.md#small-sample-scale)), and

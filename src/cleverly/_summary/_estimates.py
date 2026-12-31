@@ -644,6 +644,15 @@ def estimates_table(
             vocabulary.P_VALUE,
             *([vocabulary.DF] if df_column else []),
         ]
+        # A mixed reference table needs room for both "normal" and the
+        # support label. Keep every decimal of both interval endpoints.
+        compact = (
+            df_column
+            and experimental
+            and any(
+                inferential[name] and df_cell(estimate).value is None for name, estimate in items
+            )
+        )
         extra = dict(without_split_spread or {})
         if extra:
             columns.insert(3, vocabulary.SPREAD_LABELS["se_without_displacement"])
@@ -663,6 +672,9 @@ def estimates_table(
                 )
                 continue
             low, high = estimate.ci
+            interval = f"[{number_text(low, decimals)}, {number_text(high, decimals)}]"
+            if compact:
+                interval = re.sub(r"\b0\.", ".", interval.replace(", ", ","))
             rows.append(
                 (
                     Cell(name, name),
@@ -673,10 +685,7 @@ def estimates_table(
                         if extra
                         else []
                     ),
-                    Cell(
-                        (float(low), float(high)),
-                        f"[{number_text(low, decimals)}, {number_text(high, decimals)}]",
-                    ),
+                    Cell((float(low), float(high)), interval),
                     # A transformed estimate whose default null has no value on its
                     # scale has no default test, and prints none.
                     Cell(float(pvalue := estimate._reported_pvalue()), pvalue_text(pvalue)),
@@ -743,8 +752,14 @@ def estimates_table(
         sentences = []
         shown: dict[tuple[str, str], list[str]] = {}
         generic: list[str] = []
+        flags: dict[str, list[str]] = {}
         for name in experimental:
-            status = estimates[name].inference
+            item = estimates[name]
+            if flag := getattr(item, "_flag", ""):
+                flags.setdefault(flag, []).append(name)
+                if item.support._ordinary.label != vocabulary.EXPERIMENTAL:
+                    continue
+            status = item.inference
             if is_labelled(status) and inferential[name]:
                 shown.setdefault((status, plain_status_reason(estimates[name])), []).append(name)
             else:
@@ -766,9 +781,13 @@ def estimates_table(
                 if detail:
                     detail += f"; {why})" if why else ")"
                 sentences.append(f"{_names(group)}: {plain}{detail}")
+        for flag, names in flags.items():
+            sentences.append(f"{_names(names)}: {flag}")
         by_kind: dict[str, list[str]] = {}
         for name in generic:
-            by_kind.setdefault(reason_kind(estimates[name].support.reason), []).append(name)
+            by_kind.setdefault(reason_kind(estimates[name].support._ordinary.reason), []).append(
+                name
+            )
         for kind, names in by_kind.items():
             # A long list that names every row says less than "every row".
             listed = vocabulary.EVERY_ROW if len(names) == len(items) > 3 else _names(names)
@@ -824,6 +843,8 @@ def estimates_table(
             )
         )
     if skewed:
+        if any(items_by_name[name]._difference_arms() for name in skewed):
+            skew_cause = "overlap or strong correlation between the two means"
         text = "skew_widened" if df_column else "skew_widened_large_df"
         notes.append(
             note(

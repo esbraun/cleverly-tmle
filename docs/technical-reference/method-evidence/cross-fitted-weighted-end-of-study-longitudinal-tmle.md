@@ -7,6 +7,7 @@ less than 0.01 percent, and changes the coverage of no interval, so the result s
 [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
+X334 adjusts intervals for differences between means that share observations or have correlation above .3. Contrast limits, standard errors and coverage can change. Recomputing the affected gates on the committed draws with the flag left their verdicts unchanged.
 
 This reporting study evaluates `cleverly`'s cross-fitted weighted LTMLE on a selected sample from
 a known two-time-point law. The canonical comparison uses R `lmtp` 1.5.4. Each replication
@@ -39,7 +40,7 @@ classifies that update as a bug. Each paired margin stays as registered.
 | mechanisms | generating treatment and censoring probabilities | the same density ratios |
 | observation weights | fixed inverse-selection probabilities | `weights=` on every task |
 | folds | one exact five-fold assignment | the identical assignment |
-| intervals | `cleverly`'s shipped pointwise 95% intervals: range-logit Wald for the means and correlated MOVER on them for the contrasts | pointwise 95% Wald intervals from the Hájek standard error, which the harness computes from `lmtp`'s influence function |
+| intervals | `cleverly`'s shipped pointwise 95% intervals: range-logit Wald for the means and correlated MOVER on them for the contrasts at recording | pointwise 95% Wald intervals from the Hájek standard error, which the harness computes from `lmtp`'s influence function |
 
 The R learner adapter reads an auxiliary observation-weight column and removes it from the
 predictor design. `lmtp` keeps the task weights in targeting, averaging, and covariance.

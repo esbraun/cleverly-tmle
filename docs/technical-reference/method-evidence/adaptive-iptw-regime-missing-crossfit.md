@@ -140,6 +140,10 @@ $\epsilon$-path condition of S5 in [AdaptiveIPTW](../adaptive-iptw.md#contract).
 | `AI.points_regime_missing.cross_fit` | estimated mechanism, missing outcome, a deterministic or known stochastic regime, cross-fitted | point | `bias/*__regime_missing_crossfit` and `targeting_necessity/rm_cf_d__targeted` |
 | `AI.points_regime_missing_treatment.cross_fit` | estimated mechanism, missing treatment and missing outcome, a deterministic regime, cross-fitted | point | `bias/ey_d__regime_missing_treatment_crossfit` |
 
+For a binary outcome the difference between two regimes that give positive
+weight to the same observed row reads `experimental`, even where the study
+measured its point estimate. The two means keep their own labels.
+
 A stochastic regime with a missing treatment has no cell, so its cross-fitted fit stays
 `experimental`. The in-sample fits keep the gate study's row `AI.points_regime_missing.in_sample`.
 

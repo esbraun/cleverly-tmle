@@ -55,7 +55,7 @@ tilted mechanism.  ``form="one_step"`` reports the estimating-equation correctio
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
@@ -65,7 +65,7 @@ from sklearn.base import BaseEstimator
 from .._inference_status import InferenceStatus, precedent_status, supplies_inference
 from .._planned_fits import Count, FitCounter, PlanBuilder, PlanItem
 from .._summary._learners import learner_name
-from .._support import Classification, Preflight
+from .._support import Classification, Preflight, experimental_for
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
 from ..data.causal_data import CausalData
@@ -103,6 +103,7 @@ from ..learners.super_learner import SuperLearnerDiagnostics
 from ..targets import TARGETS, TargetContext, _off_axis_reason, parameter_stem, targets_for
 from ..targets.base import READS_SINK, stratum_alias
 from ..utils.bounds import OutcomeScaler, resolve_g_bounds
+from ._arm_leverage import estimate_scopes
 from ._estimand_kinds import _check_point_names, point_arms_read
 from ._nuisance import NuisanceEstimates, UnfittedOutcome, WeightedOutcome, fit_fold_mechanisms
 from ._option_support import point_option_conditions
@@ -2257,6 +2258,54 @@ class AdaptiveIPTW(TMLE):
         )
 
     # -------------------------------------------------------------------- fit
+
+    def _leveraged(
+        self,
+        estimates: Mapping[str, ParameterEstimate],
+        data: CausalData,
+        config: TMLEConfig,
+        nuisances: Sequence[NuisanceEstimates],
+        classification: Classification | None,
+        intermediate_value: float | None,
+        fluctuations: Sequence[Mapping[str, Fluctuation]] | None = None,
+        draw_reports: Sequence[Mapping[str, ParameterEstimate] | None] | None = None,
+    ) -> dict[str, ParameterEstimate]:
+        """Label shared-row differences after classification and before support reaches draws."""
+        out = super()._leveraged(
+            estimates,
+            data,
+            config,
+            nuisances,
+            classification,
+            intermediate_value,
+            fluctuations,
+            draw_reports,
+        )
+        # Known regimes have the same probabilities in every split.
+        regimes = nuisances[0].regimes
+        if regimes is None or data.family != "binomial":
+            return out
+        rows = np.flatnonzero((data.weights > 0) & data.observed & np.isfinite(data.treatment))
+        taken = data.treatment[rows].astype(int)
+        follows = regimes.values[rows, taken, :] > 0
+        reason = (
+            "AdaptiveIPTW does not check for variance hidden in the rows that decide "
+            "this difference, so its interval can be too short."
+        )
+        for stratum, scope in estimate_scopes(data):
+            for first in regimes.codes:
+                for second in regimes.codes:
+                    if first == second:
+                        continue
+                    name = f"ate_regime[{regimes.label(first)} vs {regimes.label(second)}]"
+                    if stratum is not None:
+                        name = stratum_alias(name, stratum)
+                    if name in out and np.any(
+                        scope[rows] & follows[:, int(first)] & follows[:, int(second)]
+                    ):
+                        support = experimental_for(out[name].support, reason)
+                        out[name] = replace(out[name], support=support)
+        return out
 
     def _fit_single(
         self,

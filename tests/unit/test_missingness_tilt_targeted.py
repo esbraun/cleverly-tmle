@@ -262,6 +262,8 @@ class TestGammaZeroIsTheFit:
                 assert estimate.psi == pytest.approx(fitted[name].psi, rel=1e-9, abs=1e-12)
                 corrected = _with_reported_leverage(estimate, fitted[name])
                 assert corrected.std_error == pytest.approx(fitted[name].std_error, rel=1e-6)
+                if fitted[name].components is not None and fitted[name].supplies_inference:
+                    assert corrected.ci == pytest.approx(fitted[name].ci, rel=1e-6, abs=1e-10)
 
     def test_the_curve_is_continuous_at_zero(self, fitted: Any) -> None:
         frame = missingness_tilt(fitted, [-1e-7, 0.0, 1e-7]).to_frame()

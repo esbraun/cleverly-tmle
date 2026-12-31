@@ -162,14 +162,21 @@ from tests.studies import mtp_pricing_properties as pricing_properties
 from tests.studies import mtp_study_tools as tools
 from tests.studies.evidence import failures as evidence_failures
 from tests.studies.evidence import replication
-from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
+from tests.studies.evidence.registry import ROOT, X334_MODULES, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
-from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_seed
+from tests.studies.evidence.seeds import draw_replicate, named_seed, replicate_seed
 from tests.studies.fractional_glm import QuasiBinomialGLM
 
 SLUG = "mtp-policy-variance"
-SEED = 20265005
-RESAMPLING_SEED = 2026500501
+
+
+def diagnostic_seed(*labels: str | int) -> int:
+    """Keep the fixed screen and pilot sizing independent of the registered run."""
+    return named_seed(2026500501, "diagnostic", *labels)
+
+
+SEED = 33419505
+RESAMPLING_SEED = 33419506
 FAILURE_BOUND = 0.01
 #: The primary (coverage-twin) replications (rules S1 and S2): at least 1,653 of 1,800 covered.
 PRIMARY_REPLICATES = 1_800
@@ -892,6 +899,7 @@ STUDY = StudyRecord(
     replicates=PRIMARY_REPLICATES,
     n=PRIMARY_N,
     scenario_n={name: n for name, n in SCENARIO_N.items() if n != PRIMARY_N},
+    scenario_seed_owners={name: owner(name) for name in REPORTED},
     seed=SEED,
     resampling_seed=RESAMPLING_SEED,
     margins=Margins(se_ratio_sanity=TWIN_SE_SCREEN),
@@ -899,23 +907,17 @@ STUDY = StudyRecord(
     reference=None,
     reported_scenarios=REPORTED,
     modules=(
-        "tests/studies/canonical_mtp_policy_variance.py",
-        "tests/studies/mtp_policy_variance_properties.py",
-        "tests/studies/canonical_mtp_boundaries.py",
-        "tests/studies/canonical_mtp_pricing.py",
-        "tests/studies/mtp_boundaries_common.py",
-        "tests/studies/mtp_boundaries_properties.py",
-        "tests/studies/mtp_pricing_common.py",
-        "tests/studies/mtp_pricing_properties.py",
-        "tests/studies/mtp_study_tools.py",
-        "tests/studies/fractional_glm.py",
-        "tests/studies/oracle_density_bins.py",
-        "tests/diagnostics/fix5_heavy_ratios/law_p_moments.csv",
-        "tests/diagnostics/fix5_heavy_ratios/quadrature.csv",
-        "tests/diagnostics/fix5_heavy_ratios/law_b_own_moments.csv",
-        "tests/studies/mtp_policy_variance_screen.csv.gz",
-        "tests/studies/mtp_policy_variance_pilot.csv.gz",
+        *X334_MODULES,
+        "tests/discrete_law_longitudinal.py",
+        "tests/discrete_law_longitudinal_multivalue.py",
+        "tests/law_q_tuned.py",
+        "tests/studies/canonical_categorical_ltmle.py",
+        "tests/studies/canonical_ltmle.py",
+        "tests/studies/canonical_mtp_tuning.py",
+        "tests/studies/categorical_longitudinal_common.py",
     ),
+    named_sample_streams=True,
+    property_artifacts=("gates.csv", "details.parquet"),
     runner_module="tests.studies.canonical_mtp_policy_variance",
     properties_module="tests.studies.mtp_policy_variance_properties",
     property_cells=PROPERTY_CELLS,
@@ -1039,7 +1041,7 @@ def _candidate_se(estimate: Any, used: Any, other: Any) -> float:
 def screen_rows(config_name: str, replicate: int) -> list[dict[str, Any]]:
     """One draw of a held-out configuration: both estimators, both candidates, both estimands."""
     ltmle_config, sdr_config, n = SCREEN_CONFIGS[config_name]
-    seed = stream_seed(STUDY, "diagnostic", "screen", config_name, replicate)
+    seed = diagnostic_seed("screen", config_name, replicate)
     frame = ltmle_config.sample(n, seed)
     truth = ltmle_config.truth()
     rows = []

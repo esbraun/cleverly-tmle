@@ -12,6 +12,7 @@ It also predates X151's F5 and F18, the smaller sparse-arm leverage correction a
 variance propensity: a paired probe of one draw of both versions moves the standard errors by
 factors of 0.994 to 1.002, and no passing verdict turns red when the committed rows are rescaled
 by them.
+X334 adjusts intervals for differences between means that share observations or have correlation above .3. Contrast limits, standard errors and coverage can change. For one treatment decision the variance adjustment is unchanged by the flag. The earlier review found no reversal of a standard error verdict.
 
 This study validates ordinary static and covariate-dependent deterministic regimes. It compares
 `cleverly` with pinned R `lmtp` 1.5.4 on identical binary-outcome samples and exact treatment

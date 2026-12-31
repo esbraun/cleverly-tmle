@@ -172,6 +172,9 @@ HEAVY: dict[str, int] = {
     "tests/unit/test_mtp_pricing_design.py::test_the_derived_controls_expected_ratio[dose_quantile]": (
         1561
     ),
+    # A law's g-formula at order 32, integrated whole and split at the cuts, on the CI runner.
+    "tests/unit/test_parametric_gformula_design.py::"
+    "test_the_split_quadrature_integrates_a_smooth_function_as_gauss_hermite_does": 1588,
     # The property differential's cases, which read every subject's rows. Until they moved into
     # its ``pytest_generate_tests`` every worker built them while collecting.
     "tests/unit/test_method_evidence.py::TestPropertyDifferential::"
