@@ -607,6 +607,7 @@ class FrequencyReplicate:
                 initial,
                 counts[rows] * node.counterfactual[rows],
                 fitted,
+                obs_weights=counts[rows],
                 label=plan.label,
                 time=time,
                 floor=floor,

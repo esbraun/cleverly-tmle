@@ -179,9 +179,8 @@ MSMLink = Literal["identity", "log", "logit"]
 MSMWeightsKind = FunctionKind
 
 #: How badly conditioned the weighted Gram matrix may be before the design is refused.
-#: A reciprocal condition number below this means two terms are collinear at every arm,
-#: and the projection they define is not one vector -- so it is refused where the design
-#: is built rather than left to surface as an implausible coefficient.
+#: Inclusive lower bound on the reciprocal condition number of either the declared
+#: Gram matrix or its unit-diagonal form.
 _MIN_RCOND = 1e-10
 
 #: Gauss-Legendre nodes on each piece of a continuous MSM's quadrature.  The package's binned
@@ -216,31 +215,73 @@ def check_projection_rank(
 ) -> None:
     """Refuse a working model's design whose projection is not one vector.
 
-    Checked where the design is built rather than left to the solve, because a
-    rank-deficient design does not fail loudly downstream: ``lstsq`` would return the
-    minimum-norm solution and the fit would report coefficients for a parameter that is
-    not identified.
+    Check the Gram matrix as declared first. If its reciprocal condition number
+    falls below ``1e-10``, try the same inclusive bound after dividing each column
+    of the design by its length. A zero length or a nonfinite matrix fails.
+    The coefficients and their curves remain in the declared units.
 
-    ``axis`` names what the terms would be collinear *across*.  A working model at one
-    time point sums over the treatment arms; one over regimens
-    (:mod:`cleverly.longitudinal.msm`) sums over the declared plans.  The rule is the same
-    -- a reciprocal condition number below :data:`_MIN_RCOND` -- and lives here once so
-    that the two cannot drift apart on the threshold or on what they say about it.
-
+    ``axis`` names the arms, doses, regimens or histories over which the terms vary.
     ``error`` is the class raised.  The point-treatment fits pass the one that a bootstrap
     counts as a replicate whose rows do not identify the terms.
     """
-    if gram.shape[0] == 0:
+    _check_rank(gram, terms, axis, error, estimated=False)
+
+
+def _raw_rank(gram: FloatArray) -> bool:
+    if not np.all(np.isfinite(gram)):
+        return False
+    try:
+        rcond = float(1.0 / np.linalg.cond(gram))
+    except np.linalg.LinAlgError:
+        return False
+    return bool(np.isfinite(rcond) and rcond >= _MIN_RCOND)
+
+
+def _projection_lengths(gram: FloatArray) -> FloatArray | None:
+    """Lengths for the fallback only. A solve chooses from its own weighted Gram."""
+    if not gram.size or _raw_rank(gram):
+        return None
+    diagonal = np.diag(gram)
+    if not np.all(np.isfinite(gram)) or not np.all(diagonal > 0):
+        return None
+    return np.sqrt(diagonal)
+
+
+def _check_rank(
+    gram: FloatArray, terms: Sequence[str], axis: str, error: type[DataError], *, estimated: bool
+) -> None:
+    if not gram.size or _raw_rank(gram):
         return
-    rcond = float(1.0 / np.linalg.cond(gram)) if np.all(np.isfinite(gram)) else 0.0
-    if not np.isfinite(rcond) or rcond < _MIN_RCOND:
-        raise error(
-            f"the working model's terms {list(terms)} are collinear across the "
-            f"{axis} (reciprocal condition number {rcond:.3g}), so the projection they "
-            "define is not a single coefficient vector. Drop a term, or check that a "
-            "modifier is not constant and that an interaction is not a copy of its "
-            "main effect."
-        )
+    diagonal = np.diag(gram)
+    if np.all(np.isfinite(gram)) and np.all(diagonal > 0):
+        d = np.sqrt(diagonal)
+        normalized = gram / np.outer(d, d)
+        if _raw_rank(normalized):
+            if not estimated:
+                return
+            try:
+                np.linalg.cholesky(normalized)
+            except np.linalg.LinAlgError:
+                pass
+            else:
+                return
+    raise error(
+        f"the working model's terms {list(terms)} are collinear across the {axis}, "
+        "so the projection they define is not a single coefficient vector. Drop a term, "
+        "check that a modifier is not constant and that an interaction is not a copy of "
+        "its main effect, or subtract a typical value from a covariate whose values lie far from 0."
+    )
+
+
+def _refine_projection(
+    gram: FloatArray, beta: FloatArray, residual: Callable[[FloatArray], FloatArray]
+) -> None:
+    """Correct the declared coefficients in place from two fresh row scores."""
+    d = _projection_lengths(gram)
+    if d is not None:
+        normalized = gram / np.outer(d, d)
+        for _ in range(2):
+            beta += np.linalg.solve(normalized, residual(beta) / d) / d
 
 
 # ---------------------------------------------------------------------- the links
@@ -2115,8 +2156,12 @@ def solve_projection(
     non-global stationary point, the returned coefficients minimise :math:`L` and differ
     from that stationary point.
 
-    With the identity link :math:`U` is linear in :math:`\beta` and this is one
-    ``np.linalg.solve``, no iteration.  Otherwise it is Newton's method from zero, with a
+    With the identity link :math:`U` is linear in :math:`\beta` and the fit reports
+    zero Newton steps. If the weighted Gram fails the raw rank check, two corrections
+    solve for the remaining row scores in unit-length coordinates. Each projection
+    uses its own weights, including each quadrature rule. For other links the final
+    curvature check scales both matrices together in that case. The fit uses
+    Newton's method from zero for those links, with a
     backtracking (Armijo) line search on :math:`L`.  On a convex objective that converges to
     the minimiser when one is finite.  When none is -- a logit projection of predictions
     that sit at 0 or 1 along some direction of the design, say -- the coefficients diverge
@@ -2217,9 +2262,8 @@ def solve_projection_tiles(
         # one in this module.  Reassociating a contraction changes the summation order and
         # so the last bits of an identity-link fit, whose numbers registered studies pin.
         # The whole projection is around 1% of a fit, so the ceiling on the win is a
-        # fraction of that.  `_projection_state` is where the contraction repeats (once per
-        # Newton step and once per line-search trial), it is reached only under a
-        # non-identity link, and it takes the speed-up.
+        # fraction of that. Recompute any residual corrections from the rows through
+        # ``_projection_state``, which also evaluates the final score.
         gram = np.zeros((p, p))
         moment = np.zeros(p)
         for phi, h, q, w in tiles():
@@ -2229,6 +2273,7 @@ def solve_projection_tiles(
         gram = gram / mass
         moment = moment / mass
         beta = np.asarray(np.linalg.solve(gram, moment), dtype=float)
+        _refine_projection(gram, beta, lambda b: _projection_state(tiles, mass, spec, b, p)[0])
         _, _, relative, _ = _projection_state(tiles, mass, spec, beta, p)
         return ProjectionFit(beta, gram, converged=True, n_iter=0, score=relative)
 
@@ -2267,7 +2312,13 @@ def solve_projection_tiles(
     for phi, h, _, w in tiles():
         gram = gram + np.einsum("ijp,ijq,ij,i->pq", phi, phi, h, w, optimize=True)
     gram = gram / mass
-    curvature = float(np.min(scipy.linalg.eigh(jacobian, gram, eigvals_only=True)))
+    d = _projection_lengths(gram)
+    metric = jacobian
+    if d is not None:
+        divisor = np.outer(d, d)
+        metric = jacobian / divisor
+        gram = gram / divisor
+    curvature = float(np.min(scipy.linalg.eigh(metric, gram, eigvals_only=True)))
     finite = bool(np.isfinite(curvature) and curvature >= _MIN_CURVATURE)
     return ProjectionFit(
         beta,
@@ -2591,7 +2642,9 @@ def working_model_means(result: Any, *, alpha: float | None = None) -> WorkingMo
             alternative="Read the coefficients with result.coefficients().",
         )
     design = np.asarray(msm.design, dtype=float)
-    if design.shape[0] > 1 and not np.allclose(design, design[:1], rtol=0.0, atol=1e-12):
+    if design.shape[0] > 1 and not np.all(
+        np.ptp(design, axis=0) <= 1e-12 * np.max(np.abs(design), axis=0)
+    ):
         raise CapabilityError(
             "the working model's design depends on covariates (it has modifier terms), so it "
             "has one fitted mean per level and per modifier value; the fit does not store the "

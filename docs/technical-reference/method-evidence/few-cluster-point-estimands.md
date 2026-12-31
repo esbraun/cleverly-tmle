@@ -1,27 +1,38 @@
 # The clustered interval floors of the other point estimates
 
-**Recorded before** seven later changes. A working-model or projection coefficient reads the clusters
+**Recorded before** later changes. The
+[recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run, and names one change that no verdict reads (X339).
+
+A working-model or projection coefficient reads the clusters
 that decide it (X319, X336): its interval is wider on average, and is [withheld where fewer than three
 clusters decide](../inference.md#leverage-of-a-projection-coefficient), which this study counts as a
 miss. The log-ratio projection runs to a tighter solution (X333), which moves a few estimates at 9 and
 10 clusters. A learned rule's variance adds the [covariance between the
-folds](../point-treatment-tmle.md#the-covariance-between-the-folds) (X332). The [outcome
+folds](../point-treatment-tmle.md#the-covariance-between-the-folds) (X332).
+
+The [outcome
 floor](../point-treatment-tmle.md#the-outcome-floor) that targeting resolves from the outcome (X337)
 moves many `DRTMLE` fits, and a `TMLE` fit by about 0.0001 standard errors on average, with more in a
 log-ratio projection at 9 and 10 clusters and in a nearly degenerate stratum at 6 and 7. A coefficient
 also loses its interval where [rows of one outcome value](../inference.md#rows-of-one-outcome-value)
 decide it (X343). A `DRTMLE` projection with declared probabilities [subtracts one
 correction](../conditional-effects.md#the-dr-tmle-projection) instead of alternating (X359), which moves
-every `projection_difference` estimate of that fit. The result stands, because a [screen of these estimates on the
+every `projection_difference` estimate of that fit.
+
+The result stands, because a [screen of these estimates on the
 later code](#screened-on-the-later-code) gives no reason to believe that a pass at or above a floor is
-now false. Below a floor some recorded passes may fail. The
-[recorded-before
-ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
-identifies the recorded run, and names one change that no verdict reads (X339).
+now false. Below a floor some recorded passes may fail.
 
 The run predates the [bound across contrasts](../inference.md#leverage-of-a-projection-coefficient)
 (X380). In 2,618 paired fits, 23 of 8,091 supplied standard errors moved. No interval was
 lost or relabelled. The screen gave no indication of a failing floor.
+
+The run also predates the orthonormal weighting of reduced projection targets (X356).
+The map cancels for the linear regressions used here. On 20 paired draws per
+`drtmle_known` configuration, estimates, standard errors and interval limits moved by less
+than $10^{-12}$ standard errors. Interval status, labels and exits agreed.
 
 This study sets the clustered interval floor of every other estimate a point-treatment fit
 reports: the ATT and ATC, the risk ratio and odds ratio, the observed-treatment mean and the

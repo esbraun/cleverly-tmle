@@ -12,6 +12,28 @@ from tests.unit.test_replicate_projection_leverage import replicates
 K = 2 + np.sqrt(2)
 
 
+def test_mapped_refit_reads_the_guarded_replicate_covariance_once():
+    piece, jac, kw = _attack("JK1")
+    n = len(piece.fold)
+    raw = L.first_order_curve([piece], jac, n, None)
+    record = L.correct([piece], jac, n, **kw)
+    rows = np.array([[1.0, -3.0], [0.0, 2.0]])
+    mapped = record.mapped(rows)
+    assert mapped.design is record.design
+    rw = kw["replicates"]
+    for kept in (
+        mapped.keeping(raw @ rows.T, rw),
+        record.keeping(raw, rw).mapped(rows),
+    ):
+        np.testing.assert_array_equal(kept.curve, raw @ rows.T)
+        parts = [kept.coefficient(i, kept.curve[:, i])["deciding"][0] for i in range(2)]
+        joint = L.combine([(1.0, parts[0]), (0.5, parts[1])])
+        c = joint.coefficients
+        np.testing.assert_array_equal(c, [1.0, -2.0])
+        expected = _report(record.curve @ c[:, None], kw)
+        assert c @ joint.design.linearized @ c == pytest.approx(np.sum(expected**2))
+
+
 def test_disjoint_coefficient_pays_for_joint_protection():
     x = np.zeros((8, 2))
     x[:4, 0] = [15, 1, 1, 1]
@@ -190,9 +212,12 @@ def test_panel_limits_use_the_new_reference(draw, term, value, error):
     result = msm.fit_draw("ltmle_cross_fitted_estimated_identity", d, j, sample)
     estimate = result.estimates[f"msm_regimen[{term}]"]
     assert estimate.psi == pytest.approx(value, abs=1e-6)
-    assert estimate.std_error == pytest.approx(error, abs=2e-5)
+    assert estimate.plugin_std_error == pytest.approx(error, abs=2e-5)
     if draw == 33467:
-        assert estimate.ci == pytest.approx((-0.46266, 0.38504), abs=2e-5)
+        # Followers who share a treatment level at a visit have one outcome here.
+        assert estimate.inference == "constant_node_plugin"
+    elif draw == 33547:
+        assert estimate.ci == pytest.approx((-0.28369, 0.20253), abs=2e-5)
 
 
 def test_independent_blip_rows():

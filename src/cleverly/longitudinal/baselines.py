@@ -665,7 +665,7 @@ def fit_ipw_cell(
         )
         if survival:
             terms[time] = data.event_by(time, cause)
-            followers = masks.following(time)
+            followers = masks.following(time) & (weights > 0.0)
             # The all-cause check is conservative for Horvitz-Thompson, which reads the
             # cause term only.  The Hajek hazard product reads both.
             if constant_target(terms[time], followers) is not None or (
@@ -674,7 +674,7 @@ def fit_ipw_cell(
                 constant.append(time)
     if not survival:
         terms[horizon] = seed_carried(data, scaler, horizon=horizon)
-        if constant_target(terms[horizon], masks.following(horizon)) is not None:
+        if constant_target(terms[horizon], masks.following(horizon) & (weights > 0.0)) is not None:
             constant.append(horizon)
         psi, curve = _end_of_study(
             weights, clever[horizon], terms[horizon], horizon, means, normalization, scaler
