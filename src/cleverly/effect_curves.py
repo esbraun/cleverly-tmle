@@ -2988,10 +2988,11 @@ def _score_directions(axes: Sequence[_Axis], scale: str, on: np.ndarray) -> floa
     cells = np.unique(np.column_stack([s, z]), axis=0).shape[0]
     if scale == "difference":
         return min(cells, 3 - linear)
-    # Two arm constants, then a risk and two calibration columns a score.  Two values and two arms
-    # hold four directions, so such a score adds only two.
+    # Two arm constants, then a risk and two calibration columns a score, or two columns in all for
+    # a score of two values.  The arms of every column differ by a linear function of the scores,
+    # so the cells hold one free value each, and the coefficients of that function.
     own = sum(2 if np.unique(x).size == 2 else 3 for x in (s, z))
-    return min(2 * cells, 2 + own - 2 * linear)
+    return min(cells + 3 - linear, 2 + own - 2 * linear)
 
 
 def _pair_lost(
@@ -3009,7 +3010,7 @@ def _pair_lost(
     of the row: its mean, which the fluctuation did not solve, and twice its own standard error.
     When that standard error is 0 up to rounding, as with identical clusters, the ratio says
     nothing.  The error is then 0 if the span ``held`` every direction of the scores, and infinite
-    if not.
+    if not.  With every direction held, an error that is itself rounding is 0 too.
     """
     inference, reference_df = _cluster_inference(
         data.cluster, np.asarray(data.weights, dtype=float)
@@ -3055,7 +3056,8 @@ def _pair_lost(
     mean = float(np.mean(lost))
     # Cluster deletion centres on the mass of each cluster, as for the reported row.
     centred = lost - (weights * mean if data.cluster is not None else mean)
-    return outside, (abs(mean) + 2.0 * error(centred)) / own
+    missed = abs(mean) + 2.0 * error(centred)
+    return outside, 0.0 if held and missed <= _PAIR_ROUNDING else missed / own
 
 
 def _corrected_scores(
