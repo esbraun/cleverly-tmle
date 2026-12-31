@@ -1,5 +1,10 @@
 # DR-TMLE with fold-wise reduced regressions
 
+The foldwise cells retain their guards, including the spline on the reduced outcome. The
+pooled control uses simple regressions. These measurements do not cover flexible in-sample
+reductions.
+See the [complete arm rule](../dr-tmle/index.md#which-guard-runs).
+
 **Recorded before** X151's F5, the smaller sparse-arm leverage correction. A paired probe of two
 draws of both versions moves the standard errors by less than 0.05 percent, and no passing verdict
 turns red when the committed rows are rescaled by them, so the result stands.

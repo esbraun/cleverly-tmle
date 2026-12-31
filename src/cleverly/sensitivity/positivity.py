@@ -1506,6 +1506,15 @@ def truncation_refusal(result: TMLEResult, mechanism: bool | None = None) -> Ref
     Refusal or None
         The refusal, or ``None`` when the requested axis can be swept.
     """
+    try:
+        return _checked_truncation(result, mechanism)
+    except DataError as error:
+        # The capability table describes a refused sweep without running it.
+        # Its other rows remain available even if a draw has lost its record.
+        return error.refusal
+
+
+def _checked_truncation(result: TMLEResult, mechanism: bool | None) -> Refusal | None:
     from ..estimators.drtmle import DRTMLE
     from ..inference.cluster_jackknife import JACKKNIFE_TRUNCATION_REFUSAL, jackknife_fit
     from ..inference.replicate import REFIT_LIMIT_REFUSAL, refit_fit
@@ -1527,6 +1536,12 @@ def truncation_refusal(result: TMLEResult, mechanism: bool | None = None) -> Ref
                     + settings.condition
                 ),
             )
+    if isinstance(result.estimator, DRTMLE):
+        fitted = result.extra.get("drtmle")
+        for draw in result.repeats:
+            result.estimator._check_arm_cache(result.data, draw.nuisance, result.config.estimands)
+            if draw.nuisance.arm_decision != getattr(fitted, "arm_decision", None):
+                raise DataError("The cached DR-TMLE construction differs. Fit again.")
     axis = truncation_axis(result, mechanism)
     for _name, rule in _TRUNCATION_RULES:
         refusal = rule(result, axis)
@@ -1673,7 +1688,7 @@ def truncation_curve(
     # One predicate for the call and for the capability row, as ``tipping_gamma``'s
     # ``use_ci=True`` has.  The facade reads the same function to resolve its row, so a
     # request the row calls available is a request this line admits.
-    refusal = truncation_refusal(result, mechanism)
+    refusal = _checked_truncation(result, mechanism)
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
     mechanism = truncation_axis(result, mechanism)
