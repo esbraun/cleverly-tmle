@@ -32,13 +32,12 @@ import hashlib
 import json
 import math
 import os
-import resource
 import sys
 import time
 from collections.abc import Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from dataclasses import dataclass
-from itertools import islice
+from itertools import islice, product
 from pathlib import Path
 from typing import Any, Final
 
@@ -78,11 +77,12 @@ class Limits:
 
     #: Hours of this call, with room left for the longest block so far.
     hours: float = 7.0
-    #: CPU hours of the shard over all its calls.
+    #: CPU hours of the shard's finished blocks over all its calls, with room left for one block of
+    #: each worker.
     cpu_hours: float = 21.0
-    #: The sum of the workers' peak memory, in GB.
+    #: The sum of the peak memory of this call's workers, in GB.
     memory: float = 12.0
-    #: Draws of the shard whose fit raised.
+    #: Draws of the shard whose fit raised.  A complete shard above it returns 3 too.
     failures: int = 5
 
 
@@ -121,15 +121,35 @@ def blocks(streams: Sequence[str], shard: tuple[int, int] = (1, 1)) -> list[Bloc
 
 
 def _record(block: Block, output: Path) -> dict[str, Any] | None:
-    """The record of a finished block, or ``None`` when it is absent or does not match its rows."""
+    """The record of a finished block, or ``None``.
+
+    A block is finished when its record names it, its code and the digest of its rows, and when each
+    of its draws is there once, as two rows or as a failure.
+    """
     path = _path(block, output)
     try:
         record = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    except (OSError, ValueError):
+        if (record["block"], record["code"], record["rows"]) != (list(block), _code(), digest):
+            return None
+        rows = pd.read_parquet(path, columns=["stream", "arm", "replicate"])
+        held = [tuple(row) for row in rows.itertuples(index=False)]
+        for lost in record["failures"]:
+            held += [(lost["stream"], arm, lost["replicate"]) for arm in study.ARMS]
+        {name: record[name] + 0.0 for name in ("cpu", "elapsed", "memory", "worker")}
+    except (OSError, ValueError, KeyError, TypeError):
         return None
-    held = (record["block"], record["code"], record["rows"])
-    return record if held == (list(block), _code(), digest) else None
+    key, start, stop = block
+    return (
+        record if sorted(held) == sorted(product((key,), study.ARMS, range(start, stop))) else None
+    )
+
+
+def _peak() -> float:
+    """The peak memory of this process in GB."""
+    import resource
+
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024**2
 
 
 def _fit(block: Block, output: Path) -> dict[str, Any]:
@@ -162,7 +182,8 @@ def _fit(block: Block, output: Path) -> dict[str, Any]:
         "failures": failures,
         "cpu": time.process_time() - cpu,
         "elapsed": time.monotonic() - begun,
-        "memory": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024**2,
+        "memory": _peak(),
+        "worker": os.getpid(),
     }
     partial.write_text(json.dumps(record), encoding="utf-8")
     partial.replace(path.with_suffix(".json"))
@@ -176,18 +197,19 @@ def fit(output: Path, chosen: Sequence[Block], jobs: int, limits: Limits = Limit
     done = [record for block in chosen if (record := _record(block, output)) is not None]
     left = [block for block in chosen if _record(block, output) is None]
     print(f"{len(left)} of {len(chosen)} blocks to fit", flush=True)
-    peaks = [0.0]
-    longest = 0.0
+    #: The peak of each worker of this call.
+    peaks: dict[int, float] = {}
+    longest = max((record["elapsed"] for record in done), default=0.0)
 
     def reached() -> str:
         if sum(len(record["failures"]) for record in done) > limits.failures:
             return "failures"
         cpu = sum(record["cpu"] for record in done)
-        if cpu + jobs * longest > 3600 * limits.cpu_hours:
+        if cpu + jobs * longest >= 3600 * limits.cpu_hours:
             return "CPU time"
         if time.monotonic() - begun + longest > 3600 * limits.hours:
             return "time"
-        if sum(sorted(peaks)[-jobs:]) > limits.memory:
+        if sum(peaks.values()) > limits.memory:
             return "memory"
         return ""
 
@@ -202,7 +224,7 @@ def fit(output: Path, chosen: Sequence[Block], jobs: int, limits: Limits = Limit
             for future in finished:
                 record = future.result()
                 done.append(record)
-                peaks.append(record["memory"])
+                peaks[record["worker"]] = record["memory"]
                 longest = max(longest, record["elapsed"])
             stop = reached()
             for block in [] if stop else islice(waiting, len(finished)):
@@ -211,9 +233,12 @@ def fit(output: Path, chosen: Sequence[Block], jobs: int, limits: Limits = Limit
                 cpu = sum(record["cpu"] for record in done) / 3600
                 print(f"{len(done)} of {len(chosen)} blocks, {cpu:.2f} CPU h", flush=True)
     failures = sum(len(record["failures"]) for record in done)
-    print(f"peak memory of a worker {max(peaks):.2f} GB, {failures} failed draws", flush=True)
-    # A limit that is met by the last block stops nothing.
-    return stop if len(done) < len(chosen) else ""
+    print(
+        f"peak memory of a worker {max(peaks.values(), default=0.0):.2f} GB, {failures} failed draws",
+        flush=True,
+    )
+    # Too many failures stop a complete shard too.  The other limits then have nothing to stop.
+    return stop if stop == "failures" or len(done) < len(chosen) else ""
 
 
 def read(output: Path, chosen: Sequence[Block]) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -222,25 +247,14 @@ def read(output: Path, chosen: Sequence[Block]) -> tuple[pd.DataFrame, pd.DataFr
     Raises
     ------
     ValueError
-        When a block is absent, was written for other draws or by other code, or does not hold each
-        of its draws once, as two rows or as a failure.
+        When a block has no sound record (:func:`_record`).
     """
-    failures: list[dict[str, Any]] = []
-    parts = []
-    for block in chosen:
-        key, start, stop = block
-        record = _record(block, output)
-        if record is None:
-            raise ValueError(f"no finished block {block}")
-        rows = pd.read_parquet(_path(block, output))
-        lost = [failure["replicate"] for failure in record["failures"]]
-        held = sorted([*rows["replicate"], *lost, *lost])
-        own = set(rows["stream"]) <= {key} and {f["stream"] for f in record["failures"]} <= {key}
-        if not own or held != [index for index in range(start, stop) for _ in study.ARMS]:
-            raise ValueError(f"block {block} does not hold its draws")
-        failures += record["failures"]
-        parts.append(rows.drop(columns="detail"))
-    rows = pd.concat([part for part in parts if len(part)], ignore_index=True)
+    records = [_record(block, output) for block in chosen]
+    if None in records:
+        raise ValueError(f"no finished block {chosen[records.index(None)]}")
+    failures = [failure for record in records if record for failure in record["failures"]]
+    parts = [pd.read_parquet(_path(block, output), columns=list(COLUMNS[:-1])) for block in chosen]
+    rows = pd.concat([part for part in parts if len(part)] or parts[:1], ignore_index=True)
     return rows, pd.DataFrame(failures, columns=["stream", "replicate", "error"])
 
 
@@ -270,7 +284,7 @@ def decisions(rows: pd.DataFrame, failures: pd.DataFrame | None = None) -> pd.Da
     lost = pd.DataFrame(columns=["stream", "replicate"]) if failures is None else failures
     if strangers := (set(rows["stream"]) | set(lost["stream"])) - set(STREAMS):
         raise ValueError(f"the pilot has no stream {sorted(strangers)}")
-    if set(rows["phase"]) != {study.PILOT}:
+    if set(rows["phase"]) - {study.PILOT}:
         raise ValueError("a row belongs to another phase")
     gates = study.gate_table(rows)
     ordinary = study.ordinary(rows)
@@ -282,7 +296,7 @@ def decisions(rows: pd.DataFrame, failures: pd.DataFrame | None = None) -> pd.Da
         if sorted([*frame.index, *gone]) != list(range(study.draws(key, study.PILOT))):
             raise ValueError(f"{key} does not hold each pilot draw once")
         shown, caught = frame.loc[frame["shown"]], frame.loc[frame["caught"]]
-        joint = _joint(gates.loc[gates["stream"] == key])
+        joint = _joint(gates.loc[gates["stream"] == key] if len(gates) else gates)
         reasons = []
         if gone:
             reasons.append("failed draw")
@@ -307,7 +321,8 @@ def decisions(rows: pd.DataFrame, failures: pd.DataFrame | None = None) -> pd.Da
                 "decision": ", ".join(reasons) or "declare",
             }
         )
-    whole = _joint(gates)
+    # A stream without a fit has no gates to add to the sum.
+    whole = _joint(gates if all(row["draws"] for row in out) else gates.iloc[:0])
     every = all(row["decision"] == "declare" for row in out)
     out.append(
         {

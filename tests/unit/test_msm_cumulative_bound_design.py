@@ -241,7 +241,8 @@ def test_the_order_of_the_rows_changes_nothing() -> None:
         ("replicate", 1, "repeats a draw"),
         ("arm", "open", "repeats a draw"),
         ("status", study.TRUNCATED, "status"),
-        ("ratio", 0.9, "contradicts"),
+        ("ratio", 0.9, "its ratio and reach give"),
+        ("reach", 0.1, "contradict"),
         ("ratio", np.nan, "finite"),
         ("reach", np.nan, "reach"),
         ("covered", np.nan, "covered is 0 or 1"),
@@ -254,6 +255,18 @@ def test_the_order_of_the_rows_changes_nothing() -> None:
         ("low", np.nan, "finite"),
         ("other_low", np.nan, "its limits"),
         ("other_covered", -1, "the other interval"),
+        ("other_covered", 0, "coverage by the other interval"),
+        ("reads", np.nan, "the interval it reads"),
+        *((name, np.nan, f"a {name}") for name in ("status", "before", "label", "before_label")),
+        *(
+            (name, np.nan, f"a count in {name}")
+            for name in ("zeros", "clipped", "followers", "empty", "prefix_clipped", "warned")
+        ),
+        ("seconds", np.nan, "a count in seconds"),
+        ("before", study.TRUNCATED, "before the rule"),
+        ("label", "supported", "contradict"),
+        ("before_label", "supported", "contradict"),
+        ("terms", np.nan, "misses the codes"),
         ("n", 1, "the size"),
         ("target", "msm_regimen[1]", "the target"),
         ("truth", 0.0, "the truth"),
@@ -265,10 +278,66 @@ def test_the_order_of_the_rows_changes_nothing() -> None:
 def test_the_tables_refuse_rows_that_are_no_stream(column: str, value: Any, message: str) -> None:
     rows = _rows("E1", 200, reach_only=1.0)
     study.pairs(rows, "E1")
-    rows[column] = rows[column].astype(object if isinstance(value, str) else float)
+    rows[column] = rows[column].astype(object)
     rows.loc[0, column] = value
     with pytest.raises(ValueError, match=message):
         study.gate_table(rows)
+
+
+@pytest.mark.parametrize(
+    ("column", "value", "message"),
+    [
+        ("covered", 0, "coverage by its interval"),
+        ("other_covered", 0, "coverage by the other interval"),
+        ("status", study.TRUNCATED, "its status supplies"),
+        ("status", np.nan, "a status"),
+        ("before", study.TRUNCATED, "before the rule"),
+        ("reads", np.nan, "the interval it reads"),
+        ("terms", np.nan, "codes beside"),
+    ],
+)
+def test_the_tables_refuse_a_contradiction_beside_the_small_bound(
+    column: str, value: Any, message: str
+) -> None:
+    rows = _rows("C4", 200, **(GOOD["C4"] | {"reference": 1.0}))
+    study.pairs(rows, "C4")
+    rows.loc[rows.index[-1], column] = value
+    with pytest.raises(ValueError, match=message):
+        study.pairs(rows, "C4")
+
+
+def test_the_codes_hold_the_hits_of_the_small_bound() -> None:
+    """Rows of the small bound from another table cannot raise its count of hits."""
+    low, high = (_rows("C4", 500, **(GOOD["C4"] | {"reference": share})) for share in (0.85, 0.95))
+    mixed = pd.concat([low.loc[low["arm"] == "bounded"], high.loc[high["arm"] == "open"]])
+    with pytest.raises(ValueError, match="gated rows contradict"):
+        study.pairs(mixed, "C4")
+
+
+@pytest.mark.parametrize("key", ["C4", "C8", "I8", "C9", "O"])
+def test_a_truth_with_other_last_digits_is_the_truth(key: str) -> None:
+    """Another processor solves for the truth with another rounding error."""
+    rows = _rows(key, 50, **GOOD[_kind(key)])
+    want = study.pairs(rows, key).drop(columns="truth")
+    for shift in (1e-15, -1e-15):
+        got = study.pairs(rows.assign(truth=rows["truth"] + shift), key)
+        pd.testing.assert_frame_equal(got.drop(columns="truth"), want)
+    with pytest.raises(ValueError, match="the truth"):
+        study.pairs(rows.assign(truth=rows["truth"] + 1e-6), key)
+
+
+def test_equal_estimates_have_no_error_ratio() -> None:
+    rows = _rows("C4", 200, **(GOOD["C4"] | {"caught": 0.99}))
+    shown = rows["shown"].astype(bool) & (rows["arm"] == "bounded")
+    assert shown.sum() == 2
+    first = rows.loc[shown].iloc[0]
+    alike = ["psi", "low", "high", "other_low", "other_high", "covered", "other_covered", "terms"]
+    rows.loc[shown, alike] = first[alike].to_numpy()
+    same = rows["replicate"].isin(rows.loc[shown, "replicate"]) & (rows["arm"] == "open")
+    rows.loc[same, alike] = rows.loc[same, alike].iloc[0].to_numpy()
+    table = study.reading_table(rows).set_index(["group", "part"])
+    assert np.isnan(table.loc[("shown", "all"), "bounded_se_ratio"])
+    assert table.loc[("all", "all"), "bounded_se_ratio"] > 0
 
 
 def test_rows_under_another_name_or_number_are_refused() -> None:
@@ -288,7 +357,11 @@ def test_every_coefficient_of_a_code_has_its_facts() -> None:
     for name, code, message in (
         (target, codes[target][:4] + "--" + codes[target][6:], "misses a fact"),
         ("node1:msm_regimen[1:intercept]", codes[target], "misses a fact"),
-        (target, "110011-00", "contradicts"),
+        (target, "100011-00", "the rule"),
+        (target, "111011-00", "contradict"),
+        (target, codes[target][:5] + str(1 - int(codes[target][5])) + "-00", "contradict"),
+        (target, codes[target][:7] + "x0", "unknown character"),
+        ("node1:msm_regimen[1:intercept]", "1111---00", "the rule"),
     ):
         changed = rows.copy()
         changed.loc[first, "terms"] = json.dumps(codes | {name: code})
@@ -366,6 +439,8 @@ def _losses(kept: int, shared: int, own: int, before: str = "1") -> pd.DataFrame
     rows.loc[rows["arm"] == "bounded", "terms"] = [
         json.dumps(same | {"msm_regimen[first]": code}) for code in codes
     ]
+    if before == "1":
+        rows[["label", "before_label"]] = "supported"
     return rows
 
 
@@ -456,7 +531,7 @@ def test_a_row_reads_the_reported_interval_and_each_fact_of_a_coefficient() -> N
         "shared": True,
         "before_label": "experimental",
     }
-    fit = {"history": [], "converged": [True], "warnings": []}
+    fit = {"history": [], "prefix": None, "converged": [True], "warnings": []}
     fit["history"] = [
         [
             {"time": 1, "zeros": 1, "clipped": 2, "followers": 9, "minimum": 0.5},
@@ -480,8 +555,8 @@ def test_a_row_reads_the_reported_interval_and_each_fact_of_a_coefficient() -> N
     assert (opened["reads"], opened["other_covered"]) == ("plug_in", 1)
     assert (bounded["label"], bounded["before_label"]) == ("experimental", "supported")
     held = json.loads(bounded["detail"])["terms"]
-    assert held[target][5:7] == [pytest.approx(under), pytest.approx(over)]
-    assert held[other][6] == "withheld"
+    assert held[target][5:7] == [under, over]
+    assert held[other][6] is None
     counts = [bounded[name] for name in ("zeros", "clipped", "followers", "empty")]
     assert counts == [1, 5, 0, 1]
     assert json.loads(bounded["terms"]) == {target: "111010010", other: "101100100"}
@@ -562,6 +637,21 @@ def test_a_stream_without_a_fit_has_no_chance(good_pilot: pd.DataFrame) -> None:
     failures = pd.DataFrame({"stream": "C4", "replicate": range(6_000), "error": "no fit"})
     table = pilot.decisions(gone, failures).set_index("stream")
     assert table.loc["C4", "predictive"] == 0.0 and table.loc["whole", "decision"] == "stop"
+    assert table.loc["whole", "predictive"] == 0.0
+
+
+def test_a_pilot_without_a_fit_still_decides(tmp_path: Path) -> None:
+    rows = pd.DataFrame(columns=list(pilot.COLUMNS[:-1]))
+    failures = pd.DataFrame(
+        [
+            {"stream": key, "replicate": index, "error": "no fit"}
+            for key in pilot.STREAMS
+            for index in range(study.draws(key, study.PILOT))
+        ]
+    )
+    table = pilot.tables(rows, failures)["decisions"].set_index("stream")
+    assert table.loc["whole", "decision"] == "stop"
+    assert (table["predictive"] == 0.0).all()
 
 
 @pytest.mark.parametrize(("lead", "want"), [(180, True), (181, False)])
@@ -624,6 +714,15 @@ def test_a_block_counts_once_its_record_matches(
     path.write_bytes(path.read_bytes() + b" ")
     with pytest.raises(ValueError, match="no finished block"):
         pilot.read(tmp_path, [block])
+    # A record that lost its failure, or its reading of the memory.
+    pilot._fit(block, tmp_path)
+    good = json.loads(path.with_suffix(".json").read_text())
+    for bad in (good | {"failures": []}, {k: v for k, v in good.items() if k != "memory"}):
+        path.with_suffix(".json").write_text(json.dumps(bad))
+        assert pilot._record(block, tmp_path) is None
+    given_fits.clear()
+    pilot._fit(block, tmp_path)
+    assert given_fits == [0, 1, 2]
     # A block of other draws under this name.
     pilot._fit(other, tmp_path)
     for suffix in (".parquet", ".json"):
@@ -642,6 +741,8 @@ def test_a_block_whose_every_fit_raised_is_read(tmp_path: Path, given_fits: list
         pilot._fit(block, tmp_path)
     rows, failures = pilot.read(tmp_path, chosen)
     assert set(rows["replicate"]) == {2} and failures["replicate"].tolist() == [1]
+    rows, failures = pilot.read(tmp_path, chosen[:1])
+    assert rows.empty and failures["replicate"].tolist() == [1]
 
 
 @pytest.mark.parametrize(
@@ -666,6 +767,33 @@ def test_a_shard_stops_at_its_limits(
     chosen = [("C5", start, start + 2) for start in range(0, 8, 2)]
     assert pilot.fit(tmp_path, chosen, 1, pilot.Limits(**limits)) == want
     assert len(given_fits) == 2 * fitted
+
+
+def test_a_shard_reads_its_limits_again_when_it_resumes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, given_fits: list[int]
+) -> None:
+    monkeypatch.setattr(pilot, "ProcessPoolExecutor", ThreadPoolExecutor)
+    chosen = [("C5", start, start + 2) for start in range(0, 4, 2)]
+    # The last block may bring the failure that is one too many.
+    for _ in range(2):
+        assert pilot.fit(tmp_path, chosen[:1], 1, pilot.Limits(failures=0)) == "failures"
+    path = pilot._path(chosen[0], tmp_path).with_suffix(".json")
+    path.write_text(json.dumps(json.loads(path.read_text()) | {"cpu": 3600.0, "elapsed": 0.0}))
+    assert pilot.fit(tmp_path, chosen, 1, pilot.Limits(cpu_hours=1.0)) == "CPU time"
+    assert given_fits == [0, 1]
+
+
+def test_the_memory_of_a_worker_counts_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, given_fits: list[int]
+) -> None:
+    monkeypatch.setattr(pilot, "ProcessPoolExecutor", ThreadPoolExecutor)
+    monkeypatch.setattr(pilot, "_peak", lambda: 7.0)
+    chosen = [("C5", start, start + 2) for start in range(2, 10, 2)]
+    assert pilot.fit(tmp_path, chosen, 2, pilot.Limits()) == ""
+    workers = iter(range(20))
+    monkeypatch.setattr(pilot.os, "getpid", lambda: next(workers))
+    others = [("C5", start, start + 2) for start in range(10, 30, 2)]
+    assert pilot.fit(tmp_path, others, 1, pilot.Limits()) == "memory"
 
 
 def test_a_collection_fits_nothing_and_says_what_it_decides(

@@ -30,17 +30,18 @@ from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
-from scipy.stats import betabinom, binom, norm
+from scipy.stats import betabinom, binom
 
+from cleverly._inference_status import supplies_inference
 from cleverly.longitudinal import blip, estimator
 from cleverly.longitudinal.msm import cell_terms
 from tests.studies import _msm_cumulative_bound_law as law
+from tests.studies.evidence.schema import TRUTH_TOLERANCE
 
 TRUNCATED: Final = "truncated_cumulative_plugin"
 RATIO_CUT: Final = 0.95
 REACH_CUT: Final = 0.65
 REFERENCE_BOUND: Final = 1e-6
-NORMAL: Final = float(norm.ppf(0.975))
 ARMS: Final = ("bounded", "open")
 
 #: The phases of the seeds: the draws of the build probes, the pilot, the declared run, a diagnosis
@@ -189,6 +190,7 @@ RECORD_COLUMNS: Final = (
     "clipped",
     "followers",
     "empty",
+    "prefix_clipped",
     "converged",
     "warned",
     "terms",
@@ -225,15 +227,33 @@ def _check_rows(own: pd.DataFrame, key: str) -> None:
     )
     need("the size", own["n"] == law.size(key))
     need("the target", own["target"] == law.target(key))
-    need("the truth", own["truth"] == truth_of(key, law.target(key)))
+    truth = truth_of(key, law.target(key))
+    # Another processor solves for the truth with other last digits.  A coverage reads the stored one.
+    need("the truth", (own["truth"] - truth).abs() <= TRUTH_TOLERANCE)
     within = own["low"].le(own["truth"]) & own["truth"].le(own["high"])
     need("coverage by its interval", within == own["covered"].astype(bool))
     need("an interval around the estimate", own["low"].lt(own["psi"]) & own["psi"].lt(own["high"]))
     bounded, shown = own["arm"] == "bounded", own["shown"].astype(bool)
+    need("the interval it reads", own["reads"].isin(("public", "plug_in")))
     need("the interval it reads", (own["reads"] == "public") == (bounded & shown))
     other = own["other_covered"] >= 0
     need("the other interval", other == shown)
     need("its limits", own.loc[other, ["other_low", "other_high"]].notna())
+    within = own["other_low"].le(own["truth"]) & own["truth"].le(own["other_high"])
+    need("coverage by the other interval", within[other] == (own["other_covered"][other] == 1))
+    for column in ("status", "before", "label", "before_label"):
+        need(f"a {column}", own[column].map(lambda value: isinstance(value, str)))
+    for column in ("zeros", "clipped", "followers", "empty", "prefix_clipped", "warned", "seconds"):
+        need(f"a count in {column}", own[column].ge(0) & own[column].lt(np.inf))
+    need("the interval that its status supplies", own["status"].map(supplies_inference) == shown)
+    eligible = own["eligible"].astype(bool)
+    need("the interval before the rule", own["before"].map(supplies_inference) == eligible)
+    hit = (own["ratio"] < RATIO_CUT) & (own["reach"] >= REACH_CUT)
+    need(
+        "a status that its ratio and reach give",
+        ((own["status"] == TRUNCATED) & eligible == (eligible & hit))
+        & (shown == (eligible & ~hit)),
+    )
     index = own["replicate"].to_numpy()
     need("a draw number", index >= 0)
     phase = int(own["phase"].iloc[0])
@@ -241,8 +261,12 @@ def _check_rows(own: pd.DataFrame, key: str) -> None:
     need("the seed of its draw", known[index] == own["identity"].to_numpy())
 
 
-def _check_terms(bounded: pd.DataFrame, key: str) -> None:
-    """Refuse a code of the coefficients that misses one or contradicts the gated row."""
+def _check_terms(bounded: pd.DataFrame, opened: pd.DataFrame, key: str) -> None:
+    """Refuse a code that misses a coefficient or a fact, or that contradicts its draw or the rule."""
+    if not bounded["terms"].map(lambda text: isinstance(text, str)).all():
+        raise ValueError(f"{key} misses the codes of a draw")
+    if (opened["terms"] != "{}").any():
+        raise ValueError(f"{key} holds codes beside the small bound")
     target = law.target(key)
     for text, own in bounded.groupby("terms"):
         codes = json.loads(str(text))
@@ -250,11 +274,16 @@ def _check_terms(bounded: pd.DataFrame, key: str) -> None:
             raise ValueError(f"{key} misses a coefficient")
         for name, code in codes.items():
             fact = dict(zip(FACTS, code, strict=True))
+            if not set(code) <= set("01-"):
+                raise ValueError(f"{key} holds an unknown character for {name}")
             gone = {each for each, value in fact.items() if value == "-"}
             free = set() if truth_of(key, name) is not None else {"hit", "reference"}
             free |= set() if key in PLANS else {"plan_withheld"}
             if gone != free:
                 raise ValueError(f"{key} misses a fact of {name}")
+            rule = fact["low"] == fact["high_reach"] == "1"
+            if (fact["shown"] == "1") != (fact["eligible"] == "1" and not rule):
+                raise ValueError(f"{key} holds a code against the rule for {name}")
         fact = dict(zip(FACTS, codes[target], strict=True))
         want = {
             "eligible": own["eligible"],
@@ -262,9 +291,12 @@ def _check_terms(bounded: pd.DataFrame, key: str) -> None:
             "low": own["ratio"] < RATIO_CUT,
             "high_reach": own["reach"] >= REACH_CUT,
             "hit": own["covered"],
+            "reference": opened.loc[own.index, "covered"],
+            "supported_before": own["before_label"] == "supported",
+            "supported": own["label"] == "supported",
         }
         if any((values.astype(int) != int(fact[name])).any() for name, values in want.items()):
-            raise ValueError(f"{key} holds a code that its gated row contradicts")
+            raise ValueError(f"{key} holds a code that its gated rows contradict")
 
 
 def pairs(rows: pd.DataFrame, key: str) -> pd.DataFrame:
@@ -284,12 +316,10 @@ def pairs(rows: pd.DataFrame, key: str) -> pd.DataFrame:
     if not bounded.index.is_unique or not bounded.index.equals(opened.index):
         raise ValueError(f"{key} repeats a draw or misses a fit")
     _check_rows(own, key)
-    _check_terms(bounded, key)
+    _check_terms(bounded, opened, key)
     shown, eligible = bounded["shown"].astype(bool), bounded["eligible"].astype(bool)
     low, high = bounded["ratio"] < RATIO_CUT, bounded["reach"] >= REACH_CUT
     caught = eligible & (bounded["status"] == TRUNCATED)
-    if (caught != (eligible & low & high)).any() or (shown != (eligible & ~(low & high))).any():
-        raise ValueError(f"{key} holds a status that its ratio and reach do not give")
     hit, reference = bounded["covered"].astype(bool), opened["covered"].astype(bool)
     return pd.DataFrame(
         {
@@ -360,7 +390,7 @@ def _summary(frame: pd.DataFrame) -> dict[str, Any]:
             f"{name}_bias": float(frame[psi].mean() - truth) if len(frame) else np.nan,
             f"{name}_sd": spread(psi),
             f"{name}_rms_se": rms(se),
-            f"{name}_se_ratio": rms(se) / spread(psi) if len(frame) > 1 else np.nan,
+            f"{name}_se_ratio": rms(se) / spread(psi) if spread(psi) > 0 else np.nan,
         }
     return out | {
         "both": int((hit & reference).sum()),
@@ -465,6 +495,21 @@ def ordinary(rows: pd.DataFrame, key: str = "O") -> dict[str, str]:
 
 
 # ---- one draw -----------------------------------------------------------------------------------
+
+
+#: What a step of a plan keeps beside its time.
+STEP: Final = ("followers", "zeros", "clipped", "minimum")
+
+
+def _prefix(f):
+    """The first visit's retention, whose clipped values the fits of the plans do not hold."""
+    raw, bounded = f.retention.factors[:, 0], f.retention.cumulative[:, 0]
+    return {
+        "followers": len(raw),
+        "zeros": int((raw == 0).sum()),
+        "clipped": int((raw != bounded).sum()),
+        "minimum": float(raw.min()),
+    }
 
 
 def _history(cell):
@@ -707,6 +752,7 @@ def _one(key, frame, bound, split, learner):
         "values": values,
         "target": law.target(key),
         "history": [_history(cell) for m in models for cell in m.fits],
+        "prefix": _prefix(f) if key in law.BLIP else None,
         "converged": [m.converged for m in models],
         "warnings": [str(w.message) for w in caught],
         "bounds": f.config.g_bounds,
@@ -803,46 +849,30 @@ def _code(key, name, row, reference):
     return "".join("-" if facts[fact] is None else str(int(facts[fact])) for fact in FACTS)
 
 
-def _short(value):
-    """Seven digits, which every diagnostic reading needs at most."""
-    return float(f"{value:.7g}")
-
-
-def _apart(limits, row):
-    """The limits, or ``None`` where they are the estimate and its error at the normal quantile."""
-    half = NORMAL * row["se"]
-    same = np.allclose(limits, [row["psi"] - half, row["psi"] + half], rtol=0, atol=1e-6 * half)
-    return None if same else [_short(limit) for limit in limits]
-
-
 def _detail(draw, fit):
     """Everything a fit read, for the record that no table needs.
 
     Each coefficient, and each plan mean and contrast, keeps its estimate, error, ratio, reach, mean
-    omission, plug-in and public limits (:func:`_apart`), statuses and labels.  Each step of each plan keeps its followers, zeros, clipped rows and
-    smallest product.
+    omission, plug-in and public limits, statuses and labels.  No number is rounded, so each coverage
+    can be read again.  Public limits read ``same`` where they are the plug-in ones, and ``None``
+    where none are shown.  Each step of each plan keeps its followers, zeros, clipped rows and
+    smallest product, and so does the prefix of a second visit in ``prefix``.
     """
 
     def reading(row):
         return [
-            *(_short(row[name]) for name in ("psi", "se", "R", "H", "mean")),
-            _apart(row["before_limits"], row),
-            "withheld" if row["public"] is None else _apart(row["public"], row),
+            *(float(row[name]) for name in ("psi", "se", "R", "H", "mean")),
+            row["before_limits"],
+            "same" if row["public"] == row["before_limits"] else row["public"],
             *(row[name] for name in ("status", "before", "label", "before_label")),
         ]
 
     held = {
         "terms": {name: reading(row) for name, row in fit["values"].items()},
         "history": [
-            [
-                [
-                    *(step[name] for name in ("time", "followers", "zeros", "clipped")),
-                    None if step["minimum"] is None else _short(step["minimum"]),
-                ]
-                for step in cell
-            ]
-            for cell in fit["history"]
+            [[step[name] for name in ("time", *STEP)] for step in cell] for cell in fit["history"]
         ],
+        "prefix": fit["prefix"] and [fit["prefix"][name] for name in STEP],
         "converged": [int(each) for each in fit["converged"]],
         "warnings": [text[:80] for text in fit["warnings"]],
     }
@@ -888,12 +918,12 @@ def arm_rows(draw, seconds=0.0):
                 "reads": reads,
                 "low": float(low),
                 "high": float(high),
-                "other_low": np.nan if other is None else _short(other[0]),
-                "other_high": np.nan if other is None else _short(other[1]),
+                "other_low": np.nan if other is None else float(other[0]),
+                "other_high": np.nan if other is None else float(other[1]),
                 "other_covered": -1 if other is None else int(_covers(other, truth)),
                 "label": row["label"],
                 "before_label": row["before_label"],
-                "omission_mean": _short(row["mean"]),
+                "omission_mean": float(row["mean"]),
                 "ratio": float(row["R"]),
                 "reach": float(row["H"]),
                 "status": row["status"],
@@ -904,6 +934,7 @@ def arm_rows(draw, seconds=0.0):
                 "clipped": sum(step["clipped"] for step in steps),
                 "followers": min(step["followers"] for step in steps),
                 "empty": sum(step["followers"] == 0 for step in steps),
+                "prefix_clipped": fit["prefix"]["clipped"] if fit["prefix"] else 0,
                 "converged": int(all(fit["converged"])),
                 "warned": len(fit["warnings"]),
                 "terms": terms if arm == "bounded" else "{}",
