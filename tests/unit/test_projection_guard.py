@@ -212,9 +212,12 @@ def test_panel_limits_use_the_new_reference(draw, term, value, error):
     result = msm.fit_draw("ltmle_cross_fitted_estimated_identity", d, j, sample)
     estimate = result.estimates[f"msm_regimen[{term}]"]
     assert estimate.psi == pytest.approx(value, abs=1e-6)
-    assert estimate.std_error == pytest.approx(error, abs=2e-5)
+    assert estimate.plugin_std_error == pytest.approx(error, abs=2e-5)
     if draw == 33467:
-        assert estimate.ci == pytest.approx((-0.46266, 0.38504), abs=2e-5)
+        # Followers who share a treatment level at a visit have one outcome here.
+        assert estimate.inference == "constant_node_plugin"
+    elif draw == 33547:
+        assert estimate.ci == pytest.approx((-0.28369, 0.20253), abs=2e-5)
 
 
 def test_independent_blip_rows():
