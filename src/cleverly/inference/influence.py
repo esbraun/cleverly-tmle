@@ -2644,19 +2644,24 @@ class ParameterEstimate:
         withheld it. A contrast that more units decide reads it. On an estimate of
         ``"unseen_history_plugin"``, the status before that rule, which a refit's variance reads.
         ``None`` on every other estimate.
+    first_order_curve : ndarray or None
+        Uncorrected coefficient curve for the cumulative bound diagnostic.
+    omission_centring : ndarray or None
+        Observation masses for its cluster sums. None uses unit masses.
     omitted_curve : ndarray or None
         On an estimate of a longitudinal fit whose cumulative bound clips a row that the
-        estimate reads, what the bound leaves out of :attr:`influence_curve`, on its scale: the
+        estimate reads, what the bound leaves out of :attr:`first_order_curve` for a
+        coefficient or :attr:`influence_curve` for a plan. The
         curve at the raw weights with the same residuals is the sum of the two. A derived
         estimate combines the omitted curves of its inputs as it combines their curves.
         ``None`` on every other estimate.
     bound_ratio : float or None
         The estimate's own :func:`omitted_ratio`: its standard error, over the error that the
         same residuals give at the raw weights. It is 1 when the cumulative bound clips no row
-        that the estimate reads, and 0 when a unit that it reads has a raw probability of
-        exactly 0. An estimate below :data:`BOUND_RATIO_CUT` whose :attr:`omission_reach` is
+        that the estimate reads, and 0 for a nonfinite restoration, including a scored raw zero.
+        An estimate below :data:`BOUND_RATIO_CUT` whose :attr:`omission_reach` is
         at least :data:`REACH_CUT` takes the ``"truncated_cumulative_plugin"`` status. Any
-        other can still take that status, from a level that it reads or from a few large
+        other can still take that status, from a named input or, for plans alone, a few large
         weights under ``g_bounds="auto"``. A fit with ``repeats`` above 1 holds the ratio and
         the reach of one draw (:func:`deciding_draw`). ``None`` where the rule does not run.
     omission_error : float or None
@@ -2812,6 +2817,8 @@ class ParameterEstimate:
     deciding_df: float | None = None
     design_df: float | None = None
     design_status: InferenceStatus | None = None
+    first_order_curve: FloatArray | None = field(default=None, compare=False, repr=False)
+    omission_centring: FloatArray | None = field(default=None, compare=False, repr=False)
     omitted_curve: FloatArray | None = field(default=None, compare=False, repr=False)
     bound_ratio: float | None = None
     omission_error: float | None = None
@@ -5445,6 +5452,8 @@ def make_estimate(
     centring: FloatArray | None = None,
     cluster_terms: ClusterTerms | None = None,
     score_offset: float = 0.0,
+    first_order_curve: FloatArray | None = None,
+    omission_centring: FloatArray | None = None,
     omitted_curve: FloatArray | None = None,
     bound_ratio: float | None = None,
     omission_error: float | None = None,
@@ -5582,6 +5591,10 @@ def make_estimate(
         given beside them.
     score_offset : float, default=0.0
         The curve's mean by construction (:attr:`ParameterEstimate.score_offset`).
+    first_order_curve : ndarray or None, default=None
+        First-order coefficient curve before variance corrections.
+    omission_centring : ndarray or None, default=None
+        Cluster centring masses for the cumulative bound diagnostic.
     omitted_curve : ndarray or None, default=None
         What a cumulative bound leaves out of the curve
         (:attr:`ParameterEstimate.omitted_curve`).
@@ -5808,6 +5821,8 @@ def make_estimate(
         centring=None if cluster is None or centring is None else np.asarray(centring, dtype=float),
         cluster_terms=cluster_terms,
         score_offset=float(score_offset),
+        first_order_curve=first_order_curve,
+        omission_centring=omission_centring,
         omitted_curve=omitted_curve,
         bound_ratio=bound_ratio,
         omission_error=omission_error,
@@ -6249,6 +6264,10 @@ def median_estimates(
                 part._unspecified_contrast and part.components is None for part in parts
             ),
             sampled_clusters=parts[0].sampled_clusters,
+            first_order_curve=None
+            if parts[0].first_order_curve is None
+            else np.mean([np.asarray(parts[int(i)].first_order_curve) for i in central], axis=0),
+            omission_centring=parts[0].omission_centring,
             omitted_curve=None
             if all(curve is None for curve in omitted)
             else np.mean(

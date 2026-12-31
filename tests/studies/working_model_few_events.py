@@ -326,6 +326,8 @@ def before(estimate: Any) -> dict[str, float] | None:
     The rule adds the record of the outcomes to what decides an estimate, and nothing else, so an
     estimate without that record is the one of the library before.
     """
+    if estimate.inference == "truncated_cumulative_plugin":
+        return None
     parts = tuple(
         dataclasses.replace(part, design=dataclasses.replace(part.design, outcomes=()))
         for part in estimate.deciding

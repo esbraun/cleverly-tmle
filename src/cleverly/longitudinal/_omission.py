@@ -83,6 +83,9 @@ def omission_error(
     plan: Plan | None,
     mechanism: Mechanism,
     bounds: tuple[float, float],
+    *,
+    masses: FloatArray | None = None,
+    denominator: int | None = None,
 ) -> float:
     """The error that the bound could hide in one fit, on the unit scale of its targeting.
 
@@ -99,16 +102,23 @@ def omission_error(
     bounds : tuple of float
         The cumulative bounds.
 
+    masses : ndarray or None
+        Effective masses without normalization. Defaults to the observation weights.
+    denominator : int or None
+        Population size, including rows outside a subpanel. Defaults to the panel size.
+
     Returns
     -------
     float
         ``inf`` where :func:`clipped_mass` has no definition.
     """
+    if masses is not None and not masses.any():
+        return 0.0
     # The event factor of a separable effect carries composed over factual survival, which the
     # mass of either level does not count.
     if plan is None or fit.at_risk_levels:
         return float("inf")
-    mass = clipped_mass(data, fit, plan, mechanism, bounds)
+    mass = clipped_mass(data, fit, plan, mechanism, bounds, masses=masses, denominator=denominator)
     if mass is None:
         return float("inf")
     if fit.hazard is not None:
@@ -118,7 +128,10 @@ def omission_error(
     for step in fit.steps:
         column = step.time - 1
         size[column] = residual_size(
-            step, fit.cumulative_unbounded[:, column], fit.cumulative[:, column], data.weights
+            step,
+            fit.cumulative_unbounded[:, column],
+            fit.cumulative[:, column],
+            data.weights if masses is None else masses,
         )
     return float(np.dot(mass, np.cumsum(size[::-1])[::-1]))
 
@@ -129,6 +142,9 @@ def clipped_mass(
     plan: Plan,
     mechanism: Mechanism,
     bounds: tuple[float, float],
+    *,
+    masses: FloatArray | None = None,
+    denominator: int | None = None,
 ) -> FloatArray | None:
     r"""The clipped share of the population at each node, weighted by the bounded weight before.
 
@@ -151,6 +167,11 @@ def clipped_mass(
     bounds : tuple of float
         The cumulative bounds.
 
+    masses : ndarray or None
+        Effective masses without normalization. Defaults to the observation weights.
+    denominator : int or None
+        Population size, including rows outside a subpanel. Defaults to the panel size.
+
     Returns
     -------
     FloatArray or None
@@ -172,6 +193,7 @@ def clipped_mass(
     assignment = np.asarray(fit.assignment if fit.hazard is None else plan.values)
     # From the plan: a hazard fit on a held design files no numerator.
     numerator = plan.cumulative_numerator(data)
+    effective = data.weights if masses is None else masses
     masses = np.zeros(fit.horizon)
     before = np.ones(data.n)
     weight = np.ones(data.n)
@@ -193,7 +215,7 @@ def clipped_mass(
             if (rows & (raw[:, column] > bounded[:, column])).any():
                 return None
             short = _shortfall(raw[:, column], bounded[:, column])
-        masses[column] = float(np.sum((data.weights * weight * short)[rows]) / data.n)
+        masses[column] = float(np.sum((effective * weight * short)[rows]) / (denominator or data.n))
         before = raw[:, column]
         reached = bounded[:, column]
         top = np.ones(data.n) if numerator is None else numerator[:, column]
@@ -224,7 +246,11 @@ def _arm_probabilities(
 
 
 def residual_size(
-    step: SequentialStep, raw: FloatArray, bounded: FloatArray, weights: FloatArray
+    step: SequentialStep,
+    raw: FloatArray,
+    bounded: FloatArray,
+    weights: FloatArray,
+    multiplier: FloatArray | None = None,
 ) -> float:
     """The size of the error that one node's regression could have on the clipped rows.
 
@@ -245,15 +271,29 @@ def residual_size(
         ``(n,)`` the same after the bound.
     weights : FloatArray
         ``(n,)`` the observation weights.
+    multiplier : ndarray or None
+        Coefficient loading inside each residual size.
 
     Returns
     -------
     float
         The size on the unit scale, 0 when no follower has a weight.
     """
-    squares = np.asarray(step.pseudo_outcome - step.targeted, dtype=float) ** 2
-    weight = np.asarray(weights * step.clever, dtype=float)
-    follows: BoolArray = np.asarray(step.trained_on, dtype=bool) & (weight > 0.0)
+    residual = np.asarray(step.pseudo_outcome - step.targeted, dtype=float)
+    if multiplier is not None:
+        residual = residual * multiplier
+    return _size(residual, weights * step.clever, step.trained_on, raw, bounded)
+
+
+def _size(
+    residual: FloatArray,
+    weight: FloatArray,
+    observed: BoolArray,
+    raw: FloatArray,
+    bounded: FloatArray,
+) -> float:
+    squares = residual**2
+    follows = np.asarray(observed, dtype=bool) & (weight > 0)
     clipped = follows & (raw < bounded)
     zero = clipped & (raw <= 0.0)
     positive = clipped & ~zero
@@ -264,3 +304,117 @@ def residual_size(
         float(np.sqrt(np.average(squares[rows], weights=by[rows]))) if rows.any() else 0.0
         for rows, by in readings
     )
+
+
+def _sizes(cell: RegimenFit, masses: FloatArray, loading: FloatArray | None = None) -> float:
+    return sum(
+        residual_size(
+            step,
+            cell.cumulative_unbounded[:, step.time - 1],
+            cell.cumulative[:, step.time - 1],
+            masses,
+            loading,
+        )
+        for step in cell.steps
+    )
+
+
+def _clear(values: FloatArray, scale: float | None = None) -> FloatArray:
+    maximum = np.max(np.abs(values)) if scale is None else scale
+    return np.where(abs(values) < 1e-9 * maximum, 0.0, values)
+
+
+def _loadings(matrix: FloatArray, design: FloatArray, column: int) -> FloatArray:
+    row = np.linalg.solve(matrix.T, np.eye(len(matrix))[column])
+    return np.asarray(design @ row, dtype=float)
+
+
+def _projection_omission(
+    data: LongitudinalData,
+    cells: Sequence[RegimenFit],
+    plans: Mapping[str, Plan],
+    mechanism: Mechanism,
+    bounds: tuple[float, float],
+    design: FloatArray,
+    weighted: FloatArray,
+    jacobian: FloatArray,
+    column: int,
+    scale: float,
+    curve: FloatArray,
+    prefix: tuple[FloatArray, FloatArray] | None,
+    baseline: FloatArray | None,
+    residual: FloatArray | None,
+) -> tuple[FloatArray | None, float]:
+    """Restore one score column, re-solving its derivative for changing prefix mass."""
+    w = np.asarray(data.weights)
+    original = _loadings(jacobian, weighted, column)
+    load = _clear(original)
+    restored = load
+    delta = None
+    unknown = np.zeros(data.n, dtype=bool)
+    if prefix is not None:
+        raw, bounded = prefix
+        used = (w > 0) & np.any(weighted != 0, axis=(1, 2))
+        invalid = used & ((raw <= 0) | ~np.isfinite(raw))
+        ratio = np.divide(bounded, raw, out=np.ones_like(bounded), where=used & ~invalid)
+        if invalid.any() or np.ptp(ratio[used]) != 0:
+            changed = weighted * ratio[:, None, None]
+            derivative = np.einsum("i,icp,icq->pq", w, changed, design) / data.n
+            try:
+                auxiliary = _loadings(derivative, changed, column)
+            except np.linalg.LinAlgError:
+                return np.full(data.n, np.inf), np.inf
+            if not np.isfinite(auxiliary).all():
+                return np.full(data.n, np.inf), np.inf
+            restored = _clear(auxiliary)
+            delta = _clear(auxiliary - original, max(abs(original).max(), abs(auxiliary).max()))
+            unknown = invalid & np.any(restored != 0, axis=1)
+            if not delta.any() and not unknown.any():
+                delta = None
+                restored = load
+    total = np.zeros(data.n)
+    error = 0.0
+    changed_score = delta is not None
+    for i, cell in enumerate(cells):
+        mass = w * abs(load[:, i])
+        error += scale * omission_error(
+            data, cell, plans.get(cell.regimen.label), mechanism, bounds, masses=mass
+        )
+        if delta is not None:
+            assert baseline is not None and residual is not None
+            moved = w * abs(delta[:, i])
+            error += np.mean(moved * abs(baseline[:, i])) + moved.mean() * scale * _sizes(
+                cell, moved
+            )
+            total += w * restored[:, i] * (baseline[:, i] + residual[:, i])
+        omitted = cell.omitted_curve_scaled
+        if omitted is None:
+            continue
+        read = (w > 0) & (restored[:, i] != 0)
+        unknown |= read & ~np.isfinite(omitted)
+        keep = read & ~unknown
+        total[keep] += restored[keep, i] * (scale * omitted[keep])
+        changed_score |= bool(
+            np.any(read & (omitted != 0))
+            or any(
+                np.any(
+                    read
+                    & step.trained_on
+                    & (step.clever != 0)
+                    & (
+                        cell.cumulative[:, step.time - 1]
+                        != cell.cumulative_unbounded[:, step.time - 1]
+                    )
+                )
+                for step in cell.steps
+            )
+        )
+    if delta is not None:
+        total -= curve
+    if not np.isfinite(total).all():
+        return np.where(np.isfinite(total), total, np.inf), np.inf
+    if unknown.any():
+        total[unknown] = np.inf
+        if prefix is not None and np.any(unknown & (prefix[0] <= 0)):
+            error = np.inf
+    return (total if changed_score else None), float(error)

@@ -513,6 +513,84 @@ change can have either sign, and it vanishes at $\beta_W=0$. The class
 `MSM.linear`. Both keep their intervals. The code cannot detect the false `"known"` declaration: the
 fixed-centre curve and the witness curve are bitwise equal.
 
+## Cumulative clipping
+
+For each longitudinal LTMLE or SDR coefficient, including a [blip or inner
+coefficient](blip-projections.md#status), read the first-order curve $D$ before leverage
+correction. Restore the raw cumulative multipliers holding the targeted residuals and
+any tuning term fixed. Call the change $O$ and the error reading below $E$. With $P$
+the arithmetic mean including zero weights, use
+
+$$
+R=\sqrt{V(D)/(V(D+O)+(P O)^2)},\qquad H=E/\sqrt{V(D)}.
+$$
+
+$V$ is sample variance divided by $n$ for independent rows. For $m$ clusters of positive
+mass or nonzero curve, with sums $S_g$ and original observation mass shares $s_g$, use
+$(m-1)/(mn^2)\sum_g[(S_g-s_g\sum_h S_h)/(1-s_g)]^2$. The curves already contain the
+observation weights. The estimate retains $D$ as `first_order_curve` and the centring
+masses as `omission_centring` for a weighted cluster design. Use stitched predictions and the pooled update for each split.
+
+| Reading | Consequence |
+| --- | --- |
+| No available unit variance | Keep the variance refusal without a numeric decision |
+| Earlier mechanism, design, unseen history or trim refusal | Keep that refusal |
+| $R<0.95$ and $H\ge0.65$ | Withhold with `truncated_cumulative_plugin` before cluster, deciding-unit, floor, sparse, constant and separation decisions |
+| Otherwise | Keep the existing status |
+
+An absent omission or zero denominator gives $R=1$. A nonfinite restoration gives zero.
+A scored raw zero with nonzero multiplier counts even at zero residual. Combine unknowns
+by union after excluding zero mass and zero loading. Zero error gives zero reach.
+Positive error at zero spread and undefined error give infinite reach. Only plans use
+the additional automatic sparse-weight trigger. The measured floor still excludes
+clipping above 5% or sparse admitted weights at any bound.
+
+Write $w$ for mean-one observation weights, $A_c=h_cX_c$ for weighted design,
+$J=P w\sum_c A_c m'_c X_c^T$ for the fitted derivative and $L_c=[J^{-1}A_c]_j$.
+Differentiating the projection equation at fixed predictions gives
+$O=\sum_c L_c w o_c$, where $o_c$ multiplies each scored clever-weighted residual by
+bounded over raw cumulative probability minus one, through that horizon. This includes
+upper clipping. Use the cause-specific walk for hazards and the single transform for SDR.
+Work on the outcome scale once. Clear absolute diagnostic loadings below $10^{-9}$
+times the term maximum. Absolute contributions add in $E=\sum_c B_c(w|L_c|;n)$.
+
+For $B_c(a;n)$ sum over visits the incoming clipped mass times the sum of residual
+sizes from that visit on. Mass is the sum divided by $n$ of $a$ times the preceding
+bounded clever weight including its numerator times $(1-g/b)_+$, raw over bounded.
+Read at-risk prior followers even if they now depart. Average over policy arms using
+each arm's retention. For $S_c(a,f)$ sum the sizes of residuals multiplied by $f$
+(use one in $B$). Each size is the maximum of four weighted root mean squares on trained
+followers with positive $a h$, where $h$ is their bounded clever weight. Use $ah$ on
+all, $ah(b/g-1)$ on positive lower clips and $ahb$ on zero clips and separately on
+all lower clips. Empty groups give zero. For hazards use one for the whole remaining risk.
+A required undefined mass, including an upper clip, trim, unavailable policy arms,
+fold average, modified treatment policy, tilt or separable factors, gives infinite reach.
+
+A function inherits any truncated named input, including at zero slope. It also combines
+$D,O$ with signed slopes and $E$ with absolute slopes on its inference scale. A pure
+transform preserves the decision. Repeats take precedence before the median and report
+the smallest ratio among hits, otherwise the smallest ratio, with that draw's reach.
+Bands use surviving members only. A bootstrap cannot reinstate an interval.
+
+### Limits of the clipping decision
+
+The gated study of [coefficient intervals that a cumulative bound makes too narrow](method-evidence/msm-cumulative-bound.md) checks the rule on independent, unweighted rows. It withholds at least 99.8% of the intervals in ten cells where the clipped interval covers 0.175 to 0.866, and none of the tested intervals in seven ordinary cells. In three cells near the cuts the shown intervals are held to 0.90 on average. On its law built against the reach they cover 0.917, against 0.959 without clipping. Where a small reach keeps an interval and the bound clips a dozen or fewer treated people, they cover 0.887 there. The withheld ones cover 0.892.
+
+The screens below are exploratory. At the default bound, the rule withheld 31% of intervals for each of `d` and `V` in `loss_confounded`. In an early screen with three visits, persistent treatment and eight plans it withheld 21% of `W` slope intervals. These covered about as well as at the small bound (78 of 86 versus 79). You keep the point and diagnostic limits but lose the inferential interval, standard error, p-value and place in simultaneous bands.
+
+The following counts are also exploratory. The rare-plan screen caught 118 of 120 always coefficients. In `loss_confounded`, 86 of 92 fits showing `d` lost the corresponding plan contrast, 84 to the automatic sparse-weight trigger alone. That trigger applies to plans. A withheld level can also block a contrast. Thin cells can still give poor coverage even when the bound leaves the score unchanged.
+
+Leaving the plan-only trigger off coefficients saved 44 of 600 intervals on one law.
+One additional dose interval near the cut missed in E1. In C7 all 100 inner slopes lost
+intervals although 95 covered. Ratios read followers and the residual sizes stand in
+for unknown regression errors. These calculations give no coverage guarantee after
+selection. Thin cells can cover about 90% or less. Removing zero-weight rows can change
+the fitted regressions and both readings (up to 0.015 and 0.044 in a 12-cluster example).
+The gated study reads independent unweighted rows only. Cluster calculations
+alone cannot establish coverage at 40 clusters. With rare treatment the few intervals that
+the rule shows can miss often, and a smaller bound misses there too (`Rare` in that study). The same holds for an interval
+with a large reach and a ratio just above 0.95.
+
 ## Coefficients that few rows decide
 
 A coefficient rests on the rows where its term varies, such as the treated and untreated rows of a
