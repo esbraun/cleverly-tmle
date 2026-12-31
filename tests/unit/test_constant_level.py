@@ -130,6 +130,44 @@ def test_projection(engine, indicator):
     assert all(e.supplies_inference for e in after.estimates.values())
 
 
+def warning_fit(case):
+    d = panel()
+    if case == "part":
+        vary = (d.V == 0) & (d.W == 1) & (d.A == 1)
+        d.loc[vary, "Y"] = d.index[vary] % 7
+    elif case == "pooled":
+        # The treated followers are all in V=1. Their spread is below rounding
+        # precision on the pooled scale, but visible on the smaller V=1 scale.
+        d.loc[d.V == 0, "W"] = 0
+        d.loc[d.V == 1, "Y"] *= 0.001
+        treated = (d.V == 1) & (d.A == 1) & (d.W == 1)
+        d.loc[treated, "Y"] = (d.index[treated] % 2) * 1e-15
+
+    def design(label, time, h):
+        return np.c_[
+            np.full(len(h), label == "r"),
+            np.asarray(h["V"]) * (label == "r"),
+            np.full(len(h), label != "r"),
+        ]
+
+    model = MSM(design=design, terms=("base", "difference", "other"), design_kind="known")
+    return fit(d, msm=model)
+
+
+@pytest.mark.parametrize("case", ["pooled", "part", "both"])
+def test_projection_warning(case):
+    with pytest.warns(Warning) as caught:
+        result = warning_fit(case)
+    names = {"msm_regimen[difference]"}
+    if case == "both":
+        names.add("msm_regimen[base]")
+    assert held(result) == names
+    message = " ".join(str(w.message) for w in caught)
+    assert message.count("r at horizon 1, visit 1, level 1,") == len(names)
+    source = "one separate part of the model" if case == "part" else "pooled"
+    assert f"difference ({source})" in message
+
+
 def parts(x, slope=1.0, weights=None, mass=None):
     from cleverly._model_scope import _row_support
 

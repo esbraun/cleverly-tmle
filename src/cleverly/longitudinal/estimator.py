@@ -7957,9 +7957,13 @@ def _msm_estimates(
                             mask = rows if block is None else rows & (blocks == block)
                             hits = _level_details(data, fit, mask)
                             if hits:
-                                group = "pooled" if block is None else f"block {block}"
+                                group = (
+                                    "pooled" if block is None else "one separate part of the model"
+                                )
                                 details.extend(f"{term} ({group}), {hit}" for hit in hits)
                                 inference = precedent_status((inference, CONSTANT_NODE_STATUS))
+                                if block is None:
+                                    break
             # Composed forward, as every other name here is: a term may contain a
             # bracket, and a cause may contain the separator.
             inside = term if msm_fit.cause is None else f"{term}{CAUSE_INFIX}{msm_fit.cause}"

@@ -64,6 +64,10 @@ entry, the package uses 40 clusters and records “floor not verified for this
 version”. This changes the support label below the floor. It does not change
 the estimate or shorten an interval. A measured failure at 40 has no such mark.
 
+For these entries the table gives the floor the package uses. The `floor` column in
+`tests/canonical/few_cluster_longitudinal_designs/point-floors.csv` keeps the values
+the run measured.
+
 The planned runs reuse earlier draws. Earlier results and stopping times
 influenced the queue. The fits, pilot decisions and stopping times may change.
 Freezing the queue limits discretion. It gives no independent confirmation
