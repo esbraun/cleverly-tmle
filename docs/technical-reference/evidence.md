@@ -729,8 +729,27 @@ with `compare=`, the paired risk difference of two
 ([external scores](conditional-effects.md#external-scores)). None is a `Target`, so none enters
 the registry-gated table.
 
+With complete point-treatment data and unchanged known assignment probabilities in the target
+population, log-ratio calibration and projection use residual-corrected arm totals for the interval
+derivative. The point estimate stays the same. A small sample can give negative totals. We blend
+toward the fitted derivative when needed for stability. These intervals remain experimental.
+
+Existing safeguards can withhold an interval even on ordinary data. In trials with few events,
+5 of 703 previously reported intervals disappeared and one became available. In most designs
+almost none is lost. When one arm has hardly any events at one end of the score, about one in
+five disappeared at 120 rows and one in forty at 600.
+
+On the six-score law in the derivative test, the independent screen lost 74 of 387 intervals
+and gained 31 at 120 rows. With logistic regression at 600 rows it lost 5 of 211 and gained
+none. We never weaken or bypass safeguards or choose a matrix according to whether it gives
+an interval. In the cluster study we expect slope coverage to fall by 0.5 to 1 percentage
+point at 9 and 10 clusters, based on paired draws before the rerun.
+
+See the [derivative and assumptions](conditional-effects.md#known-assignment-probabilities-for-log-ratios).
+
 | instrument | what it checks | what it cannot see |
 | --- | --- | --- |
+| `tests/unit/test_log_ratio_inference.py` | Both coefficient curves against the derivative of the stacked equations on 24 atoms, with a wrong regression and known probabilities | coverage in finite samples |
 | `tests/unit/test_score_assessment_tmle.py`, three-cell law (T1, T3 to T6, T10) | the paired point equals the functional and its curve the Gâteaux derivative on both scales; swapping the scores negates the row; the point without the second moments, the curve without its residual term and a comparator term left in the paired curve each fail, with a witness that each term is not small; missing outcomes enter through the response mechanism | the limit theory, which an exact law cannot test, and the paired curve at $s_1 = s_2$, where every term vanishes |
 | `tests/unit/test_score_assessment_tmle.py`, six-cell law (T2, T7, T8, T17, T18) | on a law where the span does not saturate the cells, the paired row equals the difference of the single rows of one fit; every targeted estimate equals the functional under a wrong outcome regression and the oracle mechanism, and dropping the second score from the span, contrast numerators on the log-ratio scale, or calibration columns frozen at the initial coefficients each miss it; the substitution equals the one-step at the targeted fit, and an untruncated $g$ breaks that identity; an alternation that cannot settle raises; a fit at a collinear slope settles on the reduced span, solves every original score equation and reads `experimental`, while a wrong outcome regression on the same draw is refused | the solver tolerance in production, and coverage on reduced-span fits |
 | `tests/unit/test_score_assessment_tmle.py`, range and compositions (T9, T11, T12) | the targeted regressions stay in range where the one-step's weights turn negative, and the log-ratio calibration is the unique minimizer of a convex loss; integer weights equal a duplicated frame; clustered rows sum the curve within clusters and take the few-cluster reference in each of its three cases | coverage under weights, clusters or missing outcomes, which no study measures |
@@ -826,6 +845,10 @@ and [`few-cluster-arm-means-cross-fitted-ltmle`](method-evidence/few-cluster-arm
 for the two arm means, and
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) for every other
 point-treatment estimate kind.
+
+**Rerun pending** for the [point-treatment cluster floors](method-evidence/few-cluster-point-estimands.md)
+of log-ratio projections with known assignment probabilities. The published floors still
+use the earlier interval derivative.
 
 The point-estimands study also measured both point arm means and raised
 the in-sample and stacked arm floors as well as three point ATE floors. The point TMLE

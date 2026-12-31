@@ -323,6 +323,9 @@ arrays for those coefficients and their uncertainty. It also allows for a simult
 band when the fit could report one. Repeated fits keep each draw's results but build
 one band at a time.
 
+For a log ratio with known treatment probabilities, each active fit sets aside extra
+space to calculate intervals. This includes each bootstrap fit running at the same time.
+
 With replicate weights, the fit skips the automatic band.
 It still keeps the matrices that show which sampling units determine each coefficient.
 More replicate columns can also increase the memory needed during the fit.

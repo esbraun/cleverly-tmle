@@ -30,6 +30,12 @@ the correction and at the reference of the whole fit.
 No canonical implementation is compared. No package known to the project gives a leverage-corrected
 interval for a targeted projection.
 
+The log-ratio rows also predate the residual correction to the derivative for known
+assignment. The fitted regression contains the terms of these laws. Both derivatives
+therefore have the same limit. In 400 paired `packed_ratio` draws, every corrected
+slope standard error moved, with no change to coverage or attempts. The projected
+coverage lower bound was 0.95914 against 0.94. This screen leaves the verdicts in place.
+
 ## What was tested
 
 Each cell fits its declared number of *kept fits*: samples are redrawn until a fit returns every

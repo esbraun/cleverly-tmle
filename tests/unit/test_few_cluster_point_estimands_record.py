@@ -388,3 +388,44 @@ def test_a_learned_rule_truth_varies_and_enters_the_errors() -> None:
         exact = float(((rows["estimate"] - rows["truth"]) ** 2).sum())
         flat = float(((rows["estimate"] - mean) ** 2).sum())
         assert abs(flat - exact) > 1e-6 * exact, kind
+
+
+@pytest.mark.parametrize("extra", [True, False])
+def test_ratio_completion(tmp_path, extra):
+    keys = [key for shard in study.ratio_shards() for key in shard]
+    declared = study.keys()
+    assert sorted(keys) == [k for k in declared if k[1] == "projection_log_ratio"]
+    for key in keys if extra else keys[:-1]:
+        here = tmp_path / study.key_label(key)
+        here.mkdir()
+        (here / "done").touch()
+    if extra:
+        (tmp_path / "other").mkdir()
+        (tmp_path / "other" / "done").touch()
+    with pytest.raises(RuntimeError, match="unfinished keys"):
+        study._collect_keys(tmp_path, keys, set())
+
+
+def test_ratio_replacement_removes_stale_failure_records():
+    old = pd.DataFrame({"scenarios": ["a/fit-plain-ate", "a/fit-projection_log_ratio-W1"]})
+    kept = study._splice(old, pd.DataFrame())
+    pd.testing.assert_frame_equal(kept, old.iloc[:1])
+    with pytest.raises(RuntimeError, match="mixed failure"):
+        study._splice(pd.DataFrame({"scenarios": [";".join(old.scenarios)]}), pd.DataFrame())
+
+
+def test_ratio_resume_reuses_the_completed_key(tmp_path, monkeypatch):
+    key = study.ratio_shards()[0][0]
+    folder = tmp_path / study.key_label(key)
+    folder.mkdir()
+    (folder / "done").touch()
+    monkeypatch.setattr(study, "key_rows", lambda *a, **kw: pytest.fail("refitted completed key"))
+    assert study.run_shard(
+        stream="property",
+        replicates=study.PROPERTY_REPLICATES,
+        shard=0,
+        shards=1,
+        output=tmp_path,
+        scratch=tmp_path / "scratch",
+        costs={key: 1.0},
+    ) == [folder.name]

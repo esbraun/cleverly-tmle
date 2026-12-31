@@ -37,6 +37,7 @@ import math
 import shutil
 import warnings
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Any, Final
 
 import numpy as np
@@ -1297,7 +1298,14 @@ def combine(output: Any) -> dict[str, pd.DataFrame]:
     from pathlib import Path
 
     root = Path(output)
-    expected = {key_label(k) for k in keys()}
+    return _collect_keys(root, keys(), set(published_cells()))
+
+
+def _collect_keys(
+    root: Path, chosen: list[tuple[str, str, int]], declared: set[str], *, exact: bool = False
+) -> dict[str, pd.DataFrame]:
+    """Require the exact completion set and one row per declared arm cell."""
+    expected = {key_label(k) for k in chosen}
     found = {path.parent.name for path in root.glob("*/done")}
     if found != expected:
         missing, extra = sorted(expected - found), sorted(found - expected)
@@ -1308,7 +1316,12 @@ def combine(output: Any) -> dict[str, pd.DataFrame]:
         for name in ("properties.csv", "property-failure-accounting.csv", "property-failures.csv"):
             if (here / name).exists():
                 parts.setdefault(name, []).append(
-                    pd.read_csv(here / name, keep_default_na=False, na_values=[""])
+                    pd.read_csv(
+                        here / name,
+                        keep_default_na=False,
+                        na_values=[""],
+                        float_precision="round_trip" if exact else None,
+                    )
                 )
         for name in (
             "property-moments.parquet",
@@ -1323,7 +1336,6 @@ def combine(output: Any) -> dict[str, pd.DataFrame]:
     out = {name: pd.concat(frames, ignore_index=True) for name, frames in parts.items()}
     summary = out["properties.csv"]
     cells = summary.loc[summary["property"] == FAMILY, "cell"]
-    declared = set(published_cells())
     if cells.duplicated().any() or set(cells) != declared:
         raise RuntimeError(
             f"summary cells: {int(cells.duplicated().sum())} repeated, "
@@ -1346,13 +1358,15 @@ def write_record(output: Any, artifacts: Any = None) -> None:
     ``artifacts`` (default ``STUDY.artifacts``): the summary, the failure accounting and
     records, the cell moments and the audit block (in parts), the replacements, the timing and
     the floors (plan 5.7's combine step)."""
-    from pathlib import Path
+    here = Path(artifacts) if artifacts is not None else STUDY.artifacts
+    _write_tables(combine(output), here)
 
+
+def _write_tables(record: dict[str, pd.DataFrame], here: Path) -> None:
+    """Write one complete set of tables and recompute routes including lost fits."""
     from tests.studies import few_cluster_point_estimands_properties as properties
     from tests.studies.evidence.manifest import write_csv, write_rows
 
-    here = Path(artifacts) if artifacts is not None else STUDY.artifacts
-    record = combine(output)
     write_csv(record["properties.csv"], here / "properties.csv")
     for name, order in (
         ("property-failure-accounting.csv", ["property", "cell", "leg"]),
@@ -1744,6 +1758,358 @@ def run_steps(*, replicates: int, output: Any, keys_: list[tuple[str, str, int]]
         (folder / "done").write_text("")
 
 
+# The declared replacement changes the gated variance, including the small-cluster
+# coverage that sets an entry. Keep both mechanisms on each shared draw.
+_RATIO = "projection_log_ratio"
+_INHERITED = "7254b9abb44574107a1d44929cb75066aa7114195439355b4e4cc9ab1beafcaa"
+_HISTORY = "a5448c0e57ab69bb83dc8fd604f504ccb98f0cc7756151956c2052a9001e733f"
+_REASON = "invalidated: known log-ratio Jacobian affects the gated cluster floor"
+_Key = tuple[str, str, int]
+
+
+def ratio_shards() -> list[list[_Key]]:
+    """One law per shard, largest counts first for independent worker launches."""
+    selected = [key for key in keys() if key[1] == _RATIO]
+    if set(selected) != {
+        (name, _RATIO, n) for name in BINARY_LAWS for n in (6, 7, 8, 9, 10, 15, 20, 30, 39)
+    }:
+        raise RuntimeError("changed ratio ladder")
+    return [
+        sorted((k for k in selected if k[0] == law), reverse=True) for law in sorted(BINARY_LAWS)
+    ]
+
+
+def _digest(path: Path) -> str:
+    import hashlib
+
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def ratio_baseline() -> dict[str, Any]:
+    """Verify all artifacts and the additional pilot, timing and historical floor tables."""
+    import hashlib
+    import json
+
+    root = STUDY.artifacts
+    path = root / "manifest.json"
+    if _digest(path) != _INHERITED:
+        raise RuntimeError("wrong baseline manifest")
+    baseline = json.loads(path.read_text())
+    if baseline["schema_version"] != 2 or baseline["configuration"]["seed"] != SEED:
+        raise RuntimeError("wrong schema or seed")
+    for field, value in CONFIGURATION.items():
+        if baseline["configuration"][field] != value:
+            raise RuntimeError(f"design changed: {field}")
+    history = {
+        p.name: _digest(p)
+        for p in sorted(root.iterdir())
+        if p.name.startswith(("pilot-", "point-floors", "property-timing"))
+    }
+    if hashlib.sha256("".join(k + v for k, v in history.items()).encode()).hexdigest() != _HISTORY:
+        raise RuntimeError("historical tables changed")
+    for name, digest in baseline["sha256"].items():
+        if _digest(root / name) != digest:
+            raise RuntimeError(f"cannot inherit {name}")
+    return {
+        "commit": "f692d5fe2474410363e82ca6718dda70aaa77f76",
+        "manifest": baseline,
+        "manifest_sha256": _INHERITED,
+        "history": history,
+    }
+
+
+def _table(path: Path) -> pd.DataFrame:
+    if path.suffix == ".parquet":
+        return pd.read_parquet(path)
+    return pd.read_csv(path, keep_default_na=False, na_values=[""], float_precision="round_trip")
+
+
+def _ratio_rows(frame: pd.DataFrame) -> pd.Series:
+    """The entire option is replaced. Failure scenarios may span several arms."""
+    if "option" in frame:
+        return frame["option"].eq(_RATIO)
+    if "scenarios" in frame:
+        marked = frame["scenarios"].str.contains(f"-{_RATIO}-", regex=False)
+        for scenarios in frame.loc[marked, "scenarios"]:
+            if not all(f"-{_RATIO}-" in s for s in scenarios.split(";")):
+                raise RuntimeError("mixed failure group")
+        return marked
+    name = "estimate_cell" if "estimate_cell" in frame else "cell"
+    return frame[name].str.contains(f"-{_RATIO}-", regex=False)
+
+
+def _splice(old: pd.DataFrame, new: pd.DataFrame) -> pd.DataFrame:
+    """Discard stale records even when the replacement has no failures."""
+    kept = old.loc[~_ratio_rows(old)]
+    if new.empty:
+        return kept.reset_index(drop=True)
+    # A key only carries the diagnostic arms of its own fit family.
+    subset = "block" in old and set(new) <= set(old)
+    if (not subset and set(new) != set(old)) or not _ratio_rows(new).all():
+        raise RuntimeError("incorrect replacement table or key")
+    return pd.concat([kept, new.reindex(columns=old.columns)], ignore_index=True)
+
+
+def _verify_ratio(record: dict[str, pd.DataFrame], chosen: list[_Key]) -> None:
+    """Check the draw IDs and audit against the complete per-key failure ledger."""
+    from tests.studies import few_cluster_moments as moments
+
+    timing = record["key.csv"]
+    if (
+        len(timing) != len(chosen)
+        or set(timing[["law", "option", "clusters"]].itertuples(index=False, name=None))
+        != set(chosen)
+        or not timing["replicates"].eq(PROPERTY_REPLICATES).all()
+    ):
+        raise RuntimeError("incorrect key timing or draw count")
+    summary = record["properties.csv"]
+    arms = set(summary.cell)
+    stems = {s.rsplit("__", 1)[0] for s in arms}
+    if not record["property-replacements.csv"].empty:
+        raise RuntimeError("no positivity redraws on the ratio option")
+    if summary.cell.duplicated().any() or not summary.requested_draws.eq(PROPERTY_REPLICATES).all():
+        raise RuntimeError("duplicate cell or incorrect draws")
+    gone: dict[str, set[int]] = {stem: set() for stem in stems}
+    failures = record.get("property-failures.csv", pd.DataFrame())
+    for failure in failures.itertuples():
+        j = int(failure.replicates)
+        affected = set()
+        for scenario in str(failure.scenarios).split(";"):
+            arm = scenario.split("/", 1)[1]
+            if arm not in arms or not 0 <= j < PROPERTY_REPLICATES:
+                raise RuntimeError("undeclared failure")
+            affected.add(arm.rsplit("__", 1)[0])
+        for stem in affected:
+            _, law_name, count = stem.rsplit("__", 2)
+            if j in gone[stem] or failure.seed != draw_seed(
+                law_name, _RATIO, int(count[1:]), j, "property"
+            ):
+                raise RuntimeError("duplicate failure or seed mismatch")
+            gone[stem].add(j)
+    if timing.lost.sum() != len(failures):
+        raise RuntimeError("failure count mismatch")
+    for row in summary.itertuples():
+        if row.replicates != PROPERTY_REPLICATES - len(gone[str(row.cell).rsplit("__", 1)[0]]):
+            raise RuntimeError("summary count mismatch")
+    audit = record["property-audit-rows.parquet"]
+    ids = audit.groupby("estimate_cell").replicate.agg(sorted).to_dict()
+    expected = {s: sorted(set(range(AUDIT_REPLICATES)) - g) for s, g in gone.items()}
+    if ids != {s: v for s, v in expected.items() if v}:
+        raise RuntimeError("audit mismatch")
+    blocks = record["property-moments.parquet"]
+    whole = moments.combine([blocks], blocks=False)
+    if set(whole.cell) != stems or blocks.duplicated(["cell", "block"]).any():
+        raise RuntimeError("missing or repeated moment cells")
+    full = range(PROPERTY_REPLICATES)
+    first, second = sum(full), sum(j * j for j in full)
+    for cell in whole.itertuples():
+        lost = gone[str(cell.cell)]
+        if cell.rid1 != first - sum(lost) or cell.rid2 != second - sum(j * j for j in lost):
+            raise RuntimeError("replicate checksum mismatch")
+    rebuilt = key_moments(rebuild_rows(audit), audit=AUDIT_REPLICATES)
+    pd.testing.assert_frame_equal(
+        rebuilt.reindex(columns=blocks.columns).set_index("cell").sort_index(),
+        blocks.loc[blocks.block == 0].set_index("cell").sort_index(),
+        check_dtype=False,
+        rtol=1e-10,
+        atol=1e-12,
+        check_like=True,
+    )
+
+
+def _combine_ratio(root: Path, destination: Path) -> None:
+    """Stage a complete record outside the checkout, retaining inherited rows exactly."""
+    selected = [k for shard in ratio_shards() for k in shard]
+    cells = {s for s in published_cells() if f"-{_RATIO}-" in s}
+    fresh = _collect_keys(root, selected, cells, exact=True)
+    _verify_ratio(fresh, selected)
+    for name in ("property-replacements.csv", "property-failure-accounting.csv"):
+        if name not in fresh:
+            raise RuntimeError(f"missing {name}")
+    tables = {}
+    for name in (
+        "properties.csv",
+        "property-failure-accounting.csv",
+        "property-failures.csv",
+        "property-replacements.csv",
+        "property-moments.parquet",
+        "property-audit-rows.parquet",
+        "key.csv",
+    ):
+        path = STUDY.artifacts / (PROPERTY_TIMING if name == "key.csv" else name)
+        tables[name] = _splice(_table(path), fresh.get(name, pd.DataFrame()))
+    summary = tables["properties.csv"]
+    if summary.cell.duplicated().any() or set(summary.cell) != set(published_cells()):
+        raise RuntimeError("incomplete combined cells")
+    tables["properties.csv"] = summary.sort_values(["property", "cell"], ignore_index=True)
+    _write_tables(tables, destination)
+    for name in tables:
+        filename = PROPERTY_TIMING if name == "key.csv" else name
+        old = _table(STUDY.artifacts / filename)
+        merged = _table(destination / filename)
+        pd.testing.assert_frame_equal(
+            old.loc[~_ratio_rows(old)].reset_index(drop=True),
+            merged.loc[~_ratio_rows(merged)].reset_index(drop=True),
+            check_exact=True,
+            check_dtype=False,
+        )
+
+
+def _replace_ratio(args: Any) -> None:
+    """One guarded worker per key. The separate analysis never starts a fit."""
+    import json
+    import os
+    import sys
+
+    import cleverly
+    from tests.studies import few_cluster_point_estimands_properties as properties
+    from tests.studies.evidence import manifest
+
+    runtime = manifest.provenance()
+    if (
+        not Path(cleverly.__file__).resolve().is_relative_to(ROOT / "src")
+        or runtime["cleverly_worktree_clean"] is not True
+        or runtime["cleverly_commit"] != manifest._git("rev-parse", "@{u}")
+    ):
+        raise RuntimeError("expected the local library and a clean checkout at its upstream")
+    base = ratio_baseline()
+    previous = base["manifest"]["generated_with"]["subject"]
+    for field in ("python", "numpy", "scipy", "pandas", "scikit_learn", "joblib"):
+        if previous[field] != runtime[field]:
+            raise RuntimeError(f"wrong version of {field}")
+    threads = (
+        "OMP_NUM_THREADS",
+        "OPENBLAS_NUM_THREADS",
+        "MKL_NUM_THREADS",
+        "VECLIB_MAXIMUM_THREADS",
+        "NUMEXPR_NUM_THREADS",
+    )
+    if any(os.environ.get(name) != "1" for name in threads):
+        raise RuntimeError("use one numerical thread")
+    if not args.revision or runtime["cleverly_commit"] != args.revision:
+        raise RuntimeError("expected the reviewed revision")
+    root = args.output.resolve()
+    if root.is_relative_to(ROOT):
+        raise RuntimeError("stage replacement outside the checkout")
+    shards = ratio_shards()
+    modules = manifest.study_module_hashes(STUDY)
+    stamp = {"subject": runtime, "modules": modules, "baseline": _INHERITED, "reason": _REASON}
+    run = root / args.revision
+    folder = run / "keys"
+    if args.replace_ratio == "worker":
+        if args.shard not in range(len(shards)) or args.rank not in range(len(shards[args.shard])):
+            raise ValueError("expected a declared shard and rank")
+        key = shards[args.shard][args.rank]
+        here = folder / key_label(key)
+        scratch = run / "chunks" / key_label(key)
+        meta = here / "source.json"
+        # A successor may resume on a machine with a different scratch root.
+        worker = {**stamp, "command": [arg.replace(str(args.output), "$O") for arg in sys.argv[1:]]}
+        if meta.exists():
+            if worker != json.loads(meta.read_text()):
+                raise RuntimeError("cannot resume another run")
+        else:
+            if here.exists() or scratch.exists():
+                raise RuntimeError("unattributed checkpoint")
+            here.mkdir(parents=True)
+            meta.write_text(json.dumps(worker), newline="\n")
+        run_shard(
+            stream="property",
+            replicates=PROPERTY_REPLICATES,
+            shard=0,
+            shards=1,
+            output=folder,
+            scratch=scratch,
+            costs={key: 1.0},
+        )
+        print("completed", key_label(key), flush=True)
+        return
+    workers = {}
+    if args.rank is not None:
+        raise ValueError("a combiner has no rank")
+    for shard in shards:
+        for key in shard:
+            label = key_label(key)
+            entry = json.loads((folder / label / "source.json").read_text())
+            workers[label] = entry.pop("command")
+            for required in (
+                "properties.csv",
+                "property-failure-accounting.csv",
+                "property-audit-rows.parquet",
+                "property-moments.parquet",
+                "property-replacements.csv",
+                "key.csv",
+                "done",
+            ):
+                if not (folder / label / required).is_file():
+                    raise RuntimeError(f"missing {required} for {label}")
+            timing = _table(folder / label / "key.csv")
+            if (
+                len(timing) != 1
+                or key_label(tuple(timing[["law", "option", "clusters"]].iloc[0])) != label
+            ):
+                raise RuntimeError(f"wrong key for {label}")
+            if entry != stamp:
+                raise RuntimeError(f"wrong provenance on {label}")
+    stage = run / "record"
+    stage.mkdir()
+    old = base["manifest"]
+    for name in old["sha256"]:
+        if not name.startswith("propert"):
+            shutil.copyfile(STUDY.artifacts / name, stage / name)
+    _combine_ratio(folder, stage)
+    routes = properties.routes(_table(stage / "properties.csv"), floor.accounting_failures(stage))
+    first = registered_floors()
+    last = recorded_floors()
+    from cleverly._inference_status import CLUSTER_INTERVAL_FLOORS
+
+    maxima = {}
+    owners = {}
+    for (family, kind), route in routes.items():
+        package = PACKAGE_FAMILIES[family]
+        pair = (package, kind)
+        maxima[f"{package}/{kind}"] = max(
+            first[pair], last[pair], CLUSTER_INTERVAL_FLOORS[package], route.floor
+        )
+        owners.update(route.owners)
+    analysis = {
+        "command": [arg.replace(str(args.output), "$O") for arg in sys.argv[1:]],
+        "source": stamp,
+        "entries": maxima,
+        "owners": owners,
+        "inherited_rows": "exact comparison passed for every retained table",
+        "timing": _digest(stage / PROPERTY_TIMING),
+        "floors": _digest(stage / POINT_FLOORS),
+    }
+    composite = {
+        "baseline": base,
+        "selection": workers,
+        "reason": _REASON,
+        "replacement": stamp,
+        "analysis": analysis,
+    }
+    configuration = {**CONFIGURATION, "replacement_commit": args.revision}
+    manifest.write_manifest(
+        stage / "manifest.json",
+        STUDY,
+        [stage / n for n in old["sha256"]],
+        configuration=configuration,
+        carried={"composite": composite},
+    )
+    report = [
+        "# Cluster floors after the log-ratio replacement",
+        "",
+        _REASON,
+        "",
+        "| Family and kind | Protected entry |",
+        "| --- | --- |",
+    ]
+    report.extend(f"| {name} | {entry} |" for name, entry in sorted(maxima.items()))
+    (run / "entries.md").write_text("\n".join(report) + "\n", newline="\n")
+    print("combined manifest", _digest(stage / "manifest.json"), flush=True)
+
+
 def main() -> None:
     """``python -m tests.studies.few_cluster_point_estimands --stream pilot --shard 0
     --shards 16 --output DIR``: fit one shard's keys, resuming from ``DIR/keys``."""
@@ -1778,7 +2144,17 @@ def main() -> None:
         default=None,
         help="a CSV of law,option,clusters: fit only these draw keys (a pilot rerun)",
     )
+    parser.add_argument("--replace-ratio", choices=("worker", "combine"))
+    parser.add_argument("--revision")
+    parser.add_argument("--rank", type=int)
     args = parser.parse_args()
+    if args.replace_ratio:
+        if args.keys or args.steps or args.witness_mutation or args.combine or args.scratch:
+            parser.error("the replacement has fixed keys and its own checkpoint directory")
+        if args.stream != "property" or args.replicates != PROPERTY_REPLICATES or args.shards != 7:
+            parser.error("use --stream property --replicates 8000 --shards 7")
+        _replace_ratio(args)
+        return
     if args.combine:
         write_record(args.output)
         return

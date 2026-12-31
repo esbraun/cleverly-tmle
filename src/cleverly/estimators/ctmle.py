@@ -2482,6 +2482,7 @@ default="greedy"
         align_folds: Sequence[IntArray] | None = None,
         fold_transfer: Any = None,
         intermediate_value: float | None = None,
+        ratio_inverse: FloatArray | None = None,
     ) -> dict[str, Any]:
         """Every estimand, with the stack-failure status on an estimate that reads a failed arm.
 
@@ -2514,6 +2515,7 @@ default="greedy"
                 cell_rows=cell_rows,
                 fold_transfer=fold_transfer,
                 intermediate_value=intermediate_value,
+                ratio_inverse=ratio_inverse,
             )
             # Only the first build records: the shipped rebuild below reads the same targets.
             READS_SINK.reset(reads_token)
@@ -2554,6 +2556,7 @@ default="greedy"
                         natural_course=natural_course,
                         cell_rows=cell_rows,
                         intermediate_value=intermediate_value,
+                        ratio_inverse=ratio_inverse,
                     )
                 finally:
                     _SHIPPED.reset(shipped_token)

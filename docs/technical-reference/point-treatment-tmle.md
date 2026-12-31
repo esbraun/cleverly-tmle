@@ -4266,6 +4266,13 @@ and temporary arrays for generating and scoring them. A disabled band costs noth
 With replicate weights, the fit skips the automatic band because the estimates use a
 $t$ reference. The check excludes a separate call to `simultaneous_bands()` after fitting.
 
+A complete log-ratio projection that may use declared assignment probabilities reserves
+$8[12n+12p^2+3\min(n,4096)p+2na]$ more bytes per concurrent fit for $p$ terms and $a$
+arms. The check precedes truncation and uses the resampled row bound for bootstrap workers.
+For [known assignment](conditional-effects.md#known-assignment-probabilities-for-log-ratios),
+`TargetContext.ratio_inverse` carries the inverse probability of the received arm on
+positive-weight rows in the pair and zero elsewhere. Each fold or stratum reads its slice.
+
 The same 1.35 margin applies to the largest phase. These projection estimates have no
 calibrated upper ratio to observed memory. A band reserved before fitting can turn out
 to be unavailable once the fit checks individual coefficients.

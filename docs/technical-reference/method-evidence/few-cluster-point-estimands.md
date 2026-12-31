@@ -1,9 +1,14 @@
 # The clustered interval floors of the other point estimates
 
-**Recorded before** later changes. The
-[recorded-before
-ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
-identifies the recorded run, and names one change that no verdict reads (X339).
+**Rerun pending.** The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+lists the log-ratio projection variance with unchanged known assignment probabilities
+as invalidated. The committed floors still reflect the fitted derivative. Paired draws
+at 9 and 10 clusters suggest slope coverage will fall by 0.5 to 1 percentage point.
+A red at either count raises the entry under the existing rule.
+
+The ledger also preserves the earlier screens for inherited fits. The run predates
+the change to which coefficients read the measured floor (X339). No verdict reads
+that classification.
 
 A working-model or projection coefficient reads the clusters
 that decide it (X319, X336): its interval is wider on average, and is [withheld where fewer than three
@@ -390,6 +395,12 @@ committed `properties.csv`.
 | paired positive se ratio at most the sanity ceiling | `iid_t_control` | the upper end of the positive's shown-only SE ratio at most 1.20 |
 
 ## The declared route
+
+The replacement covers all 63 `projection_log_ratio` keys. The same 8,000 draws per
+key pair known and estimated assignment for both in-sample and stacked fits. Other
+options, the primary ATT, pilot and previous screens retain their original provenance.
+The new entry cannot fall below the historical maximum. The reported results here
+precede this replacement.
 
 `tests/unit/test_few_cluster_point_estimands_record.py` recomputes each key's floor from the
 committed summary and failure accounting, and checks that each package entry is the larger of this
