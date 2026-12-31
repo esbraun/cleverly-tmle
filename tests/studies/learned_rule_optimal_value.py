@@ -58,7 +58,7 @@ from tests.parallel import STUDY_JOBS
 from tests.studies import _learned_rule_optimal_law as law
 from tests.studies.evidence import replication
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
-from tests.studies.evidence.schema import REPLICATE_COLUMNS, reported_inference
+from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_seed
 
 base = law.base
@@ -350,7 +350,7 @@ def _primary(
     fold_seed = stream_seed(record, "fold_partition", "primary", scenario, replicate)
     fitted = law.measured(frame, scenario, law.LEARNERS[scenario](), fold_seed, known_g=True)
     estimate = fitted.result.estimates[law.ESTIMAND]
-    std_error, low, high = reported_inference(estimate)
+    std_error, low, high = law.base.interval(estimate)
     truth = law.law_limit(scenario)["truth"]
     return [
         {
@@ -363,6 +363,7 @@ def _primary(
             "estimate": float(estimate.psi),
             "inference_estimate": float(estimate.psi),
             "std_error": std_error,
+            "withheld": int(estimate.inference in law.base.CONSTANT_LEVELS),
             "ci_lower": low,
             "ci_upper": high,
             "inference_scale": "identity",

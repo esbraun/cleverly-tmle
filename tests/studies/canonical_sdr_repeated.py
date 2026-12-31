@@ -611,7 +611,17 @@ def cleverly_rows(
     """One replication's rows of a fitted ``result``."""
     if scenario not in SCENARIO_FOLDS:
         raise KeyError(scenario)
-    return regimen_rows(STUDY, result, truth, initials(result), ESTIMANDS, scenario, replicate, n=n)
+    return regimen_rows(
+        STUDY,
+        result,
+        truth,
+        initials(result),
+        ESTIMANDS,
+        scenario,
+        replicate,
+        n=n,
+        withhold_constant=True,
+    )
 
 
 def _draw(key: tuple[str, int, int]) -> tuple[pd.DataFrame, dict[str, float]]:

@@ -541,8 +541,7 @@ def measured(
         truth = harness(result, chosen, setting)
     for name in PARAMETERS if stratified else (ESTIMAND,):
         estimate = result.estimates[name]
-        if not (np.isfinite(estimate.psi) and np.isfinite(estimate.std_error)):
-            raise RuntimeError(f"a non-finite estimate or standard error of {name} (rule L4)")
+        base.interval(estimate)
     return Measured(result, truth, count[0])
 
 

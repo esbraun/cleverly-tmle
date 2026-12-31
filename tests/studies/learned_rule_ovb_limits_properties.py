@@ -438,8 +438,12 @@ def _mark(row: dict[str, Any], reading: law.ParameterReading) -> None:
     row["min_fold_t"] = reading.min_fold_t
     row["refusal"] = reading.refusal or row.get("refusal", "")
     row["withheld"] = int(row["refusal"] != "")
+    # A constant level loses coverage but stays in the calibration population.
+    # A separate limit refusal still follows the registered refusal rule.
     if row["withheld"]:
         row["std_error"] = np.nan
+    if row["withheld"] or reading.constant_level:
+        row["withheld"] = 1
         row["covered"] = 0
         row["rejected"] = 0
         row["limit_covers"] = 0
@@ -782,6 +786,8 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     necessity_verdicts(summary, reported, NECESSITY)
     report_diagnostics(summary, reported)
     conditional_coverage(summary, reported)
+    if "withheld" in rows and (rows["withheld"].eq(1) & ~withheld(rows)).any():
+        base.count_withheld(summary, rows)
     return finish(summary, rates)
 
 

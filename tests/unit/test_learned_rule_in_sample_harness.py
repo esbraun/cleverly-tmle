@@ -9,6 +9,7 @@ throwaway seed, and no test asserts a bias, a coverage or an SE ratio.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from functools import cache
 from typing import Any
 
@@ -18,7 +19,7 @@ import pytest
 
 from cleverly._support import learner_family
 from cleverly.estimators._nuisance import fit_on_rows
-from cleverly.exceptions import DataError
+from cleverly.exceptions import CapabilityError, DataError
 from cleverly.inference import influence_variance
 from tests.studies import _learned_rule_in_sample_law as law
 from tests.studies import learned_rule_in_sample as study
@@ -421,3 +422,86 @@ class TestThePropertyPath:
         assert len(hit) == cost
         assert {cell for cell, count in stamped.items() if count} == hit
         assert (rows.loc[rows["cell"].isin(hit)].groupby("cell").size() == CAP - 1).all()
+
+
+def test_withheld_tree_draws_are_misses_without_failed_fits() -> None:
+    rows = _property_rows()
+    tree = rows.loc[rows["cell"] == f"non_exceptional__{study.INTERPOLATING}"]
+    assert len(tree) == CAP
+    assert tree["withheld"].eq(1).all()
+    assert tree[["failed_replicates", "covered", "rejected"]].eq(0).all().all()
+    assert replication.invalid_rows(tree) is None
+    assert np.isfinite(tree[["estimate", "std_error"]]).all().all()
+    summary = tree[["cell"]].drop_duplicates().copy()
+    properties.report_interpolation(summary, tree)
+    assert summary.iloc[0]["shown_replicates"] == 0
+    assert pd.notna(summary.iloc[0]["shown_reading"])
+    assert "shown_se_ratio_ci_upper" not in summary
+
+
+@pytest.mark.parametrize("se,below", [(0.1, True), (2.0, False)])
+def test_shown_tree_ratio_uses_only_shown_draws(se: float, below: bool) -> None:
+    cell = f"non_exceptional__{study.INTERPOLATING}"
+    rows = pd.DataFrame(
+        {
+            "cell": cell,
+            "truth": 0.0,
+            "estimate": np.linspace(-1, 1, 200),
+            "std_error": se,
+            "withheld": 0,
+        }
+    )
+    rows.loc[100:, "withheld"] = 1
+    rows.loc[100:, "std_error"] = 1000
+    summary = pd.DataFrame({"cell": [cell]})
+    properties.report_interpolation(summary, rows)
+    assert summary.loc[0, "shown_replicates"] == 100
+    assert (
+        bool(
+            summary.loc[0, "shown_se_ratio_ci_upper"] < study.STUDY.margins.calibration_se_ratio[0]
+        )
+        == below
+    )
+
+
+def test_withheld_value_keeps_its_point_and_diagnostic_only() -> None:
+    result, _, _ = _measured("interpolating")
+    estimate = result.estimates[law.ESTIMAND]
+    for status in ("constant_node_plugin", "constant_arm_cell_plugin"):
+        held = replace(estimate, inference=status)
+        row = base.value_row(
+            estimate=held,
+            alpha=0.05,
+            property_name="interval_calibration",
+            cell="test",
+            role="positive",
+            n=N,
+            replicate=0,
+            requested=1,
+            truth=estimate.psi,
+        )
+        assert row["estimate"] == estimate.psi and row["std_error"] == estimate.plugin_std_error
+        assert row["withheld"] == 1 and row["covered"] == row["failed_replicates"] == 0
+        assert np.isnan(base.interval(held)[1:]).all()
+
+
+def test_withheld_guard_refuses_other_status_and_nonfinite_inputs() -> None:
+    result, _, _ = _measured("interpolating")
+    estimate = result.estimates[law.ESTIMAND]
+    with pytest.raises(CapabilityError):
+        base.interval(replace(estimate, inference="out_of_range_plugin"))
+    for broken in (replace(estimate, psi=np.nan), replace(estimate, variance=np.inf)):
+        with pytest.raises(RuntimeError):
+            base.interval(broken)
+
+
+def test_committed_in_sample_verdicts_survive_the_withheld_reader() -> None:
+    rows = pd.read_parquet(study.STUDY.artifact("property-replicates.parquet"))
+    published = pd.read_csv(study.STUDY.artifact("properties.csv"))
+    keys = ["property", "cell"]
+    verdicts = ["passed", "property_passed"]
+    summary = properties.summarize_properties(rows)
+    pd.testing.assert_frame_equal(
+        summary.set_index(keys)[verdicts].sort_index(),
+        published.set_index(keys)[verdicts].sort_index(),
+    )

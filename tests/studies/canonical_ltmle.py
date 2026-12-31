@@ -17,6 +17,7 @@ import pandas as pd
 from scipy.special import expit
 from sklearn.base import BaseEstimator
 
+from cleverly._inference_status import CONSTANT_ARM_CELL_STATUS, CONSTANT_NODE_STATUS
 from cleverly.datasets import RULE_LABEL, make_longitudinal, rule_arm_at_node_two
 from cleverly.longitudinal import LTMLE, DynamicRegimen
 from tests.parallel import STUDY_JOBS
@@ -285,6 +286,24 @@ def regimen_initials(
     return means
 
 
+CONSTANT_LEVELS = (CONSTANT_NODE_STATUS, CONSTANT_ARM_CELL_STATUS)
+
+
+def regimen_interval(estimate: Any) -> tuple[float, float, float]:
+    """Use the diagnostic spread alone for a regimen reading a constant level."""
+    if estimate.inference in CONSTANT_LEVELS:
+        se = float(estimate.plugin_std_error)
+        limits = (np.nan, np.nan)
+    else:
+        se = float(estimate.std_error)
+        limits = estimate.ci
+        if not np.isfinite(limits).all():
+            raise RuntimeError("non-finite regimen limits")
+    if not np.isfinite([estimate.psi, se]).all():
+        raise RuntimeError("non-finite regimen estimate or standard error")
+    return se, *limits
+
+
 def regimen_rows(
     record: StudyRecord,
     result: Any,
@@ -295,6 +314,7 @@ def regimen_rows(
     replicate: int,
     *,
     n: int,
+    withhold_constant: bool = False,
 ) -> list[dict[str, Any]]:
     """One replication's rows for a longitudinal study that reports on the identity scale.
 
@@ -310,7 +330,11 @@ def regimen_rows(
     rows: list[dict[str, Any]] = []
     for name in estimands:
         estimate = result[name]
-        low, high = estimate.plugin_interval
+        if withhold_constant:
+            se, low, high = regimen_interval(estimate)
+        else:
+            low, high = estimate.plugin_interval
+            se = float(estimate.plugin_std_error)
         reference = float(truth[name])
         rows.append(
             {
@@ -322,7 +346,7 @@ def regimen_rows(
                 "truth": reference,
                 "estimate": float(estimate.psi),
                 "inference_estimate": float(estimate.psi),
-                "std_error": float(estimate.plugin_std_error),
+                "std_error": se,
                 "ci_lower": float(low),
                 "ci_upper": float(high),
                 "inference_scale": "identity",
@@ -330,6 +354,8 @@ def regimen_rows(
                 "initial_estimate": initials[name],
             }
         )
+        if withhold_constant and estimate.inference in CONSTANT_LEVELS:
+            rows[-1]["withheld"] = 1
     return rows
 
 

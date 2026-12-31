@@ -57,7 +57,7 @@ from tests.studies.evidence.properties import (
     paired_displacement,
     payload_cell,
     payload_replicate,
-    replicate_row,
+    se_ratio_interval,
 )
 from tests.studies.evidence.property_verdicts import (
     DIAGNOSTIC_ROLE,
@@ -197,7 +197,7 @@ def _row(
     columns: dict[str, Any],
 ) -> dict[str, Any]:
     replicate, n, requested = where
-    row = replicate_row(
+    row = base.value_row(
         property_name=family,
         cell=cell,
         role=role,
@@ -253,11 +253,13 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
             requested=requested,
             truth=truth.truth,
             estimate=law.untargeted_estimate(result),
-            standard_error=float(estimate.std_error),
+            standard_error=base.interval(estimate)[0],
             critical=base.CRITICAL,
             role=control,
         )
-        untargeted.update(columns)
+        untargeted.update(columns, withheld=targeted["withheld"])
+        if targeted["withheld"]:
+            untargeted.update(covered=0, rejected=0)
         return [targeted, untargeted]
     if family != "interval_calibration":
         raise ValueError(f"unknown property family {family!r}")
@@ -354,7 +356,9 @@ def generate_property_rows(
         cells = set(rows.loc[rows["property"] == family, "cell"])
         if cells != set(declared):
             raise RuntimeError(f"{family} cells {sorted(cells ^ set(declared))} differ")
-    return rows.loc[:, [*REPLICATE_COLUMNS, *ROW_COLUMNS]]
+    rows["withheld"] = rows["withheld"].fillna(0).astype(int)
+    rows.loc[rows["withheld"] == 1, ["covered", "rejected"]] = 0
+    return rows.loc[:, [*REPLICATE_COLUMNS, *ROW_COLUMNS, "withheld"]]
 
 
 #: The ``targeting_necessity`` family's declaration, read by its verdict and its rule.
@@ -445,6 +449,35 @@ def report_weak_limit(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
     summary.loc[family, "property_passed"] = True
 
 
+def report_interpolation(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
+    """Repeat the SE-ratio comparison on shown intervals alone, without changing its gate."""
+    if "withheld" not in rows:
+        return
+    cell = f"{LAW}__{INTERPOLATING}"
+    mask = summary["cell"] == cell
+    shown = rows.loc[(rows["cell"] == cell) & rows["withheld"].eq(0)]
+    summary.loc[mask, "shown_replicates"] = len(shown)
+    reading = "too few shown intervals to assess underestimation"
+    if len(shown) > 1 and (shown["estimate"] - shown["truth"]).nunique() > 1:
+        margins = STUDY.margins
+        with np.errstate(divide="ignore", invalid="ignore"):
+            ratio = se_ratio_interval(
+                shown,
+                replicates=margins.bootstrap_replicates,
+                confidence_level=margins.confidence_level,
+                seed=stream_seed(STUDY, "interval_calibration", cell),
+                truth_varies=STUDY.truth_varies_by_replicate,
+            )
+        if np.isfinite(ratio.high):
+            summary.loc[mask, "shown_se_ratio_ci_upper"] = ratio.high
+            reading = (
+                "SE ratio below band on shown intervals"
+                if ratio.high < margins.calibration_se_ratio[0]
+                else "SE ratio not established below band on shown intervals"
+            )
+    summary.loc[mask, "shown_reading"] = reading
+
+
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     """The verdict of each cell, and the report of the two diagnostic families.
 
@@ -460,6 +493,8 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     necessity_verdicts(summary, rows, TARGETING_NECESSITY)
     report_target_distinction(summary, rows)
     report_weak_limit(summary, rows)
+    base.count_withheld(summary, rows)
+    report_interpolation(summary, rows)
     return finish(summary, rates)
 
 

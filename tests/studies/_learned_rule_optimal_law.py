@@ -462,8 +462,7 @@ def measured(
     if known != known_g:
         raise base.HarnessMismatch(f"a fit with known_g={known_g} keys known_mechanism={known}")
     estimate = result.estimates[ESTIMAND]
-    if not (np.isfinite(estimate.psi) and np.isfinite(estimate.std_error)):
-        raise RuntimeError(f"a non-finite estimate or SE (rule L4): {estimate}")
+    base.interval(estimate)
     return Measured(result=result, refit=refit, solver_warnings=count[0])
 
 

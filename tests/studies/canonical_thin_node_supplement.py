@@ -3,7 +3,7 @@
 The laws, cells, fits and gates are those of :mod:`tests.studies.thin_node_supplement`, and
 :mod:`tests.studies.thin_node_supplement_properties` writes one property cell per cell, horizon and
 arm.  The primary phase is the risk by horizon 3 of the cell ``primary``, over all of its samples,
-with the three truth tests of the harness.  A withheld estimate there counts as a lost fit.  The run
+with the three truth tests of the harness.  A constant level keeps its point and counts as a miss.  The run
 is ``tests/canonical/thin_node_supplement/regenerate.py``, whose docstring declares how a red cell is
 read.
 """
@@ -20,7 +20,7 @@ import pandas as pd
 from cleverly.exceptions import DataError
 from tests.parallel import STUDY_JOBS
 from tests.studies import thin_node_supplement as design
-from tests.studies.canonical_ltmle import regimen_rows
+from tests.studies.canonical_ltmle import CONSTANT_LEVELS, regimen_rows
 from tests.studies.evidence import replication
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
@@ -137,7 +137,7 @@ def cleverly_rows(
     """The primary row of one draw."""
     result = design.fit(design.PRIMARY, frame)
     estimate = result.estimates[PRIMARY_ESTIMAND]
-    if not estimate.supplies_inference:
+    if not estimate.supplies_inference and estimate.inference not in CONSTANT_LEVELS:
         raise DataError(f"the estimate shows no interval: {estimate.inference}")
     # The walk of each horizon holds the risks of the hazards before targeting.
     walk = result.fits[f"stay @ t={design.PRIMARY.horizon}"].hazard
@@ -152,6 +152,7 @@ def cleverly_rows(
         scenario,
         replicate,
         n=len(frame),
+        withhold_constant=True,
     )
 
 

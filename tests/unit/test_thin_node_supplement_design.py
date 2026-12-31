@@ -387,11 +387,21 @@ def test_a_loss_can_turn_a_gate_near_its_line() -> None:
     assert not study.read_gate(cell, "control", "binomial", rows, lost=12).passed
 
 
-def test_the_primary_row_is_the_shipped_interval_of_the_primary_cell() -> None:
-    frame, truth = declared.draw_scenario(declared.PRIMARY_SCENARIO, study.N, 0)
-    (row,) = declared.cleverly_rows(frame, truth, declared.PRIMARY_SCENARIO, 0)
+@pytest.mark.parametrize("replicate", [0, 1])
+def test_the_primary_row_is_the_shipped_interval_of_the_primary_cell(replicate: int) -> None:
+    frame, truth = declared.draw_scenario(declared.PRIMARY_SCENARIO, study.N, replicate)
+    (row,) = declared.cleverly_rows(frame, truth, declared.PRIMARY_SCENARIO, replicate)
     assert row["truth"] == study.truth(study.PRIMARY, study.PRIMARY.horizon)
-    assert row["ci_lower"] < row["estimate"] < row["ci_upper"]
+    estimate = study.fit(study.PRIMARY, frame).estimates[declared.PRIMARY_ESTIMAND]
+    assert row["estimate"] == estimate.psi
+    assert row["std_error"] == estimate.plugin_std_error
+    if replicate == 0:
+        assert estimate.inference == "constant_node_plugin"
+        assert np.isnan(row["ci_lower"]) and np.isnan(row["ci_upper"])
+        assert row["covered"] == 0 and row["withheld"] == 1
+    else:
+        assert (row["ci_lower"], row["ci_upper"]) == estimate.ci
+        assert row["ci_lower"] < row["estimate"] < row["ci_upper"]
     assert abs(row["estimate"] - row["truth"]) < 5.0 * row["std_error"]
     assert row["initial_estimate"] != row["estimate"]
 

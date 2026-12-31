@@ -343,8 +343,7 @@ def measured(frame: pd.DataFrame, law: str, kind: str, seed: int) -> tuple[Any, 
         truth = base.harness(result, learner(), law)
     check_key(result, kind)
     estimate = result.estimates[ESTIMAND]
-    if not (np.isfinite(estimate.psi) and np.isfinite(estimate.std_error)):
-        raise RuntimeError(f"a non-finite estimate or standard error (rule L4): {estimate}")
+    base.interval(estimate)
     return result, truth, counts
 
 

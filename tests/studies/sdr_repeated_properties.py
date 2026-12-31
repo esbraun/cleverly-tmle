@@ -193,7 +193,7 @@ from tests.discrete_law_longitudinal import CellMeans
 from tests.parallel import STUDY_JOBS
 from tests.studies import ltmle_repeated_law as law
 from tests.studies import repeated_sizing as sizing
-from tests.studies.canonical_ltmle import G_BOUNDS
+from tests.studies.canonical_ltmle import CONSTANT_LEVELS, G_BOUNDS, regimen_interval
 from tests.studies.canonical_ltmle_repeated import (
     COLUMNS,
     GATED_LABELS,
@@ -227,7 +227,6 @@ from tests.studies.evidence.properties import (
     control_row,
     payload_cell,
     payload_replicate,
-    replicate_row,
     se_ratio_interval,
     summary_interval,
 )
@@ -244,7 +243,6 @@ from tests.studies.evidence.property_verdicts import (
     simultaneous_coverage_verdicts,
 )
 from tests.studies.evidence.replication import fit_properties, splat_draw, splat_drawn
-from tests.studies.evidence.schema import reported_inference
 from tests.studies.evidence.seeds import stream_seed
 from tests.studies.evidence.simultaneous import FAMILY as JOINT_FAMILY
 from tests.studies.evidence.simultaneous import (
@@ -575,17 +573,29 @@ def _row(
     estimate: Any,
     n: int,
 ) -> dict[str, Any]:
-    return replicate_row(
-        property_name=family,
-        cell=cell,
-        role=role,
-        replicate=replicate,
-        n=n,
-        requested=requested,
-        truth=truth,
-        estimate=estimate,
-        alpha=MARGINS.alpha,
-    )
+    se, low, high = regimen_interval(estimate)
+    held = estimate.inference in CONSTANT_LEVELS
+    rejected = 0
+    if not held:
+        p = estimate.pvalue
+        if not np.isfinite(p):
+            raise RuntimeError("non-finite SDR p-value")
+        rejected = int(p < MARGINS.alpha)
+    return {
+        "property": family,
+        "cell": cell,
+        "role": role,
+        "replicate": replicate,
+        "n": n,
+        "requested_replicates": requested,
+        "failed_replicates": 0,
+        "truth": truth,
+        "estimate": float(estimate.psi),
+        "std_error": se,
+        "covered": int(low <= truth <= high),
+        "rejected": rejected,
+        "withheld": int(held),
+    }
 
 
 def _paired(
@@ -729,10 +739,12 @@ def _fit_drawn(payload: _Payload, frame: pd.DataFrame) -> list[dict[str, Any]]:
                     requested=requested,
                     truth=TRUTH[estimand],
                     estimate=uncorrected(frame, name),
-                    standard_error=float(reported_inference(result[estimand])[0]),
+                    standard_error=rows[-1]["std_error"],
                     critical=CRITICAL,
                 )
             )
+            if rows[-2].get("withheld"):
+                rows[-1].update(withheld=1, covered=0, rejected=0)
         return rows
     if family == "rule_necessity":
         result = fit(frame, reversed_rule=True)
@@ -876,9 +888,12 @@ def assemble_property_rows(outcomes: Sequence[Sequence[Mapping[str, Any]]]) -> p
         ],
         ignore_index=True,
     )
-    return rows.loc[:, list(REPLICATE_COLUMNS)].sort_values(
-        ["property", "cell", "replicate"], ignore_index=True
-    )
+    columns = list(REPLICATE_COLUMNS)
+    if "withheld" in rows:
+        rows["withheld"] = rows["withheld"].fillna(0).astype(int)
+        rows.loc[rows["withheld"] == 1, ["covered", "rejected"]] = 0
+        columns.append("withheld")
+    return rows.loc[:, columns].sort_values(["property", "cell", "replicate"], ignore_index=True)
 
 
 #: The calibration positive arm to the controls derived from it.
@@ -1148,6 +1163,11 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     )
     for necessity in NECESSITIES:
         alternative_target_necessity_verdicts(summary, rows, STUDY, necessity)
+    if "withheld" in rows:
+        counts = rows.groupby(["property", "cell"])["withheld"].sum()
+        summary["withheld_replicates"] = counts.reindex(
+            pd.MultiIndex.from_frame(summary[["property", "cell"]])
+        ).to_numpy(dtype=int)
     return finish(summary, rates)
 
 
@@ -1961,7 +1981,7 @@ def primary_pilot_task(payload: tuple[str, int, int]) -> list[dict[str, Any]]:
     for name in LABELS:
         estimand = label_estimand(name)
         estimate = result[estimand]
-        low, high = estimate.ci
+        se, low, high = regimen_interval(estimate)
         rows.append(
             {
                 "scenario": scenario,
@@ -1969,7 +1989,8 @@ def primary_pilot_task(payload: tuple[str, int, int]) -> list[dict[str, Any]]:
                 "label": name,
                 "n": n,
                 "estimate": float(estimate.psi),
-                "std_error": float(estimate.std_error),
+                "std_error": se,
+                "withheld": int(estimate.inference in CONSTANT_LEVELS),
                 "covered": int(low <= TRUTH[estimand] <= high),
             }
         )
@@ -2038,6 +2059,7 @@ def _cell_stats(group: pd.DataFrame, target: float) -> dict[str, float]:
     spread = float(estimates.std(ddof=1))
     return {
         "draws": float(len(group)),
+        **({"withheld": float(group["withheld"].sum())} if "withheld" in group else {}),
         "covered": float(group["covered"].sum()),
         "ratio": float(group["std_error"].mean() / spread),
         "bias": float((estimates.mean() - target) / spread),
