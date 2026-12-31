@@ -68,9 +68,9 @@ gives the rule.
 
 A horizon at which no follower of a regimen had the event is not refused. Its regression is
 zero, the maximum-likelihood hazard. An `LTMLE` fit inside the reach of the node-variance
-supplement adds the node's bounded variance; any other fit withholds the interval under
-`constant_node_plugin` and its warning names what it lacks. A cost also loses its interval when all scored
-followers at the reported visit have the same cost.
+supplement adds a variance that bounds the error the node can hide; any other fit withholds the
+interval under `constant_node_plugin` and its warning names what it lacks. A cost also loses its
+interval when all scored followers at the reported visit have the same cost.
 [A node with no event](longitudinal-tmle.md#a-node-with-no-event) gives the rule.
 
 Cross-fitting narrows what the sample supports. Each outer fold fits its regressions and its
