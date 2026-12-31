@@ -18,7 +18,7 @@ from .._support import Support, combine_support
 from .._survival_time import time_token as _t
 from .._typing import FloatArray
 from .._warnings import FitWarning
-from ..exceptions import CapabilityError, MethodConfigurationError
+from ..exceptions import CapabilityError, DataError, MethodConfigurationError
 from ..inference.delta import Transform
 from ..inference.influence import ParameterEstimate, Scale, make_estimate
 from ..inference.multiplier import band_columns, band_support_columns
@@ -26,6 +26,7 @@ from ..inference.results import _DEFAULT_DIFFERENCE, ratio_contrast, smooth_cont
 from ..inference.sparse import influence_row
 from ..inference.switched import PredictableCovariance
 from ..provenance import Provenance
+from ..targets.base import _check_parameter_names
 from ..utils.frames import emit_frame
 from ..utils.text import distinct_texts
 
@@ -929,6 +930,54 @@ def restricted_name(head: str, arm: str, cause: str | None, tau: float) -> str:
     """
     inner = arm + ("" if cause is None else f", {cause}")
     return f"{head}[{inner} @ t={_t(tau)}]"
+
+
+def _check_survival_names(
+    arms: Sequence[str],
+    causes: Sequence[str],
+    times: Sequence[float],
+    restricted: Sequence[float] = (),
+) -> None:
+    """Check all potential rows, with the reference first and ratios before masking."""
+    events: Sequence[str | None] = (None,) if len(causes) == 1 else causes
+    ref = arms[0]
+
+    def entries() -> Iterator[tuple[str, str]]:
+        for time in times:
+            for arm in arms:
+                for position, cause in enumerate(events, 1):
+                    yield (
+                        level_name(arm, cause, time),
+                        f"level {arm!r}, cause {position} ({cause!r})",
+                    )
+            for arm in arms[1:]:
+                for cause in events:
+                    for head in ("ate_regimen", "rr_regimen"):
+                        yield (
+                            contrast_name(head, arm, ref, cause, time),
+                            f"{arm!r} against {ref!r}, cause {cause!r}",
+                        )
+        for tau in restricted:
+            pair = f"{arms[1]} vs {ref}"
+            for head, labels in (("rmtl_regimen", events), ("rmst_regimen", (None,))):
+                for arm in arms:
+                    for cause in labels:
+                        yield (
+                            restricted_name(head, arm, cause, tau),
+                            f"level {arm!r}, cause {cause!r}",
+                        )
+                for cause in labels:
+                    yield (
+                        restricted_name(head, pair, cause, tau),
+                        f"difference {arms[1]!r} against {ref!r}, cause {cause!r}",
+                    )
+
+    try:
+        _check_parameter_names(entries())
+    except DataError as error:
+        raise DataError(
+            str(error).replace("Duplicate parameter", "Duplicate survival parameter", 1)
+        ) from None
 
 
 def risk_names(

@@ -47,7 +47,8 @@ estimates = [result[key] for key in later["parameter"]]
 
 Each time in a key preserves the exact floating-point value, including a restricted horizon.
 For example, the keys end in `@ t=1209600]` and `@ t=1209601]`. Choose arm and cause labels
-that give unique keys. The fit raises `ValueError` if two stored estimates would share a name,
+that give unique keys. The preview and fit raise `DataError` before fitting any model
+if two risks, comparisons or restricted means would share a name,
 as when the arm and cause pairs `("a, b", "c")` and `("a", "b, c")` both read `a, b, c`.
 
 For `overlap(result, censoring=True, horizon=1209601)`, the time must match a declared risk

@@ -103,7 +103,7 @@ from ..learners.super_learner import SuperLearnerDiagnostics
 from ..targets import TARGETS, TargetContext, _off_axis_reason, parameter_stem, targets_for
 from ..targets.base import READS_SINK, stratum_alias
 from ..utils.bounds import OutcomeScaler, resolve_g_bounds
-from ._estimand_kinds import point_arms_read
+from ._estimand_kinds import _check_point_names, point_arms_read
 from ._nuisance import NuisanceEstimates, UnfittedOutcome, WeightedOutcome, fit_fold_mechanisms
 from ._option_support import point_option_conditions
 from ._strata import (
@@ -1755,6 +1755,7 @@ class AdaptiveIPTW(TMLE):
         level = self.alpha_sig if alpha_sig is None else alpha_sig
         regimes = nuisance.regimes
         reference = self._reference_arm(data, regimes, nuisance.policies)
+        _check_point_names(self, data, requested, reference, nuisance)
         mean_bounds = g_bounds or resolve_g_bounds(
             self.g_bounds, self._bounds_n(data), for_att=False
         )
@@ -1854,7 +1855,7 @@ class AdaptiveIPTW(TMLE):
                 strata=data.strata,
                 stratum_of=stratum_of,
                 arms=treatment_arms(data),
-                reads=point_arms_read(estimates, data, self),
+                reads=point_arms_read(estimates, data, self, reference),
             )
         )
         ordered = stamp_inference(

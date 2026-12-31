@@ -817,7 +817,9 @@ def test_a_regime_that_treats_everyone_reads_the_treated_arm() -> None:
     }
     roles: dict[str, Any] = {"covariates": ["x", "s"], "strata": ["s"], "weights": "w", "id": "g"}
     arms = TMLE(estimands=("ey1", "ey0", "ate"), **options)
-    static = TMLE(interventions=[Static(1, name="one"), Static(0, name="zero")], **options)
+    static = TMLE(
+        interventions=[Static(1, name="one"), Static(0, name="zero")], reference="zero", **options
+    )
     arm_fit = arms.fit(frame, outcome="y", treatment="a", **roles).single()
     regime_fit = static.fit(frame, outcome="y", treatment="a", **roles).single()
     by_arm = _arm_leverage.arm_counts(
