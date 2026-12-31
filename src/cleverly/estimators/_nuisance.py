@@ -810,13 +810,21 @@ class NuisanceEstimates:
         treatment and at every counterfactual arm.
     missingness, intermediate:
         ``(n, K)`` arrays indexed by treatment arm, or ``None`` when not applicable.
-        On a ``policies=`` fit a dose has no arms to index by, so they are ``(n, S + 1)``
-        instead: column ``0`` at the observed dose and column ``s + 1`` at
+        On a ``policies=`` fit the targeting arrays have shape ``(n, S + 1)`` with
+        column ``0`` at the observed dose and column ``s + 1`` at
         :math:`d_s(A, W)`, which is
         :attr:`~cleverly.interventions.PolicySet.design`'s first axis exactly.  Both stay
         **untruncated** here and are bounded at targeting time by
         :meth:`bounded_missingness` and :meth:`intermediate_density`, which is what keeps
         ``nuisance_bound=`` a choice ``retarget`` can revisit without refitting.
+    record_predictions : dict
+        For binomial fits with categorical modified policies, the interval reads
+        outcome predictions at every treatment level in propensity column order.
+        Keys are intermediate levels, or ``None`` without an intermediate.
+    record_missingness : ndarray or None
+        Unbounded response probabilities at those treatment levels.
+    record_intermediate : ndarray or None
+        Unbounded probabilities of an intermediate value of one at those levels.
     scaler:
         The transformation used to put the outcome on ``[0, 1]``.
     diagnostics:
@@ -866,6 +874,10 @@ class NuisanceEstimates:
     #: (:mod:`cleverly.sensitivity._mechanism_stack`).
     treatment_fits: tuple[MechanismFit, ...] | None = None
     diagnostics: dict[str, Any] = field(default_factory=dict)
+    # Set only on the local copy used to assemble the fitted policy records.
+    _record_inputs: tuple[tuple[float, float], float, float | None, FloatArray | None] | None = (
+        field(default=None, repr=False, kw_only=True)
+    )
     outcome_task: Task = "regression"
     #: Outcome regression evaluated at every requested level of the intermediate
     #: variable, when more than one was asked for.  ``outcome`` is the entry for the
@@ -876,6 +888,12 @@ class NuisanceEstimates:
     #: design the outcome regression is predicted onto -- so fitting them separately
     #: refits all four models to get two extra prediction vectors.
     outcome_by_level: dict[float, InitialFit] = field(default_factory=dict)
+    # Discrete modified policies use component codes in outcome.arms and
+    # observed-first mechanism columns. The interval needs every treatment
+    # level on every row, including levels no component assigns that row.
+    record_predictions: dict[float | None, tuple[FloatArray, ...]] = field(default_factory=dict)
+    record_missingness: FloatArray | None = None
+    record_intermediate: FloatArray | None = None
     #: The regimes this fit targets, evaluated at every row, or ``None`` for an
     #: arm-indexed fit.  Carried with the nuisances rather than recomputed because
     #: everything that reuses a fit reuses them: ``retarget``, and so the truncation
@@ -2840,6 +2858,13 @@ def _design_key(arm: float, level: float | None) -> str:
 _OBSERVED_KEY = "observed"
 
 
+def _record_arms(data: CausalData, policy_set: PolicySet | None) -> tuple[float, ...]:
+    """Treatment levels needed beside the policy columns for interval construction."""
+    if data.family == "binomial" and policy_set is not None and policy_set.is_discrete:
+        return data.arm_codes
+    return ()
+
+
 def _mechanism_designs(
     data: CausalData, arms: tuple[float, ...], policy_set: PolicySet | None, design: FloatArray
 ) -> dict[str, Design]:
@@ -2863,6 +2888,9 @@ def _mechanism_designs(
     designs: dict[str, Design] = {_OBSERVED_KEY: design}
     for index, code in enumerate(policy_set.component_keys):
         designs[_arm_key(code)] = data.counterfactual_rows(policy_set.shifted[:, index])
+    designs.update(
+        {f"record@{arm}": data.counterfactual_rows(arm) for arm in _record_arms(data, policy_set)}
+    )
     return designs
 
 
@@ -3552,6 +3580,10 @@ def fit_nuisances(
         if recorded_diagnostics:
             diagnostics["treatment_observation"] = recorded_diagnostics
 
+    record_arms = _record_arms(data, policy_set)
+    record_predictions: dict[float | None, tuple[FloatArray, ...]] = {}
+    record_missingness = record_intermediate = None
+
     # --- missingness mechanism ----------------------------------------------
     missingness = None
     if data.has_missing_outcome and fit_missingness:
@@ -3580,6 +3612,10 @@ def fit_nuisances(
         # Released before the outcome step, which would otherwise hold a second ``[A, W]``.
         del missingness_design
         missingness = _mechanism_columns(missing_out, arms, policy_set)
+        if record_arms:
+            record_missingness = np.column_stack(
+                [missing_out[f"record@{arm}"] for arm in record_arms]
+            )
         if missing_diagnostics:
             diagnostics["missingness"] = missing_diagnostics
 
@@ -3613,6 +3649,10 @@ def fit_nuisances(
             )
         del intermediate_design
         intermediate = _mechanism_columns(intermediate_out, arms, policy_set)
+        if record_arms:
+            record_intermediate = np.column_stack(
+                [intermediate_out[f"record@{arm}"] for arm in record_arms]
+            )
         if intermediate_diagnostics:
             diagnostics["intermediate"] = intermediate_diagnostics
 
@@ -3690,6 +3730,12 @@ def fit_nuisances(
                     value, intermediate_value=level
                 )
 
+        for level in levels:
+            for arm in record_arms:
+                designs[f"record@{_design_key(arm, level)}"] = data.counterfactual_rows(
+                    arm, intermediate_value=level
+                )
+
         companion_designs: dict[str, CompanionDesign] = {}
         if companion is not None:
             companion_designs = {"observed": companion.treatment_design()}
@@ -3747,6 +3793,8 @@ def fit_nuisances(
             for level in levels:
                 for code, value in counterfactual.items():
                     by_arm_queries[_design_key(code, level)] = ArmQuery(value, level)
+                for arm in record_arms:
+                    by_arm_queries[f"record@{_design_key(arm, level)}"] = ArmQuery(arm, level)
             by_arm_companion: dict[str, ArmQuery] = {}
             if companion is not None:
                 by_arm_companion = {
@@ -3831,6 +3879,13 @@ def fit_nuisances(
                 tests=tuple(test for test, _ in node_folds),
                 matrices=tuple(matrix for _, matrix in node_folds),
             )
+        if record_arms:
+            record_predictions = {
+                level: tuple(
+                    outcome_out[f"record@{_design_key(arm, level)}"] for arm in record_arms
+                )
+                for level in levels
+            }
         primary = by_level[levels[0]]
 
         if fold_plug_in_rules:
@@ -3877,6 +3932,9 @@ def fit_nuisances(
     return NuisanceEstimates(
         propensity=propensity,
         outcome=primary,
+        record_predictions=record_predictions,
+        record_missingness=record_missingness,
+        record_intermediate=record_intermediate,
         outcome_by_level=by_level if data.has_intermediate else {},
         scaler=scaler,
         folds=folds,

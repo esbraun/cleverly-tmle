@@ -617,7 +617,7 @@ def _balanced_fit(
         n_folds=4,
         outcome_learner=learner,
         pseudo_learner=learner,
-        q_bounds=None if survival else (-1.0, 3.0),
+        q_bounds=None if survival or frame.Y.isin([0, 1]).all() else (-1.0, 3.0),
         horizons=[3] if survival else None,
     )
     return estimator([DynamicRegimen("q", plan)], **options).fit(
@@ -676,6 +676,23 @@ def test_categorical_fold_numerators(balanced: pd.DataFrame, estimator: type, eq
     ratio = p + (1 - p) * 3 * (balanced.B == 0)
     np.testing.assert_allclose(fit.node_ratio[:, 1], ratio, rtol=0, atol=1e-14)
     np.testing.assert_allclose(fit.cumulative_numerator[:, 1], ratio / 6, rtol=0, atol=1e-14)
+
+
+def test_categorical_fold_record(balanced: pd.DataFrame) -> None:
+    """The record of a contrast gives each held-out row the probabilities of its own fold."""
+    mixed = ModifiedPolicy(
+        "mix",
+        apply=lambda a, h, e: np.asarray(a) * e,
+        randomizer=Randomizer((0, 1), (0.75, 0.25)),
+        policy_kind="known",
+    )
+    frame = balanced.assign(Y=(balanced.U <= balanced.B).astype(int))
+    result = _balanced_fit(frame, LTMLE, _alternating(_KEEP, mixed, _ZERO, mixed), constant=True)
+    record = next(iter(result.estimates.values()))._record
+    keep = np.array([1.0, 0.25, 0.0, 0.25])[frame.fold][:, None]
+    # B is uniform on three levels. The rest of the mass goes to level 0.
+    expected = keep / 3 + (1 - keep) * np.array([1.0, 0.0, 0.0])
+    np.testing.assert_allclose(record.chances[1], expected, rtol=0, atol=1e-14)
 
 
 def test_categorical_fold_survival(balanced: pd.DataFrame) -> None:

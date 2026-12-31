@@ -105,21 +105,23 @@ POLICY_NOTES: Final[Mapping[str, tuple[str, ...]]] = {
         "variance='policy_weighted' (outcome-floor-targeting): conservative, SE ratio 1.118 to "
         f"1.125, coverage 0.974 to 0.982; {_POLICY_CONDITION}. "
         "With a learned classifier ratio, at submodel_alpha=0.99999, mtp-policy-variance reads "
-        "coverage 0.970 to 0.972 and SE ratio 1.063 to 1.071 (reported, not gated)",
+        "coverage 0.978 and SE ratio 1.128 to 1.134 (reported, not gated). These read the normal "
+        "interval. The reported interval of a contrast is longer and covers 0.996",
     ),
     "G39.sdr.tau5": (
-        "variance='policy_weighted' (mtp-policy-variance): conservative, SE ratio 1.143 to "
-        "1.145 (99% intervals 1.117 to 1.173), coverage 0.983; "
-        f"{_POLICY_CONDITION}. With a learned classifier ratio it reads coverage 0.977 to "
-        "0.981 and SE ratio 1.092 to 1.098 (reported, not gated)",
+        "variance='policy_weighted' (mtp-policy-variance): conservative, SE ratio 1.113 to "
+        "1.120 (99% intervals 1.086 to 1.148), coverage 0.981 to 0.982; "
+        f"{_POLICY_CONDITION}. With a learned classifier ratio it reads coverage 0.976 to "
+        "0.979 and SE ratio 1.093 to 1.096 (reported, not gated). These read the normal interval. "
+        "The reported interval of a contrast is longer and covers 0.997",
     ),
     "G39.ltmle.tau2": (
         "variance='policy_weighted' (outcome-floor-targeting): calibrated, SE ratio 1.019 to "
         f"1.024, coverage 0.958; {_POLICY_CONDITION}",
     ),
     "G39.sdr.tau2": (
-        "variance='policy_weighted' (mtp-policy-variance): calibrated, SE ratio 0.992 to "
-        f"0.995, coverage 0.945 to 0.952; {_POLICY_CONDITION}",
+        "variance='policy_weighted' (mtp-policy-variance): calibrated, SE ratio 1.009 to "
+        f"1.019, coverage 0.948 to 0.954; {_POLICY_CONDITION}",
     ),
     "G39.ltmle.tau3": (
         "variance='policy_weighted' is experimental on this row: no gated cell measures three "
@@ -133,7 +135,7 @@ POLICY_NOTES: Final[Mapping[str, tuple[str, ...]]] = {
     ),
     "G10.continuous": (
         "variance='policy_weighted' (mtp-policy-variance): conservative under plan p4, SE ratio "
-        "1.056 to 1.085, coverage 0.966 to 0.971, with the correct or the primary outcome "
+        "1.044 to 1.072, coverage 0.961 to 0.970, with the correct or the primary outcome "
         f"learners and the oracle hazard; {_POLICY_CONDITION}",
     ),
 }
@@ -142,23 +144,23 @@ POLICY_NOTES: Final[Mapping[str, tuple[str, ...]]] = {
 TAIL_NOTES: Final[Mapping[str, tuple[str, ...]]] = {
     "G39.ltmle.tau3": (
         "X39-below-tail-size: the price_down rows are gated at n = 5,600, twice their tail size; "
-        "the 5,600-row twin reads coverage 0.952 to 0.955 and SE ratio 1.023 to 1.029",
+        "the 5,600-row twin reads coverage 0.952 to 0.954 and SE ratio 1.021 to 1.023",
     ),
     "G39.sdr.tau3": (
         "X39-below-tail-size: the price_down rows are gated at n = 5,600, twice their tail size; "
-        "the 5,600-row twin reads coverage 0.945 to 0.947 and SE ratio 0.983 to 1.003",
+        "the 5,600-row twin reads coverage 0.942 to 0.947 and SE ratio 0.993 to 0.995",
     ),
     "G39.ltmle.tau5": (
         "X39-below-tail-size: the price_up rows are gated at n = 5,000 by a margin of at least "
         "72 rows. "
-        "The up_oracle_tau5 calibration cell is read by its 4,000-row twin: coverage 0.944, SE "
-        "ratio 0.984 (0.962 to 1.006). The up_learned_classifier_tau5 cell is a lower bound on "
-        "its tail size; its reporting twin reads coverage 0.941, SE ratio 0.978",
+        "The up_oracle_tau5 calibration cell is read by its 4,000-row twin: coverage 0.943, SE "
+        "ratio 0.990 (0.969 to 1.013). The up_learned_classifier_tau5 cell is a lower bound on "
+        "its tail size; its reporting twin reads coverage 0.940, SE ratio 0.977",
     ),
     "G10.continuous_atoms": (
         "X39-below-tail-size: ate_regimen[p5 vs natural] and the p5 calibration cell are below "
         "the tail-size rule at the committed n (n_kappa 3,120); the 6,400-row twins read "
-        "coverage 0.947, SE ratio 1.009 (truth twin) and 1.002 (0.972 to 1.032)",
+        "coverage 0.951 and 0.949, SE ratio 0.983 (truth twin) and 1.001 (0.973 to 1.030)",
     ),
 }
 

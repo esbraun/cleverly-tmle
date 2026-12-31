@@ -8,6 +8,10 @@ that shift leaves every verdict as it is, so the result stands. The [recorded-be
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates X334. X334 adjusts intervals for differences between means that
+share observations or have correlation above .3. Contrast limits, standard errors and coverage can
+change. The draws behind every gate that this could turn were refitted, and no verdict changed.
+
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
 that targeting resolves from the outcome (X337). A paired probe of 300 committed draws of each cell
 that the screen marked, at both versions, moves a cell's mean estimate by at most 0.028 standard
@@ -41,7 +45,7 @@ every policy probability is a multiple of one quarter.
 | mechanism | the generating probabilities | the same, as the exact per-node ratio $q / g$ at the natural arm |
 | node regressions | a quasibinomial GLM at the last node and least squares at the first | `SL.glm`: binomial at the last node and gaussian at the first |
 | policy-node design | the covariate history, the current arm, and the arms of earlier policy nodes | the full history with the current arm replaced |
-| intervals | pointwise 95% from the influence curve on the [small-sample scale](../inference.md#small-sample-scale): logit for the policy means and correlated MOVER for the contrasts | Wald from the unit mean of the per-copy `eif` |
+| intervals | pointwise 95% from the influence curve on the [small-sample scale](../inference.md#small-sample-scale): logit for the policy means and correlated MOVER for the contrasts at recording | Wald from the unit mean of the per-copy `eif` |
 
 For `mix` the two designs span the same columns and the learners match, so the pair is an
 exactness witness. For `low` and `taper`, this package fits the label nodes on the units that

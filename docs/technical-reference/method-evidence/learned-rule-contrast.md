@@ -8,6 +8,7 @@ asymptotically the Wald interval, and the skew-t interval uses a t quantile and 
 order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
+X334 adjusts intervals for differences between means that share observations or have correlation above .3. Contrast limits, standard errors and coverage can change. For one treatment decision the variance adjustment is unchanged by the flag. The earlier review found no reversal of a standard error verdict.
 
 The study licensed support rows when it ran. They were withdrawn, and every fit of the learned rule's
 own value now reads `experimental`, whatever this page measured ([the

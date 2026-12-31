@@ -5,6 +5,7 @@ walk's score scale (X137), which move numbers by rounding. Ten replicates on bot
 within 1e-13 relative, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
+X334 adjusts intervals for differences between means that share observations or have correlation above .3. Contrast limits, standard errors and coverage can change. For one treatment decision the variance adjustment is unchanged by the flag. The earlier review found no reversal of a standard error verdict.
 
 This study validates longitudinal TMLE with `survival_model="hazard"` and
 `targeting="one_step"` when a regimen is a modified treatment policy at the baseline decision,

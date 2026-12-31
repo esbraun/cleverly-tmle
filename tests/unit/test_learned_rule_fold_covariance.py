@@ -484,7 +484,7 @@ def test_the_registered_ratios_carry_the_term(kind: str, complement: bool) -> No
         assert ratio.variance > ratio.folds.influence_variance
 
 
-def test_the_mover_interval_reads_three_full_variances() -> None:
+def test_the_shared_row_interval_reads_three_full_variances() -> None:
     """The added part cancels in the implied covariance of the two means.
 
     With a known comparator ``Var(d) = Var(v) + Var(k) - 2 Cov`` holds for the curves, and the
@@ -492,7 +492,7 @@ def test_the_mover_interval_reads_three_full_variances() -> None:
     """
     result = fitted("fold_evaluated")
     contrast = result.contrast(lambda p: p[0] - p[1], [VALUE, KNOWN])
-    assert contrast.interval_scale == "mover"
+    assert contrast.interval_scale == "skew_t"
     value, known = result[VALUE], result[KNOWN]
     both = value.influence_curve @ known.influence_curve / value.n**2
     implied = (value.variance + known.variance - contrast.variance) / 2.0
@@ -508,7 +508,7 @@ def test_the_mover_interval_reads_three_full_variances() -> None:
             for part in contrast.components
         ),
     )
-    assert bare.interval_scale == "mover"
+    assert bare.interval_scale == "skew_t"
     assert contrast.ci[0] < bare.ci[0] < bare.ci[1] < contrast.ci[1]
     assert contrast.pvalue > bare.pvalue
 

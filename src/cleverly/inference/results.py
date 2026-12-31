@@ -79,6 +79,8 @@ from .delta import (
 )
 from .fold_covariance import combine_folds, fold_covariance_matrix, shared_folds
 from .influence import (
+    _DERIVED_REASON,
+    _DROPPED_REASON,
     _SECOND_MOMENT_CLUSTER_REFUSAL,
     BootstrapSummary,
     CovarianceRule,
@@ -844,6 +846,9 @@ def estimate_covariance(
 ) -> FloatArray:
     """Joint covariance under the rule the selected estimates declare.
 
+    Hidden variance enters each diagonal after leverage scaling. No part of it
+    is shared between contrasts in the off-diagonal entries.
+
     The ``"centered"`` rule is the sample covariance at the observation or declared cluster
     unit. The ``"second_moment"`` rule is the raw second moment. The ``"fold_evaluated"``
     rule is :func:`~cleverly.inference.cluster.fold_evaluated_covariance` on the estimates'
@@ -867,7 +872,10 @@ def estimate_covariance(
     records = [estimates[name].folds for name in chosen]
     if shared_folds(records, chosen):
         covariance = covariance + fold_covariance_matrix(records)
-    return leverage_scaled(covariance, estimates, chosen)
+    covariance = leverage_scaled(covariance, estimates, chosen)
+    for index, name in enumerate(chosen):
+        covariance[index, index] += estimates[name]._added
+    return covariance
 
 
 def leverage_scaled(
@@ -1088,6 +1096,14 @@ class _DefaultDifference(str):
 _DEFAULT_DIFFERENCE = cast(Scale, _DefaultDifference("difference"))
 
 
+def _input_reason(inputs: Sequence[ParameterEstimate]) -> str:
+    if any(item._flag for item in inputs):
+        return _DERIVED_REASON
+    if any(item._added or item._inherited_flag == _DROPPED_REASON for item in inputs):
+        return _DROPPED_REASON
+    return ""
+
+
 def smooth_contrast(
     estimates: Mapping[str, ParameterEstimate],
     function: Callable[[FloatArray], float],
@@ -1229,7 +1245,7 @@ def smooth_contrast(
     omission, status = _derived_omission(
         inputs, [outer * float(slope) for slope in slopes], curve, status, cluster, centring
     )
-    parents = _input_records((estimates[key].support for key in chosen), bool(own_target))
+    parents = _input_records((estimates[key].support._ordinary for key in chosen), bool(own_target))
 
     def support_at(status: InferenceStatus) -> Support:
         interval = _shown_interval(status, rule)
@@ -1296,6 +1312,7 @@ def smooth_contrast(
             **floors,
             **decided,
             _unspecified_contrast=implicit,
+            _inherited_flag=_input_reason(inputs),
             sampled_clusters=fewest_sampled_clusters(inputs),
             score_offset=offset,
         ),
@@ -1415,7 +1432,7 @@ def _derived_support(
 
     ``own_target`` is that of :func:`smooth_contrast`.
     """
-    parents = [estimates[key].support for key in chosen]
+    parents = [estimates[key].support._ordinary for key in chosen]
     record = combine_support(
         _input_records(parents, bool(own_target)),
         kind=kind,
@@ -1442,8 +1459,8 @@ def _difference_of_means(
     """A contrast that is the difference of two bounded means of one fit, with its components.
 
     Such a contrast lies in ``(-1, 1)`` and gets those bounds and the two means as
-    :attr:`~cleverly.inference.ParameterEstimate.components`, so its interval is correlated
-    MOVER on the means' logit intervals. :func:`~cleverly.inference.with_components` checks
+    :attr:`~cleverly.inference.ParameterEstimate.components`, so the interval can use MOVER or the
+    skew-widened t of the difference. :func:`~cleverly.inference.with_components` checks
     that the contrast is the difference of the two in its estimate and its curve. Any other
     contrast, and every clustered one, is returned unchanged.
     """
@@ -1593,7 +1610,7 @@ def transform_estimate(
         else estimate.cluster_terms.scaled(slope),
         inference=estimate.inference,
         reference_df=estimate.reference_df,
-        support=estimate.support,
+        support=estimate.support._ordinary,
         outcome_family=estimate.outcome_family,
         curve_t_reference=estimate.curve_t_reference,
         rule_widened=estimate.rule_widened,
@@ -1616,6 +1633,7 @@ def transform_estimate(
         with_leverage(mapped, scaled_leverage(estimate.leverage, slope, float(mapped.variance))),
         transform=transform,
         _incidence=estimate._incidence,
+        _inherited_flag=_input_reason([estimate]),
         _unspecified_contrast=estimate._unspecified_contrast and estimate.components is None,
         score_offset=slope * estimate.score_offset,
         # The slope is one constant, so the variance ratio is the source estimate's.
@@ -1647,7 +1665,8 @@ def as_reported(draw: ParameterEstimate, reported: ParameterEstimate) -> Paramet
 
     A derived estimate of a repeated fit reads every draw under the reported estimate's
     status and support record, the precedent of the draws, so its draws carry one record
-    and :func:`median_derived` can combine them.
+    and :func:`median_derived` can combine them. Each draw keeps its own hidden-variance
+    flag. The median's flag belongs to the report alone.
     """
     before = status_before(draw, reported.inference)
     if reported.inference == FEW_DECIDING_UNITS_STATUS and before and reported.design_status:
@@ -1661,7 +1680,7 @@ def as_reported(draw: ParameterEstimate, reported: ParameterEstimate) -> Paramet
         design_status=before,
         reference_df=draw.reference_df if supplies_inference(reported.inference) else None,
         deciding_df=draw.deciding_df if supplies_inference(reported.inference) else None,
-        support=reported.support,
+        support=reported.support._ordinary,
     )
 
 
@@ -1677,7 +1696,7 @@ def _with_fewest_rows_support(results: Sequence[ParameterEstimate]) -> list[Para
         return list(results)
     fewest = min(counted, key=lambda item: min(part.row_count for part in item.deciding))
     return [
-        replace(result, support=fewest.support) if result.supplies_inference else result
+        replace(result, support=fewest.support._ordinary) if result.supplies_inference else result
         for result in results
     ]
 
@@ -1687,6 +1706,7 @@ def median_derived(
     function: Callable[[Mapping[str, ParameterEstimate]], ParameterEstimate] | None = None,
     *,
     indexed: Callable[[int, Mapping[str, ParameterEstimate]], ParameterEstimate] | None = None,
+    reported_inputs: Mapping[str, ParameterEstimate] | None = None,
     transform: Transform | None = None,
     cluster: Any = None,
 ) -> ParameterEstimate:
@@ -1710,6 +1730,8 @@ def median_derived(
     function : callable or None, default=None
         The derived estimate of one draw, as a function of that draw's estimates.  It
         returns an untransformed estimate when ``transform`` is given.
+    reported_inputs : mapping of str to ParameterEstimate or None, default=None
+        Input medians whose flags apply to the derived report.
     indexed : callable or None, default=None
         ``function`` for a caller that also reads the draw's own record: it takes the draw's
         index, counted from 0, and then the draw's estimates.  Pass one of the two.
@@ -1753,6 +1775,7 @@ def median_derived(
                 raise missing
         except (ValueError, KeyError, TypeError, CapabilityError) as error:
             raise _named_draw(error, index, total) from error
+    unmapped = results
     if transform is not None:
         mapped: list[ParameterEstimate] = []
         for index, result in enumerate(results, start=1):
@@ -1774,7 +1797,19 @@ def median_derived(
     name = results[0].name
     results = _with_fewest_rows_support(results)
     stamped = with_precedent_status([{name: result} for result in results])
-    return median_estimates(stamped)[name]
+    median = median_estimates(stamped)[name]
+    inputs = reported_inputs or {}
+    if any(item._flag for item in inputs.values()):
+        return replace(median, _inherited_flag=_DERIVED_REASON)
+
+    def supplemented(parts: Iterable[ParameterEstimate]) -> bool:
+        return 2 * sum(bool(part._added and not part._flag) for part in parts) >= total
+
+    if any(supplemented(draw[key] for draw in per_draw) for key in inputs) or (
+        transform is not None and supplemented(unmapped)
+    ):
+        return replace(median, _inherited_flag=_DROPPED_REASON)
+    return median
 
 
 def median_covariance(
@@ -2588,7 +2623,7 @@ def derived_bootstrap(
     # Apply the procedure check last, retaining failed-refit and settings diagnostics.
     qualified = point_contrast_gap(
         summary.support,
-        [*parents, *(estimates[key].support for key in names)],
+        [*parents, *(estimates[key].support._ordinary for key in names)],
         bootstrap=True,
     )
     if qualified is not summary.support:
@@ -2603,12 +2638,17 @@ def derived_bootstrap(
     withheld = (
         any(item.withheld for item in kept) if derived is None else not derived.supplies_inference
     )
+    hidden = bool(derived is not None and derived._added) or any(
+        item.hidden_variance for item in kept
+    )
     return replace(
         summary,
+        hidden_variance=hidden,
         n_failed_refits=bootstrap.n_failed,
         # An input's own withheld interval does not decide that of a given derived estimate, but
         # its boundary node does.
         diagnostic=withheld
+        or hidden
         or any(item.diagnostic and (item.boundary_node or not item.withheld) for item in kept),
         withheld=withheld,
         boundary_node=any(item.boundary_node for item in kept),
@@ -2907,7 +2947,7 @@ def attach_bootstrap(
             estimate.inference,
             estimate.stamped_df,
             kind=kind,
-            shown_reasons=uncounted_arm_reasons([estimate.support]),
+            shown_reasons=uncounted_arm_reasons([estimate.support._ordinary]),
             estimand=name,
         )
         # An estimate that is itself experimental keeps the generic reason, which names why
@@ -2915,7 +2955,7 @@ def attach_bootstrap(
         if experimental_reason is not None and support.label == "experimental":
             reason = (
                 f"{support.reason} {experimental_reason}"
-                if estimate.support.label == "experimental" and support.reason
+                if estimate.support._ordinary.label == "experimental" and support.reason
                 else " ".join([experimental_reason, *support_conditions(support.reason)])
             )
             support = replace(support, reason=reason)
@@ -2929,11 +2969,13 @@ def attach_bootstrap(
             if RATE_CONDITION_SENTENCE in support.reason:
                 reasons.append(RATE_CONDITION_SENTENCE)
             support = replace(support, label="experimental", reason=" ".join(reasons), evidence=())
+        unavailable = bool(estimate._added) or not estimate.supplies_inference
         return replace(
             _finalize_bootstrap(support, interval, alpha, bootstrap, drawn, name),
-            diagnostic=diagnostic or estimate.node is not None or not estimate.supplies_inference,
+            diagnostic=diagnostic or estimate.node is not None or unavailable,
             withheld=not estimate.supplies_inference,
             boundary_node=estimate.node is not None,
+            hidden_variance=bool(estimate._added),
             below_floor=below_floor or unmeasured,
             cluster_floor=(
                 (estimate.estimand_floor or default_floor) if unmeasured else cluster_floor

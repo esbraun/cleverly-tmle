@@ -786,6 +786,11 @@ def targeted_tilt_estimates(
                 )
                 for side, (arm_psi, arm_curve) in zip(("arm", "versus"), arms, strict=True)
             )
+            if reported.components is not None:
+                from dataclasses import replace
+
+                one = replace(one, _record=reported.components[0]._record)
+                zero = replace(zero, _record=reported.components[1]._record)
             return with_components(estimate, one, zero)
 
         def level(index: int, psi_arms: FloatArray, curves: FloatArray) -> float:
