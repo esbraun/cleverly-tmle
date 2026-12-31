@@ -555,7 +555,10 @@ below twice the tail size of their quantity. The `X40-sdr-heavy-ratios` owner ho
 of the boundaries study, whose standard error runs short at n = 4,000. The heavy-weight fix closed both owners on
 2026-11-14 with `variance="policy_weighted"`, which the
 [`mtp-policy-variance`](technical-reference/method-evidence/mtp-policy-variance.md) study licenses
-on these configurations. The default Wald interval is unchanged, so its red cells stay published as
+on these configurations. The two owner entries retain the measurements at closure.
+The [new policy study](technical-reference/method-evidence/mtp-policy-variance.md#reported-intervals-for-policy-contrasts)
+finds that the reported five-visit contrast intervals are far too long.
+The default Wald interval is unchanged, so its red cells stay published as
 standing records that gate no release, and the package labels the five-node default interval
 experimental. The `mtp-pricing-learned-density` owner holds the learned-density cells of
 `mtp-pricing` at two and three nodes, whose standard error is conservative.

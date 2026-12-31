@@ -182,7 +182,7 @@ CURRENT: dict[str, str] = {
     "hazard-mtp": "regenerated under the shipped intervals (Fix-9)",
     "mtp-tuning": "regenerated under the shipped intervals (Fix-9)",
     "mtp-pricing": "regenerated under the shipped intervals (Fix-9)",
-    "mtp-policy-variance": "regenerated under the shipped intervals (Fix-9)",
+    "mtp-policy-variance": "reported and unadjusted intervals checked on the same fits (X334)",
     "shift-policies": "regenerated under the shipped intervals (Fix-9)",
     "vector-mtp": "regenerated under the shipped intervals (Fix-9)",
     "mtp-boundaries": "regenerated under the shipped intervals (Fix-9)",

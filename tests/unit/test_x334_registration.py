@@ -30,12 +30,6 @@ def compare(actual, expected):
 def test_replay(slug):
     record = driver.RECORDS[slug]
     meta = json.loads(record.artifact("manifest.json").read_text())
-    if (
-        slug == gates.POLICY
-        and meta["generated_with"]["subject"]["cleverly_commit"]
-        == "58538bfa7ce7a5395afa2137aa447db1b707e81e"
-    ):
-        pytest.skip("The policy collection has not arrived")
     specs = list(driver.cells(slug))
     assert meta["configuration"]["fit_sets"] == [vars(s) for s in specs]
     tables = [
@@ -64,10 +58,16 @@ def test_replay(slug):
         ("multinode_rule", "label", "supported"),
         ("none_hidden", "flag", "flag_share"),
         ("half_hidden", "parts", "parts"),
+        ("pricing_sdr_tau5__ate__option", "shown", "reported"),
+        ("pricing_sdr_tau5__ate__option", "reported", "length"),
+        ("pricing_sdr_tau5__ate__option", "label", "supported"),
+        ("pricing_sdr_tau5__ate__option", "flag", "flag_share"),
+        ("pricing_sdr_tau5__ate__option", "parts", "parts"),
     ],
 )
 def test_one_wrong_fit(cell, field, suffix):
-    record = driver.RECORDS[gates.CORRELATED if cell in gates.MULTI else gates.HAZARD]
+    slug = gates.CORRELATED if cell in gates.MULTI else gates.HAZARD
+    record = driver.RECORDS[gates.POLICY if cell.endswith("__option") else slug]
     details = read_rows(record.artifact("details.parquet"))
     x = details.loc[details.cell == cell].copy()
     source = "replicates.parquet" if cell in gates.PRIMARY else "property-replicates.parquet"
@@ -86,6 +86,8 @@ def test_one_wrong_fit(cell, field, suffix):
 
     verify()
     i = x.index[x.label == "supported"][0] if field == "label" else x.index[0]
+    if field == "reported":
+        i = x[field].first_valid_index()
     saved = x.at[i, field]
     x.at[i, field] = (
         "experimental" if field == "label" else 100000 * saved if field == "reported" else not saved

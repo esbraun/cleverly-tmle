@@ -603,6 +603,14 @@ def publication(record: StudyRecord, tables: dict[str, pd.DataFrame]) -> dict[st
     }
     correlated = record.slug == CORRELATED
     out["details.parquet"] = compact(tables["details.parquet"], correlated)
+    if record.slug == POLICY:
+        # Unflagged SEs and all estimates already live in the option fit rows.
+        d = out["details.parquet"]
+        unflagged = ~d.flag & d.lost.eq(0)
+        if not d.reported[unflagged].eq(tables["details.parquet"].se[unflagged]).all():
+            raise ValueError("Unflagged policy SE differs from the option SE")
+        d["reported"] = d.reported.where(d.flag)
+        out["details.parquet"] = d.drop(columns=["error", "above"])
     primary = tables["replicates.parquet"]
     if correlated:
         primary, props = contrast_tables(primary)
@@ -639,6 +647,14 @@ def supplement(
         else:
             for col in ("below", "above", "shown"):
                 x[col] = x[col].astype(bool)
+    elif record.slug == POLICY:
+        block = fits.loc[fits.cell == cell].set_index("replicate", verify_integrity=True).loc[x.rep]
+        x = x.assign(
+            se=block.std_error.to_numpy(),
+            reported=np.where(x.flag, x.reported, block.std_error),
+            error=(block.estimate - block.truth).to_numpy(),
+            above=~(x.below | x.shown | x.lost.astype(bool)),
+        )
     elif cell in LENGTH or cell in PRIMARY:
         if cell in PRIMARY:
             estimand = record.runner().ARMS[cell.removeprefix("primary_")]
@@ -743,7 +759,10 @@ def reported_tests(
     def replace_interval(frame: pd.DataFrame, index: Any, cell: str) -> None:
         d = blocks[cell].loc[frame.loc[index, "replicate"]]
         frame.loc[index, "covered"] = d.shown.to_numpy(int)
-        frame.loc[index, "std_error"] = d.reported.to_numpy(float)
+        reported = d.reported.to_numpy(float)
+        if record.slug == POLICY:
+            reported = np.where(d.flag, reported, frame.loc[index, "std_error"])
+        frame.loc[index, "std_error"] = reported
 
     if record.slug == HAZARD:
         labels = {v: "primary_" + k for k, v in runner.ARMS.items()}

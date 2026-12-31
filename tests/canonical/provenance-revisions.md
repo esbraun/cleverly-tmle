@@ -392,6 +392,14 @@ shallow checkout skips it, as it skips the ancestry check. This run replaces the
 
 ## Completed manifest provenance
 
+The `mtp-policy-variance` collection records a clean run at `d1459992`. Its manifest omitted
+seven transitive imports. Registration added SHA-256 hashes of that commit's blobs after
+checking that each matches the file at `0eb23bc2` and in the worktree byte for byte.
+The files are `tests/discrete_law_longitudinal.py`, `tests/discrete_law_longitudinal_multivalue.py`,
+`tests/law_q_tuned.py`, `tests/studies/canonical_categorical_ltmle.py`,
+`tests/studies/canonical_ltmle.py`, `tests/studies/canonical_mtp_tuning.py` and
+`tests/studies/categorical_longitudinal_common.py`. All original module hashes stand.
+
 The stacked missing-outcome natural-course manifest initially omitted two Python helpers that
 produced its rows. The manifest now records their SHA-256 values. No fitted row or verdict changed.
 

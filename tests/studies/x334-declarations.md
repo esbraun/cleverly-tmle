@@ -1,8 +1,7 @@
 # Interval studies under the several-decision flag
 
 The three modules declare their own STUDY records. The shard driver uses
-those records directly. The correlated and hazard runs are registered.
-The policy collection is pending. No support claim changes here.
+those records directly. All three runs are registered. No support claim changes here.
 
 ## Correlated contrast interval
 

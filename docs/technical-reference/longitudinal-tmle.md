@@ -4108,9 +4108,9 @@ the error: a sample that holds none of the rare large-ratio rows reports a small
 also tends to miss.
 
 On the five-node `price_down` plan of `mtp-pricing` at n = 5,000 the identity Wald interval
-covers 0.911 to 0.929 and, in the quarter of samples with the smallest standard error, 0.69 to 0.76
-([`mtp-policy-variance`](method-evidence/mtp-policy-variance.md)). On the same rows the shipped
-range-logit interval of the two level rows covers 0.922 (`LTMLE`) and 0.937 (`SDR`). The
+covers 0.922 to 0.925 overall. In the quarter of samples with the smallest standard
+error it covers 0.727 to 0.741
+([`mtp-policy-variance`](method-evidence/mtp-policy-variance.md)). The
 percentile and BCa intervals do no better: the BCa interval covers 0.908 to 0.923, and the
 equal-tailed bootstrap-t at most 0.937 (`tests/diagnostics/fix5_heavy_ratios/probe1.csv`), so
 neither is validated for these fits.
@@ -4172,24 +4172,25 @@ covariance matrix. `contrast()`, `ratio()` and a `transform=` read the maximum f
 `influence_curves` returns the curves, which do not carry the option's variance.
 
 **What it was validated against.** In [`mtp-policy-variance`](method-evidence/mtp-policy-variance.md)
-with an exact ratio the option reads conservative on the five-node `price_down` rows (SE ratio
-1.113 to 1.145, coverage 0.980 to 0.983, and 0.953 to 0.958 in the lowest standard-error quartile), and on plan `p4` of law B
-(1.046 to 1.085, coverage 0.966 to 0.971). It reads calibrated at two nodes (0.992 to 1.019), where
-it widens the interval by about 1%. The support rows `G39.*.tau2`, `G39.*.tau5`, `G10.continuous`
+with an exact ratio, the five-visit `price_down` normal intervals read conservative
+(SE ratio 1.113 to 1.143, coverage 0.981 to 0.982). The
+[reported contrast intervals](method-evidence/mtp-policy-variance.md#reported-intervals-for-policy-contrasts)
+are far too long even without a flag. On plan `p4` of law B the normal intervals also
+read conservative (SE ratio 1.042 to 1.084, coverage 0.961 to 0.972).
+At two pricing visits they read calibrated (SE ratio 0.985 to 1.019).
+The support rows `G39.*.tau2`, `G39.*.tau5`, `G10.continuous`
 and `G24.mtp.in_sample` license it; at three nodes it stays experimental, because that
 configuration was held out for the screen that chose the regressions.
 
 **The `SDR` interval.** At n = 4,000 under plan `p4`, the `p4_sdr` cell of `mtp-boundaries` reads a
 standard-error ratio of 0.9412 (99% interval 0.9087 to 0.9764) and coverage of 0.9347 with a
-pseudo-outcome learner that projects onto [0, 1]; the re-run in `mtp-policy-variance` reads 0.919
-(0.891 to 0.950) and 0.937. The `LTMLE` cell of the same plan reads 0.9569. The shortfall grows
+pseudo-outcome learner that projects onto [0, 1]; the re-run in `mtp-policy-variance` reads 0.952
+(0.924 to 0.983) and 0.939. The `LTMLE` cell of the same plan reads 0.9569. The shortfall grows
 when the pseudo-outcome regression is not projected. On 240 paired draws a projected rich basis
 gives an SE ratio of 0.982 and coverage of 0.950, and the same basis unprojected gives 0.799 and
 0.904 (`tests/diagnostics/fix5_heavy_ratios/probe4.csv`). The default `SuperLearner` pseudo learner
-covers 0.948 (99% interval 0.930 to 0.963) with an SE ratio of 0.946 (0.903 to 0.994) over 1,200
-draws. The fit support key does not read the plan or the pseudo learner, so `G24.mtp.in_sample`
-carries these numbers as notes, and `variance="policy_weighted"` covers 0.971 on the default
-`SuperLearner` cell.
+covers 0.940 (99% interval 0.920 to 0.956) over 1,200 draws. With the same learner,
+the policy-weighted normal interval covers 0.967.
 
 **Scale policies on the classifier route.** The variance is the fitted influence curve's, and
 that curve is first order in the fitted ratio's error. A scale policy's ratio rises steeply just
