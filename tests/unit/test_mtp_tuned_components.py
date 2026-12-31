@@ -406,9 +406,9 @@ def _t_e7_log(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     logged: dict[str, Any] = {"regressions": [], "stacked": []}
     resolve = estimator_module.resolve_tuned_plans
 
-    def resolved(regimens: Any, data: Any, folds: Any) -> Any:
+    def resolved(regimens: Any, data: Any, folds: Any, held: Any = None) -> Any:
         logged["folds"] = folds
-        return resolve(regimens, data, folds)
+        return resolve(regimens, data, folds, held)
 
     monkeypatch.setattr(estimator_module, "resolve_tuned_plans", resolved)
     node = sequential._fit_node_regression
