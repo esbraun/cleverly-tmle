@@ -137,6 +137,7 @@ from .longitudinal.estimator import (
     restriction,
 )
 from .longitudinal.regimen import (
+    _tuned_tilt_refusal,
     declares_mtp,
     declares_policy,
     declares_separable,
@@ -8904,7 +8905,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         declared = _tilts_declared(data, regimens)
         return (
             declared,
-            None if declared else LTMLE_TILT_REFUSAL,
+            None if declared else _tuned_tilt_refusal(regimens, data) or LTMLE_TILT_REFUSAL,
             False,
             SDR_TILT_REFUSAL,
             ipsi,

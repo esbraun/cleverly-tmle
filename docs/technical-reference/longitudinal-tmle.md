@@ -1311,6 +1311,21 @@ each tuned node to the curve. The fold-average target is the average
 $V^{-1}\sum_v \Phi(P_0, \theta_{n,v})$ of Hubbard, Kherad-Pajouh and van der Laan (2016),
 estimated by a TMLE per fold on the fold's held-out rows.
 
+**Odds tilts at other visits.** In `LTMLE`, each `Incremental` visit in the same plan needs
+a treatment mechanism $g_t$ known in the target population. With varying sampling weights,
+a sample declaration suffices only when it is degenerate. In every fold the tilt then equals
+the known stochastic policy
+$q_t(a\mid h)=\delta_a g_t(a\mid h)/\sum_b \delta_b g_t(b\mid h)$.
+The training recursion and the held-out predictions use the same function of history.
+The tilt adds no mechanism term to the influence curve.
+
+For `target="fold_average"`, each fold retains its own fitted rule or cap.
+For `target="population"`, the fold regressions use training caps, while the reported
+target uses the full-sample cap and retains the chain-rule term above. A callable
+`FittedPolicy` admits only the fold average. The comparisons with explicit policies in
+`tests/unit/test_fitted_policy.py` and `tests/unit/test_cluster_jackknife_fitted.py`
+check numerical equality, including refits. They establish no coverage guarantee.
+
 **Atoms.** At a node with declared atoms, `dose_atoms={name: (...)}`, the at-risk dose law is
 $F = F_c + \sum_k p_k 1\{\cdot \ge a_k\}$. Along a smooth submodel the atoms keep their place
 and only their masses and the continuous part move. So the sample quantile has the influence
