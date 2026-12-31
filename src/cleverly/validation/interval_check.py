@@ -12,6 +12,7 @@ from typing import Any
 import numpy as np
 from joblib import effective_n_jobs
 
+from .._cost_check import _user_stacklevel
 from .._refusal import Refusal, RefusalReason
 from .._summary import Cell, Summary, SummaryTable, check_detail, note, short_repr
 from .._summary import vocabulary as v
@@ -495,11 +496,23 @@ def interval_check_refusal(result: Any, estimand: str | None = None) -> Refusal 
     def other(kind: str) -> Refusal:
         return _gap(
             "The check covers means and comparisons of treatment groups at one visit. "
-            f"This is an estimate of {kind}."
+            f"This analysis involves {kind}."
         )
 
     if not isinstance(result, TMLEResult):
-        return other(type(result).__name__)
+        kinds = {
+            "LongitudinalResult": "several visits",
+            "StructuralNestedMeanResult": "treatment effects across visits",
+            "BlipProjectionResult": "how treatment effects vary across visits",
+            "EffectCurveResult": "an effect curve",
+            "DoseResponseResult": "a dose-response curve",
+            "AdaptiveTMLEResult": "external data",
+            "ContinuousSurvivalResult": "time to an event",
+            "ContinuousLongitudinalResult": "time to an event across visits",
+            "MediationResult": "mediation",
+            "ExposureRankingResult": "a ranking of exposures",
+        }
+        return other(kinds.get(type(result).__name__, "a different kind of result"))
     data = result.data
     if data.family != "binomial":
         return _gap(
@@ -525,9 +538,20 @@ def interval_check_refusal(result: Any, estimand: str | None = None) -> Refusal 
         return _gap("The check does not yet draw which values are missing or the intermediate.")
     method = result.fitted_method
     if method not in ("tmle", "drtmle", "collaborative_tmle", "adaptive_iptw"):
-        return other(method)
+        methods = {"riesz_tmle": "a Riesz fit", "ep": "an efficient plug-in fit"}
+        return other(methods.get(method, "a different estimation method"))
     if result.config.parameter_axis != "arm" or not data.has_arms:
-        return other(result.config.parameter_axis)
+        axes = {
+            "arm": "a continuous dose",
+            "regime": "a treatment rule",
+            "learned_rule": "a learned treatment rule",
+            "policy": "a treatment policy",
+            "rr_tilt": "a change in the probability of treatment",
+            "ipsi": "a change in the odds of treatment",
+            "msm": "a working model",
+            "effect_modification": "how treatment effects vary across people",
+        }
+        return other(axes.get(result.config.parameter_axis, "a different treatment design"))
     names = list(result.estimates)
     if estimand is None and len(names) == 1:
         estimand = names[0]
@@ -539,7 +563,13 @@ def interval_check_refusal(result: Any, estimand: str | None = None) -> Refusal 
     assert estimand is not None
     target = _target(result, estimand)
     if target is None:
-        return other(estimand)
+        key = result.parameter_keys.get(estimand)
+        targets = {
+            "ey_obs": "the observed mean",
+            "par": "the population attributable risk",
+            "paf": "the population attributable fraction",
+        }
+        return other(targets.get(key.estimand if key else estimand, "a different target"))
     if data.n_arms > 2 and not np.allclose(
         result.nuisance.propensity.values.sum(axis=1), 1.0, rtol=0, atol=1e-8
     ):
@@ -671,7 +701,7 @@ def check_interval(
                     f"This interval check may take {seconds / 60:.0f} minutes. "
                     "Consider increasing n_jobs= or reducing n_draws=.",
                     CostWarning,
-                    stacklevel=2,
+                    stacklevel=_user_stacklevel(),
                 )
         outcomes.extend(map_parallel(_one, tasks, n_jobs=n_jobs))
         failed, withheld = outcomes.count("failed"), outcomes.count("withheld")

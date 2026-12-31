@@ -172,15 +172,80 @@ def table(directory):
         writer.writerows(lines)
 
 
+# Independent of the screen, including its smoke stream.
+COVERAGE_SEED = 765348921
+
+
+def _truth(law):
+    from scipy.special import expit
+
+    from .interval_laws import BLIND, THIN
+
+    if law in THIN:
+        _, share, _, baseline, risk, _ = THIN[law]
+        return share * risk + (1 - share) * baseline
+    if law in BLIND:
+        _, share, _, left, right = BLIND[law]
+        return share * left + (1 - share) * right
+    if law == "cancel":
+        return (50 * 0.5 + 12000 * 0.8 + 8000 * 0.095) / 20050
+    if law == "sound":
+        return 0.5
+    if law in ("small", "mean", "poor"):
+        # Integrate the treated risk over a standard normal covariate.
+        x, weights = np.polynomial.hermite_e.hermegauss(80)
+        return np.average(expit(0.5 * x - 1), weights=weights)
+    if law == "rr":
+        return 1.0
+    if law in ("opposite", "ten", "three", "ate", "att", "poor_ate", "dr"):
+        # Both arms have the same risk at each covariate value.
+        return 0.0
+    raise ValueError(f"No population truth for {law}")
+
+
+def _coverage_counts(law, index, fits):
+    truth = _truth(law)
+    shown = covered = 0
+    for slot in range(fits):
+        data, fit_key = np.random.SeedSequence([COVERAGE_SEED, index, slot]).spawn(2)
+        fit, name = fit_law(law, np.random.default_rng(data), int(fit_key.generate_state(1)[0]))
+        estimate = fit[name]
+        if estimate.supplies_inference:
+            shown += 1
+            low, high = estimate.ci
+            covered += int(low <= truth <= high)
+    return shown, covered
+
+
+def coverage(directory):
+    """Measure the original intervals on fresh samples, without replacing withheld fits."""
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / "interval-coverage.csv"
+    with path.open("w", encoding="utf8", newline="") as f:
+        writer = csv.writer(f, lineterminator="\n")
+        writer.writerow(("law", "fits", "shown", "covered"))
+        for index, law in enumerate((*LAWS["B"], *LAWS["C"])):
+            fits = 200 if law == "dr" else 2000
+            counts = _coverage_counts(law, index, fits)
+            writer.writerow((law, fits, *counts))
+            f.flush()
+            print(law, fits, *counts, flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["run", "read", "table", "smoke"])
+    parser.add_argument("action", choices=["run", "read", "table", "smoke", "coverage"])
     parser.add_argument("directory", type=Path, nargs="?")
     parser.add_argument("part", choices=LAWS, nargs="?")
     parser.add_argument("law", nargs="?")
     parser.add_argument("slots", nargs="*", type=int)
     args = parser.parse_args()
     directory, part, law = args.directory, args.part, args.law
+    if args.action == "coverage":
+        if directory is None or part is not None:
+            parser.error("Give only the coverage output directory")
+        coverage(directory)
+        return
     if args.action == "smoke":
         for p, laws in LAWS.items():
             for key in laws:

@@ -1,5 +1,6 @@
 """Finite populations, refit accounting and the public interval check."""
 
+import inspect
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -16,7 +17,7 @@ from sklearn.tree import DecisionTreeClassifier
 
 from cleverly.estimators import CTMLE, TMLE, AdaptiveIPTW
 from cleverly.estimators.serialize import _saved_result_classes, dumps, loads
-from cleverly.exceptions import CapabilityError, DataError
+from cleverly.exceptions import CapabilityError, CostWarning, DataError
 from cleverly.validation import interval_check as ic
 from tests.unit._capability_sweep_support import KINDS
 
@@ -280,7 +281,7 @@ def test_counts(monkeypatch):
 
     hit = (-1, 1)
     miss = (-3, -2)
-    check = run([hit, None, DataError("empty arm"), miss, (2, 3)])
+    check = run([hit, None, DataError("empty arm"), miss, miss, (2, 3)])
     assert check.level == 0.9
     for group in check.groups:
         assert group.limits == pytest.approx(
@@ -296,9 +297,9 @@ def test_counts(monkeypatch):
             row.covered,
             row.too_low,
             row.too_high,
-        ) == (5, 1, 1, 3, 1, 1, 1)
-        assert row.coverage == 1 / 3 and row.coverage_all == 0.2
-        assert row.coverage_range == pytest.approx((1 - 0.975 ** (1 / 3), 0.90570067595))
+        ) == (6, 1, 1, 4, 1, 2, 1)
+        assert row.coverage == 1 / 4 and row.coverage_all == 1 / 6
+        assert row.coverage_range == pytest.approx(tuple(binomtest(1, 4).proportion_ci(0.95)))
     assert run([hit, hit]).rows[0].coverage_range == pytest.approx((0.025**0.5, 1))
     assert run([miss, miss]).rows[0].coverage_range == pytest.approx((0, 1 - 0.025**0.5))
     none = run([None])
@@ -307,6 +308,20 @@ def test_counts(monkeypatch):
     assert none.rows[0].coverage_all == 0
     with pytest.raises(TypeError):
         run([TypeError()])
+
+
+def test_cost_warning_points_to_caller(monkeypatch):
+    fit = _fit(_data())
+    monkeypatch.setattr(ic, "perf_counter", iter([0, 700, 0, 700]).__next__)
+    with pytest.warns(CostWarning) as caught:
+        method_line = inspect.currentframe().f_lineno + 1
+        fit.check_interval(n_draws=1, random_state=8)
+        function_line = inspect.currentframe().f_lineno + 1
+        ic.check_interval(fit, n_draws=1, random_state=8)
+    assert [(w.filename, w.lineno) for w in caught if w.category is CostWarning] == [
+        (__file__, method_line),
+        (__file__, function_line),
+    ]
 
 
 def test_thin_draws():
@@ -394,7 +409,7 @@ def test_refusals(monkeypatch):
     _refused(_fit(data, design={"id": "C"}), "cluster")
     _refused(_fit(data, design={"weights": "W"}), "weights")
     _refused(_fit(data, design={"delta": "D"}, missingness_learner=LogisticRegression()), "missing")
-    _refused(_fit(data, ("ey_obs",)), "ey_obs")
+    _refused(_fit(data, ("ey_obs",)), "observed mean")
     _refused(broken, "add to one", name=next(iter(broken)))
     _refused(collab, "chosen")
     _refused(iptw, "outcome model")
@@ -461,3 +476,90 @@ def test_print():
     for text in (check.summary(), check._repr_html_(), repr(check), str(check.to_frame())):
         assert all(word not in text.lower() for word in ("pass", "valid", "supported"))
     assert check.to_frame()["truth"].tolist() == [r.truth for r in check.rows]
+
+
+def _loop_group(p, risk, weights, took, y):
+    """Score every candidate set one at a time, in the words of the rule."""
+    best = (-1.0, None)
+    for cut in np.unique(p):
+        inside = p <= cut
+        followers = inside & took
+        if followers.any():
+            interval = binomtest(int(y[followers].sum()), int(followers.sum())).proportion_ci(0.95)
+            low, high = interval.low, interval.high
+        else:
+            low, high = 0.0, 1.0
+        now = np.average(risk[inside], weights=p[inside])
+        up = max(0.0, (high - now) / (1 - now)) * (weights * (1 - risk))[inside].sum()
+        down = max(0.0, (now - low) / now) * (weights * risk)[inside].sum()
+        events = (p * risk)[inside].sum()
+        rarer = min(events, p[inside].sum() - events)
+        score = max(up, down) / np.sqrt(1 + rarer)
+        if score > best[0] + 1e-12:
+            best = (score, inside)
+    return set(np.flatnonzero(best[1]))
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_group_score_against_a_loop(seed):
+    # Laws with common and rare events, so either side of the move and either outcome decides.
+    r = np.random.default_rng(seed)
+    n = 240
+    x = r.integers(0, 12, n)
+    p = np.linspace(0.02, 0.6, 12)[x]
+    risk = (np.linspace(0.05, 0.4, 12) if seed % 2 else np.linspace(0.95, 0.6, 12))[x]
+    data = _fit(_data(n)).data
+    data = replace(
+        data, treatment=r.binomial(1, p).astype(float), outcome=r.binomial(1, risk) * 1.0
+    )
+    g = np.column_stack((1 - p, p))
+    m = np.column_stack((risk[::-1], risk))
+    for population in ("all", "value", "reference"):
+        target = ic.PointTarget("difference", population, 1.0, 0.0)
+        weights = {"all": np.ones(n), "value": p, "reference": 1 - p}[population]
+        groups, _, _ = ic._populations(data, target, g, m)
+        for arm, group in zip((1, 0), groups, strict=True):
+            expected = _loop_group(
+                g[:, arm], m[:, arm], weights, data.treatment == arm, data.outcome
+            )
+            assert set(group.positions) == expected
+
+
+def test_equal_scores_keep_the_smaller_set():
+    data = _fit(_data(200)).data
+    p = np.repeat([0.1, 0.5], 100)
+    # Nobody in the second cell carries weight or can be told from the first: equal scores.
+    data = replace(data, treatment=np.zeros(200), outcome=np.zeros(200))
+    group = ic._group(data, 1, p, np.zeros(200), np.repeat([1.0, 0.0], 100)).group
+    assert group.people == 100
+
+
+def test_declared_chances_split_a_covariate_cell():
+    data = _data()
+    data["X"] = np.arange(len(data)) // 10
+    p = np.tile([0.3, 0.7], len(data) // 2)
+    fit = _fit(
+        data,
+        design={"treatment_probabilities": p},
+        cross_fit=True,
+        n_folds=5,
+        outcome_learner=DecisionTreeClassifier(min_samples_leaf=5),
+    )
+    raw = pd.DataFrame({"x": data.X, "p": p, "m": fit.nuisance.outcome.arms[1]})
+    expected = raw.groupby(["x", "p"]).m.transform("mean")
+    assert not np.allclose(expected, raw.groupby("x").m.transform("mean"))
+    np.testing.assert_allclose(ic._predictions(fit)[1][:, 1], expected)
+
+
+def test_refits_build_no_bootstrap_or_band(monkeypatch):
+    fit = _fit(_data(), n_bootstrap=20, simultaneous=True)
+    seen = []
+
+    def refit(self, *args, **kwargs):
+        seen.append((self.n_bootstrap, self.simultaneous))
+        return {"ate": SimpleNamespace(supplies_inference=True, ci=(-1, 1))}
+
+    monkeypatch.setattr(TMLE, "refit", refit)
+    fit.check_interval(n_draws=1, random_state=8)
+    assert set(seen) == {(0, False)}
+    assert fit.estimator.n_bootstrap == 20

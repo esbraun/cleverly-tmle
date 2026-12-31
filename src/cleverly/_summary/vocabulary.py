@@ -779,7 +779,7 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "independent and that no confounder is missing. If your outcome model leaves out "
             "a difference between these people and the others, the check can miss it."
         ),
-        "interval_omitted": "Rows left out for {rows}.",
+        "interval_omitted": "Left out: {rows}.",
         "no_inference": (
             "No confidence interval or p-value for {names}. {reason} The {label} column is "
             "a diagnostic, not a standard error."

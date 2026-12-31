@@ -152,8 +152,11 @@ and bands.
 
 ### Run a coverage study of your own setup
 
-If the [interval check cannot simulate your design](../technical-reference/scope-and-refusals.md#interval-check-refusals),
-or you want to try a risk pattern outside its scenarios, write your own simulation.
+Run a coverage study if the interval label reads `experimental` or if your sample size or
+outcome differs from those studied. You can also use one if the
+[interval check cannot simulate your design](../technical-reference/scope-and-refusals.md#interval-check-refusals)
+or you want to try a risk pattern outside its scenarios.
+
 A coverage study draws many data sets from a simulated process whose true effect you know,
 runs your analysis on each, and
 counts how often the interval holds the truth (`CoverageStudy`). One fit cannot tell you this,

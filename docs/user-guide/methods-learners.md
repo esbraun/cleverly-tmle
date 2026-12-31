@@ -604,7 +604,7 @@ Before you report, check your learners on your data with these tools:
   the Super Learner's weights
   ([read a calibration-slope finding](assessment.md#read-a-calibration-slope-finding)).
 - Use `result.check_interval()` to [check the interval on data like yours](inference.md#check-the-interval-on-data-like-yours)
-  for a yes/no outcome at one visit.
+  for a yes/no outcome at one visit. For other outcomes or several visits, run a coverage study.
 - `CoverageStudy` runs your analysis on a simulation you write, so you can make it as hard as your
   data ([run a coverage study of your own setup](inference.md#run-a-coverage-study-of-your-own-setup)).
 - Refit with a second learner or library and see whether the estimate moves by more than its
