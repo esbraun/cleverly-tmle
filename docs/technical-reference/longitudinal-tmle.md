@@ -568,6 +568,21 @@ one minus a cause-specific incidence is not all-cause survival. A fit that decla
 reports the view, because the sum over the causes is that one incidence. `incidence_total()` sums
 the cause-specific influence curves and reports their joint standard error.
 
+**The interval of a total can be far too narrow at the last horizon.** It can happen when two
+or more causes occur during follow-up and every follower of the regimen with positive weight who is
+still at risk has an event by that horizon. The estimated total is then 1, up to targeting error. When the incidences it
+sums keep their intervals and their influence curves nearly cancel, the total keeps its interval too,
+with a standard error near 0, and that interval can miss a true total below 1. The curves need not
+cancel: when the last events all come from one cause, for example, the standard error can stay
+larger.
+
+This can affect both survival models. With `survival_model="hazard"`, the total of a static regimen
+keeps a larger standard error. A `contrast()` that adds the causes behaves as the total does, and a
+restricted mean, or a difference between regimens, that reads such a total can have too narrow an
+interval as well. To check, refit with one outcome for an event of any cause: that fit
+[withholds the interval](inference.md#inference-status) of a risk estimated at 1. These fits print
+`experimental`.
+
 On a fit whose status supplies no inference, `incidence_total()` names its `std_err` column
 `plugin_std_err`, a diagnostic. On such a fit, `curve()` renames its three spread columns as
 `to_frame()` does, and it adds an `inference` column
