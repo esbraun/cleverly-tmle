@@ -2497,10 +2497,7 @@ def ratio_contrast(
         and not (top.curve_t_reference or bottom.curve_t_reference)
     ):
         reason = "Missing policy records prevent checking whether these means share rows."
-        return replace(
-            estimate,
-            support=replace(estimate.support, reason=f"{estimate.support.reason} {reason}"),
-        )
+        return replace(estimate, support=experimental_for(estimate.support, reason))
     return policy_contrast(estimate, [top, bottom], slopes)
 
 
