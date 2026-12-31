@@ -387,8 +387,8 @@ read on the same fits.
 | 1,000 rows, 10% treated, risks .05 and .10 | 96.6% | 95.8% | 96.6% | 0 | 26 |
 
 The rule applied to all but five intervals of the first three laws and to none of the fourth.
-With 50 treated rows, 3,857 of the 3,862 intervals shown cover the ratio, so the interval
-is wide there. The misses of the first two laws stay uneven. The interval lies above the
+With 50 treated rows, 3,857 of the 3,862 intervals shown cover the ratio, and most misses
+are samples without an interval. The misses of the first two laws stay uneven. The interval lies above the
 ratio in 101 and 119 samples and below it in 13 and 14. A second set of 4,000 samples of
 each law holds the controls. The learners contain the truth in every law, so the study
 does not test the choice of learners. The

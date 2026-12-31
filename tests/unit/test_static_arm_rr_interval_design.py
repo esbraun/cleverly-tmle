@@ -133,6 +133,14 @@ def test_committed_verdicts():
     archive = folder / "rows.parquet"
     assert hashlib.sha256(archive.read_bytes()).hexdigest() == run["rows_sha256"]
     rows = pd.read_parquet(archive).astype(dict.fromkeys(("law", "label", "status"), str))
+    shown = rows[rows.shown == 1]
+    truth = shown.law.map({law: a / b for law, (_, _, b, a, _, _) in s.LAWS.items()})
+    low, high, old_low, old_high = (shown[name] for name in ("low", "high", "old_low", "old_high"))
+    assert ((0 < low) & (low <= old_low) & (old_low < old_high) & (old_high <= high)).all()
+    assert (shown.covered == ((low <= truth) & (truth <= high))).all()
+    assert (shown.base == ((old_low <= truth) & (truth <= old_high))).all()
+    assert (shown.above == (low > truth)).all() and (shown.below == (high < truth)).all()
+    np.testing.assert_allclose(shown.log_factor, np.log(high / low) / np.log(old_high / old_low))
     verdicts = s.score(rows)
     assert verdicts.passed.all()
     committed = pd.read_csv(folder / "verdicts.csv", keep_default_na=False)
