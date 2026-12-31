@@ -6,7 +6,8 @@
   "replicates": 4000,
   "shards": "108 of 1,000 keys on two machines, each kept once",
   "interruption": "one machine restarted with four separable_ratio shards unfinished; they ran again with the same code, keys and seeds",
-  "cpu_hours": 8.1,
+  "cpu_hours": 6.11,
+  "rows_sha256": "44d4268f2dfa8cf09cd8323d794417035ca70a1bf4b05a72a6d0edf879a9e231",
   "score": "python -m tests.studies.policy_ratio_interval verdicts.csv --score <shards>, exit code 0",
   "files": {
     "rows.parquet": "every key, sorted by cell, read and index",
