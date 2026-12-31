@@ -132,7 +132,7 @@ as given. A categorical treatment's route is unchanged.
 | missingness and intermediate (`TMLE`); censoring (`LTMLE`, `SDR`, `IPSI`) | the treatment learner, and the default ensemble only when the treatment slot is empty too | `TMLE._plan_learners` in `src/cleverly/estimators/tmle.py`; `_SequentialEstimator` in `src/cleverly/longitudinal/estimator.py` |
 | an eliminated competing event | the censoring learner | `_SequentialEstimator` |
 | the pseudo-outcome regression of the earlier nodes | the outcome learner | `_SequentialEstimator._pseudo_learner` |
-| the `DRTMLE` reduced regressions | the outcome learner for the reduced outcome and the mechanism residual, the treatment learner for the reduced treatment | `src/cleverly/estimators/drtmle.py` |
+| the `DRTMLE` reduced regressions (a projection with declared probabilities uses only the reduced outcome slot when the guard includes `Q`, otherwise none) | the outcome learner for the reduced outcome and the mechanism residual, the treatment learner for the reduced treatment | `src/cleverly/estimators/drtmle.py` |
 | the `SDR` and `IPSI` pseudo-outcome regression, with the outcome slot empty too | the default ensemble with no clip, because a transformed pseudo-outcome leaves $[0, 1]$ | `SDR._pseudo_learner`, `IPSI._pseudo_learner` |
 | the pre-node stage of `BlipProjection`: the retention before a declared node, and the regressions of the projection's terms | `censoring_learner` fits the full panel's retention, falling back to the treatment learner; `pseudo_learner` fits each term scaled into $[0, 1]$ by its fold's own range, falling back to the outcome learner, and to the default ensemble when both are empty. The package does not clip a stage-B prediction; the targeting clips it before the logit | `_prefix_stage` and `fit` in `src/cleverly/longitudinal/blip.py`; `src/cleverly/longitudinal/_prefix.py` |
 | a regression of `StructuralNestedMean` | the outcome learner, and when that slot is empty too, the default ensemble with no clip; its classifications keep the clip | `src/cleverly/longitudinal/structural.py` |
@@ -376,7 +376,7 @@ maps a fold label to the fitted learner. A result that keeps nothing returns `No
 | `cause` | the cause label of a competing-risks regression or hazard |
 | `arm`, `level`, `regimen`, `stratum` | the arm, intermediate level, regimen or baseline stratum of a nuisance fit separately for each |
 | `component` | a dose component of a vector treatment, `"cells"` for its cell classifier, or the factor of a structural nested mean's treatment model |
-| `round`, `term` | the alternation iteration of an iterated reduced regression (DR-TMLE's, adaptive IPTW's), `0` for the initial fit, and the basis term that weights it. Every round is kept, and the highest round of a family is its last refit. A two-phase fit's `"phase_one"` regressions are keyed by `term`, the position of their curve in `result.extra["two_phase"]["basis"]` |
+| `round`, `term` | the alternation iteration of an iterated reduced regression (DR-TMLE's, adaptive IPTW's), `0` for the initial fit, and the basis term that weights it. For a [DR-TMLE projection](conditional-effects.md#the-dr-tmle-projection), `term` indexes the orthonormal columns from zero, with the constant first and the remaining terms in declaration order. The stored reduced predictions are back in the declared basis. Every round is kept, and the highest round of a family is its last refit. A two-phase fit's `"phase_one"` regressions are keyed by `term`, the position of their curve in `result.extra["two_phase"]["basis"]` |
 | `scope` | tells apart two fits of one nuisance on the same rows: `"training-fold"` for the mechanism SDR refits on each outer training fold, `"g-formula"` for the parametric g-formula's models, and `"first-pass"` for the nuisances of a two-phase fit's first pass. The second pass's nuisances, which the estimate reads, carry no scope |
 
 Fold label `k` is a learner trained without fold `k` of the draw's split (`fits.folds`), so it
@@ -687,7 +687,8 @@ so, and names `result.assess()` as the check (`RATE_CONDITION_SENTENCE` in
 its reason (`STRUCTURAL_RATE_CONDITION_SENTENCE`) names `result.structural_diagnostics` instead and
 leaves the comparison of plain learners on held-out rows to the analyst. A supported point estimate, which has no interval, carries the row
 sentence alone. The survival, dose-response, effect-curve and exposure-ranking labels write their
-own reasons, without the sentence.
+own reasons, without the sentence. The configuration of a cross-fitted fit includes
+[its realized fold count](cv-tmle.md#the-fold-count-in-the-support-label).
 
 The support label applies the Donsker condition to every in-sample fit, on every dependence tier
 (X129, B2). A point or longitudinal key whose splitting is in sample, and one of whose learners does

@@ -543,6 +543,8 @@ class TestTheSixCellWitnessLaw:
             return at_t, -at_t
 
         monkeypatch.setattr(ec, "_log_ratio_numerators", contrast)
+        # The mutated span drops a direction, and the check of the paired row would refuse the fit.
+        monkeypatch.setattr(ec, "_pair_lost", lambda *_: (0.0, 0.0))
         truth = six_truth(SIX_Q, "log_ratio", (S6, S6B))
         assert np.max(np.abs(values(six_assess("log_ratio")) - truth)) > MUTATION_FLOOR
 
@@ -555,9 +557,12 @@ class TestTheSixCellWitnessLaw:
         frozen fit as the calibration: the alternation is what makes it exact."""
         fit, data, frame = six()
         arrays = [frame[name].to_numpy(float) for name in names]
-        exact = [ec._target_scores(fit, data, arrays, scale="log_ratio", pair=(1.0, 0.0))]
+        axes = [
+            ec._axis(k, x, np.asarray(data.weights)) for k, x in zip(names, arrays, strict=True)
+        ]
+        exact = [ec._target_scores(fit, data, axes, scale="log_ratio", pair=(1.0, 0.0))]
         monkeypatch.setattr(ec, "DEFAULT_MAX_OUTER", 0)
-        frozen = ec._target_scores(fit, data, arrays, scale="log_ratio", pair=(1.0, 0.0))
+        frozen = ec._target_scores(fit, data, axes, scale="log_ratio", pair=(1.0, 0.0))
         weights = np.ones(data.n)
         for targeted, floor in ((exact[0], None), (frozen, MUTATION_FLOOR)):
             pooled = targeted.pooled
@@ -706,8 +711,8 @@ class TestTheSixCellWitnessLaw:
     def _identity_gaps(scale: str) -> tuple[float, float]:
         fit, data, frame = six(TIGHT_BOUNDS)
         scores = six_scores(frame)
-        arrays = list(scores.values())
-        targeted = ec._target_scores(fit, data, arrays, scale=scale, pair=(1.0, 0.0))
+        axes = [ec._axis(k, x, np.asarray(data.weights)) for k, x in scores.items()]
+        targeted = ec._target_scores(fit, data, axes, scale=scale, pair=(1.0, 0.0))
         pooled = targeted.pooled
         assessment = ec.score_assessment(fit, data, scores, scale=scale)
         weights = np.asarray(data.weights, dtype=float)
@@ -800,7 +805,8 @@ def test_t9_the_targeted_fit_stays_in_range_where_one_step_weights_turn_negative
         .single()
     )
     score = {"S": 0.2 - 0.5 * w}
-    pooled = ec._target_scores(fit, data, [score["S"]], scale="log_ratio", pair=(1.0, 0.0)).pooled
+    axis = ec._axis("S", score["S"], np.asarray(data.weights))
+    pooled = ec._target_scores(fit, data, [axis], scale="log_ratio", pair=(1.0, 0.0)).pooled
     tau = pooled.q_t - pooled.q_r
     assert np.all(np.abs(tau) <= 1.0) and np.all(pooled.q_t + pooled.q_r > 0.0)
     # Witness: the one-step loss has a negative weight on some row, so it is not convex there.
@@ -935,7 +941,7 @@ _MEASURED_FLAGS = {
     "clusters": None,
     "missing": False,
     "arms": 2,
-    "cross_fitted": True,
+    "n_folds": 10,
 }
 
 
@@ -963,7 +969,8 @@ def test_t14_each_measured_configuration_reads_supported_with_its_studies(
         ({"clusters": 39}, "fewer than 40 clusters"),
         ({"missing": True, "scale": "log_ratio"}, "missing outcomes"),
         ({"arms": 3, "scale": "log_ratio"}, "multi-arm"),
-        ({"cross_fitted": False, "scale": "log_ratio"}, "not cross-fitted"),
+        ({"n_folds": 1, "scale": "log_ratio"}, "not cross-fitted"),
+        ({"n_folds": 9}, "split has 9 folds, and the studies of the score assessment measured"),
         ({"reduced_span": True, "scale": "log_ratio"}, "collinear direction"),
         ({"outcome": "continuous", "scale": "log_ratio"}, "measures this configuration"),
         ({"known_mechanism": True, "scale": "log_ratio"}, "measures this configuration"),
@@ -1012,7 +1019,7 @@ def test_t14_a_fitted_assessment_carries_its_support_on_every_row() -> None:
     assert assessment.compared.status == "experimental"
 
 
-def _trial_effect(scale: str) -> Any:
+def _trial_effect(scale: str, **settings: Any) -> Any:
     """A binary trial with the mechanism declared known, cross-fitted, iid and unweighted."""
     rng = np.random.default_rng(7)
     n = 600
@@ -1044,7 +1051,59 @@ def _trial_effect(scale: str) -> Any:
             outcome_learner=LogisticRegression(),
             treatment_learner=LogisticRegression(),
             random_state=0,
+            **settings,
         )
+
+
+@pytest.mark.parametrize(("folds", "label"), [(9, "experimental"), (10, "supported")])
+def test_x310_the_fold_count_of_the_ate_fit_reaches_the_label(folds: int, label: str) -> None:
+    """One fold short of the studies' count reads experimental, with both numbers."""
+    assert ec.SCORE_MEASURED_FOLDS == 10
+    assessment = _trial_effect("difference", n_folds=folds)
+    assert assessment.status == label
+    shortfall = (
+        "the ATE fit's split has 9 folds, and the studies of the score assessment measured no "
+        "fewer than 10"
+    )
+    assert assessment.status_reason == (shortfall if label == "experimental" else "")
+    for _, _, estimate in assessment.rows():
+        assert estimate.support.label == label
+        assert (shortfall[1:] in estimate.support.reason) is (label == "experimental")
+
+
+@pytest.mark.parametrize("code", ["weights", "clusters", "missing", "multi_arm"])
+def test_x310_a_lifted_composition_does_not_lift_the_fold_count(code: str) -> None:
+    single, pair = _base_support(**_COMPOSITIONS[code], n_folds=9)
+    assert single.label == pair.label == "experimental"
+    assert single.reason == (
+        "The ATE fit's split has 9 folds, and the studies of the score assessment measured no "
+        "fewer than 10."
+    )
+
+
+def test_x310_the_fold_floor_is_the_studies_count() -> None:
+    """No cross-fitted group of the three studies sets ``n_folds``, so each ran the default."""
+    from cleverly.methods import TMLEMethod
+    from tests.studies import (
+        conditional_projection,
+        score_assessment,
+        score_assessment_compositions,
+    )
+
+    assess = conditional_projection.learners(
+        next(g for g in conditional_projection.GROUPS if g.label == "assess_score_2k")
+    )
+    settings = [assess]
+    settings += [score_assessment.learners(group) for group in score_assessment.GROUPS]
+    settings += [
+        score_assessment_compositions.learners(group)
+        for group in score_assessment_compositions.GROUPS
+        if group.cross_fit
+    ]
+    counts = {
+        TMLEMethod().with_overrides(**chosen).estimator_kwargs()["n_folds"] for chosen in settings
+    }
+    assert counts == {ec.SCORE_MEASURED_FOLDS}
 
 
 def test_t14_a_fitted_known_mechanism_reads_its_own_configuration() -> None:
@@ -1071,7 +1130,7 @@ _COMPOSITIONS = {
     "clusters": {"clusters": 800},
     "missing": {"missing": True},
     "multi_arm": {"arms": 3},
-    "not_cross_fitted": {"cross_fitted": False},
+    "not_cross_fitted": {"n_folds": 1},
 }
 
 
@@ -1669,3 +1728,91 @@ def test_a_calibration_coefficient_that_reads_an_empty_arm_has_no_interval(
     # At a score of 0 the intercept is the contrast of the low rows, which both arms hold.
     if levels[0] == 0.0:
         assert found["calibration[(intercept)]"].supplies_inference
+
+
+# Calibration in different units and at different levels.
+UNITS = (1e-12, 1e-10, 1e-8, 1e8, 1e10, 1e12)
+
+
+@pytest.mark.parametrize("scale", ["difference", "log_ratio"])
+@pytest.mark.parametrize("unit", UNITS)
+def test_t1_the_exact_law_in_every_unit(scale: str, unit: float) -> None:
+    fit, data, d = six()
+    a = ec.score_assessment(fit, data, {"S": unit * d.S.to_numpy()}, scale=scale)
+    truth = six_truth(SIX_Q, scale, (S6,))
+    assert a["calibration[S]"].psi * unit == pytest.approx(truth[2], abs=1e-8)
+    assert a["calibration[(intercept)]"].psi == pytest.approx(truth[1], abs=1e-8)
+
+
+def test_t3_the_log_ratio_fit_keeps_its_rank_and_its_error() -> None:
+    fit, data, d = six()
+    # The two softplus changes differ by the step, even when both losses round to log(2).
+    step = 1e-12 * d.S.to_numpy()
+    np.testing.assert_allclose(
+        ec._softplus_change(0.0, step) - ec._softplus_change(0.0, -step), step
+    )
+    ses = {}
+    for u in (1e-12, 1e-9, 1e-6, 1e-2):
+        a = ec.score_assessment(fit, data, {"S": u * d.S.to_numpy()}, scale="log_ratio")
+        assert a.span["rank"] == 5 and a.span["reduced"] == 0
+        ses[u] = a["calibration[S]"].plugin_std_error * u
+    assert max(ses.values()) / min(ses.values()) - 1 < 1e-3
+
+
+@pytest.mark.parametrize(
+    "scale,unit,level",
+    [(s, u, 0.0) for s in ("difference", "log_ratio") for u in (1.0, 1e-10, 1e10)]
+    + [("difference", 1e-4, 1.0)],
+)
+def test_t8_the_substitution_equals_the_one_step(scale: str, unit: float, level: float) -> None:
+    """Slopes in the score's own unit, and risks against the size of the loss."""
+    f, D, d = six(TIGHT_BOUNDS)
+    s = {k: level + unit * x for k, x in six_scores(d).items()}
+    axes = [ec._axis(k, x, np.ones(len(x))) for k, x in s.items()]
+    p = ec._target_scores(f, D, axes, scale=scale, pair=(1.0, 0.0)).pooled
+    a = ec.score_assessment(f, D, s, scale=scale)
+    one = ec._one_step_estimates(
+        p.q_t, p.q_r, p.targeted_t, p.targeted_r, s, scale=scale, weights=D.weights
+    )
+    z = np.array([y for k in s for y in one[k].values()])[[0, 1, 2, 4, 5, 6, 3]]
+    risk = 1 / max(1.0, unit ** (2 if scale == "difference" else 1))
+    gap = abs(z - [e.psi for _, _, e in a.rows()]) * np.array([risk, 1.0, unit] * 2 + [risk])
+    assert gap.max() < 1e-8
+
+
+def test_t14_a_registered_draw_that_drops_two_directions_still_settles() -> None:
+    """Measured on the centred columns, its distance from the span is 2.5 times what it is on the raw ones."""
+    from tests.studies import score_assessment as sa
+    from tests.studies import score_assessment_properties as pr
+
+    fit = sa.fit_group(
+        sa.GROUP_BY_LABEL["paired_crr_dr_4k"],
+        pr._draw("paired_crr_dr_4k", 977)[0],
+        random_state=977,
+    )
+    assert fit["reduced"] == 2 and all(
+        e.support.label == "experimental" for e in fit["estimates"].values()
+    )
+
+
+@_quiet
+def test_first_draw_of_each_score_group_matches_the_recorded_estimates() -> None:
+    from pathlib import Path
+
+    from tests.studies import score_assessment as study
+    from tests.studies import score_assessment_properties as properties
+
+    source = Path(__file__).parents[1] / "canonical/score_assessment/property-replicates.parquet"
+    recorded = pd.read_parquet(source, filters=[("replicate", "=", 0)]).set_index(
+        ["property", "cell"]
+    )
+    rows = [
+        row
+        for group in study.GROUPS
+        for row in properties._replicate(group.label, 0, properties._draw(group.label, 0))[0]
+    ]
+    actual = pd.DataFrame(rows).set_index(["property", "cell"])
+    pd.testing.assert_index_equal(actual.index.sort_values(), recorded.index.sort_values())
+    for key, row in actual.iterrows():
+        original = recorded.loc[key]
+        assert abs(row.estimate - original.estimate) <= 1e-8 * original.std_error, key

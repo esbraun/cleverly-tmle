@@ -1069,5 +1069,6 @@ def test_the_user_guide_examples_run(tmp_path: Any, monkeypatch: pytest.MonkeyPa
         transform=shrunk,
         namespace_name="__doc_example__",
     )
-    assert len(namespace["joint_fit"].repeats[0].joint.networks) == 2
+    repeat = namespace["joint_fit"].repeats[0]
+    assert len(repeat.joint.networks) == repeat.folds.n_folds
     assert "own_fit" in namespace

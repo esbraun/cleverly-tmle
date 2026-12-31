@@ -279,19 +279,19 @@ def _check_cross_fit(namespace: dict[str, Any]) -> None:
     # "differ from the in-sample ones by at most 0.0006".
     assert _near(namespace["gap"], 0.0006, 4)
     slopes = namespace["held_out"].set_index("model")["calibration_slope"]
-    # "the follow-up models' calibration slopes fall to 0.82 and 0.73"; "The hazard slopes stay
-    # between 0.93 and 1.02".
-    assert _near(slopes["censoring[t=2]"], 0.82, 2) and _near(slopes["censoring[t=3]"], 0.73, 2)
+    # "the follow-up models' calibration slopes are 0.94 and 0.86"; "The hazard slopes stay
+    # between 0.96 and 1.00".
+    assert _near(slopes["censoring[t=2]"], 0.94, 2) and _near(slopes["censoring[t=3]"], 0.86, 2)
     # "these models barely predict who leaves (AUC 0.58 and 0.55 ...), so their slopes are noisy
-    # (standard errors 0.14 and 0.28) and the check flags nothing".
+    # (standard errors 0.15 and 0.29) and the check flags nothing".
     rows = namespace["held_out"].set_index("model")
-    for model, auc, se in (("censoring[t=2]", 0.58, 0.14), ("censoring[t=3]", 0.55, 0.28)):
+    for model, auc, se in (("censoring[t=2]", 0.58, 0.15), ("censoring[t=3]", 0.55, 0.29)):
         assert _near(rows.loc[model, "auc"], auc, 2)
         assert _near(rows.loc[model, "calibration_slope_se"], se, 2)
     assert not cross_fit.assess().attention
     hazards = slopes[slopes.index.str.startswith("hazard")]
     assert len(hazards) == 6
-    assert _near(float(hazards.min()), 0.93, 2) and _near(float(hazards.max()), 1.02, 2)
+    assert _near(float(hazards.min()), 0.96, 2) and _near(float(hazards.max()), 1.00, 2)
 
 
 def check(namespace: dict[str, Any]) -> None:

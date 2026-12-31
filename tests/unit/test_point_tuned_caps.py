@@ -615,7 +615,7 @@ def test_t_e6_r_e3_a_point_tuner_does_not_read_the_outcome(frame: Any) -> None:
 
 
 def test_t_e6_r_e4_the_point_fold_average_needs_two_folds(frame: Any) -> None:
-    with pytest.raises(CapabilityError, match="needs n_folds of at least 2"):
+    with pytest.raises(CapabilityError, match="needs n_folds of at least 5"):
         _fit(_policies("fold_average"), frame, n_folds=1, **_raising())
 
 
@@ -1150,3 +1150,46 @@ def test_m2_the_same_fit_without_the_fold_cap_reaches_the_learners(frame: Any) -
             frame, treatment_support=_support_for_the_fold_test(), **COLUMNS
         )
     assert np.isfinite(result.single().psi(NAME))
+
+
+@pytest.mark.parametrize("fitted", [False, True])
+@pytest.mark.parametrize("strata", [False, True])
+def test_policy_component_names(frame: pd.DataFrame, fitted: bool, strata: bool) -> None:
+    from unittest.mock import Mock, patch
+
+    from cleverly.interventions import FittedPolicy
+
+    spy = Mock(side_effect=AssertionError("unexpected fit"))
+    first = (
+        FittedPolicy("tuned", fit=spy, target="fold_average")
+        if fitted
+        else _policies("fold_average")[0]
+    )
+    sample = frame.assign(S=np.arange(len(frame)) % 2)
+    cols = COLUMNS if not strata else {**COLUMNS, "covariates": ["W", "S"], "strata": ["S"]}
+
+    def engine(label: str) -> TMLE:
+        return TMLE(policies=[first, Shift(0.0, cap=None, name=label)], n_folds=3, **_settings())
+
+    suffix = ", stratum caps" if strata and not fitted else ""
+    with patch.object(LinearRegression, "fit") as learner:
+        labels = [f"tuned{suffix}, fold average", "tuned [fold 1]"]
+        if strata:
+            labels.append(f"tuned{suffix}, fold average][S=1")
+        with patch.object(tuned_module, "fit_tuner", side_effect=AssertionError("late check")):
+            for label in labels:
+                model = engine(label)
+                for run in (model._planned_fits, model.fit):
+                    with pytest.raises(DataError) as error:
+                        run(sample, **cols)
+                    assert label in str(error.value)
+                    learner.assert_not_called()
+                    spy.assert_not_called()
+        engine("tuned [fold 4]")._planned_fits(sample, **cols)
+    if not fitted and not strata:
+        clean = engine("clean").fit(sample, **cols).single()
+        safe = engine("tuned [fold 4]").fit(sample, **cols).single()
+        for a, b in zip(clean.estimates.values(), safe.estimates.values(), strict=True):
+            assert a.support.label == b.support.label
+            for field in ("psi", "std_error", "ci", "influence_curve"):
+                np.testing.assert_allclose(getattr(a, field), getattr(b, field), rtol=0, atol=1e-10)

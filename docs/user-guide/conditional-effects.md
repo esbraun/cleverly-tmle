@@ -267,14 +267,13 @@ boosted = effect.estimate(
 ```
 
 The status line of `curve.summary()` reads `supported` for a fit like the one the EP simulation
-studies ran: the rule they used for the number of functions, 3 + floor(log2(n / 1000)) per
-modifier (3, 4 and 5 at 1,000, 2,000 and 4,000 rows; `measured_schedule` above), one outcome model
-per arm
-(`outcome_by_arm=True`), two arms, an estimated treatment model and no weights, clusters or missing
-outcomes. The curve's studies drew both a continuous and a binary outcome on the difference scale,
-and a binary one on the log-ratio scale. Any other rule, a fixed number among them, reads `experimental`. The method's
-theory backs that label only under the paper's conditions on the models and the rule, which you
-have to judge.
+studies ran: the rule they used for the number of functions, 3 + floor(log2(n / 1000)) per modifier
+(3, 4 and 5 at 1,000, 2,000 and 4,000 rows; `measured_schedule` above), one outcome model per arm
+(`outcome_by_arm=True`), five or more cross-fitting folds (the default is ten), two arms, an
+estimated treatment model and no weights, clusters or missing outcomes. The curve's studies drew
+both a continuous and a binary outcome on the difference scale, and a binary one on the log-ratio
+scale. Any other rule, a fixed number among them, reads `experimental`. The method's theory backs
+that label only under the paper's conditions on the models and the rule, which you have to judge.
 
 A fit outside that setting reads `experimental`. That covers the default, a number chosen by
 cross-validation, and a final learner you supply, which the theory does not cover. It also covers a
@@ -318,21 +317,31 @@ binary outcome,
 [ep-outcome-types](../technical-reference/method-evidence/ep-outcome-types.md) on a continuous
 one), but the default fit is the better choice there, because it adds intervals.
 
-`method="drtmle"` also fits the projection on the difference scale. Like the default fit, its
-estimate is on target when either the outcome model or the treatment model is right. It adds extra
-regressions on the fitted treatment probabilities and outcome predictions, which aim to keep the
-interval valid when one of the two models is wrong. It reports intervals only when you pass the
-true treatment probabilities, as in a trial with `treatment_probabilities=`; those intervals stay
-valid when the outcome model is wrong, and they can be narrower than the default fit's. With
-estimated treatment probabilities it reports the estimates without intervals, because its error
-can then depend on the treatment model's error in a way no check on the data can rule out.
-Its `curve.plot()` then draws the curve with no interval, and the figure's notes say why.
+Use `method="drtmle"` for a difference in outcomes. If you know the treatment probabilities
+by design, pass them with `treatment_probabilities=`. The default fit keeps them fixed and
+subtracts a correction from both the projection and the values used to estimate its uncertainty.
+The correction can narrow or widen the interval. A small site without observations in one arm
+can give intervals that cover too little.
 
-In a simulation with known treatment probabilities and a wrong outcome model, its 95% intervals
-contained the true coefficients about 94% to 95% of the time
-([projection methods study](../technical-reference/method-evidence/projection-methods.md)). The
+Leave out a doubtful probability column. The fit cannot repair a wrong declaration.
+When it estimates the probabilities, the default fit reports the coefficients without intervals.
+
+With true probabilities the regressions may converge to imperfect predictions. For the interval
+to work, their predictions must settle as the sample grows. Use a simple model such as a fixed
+low-degree polynomial or train on separate folds. A flexible reduced learner needs cross-fitting
+and must remain stable when the outcome update and the scales computed across folds change
+slightly. The
 [reference page](../technical-reference/conditional-effects.md#the-dr-tmle-projection) gives the
 conditions and the cases it refuses.
+
+Include an intercept and list each variable before its products or powers. For example,
+put age and sex before age times sex. If the initial predictions stay the same, centering
+age then preserves the slope for the same group on each split. The fit accounts for the
+origin and units before it trains the extra regressions.
+
+With trees, changing the reference group, reordering the terms or putting a product first
+can still change the answer. When two splits tie to rounding, a change of units alone can
+tip the choice and move the estimate by a substantial fraction of a standard error.
 
 ## Check a score fitted elsewhere
 
@@ -460,12 +469,13 @@ carries no interval, which does not withhold the band
 For individual rows, `status_reason` in `gain.to_frame()` explains an `experimental` label.
 An individual TOC below 100% can read `supported` when a
 [simulation study](../technical-reference/method-evidence/targeting-curves.md) checked its
-setting and its intervals covered at close to 95%. That setting is a two-arm treatment, the default
-cross-fitting, rows without weights, clusters or missing outcomes, and at least 200 rows in the
+setting and its intervals covered at close to 95%. That setting is a two-arm treatment,
+cross-fitting with at least ten folds (the default), rows without weights, clusters or missing outcomes, and at least 200 rows in the
 top group. The score comes from other data for a continuous or a binary outcome, or from the
 half-and-half split for a continuous outcome. Known treatment probabilities
-(`treatment_probabilities=`) were checked with a score from other data and a continuous outcome. The difference between two scores was checked for a continuous outcome
-only, and its interval at 10% came out a little wide: it covered 96% of the time.
+(`treatment_probabilities=`) were checked with a score from other data and a continuous outcome. The
+difference between two scores was checked for a continuous outcome only, and its interval at 10%
+came out a little wide: it covered 96% of the time.
 
 ## Other settings for the coefficients
 

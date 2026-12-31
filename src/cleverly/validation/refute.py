@@ -89,7 +89,7 @@ from __future__ import annotations
 
 import copy
 import enum
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final, Literal, TypeVar
@@ -117,6 +117,7 @@ from ..exceptions import (
 from ..inference.bootstrap import Resampling, _bootstrap_design
 from ..inference.influence import _INVERSION_GRID, spread_name
 from ..learners._settled import settles_once
+from ..learners.crossfit import given_splits
 from ..utils.frames import emit_frame
 from ..utils.random import generator_state, note_learner_fit, replay, resolve_assessment_seed
 from . import _interpretation
@@ -1716,6 +1717,17 @@ def _refuse_future_treatment(result: TMLEResult, request: _RefuteRequest) -> Ref
         return _invalid(
             f"future_treatment_control must be finite on every unit at risk at node {node}"
         )
+    if data.cluster is not None and int(getattr(result.estimator, "n_folds", 1) or 1) > 1:
+        from ..learners.crossfit import MIN_SINGLE_SPLIT_FOLDS
+
+        clusters = len(np.unique(np.asarray(data.cluster)[rows]))
+        if clusters < MIN_SINGLE_SPLIT_FOLDS:
+            # The control is one TMLE split, which refuses fewer folds than the floor.
+            return _invalid(
+                f"the future-treatment control of a cross-fitted fit needs "
+                f"{MIN_SINGLE_SPLIT_FOLDS} folds, and the units at risk at node {node} hold "
+                f"{clusters} cluster(s)"
+            )
     history, names = _future_history(data, node)
     column = _matching_column(control, history, rows)
     if column is not None:
@@ -1878,6 +1890,38 @@ class _MSMReference:
     exact: bool
 
 
+def _zero_projection_row(
+    normal: np.ndarray,
+    design: np.ndarray,
+    measure: np.ndarray,
+    blocks: Iterable[np.ndarray],
+    column: int,
+) -> bool:
+    """Test a placebo loading in column-length units, separately for each horizon.
+
+    Factor the weighted design directly. Forming the scaled normal matrix from
+    rounded products can erase the cancellation in an exact zero row.
+    """
+    diagonal = np.diag(normal)
+    if not np.all(np.isfinite(diagonal) & (diagonal > 0)):
+        return False
+    d = np.sqrt(diagonal)
+    weighted = design / d * np.sqrt(measure)[..., None]
+    if not np.all(np.isfinite(weighted)):
+        return False
+    try:
+        r = np.linalg.qr(weighted.reshape(-1, d.size), mode="r")
+        for rows in blocks:
+            loading = np.linalg.solve(r, np.linalg.solve(r.T, rows / d[:, None]))
+            if not np.all(np.isfinite(loading)):
+                return False
+            if np.max(np.abs(loading[column])) > 1e-9 * np.max(np.abs(loading)):
+                return False
+    except np.linalg.LinAlgError:
+        return False
+    return True
+
+
 def _msm_reference(result: Any, estimand: str) -> _MSMReference | None:
     """Return the placebo reference of a point-treatment MSM coefficient, or ``None``.
 
@@ -1908,8 +1952,7 @@ def _msm_reference(result: Any, estimand: str) -> _MSMReference | None:
     if model.link == "identity":
         normal = np.einsum("i,ij,ijp,ijq->pq", sampling, weights, design, design)
         rows = np.einsum("i,ij,ijp->pi", sampling, weights, design)
-        operator = np.linalg.solve(normal, rows)
-        if np.max(np.abs(operator[column])) <= 1e-9 * max(1.0, float(np.max(np.abs(operator)))):
+        if _zero_projection_row(normal, design, sampling[:, None] * weights, (rows,), column):
             return _MSMReference(0.0, True)
     arms = model.arms
     targeted = fluctuation.targeted
@@ -1949,14 +1992,14 @@ def _longitudinal_msm_reference(result: Any, estimand: str) -> _MSMReference | N
             sampling = np.asarray(result.data.weights, dtype=float)
             normal = np.einsum("i,ik,ikp,ikq->pq", sampling, weights, design, design)
             horizons = np.asarray([cell.horizon for cell in model.cells])
-            for horizon in np.unique(horizons):
-                cells = horizons == horizon
-                rows = np.einsum("i,ik,ikp->pi", sampling, weights[:, cells], design[:, cells, :])
-                operator = np.linalg.solve(normal, rows)
-                scale = max(1.0, float(np.max(np.abs(operator))))
-                if np.max(np.abs(operator[column])) > 1e-9 * scale:
-                    return _MSMReference(float("nan"), False)
-            return _MSMReference(0.0, True)
+            blocks = (
+                np.einsum("i,ik,ikp->pi", sampling, weights[:, cells], design[:, cells, :])
+                for horizon in np.unique(horizons)
+                for cells in (horizons == horizon,)
+            )
+            if _zero_projection_row(normal, design, sampling[:, None] * weights, blocks, column):
+                return _MSMReference(0.0, True)
+            return _MSMReference(float("nan"), False)
     return None
 
 
@@ -5746,6 +5789,7 @@ def _future_treatment_fit(
     """
     from ..data import CausalData
     from ..estimators.tmle import TMLE
+    from ..learners.crossfit import MIN_SINGLE_SPLIT_FOLDS
 
     data = result.data
     rows = data.node_present(node)
@@ -5764,6 +5808,10 @@ def _future_treatment_fit(
     )
     template = result.estimator
     folds = max(1, int(getattr(template, "n_folds", 1) or 1))
+    if folds > 1:
+        # The control reads the test of one split, and TMLE refuses one split of fewer folds. A
+        # repeated or collaborative fit can have fewer.
+        folds = max(folds, MIN_SINGLE_SPLIT_FOLDS)
     binary = bool(np.isin(values, (0.0, 1.0)).all())
     cross_fit = folds > 1
     # A continuous control on a cross-fitted fit takes its observed range as its bounds.
@@ -5835,7 +5883,8 @@ def _future_treatment_test(
     The fit is a point-treatment TMLE of the control on the binary treatment at ``node``,
     adjusted for the history the longitudinal fit declares for that treatment, on the units
     at risk at ``node``. It reuses the fit's outcome and treatment learners and its fold
-    count. The reference is 0 (X82 plan 5.7.2), and the reading is descriptive.
+    count, raised to five where a cross-fitted fit used fewer. The reference is 0
+    (X82 plan 5.7.2), and the reading is descriptive.
     """
     fitter, point, rows, names, bounds, folds, swapped = _future_treatment_fit(
         result, control=control, node=node, seed=seed
@@ -6255,7 +6304,7 @@ def _sliced_folds(result: Any, index: np.ndarray) -> tuple[Any, ...] | None:
     scatter it measures. Each drawn unit keeps its original label, so the fold sizes vary
     slightly and no split is redrawn. ``None`` for a stand-in result that holds no repeats.
     """
-    from ..learners.crossfit import Folds
+    from ..learners.crossfit import Folds, _FitSplits
 
     if is_structural(result):
         return structural_frozen_folds(result, index)
@@ -6271,7 +6320,7 @@ def _sliced_folds(result: Any, index: np.ndarray) -> tuple[Any, ...] | None:
         labels = np.asarray(folds.assignment)[index]
         _, compact = np.unique(labels, return_inverse=True)
         sliced.append(Folds(compact.astype(np.int64), int(compact.max()) + 1))
-    return tuple(sliced)
+    return _FitSplits(sliced)
 
 
 def _refute_preflight(
@@ -7451,7 +7500,7 @@ def _refute_fit(
             # A structural fit records each split and its fit seed. Each noise refit reuses
             # them through frozen_seeds alone, so the shift carries no fold or learner-seed
             # noise on an unseeded fit.
-            noise_folds = structural_frozen_folds(result) if structural else None
+            noise_folds = structural_frozen_folds(result) if structural else given_splits(result)
             if structural:
                 repeat_seeds = structural_fit_seeds(result)  # type: ignore[assignment]
             total = replicate_count * (2 if seed_spread else 1)

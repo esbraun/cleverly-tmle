@@ -386,12 +386,21 @@ def test_m6_the_printed_appendix_index_breaks_the_curve(monkeypatch: pytest.Monk
 
 def test_m7_a_cell_specific_weight_moves_the_projection(monkeypatch: pytest.MonkeyPatch) -> None:
     """``w`` on the level's cell and one on the reference cell: ``b = P_n phi (w Q_a - Q_r)``."""
-    edit = (
-        "beta = np.linalg.solve(gram, scaled.T @ effect / n)",
-        "beta = np.linalg.solve(gram, (scaled.T @ raw[:, _level_index(node, level)]"
-        " - (phi * observation[rows][:, None]).T @ raw[:, reference]) / n)",
-    )
-    mutate(monkeypatch, module, module, "_read_node", [edit])
+    from dataclasses import replace
+
+    read = module._read_node
+
+    def different_weights(
+        node: Any, data: Any, rows: Any, fit: Any, phi: Any, weight: Any, *args: Any, **kwargs: Any
+    ) -> Any:
+        result = read(node, data, rows, fit, phi, weight, *args, **kwargs)
+        raw = module._slot_values(node, fit)[0].raw
+        reference = raw[:, module._level_index(node, node.reference)]
+        # Replace w Q_r by Q_r in the moment of every level.
+        change = phi.T @ (data.weights[rows] * (weight - 1) * reference) / data.n
+        return replace(result, beta=result.beta + np.linalg.solve(result.gram, change)[:, None])
+
+    monkeypatch.setattr(module, "_read_node", different_weights)
     law = laws.law_p()
     assert abs(reported(fit(law), 2)[0] - truth(law, 2)[0]) > 0.01
 

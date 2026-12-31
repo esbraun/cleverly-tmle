@@ -103,6 +103,7 @@ from .influence import (
     with_leverage,
     with_precedent_status,
 )
+from .node_variance import analytic_decision_variance
 from .regret import combined_regret
 from .replicate import linearized_variance, replicate_covariance
 from .switched import SWITCHED_REFUSAL
@@ -752,13 +753,17 @@ def _derived_unseen(
 
 
 def _analytic_variance(estimate: ParameterEstimate) -> float:
-    """The variance of the estimate's curve under its rule, before a refit variance replaced it."""
-    supplement = 0.0 if estimate.node is None else estimate.node.node_variance
+    """The variance of the estimate's curve under its rule, before a refit variance replaced it.
+
+    With a boundary node it holds the binomial part of the supplement alone, as the rule for unseen
+    histories reads it (:func:`~cleverly.inference.node_variance.analytic_decision_variance`).
+    """
+    supplement = 0.0 if estimate.node is None else estimate.node.decision_variance
     if estimate.replicate is not None and estimate.replicate.covariance is not None:
         return linearized_variance(estimate, estimate.replicate.design) + supplement
     if estimate.jackknife is not None:
         return estimate.jackknife.influence_variance + supplement
-    return estimate.variance
+    return analytic_decision_variance(estimate.variance, estimate.node)
 
 
 def _judged_unseen(

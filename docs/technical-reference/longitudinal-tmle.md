@@ -487,6 +487,7 @@ bounds that equal the outcome range.
 | solver | the shipped node solver runs on the rescaled outcome. So `stopping=`, `step_bound=`, `step_search=` and `iterate=` act as they do at an unbounded node. The threshold of a declared rule stays in outcome units |
 | cross-fitting | the fold regressions and the pooled fluctuation of a named node are bounded |
 | replay and bootstrap | the replay recipe holds the bounds, so a truncation replay and each bootstrap replicate refit the same bounded nodes |
+| jackknife and refitted replicates | each refit of `cluster_variance="jackknife"` or `replicate_variance="refit"` keeps the bounds. When refits fall outside a bound, the standard error of that regimen's mean can be much too small without a warning. [Cluster jackknife](inference.md#cluster-jackknife) gives the measured coverage |
 | competing risks | a cause mapping applies to the recursion of that cause only |
 | report | `res.summary(detail="full")` prints the declared pairs under Settings. `res.config.node_bounds` holds `(cause, grid time, lower, upper)` |
 
@@ -567,6 +568,21 @@ it negates a contrast interval. A fit that declares two or more causes refuses t
 one minus a cause-specific incidence is not all-cause survival. A fit that declares one cause
 reports the view, because the sum over the causes is that one incidence. `incidence_total()` sums
 the cause-specific influence curves and reports their joint standard error.
+
+**The interval of a total can be far too narrow at the last horizon.** It can happen when two
+or more causes occur during follow-up and every follower of the regimen with positive weight who is
+still at risk has an event by that horizon. The estimated total is then 1, up to targeting error. When the incidences it
+sums keep their intervals and their influence curves nearly cancel, the total keeps its interval too,
+with a standard error near 0, and that interval can miss a true total below 1. The curves need not
+cancel: when the last events all come from one cause, for example, the standard error can stay
+larger.
+
+This can affect both survival models. With `survival_model="hazard"`, the total of a static regimen
+keeps a larger standard error. A `contrast()` that adds the causes behaves as the total does, and a
+restricted mean, or a difference between regimens, that reads such a total can have too narrow an
+interval as well. To check, refit with one outcome for an event of any cause: that fit
+[withholds the interval](inference.md#inference-status) of a risk estimated at 1. These fits print
+`experimental`.
 
 On a fit whose status supplies no inference, `incidence_total()` names its `std_err` column
 `plugin_std_err`, a diagnostic. On such a fit, `curve()` renames its three spread columns as
@@ -1073,6 +1089,9 @@ $$
 \sum_c |\lambda_c|\, U_c\, \sigma_c \ge 0.5 \times \text{SE}.
 $$
 
+Where a node held one value, SE counts its supplement with $\hat h(1-\hat h)$ over the whole cell and
+$\kappa = 1$ ([a node with no event](#a-node-with-no-event)). The rest of the supplement pays for the
+error that such a node hides, so it must not make room for an empty history as well.
 The gradient is the one of its variance: 1 and $-1$ for a contrast, $1 / \hat\psi$ for a log risk
 ratio, the time weights for a restricted mean. Each estimate is judged by its own shift and its own
 standard error, so a difference of two policies can lose its interval while both means keep theirs. A
@@ -1335,6 +1354,11 @@ $L_2(P_0)$. The second condition fails when a discrete choice has a tied best va
 check can see. `fit` must return a fixed known policy (R75-6). The population target is refused
 (R75-1), because a callable declares no pathwise derivative of its fitting rule, and a fitted
 policy meets every refusal of the fold-average target (R75-5).
+
+With `cluster_variance="jackknife"` each refit keeps the policies of the full fit's folds. An
+interval that reads a policy fitted at a visit with treatment categories states what a near tie can
+do to its coverage
+([a fitted policy under the jackknife](inference.md#a-fitted-policy-under-the-jackknife)).
 
 At a categorical visit, both the regression and the treatment ratio use the held-out
 row's fold policy. If branch $b$ of fold $v$ maps level $a$ to $d_{vb}(a,H)$ with probability
@@ -1615,15 +1639,45 @@ A node's term of the influence curve, $C_{t,i}(Z_{t,i} - \bar Q^*_{t,i})$, is id
 when the node reads a constant. The true residual variance there can still be positive, so the
 plug-in standard error leaves that node's variance out.
 
-**The node-variance supplement.** With no event among the $m$ independent units of the node's
-fitted rows (rows, or clusters on a fit with `id=`), the exact one-sided $1 - \alpha/2$ upper
-limit of a binomial proportion with zero events is $\hat h_U = 1 - (\alpha/2)^{1/m}$, and a
-row's residual variance is at most $s^2 = \hat h_U(1 - \hat h_U)$. A cluster holds no event with
-probability at most $1 - h$ whatever the dependence inside it, so the clustered limit needs no
-dependence model. All ones is the mirror image. Each unit $u$ then carries the loading
-$\ell_u = s \sum_{i \in u} k\,|C_{t,i}|$, with $k$ the residuals the node dropped (the causes held
-at zero, plus one for a cell held at one), and an estimate with gradient $\lambda$ over the levels
-adds
+**The node-variance supplement.** The fit also holds the node's hazard at 0. Where the true hazard
+is $d$, the estimate is off by $d$ times the share of the plug-in that rests on the node. The
+supplement adds a variance that reaches this error. It works cell by cell. A cell is a node, a treatment
+level or path, and the units at risk there (rows, or clusters on a fit with `id=`).
+
+With no event among $m$ independent units, the exact one-sided $1 - \alpha/2$ upper limit of the
+hazard is $\hat h(m) = 1 - (\alpha/2)^{1/m}$. A cluster holds no event with probability at most
+$1 - h$ whatever the dependence inside it, so the clustered limit needs no dependence model. All ones
+is the mirror image. Three quantities of row $i$ turn the limit into a limit of the error:
+
+- $C_i$, the weighted clever covariate, with the bounded treatment chance;
+- $M_i$, the plug-in mass: the row's weight, times the plan's probability of the cell for the row,
+  times the fitted probability of being event-free before the node;
+- $\omega_i$, the weight at the plan: the clever weight the plan would give the row in the cell, with
+  the treatment chance before `g_bounds` and `ratio_trim`. Every row at risk has one, whether or not it
+  follows the plan.
+
+The reach limits the error the cell can hide:
+
+$$R = \max_c\; \hat h(m(c))\, \max\Big(n^{-1}\sum_{\omega_i \ge c} M_i,\;
+n^{-1}\sum_{\text{cell},\, \omega_i \ge c} |C_i|\Big), \qquad \hat h(0) = 1,$$
+
+where $m(c)$ counts the units of the cell that hold a row with $C_i \ne 0$ and $\omega_i \ge c$. With a
+known mass and true treatment chances, the limit has the stated level when the units share one hazard.
+For unlike hazards it is an approximation. It needs many units at least as heavy as the heaviest ones
+that hold risk, and weights that no clipping or trimming lowers. The default `g_bounds` can clip a
+cumulative probability too.
+
+The cuts matter when the weights differ. A few followers with a large weight can carry the estimate, and
+one count over the whole cell would hide them among many followers with a small weight. "No event"
+limits how many rows of a stratum can be at risk, which is the stratum's mass over its weight, so the
+cuts run by weight. When a cluster holds more than one such row in the cell, a second set of cuts
+orders the clusters by their total $|C_u|$, because the rows of a cluster can share one fate, and $R$
+is the larger of the two.
+
+Each unit $u$ carries the loading $\ell_u = \kappa\, k \sqrt{p(1-p)} \sum_{i \in u} |C_i|$, with
+$p = \min(\hat h(m), 1/2)$ and $k$ the residuals the node dropped (the causes held at zero, plus one
+for a cell held at one). The factor $\kappa \ge 1$ is the smallest for which
+$z\, n^{-1} (\sum_u \ell_u^2)^{1/2} \ge R$. An estimate with gradient $\lambda$ over the levels adds
 
 $$\hat\sigma^2_{node} = n^{-2} \sum_u \Big(\sum_t \sum_r |\lambda_r|\,\ell_{r,t,u}\Big)^2$$
 
@@ -1632,24 +1686,69 @@ whose residuals at different nodes are uncorrelated martingale increments. On th
 $C$ is the clever weight at the node, which bounds the coefficient of every residual of the cell.
 The reported variance is $\hat\sigma^2_{IC} + \hat\sigma^2_{node}$, on the interval scale and
 reference the estimate already uses, and `variance_source` reads `"boundary_node"`
-(`cleverly.inference.node_variance`; the witnesses are in
-`tests/unit/test_boundary_node_variance.py`). There a central difference of the estimate in one
+(`cleverly.inference.node_variance`). `tests/unit/test_boundary_node_reach.py` checks the reach
+against an enumeration of every cut, and seven wrong orders or counts fail there.
+`tests/unit/test_boundary_node_mass.py` checks the mass on both algorithms.
+
+At three kinds of node $\omega_i$ is not known for a row that does not follow: every node of a modified
+treatment policy, an iterated-mean fit with `ratio_trim`, and an iterated-mean node at which the plan
+draws the treatment. There the cuts run by $|C_i|$, and the rows that carry no weight come last.
+A cell in which no row has $C_i \ne 0$ adds nothing. An estimate at 0 or 1 reports no interval, and its
+diagnostic standard error uses $\hat h(1-\hat h)$ with $\kappa = 1$.
+
+In `tests/unit/test_boundary_node_variance.py` a central difference of the estimate in one
 unit's weight, on cell-mean learners, gives the coefficient of the last node's residual without
 reading the clever weight, and it equals the clever weight to $10^{-6}$; a stored weight off by
 half, or without its censoring inverse, fails that check.
 
-What it claims: at a law whose node hazards lie in $(0, 1)$ and whose node risk sets grow with
-$n$, a flagged node has probability at most $(1 - h_{min})^{cn}$, and the supplemented interval
-differs from the ordinary one only on that event. At a true hazard of exactly 0 the node term is
-zero and the supplement only widens a correct interval. In finite samples at a law where the
-event is common, nothing here guarantees coverage.
+**What it claims.** On the scale of the risk, take one hidden cell beside a known rest, with a known
+mass and true treatment chances. The error exceeds $R$ with probability at most $\alpha/2$ when the
+rows of the cell share one hazard, at any $m$. For any hazards the same holds approximately, when the
+heaviest group of rows that holds risk has many units. With clusters it holds with the cluster as the
+unit, when `g_bounds` clips no chance. Where the cuts run by $|C_i|$, both statements need a weight
+that `g_bounds` and `ratio_trim` leave alone.
+
+In large samples, at a law whose node hazards lie in $(0, 1)$ and whose node risk sets grow with $n$, a
+flagged node has probability at most $(1 - h_{min})^{cn}$, and the supplemented interval differs from
+the ordinary one only on that event. At a true hazard of exactly 0 the node term is zero and the
+supplement only widens a correct interval.
+
+**What it does not claim.**
+
+- The weights are fitted. A treatment model that gives a thin stratum too large a chance of treatment
+  puts the rows in the wrong order, and the reach misses that stratum. The same holds where the cuts run
+  by $|C_i|$ and `g_bounds` or `ratio_trim` lowers that weight. The gap has no general size. In one
+  constructed sample of 5,000 rows a plan treats 99% of a stratum in which 1% are treated, and the 19
+  treated rows there show no event. The true risk is 0.240. Without a bound the interval is 0.158 to
+  0.241. With `g_bounds=(0.25, 1)` it is 0.185 to 0.208.
+- The reach takes the largest cut and does not add the strata. It can fall short when a stratum with few
+  followers or none holds risk and a second stratum holds risk as well.
+- The mass is estimated from the followers of earlier nodes, so it is too small when they had more
+  events than expected.
+- The supplement does not repair truncation.
+- The limit uses the fit's `alpha`. An interval read later at another level keeps it.
+- Coverage where no node is flagged, but one or two events carry the estimate, is a limit of the
+  ordinary interval ([F31](../roadmap.md#f31-inference-at-a-boundary-node-estimate)).
+  [`thin-node-supplement`](method-evidence/thin-node-supplement.md#limitations) reports it on thin
+  laws.
 
 The supplement also reaches `SurvivalDRTMLE(guard=())`, which runs hazard `LTMLE`. With the drift
 correction the curve carries residual-regression terms at the node, and the fit is outside the
 reach.
 
-The registered study [`boundary-node-ltmle`](method-evidence/boundary-node-ltmle.md) measures it,
-and a supplemented estimate carries the support label its fit already has. Its gates read only what
+The registered study [`boundary-node-ltmle`](method-evidence/boundary-node-ltmle.md) measures it.
+[`thin-node-supplement`](method-evidence/thin-node-supplement.md) measures it on the hazard path where
+few units, or few heavy units, show no event. Its interval covers there at the visit that each law
+gates. With a wrong hazard model and few treated rows it covers too rarely at later visits.
+A supplemented estimate carries the support label its fit already has, with one exception. The studies
+[`hazard-multinode`](method-evidence/hazard-multinode.md),
+[`hazard-time-varying`](method-evidence/hazard-time-varying.md),
+[`hazard-time-varying-multinode`](method-evidence/hazard-time-varying-multinode.md) and
+[`survival-node-bounds`](method-evidence/survival-node-bounds.md) counted a fit with a flagged node as a
+lost draw. Under their rows a supplemented estimate therefore reads `experimental`, and so does a
+contrast that reads it. The run of `boundary-node-ltmle` used
+$\hat h(1-\hat h)$ over the whole cell with $\kappa = 1$, so its intervals are never wider than the
+ones that ship now. Its gates read only what
 the supplement changes: coverage on the draws where node 4 is flagged, bias, and a zero-hazard
 cell. Every gated row passes. On the iterated-mean path at n = 200, the supplemented interval
 covers every one of the 2,039 draws where node 4 is flagged under `always`. The interval without
@@ -1661,12 +1760,14 @@ share of the variance, so no such paired control has power. Law B measures the c
 hazard-path interval on draws with a flagged node, and the coefficient bound rests on its unit
 witness.
 
-The supplement is a bound, so it costs width. For the risk under `always`, on the flagged draws
-of the law A cells, the supplemented interval is 1.6 to 1.8 times as wide as the one with the
-node's true variance, 3.2 times in the zero cell, and 1.07 times on law B. The primary's standard-error ratio reads 1.26 for the risk under `always` and
-1.17 for the contrast, above the 1.20 band's upper end or with an interval reaching past it,
-while their coverage reads 0.927 and 0.947. Those two SE-ratio legs were declared red before the
-run under the owner `X54-supplement-width`. A draw on which no node is flagged or supplemented
+The supplement is a bound, so it costs width. In the recorded run, on the flagged draws of the law A
+cells, the interval for the risk under `always` was 1.6 to 1.8 times as wide as the one with the
+node's true variance, 3.2 times in the zero cell, and 1.07 times on law B. The primary's
+standard-error ratio read 1.26 for the risk under `always` and 1.17 for the contrast, above the 1.20
+band's upper end or with an interval reaching past it, and their coverage read 0.927 and 0.947. The
+shipped supplement reads 1.66 and 1.47 on the same draws
+([the recorded run](method-evidence/boundary-node-ltmle.md)). Those two SE-ratio legs were declared red
+before the run under the owner `X54-supplement-width`. A draw on which no node is flagged or supplemented
 keeps the ordinary interval at a node with one or two events. The study publishes that coverage,
 whose exact lower end falls below 0.90 at n = 100 and 200, as F31's rare-event limit and not as a
 failure of the supplement (`tests/canonical/boundary_node_ltmle/regenerate.py`).
@@ -2567,7 +2668,7 @@ three nodes beside an estimated consent model.
 
 `LTMLE(regimens=LearnedRegimen())` estimates the value of a sequence of treatment rules learned
 from the data, one rule at each of $K \ge 2$ decision nodes. It needs a binary treatment at each
-node, an end-of-study outcome and at least two folds. The target is the stacked value of
+node, an end-of-study outcome and at least five folds. The target is the stacked value of
 [part (e) of the learned-rule contract](point-treatment-tmle.md#learned-rules),
 
 $$
@@ -3030,7 +3131,7 @@ prefix. A control at `g_bounds=(0.05, 1)` checks that the bound leaves each unit
 | `isotonic=` | projects each curve's levels and band limits onto a non-decreasing curve, as [the isotonic projection](#the-isotonic-projection) states |
 | `msm=` | a working model over the regimen and horizon cells, in sample or cross-fitted. See [MSM projections](msm-projections.md) |
 | four learner slots | `outcome_learner`, `pseudo_learner`, `treatment_learner`, `censoring_learner`. The pseudo learner fits the intermediate regressions. Under `LTMLE` their outcome is a bounded prediction. Under [`SDR`](#the-sequentially-doubly-robust-estimator) it is a transform that can leave $[0, 1]$, so the pseudo learner must fit a real-valued target |
-| `n_folds=`, `learner_folds=` | one outer split serves every node and regimen. The split is unstratified: `random_partition` draws it from the row count and the seed, and it balances no treatment node. Each fold fits the mechanism and an untargeted backward regression sequence on its training rows. One pooled fluctuation per node then targets the out-of-fold predictions, as [cross-fitting the recursion](#cross-fitting-the-recursion) states. The mechanism keeps the out-of-fold probabilities only, so its memory does not grow with $K$ |
+| `n_folds=`, `learner_folds=` | one outer split serves every node and regimen. At $n = 500$ a split of two folds covered less often than one of ten, and five folds did not, so one split of two to four folds is refused ([one split of two folds](cv-tmle.md#one-split-of-two-folds)). The split is unstratified: `random_partition` draws it from the row count and the seed, and it balances no treatment node. Each fold fits the mechanism and an untargeted backward regression sequence on its training rows. One pooled fluctuation per node then targets the out-of-fold predictions, as [cross-fitting the recursion](#cross-fitting-the-recursion) states. The mechanism keeps the out-of-fold probabilities only, so its memory does not grow with $K$ |
 | `g_bounds=`, `q_bounds=`, `alpha=` | cumulative truncation, outcome scaling, and the [outcome floor](#the-outcome-floor-over-time). Above one fold, a continuous outcome must declare `q_bounds` |
 | `alpha_sig=`, `simultaneous=`, `n_multiplier=`, `multiplier_kind=`, `band_scale=`, `band_reference=` | interval level, and the simultaneous bands across the reported regimens. [Simultaneous bands](inference.md#simultaneous-bands) states each band option and the rows that license it |
 | `n_bootstrap=`, `bootstrap_resampling=` | the full-refit bootstrap. [The bootstrap contract](#the-full-refit-bootstrap) states what each replicate resamples and refits |
@@ -3440,7 +3541,8 @@ See [scope and refusals](scope-and-refusals.md#how-to-read-a-refusal) for what e
 assignments. `CrossFitting(repeats=R)` sets it on the `CausalStudy` route. Each draw fits its own
 mechanism, its own training-fold mechanisms, its own recursion and its own estimates.
 `result.repeats` holds one `LongitudinalRepeat` per draw. Draw $r$ equals a fit with `repeats=1` at
-`random_state=result.repeats[r].seed`.
+`random_state=result.repeats[r].seed`. On a refit with `frozen_folds=` the seed does not draw the
+split, and `result.repeats[r].folds` holds it.
 
 The fit combines the draws by the rule of Chernozhukov et al. (2018, Definition 3.3 and equation
 (3.14), pp. C29-C30). Let $t_r$ be draw $r$'s value on the estimate's inference scale and
@@ -3534,11 +3636,16 @@ the method is called.
 
 A fit with `repeats` above 1 carries `repeated` in the `splitting` axis of its support key
 (`longitudinal_key` in `src/cleverly/_support.py`). No single-draw row matches that key, so every
-estimate reads `experimental` unless a registered row names `repeated`. One row does:
-`G41.ltmle_repeated_classifier` covers a tuned cap on the population target over two continuous
-nodes on the classifier route ([`mtp-tuning-extensions`](method-evidence/mtp-tuning-extensions.md)).
-`survival_model="hazard"` and `isotonic=True` fit with `repeats` above 1 and read `experimental`
-for the same reason. Each
+estimate reads `experimental` unless a registered row names `repeated`. The rows that do are
+`G41.ltmle_repeated_classifier`, a tuned cap on the population target over two continuous nodes on
+the classifier route ([`mtp-tuning-extensions`](method-evidence/mtp-tuning-extensions.md)), and the
+`G44` rows of the [repeated cross-fitting study](method-evidence/repeated-cross-fitted-longitudinal.md).
+
+These rows cover five realized folds and an odd number of at least three draws. A single-draw row covers
+its study's realized fold count and every larger one
+([the fold count in the support label](cv-tmle.md#the-fold-count-in-the-support-label)).
+`survival_model="hazard"` and `isotonic=True` fit with `repeats` above 1 and read `experimental`,
+because no registered row covers them. Each
 draw projects its levels under `isotonic=True`, and the median of non-decreasing curves is
 non-decreasing. No source gives the projection of the limits of a median band, so that fit builds
 no simultaneous band and the summary says so.
@@ -4518,7 +4625,7 @@ messages. `tests/unit/test_ipsi_e2e.py` pins each refusal before any learner run
 | --- | --- |
 | finite-sample bias at one fold | on the declared study laws, a one-fold fit carries a plug-in-order bias of about 0.2 standardized units at $n$ = 8,000. The design probe reads -0.18 on law `A` and -0.19 on law `C`. Source: `tests/diagnostics/x19_sizing/reading.csv`. Kennedy (2019), Algorithm 2 (Appendix 8.3), gives the one-fold interval under Donsker conditions. Saturated cell means on a finite history set form a Donsker class. Kim et al. (2021), Theorem 5.1, states the dropout result with sample splitting only, and the same Donsker argument extends it to one fold. Both studies gate the one-fold fits at sizes where this bias is small |
 | finite-sample bias at five folds | the cross-fitted contrasts carry a second-order bias of order $1/n$. At $n$ = 8,000 the design probe reads 0.25 to 0.27 standardized units on law `A` at five folds, 0.35 at two folds, and 0.28 to 0.31 on law `C`. A sizing rule sets each gated cell before its run. A primary or rate cell passes with a probability of at least 0.95 at the projected bias, and a calibration cell with at least 0.90. The primary studies run at $n$ = 96,000 and 80,000 for this reason. Source: `tests/unit/test_longitudinal_incremental_design.py` |
-| support label of a three-level node | the rows `G43` of the registered study [categorical incremental policies](method-evidence/categorical-incremental.md) cover two nodes with three levels, a tilt regimen and a cross-fitted split. The study fitted saturated learners and five folds, and the rows match any learner and fold count. Any other fit with a node of other than two levels is `experimental`. The label reads `.support` on each estimate |
+| support label of a three-level node | the rows `G43` of the registered study [categorical incremental policies](method-evidence/categorical-incremental.md) cover two nodes with three levels, a tilt regimen and a cross-fitted split. The study fitted saturated learners and five folds, and the rows match any learner and [five folds or more](cv-tmle.md#the-fold-count-in-the-support-label). Any other fit with a node of other than two levels is `experimental`. The label reads `.support` on each estimate |
 | support label and the size of the tilt | a row covers tilts whose largest level factor over the smallest, at the worst node, is at most the ratio its study measured: 2 for the binary rows (`G33`, `G34`, `G37`, `G44` with factors 0.5 to 2, and `G29` with factor 2), 4 for `G43`. The `nine_tilts` band cell of `G33` spans 0.25 to 4, but its pointwise reading is a control expected to fail, so `G33` reads 2. A wider tilt makes every estimate of the fit `experimental`, with a reason that gives both ratios (X157-F3, `tests/unit/test_incremental_tilt_range_support.py`). Within the ratio, an estimate is `supported` [at the factors its study scored](#which-estimates-a-support-row-covers) |
 | a band over the continuum of $\delta$ | not offered. Theorem 4 of Kennedy (2019) gives a band over a compact set of $\delta$, and the API represents a finite grid only |
 | the no-effect test | not offered. Kennedy (2019), Section 4.4, gives it, and `npcausal` does not return it |

@@ -136,6 +136,12 @@ CROSS_FIT_REFIT_REFUSAL: Final[Refusal] = Refusal(
     ),
 )
 
+#: The remedy where the split came from ``refit(frozen_folds=...)`` and not from a setting.
+REFIT_SPLIT_ALTERNATIVE: Final = (
+    "Give refit no split, so that it fits in sample, or use the default "
+    "replicate_variance='linearized'."
+)
+
 #: ``n_bootstrap`` beside a replicate design.
 BOOTSTRAP_REFUSAL: Final[Refusal] = Refusal(
     RefusalReason.INVALID_DECLARATION,
@@ -557,7 +563,13 @@ def replicate_centring_warning(result: Any) -> str | None:
     flagged: list[str] = []
     for group, gradients in by_group.items():
         fluctuation = repeat.fluctuations.get(group)
-        if fluctuation is None or not fluctuation.converged or fluctuation.reduction is not None:
+        if (
+            fluctuation is None
+            or not fluctuation.converged
+            or (
+                fluctuation.reduction is not None and fluctuation.reduction.point_correction is None
+            )
+        ):
             continue
         if fluctuation.stopping == "relative":
             if fluctuation.score_scale is None:

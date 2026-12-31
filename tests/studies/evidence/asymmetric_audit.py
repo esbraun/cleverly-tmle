@@ -282,6 +282,7 @@ CURRENT: dict[str, str] = {
     "projection-thin-cells": "run under the shipped intervals (X319 declared run at b5268477; its "
     "two four-visit hazard cells, X343 rerun at 363cc3d8)",
     "outcome-floor-targeting": "run under the shipped intervals (X337 declared run at 12fe60a9)",
+    "thin-node-supplement": "run under the shipped intervals (X353 declared run at 71d6b412)",
     "learned-rule-fold-covariance": "run under the shipped intervals (X332 declared run at 98b6dd88)",
     "learned-regimen-fold-covariance": "run under the shipped intervals (X335 declared run at "
     "5638348d)",
@@ -293,6 +294,7 @@ CURRENT: dict[str, str] = {
     "clustered-arm-reference": "run under the shipped intervals (X313 declared run at 4a5c1f63)",
     "snmm-near-floor": "run under the shipped intervals (X231 declared run at 2ab5edb8)",
     "composite-tmle-targets": "run under the shipped intervals (X239 declared run at e92cafce)",
+    "five-fold-cvtmle": "run under the shipped intervals (X310 declared run at 668ac528)",
 }
 
 #: Why a study holds no verdict the shipped intervals move, for each study whose screen row

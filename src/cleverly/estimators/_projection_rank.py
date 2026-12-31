@@ -460,10 +460,10 @@ def folds_without_projection(
             )
             continue
         try:
-            # The model's own rule reads its columns unscaled, and slicing it raises that refusal.
+            # The subset must also pass the model's own raw or column-scaled rank check.
             model.subset(test)
         except _UnidentifiedProjectionError:
-            out[index] = f"the scales of {list(model.terms)} are too far apart in {fold}"
+            out[index] = f"the terms {list(model.terms)} are collinear or nearly so in {fold}"
     return out
 
 

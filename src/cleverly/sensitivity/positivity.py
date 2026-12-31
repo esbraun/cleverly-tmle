@@ -1259,7 +1259,8 @@ def group_clipping(
     pair = g_bounds_for(group, result.config.g_bounds, result.config.g_bounds_conditional)
     fluctuation = result.fluctuations.get(group)
     if fluctuation is not None and (
-        fluctuation.reduction is not None or fluctuation.mechanism is not None
+        (fluctuation.reduction is not None and fluctuation.reduction.point_correction is None)
+        or fluctuation.mechanism is not None
     ):
         # These fits solve the outcome equation against a treatment mechanism changed
         # during targeting.  The retained initial nuisance cannot recover which cells the
@@ -1515,7 +1516,7 @@ def truncation_refusal(result: TMLEResult, mechanism: bool | None = None) -> Ref
         return REFIT_LIMIT_REFUSAL
     if refits_reduced_regressions(result) and isinstance(result.estimator, DRTMLE):
         settings = result.estimator._reduction_configuration_refusal(
-            result.extra.get("drtmle"), result.nuisance
+            result.extra.get("drtmle"), result.nuisance, result.data
         )
         if settings is not None:
             return replace(
@@ -1751,7 +1752,7 @@ def truncation_curve(
         # would read as sensitivity to the bound. Costs R times the sweep, which is still a
         # fraction of one refit.
         retargeted = [
-            estimator.retarget(
+            estimator._retarget_draw(
                 result.data,
                 repeat.nuisance,
                 estimands=names,

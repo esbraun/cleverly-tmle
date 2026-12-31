@@ -234,6 +234,8 @@ provided the other is right and its reduced regressions fit well.
 | `evaluation` | `None` | separate data for a companion fit |
 | `randomized` | `False` | whether treatment was randomized, for a fit with missing outcomes |
 
+A guarded difference projection makes one pass. Leave `update_order=` and `max_outer=` at their defaults.
+
 [Doubly-robust inference](../technical-reference/dr-tmle/index.md) states each option's contract.
 
 ### Adaptive-propensity IPTW

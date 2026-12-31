@@ -47,6 +47,7 @@ from tests.studies.evidence import replication
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed
+from tests.studies.fold_floor import few_folds_allowed
 
 PRIMARY_REPLICATES = 10_000
 PRIMARY_N = 2_000
@@ -302,6 +303,7 @@ def treatment_learner(law: Law) -> Any:
     raise ValueError(f"unknown treatment learner {law.learner!r}")
 
 
+@few_folds_allowed()
 def fit(frame: pd.DataFrame, law_name: str, seed: int) -> Any:
     """The declared cross-fitted TMLE, with the known outcome regression."""
     law = LAWS[law_name]

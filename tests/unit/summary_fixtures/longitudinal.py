@@ -69,7 +69,7 @@ def _frame(n: int = 300, seed: int = 0) -> Any:
 @functools.cache
 def means() -> Any:
     """Two plan means, cross-fitted, with simultaneous bands."""
-    return LTMLE(PLANS, **learners(n_folds=2, simultaneous=True)).fit(_frame(), **COLUMNS)
+    return LTMLE(PLANS, **learners(n_folds=5, simultaneous=True)).fit(_frame(), **COLUMNS)
 
 
 def _study() -> Any:
@@ -113,9 +113,22 @@ def rule() -> Any:
 
 
 @functools.cache
+def fitted_rule() -> Any:
+    """Witness: a plan whose second step each fold chooses from its training rows."""
+    from cleverly.interventions import FittedPolicy, ModifiedPolicy
+
+    def choose(rows: Any) -> Any:
+        return ModifiedPolicy("treat", apply=lambda a, h: np.ones(len(a)), policy_kind="known")
+
+    chosen = DynamicRegimen("chosen", (1, FittedPolicy("rule", choose, target="fold_average")))
+    estimator = LTMLE({"never": 0, "chosen": chosen}, reference="never", **learners(n_folds=5))
+    return estimator.fit(_frame(), **COLUMNS)
+
+
+@functools.cache
 def sdr() -> Any:
     """The sequentially doubly robust estimator, cross-fitted."""
-    return SDR(PLANS, reference="never", **learners(n_folds=2)).fit(_frame(), **COLUMNS)
+    return SDR(PLANS, reference="never", **learners(n_folds=5)).fit(_frame(), **COLUMNS)
 
 
 @functools.cache
@@ -123,7 +136,7 @@ def ipsi() -> Any:
     """An odds tilt against the natural course."""
     from cleverly.interventions import Incremental
 
-    settings = learners(n_folds=2)
+    settings = learners(n_folds=5)
     del settings["pseudo_learner"]
     estimator = IPSI([Incremental(1.0), Incremental(2.0)], **settings)
     return estimator.fit(_frame(), **COLUMNS)
@@ -261,7 +274,7 @@ def clustered_weighted() -> Any:
     frame = _frame().copy()
     frame["site"] = np.arange(len(frame)) % 8
     frame["w"] = np.random.default_rng(0).uniform(0.5, 2.0, len(frame))
-    estimator = LTMLE(PLANS, reference="never", **learners(n_folds=2))
+    estimator = LTMLE(PLANS, reference="never", **learners(n_folds=5))
     return estimator.fit(frame, id="site", weights="w", **COLUMNS)
 
 
@@ -298,6 +311,7 @@ FIXTURES = {
     "means": means,
     "contrast": contrast,
     "rule": rule,
+    "fitted_rule": fitted_rule,
     "sdr": sdr,
     "ipsi": ipsi,
     "gcomp": gcomp,

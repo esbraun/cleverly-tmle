@@ -19,6 +19,7 @@ __all__ = [
     "ENTRY_RAISES",
     "FLOORS",
     "FOLLOW_BOUNDS",
+    "MEASURED_KINDS",
     "MODEL_ENTRY_RAISES",
     "MODEL_FLOORS",
     "MODEL_FOLLOW_BOUNDS",
@@ -26,6 +27,7 @@ __all__ = [
     "MODEL_SHIFT_BOUNDS",
     "POLICY_KINDS",
     "SHIFT_BOUNDS",
+    "UNMEASURED_ENTRIES",
 ]
 
 Design = tuple[
@@ -236,6 +238,39 @@ ENTRY_RAISES: Final[tuple[tuple[str, Design, str, int], ...]] = (
     ("ltmle_in_sample", (3, 3, "none", "end"), "stochastic_mean", 40),
     ("ltmle_in_sample", (3, 3, "censored", "end"), "stochastic_mean", 40),
     ("ltmle_cross_fitted", (3, 3, "none", "end"), "stochastic_mean", 40),
+)
+
+#: The entries of :data:`FLOORS` whose floor is measured on the shipped code, as
+#: ``(family, design)`` and kinds: those under which an interval can carry the supported label
+#: below 40 clusters (``G06`` and ``G07`` of the support table).
+MEASURED_KINDS: Final[dict[tuple[str, Design], tuple[str, ...]]] = {
+    ("ltmle_in_sample", (1, 2, "none", "end")): (
+        "contrast_always_never",
+        "arm_mean_always_never",
+    ),
+    ("ltmle_cross_fitted", (2, 2, "censored", "end")): (
+        "contrast_always_never",
+        "arm_mean_always_never",
+        "rule_contrast",
+        "rule_mean",
+    ),
+}
+
+#: Every other mean and contrast entry below 40, as ``(family, design, kind)``. They ship at 40.
+#: The run is older than two changes of the interval: the outcome limits of targeting that follow
+#: the sample, and the bound on the error that an event-free node can hide. The bound widens
+#: intervals, and the study's test of the upper end of the SE ratio can then fail at a count that
+#: passed. A run on the shipped code replaces these entries.
+UNMEASURED_ENTRIES: Final[frozenset[tuple[str, Design, str]]] = frozenset(
+    (family, design, kind)
+    for family, design, floors in FLOORS
+    for kind, floor in zip(
+        POLICY_KINDS if design in SHIFT_BOUNDS else CATEGORICAL_KINDS, floors, strict=True
+    )
+    if floor is not None
+    and floor < 40
+    and kind not in MEASURED_KINDS.get((family, design), ())
+    and (family, design, kind) not in {entry[:3] for entry in ENTRY_RAISES}
 )
 
 #: Working-model entries raised above their measured floor after the run, in the layout of

@@ -1,0 +1,2338 @@
+{
+ "accepted_errors": [],
+ "cells": [
+  "tmle:cs",
+  "ltmle:cs",
+  "sdr:cs",
+  "ipsi:cs",
+  "blip:cs",
+  "tmle:ad",
+  "ltmle:ad",
+  "sdr:ad",
+  "ipsi:ad",
+  "blip:ad",
+  "ltmle:present",
+  "sdr:present",
+  "ipsi:present",
+  "tmle:known",
+  "ltmle:known",
+  "sdr:known",
+  "ipsi:known"
+ ],
+ "runs": [
+  {
+   "stream": "conditional",
+   "look": 1,
+   "plan": [
+    [
+     "sdr:cs",
+     "0",
+     "12000",
+     "(2,)"
+    ],
+    [
+     "ipsi:cs",
+     "0",
+     "12000",
+     "(2,)"
+    ],
+    [
+     "sdr:ad",
+     "0",
+     "5000",
+     "(2,)"
+    ],
+    [
+     "ipsi:ad",
+     "0",
+     "4000",
+     "(2,)"
+    ]
+   ],
+   "shard": "1/1",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 2,
+   "plan": [
+    [
+     "blip:ad",
+     "6000",
+     "24000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "1/15",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 2,
+   "plan": [
+    [
+     "blip:ad",
+     "6000",
+     "24000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "10/15",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 2,
+   "plan": [
+    [
+     "blip:ad",
+     "6000",
+     "24000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "11/15",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 2,
+   "plan": [
+    [
+     "blip:ad",
+     "6000",
+     "24000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "12/15",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 2,
+   "plan": [
+    [
+     "blip:ad",
+     "6000",
+     "24000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "13/15",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 2,
+   "plan": [
+    [
+     "blip:ad",
+     "6000",
+     "24000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "14/15",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 2,
+   "plan": [
+    [
+     "blip:ad",
+     "6000",
+     "24000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "15/15",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 2,
+   "plan": [
+    [
+     "blip:ad",
+     "6000",
+     "24000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "2/15",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 2,
+   "plan": [
+    [
+     "blip:ad",
+     "6000",
+     "24000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "3/15",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 2,
+   "plan": [
+    [
+     "blip:ad",
+     "6000",
+     "24000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "4/15",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 2,
+   "plan": [
+    [
+     "blip:ad",
+     "6000",
+     "24000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "5/15",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 2,
+   "plan": [
+    [
+     "blip:ad",
+     "6000",
+     "24000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "6/15",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 2,
+   "plan": [
+    [
+     "blip:ad",
+     "6000",
+     "24000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "7/15",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 2,
+   "plan": [
+    [
+     "blip:ad",
+     "6000",
+     "24000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "8/15",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 2,
+   "plan": [
+    [
+     "blip:ad",
+     "6000",
+     "24000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "9/15",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "conditional",
+   "look": 1,
+   "plan": [
+    [
+     "tmle:cs",
+     "0",
+     "12000",
+     "(2,)"
+    ],
+    [
+     "ltmle:cs",
+     "0",
+     "12000",
+     "(2,)"
+    ],
+    [
+     "tmle:ad",
+     "0",
+     "5000",
+     "(2,)"
+    ],
+    [
+     "ltmle:ad",
+     "0",
+     "4000",
+     "(2,)"
+    ]
+   ],
+   "shard": "1/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "conditional",
+   "look": 1,
+   "plan": [
+    [
+     "tmle:cs",
+     "0",
+     "12000",
+     "(2,)"
+    ],
+    [
+     "ltmle:cs",
+     "0",
+     "12000",
+     "(2,)"
+    ],
+    [
+     "tmle:ad",
+     "0",
+     "5000",
+     "(2,)"
+    ],
+    [
+     "ltmle:ad",
+     "0",
+     "4000",
+     "(2,)"
+    ]
+   ],
+   "shard": "2/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "conditional",
+   "look": 1,
+   "plan": [
+    [
+     "tmle:cs",
+     "0",
+     "12000",
+     "(2,)"
+    ],
+    [
+     "ltmle:cs",
+     "0",
+     "12000",
+     "(2,)"
+    ],
+    [
+     "tmle:ad",
+     "0",
+     "5000",
+     "(2,)"
+    ],
+    [
+     "ltmle:ad",
+     "0",
+     "4000",
+     "(2,)"
+    ]
+   ],
+   "shard": "3/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "conditional",
+   "look": 1,
+   "plan": [
+    [
+     "tmle:cs",
+     "0",
+     "12000",
+     "(2,)"
+    ],
+    [
+     "ltmle:cs",
+     "0",
+     "12000",
+     "(2,)"
+    ],
+    [
+     "tmle:ad",
+     "0",
+     "5000",
+     "(2,)"
+    ],
+    [
+     "ltmle:ad",
+     "0",
+     "4000",
+     "(2,)"
+    ]
+   ],
+   "shard": "4/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "control",
+   "look": 1,
+   "plan": [
+    [
+     "tmle:cs",
+     "0",
+     "14000",
+     "(10,)"
+    ],
+    [
+     "ltmle:cs",
+     "0",
+     "14000",
+     "(10,)"
+    ],
+    [
+     "sdr:cs",
+     "0",
+     "14000",
+     "(10,)"
+    ],
+    [
+     "ipsi:cs",
+     "0",
+     "14000",
+     "(10,)"
+    ],
+    [
+     "blip:cs",
+     "0",
+     "14000",
+     "(10,)"
+    ],
+    [
+     "tmle:ad",
+     "0",
+     "6000",
+     "(10,)"
+    ],
+    [
+     "sdr:present",
+     "0",
+     "14000",
+     "(10,)"
+    ]
+   ],
+   "shard": "1/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 1,
+   "plan": [
+    [
+     "tmle:cs",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ltmle:cs",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "sdr:cs",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ipsi:cs",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "blip:cs",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "1/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "reported",
+   "look": 1,
+   "plan": [
+    [
+     "ltmle:present",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "sdr:present",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ipsi:present",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "tmle:known",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ltmle:known",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "sdr:known",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ipsi:known",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "1/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "control",
+   "look": 1,
+   "plan": [
+    [
+     "tmle:cs",
+     "0",
+     "14000",
+     "(10,)"
+    ],
+    [
+     "ltmle:cs",
+     "0",
+     "14000",
+     "(10,)"
+    ],
+    [
+     "sdr:cs",
+     "0",
+     "14000",
+     "(10,)"
+    ],
+    [
+     "ipsi:cs",
+     "0",
+     "14000",
+     "(10,)"
+    ],
+    [
+     "blip:cs",
+     "0",
+     "14000",
+     "(10,)"
+    ],
+    [
+     "tmle:ad",
+     "0",
+     "6000",
+     "(10,)"
+    ],
+    [
+     "sdr:present",
+     "0",
+     "14000",
+     "(10,)"
+    ]
+   ],
+   "shard": "2/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 1,
+   "plan": [
+    [
+     "tmle:cs",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ltmle:cs",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "sdr:cs",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ipsi:cs",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "blip:cs",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "2/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "reported",
+   "look": 1,
+   "plan": [
+    [
+     "ltmle:present",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "sdr:present",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ipsi:present",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "tmle:known",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ltmle:known",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "sdr:known",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ipsi:known",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "2/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "control",
+   "look": 1,
+   "plan": [
+    [
+     "tmle:cs",
+     "0",
+     "14000",
+     "(10,)"
+    ],
+    [
+     "ltmle:cs",
+     "0",
+     "14000",
+     "(10,)"
+    ],
+    [
+     "sdr:cs",
+     "0",
+     "14000",
+     "(10,)"
+    ],
+    [
+     "ipsi:cs",
+     "0",
+     "14000",
+     "(10,)"
+    ],
+    [
+     "blip:cs",
+     "0",
+     "14000",
+     "(10,)"
+    ],
+    [
+     "tmle:ad",
+     "0",
+     "6000",
+     "(10,)"
+    ],
+    [
+     "sdr:present",
+     "0",
+     "14000",
+     "(10,)"
+    ]
+   ],
+   "shard": "3/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 1,
+   "plan": [
+    [
+     "tmle:cs",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ltmle:cs",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "sdr:cs",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ipsi:cs",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "blip:cs",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "3/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "reported",
+   "look": 1,
+   "plan": [
+    [
+     "ltmle:present",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "sdr:present",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ipsi:present",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "tmle:known",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ltmle:known",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "sdr:known",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ipsi:known",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "3/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "control",
+   "look": 1,
+   "plan": [
+    [
+     "tmle:cs",
+     "0",
+     "14000",
+     "(10,)"
+    ],
+    [
+     "ltmle:cs",
+     "0",
+     "14000",
+     "(10,)"
+    ],
+    [
+     "sdr:cs",
+     "0",
+     "14000",
+     "(10,)"
+    ],
+    [
+     "ipsi:cs",
+     "0",
+     "14000",
+     "(10,)"
+    ],
+    [
+     "blip:cs",
+     "0",
+     "14000",
+     "(10,)"
+    ],
+    [
+     "tmle:ad",
+     "0",
+     "6000",
+     "(10,)"
+    ],
+    [
+     "sdr:present",
+     "0",
+     "14000",
+     "(10,)"
+    ]
+   ],
+   "shard": "4/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 1,
+   "plan": [
+    [
+     "tmle:cs",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ltmle:cs",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "sdr:cs",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ipsi:cs",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "blip:cs",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "4/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "reported",
+   "look": 1,
+   "plan": [
+    [
+     "ltmle:present",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "sdr:present",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ipsi:present",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "tmle:known",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ltmle:known",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "sdr:known",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ipsi:known",
+     "0",
+     "12000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "4/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 1,
+   "plan": [
+    [
+     "sdr:ad",
+     "0",
+     "5000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ipsi:ad",
+     "0",
+     "4000",
+     "(10, 5, 2)"
+    ],
+    [
+     "blip:ad",
+     "0",
+     "6000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "1/12",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 1,
+   "plan": [
+    [
+     "sdr:ad",
+     "0",
+     "5000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ipsi:ad",
+     "0",
+     "4000",
+     "(10, 5, 2)"
+    ],
+    [
+     "blip:ad",
+     "0",
+     "6000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "10/12",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 1,
+   "plan": [
+    [
+     "sdr:ad",
+     "0",
+     "5000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ipsi:ad",
+     "0",
+     "4000",
+     "(10, 5, 2)"
+    ],
+    [
+     "blip:ad",
+     "0",
+     "6000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "11/12",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 1,
+   "plan": [
+    [
+     "sdr:ad",
+     "0",
+     "5000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ipsi:ad",
+     "0",
+     "4000",
+     "(10, 5, 2)"
+    ],
+    [
+     "blip:ad",
+     "0",
+     "6000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "12/12",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 1,
+   "plan": [
+    [
+     "sdr:ad",
+     "0",
+     "5000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ipsi:ad",
+     "0",
+     "4000",
+     "(10, 5, 2)"
+    ],
+    [
+     "blip:ad",
+     "0",
+     "6000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "2/12",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 1,
+   "plan": [
+    [
+     "sdr:ad",
+     "0",
+     "5000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ipsi:ad",
+     "0",
+     "4000",
+     "(10, 5, 2)"
+    ],
+    [
+     "blip:ad",
+     "0",
+     "6000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "3/12",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 1,
+   "plan": [
+    [
+     "sdr:ad",
+     "0",
+     "5000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ipsi:ad",
+     "0",
+     "4000",
+     "(10, 5, 2)"
+    ],
+    [
+     "blip:ad",
+     "0",
+     "6000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "4/12",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 1,
+   "plan": [
+    [
+     "sdr:ad",
+     "0",
+     "5000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ipsi:ad",
+     "0",
+     "4000",
+     "(10, 5, 2)"
+    ],
+    [
+     "blip:ad",
+     "0",
+     "6000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "5/12",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 1,
+   "plan": [
+    [
+     "sdr:ad",
+     "0",
+     "5000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ipsi:ad",
+     "0",
+     "4000",
+     "(10, 5, 2)"
+    ],
+    [
+     "blip:ad",
+     "0",
+     "6000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "6/12",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 1,
+   "plan": [
+    [
+     "sdr:ad",
+     "0",
+     "5000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ipsi:ad",
+     "0",
+     "4000",
+     "(10, 5, 2)"
+    ],
+    [
+     "blip:ad",
+     "0",
+     "6000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "7/12",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 1,
+   "plan": [
+    [
+     "sdr:ad",
+     "0",
+     "5000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ipsi:ad",
+     "0",
+     "4000",
+     "(10, 5, 2)"
+    ],
+    [
+     "blip:ad",
+     "0",
+     "6000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "8/12",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 1,
+   "plan": [
+    [
+     "sdr:ad",
+     "0",
+     "5000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ipsi:ad",
+     "0",
+     "4000",
+     "(10, 5, 2)"
+    ],
+    [
+     "blip:ad",
+     "0",
+     "6000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "9/12",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 1,
+   "plan": [
+    [
+     "tmle:ad",
+     "0",
+     "5000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ltmle:ad",
+     "0",
+     "4000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "1/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 2,
+   "plan": [
+    [
+     "ltmle:cs",
+     "12000",
+     "48000",
+     "(10, 5, 2)"
+    ],
+    [
+     "sdr:cs",
+     "12000",
+     "48000",
+     "(10, 5, 2)"
+    ],
+    [
+     "blip:cs",
+     "12000",
+     "48000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "1/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 1,
+   "plan": [
+    [
+     "tmle:ad",
+     "0",
+     "5000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ltmle:ad",
+     "0",
+     "4000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "2/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 2,
+   "plan": [
+    [
+     "ltmle:cs",
+     "12000",
+     "48000",
+     "(10, 5, 2)"
+    ],
+    [
+     "sdr:cs",
+     "12000",
+     "48000",
+     "(10, 5, 2)"
+    ],
+    [
+     "blip:cs",
+     "12000",
+     "48000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "2/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 1,
+   "plan": [
+    [
+     "tmle:ad",
+     "0",
+     "5000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ltmle:ad",
+     "0",
+     "4000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "3/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 2,
+   "plan": [
+    [
+     "ltmle:cs",
+     "12000",
+     "48000",
+     "(10, 5, 2)"
+    ],
+    [
+     "sdr:cs",
+     "12000",
+     "48000",
+     "(10, 5, 2)"
+    ],
+    [
+     "blip:cs",
+     "12000",
+     "48000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "3/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 1,
+   "plan": [
+    [
+     "tmle:ad",
+     "0",
+     "5000",
+     "(10, 5, 2)"
+    ],
+    [
+     "ltmle:ad",
+     "0",
+     "4000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "4/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 2,
+   "plan": [
+    [
+     "ltmle:cs",
+     "12000",
+     "48000",
+     "(10, 5, 2)"
+    ],
+    [
+     "sdr:cs",
+     "12000",
+     "48000",
+     "(10, 5, 2)"
+    ],
+    [
+     "blip:cs",
+     "12000",
+     "48000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "4/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 2,
+   "plan": [
+    [
+     "tmle:ad",
+     "5000",
+     "20000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "1/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 2,
+   "plan": [
+    [
+     "tmle:ad",
+     "5000",
+     "20000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "2/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 2,
+   "plan": [
+    [
+     "tmle:ad",
+     "5000",
+     "20000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "3/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  {
+   "stream": "gated",
+   "look": 2,
+   "plan": [
+    [
+     "tmle:ad",
+     "5000",
+     "20000",
+     "(10, 5, 2)"
+    ]
+   ],
+   "shard": "4/4",
+   "smoke": false,
+   "code": {
+    "src": "c4559f695ce8e48580571dff3a60c81ad176a01b",
+    "tests/studies": "bbc41e056c9e25d11f26218fd8fd268bb10d5ccc",
+    "also": "96b2226393a6364a59ce9a5f82a5bf06a3150824a3d8acee91fd3686eb07692a"
+   },
+   "tree": "",
+   "libraries": {
+    "cleverly": "0.2.11",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.1",
+    "catboost": "1.2.10"
+   },
+   "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  }
+ ]
+}

@@ -75,8 +75,8 @@ def _offer() -> Stochastic:
 
 
 @cache
-def _fit(comparators: str, cv_evaluation: bool = True) -> Any:
-    """A misspecified outcome regression at unequal folds (n = 203, V = 5)."""
+def _fit(comparators: str, cv_evaluation: bool = True, n_folds: int = 5) -> Any:
+    """A misspecified outcome regression at unequal folds (n = 203)."""
     declared = {
         "natural": [NaturalCourse()],
         "static": [Static(1)],
@@ -89,6 +89,7 @@ def _fit(comparators: str, cv_evaluation: bool = True) -> Any:
         outcome_learner=support.misspecified_learner(),
         interventions=declared,
         cv_evaluation=cv_evaluation,
+        n_folds=n_folds,
     )
 
 

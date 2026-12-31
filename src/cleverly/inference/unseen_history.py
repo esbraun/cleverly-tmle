@@ -15,10 +15,11 @@ estimate with gradient :math:`\lambda` over the means can move by
     \sum_c |\lambda_c|\, b_c .
 
 Its interval is withheld, under ``"unseen_history_plugin"``, when that sum is at least
-:data:`UNSEEN_HISTORY_BIAS` of its own analytic standard error. The absolute values are added
-because nothing says that the errors of two means cancel. The horizon's own visit is the exception:
-there the outcome regressions of all policies predict one quantity, so an error in a history that
-several of them use is shared (:class:`LastVisitErrors`).
+:data:`UNSEEN_HISTORY_BIAS` of its own analytic standard error, in which a node with no event
+counts by its binomial part alone (:mod:`cleverly.inference.node_variance`). The absolute values
+are added because nothing says that the errors of two means cancel. The horizon's own visit is
+the exception: there the outcome regressions of all policies predict one quantity, so an error in
+a history that several of them use is shared (:class:`LastVisitErrors`).
 """
 
 from __future__ import annotations

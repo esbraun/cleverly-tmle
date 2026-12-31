@@ -132,7 +132,7 @@ def _fit(frame: pd.DataFrame, case: str, monkeypatch: pytest.MonkeyPatch) -> See
         treatment_learner=LogisticRegression(),
         q_bounds=BOUNDS,
         cross_fit=folds,
-        n_folds=2,
+        n_folds=5,
         random_state=0,
         simultaneous=False,
         tol=1e-13,
@@ -234,7 +234,7 @@ def test_the_pulls_are_the_moves_of_the_solvers(
     if ratio or CASES[case].get("link") == "log":
         assert _projection_gap(seen, ratio, "flat") > 1e-2
     if "folds" in case or "strata" in case:
-        assert np.unique(seen[1].pieces[0].fold).size == 2
+        assert np.unique(seen[1].pieces[0].fold).size == (5 if "folds" in case else 2)
         assert _fluctuation_gap(seen, "pooled") > 1e-2
 
 
@@ -263,13 +263,16 @@ def test_the_calibration_of_a_score_moves_as_its_projection(
                     outcome_learner=Fixed(),
                     treatment_learner=LogisticRegression(),
                     q_bounds=BOUNDS,
-                    n_folds=2,
+                    n_folds=5,
                     random_state=0,
                     tol=1e-13,
                 ),
                 monkeypatch,
             )
         beta = np.array([e.psi for name, e in found.estimates.items() if "calibration" in name])
+        # The calibration is solved in the centred and scaled score.
+        raw = np.column_stack([np.ones(len(rows)), rows["score"]])
+        beta = np.linalg.lstsq(calls[0][1].design[:, 0, :], raw @ beta, rcond=None)[0]
         return Seen(calls[0], beta, {1.0: read[0].q_t, 0.0: read[0].q_r})
 
     seen = _around(frame, run)

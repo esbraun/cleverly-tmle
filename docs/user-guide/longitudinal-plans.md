@@ -45,7 +45,7 @@ rule_result = study.estimate(
     outcome_learner=LinearRegression(),
     pseudo_learner=LinearRegression(),
     treatment_learner=LogisticRegression(max_iter=1000),
-    n_folds=3,
+    n_folds=5,
     learner_folds=3,
     random_state=0,
 )
@@ -162,7 +162,7 @@ policy_result = study.estimate(
     outcome_learner=LinearRegression(),
     pseudo_learner=LinearRegression(),
     treatment_learner=LogisticRegression(max_iter=1000),
-    n_folds=3,
+    n_folds=5,
     learner_folds=3,
     random_state=0,
 )
@@ -219,6 +219,22 @@ and `SDR` give each fold's mean the same weight, even when folds differ in size.
 For a policy that raises a dose at random, each fold uses its own chance of raising the dose.
 The dose balance check averages each function over the stored choices without calling
 `fit` again.
+
+A clustered `LTMLE` fit whose treatments are all categories can use `cluster_variance="jackknife"`,
+which repeats the analysis with one cluster left out at a time. Each repeat keeps the policy that
+each fold already has. The
+[cluster jackknife](../technical-reference/inference.md#cluster-jackknife) lists what else it needs.
+
+Be careful when your step chooses between options that are about equally good. The folds may then
+pick different ones, and a 95% interval can cover the true value less than 90% of the time. In
+simulated `LTMLE` fits with 100 clusters and two equally good options, it covered 89% with the
+jackknife and 88% with the default. This can happen when the step reads the outcome, and also when it
+reads a covariate that changes how well the treatment works.
+
+Treat such an interval as too narrow. The fit cannot see how your step chooses, so the result's
+summary repeats this warning for every estimate that depends on a policy fitted at a visit with
+treatment categories. To learn which fixed policy is better, compare the fixed policies in one fit. That answers a different
+question and does not repair this interval.
 
 Both the preview and the fit check that the reported plan names are distinct before
 fitting any policy or learner. A fitted policy or a cap with `target="fold_average"`
@@ -300,7 +316,8 @@ actually got.
 The label `supported` means a simulation study checked fits like this one: three monthly prices, a
 yes-or-no outcome, and the default way of learning the weights described below. The example fits
 and checks its models on the same rows (`cross_fit=False`). The study covers that fit, and also
-the fit with out-of-fold predictions, where models fitted on other rows predict each row. The
+the fit with out-of-fold predictions from five folds or more, where models fitted on other rows
+predict each row. The
 policy-weighted interval of [When few customers carry the interval](#when-few-customers-carry-the-interval)
 needs `cross_fit=False`. The label is read for each estimate: with out-of-fold predictions the study
 measured the average outcome under new prices, and not its difference from the current ones, which
@@ -456,7 +473,7 @@ both numbers:
 > the plan and are still observed (0.021 per row) and is evaluated on the same rows.
 
 Estimates at earlier time points can stay `supported`, because more people still follow the plan
-there. The fix is to cross-fit, with `n_folds` of two or more, or to adjust for fewer covariates that
+there. The fix is to cross-fit, with `n_folds` of five or more, or to adjust for fewer covariates that
 you choose before you look at the outcomes. A few people whose outcome is uncertain, among many whose
 outcome is almost settled, can narrow the interval even inside both counts. Cross-fit then too.
 
@@ -496,7 +513,7 @@ result = effect.estimate(
     outcome_learner=LinearRegression(),
     treatment_learner=LogisticRegression(),
     censoring_learner=LogisticRegression(),
-    n_folds=2,
+    n_folds=5,
     random_state=0,
     simultaneous=False,
 )
@@ -528,7 +545,7 @@ truncated after node $t$. Earlier $Y_s$ are covariates there (Kim et al. 2021, T
 A fit with a node of three or more levels carries the label of the registered study
 [categorical incremental policies](../technical-reference/method-evidence/categorical-incremental.md)
 when it matches that study's rows. Any other such fit is labelled `experimental`. The studies
-also bound the size of a tilt. Divide its largest factor by its smallest, counting 1 for a level
+also bound the size of a tilt and [the number of folds](reading-output.md#read-the-support-label). Divide its largest factor by its smallest, counting 1 for a level
 it leaves alone: the studies reach 2 on two-level nodes and 4 on three-level nodes, and a wider
 tilt is labelled `experimental` with a reason that gives both numbers. The label checks each factor
 too. On a yes-or-no treatment the studies checked no change and the factors 0.5 and 2, so an

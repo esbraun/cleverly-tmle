@@ -1,0 +1,21 @@
+=== five-fold-cvtmle declared run
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/five_fold_cvtmle/regenerate.py --output /home/user/ff-run --jobs 4
+commit: 668ac528516339fe6ff9c4efdfc7bc825dadc7b1; upstream 668ac528516339fe6ff9c4efdfc7bc825dadc7b1
+clean tree: True
+cleverly 0.2.12 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 121, sha256 9e40f0a237e0c7d3747ac37c77400961280c6017b532688c9c1c4932b5d491b9
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-24T15:28:06+00:00
+finished: 2026-12-24T15:47:27+00:00
+wall seconds: 1161.1
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: 456987ca3b278df9d31be2e898ea9a717547c3793d8c2e01b49ec127d5625902
+sha256 performance-tests.csv: 12759e98b5dbf18184494464e3d1f8fbe0011a4671bb86cdace53bf98c4d4fac
+sha256 properties.csv: 046e0215788f44a736ff1a7a0f0d477b6f4aaffd6405604a02a0a5ec1c7a7faa
+sha256 property-replicates.parquet: ed117b5e13aa55f281a2ea992e382f6f2d37526a0a93fe01cbed2afad04f9e8d
+sha256 replicates.parquet: c76382a26ffa698c5437d7f979953530395983c66bd39053cc7819d9d1b39fd0
+sha256 summary.csv: ecb600c2300f2b3960b9c7308ccb0571a8f927f7a3394eae5e34258ca5ed6346
+

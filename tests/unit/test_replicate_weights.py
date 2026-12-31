@@ -51,6 +51,7 @@ from cleverly.inference.replicate import (
     BOOTSTRAP_REFUSAL,
     CROSS_FIT_REFIT_REFUSAL,
     FOLD_EVALUATION_REFUSAL,
+    REFIT_SPLIT_ALTERNATIVE,
     REFIT_WITHOUT_REPLICATES_REFUSAL,
     centring_bound,
     estimate_df,
@@ -70,7 +71,7 @@ from cleverly.inference.results import (
     median_covariance,
     reported_status,
 )
-from cleverly.learners.crossfit import psu_balanced_folds
+from cleverly.learners.crossfit import Folds, psu_balanced_folds
 
 MUTATION_FLOOR = 1e-6
 
@@ -2333,3 +2334,15 @@ def test_live_psu_counts_and_fold_draws() -> None:
                         expected[groups == group] = (start + i) % resolved
         folds = psu_balanced_folds(groups, strata, requested, seed, positive=positive)
         np.testing.assert_array_equal(folds.assignment, expected)
+
+
+def test_a_cross_fitting_split_given_to_refit_refuses_the_replicate_refit() -> None:
+    """``cross_fit=False`` passes the configuration check, so the realized split is read too."""
+    frame = _point_frame(J=20, per=12, seed=5)
+    data = _data(frame, replicates=_jk1_design(20))
+    split = Folds(frame["psu"].to_numpy() % 5, 5)
+    with pytest.raises(CapabilityError) as raised:
+        _glm_refit().refit(data, frozen_folds=(split,))
+    assert raised.value.refusal == replace(
+        CROSS_FIT_REFIT_REFUSAL, alternative=REFIT_SPLIT_ALTERNATIVE
+    )

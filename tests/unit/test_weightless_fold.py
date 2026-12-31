@@ -321,7 +321,7 @@ def test_rescued_refit() -> None:
 
 
 @pytest.mark.parametrize("target", ["ate", "att", "atc", "par", "msm"])
-def test_stacked_oracle(target: str) -> None:
+def test_stacked_oracle(target: str, monkeypatch: pytest.MonkeyPatch) -> None:
     from sklearn.linear_model import LogisticRegression
 
     from tests.unit.test_projection_fold_rank import msm
@@ -339,6 +339,8 @@ def test_stacked_oracle(target: str) -> None:
         match=f"'{target}' is omitted.*validation fold 1 holds no row of positive weight.*no usable estimate",
     ):
         whole = fit(d, labels=LABELS, **options)
+    # Without the rows of fold 1 the oracle has four folds, which a user's fit refuses (X310).
+    monkeypatch.setattr("cleverly.learners.crossfit.MIN_SINGLE_SPLIT_FOLDS", 4)
     kept = fit(d[keep].reset_index(drop=True), labels=LABELS[keep], **options)
     k = int(keep.sum())
     factor = (N / (N - 1)) / (k / (k - 1))

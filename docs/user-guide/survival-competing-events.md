@@ -15,6 +15,15 @@ gives the recursion, which keeps people with an earlier competing event out of l
 [Readmission or death with exact event times](../examples/exact-event-times.ipynb) does the same
 when each event's exact time is recorded.
 
+To get the risk of any of the events, `result.incidence_total()` adds up the causes. Do not use its
+standard error at the last time if everyone who followed the plan, was still being followed and has
+a weight above 0 has had one of the events by then. People with weight 0 do not count. The total is
+then almost exactly 1, and its standard error can be close to 0, which claims far more certainty
+than the data give. Fit the events as one combined outcome instead. That fit gives no interval for
+such a risk.
+[Survival and competing risks](../technical-reference/longitudinal-tmle.md#survival-and-competing-risks)
+says which other results this affects.
+
 ## Ask what the risk would be had the other event been prevented
 
 Another question asks what the risk of readmission would be in a world where nobody died, under
@@ -81,7 +90,10 @@ A [learned plan](../technical-reference/longitudinal-tmle.md#learned-regimens) a
 The [registered study](../technical-reference/method-evidence/eliminated-competing-events.md)
 covers iterated-mean longitudinal TMLE (`LTMLE`) on two binary treatment decisions and hazard
 `LTMLE` on a three-level baseline treatment, both at n = 16,000 with saturated models. Those fits
-print `supported` for the plans that the study checked, in-sample and with two-fold cross-fitting; every other fit with `eliminate=` prints `experimental`.
+print `supported` for the plans that the study checked, in-sample and cross-fitted with five folds or
+more. The study measured two folds, which these estimators now
+[refuse](../technical-reference/cv-tmle.md#one-split-of-two-folds). Every other fit with `eliminate=`
+prints `experimental`.
 [Eliminated competing events](../technical-reference/longitudinal-tmle.md#eliminated-competing-events)
 gives the exact quantity from Young et al. (2020) and each check.
 :::

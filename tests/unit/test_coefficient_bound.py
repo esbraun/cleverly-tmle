@@ -18,7 +18,7 @@ from cleverly.inference.influence import (
     omission_reach,
     omitted_ratio,
 )
-from cleverly.longitudinal import LTMLE, SDR, BlipProjection
+from cleverly.longitudinal import LTMLE, SDR, BlipProjection, blip
 from cleverly.longitudinal._omission import _clear, _size
 from cleverly.longitudinal._prefix import prefix_omission
 from cleverly.longitudinal.estimator import _fitted_replay_matches, _refit_bound
@@ -276,6 +276,28 @@ def test_retention(c, b):
     for name, item in f.items():
         np.testing.assert_array_equal(restored[name].first_order_curve, item.first_order_curve)
         assert restored[name].support == item.support
+
+
+def test_no_unit_of_a_feature_moves_the_rule(monkeypatch):
+    """The prefix's part of a coefficient mixes terms whose sizes differ by the feature's unit."""
+
+    def readings():
+        f = censored(n=4000)
+        table = {**f.estimates, **f.node_fit(2).estimates}
+        return {k: (e.bound_ratio, e.omission_reach, e.inference) for k, e in table.items()}
+
+    want, phi = readings(), blip._phi
+    assert any(status == "truncated_cumulative_plugin" for *_, status in want.values())
+    for unit in (1e-12, 1e-6, 1e6, 1e12):
+
+        def recode(*args, unit=unit):
+            x = phi(*args)
+            return x * np.array([1.0, unit])[: x.shape[1]]
+
+        monkeypatch.setattr(blip, "_phi", recode)
+        for name, (ratio, reach, status) in readings().items():
+            assert (ratio, reach) == pytest.approx(want[name][:2], rel=1e-6)
+            assert status == want[name][2]
 
 
 def test_three_increments():

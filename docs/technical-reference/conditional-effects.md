@@ -322,21 +322,23 @@ declared baseline column, and a projection on the subgroup indicators with no in
 gives each subgroup's average as a coefficient. A subgroup of a continuous modifier needs a
 derived column.
 
-An EP fit reads `supported` only in a composition a registered study measured on the fit's
-outcome type (`EP_MEASURED` in `cleverly/estimators/ep.py`, which names the study for each
-outcome type): the declared schedule the studies ran,
-$k(n) = 3 + \lfloor\log_2(n/1000)\rfloor$ (`measured_schedule`; a schedule reads it when it gives
-the same size at $n = 1{,}000$, $2{,}000$, $4{,}000$ and at the fit's $n$), with `model=None` on
-the difference scale on a continuous outcome (`ep-cate`) or a binary one
-([`ep-outcome-types`](method-evidence/ep-outcome-types.md)), or on the log-ratio scale on a
-binary outcome (`ep-crr`); or a fixed size with `model=` declared on the difference scale on a
-binary outcome (`ep-cate`'s `ep_fixed_obs_4k` cells) or a continuous one (`ep-outcome-types`).
-Each runs one outcome regression per arm, two arms, an estimated mechanism and no weights,
-clusters or missing outcomes. The studies ran `Sieve.default`'s additive cosines (and `Linear`
-at a fixed size) on continuous modifiers at 1,000 to 4,000 rows. As in the projection's rows,
-the sieve family, the modifiers, the law and $n$ are not in the key: another family (`BSpline`,
-`Tensor`, `Indicators`), law or $n$ reads `supported` and rests on the theory alone, and the
-reason says so.
+An EP fit reads `supported` only in a composition a registered study measured on the fit's outcome
+type (`EP_MEASURED` in `cleverly/estimators/ep.py`, which names the study for each outcome type):
+the declared schedule the studies ran, $k(n) = 3 + \lfloor\log_2(n/1000)\rfloor$
+(`measured_schedule`; a schedule reads it when it gives the same size at $n = 1{,}000$, $2{,}000$,
+$4{,}000$ and at the fit's $n$), with `model=None` on the difference scale on a continuous outcome
+(`ep-cate`) or a binary one ([`ep-outcome-types`](method-evidence/ep-outcome-types.md)), or on the
+log-ratio scale on a binary outcome (`ep-crr`); or a fixed size with `model=` declared on the
+difference scale on a binary outcome (`ep-cate`'s `ep_fixed_obs_4k` cells) or a continuous one
+(`ep-outcome-types`). Each runs one outcome regression per arm, two arms, an estimated mechanism and
+no weights, clusters or missing outcomes. Every cell ran 5 outer folds, so a fit whose split has
+fewer reads `experimental` and names both counts (`EP_MEASURED_FOLDS`); the debiasing regression
+pools the rows, so more folds keep the label
+([why](cv-tmle.md#the-fold-count-in-the-support-label)). The studies ran `Sieve.default`'s additive
+cosines (and `Linear` at a fixed size) on continuous modifiers at 1,000 to 4,000 rows. As in the
+projection's rows, the sieve family, the modifiers, the law and $n$ are not in the key: another
+family (`BSpline`, `Tensor`, `Indicators`), law or $n$ reads `supported` and rests on the theory
+alone, and the reason says so.
 
 A continuous outcome on the log-ratio scale reads `experimental`: `ep-outcome-types` declared and
 piloted it and did not run it, because its pilot read EP well above the oracle on the complex laws
@@ -422,15 +424,48 @@ calibrated scores, not in $\beta$, is within tolerance, and a fit that does not 
 is the substitution estimate from the targeted $\bar Q^*$, for example
 $\hat\psi_{12} = P_n[s_1^2 - s_2^2] - 2P_n[(s_1 - s_2)(\bar Q^*_t - \bar Q^*_r)]$.
 
+**Score units.** The fit uses $z=(s-\bar s)/d$, with the weighted mean and standard deviation
+on rows of positive weight. Those rows alone determine the span. For coefficients $b$ on $(1,z)$,
+the reported intercept and slope are $b_0-\bar s b_1/d$ and $b_1/d$. The same linear map takes
+both influence curves and their leverage correction back to the score's units. This change of
+coordinates leaves the estimating equations equivalent in the sample.
+
+On the difference scale the calibration agrees across units after conversion. On the log-ratio
+scale each risk column uses $[\ell_a(s)-\ell_a(\bar s)]/d$, since the span already holds the arm
+constants. Changing the unit changes the score's risk and can change the targeted fit in a finite
+sample. On either scale an intercept far from the observed scores extrapolates and can have a
+wide interval.
+
+When the level exceeds about 100,000 standard deviations, cancellation can spoil the
+variance of a fitted value computed from the reported covariance. Subtract a constant near the
+centre before assessment to read the line there as the intercept.
+
 **Reduced-span retry.** Near a calibration slope of about 0 or 0.5, a score's log-ratio
 numerators are collinear to second order, and the rounds can cycle. A fit whose full-span rounds
-do not settle reruns from its best round along the span without its thinnest direction, then
-without its two thinnest, at most one per score. It reports the first that settles with every
-numerator within $10^{-3}$ of the reduced span and every original score equation, the dropped
-ones included, inside the `scaled_var` threshold at the accepted $\bar Q^*$; otherwise it raises
-the `DataError`. The span record's `reduced` counts the dropped directions, and such a fit reads
-`experimental`. Coverage at a true slope near 0 or 0.5, where the retry keeps firing as $n$
-grows, is not measured.
+do not settle retries from its best round at a fixed rank one below the widest rank seen, then
+two below for a pair. It accepts the first fit that settles with every numerator within a relative
+distance $3\cdot10^{-3}$ of the span and every original equation within the `scaled_var` threshold.
+Otherwise it raises `DataError`.
+
+The span record's `reduced` counts directions removed on retry.
+A relative distance above $10^{-8}$ makes a fit `experimental` however the direction was lost.
+Coverage where retries persist as $n$ grows has not been measured.
+
+**Paired risk.** The fit forms the loss difference directly from $s_1-s_2$. If the rank falls
+below the column count, let $L$ be the paired loading and $P$ the projection onto the kept span.
+The fraction $\|wH(L-PL)\|/\|wH(L)\|$ may be at most 0.01. With
+$V=wH(L-PL)(Y-\bar Q^*)$, the fit also requires
+$|P_n V|+2\,\mathrm{SE}(V)\le 0.02\,\mathrm{SE}(\text{pair})$.
+Both errors use the sampling design and the full first-order paired curve supplies the reference
+before leverage correction.
+
+When $\mathrm{SE}(\text{pair})$ is 0 up to rounding, as with identical clusters, the second limit
+cannot be read, and the comparison is refused. This also refuses two scores that carry the same
+information, such as $s$ and $-s$, although their dropped columns lose nothing. Each score can
+still be assessed without `compare=`.
+
+These checks limit the contribution omitted in this fit. A wider
+targeting span can still give a different estimate.
 
 **Why a TMLE.** The TMLE and the one-step share the influence curve and the remainder, so
 neither is more efficient. The substitution has three exact properties the one-step lacks. The
@@ -444,8 +479,8 @@ to the solver's tolerance, which the tests check, and the `score-assessment` stu
 at the initial fit beside the TMLE.
 
 With `compare=` the span grows from $\{1, s_1\}$ to $\{1, s_1, s_2\}$, so the first score's own
-rows differ in finite samples from a call without it. Both are valid TMLEs with the same
-influence curve and remainder.
+rows differ in finite samples from a call without it. The two TMLEs have the same limiting
+influence curve when both nuisances converge.
 
 **Few rows and cells without information.** The risk rows and the calibration carry one joint
 [leverage correction](inference.md#leverage-of-a-projection-coefficient), with a Student $t$ when fewer
@@ -487,7 +522,9 @@ has no interval. The risk rows do not read that rule.
 [Remainders](#remainders), with $c_a$ in place of $s(a)\varphi$, so the intervals need both
 nuisances to converge at the product rate, strong positivity, a bounded outcome and bounded
 scores. With a known mechanism, complete outcomes and a truncation that does not bind, any
-outcome regression will do. A single score's risk difference also carries the best-constant term
+outcome regression suffices for the risks and the difference-scale calibration. The log-ratio
+calibration interval also needs consistent outcome regressions because its Jacobian uses them.
+With incorrect regressions its coverage can be far too low in any unit. A single score's risk difference also carries the best-constant term
 of Remainders, and the paired row does not.
 
 Every interval needs each score to be a fixed function, fitted on other rows. A score fitted on
@@ -616,17 +653,19 @@ not bound the fits or the pooled fluctuation. The curve's own ATE fit runs no
 available now and not this budget; `tests/unit/test_point_memory_guard.py` runs both routes with
 that reading at one byte.
 
-**Guards.** A grid point with fewer than 50 rows in its top fraction (`TARGETING_MIN_TOP_ROWS`,
-a declared guard with no source) keeps its point and withholds its interval and the band; 50 to
-199 rows read `experimental`, because the study calibrates no interval with fewer than 200 top
-rows. Weights, clusters, missing outcomes and a multi-arm pair are
-computed and read `experimental`; fewer than 40 clusters withhold the intervals. A row whose
-half-sample draws do not vary (SE at most $10^{-12}$, as for every TOC of a score that ties all
-rows) withholds its interval rather than report a width of rounding. With weights, every rank
-weight reads the row mass normalised to mean one, so the weighted AUTOC is defined in those
-units. The status reads the configuration and the top-fraction rows only: the learners, the
-number of folds and $n$ are not checked against the study's cells, and an area row carries no
-size guard of its own.
+**Guards.** A grid point with fewer than 50 rows in its top fraction (`TARGETING_MIN_TOP_ROWS`, a
+declared guard with no source) keeps its point and withholds its interval and the band; 50 to 199
+rows read `experimental`, because the study calibrates no interval with fewer than 200 top rows.
+Weights, clusters, missing outcomes and a multi-arm pair are computed and read `experimental`; fewer
+than 40 clusters withhold the intervals. A row whose half-sample draws do not vary (SE at most
+$10^{-12}$, as for every TOC of a score that ties all rows) withholds its interval rather than
+report a width of rounding. With weights, every rank weight reads the row mass normalised to mean
+one, so the weighted AUTOC is defined in those units.
+
+The status reads the configuration, the folds of the ATE fit and the top-fraction rows. A
+cross-fitted ATE fit with fewer than 10 folds, the count every cell ran, reads `experimental` and
+names both counts (`TARGETING_MEASURED_FOLDS`). The learners and $n$ are not checked against the
+study's cells, and an area row carries no size guard of its own.
 
 **Status.** The registered [targeting-curves study](method-evidence/targeting-curves.md)
 ran 6,000 replicates per cell at $n = 2{,}000$ (800 at $n = 1{,}000$ for the band's power), the
@@ -638,8 +677,8 @@ the paired TOC(0.1) difference with SE ratio 1.060
 oracle computation predicted, and both lower ends clear its one-sided gate.
 
 Row status starts with the configurations the study measured. These require a binary
-treatment, iid unweighted rows, complete outcomes, one split and cross-fitted nuisances
-(`TARGETING_MEASURED` in `cleverly.targeting_curves`):
+treatment, iid unweighted rows, complete outcomes, one split and nuisances cross-fitted
+on 10 folds or more (`TARGETING_MEASURED` in `cleverly.targeting_curves`):
 
 | configuration | cells |
 | --- | --- |
@@ -911,72 +950,149 @@ the mask and that bridge.
 
 ## The DR-TMLE projection
 
-`DRTMLEMethod` fits the difference-scale projection. Each $\psi_j = \sum_a s(a) E[\varphi_j(V) \bar Q(a, W)]$
-is a mean of the arm regressions with the known bounded weight $\varphi_j(V)$, so Theorem 1 of
-Benkeser, Carone, van der Laan and Gilbert (2017) runs with that weight in every display. The fit
-therefore fits one block of reduced regressions per arm and basis term:
-$Q_{r,j,a} = E[\varphi_j(Y - \bar Q(a, W)) \mid A = a, g_a(W)]$ and
-$g_{r2,j,a} = E[\varphi_j (1\{A = a\} - g_a)/g_a \mid \bar Q(a, W)]$. The regression
-$g_{r1,a} = E[1\{A = a\} \mid \bar Q(a, W)]$ carries no weight and is shared by the terms. The
-alternation solves equations (9) and (10) for every term beside the projection's own score, with
-the columns stored term by term.
+For a difference-scale projection let $M=P_n w\varphi\varphi^\top$ with weights of mean one.
+Write $s(a)$ for the sign of an arm in the contrast and $\tau^*$ for the targeted contrast.
+The ordinary TMLE solves (8) along $\varphi s(A)/g_A$ and projects $\tau^*$ to give
+$\hat\beta_T$. An empty guard gives that fit.
 
-The influence curve is
-$M^{-1}[\varphi(\tau - \varphi^\top\beta) + \varphi s(A)(Y - \bar Q^*(A, W))/g(A \mid W) - \sum_a s(a)(D_{A,a} + D_{Y,a})]$,
-with $D_{A,j,a} = Q_{r,j,a}(1\{A = a\} - g_a)/g_a$ and
-$D_{Y,j,a} = 1\{A = a\} g_{r2,j,a}(Y - \bar Q^*(a, W))/g_{r1,a}$. As for an arm mean, `guard=`
-names the equations solved, and the curve subtracts one correction per solved equation. An empty
-guard is the TMLE projection, bit for bit. On two arms the fit tilts $g_1$ along $2p$ columns; a
-pair of a multi-arm treatment tilts each arm's margin along $p$ columns.
+**Coding the terms.** Only the reduced regressions use $Z=\varphi T$. Move the constant
+first, keep the other terms in declaration order and divide each by its weighted root mean
+square. Take the QR factorization of the scaled design multiplied rowwise by $\sqrt{w_i/n}$,
+with positive diagonal in $R$. Applying $R^{-1}$ to the scaled columns gives $Z$, including
+on rows with zero weight. Then $Z^\top\operatorname{diag}(w)Z/n=I$.
 
-For term $j$ the outcome-wrong remainder is $P_0[F_{j,a}(g_{0,a} - g_{n,a})/g_{0,a}]$, with
-$F_{j,a} = \varphi_j D(a, W) - E[\varphi_j D(a, W) \mid g_0]$ and $D = \bar Q_0 - \bar Q$. It is
-linear in $g_n - g_0$, as in [the conditioning terms](dr-tmle/theorem.md#the-conditioning-terms-are-linear-in-one-error).
-It vanishes under H2, a declared known mechanism, and under H1 for every term:
-$\varphi_j(\bar Q_0 - \bar Q)(a, \cdot)$ a function of $g_0$. The mechanism-wrong remainder is linear
-in $\bar Q_n - \bar Q_0$ and vanishes when the error of $\bar Q_n$ is a function of $\bar Q_0$.
-Only H2 can be checked from a fit, so the interval is reported only with a declared mechanism on
-complete data. With an estimated mechanism and a non-empty guard the fit reports the point under
-`reduced_regression_plugin`, which withholds the interval and keeps the plug-in standard error as
-a diagnostic ([inference statuses](inference.md)).
+Every arm and fold uses the same transform. The fit multiplies fresh predictions by $T^{-1}$ on the term axis,
+including those on the foldwise training rows. Targeting, stored predictions and reported
+coefficients use the declared basis.
 
-Under H2 the reported curve also needs $Q_{r,j,a}$ consistent for $E[\varphi_j D \mid g_0]$; if it
-is not, the variance is misstated and the point is not biased.
+For fixed primary predictions, $\varphi'=\varphi B$ gives the same $Z$ when $B$ is upper
+triangular with positive diagonal in that order. On each split the estimate and standard
+error of the same contrast agree up to numerical error (tested to $10^{-6}$ standard errors).
+This covers a change of units, a shift with an intercept, and a shift inside a product or
+power whose factors and lower powers come first. A negative unit also needs a learner whose
+prediction changes sign when its target does. A tree can choose either of two splits whose
+gains tie to rounding, moving a fit by a substantial fraction of a standard error.
 
-Take $W_1, W_2$ standard normal,
+A new reference level, a different order or a product before its factors can change the
+correction. Without a constant or a required lower term, a shift can change the projection.
+The guarantee excludes designs rejected by the rank check, simultaneous bands and the
+intercept combined across splits, since each coefficient has its own median. A stopped
+solve can also change the decision of `score_check`, which compares scores in the original
+units with a common threshold.
+
+**Declared probabilities.** The default guard and `guard=("Q",)` give a TMLE plus one correction.
+After ordinary targeting, regress $Z_j(Y-\bar Q^1)$ on $g_{0,a}$ within arm $a$.
+Read the prediction at the nearest index among that fit's positive-weight training rows in
+the arm, choosing the smaller value in a tie. Map the predictions back to $Q_{r,a}$. Define
+
+$$
+C=\sum_a s(a)\frac{Q_{r,a}}{g_{0,a}}(1\{A=a\}-g_{0,a}),\qquad
+\hat\beta=\hat\beta_T-M^{-1}P_n w C.
+$$
+
+The first-order curve before weighting is
+
+$$
+M^{-1}\left[\varphi(\tau^*-\varphi^\top\hat\beta)
++\varphi\frac{s(A)}{g_{0,A}}(Y-\bar Q^1(A,W))-C\right].
+$$
+
+A true declaration for the target population gives $E[C\mid W]=0$ for any fixed reduced
+regression. The interval needs no consistent outcome or reduced regression **provided** both
+converge in mean square to some limits, the weighted scores also converge after summing within
+clusters, and the fits are cross-fitted or belong to a Donsker class such as fixed low-degree
+polynomials.
+
+For each fold $k$, arm $a$ and term, let $q_{-k,e}$ denote the cross-fitted $Q_r$ at
+shared parameters $e$, including both the coefficients of (8) and the entries of $T$.
+For their fixed limit $e_0$, the interval requires
+
+$$
+n^{-1/2}\sum_{i\in k} w_i
+\frac{1\{A_i=a\}-g_{0,a}(W_i)}{g_{0,a}(W_i)}
+\{q_{-k,\hat e}(W_i)-q_{-k,e_0}(W_i)\}
+\xrightarrow{P}0.
+$$
+
+The transform depends smoothly on weighted second moments at full rank. For a reduction
+linear in its target with a common design and weights, it cancels in exact arithmetic.
+For the change in $T$ alone, condition on the training rows and the held-out covariates
+and weights. If assignments are then independent with the declared probabilities bounded
+away from zero and one, the sum has mean zero and its variance is bounded by a constant
+times $n^{-1}\sum_{i\in k}w_i^2(\Delta q_i)^2$, where $\Delta q_i$ is the prediction
+change on that fold. Convergence of this bound to zero is an assumption for trees.
+For independent clusters use the variance of the cluster sums.
+
+A declaration for the weighted law alone need not give that independence. The shared
+coefficients of (8) also read held-out treatments and outcomes, and pooled training targets
+can depend on the held-out fold. In these cases the displayed condition itself is needed.
+Mean-square convergence alone does not establish it. In sample the Donsker class must be
+fixed independently of $T$.
+
+Equation (10) addresses mechanism error. With known probabilities its estimated direction is
+noise and fitting it can still move the outcome regression by a nonvanishing amount. The fit
+omits it, keeps the probabilities fixed and treats `guard=("g",)` as an empty guard. A wrong
+declaration goes unrepaired. A small site missing one arm can still have poor coverage. The
+correction can widen an interval, especially with weights, clusters or a pair from several arms.
+
+**Estimated probabilities.** With both guards the fit solves (8), fits $Q_r$ on the bounded
+initial probability $\bar g$, then tilts the mechanism once from $\hat g$ with columns fixed at
+$Q_r/\bar g$. A regression on the raw $\hat g$ can add a direction that is nonzero only on the
+rows outside the bounds, and the bounded score of (9) may have no root along it. It fits
+$g_{r1,a}$ and $g_{r2,j,a}$ by regressing $1_a$ and $Z_j(1_a-g^*_a)/g^*_a$ on the first
+targeted arm prediction.
+
+It then solves (8) and (10) jointly for all arms. The additional solves
+use the span of the columns and report scores in the original basis. Only the guarded equations
+contribute.
+
+Consistency of the reductions must hold for the orthonormal targets. A class
+closed under linear combinations can represent either set of conditional means. A monotone
+class need not. The map preserves the exact span, but the relative singular-value cutoff
+of $10^{-9}$ after scaling can retain different directions near the boundary.
+
+The point projects the final contrast. In the curve use the final outcome regression and
+bounded $g^*$ in the ordinary score and replace $C$ by the signed sum of
+$Q_{r,a}(1_a-g^*_a)/\bar g_a$ and $1_a g_{r2,a}(Y-\bar Q^*_a)/g_{r1,a}$.
+A [linear remainder](dr-tmle/theorem.md#the-conditioning-terms-are-linear-in-one-error)
+can remain, so `reduced_regression_plugin` withholds the interval for a nonempty guard.
+
+**Evidence.** Take $W_1, W_2$ standard normal,
 $g_0(1 \mid W) = \mathrm{expit}(0.6 W_1 + 0.3 W_2)$,
 $\bar Q_0(a, W) = \mathrm{expit}(-0.2 + a(0.5 + 0.6 W_1) - W_1 + 2 W_2)$, the basis
 `Linear(["W1"])` and an outcome regression that omits $W_2$. Both fits target that regression, so
 the SDs are taken at its limit after the projection's fluctuation, not at the regression itself.
-Fits at $n = 200{,}000$ give, scaled to $n = 4{,}000$, intercept and slope SDs of about 0.0152
-and 0.0163 for the DR-TMLE projection with the mechanism declared and 0.0163 and 0.0170 for the
-TMLE projection, about 7% and 4% wider (`tests/studies/projection_methods_limit.csv`). Quadrature
-gives 0.0157 and 0.0162 for the DR-TMLE projection. That is the limit without equation (10),
-whose fluctuation along a covariate that vanishes at a correct mechanism moves the outcome
-regression's limit by an amount that does not vanish with $n$. The efficient bound, which needs a
+Fits at $n = 200{,}000$ give, scaled to $n = 4{,}000$, intercept and slope SDs of about 0.0157
+and 0.0162 for the DR-TMLE projection with the mechanism declared and 0.0163 and 0.0170 for the
+TMLE projection, about 4% and 5% wider (`tests/studies/projection_methods_limit.csv`). Quadrature
+gives the same 0.0157 and 0.0162 for the DR-TMLE projection. The efficient bound, which needs a
 correct outcome regression, is 0.0128 and 0.0136.
 
 The registered [projection-methods study](method-evidence/projection-methods.md) fitted the
 DR-TMLE projection with the mechanism declared on this law at $n = 4{,}000$. Over 5,600
-replications its estimates spread with SDs of 0.0153 and 0.0165, and the reported intervals are
-calibrated, with SE ratios of 0.9918 and 0.9729. Row `T49.drtmle.known` labels that in-sample
-composition `supported`. The study did not refit the TMLE projection, so the 7% and 4% gap stays a
-prediction. The gap in SE between the curve with and without $D_A$ lies inside the study's
-calibration band, so the study cannot see whether the fit subtracts $D_A$; the exact-law curve
-test in `tests/unit/test_drtmle_projection.py` checks that term.
+replications its estimates spread with SDs of 0.0158 and 0.0162, and the reported intervals are
+calibrated, with SE ratios of 0.9949 and 0.9935. On a second law with a continuous outcome and the
+basis `Linear(["V", "W"])`, the three SE ratios are 0.9861, 0.9611 and 0.9810, and coverage is 0.948
+to 0.951. Rows `T49.drtmle.known` and `T49.drtmle.known.continuous` label these in-sample
+compositions `supported`. The study did not refit the TMLE projection, so the 4% and 5% gap stays a
+prediction. On the second law the SE of a fit that does not subtract the correction is 1.24 times the
+spread of the $W$ coefficient, so the study shows that the subtraction matters there. On the first law
+the two curves differ by less than the study can see. The exact-law curve test in
+`tests/unit/test_drtmle_projection.py` checks the term on its own.
 
 With an estimated mechanism the study measured the withheld interval and the point. At the
 correct logistic mechanism the plug-in interval is conservative on the intercept (SE ratio
-1.1277) and valid on the slope (0.9794). With both nuisances correct the point is unbiased, and
+1.1606) and valid on the slope (0.9976). With both nuisances correct the bias of the point lies
+within the margin of 0.25 SD, at $-0.006$ and 0.031 SD, and
 row `T49.drtmle` labels the point `supported`. Under a mechanism error that breaks the level sets
-of $g_0$, the bias grows with $n$, to more than one SD on both coefficients at 64,000 rows.
+of $g_0$, the bias grows with $n$, to 1.54 and 0.91 SD at 64,000 rows.
 
 `tests/unit/test_reduced_projection.py` checks each weighted reduced regression against its
 closed form on exact laws, with ties in $g_0$ and in $\bar Q_0(1, \cdot)$ that catch a weight
 applied after the regression. `tests/unit/test_drtmle_projection.py` checks the point and the
 curve row by row with a known and an estimated mechanism, each guard, the cross-fitted law under
-both `reduced_crossfit` settings, a multi-arm pair, a finite-sample witness that equation (9)
-moves the declared mechanism, and the engine against the study to $10^{-12}$. `correction_check`
+both `reduced_crossfit` settings, a multi-arm pair, a finite-sample correction with the declared mechanism
+held fixed, and the engine against the study to $10^{-12}$. `correction_check`
 reports one row per arm, basis term and equation.
 
 ## Per-arm C-TMLE points
@@ -1052,7 +1168,12 @@ $-0.0123$ and $-0.0108$, and row `T49.ctmle_oat` labels them `supported`.
 | a log-ratio `final_learner` without `predict_proba`, or whose `fit` does not name `sample_weight` (a `fit(**kwargs)` might drop the weights, which carry the targeted means) | the final stage is a weighted log loss on two labels | `invalid_declaration` |
 | `EPMethod` with `cross_fit=False`, `repeats` above 1, `cv_evaluation=True`, a non-default targeting scheme, or a fluctuation setting | the debiasing pools every row with its own out-of-fold nuisances and fits no fluctuation | `invalid_declaration` |
 | `assess_score` without `score_kind="external"`, with `computed_from` outside the adjustment set, or on an in-sample curve | the interval needs a fixed function of adjustment columns | `invalid_declaration` |
-| `assess_score` with `compare=` naming the score column, or a column with the same value on every row | the paired risk is 0 with no spread | `DataError` |
+| either score in `assess_score` has a range within 16 floating-point spacings of its largest absolute value on positive-weight rows | the calibration has no reliable slope | `DataError` |
+| either score on those rows has magnitude above $10^{30}$ or largest absolute deviation from its weighted mean below $10^{-30}$ | interval arithmetic can exceed double precision's range. Change units | `DataError` |
+| `compare=` repeats the column or its values on positive-weight rows | the paired risk is zero with no spread | `DataError` |
+| `compare=` where the fit dropped a direction and the paired risk has a standard error of 0 up to rounding, as with identical clusters | nothing can judge what the dropped direction carried. Assess each score without `compare=` | `DataError` |
+| the two losses differ by a constant | the paired row has no spread | `DataError` |
+| the paired direction exceeds either [loss limit](#external-scores) | the fit cannot distinguish the scores reliably. Assess each separately | `DataError` |
 | `assess_score` or `targeting_curve` naming another design column: the outcome, the treatment, an indicator, weights, a cluster, replicate or sampling column, an encoded categorical, or an adjustment column dropped as constant | the study keeps such a column only as prepared, and a score computed from adjustment columns by a rule fitted on other rows is none of them | `DataError` |
 | `assess_score` or `targeting_curve` naming a two-phase adjustment column that is not in `phase_one=` | the study holds it filled outside phase two; a column recorded on every row is named in `phase_one=` | `DataError` |
 | `assess_score` with `compare=` a sequence of two or more columns | a joint interval over every pair of three or more scores is not built | `implementation_gap`, roadmap X98 |
@@ -1081,11 +1202,11 @@ its 56 gated property cells and its two primary tests, and the registered
 [projection-evidence study](method-evidence/projection-evidence.md) passed every one of its 37
 gated property cells and its two primary tests, and the registered
 [projection-methods study](method-evidence/projection-methods.md), under the `reporting`
-policy, passed every one of its 21 gated property cells and its primary test. The registered
+policy, passed every one of its 25 gated property cells and its primary test. The registered
 [study of few deciding rows](method-evidence/projection-thin-cells.md), under the `reporting` policy,
 passed all of its gates on thin modifiers of a conditional contrast, and adds the Student $t$ to `T49.known`. Their support rows `T49` (the CATE projection,
 family `P13`) and `T50` (the log-CRR projection, `P14`) label a fit `supported` when its key is
-one a study measured, with binary outcome and treatment, and, except on the `.pooled`, `.drtmle` and `.ctmle_oat` rows, one
+one a study measured, with binary outcome (continuous on the `.continuous` row) and treatment, and, except on the `.pooled`, `.drtmle` and `.ctmle_oat` rows, one
 outcome regression per arm (`outcome_by_arm=True`):
 
 | row | composition | study |
@@ -1103,8 +1224,9 @@ outcome regression per arm (`outcome_by_arm=True`):
 | `T49.repeats`, `T50.repeats` | `repeats=3` with stacked cross-fitting | projection-compositions |
 | `T49.pooled`, `T50.pooled` | one pooled outcome regression, iid rows, complete outcomes, stacked cross-fitting | projection-evidence |
 | `T49.intermediate`, `T50.intermediate` | the controlled direct effect with Z held at 0 or 1, stacked cross-fitting | projection-evidence |
-| `T49.drtmle.known` | the DR-TMLE projection in sample with `guard=("Q", "g")` and `treatment_probabilities=`, with its interval | projection-methods |
-| `T49.drtmle` | the same fit with an estimated mechanism, the point only | projection-methods |
+| `T49.drtmle.known` | the DR-TMLE projection in sample with `"Q"` in the guard and `treatment_probabilities=`, with its interval | projection-methods |
+| `T49.drtmle.known.continuous` | the same with a continuous outcome | projection-methods |
+| `T49.drtmle` | the DR-TMLE projection in sample with a binary outcome and an estimated mechanism, the point only | projection-methods |
 | `T49.ctmle_oat` | the per-arm outcome-adaptive C-TMLE projection in sample, the point only | projection-methods |
 
 The simultaneous band has its own label: the Rademacher band with 1,000 draws reads `supported`
@@ -1193,7 +1315,8 @@ replications at equal risks and in 0.896 at the declared difference. Under a dec
 outcome regression every TMLE risk difference stays within 0.11 SD of the truth, while the
 untargeted plug-in misses by 4 to 49 SD. An estimate of `assess_score` reads `supported` when
 its configuration is one a group measured, with a binary treatment, iid unweighted rows,
-complete outcomes, cross-fitted nuisances and a fluctuation settled on the full span:
+complete outcomes, nuisances cross-fitted on 10 folds or more and every numerator within
+relative distance $10^{-8}$ of the retained span:
 
 | scale, outcome, mechanism | single-score rows | paired row |
 | --- | --- | --- |
@@ -1202,16 +1325,18 @@ complete outcomes, cross-fitted nuisances and a fluctuation settled on the full 
 | difference, continuous, estimated | `paired_cont_2k` | `paired_cont_2k`, `equal_cont_2k`, `power_cont_2k` |
 | log ratio, binary, estimated | `single_crr_4k`, `paired_crr_4k` | `paired_crr_4k` |
 
-`cleverly.effect_curves.SCORE_ASSESSMENT_MEASURED` and `SCORE_PAIRED_MEASURED` hold the table,
-and `tests/unit/test_score_assessment_tmle.py` checks that every group it names ran and passed.
-The difference-scale groups of `score-assessment` run at n = 2,000 and the log-ratio groups at
-4,000: at 2,000 rows the pilot's SE ratio of 1.047, the best-constant term plus an unexplained
-excess, predicted that no replication count up to 50,000 meets the calibration rule, and no
-interval was measured there. The study page gives that term's measured size, the reduced-span
+`cleverly.effect_curves.SCORE_ASSESSMENT_MEASURED` and `SCORE_PAIRED_MEASURED` hold the table, and
+`tests/unit/test_score_assessment_tmle.py` checks that every group it names ran and passed. Every
+cross-fitted group ran 10 folds (`SCORE_MEASURED_FOLDS`). An assessment on an ATE fit whose split
+has fewer reads `experimental` and names both counts, under any composition below but the in-sample
+one, which has no split. The difference-scale groups of `score-assessment` run at n = 2,000 and the
+log-ratio groups at 4,000: at 2,000 rows the pilot's SE ratio of 1.047, the best-constant term plus
+an unexplained excess, predicted that no replication count up to 50,000 meets the calibration rule,
+and no interval was measured there. The study page gives that term's measured size, the reduced-span
 counts, and the limits of what the study can see.
 
 Weights, clusters, missing outcomes, a pair of arms of a multi-arm treatment, an ATE fit without
-cross-fitting, a reduced-span fit and every other configuration read `experimental`, except the
+cross-fitting, a larger distance and every other configuration read `experimental`, except the
 single compositions measured next. A clustered fit with fewer than 40 clusters gives the reason
 that its interval takes a $t(J - 2)$ reference no score-assessment study measures, in place of
 the reason for clusters. The registered

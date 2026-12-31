@@ -68,7 +68,7 @@ Example
 ...     outcome_learner=LinearRegression(),
 ...     treatment_learner=LogisticRegression(max_iter=1000),
 ...     q_bounds=(0.0, 1.0),
-...     n_folds=2,
+...     n_folds=5,
 ...     random_state=0,
 ... ).fit(frame, outcome="Y", treatment="A").single()
 >>> sorted(res.estimates)
@@ -253,6 +253,7 @@ from ..inference.cluster import (
 )
 from ..inference.cluster_jackknife import (
     CLUSTER_VARIANCES,
+    REPEATED_SPLIT,
     ClusterVariance,
     RefitRoute,
     jackknife_count_refusal,
@@ -310,6 +311,7 @@ from ..inference.regret import mean_regret
 from ..inference.replicate import BOOTSTRAP_REFUSAL as REPLICATE_BOOTSTRAP_REFUSAL
 from ..inference.replicate import (
     CROSS_FIT_REFIT_REFUSAL,
+    REFIT_SPLIT_ALTERNATIVE,
     REFIT_WITHOUT_REPLICATES_REFUSAL,
     REPLICATE_VARIANCES,
     ReplicateRoute,
@@ -401,16 +403,25 @@ from ..learners._keeping import draw as keeping_draw
 from ..learners._settled import fits_a_copy
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import (
+    _IN_SAMPLE_REMEDY,
     _POST_DRAW_REMEDY,
+    LEARNED_RULE_IN_SAMPLE,
+    MIN_SINGLE_SPLIT_FOLDS,
     CrossFitPlan,
     Folds,
     SplitPlan,
     _cross_fit_policy_refusal,
+    _FitSplits,
     _fresh_seed,
     make_folds,
     missing_training_support,
     psu_balanced_folds,
+    psu_fold_count,
     random_partition,
+    refuse_few_folds,
+    refuse_repeated_seeds,
+    resolve_n_folds,
+    row_partition,
 )
 from ..learners.library import _validate_learner
 from ..learners.parametric import parametric_outcomes
@@ -465,6 +476,7 @@ from ._arm_leverage import (
 )
 from ._estimand_kinds import (
     PointModelScope,
+    _check_point_names,
     point_arms_read,
     point_estimand_kind,
     point_model_scope,
@@ -509,6 +521,7 @@ from ._strata import (
 )
 from ._tuned_policies import (
     PointTunedPolicies,
+    _check_policy_names,
     check_point_tunings,
     declares_data_dependent,
     declares_tuned,
@@ -542,14 +555,18 @@ from .targeting import (
     DEFAULT_MAX_OUTER,
     REPORTED_GROUP,
     STRATIFIED_RATIO_GROUP,
+    CarryItem,
     ProjectionFluctuation,
+    ReductionFluctuation,
     ReductionSpec,
     TargetingSpec,
+    _Companion,
     _projection_submodel,
     build_submodel,
     needs_projection,
     needs_reduction,
     reported_beta,
+    solve_projection_once,
     solve_submodel,
     solve_with_mechanism,
     solve_with_projection,
@@ -984,13 +1001,13 @@ def _reads_natural_course(data: CausalData, estimands: tuple[str, ...]) -> bool:
     return _is_natural_course(data, estimands) or _is_joint_natural_course(data, estimands)
 
 
-def _warn_outcome_tail(estimates: Iterable[ParameterEstimate]) -> None:
+def _warn_outcome_tail(estimates: Iterable[ParameterEstimate], stacklevel: int = 3) -> None:
     """Warn once on the final report, outside individual fits and bootstrap refits."""
     for estimate in estimates:
         if estimate.supplies_inference:
             for text in outcome_conditions(estimate.support.reason):
                 if text != BOUNDS_ASSUMPTION:
-                    _warn(text, OutcomeTailWarning, stacklevel=3)
+                    _warn(text, OutcomeTailWarning, stacklevel=stacklevel)
                     return
 
 
@@ -1788,7 +1805,7 @@ class TMLE:
         With missing outcomes (``delta=``), a cross-fitted fit of the arm-indexed means
         and contrasts (``ey``, ``ey0``, ``ey1``, ``ate``, ``rr``, ``or``) follows one
         audited stacked CV-TMLE contract: ``stratify_folds="none"``, ``n_folds`` of at
-        least 2, ``repeats=1``, ``targeting_scheme="pooled"``,
+        least 5, ``repeats=1``, ``targeting_scheme="pooled"``,
         ``cv_evaluation=False``, the logistic iterative fluctuation without
         ``target_weights``, a binary outcome or a continuous one with a fixed
         ``q_bounds``, unweighted iid rows without baseline strata, and no bootstrap.
@@ -1885,7 +1902,7 @@ class TMLE:
         A :class:`~cleverly.interventions.LearnedRule` to estimate the value of the rules
         learned inside each outer training fold (``ey_learned_rule``).  The learned-rule
         contract of ``docs/technical-reference/point-treatment-tmle.md`` states it.  The fit needs
-        ``n_bootstrap=0``, and a cross-fitted fit needs at least two folds.  ``cross_fit=False``
+        ``n_bootstrap=0``, and a cross-fitted fit needs at least five folds.  ``cross_fit=False``
         learns one rule on every row and reports the value of that full-sample rule, a
         different target, whose interval needs a Donsker class (condition C5a of the
         learned-rule contract; experimental).  ``cv_evaluation=True`` reports the
@@ -1943,7 +1960,9 @@ class TMLE:
         treatment compose.
     n_folds, learner_folds:
         Outer cross-fitting folds, and the inner folds a Super Learner uses to score
-        its candidates.
+        its candidates. One split needs at least five realized outer folds: a fit on two to
+        four is refused, unless it combines fold targeting with ``cv_evaluation=True`` or the
+        strata of replicate weights cap the count.
     split_plan:
         Reusable outer-fold assignments in repeat-major order. This controls only the
         outer folds, so ``random_state`` still controls learner and C-TMLE selection folds.
@@ -2382,6 +2401,11 @@ class TMLE:
     #: (``calibrate_propensity``). An engine that targets or selects its own mechanism sets it
     #: off: none has a derivation for calibrating that mechanism after the fact (X151-F18).
     _calibrates_variance: bool = True
+    #: Whether a fit on one split of two to four folds runs
+    #: (:func:`~cleverly.learners.crossfit.refuse_few_folds`).  The study of X310 measured
+    #: ``TMLE`` with pooled targeting, so the subclasses with another correction set it on.  So
+    #: does a copy that refits a fit's own split.
+    _exempt_fold_floor: bool = False
 
     def __init__(
         self,
@@ -2556,7 +2580,7 @@ class TMLE:
         self.replicate_variance = replicate_variance
         self._validate_settings()
 
-    def _uses_corrections(self) -> bool:
+    def _uses_corrections(self, data: CausalData) -> bool:
         return False
 
     #: The R5 ``{what}`` of each subclass construction the jackknife does not cover.
@@ -2614,7 +2638,7 @@ class TMLE:
         elif self.targeting_scheme == "fold" and self.cross_fit:
             what = "fold-specific targeting, whose variance is centred within folds"
         elif self.repeats != 1:
-            what = "a repeated split, whose median over splits no leave-one-out refit reproduces"
+            what = REPEATED_SPLIT
         elif self.learned_rule is not None:
             what = "a learned rule, which every refit would learn again"
         elif self.incremental:
@@ -3089,7 +3113,8 @@ class TMLE:
             dataframe.
         strata : Sequence[str] or None
             The columns of a finite baseline partition for conditional target
-            parameters, when ``data`` is a dataframe.
+            parameters, when ``data`` is a dataframe. Each name with its stratum
+            suffix must differ from every other reported name, including marginal names.
         treatment_kind : TreatmentKind or None
             ``"discrete"`` to code the treatment column into arms, ``"continuous"`` to
             keep its own values and model it with a conditional density.  ``None``
@@ -4594,9 +4619,12 @@ class TMLE:
             if estimator is self:
                 estimator = copy.copy(self)
             estimator._frozen_folds = tuple(frozen_folds)
+            estimator._exempt_fold_floor |= isinstance(frozen_folds, _FitSplits)
         if frozen_seeds is not None:
             if estimator is self:
                 estimator = copy.copy(self)
+            if estimator._frozen_folds is None:
+                refuse_repeated_seeds(tuple(frozen_seeds))
             estimator._frozen_seeds = tuple(frozen_seeds)
         plan = estimator.split_plan
         if plan is not None and plan.source_fingerprint is not None:
@@ -5164,6 +5192,7 @@ class TMLE:
                 and not any(parameter_stem(name) in {"att", "atc"} for name in estimands)
             ):
                 raise first_refusal
+        _check_point_names(self, data, estimands, reference)
         return Preflight(estimands, resolved.conditions)
 
     def _refuse_vector_compositions(self, data: CausalData) -> None:
@@ -5595,9 +5624,9 @@ class TMLE:
             repeats=tuple(repeats),
             data=data,
             config=replace(config, fitted_columns=columns, uncounted_models=uncounted),
-            estimator=self,
+            estimator=self._kept_estimator(),
             fitted_method=self._assessment_method,
-            solved_corrections=self._uses_corrections(),
+            solved_corrections=self._uses_corrections(data),
             provenance=provenance_record(
                 data,
                 fold_draws,
@@ -6441,6 +6470,7 @@ class TMLE:
         refitter = copy.copy(self)
         refitter.keep_learners = False
         refitter.replicate_variance = "linearized"
+        refitter._exempt_fold_floor = True  # one split of a fit that passed the floor
         refitter.simultaneous = False
         refitter.n_jobs = 1
 
@@ -8533,6 +8563,12 @@ class TMLE:
         tuned = declares_tuned(self.policies)
         if declares_data_dependent(self.policies):
             refuse_tuned_compositions(self, data)
+            # The in-sample support check fits caps before the nuisance folds are drawn.
+            _check_policy_names(self.policies, data, self._realized_n_folds(data))
+            if tuned and data.has_strata:
+                arms = 0 if data.treatment_kind == "vector" else data.n_arms
+                targets = resolve_estimands(self.estimands, data.family, arms, axis=self._axis)
+                _check_point_names(self, data, targets, self._reference_policy())
         # The planned-fit preview stops before a tuner that fits a learner, so it leaves the
         # checks that read the tuned map to the fit (``PlannedFits.unpreviewed``).  A fitted
         # policy has no map before its per-fold fit calls, so the fit checks each returned
@@ -8684,6 +8720,49 @@ class TMLE:
             random_state=plan.random_state if seed is None else seed,
         )
 
+    def _realized_n_folds(self, data: CausalData) -> int:
+        """The fold count of the splits a fit on ``data`` draws or is given, before it draws one.
+
+        The support key holds this count (:func:`cleverly._support.point_key`), so it is the
+        realized count and not ``n_folds``: the rows, the clusters, the design strata of a
+        replicate design (:meth:`_folds`) or the phase-two flag of a two-phase design
+        (:func:`~cleverly.estimators.two_phase.cohort_folds`) can cap the request. A frozen
+        refit reads its frozen splits and a declared plan its own labels. ``1`` is an in-sample
+        fit. The splits a repeated fit draws share one count; frozen splits need not, and this is
+        then the smallest (:meth:`_realized_splits` gives each).
+        """
+        if self._frozen_folds is not None:
+            return min(folds.n_folds for folds in self._frozen_folds)
+        plan = self.crossfit_plan(data)
+        if not plan.cross_fit:
+            return 1
+        if self.split_plan is not None:
+            return self.split_plan.n_folds
+        rw = data.replicates
+        if rw is not None and rw.strata is not None:
+            assert data.cluster is not None
+            return psu_fold_count(data.cluster, rw.strata, plan.n_folds, positive=rw.positive)
+        if data.two_phase is not None:
+            stratify, cluster = data.two_phase.phase_two.astype(float), None
+        else:
+            stratify, cluster = self._fold_strata(data), data.cluster
+        return resolve_n_folds(plan.n_folds, data.n, stratify, cluster=cluster, warn=False)
+
+    def _realized_splits(self, data: CausalData) -> tuple[int | tuple[int, ...], int]:
+        """The fold count and the number of splits a fit on ``data`` combines, for its support key.
+
+        Copies of one frozen split are that split, whatever their fold labels
+        (:func:`~cleverly.learners.crossfit.row_partition`), so only distinct partitions count.
+        Frozen splits of different fold counts give the tuple of those counts, which no row
+        measured.
+        """
+        folds, repeats = self._realized_n_folds(data), int(self.repeats)
+        if self._frozen_folds is None:
+            return folds, repeats
+        counts = sorted({draw.n_folds for draw in self._frozen_folds})
+        distinct = len({row_partition(draw) for draw in self._frozen_folds})
+        return folds if len(counts) == 1 else tuple(counts), distinct
+
     def _validate_treatment_route(
         self, data: CausalData, estimands: tuple[str, ...], *, force_treatment: bool
     ) -> str | None:
@@ -8783,6 +8862,13 @@ class TMLE:
                 stratify=stratify,
                 source_fingerprint=data_fingerprint(data),
             )
+        self._refuse_few_folds(data, folds)
+        if self.replicate_variance == "refit" and not all(draw.is_single for draw in folds):
+            # ``cross_fit=False`` passed the configuration check, and a split given to ``refit``
+            # cross-fits all the same.
+            raise CapabilityError.from_refusal(
+                replace(CROSS_FIT_REFIT_REFUSAL, alternative=REFIT_SPLIT_ALTERNATIVE)
+            )
         self._preflight_cluster_validation_folds(data, folds)
         if self.cluster_variance == "jackknife" and data.cluster is not None:
             # The jackknife holds this split fixed, so every fold must keep a positive-mass
@@ -8819,6 +8905,38 @@ class TMLE:
         self._refuse_constant_binary_outcome(data, estimands)
         self._preflight_projection_rank(data, folds, levels)
         return tuple(zip(folds, seeds, strict=True))
+
+    def _kept_estimator(self) -> TMLE:
+        """The estimator a result keeps: this one, at its class's fold rule.
+
+        An internal fit lifts the fold floor on its own copy. A user's refit meets it again.
+        """
+        if "_exempt_fold_floor" not in vars(self):
+            return self
+        kept = copy.copy(self)
+        del kept._exempt_fold_floor
+        return kept
+
+    def _refuse_few_folds(self, data: CausalData, folds: Sequence[Folds]) -> None:
+        """Refuse one split of two to four folds, unless a study measured the construction (X310).
+
+        Fold targeting with fold evaluation was measured at two folds and passes
+        (``fold-targeted-cvtmle``).  So does a count that the strata of a replicate design cap,
+        when at least :data:`~cleverly.learners.crossfit.MIN_SINGLE_SPLIT_FOLDS` folds were
+        declared: ``replicate-weight-tmle`` measured it.
+        """
+        fold_targeted = self.cv_evaluation and self.targeting_scheme == "fold"
+        if self._exempt_fold_floor or fold_targeted:
+            return
+        design = data.replicates is not None and data.replicates.strata is not None
+        drawn = self.split_plan is None and self._frozen_folds is None
+        if design and drawn and self.n_folds >= MIN_SINGLE_SPLIT_FOLDS:
+            return
+        refuse_few_folds(
+            folds,
+            estimator=type(self).__name__,
+            in_sample=_IN_SAMPLE_REMEDY if self.learned_rule is None else LEARNED_RULE_IN_SAMPLE,
+        )
 
     def _refuse_folds_without_a_value(
         self,
@@ -9906,7 +10024,61 @@ class TMLE:
         The estimates come before the arm leverage correction and the sparse-arm label
         (X151-F5), which the fit applies once it has combined its draws; a sweep applies them
         to its combined estimates at the bounds it sweeps.
+
+        ``nuisance`` must come from this estimator's own fit, because the estimates take its
+        support label. A fold count that this estimator does not realize on ``data`` raises
+        :class:`~cleverly.exceptions.DataError`. Another split or learner at the same count is
+        not detected.
+
+        A repeated fit reports the combination of its splits, and one nuisance holds one split. So
+        its estimates here read the label of a single split, and a split of two to four folds that
+        a fit refuses raises :class:`~cleverly.exceptions.MethodConfigurationError` here too.
         """
+        realized = self._realized_splits(data)[0]
+        counts = realized if isinstance(realized, tuple) else (realized,)
+        if nuisance.folds.n_folds not in counts:
+            raise DataError(
+                f"the nuisances were fitted with {nuisance.folds.n_folds} fold(s), and this "
+                f"estimator fits these data with {' or '.join(map(str, counts))}. Retarget "
+                "nuisances with the estimator that fitted them."
+            )
+        estimator = self
+        if self._realized_splits(data)[1] > 1:
+            self._refuse_few_folds(data, (nuisance.folds,))
+            estimator = copy.copy(self)
+            estimator.repeats = 1
+            if self.split_plan is not None:
+                # The label of a fit on supplied splits says so, for one of them too.
+                estimator.split_plan = SplitPlan.from_folds((nuisance.folds,))
+            estimator._frozen_folds, estimator._frozen_seeds = (nuisance.folds,), None
+        return estimator._retarget_draw(
+            data,
+            nuisance,
+            estimands=estimands,
+            intermediate_value=intermediate_value,
+            g_bounds=g_bounds,
+            g_bounds_conditional=g_bounds_conditional,
+            missingness=missingness,
+            nuisance_bound=nuisance_bound,
+            alpha_sig=alpha_sig,
+            conditions=conditions,
+        )
+
+    def _retarget_draw(
+        self,
+        data: CausalData,
+        nuisance: NuisanceEstimates,
+        *,
+        estimands: Sequence[str],
+        intermediate_value: float | None = None,
+        g_bounds: tuple[float, float] | None = None,
+        g_bounds_conditional: tuple[float, float] | None = None,
+        missingness: FloatArray | None = None,
+        nuisance_bound: float | None = None,
+        alpha_sig: float | None = None,
+        conditions: Sequence[Refusal] = (),
+    ) -> tuple[dict[str, ParameterEstimate], dict[str, Fluctuation]]:
+        """:meth:`retarget` for one split of the fit, labelled as the combined fit it is part of."""
         model = nuisance.effect_modification or nuisance.msm
         if intermediate_value is not None and model is not None:
             # The fit checked the level it targeted, and this call can name the other one.
@@ -9950,7 +10122,7 @@ class TMLE:
                 weights=np.asarray(data.weights, dtype=float),
             )
         record_fit(classification, estimates=estimates, source="TMLE.retarget")
-        _warn_outcome_tail(estimates.values())
+        _warn_outcome_tail(estimates.values(), stacklevel=4)
         return estimates, fluctuations
 
     def _retarget_classification(
@@ -10089,6 +10261,7 @@ class TMLE:
         level = self.alpha_sig if alpha_sig is None else alpha_sig
         regimes = nuisance.regimes
         reference = self._reference_arm(data, regimes, nuisance.policies)
+        _check_point_names(self, data, requested, reference, nuisance)
         if self.cv_evaluation and not nuisance.folds.is_single:
             # A sweep that changes the weights or the targets cannot reach a fold average
             # the fit refuses.
@@ -10227,6 +10400,21 @@ class TMLE:
             # score equation, so its targeting alternates and returns the nuisances
             # re-tilted at the targeted g. `targeted` is what the estimates are read
             # from; `nuisance` stays the initial fit and is what the result reports.
+            known = data.known_treatment
+            declared = (
+                group == "effect_modification"
+                and known is not None
+                and bool(getattr(self, "guard", ()))
+            )
+            if declared and known is not None:
+                moved = nuisance.propensity.truncate(bounds).units
+                if np.any(moved):
+                    raise CapabilityError.from_refusal(
+                        moved_known_values_refusal(
+                            int(np.count_nonzero(moved)), bounds, known.values
+                        )
+                    )
+            corrected = declared and needs_reduction(nuisance, group)
             targeted = nuisance
             targeting_submodel: Submodel | None = None
             # The fitted mechanism's submodel and its targeting submodel when the curves
@@ -10241,7 +10429,7 @@ class TMLE:
                 submodel, fluctuation, targeted, targeting_submodel = self._solve_mechanism(
                     data, nuisance, group, bounds, nuisance_bound, stop=stop
                 )
-            elif needs_reduction(nuisance, group):
+            elif not corrected and needs_reduction(nuisance, group):
                 # A fit carrying reduced-dimension regressions solves two further score
                 # equations, one of which fluctuates g. Nothing about the *reported*
                 # nuisances moves -- the estimand is still the plug-in mean of the targeted
@@ -10313,13 +10501,66 @@ class TMLE:
                     if data.has_strata
                     else submodel
                 )
+                slabs = _Companion.slabs_of(data, nuisance) if corrected else None
+                lower = self.nuisance_bound if nuisance_bound is None else nuisance_bound
                 _, fluctuation = self._solve(
                     data,
                     nuisance,
                     targeting_submodel,
                     stop=stop,
                     intermediate_value=intermediate_value,
+                    carry=() if slabs is None else slabs.outcome_carry(group, bounds, lower),
                 )
+                if corrected:
+                    reduction = self._reduction(data, nuisance)
+                    assert reduction is not None and nuisance.effect_modification is not None
+                    inner = nuisance.inner
+                    if inner is not None:
+                        inner = replace(inner, outcome=tuple(fluctuation.carried))
+                    current = replace(nuisance, outcome=fluctuation.targeted, inner=inner)
+                    reduced, _, _ = reduction.refit(current, ("qr",))
+                    parts = reduced_correction_parts(
+                        nuisance.scaler.scale(data.outcome),
+                        fluctuation.targeted,
+                        data.treatment,
+                        reduced,
+                        reported_mechanism(nuisance, fluctuation, reduced.arms),
+                        bounds=bounds,
+                        guard=reduction.guard,
+                    )
+                    treated, control = nuisance.effect_modification.pair
+                    mean = (
+                        data.weights
+                        @ (parts.d_g[treated] - parts.d_g[control])
+                        / data.weights.sum()
+                    )
+                    empty = np.empty(0)
+                    record = ReductionFluctuation(
+                        reduced,
+                        reduction.guard,
+                        bounds,
+                        empty,
+                        empty,
+                        empty,
+                        empty,
+                        point_correction=nuisance.scaler.unscale_influence(mean),
+                        nearest_distance=reduced.nearest_distance,
+                        trace=(
+                            (
+                                1,
+                                fluctuation.relative_score_norm,
+                                np.nan,
+                                np.nan,
+                                fluctuation.loglik,
+                            ),
+                        ),
+                        rounds=1,
+                        max_outer=1,
+                        converged=fluctuation.converged,
+                        failure=fluctuation.failure,
+                        exit_reason="tolerance" if fluctuation.converged else "cap",
+                    )
+                    fluctuation = replace(fluctuation, reduction=record)
                 if variance is not None and group in _CALIBRATED_GROUPS:
                     # Every reader below takes the curve from these and the point from the
                     # targeted fit, so swapping them after the solve moves the interval only.
@@ -10574,7 +10815,7 @@ class TMLE:
                     self._known_score(prepared, "att"),
                 ),
                 reads=point_arms_read(
-                    {*estimates, *pooled_report, *fold_evaluated_report}, prepared, self
+                    {*estimates, *pooled_report, *fold_evaluated_report}, prepared, self, reference
                 ),
             )
         )
@@ -11208,6 +11449,7 @@ class TMLE:
         submodel: Submodel,
         stop: StopContext | None = None,
         intermediate_value: float | None = None,
+        carry: tuple[CarryItem, ...] = (),
     ) -> tuple[Submodel, Fluctuation]:
         """Solve the fluctuation, pooled over folds or one fluctuation per fold.
 
@@ -11270,6 +11512,7 @@ class TMLE:
             self._validation_weights(data, nuisance),
             data.observed,
             floor=floors.at(),
+            carry=carry,
             stop=stop,
         )
 
@@ -11386,7 +11629,7 @@ class TMLE:
         nuisance_bound: float | None,
         stop: StopContext | None = None,
     ) -> tuple[Submodel, Fluctuation, Submodel]:
-        """Alternate the outcome, the mechanism and the reduced regressions.
+        """Solve a projection in one pass or alternate the arm-mean equations.
 
         Returns the marginal submodel, the fluctuation, and the submodel the outcome
         equation was solved along.  With baseline strata every equation takes one block per
@@ -11407,6 +11650,18 @@ class TMLE:
                 "no learners for. Retarget with the DRTMLE that fitted them, or drop "
                 "`reduced` to report a plain TMLE under a plain TMLE's name."
             )
+        if group == "effect_modification":
+            submodel, fluctuation = solve_projection_once(
+                data,
+                nuisance,
+                group,
+                self.targeting_spec(),
+                reduction=reduction,
+                bounds=bounds,
+                nuisance_bound=self.nuisance_bound if nuisance_bound is None else nuisance_bound,
+                stop=stop,
+            )
+            return submodel, fluctuation, submodel
         blocks = stratum_blocks(data, nuisance)
         submodel, fluctuation = solve_with_reduction(
             data,
@@ -11530,6 +11785,7 @@ class TMLE:
         floor: OutcomeFloor,
         warn: bool = True,
         stop: StopContext | None = None,
+        carry: tuple[CarryItem, ...] = (),
     ) -> Fluctuation:
         return solve_submodel(
             scaled,
@@ -11540,6 +11796,7 @@ class TMLE:
             self.targeting_spec(),
             floor=floor,
             warn=warn,
+            carry=carry,
             stop=stop,
         )
 
@@ -11951,6 +12208,8 @@ class TMLE:
             reference=reference,
             regimes=None if regimes is None else regimes.values,
             corrections=corrections,
+            corrects_point=fluctuation.reduction is not None
+            and fluctuation.reduction.point_correction is not None,
             policies=None if policies is None else policies.design,
             policy_mixing=None if policies is None else policies.mixing,
             policy_rows=None if policies is None else policies.component_rows,
@@ -12603,6 +12862,7 @@ class TMLE:
             # A resample that empties a cell the fit reads is a failed replicate, dropped and
             # counted as every failed replicate is (``inference.bootstrap``), before any learner.
             self._refuse_absent_cells(data, (float(intermediate_value),), estimands)
+        _check_point_names(self, data, estimands, self._reference_arm(data))
         scaler = self._scaler(data)
         draws = self._repeat_draws(
             data,
@@ -12714,6 +12974,7 @@ def correction_parts(
         reduction.reduced,
         mechanism,
         bounds=reduction.bounds,
+        mechanism_index=reduction.mechanism_index,
         guard=tuple(reduction.guard),
     )
 

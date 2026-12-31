@@ -1264,6 +1264,7 @@ row. A move to `gated` is a separate registry decision.
 <!-- generated: reporting-without-red -->
 | study | verdicts it publishes | red rows |
 | --- | --- | --- |
+| [stacked point-treatment CV-TMLE at five folds](five-fold-cvtmle.md) | 33 | 0 |
 | [clustered point-treatment CV-TMLE at unequal cluster sizes](clustered-unequal-cv-tmle.md) | 19 | 0 |
 | [clustered TMLE intervals on a t reference at few clusters](clustered-few-cluster-tmle.md) | 59 | 0 |
 | [clustered in-sample TMLE on the normal reference at 40 to 100 clusters](clustered-in-sample-tmle.md) | 93 | 0 |
@@ -1277,7 +1278,7 @@ row. A move to `gated` is a separate registry decision.
 | [incremental mediation effects under a slowly learned treatment model](incremental-mediation-effects-slow-g.md) | 24 | 0 |
 | [randomized multi-arm missing-outcome DR-TMLE](randomized-multi-arm-missing-outcome-dr-tmle.md) | 49 | 0 |
 | [arm functionals of the composite TMLE](composite-tmle-targets.md) | 179 | 0 |
-| [Projection methods (DR-TMLE, per-arm C-TMLE)](projection-methods.md) | 22 | 0 |
+| [Projection methods (DR-TMLE, per-arm C-TMLE)](projection-methods.md) | 26 | 0 |
 | [learner-assessment readings](learner-assessment-point.md) | 5 | 0 |
 | [learner-assessment readings on a dose](learner-assessment-dose.md) | 22 | 0 |
 | [learner-assessment readings on the remaining families](learner-assessment-families.md) | 18 | 0 |

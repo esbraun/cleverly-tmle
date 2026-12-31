@@ -73,7 +73,9 @@ A feature $\phi_t$ may read the baseline columns, the covariates through node $t
 treatments, and products of those. Result names have the form `blip[<treatment>:<component>:<feature>]`. The names list one coding
 component at a time, and each component lists its features. The order of the names therefore
 differs from the order of $\psi_t$ when a node has two or more components and two or more
-features.
+features. Each name must identify one coefficient across all nodes. For example, level
+`b:c` of `A` and level `c` of `A:b` would share `blip[A:b:c:intercept]`.
+Renaming the second treatment column to `A-b` separates them.
 
 Three assumptions apply. `LTMLE` shares the first. The estimator adds the second. The third is the
 positivity condition in the form that this estimator needs.
@@ -585,6 +587,14 @@ analyst's learners.
 | `G42.repeated` | the key of `G42.two_nodes` with drawn repeated splits: two folds, an odd number of at least 11 splits, and at least 500 units. Laws `S2`, `H`, `P` and `M` of the [repeated two-fold study](method-evidence/structural-nested-mean-repeated.md) |
 | `G42.repeated_covariate_feature` | the key of `G42.covariate_feature` with the same repeated splits. Law `L` of the same study |
 
+A single-split key also holds the realized fold count as `single_split_folds`, and a row covers its
+own count and every larger one
+([the fold count in the support label](cv-tmle.md#the-fold-count-in-the-support-label)).
+`G42.two_nodes` and `G42.covariate_feature` cover five folds or more, because the repeated study
+refits their estimates at five folds. The other single-split rows cover ten folds or more. The
+study of few deciding clusters ran five folds, but it gates only the Student *t* intervals there, and
+the Wald intervals of `G42.clustered` were measured at ten.
+
 The table gives the plans in decision order at the final visit. Each digit is a fitted level
 code. Dose pairs give the exact values. The last column compares each listed plan with zero
 at every decision, in either direction. Plan names do not affect the match.
@@ -618,7 +628,9 @@ draft of the study found that a booster of fixed size kept a bias of 1.8 standar
 The repeated two-fold study used 11 drawn splits. It measured every estimate at
 $n=2{,}000$ on all five laws and at $n=500$ and $8{,}000$ on S2, H and L.
 For matching fits, support at other sample sizes from 500 upward and at larger odd
-split counts rests on theory. The repeated key records four additional options.
+split counts rests on theory. The key of a repeated fit holds four options in
+place of `single_split_folds`, so that a row can cover the repeated fits its study measured and no
+others:
 
 | option | value on the fit | a row covers |
 | --- | --- | --- |

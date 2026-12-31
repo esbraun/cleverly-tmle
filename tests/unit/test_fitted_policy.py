@@ -389,8 +389,8 @@ class _Plans:
         self.folds: Any = None
         resolve = estimator_module.resolve_tuned_plans
 
-        def resolved(regimens: Any, data: Any, folds: Any) -> Any:
-            plans = resolve(regimens, data, folds)
+        def resolved(regimens: Any, data: Any, folds: Any, held: Any = None) -> Any:
+            plans = resolve(regimens, data, folds, held)
             self.plans.append(plans)
             self.folds = folds
             return plans

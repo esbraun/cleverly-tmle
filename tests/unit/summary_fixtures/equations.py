@@ -17,7 +17,9 @@ import numpy as np
 import pandas as pd
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
+from cleverly.bases import Linear, Modifiers
 from cleverly.datasets import make_linear_ate
+from cleverly.effect_modification import EffectModification
 from cleverly.estimators import DRTMLE, TMLE
 from cleverly.validation.drtmle import CorrectionCheck
 from cleverly.validation.score import ScoreCheck
@@ -163,6 +165,28 @@ def declared_drtmle() -> ScoreCheck:
     return declared_drtmle_fit().diagnostics.score_equations()
 
 
+@functools.cache
+def subtracted_fit() -> Any:
+    """A doubly robust projection with declared probabilities."""
+    effect = EffectModification(Linear(["W1"]), Modifiers(["W1"]))
+    frame = _frame().assign(p=0.5)
+    with no_sparse_arm_label():
+        fit = DRTMLE(**_learners(effect_modification=effect)).fit(
+            frame,
+            outcome="Y",
+            treatment="A",
+            covariates=["W1", "W2", "W3", "W4"],
+            treatment_probabilities={0.0: "p", 1.0: "p"},
+        )
+    return fit.single()
+
+
+def subtracted() -> ScoreCheck:
+    """An equation check whose corrections the estimate subtracts, so none has an allowed
+    error."""
+    return subtracted_fit().diagnostics.score_equations()
+
+
 def none() -> ScoreCheck:
     """A check with no equations, which a check built by hand can be."""
     return replace(tmle(), rows=())
@@ -237,6 +261,12 @@ def corrections_missing_capped() -> CorrectionCheck:
     return replace(check, rows=rows)
 
 
+def corrections_subtracted() -> CorrectionCheck:
+    """The corrections of a projection with declared probabilities, which the estimate
+    subtracts."""
+    return subtracted_fit().diagnostics.corrections()
+
+
 def corrections_none() -> CorrectionCheck:
     """A plain fit reports no corrections."""
     return replace(corrections(), rows=())
@@ -270,5 +300,6 @@ FIXTURES = {
     "corrections_capped": _corrections(corrections_capped),
     "corrections_failed": _corrections(corrections_failed),
     "corrections_missing_capped": _corrections(corrections_missing_capped),
+    "corrections_subtracted": _corrections(corrections_subtracted),
     "corrections_none": _corrections(corrections_none),
 }

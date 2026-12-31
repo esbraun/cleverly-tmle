@@ -73,6 +73,7 @@ import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from ..data.causal_data import CausalData
+from ..effect_modification import orthonormal_terms, restore_terms
 from ..exceptions import CapabilityError, CleverlyError, RefusalReason
 from ..fluctuation.iterative import InitialFit
 from ..learners._fitting import Task, predict_mean
@@ -202,6 +203,9 @@ class ReducedSet:
         is ``(n, K, p)``: entry ``[:, k, j]`` is :math:`Q_{r,j}(a_k, W_i)`, the regression
         of :math:`\varphi_j(V)\{Y - \hat{\bar Q}(a, W)\}` (:func:`fit_reduced`'s
         ``basis``).
+    nearest_distance : ndarray or None
+        Maximum distance per arm to the training index used for each prediction.
+        With declared projection probabilities both mechanism arrays are absent.
     gr1:
         ``(n, K)``, :math:`g_{r,1}(a | W_i)`.  A probability, and the only array here
         with a denominator role -- stored **untruncated** and bounded at read time by
@@ -228,19 +232,23 @@ class ReducedSet:
     """
 
     qr: FloatArray
-    gr1: FloatArray
-    gr2: FloatArray
+    gr1: FloatArray | None
+    gr2: FloatArray | None
     arms: tuple[float, ...]
     g_bounds: tuple[float, float]
     reduction: str = "univariate"
+    nearest_distance: FloatArray | None = None
 
     def __post_init__(self) -> None:
         if self.reduction not in REDUCTIONS:
             raise ValueError(f"reduction must be one of {list(REDUCTIONS)}; got {self.reduction!r}")
         k = len(self.arms)
+        if (self.gr1 is None) != (self.gr2 is None) or (self.gr1 is None and self.n_terms is None):
+            raise ValueError("gr1 and gr2 must both be arrays, or both None with a term axis on qr")
         shapes = {
             name: np.asarray(getattr(self, name), dtype=float).shape
             for name in ("qr", "gr1", "gr2")
+            if getattr(self, name) is not None
         }
         # A projection's set carries one term axis on the two weighted families (P1 PR 3);
         # g_{r,1} is unweighted and stays (n, K).
@@ -258,8 +266,12 @@ class ReducedSet:
             )
         if len({shape[0] for shape in shapes.values()}) != 1:
             raise ValueError(f"the three reduced regressions disagree about n: {shapes}")
-        if not np.all(np.isfinite(self.qr)) or not np.all(np.isfinite(self.gr1)):
+        if not np.all(np.isfinite(self.qr)) or (
+            self.gr1 is not None and not np.all(np.isfinite(self.gr1))
+        ):
             raise ValueError("qr and gr1 must contain only finite values")
+        if self.gr2 is None:
+            return
         gr2 = np.asarray(self.gr2, dtype=float)
         if self.reduction == "univariate" and not np.all(np.isfinite(gr2)):
             raise ValueError("gr2 must be finite for reduction='univariate'")
@@ -283,8 +295,8 @@ class ReducedSet:
             raise KeyError(f"arm {float(arm)!r} is not one of {list(self.arms)}")
         return match[0]
 
-    def bounded_gr1(self, bounds: tuple[float, float]) -> FloatArray:
-        r""":attr:`gr1` truncated into ``bounds``, ``(n, K)``.
+    def bounded_gr1(self, bounds: tuple[float, float]) -> FloatArray | None:
+        r""":attr:`gr1` in ``bounds``, shape ``(n, K)``, or ``None`` for a declared projection.
 
         Column by column and **not** complemented across the arms, which is where this
         departs from :meth:`~cleverly.estimators._nuisance.Propensity.bounded`'s two-arm
@@ -293,6 +305,8 @@ class ReducedSet:
         are two separate regressions rather than one probability and its complement, and
         they do not sum to one even before any truncation.
         """
+        if self.gr1 is None:
+            return None
         return bound(self.gr1, float(bounds[0]), float(bounds[1]))
 
 
@@ -536,12 +550,15 @@ def fit_reduced(
         Workers for the per-fold fits.
     basis : ndarray or None
         ``(n, p)``, the known weights :math:`\varphi(V)` of a conditional contrast's
-        projection, or ``None`` for the arm means.  Given it, :math:`Q_r` and
-        :math:`g_{r,2}` fit one regression per arm and term, on the targets
-        :math:`\varphi_j(V)\{Y - \hat{\bar Q}(a, W)\}` and
-        :math:`\varphi_j(V)\{1_a - \hat g(a|W)\}/\hat g(a|W)`, and
-        :math:`g_{r,1}` stays one regression per arm: the weight multiplies each
-        target and enters no design.  Each :math:`\psi_{j,a} = E[\varphi_j(V)\bar Q(a, W)]`
+        projection, or ``None`` for the arm means. The reduced regressions use
+        :math:`Z=\varphi T`, orthonormal under the analysis weights with the constant
+        first, then the declared order. The targets for :math:`Q_r` and :math:`g_{r,2}`
+        are :math:`Z_j(Y-\hat{\bar Q}(a,W))` and
+        :math:`Z_j(1_a-\hat g(a|W))/\hat g(a|W)`. Multiplying the predictions by
+        :math:`T^{-1}` on the term axis restores the declared columns in both the
+        returned set and its foldwise slabs. A carried family stays in those columns.
+        The term never enters the design, and :math:`g_{r,1}` stays one fit per arm.
+        Each :math:`\psi_{j,a} = E[\varphi_j(V)\bar Q(a, W)]`
         is a known-weight mean of an arm regression, so Benkeser et al. (2017) Theorem 1
         holds term by term with the weight carried through every display; the mechanism
         branch's residual is orthogonal to every function of :math:`\bar Q_0`, which is why
@@ -619,6 +636,10 @@ def fit_reduced(
     would collapse the extreme rows into ties and coarsen the sigma-algebra the reduction
     projects onto, which is the one thing that decides how much of the remainder the
     score equation removes.
+
+    A guarded projection with estimated probabilities is the exception to both paragraphs. Its
+    one-pass fit (:func:`~cleverly.estimators.targeting.solve_projection_once`) fits
+    :math:`Q_r` again on the bounded :math:`\hat g`, so its equation (9) moves with the bounds.
     """
     if reduction not in REDUCTIONS:
         raise ValueError(f"reduction must be one of {list(REDUCTIONS)}; got {reduction!r}")
@@ -641,6 +662,7 @@ def fit_reduced(
     if len(set(selected)) != len(selected):
         raise ValueError(f"families names a reduced-regression family twice: {list(selected)}")
     terms: FloatArray | None = None
+    transform = None
     if basis is not None:
         terms = np.asarray(basis, dtype=float)
         if terms.ndim != 2 or terms.shape[0] != data.n:
@@ -651,7 +673,9 @@ def fit_reduced(
             )
         if companion is not None:
             raise ValueError("a projection's reduced regressions take no evaluation companion")
-    partial = set(selected) != set(available)
+        terms, transform = orthonormal_terms(terms, data.weights)
+    declared = terms is not None and data.known_treatment is not None and selected == ("qr",)
+    partial = not declared and set(selected) != set(available)
     base = nuisance.reduced if isinstance(nuisance.reduced, ReducedSet) else None
     if partial and (base is None or base.reduction != reduction):
         raise ValueError(
@@ -712,6 +736,7 @@ def fit_reduced(
         companion_strata = (
             own if companion_strata is None else np.concatenate([companion_strata, own])
         )
+    distances: list[float] = []
     names = selected
     # The alternation refits one family at a time, so each family counts its own rounds:
     # round ``r`` of every family is the ``r``-th alternation iteration, ``0`` the initial fit.
@@ -806,8 +831,31 @@ def fit_reduced(
                     ]
                 )
             # A projection weights the targets of Q_r and g_{r,2} by each basis term, and the
-            # foldwise training targets by the same term: phi(V) is data, so every slab
+            # foldwise training targets by the same term: Z is shared, so every slab
             # carries the production weight. g_{r,1} stays one unweighted regression.
+            original = design
+            if declared:
+                assert fit_mask is not None
+                design = original.copy()
+                eligible = fit_mask & (data.weights > 0)
+                for fold, (train, test) in enumerate(nuisance.folds):
+                    if nuisance.folds.is_single:
+                        train = test
+                    source = original if training is None else training[fold][name][0]
+                    sites = np.unique(source[train[eligible[train]]])
+                    if not sites.size:
+                        raise ValueError("no positive-weight training row for the reduced outcome")
+
+                    def nearest(x: FloatArray, grid: FloatArray = sites) -> FloatArray:
+                        right = np.searchsorted(grid, x)
+                        lo = grid[np.maximum(right - 1, 0)]
+                        hi = grid[np.minimum(right, grid.size - 1)]
+                        return np.where(x - lo <= hi - x, lo, hi)
+
+                    design[test] = nearest(original[test])
+                    if stacked is not None:
+                        stacked[fold] = nearest(stacked[fold])
+                distances.append(float(np.max(np.abs(original - design)[data.weights > 0])))
             weighted = terms is not None and name != "gr1"
             term_weights: list[FloatArray | None] = (
                 [terms[:, j] for j in range(terms.shape[1])]
@@ -827,6 +875,9 @@ def fit_reduced(
                     values, at_companion = _reduced_column(
                         learner,
                         design=design,
+                        # In sample each row trains at the index it is read at: only rows of
+                        # weight zero can move there, onto a value that a weighted row has.
+                        fit_design=None if nuisance.folds.is_single else original,
                         target=target if weight is None else target * weight,
                         training=(
                             None
@@ -854,9 +905,14 @@ def fit_reduced(
                             companion_columns[name].append(at_companion[:, :m])
                         if training is not None:
                             term_slabs.append(at_companion[:, m:])
-            columns[name].append(np.stack(term_values, 1) if weighted else term_values[0])
-            if term_slabs:
-                slab_columns[name].append(np.stack(term_slabs, -1) if weighted else term_slabs[0])
+            if weighted and transform is not None:
+                columns[name].append(restore_terms(np.stack(term_values, 1), transform))
+                if term_slabs:
+                    slab_columns[name].append(restore_terms(np.stack(term_slabs, -1), transform))
+            else:
+                columns[name].append(term_values[0])
+                if term_slabs:
+                    slab_columns[name].append(term_slabs[0])
 
     at_folds: tuple[ReducedSet, ...] = ()
     if companion is not None:
@@ -892,7 +948,9 @@ def fit_reduced(
                 name: np.stack([column[fold] for column in slab_columns[name]], axis=1)
                 for name in names
             }
-            if partial:
+            if declared:
+                slabs.append(ReducedSet(fresh_slab["qr"], None, None, arms, g_bounds))
+            elif partial:
                 slabs.append(_replace_families(inner.reduced[fold], fresh_slab))
             else:
                 gr1 = fresh_slab["gr1"]
@@ -914,7 +972,11 @@ def fit_reduced(
 
     # Arms on axis 1: ``(n, K)``, or ``(n, K, p)`` for a projection's weighted families.
     fresh = {name: np.stack(columns[name], axis=1) for name in names}
-    if partial:
+    if declared:
+        evaluated = ReducedSet(
+            fresh["qr"], None, None, arms, g_bounds, nearest_distance=np.asarray(distances)
+        )
+    elif partial:
         assert base is not None  # validated above; narrows the type for static checking
         evaluated = _replace_families(base, fresh)
     else:
@@ -1006,6 +1068,7 @@ def _reduced_column(
     learner: Learner,
     *,
     design: FloatArray,
+    fit_design: FloatArray | None = None,
     target: FloatArray,
     training: list[tuple[FloatArray, FloatArray]] | None,
     companion: list[FloatArray] | None,
@@ -1029,8 +1092,11 @@ def _reduced_column(
     ``training`` is the foldwise construction: one ``(design, target)`` per outer fold, read
     off that fold's slab, used for the rows a fold **trains** on while the row it
     **predicts** keeps the production design.  ``None`` is the pooled
-    construction and goes through :func:`~cleverly.estimators._nuisance.cross_fit_companion`
-    unchanged, which is what makes a pooled fit bit for bit what it was.
+    construction and goes through :func:`~cleverly.estimators._nuisance.cross_fit_companion`.
+
+    ``fit_design`` is the design the pooled construction trains on, where it differs from the
+    ``design`` it predicts at: a declared projection predicts at the nearest training index and
+    trains at each row's own.  ``None`` trains on ``design``.
 
     ``companion`` is one design per outer fold at the evaluation rows, predicted at by that
     fold's model and returned as a ``(K, m)`` slab beside the ``(n,)`` production column.
@@ -1077,6 +1143,7 @@ def _reduced_column(
     return _pooled_column(
         learner,
         design=design,
+        fit_design=fit_design,
         target=target,
         training=training,
         companion=companion,
@@ -1253,6 +1320,7 @@ def _pooled_column(
     learner: Learner,
     *,
     design: FloatArray,
+    fit_design: FloatArray | None = None,
     target: FloatArray,
     training: list[tuple[FloatArray, FloatArray]] | None,
     companion: list[FloatArray] | None,
@@ -1299,7 +1367,7 @@ def _pooled_column(
         )
     predictions, at_companion, fitted = cross_fit_companion(
         learner,
-        matrix,
+        matrix if fit_design is None else _as_reduced_design(fit_design),
         np.asarray(target, dtype=float),
         data.weights,
         nuisance.folds,

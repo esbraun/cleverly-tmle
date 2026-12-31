@@ -45,7 +45,7 @@ from cleverly import (
     TMLEMethod,
 )
 from cleverly import _support as support_module
-from cleverly._support import FIXED_BESIDE_LEARNED_REASON, OPTIMAL_RULE_REASON
+from cleverly._support import FIXED_BESIDE_LEARNED_REASON, OPTIMAL_RULE_REASON, split_options
 from cleverly._support_rows import point_row
 from cleverly.estimators import TMLE
 from cleverly.exceptions import CapabilityError, RefusalReason
@@ -125,7 +125,7 @@ def _known_g() -> tuple[Any, Any]:
     g1 = expit(0.3 * frame["W1"].to_numpy() - 0.2 * frame["W2"].to_numpy())
     known = {"treatment_probabilities": np.column_stack([1.0 - g1, g1])}
     return tuple(  # type: ignore[return-value]
-        support.learned_tmle(outcome_learner=support.misspecified_learner(), **extra)
+        support.learned_tmle(n_folds=10, outcome_learner=support.misspecified_learner(), **extra)
         .fit(frame, **known, **FIT)
         .single()
         for extra in ({}, {"estimands": [OPTIMAL_RULE_TARGET]})
@@ -407,7 +407,10 @@ class TestWf3KnownProbabilitiesEnterTheCleverCovariate:
     def _fits() -> tuple[Any, Any, np.ndarray]:
         frame = law.draw("non_exceptional", 1000, 11)
         g1 = law.g0(frame["W1"].to_numpy(), frame["W2"].to_numpy())
-        settings: dict[str, Any] = {"outcome_learner": support.misspecified_learner()}
+        settings: dict[str, Any] = {
+            "outcome_learner": support.misspecified_learner(),
+            "n_folds": 10,
+        }
         known = (
             support.learned_tmle(
                 estimands=[OPTIMAL_RULE_TARGET],
@@ -664,6 +667,7 @@ class TestTheSupportKey:
             families=("P12",),
             splitting=("fold_evaluated",),
             qualifiers=("known_mechanism",),
+            options=split_options(10, fold_evaluated=True),
         )
         rows = (*support_module.registered_rows(), row)
         monkeypatch.setattr(support_module, "registered_rows", lambda: rows)

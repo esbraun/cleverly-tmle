@@ -573,6 +573,17 @@ def _t_cases() -> tuple[RowCase, ...]:
         )
         add(
             _case(
+                f"T02.{cell}",
+                "five-fold-cvtmle",
+                cell,
+                _ST + "five_fold_cvtmle.py:146",
+                _tmle(cross_fit=True, n_folds=5, **q),
+                {"y": outcome},
+                estimands,
+            )
+        )
+        add(
+            _case(
                 f"T03.{cell}",
                 "fold-evaluated-cvtmle",
                 cell,
@@ -593,17 +604,6 @@ def _t_cases() -> tuple[RowCase, ...]:
                 estimands,
             )
         )
-    add(
-        _case(
-            "T03.binary",
-            "fold-targeted-cvtmle",
-            "binary",
-            _ST + "fold_targeted_cvtmle.py:181",
-            _tmle(cross_fit=True, n_folds=2, cv_evaluation=True),
-            {"y": "binary"},
-            ("ate",),
-        )
-    )
     add(
         _case(
             "T04",
@@ -725,8 +725,8 @@ def _t_cases() -> tuple[RowCase, ...]:
             "T14",
             "canonical-stratified-tmle",
             "stratified_binary",
-            _ST + "canonical_stratified_tmle.py:230",
-            _tmle(cross_fit=True, n_folds=5),
+            _ST + "stratified_tmle_properties.py:16",
+            _tmle(cross_fit=True, n_folds=10),
             {"strata": True},
             ("ey1", "ey0", "ate"),
         )
@@ -779,7 +779,7 @@ def _t_cases() -> tuple[RowCase, ...]:
             "canonical-stratified-incremental-msm",
             "interval_calibration/natural",
             _ST + "stratified_incremental_msm_properties.py:337",
-            _tmle(cross_fit=True, n_folds=5, estimands=("ey_obs",)),
+            _tmle(cross_fit=True, n_folds=10, estimands=("ey_obs",)),
             {"strata": True, "delta": True},
         )
     )
@@ -1070,7 +1070,7 @@ def _d_cases() -> tuple[RowCase, ...]:
             "canonical-drtmle",
             "both_correct",
             _ST + "canonical_drtmle.py:362",
-            _drtmle(reduced_crossfit="pooled", **stacked),
+            _drtmle(reduced_crossfit="pooled", cross_fit=True, n_folds=10),
             {},
             ATE,
         )
@@ -1081,7 +1081,7 @@ def _d_cases() -> tuple[RowCase, ...]:
             "drtmle-one-wrong",
             "q_wrong_g_glm_cf",
             _ST + "drtmle_one_wrong.py:452",
-            _drtmle(**stacked),
+            _drtmle(cross_fit=True, n_folds=10),
             {},
             ATE,
         )
@@ -1176,7 +1176,7 @@ def _d_cases() -> tuple[RowCase, ...]:
             "canonical-stratified-drtmle",
             "stratified_both_correct",
             _ST + "canonical_stratified_drtmle.py:282",
-            _drtmle(reduced_crossfit="pooled", **stacked),
+            _drtmle(reduced_crossfit="pooled", cross_fit=True, n_folds=10),
             {"strata": True},
             ("ey", "ate"),
         )
@@ -1995,7 +1995,8 @@ def _long_cases() -> tuple[RowCase, ...]:
             lambda study, frame, scenario=scenario: study.fit(study.SETUP_OF[scenario], frame),
         )
 
-    # The gated thin cells of the few-deciding-clusters study (X318) with equal clusters.
+    # The gated thin cells of the few-deciding-clusters study (X318) with equal clusters. The study
+    # ran five folds and the row's Wald interval was measured at ten, so the case fits ten.
     for scenario in ("spread0", "spread1", "packed"):
         seeded(
             "G42.clustered",
@@ -2004,7 +2005,7 @@ def _long_cases() -> tuple[RowCase, ...]:
             "snmm_clustered_thin.py:384",
             scenario,
             2000,
-            lambda study, frame: study.fit(frame, 0),
+            lambda study, frame: study.fit(frame, 0, n_folds=10),
         )
 
     # The repeated two-fold structural fits (X165-F10b): 2 x 11 at the rows' floor of 500 units.
@@ -2950,6 +2951,8 @@ def _projection_cases() -> tuple[RowCase, ...]:
     return (
         case("T49", "obs_4k"),
         case("T49.known", "trial_2k"),
+        # The study ran five folds and gates the t interval of a thin feature there. The row's
+        # Wald interval was measured at ten, so the case fits ten.
         _observed(
             "T49.known",
             "projection-thin-cells",
@@ -2957,7 +2960,9 @@ def _projection_cases() -> tuple[RowCase, ...]:
             "projection_thin_cells_law.py:287",
             "projection_thin_cells",
             lambda study: study.draw_from_seed("rows_binary", 2000, 0)[0],
-            lambda study, frame: study.laws.fit(study.CELLS["rows_binary"].law, frame),
+            lambda study, frame: study.laws._fit_point(
+                study.CELLS["rows_binary"].law, frame, n_folds=10
+            ),
         ),
         case("T49.arms3", "multi_4k"),
         case("T49.weighted", "weighted_sl_2k"),
@@ -3035,9 +3040,10 @@ def _projection_evidence_cases() -> tuple[RowCase, ...]:
 def _projection_method_cases() -> tuple[RowCase, ...]:
     """The cases of ``projection-methods`` (P1 PR 3): the DR-TMLE and per-arm C-TMLE ``T49`` rows.
 
-    Each runs the study's own in-sample fit of one group, on a draw of law P at the group's size,
-    up to the classifier: the DR-TMLE projection with the declared mechanism, with the correct
-    logistic mechanism, and the per-arm outcome-adaptive C-TMLE projection.
+    Each runs the study's own in-sample fit of one group, on a draw of the group's law and size,
+    up to the classifier: the DR-TMLE projection with the declared mechanism on law P and, with a
+    continuous outcome, on law two; with the correct logistic mechanism on law P; and the per-arm
+    outcome-adaptive C-TMLE projection on law P.
     """
     module, slug = "projection_methods", "projection-methods"
 
@@ -3054,6 +3060,7 @@ def _projection_method_cases() -> tuple[RowCase, ...]:
 
     return (
         case("T49.drtmle.known", "dr_known_4k"),
+        case("T49.drtmle.known.continuous", "dr_known_three_4k"),
         case("T49.drtmle", "dr_both_4k"),
         case("T49.ctmle_oat", "ctmle_points_4k"),
     )

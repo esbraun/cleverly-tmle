@@ -14,6 +14,9 @@ the treatment and the outcome, and a missing one is a confounder the data do not
 [sensitivity analysis](sensitivity.md) asks how strong one would have to be. Passing these tests
 says that the analysis returns known answers on data like yours, not that your estimate is causal.
 
+For a DR-TMLE projection with known treatment probabilities, refitting after adding a random
+covariate also recomputes the correction for each coefficient.
+
 ## The example fit
 
 The examples on this page use one small simulated fit of an average treatment effect: the change in
@@ -493,8 +496,8 @@ gives the other conditions for a pass or fail.
 treatments and covariates). If nothing unrecorded drives that later treatment, it should not depend
 on the control once the history is taken into account, and the test checks that. The test means
 something only when the control was measured before that treatment and neither affects it nor
-responds to it; the code cannot check this, so the report states the condition. The "Negative
-controls" part of [refutation
+responds to it; the code cannot check this, so the report states the condition. On a cross-fitted fit the test fits the control with at least
+five folds, so it refuses data with fewer than five clusters. The "Negative controls" part of [refutation
 operations](../technical-reference/validation-methods.md#refutation-operations) gives every refusal.
 
 ### Stability on bootstrap samples

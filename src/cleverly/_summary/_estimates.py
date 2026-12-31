@@ -32,6 +32,7 @@ from .._inference_status import (
 )
 from .._support import (
     CLUSTER_POPULATION,
+    POLICY_TIE,
     RULE_CONDITIONS,
     UNCLASSIFIED,
     UNDECLARED_BOUNDS,
@@ -279,11 +280,14 @@ def plain_support_reason(reason: str) -> str:
         options = re.fullmatch(r"options \(([^)]*)\)", axis)
         if options is not None:
             # Keep the differing settings by name, so the reader can find the keyword to change.
-            # A setting of the data, such as the cluster sizes, reads in words of its own.
+            # A setting of the data, such as the cluster sizes, reads in words of its own, and
+            # so does a split count, whose value the reason's own sentence gives.
             names = [name.strip() for name in options[1].split(" and ") if name.strip()]
             plain = vocabulary.SUPPORT_OPTIONS
-            data = [plain[name] for name in names if name in plain]
-            rest = [name for name in names if name not in plain]
+            data = [
+                plain[name.partition("=")[0]] for name in names if name.partition("=")[0] in plain
+            ]
+            rest = [name for name in names if name.partition("=")[0] not in plain]
             if rest:
                 data.append(f"{vocabulary.SUPPORT_AXES['options']} ({' and '.join(rest)})")
             return " and ".join(data)
@@ -786,7 +790,7 @@ def estimates_table(
     population = cluster_population_note(dict(items))
     if population is not None:
         notes.append(population)
-    for text, code in RULE_CONDITIONS.items():
+    for text, code in {POLICY_TIE: "policy_tie", **RULE_CONDITIONS}.items():
         ruled = [
             name
             for name, estimate in items

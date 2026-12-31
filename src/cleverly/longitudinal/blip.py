@@ -144,9 +144,17 @@ from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import Folds, _fresh_seed, check_integrity, random_partition
 from ..learners.library import _validate_learner
 from ..learners.super_learner import resolve_learner
-from ..msm import _WEIGHTS_DECLARATION, MSM, check_projection_rank
+from ..msm import (
+    _WEIGHTS_DECLARATION,
+    MSM,
+    _check_rank,
+    _projection_lengths,
+    _refine_projection,
+    check_projection_rank,
+)
 from ..provenance import Provenance, design_fingerprint, fingerprint_array
 from ..provenance import build as provenance_build
+from ..targets.base import _check_parameter_names
 from ..utils.bounds import OutcomeFloor, OutcomeScaler, resolve_cumulative_g_bounds
 from ..utils.frames import columns_of
 from ..utils.memory import check_max_memory_bytes
@@ -156,6 +164,7 @@ from ._omission import _clear, _sizes, omission_error
 from ._prefix import (
     PrefixFit,
     PrefixRetention,
+    _at_risk,
     fit_prefix_retention,
     prefix_omission,
     target_prefix,
@@ -509,6 +518,14 @@ class _NodePieces:
     prefix: PrefixFit | None = None
 
 
+def _node_terms(node: BlipNode) -> Iterator[tuple[str, str]]:
+    for feature in node.features:
+        yield f"reference:{feature}", f"node {node.time} reference feature {feature!r}"
+    for level in node.contrasts:
+        for feature in node.features:
+            yield f"{level}:{feature}", f"node {node.time} level {level!r}, feature {feature!r}"
+
+
 def _node_design(
     node: BlipNode, phi: FloatArray
 ) -> tuple[tuple[str, ...], dict[tuple[str, int | None], FloatArray]]:
@@ -522,10 +539,7 @@ def _node_design(
     cell's label and its horizon on the node's sub-panel (``None`` on an end-of-study outcome).
     """
     contrasts = node.contrasts
-    names = (
-        *(f"reference:{feature}" for feature in node.features),
-        *(f"{level}:{feature}" for level in contrasts for feature in node.features),
-    )
+    names = tuple(name for name, _ in _node_terms(node))
     single: dict[str, FloatArray] = {}
     for level in node.levels:
         blocks = [phi]
@@ -753,7 +767,10 @@ def _blip_omissions(
                 mapping[len(betas) * p :] = -(
                     inverse[left] * beta[right] + (left != right) * inverse[right] * beta[left]
                 )
-                before, reach = prefix_omission(data, stage, retention, _clear(mapping), later)
+                # A coefficient of the map counts by what it adds, so no unit of a feature hides it.
+                sizes = np.where(stage.constant, 0.0, stage.upper - stage.lower)
+                linear = np.where(_clear(mapping * sizes) == 0, 0.0, mapping)
+                before, reach = prefix_omission(data, stage, retention, linear, later)
                 error += reach
                 if before is not None:
                     total = before
@@ -776,6 +793,29 @@ def _blip_omissions(
                 )
             )
     return tuple(result)
+
+
+def _restore_prefix(
+    stage: PrefixFit, data: LongitudinalData, rows: BoolArray, factors: FloatArray
+) -> PrefixFit:
+    """Undo feature scaling only where the stage put a value in the record."""
+    target = stage.target.copy()
+    target[rows] *= factors
+    targeted = []
+    for time, values in enumerate(stage.targeted, 1):
+        mask = _at_risk(data, time)[:, None] | stage.constant
+        targeted.append(np.multiply(values, factors, where=mask, out=values.copy()))
+    return replace(
+        stage,
+        target=target,
+        targeted=tuple(targeted),
+        means=stage.means * factors,
+        curve=stage.curve * factors,
+        initial=tuple(values * factors for values in stage.initial),
+        fold_initial=tuple(values * factors for values in stage.fold_initial),
+        lower=stage.lower * factors,
+        upper=stage.upper * factors,
+    )
 
 
 def _read_node(
@@ -803,6 +843,10 @@ def _read_node(
     :math:`\\kappa = 1/\\hat{\\bar\\pi}_{t-1}`.  The observation weights are the full panel's: the
     sub-panel's renormalisation to mean one over its rows is undone here.  Each slot (a cause
     and horizon of a curve outcome) is read the same way, and they share :math:`M`.
+
+    If the observed Gram fails the raw check, the pre-node stage forms products
+    from features divided by their weighted root mean squares. Restore the moments
+    before checking the estimated matrix and solving in the declared units.
     """
     slots = _slot_values(node, fit)
     reference = _level_index(node, node.reference)
@@ -816,16 +860,23 @@ def _read_node(
         ]
         for values in slots
     ]
+
+    def regress(matrix: FloatArray, weighted: FloatArray, target: FloatArray) -> FloatArray:
+        coef = np.linalg.solve(matrix, weighted.T @ target / n)
+        _refine_projection(matrix, coef, lambda b: weighted.T @ (target - phi @ b) / n)
+        return coef
+
+    observed = observation[rows] * weight
+    scaled = phi * observed[:, None]
+    gram = scaled.T @ phi / n
     if prefix is None:
-        scaled = phi * (observation[rows] * weight)[:, None]
-        gram = scaled.T @ phi / n
         alphas, betas, curves = [], [], []
         for values, slot_differences in zip(slots, differences, strict=True):
             raw = values.raw
-            alphas.append(np.linalg.solve(gram, scaled.T @ raw[:, reference] / n))
+            alphas.append(regress(gram, scaled, raw[:, reference]))
             for level, difference in zip(contrasts, slot_differences, strict=True):
                 effect = raw[:, _level_index(node, level)] - raw[:, reference]
-                beta = np.linalg.solve(gram, scaled.T @ effect / n)
+                beta = regress(gram, scaled, effect)
                 bracket = effect - phi @ beta + difference
                 curve = np.zeros((n, p))
                 curve[rows] = np.linalg.solve(gram, (scaled * bracket[:, None]).T).T
@@ -844,22 +895,38 @@ def _read_node(
                 node, data, rows, fit, phi, weight, slots, betas, gram, cross_fitted=cross_fitted
             ),
         )
-    targeted = _targets(node, phi, weight, [values.raw for values in slots])
+    lengths = None
+    features = phi
+    if _projection_lengths(gram) is not None:
+        lengths = np.sqrt(np.average(phi**2, weights=observed, axis=0))
+        features = phi / lengths
+    targeted = _targets(node, features, weight, [values.raw for values in slots])
     stacked = [np.asarray(values.fold_first) for values in slots if values.fold_first is not None]
     if len(stacked) == len(slots):
         per_fold = [[values[k] for values in stacked] for k in range(stacked[0].shape[0])]
-        fold_targets = np.stack([_targets(node, phi, weight, chosen) for chosen in per_fold])
+        fold_targets = np.stack([_targets(node, features, weight, chosen) for chosen in per_fold])
     else:
-        fold_targets = _targets(node, phi, weight, [values.untargeted for values in slots])[None]
+        fold_targets = _targets(node, features, weight, [values.untargeted for values in slots])[
+            None
+        ]
     stage = prefix(targeted, fold_targets)
     blocks = len(contrasts) * len(slots)
+    if lengths is not None:
+        products = np.outer(lengths, lengths)[np.triu_indices(p)]
+        stage = _restore_prefix(
+            stage, data, rows, np.concatenate([np.tile(lengths, blocks), products])
+        )
     b = stage.means[: blocks * p].reshape(blocks, p)
     gram = _unvech(stage.means[None, blocks * p :], p)[0]
     # The matrix inverted is the pre-node estimate of M_t, not the sub-panel's, so it takes
     # the same rank rule.
     try:
-        check_projection_rank(
-            gram, node.features, axis=f"histories at node {node.time} with censoring prevented"
+        _check_rank(
+            gram,
+            node.features,
+            f"histories at node {node.time} with censoring prevented",
+            DataError,
+            estimated=True,
         )
     except DataError as error:
         raise _invalid(
@@ -873,10 +940,7 @@ def _read_node(
     # targeted reference arm weighted by the inverse retention before the node.
     scaled = phi * (observation[rows] * weight * kappa)[:, None]
     alpha = np.column_stack(
-        [
-            np.linalg.solve(scaled.T @ phi / n, scaled.T @ values.raw[:, reference] / n)
-            for values in slots
-        ]
+        [regress(scaled.T @ phi / n, scaled, values.raw[:, reference]) for values in slots]
     )
     betas, curves, brackets = [], [], []
     flat = [difference for slot_differences in differences for difference in slot_differences]
@@ -1102,6 +1166,8 @@ class BlipProjection:
         node or a treatment column, a value lists terms, and a term is a column name or a
         tuple of names for a product.  A feature reads the baseline columns, the covariates
         through its node and the treatments before it.  The intercept is always included.
+        Each treatment, level and feature must give a distinct coefficient name.
+        A nonreference level named ``reference`` duplicates the reference terms.
     weights : callable or None, default=None
         The projection weight ``weights(node, frame) -> (n_t,)``, called once per declared
         node with the node counted from one and ``frame`` the
@@ -1476,7 +1542,7 @@ class BlipProjection:
             self,
             prepared,
             source="BlipProjection.fit",
-            cross_fitted=not folds.is_single,
+            outer_folds=folds.n_folds,
             nodes=tuple(node.time for node in nodes),
             covariate_features=reads_covariates,
             pre_node_censoring=any(_censored_before(prepared, node.time) for node in nodes),
@@ -1685,6 +1751,17 @@ class BlipProjection:
                     f"two levels of node {node.time} print alike ({list(node.levels)}), so "
                     "their cells cannot be named apart"
                 )
+            _check_parameter_names(_node_terms(node))
+        _check_parameter_names(
+            (
+                blip_name(node, level, feature, slot),
+                f"node {node.time} ({node.treatment!r}), level {level!r}, "
+                f"feature {feature!r}, slot {slot!r}",
+            )
+            for node in nodes
+            for slot, level in _blocks(node)
+            for feature in node.features
+        )
         return nodes, layouts, references
 
     def _horizons(self, data: LongitudinalData, times: Sequence[int]) -> tuple[int, ...] | None:
@@ -1895,6 +1972,7 @@ class BlipProjection:
         )
         inner._frozen_folds = (restricted,)
         inner._frozen_seeds = (seed,)
+        inner._exempt_fold_floor = True  # the projection's fold rule is its own
         # The sub-panel is smaller than the panel: "auto" resolves at the panel's size.
         inner._frozen_g_bounds = self._cumulative_bounds(data)
         inner._keeps_frozen_g_bounds = True

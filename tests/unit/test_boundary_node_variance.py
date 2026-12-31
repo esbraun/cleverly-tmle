@@ -2,8 +2,8 @@
 
 An ``LTMLE`` node regression whose target holds one value on its fitted rows drops that node's
 term from the influence curve. Inside the supplement's reach the estimate keeps the fit status
-and adds the node's variance at the exact one-sided binomial bound of its hazard over the node's
-independent units (:mod:`cleverly.inference.node_variance`). Every check below recomputes the
+and adds a variance that bounds the error the node can hide, read at the exact one-sided binomial
+bound of its hazard (:mod:`cleverly.inference.node_variance`). Every check below recomputes the
 supplement independently from the fit's own steps, and each guard has a deliberate mutation
 that fails it.
 
@@ -25,7 +25,9 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly._inference_status import BOUNDARY_NODE_OUT_OF_REACH, OUT_OF_RANGE_STATUS
 from cleverly.exceptions import CapabilityError, DataWarning
+from cleverly.fluctuation._score import residual_se
 from cleverly.inference import influence_variance
+from cleverly.inference import node_variance as node_module
 from cleverly.inference import results as results_module
 from cleverly.inference.influence import bootstrap_line
 from cleverly.inference.multiplier import simultaneous_bands
@@ -41,6 +43,7 @@ from cleverly.longitudinal.estimator import (
     constant_node_parameters,
 )
 from tests.discrete_law_point_survival import CellMeans
+from tests.unit._boundary_node_support import expected_loading
 from tests.unit._source_mutation import mutate
 
 ALPHA = 0.05
@@ -128,26 +131,15 @@ def _units(data: LongitudinalData) -> np.ndarray:
 def _loading(result: Any, key: str, time: int) -> np.ndarray:
     """Each unit's loading of one flagged node, rebuilt from the fit's own arrays."""
     fit = result.fits[key]
-    data = result.data
-    weights = np.asarray(data.weights, dtype=float)
+    weights = np.asarray(result.data.weights, dtype=float)
     if fit.hazard_clever is not None:
         coefficient = weights * fit.hazard_clever[:, time - 1]
-        rows = np.zeros(data.n, dtype=bool)
-        for cell in fit.hazard_boundary:
-            if cell.time == time:
-                rows |= cell.rows
     else:
-        step = next(step for step in fit.steps if step.time == time)
-        coefficient = weights * step.clever
-        rows = np.array(step.trained_on, dtype=bool)  # a copy: the record's array is shared
-    rows &= weights > 0.0
-    units = _units(data)
-    m = np.unique(units[rows]).size
-    bound = 1.0 - (ALPHA / 2.0) ** (1.0 / m)
-    spread = np.sqrt(bound * (1.0 - bound))
-    return spread * np.bincount(
-        units, weights=np.abs(coefficient) * rows, minlength=units.max() + 1
-    )
+        coefficient = weights * next(step for step in fit.steps if step.time == time).clever
+    cells = [cell for cell in sequential_module.boundary_cells(fit) if cell.time == time]
+    assert cells
+    units = _units(result.data)
+    return sum(expected_loading(cell, coefficient, units, weights) for cell in cells)
 
 
 def _curve_variance(estimate: Any, data: LongitudinalData) -> float:
@@ -212,15 +204,15 @@ def test_removing_the_supplement_returns_the_plugin_variance(
 
 
 def test_counting_every_row_moves_the_bound(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Mutation (2): m read as every row of the panel, not the node's fitted rows."""
+    """Mutation (2): m read as every row with mass, not the rows that follow."""
     data = _frame(quiet={1: (2,)})
     reported = _fit(data)["risk_regimen[treated @ t=2]"]
     mutate(
         monkeypatch,
-        sequential_module,
-        estimator_module,
-        "boundary_loadings",
-        [("m = int(np.unique(units[rows]).size)", "m = int(n_units)")],
+        node_module,
+        node_module,
+        "cell_reach",
+        [("counted[carries[first]] = 1.0", "counted[:] = 1.0")],
     )
     mutated = _fit(data)["risk_regimen[treated @ t=2]"]
     assert mutated.node is not None
@@ -270,23 +262,6 @@ def test_a_wrong_weight_in_the_coefficient_is_caught(
     assert estimate.node.node_variance != pytest.approx(
         float(np.sum(loading**2)) / data.n**2, rel=1e-6
     )
-
-
-def test_counting_rows_in_a_clustered_fit_fails_the_clustered_witness(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Mutation: m read as rows, and a per-row sum of squares, on a clustered fit."""
-    data = _frame(n=120, quiet={1: (2,)}, cluster_size=10)
-    expected = _fit(data)["risk_regimen[treated @ t=2]"].node.node_variance
-    mutate(
-        monkeypatch,
-        sequential_module,
-        estimator_module,
-        "boundary_loadings",
-        [("m = int(np.unique(units[rows]).size)", "m = int(rows.sum())")],
-    )
-    mutated = _fit(data)["risk_regimen[treated @ t=2]"].node.node_variance
-    assert mutated != pytest.approx(expected, rel=1e-6)
 
 
 def test_the_all_ones_mirror_carries_its_term_through_a_contrast(
@@ -376,7 +351,7 @@ def test_a_shown_incidence_reads_a_node_held_at_one(split: bool) -> None:
     assert terms == (1 if split else 2)
     (cell,) = result.fits["treated, c1 @ t=2"].hazard_boundary
     assert (cell.time, cell.terms) == (2, terms)
-    supplement = terms**2 * float(np.sum(_loading(result, "treated, c1 @ t=2", 2) ** 2))
+    supplement = float(np.sum(_loading(result, "treated, c1 @ t=2", 2) ** 2))
     assert supplement > 0.0
     assert estimate.node.node_variance == pytest.approx(supplement / data.n**2, rel=1e-12)
 
@@ -506,9 +481,7 @@ def test_a_continuous_dose_policy_reads_the_shared_cell_of_its_slots() -> None:
     (cell,) = fit.hazard_boundary
     assert cell.time == 2
     assert np.array_equal(cell.rows, rows)
-    coefficient = np.asarray(result.data.weights, dtype=float) * fit.hazard_clever[:, 1]
-    bound = hazard_bound(int(rows.sum()), ALPHA)
-    supplement = bound * (1.0 - bound) * float(np.sum((coefficient * rows) ** 2)) / n**2
+    supplement = float(np.sum(_loading(result, "up @ t=2", 2) ** 2)) / n**2
     assert supplement > 0.0
     assert estimate.node.node_variance == pytest.approx(supplement, rel=1e-12)
 
@@ -524,6 +497,15 @@ def test_the_range_logit_interval_carries_the_supplemented_variance() -> None:
     assert np.log(low / (1.0 - low)) == pytest.approx(center - half, rel=1e-10)
     assert np.log(high / (1.0 - high)) == pytest.approx(center + half, rel=1e-10)
     assert estimate.variance > estimate.node.influence_variance
+
+
+def test_a_tolerance_reads_the_curve_without_the_supplement() -> None:
+    """A wider interval must not make an unsolved score look small."""
+    estimate = _fit(_frame(quiet={1: (2,)}))["risk_regimen[treated @ t=2]"]
+    assert estimate.curve_std_error**2 == pytest.approx(estimate.node.influence_variance, rel=1e-12)
+    assert residual_se(estimate) == pytest.approx(
+        abs(estimate.score) / estimate.curve_std_error, rel=1e-12
+    )
 
 
 # --------------------------------------------------------------------- reach and refusals

@@ -402,9 +402,9 @@ def _resolved(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     logged: dict[str, Any] = {}
     original = estimator_module.resolve_tuned_plans
 
-    def recorded(regimens: Any, data: Any, folds: Any) -> Any:
+    def recorded(regimens: Any, data: Any, folds: Any, held: Any = None) -> Any:
         logged["folds"] = folds
-        logged["plans"] = original(regimens, data, folds)
+        logged["plans"] = original(regimens, data, folds, held)
         return logged["plans"]
 
     monkeypatch.setattr(estimator_module, "resolve_tuned_plans", recorded)

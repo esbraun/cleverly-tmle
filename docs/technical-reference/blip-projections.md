@@ -48,7 +48,9 @@ print(result.blip(2))
 A coefficient is named `blip_projection[<treatment>:<level>:<feature>]`, so it maps by prefix to
 the `blip[...]` name of a structural fit with the same features. On a curve outcome the name adds
 the horizon, `blip_projection[A2:1:L2 @ t=3]`, and with competing causes the cause before it,
-`blip_projection[A2:1:L2, Y @ t=3]`.
+`blip_projection[A2:1:L2, Y @ t=3]`. Each coefficient needs a unique name across
+nodes. Within a node, a nonreference level named `reference` would duplicate the
+reference block's terms. Rename that level before fitting.
 
 ## The estimand
 
@@ -149,6 +151,13 @@ $\mathrm{vech}(w_t\varphi_t\varphi_t^\top)$, so that $\beta_t$ is a smooth funct
 $E^\ast[F]$. Each component of $E^\ast[F]$ is the censoring-only G-computation formula over the
 nodes $1, \dots, t-1$, and a second targeting stage (stage B, in
 `cleverly.longitudinal._prefix`) estimates it after the working-model fit of step 2 (stage A).
+
+When the Gram matrix on the observed histories fails the raw
+[working-model rank check](msm-projections.md), stage B forms the products in $F$ after
+dividing each feature by its root mean square under the observation and projection weights.
+The fit restores the feature units in the stored targets, predictions, ranges, means and
+curves before solving for the coefficients. You choose the learners and
+[check their predictions](validation-methods.md) separately.
 
 1. **The retention.** The censoring mechanism of each earlier node is fitted on the full panel as
    the shipped mechanism is, cross-fitted on the outer split, by `censoring_learner`. Its cumulative
@@ -295,6 +304,11 @@ model, which is then assumed Markov, but not the stage-B regressions.
 ## Refusals
 
 [Blip projections](scope-and-refusals.md#blip-projections) lists every refusal with its reason.
+The design on the observed histories and the estimated matrix $M$ under prevented censoring
+must each pass the rank check. If the estimated matrix needs column scaling, its scaled form
+must also admit a Cholesky factorization. A feature that varies on the observed rows alone
+therefore does not guarantee a unique projection under prevented censoring.
+
 A nonlinear link, a continuous dose at or after the first declared node, and a feature measured
 at or after the node are refused because they change the estimand or break its identification.
 A horizon before a declared node, and `horizons=` on an end-of-study outcome, are refused as
@@ -397,10 +411,12 @@ predictions rest on too [few events](point-treatment-tmle.md#the-outcome-floor) 
 `experimental`.
 
 The key has engine `blip_tmle` and the family flag `blip_projection`; the family also holds the
-outcome kind, the missingness axis records an `eliminate=` fit, and the options record the
-declared nodes, whether a feature reads a time-varying covariate, and whether a unit is censored
-before a declared node. No row names a learner: the cross-fitted interval needs nuisance fits
-that meet the rate condition, which the analyst checks.
+outcome kind, the missingness axis records an `eliminate=` fit, and the options record the declared
+nodes, whether a feature reads a time-varying covariate, whether a unit is censored before a
+declared node, and [the realized fold count](cv-tmle.md#the-fold-count-in-the-support-label). The
+two-node row with censoring before a declared node covers five folds or more, because its scene with
+learned nuisances ran five. The other rows cover ten or more. No row names a learner: the
+cross-fitted interval needs nuisance fits that meet the rate condition, which the analyst checks.
 
 Each row states what the study found. The interval evidence with censoring before the node and
 on a survival outcome is at $n$ = 16,000. At $n$ = 4,000, on 2,000 pilot draws, the joint Wald

@@ -286,6 +286,27 @@ def test_the_committed_cells_that_no_loop_writes_are_missed(
     assert screen.missed(registered()[0], study) == ["property:family/z"]
 
 
+@pytest.mark.parametrize("raises", [False, True], ids=["no generator", "a generator that raises"])
+def test_the_cells_of_a_study_with_its_own_property_runner_are_missed(
+    monkeypatch: pytest.MonkeyPatch, raises: bool
+) -> None:
+    """No loop of it is captured, so every property cell reads as missed (X398)."""
+
+    def refuse(**_: object) -> None:
+        raise RuntimeError("the study runs its properties in shards")
+
+    record = next(r for r in registered() if r.slug == "few-cluster-point-estimands")
+    if raises:
+        monkeypatch.setattr(record.properties(), "generate_property_rows", refuse, raising=False)
+    rows = pd.read_csv(record.artifacts / "properties.csv", usecols=["property", "cell"])
+    study = screen.capture(record)
+    assert "properties:" in study.stopped
+    assert {loop.phase for loop in study.loops} == {"primary"}
+    assert set(screen.missed(record, study)) == set(
+        "property:" + rows["property"] + "/" + rows["cell"]
+    )
+
+
 def test_the_old_tree_is_checked_against_the_committed_rows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

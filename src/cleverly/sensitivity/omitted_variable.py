@@ -188,6 +188,7 @@ from ..interventions.learned import (
     without_fold_covariance,
 )
 from ..learners._threads import carries_result_threads
+from ..learners.crossfit import _FitSplits
 from ..targets import parameter_stem
 from ..targets.builtin import LEARNED_RULE_CODE
 from ..utils.bounds import g_bounds_for
@@ -686,15 +687,19 @@ def axis_parameters(result: TMLEResult) -> dict[str, ArmParameter]:
             name = parameter_name(stem, arm=regimes.labels[code])
             if name in result.estimates:
                 learned[name] = ArmParameter(name, stem, "regime", code)
-        # Each contrast of the rule with a comparator, in either order (X11 (n2)).  The
-        # natural course is no column of the regime set, so it is named by its own code.
+        # Only the reported orientation owns the alias. Natural course has no column.
         for code in labels:
             if code == 0.0:
                 continue
-            for arm, versus in ((0.0, code), (code, 0.0)):
-                name = parameter_name(contrast, arm=labels[arm], versus=labels[versus])
-                if name in result.estimates:
-                    learned[name] = ArmParameter(name, contrast, "regime", arm, versus)
+            flip = (
+                result.estimator._natural_course_flip()
+                if code == NATURAL_COURSE_CODE
+                else regimes.reference == 0.0
+            )
+            arm, versus = (code, 0.0) if flip else (0.0, code)
+            name = parameter_name(contrast, arm=labels[arm], versus=labels[versus])
+            if name in result.estimates:
+                learned[name] = ArmParameter(name, contrast, "regime", arm, versus)
         return learned
     if axis not in _AXIS_GROUPS:
         return {}
@@ -1529,7 +1534,7 @@ def _bound_draws(
     target = key.estimand if key is not None else parameter_stem(estimand)
     draws = []
     for index, repeat in enumerate(result.repeats):
-        estimates, _ = estimator.retarget(
+        estimates, _ = estimator._retarget_draw(
             result.data,
             repeat.nuisance,
             estimands=(target,),
@@ -4901,7 +4906,7 @@ def _learned_rule_refit(
         short_data,
         intermediate_value=level,
         random_state=seed,
-        frozen_folds=tuple(repeat.nuisance.folds for repeat in result.repeats),
+        frozen_folds=_FitSplits(repeat.nuisance.folds for repeat in result.repeats),
     )
     pairs = zip(result.repeats, short.repeats, strict=True)
     matrices = [(fold_rules(long.nuisance), fold_rules(other.nuisance)) for long, other in pairs]

@@ -795,6 +795,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.canonical_stratified_tmle import STUDY as CANONICAL_STRATIFIED_TMLE
     from tests.studies.canonical_structural_nested_mean import STUDY as STRUCTURAL_NESTED_MEAN
     from tests.studies.canonical_survival_node_bounds import STUDY as SURVIVAL_NODE_BOUNDS
+    from tests.studies.canonical_thin_node_supplement import STUDY as THIN_NODE_SUPPLEMENT
     from tests.studies.canonical_tmle import STUDY as CANONICAL_TMLE
     from tests.studies.canonical_vector_mtp import STUDY as VECTOR_MTP
     from tests.studies.canonical_weighted_ltmle import STUDY as CANONICAL_WEIGHTED_LTMLE
@@ -855,6 +856,7 @@ def registered() -> tuple[StudyRecord, ...]:
     )
     from tests.studies.few_cluster_longitudinal_msm import STUDY as FEW_CLUSTER_LONGITUDINAL_MSM
     from tests.studies.few_cluster_point_estimands import STUDY as FEW_CLUSTER_POINT_ESTIMANDS
+    from tests.studies.five_fold_cvtmle import STUDY as FIVE_FOLD_CVTMLE
     from tests.studies.fold_evaluated_cvtmle import STUDY as FOLD_EVALUATED_CVTMLE
     from tests.studies.fold_evaluated_strata import STUDY as FOLD_EVALUATED_STRATA
     from tests.studies.fold_targeted_cvtmle import STUDY as FOLD_TARGETED_CVTMLE
@@ -981,6 +983,7 @@ def registered() -> tuple[StudyRecord, ...]:
         CANONICAL_STRATIFIED_MSM_IDENTITY,
         CANONICAL_STRATIFIED_DRTMLE,
         CANONICAL_CVTMLE,
+        FIVE_FOLD_CVTMLE,
         CANONICAL_CLUSTERED_TMLE,
         CLUSTERED_UNEQUAL_CVTMLE,
         CLUSTERED_FEW_CLUSTER_TMLE,
@@ -1129,6 +1132,7 @@ def registered() -> tuple[StudyRecord, ...]:
         OPTION_RATIO_TRIM,
         OPTION_MARKOV_ORDER,
         BOUNDARY_NODE_LTMLE,
+        THIN_NODE_SUPPLEMENT,
         FEW_CLUSTER_FOLD_VARIANCE,
         FEW_CLUSTER_FLOOR_TMLE,
         FEW_CLUSTER_FLOOR_LTMLE,
