@@ -603,12 +603,8 @@ Before you report, check your learners on your data with these tools:
   fit, in sample otherwise), the calibration of the treatment model and of its inverse weights, and
   the Super Learner's weights
   ([read a calibration-slope finding](assessment.md#read-a-calibration-slope-finding)).
-- `result.diagnostics.refute(tests=("plasmode",))`, where the fit allows it
-  ([which fits](refutation.md#which-fits-take-a-generated-outcome)), simulates data that resample
-  your covariates, with a known effect, reruns your analysis on each draw and reports bias, the
-  standard-error ratio and coverage. Its simulated outcome follows a simple declared shape, so a
-  learner that fails on your real outcome can still do well on it; a failure is the stronger signal
-  ([refutation](refutation.md#check-against-a-known-answer)).
+- Use `result.check_interval()` to [check the interval on data like yours](inference.md#check-the-interval-on-data-like-yours)
+  for a yes/no outcome at one visit.
 - `CoverageStudy` runs your analysis on a simulation you write, so you can make it as hard as your
   data ([run a coverage study of your own setup](inference.md#run-a-coverage-study-of-your-own-setup)).
 - Refit with a second learner or library and see whether the estimate moves by more than its

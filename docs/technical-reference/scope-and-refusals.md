@@ -1358,6 +1358,33 @@ natural-course mean and a zero-delta policy mean are such parameters. A categori
 benchmark covariate reads `unavailable` in the same way. The bare row of a natural-course fit reads
 `unavailable`, because no reported parameter runs.
 
+## Interval check refusals
+
+The [interval check](validation-methods.md#interval-check) covers one-visit TMLE and DR-TMLE
+with independent rows and a binary outcome. Treatment may have two or more arms, with
+declared or estimated probabilities. Choose an arm mean, difference, ATT, ATC, risk ratio
+or odds ratio. The check accepts in-sample, cross-fitted, fold-evaluated and repeated fits
+where the estimator permits them.
+
+These cases give `implementation_gap` under
+[X82](../roadmap.md#x82-refutation-and-sensitivity-checks-for-every-estimator).
+
+| Fit | Missing ingredient |
+| --- | --- |
+| Other outcomes or a stratum estimate, including fits with `strata=` | binary risk limits or a rule for selecting groups inside strata |
+| Clusters, any declared weights column including equal weights, replicate weights, two-phase or case-control samples | a law for dependence, weighting or sampling |
+| Missing treatment or outcome, or an intermediate variable | a draw of the missingness indicators or intermediate |
+| Several visits, survival, mediation, dose, policy, tilt, learned rule, working model, natural course, external data, Riesz or exposure ranking | a simulation and target outside one-visit arm comparisons and means |
+| Three or more arms whose fitted probabilities fail to sum to one within $10^{-8}$ | a treatment distribution |
+| Collaborative TMLE or `AdaptiveIPTW` | a treatment model for generating assignments in the former, an outcome model in the latter |
+
+An `invalid_declaration` arises when the name is unknown or ambiguous, the fitted ratio
+uses a zero risk (also a unit risk for odds), or the ATT or ATC conditioning arm has zero
+total probability. The estimate must show an interval and the result must retain its
+estimator. Refit without `split_plan=`, `frozen_folds=` or `frozen_seeds=` because the
+check draws new rows. The estimator's refit configuration must also be usable. For a
+design the check cannot draw, [run a coverage study](../user-guide/inference.md#run-a-coverage-study-of-your-own-setup).
+
 ## Where a multi-valued treatment is supported
 
 A multinomial treatment mechanism is the default construction here rather than a variant of a

@@ -4,11 +4,18 @@ Use result objects to read estimates, uncertainty, influence curves, diagnostics
 Each result and report prints a readable summary with `summary()`, and `to_frame()` returns its
 rows as a dataframe.
 
+`result.check_interval()` returns an `IntervalCheck` with the selected groups and one row per
+[simulated population](../technical-reference/validation-methods.md#interval-check). Supply
+the estimate name when there is more than one.
+
 ```{eval-rst}
 .. autosummary::
    :nosignatures:
 
    cleverly.CausalResult
+   cleverly.validation.interval_check.IntervalCheck
+   cleverly.validation.interval_check.IntervalCheckRow
+   cleverly.validation.interval_check.ThinGroup
    cleverly.estimators.TMLEResult
    cleverly.estimators.DoseResponseResult
    cleverly.estimators.MediationResult

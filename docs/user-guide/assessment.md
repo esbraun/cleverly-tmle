@@ -8,6 +8,9 @@ the outcome model leaves, when the treatment model is close to right. That step 
 one over its predicted chance of its own treatment, so a row with a near-zero chance gets an extreme
 weight.
 
+To [check the interval on data like yours](inference.md#check-the-interval-on-data-like-yours),
+run `result.check_interval()` separately from `result.assess()`.
+
 Diagnostics ask whether the two models predict well, whether the weights are extreme, and whether
 the correction step finished its job. You [choose and validate the models](methods-learners.md#choosing-and-checking-learners).
 `assess()` combines the diagnostics, refutation tests and sensitivity analyses in one report.

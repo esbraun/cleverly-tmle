@@ -303,6 +303,8 @@ def test_counts(monkeypatch):
     assert run([miss, miss]).rows[0].coverage_range == pytest.approx((0, 1 - 0.025**0.5))
     none = run([None])
     assert np.isnan(none.rows[0].coverage) and "none shown" in none.summary()
+    assert np.isnan(none.rows[0].coverage_range).all()
+    assert none.rows[0].coverage_all == 0
     with pytest.raises(TypeError):
         run([TypeError()])
 
@@ -424,17 +426,34 @@ def test_sweep(kind):
         assert str(caught.value) == refusal.message()
 
 
-@pytest.mark.parametrize("options", [{"cv_evaluation": True}, {"repeats": 2}])
-def test_first_split(options):
+@pytest.mark.parametrize("options", [{"cv_evaluation": True}, {"repeats": 3}])
+def test_first_split(options, monkeypatch):
     fit = _fit(_data(), cross_fit=True, n_folds=5, **options)
     first = fit.nuisances[0]
     g, m = ic._predictions(fit)
     np.testing.assert_array_equal(g, first.propensity.values)
     np.testing.assert_array_equal(m[:, 1], first.outcome.arms[1])
-    check = fit.check_interval(n_draws=1, random_state=9)
+    refit = TMLE.refit
+    assignments = []
+
+    def observe(self, *args, **kwargs):
+        result = refit(self, *args, **kwargs)
+        assert result.estimator.cv_evaluation == options.get("cv_evaluation", False)
+        assert len(result.nuisances) == options.get("repeats", 1)
+        folds = tuple(n.folds for n in result.nuisances)
+        for new, original in zip(folds, fit.nuisances, strict=True):
+            assert new.n_folds == 5
+            assert new != original.folds
+        assignments.append(folds)
+        return result
+
+    monkeypatch.setattr(TMLE, "refit", observe)
+    check = fit.check_interval(n_draws=2, random_state=9)
+    assert len(assignments) == 2 * len(check.rows)
+    assert len({f[0].assignment.tobytes() for f in assignments}) == 2
     fitted = next(r for r in check.rows if r.population == "as fitted")
     assert fitted.truth == pytest.approx(np.mean(first.outcome.arms[1] - first.outcome.arms[0]))
-    assert fitted.shown == 1
+    assert fitted.shown == 2
 
 
 def test_print():
