@@ -136,7 +136,7 @@ def test_committed_verdicts():
     shown = rows[rows.shown == 1]
     truth = shown.law.map({law: a / b for law, (_, _, b, a, _, _) in s.LAWS.items()})
     low, high, old_low, old_high = (shown[name] for name in ("low", "high", "old_low", "old_high"))
-    assert ((0 < low) & (low <= old_low) & (old_low < old_high) & (old_high <= high)).all()
+    assert ((low > 0) & (low <= old_low) & (old_low < old_high) & (old_high <= high)).all()
     assert (shown.covered == ((low <= truth) & (truth <= high))).all()
     assert (shown.base == ((old_low <= truth) & (truth <= old_high))).all()
     assert (shown.above == (low > truth)).all() and (shown.below == (high < truth)).all()
