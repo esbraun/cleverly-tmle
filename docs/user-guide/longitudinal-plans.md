@@ -599,7 +599,7 @@ doubling each customer's odds of a free-shipping code over three weeks.
 | use one tilt per node | `DynamicRegimen("ramp", (Incremental(1.5), Incremental(2.0)))` |
 | tilt one node and fix another | `DynamicRegimen("tilt then stop", (Incremental(2.0), 0))` |
 | tilt a node with three levels | `Incremental({"high": 2.0, "low": 0.5})`. A scalar there is refused before any learner, and so is a key that is not a level of the node |
-| declare a known treatment mechanism | pass `treatment_probabilities=` to the design. The tilt is then a known policy. With varying weights, declare the chances in the target population with `mechanism_law="target"`. Sample chances need estimation unless they assign treatment with certainty. See [how to combine a tilt with a fitted rule](#change-the-odds-at-one-visit-and-learn-a-rule-at-another) |
+| declare a known treatment mechanism | pass `treatment_probabilities=` to the design. The tilt is then a known policy. With varying weights, `LTMLE` reads it as one only with `mechanism_law="target"`, or when every declared chance is 0 or 1. Otherwise `"sample"` makes it refuse, and `IPSI` estimates the tilt. See [how to combine a tilt with a fitted rule](#change-the-odds-at-one-visit-and-learn-a-rule-at-another) |
 
 A level can leave the outcome range, because the estimate is an average of influence-function
 values. The fit then warns with `ParameterSpaceWarning`. A risk curve can also be non-monotone
