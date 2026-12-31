@@ -275,6 +275,17 @@ class Support:
     derives: tuple[str, ...] = ()
     row_record: Support | None = field(default=None, repr=False)
     width: WidthLayer | None = field(default=None, repr=False, compare=False)
+    _before_flag: Support | None = field(default=None, repr=False, compare=False, kw_only=True)
+
+    @property
+    def _ordinary(self) -> Support:
+        """The record checked and combined before displaying a hidden-variance flag."""
+        return self if self._before_flag is None else self._before_flag
+
+    def _with_flag(self, reason: str) -> Support:
+        if not reason:
+            return self._ordinary
+        return replace(experimental_for(self._ordinary, reason), _before_flag=self._ordinary)
 
 
 @dataclass(frozen=True)
@@ -2453,6 +2464,10 @@ def _in_sample_learners(estimator: Any, data: Any) -> list[Any]:
     C-TMLE lasso and derivative strategies read no treatment learner.
     """
     used = _point_nuisance_learners(estimator, data)
+    if hasattr(estimator, "_arm_decision"):
+        decision = estimator._arm_decision(data)
+        if decision is not None and decision.fallback:
+            return used
     if getattr(estimator, "strategy", None) in _L1_MECHANISM_STRATEGIES and (
         getattr(data, "known_treatment", None) is None
     ):
@@ -4392,6 +4407,8 @@ class Classification:
         The estimates whose own solves have enough events, beside a few-events condition that
         another estimate of the fit raised.  :func:`for_estimate` drops the condition for them.
         An estimate that is not named keeps it.
+    flexible_estimated : str or False, default False
+        The notice for flexible reductions with estimated probabilities, when applicable.
     """
 
     key: SupportKey
@@ -4406,11 +4423,12 @@ class Classification:
     design_width: DesignWidth | None = None
     arm_aliases: Mapping[str, str] = field(default_factory=dict)
     enough_events: frozenset[str] = frozenset()
+    flexible_estimated: str | Literal[False] = False
 
     @property
     def label(self) -> SupportLabel:
         """``"supported"`` for a matched row with no condition, no gap and a width inside."""
-        if self.density_gaps or self.t21_targets == frozenset():
+        if self.flexible_estimated or self.density_gaps or self.t21_targets == frozenset():
             return "experimental"
         wide = self.design_width is not None and self.design_width.past
         return (
@@ -4903,6 +4921,8 @@ def _configuration_support(
                 # The few-cluster regime gate cites its finding; B2 is theory and cites none.
                 evidence.append("F28")
     qualification = ""
+    if classification.flexible_estimated:
+        reasons.append(classification.flexible_estimated)
     reasons.extend(classification.density_gaps)
     if classification.t21_targets is not None:
         if estimand not in classification.t21_targets:
@@ -7133,6 +7153,10 @@ def classify(
             for code in data.arm_codes
         }
         classification = replace(classification, arm_aliases=aliases)
+    if hasattr(estimator, "_arm_decision"):
+        decision = estimator._arm_decision(data)
+        if decision is not None and not decision.declared and decision.notice:
+            classification = replace(classification, flexible_estimated=decision.notice)
     classification = point_truncation(classification, estimator, data, estimands, **bounds)
     classification = point_nuisance_floor(
         classification, estimator, data, nuisance_bound=nuisance_bound

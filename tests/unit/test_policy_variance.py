@@ -213,13 +213,12 @@ def test_the_test_interval_and_frame_read_the_stored_variance() -> None:
                 expected = (center - float(logit.forward(null))) / (estimate.std_error * slope)
                 assert test.statistic == pytest.approx(expected)
             continue
-        if estimate.interval_scale == "mover":
-            # A bounded contrast (Fix-3 PR 3): correlated MOVER on the two levels'
-            # influence-curve intervals, joined with the normal interval at the
+        if estimate.interval_scale in ("mover", "skew_t"):
+            # Each asymmetric difference interval joins the normal interval at the
             # policy-weighted SE, so each side is at least as wide as both.
             record = estimate.policy
             default = dataclasses.replace(estimate, policy=None, variance=record.influence_variance)
-            assert default.interval_scale == "mover"
+            assert default.interval_scale == estimate.interval_scale
             low_default, high_default = default.ci
             half = z * np.sqrt(record.policy_variance)
             assert lower == pytest.approx(min(low_default, estimate.psi - half), rel=1e-12)
@@ -242,8 +241,8 @@ def test_the_test_interval_and_frame_read_the_stored_variance() -> None:
         assert payload["policy_weighted_std_err"] == pytest.approx(
             np.sqrt(estimate.policy.policy_variance)
         )
-    # Law P's outcome lies in [0, 1]: the levels read the logit scale and the contrasts MOVER.
-    assert scales == {"range_logit", "mover"}
+    # Law P's outcome lies in [0, 1]: the levels read the logit scale and the contrasts share rows.
+    assert scales == {"range_logit", "skew_t"}
 
 
 def test_the_default_fit_carries_no_policy_record() -> None:

@@ -387,6 +387,8 @@ class FitCounts:
         other fit, a ``guard=()`` fit included (X168-F7).
     joint : JointCounts or None
         The joint learner's counts (:func:`joint_bytes`), ``None`` without one (X167-F1).
+    record_bytes : int
+        Policy record arrays kept by a draw, excluding views of fitted arrays.
     table_free_density : bool
         Whether a binned density's treatment learner is a table-free hazard learner
         (:class:`~cleverly.learners.PooledHazardLogistic`), which builds none of the pooled
@@ -431,6 +433,7 @@ class FitCounts:
     joint: JointCounts | None = None
     table_free_density: bool = False
     coefficients: int = 0
+    record_bytes: int = 0
     outcome_blocks: int = 0
     bootstrap_clusters: int = 0
     coefficient_name_bytes: int = 0
@@ -1533,7 +1536,10 @@ def share(family: str, folds: int) -> tuple[float, float, float]:
 
 
 def draw_bytes(counts: FitCounts) -> float:
-    """The predicted traced peak of one draw, before :data:`MARGIN`.
+    """The calibrated draw without the policy records or :data:`MARGIN`.
+
+    :func:`predict` adds the arrays kept for policy contrasts to this draw before
+    comparing it with the pooled phase.
 
     A path fit whose regimens draw from a known policy takes the larger of its family's
     prediction and :func:`~cleverly.longitudinal.hazard.path_peak`.
@@ -1899,7 +1905,7 @@ class Prediction:
     counts : FitCounts
         The counts it was predicted from.
     draw : float
-        One draw's bytes, before :data:`MARGIN`.
+        One draw including its policy records, before :data:`MARGIN`.
     pooled : float
         The largest pooled phase's bytes (:func:`pooled_bytes`), before :data:`MARGIN`; 0 for a
         node-wise fit.
@@ -2116,7 +2122,7 @@ def predict(counts: FitCounts) -> Prediction:
     Prediction
         The prediction and its parts.
     """
-    draw = draw_bytes(counts)
+    draw = draw_bytes(counts) + counts.record_bytes
     pooled = pooled_bytes(counts)
     # A pooled phase ends before the recursion, so a draw peaks at the larger of the two; a
     # worker or a replicate that refits rebuilds the stacks too.
@@ -2830,6 +2836,91 @@ def pooled_phases(
     return tuple(phases)
 
 
+def _record_bytes(
+    estimator: Any,
+    data: Any,
+    family: str,
+    plans: int,
+    horizons: Sequence[int],
+    resolved: Sequence[Any] | None,
+) -> int:
+    """Array storage beyond the fitted steps, before any data-dependent sharing."""
+    from .regimen import DynamicRegimen
+
+    n = int(data.n)
+    times = max(horizons)
+    causes = len(data.cause_labels) or 1
+    observed = bool(data.censoring_names or data.eliminated)
+    # One row index, one outcome per target and one active flag per visit.
+    total = n * (8 + 8 * causes * len(horizons) + times)
+    widths = []
+    for time, levels in enumerate(data.treatment_levels, 1):
+        if time > times:
+            break
+        held = data.is_held_node(time)
+        discrete = not held and data.node_kind(time) == "categorical"
+        width = len(levels) if discrete else 1
+        widths.append(width)
+        # Bounded factor. The raw factor aliases treatment or retention unless
+        # both are present. Only a discrete decision needs a vector of codes.
+        total += 8 * n * (width + int(discrete) + (width if discrete and observed else 0))
+        if observed:
+            # Plan-specific order before and after bounding. At an identity
+            # node its unbounded column is the fitted plan retention itself.
+            total += 8 * n * plans * (width + (width if discrete else 0))
+        if time == 1 and resolved is not None:
+            for plan in resolved:
+                if plan.fold_average:
+                    # The fold scale and the scaled first chance. A discrete
+                    # MTP already owns its matrix in the count below.
+                    total += 8 * n
+                    if not discrete or (plan.is_policy_node(time) and not plan.is_mtp_node(time)):
+                        total += 8 * n * width
+        if not discrete:
+            total += 8 * (1 + int(held))
+            continue
+        # A stochastic plan supplies its matrix. A fixed arm broadcasts one
+        # row unless the later decision can be masked off the risk set.
+        if resolved is None:
+            total += 8 * n * width * plans
+        else:
+            for plan in resolved:
+                if plan.is_policy_node(time) and not plan.is_mtp_node(time):
+                    continue
+                variable = (
+                    plan.is_mtp_node(time)
+                    or (time == 1 and plan.fold_average)
+                    or (time > 1 and (data.is_survival or observed))
+                    or (isinstance(plan.regimen, DynamicRegimen) and plan.regimen.is_rule(time))
+                )
+                total += 8 * width * (n if variable else 1)
+    # Hazard scores need one column per node. Held arms share both scores
+    # and predictions. A path prediction has a column per possible level.
+    if family == "hazard_separable":
+        # Shared at-risk mask, two event masks, two targeted hazards and
+        # bounded and raw level mechanisms. The fitted hazards supply the
+        # initial factors and the signed numerators are read on demand.
+        total += n * (data.n_times * (3 + 4 * 8 * widths[0]) + 8) + 4 * data.n_times * widths[0]
+    if family.startswith("hazard"):
+        if family == "hazard_separable" or (
+            getattr(estimator, "_drift_phase", False) and tuple(estimator.guard) == ("Q", "g")
+        ):
+            total += 8 * n * causes * plans * (sum(horizons) + len(horizons))
+        else:
+            copies = plans
+            # Modified plans walk separately. A binding trim can also
+            # split the ordinary plans into independent walks.
+            if (
+                family == "hazard_one_node"
+                and resolved is not None
+                and getattr(estimator, "ratio_trim", None) is None
+            ):
+                own = sum(p.has_mtp for p in resolved)
+                copies = own + int(own < plans)
+            total += 8 * n * causes * copies * sum(t + sum(widths[:t]) for t in horizons)
+    return total
+
+
 def fit_counts(
     estimator: Any,
     data: Any,
@@ -2843,6 +2934,7 @@ def fit_counts(
     later: bool,
     separable: int = 0,
     learned_nodes: int = 0,
+    resolved: Sequence[Any] | None = None,
 ) -> FitCounts:
     """The counts of one guarded call (see :class:`FitCounts`).
 
@@ -2874,6 +2966,8 @@ def fit_counts(
     learned_nodes : int
         The nodes of a learned regimen, 0 for any other fit.  A learned fit builds no
         simultaneous band, so none is counted.
+    resolved : sequence of Plan or None
+        The plans available before fitting, for counting policy arrays.
 
     Returns
     -------
@@ -2963,6 +3057,11 @@ def fit_counts(
         bootstrap=bootstrap,
         jobs=effective_jobs(getattr(estimator, "n_jobs", 1)),
         panel_bytes=panel_bytes(data),
+        record_bytes=(
+            _record_bytes(estimator, data, family, plans, horizons, resolved)
+            if data.family == "binomial" and getattr(estimator, "msm", None) is None
+            else 0
+        ),
         paths=paths,
         trimmed=getattr(estimator, "ratio_trim", None) is not None,
         censored=bool(data.has_censoring),

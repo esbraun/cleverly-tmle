@@ -11,6 +11,13 @@ from ._build import _band, _t_band
 #: estimate cannot license a configuration, so it is not the evidence of a row. A study of an
 #: engine that no support key reads is the other case: its reason names what a row would need.
 EXEMPT_STUDIES: Final[Mapping[str, str]] = {
+    "correlated-contrast-interval": (
+        "It measures the interval for a difference of two correlated means, using policies that "
+        "share rows and two treatment arms with estimates on both sides of the rule's limit. "
+        "Its cells test when the longer standard error applies. Other studies license the "
+        "estimators it fits. With several treatment decisions, an estimate whose interval the "
+        "flag lengthens reads experimental. The study licenses no configuration of its own."
+    ),
     "in-sample-design-width": (
         "It measures how many columns an in-sample outcome regression may hold before the interval "
         "is too narrow. That ratio narrows the label of rows that other studies license, and the "

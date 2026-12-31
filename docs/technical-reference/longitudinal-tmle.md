@@ -487,7 +487,7 @@ bounds that equal the outcome range.
 | solver | the shipped node solver runs on the rescaled outcome. So `stopping=`, `step_bound=`, `step_search=` and `iterate=` act as they do at an unbounded node. The threshold of a declared rule stays in outcome units |
 | cross-fitting | the fold regressions and the pooled fluctuation of a named node are bounded |
 | replay and bootstrap | the replay recipe holds the bounds, so a truncation replay and each bootstrap replicate refit the same bounded nodes |
-| jackknife and refitted replicates | each refit of `cluster_variance="jackknife"` or `replicate_variance="refit"` keeps the bounds. When refits fall outside a bound, the standard error of that regimen's mean can be much too small without a warning. [Cluster jackknife](inference.md#cluster-jackknife) gives the measured coverage |
+| jackknife and refitted replicates | each refit of `cluster_variance="jackknife"` or `replicate_variance="refit"` keeps the bounds. If targeting stops short at a bounded node, a `DataWarning` gives the count of matching refits and the first match's bounds in outcome units. [Check sensitivity](inference.md#checking-node-bounds-in-variance-refits) even after convergence if the event proportion is near a bound |
 | competing risks | a cause mapping applies to the recursion of that cause only |
 | report | `res.summary(detail="full")` prints the declared pairs under Settings. `res.config.node_bounds` holds `(cause, grid time, lower, upper)` |
 
@@ -1312,6 +1312,21 @@ each tuned node to the curve. The fold-average target is the average
 $V^{-1}\sum_v \Phi(P_0, \theta_{n,v})$ of Hubbard, Kherad-Pajouh and van der Laan (2016),
 estimated by a TMLE per fold on the fold's held-out rows.
 
+**Odds tilts at other visits.** In `LTMLE`, each `Incremental` visit in the same plan needs
+a treatment mechanism $g_t$ known in the target population. With varying sampling weights,
+a sample declaration suffices only when it is degenerate. In every fold the tilt then equals
+the known stochastic policy
+$q_t(a\mid h)=\delta_a g_t(a\mid h)/\sum_b \delta_b g_t(b\mid h)$.
+The training recursion and the held-out predictions use the same function of history.
+The tilt adds no mechanism term to the influence curve.
+
+For `target="fold_average"`, each fold retains its own fitted rule or cap.
+For `target="population"`, the fold regressions use training caps, while the reported
+target uses the full-sample cap and retains the chain-rule term above. A callable
+`FittedPolicy` admits only the fold average. The comparisons with explicit policies in
+`tests/unit/test_fitted_policy.py` and `tests/unit/test_cluster_jackknife_fitted.py`
+check numerical equality, including refits. They establish no coverage guarantee.
+
 **Atoms.** At a node with declared atoms, `dose_atoms={name: (...)}`, the at-risk dose law is
 $F = F_c + \sum_k p_k 1\{\cdot \ge a_k\}$. Along a smooth submodel the atoms keep their place
 and only their masses and the continuous part move. So the sample quantile has the influence
@@ -1620,11 +1635,19 @@ them, even when each level is constant at a different value. The interval can be
 An earlier prediction carried back from a regression can be constant inside the range
 without this defect.
 
-A node regression whose fitted rows all hold 0, or all hold 1, is that value, and no learner runs
-there. A grid node at which no follower of a regimen had the event has this shape, with hazard
-zero. Zero is the maximum-likelihood hazard, and `survtmle` reads such a node the same way. The
-fluctuation at the node is skipped, because the score is exactly zero at the initial fit. The rule
-applies to every outcome and pseudo-outcome node, on both layouts.
+For a node regression, check the target on the fitted rows with positive observation weight.
+If every such row holds exactly 0 or every row holds exactly 1, the regression predicts that
+value without fitting a learner. For example, suppose that at visit two the three followers
+still at risk have outcomes $(0,0,1)$ and weights $(1,1,0)$. The fitted hazard is zero.
+The third follower contributes nothing to the weighted score. Even a weight of $10^{-12}$
+on that follower would make the target vary.
+
+Each outer fold checks its own training rows. The pooled check reads the regression targets
+stitched across held-out rows, so one constant training fold need not make the node constant.
+An intercept fluctuation skips the solve only if the initial predictions also equal the
+endpoint on the positive-weight rows of that solve. A replicate refit uses its own weights.
+Rows of weight zero stay in the panel, so deleting them can change the split and the
+finite-sample variance correction.
 
 | case | result |
 | --- | --- |
@@ -1632,8 +1655,15 @@ applies to every outcome and pseudo-outcome node, on both layouts.
 | a node of the recursion read a constant, at a horizon with events at other nodes, inside the supplement's reach | the point estimate stands, and the variance adds the node-variance supplement below |
 | the same, outside the reach | the point estimate stands. The node's term of the influence curve is zero, so the parameter takes the `constant_node_plugin` status |
 | the followers of one outer training fold all hold 0, or all hold 1 | that fold's regression is the value. The pooled fluctuation then bounds its predictions as it does any prediction |
-| `msm=` with a cell whose followers all hold 0, or all hold 1 | `CapabilityError`. The pooled logistic fluctuation would move the value into its bounds |
+| pooled `LTMLE` with `msm=` when all fitted followers of a cell, including those of weight zero, hold 0 or all hold 1 | `CapabilityError`. The pooled logistic fluctuation would move the value into its bounds |
 | a pseudo-outcome that holds one value inside $(0, 1)$, such as an intercept-only regression carried back | not read by this rule. The learner fits it and the fluctuation moves it, so a fit that ran before the rule keeps its numbers |
+
+The pooled working-model refusal keeps all fitted rows because refusing an entire fit can
+discard an estimable reference coefficient. When only the positive-weight followers agree,
+the pooled update can move the endpoint into the interior. A difference that reads that
+cell can lack a variance contribution. The SDR projection does not read per-regimen
+constant-node statuses and can report such a difference with an interval even after the
+zero-weight rows are deleted.
 
 A node's term of the influence curve, $C_{t,i}(Z_{t,i} - \bar Q^*_{t,i})$, is identically zero
 when the node reads a constant. The true residual variance there can still be positive, so the
@@ -2147,6 +2177,7 @@ logits of the [contract table](#hazard-based-survival-targeting).
 | information | $\sum_j (s_j h_j)^2 p_j (1 - p_j)$ at a bounded node, with $p_j = \operatorname{expit}(\theta_j)$ and no cross-cause term |
 | initial hazards | the shipped pseudo-hazards, clipped into $[l_j + f s_j, l_j + c s_j]$. `HazardFit.share_clipped` holds the clipped share of `(unit, level)` cells per bounded node and cause |
 | held cells | the regimen limit rule above applies across levels. Within a level, an empty cell is held at zero only when $l_j = 0$. Any other empty cell, and every full cell, is an ordinary cell that the clip pins. `HazardFit.bound_excludes_data` lists such cells, the fit warns with `ConvergenceWarning`, and the cells take no `constant_node_plugin` status. An unconverged horizon reports `failure="bound_excludes_data"` only when such a cell lies at a node at or before the horizon. Otherwise the failure reads the step count |
+| variance refits | an unconverged walk with a bound through the fitted horizon can trigger the [variance refit warning](inference.md#checking-node-bounds-in-variance-refits) even with no excluded cells. The warning lists the targeted regimens and horizons and applicable hazard bounds without assigning the failure to one cause or node |
 | report | `res.summary(detail="full")` prints the declared bounds on the hazard scale under Settings, and the largest clipped share |
 
 The fixed scale is a choice. `survtmle` uses $\min(u_j, 1 - \sum_{i \ne j} \lambda_i) - l_j$ and
@@ -2824,6 +2855,14 @@ carried value, the record's at-risk rows and the targeting horizon each fail a c
 
 ## Which estimates a support row covers
 
+For an unclustered difference of two bounded means, the
+[interval rule](inference.md#small-sample-scale) uses the difference's own curve
+when the regimens share rows or their estimated means have correlation above 0.3.
+If no row distinguishes them, the fit keeps MOVER and marks the difference
+`experimental`. A second [check for hidden variance](inference.md#the-flag-for-several-treatment-decisions)
+can change the interval and label at one visit while leaving earlier visits alone.
+A median over repeated splits can carry that flag without any increase in variance.
+
 A support row matches a fit by its configuration: engine, splitting, treatment levels, nodes and
 options. The row also states the targets that its gated cells scored, and the label of each estimate
 is read against them, on a curve and on an outcome measured once. A target is a statistic (a level,
@@ -3048,7 +3087,7 @@ lists every case.
 | random draws | `run_bootstrap` spawns the stream from `random_state`. The stream draws nothing the fit uses, so every analytic field of the fit is unchanged. `tests/unit/test_ltmle_bootstrap.py` pins a committed `canonical-ltmle` row at `n_bootstrap=0` and at `n_bootstrap=2` |
 | parallel layers | the replicates run in parallel over `n_jobs`, and each replicate fit runs with one worker |
 | licensing scope | The two-sided percentile interval needs a `bootstrap` row and [95% confidence with exactly 200 requested refits](inference.md#bootstrap), zero failures and 200 finite values per estimate. A fit can qualify when it has an end-of-study or single-cause survival outcome, is fitted in sample, uses static regimens, one treatment decision per node, a binary outcome, no weights and no working model. Any other fit, such as a held baseline treatment, matches no such row. The rows `G01` and `G11.nodes4` list it, each for the [estimates its cells scored](inference.md#bootstrap), and the [full-refit bootstrap study](method-evidence/full-refit-bootstrap-and-derived-contrasts.md) measured them. A cross-fitted fit, a clustered fit and a clustered cross-fitted fit have no such row, so their percentile interval carries the label `experimental`. Owner `X20-bootstrap` holds the red cells. The study measures correctly specified cell-mean nuisances on finite binary laws, at $n = 1000$, and at 1,500 rows in 60 clusters for the cluster bootstrap. No result covers a data-adaptive nuisance. Cai and van der Laan (2020) is the warning for that case |
-| BCa and band scope | A BCa interval needs the `bootstrap_bca` kind, and the bootstrap band needs the `bootstrap_band` kind. The rows `G46` list `bootstrap_bca` for ten single-fold rows: `G46.tmle.binary_k3`, `binary_k4`, `binary_k5`, `categorical_k3`, `categorical_k4` and `categorical_k5`, and `G46.sdr.sdr_binary_k3`, `sdr_binary_k4`, `sdr_binary_k5` and `sdr_categorical_k5`. Six of them, the rows of three and four decisions, license BCa for plans without a known stochastic node only. The study gates no BCa row of a stochastic plan there. `G46.sdr.sdr_categorical_k3` and `sdr_categorical_k4` are Wald-only, and the learned-mechanism rows list `point` only. The rows list `bootstrap_band` for the three-level `LTMLE` row `G46.tmle.categorical_k5`, and `band` for `G46.tmle.binary_k5`. The three long-horizon studies measured these kinds. Each study gates a BCa interval only where its Wald interval does not gate, that is where $n$ is below twice the exact-law tail size $n_\kappa$. Where the Wald row gates, the BCa row reports. A row checks the plan family, and [the quantity with its interval kind](#which-estimates-a-support-row-covers). It does not check $n$ or the learners. A fit at another $n$ reads as the row, and the first note of the row states the sizes at which the study gates each interval. A cross-fitted fit, an MSM fit and the `SDR` bootstrap band carry the label `experimental`. A fit outside every `G46` row carries it too, such as a clustered fit. R `ltmle` 1.3-0 and R `lmtp` 1.5.5 match the long-horizon point estimates and standard errors on the cells their exact gates cover, so the comparators check the fit and not these interval kinds: neither fits a bootstrap. `SparseInfluenceWarning` fires on an unclustered Wald fit when the relative standard deviation of the variance estimate exceeds 0.125. A fit with a percentile bootstrap warns too, because its first interval is the Wald one, and a fit with `bootstrap_interval="bca"` does not. A `CausalStudy` fit reads every row the engine builds, including the levels and contrasts its identified quantity drops, so its trigger is the engine's; the text names a flagged row the result drops as unreported, with each reported bounded contrast whose correlated-MOVER interval reads it through its `components`, and names no reader for a contrast without components. A reported restricted mean sums the risks at the added grid times without recording components, so a flagged grid-time risk it reads is named with no reader. `result.diagnostics.influence()` is a direct call and is not part of `run_all()`. With `id=` it reports the cluster-level measures. The study set that threshold after it read the pilots |
+| BCa and band scope | A BCa interval needs the `bootstrap_bca` kind, and the bootstrap band needs the `bootstrap_band` kind. The rows `G46` list `bootstrap_bca` for ten single-fold rows: `G46.tmle.binary_k3`, `binary_k4`, `binary_k5`, `categorical_k3`, `categorical_k4` and `categorical_k5`, and `G46.sdr.sdr_binary_k3`, `sdr_binary_k4`, `sdr_binary_k5` and `sdr_categorical_k5`. Six of them, the rows of three and four decisions, license BCa for plans without a known stochastic node only. The study gates no BCa row of a stochastic plan there. `G46.sdr.sdr_categorical_k3` and `sdr_categorical_k4` are Wald-only, and the learned-mechanism rows list `point` only. The rows list `bootstrap_band` for the three-level `LTMLE` row `G46.tmle.categorical_k5`, and `band` for `G46.tmle.binary_k5`. The three long-horizon studies measured these kinds. Each study gates a BCa interval only where its Wald interval does not gate, that is where $n$ is below twice the exact-law tail size $n_\kappa$. Where the Wald row gates, the BCa row reports. A row checks the plan family, and [the quantity with its interval kind](#which-estimates-a-support-row-covers). It does not check $n$ or the learners. A fit at another $n$ reads as the row, and the first note of the row states the sizes at which the study gates each interval. A cross-fitted fit, an MSM fit and the `SDR` bootstrap band carry the label `experimental`. A fit outside every `G46` row carries it too, such as a clustered fit. R `ltmle` 1.3-0 and R `lmtp` 1.5.5 match the long-horizon point estimates and standard errors on the cells their exact gates cover, so the comparators check the fit and not these interval kinds: neither fits a bootstrap. `SparseInfluenceWarning` fires on an unclustered Wald fit when the relative standard deviation of the variance estimate exceeds 0.125. A fit with a percentile bootstrap warns too, because its first interval is the Wald one, and a fit with `bootstrap_interval="bca"` does not. A `CausalStudy` fit reads every row the engine builds, including the levels and contrasts its identified quantity drops, so its trigger is the engine's; the text names a flagged row the result drops as unreported, with each reported bounded contrast whose interval reads it through its `components`, and names no reader for a contrast without components. A reported restricted mean sums the risks at the added grid times without recording components, so a flagged grid-time risk it reads is named with no reader. `result.diagnostics.influence()` is a direct call and is not part of `run_all()`. With `id=` it reports the cluster-level measures. The study set that threshold after it read the pilots |
 | derived estimates | `ratio`, `rmst`, `rmtl` and `contrast` apply the same function to each replicate's estimates, and attach the percentile interval of those values. Every input interval must qualify, apart from the [target check](#which-estimates-a-support-row-covers), which the derived estimate meets with its own cell. For [restricted means](#restricted-means-declared-on-the-estimand), only the always-1 level at restriction 5 on the `G11.nodes4` unit grid has percentile calibration, including its one-event time-lost reflection |
 
 ## Covariate balance over time
@@ -4014,6 +4053,11 @@ transform is consistent (Lemma 4). That property is sequential double robustness
 LTMLE does not have it. In `tests/unit/test_sdr_double_robustness.py`, node 1's mechanism and
 node 2's regression are both wrong. SDR is exact on that law, and LTMLE is not.
 
+In the [visit-two example](#a-node-with-no-event), the per-regimen SDR estimate keeps
+the risk and the risk difference but withholds both intervals. The binary variance
+supplement does not cover transformed outcomes. Each regression checks its own target
+on positive-weight fitted rows, including within a training fold.
+
 ```python
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
@@ -4121,9 +4165,9 @@ the error: a sample that holds none of the rare large-ratio rows reports a small
 also tends to miss.
 
 On the five-node `price_down` plan of `mtp-pricing` at n = 5,000 the identity Wald interval
-covers 0.911 to 0.929 and, in the quarter of samples with the smallest standard error, 0.69 to 0.76
-([`mtp-policy-variance`](method-evidence/mtp-policy-variance.md)). On the same rows the shipped
-range-logit interval of the two level rows covers 0.922 (`LTMLE`) and 0.937 (`SDR`). The
+covers 0.922 to 0.925 overall. In the quarter of samples with the smallest standard
+error it covers 0.727 to 0.741
+([`mtp-policy-variance`](method-evidence/mtp-policy-variance.md)). The
 percentile and BCa intervals do no better: the BCa interval covers 0.908 to 0.923, and the
 equal-tailed bootstrap-t at most 0.937 (`tests/diagnostics/fix5_heavy_ratios/probe1.csv`), so
 neither is validated for these fits.
@@ -4185,24 +4229,25 @@ covariance matrix. `contrast()`, `ratio()` and a `transform=` read the maximum f
 `influence_curves` returns the curves, which do not carry the option's variance.
 
 **What it was validated against.** In [`mtp-policy-variance`](method-evidence/mtp-policy-variance.md)
-with an exact ratio the option reads conservative on the five-node `price_down` rows (SE ratio
-1.113 to 1.145, coverage 0.980 to 0.983, and 0.953 to 0.958 in the lowest standard-error quartile), and on plan `p4` of law B
-(1.046 to 1.085, coverage 0.966 to 0.971). It reads calibrated at two nodes (0.992 to 1.019), where
-it widens the interval by about 1%. The support rows `G39.*.tau2`, `G39.*.tau5`, `G10.continuous`
+with an exact ratio, the five-visit `price_down` normal intervals read conservative
+(SE ratio 1.113 to 1.143, coverage 0.981 to 0.982). The
+[reported contrast intervals](method-evidence/mtp-policy-variance.md#reported-intervals-for-policy-contrasts)
+are far too long even without a flag. On plan `p4` of law B the normal intervals also
+read conservative (SE ratio 1.042 to 1.084, coverage 0.961 to 0.972).
+At two pricing visits they read calibrated (SE ratio 0.985 to 1.019).
+The support rows `G39.*.tau2`, `G39.*.tau5`, `G10.continuous`
 and `G24.mtp.in_sample` license it; at three nodes it stays experimental, because that
 configuration was held out for the screen that chose the regressions.
 
 **The `SDR` interval.** At n = 4,000 under plan `p4`, the `p4_sdr` cell of `mtp-boundaries` reads a
 standard-error ratio of 0.9412 (99% interval 0.9087 to 0.9764) and coverage of 0.9347 with a
-pseudo-outcome learner that projects onto [0, 1]; the re-run in `mtp-policy-variance` reads 0.919
-(0.891 to 0.950) and 0.937. The `LTMLE` cell of the same plan reads 0.9569. The shortfall grows
+pseudo-outcome learner that projects onto [0, 1]; the re-run in `mtp-policy-variance` reads 0.952
+(0.924 to 0.983) and 0.939. The `LTMLE` cell of the same plan reads 0.9569. The shortfall grows
 when the pseudo-outcome regression is not projected. On 240 paired draws a projected rich basis
 gives an SE ratio of 0.982 and coverage of 0.950, and the same basis unprojected gives 0.799 and
 0.904 (`tests/diagnostics/fix5_heavy_ratios/probe4.csv`). The default `SuperLearner` pseudo learner
-covers 0.948 (99% interval 0.930 to 0.963) with an SE ratio of 0.946 (0.903 to 0.994) over 1,200
-draws. The fit support key does not read the plan or the pseudo learner, so `G24.mtp.in_sample`
-carries these numbers as notes, and `variance="policy_weighted"` covers 0.971 on the default
-`SuperLearner` cell.
+covers 0.940 (99% interval 0.920 to 0.956) over 1,200 draws. With the same learner,
+the policy-weighted normal interval covers 0.967.
 
 **Scale policies on the classifier route.** The variance is the fitted influence curve's, and
 that curve is first order in the fitted ratio's error. A scale policy's ratio rises steeply just
@@ -4286,6 +4331,11 @@ and E8, and the mutation controls in `tests/unit/test_repeated_outcome_sdr_mutat
 stand behind the point estimate and the curve.
 
 ## Incremental interventions over time
+
+For `IPSI`, a fixed regimen compared with a tilt can have a
+[constant node](#a-node-with-no-event) even when the tilted regimen has none.
+Only fitted rows with positive observation weight count. The affected regimen and its
+contrast keep their estimates and withhold their intervals.
 
 An incremental intervention multiplies each unit's odds of treatment by a fixed $\delta$ at each
 node. With more than two levels at a node it multiplies the odds of each level by that level's

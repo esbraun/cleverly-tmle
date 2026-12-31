@@ -448,6 +448,24 @@ def test_the_rules_reproduce_the_verdicts_on_the_pilot() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         summary = properties.summarize_properties(rows)
+    # Replay the new reported-coverage decision on historical coverage indicators.
+    # This pilot predates the flag and cannot supply the conditional subset.
+    cell = "pricing_ltmle_tau5__ate__option"
+    option = chosen.loc[chosen["cell"] == cell]
+    assert len(option) == properties.PILOT_DRAWS
+    lower = properties.x334_gates.cp(option.covered.sum(), len(option)).low
+    coverage = pd.DataFrame(
+        [
+            {
+                "property": "x334_supplementary",
+                "cell": cell + "__reported",
+                "role": "positive",
+                "lower": lower,
+                "passed": lower >= 0.92,
+            }
+        ]
+    )
+    summary = pd.concat([summary, coverage], ignore_index=True)
     ctx = pf.Context(study.STUDY, rows, summary)
     for rule in properties.PROPERTY_RULES:
         verdicts = pf.rule_verdicts(rule, summary, ctx)

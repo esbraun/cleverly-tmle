@@ -2266,3 +2266,26 @@ def test_a_constant_cost_leaves_points_in_the_forest(route: str) -> None:
     assert outcome("forest", result) == "draws"
     assert result.summary() is not None
     assert len(result.to_frame()) >= len(held(result))
+
+
+@pytest.mark.parametrize("declared", [True, False])
+def test_flexible_drtmle_displays_the_fitted_curve_and_limits(declared):
+    from tests.unit.test_drtmle_flexible import data, estimator
+
+    result = estimator(estimands=("ate",)).fit(data(declared)).single()
+    estimate = result.estimates["ate"]
+    assert estimate.support.label == ("supported" if declared else "experimental")
+    assert estimate.interval_scale == "mover"
+    fig = plotting.influence(result, name="ate")
+    curve = next(line for line in fig.axes[0].lines if line.get_gid() == "cleverly-influence-curve")
+    values = estimate.influence_curve
+    squares = np.sort((values - values.mean()) ** 2)[::-1]
+    np.testing.assert_allclose(
+        curve.get_ydata(), np.r_[0, np.cumsum(squares) / squares.sum()], atol=1e-12, rtol=1e-10
+    )
+    plt.close(fig)
+    fig = plotting.forest(result)
+    limits = next(c for c in fig.axes[0].collections if c.get_gid() == "cleverly-interval")
+    np.testing.assert_array_equal(limits.get_segments()[0][:, 0], estimate.ci)
+    plt.close(fig)
+    assert not sweep.sweep(result)

@@ -54,3 +54,27 @@ over the fits, so it includes the random part of the mechanism fit. It predicts 
 
 That is why the release claim is conditional validity, and why the conditions are stated on this
 page rather than assumed away.
+
+## Limits of the width screen
+
+In an exploratory binary experiment with a misspecified main-effects outcome regression,
+five to twenty quantile pieces showed no clear loss relative to four **with one flexible
+slot at a time** at 500, 1,000 and 4,000 rows. With twenty pieces in all three regressions
+of an in-sample 1:1 trial at 500 rows and estimated probabilities, only 257 of 300
+nominal 95% ATE intervals covered. The mean SE was 0.734 of the empirical spread.
+All 300 had qualified for support. The four-piece version covered 287 of 300.
+
+These paired experiments motivate caution, without establishing a safe dimension.
+The [trial fixture](https://github.com/esbraun/cleverly-tmle/blob/main/tests/unit/test_drtmle_flexible.py)
+checks the label on a single draw.
+
+The same restriction would discard evidence for isolated foldwise regressions.
+At ten folds with estimated probabilities, exploratory coverage was 189/200 for trees
+at 500 rows and 187/200 for a 100-piece outcome reduction at 1,000. Both exact 95%
+binomial intervals include 0.95. The guard and existing eligibility stand in both cases.
+The [registered spline](../method-evidence/dr-tmle-foldwise.md) covered 1,135/1,200
+at 3,000 rows. These results give no general protection against a poor residual fit.
+
+Ordinary targeting can cost precision even with a correct declaration. Paired exploratory
+mean widths increased by about 1.5% on the known-mechanism study law and 47% on a
+continuous interaction law compared with guarded cubic fits. The cubic retains its guard.

@@ -486,17 +486,23 @@ def point_settings(result: Any) -> list[str]:
     )
     if looser_than(spec, default, converged=converged) or (
         # A fit that leaves at the cap of the outer loop still reads as converged.
-        is_drtmle and estimator.max_outer < _defaults(DRTMLE)["max_outer"]
+        is_drtmle
+        and result.solved_corrections
+        and estimator.max_outer < _defaults(DRTMLE)["max_outer"]
     ):
         texts.append("looser targeting")
-    if is_drtmle:
-        guard = estimator.guard_in_force(result.data)
-        if guard != estimator.guard:
+    fitted = result.extra.get("drtmle") if is_drtmle else None
+    if fitted is not None:
+        guard = fitted.guard_in_force
+        if fitted.arm_decision is not None and fitted.arm_decision.notice:
+            texts.append(fitted.arm_decision.notice)
+        elif guard != fitted.guard:
             texts.append("declared probabilities leave out equation (10)")
         texts.append(f"guard {' and '.join(guard)}" if guard else "no guard")
-        texts.append(f"{estimator.reduction} reduction")
-        texts.append(f"{estimator.reduced_crossfit} reduced regressions")
-        if estimator.update_order != _defaults(DRTMLE)["update_order"]:
+        if guard:
+            texts.append(f"{fitted.reduction} reduction")
+            texts.append(f"{fitted.reduced_crossfit} reduced regressions")
+        if guard and estimator.update_order != _defaults(DRTMLE)["update_order"]:
             texts.append(f"{estimator.update_order} update order")
     if isinstance(estimator, CTMLE):
         texts.extend(_selection_settings(estimator, _defaults(CTMLE)))

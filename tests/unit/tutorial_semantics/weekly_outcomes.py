@@ -143,7 +143,7 @@ def _check_fits(namespace: dict[str, Any]) -> None:
     # "five of the six intervals holding their true values", and win-back's week 3 misses.
     held = {key: covers(estimate, truth[key]) for key, estimate in result.estimates.items()}
     assert [key for key, value in held.items() if not value] == [_key("win_back", 3)]
-    assert [round(value, 3) for value in result[_key("win_back", 3)].ci] == [0.012, 0.080]
+    assert [round(value, 3) for value in result[_key("win_back", 3)].ci] == [0.011, 0.080]
     # "Note [1] marks win-back's week-1 row experimental": G27's rule gives everyone level 1 at the
     # first time point, so no cell scored a rule that reads the record there.
     assert _experimental(result) == {_key("win_back", 1)}

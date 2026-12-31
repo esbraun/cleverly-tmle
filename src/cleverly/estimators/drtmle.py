@@ -170,6 +170,7 @@ from ..data.known_mechanism import (
 from ..exceptions import (
     CapabilityError,
     CleverlyError,
+    DataError,
     MethodConfigurationError,
     Refusal,
     RefusalReason,
@@ -262,6 +263,8 @@ class ReducedFit:
         declining to use them, which is what makes it bit-for-bit the ordinary estimator.
     guard_in_force : tuple of str
         The fitted guard. Declared projection probabilities remove the mechanism guard.
+    arm_decision : _ArmDecision or None
+        Construction and width readings for a complete arm request.
     declared_projection : bool
         Whether the projection uses declared probabilities.
     reduction:
@@ -303,6 +306,7 @@ class ReducedFit:
 
     guard: tuple[str, ...]
     guard_in_force: tuple[str, ...] = field(kw_only=True)
+    arm_decision: _ArmDecision | None = field(default=None, kw_only=True)
     declared_projection: bool = field(kw_only=True, default=False)
     reduction: str
     g_bounds: tuple[float, float]
@@ -321,6 +325,8 @@ class ReducedFit:
             the reduced regressions trained. An empty guard fits no reduced regression, so
             its line names no reduction.
         """
+        if self.arm_decision is not None and self.arm_decision.notice:
+            return self.arm_decision.notice
         if self.guard != self.guard_in_force:
             return (
                 f"DR-TMLE: guard {self.guard}, in force {self.guard_in_force}. "
@@ -540,6 +546,84 @@ def _uses_foldwise(guard: object, cross_fit: bool, reduced_crossfit: str) -> boo
     return bool(guard) and cross_fit and reduced_crossfit == "foldwise"
 
 
+@dataclass(frozen=True)
+class _ArmDecision:
+    """Requested and effective construction for a joint complete arm fit."""
+
+    scope: str
+    declared: bool
+    requested: tuple[str, ...]
+    effective: tuple[str, ...]
+    reduction: str
+    cross_fit: bool
+    reduced_crossfit: str
+    readings: tuple[tuple[ReducedFamily, int | None, bool], ...]
+
+    @property
+    def fallback(self) -> bool:
+        return self.requested != self.effective
+
+    @property
+    def notice(self) -> str | None:
+        slots = ", ".join(name for name, _, passed in self.readings if not passed)
+        if not slots:
+            return None
+        prefix = f"Flexible reduced regressions ({slots}). "
+        if self.fallback:
+            return prefix + (
+                f"Requested guard={self.requested}, effective guard=(). "
+                "Ordinary TMLE uses the declared treatment probabilities. "
+                "Its interval requires a correct declaration and the usual inference conditions."
+            )
+        return prefix + (
+            f"Requested and effective guard={self.requested}. The guarded estimate is "
+            "experimental. Its interval, when shown, may be too short."
+        )
+
+
+def _read_reduction(learner: Any, p: int) -> tuple[int | None, bool]:
+    """Count coefficients including a reserved intercept before any training."""
+    from sklearn.linear_model import LinearRegression
+    from sklearn.pipeline import Pipeline
+
+    from .._design_width import design_columns
+    from .._support import donsker
+    from ..learners import SuperLearner
+
+    try:
+        if not donsker(learner):
+            return None, False
+        leaf = learner
+        transforms = []
+        while type(leaf) is Pipeline:
+            transforms.extend(leaf.steps[:-1])
+            leaf = leaf.steps[-1][1]
+        if isinstance(leaf, (tuple, SuperLearner)):
+            return None, False
+        cls = type(leaf)
+        marker = getattr(cls, "cleverly_learner_family", None)
+        if marker in ("parametric", "donsker"):
+            if not {"cleverly_learner_family", "cleverly_design_columns"} <= vars(cls).keys():
+                return None, False
+            # The shared reader accepts integer-valued floats. Check the stricter
+            # declaration contract at the input to the final estimator.
+            if transforms:
+                prefix = Pipeline([*transforms, ("width", LinearRegression())])
+                p_in = design_columns(prefix, p, 0, indicators=False).total
+            else:
+                p_in = p
+            count = leaf.cleverly_design_columns(p_in)
+            if type(count) is not int or count < 0:
+                return None, False
+        width = design_columns(learner, p, 0, indicators=False)
+        if width.lower_bound or (marker in ("parametric", "donsker") and width.total != count):
+            return None, False
+        return 1 + width.total, 1 + width.total <= 4
+    except Exception:
+        # User declarations and pipeline steps can fail even before fitting.
+        return None, False
+
+
 class DRTMLE(TMLE):
     r"""TMLE with the doubly-robust inference corrections, for a discrete point treatment.
 
@@ -573,6 +657,17 @@ class DRTMLE(TMLE):
         way that package crosses it -- see :data:`GUARDS`.  Both by default.  An empty guard
         fits no reduced regressions and is a plain TMLE, bit for bit.
 
+        For complete arm means, foldwise cross-fitting keeps the requested guard.
+        In sample or with pooled cross-fitting, every trained reduction must have
+        a Donsker reading and at most four coefficients including an intercept.
+        Otherwise a fit dividing by declared probabilities warns and uses ordinary
+        TMLE. Its interval needs a correct declaration and the usual inference
+        conditions. With estimated probabilities the fit warns and keeps the guarded
+        estimate as experimental. Its interval may be too short. For example, a
+        scalar cubic meets the width limit and a five-piece step function exceeds it.
+        A two-arm fit needs explicit targets such as ``estimands=("ate",)``, since
+        the default includes ATT and ATC.
+
         With declared probabilities a difference projection leaves out equation (10).
         The outcome guard subtracts a correction after ordinary targeting. A wrong
         declaration goes unrepaired. With estimated probabilities a guarded projection
@@ -582,7 +677,7 @@ class DRTMLE(TMLE):
         Missing-outcome fits require both guards because Díaz & van der Laan's algorithm
         targets all three correction blocks together; partial guards are refused there.
 
-        For arm means it selects the corrections the curve subtracts, one per equation
+        For guarded arm means it selects the corrections the curve subtracts, one per equation
         solved, so ``guard=("g",)`` reports :math:`D = D^* - D^*_Q` and the score check's
         verdict names that curve.  The other equation's correction is still recomputed and
         reported, held to no threshold, because it is what says what the guard did not buy.
@@ -786,7 +881,7 @@ class DRTMLE(TMLE):
     regressions of a random tilt are.  The ordinary answer is that the interval conditions
     on the weights, as ``weights_estimated=`` declares.  That answer is an argument about
     :math:`D^*`, and not about :math:`Q_r`, :math:`g_{r,1}` and :math:`g_{r,2}`.  So a fit
-    with a non-empty ``guard`` and ``weights_estimated=True`` takes the
+    with a non-empty effective guard and ``weights_estimated=True`` takes the
     ``"estimated_weight_plugin"`` status.  The fit runs and the point estimate stands.
     ``ci``, ``pvalue`` and ``std_error`` raise :class:`~cleverly.exceptions.CapabilityError`,
     and ``plugin_std_error`` and ``plugin_interval`` report the retained diagnostic.
@@ -854,11 +949,59 @@ class DRTMLE(TMLE):
         self.randomized = bool(randomized)
         self._validate_drtmle_settings()
 
+    def _arm_decision(self, data: CausalData) -> _ArmDecision | None:
+        """Read the requested construction, independently of the sample and fitted values."""
+        if (
+            self.effect_modification is not None
+            or not data.has_arms
+            or data.composite_view
+            or missing_data_route(self, data) != "complete"
+        ):
+            return None
+        names = resolve_estimands(self.estimands, data.family, data.n_arms)
+        declared = divides_by_declaration(data)
+        readings: tuple[tuple[ReducedFamily, int | None, bool], ...] = ()
+        if not any(name != "ey_obs" for name in names):
+            scope = "observed"
+        elif not self.guard:
+            scope = "empty"
+        elif _uses_foldwise(self.guard, self.cross_fit, self.reduced_crossfit):
+            scope = "foldwise"
+        else:
+            scope = "screened"
+            slots = {
+                "qr": (self.reduced_outcome_learner, self.outcome_learner, 1),
+                "gr1": (
+                    self.reduced_treatment_learner,
+                    self.treatment_learner,
+                    2 if self.reduction == "bivariate" else 1,
+                ),
+                "gr2": (self.reduced_mechanism_residual_learner, self.outcome_learner, 1),
+            }
+            read = []
+            for family in self._requested_families():
+                learner, default, p = slots[family]
+                dimension, passed = _read_reduction(default if learner is None else learner, p)
+                read.append((family, dimension, passed))
+            readings = tuple(read)
+        effective = () if declared and any(not ok for _, _, ok in readings) else self.guard
+        return _ArmDecision(
+            scope,
+            declared,
+            self.guard,
+            effective,
+            self.reduction,
+            self.cross_fit,
+            self.reduced_crossfit,
+            readings,
+        )
+
     def guard_in_force(self, data: CausalData) -> tuple[str, ...]:
-        """Return the guards applicable to the mechanism of this fit."""
+        """Return the guards used after projection and complete-arm checks."""
         if self.effect_modification is not None and data.known_treatment is not None:
             return tuple(name for name in self.guard if name != "g")
-        return self.guard
+        decision = self._arm_decision(data)
+        return self.guard if decision is None else decision.effective
 
     def reduced_families(self, data: CausalData) -> tuple[ReducedFamily, ...]:
         """Return the complete-data regressions this fit trains."""
@@ -866,6 +1009,9 @@ class DRTMLE(TMLE):
             return ()
         if self.effect_modification is not None and data.known_treatment is not None:
             return ("qr",)
+        return self._requested_families()
+
+    def _requested_families(self) -> tuple[ReducedFamily, ...]:
         return ("qr", "gr1", "gr2") if self.reduction == "univariate" else ("qr", "gr1")
 
     def _uses_corrections(self, data: CausalData) -> bool:
@@ -875,7 +1021,7 @@ class DRTMLE(TMLE):
         """Withhold inference on a guarded fit whose weights are declared estimated.
 
         No result read here gives the reduced-dimension regressions of an estimated weight.
-        So a fit with a non-empty ``guard`` and weights declared estimated takes the
+        So a fit with a non-empty effective guard and weights declared estimated takes the
         ``"estimated_weight_plugin"`` status, as the status table of
         ``docs/technical-reference/inference.md`` states. ``guard=()`` fits the ordinary TMLE, whose
         interval conditions on the weights, so it keeps the ordinary status. The flag changes no
@@ -970,6 +1116,34 @@ class DRTMLE(TMLE):
         # changes after construction meets it before any learner.
         if self._foldwise(data) and self.targeting == "one_step":
             raise CapabilityError.from_refusal(ONE_STEP_FOLDWISE_REFUSAL)
+
+    def _check_arm_cache(
+        self, data: CausalData, nuisance: NuisanceEstimates, estimands: Sequence[str]
+    ) -> None:
+        """Check the original joint construction before solving even a target subset."""
+        current = self._arm_decision(data)
+        saved = nuisance.arm_decision
+        if current is None and saved is None:
+            return
+        error = DataError("The cached DR-TMLE construction differs. Fit again.")
+        if current is None or current != saved:
+            raise error
+        if current.scope == "observed" and any(name != "ey_obs" for name in estimands):
+            raise error
+        if bool(current.effective) != (nuisance.reduced is not None) or self._foldwise(data) != (
+            nuisance.inner is not None
+        ):
+            raise error
+        if current.declared and nuisance.fits_treatment:
+            known = data.known_treatment
+            if (
+                known is None
+                or tuple(data.arm_codes) != nuisance.propensity.arms
+                or not np.array_equal(known.values, nuisance.propensity.values)
+            ):
+                raise error
+        if current.fallback:
+            self._require_arm_mass(data)
 
     def _reduction_configuration_refusal(
         self, fitted: ReducedFit | None, nuisance: NuisanceEstimates, data: CausalData
@@ -1176,6 +1350,9 @@ class DRTMLE(TMLE):
             seed=seed,
             companion=self._companion(data),
         )
+        decision = self._arm_decision(data)
+        if decision is not None:
+            base = replace(base, arm_decision=decision)
         if self._foldwise(data) and route == "complete":
             # Before the reductions, because they read it. Once per fit rather than once
             # per round: every refit inside the alternation moves these slabs, each along
@@ -1218,6 +1395,7 @@ class DRTMLE(TMLE):
                         else None
                     ),
                     guard_in_force=self.guard_in_force(data),
+                    arm_decision=decision,
                     declared_projection=self.effect_modification is not None
                     and data.known_treatment is not None,
                     missing_data=route,
@@ -1244,6 +1422,7 @@ class DRTMLE(TMLE):
                         diagnostics,
                         missingness_bound=config.missingness_bound,
                         guard_in_force=self.guard_in_force(data),
+                        arm_decision=decision,
                         declared_projection=self.effect_modification is not None
                         and data.known_treatment is not None,
                         missing_data=route,
@@ -1277,6 +1456,7 @@ class DRTMLE(TMLE):
                     diagnostics,
                     missingness_bound=config.missingness_bound if missing_outcome else None,
                     guard_in_force=self.guard_in_force(data),
+                    arm_decision=decision,
                     declared_projection=self.effect_modification is not None
                     and data.known_treatment is not None,
                     missing_data=route,
@@ -1955,6 +2135,28 @@ class DRTMLE(TMLE):
             )
         if self.guard:
             self._refuse_classifier_regression_slots(route, data)
+        decision = self._arm_decision(data)
+        if decision is not None and decision.fallback:
+            self._require_arm_mass(data)
+
+    @staticmethod
+    def _require_arm_mass(data: CausalData) -> None:
+        for arm in data.arm_codes:
+            active = data.treatment == arm
+            if data.weights is not None:
+                active = active & (data.weights > 0)
+            label = data.arm_label(arm)
+            if not np.any(active):
+                raise DataError(
+                    f"No positive-weight row in arm {label}. Its targeting score is unidentified."
+                )
+            if data.strata is not None:
+                for code in range(data.n_strata):
+                    if not np.any(active & (data.strata == code)):
+                        raise DataError(
+                            f"No positive-weight row in arm {label} in stratum "
+                            f"{data.stratum_label(code)}. Its targeting score is unidentified."
+                        )
 
     def _refuse_classifier_regression_slots(self, route: str, data: CausalData) -> None:
         """Refuse a classifier that would fit a signed reduced regression, before any learner.
@@ -1962,7 +2164,7 @@ class DRTMLE(TMLE):
         A ``None`` regression slot resolves to ``outcome_learner``. A binary outcome often
         has a classifier there, and a classifier cannot fit :math:`Q_r` or :math:`g_{r,2}`.
         """
-        if not self.guard_in_force(data):
+        if self.effect_modification is not None and not self.guard_in_force(data):
             return
         slots = [("reduced_outcome_learner", self.reduced_outcome_learner, "Q_r")]
         if route == "randomized_missing_outcome":
@@ -1973,7 +2175,11 @@ class DRTMLE(TMLE):
                     "r_a and r_m",
                 )
             )
-        elif "gr2" in self.reduced_families(data):
+        elif "gr2" in (
+            self._requested_families()
+            if self.effect_modification is None
+            else self.reduced_families(data)
+        ):
             slots.append(
                 (
                     "reduced_mechanism_residual_learner",

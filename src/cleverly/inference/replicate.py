@@ -899,7 +899,7 @@ def with_linearized(
     # The support reads the count of the sampling units in the curve.  The degrees of freedom of the
     # units that decide a coefficient differ from one split to the next, and the splits of a
     # repeated fit must share one support record.
-    support = estimate.support
+    support = estimate.support._ordinary
     if support_of is not None:
         read = None if reference is None else _reference(of_curve)
         support = support_of(estimate.name, status, read)
@@ -996,7 +996,7 @@ def replicate_estimates(
                     inference=_NO_DF_STATUS,
                     reference_df=None,
                     support=(
-                        item.support
+                        item.support._ordinary
                         if support_of is None
                         else support_of(name, _NO_DF_STATUS, None)
                     ),
@@ -1141,7 +1141,7 @@ def with_refit(
             replicate=record,
             inference=status,
             reference_df=None,
-            support=estimate.support
+            support=estimate.support._ordinary
             if support_of is None
             else support_of(estimate.name, status, None),
         )
@@ -1153,7 +1153,7 @@ def with_refit(
         replicate=record,
         variance=float(variance),
         support=(
-            estimate.support
+            estimate.support._ordinary
             if support_of is None
             else support_of(estimate.name, str(estimate.inference), estimate.reference_df)
         ),

@@ -476,6 +476,7 @@ def test_m3_a_fold_targeted_carry_moves_the_stitched_initial_fit(
                 node.initial,
                 data.weights * counterfactual,
                 node.fitted_on,
+                obs_weights=data.weights,
                 label=cell.plan.label,
                 time=time,
                 floor=OutcomeFloor.fixed(0.9995),

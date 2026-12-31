@@ -1685,7 +1685,7 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
     method = str(getattr(result, "fitted_method", "tmle"))
     if method == "collaborative_tmle":
         detail.append(_ctmle_share_sentence(result.estimator))
-    elif method == "drtmle":
+    elif method == "drtmle" and result.solved_corrections:
         detail.append(
             "DRTMLE: the share applies to the outcome and treatment learners; the secondary "
             "regressions rerun on all rows as part of the targeting."

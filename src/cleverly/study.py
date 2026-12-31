@@ -88,6 +88,7 @@ from .exceptions import (
     RefusalReason,
 )
 from .inference.bootstrap import bootstrap_band
+from .inference.influence import _flag_band
 from .inference.multiplier import (
     SimultaneousBands,
     band_member,
@@ -137,6 +138,7 @@ from .longitudinal.estimator import (
     restriction,
 )
 from .longitudinal.regimen import (
+    _tuned_tilt_refusal,
     declares_mtp,
     declares_policy,
     declares_separable,
@@ -4475,8 +4477,11 @@ def _narrow_bands(
     # row licenses for the engine's own band.
     return replace(
         narrowed,
-        support=combine_support(
-            [bands.support, _NARROWED_BAND], interval="wald", width_kind="band"
+        support=_flag_band(
+            combine_support(
+                [bands.support._ordinary, _NARROWED_BAND], interval="wald", width_kind="band"
+            ),
+            family.values(),
         ),
     )
 
@@ -4536,8 +4541,13 @@ def _narrow_bootstrap_band(result: Any, retained: Mapping[str, Any]) -> Any:
         return None
     return replace(
         narrowed,
-        support=combine_support(
-            [band.support, _NARROWED_BAND], interval="wald", width_kind="bootstrap_band"
+        support=_flag_band(
+            combine_support(
+                [band.support._ordinary, _NARROWED_BAND],
+                interval="wald",
+                width_kind="bootstrap_band",
+            ),
+            family.values(),
         ),
     )
 
@@ -8913,7 +8923,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         declared = _tilts_declared(data, regimens)
         return (
             declared,
-            None if declared else LTMLE_TILT_REFUSAL,
+            None if declared else _tuned_tilt_refusal(regimens, data) or LTMLE_TILT_REFUSAL,
             False,
             SDR_TILT_REFUSAL,
             ipsi,

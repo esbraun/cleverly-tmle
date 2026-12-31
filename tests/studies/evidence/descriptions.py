@@ -21979,3 +21979,61 @@ STUDY_CELLS.update(
         for arm in ((*gated, *others) if horizon == gated_at else ("rule", "binomial"))
     }
 )
+
+
+_CONTRAST_SLUG = "correlated-contrast-interval"
+STUDY_SCENARIOS[_CONTRAST_SLUG, "primary"] = "Rare outcome with known treatment probability 0.5"
+STUDY_ESTIMANDS[_CONTRAST_SLUG, "difference"] = (
+    "Risk under doubled treatment odds minus natural risk"
+)
+PROPERTIES["contrast_interval"] = "Coverage and tail errors for a difference of bounded means"
+for _key, _law, _rule in (
+    ("rare_tilt", "Double treatment odds, independent repeat", "MOVER misses below too often"),
+    ("rare_tilt_down", "Halve treatment odds", "MOVER misses above too often"),
+    (
+        "small_tilt",
+        "Multiply treatment odds by 1.05",
+        "Mean MOVER length exceeds 1.5 times mean length",
+    ),
+    (
+        "thin_tilt",
+        "Multiply odds by 1.25 at treatment probability 0.05",
+        "Paired upper miss gains over Wald and reversed skew exceed 0.015 and 0.010",
+    ),
+    ("static_pair", "Static arms with correlated means", ""),
+    ("subset_pair", "Rules differing on a tenth of the population", ""),
+    ("two_ways", "Rules differing in both directions", "Mean length factor at most 1.03"),
+    ("hidden_side", "Rare outcomes on the differing subset", "Mean length factor at most 1.5"),
+    ("graded_pair", "Static treatment against a graded rule", ""),
+    ("empty_side", "Few followers on one side", ""),
+    ("two_parts", "Two groups with unequal treatment chances", ""),
+    ("tied_parts", "Equal treatment chances with distinct risks", ""),
+    (
+        "low_correlation",
+        "Known policy against a rule at low correlation",
+        "MOVER also fails the floor",
+    ),
+    ("policy_pair", "Static and dynamic regimens at two visits", ""),
+    ("none_hidden", "Three stochastic decisions without hidden variance", ""),
+    ("half_hidden", "Two stochastic decisions with partially hidden variance", ""),
+    ("two_stochastic", "Stochastic regimens differing at both visits", "Plain squares also fail"),
+):
+    if _key in {"half_hidden", "two_stochastic"}:
+        _criterion = "Without added variance the lower bound falls below 0.92. Reported coverage clears the floor."
+    elif _key in {
+        "hidden_side",
+        "empty_side",
+        "graded_pair",
+        "two_parts",
+        "tied_parts",
+        "low_correlation",
+    }:
+        _criterion = "Coverage clears 0.92 and fails that floor without added variance."
+    else:
+        _criterion = (
+            "Coverage interval within [0.92, 0.98] and both tail lower limits at most 0.04."
+        )
+    STUDY_CELLS[_CONTRAST_SLUG, "contrast_interval", _key] = (
+        _law,
+        (_criterion + " " + _rule).strip(),
+    )

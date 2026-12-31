@@ -93,6 +93,7 @@ from tests.studies import canonical_mtp_policy_variance as study
 from tests.studies import mtp_boundaries_common as law_b
 from tests.studies import mtp_pricing_properties as pricing_properties
 from tests.studies import mtp_study_tools as tools
+from tests.studies import x334_gates
 from tests.studies.canonical_mtp_policy_variance import (
     B_REF,
     DEFAULT,
@@ -124,7 +125,7 @@ from tests.studies.evidence.property_verdicts import (
 )
 from tests.studies.evidence.registry import ROOT
 from tests.studies.evidence.replication import fit_properties
-from tests.studies.evidence.seeds import stream_seed
+from tests.studies.evidence.seeds import sample_seed, stream_seed
 
 STUDY = study.STUDY
 CRITICAL = study.CRITICAL
@@ -392,11 +393,11 @@ def declared_cell_names() -> dict[str, set[str]]:
 
 
 def _seed(family: str, label: str, replicate: int) -> int:
-    return stream_seed(STUDY, "property_sample", family, label, replicate)
+    return sample_seed(STUDY, family, label, replicate)
 
 
 def pilot_seed(family: str, label: str, replicate: int) -> int:
-    return stream_seed(STUDY, "diagnostic", "pilot", family, label, replicate)
+    return study.diagnostic_seed("pilot", family, label, replicate)
 
 
 def _row(
@@ -436,6 +437,7 @@ def fit_rows(
     frame: pd.DataFrame,
     *,
     wald_only: bool = False,
+    result: Any = None,
 ) -> list[dict[str, Any]]:
     """The own rows of one replication of one fit set, fitted on its drawn ``frame``.
 
@@ -446,8 +448,9 @@ def fit_rows(
     truth = config.truth()
     roles = own_cells(family, label)
     option = family not in ("interval_calibration", "reporting_calibration") and not wald_only
-    with quiet():
-        result = config.fit(frame, OPTION if option else DEFAULT)
+    if result is None:
+        with quiet():
+            result = config.fit(frame, OPTION if option else DEFAULT)
     values = readings(result, config.names)
 
     def row(cell: str, name: str, kind: str) -> dict[str, Any]:
@@ -874,7 +877,11 @@ def policy_rule() -> pf.FamilyRule:
     )
 
 
-PROPERTY_RULES = (property_verdicts.calibration_rule(efficiency_band=None), policy_rule())
+PROPERTY_RULES = (
+    x334_gates.supplementary_rule(),
+    property_verdicts.calibration_rule(efficiency_band=None),
+    policy_rule(),
+)
 
 
 # ---------------------------------------------------------------------------- the factor
@@ -1122,7 +1129,7 @@ def pilot_cells(pilot: pd.DataFrame) -> pd.DataFrame:
     out = []
     for (family, cell), group in pilot.groupby(["property", "cell"], sort=True):
         error = group["estimate"] - group["truth"]
-        point, sd = _pilot_ratio(group, stream_seed(STUDY, "diagnostic", "pilot_ratio", cell))
+        point, sd = _pilot_ratio(group, study.diagnostic_seed("pilot_ratio", cell))
         out.append(
             {
                 "property": family,

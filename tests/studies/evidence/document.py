@@ -610,6 +610,23 @@ def measured(row: Any) -> str:
     str
         The endpoint, named and rendered as a published table cell prints it.
     """
+    if getattr(row, "property", None) == "contrast_interval":
+        return ", ".join(
+            f"{name.replace('_', ' ')} {getattr(row, name):.4f}"
+            for name in (
+                "floor",
+                "ceiling",
+                "below",
+                "above",
+                "none",
+                "mover",
+                "length",
+                "wald_above",
+                "reverse_above",
+                "plain",
+            )
+            if pd.notna(getattr(row, name))
+        )
     if hasattr(row, "shown_fallbacks"):
         # ``learned-regimen-fold-covariance`` (X335): coverage and SE ratio of the shown intervals,
         # and the attempts that show none. Its ``calibration`` shares a name with ``ep-assessment``.
@@ -2378,8 +2395,103 @@ RESULT_STUDIES = frozenset(
 )
 
 
+def interval_tables(record: StudyRecord) -> list[str]:
+    """Conditional diagnostics, supplementary checks and paired historical decisions."""
+    table = pd.read_csv(record.artifact("gates.csv")).set_index("cell", verify_integrity=True)
+
+    def number(x: float) -> str:
+        return "n/a" if pd.isna(x) else render(float(x))
+
+    diagnostics = []
+    checks = []
+    for cell, row in table.iterrows():
+        stem, _, kind = cell.rpartition("__")
+        if kind == "diagnostics":
+            diagnostics.append(
+                (
+                    f"`{stem}`",
+                    number(row.lost),
+                    number(table.at[stem + "__flag_share", "value"]),
+                    *(
+                        number(row[k])
+                        for k in [
+                            "value",
+                            "se_sd",
+                            "se_rmse",
+                            "shift",
+                            "below",
+                            "above",
+                            "flagged_base",
+                            "flagged_reported",
+                        ]
+                    ),
+                )
+            )
+        elif kind in {
+            "reported",
+            "length",
+            "supported",
+            "unflagged",
+            "parts",
+            "flag_share",
+        } and pd.notna(row["value"]):
+            if kind == "flag_share" and pd.isna(row.passed):
+                continue
+            checks.append(
+                (
+                    f"`{stem}`",
+                    kind.replace("_", " "),
+                    number(row["value"]),
+                    number(row["count"]),
+                    number(row.lower),
+                    number(row.upper),
+                    "descriptive" if pd.isna(row.passed) else _verdict(row.passed),
+                )
+            )
+    lines = [
+        "The conditional estimates describe selected fits. A missing reading (n/a) has no applicable sample or limit. The two flagged columns give coverage before and after the addition.",
+        "",
+        *_table(
+            (
+                "Contrast",
+                "Withheld or lost",
+                "Flagged share",
+                "Supported fits",
+                "SE / SD",
+                "SE / RMSE",
+                "Shift / SD",
+                "Below",
+                "Above",
+                "Flagged before",
+                "Flagged after",
+            ),
+            diagnostics,
+        ),
+        "",
+        "The count is the size of a selected subset or the number checked against the independent calculation of the variance parts. The parts value counts matches. Bounds use 99% confidence.",
+        "",
+        *_table(("Cell", "Check", "Value", "Count", "Lower", "Upper", "Verdict"), checks),
+    ]
+    if "old_reported_passed" in table:
+        pairs = [
+            (f"`{cell}`", _verdict(r.old_reported_passed), _verdict(r.passed))
+            for cell, r in table.dropna(subset=["old_reported_passed", "passed"]).iterrows()
+        ]
+        lines.extend(
+            [
+                "",
+                "The former and current tests use the same fits. The former test reads the reported interval. The current test omits the added variance.",
+                "",
+                *_table(("Test", "Former", "Current"), pairs),
+            ]
+        )
+    return lines
+
+
 def _result_blocks(record: StudyRecord, data: dict[str, pd.DataFrame]) -> dict[str, list[str]]:
     """Interpret only records with an accompanying result section."""
+    if record.named_sample_streams and record.artifact("gates.csv").exists():
+        return {"intervals": interval_tables(record)}
     if record.slug not in RESULT_STUDIES:
         return {}
     if record.slug.startswith("case-control-"):

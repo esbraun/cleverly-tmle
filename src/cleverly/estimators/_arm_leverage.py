@@ -1257,7 +1257,7 @@ def with_sparse_note(
     status = precedent_status([estimate.inference, SPARSE_ARM_STATUS])
     if not supplies_inference(status):
         return estimate
-    support = estimate.support
+    support = estimate.support._ordinary
     if support != UNCLASSIFIED:
         support = _noted(support, note, counted)
     return replace(estimate, inference=status, support=support)
@@ -1381,7 +1381,7 @@ def label_sparse_rows(
         if rows is None or not supplies_inference(status):
             continue
         support = (
-            experimental_for(estimate.support, rows)
+            experimental_for(estimate.support._ordinary, rows)
             if classification is None
             else _sparse_support(estimate, status, classification, None, shown=rows)
         )

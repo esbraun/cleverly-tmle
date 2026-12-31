@@ -148,6 +148,11 @@ so a result keeps the treatment rules, models and other functions you wrote inli
 object loads only under the Python minor version that saved it. A [mediation fit](mediation.md)
 saves and loads the same way.
 
+A saved policy difference keeps its [flag](inference.md#when-a-policy-difference-gets-a-flag)
+and the variance used for the interval. Reading a different confidence level keeps
+both. Repeating the analysis at a different treatment probability bound checks
+the new weights, so the label and the width can change.
+
 The loader is `joblib.load`, which uses pickle. Loading can execute arbitrary code, so load only
 trusted files. Use an environment with the same Python minor version and compatible sklearn and
 third-party estimator versions.
