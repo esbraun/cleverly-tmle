@@ -500,6 +500,12 @@ read `supported`. The study also checked a band with three extra rows (`ey_obs`,
 
 ### Ratios, differences and tests of estimates
 
+Two policies can give almost everyone the same treatment. Then a few outcomes can
+decide the ratio. If everyone in that small group had the same outcome, a narrow
+interval can be misleading. The interval can widen on one or both sides to allow
+for what those few people did not show. For two fixed treatment arms, a risk ratio
+can still give too narrow an interval when almost everyone has the outcome.
+
 For a treatment given once, ask for the average treatment effect (`ATE`) to compare the
 mean outcome if everyone got treatment 1 with the mean if everyone got 0. For a yes/no
 outcome, that difference is the risk difference. If you already have a `CounterfactualMean()`
@@ -559,10 +565,10 @@ transformed interval, $q$ is the critical value from the normal or t distributio
 
 | call | what it reports | the null it tests by default |
 | --- | --- | --- |
-| `result.ratio(a, b)` | $\psi_a / \psi_b$, interval on the log scale | 1 |
+| `result.ratio(a, b)` | $\psi_a / \psi_b$, interval on the log scale, widened for shared rows | 1 |
 | `result.ratio(a, b, kind="or")` | the ratio of the two odds. The outcome must be binary | 1 |
 | `estimate.wald_test(null=c)` | the Wald statistic and its two-sided p-value at $c$ | the scale's default: 0, or 1 for a ratio |
-| `result.contrast(fn, names, transform=f)` | $fn$ of the estimates, with the interval $f^{-1}(f(\hat h) \pm q\,se)$ | $f(0)$, so pass `wald_test(null=...)` when 0 is outside the domain of $f$ |
+| `result.contrast(fn, names, transform=f)` | $fn$ of the estimates, with limits mapped back through the inverse of $f$, allowing for shared rows | $f(0)$, so pass `wald_test(null=...)` when 0 is outside the domain of $f$ |
 
 By default, `contrast` tests against 0. The log is undefined there, so use
 `logged.wald_test(null=1)` for the transformed example. With `scale="ratio"`, the default

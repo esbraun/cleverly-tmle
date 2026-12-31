@@ -7,6 +7,7 @@ rescaled by them, and 400 paired draws of the band over the strata lose no cover
 two, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
+The run also predates the interval for attributable risk or fraction that accounts for shared observations. Point estimates stand. Wider limits preserve coverage floors on the same fits. Other interval checks describe the recorded run.
 
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
 that targeting resolves from the outcome (X337). 309 committed draws were fitted at both versions:

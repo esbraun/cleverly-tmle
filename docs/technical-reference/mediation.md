@@ -55,6 +55,13 @@ given $W$ ([1], Section 2 (arXiv)). The fit reports the three blocks as
 present, `ite` is not the average treatment effect, because drawing $M$ from $p(m \mid a, W)$
 breaks the dependence of $M$ on $Z$. Without $Z$, `nte` is the average treatment effect.
 
+For binary outcomes the indirect difference, the log indirect ratio and all three
+incremental differences use the [skew-widened interval](inference.md#small-sample-scale).
+A ratio of blocks sharing outcome rows uses the same log-scale rule. The check groups
+observed outcomes by the sign of the gap in their final outcome weights. It cannot
+see an empty group or scarcity of mediator events among controls. Static direct
+and total effects compare different treatment arms and keep their intervals.
+
 ## Identification
 
 The block $\theta(a', a^*)$ is identified ([1], Section 2 (arXiv)) under:

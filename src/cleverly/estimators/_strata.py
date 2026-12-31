@@ -963,7 +963,10 @@ def stratum_mixture(
         # The shares do not read the rules, so the strata's records mix with the same weights.
         record = record.at(variance)
         variance = record.variance
+    from ..inference.influence import _PolicyInterval
+
     estimate = ParameterEstimate(
+        _contrast=_PolicyInterval.mixture(parts, probabilities.tolist()),
         name=marginal,
         psi=psi,
         influence_curve=curve,

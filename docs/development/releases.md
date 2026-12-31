@@ -6,6 +6,12 @@ standards behind this process.
 
 ## Next release
 
+Ratios of policies that share rows can now have wider, asymmetric intervals.
+Attributable risks and fractions, indirect mediation effects and incremental
+mediation effects also account for outcomes that few rows decide. A sensitivity
+analysis can keep a tilted point but withhold its limits at a shift where too few
+responders show both outcomes. See [inference](../technical-reference/inference.md#small-sample-scale).
+
 Estimates that use a treatment arm with a single observed outcome now lose their interval
 for costs as well as yes/no outcomes. This includes a constant final outcome among a
 regimen's followers. The estimates stay the same. With three or more treatment arms,

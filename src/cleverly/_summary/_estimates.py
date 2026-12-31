@@ -422,7 +422,7 @@ def df_cell(estimate: ParameterEstimate) -> Cell:
         df = float(reference)
         return Cell(reference, str(int(df)) if df.is_integer() else f"{df:.1f}")
     if (
-        estimate.interval_scale == "skew_t"
+        estimate.reads_skew_t
         or estimate.curve_t_reference
         or estimate.leverage is not None
         or estimate.deciding_df is not None
@@ -595,9 +595,7 @@ def estimates_table(
     skewed = [
         name
         for name, estimate in items
-        if inferential[name]
-        and estimate.interval_scale == "skew_t"
-        and estimate.effective_df is not None
+        if inferential[name] and estimate.reads_skew_t and estimate.effective_df is not None
     ]
     curve_t = [
         name
@@ -843,7 +841,12 @@ def estimates_table(
             )
         )
     if skewed:
-        if any(items_by_name[name]._difference_arms() for name in skewed):
+        if any(
+            items_by_name[name]._contrast or items_by_name[name]._split_added is not None
+            for name in skewed
+        ):
+            skew_cause = "few outcomes deciding the contrast because the policies share rows"
+        elif any(items_by_name[name]._difference_arms() for name in skewed):
             skew_cause = "overlap or strong correlation between the two means"
         text = "skew_widened" if df_column else "skew_widened_large_df"
         notes.append(

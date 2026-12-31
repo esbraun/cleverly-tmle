@@ -415,6 +415,11 @@ name instead, with `ATE()`.
 
 ### Labels of ratios and other derived estimates
 
+In `interval_scale`, `log_skew_t` means the interval allows for skew on the log
+scale before returning to a ratio. A transform name followed by `_skew_t` means
+the same adjustment on that scale. The attributable risk and fraction use `skew_t`
+on their own scales when the two means share rows and no separate reference applies.
+
 For a treatment given once, check the label on the comparison itself. Two risks can both
 read `supported` while their ratio reads `experimental`. A study must have checked that ratio
 for the same treatment groups and the same way of building the interval. For example, the

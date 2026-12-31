@@ -2382,6 +2382,38 @@ class LeverageCorrection:
 
 
 @dataclass(frozen=True)
+class _PolicyInterval:
+    """Variance on the current scale, before the several-decision check."""
+
+    bound: float
+    decisions: int
+    largest: float
+    reason: str = ""
+    exact: float = 0.0
+
+    @classmethod
+    def mixture(
+        cls, parts: Sequence[ParameterEstimate], weights: Sequence[float]
+    ) -> _PolicyInterval | None:
+        """Independent strata contribute variance with squared weights."""
+        if not any(p._contrast for p in parts):
+            return None
+        bound = sum(w * w * p._hidden for w, p in zip(weights, parts, strict=True))
+        exact = sum(
+            w * w * p._contrast.exact for w, p in zip(weights, parts, strict=True) if p._contrast
+        )
+        return cls(bound, 1, max(p.variance for p in parts), exact=exact)
+
+    def mapped(self, slope: float) -> _PolicyInterval:
+        return replace(
+            self,
+            bound=self.bound * slope**2,
+            largest=self.largest * slope**2,
+            exact=self.exact * slope**2,
+        )
+
+
+@dataclass(frozen=True)
 class ParameterEstimate:
     """A point estimate with everything needed to do inference on it.
 
@@ -2569,7 +2601,7 @@ class ParameterEstimate:
     skew_interval : bool
         Whether an unclustered estimate takes the skew-widened t interval whatever its
         :attr:`outcome_family`, as an estimate of a continuous outcome does. A dose-response
-        pair declares it. A clustered, transformed or ratio estimate, one with a
+        pair and a ratio of policies sharing rows declare it. A clustered estimate, one with a
         :attr:`reference_df` or a :attr:`curve_t_reference`, and one that takes the range-logit
         or MOVER interval ignore it and keep their own rule.
     leverage : LeverageCorrection or None
@@ -2783,6 +2815,8 @@ class ParameterEstimate:
         default=None, compare=False, repr=False
     )
     _record: PolicyRecord | None = field(default=None, compare=False, repr=False, kw_only=True)
+    _split_added: bool | None = field(default=None, repr=False, kw_only=True)
+    _contrast: _PolicyInterval | None = field(default=None, repr=False, kw_only=True)
     _added: float = field(init=False, default=0.0, repr=False)
     _hidden: float = field(init=False, default=0.0, repr=False)
     _inherited_flag: str = field(default="", kw_only=True, repr=False)
@@ -2835,10 +2869,13 @@ class ParameterEstimate:
         ``"fold_covariance"`` when it carries the covariance between folds of a learned rule
         (:attr:`folds`), also where that adds 0.
         ``"replicate"`` when it carries a replicate record (:attr:`replicate`), first of all.
+        ``"split_hidden_variance"`` when the split variances include unseen outcomes.
         ``"hidden_variance"`` takes precedence when a contrast adds variance for outcomes
         that its observed policy followers may have missed.
         ``"influence_curve"`` otherwise.
         """
+        if self._split_added:
+            return "split_hidden_variance"
         if self._added:
             return "hidden_variance"
         if self.replicate is not None:
@@ -2873,10 +2910,25 @@ class ParameterEstimate:
 
     @property
     def _several_decisions(self) -> bool:
+        if self._contrast is not None and self.skew_interval:
+            return self._contrast.decisions > 1
         if self.components is None:
             return False
         record = self.components[0]._record
         return record is not None and record.decisions > 1
+
+    @property
+    def _withheld_tilt(self) -> bool:
+        from ._hidden import withhold_tilt
+
+        return self._contrast is not None and withhold_tilt(
+            self.variance, self._added, self._contrast.exact
+        )
+
+    @property
+    def _split_variance(self) -> float:
+        """Include a one-decision addition before taking the median."""
+        return self.variance if self._several_decisions else self.variance + self._added
 
     @property
     def _hidden_factor(self) -> float:
@@ -2902,6 +2954,21 @@ class ParameterEstimate:
             else:
                 support = self.support._with_flag(self._inherited_flag)
             object.__setattr__(self, "support", support)
+        if self._contrast is not None and self.skew_interval:
+            if (
+                self.supplies_inference
+                and self.n_clusters >= self.n
+                and self.stamped_df is None
+                and not self.curve_t_reference
+                and self.replicate is None
+            ):
+                part = self._contrast
+                self._apply_bound(part.bound)
+                if self.variance <= 1e-12 * part.largest:
+                    object.__setattr__(self, "small_sample_df", float(self.n - 1))
+                    object.__setattr__(self, "acceleration", 0.0)
+                self._explain(part.reason)
+            return
         if self.components is None or self.scale != "difference" or self.bounds != (-1.0, 1.0):
             return
         if not self.supplies_inference:
@@ -2921,12 +2988,18 @@ class ParameterEstimate:
             )
         elif skew:
             bound = hidden_variance(one, zero, self.alpha)
-            existing = 0.0 if self.node is None else self.node.node_variance
-            object.__setattr__(self, "_hidden", max(0.0, bound - existing))
-            if not self._several_decisions or _over_limit(self._hidden_factor):
-                object.__setattr__(self, "_added", self._hidden)
-                if self._flag:
-                    object.__setattr__(self, "support", self.support._with_flag(self._flag))
+            self._apply_bound(bound)
+        self._explain(reason)
+
+    def _apply_bound(self, bound: float) -> None:
+        existing = 0.0 if self.node is None else self.node.node_variance
+        object.__setattr__(self, "_hidden", max(0.0, bound - existing))
+        if not self._several_decisions or _over_limit(self._hidden_factor):
+            object.__setattr__(self, "_added", self._hidden)
+            if self._flag:
+                object.__setattr__(self, "support", self.support._with_flag(self._flag))
+
+    def _explain(self, reason: str) -> None:
         if reason and reason not in self.support.reason:
             updated = experimental_for(self.support, reason)
             if self.support.label == "experimental":
@@ -3071,19 +3144,21 @@ class ParameterEstimate:
         ``"range_logit"`` for an unclustered mean of a binary outcome (:attr:`bounds`
         ``(0, 1)`` on the ``"level"`` scale) or an estimate under :attr:`range_interval`,
         ``"mover"`` for disjoint bounded arms at correlation at most 0.3 or identical policies,
+        ``"log_skew_t"`` for ratios of overlapping policies and the transform name with
+        ``"_skew_t"`` for their mapped contrasts. The scale is
         ``"skew_t"`` for other eligible differences with or without added variance,
         ``"skew_t"`` for an unclustered estimate of a continuous outcome (:attr:`outcome_family`
         ``"gaussian"``), or one that declares :attr:`skew_interval`, on a scale other than a
         ratio, and ``"identity"`` otherwise.
         """
         if self.transform is not None:
-            return self.transform.name
+            return self.transform.name + ("_skew_t" if self.reads_skew_t else "")
         if self._range_scale() is not None:
             return "range_logit"
         if self._mover_arms() is not None:
             return "mover"
         if self._skew_reference() is not None:
-            return "skew_t"
+            return "log_skew_t" if self.scale == "ratio" else "skew_t"
         return "log" if self.scale == "ratio" else "identity"
 
     def _range_scale(self) -> Transform | None:
@@ -3163,6 +3238,11 @@ class ParameterEstimate:
             return None
         return minuend, subtrahend
 
+    @property
+    def reads_skew_t(self) -> bool:
+        """Whether the interval uses the skew-widened t on its inference scale."""
+        return self._skew_reference() is not None
+
     def _takes_skew(self) -> bool:
         """Whether the estimate takes the skew-widened interval, its df aside.
 
@@ -3176,9 +3256,15 @@ class ParameterEstimate:
                 or self.skew_interval
                 or self._difference_arms() is not None
             )
-            and self.transform is None
+            and (
+                (
+                    self.skew_interval
+                    and (self._contrast is not None or self._split_added is not None)
+                )
+                or (self.transform is None and self.scale != "ratio")
+            )
+            and self.replicate is None
             and not self.curve_t_reference
-            and self.scale != "ratio"
             and self.n_clusters >= self.n
             and self.reference_df is None
             and self.acceleration is not None
@@ -3191,8 +3277,7 @@ class ParameterEstimate:
         """``(df, acceleration)`` of the skew-widened interval, or ``None`` when it does not apply.
 
         An unclustered estimate of a continuous outcome, or one that declares
-        :attr:`skew_interval`, with no transform, no t reference (nor :attr:`curve_t_reference`)
-        and a scale other than a ratio, whose :attr:`effective_df` and
+        :attr:`skew_interval`, without a separate t reference, whose :attr:`effective_df` and
         :attr:`acceleration` are known. An estimate that also takes the range-logit scale keeps it,
         as :attr:`interval_scale` reads the range-logit scale first: no builder sets :attr:`bounds`
         on a continuous outcome, but a copy made with ``dataclasses.replace`` can, and its interval,
@@ -3268,7 +3353,7 @@ class ParameterEstimate:
         if reference is not None:
             df, acceleration = reference
             low, high = skew_widened_ci(
-                float(self.psi),
+                float(self.inference_value),
                 self._default_std_error(),
                 alpha,
                 df=df,
@@ -3308,7 +3393,7 @@ class ParameterEstimate:
         if self.policy is None or not self.policy.usable:
             return low, high
         spread = float(np.sqrt(self.policy.policy_variance))
-        other_low, other_high = wald_ci(float(self.psi), spread, alpha, margin=margin)
+        other_low, other_high = wald_ci(float(self.inference_value), spread, alpha, margin=margin)
         return (min(low, other_low), max(high, other_high))
 
     def _grid_limits(self, margin: float) -> tuple[FloatArray, FloatArray]:
@@ -3336,8 +3421,8 @@ class ParameterEstimate:
                 upper = up_1**2 + down_0**2 - 2.0 * r * up_1 * down_0
                 return self._policy_grid(
                     z,
-                    self.psi - np.sqrt(np.maximum(lower, 0.0)) - margin,
-                    self.psi + np.sqrt(np.maximum(upper, 0.0)) + margin,
+                    self.inference_value - np.sqrt(np.maximum(lower, 0.0)) - margin,
+                    self.inference_value + np.sqrt(np.maximum(upper, 0.0)) + margin,
                     margin,
                 )
             reference = self._skew_reference()
@@ -3348,8 +3433,8 @@ class ParameterEstimate:
             se = self._default_std_error()
             return self._policy_grid(
                 z,
-                self.psi - (se * np.maximum(critical, critical - shift) + margin),
-                self.psi + (se * np.maximum(critical, critical + shift) + margin),
+                self.inference_value - (se * np.maximum(critical, critical - shift) + margin),
+                self.inference_value + (se * np.maximum(critical, critical + shift) + margin),
                 margin,
             )
 
@@ -3360,7 +3445,9 @@ class ParameterEstimate:
         if self.policy is None or not self.policy.usable:
             return lows, highs
         half = float(np.sqrt(self.policy.policy_variance)) * z + margin
-        return np.minimum(lows, self.psi - half), np.maximum(highs, self.psi + half)
+        return np.minimum(lows, self.inference_value - half), np.maximum(
+            highs, self.inference_value + half
+        )
 
     def _inverted_test(self, null: float, margin: float) -> tuple[float, float]:
         """The statistic and p-value that invert the asymmetric interval at ``null``.
@@ -3377,7 +3464,7 @@ class ParameterEstimate:
             # An undefined null gives an undefined test, as the symmetric statistic does.
             return float("nan"), float("nan")
         if not np.isfinite(null):
-            pvalue = 0.0 if np.isfinite(self.psi) else float("nan")
+            pvalue = 0.0 if np.isfinite(self.inference_value) else float("nan")
         else:
 
             def outside(alpha: float) -> bool:
@@ -3410,7 +3497,9 @@ class ParameterEstimate:
         if not np.isfinite(pvalue):
             return float("nan"), float("nan")
         magnitude = float(reference_quantiles(pvalue))
-        sign = 1.0 if self.psi >= null else -1.0
+        sign = 1.0 if self.inference_value >= null else -1.0
+        if self.transform is not None and self.transform.slope(self.psi) < 0:
+            sign = -sign
         return sign * magnitude, float(pvalue)
 
     def _bootstrap_std_error(self) -> float:
@@ -3530,21 +3619,22 @@ class ParameterEstimate:
         df = self._test_df()
         asymmetric = self._asymmetric_interval(alpha, margin)
         if asymmetric is not None:
-            return asymmetric
-        scale = None if outside_bounds(self.psi, self.bounds) else self._range_scale()
-        if scale is not None:
-            slope = scale.slope(self.psi)
-            low, high = self._half_width_interval(
-                float(scale.forward(self.psi)),
-                slope,
-                alpha,
-                df=self._curve_df(),
-                margin=margin * slope,
-            )
-            if not (np.isfinite(low) and np.isfinite(high)):
-                return (float("nan"), float("nan"))
-            return (float(scale.inverse(low)), float(scale.inverse(high)))
-        low, high = self._half_width_interval(center, 1.0, alpha, df=df, margin=margin)
+            low, high = asymmetric
+        else:
+            scale = None if outside_bounds(self.psi, self.bounds) else self._range_scale()
+            if scale is not None:
+                slope = scale.slope(self.psi)
+                low, high = self._half_width_interval(
+                    float(scale.forward(self.psi)),
+                    slope,
+                    alpha,
+                    df=self._curve_df(),
+                    margin=margin * slope,
+                )
+                if not (np.isfinite(low) and np.isfinite(high)):
+                    return (float("nan"), float("nan"))
+                return (float(scale.inverse(low)), float(scale.inverse(high)))
+            low, high = self._half_width_interval(center, 1.0, alpha, df=df, margin=margin)
         if self.transform is not None:
             if not (np.isfinite(low) and np.isfinite(high)):
                 return (float("nan"), float("nan"))
@@ -3856,6 +3946,9 @@ class ParameterEstimate:
     def ci(self) -> tuple[float, float]:
         """Confidence interval at level ``1 - alpha``.
 
+        A shared-policy ratio uses the skew-widened t on the log scale.
+        The limits return to the reported scale in increasing order.
+
         For a difference of two policy means, the skew-widened t uses the total
         standard error, including any applied bound for hidden outcomes. A median
         over repeated splits can be flagged without any increase in variance.
@@ -4054,9 +4147,7 @@ class ParameterEstimate:
         row.update(self.spread_columns())
         if self.reference_df is not None:
             row["reference_df"] = self.reference_df
-        if (
-            self.interval_scale == "skew_t" or self._curve_df() is not None
-        ) and self.effective_df is not None:
+        if (self.reads_skew_t or self._curve_df() is not None) and self.effective_df is not None:
             row["effective_df"] = float(self.effective_df)
         if self.leverage is not None:
             row["leverage_multiplier"] = (
@@ -4075,6 +4166,8 @@ class ParameterEstimate:
             row["policy_weighted_std_err"] = (
                 float(np.sqrt(self.policy.policy_variance)) if self.policy.usable else float("nan")
             )
+        if self._split_added:
+            row["variance_source"] = self.variance_source
         if self._added:
             row["variance_source"] = self.variance_source
             row.setdefault("influence_curve_std_err", _root(self.variance))
@@ -4196,7 +4289,7 @@ cast(Any, ParameterEstimate).__signature__ = _estimate_signature.replace(
     parameters=[
         p
         for p in _estimate_signature.parameters.values()
-        if p.name not in {"_record", "_inherited_flag"}
+        if p.name not in {"_record", "_inherited_flag", "_contrast", "_split_added"}
     ]
 )
 
@@ -5032,6 +5125,9 @@ def interval_reference(
 ) -> IntervalReference:
     """Read the interval rule an estimate ships, at another point, spread or level.
 
+    A shared-policy ratio uses the skew-widened t on the log scale.
+    The limits return to the reported scale in increasing order.
+
     A sensitivity bound forms its limits about its own end point with its own standard
     error. This helper gives those limits under the rule the estimate's
     :attr:`~ParameterEstimate.ci` follows, so a bound at no confounding reproduces the shipped
@@ -5151,7 +5247,11 @@ def interval_reference(
             changes["influence_curve"] = np.asarray(influence_curve, dtype=float).reshape(-1)
         if estimate.scale == "ratio":
             changes["log_psi"] = math.log(point) if point > 0.0 else float("nan")
-        if rule == "skew_t" and estimate._difference_arms() is not None:
+        if (
+            estimate.reads_skew_t
+            and estimate._difference_arms() is not None
+            and not (estimate._contrast and estimate.skew_interval)
+        ):
             changes.update(components=None, skew_interval=True, _inherited_flag=estimate._flag)
             changes["variance"] = changes.get("variance", estimate.variance) + estimate._added
         endpoint = replace(estimate, **changes)
@@ -5184,7 +5284,7 @@ def interval_reference(
             low, high = nan, nan
     else:
         low, high = endpoint._interval_limits(alpha, margin)
-    if rule == "skew_t":
+    if endpoint.reads_skew_t:
         df, acceleration = endpoint.effective_df, endpoint.acceleration
     elif rule == "mover":
         df = None
@@ -6062,7 +6162,8 @@ def median_estimates(
     point. For an even count, it is the mean of the two central draws' curves. The curve
     supports marginal diagnostics, and it carries the draws' centring mass, which a band's
     degrees of freedom and a joint covariance read. The adjusted variance, not the curve's empirical
-    variance, supplies the interval. With several treatment decisions the median of the
+    variance, supplies the interval. With one treatment decision each draw includes its
+    allowance for unseen outcomes. With several treatment decisions the median of the
     splits' standard error multipliers determines the hidden-variance flag. No hidden
     variance enters the median's interval, even when it carries that flag.
 
@@ -6179,7 +6280,7 @@ def median_estimates(
         )
         # The curve is the central draws' average, so its mean by construction is too.
         score_offset = float(np.mean([parts[int(index)].score_offset for index in central]))
-        variance = _median_adjusted_variance(points, [part.variance for part in parts])
+        variance = _median_adjusted_variance(points, [part._split_variance for part in parts])
         centring, terms = _central_mass([parts[int(index)] for index in central])
         omitted = [parts[int(index)].omitted_curve for index in central]
         errors = [part.omission_error for part in parts if part.omission_error is not None]
@@ -6219,6 +6320,13 @@ def median_estimates(
             if undecided or parts[0].inference == UNSEEN_HISTORY_STATUS
             else None,
             support=parts[0].support._ordinary,
+            # False records a checked split contrast even when all additions
+            # vanish. It still uses the skew correction on its inference scale.
+            _split_added=(
+                any(part._split_variance > part.variance for part in parts)
+                if any(part._contrast or part._added for part in parts)
+                else None
+            ),
             _inherited_flag=_MEDIAN_REASON
             if parts[0].supplies_inference
             and any(part._hidden for part in parts)
@@ -6323,6 +6431,8 @@ class ArmMean(NamedTuple):
     offset: float = 0.0
     #: What decides a projection's coefficient, for a curve that carries the leverage correction.
     deciding: DecidingCombination | None = None
+    #: The natural course uses the residual from its own outcome update.
+    residual: FloatArray | None = None
 
 
 def natural_course_mean(
@@ -6347,7 +6457,9 @@ def natural_course_mean(
     prediction = np.asarray(targeted.observed, dtype=float)
     psi = float(np.average(prediction, weights=w))
     residual = _residual(outcome, targeted, observed)
-    return ArmMean(psi, w * (submodel.observed[:, 0] * residual + prediction - psi))
+    return ArmMean(
+        psi, w * (submodel.observed[:, 0] * residual + prediction - psi), residual=residual
+    )
 
 
 def counterfactual_means(

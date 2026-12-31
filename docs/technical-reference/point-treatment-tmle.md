@@ -139,6 +139,10 @@ PAR and PAF with missing outcomes, cross-fitted, and the controlled direct effec
 
 ### Missing outcomes and controlled direct effects
 
+For attributable risk and fraction, a responder can contribute to both means.
+The [interval](inference.md) combines the two residual contributions before
+squaring them. With missing outcomes the two predictions may differ.
+
 With an observation indicator $\Delta$, let $X=(A,W)$,
 $m(X)=E(Y\mid\Delta=1,X)$, and $\pi(X)=P(\Delta=1\mid X)$. Under missingness at random given
 $(A,W)$ and response positivity, `NaturalCourseMean` identifies

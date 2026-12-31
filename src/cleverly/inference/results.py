@@ -86,6 +86,7 @@ from .influence import (
     ParameterEstimate,
     Scale,
     _median_adjusted_variance,
+    _PolicyInterval,
     bound_hides,
     combined_omission,
     derived_deciding,
@@ -1094,12 +1095,87 @@ class _DefaultDifference(str):
 _DEFAULT_DIFFERENCE = cast(Scale, _DefaultDifference("difference"))
 
 
+_UNCHECKED = "Hidden outcomes were not checked for this contrast of derived estimates."
+
+
 def _input_reason(inputs: Sequence[ParameterEstimate]) -> str:
+    if len(inputs) == 2 and any(
+        item.scale != "level"
+        and (item._contrast is not None or item.components is not None or item._split_added)
+        for item in inputs
+    ):
+        return _UNCHECKED
     if any(item._flag for item in inputs):
         return _DERIVED_REASON
     if any(item._added or item._inherited_flag == _DROPPED_REASON for item in inputs):
         return _DROPPED_REASON
     return ""
+
+
+def attributable(
+    estimate: ParameterEstimate, arm: Any, natural: Any, reference: float, observed: float
+) -> ParameterEstimate:
+    """Read both solves at the reported means, including a tilt when present."""
+    from ._hidden import observed_variance
+
+    if (
+        estimate.n_clusters < estimate.n
+        or estimate.stamped_df is not None
+        or estimate.curve_t_reference
+        or estimate.replicate is not None
+    ):
+        return estimate
+    slopes = (
+        (-1.0 / observed, reference / observed**2) if estimate.scale == "fraction" else (-1.0, 1.0)
+    )
+    bound, exact = observed_variance(arm, natural, estimate.alpha, slopes)
+    return replace(
+        estimate,
+        skew_interval=True,
+        _contrast=_PolicyInterval(
+            bound, 1, estimate.variance, exact=exact if natural.tilt is not None else 0.0
+        ),
+    )
+
+
+def policy_contrast(
+    estimate: ParameterEstimate,
+    inputs: Sequence[ParameterEstimate],
+    slopes: Sequence[float],
+    *,
+    active: bool = True,
+) -> ParameterEstimate:
+    """Keep the gradient's bound for an immediate or subsequent change of scale."""
+    from ._hidden import hidden_variance
+
+    if (
+        len(inputs) != 2
+        or estimate.n_clusters < estimate.n
+        or estimate.stamped_df is not None
+        or estimate.curve_t_reference
+        or estimate.replicate is not None
+        or any(x.scale != "level" for x in inputs)
+    ):
+        return estimate
+    one, zero = (x._record for x in inputs)
+    if one is None or zero is None or not one.shared(zero):
+        return estimate
+    active = active or (
+        one.population.target[1] == "mediation"
+        and estimate.scale == "difference"
+        and tuple(slopes) == (1.0, -1.0)
+    )
+    reason = ""
+    if not one.compatible(zero):
+        reason = "Incompatible policy records prevent checking for hidden variance."
+    elif one.identical(zero):
+        reason = (
+            "No row of this sample tells the two policies apart. The interval and its "
+            "p-value give no evidence of no effect."
+        )
+    bound = hidden_variance(one, zero, estimate.alpha, (float(slopes[0]), float(slopes[1])))
+    part = _PolicyInterval(bound, one.decisions, max(x.variance for x in inputs), reason)
+    return replace(estimate, _contrast=part, skew_interval=active or estimate.skew_interval)
 
 
 def smooth_contrast(
@@ -1296,10 +1372,15 @@ def smooth_contrast(
         support=support,
         outcome_family=shared_family([estimates[key] for key in chosen]),
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
-        # A ratio or a transformed contrast has its own scale, so it drops the skew-widened rule.
+        # A mapped contrast decides from the two records below.
         skew_interval=scale != "ratio"
         and transform is None
-        and all(estimates[key].skew_interval for key in chosen),
+        and all(
+            estimates[key].skew_interval
+            and estimates[key]._contrast is None
+            and estimates[key].scale == "level"
+            for key in chosen
+        ),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
         regret=combined_regret([item.regret for item in inputs], [float(s) for s in slopes]),
         deciding=deciding,
@@ -1329,6 +1410,12 @@ def smooth_contrast(
     )
     estimate = _judged_unseen(
         estimate, inputs, [outer * float(slope) for slope in slopes], support_at
+    )
+    estimate = policy_contrast(
+        estimate,
+        inputs,
+        [outer * float(s) for s in slopes],
+        active=transform is not None or scale == "ratio",
     )
     if transform is not None:
         return replace(estimate, transform=transform)
@@ -1517,6 +1604,9 @@ def transform_estimate(
 ) -> ParameterEstimate:
     """``estimate`` carried to the inference scale of ``transform``.
 
+    Transform each split before combining to retain its added variance. A median
+    transformed later uses the delta rule on its single variance.
+
     The arithmetic of :func:`smooth_contrast` with ``transform=``: the curve is multiplied
     by the transform's slope at the value, and the variance is read off that curve under the
     estimate's covariance rule; a switched estimate's predictable variation is multiplied by
@@ -1618,10 +1708,18 @@ def transform_estimate(
         # On the reported scale, which the transform leaves alone.
         regret=estimate.regret,
     )
+    mapped = with_leverage(
+        mapped, scaled_leverage(estimate.leverage, slope, float(mapped.variance))
+    )
+    if estimate._split_added is not None:
+        # The median's diagnostic curve need not have its reported variance.
+        mapped = replace(mapped, variance=estimate.variance * slope**2)
     return replace(
-        with_leverage(mapped, scaled_leverage(estimate.leverage, slope, float(mapped.variance))),
+        mapped,
         transform=transform,
-        _inherited_flag=_input_reason([estimate]),
+        _contrast=None if estimate._contrast is None else estimate._contrast.mapped(slope),
+        skew_interval=estimate._contrast is not None,
+        _inherited_flag=_input_reason([estimate]) if estimate._contrast is None else "",
         _unspecified_contrast=estimate._unspecified_contrast and estimate.components is None,
         score_offset=slope * estimate.score_offset,
         # The slope is one constant, so the variance ratio is the source estimate's.
@@ -1786,6 +1884,8 @@ def median_derived(
     results = _with_fewest_rows_support(results)
     stamped = with_precedent_status([{name: result} for result in results])
     median = median_estimates(stamped)[name]
+    if any(part._inherited_flag == _UNCHECKED for part in results):
+        return replace(median, _inherited_flag=_UNCHECKED)
     inputs = reported_inputs or {}
     if any(item._flag for item in inputs.values()):
         return replace(median, _inherited_flag=_DERIVED_REASON)
@@ -1794,7 +1894,7 @@ def median_derived(
         return 2 * sum(bool(part._added and not part._flag) for part in parts) >= total
 
     if any(supplemented(draw[key] for draw in per_draw) for key in inputs) or (
-        transform is not None and supplemented(unmapped)
+        transform is not None and supplemented(unmapped) and not any(e._contrast for e in unmapped)
     ):
         return replace(median, _inherited_flag=_DROPPED_REASON)
     return median
@@ -1849,7 +1949,7 @@ def median_covariance(
     if len(chosen) == 1:
         parts = [draw[chosen[0]] for draw in stamped]
         points = np.asarray([part.inference_value for part in parts], dtype=float)
-        variance = _median_adjusted_variance(points, [part.variance for part in parts])
+        variance = _median_adjusted_variance(points, [part._split_variance for part in parts])
         return np.array([[variance]], dtype=float)
     values = np.array(
         [[draw[name].inference_value for name in chosen] for draw in stamped], dtype=float
@@ -2189,6 +2289,10 @@ def ratio_contrast(
 ) -> ParameterEstimate:
     r"""The risk ratio or odds ratio of two level estimates, with inference on the log scale.
 
+    Policies that share rows use a skew-widened t on the log scale when the
+    fit has no separate reference. For two static arms the log Wald interval
+    can cover too rarely when risk is close to one.
+
     For a risk ratio, :math:`\log\psi = \log\psi_a - \log\psi_b` with curve
     :math:`IC_a/\psi_a - IC_b/\psi_b`. For an odds ratio the curve is
     :math:`IC_a/(\psi_a(1-\psi_a)) - IC_b/(\psi_b(1-\psi_b))`. This is the curve of
@@ -2360,12 +2464,32 @@ def ratio_contrast(
             cluster=cluster,
         ),
     )
-    return _judged_unseen(
+    estimate = _judged_unseen(
         estimate,
         [top, bottom],
         slopes,
         lambda status: point_contrast_gap(support_at(status), parents),
     )
+    # A direct comparison of unrecorded means cannot establish overlap.
+    # Result methods verify their own static arms and regimen targets.
+    if (
+        own_target is None
+        and arm_ratio is None
+        and (top._record is None or bottom._record is None)
+        and estimate.support.label == "experimental"
+        and estimate.supplies_inference
+        and estimate.n_clusters == estimate.n
+        and estimate.stamped_df is None
+        and estimate.replicate is None
+        and not estimate.curve_t_reference
+        and not (top.curve_t_reference or bottom.curve_t_reference)
+    ):
+        reason = "Missing policy records prevent checking whether these means share rows."
+        return replace(
+            estimate,
+            support=replace(estimate.support, reason=f"{estimate.support.reason} {reason}"),
+        )
+    return policy_contrast(estimate, [top, bottom], slopes)
 
 
 # These cells scored the difference alone, even when a fit also reports arm means.
@@ -2626,7 +2750,7 @@ def derived_bootstrap(
     withheld = (
         any(item.withheld for item in kept) if derived is None else not derived.supplies_inference
     )
-    hidden = bool(derived is not None and derived._added) or any(
+    hidden = bool(derived is not None and (derived._added or derived._split_added)) or any(
         item.hidden_variance for item in kept
     )
     return replace(
@@ -2957,13 +3081,15 @@ def attach_bootstrap(
             if RATE_CONDITION_SENTENCE in support.reason:
                 reasons.append(RATE_CONDITION_SENTENCE)
             support = replace(support, label="experimental", reason=" ".join(reasons), evidence=())
-        unavailable = bool(estimate._added) or not estimate.supplies_inference
+        unavailable = (
+            bool(estimate._added or estimate._split_added) or not estimate.supplies_inference
+        )
         return replace(
             _finalize_bootstrap(support, interval, alpha, bootstrap, drawn, name),
             diagnostic=diagnostic or estimate.node is not None or unavailable,
             withheld=not estimate.supplies_inference,
             boundary_node=estimate.node is not None,
-            hidden_variance=bool(estimate._added),
+            hidden_variance=bool(estimate._added or estimate._split_added),
             below_floor=below_floor or unmeasured,
             cluster_floor=(
                 (estimate.estimand_floor or default_floor) if unmeasured else cluster_floor

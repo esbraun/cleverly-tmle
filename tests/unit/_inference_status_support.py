@@ -297,7 +297,7 @@ def assert_shows_interval(
                 correlation=implied_correlation(estimate.variance, *variances),
             )
             assert (low, high) == pytest.approx(expected, rel=1e-9)
-        elif estimate.interval_scale == "skew_t":
+        elif estimate.reads_skew_t:
             # Both continuous targets and correlated differences read the curve's df.
             if estimate._difference_arms() is not None and estimate.policy is None:
                 assert estimate.plugin_std_error**2 == pytest.approx(
@@ -306,12 +306,16 @@ def assert_shows_interval(
             from cleverly.inference import skew_widened_ci
 
             expected = skew_widened_ci(
-                estimate.psi,
+                estimate.inference_value,
                 estimate.plugin_std_error,
                 estimate.alpha,
                 df=estimate.effective_df,
                 acceleration=estimate.acceleration,
             )
+            if estimate.transform is not None:
+                expected = sorted(estimate.transform.inverse(x) for x in expected)
+            elif estimate.scale == "ratio":
+                expected = np.exp(expected)
             assert (low, high) == pytest.approx(expected, rel=1e-9)
         else:
             assert low == pytest.approx(

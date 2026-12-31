@@ -34,6 +34,10 @@ group. [Plotting](../api/plotting.md) lists which results each plot draws.
 
 ## Result structure
 
+A ratio of policies that share observations can have a skew-adjusted
+interval on the log scale. Use the reported limits when assessing the
+result. See [intervals](inference.md).
+
 A result (`CausalResult`) is a read-only mapping from each row name of the summary, such as `ate` or
 `ey[1]`, to that row's estimate (`ParameterEstimate`). A dose-response curve, a conditional effect
 curve and an exact-event-time survival fit return results with a different shape; [results and

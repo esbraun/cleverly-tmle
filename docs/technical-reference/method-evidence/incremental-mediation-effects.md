@@ -8,6 +8,7 @@ error by less than 0.01 percent. No sampled interval changes whether it covers, 
 stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
+The run also predates the interval for the incremental effects that accounts for shared observations. Point estimates stand. Wider limits preserve coverage floors on the same fits. Other interval checks describe the recorded run.
 
 This study validates `MediationTMLE` with `functional="incremental"` for the incremental
 propensity score (IPSI) mediation effects of Hejazi, Rudolph, van der Laan and Díaz (2023). An
