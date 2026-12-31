@@ -177,46 +177,6 @@ def cluster_shares(
     return np.array([count(part) / fit for part in np.sum(loads**2, axis=1).T])
 
 
-def _basis_rows(a: np.ndarray) -> list[int]:
-    """One row of ``a`` for each column, each the farthest from the span of those before it.
-
-    This is the row choice of a pivoted QR factorization of ``a.T``. LAPACK's workspace for that
-    wide matrix holds 32 values for each row of ``a``, which is the largest array of a fit with
-    many rows. This loop holds one copy of ``a``. Of rows that are equally far, the one with the
-    largest values is picked, so the choice does not depend on the order of the rows.
-    """
-    if a.shape[0] < a.shape[1]:
-        raise np.linalg.LinAlgError
-    left = a.copy()
-    rows: list[int] = []
-    for _ in range(a.shape[1]):
-        sizes = np.einsum("ij,ij->i", left, left)
-        farthest = sizes.max()
-        if not farthest > 0:
-            raise np.linalg.LinAlgError
-        tied = np.flatnonzero(sizes >= farthest * (1 - 1e-9))
-        row = int(tied[np.lexsort(a[tied].T[::-1])[-1]])
-        rows.append(row)
-        unit = left[row] / np.sqrt(sizes[row])
-        along = left @ unit
-        for column, part in enumerate(unit):
-            left[:, column] -= part * along
-    return rows
-
-
-def _largest(matrix: np.ndarray) -> np.ndarray:
-    return np.asarray(np.max(np.abs(matrix), axis=1, keepdims=True))
-
-
-def _joined(reads: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """The block of each column and of each row, where a row joins the columns that it reads."""
-    labels = np.arange(reads.shape[1])
-    for joined in np.unique(reads, axis=0):
-        members = labels[joined]
-        labels[np.isin(labels, members)] = members.min()
-    return labels, labels[np.argmax(reads, axis=1)]
-
-
 def _row_support(
     design: np.ndarray, weights: np.ndarray, mass: np.ndarray, slope: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -225,6 +185,8 @@ def _row_support(
     Only the live design decides the partition. Within a block the inverse
     score derivative decides which rows contribute to a given coefficient.
     """
+    from scipy.linalg.lapack import dgeqp3
+
     n, cells, terms = design.shape
     live = (weights[:, None] > 0) & (mass > 0) & np.any(design != 0, axis=2)
     groups = np.full((n, cells), -1)
@@ -234,26 +196,32 @@ def _row_support(
         with np.errstate(all="raise", under="ignore"):
             a = np.asarray(design[live], dtype=float)
             a /= np.max(np.abs(a), axis=0)
-            inverse = np.linalg.inv(a[_basis_rows(a)])
-            # The triangle has the singular values of ``a`` and needs no copy of its left vectors.
-            condition = np.linalg.cond(np.linalg.qr(a, mode="r"))
-            noise = 100 * np.finfo(float).eps * condition
-            tol = max(1e-9, noise)
+            np.asarray_chkfinite(a)
+            # Only the pivots are needed. Use GEQP3's minimum workspace.
+            result = dgeqp3(a.T, lwork=3 * len(a) + 1)
+            if result[-1] != 0:
+                raise ValueError(f"dgeqp3 failed with info={result[-1]}")
+            pivots = result[1][:terms] - 1
+            del result
+            inverse = np.linalg.inv(a[pivots])
             coords = a @ inverse
-            del a
+            tol = max(1e-9, 100 * np.finfo(float).eps * np.linalg.cond(a))
+            del a, pivots
             for matrix in (coords, inverse):
                 if not np.isfinite(matrix).all() or not np.isfinite(tol):
                     raise np.linalg.LinAlgError
-                matrix[np.abs(matrix) <= noise * _largest(matrix)] = 0
+                matrix[np.abs(matrix) <= tol * np.max(np.abs(matrix), axis=1, keepdims=True)] = 0
             if not np.all(np.any(coords, axis=1)):
                 raise np.linalg.LinAlgError
     except (ValueError, ArithmeticError, np.linalg.LinAlgError):
         return groups, support, ~unresolved
 
-    # A coordinate below ``tol`` does not tie two parts of the model together. The loadings still
-    # read it, so their blocks split only where a coordinate is zero up to rounding.
-    groups[live] = _joined(np.abs(coords) > tol * _largest(coords))[1]
-    labels, block = _joined(coords != 0)
+    labels = np.arange(terms)
+    for joined in np.unique(coords != 0, axis=0):
+        members = labels[joined]
+        labels[np.isin(labels, members)] = members.min()
+    block = labels[np.argmax(coords != 0, axis=1)]
+    groups[live] = block
     loaded = np.zeros_like(coords, dtype=bool)
     for group in np.unique(labels):
         columns = labels == group
@@ -262,7 +230,6 @@ def _row_support(
         # Reuse its coordinates rather than copying the whole matrix twice.
         k = coords if columns.all() else coords[np.ix_(rows, columns)]
         u = inverse[:, columns]
-        u[_largest(u)[:, 0] <= tol * _largest(inverse)[:, 0]] = 0
         try:
             with np.errstate(all="raise", under="ignore"):
                 if columns.sum() == 1:

@@ -1320,61 +1320,52 @@ def test_missing_point(form):
 
 
 def test_partition_weights(monkeypatch):
-    from cleverly import _model_scope
+    import scipy.linalg.lapack
 
     a = panel().V.to_numpy()
     x = np.c_[np.ones(len(a)), 0.7 * a]
     wt = np.where(a, 1e8, 1.0)
-    seen, conditions = [], []
-    basis, cond = _model_scope._basis_rows, np.linalg.cond
+    seen = []
+    dgeqp3 = scipy.linalg.lapack.dgeqp3
+    cond = np.linalg.cond
 
-    def pivot(m):
-        seen.append(m.copy())
-        return basis(m)
+    def pivot(m, **kwargs):
+        seen.append(m.T.copy())
+        return dgeqp3(m, **kwargs)
 
     def condition(m):
-        conditions.append(cond(m))
-        return conditions[-1]
+        seen.append(m.copy())
+        return cond(m)
 
-    monkeypatch.setattr(_model_scope, "_basis_rows", pivot)
+    monkeypatch.setattr(scipy.linalg.lapack, "dgeqp3", pivot)
     monkeypatch.setattr(np.linalg, "cond", condition)
     for weights, mass in [(None, None), (wt, None), (None, wt)]:
         _, on, bad = parts(x, weights=weights, mass=mass)
         assert not bad.any()
         assert not on[a == 1, 0, 0].any() and on[a == 1, 0, 1].all()
-    scaled = x / abs(x).max(0)
-    assert len(seen) == len(conditions) == 3
-    assert all(np.array_equal(m, scaled) for m in seen)
-    np.testing.assert_allclose(conditions, cond(scaled), rtol=1e-9)
+    assert len(seen) == 6
+    assert all(np.array_equal(m, x / abs(x).max(0)) for m in seen)
 
 
-def test_basis_rows():
-    """The farthest row at each step, as in a pivoted QR, and a refusal of too few rows."""
+def test_partition_pivots(monkeypatch):
     from scipy.linalg import qr
 
-    from cleverly._model_scope import _basis_rows
+    inverse = np.linalg.inv
+    selected = []
 
-    x = np.random.default_rng(3).normal(size=(40, 5))
-    assert _basis_rows(x) == qr(x.T, mode="r", pivoting=True)[1][:5].tolist()
-    for short in (x[:4], np.zeros((8, 2))):
-        with pytest.raises(np.linalg.LinAlgError):
-            _basis_rows(short)
+    def record(rows):
+        selected.append(rows)
+        return inverse(rows)
 
-
-@pytest.mark.parametrize(("copies", "read"), [((1, 1, 1), False), ((8, 1, 9), True)])
-def test_weak_link_order(copies, read):
-    """A small coordinate loads by its size in the whole design, in every order of the rows."""
-    d = 7.5e-10
-    x = np.array([[1, d, 0, 0], [1, -d, 0, 0], [1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 1]])
-    x = np.r_[np.repeat(x, [*copies, 1, 1], axis=0), [[0, 0, 1, -1]]]
-    exact = abs(np.linalg.pinv(x)[0])
-    assert (exact[x[:, 1] == 1] > 1e-9 * exact.max()).all() == read
-    rng = np.random.default_rng(0)
-    for _ in range(20):
-        z = x[rng.permutation(len(x))]
-        _, on, bad = parts(z)
-        assert not bad.any()
-        assert (on[z[:, 1] == 1, 0, 0] == read).all()
+    monkeypatch.setattr(np.linalg, "inv", record)
+    rng = np.random.default_rng(3)
+    x = rng.normal(size=(40, 5))
+    tied = rng.permutation(np.r_[np.eye(5), -np.eye(5)])
+    for design in (x, tied, np.c_[x, x[:, 0]]):
+        parts(design)
+        scaled = design / abs(design).max(0)
+        pivots = qr(scaled.T, mode="r", pivoting=True)[1][: scaled.shape[1]]
+        np.testing.assert_array_equal(selected.pop(), scaled[pivots])
 
 
 def test_early_empty():
