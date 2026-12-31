@@ -526,3 +526,17 @@ def test_the_weak_margin_cells_report_both_fits_and_state_no_verdict() -> None:
         )
     assert property_failures.undeclared_verdict_writers(properties) == []
     assert property_failures.rule_for(study.WEAK_FAMILY, properties) is None
+
+
+def test_withheld_stratum_is_a_miss_in_its_own_cell() -> None:
+    rows = _property_rows()
+    held = rows.loc[rows["withheld"] == 1]
+    assert not held.empty
+    assert held["property"].eq(study.WEAK_FAMILY).all()
+    assert held[["covered", "failed_replicates"]].eq(0).all().all()
+    assert replication.invalid_rows(held) is None
+    summary = rows[["property", "cell"]].drop_duplicates().copy()
+    base.count_withheld(summary, rows)
+    summary = summary.set_index("cell")
+    for cell, group in rows.groupby("cell"):
+        assert summary.loc[cell, "withheld_replicates"] == group["withheld"].sum()

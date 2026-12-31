@@ -600,6 +600,15 @@ def harness(
     )
 
 
+def count_withheld(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
+    """Leave previously recorded summaries intact when the draw record had no flag."""
+    if "withheld" in rows:
+        counts = rows.groupby(["property", "cell"])["withheld"].sum()
+        summary["withheld_replicates"] = counts.reindex(
+            pd.MultiIndex.from_frame(summary[["property", "cell"]])
+        ).to_numpy(dtype=int)
+
+
 def measured(
     frame: pd.DataFrame,
     learner: Any,

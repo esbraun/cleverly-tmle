@@ -22,7 +22,7 @@ from cleverly.longitudinal import LTMLE, DynamicRegimen
 from tests.parallel import STUDY_JOBS
 from tests.studies.evidence import replication
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
-from tests.studies.evidence.schema import REPLICATE_COLUMNS
+from tests.studies.evidence.schema import CONSTANT_LEVELS, REPLICATE_COLUMNS, reported_inference
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed
 from tests.studies.fractional_glm import QuasiBinomialGLM
 
@@ -310,7 +310,7 @@ def regimen_rows(
     rows: list[dict[str, Any]] = []
     for name in estimands:
         estimate = result[name]
-        low, high = estimate.plugin_interval
+        se, low, high = reported_inference(estimate)
         reference = float(truth[name])
         rows.append(
             {
@@ -322,7 +322,7 @@ def regimen_rows(
                 "truth": reference,
                 "estimate": float(estimate.psi),
                 "inference_estimate": float(estimate.psi),
-                "std_error": float(estimate.plugin_std_error),
+                "std_error": se,
                 "ci_lower": float(low),
                 "ci_upper": float(high),
                 "inference_scale": "identity",
@@ -330,6 +330,8 @@ def regimen_rows(
                 "initial_estimate": initials[name],
             }
         )
+        if estimate.inference in CONSTANT_LEVELS:
+            rows[-1]["withheld"] = 1
     return rows
 
 

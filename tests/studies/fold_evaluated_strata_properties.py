@@ -349,6 +349,7 @@ def sparse_rows(
         name = law.parameter(parameter_label)
         stacked = fitted.stacked.result.estimates[name]
         row = replicate_row(
+            diagnostic=True,
             property_name=SPARSE_FAMILY,
             cell=f"{law.SPARSE}_{parameter_label}__{SPARSE_KIND}",
             role=DIAGNOSTIC_ROLE,

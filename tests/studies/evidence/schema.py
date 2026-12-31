@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from cleverly._inference_status import CONSTANT_ARM_CELL_STATUS, CONSTANT_NODE_STATUS
 from tests.studies.evidence.registry import StudyRecord
 
 REPLICATE_COLUMNS = (
@@ -51,58 +52,35 @@ PLAUSIBLE_COVERAGE = 0.5
 TRUTH_TOLERANCE = 1e-9
 
 
-def reported_inference(estimate: Any) -> tuple[float, float, float]:
-    """``(std_error, low, high)`` for a replicate row, under any inference status.
+CONSTANT_LEVELS = (CONSTANT_NODE_STATUS, CONSTANT_ARM_CELL_STATUS)
 
-    Read through ``plugin_std_error`` and ``plugin_interval`` with no branch.  Those two
-    accessors call the private bodies ``std_error`` and ``ci`` call, so an estimate whose
-    inference the package supplies gives the numbers it always gave, bit for bit, and a
-    selector-path collaborative estimate gives its retained working-mechanism
-    diagnostic, which is the same arithmetic on the same curve.  The row records which
-    of the two it measured only through the study that wrote it: the evidence pages say
-    so for the two selector rows.
 
-    One reader for every study is what keeps one rule here.
-    ``multi_arm_common.rows_from_result`` and ``point_study_helpers.primary_rows`` are
-    shared with studies that keep inferential estimates, and they read through this.
+def reported_inference(
+    estimate: Any, *, diagnostic: bool = False, strict: bool = False
+) -> tuple[float, float, float]:
+    """Read the spread and limits recorded for a study draw.
 
-    The row schema does not move.  ``REPLICATE_COLUMNS`` is the shared contract of every
-    registered study, and ``std_error``/``ci_lower``/``ci_upper``/``covered`` stay: the
-    evidence pages say what those columns measure for the two selector rows.
-
-    Parameters
-    ----------
-    estimate : Any
-        A :class:`~cleverly.inference.ParameterEstimate` from a fitted result.
-
-    Returns
-    -------
-    tuple of float
-        The standard error and the interval endpoints the row records.
+    Constant levels retain their spread. Only an explicit diagnostic reads their
+    plug-in limits. Other statuses keep their study's plug-in reading, including
+    the working-mechanism diagnostic of a selector. Strict readers require shown,
+    finite inference outside the two constant statuses.
     """
-    low, high = estimate.plugin_interval
-    return float(estimate.plugin_std_error), float(low), float(high)
+    held = getattr(estimate, "inference", None) in CONSTANT_LEVELS
+    se = float(estimate.plugin_std_error)
+    if (strict or held) and not np.isfinite([estimate.psi, se]).all():
+        raise RuntimeError("non-finite estimate or standard error")
+    if held and not diagnostic:
+        return se, math.nan, math.nan
+    low, high = estimate.ci if strict and not held else estimate.plugin_interval
+    if strict and not np.isfinite([low, high]).all():
+        raise RuntimeError("non-finite interval limits")
+    return se, float(low), float(high)
 
 
-def reported_pvalue(estimate: Any) -> float:
-    """The two-sided Wald p-value for a replicate row, under any inference status.
-
-    The companion of :func:`reported_inference` for the ``rejected`` column. It reads
-    ``estimate._plugin_pvalue()``, which is the body ``pvalue`` calls, so an estimate whose
-    inference the package supplies gives the number it always gave, bit for bit. A
-    non-inferential estimate gives the same arithmetic on its retained diagnostic, and the
-    evidence page of any study that measures one says so.
-
-    Parameters
-    ----------
-    estimate : Any
-        A :class:`~cleverly.inference.ParameterEstimate` from a fitted result.
-
-    Returns
-    -------
-    float
-        The p-value the row compares with its level.
-    """
+def reported_pvalue(estimate: Any, *, diagnostic: bool = False) -> float:
+    """Read the two-sided plug-in test under the same rule as reported_inference."""
+    if not diagnostic and getattr(estimate, "inference", None) in CONSTANT_LEVELS:
+        return math.nan
     return float(estimate._plugin_pvalue())
 
 
