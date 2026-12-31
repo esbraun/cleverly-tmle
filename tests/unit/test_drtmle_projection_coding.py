@@ -242,6 +242,38 @@ def test_hand_computed(cross, weighted):
     np.testing.assert_allclose((point(r) - beta) / se(r), 0, atol=1e-8)
 
 
+@pytest.mark.parametrize("cross", ["in_sample", "pooled"])
+def test_training_index(cross, monkeypatch):
+    """Pooled fits train at each row's own index; in sample a weightless row adds no value."""
+    import cleverly.estimators.reduced as module
+
+    f = score_sample(5)
+    f["wt"] = np.where(np.arange(len(f)) % 7 == 0, 0.0, 1.0)
+    seen = []
+    inner = module.cross_fit_companion
+
+    def record(learner, design, *args, **kwargs):
+        seen.append((np.asarray(design)[:, 0], kwargs["fit_mask"]))
+        return inner(learner, design, *args, **kwargs)
+
+    monkeypatch.setattr(module, "cross_fit_companion", record)
+    opts = {"inputs": {"weights": "wt", "mechanism_law": "target"}}
+    if cross == "pooled":
+        opts |= {"cross_fit": True, "n_folds": 4, "q_bounds": (-100, 100)}
+        opts["reduced_crossfit"] = "pooled"
+    fit(f, **opts)
+    assert seen
+    a, w = f.A.to_numpy(), f.wt.to_numpy()
+    for index, mask in seen:
+        j = int(a[mask][0])
+        own = f.p.to_numpy() if j else 1 - f.p.to_numpy()
+        if cross == "pooled":
+            np.testing.assert_allclose(index, own, rtol=0, atol=1e-15)
+        else:
+            assert np.isin(index[mask], index[mask & (w > 0)]).all()
+            np.testing.assert_allclose(index[mask & (w > 0)], own[mask & (w > 0)], atol=1e-15)
+
+
 def test_product_before_factors():
     f = score_sample(5)
     a, b = [

@@ -875,7 +875,9 @@ def fit_reduced(
                     values, at_companion = _reduced_column(
                         learner,
                         design=design,
-                        fit_design=original,
+                        # In sample each row trains at the index it is read at: only rows of
+                        # weight zero can move there, onto a value that a weighted row has.
+                        fit_design=None if nuisance.folds.is_single else original,
                         target=target if weight is None else target * weight,
                         training=(
                             None
@@ -1090,8 +1092,7 @@ def _reduced_column(
     ``training`` is the foldwise construction: one ``(design, target)`` per outer fold, read
     off that fold's slab, used for the rows a fold **trains** on while the row it
     **predicts** keeps the production design.  ``None`` is the pooled
-    construction and goes through :func:`~cleverly.estimators._nuisance.cross_fit_companion`
-    unchanged, which is what makes a pooled fit bit for bit what it was.
+    construction and goes through :func:`~cleverly.estimators._nuisance.cross_fit_companion`.
 
     ``fit_design`` is the design the pooled construction trains on, where it differs from the
     ``design`` it predicts at: a declared projection predicts at the nearest training index and
