@@ -579,6 +579,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "withheld status follows from the fit and from no support row, so the study licenses none "
         "and moves no label."
     ),
+    "msm-cumulative-bound": (
+        "It measures whether the bound_ratio and the omission_reach of a working-model or blip "
+        "coefficient withhold an interval that the cumulative bound of LTMLE, SDR or "
+        "BlipProjection makes too narrow (X338). The withheld status follows from the fit and from "
+        "no support row, so the study licenses none and moves no label."
+    ),
     "cumulative-bound-rate": (
         "It measures LTMLE and SDR horizon intervals under the fixed and the rate-shrinking "
         'cumulative bound to set the default g_bounds="auto" and a withholding rule '

@@ -645,7 +645,9 @@ For a working model or a blip, check each coefficient separately. Read
 `result.config.g_bounds`, then `result[name].support`, `result[name].bound_ratio` and
 `result[name].omission_reach`. For a blip, inspect `result.node_fit(2)` for the second
 visit. Its coefficients answer a different question and have their own intervals.
-A withheld coefficient keeps its point. Its `plugin_interval` is a diagnostic.
+A withheld coefficient keeps its point. Its `plugin_interval` is a diagnostic. A
+[second study](../technical-reference/method-evidence/msm-cumulative-bound.md) checks the rule for these
+coefficients.
 
 Check how many people with similar histories followed each plan. Try a smaller bound
 when the data and subject matter justify it. A zero ratio can signal a raw probability

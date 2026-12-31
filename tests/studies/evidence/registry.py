@@ -732,6 +732,7 @@ def registered() -> tuple[StudyRecord, ...]:
         STUDY as CANONICAL_MAR_NATURAL_COURSE_CVTMLE,
     )
     from tests.studies.canonical_mar_tmle import STUDY as CANONICAL_MAR_TMLE
+    from tests.studies.canonical_msm_cumulative_bound import STUDY as MSM_CUMULATIVE_BOUND
     from tests.studies.canonical_mtp_boundaries import STUDY as MTP_BOUNDARIES
     from tests.studies.canonical_mtp_density_tails import STUDY as MTP_DENSITY_TAILS
     from tests.studies.canonical_mtp_policy_variance import STUDY as MTP_POLICY_VARIANCE
@@ -1184,6 +1185,7 @@ def registered() -> tuple[StudyRecord, ...]:
         BLIP_PROJECTION_LADDER,
         PARAMETRIC_GFORMULA,
         CUMULATIVE_BOUND_OMISSION,
+        MSM_CUMULATIVE_BOUND,
         CUMULATIVE_BOUND_RATE,
         CTMLE_OAT_PER_ARM,
         CTMLE_OAT_PER_ARM_PARAMETRIC,

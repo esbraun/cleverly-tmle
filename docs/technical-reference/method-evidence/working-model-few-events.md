@@ -6,7 +6,11 @@ with a rare group before this rule reads them, so the control describes the libr
 100 draws of each cell were fitted again. In every cell but `survival_early`, each kept interval comes from the same
 sample, and its estimate moves by at most 0.1 standard errors. In `survival_early`, 7 of the 100 draws keep a later
 sample. Eight more samples lose their interval there, and all are silent samples, which the rule is meant to
-withhold. No varying sample is newly withheld, so the result stands. The
+withhold. No varying sample is newly withheld, so the result stands.
+The run also predates the [rule on clipped coefficients](../msm-projections.md#cumulative-clipping) (X338). The bound
+clips only in `loss_confounded`. There that rule now withholds 633 of 2,000 intervals of the intercept, 578 of duration
+and 580 of V, for a reason of its own. The two gates of that cell read only the intervals lost to the rule on this
+page, which stay at 0 of 2,000, so the result stands. The
 [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 

@@ -24,6 +24,7 @@ from tests.studies import canonical_msm_cumulative_bound as declared
 from tests.studies import msm_cumulative_bound as study
 from tests.studies import msm_cumulative_bound_pilot as pilot
 from tests.studies import msm_cumulative_bound_properties as properties
+from tests.studies.evidence.manifest import read_row_columns
 from tests.unit.test_study_provenance import _required_from
 
 
@@ -1052,3 +1053,19 @@ def test_the_primary_row_is_the_small_bound_fit() -> None:
     assert row["truth"] == law.truth("C4")["never"] and row["n"] == 2_000
     assert abs(row["estimate"] - row["truth"]) < 5.0 * row["std_error"]
     assert row["ci_lower"] < row["estimate"] < row["ci_upper"]
+
+
+def test_every_committed_truth_is_its_law_s_own() -> None:
+    """Each committed row holds the exact value of its stream's coefficient, and no draw is unseen."""
+    rows = read_row_columns(
+        declared.STUDY.artifact("property-replicates.parquet"), ("cell", "truth", "replicate")
+    )
+    found = rows.groupby(rows["cell"].astype(str))["truth"].agg(["min", "max", "size"])
+    assert set(found.index) == set(declared.PROPERTY_CELLS[declared.FAMILY])
+    for name, row in found.iterrows():
+        stream = str(name).rsplit("__", 1)[0]
+        truth = law.truth(stream)[law.TERMS[stream]]
+        # Only the stream without a gate lost draws, whose data separate the outcome.
+        assert row["size"] == study.draws(stream) - (21 if stream == "Rare" else 0)
+        assert row["min"] == pytest.approx(truth, rel=1e-12, abs=0.0)
+        assert row["max"] == pytest.approx(truth, rel=1e-12, abs=0.0)
