@@ -922,6 +922,21 @@ def test_no_record():
     assert not e._added
 
 
+def test_no_record_reaches_the_record_beneath_the_target_check():
+    """An unchecked overlap is a condition of the fit, so the row's own record carries it."""
+    from cleverly._support import Support, before_target_check
+
+    row = Support("supported", "Row G01 covers this configuration.", row="G01")
+    a, b = (replace(item, _record=None, support=row) for item in _pair().components)
+    means = {"a": a, "b": b}
+    support = ratio_contrast(means, "a", "b", n=100, name="q").support
+    beneath = before_target_check(support)
+    assert beneath is not support
+    for record in (support, beneath):
+        assert record.label == "experimental"
+        assert "Missing policy records" in record.reason
+
+
 def test_two_values_are_shown():
     from cleverly.inference._hidden import observed_variance, withhold_tilt
 
