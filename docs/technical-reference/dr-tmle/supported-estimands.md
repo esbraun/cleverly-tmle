@@ -78,17 +78,28 @@ declares the support. `DRTMLE` inherits that refusal from `TMLE`. The
 [fold and outcome-scale rules](../cv-tmle.md#fold-and-outcome-scale-rules) give the message.
 
 `guard=` says which extra equations to solve, in `drtmle`'s vocabulary and crossed the way that
-package crosses it. Both apply by default. It also names the corrections the reported curve
+package crosses it. Both are requested by default. It also names the corrections the reported curve
 subtracts: one per equation solved, so `guard=("g",)` reports `D = D* − D*_Q` and the score
 check's verdict names *that* curve. The other equation's correction is still recomputed and
 reported, held to no threshold, because it is what says what the guard did not buy. An empty
 guard is a plain `TMLE`, bit for bit.
 
+## Complete arm requests
+
+The [guard decision](index.md#which-guard-runs) applies jointly to all requested arm means,
+their contrasts and any accompanying observed mean, including across baseline strata
+and repeated splits. It leaves an observed mean alone, an explicitly empty guard,
+projections, missing data, survival and longitudinal fits on their existing paths.
+A bare two-arm request includes ATT and ATC and is refused. For example,
+`DRTMLE(estimands=("ate",), cross_fit=False)` with default learners uses ordinary
+targeting with a declaration and guarded targeting with estimated probabilities.
+Both intervals are experimental. The setting `randomized=True` alone supplies no probabilities.
+
 ## Supported, with conditions
 
 | keyword | status |
 | --- | --- |
-| a declared known mechanism | complete data at every `guard` and reduction, in sample and with `cross_fit=True`, under both `reduced_crossfit` settings and with `n_bootstrap=`. It is Theorem 1 at `g_n ≡ g_0`. See [a known treatment mechanism](theorem.md#a-known-treatment-mechanism). Beside non-constant weights this needs `mechanism_law="target"`. Under `"sample"` a non-empty `guard` and an `evaluation=` companion refuse before any learner, and `guard=()` fits the ordinary TMLE on the estimated tilt ([weights](../point-treatment-tmle.md#known-treatment-mechanism)) |
+| a declared known mechanism | complete data at every `guard` and reduction, in sample and with `cross_fit=True`, under both `reduced_crossfit` settings and with `n_bootstrap=`. With an effective guard it is Theorem 1 at `g_n ≡ g_0`. See [a known treatment mechanism](theorem.md#a-known-treatment-mechanism). Beside non-constant weights this needs `mechanism_law="target"`. Under `"sample"` a non-empty `guard` and an `evaluation=` companion refuse before any learner, and `guard=()` fits the ordinary TMLE on the estimated tilt ([weights](../point-treatment-tmle.md#known-treatment-mechanism)) |
 | `delta=`, randomized | `randomized=True`, or data that declares a known mechanism, selects Díaz & van der Laan (2017)'s missing-outcome construction, at any number of arms. Above two arms, the fit applies the construction to each arm indicator and stacks the arm estimators. The conditions are below. |
 | `delta=`, observational | without `randomized=` or a declared mechanism, a non-empty `guard` selects the [composite indicator](theorem.md#observational-missing-data-the-composite-indicator), at any number of arms |
 | `treatment_delta=` | a declared missing treatment, with or without `delta=`, selects the composite indicator at every `guard`. `guard=()` is the composite TMLE. The arm means and their contrasts (`ey`, `ate`, `rr`, `or`) at every `guard`, and regime means and arm-indexed `msm=` coefficients on `TMLE`; the table below gives the compositions. An interval reads `supported` only for the functionals [a study scored](../point-treatment-tmle.md#which-estimates-a-study-scored) |
@@ -225,7 +236,7 @@ retained diagnostic.
 | `targeting_scheme="fold"` | each fold would need its own reduced regressions and alternation. See [F5](../../roadmap.md#f5-other-refused-c-tmle-and-dr-tmle-compositions) |
 | `cv_evaluation=True` | the common-update construction would need the corrected parameter and influence curve derived under fold-wise evaluation. See [F5](../../roadmap.md#f5-other-refused-c-tmle-and-dr-tmle-compositions) |
 | composition with `CTMLE` | a reduced regression conditions on `ĝ` *as a covariate*, and C-TMLE's `ĝ` is deliberately not an estimate of `g_0`. C-TMLE also scores its path by the loss of the targeted `Q̄`, so the criterion choosing `ĝ` presupposes that `Q̄` is informative. That is precisely the case this variant insures against. See [F5](../../roadmap.md#f5-other-refused-c-tmle-and-dr-tmle-compositions) |
-| estimated weights (`weights_estimated=`) with a non-empty `guard` | **fits, and reports the `"estimated_weight_plugin"` status.** The ordinary answer is that the interval conditions on the weights. That answer is an argument about `D*`, and not about `Q_r`, `g_{r,1}` and `g_{r,2}`. `guard=()` fits the ordinary TMLE and keeps its interval. [X50](../../roadmap.md#x50-further-dr-tmle-compositions) part (f) holds the result that would reopen it. `simulated_confounding` refuses the composition before it draws. Constant weights declared estimated fit the unweighted estimator, keep the interval, and `simulated_confounding` answers on them. `CausalData.declares_estimated_weights` is the one reading of the declaration |
+| estimated weights (`weights_estimated=`) with a non-empty effective guard | **fits, and reports the `"estimated_weight_plugin"` status.** The ordinary answer is that the interval conditions on the weights. That answer is an argument about `D*`, and not about `Q_r`, `g_{r,1}` and `g_{r,2}`. `guard=()` fits the ordinary TMLE and keeps its interval. [X50](../../roadmap.md#x50-further-dr-tmle-compositions) part (f) holds the result that would reopen it. `simulated_confounding` refuses the composition before it draws. Constant weights declared estimated fit the unweighted estimator, keep the interval, and `simulated_confounding` answers on them. `CausalData.declares_estimated_weights` is the one reading of the declaration |
 | `evaluation=` with `repeats>1`, `targeting="one_step"`, or `target_weights=True` | each by name; the middle one on cost, up to 20,000 adaptive steps |
 | `targeting="one_step"` with `reduced_crossfit="foldwise"`, cross-fitted, at a non-empty `guard` | on cost, as the `evaluation=` row. The slabs move by each of up to 20,000 adaptive steps. The fit refuses before any learner, also on an estimator whose settings change after construction. The refusal names `targeting="iterative"` and `reduced_crossfit="pooled"` |
 | `reduced_crossfit="foldwise"` with `n_folds < 3` | the construction leaves two folds out at a time. The refusal is a `CapabilityError` (`INVALID_DECLARATION`) and names `reduced_crossfit="pooled"`. The fit asks again before any learner, so an `n_folds` that changes after construction meets the same refusal. `cross_fit=True` with fewer than two folds is refused earlier, when the declaration is constructed |

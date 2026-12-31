@@ -13,6 +13,31 @@ The fit record keeps the requested guard and `guard_in_force`. The `declared_pro
 flag identifies projections with known probabilities. For these fits `reduced_families`
 selects only the reduced outcome regression when the outcome guard applies.
 
+## Which guard runs
+
+For complete arm means, the default ten-fold fit trains its reduced regressions
+fold by fold. It keeps the requested guard. In sample or with pooled cross-fitting,
+a [flexible reduced regression](nuisance-conditions.md#how-the-fit-counts-coefficients)
+changes what the fit reports. With declared treatment probabilities the fit uses ordinary
+TMLE. With estimated probabilities it keeps the guarded calculation and marks it experimental.
+
+For a complete binary outcome on independent rows, these are the default learner routes.
+The ATE rows assume an otherwise eligible influence-curve interval at 1,000 rows for two
+arms and 2,000 for three. Other checks can still restrict inference.
+
+| Request | Cross-fit | Estimated probabilities | Declared probabilities |
+| --- | --- | --- | --- |
+| Two arms, default targets | yes or no | refused, includes ATT and ATC | refused, includes ATT and ATC |
+| Two arms, `estimands=("ate",)` | yes | guarded, supported D11 | guarded, experimental |
+| Two arms, `estimands=("ate",)` | no | guarded, experimental D07.estimated_g, warning | ordinary, experimental D06.none, warning |
+| Three arms, default targets | yes | guarded, supported D12 | guarded, experimental |
+| Three arms, default targets | no | guarded, experimental, warning | ordinary, experimental, warning |
+
+Three arms resolve to `ate`, `ey`, `rr` and `or`. The default primary outcome ensemble
+remains adaptive in sample even when the fit skips every reduced regression. An eligible
+fixed-dimensional primary fit can qualify for D06.none or D06.none_three_arm.
+[Diagnostics](diagnostics.md) identify the calculation used.
+
 ## The release claim, in brief
 
 **Conditional validity.** The default univariate algorithm computes what Benkeser, Carone, van der

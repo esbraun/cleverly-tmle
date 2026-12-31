@@ -38,7 +38,9 @@ missing confounder with a covariate you recorded ([Compare with a covariate you
 recorded](#compare-with-a-covariate-you-recorded)); report the robustness value and the E-value
 beside it.
 
-A truncation curve cannot change a probability you declared for a guarded DR-TMLE projection.
+A truncation curve cannot change a probability you declared for a guarded DR-TMLE projection
+or for an arm mean that DR-TMLE fitted with ordinary TMLE. After changing the treatment
+probabilities or the extra models, fit again before drawing the curve.
 Choose limits that leave every declared probability unchanged.
 
 ## Run the quick analyses

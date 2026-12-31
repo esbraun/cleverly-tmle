@@ -305,6 +305,9 @@ class CubicLeastSquares(BaseEstimator, RegressorMixin):
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
 
+    def cleverly_design_columns(self, p: int) -> int:
+        return 3
+
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> CubicLeastSquares:
         basis = _cubic(design)
         y = np.asarray(target, dtype=float)
@@ -322,6 +325,9 @@ class CubicLogistic(BaseEstimator, ClassifierMixin):
 
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
+
+    def cleverly_design_columns(self, p: int) -> int:
+        return 3
 
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> CubicLogistic:
         basis = _cubic(design)

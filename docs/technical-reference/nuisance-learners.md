@@ -615,6 +615,14 @@ Their registered [study](method-evidence/longitudinal-calibration.md) licenses a
 ten-fold cross-fitted `LTMLE` hazard fits and `ContinuousLongitudinalTMLE` fits inside the scope it
 measured; its non-rejection certifies no learner either.
 
+## Reduced regressions for complete arm means
+
+For in-sample and pooled DR-TMLE, each [reduced learner](dr-tmle/nuisance-conditions.md#how-the-fit-counts-coefficients)
+needs an exact width of at most four coefficients including an intercept to count
+as simple. For example, a scalar cubic qualifies and a five-piece step function
+exceeds the limit. Foldwise cross-fitting leaves the guard unchanged. Primary learners
+remain subject to their own checks.
+
 ## What the checks do not establish
 
 The library validates estimators, not nuisance learners. The analyst brings the nuisance learners,

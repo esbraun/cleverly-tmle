@@ -1,6 +1,30 @@
 # Targeting and cross-fitting, as implemented
 
-The alternation here applies to arm means. A [difference projection](../conditional-effects.md#the-dr-tmle-projection)
+## When the fit skips the alternation
+
+For [complete arm targets](index.md#which-guard-runs), foldwise cross-fitting keeps
+the guard before any width check. At a fixed tilt, conditioning on the training rows
+separates validation errors from fitted noise. The common tilt still uses validation
+outcomes. Pooled cross-fitting reuses primary predictions across folds, so the precaution
+applies there too. With `cross_fit=False` either reduction setting trains on its own rows.
+
+When a reduced regression exceeds the limit and the fit divides by a declaration,
+the effective guard is empty from the outset. Both update orders use ordinary targeting.
+Each arm needs positive weight overall and in every fitted stratum. The primary fits,
+splits, repeats and companion predictions remain. The companion uses its own declaration.
+
+There are no secondary fits, corrections or outer iterations. With estimated probabilities
+the alternation still runs. Neither route retries based on convergence or scores.
+
+Retargeting a subset keeps the joint decision. Each cached draw must agree on the
+construction and any uncut declared probabilities in row and arm order. Bounds that
+would move a declared value on the ordinary route are refused. Refit after changing
+learners, even at equal widths, since this check cannot establish learner identity.
+A full refit, including a bootstrap refit, starts from the requested settings.
+
+## Guarded updates
+
+The alternation here applies to guarded arm means. A [difference projection](../conditional-effects.md#the-dr-tmle-projection)
 uses ordinary targeting followed by one correction with declared probabilities. With estimated
 probabilities it fits each guarded equation in one pass, holding the tilt columns fixed.
 
