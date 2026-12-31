@@ -89,7 +89,7 @@ from __future__ import annotations
 
 import copy
 import enum
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final, Literal, TypeVar
@@ -1890,6 +1890,38 @@ class _MSMReference:
     exact: bool
 
 
+def _zero_projection_row(
+    normal: np.ndarray,
+    design: np.ndarray,
+    measure: np.ndarray,
+    blocks: Iterable[np.ndarray],
+    column: int,
+) -> bool:
+    """Test a placebo loading in column-length units, separately for each horizon.
+
+    Factor the weighted design directly. Forming the scaled normal matrix from
+    rounded products can erase the cancellation in an exact zero row.
+    """
+    diagonal = np.diag(normal)
+    if not np.all(np.isfinite(diagonal) & (diagonal > 0)):
+        return False
+    d = np.sqrt(diagonal)
+    weighted = design / d * np.sqrt(measure)[..., None]
+    if not np.all(np.isfinite(weighted)):
+        return False
+    try:
+        r = np.linalg.qr(weighted.reshape(-1, d.size), mode="r")
+        for rows in blocks:
+            loading = np.linalg.solve(r, np.linalg.solve(r.T, rows / d[:, None]))
+            if not np.all(np.isfinite(loading)):
+                return False
+            if np.max(np.abs(loading[column])) > 1e-9 * np.max(np.abs(loading)):
+                return False
+    except np.linalg.LinAlgError:
+        return False
+    return True
+
+
 def _msm_reference(result: Any, estimand: str) -> _MSMReference | None:
     """Return the placebo reference of a point-treatment MSM coefficient, or ``None``.
 
@@ -1920,8 +1952,7 @@ def _msm_reference(result: Any, estimand: str) -> _MSMReference | None:
     if model.link == "identity":
         normal = np.einsum("i,ij,ijp,ijq->pq", sampling, weights, design, design)
         rows = np.einsum("i,ij,ijp->pi", sampling, weights, design)
-        operator = np.linalg.solve(normal, rows)
-        if np.max(np.abs(operator[column])) <= 1e-9 * max(1.0, float(np.max(np.abs(operator)))):
+        if _zero_projection_row(normal, design, sampling[:, None] * weights, (rows,), column):
             return _MSMReference(0.0, True)
     arms = model.arms
     targeted = fluctuation.targeted
@@ -1961,14 +1992,14 @@ def _longitudinal_msm_reference(result: Any, estimand: str) -> _MSMReference | N
             sampling = np.asarray(result.data.weights, dtype=float)
             normal = np.einsum("i,ik,ikp,ikq->pq", sampling, weights, design, design)
             horizons = np.asarray([cell.horizon for cell in model.cells])
-            for horizon in np.unique(horizons):
-                cells = horizons == horizon
-                rows = np.einsum("i,ik,ikp->pi", sampling, weights[:, cells], design[:, cells, :])
-                operator = np.linalg.solve(normal, rows)
-                scale = max(1.0, float(np.max(np.abs(operator))))
-                if np.max(np.abs(operator[column])) > 1e-9 * scale:
-                    return _MSMReference(float("nan"), False)
-            return _MSMReference(0.0, True)
+            blocks = (
+                np.einsum("i,ik,ikp->pi", sampling, weights[:, cells], design[:, cells, :])
+                for horizon in np.unique(horizons)
+                for cells in (horizons == horizon,)
+            )
+            if _zero_projection_row(normal, design, sampling[:, None] * weights, blocks, column):
+                return _MSMReference(0.0, True)
+            return _MSMReference(float("nan"), False)
     return None
 
 

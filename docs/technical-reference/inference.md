@@ -3448,6 +3448,10 @@ measures the longitudinal intervals and their derived contrasts.
 | the BCa interval, `bootstrap_interval="bca"` | the bias-corrected and accelerated limits below. `LTMLE`, `SDR`, `IPSI` and `ContinuousSurvivalTMLE` admit it. A point-treatment fit and the sequential baselines refuse it ([engine settings on a method object](scope-and-refusals.md#engine-settings-on-a-method-object)), and `SurvivalCTMLE` and `SurvivalDRTMLE` refuse any bootstrap |
 | the diagnostic names | the [inference status](#inference-status) section gives the column names a bootstrap takes when its estimate supplies no inference or the fit reads fewer clusters than its interval floor |
 
+A resample that identifies the terms after column scaling counts as a successful refit if the rest
+of the fit succeeds, so fewer draws may be dropped and a bootstrap interval may move or become
+available.
+
 For the two-sided percentile interval, every registered row requires 95% confidence, exactly
 200 requested refits, zero failed refits and 200 finite values for the target. These settings
 can only narrow the support of an eligible fit. An unregistered setting gives `experimental`,
