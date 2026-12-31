@@ -130,8 +130,8 @@ On the six-score law in the derivative test, the independent screen lost 74 of 3
 and gained 31 at 120 rows. With logistic regression at 600 rows it lost 5 of 211 and gained
 none. We never weaken or bypass safeguards or choose a matrix according to whether it gives
 an interval. The [cluster study](method-evidence/few-cluster-point-estimands.md#the-replaced-log-ratio-projections)
-ran again with this derivative, and no cluster count from which an interval loses its
-experimental label changed.
+fitted its log-ratio projections again with this derivative, and no cluster count from which an
+interval loses its experimental label changed.
 
 Write $X=\varphi(V)$ or $(1,S)^\top$ for one fixed external score, $e=\operatorname{expit}(X^\top\hat\beta)$
 and $v_i=w_i/\sum_j w_j$ on the rows of this projection. In original outcome units, set

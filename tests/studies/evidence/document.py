@@ -2484,6 +2484,12 @@ def _result_blocks(record: StudyRecord, data: dict[str, pd.DataFrame]) -> dict[s
     """Interpret only records with an accompanying result section."""
     if record.named_sample_streams and record.artifact("gates.csv").exists():
         return {"intervals": interval_tables(record)}
+    if record.slug == "few-cluster-point-estimands":
+        from tests.diagnostics.x392_withheld_intervals.run import HERE
+        from tests.studies import few_cluster_point_estimands as study
+
+        diagnosis = pd.read_csv(HERE / "reading.csv")
+        return {"replacement": study.replacement_tables(data["properties"], diagnosis)}
     if record.slug not in RESULT_STUDIES:
         return {}
     if record.slug.startswith("case-control-"):

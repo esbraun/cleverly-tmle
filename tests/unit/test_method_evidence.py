@@ -481,6 +481,7 @@ class TestArtifacts:
     ) -> None:
         """A partial run may not overwrite a historical producer with its new source."""
         from tests.studies import continuous_survival_underflow_rerun as underflow_rerun
+        from tests.studies import few_cluster_point_estimands
         from tests.studies.evidence import band_rerun, family_regen
         from tests.studies.evidence.seed_repair import (
             PLAN_PATH,
@@ -520,6 +521,10 @@ class TestArtifacts:
                     assert (
                         carried_rows_findings(study.slug, study.artifacts, ROW_FILES.values()) == []
                     ), "changed rows still name only their historical producer"
+            return
+        if manifest["generation_mode"] == few_cluster_point_estimands.RATIO_MODE:
+            # Its record test holds the inherited rows to their digests.
+            assert few_cluster_point_estimands.replacement_findings(manifest) == []
             return
         if manifest["generation_mode"] == family_regen.MODE:
             assert family_regen.validate(study.slug) == []
@@ -5558,6 +5563,13 @@ def _same_printed_table(published: list[str], rendered: list[str]) -> bool:
             if abs(float(a.group(0)) - float(b.group(0))) > unit * (1.0 + 1e-9):
                 return False
     return True
+
+
+def test_the_partial_rerun_tables_track_the_record() -> None:
+    study = STUDY_BY_SLUG["few-cluster-point-estimands"]
+    data = {"properties": pd.read_csv(study.artifact("properties.csv"))}
+    published = _published_block(study, "replacement")
+    assert _same_printed_table(published, _result_blocks(study, data)["replacement"])
 
 
 @pytest.mark.parametrize("slug", sorted(RESULT_STUDIES))

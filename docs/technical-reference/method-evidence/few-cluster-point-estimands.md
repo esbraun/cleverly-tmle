@@ -41,7 +41,7 @@ reports: the ATT and ATC, the risk ratio and odds ratio, the observed-treatment 
 attributable risk and fraction, working-model and projection coefficients, regime, shift, tilt
 and incremental-propensity means and contrasts, learned-rule means and contrasts, three-arm means
 and contrasts, and the stratum versions of the binary-treatment estimates. A floor is the
-smallest positive-mass cluster count from which an estimate's interval on $t_{J-2}$ carries no
+smallest positive-mass cluster count from which an estimate's interval carries no
 experimental label ([few clusters](../inference.md#few-clusters)). Each estimate kind of each
 point floor family is read by the rule declared before the run, and the ATE and arm means are
 measured again on the study's laws. It is part (l) of X54, study S-l1.
@@ -168,39 +168,65 @@ projection](../conditional-effects.md#known-assignment-probabilities-for-log-rat
 probabilities are known. That variance decides a floor of this study, so all 63 draw keys of the
 projection ran again at commit `42b7b1aa`, on the same seeds and 8,000 draws. They hold the in-sample and
 stacked fits, with the mechanism declared and estimated. Every other row is the earlier run's, and the
-manifest records both sources.
+manifest records both sources. In the earlier run no positive of the projection was red.
 
-| reading of the log-ratio projections | earlier run | this run |
+<!-- generated: replacement -->
+| log-ratio projections in the partial rerun | in-sample fit | stacked fit |
 | --- | --- | --- |
-| red positives, of 504 | 0 | 48 |
-| the floor in sample | 7 | 9 |
-| the floor of the stacked fit | 10 | 10 |
-| largest share of withheld intervals from 9 clusters up | 0.001 | 0.089 |
-| lowest coverage limit from the package's entry up | 0.918 | 0.905 |
+| cells whose interval fails | 17 of 252 | 31 of 252 |
+| of these, at 6 clusters | 11 | 16 |
+| of these, at 7 clusters | 4 | 9 |
+| of these, at 8 clusters | 2 | 4 |
+| of these, at 9 clusters | 0 | 2 |
+| of these, for the slope | 16 | 26 |
+| coverage of the failing cells, over all draws | 0.777 to 0.907 | 0.648 to 0.906 |
+| coverage of the failing cells, over shown intervals | 0.951 to 0.988 | 0.956 to 0.995 |
+| share of draws they withhold | 0.053 to 0.196 | 0.053 to 0.335 |
+| clusters from which the interval is not experimental | 9 | 10 |
+| lowest 99% coverage limit from there up | 0.905 | 0.918 |
+| largest share withheld from there up | 0.040 | 0.056 |
+| mean coverage of the slope, known probabilities, 9 clusters | 0.943 | 0.943 |
+| mean coverage of the slope, known probabilities, 10 clusters | 0.950 | 0.950 |
+| mean coverage of the slope, known probabilities, 15 clusters | 0.952 | 0.953 |
+
+| 400 fresh draws of each design with a failing cell | known probabilities | estimated |
+| --- | --- | --- |
+| estimates compared | 25,600 | 25,594 |
+| intervals shown, code of the earlier run | 25,476 | 25,470 |
+| intervals shown, before X392 | 24,290 | 23,726 |
+| intervals shown, with X392 | 24,271 | 23,726 |
+| withheld by X392 | 84 | 0 |
+| shown again by X392 | 65 | 0 |
+| intervals that cover, code of the earlier run | 24,542 | 24,651 |
+| intervals that cover, before X392 | 23,680 | 23,240 |
+| intervals that cover, with X392 | 23,586 | 23,240 |
+<!-- /generated -->
 
 **No entry changes.** The entries stay 9 in sample and 10 for the stacked fit, and every positive
-from its entry up passes. In sample, the entry now equals the reading.
+from its entry up passes. In sample, the entry now equals this run's reading, which was 7 before.
 
-**Why the 48 cells are red.** Each fails on coverage over all draws, where a withheld interval is a
-miss. They lie at 6 to 9 clusters, and all but six are the slope. The intervals that are shown cover
-the truth in at least 0.951 of the draws in each of them.
+**Why cells fail.** Each fails on coverage over all draws, where a withheld interval is a miss. The
+coverage of the shown intervals describes only the draws that the package reports, and it does not
+replace the reading over all draws.
 
-**The withheld intervals come from an earlier change, not from X392.** The package withholds a coefficient's
+**What withholds the intervals.** The package withholds a coefficient's
 interval where [fewer than three clusters decide
 it](../inference.md#leverage-of-a-projection-coefficient) (X319, X336), or where the rows that decide it
 show [one outcome value](../inference.md#rows-of-one-outcome-value) (X343). The earlier run predates these
-rules. The fits with an estimated mechanism, which X392 does not touch, lose even more intervals. We
-fitted 400 fresh draws of 12 designs with the code of the earlier run, the code just before X392, and the
-code with it:
+rules. The committed record gives one trigger for all of them, so it cannot tell them apart. To separate
+them from X392, we fitted 400 fresh draws of each of the 16 designs that hold a failing cell with three
+versions of the code: that of the earlier run, the last one without X392, and the one with it.
 
-- All 1,966 intervals that the earlier code showed and the present code withholds carry the status for few
-  deciding units.
-- The estimated-mechanism fits are identical just before and with X392.
-- For the known-mechanism fits, X392 lowers the share of draws whose interval covers from 0.925 to 0.922
-  over both coefficients. It withholds 60 intervals of 19,200 and shows 52 others.
+- With estimated probabilities, X392 changes no estimate, standard error or interval. There the loss since the earlier
+  run is due to earlier changes alone.
+- With known probabilities, most of the loss is there before X392. X392 changes the standard error, and
+  so also changes which draws the rules withhold. It costs a little coverage, as the second table shows.
+- Each interval that the earlier code showed and the present code withholds carries the status for
+  few deciding units.
 
-**Coverage of the slope with known probabilities.** Averaged over the seven laws, it moves from 0.950 to 0.943 at 9
-clusters in sample and from 0.955 to 0.950 at 10 in the stacked fit. At 15 clusters it rises by about 0.002 in both.
+This is a reading of these designs and draws, not a new run of the gates. The table by design is
+[`reading.csv`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x392_withheld_intervals/reading.csv),
+and `tests/diagnostics/x392_withheld_intervals/run.py` writes it.
 
 One more fit was lost, at 6 clusters: no unit of the untreated arm has an event, and the fit cannot form
 the variance.
@@ -209,7 +235,8 @@ the variance.
 
 Six later changes move the coefficients, the learned rules and the `DRTMLE` fits of this study. Every
 such fit with a cell at or above its floor was therefore fitted again on the later code, on the first
-200 committed draws or more: 487 fits with 1,719 cells. The `TMLE` fits ran before X337, which
+200 committed draws or more: 487 fits with 1,719 cells. The log-ratio projections were part of the screen.
+They [ran again](#the-replaced-log-ratio-projections) later, and the other 1,411 cells still rest on it. The `TMLE` fits ran before X337, which
 moves them by about 0.0001 standard errors on average, and the `DRTMLE` fits ran after it. The
 largest such move is in the log-ratio projections at 9 and 10 clusters: up to 0.006 standard errors in
 the estimate, and up to 1.6 percent in the standard error. Apart from that shift, the other estimates
@@ -224,7 +251,7 @@ to believe that a recorded pass is false:
   spread of the estimates, stays within 1.20, or the limit of the new draws alone does.
 - **The last change.** X343 withholds intervals and moves no estimate, so it was read apart: 385
   coefficient fits ran again with it, on their first 200 draws. 38 of 215,600 draws lose their
-  hit, at most three of 200 in a cell. That share comes off the coverage limit on which the cell stands.
+  hit, at most three of 200 in a cell. Without the replaced log-ratio projections it is 8 of 154,000. That share comes off the coverage limit on which the cell stands.
 - **First control clause.** The IID control of a licensed law still fails where it has to.
 
 A fit with a cell that did not pass on a few hundred draws was read on more. 92 cells have all 8,000
@@ -267,7 +294,7 @@ and `tests/diagnostics/x359_projection/run.py` writes it.
 
 The laws are binary-outcome laws with an equal-size and an unequal-size version of each role:
 the ATE and arm-mean laws of part (k), share laws for the regime, learned-rule and three-arm
-kinds, strata laws, cluster-randomized laws, and dose laws for the shift kinds. Each kind is
+kinds, strata laws, laws that randomize half of the rows within each cluster, and dose laws for the shift kinds. Each kind is
 fitted on the laws its role needs. The fits are in-sample, stacked and fold-evaluated `TMLE`
 with the mechanism declared or a main-terms GLM, and cross-fitted `DRTMLE` with a declared
 mechanism. The fold-evaluated family refuses every estimand at unequal total mass, so it runs on
@@ -433,7 +460,7 @@ committed `properties.csv`.
 | --- | --- | --- |
 | coverage floor | `t_reference` | the exact 99% lower end of coverage over every requested draw, a withheld or lost draw a miss, at least 0.90 |
 | bias equivalent | `t_reference` | the 99% interval of the bias inside 0.25 empirical SDs |
-| paired iid/cluster se ratio under its ceiling | `iid_t_control` | the exact 99% upper end of the paired IID-to-cluster SE ratio below 0.80, gated on the laws that license it for the estimate |
+| paired iid/cluster se ratio under its ceiling | `iid_t_control` | the bootstrap 99% upper end of the paired IID-to-cluster SE ratio below 0.80, gated on the laws that license it for the estimate |
 | paired positive se ratio at most the sanity ceiling | `iid_t_control` | the upper end of the positive's shown-only SE ratio at most 1.20 |
 
 ## The declared route
@@ -448,7 +475,11 @@ every cell passes. A cell whose lost fits exceed 1% of its draws is red in every
 control whose only failing condition is the first clause, on a law that does not license that
 clause for the estimate, reads `control unpowered by law` and moves no floor.
 
-**Licensing of the first clause.** The first control clause can only fail where the IID SE
+**The reference.** An interval uses Student's t with the estimate's own degrees of freedom. They are
+$J-2$ for equal clusters that all inform the estimate, and fewer where a few clusters decide it.
+
+**Licensing of the first clause.** An IID control has to fail to show an effect of the clusters: its
+row passes when the paired ratio of the IID SE to the cluster SE is below 0.80. That can only happen where the IID SE
 understates the cluster SE, which needs cluster dependence in the estimate. Before the run, the
 pilot read each estimate's paired ratio on each law, and a law licenses the clause for an estimate
 when the ratio is at most 0.70 at every pilot count.
@@ -475,22 +506,21 @@ key's shipped floor, or is an IID control that its law cannot make fail.
 
 These readings carry no verdict.
 
-- 4,830 fits were lost: a GLM with a singular information matrix or a fitted probability at
-  separation (2,739), a fit that did not report the estimate (1,966, every one a fold-evaluated
-  attributable fraction), a GLM that did not converge (21), and folds with one outcome class or too
+- 4,830 failure records: 2,864 lost fits, and 1,966 fits that did not report one estimate. They are a GLM with a singular information matrix or a fitted probability at
+  separation (2,739), a fit without the attributable fraction (1,966, every one fold-evaluated), a GLM that did not converge (21), and folds with one outcome class or too
   few clusters of an arm (103), and one [log-ratio projection](#the-replaced-log-ratio-projections)
   without a variance (1). Of
-  the fits that were not replaced, the run before lost the same number in each draw key. 525 cells failed their failure
-  accounting (134 over the bound, the rest on their complete-case or worst-case verdict) and read
-  red in every role, each below its key's shipped floor.
-- The fits took 1,228 CPU-hours across 120 shards, and the replacement another 27.
+  the fits that were not replaced, the run before lost the same number in each draw key. 525 arm cells of 429 estimates failed their failure
+  accounting (134 over the bound, the rest on their complete-case or worst-case verdict). Each reads red
+  and lies below its key's shipped floor.
+- The fits took 1,228 CPU-hours across 120 shards, and the replacement another 26.
 - In the primary, one of the 3,000 draws (replicate 1241) has an arm with one outcome value, so
   the package withholds its interval. That draw is published as the interval at the point and
   counts as a miss in the primary's coverage of 0.959. No primary fit was lost.
 - The committed record holds the summary of every cell, the additive moments of each cell's
   errors and standard errors, and the per-draw rows of replicates 0 to 99 only. The fast suite
   recomputes coverage and bias from the moments and checks the bootstrap ratio ends against the
-  delta method. On 144 working-model and projection slopes at 6 to 10 clusters and one `DRTMLE`
+  delta method. On 144 log and logit working-model coefficients at 6 to 10 clusters and one `DRTMLE`
   arm-mean control, the two ends differ by more than 0.005; each lies below its key's floor and
   reads the same verdict both ways.
 
@@ -508,7 +538,7 @@ from the committed results and checked at the precision printed.
 | quantity | value | source |
 | --- | --- | --- |
 | `replicates` | 3000 | primary replications |
-| `n` | 100 | rows per primary replication |
+| `n` | 100 | nominal rows per primary replication, 10 clusters of 2 to 18 rows |
 | `independent_tests_passed` | 1 | truth tests passing |
 | `independent_tests_total` | 1 | truth tests reported |
 | `property_cells_passed` | 38928 | gated property cells passing |

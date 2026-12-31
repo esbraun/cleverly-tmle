@@ -1764,6 +1764,17 @@ _RATIO = "projection_log_ratio"
 _INHERITED = "7254b9abb44574107a1d44929cb75066aa7114195439355b4e4cc9ab1beafcaa"
 _HISTORY = "a5448c0e57ab69bb83dc8fd604f504ccb98f0cc7756151956c2052a9001e733f"
 _REASON = "invalidated: known log-ratio Jacobian affects the gated cluster floor"
+#: The manifest's ``generation_mode``: whole draw keys replaced, every other row inherited.
+RATIO_MODE = "targeted_key_replacement"
+#: The digest of the inherited rows of each table with replaced keys, read off the baseline.
+RETAINED_SHA256 = {
+    "properties.csv": "f9a188ccc80152513b5354ab185d46b4096298c263024580df6959e861ffe97a",
+    "property-failure-accounting.csv": "0eb026f73b45cd871fa921e51aa6eedb39d6bec899d07bd43566244aaa3eff0e",
+    "property-failures.csv": "55300f8b91c194f395c9e4397a30e3fa48141f83444e31ae23ded8fb51baa033",
+    "property-moments.parquet": "7e9131f154c3da528f98d1d8bea62b3047265912b33037aa3931e7dd48dc5c20",
+    "property-audit-rows.parquet": "e9db3a04659c02f3aec0529c62538bb9ec4cb7525278e388ef2d7d6e15cc8b0c",
+    "property-timing.csv": "d0e496489b89673308f200a236aea4b3418d8ddf79005576b6121a3ec3e0a218",
+}
 _Key = tuple[str, str, int]
 
 
@@ -1837,6 +1848,213 @@ def _ratio_rows(frame: pd.DataFrame) -> pd.Series:
         return marked
     name = "estimate_cell" if "estimate_cell" in frame else "cell"
     return frame[name].str.contains(f"-{_RATIO}-", regex=False)
+
+
+def retained_digest(frame: pd.DataFrame) -> str:
+    """The sha256 of the rows outside the replaced option, by value and in order.
+
+    A column enters as numbers where every value is one, else as text, so a column whose
+    integers a splice stored as floats keeps its digest. Seeds exceed a float's precision and
+    enter as text.
+    """
+    import hashlib
+
+    kept = frame.loc[~_ratio_rows(frame)]
+    out = hashlib.sha256()
+    for name in sorted(kept.columns):
+        values = kept[name]
+        out.update(f"{name}:{len(values)}:".encode())
+        if pd.api.types.is_numeric_dtype(values) and name != "seed":
+            numbers = values.to_numpy(dtype="<f8", na_value=np.nan)
+            out.update(np.where(np.isnan(numbers), np.nan, numbers).tobytes())
+        else:
+            for start in range(0, len(values), 100_000):
+                block = values.iloc[start : start + 100_000]
+                out.update(
+                    "\x1f".join(block.astype(object).where(block.notna(), "").map(str)).encode()
+                )
+    return out.hexdigest()
+
+
+def replacement_findings(manifest: dict[str, Any]) -> list[str]:
+    """What a composite manifest of this study says wrongly about its two sources."""
+    if manifest.get("generation_mode") != RATIO_MODE:
+        return [f"the manifest is not a {RATIO_MODE} composite"]
+    composite = manifest["composite"]
+    baseline, replacement = composite["baseline"], composite["replacement"]
+    old, source = baseline["manifest"], replacement["subject"]
+    revision = manifest["configuration"]["replacement_commit"]
+    out = []
+
+    def check(holds: bool, message: str) -> None:
+        if not holds:
+            out.append(message)
+
+    import hashlib
+    import json
+
+    raw = (json.dumps(old, indent=2) + "\n").encode()
+    check(
+        baseline["manifest_sha256"] == _INHERITED == hashlib.sha256(raw).hexdigest(),
+        "the baseline is not the inherited manifest",
+    )
+    history = "".join(k + v for k, v in baseline["history"].items()).encode()
+    check(hashlib.sha256(history).hexdigest() == _HISTORY, "the historical tables differ")
+    check(
+        all(manifest[name] == old[name] for name in ("generated_with", "study_module_sha256")),
+        "the primary's producer differs",
+    )
+    check(
+        {k: v for k, v in manifest["configuration"].items() if k != "replacement_commit"}
+        == old["configuration"],
+        "the design differs from the baseline",
+    )
+    check(
+        all(
+            manifest["sha256"].get(name) == digest
+            for name, digest in old["sha256"].items()
+            if not name.startswith("propert") and name != POINT_FLOORS
+        )
+        and set(manifest["sha256"]) == set(old["sha256"]),
+        "a file outside the property record changed",
+    )
+    commands = {
+        key_label(key): [
+            *("--replace-ratio", "worker", "--revision", revision, "--stream", "property"),
+            *("--replicates", str(PROPERTY_REPLICATES), "--shards", "7"),
+            *("--shard", str(shard), "--rank", str(rank), "--output", "$O"),
+        ]
+        for shard, keys_ in enumerate(ratio_shards())
+        for rank, key in enumerate(keys_)
+    }
+    check(composite["selection"] == commands, "the selection is not the 63 declared keys")
+    check(
+        source["cleverly_commit"] == revision and source["cleverly_worktree_clean"] is True,
+        "the replacement does not name one clean revision",
+    )
+    earlier = old["generated_with"]["subject"]
+    check(
+        all(
+            source[field] == earlier[field]
+            for field in ("python", "numpy", "scipy", "pandas", "scikit_learn", "joblib")
+        ),
+        "the two sources ran on different versions",
+    )
+    check(bool(replacement["modules"]), "the replacement names no modules")
+    check(
+        composite["reason"] == replacement["reason"] == _REASON
+        and replacement["baseline"] == _INHERITED,
+        "the reason or its baseline differs",
+    )
+    check(composite["retained_sha256"] == RETAINED_SHA256, "the inherited rows are not named")
+    return out
+
+
+def replaced_row_findings(name: str, frame: pd.DataFrame) -> list[str]:
+    """Whether the rows of one table outside the replaced option are the baseline's."""
+    same = retained_digest(frame) == RETAINED_SHA256[name]
+    return [] if same else [f"{name}: an inherited row changed"]
+
+
+def replacement_tables(summary: pd.DataFrame, diagnosis: pd.DataFrame) -> list[str]:
+    """The two published tables on the replaced log-ratio projections.
+
+    ``summary`` is ``properties.csv``. ``diagnosis`` is ``reading.csv`` of
+    ``tests/diagnostics/x392_withheld_intervals``.
+    """
+    from cleverly._inference_status import CLUSTER_INTERVAL_FLOORS, POINT_ESTIMAND_FLOORS
+
+    rows = summary.loc[
+        (summary["role"] == "positive") & summary["cell"].str.contains(f"-{_RATIO}-", regex=False)
+    ]
+    rows = rows.assign(
+        family=rows["cell"].str.split("-").str[0].map(family_of).map(PACKAGE_FAMILIES),
+        withheld=rows["withheld_draws"] / rows["requested_draws"],
+        known=rows["cell"].str.contains("_known-", regex=False),
+        slope=rows["cell"].str.contains("[W1]", regex=False),
+    )
+    families = ("tmle_in_sample", "tmle_stacked")
+    parts = [rows.loc[rows["family"] == family] for family in families]
+    reds = [part.loc[~part["passed"].astype(bool)] for part in parts]
+    entries = [
+        max(POINT_ESTIMAND_FLOORS[(f, "log_crr_projection")], CLUSTER_INTERVAL_FLOORS[f])
+        for f in families
+    ]
+    counts = sorted(rows["clusters"].astype(int).unique())
+
+    def span(red: pd.DataFrame, column: str) -> str:
+        return f"{red[column].min():.3f} to {red[column].max():.3f}"
+
+    def mean(part: pd.DataFrame, count: int) -> str:
+        at = part.loc[part["known"] & part["slope"] & (part["clusters"] == count)]
+        return f"{at['all_draw_coverage'].mean():.3f}"
+
+    body: list[tuple[str, list[str]]] = [
+        (
+            "cells whose interval fails",
+            [f"{len(r)} of {len(p)}" for r, p in zip(reds, parts, strict=True)],
+        ),
+        *(
+            (f"of these, at {count} clusters", [str((r["clusters"] == count).sum()) for r in reds])
+            for count in counts
+            if any((r["clusters"] == count).any() for r in reds)
+        ),
+        ("of these, for the slope", [str(int(r["slope"].sum())) for r in reds]),
+        (
+            "coverage of the failing cells, over all draws",
+            [span(r, "all_draw_coverage") for r in reds],
+        ),
+        (
+            "coverage of the failing cells, over shown intervals",
+            [span(r, "shown_coverage") for r in reds],
+        ),
+        ("share of draws they withhold", [span(r, "withheld") for r in reds]),
+        ("clusters from which the interval is not experimental", [str(e) for e in entries]),
+        (
+            "lowest 99% coverage limit from there up",
+            [
+                f"{p.loc[p['clusters'] >= e, 'all_draw_ci_lower'].min():.3f}"
+                for p, e in zip(parts, entries, strict=True)
+            ],
+        ),
+        (
+            "largest share withheld from there up",
+            [
+                f"{p.loc[p['clusters'] >= e, 'withheld'].max():.3f}"
+                for p, e in zip(parts, entries, strict=True)
+            ],
+        ),
+        *(
+            (
+                f"mean coverage of the slope, known probabilities, {count} clusters",
+                [mean(p, count) for p in parts],
+            )
+            for count in (9, 10, 15)
+        ),
+    ]
+    out = ["| log-ratio projections in the partial rerun | in-sample fit | stacked fit |"]
+    out += ["| --- | --- | --- |", *(f"| {n} | {a} | {b} |" for n, (a, b) in body), ""]
+    out += [
+        "| 400 fresh draws of each design with a failing cell | known probabilities | estimated |",
+        "| --- | --- | --- |",
+    ]
+    known = diagnosis["fit"].str.endswith("_known")
+    halves = (diagnosis.loc[known], diagnosis.loc[~known])
+    for label, column in (
+        ("estimates compared", "draws"),
+        ("intervals shown, code of the earlier run", "shown_record"),
+        ("intervals shown, before X392", "shown_before"),
+        ("intervals shown, with X392", "shown_after"),
+        ("withheld by X392", "lost_by_x392"),
+        ("shown again by X392", "gained_by_x392"),
+        ("intervals that cover, code of the earlier run", "hits_record"),
+        ("intervals that cover, before X392", "hits_before"),
+        ("intervals that cover, with X392", "hits_after"),
+    ):
+        out.append(
+            f"| {label} | " + " | ".join(f"{half[column].sum():,}" for half in halves) + " |"
+        )
+    return out
 
 
 def _splice(old: pd.DataFrame, new: pd.DataFrame) -> pd.DataFrame:
@@ -1965,6 +2183,7 @@ def _replace_ratio(args: Any) -> None:
     import cleverly
     from tests.studies import few_cluster_point_estimands_properties as properties
     from tests.studies.evidence import manifest
+    from tests.studies.evidence.property_failures import PROPERTY_BOUND_KEY
 
     runtime = manifest.provenance()
     if (
@@ -2088,14 +2307,22 @@ def _replace_ratio(args: Any) -> None:
         "reason": _REASON,
         "replacement": stamp,
         "analysis": analysis,
+        "retained_sha256": RETAINED_SHA256,
     }
-    configuration = {**CONFIGURATION, "replacement_commit": args.revision}
+    configuration = {
+        **CONFIGURATION,
+        PROPERTY_BOUND_KEY: float(properties.FAILURE_BOUND),
+        "replacement_commit": args.revision,
+    }
     manifest.write_manifest(
         stage / "manifest.json",
         STUDY,
         [stage / n for n in old["sha256"]],
         configuration=configuration,
-        carried={"composite": composite},
+        # The top level keeps the primary's producer; the composite names the replacement's.
+        subject_provenance=old["generated_with"]["subject"],
+        module_hashes=old["study_module_sha256"],
+        carried={"generation_mode": RATIO_MODE, "composite": composite},
     )
     report = [
         "# Cluster floors after the log-ratio replacement",
