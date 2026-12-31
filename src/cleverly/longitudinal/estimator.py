@@ -7914,6 +7914,12 @@ _VarianceRefit = tuple[tuple[int, dict[str, ParameterEstimate] | None, str], str
 
 def _bound_refit_witness(result: LongitudinalResult) -> str | None:
     """Describe the first bounded solve that stopped short in this returned refit."""
+    grid = result.data.time_grid
+
+    def horizon(node: int) -> float:
+        """The horizon as ``horizons=`` declares it, a grid time on a fit with a grid."""
+        return node if grid is None else float(grid[node - 1])
+
     for draw in result.repeats:
         bounds = draw.replay_recipe.node_bounds
         if not bounds:
@@ -7928,7 +7934,7 @@ def _bound_refit_witness(result: LongitudinalResult) -> str | None:
                         bound = nodes[step.time]
                         return (
                             f"Regimen {fit.regimen.label!r}, cause {fit.cause!r}, "
-                            f"horizon {fit.horizon}, node {step.time} "
+                            f"horizon {horizon(fit.horizon)!r}, node {step.time} "
                             f"(grid time {float(bound.time)!r}, outcome bounds {bound.reported!r})."
                         )
             elif not hazard.converged:
@@ -7943,11 +7949,19 @@ def _bound_refit_witness(result: LongitudinalResult) -> str | None:
                 if applicable:
                     labels = tuple(dict.fromkeys(target[0] for target in hazard.targets))
                     horizons = tuple(
-                        dict.fromkeys(target[2] for target in hazard.targets if len(target) >= 3)
+                        dict.fromkeys(
+                            horizon(target[2]) for target in hazard.targets if len(target) >= 3
+                        )
+                    )
+                    more = (
+                        f" There are {len(applicable) - _WARNED_NAMES} more."
+                        if len(applicable) > _WARNED_NAMES
+                        else ""
                     )
                     return (
                         f"Hazard targeting for regimens {labels!r}, horizons {horizons!r}. "
-                        f"Declared hazard bounds by node: {', '.join(applicable)}."
+                        f"Declared hazard bounds by node: {', '.join(applicable[:_WARNED_NAMES])}."
+                        f"{more}"
                     )
     return None
 

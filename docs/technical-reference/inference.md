@@ -2821,14 +2821,14 @@ problem. Its loss of coverage was smaller in the one simulation run.
 a returned jackknife or [replicate refit](#replicate-weights). For a hazard walk, the test is
 nonconvergence of the walk and a declared hazard bound at or before the horizon of the fit
 carrying that walk. A joint walk can couple several causes, regimens and horizons. The warning
-lists the targeted regimens and horizons and the applicable bounds on the hazard scale.
+lists the targeted regimens and horizons and up to ten applicable bounds on the hazard scale.
 It cannot locate the failure within the walk or tell which intervals it affects.
 
 The count includes each matching deletion of a positive-weight cluster or positive-scale replicate
 column once, even when the refit withholds estimates. A refit that raises or stops before fitting
 for lack of followers contributes nothing to the count. The warning identifies the first match
 in task order by internal cluster code or column name. For an iterated mean it gives the regimen,
-cause, horizon index, node, grid time and bounds in outcome units. The check includes all fitted
+cause, horizon, node, grid time and bounds in outcome units. The check includes all fitted
 horizons, even after isotonic pooling or selection of the reported levels.
 
 A step limit can stop targeting even when the bound has no effect on the standard error.

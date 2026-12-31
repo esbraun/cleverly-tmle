@@ -256,6 +256,75 @@ def test_hazard_records():
     assert witness(good, replace(backward, converged=True), later) is None
 
 
+def test_many_hazard_bounds():
+    est, prepared = hazard(cluster_variance="influence_curve")
+    result = est.fit(prepared)
+    (draw,) = result.repeats
+    (fit,) = draw.fits.values()
+    (bound,) = draw.replay_recipe.node_bounds[None].values()
+    fits = dict.fromkeys(draw.fits, replace(fit, hazard=replace(fit.hazard, converged=False)))
+    causes = {f"c{k}": {1: bound} for k in range(module._WARNED_NAMES + 2)}
+    recipe = replace(draw.replay_recipe, node_bounds=causes)
+    copied = replace(result, repeats=(replace(draw, fits=fits, replay_recipe=recipe),))
+    detail = module._bound_refit_witness(copied)
+    assert detail.count("grid time") == module._WARNED_NAMES
+    assert "2 more" in detail
+
+
+def test_cause_and_grid():
+    # Solves stop short at other causes and nodes too: the bound decides which one is named.
+    rng = np.random.default_rng(5)
+    n, grid = 240, [2.0, 3.0, 6.0]
+    code = rng.choice(3, size=n, p=[0.4, 0.25, 0.35])
+    frame = pd.DataFrame(
+        {
+            "g": np.arange(n) // 40,
+            "w": rng.normal(size=n),
+            "a": np.arange(n) % 2,
+            "time": np.where(code > 0, rng.choice(grid, size=n), 8.0),
+            "event": code,
+        }
+    )
+    prepared = LongitudinalData.from_time_to_event(
+        frame,
+        time="time",
+        event="event",
+        treatment="a",
+        baseline=["w"],
+        grid=grid,
+        causes={1: "first", 2: "second"},
+        id="g",
+    )
+    options = {
+        "horizons": grid[1:],
+        "pseudo_learner": LinearRegression(),
+        "competing_learner": LogisticRegression(),
+        "censoring_learner": LogisticRegression(),
+        "step_bound": 1e-5,
+        "max_iter": 1,
+    }
+    result, refs = trace(model(node_bounds={"second": {6.0: (0.001, 0.999)}}, **options), prepared)
+    stopped = [
+        {
+            (fit.cause, step.time)
+            for fit in ref.fits.values()
+            for step in fit.steps
+            if not step.fluctuation.converged
+        }
+        for ref in refs
+    ]
+    matches = [k for k, seen in enumerate(stopped) if ("second", 3) in seen]
+    assert matches and {("first", 3), ("second", 2)} <= stopped[matches[0]]
+    check(
+        result,
+        len(matches),
+        f"cluster code {matches[0]}.",
+        "cause 'second'",
+        "horizon 6.0",
+        "node 3 (grid time 6.0",
+    )
+
+
 def policy():
     step, calls = scripted([to_arm(a) for a in (0, 1, 1, 1, 1)])
     arms = [DynamicRegimen("q", (step,)), DynamicRegimen("fixed", (0,))]
