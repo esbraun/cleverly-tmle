@@ -485,7 +485,8 @@ def _msm_truncation_warnings(frame: pd.DataFrame) -> list[str]:
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         result = estimator.fit(frame, **COLUMNS)
-    assert TRUNCATED not in _statuses(result).values()
+    assert set(_statuses(result).values()) == {TRUNCATED}
+    assert all(e.bound_ratio < 0.95 and e.omission_reach >= 0.65 for e in result.estimates.values())
     return [
         str(item.message)
         for item in caught
@@ -501,9 +502,9 @@ def _check_msm_warning(messages: list[str]) -> None:
 
 
 class TestWorkingModel:
-    """A working-model fit takes no truncation status, so its warning announces none."""
+    """The generic clipping warning stays separate from the coefficient decision."""
 
-    def test_an_msm_fit_that_clips_warns_without_the_status(self) -> None:
+    def test_an_msm_fit_that_clips_warns_separately(self) -> None:
         _check_msm_warning(_msm_truncation_warnings(_clip_frame()))
 
 

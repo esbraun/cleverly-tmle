@@ -138,10 +138,17 @@ def test_the_differential_reads_a_declared_subset_of_whole_groups(study, propert
             ],
             "replicate": range(300),
             "requested_replicates": 4_000,
+            "failed_replicates": 0,
         }
     )
     kept = differential.declared_subset(properties, rows)
     assert len(kept) == 200 and set(kept["requested_replicates"]) == {200}
+    assert set(kept["failed_replicates"]) == {0}
+    # Of two recorded losses the subset counts the one below its cap, and it explains no other gap.
+    lost = rows.loc[~rows["replicate"].isin([10, 250])]
+    for stamp, counted in ((2, 1), (0, 0)):
+        kept = differential.declared_subset(properties, lost.assign(failed_replicates=stamp))
+        assert len(kept) == 199 and set(kept["failed_replicates"]) == {counted}
 
 
 def test_study_families_map_to_the_package_floors():

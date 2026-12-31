@@ -169,6 +169,7 @@ mediation-incremental,current,0,0,0,0.0,,,0,,,0,,0,run under the shipped interva
 mediation-incremental-slow-g,current,0,0,0,0.0,,,0,,,0,,0,run under the shipped intervals (X5 PR 2 declared run at 84741ebc)
 mediation-static,current,0,0,0,0.0,,,0,,,0,,0,run under the shipped intervals (X5 PR 1 declared run)
 missingness-tilt-inference,neutral,18,0,18,0.003452,,cross_fit/att[gamma=-1];cross_fit/att[gamma=1];cross_fit/att[gamma=2];cv_evaluation/att[gamma=-1];cv_evaluation/att[gamma=1];cv_evaluation/att[gamma=2];in_sample/att[gamma=-1];in_sample/att[gamma=1];in_sample/att[gamma=2];in_sample_4k/att[gamma=-1];in_sample_4k/att[gamma=1];in_sample_4k/att[gamma=2];interval_calibration/ate_gamma2__correctly_specified;targeting_necessity/ate_gamma2__targeted;weighted/att[gamma=-1];weighted/att[gamma=1];weighted/att[gamma=2],36,,ok,2,,0,R_a bound: no verdict moves at either end of either side
+msm-cumulative-bound,current,0,0,0,0.0,,,0,,,0,,0,run under the shipped intervals (X338 declared run at ba043e62)
 mtp-boundaries,current,0,0,0,0.0,,,0,,,0,,0,regenerated under the shipped intervals (Fix-9)
 mtp-density-tails,current,0,0,0,0.0,,,0,,,0,,0,its rows were written under the shipped intervals (Fix-9)
 mtp-policy-variance,current,0,0,0,0.0,,,0,,,0,,0,reported and unadjusted intervals checked on the same fits (X334)

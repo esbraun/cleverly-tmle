@@ -1593,20 +1593,25 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             plain_reason=(
                 "The cumulative bound (g_bounds=) leaves too much out of the estimate or of a "
                 "level it reads (bound_ratio below 0.95 with an omission_reach of at least 0.65), "
-                "or admits weights so large that a few rows carry the influence curve, and no "
+                "or a plan admits weights so large that few rows carry the curve, and no "
                 "result gives an interval for that fit. "
-                "Lower a bound that clips, or add data. A bound_ratio of 0 means that a learner "
+                "Lower a bound that clips, or add data. A bound_ratio of 0 can mean that a learner "
                 "gave a probability of 0 to what some unit did. A lower bound does not help "
                 "there: use a smoother learner, larger leaves or fewer strata."
             ),
             reason=(
-                "An LTMLE or SDR estimate reports no confidence interval, no p-value and no "
+                "The cumulative bound can leave too much out of this coefficient, including "
+                "retention before a blip visit. A ratio below 0.95 together with reach at least "
+                "0.65 withholds inference. The point remains available. The plug-in spread and "
+                "interval are diagnostics. A function inherits a refusal from a named input. "
+                "An LTMLE or SDR plan estimate reports no confidence interval, no p-value and no "
                 "standard error in three cases. First, its bound_ratio is below 0.95: the "
                 "ratio of its standard error to the error that the same residuals give at the "
                 "weights before the cumulative bound (g_bounds=), and its omission_reach is "
                 "at least 0.65: the clipped part of the population is large enough to hide an "
                 "error of that many standard errors. Second, it is a contrast of a "
-                "level that is withheld. Third, the resolved bound lies below 0.01, "
+                "level that is withheld. Third, for plans alone under automatic bounds, "
+                "the resolved bound lies below 0.01, "
                 "a regimen it reads admits a cumulative probability below 0.01, and a few rows "
                 "carry the influence curve (relative SD of the variance above 0.125). A binding "
                 "bound leaves the term (1 - g/g_b)(Q* - Q0) on the clipped rows, of the size "
@@ -1633,7 +1638,7 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             reopened_by="F33",
             alternative=(
                 "When the bound clips, lower it (g_bounds='auto' or a smaller lower limit), "
-                "unless bound_ratio is 0, where only another learner helps; when a few "
+                "unless a raw probability is zero. Check overlap and prediction there. When a few "
                 "rows dominate, add data. The opt-in full-refit bootstrap "
                 "(n_bootstrap=) is a sensitivity check, not an interval."
             ),
