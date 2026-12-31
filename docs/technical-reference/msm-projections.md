@@ -574,7 +574,9 @@ Bands use surviving members only. A bootstrap cannot reinstate an interval.
 
 ### Limits of the clipping decision
 
-These screens are exploratory. At the default bound, the rule withheld 31% of intervals for each of `d` and `V` in `loss_confounded`. With three visits, persistent treatment and eight plans it withheld 21% of `W` slope intervals. These covered about as well as at the small bound (78 of 86 versus 79). You keep the point and diagnostic limits but lose the inferential interval, standard error, p-value and place in simultaneous bands.
+The gated study of [coefficient intervals that a cumulative bound makes too narrow](method-evidence/msm-cumulative-bound.md) checks the rule on independent, unweighted rows. It withholds at least 99.8% of the intervals in ten cells where the clipped interval covers 0.175 to 0.866, and none of the tested intervals in seven ordinary cells. Near the cuts the shown intervals are held to 0.90. On its law built against the reach they cover 0.917, against 0.959 without clipping, and the withheld ones cover 0.892.
+
+The screens below are exploratory. At the default bound, the rule withheld 31% of intervals for each of `d` and `V` in `loss_confounded`. With three visits, persistent treatment and eight plans it withheld 21% of `W` slope intervals. These covered about as well as at the small bound (78 of 86 versus 79). You keep the point and diagnostic limits but lose the inferential interval, standard error, p-value and place in simultaneous bands.
 
 The following counts are also exploratory. The rare-plan screen caught 118 of 120 always coefficients. In `loss_confounded`, 86 of 92 fits showing `d` lost the corresponding plan contrast, 84 to the automatic sparse-weight trigger alone. That trigger applies to plans. A withheld level can also block a contrast. Thin cells can still give poor coverage even when the bound leaves the score unchanged.
 
@@ -584,8 +586,9 @@ intervals although 95 covered. Ratios read followers and the residual sizes stan
 for unknown regression errors. These calculations give no coverage guarantee after
 selection. Thin cells can cover about 90% or less. Removing zero-weight rows can change
 the fitted regressions and both readings (up to 0.015 and 0.044 in a 12-cluster example).
-The planned coverage checks concern independent unweighted rows. Cluster calculations
-alone cannot establish coverage at 40 clusters.
+The gated study reads independent unweighted rows only. Cluster calculations
+alone cannot establish coverage at 40 clusters. With rare treatment the few intervals that
+the rule shows can miss often, and a smaller bound misses there too (`Rare` in that study).
 
 ## Coefficients that few rows decide
 
