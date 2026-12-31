@@ -17,6 +17,9 @@ $\theta_{1,\delta} - \theta_{1,0}$. Every fit estimates $\delta = 0.5$ and $\del
 cross-fitted on ten folds with a binary treatment and a binary outcome, at n = 2,000 unless a cell
 names another size.
 
+The blocks carry pointwise 95% Wald intervals. The effects carry a 95% t interval widened for skew,
+and the direct and indirect effects add variance for the rows that both blocks share.
+
 The evidence label is **Python property evidence, with comparator runs pending**. The study
 declares R `medshift` as its comparator, on law S0. Its runs have not registered, so this page
 publishes no paired verdict. [Comparator runs pending](../../development/method-benchmarking.md#comparator-runs-pending)
@@ -39,7 +42,8 @@ The primary rows fit the truth cell on S and S0, 1,200 draws each.
 
 ### Learners
 
-Every nuisance of every cell is correctly specified, under the library's learner policy: a study
+Every nuisance is correctly specified, except the arms that the robustness and targeting cells make
+wrong on purpose. This follows the library's learner policy: a study
 of an estimator fits a correctly specified arm and certifies no learner class.
 
 | nuisance | what it models | fit in the study |
@@ -97,17 +101,19 @@ on the side of its limit:
 | S0 | $g_1 + p_1$ | `te[2]` | $+1.55$ |
 
 Every other effect of a must-fail cell, and every reading cell, is published under
-`mediation_robustness_reading` with no verdict. Some pairs fail in theory but no cell detects the
-failure at n = 2,000 after targeting. Each is carried by an exact-law pin of
+`mediation_robustness_reading` with no verdict. Some nuisances and pairs fail in theory, and the
+design assigned them no must-fail control. Some of their readings still show bias at n = 2,000. The 99% bias interval lies wholly outside 0.25 of the
+cell's own SD in five of them: `S0_g1__ie_x2`, `S0_g1+h1__ie_x2`, `S0_g2+b3__ie_x2`,
+`S_g2+b3__te_x2` and `S_r1+b1__te_x2`. Each nuisance or pair is carried by an exact-law pin of
 `tests/unit/test_remainder_mediation.py` (`TestIPSIRobustnessTable`), which enumerates the
 remainder on a finite law, and a reading cell:
 
 | pair | status | readings |
 | --- | --- | --- |
-| $g$ alone, $g + h$, $g + r$ | not robust in theory; the study cannot see the failure at n = 2000 | `S_g1`, `S_g2`, `S_g1+h1`, `S_g1+r1`, `S0_g1`, `S0_g1+h1` (limits at most 0.08) |
-| $g + q$ | not robust in theory; the study cannot see the failure at n = 2000 | `S_g1+q1` (limit at most 0.04) |
-| $g + b$ | not robust in theory; the study cannot see the failure at n = 2000 | `S_g1+b1`, `S_g2+b3`, `S0_g1+b4`, `S0_g2+b3` (limits at most 0.28) |
-| $r + b$ | not robust in theory; the study cannot see the failure at n = 2000 | `S_r1+b1` (limit $-0.43$ on `te[2]`, about $-0.32$ of its own SD) |
+| $g$ alone, $g + h$, $g + r$ | not robust in theory; no must-fail control at n = 2,000 | `S_g1`, `S_g2`, `S_g1+h1`, `S_g1+r1`, `S0_g1`, `S0_g1+h1` (limits at most 0.08) |
+| $g + q$ | not robust in theory; no must-fail control at n = 2,000 | `S_g1+q1` (limit at most 0.04) |
+| $g + b$ | not robust in theory; no must-fail control at n = 2,000 | `S_g1+b1`, `S_g2+b3`, `S0_g1+b4`, `S0_g2+b3` (limits at most 0.28) |
+| $r + b$ | not robust in theory; no must-fail control at n = 2,000 | `S_r1+b1` (limit $-0.43$ on `te[2]`, about $-0.32$ of its own SD) |
 
 The incremental $g$ enters through $g_\delta$ and the treatment-model tilt, so a wrong $g$ moves
 the estimate only through a product with another error, and the $g$ alone, $g + h$ and $g + r$
@@ -589,7 +595,8 @@ every other untilted row are readings, and so is the paired displacement, untilt
 
 `targeting_necessity` reads the $b_3$ cell twice: targeted, a positive, and as the untargeted
 plug-in on the same folds and initial fits, a control, on the direct and indirect effects at both
-$\delta$. Every targeted row is unbiased and every plug-in row is biased.
+$\delta$. The bias intervals of the eight targeted rows lie within their margins, and those of the
+eight plug-in rows lie outside.
 
 `type_i_error` reads each null law's tested effect at both $\delta$, and `power` reads
 `de[0.5]` and `ie[2]` on each law against 0.80. Every type-I row passes, and so do three power rows.
@@ -612,8 +619,9 @@ read calibrated, so that route did not fire.
 
 One cell is red: `power/S_ie_x2__alternative`. It passed at 0.880 with the earlier interval. On
 the 8,000 calibration draws of the same effect, that interval missed on the far side of the truth
-3.6% of the time and the new one 2.4%, so part of the earlier power came from a tail that missed
-too often. The diagnosis finds no defect. The study makes no power claim for the indirect effect
+3.6% of the time and the new one 2.4%. The two changes come from separate draws, and the study
+does not measure how much of the power loss the tail explains. The diagnosis declared before the
+rerun is no defect. The study makes no power claim for the indirect effect
 at doubled odds on law S. The row stays red by a named exception, and
 [`X352-incremental-power`](../../roadmap.md#red-cell-owners) owns it.
 
@@ -669,7 +677,7 @@ from the committed results and checked at the precision printed.
 | the power of the indirect effect at doubled odds on law S is 0.795 at n = 2,000, with a 99% lower end of 0.760 against a floor of 0.80 | the study makes no power claim for this effect. The interval covers, and it finds a real effect of this size less often than the earlier interval did |
 | two odds multipliers, 0.5 and 2, at n = 2,000, with readings at 8,000 | the label reads `supported` for $\delta$ in $[0.5, 2]$ (`MEDIATION_MEASURED_TILT_RATIO`) at any $n$, and `experimental` for a $\delta$ outside that range. A smaller $n$ is not measured, and at n = 500 the pilot's truth cell read direct and indirect SE ratios of 0.90 to 0.94, so the SE was about 6 to 10% short |
 | perturbed oracles and dropped-covariate GLMs at fixed limits | the robustness cells test declared nuisance limits, not the detection of a realistic misspecification |
-| $g$ alone, $g + h$, $g + r$, $g + q$, $g + b$ and $r + b$ fail in theory with no visible failure at n = 2,000 | these rest on the exact-law pins. A fit with such a nuisance or pair wrong can be biased |
+| $g$ alone, $g + h$, $g + r$, $g + q$, $g + b$ and $r + b$ fail in theory, and no must-fail control tests them at n = 2,000 | these rest on the exact-law pins, and five of their readings show bias beyond the margin. A fit with such a nuisance or pair wrong can be biased |
 | a robustness cell gates bias only | with a nuisance wrong the reported SE is not claimed |
 | a slowly learned $g$ | [the slow-g study](incremental-mediation-effects-slow-g.md) reports coverage along one declared direction and claims no rate condition |
 | a binary treatment, a binary $Z$, two mediators, a binary outcome, cross-fitted on ten folds, no weights, clusters or missing outcomes | in-sample fits and a continuous outcome read experimental. A treatment with more than two levels, the ratio scale and a $Z$ with more than two values are refused |
