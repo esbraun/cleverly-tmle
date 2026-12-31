@@ -1361,6 +1361,22 @@ def test_basis_rows():
             _basis_rows(short)
 
 
+@pytest.mark.parametrize(("copies", "read"), [((1, 1, 1), False), ((8, 1, 9), True)])
+def test_weak_link_order(copies, read):
+    """A small coordinate loads by its size in the whole design, in every order of the rows."""
+    d = 7.5e-10
+    x = np.array([[1, d, 0, 0], [1, -d, 0, 0], [1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 1]])
+    x = np.r_[np.repeat(x, [*copies, 1, 1], axis=0), [[0, 0, 1, -1]]]
+    exact = abs(np.linalg.pinv(x)[0])
+    assert (exact[x[:, 1] == 1] > 1e-9 * exact.max()).all() == read
+    rng = np.random.default_rng(0)
+    for _ in range(20):
+        z = x[rng.permutation(len(x))]
+        _, on, bad = parts(z)
+        assert not bad.any()
+        assert (on[z[:, 1] == 1, 0, 0] == read).all()
+
+
 def test_early_empty():
     from tests.unit.test_boundary_node_variance import _frame, _learners
 
