@@ -2405,6 +2405,8 @@ class TMLE:
     #: does a copy that refits a fit's own split.
     _exempt_fold_floor: bool = False
 
+    _check_levels = True
+
     def __init__(
         self,
         *,
@@ -6380,6 +6382,7 @@ class TMLE:
         refitter.keep_learners = False
         refitter.cluster_variance = "influence_curve"
         refitter.simultaneous = False
+        refitter._check_levels = False
         refitter.n_jobs = 1
         cluster = data.cluster
 
@@ -6470,6 +6473,7 @@ class TMLE:
         refitter.replicate_variance = "linearized"
         refitter._exempt_fold_floor = True  # one split of a fit that passed the floor
         refitter.simultaneous = False
+        refitter._check_levels = False
         refitter.n_jobs = 1
 
         def one(r: int) -> tuple[int, dict[str, ParameterEstimate] | None, str]:
@@ -12261,13 +12265,17 @@ class TMLE:
             scored = np.asarray(targeted_rows(data, intermediate_value), dtype=bool)
             scale = scored_outcome_scale(data.outcome, scored, data.weights)
             keep = (np.asarray(weights) > 0.0) & (scored if index is None else scored[index])
+            level_hits: dict[float, list[tuple[float, float]]] = {}
             arm_reads = _arms_read_by_code(
                 codes,
                 np.asarray(treatment),
                 keep,
+                outcome=np.asarray(data.outcome)[cell_rows] if self._check_levels else None,
+                active=np.asarray(weights) > 0,
+                hits=level_hits,
                 # An unfitted regression (the observed-law route) has no levels; its
                 # estimates read no arm, so the arm codes stand in.
-                targeted.levels if nuisance.fits_outcome else tuple(sorted(data.arm_codes)),
+                levels=targeted.levels if nuisance.fits_outcome else tuple(sorted(data.arm_codes)),
                 discrete=data.treatment_kind == "discrete",
                 regimes=regimes,
                 incremental=incremental,
@@ -12275,6 +12283,7 @@ class TMLE:
                 msm=msm,
                 contrast=contrast,
             )
+            _warn_level_hits(data, level_hits)
         for target in targets_for(target_group, requested):
             try:
                 # One target is one functional, not one number: with K arms `ey` is a mean
@@ -12330,7 +12339,11 @@ class TMLE:
                             arms = frozenset().union(
                                 *(arm_reads.get(code, frozenset()) for code in read)
                             )
-                            constant = constant or bool(cells & arms)
+                            constant = (
+                                constant
+                                or bool(cells & arms)
+                                or any(level_hits.get(code) for code in read)
+                            )
                             # A contrast or ratio of a mean on or outside (0, 1) takes the
                             # mean's status. Only a target that records its reads names the
                             # means it is a function of; a coefficient's code names itself.
@@ -13188,12 +13201,34 @@ def _with_arm_components(
     return out
 
 
+def _warn_level_hits(data: CausalData, hits: dict[float, list[tuple[float, float]]]) -> None:
+    details = list(
+        dict.fromkeys(
+            f"arm {data.arm_label(arm)}, value {value:g}"
+            for entries in hits.values()
+            for arm, value in entries
+        )
+    )
+    if details:
+        _warn(
+            "A treatment level has one observed outcome on the rows the intervention reads. "
+            + ". ".join(details[:10])
+            + ". Treat a value fixed by design as known. Otherwise check whether outcomes vary "
+            "within each arm under another intervention.",
+            DataWarning,
+            stacklevel=4,
+        )
+
+
 def _arms_read_by_code(
     codes: Sequence[float],
     treatment: FloatArray,
     keep: BoolArray,
     levels: Sequence[float],
     *,
+    outcome: FloatArray | None = None,
+    active: BoolArray | None = None,
+    hits: dict[float, list[tuple[float, float]]] | None = None,
     discrete: bool,
     regimes: RegimeSet | None,
     incremental: IPSISet | None,
@@ -13211,7 +13246,7 @@ def _arms_read_by_code(
     regime, a learned rule or an IPSI tilt reads every arm where its density
     :math:`g^\star(a \mid W)` is positive on such a row, and a policy on a categorical
     treatment every arm where its ratio is nonzero. The natural course, an IPSI tilt with
-    one factor on every level or a policy that moves no row, reads no arm: its curve is
+    one factor on every level or a policy preserving every input level, reads no arm: its curve is
     :math:`Y - \psi` exactly, which reads each observed outcome as the empirical mean
     ``ey_obs`` does. A working-model or projection coefficient of a discrete treatment counts
     as reading every arm, the span of its model.
@@ -13226,6 +13261,12 @@ def _arms_read_by_code(
         ``(m,)`` booleans, the rows of positive weight with an observed outcome.
     levels : sequence of float
         The arm codes, ascending, that index the arm columns of a regime or tilt density.
+    outcome : ndarray or None
+        Observed values in their original units. Omitted for design refits.
+    active : ndarray or None
+        Positive-weight histories, including those with a missing outcome.
+    hits : dict or None
+        Receives the constant arms and values by parameter code.
     discrete : bool
         Whether the treatment is a single discrete column.
     regimes : RegimeSet or None
@@ -13251,7 +13292,22 @@ def _arms_read_by_code(
         if not discrete:
             return None
         return {float(code): frozenset(float(level) for level in levels) for code in codes}
+
+    def inspect_rows(code: float, rows: BoolArray) -> frozenset[float]:
+        from ..inference.influence import one_value
+
+        arms = frozenset(float(arm) for arm in np.unique(treatment[rows]))
+        if outcome is not None and hits is not None:
+            scale = float(np.max(np.abs(outcome[rows]), initial=0.0))
+            for arm in arms:
+                values = outcome[rows & (treatment == arm)]
+                if one_value(values, scale):
+                    hits.setdefault(code, []).append((arm, float(values[0])))
+        return arms
+
     if policies is not None:
+        from ..interventions.policy import _identity_maps
+
         if not policies.is_discrete:
             return None
         ratio = np.asarray(policies.policy_ratio, dtype=float)
@@ -13259,13 +13315,20 @@ def _arms_read_by_code(
         mixing = np.asarray(policies.weights, dtype=float)
         out: dict[float, frozenset[float]] = {}
         for column, code in enumerate(codes):
-            if not moved[:, mixing[column] > 0.0].any():
+            natural_map = not moved[:, mixing[column] > 0.0].any()
+            if outcome is not None and policies.component_codes is not None:
+                natural_map = _identity_maps(
+                    [
+                        (prob, policies.component_codes[:, j, :])
+                        for j, prob in enumerate(mixing[column])
+                    ],
+                    keep if active is None else active,
+                )
+            if natural_map:
                 # The natural course: its curve is ``Y - psi`` exactly, as for ``ey_obs``.
                 out[float(code)] = frozenset()
                 continue
-            out[float(code)] = frozenset(
-                float(arm) for arm in np.unique(treatment[keep & (ratio[:, column] != 0.0)])
-            )
+            out[float(code)] = inspect_rows(float(code), keep & (ratio[:, column] != 0.0))
         return out
     natural: set[int] = set()
     if incremental is not None:
@@ -13280,15 +13343,11 @@ def _arms_read_by_code(
         return {float(code): frozenset({float(code)}) for code in codes}
     out = {}
     for column, code in enumerate(codes):
-        arms: set[float] = set()
-        if column in natural:
-            out[float(code)] = frozenset(arms)
-            continue
-        for position, level in enumerate(levels):
-            rows = keep & (treatment == level)
-            if np.any(density[rows, position, column] > 0.0):
-                arms.add(float(level))
-        out[float(code)] = frozenset(arms)
+        rows = np.zeros_like(keep)
+        if column not in natural:
+            for position, level in enumerate(levels):
+                rows |= keep & (treatment == level) & (density[:, position, column] > 0.0)
+        out[float(code)] = inspect_rows(float(code), rows)
     return out
 
 

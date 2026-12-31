@@ -327,6 +327,12 @@ and in `_refit_bound` alike, on a fit outside the reach of the node-variance sup
 For continuous outcomes, `constant_last_outcome` also checks the observed outcomes of followers
 at the reported horizon in their original units. It leaves the separation check alone.
 
+`scored_rows` reads the final score, including the stacked multiplier after fit weights.
+`_with_levels` records each hit before projection, and `_project_fits` propagates the union
+through each pooled block. `_msm_estimates` uses `_row_support` once per cause and tests
+each term on its pooled and block-specific rows. Neither engine checks these levels in
+a cluster deletion or replicate refit. Both retain the whole-arm or whole-node rule.
+
 The boundary check reads `constant_nodes(fit)`,
 the nodes whose regression read a constant 0 or 1 over the whole sample. A level takes the status
 when its own fit has such a node, and a contrast when its fit or its reference fit has one. A fit
@@ -340,7 +346,7 @@ for conditional effects, then all codes. It passes `constant_cell=True` when an
 arm it reads holds one outcome value among the rows the estimate reads (`constant_outcome_cells`).
 The arms a code reads come from `_arms_read_by_code`: its own arm on the arm axis, and on a
 regime, learned-rule, IPSI or policy axis of a discrete treatment every arm whose residual term the
-code weights on a kept row. The natural course reads no arm, a working-model or projection
+code weights on a kept row. Each code checks only those rows within each arm. The natural course reads no arm, a working-model or projection
 coefficient of a discrete treatment reads every arm, and a policy of a continuous treatment has no
 arm cells.
 

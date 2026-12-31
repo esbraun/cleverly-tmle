@@ -6,6 +6,8 @@ ordinary outcome update then serves the projection and its held-out predictions.
 
 ## What this solves
 
+A rule, policy or tilt can lose its interval when outcomes are constant on the [rows it uses within one arm](inference.md#small-sample-scale), even if the arm varies overall.
+
 You have one exposure, measured once, and an outcome measured after it. You want the effect of that
 exposure on that outcome, and the exposure was not randomized. Adjusting for confounders by putting
 them in a regression gives you a coefficient whose meaning depends on the model. Weighting by the

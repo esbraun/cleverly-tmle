@@ -2,6 +2,8 @@
 
 ## What this solves
 
+The [level check](longitudinal-tmle.md#a-node-with-no-event) reads the final clever weight for IPW and the last regression score multiplier after fit weights for stacked g-computation.
+
 `SequentialGComputation` and `SequentialIPW` estimate the regimen levels and contrasts that
 [`LTMLE`](longitudinal-tmle.md) estimates. They estimate the same target under the same
 identification assumptions. They are the reference estimators that applied work reports beside a

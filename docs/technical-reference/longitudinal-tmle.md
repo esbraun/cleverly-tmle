@@ -533,6 +533,8 @@ its `survtmle` comparator runs are pending.
 
 ### Survival and competing risks
 
+At the horizon the level check uses the event of the reported cause among followers still at risk.
+
 [Readmission when death can come first](../examples/longitudinal-survival.ipynb) works this section applied.
 
 An outcome sequence represents an absorbing event process. **Which population each node's
@@ -1594,13 +1596,45 @@ and nonzero clever covariate are checked in their original units. A single value
 the range, gives `constant_node_plugin` outside the supplement's reach. A contrast or
 an iterated-mean working-model coefficient that reads that regimen and horizon inherits it.
 
-When these pooled outcomes vary, this check misses a constant treatment level among
-them, even when each level is constant at a different value. The interval can be too narrow.
+When these outcomes vary, group the scored rows by the treatment received at each
+categorical visit through the horizon, even at a visit left natural by the plan. For an
+event, restrict to followers still at risk and use this cause's event at the horizon.
+One nonempty level with a single value suffices to withhold inference. This includes
+two levels constant at different values. No variance bound here covers unlike risks
+within a varying node. The check skips the observed course, a continuous or mixed node,
+separable effects and parametric simulation. A treatment set once counts at visit one.
+
+A policy leaves a categorical visit unchanged only if every branch of positive probability
+preserves every input level at each positive-weight history still at risk, including those
+missing a later outcome. A joint policy must also leave its doses unchanged. Equal tilt
+factors preserve a visit. A declared rule or stochastic assignment still counts if it
+happens to match the observed law. Each split and each bound replay uses its own scores.
+A pooled isotonic value reads all horizons in its block, including a middle value that
+did not move. The band omits withheld members.
+
+A working model checks each coefficient on the rows it loads on within regimen, cause
+and horizon, together and within each independent predictor block. See
+[the longitudinal projection](msm-projections.md#the-longitudinal-projection).
+
+Separate fitted lines for two groups are checked separately. With columns 1, V and Z,
+the groups share the Z slope. A constant outcome within V = 1 at one treatment level can
+then go undetected. In a cost example the interval for V covered the true value in 0 of
+29 such samples. Count followers with observed outcomes at the horizon and list the
+smallest and largest outcome by V and treatment received at each visit. For events,
+include only followers still at risk and use the event of interest at that horizon.
+Equal limits in a nonempty group deserve attention even when the fit shows an interval.
+
+In 60 samples of 600 people, an indicator for a group of 8 lost its interval 19 times.
+For groups of 12, 20 and 40 the counts were 15, 3 and 0. With effect coding the intercept
+also depends on that group and loses its interval too.
+
+The check uses outcomes at the horizon. An earlier visit without an event can go
+undetected by an iterated mean when later events enter the carried response (X386).
 An earlier prediction carried back from a regression can be constant inside the range
 without this defect.
 
 A node regression whose fitted rows all hold 0, or all hold 1, is that value, and no learner runs
-there. A grid node at which no follower of a regimen had the event has this shape, with hazard
+there. At the horizon itself, a grid node with no event among followers has this shape, with hazard
 zero. Zero is the maximum-likelihood hazard, and `survtmle` reads such a node the same way. The
 fluctuation at the node is skipped, because the score is exactly zero at the initial fit. The rule
 applies to every outcome and pseudo-outcome node, on both layouts.
@@ -1624,7 +1658,12 @@ supplement adds a variance that reaches this error. It works cell by cell. A cel
 level or path, and the units at risk there (rows, or clusters on a fit with `id=`).
 
 With no event among $m$ independent units, the exact one-sided $1 - \alpha/2$ upper limit of the
-hazard is $\hat h(m) = 1 - (\alpha/2)^{1/m}$. A cluster holds no event with probability at most
+hazard is $\hat h(m) = 1 - (\alpha/2)^{1/m}$. A common risk is needed
+to apply that limit to every row. With unlike risks, large weights or clusters can
+concentrate variance on high-risk rows. The uncapped binomial term uses $\hat h(1-\hat h)$,
+the largest variance up to the limit only if $\hat h\le 1/2$ (at least six units at 95%).
+Otherwise the maximum is $1/4$, as used in the reach calculation.
+A cluster holds no event with probability at most
 $1 - h$ whatever the dependence inside it, so the clustered limit needs no dependence model. All ones
 is the mirror image. Three quantities of row $i$ turn the limit into a limit of the error:
 
@@ -2644,6 +2683,8 @@ the fit with R `ltmle` at a numeric `gform`. The
 three nodes beside an estimated consent model.
 
 ### Learned regimens
+
+Each learned regimen is checked on its own scored followers in each draw.
 
 `LTMLE(regimens=LearnedRegimen())` estimates the value of a sequence of treatment rules learned
 from the data, one rule at each of $K \ge 2$ decision nodes. It needs a binary treatment at each
@@ -3984,6 +4025,8 @@ the conditions and the refusals.
 
 ## The sequentially doubly robust estimator
 
+SDR checks treatment levels using the final outcome residual weight at the reported horizon.
+
 `SDR` estimates the same parameters as `LTMLE` with the sequentially doubly robust estimator of
 Díaz, Williams, Hoffman and Schenck (2023), Section 5.3. It fits no fluctuation. Each node's
 regression fits a transformed outcome, and the estimate is the mean of the first transform. The
@@ -4523,6 +4566,8 @@ mutation controls in `tests/unit/test_repeated_outcome_ipsi_mutations.py` stand 
 estimate and the curve.
 
 ### The IPSI contract
+
+IPSI checks treatment levels with its own residual weights unless all tilts through that horizon preserve the observed course.
 
 | item | contract |
 | --- | --- |

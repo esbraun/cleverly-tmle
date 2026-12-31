@@ -2687,9 +2687,9 @@ second order. No source read here gives an interval result for a trimmed fit.
 
 ### F31. Inference at a boundary node estimate
 
-A constant cost at the last visit also leaves a variance term unmeasured. When the
-followers span treatment levels and their outcomes vary overall, the check misses a
-constant level among them. The interval can be too narrow.
+A constant cost at the last visit also leaves a variance term unmeasured. The check now
+includes each treatment level among scored followers. A variance bound for unlike
+risks and earlier event-free visits with later failures remain open.
 
 A hazard risk at a follower limit keeps no interval even where the node supplement supplies a diagnostic standard error.
 
@@ -2804,6 +2804,9 @@ reports the `working_model_projection` status. A testable form of the condition 
 | adaptive TMLE that uses the trial's known randomization probability | efficiency | an estimator of the working-model parameter that attains the smaller influence function of the model that knows $P(A = 1 \mid W, S = 1)$. When the external rows' bias is nonzero, $D_w$ is in general not orthogonal to that model's scores, and no projection or estimator is derived here. `TrialWithExternalData(treatment_probabilities=...)` refuses |
 
 ### F41. Intervals for a constant arm cell or an estimate on its bound
+
+A rule mean checks only the rows whose residuals it weights within an arm. A constant
+history or covariate group can still escape detection when the arm varies overall.
 
 The [hazard limit rule](technical-reference/longitudinal-tmle.md#a-hazard-cell-with-no-event) also withholds an interval when a declared bound excludes the limit. Two ordinary risks can still have no joint solution when they share their only events. The fit reports nonconvergence and retains its experimental label.
 

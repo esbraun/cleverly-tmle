@@ -1,5 +1,7 @@
 # Fitting choices for event times
 
+A risk can [lose its interval](inference.md#when-one-treatment-group-has-just-one-outcome-value) when nobody still at risk in one treatment group has the event at that visit.
+
 The default fit of a time-to-event question estimates each risk with longitudinal TMLE on a grid of
 check times. This page covers the estimation options that change how it gets there: a fit that
 keeps the risk curve from dipping, a treatment and censoring model chosen by the data, an interval

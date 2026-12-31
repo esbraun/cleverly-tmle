@@ -244,6 +244,7 @@ from tests.studies.evidence.property_verdicts import (
     simultaneous_coverage_verdicts,
 )
 from tests.studies.evidence.replication import fit_properties, splat_draw, splat_drawn
+from tests.studies.evidence.schema import reported_inference
 from tests.studies.evidence.seeds import stream_seed
 from tests.studies.evidence.simultaneous import FAMILY as JOINT_FAMILY
 from tests.studies.evidence.simultaneous import (
@@ -728,7 +729,7 @@ def _fit_drawn(payload: _Payload, frame: pd.DataFrame) -> list[dict[str, Any]]:
                     requested=requested,
                     truth=TRUTH[estimand],
                     estimate=uncorrected(frame, name),
-                    standard_error=float(result[estimand].std_error),
+                    standard_error=float(reported_inference(result[estimand])[0]),
                     critical=CRITICAL,
                 )
             )

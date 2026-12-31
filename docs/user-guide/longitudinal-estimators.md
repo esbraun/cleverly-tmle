@@ -56,6 +56,36 @@ network, one chain, 2,000 people and one simulated population.
 [One network for every time point](methods-learners.md#one-network-for-every-time-point)
 shows a fit.
 
+### When one treatment group has just one outcome value
+
+The estimate stays, but its standard error, interval and p-value can disappear.
+For example, everyone who followed a rule and received treatment might report zero cost,
+even though some untreated followers had costs. The data cannot tell you how much costs
+vary among those treated followers. The [check](../technical-reference/longitudinal-tmle.md#a-node-with-no-event)
+can also remove intervals that would have covered the true value.
+
+If the value is fixed by design, treat it as known. Otherwise consider a plan or a longer
+follow-up with more variation. A later visit can still have no events. With many distinct
+doses, check the counts before treating each dose as a category. A single observation
+is enough to lose an interval.
+
+A shown interval does not rule out a problem. The check can miss a treatment history
+or a group defined by other variables, a level with one or two exceptions, or an earlier
+visit with no events. It skips continuous doses, treatments that mix categories and
+continuous doses at one visit, and plans that leave the observed course unchanged.
+
+Separate fitted lines for two groups are checked separately. With columns 1, V and Z,
+the groups share the Z slope. A constant outcome within V = 1 at one treatment level can
+then go undetected. In a cost example the interval for V covered the true value in 0 of
+29 such samples. Count followers with observed outcomes at the horizon and list the
+smallest and largest outcome by V and treatment received at each visit. For events,
+include only followers still at risk and use the event of interest at that horizon.
+Equal limits in a nonempty group deserve attention even when the fit shows an interval.
+
+In 60 samples of 600 people, an indicator for a group of 8 lost its interval 19 times.
+For groups of 12, 20 and 40 the counts were 15, 3 and 0. With effect coding the intercept
+also depends on that group and loses its interval too.
+
 ## Fit the sequentially doubly robust estimator
 
 Pass `method="sdr"` to `estimate()` to fit the sequentially doubly robust estimator. It reports

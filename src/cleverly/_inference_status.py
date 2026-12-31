@@ -2029,17 +2029,19 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         ),
         "constant_node_plugin": StatusRecord(
             plain_reason=(
-                "A regression in this estimate's recursion saw a single outcome value at some time "
-                "point (for example, no events there), and this kind of fit has no rule that "
-                "adds that point's variance back, so the reported spread can be too small."
+                "The outcome did not vary at a step or within a treatment level this estimate "
+                "uses, or the rows a coefficient uses could not be determined. The reported "
+                "spread can be too small."
             ),
             reason=(
                 "A longitudinal parameter reports no confidence interval, no p-value and no "
                 "standard error when a node reads a constant target, "
                 "such as a grid node at which no follower of the regimen had the event, and the "
                 "fit is outside the reach of the boundary-node supplement. The final outcomes "
-                "may all be equal within numerical tolerance, as when every follower reports "
-                "the same cost. The curve can then miss the variance at that node. "
+                "may all be equal within numerical tolerance, even just among scored followers "
+                "who received one treatment level at an earlier or current visit. No supplement "
+                "covers such a level within a varying node. A coefficient also loses its interval "
+                "when the rows it reads cannot be resolved. "
                 "On an eligible binary LTMLE iterated-mean or "
                 "hazard fit whose estimate lies inside its bounds, the interval instead bounds the "
                 "error the node can hide, at the exact one-sided binomial bound of its hazard. The "
@@ -2263,8 +2265,9 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "plug-in standard error leaves that arm's variance out, and no "
                 "degrees-of-freedom rule can detect it. On the registered boundary law such "
                 "intervals covered in none of 191 samples. A mean under a regime, a learned "
-                "rule, a tilt or a policy of a discrete treatment reads every arm it puts "
-                "weight on, and the natural course reads none. A working-model or projection "
+                "rule, a tilt or a policy of a discrete treatment checks each arm on the rows "
+                "where its density or ratio is nonzero. The observed course reads none. "
+                "A working-model or projection "
                 "coefficient reads every arm, and on a model saturated over its "
                 "arm-by-modifier cells also each cell it is a function of; a pooled model's "
                 "coefficient is checked on the whole rows only. A contrast or ratio that reads "
@@ -2523,6 +2526,10 @@ CONSTANT_NODE_STATUS: Final = "constant_node_plugin"
 #: here bounds its node variance. The fit's warning reads this table.
 BOUNDARY_NODE_OUT_OF_REACH: Final[Mapping[str, tuple[str, str]]] = MappingProxyType(
     {
+        "level": (
+            "a treatment level within a varying node",
+            "no bound here covers people with unlike risks",
+        ),
         "sdr": (
             "a sequentially doubly robust (SDR) fit",
             "its curve reads a doubly robust transform of every later node",

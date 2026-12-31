@@ -1121,15 +1121,27 @@ class TestTheContrastComposition:
             monkeypatch,
             {(family, design, "rule_contrast"): 0.0, (family, design, "rule_mean"): 0.0},
         )
+        from cleverly.longitudinal import LTMLE
+
+        current = ltmle_fit(9)
+        monkeypatch.setattr(LTMLE, "_check_levels", False)
         result = ltmle_fit(9)
         rule = next(n for n in result.estimates if n.startswith("ey_regimen[treat"))
         contrast = next(n for n in result.estimates if n.startswith("ate_regimen[treat"))
+        assert current[rule].inference == current[contrast].inference == "constant_node_plugin"
+        assert current.estimand_floors == result.estimand_floors
         assert result[rule].inference == FEW_CLUSTER_ESTIMAND_STATUS
         assert result[contrast].inference == "influence_curve"
         assert result.estimand_floors[contrast] == 4
 
-    def test_an_unmeasured_contrast_reads_forty(self) -> None:
+    def test_an_unmeasured_contrast_reads_forty(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from cleverly.longitudinal import LTMLE
+
+        current = ltmle_fit(9)
+        monkeypatch.setattr(LTMLE, "_check_levels", False)
         result = ltmle_fit(9)
+        assert current.estimand_floors == result.estimand_floors
+        assert current["ate_regimen[always vs never]"].inference == "influence_curve"
         contrast = next(n for n in result.estimates if n.startswith("ate_regimen[treat"))
         assert result[contrast].inference == UNMEASURED_ESTIMAND_STATUS
         assert result["ate_regimen[always vs never]"].inference == "influence_curve"

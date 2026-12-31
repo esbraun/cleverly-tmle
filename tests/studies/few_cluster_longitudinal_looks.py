@@ -1061,7 +1061,19 @@ def main() -> None:
         metavar="RUN",
         help="decide the cells that this finished run leaves without a verdict or a standing red",
     )
+    parser.add_argument(
+        "--only",
+        action="append",
+        metavar="DESIGN",
+        help="restrict both phases to these designs (repeatable)",
+    )
     args = parser.parse_args()
+    spec = specs[args.study]
+    if args.only:
+        unknown = set(args.only).difference(spec.designs)
+        if unknown:
+            parser.error(f"unknown designs for {args.study}: {sorted(unknown)}")
+        spec = dataclasses.replace(spec, designs=tuple(d for d in spec.designs if d in args.only))
     settings: dict[str, Any] = {
         "shard": args.shard,
         "shards": args.shards,
@@ -1070,14 +1082,19 @@ def main() -> None:
         "timing": pd.read_csv(args.timing),
         "table": pd.read_csv(args.gates),
     }
+    if args.only:
+        # Step keys come from the gates table, ordinary keys from the specification.
+        for key in ("timing", "table"):
+            frame = settings[key]
+            settings[key] = frame.loc[frame["design"].isin(spec.designs)]
     if args.resolve:
-        resolved = run_resolution(specs[args.study], run=args.resolve, **settings)
+        resolved = run_resolution(spec, run=args.resolve, **settings)
         if resolved is None:
             print("nothing to resolve: every gated cell has a verdict or a standing red")
             return
         labels = resolved
     else:
-        labels = run_shard(specs[args.study], **settings)
+        labels = run_shard(spec, **settings)
     print(f"shard {args.shard} of {args.shards}: {len(labels)} keys done")
 
 

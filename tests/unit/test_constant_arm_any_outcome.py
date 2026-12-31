@@ -544,7 +544,7 @@ def test_t14a_mixed(cost):
             d, outcome="Y", treatment=["A"], baseline=["W", "V"]
         )
 
-    assert not held(run(d))
+    assert held(run(d)) == {"ey_regimen[by V]"}
     d.loc[d.A == d.V, "Y"] = cost
     assert len(held(run(d))) == 1
 

@@ -322,7 +322,26 @@ def test_no_floor_falls(configuration: str) -> None:
                 now = entry(clusters)
             except Exception as error:  # a refusal is the reading
                 now = {"REFUSED": type(error).__name__}
-        _check(configuration, clusters, before, now, readings)
+        if "constant_node_plugin" in now.values() and "constant_node_plugin" not in before.values():
+            # Test the original floor decision as well as the independent, stronger
+            # outcome check. No unrelated parameter may change when it is removed.
+            from cleverly.longitudinal import LTMLE
+
+            with (
+                pytest.MonkeyPatch.context() as patch,
+                _readings() as raw_readings,
+                warnings.catch_warnings(),
+            ):
+                warnings.simplefilter("ignore")
+                patch.setattr(LTMLE, "_check_levels", False)
+                raw = entry(clusters)
+            _check(configuration, clusters, before, raw, raw_readings)
+            assert now.keys() == raw.keys()
+            for key, status in now.items():
+                if status != raw[key]:
+                    assert "treat then continue" in key and status == "constant_node_plugin"
+        else:
+            _check(configuration, clusters, before, now, readings)
 
 
 class TestTheCountAdmitsOnlyWhatItExplains:

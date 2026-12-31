@@ -2266,3 +2266,13 @@ def test_a_constant_cost_leaves_points_in_the_forest(route: str) -> None:
     assert outcome("forest", result) == "draws"
     assert result.summary() is not None
     assert len(result.to_frame()) >= len(held(result))
+
+
+def test_a_constant_treatment_level_keeps_the_forest_point() -> None:
+    from tests.unit.test_constant_level import fit, held, panel
+
+    result = fit(panel())
+    assert held(result) == {"ey_regimen[r]", "ate_regimen[never vs r]"}
+    assert outcome("forest", result) == "draws"
+    assert result.summary() is not None
+    assert len(result.to_frame()) == len(result.estimates)

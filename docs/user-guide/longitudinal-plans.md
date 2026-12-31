@@ -83,11 +83,12 @@ learned = LTMLE(
     censoring=["C1", "C2"],
 )
 learned_value = learned["ey_regimen[learned regimen]"]
-print(learned_value.ci, learned_value.support.label)
+print(learned_value.psi, learned_value.inference, learned_value.support.label)
 print(learned.learned_regimen.describe())
 ```
 
-Had everyone followed the learned rules, the average outcome would be between 0.730 and 0.815. The
+The fit reports the average outcome under the learned rules. One treatment group among
+followers has a single outcome value, so the fit withholds the interval. The
 description says how the rules behave. By fold, they treat 97% to 100% of the people still
 following them at the first time point and 94% to 100% at the second. Across folds, the rules
 disagree on 3% of rows at the first time point and 14% at the second. Rules that treat almost

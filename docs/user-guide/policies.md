@@ -24,6 +24,8 @@ quick = TMLEMethod(
 
 ## Modified treatment policies
 
+A policy that changes what someone could receive can [lose its interval](inference.md#when-one-treatment-group-has-just-one-outcome-value) even when it leaves every observed treatment unchanged.
+
 For a continuous dose, `Shift` maps each observed dose to a policy dose. `cap=` is part of the
 policy and its support argument; it is not estimated from the sample maximum. `q_bounds` follows
 the same rule for the outcome. Declare it from known support, and never from the observed range.

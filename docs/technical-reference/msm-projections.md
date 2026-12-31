@@ -253,6 +253,26 @@ means rather than a second estimator.
 
 ### The longitudinal projection
 
+With positive observation and projection weights, the scaled design determines which
+predictors can vary independently. Pivoted QR selects a row basis. Coordinates sharing
+a basis direction connect rows into blocks. Within each block the first-order score
+derivative at the fitted link determines which rows load on each coefficient. A constant
+treatment level among those rows, or an unresolved loading, withholds inference for
+that coefficient. Rounding near the relative tolerance can join or split a block.
+[The level check](longitudinal-tmle.md#a-node-with-no-event) also applies across blocks.
+
+Separate fitted lines for two groups are checked separately. With columns 1, V and Z,
+the groups share the Z slope. A constant outcome within V = 1 at one treatment level can
+then go undetected. In a cost example the interval for V covered the true value in 0 of
+29 such samples. Count followers with observed outcomes at the horizon and list the
+smallest and largest outcome by V and treatment received at each visit. For events,
+include only followers still at risk and use the event of interest at that horizon.
+Equal limits in a nonempty group deserve attention even when the fit shows an interval.
+
+In 60 samples of 600 people, an indicator for a group of 8 lost its interval 19 times.
+For groups of 12, 20 and 40 the counts were 15, 3 and 0. With effect coding the intercept
+also depends on that group and loses its interval too.
+
 `BlipProjection` uses this pass on a sub-panel: at node $t$, the units in the study at $t$ with
 their history $H_t$ as the baseline (`LongitudinalData.from_node`), one cell per level of the node's
 treatment with every later node at its reference, and the same design and weight in every cell. The

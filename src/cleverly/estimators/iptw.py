@@ -114,7 +114,7 @@ from ._strata import (
 from .base import MEAN_GROUP_ESTIMANDS, TMLEConfig, resolve_estimands, treatment_arms
 from .composite import composite_state, composite_view
 from .reduced import _reduced_column
-from .tmle import TMLE, _arms_read_by_code, _in_report_order, _is_natural_course
+from .tmle import TMLE, _arms_read_by_code, _in_report_order, _is_natural_course, _warn_level_hits
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
@@ -2014,11 +2014,14 @@ class AdaptiveIPTW(TMLE):
         keep = (context.weights > 0) & np.asarray(context.observed, dtype=bool)
         scale = scored_outcome_scale(data.outcome, data.observed, data.weights)
         cells = constant_outcome_cells(context.scaled, context.treatment, keep, scale=scale)
+        level_hits: dict[float, list[tuple[float, float]]] = {}
         reads = _arms_read_by_code(
             context.arms,
             context.treatment,
             keep,
             data.arm_codes,
+            outcome=context.scaled if self._check_levels else None,
+            hits=level_hits,
             discrete=True,
             regimes=regimes,
             incremental=None,
@@ -2027,10 +2030,11 @@ class AdaptiveIPTW(TMLE):
             contrast=None,
         )
         assert reads is not None
+        _warn_level_hits(data, level_hits)
         for target in targets_for(group, requested):
             for estimate in target.build(context):
                 owners = context.reads.get(estimate.name, frozenset(context.arms))
-                constant = any(cells & reads[code] for code in owners)
+                constant = any(cells & reads[code] or level_hits.get(code) for code in owners)
                 status = bounded_status(
                     estimate.inference, estimate.psi, estimate.bounds, constant_cell=constant
                 )

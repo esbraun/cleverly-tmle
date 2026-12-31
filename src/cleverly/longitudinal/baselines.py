@@ -248,8 +248,8 @@ def fit_gcomp_cell(
             "sequential g-computation: the status reads the stacked curve, but a fitted node "
             "model is not a GLM"
         )
-    curve = stacked_gcomp_curve(data, plan, nodes, fit.psi_scaled, cause=cause)
-    return _replace_curve(fit, curve)
+    curve, rows = stacked_gcomp_curve(data, plan, nodes, fit.psi_scaled, cause=cause)
+    return _replace_curve(replace(fit, _stacked_rows=rows), curve)
 
 
 def stacked_gcomp_curve(
@@ -259,7 +259,7 @@ def stacked_gcomp_curve(
     psi: float,
     *,
     cause: str | None,
-) -> FloatArray:
+) -> tuple[FloatArray, BoolArray | None]:
     """The stacked estimating-equation curve of sequential g-computation.
 
     Parameters
@@ -277,16 +277,18 @@ def stacked_gcomp_curve(
 
     Returns
     -------
-    FloatArray
-        The weighted curve on the ``[0, 1]`` scale, one value per row.
+    tuple of ndarray and ndarray or None
+        The weighted curve on the ``[0, 1]`` scale, one value per row, and the rows
+        with a nonzero final score multiplier when the last regression fitted a model.
     """
     n = data.n
     weights = np.asarray(data.weights, dtype=float)
     first = nodes[0]
     carried = first.initial if first.initial_marginal is None else first.initial_marginal
     curve = weights * (carried - psi)
+    rows = np.zeros(n, dtype=bool) if _fits_model(nodes[-1]) else None
     if not _fits_model(first):
-        return np.asarray(curve, dtype=float)
+        return np.asarray(curve, dtype=float), rows
     design = outcome_design(data, plan, first.time)
     chain = _carried_slope(data, plan, first, design, weights) / n
     for position, node in enumerate(nodes):
@@ -296,6 +298,9 @@ def stacked_gcomp_curve(
         target = as_target(node.pseudo_outcome, _node_task(data, node.time, nodes[-1].time))
         information = model.information(design, fit_weights) / n
         along = model.design_dot(design, _solve(information, chain))
+        if position + 1 == len(nodes):
+            multiplier = np.abs(along * fit_weights)
+            rows = multiplier > 1e-10 * np.max(multiplier, initial=0.0)
         curve = curve + model.score_residual(design, target, fit_weights) * along
         # A later node that read a constant target fitted no model, so this node's
         # pseudo-outcome does not move with any coefficient, and the chain ends here.
@@ -309,7 +314,7 @@ def stacked_gcomp_curve(
         del design
         design = outcome_design(data, plan, later.time)
         chain = _carried_slope(data, plan, later, design, fit_weights * factor * along) / n
-    return np.asarray(curve, dtype=float)
+    return np.asarray(curve, dtype=float), rows
 
 
 def _node_task(data: LongitudinalData, time: int, horizon: int) -> Task:

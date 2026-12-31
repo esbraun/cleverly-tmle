@@ -318,6 +318,8 @@ tilt.
 
 ## When an interval is reported
 
+For a known regime with declared probabilities, [the constant-arm check](inference.md#small-sample-scale) uses only the observed positive-weight rows with nonzero regime density in the requested stratum, in both forms.
+
 A fit reports `std_error`, `ci` and `pvalue` when the whole treatment mechanism of every reported
 key is known. This is the H2 rule. A fit with any other key takes the status
 `estimated_mechanism_plugin` for every estimate.

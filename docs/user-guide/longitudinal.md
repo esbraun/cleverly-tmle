@@ -297,6 +297,8 @@ so it can refuse a fit that would fit; the error says so, and `max_memory_bytes=
 
 ## Repeated outcomes
 
+Check the outcome range separately at each visit. A [single value within one treatment group](inference.md#when-one-treatment-group-has-just-one-outcome-value) can cost you the interval at that visit alone.
+
 Check each visit separately. If the costs of the followers contributing at one visit are all
 the same, that visit can lack an interval while the next visit has one.
 
