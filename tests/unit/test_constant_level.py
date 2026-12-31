@@ -1906,6 +1906,10 @@ def test_level_pair_saved(tmp_path):
     means = {n: saved[n] for n in names}
     later = smooth_contrast(means, lambda p: p[0] - p[1], names, n=x.n)
     assert later.ci == pytest.approx(x.ci)
+    # A new level is read again, with the stored difference and without it.
+    for source in (dict(saved.estimates), means):
+        wider = smooth_contrast(source, lambda p: p[0] - p[1], names, n=x.n, alpha=0.1)
+        assert wider.alpha == 0.1 and wider.ci == pytest.approx(replace(x, alpha=0.1).ci)
     assert not saved.contrast(lambda p: 100 * (p[0] - p[1]), names).supplies_inference
 
 

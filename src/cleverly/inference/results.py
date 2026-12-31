@@ -1359,6 +1359,7 @@ def smooth_contrast(
                     return replace(
                         stored,
                         name=result.name,
+                        alpha=alpha,
                         psi=sign * stored.psi,
                         folds=stored.folds,
                         regret=stored.regret,
