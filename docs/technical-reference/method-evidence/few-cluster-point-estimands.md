@@ -191,7 +191,7 @@ manifest records both sources. In the earlier run no positive of the projection 
 
 | 400 fresh draws of each design with a failing cell | known probabilities | estimated |
 | --- | --- | --- |
-| estimates compared | 25,600 | 25,594 |
+| estimates shared before and after X392 | 25,600 | 25,594 |
 | intervals shown, code of the earlier run | 25,476 | 25,470 |
 | intervals shown, before X392 | 24,290 | 23,726 |
 | intervals shown, with X392 | 24,271 | 23,726 |
@@ -200,33 +200,24 @@ manifest records both sources. In the earlier run no positive of the projection 
 | intervals that cover, code of the earlier run | 24,542 | 24,651 |
 | intervals that cover, before X392 | 23,680 | 23,240 |
 | intervals that cover, with X392 | 23,586 | 23,240 |
+
+The entries are 9 in sample and 10 for the stacked fit.
+Every positive from its entry up passes.
 <!-- /generated -->
 
-**No entry changes.** The entries stay 9 in sample and 10 for the stacked fit, and every positive
-from its entry up passes. In sample, the entry now equals this run's reading, which was 7 before.
+**Why cells fail.** All fail coverage over all draws. Withheld intervals and failed fits count
+as misses. Shown-only coverage omits both.
 
-**Why cells fail.** Each fails on coverage over all draws, where a withheld interval is a miss. The
-coverage of the shown intervals describes only the draws that the package reports, and it does not
-replace the reading over all draws.
+**Fresh comparisons.** On each design we paired versions by draw. All three lost the same
+three stacked fits with estimated probabilities (six coefficients). Before and after X392 the
+remaining estimates with estimated probabilities matched exactly in point, SE, status and
+both endpoints where shown. With known probabilities X392 lost 84 intervals and regained 65.
 
-**What withholds the intervals.** The package withholds a coefficient's
-interval where [fewer than three clusters decide
-it](../inference.md#leverage-of-a-projection-coefficient) (X319, X336), or where the rows that decide it
-show [one outcome value](../inference.md#rows-of-one-outcome-value) (X343). The earlier run predates these
-rules. The committed record gives one trigger for all of them, so it cannot tell them apart. To separate
-them from X392, we fitted 400 fresh draws of each of the 16 designs that hold a failing cell with three
-versions of the code: that of the earlier run, the last one without X392, and the one with it.
-
-- With estimated probabilities, X392 changes no estimate, standard error or interval. There the loss since the earlier
-  run is due to earlier changes alone.
-- With known probabilities, most of the loss is there before X392. X392 changes the standard error, and
-  so also changes which draws the rules withhold. It costs a little coverage, as the second table shows.
-- Each interval that the earlier code showed and the present code withholds carries the status for
-  few deciding units.
-
-This is a reading of these designs and draws, not a new run of the gates. The table by design is
-[`reading.csv`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x392_withheld_intervals/reading.csv),
-and `tests/diagnostics/x392_withheld_intervals/run.py` writes it.
+All intervals lost since the earlier run carry the same status. It cannot distinguish
+[few deciding clusters](../inference.md#leverage-of-a-projection-coefficient) from
+[one outcome value](../inference.md#rows-of-one-outcome-value). See
+[`reading.csv`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x392_withheld_intervals/reading.csv)
+for the counts by design.
 
 One more fit was lost, at 6 clusters: no unit of the untreated arm has an event, and the fit cannot form
 the variance.
@@ -475,14 +466,15 @@ every cell passes. A cell whose lost fits exceed 1% of its draws is red in every
 control whose only failing condition is the first clause, on a law that does not license that
 clause for the estimate, reads `control unpowered by law` and moves no floor.
 
-**The reference.** An interval uses Student's t with the estimate's own degrees of freedom. They are
-$J-2$ for equal clusters that all inform the estimate, and fewer where a few clusters decide it.
+**The reference.** Each estimate uses its own degrees of freedom. When either rounded
+[effective count](../inference.md#clusters) is below 40, use $\max(K_{df}-2,1)$, otherwise infinity
+(normal). Fold-evaluated fits cap this at $J-V$ for $J$ contributing clusters and $V$ folds.
+Thus ten equal masses give eight degrees of freedom, or five with five-fold evaluation, before
+a further cap at $d$ if the estimate's deciding count $d+1$ rounds below 40.
 
-**Licensing of the first clause.** An IID control has to fail to show an effect of the clusters: its
-row passes when the paired ratio of the IID SE to the cluster SE is below 0.80. That can only happen where the IID SE
-understates the cluster SE, which needs cluster dependence in the estimate. Before the run, the
-pilot read each estimate's paired ratio on each law, and a law licenses the clause for an estimate
-when the ratio is at most 0.70 at every pilot count.
+**Licensing of the first clause.** The bootstrap 99% upper bound on the paired IID-to-cluster
+SE ratio must be below 0.80. A law licenses this clause for an estimate when the pilot ratio
+is at most 0.70 at every pilot count.
 
 Every key needs a licensed law of each size
 type. Six keys reached one by raising the law's cluster latent one or two declared steps, and

@@ -420,6 +420,14 @@ def test_the_composite_names_both_sources() -> None:
     assert damaged(lambda m: m["composite"]["selection"].pop(first))
     assert damaged(lambda m: m["composite"]["baseline"]["manifest"].update(slug="other"))
     assert damaged(lambda m: m["composite"]["replacement"]["subject"].update(numpy="0"))
+    assert damaged(lambda m: m["composite"]["analysis"]["source"]["subject"].update(numpy="0"))
+
+    def corrupt_modules(m: dict[str, Any]) -> None:
+        stamp = m["composite"]["replacement"]
+        stamp["modules"][next(iter(stamp["modules"]))] = "0" * 64
+        m["composite"]["analysis"]["source"] = stamp
+
+    assert damaged(corrupt_modules)
     assert damaged(lambda m: m["configuration"].pop("property_failure_bound"))
     assert damaged(lambda m: m["sha256"].update({"summary.csv": "0"}))
     assert damaged(lambda m: m["composite"]["retained_sha256"].update({"properties.csv": "0"}))
@@ -455,10 +463,47 @@ def test_the_diagnosis_reads_every_failing_projection(summary: pd.DataFrame) -> 
     assert set(red[red.str.contains(f"-{withheld.OPTION}-", regex=False)]) == set(
         named[reading["red"]]
     )
+    for version in withheld.VERSIONS:
+        assert (
+            reading[f"shown_{version}"] + reading[f"failed_{version}"] <= reading["draws"]
+        ).all()
+    assert (reading["withheld_since_record"] == reading["of_few_deciding_units"]).all()
     assert not reading["points_moved_by_x392"].any()
     estimated = reading.loc[reading["fit"].str.endswith("_estimated")]
-    moved = ["lost_by_x392", "gained_by_x392", "std_errors_moved_by_x392"]
+    moved = [
+        "lost_by_x392",
+        "gained_by_x392",
+        "std_errors_moved_by_x392",
+        "lower_changed_by_x392",
+        "upper_changed_by_x392",
+        "status_changed_by_x392",
+    ]
     assert not estimated[moved].any(axis=None)
+
+
+def test_diagnostic_pairs_do_not_require_the_third_fit(tmp_path, monkeypatch):
+    fit = "tmle_stacked_estimated"
+    monkeypatch.setattr(withheld, "FITS", (fit,))
+    monkeypatch.setattr(withheld, "DESIGNS", (("unequal_share", 6),))
+    monkeypatch.setattr(withheld, "DRAWS", 4)
+    for lost, version in enumerate(withheld.VERSIONS):
+        rows = []
+        for draw in range(4):
+            key = (fit, "unequal_share", 6, draw)
+            if draw == lost:
+                rows.append((*key, "", None, None, "DataError", None, None))
+                continue
+            for term in ("(intercept)", "W1"):
+                low = -2 if version == "after" and draw == 0 else -1
+                rows.append((*key, f"log_crr_projection[{term}]", draw, 1, "shown", low, 5))
+        pd.DataFrame(rows, columns=withheld.COLUMNS).to_csv(
+            tmp_path / f"{version}.csv.gz", index=False
+        )
+    result = withheld.reading(tmp_path)
+    assert result.filter(like="failed_").eq(1).all(axis=None)
+    assert result.filter(like="paired_").eq(2).all(axis=None)
+    assert result["lower_changed_by_x392"].eq(1).all()
+    assert result["upper_changed_by_x392"].eq(0).all()
 
 
 def test_a_learned_rule_truth_varies_and_enters_the_errors() -> None:

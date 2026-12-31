@@ -13,7 +13,7 @@ draws, 400 of each law and count that holds a red positive, with three versions 
 
     PYTHONPATH=CHECKOUT/src:CHECKOUT python run.py fit --version after --output DIR
 
-``read`` joins the three on the draw and writes ``reading.csv``, one row for each estimate of a fit::
+``read`` pairs versions by draw and writes ``reading.csv``, one row for each estimate of a fit::
 
     python -m tests.diagnostics.x392_withheld_intervals.run read --output DIR
 
@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import pickle
 import warnings
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
@@ -89,36 +90,71 @@ def one(law: str, clusters: int, replicate: int) -> list[tuple[Any, ...]]:
     return out
 
 
+def _fits(folder: Path, version: str) -> pd.DataFrame:
+    """Require two coefficients or one explicit failure for each requested fit."""
+    csv = folder / f"{version}.csv.gz"
+    if csv.exists():
+        raw = pd.read_csv(csv, float_precision="round_trip")
+    else:
+        raw = pd.DataFrame(pickle.loads((folder / f"{version}.pkl").read_bytes()), columns=COLUMNS)
+    failed = raw["estimand"].fillna("").eq("")
+    losses = raw.loc[failed].set_index(KEY[:-1])
+    fits = raw.loc[~failed].set_index(KEY)
+    counts = fits.groupby(level=KEY[:-1]).size()
+    requested = {(fit, law, j, i) for fit in FITS for law, j in DESIGNS for i in range(DRAWS)}
+    if (
+        set(counts.index) | set(losses.index) != requested
+        or not losses.index.is_unique
+        or not fits.index.is_unique
+        or not counts.index.intersection(losses.index).empty
+        or not counts.eq(2).all()
+        or fits.index.get_level_values("estimand").nunique() != 2
+        or fits["low"].isna().ne(fits["high"].isna()).any()
+    ):
+        raise ValueError(f"incomplete or inconsistent {version} fits")
+    return fits
+
+
 def reading(folder: Path) -> pd.DataFrame:
-    """One row per estimate of a fit: shown and covering intervals of the three versions."""
+    """Count losses per coefficient and compare only the two versions in each contrast."""
     from tests.studies import few_cluster_point_estimands as study
 
-    frames = {}
-    for version in VERSIONS:
-        frame = pd.DataFrame(
-            pickle.loads((folder / f"{version}.pkl").read_bytes()), columns=COLUMNS
-        )
-        frames[version] = frame.loc[frame["estimand"] != ""].set_index(KEY)
-    kept = frames["record"].index
-    for frame in frames.values():
-        kept = kept.intersection(frame.index)
-    summary = pd.read_csv(study.STUDY.artifacts / "properties.csv")
+    frames = {v: _fits(folder, v) for v in VERSIONS}
+    summary = pd.read_csv(
+        study.STUDY.artifacts / "properties.csv",
+        usecols=["cell", "role", "truth", "passed"],
+        float_precision="round_trip",
+    )
     summary = summary.loc[summary["role"] == "positive"].set_index("cell")
+    levels = ["fit", "law", "clusters", "estimand"]
+    groups = {
+        v: {key: group.droplevel(levels) for key, group in frame.groupby(level=levels)}
+        for v, frame in frames.items()
+    }
     rows = []
-    for (fit, law, clusters, name), index in kept.to_frame(index=False).groupby(
-        ["fit", "law", "clusters", "estimand"]
+    names = frames["record"].index.get_level_values("estimand").unique()
+    for fit, law, clusters, name in sorted(
+        (fit, law, j, name) for fit in FITS for law, j in DESIGNS for name in names
     ):
-        at = pd.MultiIndex.from_frame(index[KEY])
         cell = study.cell_name(fit, OPTION, name, law, clusters, study.floor.REFERENCE_ARM)
         truth = float(summary.loc[cell, "truth"])
-        now = {version: frame.loc[at] for version, frame in frames.items()}
-        shown = {version: frame["low"].notna() for version, frame in now.items()}
-        hits = {
-            version: (frame["low"] <= truth) & (truth <= frame["high"])
-            for version, frame in now.items()
+        now = {
+            v: g.get((fit, law, clusters, name), frames[v].iloc[:0].droplevel(levels))
+            for v, g in groups.items()
         }
-        gone = shown["record"] & ~shown["after"]
-        after = now["after"]
+        shown = {v: f["low"].notna() for v, f in now.items()}
+        hits = {v: f["low"].le(truth) & f["high"].ge(truth) for v, f in now.items()}
+        pairs = {
+            (a, b): now[a].index.intersection(now[b].index) for a, b in combinations(VERSIONS, 2)
+        }
+        old = pairs["record", "after"]
+        gone = shown["record"].loc[old] & ~shown["after"].loc[old]
+        shared = pairs["before", "after"]
+        before, after = (now[v].loc[shared] for v in ("before", "after"))
+        both = before["low"].notna() & after["low"].notna()
+
+        changed = before.ne(after) & ~(before.isna() & after.isna())
+        points = now["after"]["estimate"]
         rows.append(
             {
                 "fit": fit,
@@ -126,24 +162,24 @@ def reading(folder: Path) -> pd.DataFrame:
                 "law": law,
                 "clusters": clusters,
                 "red": not bool(summary.loc[cell, "passed"]),
-                "draws": len(at),
-                **{f"shown_{version}": int(shown[version].sum()) for version in VERSIONS},
-                **{f"hits_{version}": int(hits[version].sum()) for version in VERSIONS},
+                "draws": DRAWS,
+                **{f"failed_{v}": DRAWS - len(now[v]) for v in VERSIONS},
+                **{f"paired_{a}_{b}": len(index) for (a, b), index in pairs.items()},
+                **{f"shown_{v}": int(shown[v].sum()) for v in VERSIONS},
+                **{f"hits_{v}": int(hits[v].sum()) for v in VERSIONS},
                 "withheld_since_record": int(gone.sum()),
                 "of_few_deciding_units": int(
-                    (after.loc[gone, "status"] == "few_deciding_units_plugin").sum()
+                    now["after"].loc[old[gone], "status"].eq("few_deciding_units_plugin").sum()
                 ),
-                "lost_by_x392": int((shown["before"] & ~shown["after"]).sum()),
-                "gained_by_x392": int((~shown["before"] & shown["after"]).sum()),
-                "std_errors_moved_by_x392": int(
-                    (
-                        now["before"]["std_error"].fillna(-1.0) != after["std_error"].fillna(-1.0)
-                    ).sum()
-                ),
-                "points_moved_by_x392": int((now["before"]["estimate"] != after["estimate"]).sum()),
-                "standardized_bias": float(
-                    (after["estimate"].mean() - truth) / after["estimate"].std()
-                ),
+                "lost_by_x392": int((before["low"].notna() & after["low"].isna()).sum()),
+                "gained_by_x392": int((before["low"].isna() & after["low"].notna()).sum()),
+                "std_errors_moved_by_x392": int(changed["std_error"].sum()),
+                "points_moved_by_x392": int(changed["estimate"].sum()),
+                "status_changed_by_x392": int(changed["status"].sum()),
+                "both_shown": int(both.sum()),
+                "lower_changed_by_x392": int((both & changed["low"]).sum()),
+                "upper_changed_by_x392": int((both & changed["high"]).sum()),
+                "standardized_bias": float((points.mean() - truth) / points.std()),
             }
         )
     return pd.DataFrame(rows)

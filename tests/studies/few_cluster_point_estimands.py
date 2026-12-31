@@ -1763,6 +1763,8 @@ def run_steps(*, replicates: int, output: Any, keys_: list[tuple[str, str, int]]
 _RATIO = "projection_log_ratio"
 _INHERITED = "7254b9abb44574107a1d44929cb75066aa7114195439355b4e4cc9ab1beafcaa"
 _HISTORY = "a5448c0e57ab69bb83dc8fd604f504ccb98f0cc7756151956c2052a9001e733f"
+# The replacement source stamp at 42b7b1aa, including its module hashes in sorted key order.
+_REPLACEMENT = "8e9488454fe29e3a1ab145706784e197ceedc0d0bae63ffaec7bed5315c4c731"
 _REASON = "invalidated: known log-ratio Jacobian affects the gated cluster floor"
 #: The manifest's ``generation_mode``: whole draw keys replaced, every other row inherited.
 RATIO_MODE = "targeted_key_replacement"
@@ -1940,7 +1942,9 @@ def replacement_findings(manifest: dict[str, Any]) -> list[str]:
         ),
         "the two sources ran on different versions",
     )
-    check(bool(replacement["modules"]), "the replacement names no modules")
+    check(composite["analysis"].get("source") == replacement, "the analysis source differs")
+    stamp = json.dumps(replacement, sort_keys=True).encode()
+    check(hashlib.sha256(stamp).hexdigest() == _REPLACEMENT, "the replacement source differs")
     check(
         composite["reason"] == replacement["reason"] == _REASON
         and replacement["baseline"] == _INHERITED,
@@ -2041,7 +2045,7 @@ def replacement_tables(summary: pd.DataFrame, diagnosis: pd.DataFrame) -> list[s
     known = diagnosis["fit"].str.endswith("_known")
     halves = (diagnosis.loc[known], diagnosis.loc[~known])
     for label, column in (
-        ("estimates compared", "draws"),
+        ("estimates shared before and after X392", "paired_before_after"),
         ("intervals shown, code of the earlier run", "shown_record"),
         ("intervals shown, before X392", "shown_before"),
         ("intervals shown, with X392", "shown_after"),
@@ -2054,6 +2058,16 @@ def replacement_tables(summary: pd.DataFrame, diagnosis: pd.DataFrame) -> list[s
         out.append(
             f"| {label} | " + " | ".join(f"{half[column].sum():,}" for half in halves) + " |"
         )
+    passes = all(
+        p.loc[p["clusters"] >= e, "passed"].all() for p, e in zip(parts, entries, strict=True)
+    )
+    out += [
+        "",
+        f"The entries are {entries[0]} in sample and {entries[1]} for the stacked fit.",
+        "Every positive from its entry up passes."
+        if passes
+        else "A positive from its entry up fails.",
+    ]
     return out
 
 

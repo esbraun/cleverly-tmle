@@ -5567,9 +5567,24 @@ def _same_printed_table(published: list[str], rendered: list[str]) -> bool:
 
 def test_the_partial_rerun_tables_track_the_record() -> None:
     study = STUDY_BY_SLUG["few-cluster-point-estimands"]
-    data = {"properties": pd.read_csv(study.artifact("properties.csv"))}
+    columns = [
+        "role",
+        "cell",
+        "withheld_draws",
+        "requested_draws",
+        "passed",
+        "clusters",
+        "all_draw_coverage",
+        "shown_coverage",
+        "all_draw_ci_lower",
+    ]
+    data = {
+        "properties": pd.read_csv(
+            study.artifact("properties.csv"), usecols=columns, float_precision="round_trip"
+        )
+    }
     published = _published_block(study, "replacement")
-    assert _same_printed_table(published, _result_blocks(study, data)["replacement"])
+    assert published == _result_blocks(study, data)["replacement"]
 
 
 @pytest.mark.parametrize("slug", sorted(RESULT_STUDIES))
