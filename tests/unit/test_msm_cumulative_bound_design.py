@@ -615,6 +615,19 @@ def test_the_pilot_stops_for_the_reason_it_names(
     assert set(table.drop([key, "whole"])) == {"declare"}
 
 
+def test_the_shown_draws_of_a_control_are_counted_and_not_judged(
+    good_pilot: pd.DataFrame,
+) -> None:
+    """A few shown draws that mostly miss stop a stream whose gates read shown draws, and no other."""
+    misses = {"caught": 0.999, "hit_caught": 0.82, "hit": 0.3}
+    rows = _swap(good_pilot, "C4", **misses)
+    own = (rows["stream"] == "C4") & (rows["arm"] == "bounded") & (rows["shown"] == 1)
+    assert own.sum() > 0 and rows.loc[own, "covered"].mean() < 0.9
+    assert set(pilot.decisions(rows)["decision"]) == {"declare"}
+    many = pilot.decisions(_swap(good_pilot, "C4", **(misses | {"caught": 0.985})))
+    assert many.set_index("stream").loc["C4", "decision"] == "risk"
+
+
 def test_the_pilot_refuses_what_is_not_its_draws(good_pilot: pd.DataFrame) -> None:
     own = good_pilot["stream"] == "C5"
     lost = good_pilot.loc[~(own & (good_pilot["replicate"] == 7))]

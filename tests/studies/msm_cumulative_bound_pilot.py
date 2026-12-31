@@ -9,8 +9,10 @@ whole study read ``declare``.  Otherwise a stream reads each reason that applies
 * ``failed draw``: a fit raised.
 * ``risk``: the gates of the stream together pass the declared run with a probability under
   :data:`LEAST`, at the pilot's rates or under their posterior.  The whole study has the same line.
-* ``reopen the plan``: the shown intervals cover less than .90, a control loses at most .03 of
-  coverage on the withheld draws, or the ordinary stop holds.
+* ``reopen the plan``: the shown intervals cover less than .90 in a stream with a gate on shown
+  draws, a control loses at most .03 of coverage on the withheld draws, or the ordinary stop holds.
+  A control has no gate on shown draws.  Its gate ``withheld`` limits their number, and the readings
+  report their coverage.
 
 A stop for ``risk`` goes to a diagnosis.  No law, size, threshold or seed changes to pass a red one.
 
@@ -302,7 +304,8 @@ def decisions(rows: pd.DataFrame, failures: pd.DataFrame | None = None) -> pd.Da
             reasons.append("failed draw")
         if min(joint.values()) < LEAST:
             reasons.append("risk")
-        reopen = 100 * int(shown["hit"].sum()) < SHOWN_FLOOR * len(shown)
+        judged = any(gate.group == "shown" for gate in study.gates(key))
+        reopen = judged and 100 * int(shown["hit"].sum()) < SHOWN_FLOOR * len(shown)
         if key.startswith(("C", "I")):
             lead = int(caught["reference"].sum()) - int(caught["hit"].sum())
             reopen |= 100 * lead <= CONTROL_LOSS * len(caught)
