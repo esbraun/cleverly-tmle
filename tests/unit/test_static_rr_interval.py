@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.stats import norm, t
-from sklearn.linear_model import LogisticRegression
+from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly.estimators import TMLE
 from cleverly.estimators.serialize import dumps, loads
@@ -82,12 +82,12 @@ def _frame():
     )
 
 
-def _fit(frame=None, targets=("ey", "rr", "or"), options=None, **kwargs):
+def _fit(frame=None, targets=("ey", "rr", "or"), options=None, learner=None, **kwargs):
     def lr():
         return LogisticRegression(C=1e6, max_iter=500)
 
     estimator = TMLE(
-        outcome_learner=lr(),
+        outcome_learner=lr() if learner is None else learner,
         treatment_learner=lr(),
         random_state=2,
         n_folds=5,
@@ -437,3 +437,100 @@ def test_union():
         for x, sign in zip(m.ci, (-1, 1), strict=True):
             assert m.wald_test(x + sign * 1e-7).pvalue < m.alpha
             assert m.wald_test(x - sign * 1e-7).pvalue > m.alpha
+
+
+def _wide(e):
+    assert e.supplies_inference and e.interval_scale == "log_skew_t"
+    assert e.ci == pytest.approx(_expected(e))
+
+
+def test_routes():
+    """Every route that rebuilds the estimate keeps the target it belongs to."""
+    from cleverly.estimators.iptw import AdaptiveIPTW
+
+    rng = np.random.default_rng(39531)
+    n = 4000
+    d = pd.DataFrame({"W": rng.binomial(1, 0.5, n), "A": rng.binomial(1, 0.12, n)})
+    d["Y"] = rng.binomial(1, np.where(d.A, 0.93, 0.985)).astype(float)
+    d["S"] = np.arange(n) % 2
+    _wide(_fit(d.drop(columns="S"), targets=("rr",), targeting_scheme="fold")["rr"])
+    for level in (0.0, 1.0):
+        e = (
+            TMLE(
+                outcome_learner=LogisticRegression(),
+                treatment_learner=LogisticRegression(),
+                intermediate_learner=LogisticRegression(),
+                random_state=2,
+                n_folds=5,
+                estimands=("rr",),
+                simultaneous=False,
+            )
+            .fit(d, outcome="Y", treatment="A", covariates=["W"], intermediate="S")[level]
+            .estimates["rr"]
+        )
+        _wide(e)
+    known = AdaptiveIPTW(
+        outcome_learner=LogisticRegression(),
+        estimands=("rr",),
+        random_state=2,
+        n_folds=5,
+        simultaneous=False,
+    ).fit(
+        d,
+        outcome="Y",
+        treatment="A",
+        covariates=["W", "S"],
+        strata=["S"],
+        treatment_probabilities=np.column_stack([np.full(n, 0.88), np.full(n, 0.12)]),
+    )
+    assert len(known.single().estimates) == 3
+    for e in known.single().estimates.values():
+        _wide(e)
+    d["certain"] = (d.Y == 0).astype(int)
+    d["second"] = ((rng.random(n) < 0.5) | (d.Y == 0)).astype(int)
+    d["chance"] = np.where(d.certain == 1, 1.0, 0.5)
+    d["X"] = np.where(d.second == 1, d.W, np.nan)
+    _wide(
+        TMLE(
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(),
+            phase_one_learner=LinearRegression(),
+            estimands=("rr",),
+            random_state=2,
+            n_folds=5,
+            simultaneous=False,
+        )
+        .fit(
+            d,
+            outcome="Y",
+            treatment="A",
+            covariates=["S", "X"],
+            phase_two="second",
+            phase_one=["S"],
+            sampling_probability="chance",
+            certain="certain",
+        )
+        .single()["rr"]
+    )
+
+
+def test_other_ratios():
+    from cleverly.sensitivity._limits import bound_limits
+
+    fit = _fit(targets=("ey", "or"))
+    odds = fit.ratio("ey[1]", "ey[0]", kind="or")
+    assert not odds._static_rr and odds.interval_scale == "log" and odds.ci == fit["or"].ci
+    costs = _fit(
+        _frame().assign(Y=lambda x: 1.0 + x.Y + 0.01 * x.W),
+        targets=("ey",),
+        q_bounds=(0.9, 2.1),
+        learner=LinearRegression(),
+    ).ratio("ey[1]", "ey[0]")
+    assert not costs._static_rr and costs.interval_scale == "log"
+    # A withheld interval's diagnostic bound keeps the ordinary reading.
+    withheld = replace(_atoms(), inference="constant_arm_cell_plugin")
+    read = bound_limits(withheld)
+    assert (read.interval_scale, read.lower, read.upper) == (
+        "log",
+        *replace(_atoms(), _static_rr=False).ci,
+    )
