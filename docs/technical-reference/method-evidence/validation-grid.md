@@ -5,8 +5,8 @@ the method family, the same caption that groups the study pages on the
 [index](index.md), and rows run family by family.
 
 The static arm risk ratio studies measured the base log interval. The
-[skew adjustment](../inference.md#risk-ratios-of-static-arms) has a separate
-design awaiting review. The grid gives no coverage verdict for that adjustment.
+[skew adjustment](../inference.md#risk-ratios-of-static-arms) has a study of its own,
+which passes. Its results are on that page and not in this grid.
 
 The other three learned-regimen studies measured intervals before the addition of the
 [covariance between folds](learned-regimen-fold-covariance.md). Every learned regimen reads experimental.

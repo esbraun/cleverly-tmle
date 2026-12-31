@@ -1,5 +1,10 @@
 """Gate boundaries, power and smoke-only sampling for the static ratio study."""
 
+import ast
+import hashlib
+import json
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -119,3 +124,21 @@ def test_smoke():
             assert row["label"] != "failed"
             if law == "ordinary" and row["shown"]:
                 assert row["switched"] == int(role == 2)
+
+
+def test_committed_verdicts():
+    """The committed draws give the committed verdicts, and every gate passes."""
+    folder = Path(__file__).resolve().parents[1] / "canonical" / "static_arm_rr_interval"
+    run = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+    archive = folder / "rows.parquet"
+    assert hashlib.sha256(archive.read_bytes()).hexdigest() == run["rows_sha256"]
+    rows = pd.read_parquet(archive).astype(dict.fromkeys(("law", "label", "status"), str))
+    verdicts = s.score(rows)
+    assert verdicts.passed.all()
+    committed = pd.read_csv(folder / "verdicts.csv", keep_default_na=False)
+    assert committed.columns.equals(verdicts.columns)
+    for name in ("coverage_by_label", "labels", "statuses"):
+        actual, expected = committed.pop(name), verdicts.pop(name)
+        for index, mapping in expected.items():
+            assert ast.literal_eval(actual[index]) == pytest.approx(mapping, rel=1e-9, abs=0)
+    pd.testing.assert_frame_equal(committed, verdicts, check_dtype=False, rtol=1e-9, atol=0)

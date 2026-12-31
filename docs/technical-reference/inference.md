@@ -373,8 +373,28 @@ of the rule.
 
 In conditional binomial sums with 25 versus 475 observations and
 risks .60 versus .99, the rule applied only .95% of the time and coverage stayed
-at .9282. Sparse strata can still give unreliable inference. The planned
-`static-arm-rr-interval` study has no validation verdict yet.
+at .9282. Sparse strata can still give unreliable inference.
+
+The registered `static-arm-rr-interval` study fits four laws, 4,000 samples each, and
+every check passes. A sample without an interval counts as a miss. The base interval is
+read on the same fits.
+
+| law | coverage | lower 99% limit | base interval | added log length | samples without an interval |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 8,000 rows, 1.25% treated, risks .95 and .99 | 96.4% | 95.5% | 91.5% | 16.6% | 32 |
+| the same, three repeated splits | 96.0% | 95.1% | 90.3% | 16.7% | 28 |
+| 4,000 rows, 50 of them treated, risks .936 and .99, 15 folds | 96.4% | 95.6% | 84.4% | 20.0% | 138 |
+| 1,000 rows, 10% treated, risks .05 and .10 | 96.6% | 95.8% | 96.6% | 0 | 26 |
+
+The rule applied to all but five intervals of the first three laws and to none of the fourth.
+With 50 treated rows, 3,857 of the 3,862 intervals shown cover the ratio, so the interval
+is wide there. The misses of the first two laws stay uneven. The interval lies above the
+ratio in 101 and 119 samples and below it in 13 and 14. A second set of 4,000 samples of
+each law holds the controls. The learners contain the truth in every law, so the study
+does not test the choice of learners. The
+[committed results](https://github.com/esbraun/cleverly-tmle/tree/main/tests/canonical/static_arm_rr_interval)
+hold every sample, and `tests/unit/test_static_arm_rr_interval_design.py` recomputes the
+verdicts.
 
 ### The skew-widened t interval
 
