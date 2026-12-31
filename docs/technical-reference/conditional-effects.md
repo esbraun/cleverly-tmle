@@ -460,9 +460,9 @@ Both errors use the sampling design and the full first-order paired curve suppli
 before leverage correction.
 
 When $\mathrm{SE}(\text{pair})$ is 0 up to rounding, as with identical clusters, the second limit
-cannot be read. The row is then kept only if the scores differ by at least $10^{-7}$ of their
-spread and every dropped column repeats another one by algebra, as for $s$ and $-s$. Otherwise the
-comparison is refused.
+cannot be read, and the comparison is refused. This also refuses two scores that carry the same
+information, such as $s$ and $-s$, although their dropped columns lose nothing. Each score can
+still be assessed without `compare=`.
 
 These checks limit the contribution omitted in this fit. A wider
 targeting span can still give a different estimate.
@@ -1094,6 +1094,7 @@ $-0.0123$ and $-0.0108$, and row `T49.ctmle_oat` labels them `supported`.
 | either score in `assess_score` has a range within 16 floating-point spacings of its largest absolute value on positive-weight rows | the calibration has no reliable slope | `DataError` |
 | either score on those rows has magnitude above $10^{30}$ or largest absolute deviation from its weighted mean below $10^{-30}$ | interval arithmetic can exceed double precision's range. Change units | `DataError` |
 | `compare=` repeats the column or its values on positive-weight rows | the paired risk is zero with no spread | `DataError` |
+| `compare=` where the fit dropped a direction and the paired risk has a standard error of 0 up to rounding, as with identical clusters | nothing can judge what the dropped direction carried. Assess each score without `compare=` | `DataError` |
 | the two losses differ by a constant | the paired row has no spread | `DataError` |
 | the paired direction exceeds either [loss limit](#external-scores) | the fit cannot distinguish the scores reliably. Assess each separately | `DataError` |
 | `assess_score` or `targeting_curve` naming another design column: the outcome, the treatment, an indicator, weights, a cluster, replicate or sampling column, an encoded categorical, or an adjustment column dropped as constant | the study keeps such a column only as prepared, and a score computed from adjustment columns by a rule fitted on other rows is none of them | `DataError` |

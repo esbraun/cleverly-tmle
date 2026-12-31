@@ -2391,10 +2391,6 @@ _PAIR_ERROR_BOUND: Final = 2e-2
 #: A standard error of the paired row, over the row's largest curve value, that is only rounding.
 _PAIR_ROUNDING: Final = 16.0 * float(np.finfo(float).eps)
 
-#: The gap of two scores, over their spread, below which rounding can pass for a linear relation.
-#: At this gap, 16 roundings of a score of the size of its spread are 4e-8 of the difference.
-_PAIR_GAP_BOUND: Final = 1e-7
-
 
 class _PairLoading(NamedTuple):
     """The equation of the paired risk difference.
@@ -2757,8 +2753,15 @@ def score_assessment(
         pair_loading = _PairLoading((at_1, at_0), lost - psi, size)
         # Two scores that nearly agree can differ along a direction that the span dropped.
         if targeted.span["rank"] < targeted.span["columns"]:
-            held = targeted.span["rank"] >= _score_directions(axes, scale, raw > 0.0)
-            outside, error = _pair_lost(data, pooled, w, pair_loading, curve, held)
+            left_out = _pair_lost(data, pooled, w, pair_loading, curve)
+            if left_out is None:
+                raise DataError(
+                    f"the fit dropped a direction of the scores {names[0]!r} and {names[1]!r}, "
+                    "and their risk difference has no standard error above rounding, as with "
+                    "identical clusters, so nothing can judge what was lost; assess each "
+                    "without compare="
+                )
+            outside, error = left_out
             if not (outside <= _PAIR_OUTSIDE_BOUND and error <= _PAIR_ERROR_BOUND):
                 raise DataError(
                     f"the scores {names[0]!r} and {names[1]!r} are too close for one fit to tell "
@@ -2970,47 +2973,20 @@ def score_assessment(
     return replace(primary, compare=None if compared is None else names[1], compared=compared)
 
 
-def _score_directions(axes: Sequence[_Axis], scale: str, on: np.ndarray) -> float:
-    """How many directions two scores give the span by algebra, or infinity for two close scores.
-
-    A fit of this rank dropped only columns that repeat others: those of a score with two values,
-    or the calibration of a score that is a linear function of the other.  Two scores closer than
-    :data:`_PAIR_GAP_BOUND` get no such count, since rounding could pass for a linear function.
-    """
-    s, z = (axis.raw[on] for axis in axes)
-    if np.sqrt(np.mean((s - z) ** 2)) < _PAIR_GAP_BOUND * max(axis.spread for axis in axes):
-        return math.inf
-    low, high = int(np.argmin(s)), int(np.argmax(s))
-    slope = (z[high] - z[low]) / (s[high] - s[low])
-    apart = np.abs(z - z[low] - slope * (s - s[low]))
-    size = np.abs(z) + abs(z[low]) + abs(slope) * (np.abs(s) + abs(s[low]))
-    linear = bool(np.all(apart <= _PAIR_ROUNDING * size))
-    cells = np.unique(np.column_stack([s, z]), axis=0).shape[0]
-    if scale == "difference":
-        return min(cells, 3 - linear)
-    # Two arm constants, then a risk and two calibration columns a score, or two columns in all for
-    # a score of two values.  The arms of every column differ by a linear function of the scores,
-    # so the cells hold one free value each, and the coefficients of that function.
-    own = sum(2 if np.unique(x).size == 2 else 3 for x in (s, z))
-    return min(cells + 3 - linear, 2 + own - 2 * linear)
-
-
 def _pair_lost(
     data: Any,
     pooled: PooledFit,
     weights: FloatArray,
     pair: _PairLoading,
     curve: FloatArray,
-    held: bool,
-) -> tuple[float, float]:
+) -> tuple[float, float] | None:
     """What a fit that dropped a direction left out of the paired row, by two measures.
 
     The first is the part of the row's clever covariate that lies outside the span, over its size.
     The second is the largest error that part can leave in the estimate, over the standard error
     of the row: its mean, which the fluctuation did not solve, and twice its own standard error.
     When that standard error is 0 up to rounding, as with identical clusters, the ratio says
-    nothing.  The error is then 0 if the span ``held`` every direction of the scores, and infinite
-    if not.  With every direction held, an error that is itself rounding is 0 too.
+    nothing, and there is no answer.
     """
     inference, reference_df = _cluster_inference(
         data.cluster, np.asarray(data.weights, dtype=float)
@@ -3043,12 +3019,12 @@ def _pair_lost(
     def size(one: FloatArray, two: FloatArray) -> float:
         return float(np.linalg.norm(weights * (pooled.weight_t * one + pooled.weight_r * two)))
 
+    own = error(curve / pair.size)
+    if own <= _PAIR_ROUNDING:
+        return None
     whole = size(at_t, at_r)
     # The scores may differ only on rows without an outcome, where the covariate is 0.
     outside = size(lost_t, lost_r) / whole if whole > 0.0 else math.inf
-    own = error(curve / pair.size)
-    if own <= _PAIR_ROUNDING:
-        return outside, 0.0 if held else math.inf
     lost = weights * (
         pooled.weight_t * (pooled.y - pooled.q_t) * lost_t
         + pooled.weight_r * (pooled.y - pooled.q_r) * lost_r
@@ -3056,8 +3032,7 @@ def _pair_lost(
     mean = float(np.mean(lost))
     # Cluster deletion centres on the mass of each cluster, as for the reported row.
     centred = lost - (weights * mean if data.cluster is not None else mean)
-    missed = abs(mean) + 2.0 * error(centred)
-    return outside, 0.0 if held and missed <= _PAIR_ROUNDING else missed / own
+    return outside, (abs(mean) + 2.0 * error(centred)) / own
 
 
 def _corrected_scores(

@@ -969,10 +969,13 @@ def test_t15_a_lost_part_that_changes_nothing_is_kept(monkeypatch: pytest.Monkey
 
 @pytest.mark.parametrize("scale", SCALES)
 @pytest.mark.parametrize("cells", [8, 30])
-def test_a_paired_row_without_design_variance_keeps_its_answer(cells: int, scale: str) -> None:
-    """Identical clusters leave a standard error of 0 up to rounding, which no lost part can be read against.
+def test_redundant_scores_without_design_variance_are_refused_by_name(
+    cells: int, scale: str
+) -> None:
+    """Identical clusters leave a standard error of 0 up to rounding, which judges no lost part.
 
-    The second score is a function of the first, so the span drops a column and loses nothing."""
+    The second score is a function of the first, so the span drops a column.  The refusal names
+    the reason, and each score still answers alone."""
     if cells == 8:
         one = pd.DataFrame(
             {
@@ -986,70 +989,10 @@ def test_a_paired_row_without_design_variance_keeps_its_answer(cells: int, scale
         one = frame(pattern(cells, 0.0, 1.0), seed=5)[["Y", "A", "W", "S"]]
     d = pd.concat([one] * 80, ignore_index=True).assign(psu=np.repeat(np.arange(80), cells))
     for z in (-d.S, 0.3 * d.S + 0.1):
-        found = assess(d.assign(Z=z), scale, cluster="psu")
-        assert found.span["rank"] < found.span["columns"]
-        assert found[f"{RISK}[S - Z]"].plugin_std_error < 1e-12
-        assert found.status == "experimental"
-    # A difference that the span did drop is refused all the same.
-    with pytest.raises(DataError, match="too close"):
-        assess(d.assign(Z=d.S + 1e-11 * d.W), scale, cluster="psu")
-
-
-@pytest.mark.parametrize("scale", SCALES)
-@pytest.mark.parametrize("factor", [1e3, 1e4])
-def test_unequal_weights_leave_a_redundant_pair_without_design_variance(
-    factor: float, scale: str
-) -> None:
-    """The weights magnify the rounding of the lost part, so its size cannot tell what was lost."""
-    one = frame(pattern(30, 0.0, 1.0), seed=5)
-    d = pd.concat([one] * 40, ignore_index=True).assign(psu=np.repeat(np.arange(40), 30))
-    d = d.assign(Z=-d.S, wt=np.where(d.S == 1.0, 1.0, factor))
-    assert assess(d, scale, cluster="psu", weights="wt").status == "experimental"
-
-
-@pytest.mark.parametrize(
-    "scale, first, rank",
-    [("difference", "W", 2), ("log_ratio", "W", 6), ("log_ratio", "S", 7)],
-)
-def test_the_directions_of_two_scores_are_counted_by_algebra(
-    scale: str, first: str, rank: int
-) -> None:
-    """A score of many values with a linear copy, and one of two values beside one of many."""
-    one = frame(pattern(30, 0.0, 1.0), seed=6)
-    d = pd.concat([one] * 80, ignore_index=True).assign(psu=np.repeat(np.arange(80), 30))
-    d = d.assign(S=d[first], Z=-d.W)
-    found = assess(d, scale, cluster="psu")
-    assert found.span["rank"] == rank < found.span["columns"]
-    assert found.status == "experimental"
-
-
-@pytest.mark.parametrize("scale", SCALES)
-@pytest.mark.parametrize(
-    "first, second, ranks",
-    [
-        ([0.0, 0.5, 2.0], [0.0, -0.5, -2.0], (2, 5)),
-        ([0.0, 0.5, 2.0, 2.0], [1.0, 0.0, 0.0, 3.0], (3, 7)),
-    ],
-)
-def test_a_pair_of_few_values_without_design_variance_keeps_its_row(
-    first: list[float], second: list[float], ranks: tuple[int, int], scale: str
-) -> None:
-    """The arms of each column differ by a linear function, so few cells hold fewer directions."""
-    one = frame(pattern(48, *first), z=pattern(48, *second), seed=6)
-    d = pd.concat([one] * 40, ignore_index=True).assign(psu=np.repeat(np.arange(40), 48))
-    found = assess(d, scale, cluster="psu", weights="wt")
-    assert found.span["rank"] == ranks[scale == "log_ratio"]
-    assert found.status == "experimental"
-
-
-def test_rounding_in_the_standard_error_does_not_refuse_a_linear_pair() -> None:
-    """The log-ratio rounds leave a standard error above 16 roundings, so its size depends on the row order."""
-    one = frame(pattern(40, *(np.array([-9.0, -3.0, 3.0, 7.0]) / 8)), seed=14)
-    d = pd.concat([one] * 40, ignore_index=True).assign(psu=np.repeat(np.arange(40), 40))
-    d = d.assign(Z=d.S + 0.25)
-    for order in range(4):
-        rows = d.sample(frac=1, random_state=order).reset_index(drop=True)
-        assert assess(rows, "log_ratio", cluster="psu").status == "experimental"
+        with pytest.raises(DataError, match="no standard error above rounding"):
+            assess(d.assign(Z=z), scale, cluster="psu")
+        for alone in (d.S, z):
+            assert assess(d.assign(S=alone), scale, cluster="psu").compare is None
 
 
 def balanced(copies: int) -> tuple[np.ndarray, ...]:
@@ -1061,25 +1004,22 @@ def balanced(copies: int) -> tuple[np.ndarray, ...]:
 @pytest.mark.parametrize("scale", SCALES)
 @pytest.mark.parametrize("form", ["apart", "close"])
 def test_a_real_difference_that_was_lost_without_design_variance_is_refused(
-    form: str, scale: str, monkeypatch: pytest.MonkeyPatch
+    form: str, scale: str
 ) -> None:
-    """Less than 1% of the clever covariate is lost, and no standard error can judge it.
+    """No standard error can judge what was lost, whether the scores are far apart or close.
 
     One second score is far from the first and not quite linear in it.  The other is linear up to
     rounding, but so close that the rounding is a part of the difference."""
     s, a, b, r = balanced(40)
     y = 0.5 + 0.1 * (2 * a - 1) * b + 0.05 * r
     d = pd.DataFrame({"Y": y, "A": a, "W": b, "S": s, "psu": np.arange(s.size) // 16})
-    seen, shipped = [], ec._pair_lost
-    monkeypatch.setattr(ec, "_pair_lost", lambda *x: seen.append(shipped(*x)) or seen[-1])
     if form == "close":
         s = s + 1.0
         z = s + 1e-12 * s + 2e-15 * b
     else:
         z = -s + 1e-11 * b
-    with pytest.raises(DataError, match="too close"):
+    with pytest.raises(DataError, match="no standard error above rounding"):
         assess(d.assign(S=s, Z=z), scale, cluster="psu", q_bounds=(0.0, 1.0))
-    assert seen[0][0] < ec._PAIR_OUTSIDE_BOUND
 
 
 def test_a_small_design_variance_above_rounding_still_judges_the_lost_part(
@@ -1090,12 +1030,9 @@ def test_a_small_design_variance_above_rounding_still_judges_the_lost_part(
     d = pd.DataFrame({"Y": 0.5 + 0.05 * r, "A": a, "W": b, "S": s, "psu": np.arange(s.size) // 16})
     d.loc[9, "Y"] += 1e-8
     seen, shipped = [], ec._pair_lost
-    monkeypatch.setattr(
-        ec, "_pair_lost", lambda *x: seen.append((x[-1], shipped(*x))) or seen[-1][1]
-    )
+    monkeypatch.setattr(ec, "_pair_lost", lambda *x: seen.append(shipped(*x)) or seen[-1])
     assess(d.assign(Z=-s + 1e-11 * b), cluster="psu", q_bounds=(0.0, 1.0))
-    held, (_, error) = seen[0]
-    assert not held and error < ec._PAIR_ERROR_BOUND
+    assert seen[0][1] < ec._PAIR_ERROR_BOUND
 
 
 def test_a_tiny_lost_part_is_judged_by_its_error(monkeypatch: pytest.MonkeyPatch) -> None:

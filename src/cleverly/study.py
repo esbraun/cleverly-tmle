@@ -7677,8 +7677,9 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         DataError
             If a score is missing or nonfinite on any row, or constant up to rounding or outside
             the numerical range on rows of positive weight. Also if ``compare=`` repeats the score
-            on those rows, the loss difference is constant, or the fit loses too much of the
-            difference to estimate the paired risk reliably.
+            on those rows, the loss difference is constant, the fit loses too much of the
+            difference to estimate the paired risk reliably, or the fit loses a direction and
+            the paired risk has no standard error to judge it by, as with identical clusters.
 
         See Also
         --------
