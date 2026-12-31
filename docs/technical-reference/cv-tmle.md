@@ -199,7 +199,7 @@ and
 | `stratify_folds="none"` | draws an unstratified, near-balanced outer partition from the seed alone. This is the default, and it is the only policy a fit that draws a split accepts | no |
 | `stratify_folds="treatment"` or `"treatment+outcome"` | nothing. Every fit that draws a split refuses them, including selector-based C-TMLE at every setting. See [fold and outcome-scale rules](#fold-and-outcome-scale-rules) | no |
 | `targeting_scheme="pooled"` | one targeting regression over the stacked validation rows. The default | this is stacked CV-TMLE |
-| `targeting_scheme="fold"` | one fluctuation fit inside each validation fold. For a stacked estimate, a fold with no positive weight keeps its initial predictions and the fit omits the fold-evaluated report with a warning. With `msm=` or `effect_modification=`, a fold without a rare feature [has no coefficients of its own](msm-projections.md#a-validation-fold-without-the-feature), and the estimate stays | **yes**. It removes cross-fold coupling through the fluctuation fit. Python `zEpid` 0.9.1 corroborates this construction at two folds |
+| `targeting_scheme="fold"` | one fluctuation fit inside each validation fold. For a stacked estimate, a fold with no positive weight keeps its initial predictions and the fit omits the fold-evaluated report with a warning. With `msm=` or `effect_modification=`, a fold without a rare feature [has no coefficients of its own](msm-projections.md#a-validation-fold-without-the-feature), and the estimate stays | **yes**. It removes cross-fold coupling through the fluctuation fit. Python `zEpid` 0.9.1 corroborates this construction at two folds. Its interval is too narrow when a fold holds [few rows of an arm](#fold-targeting-with-few-rows-in-a-fold) |
 | `cv_evaluation=True` | fold plug-in evaluation with cross-validated variance | **yes**. This is fold-evaluated CV-TMLE |
 | `treatment_probabilities=` | the declared design mechanism replaces every fold's treatment model. Each fold reads the declaration at its own rows, and only the outcome regression is cross-fitted. See [known treatment mechanism](point-treatment-tmle.md#known-treatment-mechanism) | no. Every CV-TMLE shape above admits it |
 
@@ -288,6 +288,38 @@ The point engine keeps its refusals because each one needs a change on the point
 row has made. The longitudinal engine refuses `n_bootstrap` with `repeats` above 1, because no
 registered study measures a bootstrap of the median, and each replicate refits every draw. The
 point engine runs that bootstrap as a diagnostic.
+
+### Fold targeting with few rows in a fold
+
+With `targeting_scheme="fold"` the interval of an arm mean, or of a difference or ratio of arm means, is
+too narrow when the validation folds hold few rows of an arm. Use `targeting_scheme="pooled"`, the
+default, or fewer folds. These fits read `experimental` where no study covers
+fold targeting, but no status names thin folds.
+
+Each fold solves its own update on its own rows, so the variance of an arm's residuals shrinks by
+about one over the number of the arm's rows in the fold. The [arm leverage
+correction](inference.md#arm-leverage-correction) reads the arm over all folds together and corrects
+only for one update. Chance differences in the number of rows of an arm between folds also add
+variance that the influence curve leaves out. A fold-evaluated fit falls further short than a stacked one,
+whose curve recovers part of the lost variance as spread between the folds.
+
+A simulation gives the size: equal arms, one covariate, a linear outcome regression, normal errors and
+random folds, with 1,000 fits a cell. The entries are the coverage of the 95% interval of the average effect, with a
+simulation error of at most 0.015. An arm mean or a ratio follows from the same argument and is not in the table.
+
+| rows | folds | average rows of an arm in a fold | pooled targeting, stacked | fold targeting, stacked | fold targeting, `cv_evaluation=True` |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 10 | 5 | 0.960 | 0.929 | 0.912 |
+| 60 | 15 | 2 | 0.962 | 0.908 | 0.808 |
+| 40 | 20 | 1 | 0.970 | 0.889 | 0.680 |
+
+The
+[script](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x402_thin_folds/run.py)
+and its
+[readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x402_thin_folds/reading.csv)
+are in the repository. The correction of a working model reads each fold, but its interval can be too
+narrow as well when the folds hold [few rows for each
+term](msm-projections.md#fold-targeting-with-few-rows-for-each-term).
 
 ### Missing-outcome natural-course mean
 
@@ -493,7 +525,7 @@ Each row gives the shipped remedy in the message's own words.
 | `cv_evaluation=True` with `id=` and no learned rule, when the clusters differ in a requested estimand's denominator mass | `CapabilityError` with code `api_redirection` before any learner | "Use the default, cv_evaluation=False (CrossFitting(fold_evaluation=False) on a method). It estimates the same effect from all folds at once, avoids this amplification, and its interval still accounts for the clustering." For a binary fit with `conditional_form="arm_mean"` and equal total masses it can add "Or leave out att: estimands=("ate", "ey1", "ey0") can use cv_evaluation=True with these clusters.", naming `att and atc` when both differ. A `"known_score"` fit gets only the stacked alternative. The message names the estimand, the range of the mass and the cluster count ([clusters of unequal mass](#clusters-of-unequal-mass)) |
 | `cv_evaluation=True` with `strata=` and a target outside the arm and regime means and their contrasts and the learned-rule value, a missing outcome, an intermediate variable, or `id=` | `CapabilityError` before any learner | for a target, "Request the arm or regime means and their contrasts (estimands=('ate', 'ey') on the arm axis), or use the stacked report (cv_evaluation=False, CrossFitting(fold_evaluation=False))." For the others, "Use the stacked report (cv_evaluation=False, CrossFitting(fold_evaluation=False))." The message names [X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata). A cross-fitted missing treatment meets the composite refusal of X53 first, and a ratio or an MSM coefficient meets the `cv_evaluation=True` refusal of X61 first |
 | `cv_evaluation=True` with `strata=` and a drawn split whose validation fold holds no row of a stratum, or no row of an arm inside a stratum | `DataError` before the first learner | "Either use the stacked report (cv_evaluation=False, CrossFitting(fold_evaluation=False)), declare fewer baseline strata, or collect more observations at the rare level." A learned-rule fit reads the same remedy, because its stacked report runs. The message names the fold, the stratum and the arm |
-| `msm=` or `effect_modification=` under `targeting_scheme="fold"`, and a validation fold whose rows do not [identify its update](msm-projections.md#rows-that-identify-a-point-treatment-model) | `DataError` before the first learner | "Use one pooled fluctuation (targeting_scheme='pooled'), merge the rare level of the modifier into another, or drop the term." The message names the fold, the arm and the terms. A fold with no positive weight instead gives a warning that the fold gives "no usable estimate". The stacked coefficients stand and their interval stays withheld |
+| `msm=` or `effect_modification=` under `targeting_scheme="fold"`, and a validation fold whose rows do not [identify its update](msm-projections.md#rows-that-identify-a-point-treatment-model) | `DataError` before the first learner | "Use one pooled fluctuation (targeting_scheme='pooled'), merge the rare level of the modifier into another, or drop the term." The message names the fold, the arm and the terms. A fold with no positive weight instead gives a warning that the fold gives "no usable estimate". The stacked coefficients stand and their interval stays withheld, because the variance check [cannot assess that fold](msm-projections.md#a-validation-fold-without-the-feature) |
 | `learned_rule=` with `strata=` and `id=` | `CapabilityError` before any learner | "Fit the clustered learned-rule value without strata=, or the stratified learned-rule value without id=." The message names [X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata) |
 | a `split_plan=` with no generator record | `MethodConfigurationError` at construction, `DataError` at fit time | "Pass result.split_plan from a fit with unstratified folds (stratify_by='none'), or build the plan with SplitPlan.from_folds over random_partition draws" |
 | a `split_plan=` whose labels the record does not draw | `DataError` before the first learner | "A fit accepts only the labels the recorded fold count and seed draw, because other labels could have been chosen by reading the outcome". The message names the repeat and the number of differing rows |

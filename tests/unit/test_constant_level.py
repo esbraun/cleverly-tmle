@@ -384,6 +384,52 @@ def test_cluster_refits(point):
     assert not e.jackknife.failed_refits
 
 
+@pytest.mark.parametrize("projected", [False, True])
+def test_jackknife_keeps_level_withheld(projected):
+    d = panel()
+    d["id"] = d.index // 12
+    kwargs = {"reference": "never"}
+    withheld = {"ey_regimen[r]", "ate_regimen[r vs never]"}
+    if projected:
+        model = MSM(
+            design=lambda label, t, h: np.full((len(h), 2), [label == "r", label != "r"], float),
+            terms=("rule", "other"),
+            design_kind="known",
+            link="identity",
+        )
+        kwargs, withheld = {"msm": model}, {"msm_regimen[rule]"}
+    result = LTMLE(
+        {
+            "r": DynamicRegimen("r", (lambda h: np.asarray(h["W"]),), rule_kind="known"),
+            "never": 0,
+        },
+        n_folds=1,
+        random_state=0,
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(C=np.inf),
+        q_bounds=(-1.0, 12.0),
+        cluster_variance="jackknife",
+        **kwargs,
+    ).fit(d, treatment=["A"], baseline=["W", "V"], outcome="Y", id="id")
+    assert held(result) == withheld
+    for name, estimate in result.estimates.items():
+        assert (estimate.jackknife is None) is (name in withheld)
+
+
+def test_projection_replay():
+    d = panel()
+    model = MSM(
+        design=lambda label, t, h: np.full((len(h), 2), [label == "r", label != "r"], float),
+        terms=("rule", "other"),
+        design_kind="known",
+        link="identity",
+    )
+    result = fit(d, msm=model)
+    assert held(result) == {"msm_regimen[rule]"}
+    curve = result.diagnostics.truncation_curve([result.config.g_bounds]).to_frame()
+    assert list(curve.psi) == [e.psi for e in result.estimates.values()]
+
+
 def recoded_fit(x, a, w, y, v, z):
     rule = DynamicRegimen("r", (lambda h: 1.0 * (h["W"] > 0.5),), rule_kind="known")
     msm = MSM(design=lambda l, t, h: x, terms=tuple("abcde"[: x.shape[1]]), design_kind="known")

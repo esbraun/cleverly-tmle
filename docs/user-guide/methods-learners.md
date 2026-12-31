@@ -1257,7 +1257,9 @@ are refused for a third reason, which the fold and outcome-scale rules give.
 
 By default the correction step runs once over the stacked held-out predictions of every fold
 (`targeting_scheme="pooled"`). `targeting_scheme="fold"` runs it inside each validation fold, so
-no fold's correction reads another fold's rows. A model of how the effect varies can then meet a fold
+no fold's correction reads another fold's rows. With few people from a treatment group in each fold,
+`"fold"` gives [intervals that are too narrow](../technical-reference/cv-tmle.md#fold-targeting-with-few-rows-in-a-fold),
+so keep `"pooled"` there. With `"fold"`, a model of how the effect varies can also meet a fold
 with too few people from a rare group. If the fold holds some of them but only under one treatment,
 the fit can stop before it trains any model, and the message suggests `"pooled"`. If the fold holds
 none of them, you still get the overall estimate, and a warning says that the fold-by-fold report
