@@ -45,7 +45,7 @@ from .exceptions import (
     RefusalReason,
     _UnidentifiedProjectionError,
 )
-from .msm import ProjectionFit, check_projection_rank
+from .msm import ProjectionFit, _refine_projection, check_projection_rank
 
 __all__ = [
     "CDE_CURVE_TOOLS_REFUSAL",
@@ -788,7 +788,9 @@ class EffectModificationSet:
 
         On the difference scale the closed form
         :math:`\hat\beta = M_n^{-1} P_n[\varphi\,(\bar Q_t - \bar Q_r)]`, with
-        ``jacobian`` :math:`M_n`.  On the log-ratio scale damped Newton on the strictly
+        ``jacobian`` :math:`M_n`. If the weighted Gram fails the raw rank check, two
+        corrections use the row residuals in unit-length coordinates.
+        On the log-ratio scale damped Newton on the strictly
         convex risk, with ``jacobian``
         :math:`J_n = P_n[\varphi\varphi^\top(\bar Q_t + \bar Q_r) e (1 - e)]`, the derivative
         of :math:`U_n`.
@@ -823,6 +825,7 @@ class EffectModificationSet:
             gram = weighted.T @ phi / mass
             moment = weighted.T @ tau / mass
             beta = np.asarray(np.linalg.solve(gram, moment), dtype=float)
+            _refine_projection(gram, beta, lambda b: weighted.T @ (tau - phi @ b) / mass)
             residual = weighted.T @ (tau - phi @ beta) / mass
             np.abs(phi, out=weighted)
             weighted *= w[:, None]
