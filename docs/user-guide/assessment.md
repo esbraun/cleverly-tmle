@@ -19,6 +19,11 @@ A clean report says that these checks found no problem with how the estimate was
 not show that the effect is causal. That needs every confounder to be among the covariates you
 adjusted for, and no check can see a variable the data do not hold.
 
+If DR-TMLE reports that it used ordinary TMLE for the treatment groups, read the
+equations check. The separate DR-TMLE corrections check does not apply because the
+fit used no extra correction. With estimated probabilities, a warning about flexible
+models means the interval may be too short even if the equations check passes.
+
 For a DR-TMLE projection with known treatment probabilities, the correction table reports
 how far each probability was from the nearest training value in each arm. A large distance
 can indicate a site with few observations in one arm. The arm averages need not be zero.

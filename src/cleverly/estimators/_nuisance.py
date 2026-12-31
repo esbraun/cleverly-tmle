@@ -75,6 +75,7 @@ from .direct_effect import check_level
 if TYPE_CHECKING:  # `reduced` imports this module, so the dependency only goes one way
     from ..inference.influence import ParameterEstimate
     from ..learners.kept import FittedLearners
+    from .drtmle import _ArmDecision
     from .reduced import MissingOutcomeReducedSet, ReducedSet
 
 __all__ = [
@@ -953,6 +954,8 @@ class NuisanceEstimates:
     #: :class:`NuisanceEstimates` and reads ``folds`` off it, so the designs and the split
     #: they were built against cannot come apart.  See :class:`InnerDesigns`.
     inner: InnerDesigns | None = None
+    #: Joint complete-arm construction used to validate a cached DR-TMLE solve.
+    arm_decision: _ArmDecision | None = field(default=None, kw_only=True)
     #: The same nuisances evaluated at an independent draw, one copy per outer fold, or
     #: ``None`` for every fit that declared no ``evaluation=``.  Carried here for the reason
     #: ``inner`` is -- :func:`~cleverly.estimators.reduced.fit_reduced` reads it off the

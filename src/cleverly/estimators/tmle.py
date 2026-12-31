@@ -5637,6 +5637,9 @@ class TMLE:
             intermediate_value=intermediate_value,
             extra=extra if cv_detail is None else {**extra, "cv_tmle": cv_detail},
         )
+        decision = nuisances[0].arm_decision
+        if decision is not None and decision.notice:
+            _warn(decision.notice, UserWarning, stacklevel=3)
         centring = replicate_centring_warning(result)
         if centring is not None:
             _warn(centring, UserWarning, stacklevel=3)
@@ -10037,6 +10040,7 @@ class TMLE:
         its estimates here read the label of a single split, and a split of two to four folds that
         a fit refuses raises :class:`~cleverly.exceptions.MethodConfigurationError` here too.
         """
+        self._check_arm_cache(data, nuisance, estimands)
         realized = self._realized_splits(data)[0]
         counts = realized if isinstance(realized, tuple) else (realized,)
         if nuisance.folds.n_folds not in counts:
@@ -10158,6 +10162,18 @@ class TMLE:
         classification = resolved_policy_maps(classification, self, (nuisance,), estimands)
         return resolved_fold_covariance(classification, (nuisance,))
 
+    def _check_arm_cache(
+        self, data: CausalData, nuisance: NuisanceEstimates, estimands: Sequence[str]
+    ) -> None:
+        """A complete DR-TMLE arm cache belongs to its requested construction."""
+        if nuisance.arm_decision is not None:
+            if nuisance.reduced is not None:
+                raise DataError(
+                    "These nuisances carry reduced-dimension regressions this estimator has "
+                    "no learners for. Retarget with the DRTMLE that fitted them."
+                )
+            raise DataError("The cached DR-TMLE construction differs. Fit again.")
+
     def _retarget_detailed(
         self,
         data: CausalData,
@@ -10202,6 +10218,7 @@ class TMLE:
         target, and the nuisances of this fit would then be read as that target's.  A
         learned rule would be reported as a known regime.
         """
+        self._check_arm_cache(data, nuisance, estimands)
         if not self._design_pass and (data.two_phase is not None or data.case_control is not None):
             # A sampling design rebuilds the retargeted curves as its fit built them, so the
             # truncation curve and the derived risk ratio keep the design's variance.
@@ -10280,6 +10297,14 @@ class TMLE:
         conditional_bounds = g_bounds_conditional or resolve_g_bounds(
             self.g_bounds, self._bounds_n(data), for_att=True
         )
+        if nuisance.arm_decision is not None and nuisance.arm_decision.fallback:
+            moved = nuisance.propensity.truncate(mean_bounds).units
+            if np.any(moved):
+                raise CapabilityError.from_refusal(
+                    moved_known_values_refusal(
+                        int(np.count_nonzero(moved)), mean_bounds, nuisance.propensity.values
+                    )
+                )
         # The propensity the influence curve and the arm counts read (X151-F18). Targeting keeps
         # the raw, bounded fit, so no point estimate moves. Built before the composite route
         # replaces the data, which it skips: that route's mechanism carries the observation

@@ -477,6 +477,7 @@ ONCE: frozenset[str] = frozenset(
 EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
     {
         "binary_band_family",
+        "drtmle_flexible",
         "few_folds",
         "fit_record",
         "model_columns",
