@@ -5500,6 +5500,9 @@ def boundary_loadings(
     loadings = np.zeros((n_units, len(flagged), len(times)))
     decision = np.zeros_like(loadings)
     critical = normal_quantile(1.0 - alpha / 2.0)
+    # The weights sum to the rows, those of weight zero included.  The cuts read the order to nine
+    # digits, so it is put on the scale the fit has without those rows.
+    per_row = np.count_nonzero(w > 0.0) / n
     nodes: list[BoundaryNode] = []
     for position, (name, fit, cells) in enumerate(flagged):
         for cell in cells:
@@ -5521,11 +5524,13 @@ def boundary_loadings(
             carriers = np.bincount(units[carried], minlength=n_units)
             m = int(np.count_nonzero(carriers))
             bound = hazard_bound(m, alpha)
-            order = coefficient if cell.order is None else cell.order
+            order = per_row * (coefficient if cell.order is None else cell.order)
             reach = cell_reach(units, order, cell.mass, coefficient, alpha=alpha, n=n)
             if carriers.max() > 1:
                 every = np.arange(n_units)
-                by_unit = cell_reach(every, per_unit, per_unit, per_unit, alpha=alpha, n=n)
+                by_unit = cell_reach(
+                    every, per_row * per_unit, per_unit, per_unit, alpha=alpha, n=n
+                )
                 reach = max(reach, by_unit)
             risk = min(bound, 0.5)
             # The largest coefficient is taken out: the square of a tiny one would be zero.

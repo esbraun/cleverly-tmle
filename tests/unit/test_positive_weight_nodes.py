@@ -604,3 +604,54 @@ def test_each_fold_solve_reads_its_own_positive_rows(monkeypatch: pytest.MonkeyP
     np.testing.assert_array_equal(solved.targeted.observed[owner == 0], initial[owner == 0])
     assert varying.n_iter > 0
     np.testing.assert_allclose(solved.targeted.observed[owner == 1], 2 / 3, atol=1e-8)
+
+
+@pytest.mark.parametrize(("model", "hidden"), [("iterated_mean", 1 / 3), ("hazard", 5 / 18)])
+def test_rows_without_weight_do_not_merge_two_orders(model: str, hidden: float) -> None:
+    """The cuts of the node reach stay where a fit without the rows of weight 0 has them.
+
+    Two groups of rows at risk differ in weight by one part in a billion, and no row of the heavier
+    group follows the plan. The weights are scaled to sum to the rows, so rows of weight 0 rescale
+    both groups. Rounded on that scale the two orders can meet, and the followers of the lighter
+    group then hide that the heavier one has none.
+    """
+    kept = [
+        (
+            group % 2,
+            arm,
+            person % 2 if person else np.nan,
+            float(person == 0),
+            float(person == 0 or (arm == 0 and person == 1)),
+            1.000000001 if person in (2, 4) else 1.0,
+        )
+        for group in range(39)
+        for arm in (0, 1)
+        for person in range(6)
+    ]
+    learners: dict[str, Any] = {"outcome_learner": CellMeans(), "treatment_learner": CellMeans()}
+    if model == "iterated_mean":
+        learners["pseudo_learner"] = CellMeans()
+    found = []
+    for extra in (0, 50, 117, 200):
+        rows = kept + [(i % 2, 1, 1, 0.0, 1.0, 0.0) for i in range(extra)]
+        frame = pd.DataFrame(rows, columns=["W", "A", "B", "Y1", "Y2", "wt"])
+        result = LTMLE(
+            ARMS,
+            reference="b",
+            horizons=[2],
+            n_folds=1,
+            random_state=31,
+            simultaneous=False,
+            survival_model=model,
+            **learners,
+        ).fit(frame, outcome=["Y1", "Y2"], treatment=["A", "B"], baseline=["W"], weights="wt")
+        estimate = result["risk_regimen[a @ t=2]"]
+        assert estimate.psi == pytest.approx(1 / 6, abs=1e-9)
+        # The heavier group has no follower, so it can hide its whole mass. That is the third of
+        # the arm's weight still at risk, or the third of all rows times the survival 5/6.
+        reach = next(
+            node.reach for node in estimate.node.loadings.nodes if node.level == estimate.name
+        )
+        assert reach == pytest.approx(hidden, abs=1e-8)
+        found.append(estimate.node.node_variance)
+    np.testing.assert_allclose(found[1:], found[0], rtol=1e-9)
