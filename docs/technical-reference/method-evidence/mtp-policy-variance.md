@@ -9,6 +9,15 @@ the SE and nominal coverage clauses to the option normal interval without the
 extra variance. Separate floor and length checks apply to the reported
 intervals. The tables below describe the earlier run.
 
+**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
+resolves from the outcome (X337). 202 committed draws were fitted at both versions: 175 ordinary
+ones, only 25 of each cell read, and 27 chosen because they may come near the floor. The change
+moves 5 of them. It shifts an estimate by less than 0.0001 standard errors and a cell's average
+standard error by less than 0.01 percent. No sampled interval changes whether it covers, so the floor change
+alone leaves the recorded result standing. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates `variance="policy_weighted"` on `LTMLE` and `SDR` for a modified treatment
 policy, and it checks the default Wald interval in the regime where its tail-size rule says the
 interval can be read. The option keeps the default estimate. Its standard error comes from

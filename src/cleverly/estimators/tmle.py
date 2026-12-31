@@ -474,6 +474,7 @@ from ._arm_leverage import (
 )
 from ._estimand_kinds import (
     PointModelScope,
+    _check_point_names,
     point_arms_read,
     point_estimand_kind,
     point_model_scope,
@@ -518,6 +519,7 @@ from ._strata import (
 )
 from ._tuned_policies import (
     PointTunedPolicies,
+    _check_policy_names,
     check_point_tunings,
     declares_data_dependent,
     declares_tuned,
@@ -551,14 +553,18 @@ from .targeting import (
     DEFAULT_MAX_OUTER,
     REPORTED_GROUP,
     STRATIFIED_RATIO_GROUP,
+    CarryItem,
     ProjectionFluctuation,
+    ReductionFluctuation,
     ReductionSpec,
     TargetingSpec,
+    _Companion,
     _projection_submodel,
     build_submodel,
     needs_projection,
     needs_reduction,
     reported_beta,
+    solve_projection_once,
     solve_submodel,
     solve_with_mechanism,
     solve_with_projection,
@@ -2572,7 +2578,7 @@ class TMLE:
         self.replicate_variance = replicate_variance
         self._validate_settings()
 
-    def _uses_corrections(self) -> bool:
+    def _uses_corrections(self, data: CausalData) -> bool:
         return False
 
     #: The R5 ``{what}`` of each subclass construction the jackknife does not cover.
@@ -3105,7 +3111,8 @@ class TMLE:
             dataframe.
         strata : Sequence[str] or None
             The columns of a finite baseline partition for conditional target
-            parameters, when ``data`` is a dataframe.
+            parameters, when ``data`` is a dataframe. Each name with its stratum
+            suffix must differ from every other reported name, including marginal names.
         treatment_kind : TreatmentKind or None
             ``"discrete"`` to code the treatment column into arms, ``"continuous"`` to
             keep its own values and model it with a conditional density.  ``None``
@@ -5183,6 +5190,7 @@ class TMLE:
                 and not any(parameter_stem(name) in {"att", "atc"} for name in estimands)
             ):
                 raise first_refusal
+        _check_point_names(self, data, estimands, reference)
         return Preflight(estimands, resolved.conditions)
 
     def _refuse_vector_compositions(self, data: CausalData) -> None:
@@ -5616,7 +5624,7 @@ class TMLE:
             config=replace(config, fitted_columns=columns, uncounted_models=uncounted),
             estimator=self._kept_estimator(),
             fitted_method=self._assessment_method,
-            solved_corrections=self._uses_corrections(),
+            solved_corrections=self._uses_corrections(data),
             provenance=provenance_record(
                 data,
                 fold_draws,
@@ -8556,6 +8564,12 @@ class TMLE:
         tuned = declares_tuned(self.policies)
         if declares_data_dependent(self.policies):
             refuse_tuned_compositions(self, data)
+            # The in-sample support check fits caps before the nuisance folds are drawn.
+            _check_policy_names(self.policies, data, self._realized_n_folds(data))
+            if tuned and data.has_strata:
+                arms = 0 if data.treatment_kind == "vector" else data.n_arms
+                targets = resolve_estimands(self.estimands, data.family, arms, axis=self._axis)
+                _check_point_names(self, data, targets, self._reference_policy())
         # The planned-fit preview stops before a tuner that fits a learner, so it leaves the
         # checks that read the tuned map to the fit (``PlannedFits.unpreviewed``).  A fitted
         # policy has no map before its per-fold fit calls, so the fit checks each returned
@@ -10242,6 +10256,7 @@ class TMLE:
         level = self.alpha_sig if alpha_sig is None else alpha_sig
         regimes = nuisance.regimes
         reference = self._reference_arm(data, regimes, nuisance.policies)
+        _check_point_names(self, data, requested, reference, nuisance)
         if self.cv_evaluation and not nuisance.folds.is_single:
             # A sweep that changes the weights or the targets cannot reach a fold average
             # the fit refuses.
@@ -10391,6 +10406,21 @@ class TMLE:
             # score equation, so its targeting alternates and returns the nuisances
             # re-tilted at the targeted g. `targeted` is what the estimates are read
             # from; `nuisance` stays the initial fit and is what the result reports.
+            known = data.known_treatment
+            declared = (
+                group == "effect_modification"
+                and known is not None
+                and bool(getattr(self, "guard", ()))
+            )
+            if declared and known is not None:
+                moved = nuisance.propensity.truncate(bounds).units
+                if np.any(moved):
+                    raise CapabilityError.from_refusal(
+                        moved_known_values_refusal(
+                            int(np.count_nonzero(moved)), bounds, known.values
+                        )
+                    )
+            corrected = declared and needs_reduction(nuisance, group)
             targeted = nuisance
             targeting_submodel: Submodel | None = None
             # The fitted mechanism's submodel and its targeting submodel when the curves
@@ -10405,7 +10435,7 @@ class TMLE:
                 submodel, fluctuation, targeted, targeting_submodel = self._solve_mechanism(
                     data, nuisance, group, bounds, nuisance_bound, stop=stop
                 )
-            elif needs_reduction(nuisance, group):
+            elif not corrected and needs_reduction(nuisance, group):
                 # A fit carrying reduced-dimension regressions solves two further score
                 # equations, one of which fluctuates g. Nothing about the *reported*
                 # nuisances moves -- the estimand is still the plug-in mean of the targeted
@@ -10477,13 +10507,66 @@ class TMLE:
                     if data.has_strata
                     else submodel
                 )
+                slabs = _Companion.slabs_of(data, nuisance) if corrected else None
+                lower = self.nuisance_bound if nuisance_bound is None else nuisance_bound
                 _, fluctuation = self._solve(
                     data,
                     nuisance,
                     targeting_submodel,
                     stop=stop,
                     intermediate_value=intermediate_value,
+                    carry=() if slabs is None else slabs.outcome_carry(group, bounds, lower),
                 )
+                if corrected:
+                    reduction = self._reduction(data, nuisance)
+                    assert reduction is not None and nuisance.effect_modification is not None
+                    inner = nuisance.inner
+                    if inner is not None:
+                        inner = replace(inner, outcome=tuple(fluctuation.carried))
+                    current = replace(nuisance, outcome=fluctuation.targeted, inner=inner)
+                    reduced, _, _ = reduction.refit(current, ("qr",))
+                    parts = reduced_correction_parts(
+                        nuisance.scaler.scale(data.outcome),
+                        fluctuation.targeted,
+                        data.treatment,
+                        reduced,
+                        reported_mechanism(nuisance, fluctuation, reduced.arms),
+                        bounds=bounds,
+                        guard=reduction.guard,
+                    )
+                    treated, control = nuisance.effect_modification.pair
+                    mean = (
+                        data.weights
+                        @ (parts.d_g[treated] - parts.d_g[control])
+                        / data.weights.sum()
+                    )
+                    empty = np.empty(0)
+                    record = ReductionFluctuation(
+                        reduced,
+                        reduction.guard,
+                        bounds,
+                        empty,
+                        empty,
+                        empty,
+                        empty,
+                        point_correction=nuisance.scaler.unscale_influence(mean),
+                        nearest_distance=reduced.nearest_distance,
+                        trace=(
+                            (
+                                1,
+                                fluctuation.relative_score_norm,
+                                np.nan,
+                                np.nan,
+                                fluctuation.loglik,
+                            ),
+                        ),
+                        rounds=1,
+                        max_outer=1,
+                        converged=fluctuation.converged,
+                        failure=fluctuation.failure,
+                        exit_reason="tolerance" if fluctuation.converged else "cap",
+                    )
+                    fluctuation = replace(fluctuation, reduction=record)
                 if variance is not None and group in _CALIBRATED_GROUPS:
                     # Every reader below takes the curve from these and the point from the
                     # targeted fit, so swapping them after the solve moves the interval only.
@@ -10749,7 +10832,7 @@ class TMLE:
                     self._known_score(prepared, "att"),
                 ),
                 reads=point_arms_read(
-                    {*estimates, *pooled_report, *fold_evaluated_report}, prepared, self
+                    {*estimates, *pooled_report, *fold_evaluated_report}, prepared, self, reference
                 ),
             )
         )
@@ -11383,6 +11466,7 @@ class TMLE:
         submodel: Submodel,
         stop: StopContext | None = None,
         intermediate_value: float | None = None,
+        carry: tuple[CarryItem, ...] = (),
     ) -> tuple[Submodel, Fluctuation]:
         """Solve the fluctuation, pooled over folds or one fluctuation per fold.
 
@@ -11445,6 +11529,7 @@ class TMLE:
             self._validation_weights(data, nuisance),
             data.observed,
             floor=floors.at(),
+            carry=carry,
             stop=stop,
         )
 
@@ -11561,7 +11646,7 @@ class TMLE:
         nuisance_bound: float | None,
         stop: StopContext | None = None,
     ) -> tuple[Submodel, Fluctuation, Submodel]:
-        """Alternate the outcome, the mechanism and the reduced regressions.
+        """Solve a projection in one pass or alternate the arm-mean equations.
 
         Returns the marginal submodel, the fluctuation, and the submodel the outcome
         equation was solved along.  With baseline strata every equation takes one block per
@@ -11582,6 +11667,18 @@ class TMLE:
                 "no learners for. Retarget with the DRTMLE that fitted them, or drop "
                 "`reduced` to report a plain TMLE under a plain TMLE's name."
             )
+        if group == "effect_modification":
+            submodel, fluctuation = solve_projection_once(
+                data,
+                nuisance,
+                group,
+                self.targeting_spec(),
+                reduction=reduction,
+                bounds=bounds,
+                nuisance_bound=self.nuisance_bound if nuisance_bound is None else nuisance_bound,
+                stop=stop,
+            )
+            return submodel, fluctuation, submodel
         blocks = stratum_blocks(data, nuisance)
         submodel, fluctuation = solve_with_reduction(
             data,
@@ -11705,6 +11802,7 @@ class TMLE:
         floor: OutcomeFloor,
         warn: bool = True,
         stop: StopContext | None = None,
+        carry: tuple[CarryItem, ...] = (),
     ) -> Fluctuation:
         return solve_submodel(
             scaled,
@@ -11715,6 +11813,7 @@ class TMLE:
             self.targeting_spec(),
             floor=floor,
             warn=warn,
+            carry=carry,
             stop=stop,
         )
 
@@ -12126,6 +12225,8 @@ class TMLE:
             reference=reference,
             regimes=None if regimes is None else regimes.values,
             corrections=corrections,
+            corrects_point=fluctuation.reduction is not None
+            and fluctuation.reduction.point_correction is not None,
             policies=None if policies is None else policies.design,
             policy_mixing=None if policies is None else policies.mixing,
             policy_rows=None if policies is None else policies.component_rows,
@@ -12799,6 +12900,7 @@ class TMLE:
             # A resample that empties a cell the fit reads is a failed replicate, dropped and
             # counted as every failed replicate is (``inference.bootstrap``), before any learner.
             self._refuse_absent_cells(data, (float(intermediate_value),), estimands)
+        _check_point_names(self, data, estimands, self._reference_arm(data))
         scaler = self._scaler(data)
         draws = self._repeat_draws(
             data,
@@ -12911,6 +13013,7 @@ def correction_parts(
         reduction.reduced,
         mechanism,
         bounds=reduction.bounds,
+        mechanism_index=reduction.mechanism_index,
         guard=tuple(reduction.guard),
     )
 

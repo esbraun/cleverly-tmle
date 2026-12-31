@@ -44,7 +44,10 @@ The effect compares each policy with a reference policy, the first unless `refer
 another, so list at least two. `Shift(0.0, cap=None)` leaves every dose as observed, so it serves
 as the reference. Give each policy its own name: two shifts that differ only in their cap share a
 default name, so pass `name=` to one of them. A request with one policy or a repeated name is
-refused when you build it, before any model is fitted.
+refused when you build it, before any model is fitted. The preview and fit also check
+names that include the fold number or describe an average over folds. For example, if
+the fit averages `up` over folds, call a second policy `up-fixed` to keep it distinct
+from `up, fold average` and `up [fold 1]`.
 
 A shifted dose above the cap holds the row at its own dose. The example cap of 4.0 lies inside
 the observed doses. The fit issues a `PositivityWarning` when a declared cap lies above the largest

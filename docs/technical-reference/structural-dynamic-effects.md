@@ -73,7 +73,9 @@ A feature $\phi_t$ may read the baseline columns, the covariates through node $t
 treatments, and products of those. Result names have the form `blip[<treatment>:<component>:<feature>]`. The names list one coding
 component at a time, and each component lists its features. The order of the names therefore
 differs from the order of $\psi_t$ when a node has two or more components and two or more
-features.
+features. Each name must identify one coefficient across all nodes. For example, level
+`b:c` of `A` and level `c` of `A:b` would share `blip[A:b:c:intercept]`.
+Renaming the second treatment column to `A-b` separates them.
 
 Three assumptions apply. `LTMLE` shares the first. The estimator adds the second. The third is the
 positivity condition in the form that this estimator needs.

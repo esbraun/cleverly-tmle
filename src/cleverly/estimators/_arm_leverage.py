@@ -868,11 +868,11 @@ def regime_counts(
         members: dict[str, tuple[tuple[float, ...], tuple[float, ...]]] = {
             f"ey_regime[{labels[code]}]": ((code,), (1.0,)) for code in regimes.codes
         }
+        reference = regimes.reference
         members |= {
-            f"ate_regime[{labels[code]} vs {labels[other]}]": ((code, other), (1.0, -1.0))
+            f"ate_regime[{labels[code]} vs {labels[reference]}]": ((code, reference), (1.0, -1.0))
             for code in regimes.codes
-            for other in regimes.codes
-            if code != other
+            if code != reference
         }
         for marginal, (codes, signs) in members.items():
             name = marginal if stratum is None else stratum_alias(marginal, stratum)

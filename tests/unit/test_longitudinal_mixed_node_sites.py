@@ -40,6 +40,10 @@ _DISPATCHING: dict[tuple[str, str], str] = {
     ("data/causal_data.py", "RowDesign.dtype"): "a counterfactual block's dtype, not a node slot",
     ("data/known_mechanism.py", "KnownNodeMechanisms.treatment_at"): "declared matrices",
     ("estimators/iptw.py", "AdaptiveIPTW._leveraged"): "point CausalData",
+    (
+        "estimators/targeting.py",
+        "solve_projection_once",
+    ): "point CausalData arm indicators for (10)",
     ("estimators/ctmle.py", "CTMLE._derivative_nuisances"): "point CausalData",
     ("estimators/ctmle.py", "_Selector._intercept_propensity.proportions"): "point CausalData",
     ("estimators/ctmle.py", "_Selector._fluctuate"): "point CausalData",

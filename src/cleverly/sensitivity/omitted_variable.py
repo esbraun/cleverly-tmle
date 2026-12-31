@@ -687,15 +687,19 @@ def axis_parameters(result: TMLEResult) -> dict[str, ArmParameter]:
             name = parameter_name(stem, arm=regimes.labels[code])
             if name in result.estimates:
                 learned[name] = ArmParameter(name, stem, "regime", code)
-        # Each contrast of the rule with a comparator, in either order (X11 (n2)).  The
-        # natural course is no column of the regime set, so it is named by its own code.
+        # Only the reported orientation owns the alias. Natural course has no column.
         for code in labels:
             if code == 0.0:
                 continue
-            for arm, versus in ((0.0, code), (code, 0.0)):
-                name = parameter_name(contrast, arm=labels[arm], versus=labels[versus])
-                if name in result.estimates:
-                    learned[name] = ArmParameter(name, contrast, "regime", arm, versus)
+            flip = (
+                result.estimator._natural_course_flip()
+                if code == NATURAL_COURSE_CODE
+                else regimes.reference == 0.0
+            )
+            arm, versus = (code, 0.0) if flip else (0.0, code)
+            name = parameter_name(contrast, arm=labels[arm], versus=labels[versus])
+            if name in result.estimates:
+                learned[name] = ArmParameter(name, contrast, "regime", arm, versus)
         return learned
     if axis not in _AXIS_GROUPS:
         return {}

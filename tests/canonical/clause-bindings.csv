@@ -1782,7 +1782,8 @@ projection-evidence,simultaneous_coverage,joint coverage below nominal,se_low
 projection-evidence,simultaneous_coverage,joint coverage in calibration band,se_low
 projection-methods,bias,bias discriminated,control_diffuse
 projection-methods,bias,bias equivalent,bias
-projection-methods,interval_calibration,coverage in calibration band,shift/0.7
+projection-methods,interval_calibration,coverage in calibration band,bias
+projection-methods,interval_calibration,se ratio above band,se_low
 projection-methods,interval_calibration,se ratio below band,se_high
 projection-methods,interval_calibration,se ratio in calibration band,affine
 projection-methods,one_wrong_inference,bias beyond margin on the predicted side,bias
@@ -2181,6 +2182,11 @@ structural-nested-mean-repeated,root_n_and_efficiency,coverage floor,coverage/0.
 structural-nested-mean-repeated,root_n_and_efficiency,se ratio sanity,se_high
 structural-nested-mean-repeated,root_n_rate,slope in root-n band,contract
 structural-nested-mean-repeated,split_variance_witness,se ratio below band,se/20
+thin-node-supplement,thin_node_supplement,bounded width,se_high
+thin-node-supplement,thin_node_supplement,control falls short,se_high
+thin-node-supplement,thin_node_supplement,coverage of flagged samples,se_low
+thin-node-supplement,thin_node_supplement,no status moves,extra|status_moved|thin_node_supplement|light__t1__rule|shift
+thin-node-supplement,thin_node_supplement,paired gain over the binomial part,pair_collapse
 vector-mtp,double_robustness,bias discriminated,pair_collapse
 vector-mtp,double_robustness,bias equivalent,bias
 vector-mtp,double_robustness,se ratio in union band,se/0.05

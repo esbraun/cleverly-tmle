@@ -104,6 +104,7 @@ from .result import (
     BAND_SUPPORT,
     MEASURED_DEFAULTS,
     ContinuousSurvivalResult,
+    _check_survival_names,
     attach_bootstrap,
     build_estimates,
     continuous_survival_support,
@@ -680,7 +681,8 @@ class ContinuousSurvivalTMLE:
         The label of the comparison arm of the contrasts.  ``None`` takes the first label.
     causes : mapping of int to str, or None
         The label of each nonzero event code.  ``None`` reads one code ``1`` as one event,
-        and several codes as competing causes labelled ``str(code)``.
+        and several codes as competing causes labelled ``str(code)``. Each arm or
+        comparison followed by the cause must give a unique name within its measure.
     cross_fit : bool
         Fit every nuisance out of fold on ``n_folds`` folds, selecting each model inside the
         training folds.  ``False`` fits each on every row, the sources' setting.
@@ -1778,6 +1780,9 @@ class ContinuousSurvivalTMLE:
         """
         arm_labels, A = self._arms(data.treatment)
         causes = self._causes(data.event, self.causes if self.causes is not None else data.causes)
+        _check_survival_names(
+            arm_labels, tuple(causes.values()), self.horizons, self.restricted_horizons
+        )
         T = np.asarray(data.time, dtype=float)
         D = np.asarray(data.event, dtype=int)
         L = np.asarray(data.baseline, dtype=float)

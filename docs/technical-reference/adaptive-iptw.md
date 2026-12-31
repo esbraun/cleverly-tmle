@@ -64,7 +64,9 @@ recorded treatment probabilities and five folds, beside cross-fitted TMLE on the
 
 A key is one targeting problem with an indicator $I$, a mechanism $g$ and an outcome $T$. Each key
 has its own tilt, reduced regression and score equation. Baseline strata add one of each per
-stratum.
+stratum. The preview and fit check that each reported mean or contrast has a distinct
+name across the marginal and stratum estimates, as in
+[point-treatment TMLE](point-treatment-tmle.md).
 
 | key kind | indicator $I$ | outcome $T$ | mechanism $g$ |
 | --- | --- | --- | --- |
