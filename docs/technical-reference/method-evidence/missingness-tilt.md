@@ -6,7 +6,7 @@ errors by factors of 0.986 to 1.059, and no passing verdict turns red when the c
 rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
-The run also predates the interval for the tilted attributable risk that accounts for shared observations. Point estimates stand. A tilted limit can now be withheld. Coverage needs rescoring.
+The run also predates the interval for the tilted attributable risk that accounts for shared observations. Point estimates stand. A tilted limit can now be withheld. The 8,400 affected fits were refitted, with a withheld limit counted as a miss. One of 25,200 limits is withheld and the three coverage values lie between 0.954 and 0.957. No verdict changes, so the result stands.
 
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
 that targeting resolves from the outcome (X337). 661 committed draws were fitted at both versions:

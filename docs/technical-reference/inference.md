@@ -191,7 +191,7 @@ For `par` and `paf` the signed derivatives on the reference and observed means a
 $(-1,1)$ and $(-1/\psi_{obs},\psi_0/\psi_{obs}^2)$. The natural course uses the
 treatment probability before bounding. Its residual divides only by the response
 probability. Add the two signed residual terms before squaring them for variance credit.
-The [study design](policy-ratio-interval.md) specifies the checks.
+The [coverage study](policy-ratio-interval.md) measures these intervals.
 
 At each decision, split each treatment level by the sign of the difference in
 policy probabilities. Weight each absolute gap by the observation weight and

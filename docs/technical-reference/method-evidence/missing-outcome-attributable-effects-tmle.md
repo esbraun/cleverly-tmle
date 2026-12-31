@@ -9,7 +9,7 @@ arm interval of a clustered estimate. A paired probe of 200 draws moves the mean
 clustered cell by factors of 0.987 to 1, and the forecast turns no interval verdict red, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
-The run also predates the interval for attributable risk or fraction that accounts for shared observations. Point estimates stand. Wider limits preserve coverage floors on the same fits. Other interval checks describe the recorded run.
+The run also predates the interval for attributable risk or fraction that accounts for shared observations. Point estimates stand. Wider limits preserve coverage floors on the same fits. The affected draws were refitted with the new interval and read by the study's own rules. No verdict changes, so the result stands.
 
 This study tests PAR and PAF when outcomes are missing at random. The
 [contract](../point-treatment-tmle.md#par-and-paf-with-missing-outcomes) gives the stack and its

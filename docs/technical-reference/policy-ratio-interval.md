@@ -2,7 +2,8 @@
 
 This study asks whether a nominal 95% interval covers the truth when two
 policies share observations and one group has few outcomes of one kind.
-The design awaits review. No coverage results are available.
+Every check passes. The lower 99% confidence limit for coverage is at
+least 93.9% in each gated reading, against a floor of 92%.
 
 ## What the study compares
 
@@ -29,6 +30,75 @@ In both pairs the mediator probabilities are
 0.3 and 0.5 by treatment. Every effect has coverage and tail checks.
 The plain pair has no negative control. Counts and coverage by support
 label are descriptive.
+
+## Results
+
+| law | quantity | coverage | lower limit | earlier interval, lower limit |
+| --- | --- | ---: | ---: | ---: |
+| `skewed`: few treated events in the group, risk ratio | ratio | 98.0% | 97.3% | 89.4% |
+| `skewed_or`: the same, odds ratio | ratio | 98.1% | 97.5% | 89.3% |
+| `hidden_side`: two expected treated events in the group | ratio | 99.5% | 99.1% | 83.6% |
+| `empty_side`: a group side that is often empty | ratio | 99.2% | 98.8% | 69.5% |
+| `shared_rare`: rare events among the shared observations | ratio | 98.3% | 97.7% | not a gate |
+| `two_parts`: a group of two unlike parts | ratio | 99.5% | 99.1% | 84.0% |
+| `natural`: a policy against the natural course | ratio | 97.0% | 96.2% | 84.8% |
+| `tilt`: doubled treatment odds against the natural course | ratio | 99.0% | 98.5% | not a gate |
+| `large`: many events on both sides | ratio | 95.0% | 94.0% | not a gate |
+| `two_ways`: policies that part in both directions | ratio | 95.7% | 94.8% | not a gate |
+| `part_first`: policies that part at the first of two decisions | ratio | 96.7% | 95.9% | 83.7% |
+| `early_event`: the same, with events between decisions | ratio | 97.3% | 96.6% | 86.1% |
+| `shared_event`: the same, with rare shared events | ratio | 98.2% | 97.6% | 84.8% |
+| `regimens`: policies that part at the last decision | ratio | 98.2% | 97.5% | not a gate |
+| `empty_shared`: a shared level with few followers | ratio | 97.5% | 96.8% | not a gate |
+| `two_stochastic`: two stochastic policies | ratio | 100.0% | 99.9% | not a gate |
+| `separable_ratio`: a separable effect on relapse | ratio | 96.5% | 95.7% | 79.1% |
+| `mediation_rare`: mediation, rare events | ratio | 99.1% | 98.7% | 74.8% |
+| `mediation_rare`: mediation, rare events | difference | 99.4% | 99.0% | not a gate |
+| `incremental_rare`: incremental mediation, rare events | direct | 100.0% | 99.8% | 88.3% |
+| `incremental_rare`: incremental mediation, rare events | indirect | 99.4% | 99.0% | not a gate |
+| `incremental_rare`: incremental mediation, rare events | total | 97.3% | 96.5% | not a gate |
+| `paf_hidden`: 2% treated, equal risks | PAF | 99.8% | 99.5% | 84.7% |
+| `paf_hidden`: 2% treated, equal risks | PAR | 99.8% | 99.5% | 84.7% |
+| `paf_median`: the same, three repeated splits | PAF | 99.9% | 99.7% | 84.3% |
+| `paf_median`: the same, three repeated splits | PAR | 100.0% | 99.8% | 84.3% |
+| `paf_rare`: 2% treated | PAF | 97.2% | 96.5% | not a gate |
+| `paf_rare`: 2% treated | PAR | 97.4% | 96.6% | not a gate |
+| `paf_missing`: missing outcomes, 4% treated | PAF | 99.5% | 99.1% | 87.1% |
+| `paf_missing`: missing outcomes, 4% treated | PAR | 99.7% | 99.3% | 87.4% |
+| `paf_missing`: missing outcomes, 4% treated | PAR, tilt -1 | 99.6% | 99.2% | 88.5% |
+| `paf_missing`: missing outcomes, 4% treated | PAR, tilt 1 | 99.3% | 98.9% | 86.3% |
+| `paf_missing`: missing outcomes, 4% treated | PAR, tilt 2 | 99.1% | 98.6% | 84.2% |
+| `paf_missing_plain`: missing outcomes, 30% treated | PAF | 95.2% | 94.3% | not a gate |
+| `paf_missing_plain`: missing outcomes, 30% treated | PAR | 95.6% | 94.7% | not a gate |
+| `paf_missing_plain`: missing outcomes, 30% treated | PAR, tilt -1 | 95.5% | 94.6% | not a gate |
+| `paf_missing_plain`: missing outcomes, 30% treated | PAR, tilt 1 | 95.5% | 94.6% | not a gate |
+| `paf_missing_plain`: missing outcomes, 30% treated | PAR, tilt 2 | 95.0% | 94.0% | not a gate |
+| `tilt_few`: tilted bound, few responders | PAR, tilt 2 | 97.3% | 96.5% | not a gate |
+| `mediation_plain`: mediation, more events | ratio | 98.2% | 97.6% | not a gate |
+| `mediation_plain`: mediation, more events | difference | 96.4% | 95.5% | not a gate |
+| `incremental_plain`: incremental mediation, more events | direct | 97.9% | 97.2% | not a gate |
+| `incremental_plain`: incremental mediation, more events | indirect | 95.7% | 94.8% | not a gate |
+| `incremental_plain`: incremental mediation, more events | total | 95.2% | 94.3% | not a gate |
+
+The last column gives the interval before shared observations were counted,
+on the same samples. Where the design gates it, its limit has to stay below
+92%, and it does. For the indirect mediation ratio with rare events that
+interval covered so rarely that its limit was 74.8%.
+
+The new interval is wide where few events decide the answer, and there it
+covers more than 95%. With many events its length is 1.003 times the earlier
+one (`large`), and 1.024 times when the policies part in both directions
+(`two_ways`). In `tilt_few` the bound was withheld in 20.8% of the samples.
+The coverage in the table is that of the bounds shown.
+
+Of the 108,000 samples 153 were lost, 97 of them in `natural`, 37 in
+`separable_ratio` and 16 in `empty_side`. Every ratio of two policies outside
+the mediation laws carries the label `experimental`. The verdicts count the
+labels of the mediation and attributable-risk laws.
+
+The [committed results](https://github.com/esbraun/cleverly-tmle/tree/main/tests/canonical/policy_ratio_interval)
+hold every sample, the verdicts and the record of the run.
+`tests/unit/test_policy_ratio_interval_design.py` recomputes the verdicts.
 
 ## How to read a result
 

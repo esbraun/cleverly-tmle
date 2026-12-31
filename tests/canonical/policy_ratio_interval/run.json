@@ -1,0 +1,15 @@
+{
+  "study": "policy_ratio_interval",
+  "commit": "9b71f4c2e2977375accf521b364e2e604fada687",
+  "stream": 935201,
+  "cells": 27,
+  "replicates": 4000,
+  "shards": "108 of 1,000 keys on two machines, each kept once",
+  "interruption": "one machine restarted with four separable_ratio shards unfinished; they ran again with the same code, keys and seeds",
+  "cpu_hours": 8.1,
+  "score": "python -m tests.studies.policy_ratio_interval verdicts.csv --score <shards>, exit code 0",
+  "files": {
+    "rows.parquet": "every key, sorted by cell, read and index",
+    "verdicts.csv": "the output of the score step"
+  }
+}

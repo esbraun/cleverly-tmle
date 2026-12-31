@@ -1,5 +1,7 @@
 """Artificial outcomes exercise the design without drawing study keys."""
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -158,3 +160,20 @@ def test_mediation_design(cell, monkeypatch):
         if plain:
             assert set(checks) == {"floor", "above", "below"}
             assert all(checks.values())
+
+
+def test_committed_verdicts():
+    """The committed samples give the committed verdicts, and every gate passes."""
+    folder = Path(__file__).resolve().parents[1] / "canonical" / "policy_ratio_interval"
+    rows = pd.read_parquet(folder / "rows.parquet").astype(
+        dict.fromkeys(("cell", "read", "label"), str)
+    )
+    verdicts = study.summarize(rows)
+    committed = pd.read_csv(folder / "verdicts.csv")
+    assert verdicts[["cell", "read"]].equals(committed[["cell", "read"]])
+    assert verdicts.checks.astype(str).tolist() == committed.checks.tolist()
+    assert verdicts.passed.dropna().all()
+    for name in committed.select_dtypes("number"):
+        assert verdicts[name].to_numpy(float) == pytest.approx(
+            committed[name].to_numpy(float), rel=1e-9, nan_ok=True
+        )
