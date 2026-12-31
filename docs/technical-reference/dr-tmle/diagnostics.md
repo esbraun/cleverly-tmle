@@ -1,5 +1,19 @@
 # Diagnostics to inspect
 
+## Flexible reduced regressions
+
+One warning names the failed slots and the requested and effective guards.
+Read `result.extra["drtmle"].describe()` for the decision on a saved fit.
+Its `arm_decision` records the requested and effective guards and the ordered width readings.
+
+With declared probabilities and an empty effective guard, inspect ordinary targeting
+scores and contrast identities. The correction check has no rows. With estimated
+probabilities, inspect the actual solved terms. The interval, when shown, may be too short
+even if every score passes. The experimental label also applies to observed means fitted
+jointly with these arm targets.
+
+## Score checks
+
 On a [projection with declared probabilities](../conditional-effects.md#the-dr-tmle-projection),
 the arm means of the correction and maximum distances to training indices are diagnostics.
 For each term the signed difference of arm means must equal the correction subtracted before

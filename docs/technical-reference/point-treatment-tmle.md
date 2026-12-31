@@ -1819,6 +1819,11 @@ the witness holding on every seed and each control failing on every seed.
 
 ### Known treatment mechanism
 
+For complete arm targets, [DR-TMLE](dr-tmle/index.md#which-guard-runs) also uses
+ordinary targeting at the declaration when an in-sample or pooled reduced regression
+is flexible. The cached probabilities must agree by row and arm. Bounds that move
+them are refused. Varying weights require the probabilities of the target population.
+
 A randomized trial fixes its treatment mechanism $g_0(a\mid W)$ by design. Declare it with
 `treatment_probabilities=` in `TMLE.fit` or in `CausalData.from_frame`. In the study API, declare
 it with `PointTreatment(treatment_probabilities=...)`. The fit then divides by $g_0$, and it fits no

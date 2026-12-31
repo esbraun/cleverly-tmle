@@ -140,9 +140,11 @@ def test_drtmle_reads_its_explicit_reduced_regressions() -> None:
 
 
 def test_drtmle_reads_its_reduced_treatment_regression_under_a_known_mechanism() -> None:
-    """Mutation control: DR-TMLE fits the treatment-side reduced regression on the fitted
-    outcome regression even with declared treatment probabilities, falling back to the
-    treatment learner, so the gate reads that fallback."""
+    """An inherited forest triggers ordinary targeting and leaves the primary gate.
+
+    An explicit empty request still reads its unused learner. A simple explicit
+    reduction overrides the forest and retains both guards.
+    """
     common = {
         "cross_fit": False,
         "simultaneous": False,
@@ -151,10 +153,16 @@ def test_drtmle_reads_its_reduced_treatment_regression_under_a_known_mechanism()
         "reduced_mechanism_residual_learner": LinearRegression(),
     }
     forest = DRTMLE(treatment_learner=_forest_q(), **common)
-    assert IN_SAMPLE_ADAPTIVE in _point(forest, known=True).key.qualifiers
+    screened = _point(forest, known=True).key
+    assert dict(screened.options)["guard"] == ()
+    assert IN_SAMPLE_ADAPTIVE not in screened.qualifiers
+    empty = DRTMLE(guard=(), treatment_learner=_forest_q(), **common)
+    assert IN_SAMPLE_ADAPTIVE in _point(empty, known=True).key.qualifiers
+    assert IN_SAMPLE_ADAPTIVE in _point(forest).key.qualifiers
     explicit = DRTMLE(
         treatment_learner=_forest_q(), reduced_treatment_learner=LogisticRegression(), **common
     )
+    assert dict(_point(explicit, known=True).key.options)["guard"] == ("Q", "g")
     assert IN_SAMPLE_ADAPTIVE not in _point(explicit, known=True).key.qualifiers
     plain = DRTMLE(treatment_learner=LogisticRegression(), **common)
     assert IN_SAMPLE_ADAPTIVE not in _point(plain, known=True).key.qualifiers

@@ -34,7 +34,7 @@ from unittest import mock
 
 import numpy as np
 import pandas as pd
-from sklearn.linear_model import LogisticRegression
+from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly._design_width import DesignWidth, design_width
 from cleverly._support import (
@@ -488,6 +488,28 @@ def _tmle(**kwargs: Any) -> Callable[[], TMLE]:
 
 
 def _drtmle(**kwargs: Any) -> Callable[[], DRTMLE]:
+    from .canonical_drtmle import ColumnLogistic
+    from .drtmle_one_wrong import CubicLeastSquares, CubicLogistic
+
+    if kwargs.get("reduced_crossfit") == "pooled" or "guard" in kwargs:
+        treatment = (
+            LogisticRegression(C=1e6, max_iter=2000)
+            if "guard" in kwargs
+            else LogisticRegression(C=1e6, max_iter=5000)
+            if "reference" in kwargs
+            else ColumnLogistic()
+        )
+        kwargs.update(
+            reduced_outcome_learner=LinearRegression(),
+            reduced_treatment_learner=treatment,
+            reduced_mechanism_residual_learner=LinearRegression(),
+        )
+    elif kwargs == {"cross_fit": False}:
+        kwargs.update(
+            reduced_outcome_learner=CubicLeastSquares(),
+            reduced_treatment_learner=CubicLogistic(),
+            reduced_mechanism_residual_learner=CubicLeastSquares(),
+        )
     return lambda: DRTMLE(simultaneous=False, **kwargs)
 
 

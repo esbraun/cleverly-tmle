@@ -70,3 +70,28 @@ Practical consequences:
 - **A random-forest reduction is outside the entropy condition** of
   [reduced-regression cross-fitting](targeting.md#reduced-regression-cross-fitting), and is not warned about at runtime. The automatic
   Super Learner includes a forest, so choose explicit reduced learners when claiming that condition.
+
+## How the fit counts coefficients
+
+Before training, an in-sample or pooled complete arm fit checks every reduced regression
+it would train, including diagnostics for a single guard. In order, `qr`, `gr1` and `gr2`
+take one column each. Bivariate reduction uses only `qr` and `gr1`, with one and two
+columns respectively. Each unset slot takes its learner from the table above. An unset
+primary learner selects the default ensemble.
+
+Each learner must have a Donsker reading and an exact count of **at most four coefficients**,
+including one reserved intercept even when omitted. The count uses the fixed basis after
+transformation, with the spline bias counted once. A scalar cubic and a two-input logistic
+regression with just the interaction fit. A degree-zero quantile spline with four pieces
+fits, while five pieces exceed the limit even when ties leave fewer occupied pieces.
+
+Penalization alone does not exclude a learner. A known function fits zero columns.
+Ensembles and tuples count as flexible even inside a pipeline, since the largest member
+omits the combination weights.
+
+A custom fitted class must itself declare `cleverly_learner_family` as `"parametric"` or
+`"donsker"` and implement `cleverly_design_columns(p)`. Return a deterministic nonnegative
+Python `int` excluding the intercept at the transformed input width, independent of sample
+size. The fit trusts these declarations. Missing, inherited-only or unreadable declarations
+count as flexible. The limit addresses reuse of fitted noise on the same rows. It cannot
+verify regularity, consistency or the rate conditions.

@@ -1,5 +1,9 @@
 # DR-TMLE on a declared known treatment mechanism
 
+The guarded cells use linear and logistic reduced regressions. They retain the requested
+guards. The empty cells measure ordinary targeting at the declaration.
+See the [complete arm rule](../dr-tmle/index.md#which-guard-runs).
+
 **Recorded before** X151's F5, the smaller sparse-arm leverage correction. A paired probe of one
 draw of both versions moves the standard errors by factors of 0.999 to 1.000, and no passing
 verdict turns red when the committed rows are rescaled by them, so the result stands.
