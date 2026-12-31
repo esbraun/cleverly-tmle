@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -468,6 +469,73 @@ def test_a_label_that_no_draw_held_is_unassessed() -> None:
 def test_the_second_calculation_clears_a_loading_that_is_rounding() -> None:
     """One row of this draw has a restored loading of 6e-10 of the largest, which reads as zero."""
     assert study.pair("I8", 5_737, study.PILOT)["bounded"]["values"]
+
+
+@pytest.mark.parametrize("cut", ["ratio", "reach"])
+def test_two_close_values_on_two_sides_of_a_cut_stop_the_run(cut: str) -> None:
+    curve = np.tile([-1.0, 1.0], 50)
+    spread = float(np.std(curve, ddof=1) / 10)
+    omitted = np.full(100, spread * np.sqrt(study.RATIO_CUT**-2 - 1))
+    ratio = spread / np.sqrt(np.var(curve + omitted, ddof=1) / 100 + omitted.mean() ** 2)
+    error = spread * study.REACH_CUT * (1 + 1e-13)
+    item = SimpleNamespace(
+        name="x",
+        first_order_curve=curve,
+        omitted_curve=omitted,
+        omission_error=error,
+        bound_ratio=ratio,
+        omission_reach=error / spread,
+    )
+    study._check(item, curve, omitted, error)
+    if cut == "ratio":
+        above = ratio >= study.RATIO_CUT
+        item.bound_ratio = study.RATIO_CUT + (-1e-12 if above else 1e-12)
+    else:
+        item.omission_reach = study.REACH_CUT - 1e-12
+    with pytest.raises(AssertionError):
+        study._check(item, curve, omitted, error)
+
+
+def _fit_of(key: str, frame: pd.DataFrame) -> Any:
+    return law.fit(key, frame, law.BOUNDS[key], 1, 2)
+
+
+@pytest.mark.parametrize("key", ["C8", "I8"])
+def test_the_second_calculation_subtracts_the_loadings_before_rounding(key: str) -> None:
+    """The reported curve keeps an original loading that the restored score reads as zero."""
+    frame = study.sample(key, 3, study.SMOKE)
+    fit = _fit_of(key, frame)
+    held = np.flatnonzero(fit.data.uncensored_through(1))[:60]
+    for _ in range(8):
+        model = fit.node_fit(2).msm_fits[0]
+        inverse = np.linalg.inv(model.projection.jacobian)
+        loads = model.model.weighted_design @ inverse.T
+        relative = loads[0, 0, 1] / abs(loads[:, :, 1]).max()
+        if 1e-10 < abs(relative) < 9e-10:
+            break
+        here = model.model.design[0, 0, :2] @ inverse[1, :2]
+        aim = 5e-10 * abs(loads[:, :, 1]).max() * abs(here / loads[0, 0, 1])
+        frame.loc[frame.index[held], "W"] = (aim - inverse[1, 0]) / inverse[1, 1]
+        fit = _fit_of(key, frame)
+    else:
+        pytest.fail("no loading near the line")
+    study._verify_blip(fit)
+
+
+@pytest.mark.parametrize("key", ["C7", "C8"])
+def test_the_second_calculation_clears_a_term_of_the_prefix_that_is_rounding(key: str) -> None:
+    """A covariate with a mean of almost 0 has a term of 1e-9 in the change of its projection."""
+    frame = study.sample(key, 3, study.SMOKE).astype({"W": float})
+    for _ in range(6):
+        fit = _fit_of(key, frame)
+        means = fit.prefix_fits[1].means
+        relative = means[3] / means[4]
+        if 1e-10 < abs(relative) < 9e-10:
+            break
+        frame["W"] += 5e-10 - means[3] / means[2]
+    else:
+        pytest.fail("no term near the line")
+    study._verify_blip(fit)
 
 
 @pytest.mark.parametrize("key", ["C4", "C3", "C8", "I8", "Mix", "O"])

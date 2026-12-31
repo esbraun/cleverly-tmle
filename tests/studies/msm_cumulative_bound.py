@@ -581,6 +581,9 @@ def _check(item, d, o, error):
         atol=1e-11,
         rtol=1e-9,
     )
+    # Two values this close can still stand on two sides of a cut.
+    assert (item.bound_ratio < RATIO_CUT) == (ratio < RATIO_CUT), item.name
+    assert (item.omission_reach >= REACH_CUT) == (reach >= REACH_CUT), item.name
 
 
 def _zeroed(values, largest):
@@ -605,14 +608,16 @@ def _verify(f, ratio=None):
         error = 0.0
         o = np.zeros(n)
         most, turned = abs(loads[:, :, j]).max(), abs(rotated[:, :, j]).max()
+        moves = _zeroed(rotated[:, :, j] - loads[:, :, j], max(most, turned))
         for c, cell in enumerate(m.fits):
             l = _zeroed(loads[:, c, j], most)
             part, b, _ = _cell(f, cell, abs(l), n)
             error += b
-            restored = _zeroed(rotated[:, c, j], turned)
-            if rotated is not loads:
-                delta = _zeroed(rotated[:, c, j] - loads[:, c, j], max(most, turned))
-                o += (restored - l) * (z[:, c] + u[:, c])
+            restored = l
+            if moves.any():
+                restored, delta = _zeroed(rotated[:, c, j], turned), moves[:, c]
+                # The curve that it is compared with holds the loadings before any rounding.
+                o += (restored - loads[:, c, j]) * (z[:, c] + u[:, c])
                 error += (
                     np.mean(abs(delta * z[:, c]))
                     + np.mean(abs(delta)) * _cell(f, cell, abs(delta), n)[2]
@@ -641,7 +646,14 @@ def _verify_blip(f):
 
     residual = stage.target - stage.targeted[0]
     residual[:, stage.constant] = 0
-    pre = project(residual)
+    # Row j of G^-1 (db - dG beta), over the moments b0, b1, G00, G11 and G01.  A term is rounding
+    # by what it adds over the range of its moment.
+    inverse = np.linalg.inv(gram)
+    change = np.column_stack([inverse, -inverse * beta, -(inverse @ beta[::-1])])
+    order = [0, 1, 2, 4, 3]
+    adds = abs(change * np.where(stage.constant, 0.0, stage.upper - stage.lower)[order])
+    change[adds < 1e-9 * adds.max(axis=1, keepdims=True)] = 0.0
+    pre = residual[:, order] @ change.T
     loads = np.linalg.solve(gram, m.model.design[:, 0, :2].T).T
     _, u = cell_terms(inner.data, [c.steps for c in m.fits], inner.scaler)
     k = 1 / b[rows]
