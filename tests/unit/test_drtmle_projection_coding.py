@@ -187,6 +187,61 @@ def test_product(known, crossfit, kind):
     same_fit(fit(f, **opts), fit(f, origin=5, **opts), 5, 1)
 
 
+@pytest.mark.parametrize("cross", ["in_sample", "pooled", "foldwise"])
+@pytest.mark.parametrize("weighted", [False, True])
+def test_hand_computed(cross, weighted):
+    """The predictions and the point, with the terms from a Gram-Schmidt pass written here."""
+    f = score_sample(5)
+    w = np.ones(len(f))
+    if weighted:
+        w = np.where(f.W > 0, 1.0, 2.5)
+        w[::13] = 0
+        f["wt"] = w
+    opts = {"inputs": {"weights": "wt", "mechanism_law": "target"} if weighted else None}
+    if cross != "in_sample":
+        opts |= {"cross_fit": True, "n_folds": 4, "q_bounds": (-100, 100)}
+        opts["reduced_crossfit"] = cross
+    r = fit(f, origin=140, unit=4, product=True, **opts)
+    x = design(f, 140, 4, True)
+    share = w / w.sum()
+    z = []
+    for column in x.T:
+        for _ in range(2):
+            for done in z:
+                column = column - (share @ (column * done)) * done
+        z.append(column / np.sqrt(share @ column**2))
+    z = np.column_stack(z)
+    back = (z * share[:, None]).T @ x
+    a = f.A.to_numpy()
+    g = np.column_stack((1 - f.p, f.p))
+    y = r.nuisance.scaler.scale(f.Y.to_numpy())
+    qr = np.empty((len(f), 2, 4))
+    every = np.arange(len(f))
+    folds = [(every, every)] if cross == "in_sample" else list(r.nuisance.folds)
+    for k, (train, test) in enumerate(folds):
+        q = fluct(r).targeted if cross != "foldwise" else fluct(r).carried[k]
+        for j in (0, 1):
+            # A foldwise slab is stored at the observed arm, which is all that arm j trains on.
+            residual = y - np.asarray(q.observed)
+            rows = train[(a[train] == j) & (w[train] > 0)]
+            sites = np.unique(g[rows, j])
+            read = np.array([sites[np.argmin(abs(sites - v))] for v in g[test, j]])
+            for t in range(4):
+                tree = DecisionTreeRegressor(min_samples_leaf=40, random_state=0)
+                tree.fit(g[rows, j][:, None], z[rows, t] * residual[rows], sample_weight=w[rows])
+                qr[test, j, t] = tree.predict(read[:, None])
+    qr = qr @ back
+    scale = abs(qr).max((0, 1))
+    np.testing.assert_allclose(fluct(r).reduction.reduced.qr / scale, qr / scale, atol=1e-10)
+    signed = ((a[:, None] == [0, 1]) - g) / g * [-1, 1]
+    correction = share @ (signed[:, :, None] * qr).sum(1)
+    arms = fluct(r).targeted.arms
+    plugin = share @ (x * (np.asarray(arms[1.0]) - np.asarray(arms[0.0]))[:, None])
+    span = 1 / np.diff(r.nuisance.scaler.scale(np.array([0.0, 1.0])))[0]
+    beta = np.linalg.solve((x * share[:, None]).T @ x, plugin - correction) * span
+    np.testing.assert_allclose((point(r) - beta) / se(r), 0, atol=1e-8)
+
+
 def test_product_before_factors():
     f = score_sample(5)
     a, b = [

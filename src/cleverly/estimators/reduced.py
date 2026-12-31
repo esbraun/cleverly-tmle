@@ -833,9 +833,9 @@ def fit_reduced(
             # A projection weights the targets of Q_r and g_{r,2} by each basis term, and the
             # foldwise training targets by the same term: Z is shared, so every slab
             # carries the production weight. g_{r,1} stays one unweighted regression.
+            original = design
             if declared:
                 assert fit_mask is not None
-                original = design
                 design = original.copy()
                 eligible = fit_mask & (data.weights > 0)
                 for fold, (train, test) in enumerate(nuisance.folds):
@@ -875,6 +875,7 @@ def fit_reduced(
                     values, at_companion = _reduced_column(
                         learner,
                         design=design,
+                        fit_design=original,
                         target=target if weight is None else target * weight,
                         training=(
                             None
@@ -1065,6 +1066,7 @@ def _reduced_column(
     learner: Learner,
     *,
     design: FloatArray,
+    fit_design: FloatArray | None = None,
     target: FloatArray,
     training: list[tuple[FloatArray, FloatArray]] | None,
     companion: list[FloatArray] | None,
@@ -1090,6 +1092,10 @@ def _reduced_column(
     **predicts** keeps the production design.  ``None`` is the pooled
     construction and goes through :func:`~cleverly.estimators._nuisance.cross_fit_companion`
     unchanged, which is what makes a pooled fit bit for bit what it was.
+
+    ``fit_design`` is the design the pooled construction trains on, where it differs from the
+    ``design`` it predicts at: a declared projection predicts at the nearest training index and
+    trains at each row's own.  ``None`` trains on ``design``.
 
     ``companion`` is one design per outer fold at the evaluation rows, predicted at by that
     fold's model and returned as a ``(K, m)`` slab beside the ``(n,)`` production column.
@@ -1136,6 +1142,7 @@ def _reduced_column(
     return _pooled_column(
         learner,
         design=design,
+        fit_design=fit_design,
         target=target,
         training=training,
         companion=companion,
@@ -1312,6 +1319,7 @@ def _pooled_column(
     learner: Learner,
     *,
     design: FloatArray,
+    fit_design: FloatArray | None = None,
     target: FloatArray,
     training: list[tuple[FloatArray, FloatArray]] | None,
     companion: list[FloatArray] | None,
@@ -1358,7 +1366,7 @@ def _pooled_column(
         )
     predictions, at_companion, fitted = cross_fit_companion(
         learner,
-        matrix,
+        matrix if fit_design is None else _as_reduced_design(fit_design),
         np.asarray(target, dtype=float),
         data.weights,
         nuisance.folds,
