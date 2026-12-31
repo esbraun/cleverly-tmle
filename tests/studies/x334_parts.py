@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from copy import copy
 from typing import Any
 
 import numpy as np
@@ -12,6 +13,30 @@ REASON = (
     "Few of the rows that decide this contrast show both outcomes, so its standard error "
     "was raised by a bound. With several treatment times that interval has no coverage evidence."
 )
+
+
+def bare(e: Any) -> Any:
+    value = copy(e)
+    object.__setattr__(value, "_added", 0.0)
+    return value
+
+
+def without_addition(rows: list[dict[str, Any]], result: Any) -> list[dict[str, Any]]:
+    """The rows of a fit's estimates at the interval without the added variance."""
+    out = []
+    for row in rows:
+        e = bare(result.estimates[row["estimand"]])
+        lo, hi = e.ci
+        out.append(
+            dict(
+                row,
+                std_error=e.std_error,
+                ci_lower=lo,
+                ci_upper=hi,
+                covered=int(lo <= row["truth"] <= hi),
+            )
+        )
+    return out
 
 
 def reach(

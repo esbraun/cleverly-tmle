@@ -62,6 +62,7 @@ from tests.studies.evidence import replication
 from tests.studies.evidence.registry import ROOT, X334_MODULES, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_seed
+from tests.studies.x334_parts import without_addition
 
 #: The shared primary rule (``repeated_sizing.primary_replicates``) read from the committed
 #: ``multinode`` calibration pilot (the design test).
@@ -533,7 +534,9 @@ def _replicate(
     frame, truth = drawn
     sample, truth_rows, _ = _reference_input(key, drawn)
     result = fit(scenario, frame)
-    return sample, truth_rows, subject_rows(result, truth, scenario, replicate, len(frame))
+    # The committed primary rows read the interval without the added variance.
+    rows = subject_rows(result, truth, scenario, replicate, len(frame))
+    return sample, truth_rows, without_addition(rows, result)
 
 
 def draw_and_fit(*, replicates: int, n: int, n_jobs: int = STUDY_JOBS) -> replication.PhaseResult:

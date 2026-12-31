@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 from functools import lru_cache
 from itertools import product
@@ -22,12 +23,14 @@ from cleverly.inference import implied_correlation, mover_ci, skew_widened_ci
 from cleverly.inference._hidden import _groups
 from cleverly.interventions import Incremental, Rule, Static, Stochastic
 from cleverly.longitudinal import LTMLE, DynamicRegimen
+from tests.parallel import STUDY_JOBS
 from tests.studies import x334_gates
 from tests.studies.evidence import property_failures as pf
-from tests.studies.evidence import property_verdicts
+from tests.studies.evidence import property_verdicts, replication
 from tests.studies.evidence.properties import PropertyCell
 from tests.studies.evidence.registry import X334_MODULES, StudyRecord
-from tests.studies.evidence.seeds import draw_replicate, sample_seed
+from tests.studies.evidence.schema import REPLICATE_COLUMNS
+from tests.studies.evidence.seeds import draw_replicate, replicate_seed, sample_seed
 
 LAWS = {
     "half_hidden": ([0.3, 0.2], [0.3, 0.3], [0.7, 0.5], [0.007, 0.004, 0.001, 0.006]),
@@ -369,6 +372,32 @@ def measure(cell, replicate, drawn, e, truth):
         row[prefix + "above"] = truth > high
         row[prefix + "length"] = high - low
     return row
+
+
+def _draw(key):
+    return _sample(key[0], key[2], replicate_seed(STUDY, key[0], key[1]))
+
+
+def _primary(key, drawn):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        e, truth = _fit_point(*drawn)
+    return [measure(key[0], key[1], drawn, e, truth)]
+
+
+def draw_and_fit(*, replicates, n, n_jobs=STUDY_JOBS) -> replication.PhaseResult:
+    """The primary fits, for a replay of the committed rows. ``x334_driver`` runs the study."""
+    outcomes = replication.fit_primary(
+        [("primary", rep, n) for rep in range(replicates)],
+        _primary,
+        draw=_draw,
+        rows_at=None,
+        n_jobs=n_jobs,
+        implementation=STUDY.implementation,
+        seed_of=lambda key: replicate_seed(STUDY, key[0], key[1]),
+    )
+    rows = pd.DataFrame([row for batch in outcomes.kept for row in batch])
+    return replication.result(outcomes, rows.loc[:, list(REPLICATE_COLUMNS)])
 
 
 def count(cell):

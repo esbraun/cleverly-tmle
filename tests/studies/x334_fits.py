@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from copy import copy
 from dataclasses import dataclass
 from itertools import product
 from typing import Any
@@ -24,6 +23,7 @@ from tests.studies.evidence.seeds import sample_seed, stream_seed
 from tests.studies.x334_gates import CONDITIONAL as CONDITIONAL
 from tests.studies.x334_gates import LENGTH as LENGTH
 from tests.studies.x334_gates import MULTI as MULTI
+from tests.studies.x334_parts import bare as bare
 
 LAWS = c.LAWS
 
@@ -141,12 +141,6 @@ def cells(slug: str) -> Iterator[Cell]:
         raise ValueError(slug)
 
 
-def bare(e: Any) -> Any:
-    value = copy(e)
-    object.__setattr__(value, "_added", 0.0)
-    return value
-
-
 def detail(e: Any, truth: float, cell: str, i: int, check: bool) -> dict[str, Any]:
     b = bare(e)
     kept = e.supplies_inference and np.isfinite(e.ci).all()
@@ -229,18 +223,8 @@ def hazard(spec: Cell, i: int, seed: int) -> tuple[Any, ...]:
     if family == "primary":
         d, truth = h.draw_from_seed(k, spec.n, seed)
         result = h.fit(k, d)
-        base = Family(result)
         shown = h.subject_rows(result, truth, k, i, spec.n)
-        rows = [dict(x) for x in shown]
-        for row in rows:
-            e = base[row["estimand"]]
-            lo, hi = e.ci
-            row.update(
-                std_error=e.std_error,
-                ci_lower=lo,
-                ci_upper=hi,
-                covered=int(lo <= row["truth"] <= hi),
-            )
+        rows = parts.without_addition(shown, result)
         labels = {name: "primary_" + key for key, name in h.ARMS.items()}
     else:
         d = hp.draw(spec.fit, spec.n, seed)
