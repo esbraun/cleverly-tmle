@@ -86,7 +86,7 @@ from tests.studies.evidence.property_verdicts import (
     simultaneous_coverage_verdicts,
 )
 from tests.studies.evidence.replication import fit_properties
-from tests.studies.evidence.seeds import stream_seed
+from tests.studies.evidence.seeds import sample_seed, stream_seed
 from tests.studies.evidence.simultaneous import FAMILY as JOINT_FAMILY
 from tests.studies.evidence.simultaneous import (
     joint_cells,
@@ -400,7 +400,7 @@ FIT_SETS: tuple[tuple[str, str, str, int, int, str], ...] = (
 
 
 def _seed(family: str, label: str, replicate: int) -> int:
-    return stream_seed(STUDY, "property_sample", family, label, replicate)
+    return sample_seed(STUDY, family, label, replicate)
 
 
 class DeclaredEstimates:

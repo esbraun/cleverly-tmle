@@ -1253,18 +1253,13 @@ class TestTheCells:
         from tests.studies.x334_fits import RECORDS
         from tests.unit.test_study_provenance import DECLARED_GAPS, _recorded, _required_from
 
-        # The historical record must still name exactly the modules hashed at the run.
-        old = study.STUDY
-        assert set(old.modules) == _recorded(old)
-        required = _required_from(old.runner_module, old.properties_module)
-        assert (
-            required - set(old.modules)
-            == DECLARED_GAPS[old.slug]
-            == {"tests/studies/x334_gates.py"}
+        current = study.STUDY
+        assert RECORDS[current.slug] is current
+        assert set(current.modules) == _recorded(current)
+        assert current.slug not in DECLARED_GAPS
+        assert _required_from(current.runner_module, current.properties_module) <= set(
+            current.modules
         )
-        # The new declaration must include every dependency, including the new writer.
-        current = RECORDS[old.slug]
-        assert required | set(old.modules) <= set(current.modules)
 
     def test_the_record_declares_every_cell_the_module_writes(self) -> None:
         declared = {
@@ -1298,7 +1293,7 @@ class TestTheCells:
         assert study.RESAMPLING_SEED not in taken | _pilot_seeds()
         seeds = [replicate_seed(study.STUDY, "multinode", r) for r in range(50)]
         seeds += [
-            stream_seed(study.STUDY, "property_sample", family, stream, r)
+            properties._seed(family, stream, r)
             for family, stream, *_ in properties.FIT_SETS
             for r in range(50)
         ]

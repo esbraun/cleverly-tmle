@@ -1,22 +1,34 @@
 # Policy-weighted variance for heavy density ratios
 
-The recorded study needs a new run because the interval for several treatment
-decisions has changed. Under X334 revision 15 the two five-decision pricing
-contrasts failed the SE screen on the probe. With the flag their reported
-standard errors still average 1.39 and 1.36 times the empirical SD on diagnostic
-draws. These intervals are too long on average. The new declaration applies
-the SE and nominal coverage clauses to the option normal interval without the
-extra variance. Separate floor and length checks apply to the reported
-intervals. The tables below describe the earlier run.
+## Replacement study
 
-**Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
-resolves from the outcome (X337). 202 committed draws were fitted at both versions: 175 ordinary
-ones, only 25 of each cell read, and 27 chosen because they may come near the floor. The change
-moves 5 of them. It shifts an estimate by less than 0.0001 standard errors and a cell's average
-standard error by less than 0.01 percent. No sampled interval changes whether it covers, so the floor change
-alone leaves the recorded result standing. The [recorded-before
-ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
-identifies the recorded run.
+The 82,400-fit study repeats all eight primary and 21 property fit sets
+because the interval for several treatment decisions changed. Results for
+this run are pending. All measured tables after this section describe the
+earlier run only. They cannot establish a verdict on the new intervals.
+
+On the earlier diagnostic probe, both five-decision pricing contrasts
+failed the SE screen. The new SE over SD and nominal coverage checks use
+the option normal interval without added variance. The Wald control
+uses the influence curve alone. Separate checks read the reported interval.
+
+A flagged contrast reads `experimental` and is too long on average at
+ordinary risks. No calibrated length or coverage is claimed for it.
+The [limits of the 1.3 threshold](../inference.md#small-sample-scale) apply.
+
+The upper 99% limit for the mean ratio of reported to unadjusted SE
+must be at most 1.35 at five pricing decisions and 1.10 on both boundary
+contrasts. The coverage floor on at least 2,000 selected fits is 0.92.
+It applies to unflagged pricing LTMLE fits because they are independently
+experimental, and to `supported` fits for pricing SDR and both boundary contrasts.
+
+Run `python -m tests.canonical.mtp_policy_variance.regenerate DIR --shard J`
+for J from 0 to 127, then replace `--shard J` with `--collect`.
+
+<!-- generated: intervals -->
+<!-- /generated -->
+
+## Earlier study
 
 This study validates `variance="policy_weighted"` on `LTMLE` and `SDR` for a modified treatment
 policy, and it checks the default Wald interval in the regime where its tail-size rule says the

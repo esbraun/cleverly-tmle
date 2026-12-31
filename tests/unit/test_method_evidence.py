@@ -1407,6 +1407,18 @@ class TestPublishedVerdicts:
             f"arm's verdict; classify it above rather than leaving it ungated"
         )
 
+        if "contrast_interval" in families:
+            for _, row in published[published["property"] == "contrast_interval"].iterrows():
+                checks = []
+                for key, (limit, op) in study.properties()._limits(row.cell).items():
+                    x = row[key]
+                    decision = {"<": x < limit, ">": x > limit, "<=": x <= limit, ">=": x >= limit}[
+                        op
+                    ]
+                    assert row[key + "_passed"] == decision, (row.cell, key)
+                    checks.append(decision)
+                assert checks and row.passed == all(checks), row.cell
+
         # A reported family has the opposite failure mode to a gated one, so it gets the
         # opposite check.  A gated row must not publish another row's verdict; a reported
         # row must not publish a verdict at all.  Every cell carries the diagnostic role,
@@ -3316,6 +3328,7 @@ SMALL_SAMPLE_TWO_LEG_PROPERTIES = frozenset(
 )
 ENDPOINT_GATED_PROPERTIES = frozenset(
     {
+        "contrast_interval",
         # ``mtp-policy-variance``: an option positive answers to its bias, the coverage floor,
         # the SE-ratio clause and (``tau5``) the nominal clause; each control to its own
         # coverage or SE-ratio ceiling; the reported Wald rows carry the diagnostic role.
@@ -6390,6 +6403,24 @@ class TestPropertyFailures:
             for clause in rule.clauses:
                 if clause.statistic != "S7" or not clause.applies(ctx, row):
                     continue
+                if row["property"] == "contrast_interval":
+                    # The comparator and the positive are two tails on the same fit.
+                    from tests.studies.evidence.properties import mean_difference_interval
+                    from tests.studies.evidence.seeds import stream_seed
+
+                    assert row.cell == "thin_tilt" and row.role == "positive"
+                    assert clause.name in {"reverse_above", "wald_above"}
+                    pair = rows.loc[rows.cell == row.cell]
+                    assert pair.replicate.is_unique and len(pair) == row.replicates
+                    assert pair[[clause.name, "above"]].isin([0, 1]).all().all()
+                    gain = mean_difference_interval(
+                        (pair[clause.name] - pair.above).to_numpy(),
+                        replicates=study.margins.bootstrap_replicates,
+                        confidence_level=0.99,
+                        seed=stream_seed(study, "paired", row.cell, clause.name),
+                    )
+                    assert gain.low == pytest.approx(row[clause.name], abs=1e-12)
+                    continue
                 assert clause.reads is not None
                 cells = {cell for _, cell in clause.reads(ctx, row)}
                 selected = summary.loc[
@@ -6586,7 +6617,6 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
 
 #: The property modules with no committed rows, which declare their cells but publish none.
 UNCOMMITTED_MODULES: tuple[str, ...] = (
-    "tests.studies.correlated_contrast_interval",
     "tests.studies.mtp_density_tails_properties",
     "tests.studies.replicate_weight_tmle_properties",
     "tests.studies.variable_importance_properties",

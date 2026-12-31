@@ -1,9 +1,8 @@
 # Interval studies under the several-decision flag
 
-These three gated declarations replace invalidated runs. The original records,
-artifacts, margins and module hashes still describe the historical runs. The
-new records in `x334_fits.RECORDS` feed `x334_driver`. Registration waits for
-fresh data and review. There is no new support claim in this declaration.
+The three modules declare their own STUDY records. The shard driver uses
+those records directly. The correlated and hazard runs are registered.
+The policy collection is pending. No support claim changes here.
 
 ## Correlated contrast interval
 
@@ -227,7 +226,7 @@ the plans repository. Supply the original pilots, extension files and
 `fresh.parquet` together. The per-source ledger is `fits.csv` beside the script.
 The script uses `verified.csv` to separate the option SE from the reported
 SE in timing samples. Keep the pilot key counts below even for a short file.
-The roots 33419291 and 33419791 are spent. The six new study roots remain unused. Use a fresh cache if inputs
+The roots 33419291 and 33419791 are spent. The six study roots are spent. Use a fresh cache if inputs
 or analysis change. A smoke accepts an optional repeated --cell family-label
 and runs two diagnostic keys per selected group. The driver writes to an
 external directory. Never mix smoke, registered or different versions'
@@ -238,13 +237,12 @@ python -m pytest -qs tests/unit/test_x334_design.py
 python -m tests.studies.x334_driver "$slug" "$output" --smoke
 ```
 
-The plan owner must resolve low projections and open evidence first. From
-the reviewed, clean revision, use `--shard j` with zero-based j and the
+From the reviewed, clean revision, use `--shard j` with zero-based j and the
 same output argument. There are 8, 32 and 128 shards respectively. Use
 one process per shard unless measured memory permits more. Each shard
 owns replicate numbers congruent to j modulo its shard count for all
 cells. Repeat the command after an interruption. Combine the disjoint
 shard directories under the slug and use `--collect` on the same revision.
 The collector verifies manifests and key sets, writes the readings and
-returns a failing status on a red gate. These are pre-registration outputs.
+returns a failing status on a red gate. These are collection outputs.
 Never copy them into a registered directory without the registration review.

@@ -113,7 +113,6 @@ DIFFERENTIAL_BOOTSTRAP = property_failures.DIFFERENTIAL_BOOTSTRAP
 #: floor and arm-mean studies read their declared subset of those rows (:func:`declared_subset`).
 SYNTHETIC_MODULES = (
     "tests.studies.blip_projection_properties",
-    "tests.studies.correlated_contrast_interval",
     "tests.studies.longitudinal_sdr_properties",
     "tests.studies.mediation_static_properties",
     "tests.studies.mtp_density_tails_properties",
@@ -1698,9 +1697,13 @@ def _search(subject: str, out: Path) -> None:
     )
 
 
-def _write(directory: Path) -> int:
+def _write(directory: Path, subjects: list[str] | None = None, *, prior: Path = BINDINGS) -> int:
     records = [json.loads(path.read_text()) for path in sorted(directory.glob("*.json"))]
-    missing = sorted(set(SUBJECTS) - {record["subject"] for record in records})
+    selected = set(SUBJECTS if subjects is None else subjects)
+    if not selected or not selected.issubset(SUBJECTS):
+        raise ValueError("Unknown or empty selection")
+    records = [r for r in records if r["subject"] in selected]
+    missing = sorted(selected - {record["subject"] for record in records})
     if missing:
         print(f"no search result for {missing}", file=sys.stderr)
         return 1
@@ -1718,7 +1721,15 @@ def _write(directory: Path) -> int:
                 rows.append([subject, *pair.split("\x1f"), record["found"][pair]])
             elif (subject, pair) not in reasoned:
                 unbound.append(f"{subject}: {pair.replace(chr(31), ' | ')}")
-    pd.DataFrame(rows, columns=list(BINDING_COLUMNS)).to_csv(BINDINGS, index=False)
+    if subjects is not None:
+        # Preserve other registered subjects, discarding superseded synthetic entries.
+        kept = read_bindings(prior)
+        order = {s: i for i, s in enumerate(kept.subject.unique())}
+        rows.extend(kept[kept.subject.isin(set(SUBJECTS) - selected)].values.tolist())
+        rows.sort(key=lambda row: order.get(row[0], len(order)))
+    pd.DataFrame(rows, columns=list(BINDING_COLUMNS)).to_csv(
+        BINDINGS, index=False, lineterminator="\n"
+    )
     print(f"{len(rows)} witnesses written to {BINDINGS}")
     if unbound:
         print("unbound clauses:", *unbound, sep="\n  ", file=sys.stderr)
@@ -1767,7 +1778,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--every", action="store_true", help="print the parts of every subject")
     arguments = parser.parse_args(argv)
     if arguments.write is not None:
-        return _write(arguments.write)
+        return _write(arguments.write, arguments.subjects)
     if arguments.every or arguments.scope is not None:
         _print_scope(arguments.scope)
         return 0

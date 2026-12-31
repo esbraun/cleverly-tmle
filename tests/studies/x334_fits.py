@@ -1,10 +1,10 @@
-"""Fit adapters for the three new declarations. The registered drivers retain their own seeds."""
+"""Fit adapters for the three new declarations."""
 
 from __future__ import annotations
 
 from collections.abc import Iterator
 from copy import copy
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from itertools import product
 from typing import Any
 
@@ -20,20 +20,12 @@ from tests.studies import correlated_contrast_interval as c
 from tests.studies import hazard_time_varying_multinode_properties as hp
 from tests.studies import mtp_policy_variance_properties as mp
 from tests.studies import x334_parts as parts
-from tests.studies.evidence.seeds import stream_seed
+from tests.studies.evidence.seeds import sample_seed, stream_seed
 from tests.studies.x334_gates import CONDITIONAL as CONDITIONAL
 from tests.studies.x334_gates import LENGTH as LENGTH
 from tests.studies.x334_gates import MULTI as MULTI
 
-LAWS = {
-    "half_hidden": ([0.3, 0.2], [0.3, 0.3], [0.7, 0.5], [0.007, 0.004, 0.001, 0.006]),
-    "none_hidden": (
-        [0.7, 0.7, 0.7],
-        [0.7, 0.6, 0.9],
-        [0.3, 0.7, 0.4],
-        [0.005, 0.164, 0.004, 0.018, 0.001, 0.031, 0.039, 0.03],
-    ),
-}
+LAWS = c.LAWS
 
 
 def sample(cell: str, seed: int, n: int = 3000) -> tuple[Any, ...]:
@@ -102,23 +94,7 @@ def fitted(
     return next(e for k, e in fit.estimates.items() if k.startswith("ate")), truth
 
 
-SIZES = {**c.SIZES, **dict.fromkeys(LAWS, 3000)}
-RECORDS = {}
-for module, seed in [(c, 33419501), (h, 33419503), (m, 33419505)]:
-    old = module.STUDY
-    extra = tuple(f"tests/studies/x334_{name}.py" for name in ("driver", "parts", "fits", "gates"))
-    RECORDS[old.slug] = replace(
-        old,
-        seed=seed,
-        resampling_seed=seed + 1,
-        modules=tuple(
-            dict.fromkeys((*c.STUDY.modules, *h.STUDY.modules, *m.STUDY.modules, *extra))
-        ),
-        properties_module=old.properties_module,
-        property_cells={"contrast_interval": tuple(k for k in SIZES if k != "primary")}
-        if module is c
-        else old.property_cells,
-    )
+RECORDS = {record.slug: record for record in (c.STUDY, h.STUDY, m.STUDY)}
 
 
 @dataclass(frozen=True)
@@ -137,22 +113,20 @@ class Cell:
 
     def seed(self, i: int, smoke: bool = False) -> int:
         record = RECORDS[self.study]
-        if self.family == "primary" and not smoke:
-            record = replace(record, resampling_seed=None)
-        value = stream_seed(record, "smoke" if smoke else "sample", self.family, self.label, i)
-        # Reserve all 32-bit integers for historical and diagnostic streams.
-        return value if smoke else ((i + 1) << 32) | value
+        if smoke:
+            return stream_seed(record, "smoke", self.family, self.label, i)
+        return sample_seed(record, self.family, self.label, i)
 
 
 def cells(slug: str) -> Iterator[Cell]:
     if slug == c.STUDY.slug:
-        for k, n in SIZES.items():
+        for k, n in c.SIZES.items():
             yield Cell(
                 slug,
                 "primary" if k == "primary" else "contrast_interval",
                 k,
                 n,
-                20000 if k == "thin_tilt" else 4000,
+                c.count(k),
             )
     elif slug == h.STUDY.slug:
         yield Cell(slug, "primary", "multinode", h.PRIMARY_N, h.PRIMARY_REPLICATES)

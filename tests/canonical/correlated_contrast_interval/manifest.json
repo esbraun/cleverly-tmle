@@ -369,9 +369,13 @@
   },
   "reference_sha256": {},
   "sha256": {
-    "losses.csv": "a711101a3596f97f682251120f1e15eac6248788200db78d2bbd53d9e943e953",
-    "details.parquet": "29a577f8673be753bb2bd9242ddc02a47c3b44ee08ee1728bfed91fba6642428",
-    "replicates.parquet": "d7823af36d724d299c76d0b47db1670402e2ddaa58293672b66cc4730dda22ac",
-    "gates.csv": "e4fab0c4997087690ea4d92864752fc6622c8d5d4ce7e0ff69351c3a21f7601c"
+    "details.parquet": "be1204eb6cc6627a51073ca7bb0b301183c7156b83b96bf9acddc00112a1dadb",
+    "replicates.parquet": "c557a55ef3a0d604d21cd22fd17097de7b511c10a40a24deefb9fc9f2c97d6a3",
+    "gates.csv": "e4fab0c4997087690ea4d92864752fc6622c8d5d4ce7e0ff69351c3a21f7601c",
+    "property-replicates.parquet": "096b029f4f72a9b84d5796f214983d576d10f34fae48d179d99c7918d6ccd2da",
+    "properties.csv": "bea8161bad225184f6f583f36d93c5c39a553069de599c4d900a3fee8fca25d3",
+    "performance-tests.csv": "5a5719730b7661478a1919a787176c5348a3d3b0616cad3efa0d469c4dcde18e",
+    "summary.csv": "09eac3afb7065541322a30e813c2a1fdc2aa28a418ad501843d118befbd73f6c",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67"
   }
 }

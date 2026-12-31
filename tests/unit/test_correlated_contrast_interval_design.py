@@ -94,7 +94,9 @@ def test_probability_of_clearing_the_gates():
         "two_ways": (0.960, 0.020, 0.020),
     }
     risk = 0.0
-    for cell in study.SIZES:
+    # The two new stochastic laws have a separate projection in x334_design.
+    assert rates.keys() | study.FLOOR_ONLY | {"none_hidden", "half_hidden"} == study.SIZES.keys()
+    for cell in rates.keys() | study.FLOOR_ONLY:
         if cell in study.FLOOR_ONLY:
             # The lowest floor-only coverage and largest control coverage
             # in the design review, allowing both controls on the same law.
@@ -130,11 +132,10 @@ def test_lost_and_withheld_have_different_bounds():
 def test_primary_failure_accounting_retains_the_tail_gate():
     rows = _rows(3999)
     rows["above"] = rows.replicate < 193
-    artifacts = study.extra_artifacts(rows)
-    audit = study.account_failures(None, artifacts)
-    assert not audit.passed.all()
+    audit = study.gates("primary", rows)
+    assert audit["failure_bound"] and not audit["above"]
     rows["above"] = False
-    assert study.account_failures(None, study.extra_artifacts(rows)).passed.all()
+    assert all(study.gates("primary", rows).values())
 
 
 @pytest.mark.parametrize("lost", [40, 41])

@@ -177,7 +177,7 @@ CURRENT: dict[str, str] = {
     "weighted-ltmle": "regenerated under the shipped intervals (Fix-3 PR 3, step 7d)",
     "refuter-calibration-band": "regenerated under the shipped intervals (Fix-3 PR 3, step 7d)",
     "cde-tmle": "regenerated under the shipped intervals (Fix-3 PR 3, step 7d)",
-    "hazard-time-varying-multinode": "regenerated under the shipped intervals (Fix-3 PR 3, step 9)",
+    "hazard-time-varying-multinode": "reported and unadjusted intervals checked on the same fits (X334)",
     "dose-response": "regenerated under the shipped intervals (Fix-9)",
     "hazard-mtp": "regenerated under the shipped intervals (Fix-9)",
     "mtp-tuning": "regenerated under the shipped intervals (Fix-9)",

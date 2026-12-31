@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import warnings
+from dataclasses import dataclass
 from functools import lru_cache
+from itertools import product
 from pathlib import Path
 
 import numpy as np
@@ -21,15 +22,28 @@ from cleverly.inference import implied_correlation, mover_ci, skew_widened_ci
 from cleverly.inference._hidden import _groups
 from cleverly.interventions import Incremental, Rule, Static, Stochastic
 from cleverly.longitudinal import LTMLE, DynamicRegimen
-from tests.parallel import STUDY_JOBS
 from tests.studies import x334_gates
-from tests.studies.evidence import failures, property_verdicts, replication
 from tests.studies.evidence import property_failures as pf
-from tests.studies.evidence.inference import clopper_pearson
-from tests.studies.evidence.properties import PropertyCell, mean_difference_interval
-from tests.studies.evidence.registry import StudyRecord
-from tests.studies.evidence.replication import fit_properties
-from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_seed
+from tests.studies.evidence import property_verdicts
+from tests.studies.evidence.properties import PropertyCell
+from tests.studies.evidence.registry import X334_MODULES, StudyRecord
+from tests.studies.evidence.seeds import draw_replicate, sample_seed
+
+LAWS = {
+    "half_hidden": ([0.3, 0.2], [0.3, 0.3], [0.7, 0.5], [0.007, 0.004, 0.001, 0.006]),
+    "none_hidden": (
+        [0.7, 0.7, 0.7],
+        [0.7, 0.6, 0.9],
+        [0.3, 0.7, 0.4],
+        [0.005, 0.164, 0.004, 0.018, 0.001, 0.031, 0.039, 0.03],
+    ),
+}
+
+
+STOCHASTIC = {
+    **{k: v[1:] for k, v in LAWS.items()},
+    "two_stochastic": ([0.72, 0.58], [0.58, 0.72], [0.56, 0.0007, 0.0016, 0.22]),
+}
 
 TILTS = {
     "primary": (4000, 0.5, 0.045, 0.0045, 2.0),
@@ -53,6 +67,8 @@ SIZES = {
     "tied_parts": 6000,
     "two_ways": 2000,
     "two_stochastic": 3000,
+    "half_hidden": 3000,
+    "none_hidden": 3000,
 }
 FLOOR_ONLY = x334_gates.FLOOR_ONLY
 PRIMARY_N = SIZES["primary"]
@@ -72,13 +88,14 @@ STUDY = StudyRecord(
     replicates=PRIMARY_REPLICATES,
     property_cells=PROPERTY_CELLS,
     properties_module="tests.studies.correlated_contrast_interval",
-    extra_artifacts=("primary-gates.csv", "primary-details.csv"),
     # The declared calibration and tail gates replace generic bias and SE tests.
     reported_scenarios=frozenset({"primary"}),
-    seed=3341026,
-    resampling_seed=3341027,
+    seed=33419501,
+    resampling_seed=33419502,
     runner_module="tests.studies.correlated_contrast_interval",
-    modules=("tests/studies/correlated_contrast_interval.py", "tests/studies/x334_gates.py"),
+    modules=X334_MODULES,
+    named_sample_streams=True,
+    property_artifacts=("gates.csv", "details.parquet"),
     publication_policy="gated",
     failure_bound={"cleverly": FAILURE_BOUND},
 )
@@ -290,14 +307,6 @@ def draw_scenario(scenario, n, replicate):
     return draw_replicate(STUDY, draw_from_seed, scenario, n, replicate)
 
 
-def _row(cell, replicate, drawn):
-    fit = _fit_longitudinal if cell in ("policy_pair", "two_stochastic") else _fit_point
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        e, truth = fit(*drawn)
-    return measure(cell, replicate, drawn, e, truth)
-
-
 def measure(cell, replicate, drawn, e, truth):
     """Read an already fitted contrast, retaining the paired controls."""
     shown = e.supplies_inference and np.isfinite(e.ci).all()
@@ -362,54 +371,48 @@ def measure(cell, replicate, drawn, e, truth):
     return row
 
 
-def _seed(key):
-    cell, rep, _ = key
-    if cell == "primary":
-        return replicate_seed(STUDY, cell, rep)
-    return stream_seed(STUDY, "property_sample", cell, rep)
+def count(cell):
+    return 20000 if cell == "thin_tilt" else PRIMARY_REPLICATES
 
 
-def _draw(key):
-    return _sample(key[0], key[2], _seed(key))
+@dataclass(frozen=True)
+class ContrastLaw:
+    name: str
 
+    def truth(self):
+        cell = self.name
+        if cell in TILTS:
+            _, g, q1, q0, odds = TILTS[cell]
+            value = (odds * g / (odds * g + 1 - g) - g) * (q1 - q0)
+        elif cell == "low_correlation":
+            value = 0.8 * 0.95 * (0.01 - 0.1) - 0.2 * 0.05 * (0.40 - 0.01)
+        elif cell in SUBSETS:
+            _, fraction, _, q1, q0 = SUBSETS[cell]
+            value = fraction * (q1 - q0)
+        elif cell == "policy_pair":
+            value = _policy_truth()
+        elif cell in ("two_stochastic", "half_hidden", "none_hidden"):
+            p, q, risk = STOCHASTIC[cell]
 
-def _primary(key, drawn):
-    return [_row(key[0], key[1], drawn)]
+            def mean(policy):
+                return sum(
+                    r * np.prod(np.where(path, policy, 1 - np.array(policy)))
+                    for path, r in zip(product((0, 1), repeat=len(policy)), risk, strict=True)
+                )
 
-
-def draw_and_fit(*, replicates, n, n_jobs=STUDY_JOBS) -> replication.PhaseResult:
-    outcomes = replication.fit_primary(
-        [("primary", rep, n) for rep in range(replicates)],
-        _primary,
-        draw=_draw,
-        rows_at=None,
-        n_jobs=n_jobs,
-        implementation=STUDY.implementation,
-        seed_of=_seed,
-    )
-    rows = pd.DataFrame([row for batch in outcomes.kept for row in batch])
-    rows["requested_replicates"] = replicates
-    return replication.result(outcomes, rows)
-
-
-def _property(key, drawn):
-    cell, rep, _ = key
-    row = _row(cell, rep, drawn)
-    return [
-        dict(
-            row,
-            property="contrast_interval",
-            cell=cell,
-            role="positive",
-            requested_replicates=STUDY.replicates,
-            failed_replicates=0,
-            rejected=1 - int(row["covered"]),
-        )
-    ]
-
-
-def _cell(key):
-    return f"contrast_interval/{key[0]}"
+            value = mean(p) - mean(q)
+        else:
+            value = {
+                "static_pair": -0.07,
+                "two_ways": 0.38 * 0.03,
+                "two_parts": -0.002,
+                "tied_parts": 0.0,
+            }[cell]
+        # These laws are written static-first. The fitted contrast reports
+        # the rule (or course) first, as in _fit_point.
+        if cell in SUBSETS or cell in {"two_parts", "two_ways"}:
+            value = -value
+        return {"difference": value}
 
 
 def declared_cells():
@@ -418,60 +421,27 @@ def declared_cells():
         PropertyCell(
             property="contrast_interval",
             cell=cell,
-            dgp=cell,
+            dgp=ContrastLaw(cell),
+            role="control" if cell in x334_gates.CONTROLS else "positive",
             outcome_learner=lambda: None,
             treatment_learner=lambda: None,
             n=SIZES[cell],
-            replicates=STUDY.replicates,
-            seed=_seed((cell, 0, SIZES[cell])),
+            replicates=count(cell),
+            seed=sample_seed(STUDY, "contrast_interval", cell, 0),
             estimand="difference",
         )
         for cell in PROPERTY_CELLS["contrast_interval"]
     )
 
 
-def synthetic_columns(spec, rng):
-    """Independent witnesses for the differential. No samples or fits from the study."""
-    cell = spec.cell
-    # Put a single control or tail on its failing side in separate cells.
-    # The width and the two paired gains move under column perturbations.
-    row = {
-        "interval_scale": "skew_t",
-        "withheld": False,
-        "above": cell == "static_pair",
-        "below": cell == "subset_pair",
-        "none_covered": cell == "graded_pair",
-        "plain_covered": True,
-        "mover_covered": True,
-        "mover_below": True,
-        "mover_above": True,
-        "length": 1.0,
-        "none_length": 1.0,
-        "mover_length": 2.0,
-    }
-    if cell == "thin_tilt":
-        row.update(wald_above=float(rng.random() < 0.15), reverse_above=float(rng.random() < 0.15))
-    return row
-
-
-def generate_property_rows(*, n_jobs=STUDY_JOBS):
-    keys = [(spec.cell, rep, spec.n) for spec in declared_cells() for rep in range(spec.replicates)]
-    batches = fit_properties(
-        keys,
-        _property,
-        draw=_draw,
-        cells_of=lambda key: [_cell(key)],
-        cell_of=_cell,
-        replicate_of=lambda key: key[1],
-        n_jobs=n_jobs,
-        seed_of=_seed,
-    )
-    return pd.DataFrame([row for batch in batches for row in batch])
-
-
 # Statistic, threshold and direction for every gate. A strict control must fail
 # the corresponding floor or tail test, including at a discrete endpoint.
 def _limits(cell):
+    if cell in x334_gates.CONTROLS:
+        limits = {"floor": (0.92, "<")}
+        if cell == "two_stochastic":
+            limits["plain"] = (0.92, "<")
+        return limits
     limits = {"floor": (0.92, ">=")}
     if cell in FLOOR_ONLY:
         limits["none"] = (0.92, "<")
@@ -493,51 +463,7 @@ def _limits(cell):
 
 
 def _readings(cell, rows, requested):
-    lost = requested - len(rows)
-    if (
-        lost < 0
-        or not rows.replicate.is_unique
-        or not rows.replicate.between(0, requested - 1).all()
-    ):
-        raise ValueError("invalid replicate keys")
-    shown = rows.loc[rows.withheld == 0]
-    controls = _limits(cell).keys() - {"floor", "ceiling", "below", "above"}
-    if controls and not rows.interval_scale.eq("skew_t").fillna(False).all():
-        raise ValueError(f"{cell} control requires skew_t on every kept fit")
-
-    def cp(name, extra=0):
-        if shown[name].isna().any():
-            raise ValueError(f"missing {name} in {cell}")
-        return clopper_pearson(int(shown[name].sum()) + extra, requested, confidence_level=0.99)
-
-    coverage = cp("covered")
-    values = {"floor": coverage.low}
-    if cell in FLOOR_ONLY:
-        for name in controls - {"length"}:
-            values[name] = cp(name + "_covered", requested - len(shown)).low
-    else:
-        values.update(
-            ceiling=coverage.high, below=cp("below", lost).low, above=cp("above", lost).low
-        )
-    if cell in ("hidden_side", "two_ways"):
-        ratios = shown.length / shown.none_length
-        if not np.isfinite(ratios).all():
-            raise ValueError("undefined per-fit length ratio")
-        values["length"] = ratios.mean()
-    if cell in ("rare_tilt", "rare_tilt_down"):
-        values["mover"] = cp("mover_below" if cell == "rare_tilt" else "mover_above").low
-    if cell == "small_tilt":
-        values["length"] = shown.mover_length.mean() / shown.length.mean()
-    if cell == "thin_tilt":
-        for key in ("wald_above", "reverse_above"):
-            delta = (shown[key].astype(float) - shown.above.astype(float)).to_numpy()
-            values[key] = mean_difference_interval(
-                np.pad(delta, (0, requested - len(shown))),
-                replicates=STUDY.margins.bootstrap_replicates,
-                confidence_level=0.99,
-                seed=stream_seed(STUDY, "paired", cell, key),
-            ).low
-    return values
+    return {r["gate"]: r["value"] for r in x334_gates.contrast(cell, rows, requested, STUDY)}
 
 
 def _judge(cell, name, value):
@@ -547,33 +473,10 @@ def _judge(cell, name, value):
 
 
 def gates(cell, rows):
-    values = _readings(cell, rows, STUDY.replicates)
+    values = _readings(cell, rows, count(cell))
     checks = {name: _judge(cell, name, value).passed for name, value in values.items()}
-    checks["failure_bound"] = STUDY.replicates - len(rows) <= pf.allowed(
-        FAILURE_BOUND, STUDY.replicates
-    )
+    checks["failure_bound"] = count(cell) - len(rows) <= pf.allowed(FAILURE_BOUND, count(cell))
     return checks
-
-
-def extra_artifacts(rows):
-    requested = int(rows.requested_replicates.iloc[0])
-    values = _readings("primary", rows, requested)
-    checks = [
-        {"gate": name, "value": value, "passed": _judge("primary", name, value).passed}
-        for name, value in values.items()
-    ]
-    return {"primary-gates.csv": pd.DataFrame(checks), "primary-details.csv": rows}
-
-
-def scientific_failures(frames):
-    gates = frames["primary-gates.csv"]
-    return {"primary interval": gates.loc[~gates.passed]}
-
-
-def account_failures(records, extra_frames):
-    # The primary gate values already include the lost replicates. The
-    # driver checks the fit count separately against the declared bound.
-    return failures.audits(scientific_failures(extra_frames), missing={})
 
 
 def summarize_properties(rows):
@@ -610,21 +513,12 @@ def _clause(name):
     return pf.Clause(name, statistic, applies, read, candidates, imputation=pf.SUPPORT)
 
 
-def _x334_limits(cell):
-    if cell in x334_gates.CONTROLS:
-        limits = {"floor": (0.92, "<")}
-        if cell == "two_stochastic":
-            limits["plain"] = (0.92, "<")
-        return limits
-    return _limits(cell)
-
-
 def _x334_clause(name):
     def applies(ctx, row):
-        return row.gate == name and name in _x334_limits(row.label)
+        return row.gate == name and name in _limits(row.label)
 
     def read(ctx, row):
-        threshold, op = _x334_limits(row.label)[name]
+        threshold, op = _limits(row.label)[name]
         slack = row.value - threshold if op.startswith(">") else threshold - row.value
         return pf.Judged(float(slack), bool(slack >= 0 if "=" in op else slack > 0))
 
@@ -640,7 +534,7 @@ PROPERTY_RULES = (
         families=frozenset({"x334_contrast"}),
         shared="x334_gates.contrast",
         clauses=tuple(
-            _x334_clause(name) for name in sorted({k for cell in SIZES for k in _x334_limits(cell)})
+            _x334_clause(name) for name in sorted({k for cell in SIZES for k in _limits(cell)})
         ),
     ),
     x334_gates.supplementary_rule(),

@@ -188,9 +188,9 @@ POST_FLIP = {
         "X70 part (b1), first registered 2026-11-14 from a run at 5aeef06, after the flip",
     ),
     "hazard-time-varying-multinode": (
-        "6fe1bac59025fe460078e82410bd2f0881b3d2da",
+        "d14599928a623e604ed672e0abc268757b14a1b0",
         "X70 part (b2), first registered 2026-11-15 from a run at 10d19ab, after the flip; "
-        "regenerated at 6fe1bac under the shipped intervals (Fix-3 PR 3)",
+        "regenerated at d1459992 with and without the added variance (X334)",
     ),
     "projection-evidence": (
         "f60abdf71c8b7c8497702b57b03ed6b26a7c856f",

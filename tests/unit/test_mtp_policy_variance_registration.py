@@ -7,8 +7,11 @@ cannot drift from the artifacts.
 
 from __future__ import annotations
 
+from math import hypot
+
 import pandas as pd
 import pytest
+from scipy.stats import binomtest, norm
 
 from tests.studies.canonical_mtp_policy_variance import regime_contrast
 from tests.studies.evidence.manifest import read_rows
@@ -16,42 +19,33 @@ from tests.studies.evidence.registry import ROOT
 
 ARTIFACTS = ROOT / "tests" / "canonical" / "mtp_policy_variance"
 
-#: (scenario, estimand) -> (twin coverage, control coverage, difference, lower, upper, reading),
-#: as the page prints them (three decimals).
-PUBLISHED = {
-    ("pricing_ltmle_tau5_tail", "ey_regimen[price_down]"): (
-        0.940,
-        0.911,
-        0.029,
-        0.010,
-        0.045,
-        "gain in regime",
-    ),
-    ("pricing_ltmle_tau5_tail", "ate_regimen[price_down vs natural_prices]"): (
-        0.929,
-        0.918,
-        0.010,
-        -0.009,
-        0.027,
-        "no change detected",
-    ),
-    ("pricing_sdr_tau5_tail", "ey_regimen[price_down]"): (
-        0.943,
-        0.926,
-        0.016,
-        -0.001,
-        0.032,
-        "no change detected",
-    ),
-    ("pricing_sdr_tau5_tail", "ate_regimen[price_down vs natural_prices]"): (
-        0.945,
-        0.929,
-        0.016,
-        -0.001,
-        0.031,
-        "no change detected",
-    ),
-}
+
+def published():
+    """Compute the four readings independently, including the two Wilson limits."""
+    primary = read_rows(ARTIFACTS / "replicates.parquet")
+    props = read_rows(ARTIFACTS / "property-replicates.parquet")
+    results = {}
+    for estimator in ("ltmle", "sdr"):
+        name = f"pricing_{estimator}_tau5_tail"
+        for q, estimand in (
+            ("ey", "ey_regimen[price_down]"),
+            ("ate", "ate_regimen[price_down vs natural_prices]"),
+        ):
+            a = primary[(primary.scenario == name) & (primary.estimand == estimand)]
+            cell = f"pricing_{estimator}_tau5__{q}__wald"
+            b = props[(props.property == "policy_variance") & (props.cell == cell)]
+            twin = (a.estimate - a.truth).abs() <= norm.isf(0.025) * a.std_error
+            control = b.covered
+            x, y = twin.mean(), control.mean()
+            left, right = (
+                binomtest(int(v.sum()), len(v)).proportion_ci(0.99, method="wilson")
+                for v in (twin, control)
+            )
+            low = x - y - hypot(x - left.low, right.high - y)
+            high = x - y + hypot(left.high - x, y - right.low)
+            reading = "gain in regime" if low > 0 else "no change detected"
+            results[name, estimand] = x, y, x - y, low, high, reading
+    return results
 
 
 @pytest.fixture(scope="module")
@@ -62,9 +56,11 @@ def contrast() -> pd.DataFrame:
 
 
 def test_the_published_regime_contrast_is_the_committed_one(contrast: pd.DataFrame) -> None:
-    assert len(contrast) == len(PUBLISHED)
+    expected = published()
+    assert set(zip(contrast.scenario, contrast.estimand, strict=True)) == set(expected)
+    assert len(contrast) == len(expected)
     for row in contrast.itertuples():
-        twin, control, difference, low, high, reading = PUBLISHED[(row.scenario, row.estimand)]
+        twin, control, difference, low, high, reading = expected[(row.scenario, row.estimand)]
         measured = (
             row.twin_coverage,
             row.control_coverage,

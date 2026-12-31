@@ -180,7 +180,7 @@ by $n^2$ from $(R_g/z)^2$ and keep the positive part. Sum within each node,
 then sum the node standard deviations and square. Subtract any existing
 [boundary-node supplement](longitudinal-tmle.md#a-node-with-no-event) and take the positive part
 so that the same uncertainty enters at most once.
-The [planned validation](method-evidence/correlated-contrast-interval.md) tests this construction.
+The [correlated contrast study](method-evidence/correlated-contrast-interval.md) tests this construction.
 For a learned rule averaged over splits, compute the supplement on each
 split, average the square roots and square the average. A shared row in any
 split counts. The policies are indistinguishable only if they agree in every

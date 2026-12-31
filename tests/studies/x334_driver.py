@@ -165,9 +165,10 @@ def collect(root: Path, slug: str) -> None:
         raise SystemExit("Red gate. Diagnose on these draws before proceeding.")
 
 
-def main() -> None:
+def main(study: str | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("slug", choices=RECORDS)
+    if study is None:
+        parser.add_argument("slug", choices=RECORDS)
     parser.add_argument("output", type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--smoke", action="store_true")
@@ -176,7 +177,7 @@ def main() -> None:
     parser.add_argument("--cell", action="append")
     parser.add_argument("--jobs", type=int, choices=range(1, 5), default=1)
     args = parser.parse_args()
-    slug = args.slug
+    slug = study or args.slug
     print(cleverly.__file__, flush=True)
     if not Path(cleverly.__file__).resolve().is_relative_to(Path.cwd() / "src"):
         raise RuntimeError("Check the import path")

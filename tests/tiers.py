@@ -133,6 +133,7 @@ ONCE: frozenset[str] = frozenset(
         "continuous_survival_variance_design",
         "correlated_contrast_interval_design",
         "x334_design",
+        "x334_registration",
         "crossfit_longitudinal_msm_design",
         "crowded_fits_registry",
         "ctmle_derivative_study_design",
