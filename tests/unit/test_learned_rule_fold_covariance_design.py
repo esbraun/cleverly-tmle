@@ -184,7 +184,7 @@ def test_the_joint_reading_takes_the_packages_critical_value(setting: str) -> No
     """The study rebuilds the band, because a fit beside known regimes reports none."""
     from cleverly.inference.multiplier import simultaneous_bands
 
-    cell = replace(law.CELLS[setting], folds=4, n=1_000)
+    cell = replace(law.CELLS[setting], folds=5, n=1_000)
     results = law.fit(cell, law.draw(cell, 0), 0)
     values = [
         result.estimates[name]

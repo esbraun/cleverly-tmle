@@ -139,7 +139,7 @@ _B2 = "X11 (b2)"
 
 #: The working call every refusal of a learned-regimen setting can offer.
 _LONE_FIT = (
-    "Fit LTMLE(regimens=LearnedRegimen(...), n_folds=V) with V of at least 2, repeats=1, "
+    "Fit LTMLE(regimens=LearnedRegimen(...), n_folds=V) with V of at least 5, repeats=1, "
     "n_bootstrap=0, an end-of-study outcome and two or more binary treatment nodes."
 )
 
@@ -160,7 +160,7 @@ class LearnedRegimen:
     Laan and Luedtke 2015, Section 7).  ``result.learned_regimen`` records the rules.
 
     Pass it as ``LTMLE(regimens=LearnedRegimen())``, alone.  The fit needs two or more treatment
-    nodes, each binary, an end-of-study outcome, at least two outer folds and explicit learners.
+    nodes, each binary, an end-of-study outcome, at least five outer folds and explicit learners.
     At :math:`K` nodes each fold fits :math:`2^{K+1} - 2` regressions, one per arm prefix and
     node, so each stratum of the last node needs training rows in every fold.  A
     ``SuperLearner`` or a cross-validated selector as the regression below the last node

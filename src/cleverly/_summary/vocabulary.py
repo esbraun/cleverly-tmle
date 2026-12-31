@@ -565,12 +565,17 @@ SUPPORT_MISSING: Final[Mapping[str, str]] = MappingProxyType(
 )
 
 #: Plain names of the key options a support reason names outside "estimator options": a
-#: setting of the data, not a keyword of the estimator, keyed by the option names of
-#: ``cleverly._support.SupportKey.options``.
+#: setting of the data, or a realized count of the splits, not a keyword of the estimator, keyed
+#: by the option names of ``cleverly._support.SupportKey.options``.
 SUPPORT_OPTIONS: Final[Mapping[str, str]] = MappingProxyType(
     {
         "cluster_count": "cluster count",
         "cluster_size": "cluster sizes",
+        "single_split_folds": "the number of cross-fitting folds",
+        "evaluation_folds": "the number of cross-fitting folds",
+        "outer_folds": "the number of cross-fitting folds",
+        "repeats": "the number of repeated splits",
+        "mean_repeats": "the number of repeated splits",
     }
 )
 
@@ -998,7 +1003,7 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         # The longitudinal, structural and support summaries (X89 T2).
         "in_sample_flexible_longitudinal": (
             "The models were fitted and evaluated on the same rows. With flexible learners "
-            "this can make the interval too narrow; cross-fitting (n_folds of two or more, or "
+            "this can make the interval too narrow; cross-fitting (n_folds of five or more, or "
             "cross_fitting=CrossFitting() on a study) gives out-of-fold predictions."
         ),
         "weights_capped_cumulative": (
@@ -1542,6 +1547,8 @@ EQUATION_PARTS: Final[Mapping[str, str]] = MappingProxyType(
         "D*_g": "treatment correction",
         "D*_A": "treatment correction",
         "D*_M": "recording correction",
+        "point_correction": "total correction",
+        "nearest_distance": "distance",
     }
 )
 
@@ -1590,6 +1597,14 @@ HELD_BY_RULE: Final = (
     "{names} restate{s} outcome equations that the reduced-regression row judges by the "
     "declared stopping rule"
 )
+HELD_SUBTRACTED: Final = (
+    "a total is the treated group's mean correction minus the reference group's, and the estimate "
+    "already subtracts the totals, solved jointly into coefficients, so no size here is an error"
+)
+HELD_DISTANCE: Final = (
+    "a distance is the largest gap, over a group's rows with positive weight, between a row's "
+    "probability and the nearest one the extra regression was fitted on"
+)
 
 #: The reading sentence of the equation check, by its result.
 EQUATION_READINGS: Final[Mapping[str, str]] = MappingProxyType(
@@ -1636,6 +1651,12 @@ CAP_NAMES: Final[Mapping[str, str]] = MappingProxyType(
 #: The reading sentence of the correction check, by its result.
 CORRECTION_READINGS: Final[Mapping[str, str]] = MappingProxyType(
     {
+        "subtracted": (
+            "Each total is the treated group's mean correction minus the reference group's. The "
+            "estimate subtracts the totals after one joint solve, so a coefficient's change can "
+            "depend on several totals. The standard error's curve subtracts each row's own part "
+            "in the same way."
+        ),
         "passed": (
             "Every correction is a negligible mean of the same expression the correction "
             "step solved."
@@ -1670,9 +1691,9 @@ PREDICTION_WORDS: Final[Mapping[bool, str]] = MappingProxyType(
 #: A line of the correction check's full detail, one per split.
 CORRECTION_MARGINS: Final = (
     "{split}the cap binds on {clipped} of {n} rows at the end; the treatment model comes "
-    "within {margin} of its limits{observation}, and the reduced {regression} within "
-    "{reduced}."
+    "within {margin} of its limits{observation}{reduced}."
 )
+CORRECTION_REDUCED_MARGIN: Final = ", and the reduced {regression} within {reduced}"
 
 #: Titles of the equation and correction checks and their full-detail sections.
 EQUATION_TITLE: Final = "Check of the estimating equations"
@@ -4366,6 +4387,11 @@ GUARD_WORDS: Final[Mapping[str, str]] = MappingProxyType(
 #: wrong.
 GUARD_SENTENCES: Final[Mapping[str, str]] = MappingProxyType(
     {
+        "declared": (
+            "Equation (10) is left out because the probabilities are declared. A "
+            "wrong declaration is not repaired. Leave out the column if the "
+            "probabilities are uncertain. The interval is then withheld."
+        ),
         "Q": (
             "The fit solved extra equations meant to keep the interval valid when the "
             "outcome model is wrong. With the outcome model wrong, the interval is valid when "

@@ -7,6 +7,12 @@ rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
+that targeting resolves from the outcome (X337). 306 committed draws were fitted at both versions:
+300 ordinary ones, 300 of each cell read, and 6 chosen because they may come near the floor. The
+change moves 1 of the chosen ones and no ordinary one, and shifts an estimate by at most 0.018
+standard errors. No sampled interval changes whether it covers, so the result stands.
+
 This study validates the interval of the fold-evaluated CV-TMLE report when the fit declares
 baseline strata. The estimator is `TMLE(cross_fit=True, n_folds=5, cv_evaluation=True,
 targeting_scheme="pooled", g_bounds="auto", estimands=("ate", "ey"), simultaneous=False)` fitted
@@ -558,7 +564,7 @@ committed results and checked at the precision printed.
 | limitation | what it means for use |
 | --- | --- |
 | There is no cross-implementation evidence | No pinned comparator reports a fold-averaged stratified estimate. The row rests on accuracy against the truth and on the theory properties |
-| One size, five folds and one partition | The study fits n = 1,000 with 5 folds and three strata whose smallest share is 0.2, so about 200 rows and about 17 treated rows per stratum-fold. The support key holds neither the fold count nor the shares. With 10 folds at n = 500 about 14% of samples have an empty stratum-fold arm and the fit refuses them with a `DataError`, never a silent estimate. More folds or smaller strata were not measured |
+| One size, five folds and one partition | The study fits n = 1,000 with 5 folds and three strata whose smallest share is 0.2, so about 200 rows and about 17 treated rows per stratum-fold. The support key does not hold the shares, and a fit at another fold count reads `experimental`. With 10 folds at n = 500 about 14% of samples have an empty stratum-fold arm and the fit refuses them with a `DataError`, never a silent estimate. More folds or smaller strata were not measured |
 | The arm means and the ATE only | The construction also reports the regime means and their contrasts. No cell measures them, so they read experimental |
 | Pointwise intervals only | The study fits `simultaneous=False`. The default simultaneous band of a stratified fit is built and reads experimental |
 | `repeats=1` only | With `repeats` above 1 each estimate is the median over draws, and the marginal is the median of the draws' share mixtures. Such a fit reads experimental |

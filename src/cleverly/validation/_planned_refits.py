@@ -21,6 +21,7 @@ import numpy as np
 
 from .._planned_fits import PlannedFits
 from .._summary import Summary
+from ..learners.crossfit import given_splits
 from ._refute_checkpoint import SHARED_GENERATOR_TESTS
 from ._sampled_refute import check_sample, draw_rows, resolved_rule, unit_count
 
@@ -685,6 +686,8 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
                 options["frozen_folds"] = structural_frozen_folds(result)
                 repeat_seeds = list(structural_fit_seeds(result) or ()) or None
                 fit_seed = repeat_seeds[0] if repeat_seeds else fit_seed
+            elif (splits := given_splits(result)) is not None:
+                options["frozen_folds"] = splits
             if repeat_seeds is not None:
                 options["frozen_seeds"] = repeat_seeds
             # ``refit(random_state=None)`` keeps the estimator's own seed, as refute's does.

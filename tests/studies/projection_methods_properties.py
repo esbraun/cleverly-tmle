@@ -226,7 +226,13 @@ def payloads(budget: int | None = None, stream: str = "property") -> list[tuple[
     return [
         (group.label, index, stream)
         for group in ordered
-        for index in range(group.replicates if budget is None else min(budget, group.replicates))
+        for index in range(
+            group.replicates
+            if budget is None
+            else budget
+            if stream == "pilot"
+            else min(budget, group.replicates)
+        )
     ]
 
 
@@ -237,7 +243,7 @@ def generate_property_rows(
     groups: tuple[str, ...] | None = None,
     stream: str = "property",
 ) -> pd.DataFrame:
-    """Fit every property replication; ``budget`` caps each group and ``groups`` picks some.
+    """Fit every property replication. The pilot uses the requested size, other streams cap it.
 
     A run of every group must fill exactly the declared cells (the growth cells read the rungs'
     rows and have none); a run over ``groups`` checks only that each row it wrote is declared.
@@ -255,7 +261,9 @@ def generate_property_rows(
     )
     rows = pd.DataFrame([row for records in outcomes for row in records])
     if budget is not None:
-        rows["requested_replicates"] = rows["requested_replicates"].clip(upper=budget)
+        rows["requested_replicates"] = (
+            budget if stream == "pilot" else rows["requested_replicates"].clip(upper=budget)
+        )
     declared = {
         (family, cell)
         for family, cells in PROPERTY_CELLS.items()

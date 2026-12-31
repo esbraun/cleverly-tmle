@@ -118,7 +118,7 @@ def _survival_frame(covariates: int, n: int = 240) -> pd.DataFrame:
     )
 
 
-def _survival_fit(covariates: int, hazard: Any, censoring: Any, folds: int = 2) -> Any:
+def _survival_fit(covariates: int, hazard: Any, censoring: Any, folds: int = 5) -> Any:
     frame = _survival_frame(covariates)
     estimator = ContinuousSurvivalTMLE(
         (0.8,),
@@ -176,7 +176,7 @@ def _visit_fit(**libraries: Any) -> Any:
 
     def estimator(cell: Any, seed: int) -> Any:
         built = original(cell, seed)
-        built.n_folds = 2
+        built.n_folds = 5
         for name, library in libraries.items():
             setattr(built, name, tuple(library))
         return built
@@ -204,7 +204,7 @@ def test_a_visit_fit_records_the_columns_of_its_models(terms: Any) -> None:
 def test_the_full_visit_fit_records_the_same_columns() -> None:
     cell = path_study.CELLS["CF1"]
     estimator = path_study.ct_estimator(cell, 3)
-    estimator.n_folds = 2
+    estimator.n_folds = 5
     estimator.censoring_library = default_library()
     fit = _quiet(lambda: estimator.fit(_visits(), **path_study.laws.CT_COLUMNS))
     assert (fit.record.hazard_columns, fit.record.censoring_columns) == (7, 14)
@@ -295,7 +295,7 @@ def _panel() -> Any:
 
 def _panel_fit(settings: dict[str, Any]) -> Any:
     estimator = path_study.ltmle(path_study.CELLS["LF1"], 3)
-    estimator.n_folds = 2
+    estimator.n_folds = 5
     for name, value in settings.items():
         setattr(estimator, name, value)
     drawn = _panel()
@@ -343,7 +343,7 @@ def test_a_second_decision_counts_the_columns_beside_both_treatments() -> None:
         pseudo_learner=LinearRegression(),
         survival_model="hazard",
         targeting="one_step",
-        n_folds=2,
+        n_folds=5,
         random_state=0,
     )
     with _designs(LogisticRegression) as designs:
@@ -365,7 +365,7 @@ def test_a_second_decision_counts_the_columns_beside_both_treatments() -> None:
 def test_a_pooled_fit_counts_the_time_of_the_node(degree: int, columns: int) -> None:
     drawn = path_study.draw("LT1", 500, 5)
     estimator = path_study.ltmle(path_study.CELLS["LF1"], 3)
-    estimator.n_folds, estimator.pseudo_learner = 2, None
+    estimator.n_folds, estimator.pseudo_learner = 5, None
     estimator.hazard_pooling, estimator.outcome_learner = "pooled", _products(degree)
     data = path_study.LongitudinalData.from_time_to_event(drawn.frame, **drawn.columns)
     with _designs(LogisticRegression) as designs:
@@ -695,7 +695,7 @@ def test_a_joint_treatment_with_a_dose_fits_and_records_no_count() -> None:
                 treatment_learner=_logistic(),
                 policies=[policy],
                 ratio="classifier",
-                n_folds=3,
+                n_folds=5,
                 random_state=0,
             )
             .fit(data)

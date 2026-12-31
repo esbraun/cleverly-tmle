@@ -217,9 +217,11 @@ def _hazard_multinode_rows() -> tuple[SupportRow, ...]:
         "learner or wrong mechanisms only in the robustness cells. Cross-fitting, competing "
         "causes, more than two treatment levels, observation weights, clusters, node_bounds, a "
         "flexible learner and the one-step walk over regimen curves rest on "
-        "tests/unit/test_hazard_multinode.py. A fit that holds a prefix cell reports no "
-        "interval. No comparator: no maintained package targets discrete-time hazards over "
-        "treatment paths."
+        "tests/unit/test_hazard_multinode.py. The study left out a draw that holds a prefix "
+        "cell, a treatment path where no one, or everyone, has the event, so an estimate whose "
+        "interval adds a variance for such a path is experimental. A working-model coefficient "
+        "takes no such variance and keeps its label. No comparator: no maintained package "
+        "targets discrete-time hazards over treatment paths."
     )
     common: dict[str, Any] = {"outcome_kind": "survival", "survival_model": "hazard"}
     return (

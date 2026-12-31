@@ -151,18 +151,22 @@ from ..learners._keeping import draw as keeping_draw
 from ..learners._settled import fits_a_copy
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import (
+    MIN_SINGLE_SPLIT_FOLDS,
     CrossFitPlan,
     Folds,
     _fresh_seed,
     check_integrity,
     random_partition,
+    refuse_repeated_seeds,
 )
+from ..learners.crossfit import row_partition as _partition
 from ..learners.glm import GLM
 from ..learners.kept import FittedLearners
 from ..learners.library import _validate_learner
 from ..learners.super_learner import SuperLearner, resolve_learner
 from ..provenance import Provenance, design_fingerprint, fingerprint_array
 from ..provenance import build as provenance_build
+from ..targets.base import _check_parameter_names
 from ..utils.frames import columns_of
 from ..utils.memory import check_max_memory_bytes
 from ..utils.text import distinct_texts
@@ -266,7 +270,7 @@ _ENFORCE_CELL_FLOOR = True
 #: not see, and its intervals under-cover at moderate n; Chernozhukov et al. (2018, Remark 3.1)
 #: find that few folds do worse than a moderate number.  The floor of five is the library's own
 #: measured floor for one split.  ``n_folds=1`` fits in sample and is not refused.
-_MIN_SINGLE_SPLIT_FOLDS = 5
+_MIN_SINGLE_SPLIT_FOLDS = MIN_SINGLE_SPLIT_FOLDS
 
 #: The fewest cross-fitting splits that a fit with two to four realized folds combines
 #: (:func:`_refuse_few_fold_split`).  The median rule of Chernozhukov et al. (2018, equation
@@ -1947,7 +1951,9 @@ class StructuralNestedMean:
         for a product.  A blip may read baseline columns, earlier treatments and the
         time-varying covariates through its own node.  The intercept is always included.  A
         feature that reads a time-varying covariate allows the blips and ``ey_reference``
-        only.
+        only. Each ``treatment:level:feature`` must name one coefficient across all nodes.
+        For example, rename column ``A:b`` to ``A-b`` if its level ``c`` would otherwise
+        share a coefficient name with level ``b:c`` of ``A``.
     outcome_learner : learner or None, default=None
         The learner of :math:`q_t`.  ``None`` fits a Super Learner.
     treatment_learner : learner or None, default=None
@@ -2316,6 +2322,7 @@ class StructuralNestedMean:
         self._refuse_design(prepared)
         self._refuse_classifier_regression(prepared)
         nodes = _parse_blip_features(prepared, self.blip_features)
+        _check_blip_names(nodes)
         regimens = _static_regimens(self.regimens, prepared)
         reads_covariates = _reads_covariate(nodes)
         if regimens and reads_covariates:
@@ -2930,6 +2937,7 @@ class StructuralNestedMean:
         self._refuse_design(prepared)
         self._refuse_classifier_regression(prepared)
         nodes = _parse_blip_features(prepared, self.blip_features)
+        _check_blip_names(nodes)
         _refuse_unsupported_levels(prepared, nodes)
         _refuse_weak_cells(prepared, nodes)
         _static_regimens(self.regimens, prepared)
@@ -3033,16 +3041,8 @@ class StructuralNestedMean:
                     "frozen_seeds must hold one seed per frozen split; "
                     f"got {len(seeds)} for {len(tuple(frozen_folds))} split(s)"
                 )
-            given = [seed for seed in seeds if seed is not None]
-            if frozen_folds is None and len(set(given)) < len(given):
-                # A seed draws the split, so a repeated seed repeats its split and its learner
-                # seeds; a refit cannot redraw a seed the user froze.
-                raise MethodConfigurationError(
-                    f"frozen_seeds holds {len(given)} seeds, of which only {len(set(given))} "
-                    "are distinct: a repeated seed draws the same split and the same learner "
-                    "seeds, so the fit would combine one split more than once.",
-                    alternative="Pass distinct seeds, one per split.",
-                )
+            if frozen_folds is None:
+                refuse_repeated_seeds(seeds)
             settings._frozen_seeds = seeds
             settings.repeats = len(seeds)
         return settings
@@ -3156,6 +3156,7 @@ class StructuralNestedMean:
         self._refuse_design(prepared)
         self._refuse_classifier_regression(prepared)
         nodes = _parse_blip_features(prepared, self.blip_features)
+        _check_blip_names(nodes)
         regimens = _static_regimens(self.regimens, prepared)
         if regimens and _reads_covariate(nodes):
             raise CapabilityError.from_refusal(_COVARIATE_FEATURE_REFUSAL)
@@ -3546,6 +3547,18 @@ class StructuralNestedMean:
             random_state=self.random_state,
             run_id=self.run_id,
         )
+
+
+def _check_blip_names(nodes: Sequence[_Node]) -> None:
+    _check_parameter_names(
+        (
+            blip_name(node, level, feature.name),
+            f"node {node.time} ({node.treatment!r}), level {level!r}, feature {feature.name!r}",
+        )
+        for node in nodes
+        for level in node.levels
+        for feature in node.features
+    )
 
 
 def blip_name(node: _Node, level: str, feature: str) -> str:
@@ -4234,29 +4247,6 @@ def _refuse_few_fold_split(folds: Folds, n_draws: int) -> None:
 _COUNTED_UNITS = 64
 
 
-def _partition(folds: Folds) -> bytes:
-    """The split as a partition of the rows: its labels renumbered by first occurrence.
-
-    Two splits that hold out the same groups of rows are one split whatever their fold labels,
-    so a label-swapped copy reads the same partition.
-
-    Parameters
-    ----------
-    folds : Folds
-        One realized outer split.
-
-    Returns
-    -------
-    bytes
-        The renumbered labels, hashable.
-    """
-    labels = np.asarray(folds.assignment)
-    _, first, inverse = np.unique(labels, return_index=True, return_inverse=True)
-    rank = np.empty(first.size, dtype=np.int64)
-    rank[np.argsort(first)] = np.arange(first.size)
-    return rank[inverse.reshape(-1)].tobytes()
-
-
 def _partition_count(units: int, n_folds: int) -> int:
     """How many distinct partitions a drawn split of ``units`` into ``n_folds`` folds admits.
 
@@ -4679,8 +4669,10 @@ class StructuralModelCheck:
         reported.
     reason : str or None
         Why no test is reported, or ``None``.
-    ltmle : LongitudinalResult
-        The nonparametric fit on the folds of the structural fit.
+    ltmle : LongitudinalResult or None
+        The nonparametric fit on the folds of the structural fit, on the first split of a
+        repeated one.  ``None`` where that split has two to four folds: ``LTMLE`` reports no
+        interval on one such split, and ``nonparametric`` holds the estimates over all splits.
     n_splits : int
         The fold splits behind the estimates: ``1`` for an in-sample fit.
     reference_df : float, default=nan
@@ -5424,7 +5416,7 @@ class StructuralNestedMeanResult:
             df=len(names),
             pvalue=pvalue,
             reason=reason,
-            ltmle=first,
+            ltmle=None if 1 < splits[0].n_folds < MIN_SINGLE_SPLIT_FOLDS else first,
             n_splits=len(splits),
             reference_df=reference_df,
             support=combine_support(
@@ -5456,7 +5448,9 @@ class StructuralNestedMeanResult:
             random_state=settings.random_state,
             n_jobs=settings.n_jobs,
         )
-        # The split is the structural fit's own, so both estimators hold out the same rows.
+        # The split is the structural fit's own, so both estimators hold out the same rows. The
+        # structural fit passed its fold rule, and the check adds the spread between its splits.
+        nonparametric_fit._exempt_fold_floor = True
         nonparametric_fit._folds = lambda _data, _seed=None: folds  # type: ignore[assignment]
         # The test reads curves and not intervals, so the bound ratio marks no estimate here.
         # ``clips_materially`` refuses for the bound, and every other status stays visible.

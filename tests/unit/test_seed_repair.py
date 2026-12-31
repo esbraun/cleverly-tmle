@@ -401,13 +401,15 @@ def test_failed_sparse_fit_is_not_dropped(monkeypatch: pytest.MonkeyPatch) -> No
 
 def test_every_declared_batch_factory_builds_fresh_learners() -> None:
     batches = repair.all_batches()
-    assert len(batches) == 13 and sum(map(len, batches.values())) == 14
+    assert len(batches) == 14 and sum(map(len, batches.values())) == 15
     for items in batches.values():
         for batch in items:
             for cell in batch.cells:
                 factory = batch.estimator(cell)
                 first, second = factory(), factory()
                 assert first is not second
+                # The five-fold study wraps its estimator to check each fit.
+                first, second = (getattr(each, "estimator", each) for each in (first, second))
                 assert first.outcome_learner is not second.outcome_learner
                 assert first.treatment_learner is not second.treatment_learner
 

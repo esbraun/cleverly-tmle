@@ -223,6 +223,7 @@ It moved each part that an established method or a natural extension carries to 
 | Inverse-propensity arm intervals below the support floor | an interval for a `TMLE` arm mean or contrast whose arm-variance count is below `ARM_SUPPORT_FLOOR` (20 cross-fitted, 160 in sample), and a validated interval for the clustered ATT | asymptotic | the leverage-corrected interval of [Arm leverage correction](technical-reference/inference.md#arm-leverage-correction), shown under the `sparse_arm_plugin` status below the floor. The clustered ATT stays experimental | [F44](#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
 | A softer hold at the arm count floor | a rule for the degrees of freedom of independent rows that does not jump where one row holds half of an arm's variance share | asymptotic | the interval at 5 degrees of freedom and a factor of 3 for that arm, shown under the `sparse_arm_plugin` status | [F45](#f45-a-softer-hold-at-the-arm-count-floor) |
 | Inference for histories that no unit has | an interval for a longitudinal policy estimate whose policy uses treatment histories that no unit following the plan has | identification | the point estimate, with the interval withheld under `unseen_history_plugin` where an error of one outcome standard deviation there could move it by half its standard error | [F46](#f46-inference-for-histories-that-no-unit-has) |
+| Cross-fitted intervals at 500 rows | an interval of the first-visit coefficient of a `BlipProjection` that covers at 500 rows, and `LTMLE` and `SequentialDR` intervals there that are not too wide | asymptotic | the shipped interval at five folds or more. The [two-fold study](technical-reference/cv-tmle.md#one-split-of-two-folds) measured it | [F47](#f47-cross-fitted-intervals-at-500-rows) |
 
 ## Eligibility
 
@@ -647,7 +648,7 @@ measured the replacements, which closed the former owners `F3-difference-near-bo
 | `X92-paired-conservative` | the `interval_calibration/H_S_minus_S_B_toc_0.1__correctly_specified` cell of `targeting-curves`, the paired TOC(0.1) difference of two correlated scores, declared `reporting` before the run | reading `conservative, contracting`, declared before the run. With the true nuisances the oracle computation (`tests/studies/targeting_curves_oracle.csv`) read the half-sample SE ratio of this row at 1.063 at n = 2,000, 1.051 at 4,000 and 1.024 at 8,000. The run reads an SE ratio of 1.060 (99% interval 1.035 to 1.086) and coverage 0.963 (0.956 to 0.969). The row's one-sided gate, lower ends of 0.93 and 0.92, passes (`tests/unit/test_targeting_curves_design.py`). The owner closes when a re-declared cell at a size chosen before its run passes the two-sided band. Until then the cell stays published red under `reporting`, and the interval reads `supported` because it errs on the wide side |
 | `X93-upper-dose-calibration` | none since the regeneration on Fix-9's density; it owned the paired `dose_response[h=2,a=3.5]` row of `dose-response-npcausal`, declared before the run as the upper-dose red signature | reading `pre-registered upper-dose over-report`. On the first declared run every leg but calibration passed. The upper bound of the calibration excess was 0.0558, above the margin of 0.05. At dose 3.5 `cleverly`'s mean SE was 1.10 efficient SDs, its SE ratio 1.068 and its coverage 0.963, so its interval was too wide, not too narrow. The reflected pilot fits trace the excess to the pooled-hazard density of the dose. The owner asks for a dose density that does not over-report the SE at the upper dose. On the run regenerated with Fix-9's density, with the same declaration and seeds, the bound is 0.0447 and the leg passes on its complete cases; `cleverly`'s mean SE is 1.09 efficient SDs, its SE ratio 1.054 and its coverage 0.958. The row then stayed red only through the failure accounting's worst case, which `X93-failure-worst-case` owned; since X158-F6 it passes. It closes when a re-declared comparison with that density passes the calibration leg at dose 3.5 |
 | `X93-failure-worst-case` | none since the regeneration after X158-F6; it owned the paired `dose_response[h=2,a=3.5]` row of `dose-response-npcausal`, diagnosed after the run | reading `failure-accounting worst case, a sizing miss`. On the run on Fix-9's density the row passed every equivalence leg on its complete cases. `ctseff` failed on six of 4,800 replications, and the failure accounting imputes those six at their worst case. That imputation lowered the calibration slack by 0.0125, more than the complete-case slack of 0.0048, so the row read unaccounted. The first declared run read the same signature at `dose_response[h=2,a=2.5]` and `dose_response[h=2.5,a=3.5]` (complete-case slacks 0.0111 and 0.0107); on the run regenerated with Fix-9's density their slacks were 0.0228 and 0.0250 and both passed. The declaration sized the paired legs on complete cases and did not price the imputation in, and it left the calibration leg at dose 3.5 out of the sizing. The owner asks for a re-declared run whose size prices the worst case at the expected number of comparator failures. On the run regenerated after X158-F6, with the same declaration and seeds, the complete-case slack is 0.0293 and the worst case 0.0166, so the row concludes equivalent and the owner holds no row |
-| `X54-supplement-width` | the `interior_n200` truth rows `risk_regimen[always @ t=4]` and `ate_regimen[always vs never @ t=4]` of `boundary-node-ltmle`, declared before the run | reading `one-sided bound, wider by design`. On about half the draws the supplement adds a flagged node's variance at the exact one-sided binomial bound of its hazard, not at the hazard itself, so the reported standard error runs above the empirical spread. The registered run reads SE ratios of 1.261 (99% interval 1.160 to 1.370) and 1.171 (1.093 to 1.262), against the band's upper end of 1.20, with coverage 0.927 and 0.947 and both bias legs equivalent; the 2,000-draw pilot had read 1.29 and 1.19. The owner covers the SE-ratio leg only: a red coverage or bias leg on these rows is a defect suspect (`unowned_primary_failures` in `tests/studies/boundary_node_ltmle.py`). A standing record of a reading; the owner closes when an interval for a flagged node that is not a one-sided bound ships with its own registered study ([F31](#f31-inference-at-a-boundary-node-estimate)) |
+| `X54-supplement-width` | the `interior_n200` truth rows `risk_regimen[always @ t=4]` and `ate_regimen[always vs never @ t=4]` of `boundary-node-ltmle`, declared before the run | reading `one-sided bound, wider by design`. On about half the draws the supplement adds a flagged node's variance at the exact one-sided binomial bound of its hazard, not at the hazard itself, so the reported standard error runs above the empirical spread. The registered run reads SE ratios of 1.261 (99% interval 1.160 to 1.370) and 1.171 (1.093 to 1.262), against the band's upper end of 1.20, with coverage 0.927 and 0.947 and both bias legs equivalent. The run predates the wider bound on the error a node hides (X353), under which a new run would read SE ratios further above the band; the 2,000-draw pilot had read 1.29 and 1.19. The owner covers the SE-ratio leg only: a red coverage or bias leg on these rows is a defect suspect (`unowned_primary_failures` in `tests/studies/boundary_node_ltmle.py`). A standing record of a reading; the owner closes when an interval for a flagged node that is not a one-sided bound ships with its own registered study ([F31](#f31-inference-at-a-boundary-node-estimate)) |
 | `X313-one-cluster-arm` | the ATT cell `clustered_arm_calibration/site24__att__shipped` of `clustered-arm-reference`: 24 clusters with the treatment assigned by cluster | reading `predicted shortfall`, declared before the run. At cluster counts under 2 the ATT covers 0.9363, with a 99% lower end of 0.9325 against 0.935. The shortfall sits at counts under 1.3 (0.911), where one cluster holds nearly the whole reference arm, and from 1.3 to 2 it covers 0.967. The ATE and the arm means pass on the same fits, and each of these ATT fits is `experimental` with a reason that says one row or cluster holds most of the arm. Closes with part (d) of [F44](#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
 | `X343-event-free-visits` | six cells of `projection-thin-cells`: `rows_hazard` for V and A V, and `rows_competing` for V and A V of each cause | reading `withheld by design, conservative`, declared before the rerun. With 60 thin rows over four visits, about 24 of them treated, some visit often has no event among the rows that decide a coefficient. The rule on [rows of one outcome value](technical-reference/inference.md#rows-of-one-outcome-value) then withholds the interval: 8.5% of the attempts of `rows_hazard` and 22.3% of those of `rows_competing`, against a gate of 1%. The kept fits are those with more events. In `rows_hazard` they cover 0.954 and 0.955. In `rows_competing` they run wide for A V: coverage 0.968 and 0.972, and SE ratios of 1.070 and 1.122. No interval is short, and the rule cannot tell these samples from those in which the interval misses. With 140 and 200 thin rows the same laws withhold under 0.1% and pass every gate ([`working-model-few-events`](technical-reference/method-evidence/working-model-few-events.md)). A standing record of an accepted limit, which gates no release |
 | `X238-rare-clusters` | seven positive `few_cluster_reference` cells of `clustered-site-composition` on its law where a tenth of the clusters respond to treatment, five at clusters of 30 to 140 rows: `ate` and `ey1` in sample and stacked at 26 clusters, and `ey1` in sample at 52. The other two are `ey1` in sample and stacked at 26 equal clusters. The study was declared `reporting` before the run | reading `predicted shortfall, diagnosed`. The declared route (`cell_reading` in `tests/studies/clustered_site_composition_properties.py`) calls them suspected defects, because two of its clauses read the leverage factor that [Clustered arm estimates](technical-reference/inference.md#clustered-arm-estimates) replaced. The diagnosis finds none: a simulation with a variance computed by hand covers no more than these cells do. Coverage is 0.8662 to 0.9033, and its 99% lower end is below the 0.90 floor. The misses fall in the draws with few responding clusters, and the RMS standard error is 1.00 to 1.02 empirical SDs. The cells are a stated limit of `T11.in_sample` and `T11.stacked`. No repair is owed: no rule on the sample can find a kind of cluster it does not hold ([F28](#f28-finite-sample-limits-of-clustered-intervals)) |
@@ -1206,10 +1207,9 @@ without the $1/P_{n,v}(S=s)$ normalisation, and the marginal curve without its s
 rows `T40` cover such a fit with `repeats=1` and pointwise intervals, so it reads supported.
 
 The regime means and their contrasts, `repeats` above 1 and the simultaneous band of a stratified
-fold-evaluated fit run and read experimental, because no cell measures them. The key holds
-neither the learner class, the fold count nor the stratum shares, so a fit with flexible
-learners, more folds or smaller strata reads supported, and the rows state the measured setting
-as limits.
+fold-evaluated fit run and read experimental, because no cell measures them. The key holds neither
+the learner class nor the stratum shares, so a fit with flexible learners or smaller strata reads
+supported, and the rows state the measured setting as limits.
 
 The learned-rule value of [X11](#x11-learned-policy-follow-ups) with strata has its own gated
 [study](technical-reference/method-evidence/learned-rule-strata.md), which measures the
@@ -2638,7 +2638,7 @@ readings below are those of its first run (commit `fda49c30`), which set these f
 | in-sample `LTMLE`, arm means | `ey_regimen[never]` on `unequal_arms` covers 0.908 at 11 clusters in the first run and 0.921 in the latest rerun, which reads 6; arm-mean floor 12, kept | `few-cluster-arm-means` |
 | cross-fitted `LTMLE`, always against never | every count from 5 passes; at 4 clusters the `unequal40` cell withholds 377 of 4,000 draws and its all-draw coverage is 0.879; floor 5 | `few-cluster-floor-cross-fitted-ltmle` |
 | cross-fitted `LTMLE`, regimen means | on `unequal40` two positives at 4 clusters are red; every count from 5 passes; arm-mean floor 5 | `few-cluster-arm-means-cross-fitted-ltmle` |
-| `LTMLE`, every other estimate and panel design | each design and kind's floor is on the study page. Most entries read 40 on the designs with three nodes of three levels, where few rows follow a plan at every node | `few-cluster-longitudinal-designs` |
+| `LTMLE`, every other estimate and panel design | each design and kind's floor is on the study page. Most entries read 40 until a study verifies a lower one for this version. On the designs with three nodes of three levels most were also measured at 40, because few rows follow a plan at every node | `few-cluster-longitudinal-designs` |
 | `LTMLE`, working-model coefficients | each design and link's floor is on the study page. 60 of the 180 read 40, on the designs with three nodes of three levels and four other competing-risks designs. On the curve designs most floors come from fits that `LTMLE` refuses because one plan's followers share one outcome value | `few-cluster-longitudinal-msm` |
 
 `TMLE` refuses `cluster_variance="jackknife"` in sample, where the floor study found it not
@@ -2699,16 +2699,19 @@ The point estimate is the maximum-likelihood value, and `survtmle` reads such a 
 way. The node's term of the influence curve is then identically zero, although the true hazard
 there can be positive. So the plug-in standard error leaves that node's variance out.
 
-An `LTMLE` fit inside the reach of the node-variance supplement adds the node's variance at the
-exact binomial bound of its hazard, so it reports an interval. The registered study
+An `LTMLE` fit inside the reach of the node-variance supplement adds a variance that bounds the
+error the node can hide, at the exact binomial bound of its hazard, so it reports an interval. The bound
+rests on fitted treatment chances and on a stratum that the sample shows
+([limits](technical-reference/longitudinal-tmle.md#a-node-with-no-event)). The registered study
 [`boundary-node-ltmle`](technical-reference/method-evidence/boundary-node-ltmle.md) measures that
-interval at a fixed law (X54 part (i), [delivered](roadmap-delivered.md)). F31 keeps the claims
-below: the rare-event regime, and fits outside the supplement's reach.
+interval at a fixed law (X54 part (i), [delivered](roadmap-delivered.md)), and
+[`thin-node-supplement`](technical-reference/method-evidence/thin-node-supplement.md) measures it where
+few units, or few heavy units, show no event. F31 keeps the claims below: the rare-event regime, and fits outside the supplement's reach.
 
 | kept claim | kind | missing argument |
 | --- | --- | --- |
 | an interval in the rare-event local regime, where the node hazard $h_n$ tends to 0 | asymptotic | a limit theorem for a TMLE parameter whose node hazard shrinks with $n$. Boundary theory, such as Andrews (1997), assumes the truth on the boundary. The review read its abstract only |
-| the coverage of the ordinary interval when no node is flagged but a node holds one or two events | asymptotic | the same regime seen from the other side: a node flagged with probability $f$ holds about $-\ln f$ expected events. `boundary-node-ltmle` publishes this coverage, and its declaration reads a shortfall there as this limit, not as a failure of the supplement |
+| the coverage of the ordinary interval when no node is flagged but a node holds one or two events | asymptotic | the same regime seen from the other side: a node flagged with probability $f$ holds about $-\ln f$ expected events. `boundary-node-ltmle` publishes this coverage, and its declaration reads a shortfall there as this limit, not as a failure of the supplement. `thin-node-supplement` reports coverages of 0.52 to 0.99 in such samples of its thin laws |
 | an interval at a boundary node for a fit outside the supplement's reach | asymptotic | a bound for a dropped node term that is not one residual times one known coefficient: SDR, IPSI, the baselines, repeated fold draws, `variance="policy_weighted"`, drift-corrected, collaborative, separable, learned-rule and fold-average fits, isotonic projections and continuous outcomes ([scope and refusals](technical-reference/scope-and-refusals.md)) |
 
 ### F32. Fold policies that read the treatment or the outcome
@@ -3004,3 +3007,33 @@ gives the share, the rule and its limits.
 Acceptance: a derivation of the interval under the declared bound, and a registered study in which it
 covers where the history is empty by design, where it is empty by chance, and where the error reaches
 the bound.
+
+### F47. Cross-fitted intervals at 500 rows
+
+The [two-fold study](technical-reference/cv-tmle.md#one-split-of-two-folds) compared fold counts at
+$n = 500$. Beside the defects of a two-fold split, which the library refuses, some intervals at five
+and ten folds read outside the study's calibration band:
+
+<!-- two-fold:open:start -->
+| cell | folds | estimate | SE ratio | coverage | reading |
+| --- | ---: | --- | ---: | ---: | --- |
+| `ltmle:cs` | 10 | `ey_regimen[always]` | 1.071 | 0.967 | **over-conservative** |
+| `ltmle:cs` | 10 | `ate_regimen[always vs never]` | 1.062 | 0.965 | **over-conservative** |
+| `sdr:cs` | 10 | `ey_regimen[always]` | 1.072 | 0.968 | **over-conservative** |
+| `sdr:cs` | 10 | `ate_regimen[always vs never]` | 1.067 | 0.965 | **over-conservative** |
+| `sdr:ad` | 10 | `ate_regimen[always vs never]` | 1.044 | 0.956 | **over-conservative** |
+| `sdr:ad` | 5 | `ate_regimen[always vs never]` | 1.043 | 0.955 | **over-conservative** |
+| `ipsi:cs` | 5 | `ate_regimen[double vs natural]` | 0.978 | 0.948 | **fold effect** |
+| `blip:cs` | 10 | `blip_projection[A1:1.0:intercept]` | 1.002 | 0.919 | **under-covers** |
+| `blip:cs` | 5 | `blip_projection[A1:1.0:intercept]` | 0.998 | 0.920 | **under-covers** |
+<!-- two-fold:open:stop -->
+
+- `blip:cs` is `BlipProjection`. The standard error of the first-visit intercept matches the spread of its
+  estimate, so the shortfall lies in the shape of the error and not in its size. These rows predate a
+  [change of its standard error](technical-reference/cv-tmle.md#one-split-of-two-folds), which is now about 3% larger.
+- `ltmle:cs`, `sdr:cs` and `sdr:ad` are `LTMLE` and `SequentialDR`. Their intervals are safe and wide. In a
+  smaller probe at $n = 2{,}000$ the ratio of the first two was 1.00 to 1.02.
+- `ipsi:cs` is `LongitudinalIPSI`. One draw of 12,000 widens the interval of the SE ratio past the band.
+
+Acceptance: a derivation of the small-sample term of each interval, and a registered study on fresh
+draws in which the corrected interval covers at $n = 500$ and does not lose width at larger $n$.

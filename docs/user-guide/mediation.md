@@ -152,6 +152,11 @@ the third, and `te_ipsi[odds x2]` is their sum, the change from doubling the odd
 reports the opposite sign, observed minus intervention. These effects need no cross-world
 assumption, and they are reported as differences only.
 
+If you supply `name=`, choose a name other than `natural`, which already labels the first
+mean. The fit adds `|natural mediator` to each name for the third mean. For example,
+you can use `up` and `up-other` together, but `up` and `up|natural mediator` would give
+two means the same name.
+
 ## What the effects assume
 
 Both kinds of effect need no unmeasured common cause, given the covariates, of the treatment and
@@ -169,14 +174,14 @@ If every control has the same cost, a mean that uses control outcomes has no int
 An indirect effect can still have one if both means use treated outcomes.
 
 Each estimate carries a `supported` or `experimental` label. A fit with two treatment levels and
-out-of-fold predictions reads `supported` for the interventional, natural and incremental effects of
+out-of-fold predictions from at least 10 folds, the default and the number the studies ran, reads `supported` for the interventional, natural and incremental effects of
 a yes/no outcome, as differences. When you declare a confounder, so do the interventional effects of
 a yes/no outcome as risk ratios, and those of a bounded continuous outcome as differences. For a
 bounded continuous outcome the study checked the interval with correct models only. The label does
 not look at your models: the registered study validates the interval with correct models, so the
 claim holds only when yours are close enough.
 
-An in-sample fit, a treatment with three or more levels, the natural and incremental effects of a
+An in-sample fit, a fit with fewer folds, a treatment with three or more levels, the natural and incremental effects of a
 continuous outcome and the natural effects as ratios (`nde_rr` and its siblings) read
 `experimental`. Without a confounder, so do the interventional effects as ratios (`ide_rr` and its
 siblings) or of a continuous outcome, because no study measured them in that design. A fixed

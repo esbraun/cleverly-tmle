@@ -22,6 +22,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly.datasets import make_longitudinal, make_longitudinal_survival
 from cleverly.exceptions import CapabilityError, RefusalReason
+from cleverly.learners import Folds, random_partition
 from cleverly.longitudinal import IPSI, LTMLE, SDR
 from cleverly.longitudinal.estimator import (
     ParametricGFormula,
@@ -51,6 +52,9 @@ from cleverly.sensitivity.simulated_confounding import (
     _draw_latent,
     _latent_child_seed,
 )
+from cleverly.validation._learner_assessment import learner_assessment
+from cleverly.validation._learner_cost import _repeat_options
+from cleverly.validation._planned_refits import planned_refits
 from tests.unit._confounding_support import forbid_draw_and_refit
 
 CONTRAST = "ate_regimen[never vs always]"
@@ -675,3 +679,87 @@ def test_the_calibration_tests_each_node_once_for_every_covariate(
         rows = max(design.shape[0] for design in run)
         full = [design for design in run if design.shape[0] == rows]
         assert len(full) >= 2 and all(design is full[0] for design in full)
+
+
+@pytest.mark.filterwarnings("ignore")
+@pytest.mark.parametrize(("folds", "repeats"), [(5, 1), (2, 3)])
+def test_the_replays_of_a_longitudinal_fit_on_given_splits_keep_them(
+    folds: int, repeats: int
+) -> None:
+    """The seed of such a fit does not draw its splits, and every draw holds the same one."""
+    result = _ltmle(n_folds=folds, repeats=repeats, q_bounds=(-10.0, 10.0)).fit(
+        _panel(seed=0), **COLUMNS
+    )
+    given = tuple(random_partition(result.n, folds, seed=17 + index) for index in range(repeats))
+    fit = result.estimator.refit(result.data, frozen_folds=given)
+    assert len({draw.seed for draw in fit.repeats}) == 1
+    assert abs(fit[CONTRAST].psi - result[CONTRAST].psi) > 1e-4
+
+    seen: list[Any] = []
+    original = LTMLE.refit
+
+    def record(self: Any, data: Any, **options: Any) -> Any:
+        seen.append(options.get("frozen_folds"))
+        return original(self, data, **options)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(LTMLE, "refit", record)
+        surface = simulated_confounding(
+            fit,
+            CONTRAST,
+            grid=ConfounderStrengthGrid(treatment=(0.0,), outcome=(0.0, 1e-9)),
+            random_state=fit.repeats[0].seed,
+        )
+        report = fit.diagnostics.refute(
+            estimand=CONTRAST, tests=("random_common_cause",), n_replicates=2, random_state=0
+        )
+    assert surface.refit_folds == "original" and surface.complete
+    assert surface.cells[1].estimate == pytest.approx(fit[CONTRAST].psi, abs=1e-6)
+    assert len(report.tests[0].values) == 2
+    assert len(seen) == 3
+    for splits in seen:
+        assert [split.assignment.tolist() for split in splits] == [
+            split.assignment.tolist() for split in given
+        ]
+    drift = learner_assessment(fit, checks=("drift",), plan_only=True)["drift"]
+    assert "not priced" not in drift.reading
+    assert _planned_splits(fit) == [split.assignment.tolist() for split in given]
+
+
+def _planned_splits(fit: Any) -> list[list[int]]:
+    """The splits that the preview of ``random_common_cause`` plans its noise refit on."""
+    seen: list[Any] = []
+    original = LTMLE._planned_refit
+
+    def record(self: Any, data: Any, **options: Any) -> Any:
+        seen.append(options.get("frozen_folds"))
+        return original(self, data, **options)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(LTMLE, "_planned_refit", record)
+        plan = planned_refits(
+            fit, estimand=CONTRAST, tests=("random_common_cause",), n_replicates=2, random_state=0
+        )
+    assert plan.tests
+    return [split.assignment.tolist() for split in seen[0]]
+
+
+@pytest.mark.filterwarnings("ignore")
+@pytest.mark.parametrize("folds", [(1,), (1, 5, 5)])
+def test_the_replays_of_a_given_in_sample_draw_keep_it(folds: tuple[int, ...]) -> None:
+    """Such a draw has no seed, which is no request to draw the splits again."""
+    result = _ltmle(n_folds=5, repeats=len(folds), q_bounds=(-10.0, 10.0)).fit(
+        _panel(seed=0), **COLUMNS
+    )
+    given = tuple(
+        Folds.single(result.n) if count == 1 else random_partition(result.n, count, seed=17 + index)
+        for index, count in enumerate(folds)
+    )
+    fit = result.estimator.refit(result.data, frozen_folds=given)
+    assert fit.repeats[0].seed is None
+    grid = ConfounderStrengthGrid(treatment=(0.0,), outcome=(0.0, 1e-9))
+    surface = simulated_confounding(fit, CONTRAST, grid=grid, random_state=3)
+    assert surface.refit_folds == ("none" if folds == (1,) else "original") and surface.complete
+    assert surface.cells[1].estimate == pytest.approx(fit[CONTRAST].psi, abs=1e-6)
+    assert _repeat_options(fit)["frozen_folds"] == given
+    assert _planned_splits(fit) == [split.assignment.tolist() for split in given]

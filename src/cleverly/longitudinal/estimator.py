@@ -141,6 +141,7 @@ from .._support import (
     band_support,
     classify_longitudinal_fit,
     declares_targets,
+    experimental_for,
     few_event_reason,
     floor_reason,
     for_estimate,
@@ -283,6 +284,7 @@ from ..inference.multiplier import (
     out_of_range,
     simultaneous_bands,
 )
+from ..inference.node_variance import analytic_decision_variance
 from ..inference.policy import PolicyCovariance
 from ..inference.replicate import BOOTSTRAP_REFUSAL as REPLICATE_BOOTSTRAP_REFUSAL
 from ..inference.replicate import (
@@ -368,10 +370,13 @@ from ..learners.crossfit import (
     CrossFitPlan,
     Folds,
     SplitPlan,
+    _FitSplits,
     _fresh_seed,
     check_integrity,
     psu_balanced_folds,
     random_partition,
+    refuse_few_folds,
+    refuse_repeated_seeds,
 )
 from ..learners.glm import GLM
 from ..learners.library import _validate_learner
@@ -1696,7 +1701,7 @@ def _validate_joint_learner(
                 RefusalReason.INVALID_DECLARATION,
                 '`joint_initial="stack"` chooses between candidates on their out-of-fold '
                 "predictions, and a one-fold fit has none: both candidates would be scored in "
-                'sample. Use n_folds >= 2, or joint_initial="network".',
+                'sample. Use n_folds >= 5, or joint_initial="network".',
             )
         )
     check_joint_hooks(joint_learner)
@@ -2233,7 +2238,9 @@ class LongitudinalRepeat:
 
     A fit with ``repeats=R`` holds ``R`` of these in :attr:`LongitudinalResult.repeats`.
     Each is the complete single-draw fit at its own fold assignment and seed, so draw ``r``
-    equals a fit with ``repeats=1`` at ``random_state=seed`` in every number and status. Its
+    equals the single split that ``repeats=1`` draws at ``random_state=seed`` in every number and
+    status, also at two to four folds, where a fit of one split is refused. On a refit with
+    ``frozen_folds`` the seed does not draw the split, which :attr:`folds` holds. Its
     evidence label is never ``supported`` where the report's is experimental.
 
     Parameters
@@ -2248,7 +2255,9 @@ class LongitudinalRepeat:
     mechanism : Mechanism
         The draw's fitted treatment and observation mechanisms.
     estimates : dict of str to ParameterEstimate
-        Every estimate the draw reports, with its influence curve and its own status.
+        Every estimate the draw reports, with its influence curve and its own status. It is an
+        input of the combination and not a result to report: its interval reads one split, and
+        its label follows the combined fit, which is what the studies measured.
     replay_recipe : object
         The draw's unfitted learner templates and resolved plans, for a truncation replay.
     msm_fits : tuple of MSMRegimenFit
@@ -2618,7 +2627,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
     >>> frame, _ = make_longitudinal(n=200, seed=0)
     >>> result = LTMLE(
     ...     {"always": 1, "never": 0},
-    ...     n_folds=2,
+    ...     n_folds=5,
     ...     random_state=0,
     ...     outcome_learner=LinearRegression(),
     ...     treatment_learner=LogisticRegression(max_iter=1000),
@@ -5003,6 +5012,7 @@ def _run_hazard(
     # The shared walk is the last reader of the per-level columns: they are handed over in a
     # list ``target_regimens`` empties once its inputs hold the reciprocals (X137 part 2c).
     columns = [pair[1] for pair in pairs]
+    unbounded_columns = [pair[0] for pair in pairs]
     del pairs
     fits = target_regimens(
         data,
@@ -5023,6 +5033,7 @@ def _run_hazard(
         step_search=step_search,
         iterate=iterate,
         trimmed=trimmed,
+        unbounded=unbounded_columns,
     )
     keyed = {
         _fit_key(label, cause, horizon, True): fit for (label, cause, horizon), fit in fits.items()
@@ -5785,6 +5796,48 @@ def with_bootstrap_target_check(
         return estimate
     support = qualify_target(summary.support, target, summary.interval)
     return replace(estimate, bootstrap=replace(summary, support=support))
+
+
+#: The studies that counted a fit with a boundary node as a lost draw, so that their rows hold no
+#: evidence for an interval with the node supplement.
+_WITHOUT_BOUNDARY_NODES: Final[frozenset[str]] = frozenset(
+    {
+        "hazard-multinode",
+        "hazard-time-varying",
+        "hazard-time-varying-multinode",
+        "survival-node-bounds",
+    }
+)
+
+_BOUNDARY_NODE_UNMEASURED: Final[str] = (
+    "The estimate reads a visit where a treatment group has no event, or nothing but events. The "
+    "study behind this row left such estimates out, so no study measured this interval."
+)
+
+
+def _boundary_node_labels(
+    estimates: Mapping[str, ParameterEstimate],
+) -> dict[str, ParameterEstimate]:
+    """``estimates`` with every one that carries a node supplement experimental, components too."""
+
+    def labelled(estimate: ParameterEstimate) -> ParameterEstimate:
+        if estimate.node is None:
+            return estimate
+        support = experimental_for(estimate.support, _BOUNDARY_NODE_UNMEASURED)
+        summary = estimate.bootstrap
+        if summary is not None:
+            record = experimental_for(summary.support, _BOUNDARY_NODE_UNMEASURED)
+            estimate = replace(estimate, bootstrap=replace(summary, support=record))
+        return replace(estimate, support=support)
+
+    out = {}
+    for name, estimate in estimates.items():
+        estimate = labelled(estimate)
+        if estimate.components is not None:
+            first, second = estimate.components
+            estimate = replace(estimate, components=(labelled(first), labelled(second)))
+        out[name] = estimate
+    return out
 
 
 def _checked_targets(
@@ -6628,11 +6681,12 @@ def _judge_unseen(
         gradient = np.zeros(len(record.names))
         for position, entry in gradients[name].items():
             gradient[position] = entry
-        variance = estimate.variance
-        if data.replicates is not None:
+        if data.replicates is None:
+            variance = analytic_decision_variance(estimate.variance, estimate.node)
+        else:
             variance = linearized_variance(estimate, data.replicates)
             if estimate.node is not None:
-                variance += estimate.node.node_variance
+                variance += estimate.node.decision_variance
         out[name] = with_unseen(estimate, UnseenShift(record, gradient), variance, support_of)
     # A contrast recorded its two means before the rule, and a reader can open their intervals.
     return {
@@ -7460,17 +7514,17 @@ def _warn_boundary_nodes(estimates: Mapping[str, ParameterEstimate]) -> None:
     nodes = [node for loadings in seen for node in loadings.nodes]
     listed = "; ".join(
         f"{node.level} node {node.node} (held {node.value:g}): {node.units} units, hazard bound "
-        f"{node.bound:.3g}"
+        f"{node.bound:.3g}" + ("" if node.reach is None else f", hidden error {node.reach:.3g}")
         for node in nodes[:_WARNED_NAMES]
     )
     extra = f"; and {len(nodes) - _WARNED_NAMES} more" if len(nodes) > _WARNED_NAMES else ""
     _warn(
         f"{len(names)} reported parameter(s) read a node regression that held one value, 0 or "
         f"1, on its fitted rows: {shown}{more} (boundary_node_parameters(result) lists "
-        f"them). Their variance adds the node's variance at the exact one-sided binomial "
-        f"bound of its hazard over the node's independent units, so their intervals are "
-        f"wider and can be conservative. Flagged nodes: {listed}{extra}. The simultaneous "
-        "band leaves these parameters out",
+        f"them). Their variance bounds the error that the node can hide, at the exact "
+        f"one-sided binomial bound of its hazard over the units that carry the regimen's "
+        f"weight there, so their intervals are wider and can be conservative. Flagged nodes: "
+        f"{listed}{extra}. The simultaneous band leaves these parameters out",
         DataWarning,
         stacklevel=4,
     )
@@ -7480,9 +7534,9 @@ def boundary_node_parameters(result: LongitudinalResult) -> tuple[str, ...]:
     """The reported parameters whose variance adds the boundary-node supplement.
 
     A parameter of an ``LTMLE`` iterated-mean or hazard fit whose recursion read a node
-    regression as a constant 0 or 1 keeps the fit's status and adds a bound on that node's
-    variance (:mod:`cleverly.inference.node_variance`).  Its ``node`` record holds the
-    supplement and the fit's per-unit loadings.
+    regression as a constant 0 or 1 keeps the fit's status and adds a variance that bounds the
+    error the node can hide (:mod:`cleverly.inference.node_variance`).  Its ``node`` record holds
+    the supplement and the fit's per-unit loadings.
 
     Parameters
     ----------
@@ -7820,8 +7874,15 @@ class _SequentialEstimator:
     #: Whether this fit runs it.  A bootstrap replicate does not: the call that runs the
     #: replicates counted them before its first learner.
     _check_memory: bool = True
+    #: Whether a fit on one split of two to four folds runs
+    #: (:func:`~cleverly.learners.crossfit.refuse_few_folds`, X310).  Only a copy that refits a
+    #: fit's own split, or a blip projection's inner fit, sets it.
+    _exempt_fold_floor: bool = False
     #: One outer split per draw that a refit uses instead of drawing its own (:meth:`refit`).
     _frozen_folds: tuple[Folds, ...] | None = None
+    #: On the template of a result, whether the fit ran on splits given to it
+    #: (:func:`~cleverly.learners.crossfit.given_splits`).
+    _ran_given_folds: bool = False
     #: One seed per draw that a refit uses instead of the seeds of ``random_state``.
     _frozen_seeds: tuple[int, ...] | None = None
     #: The cumulative bound a parent fit resolved ``g_bounds="auto"`` to.  A bootstrap
@@ -8238,6 +8299,7 @@ class _SequentialEstimator:
         refitter = copy.copy(self)
         refitter.keep_learners = False
         refitter.replicate_variance = "linearized"
+        refitter._exempt_fold_floor = True  # one split of a fit that passed the floor
         refitter.simultaneous = False
         refitter.n_jobs = 1
 
@@ -9240,7 +9302,7 @@ class _SequentialEstimator:
         horizons = state.horizons
         assert plans is not None
         # A bootstrap replicate carries its fit's label and never classifies.  The key reads
-        # ``repeats``, so a repeated fit matches no row of a single-draw study.
+        # the realized draws, so a repeated fit matches no row of a single-draw study.
         tilt_measures = regimen_tilt_measures(regimens, prepared)
         classification = (
             classify_longitudinal_fit(
@@ -9248,7 +9310,8 @@ class _SequentialEstimator:
                 prepared,
                 source=f"{type(self).__name__}.fit",
                 outcome_kind=outcome_kind(prepared),
-                cross_fitted=not draws[0][0].is_single,
+                outer_folds=min(folds.n_folds for folds, _ in draws),
+                repeats=len(draws),
                 known_factors=_known_factors(prepared),
                 known_nodes=_known_nodes(prepared),
                 has_msm=self.msm is not None,
@@ -9534,6 +9597,14 @@ class _SequentialEstimator:
             )
             if unprojected is not None:
                 unprojected = fit_widths.label(unprojected)
+        if row is not None and _WITHOUT_BOUNDARY_NODES.issuperset(row.evidence):
+            estimates = _boundary_node_labels(estimates)
+            repeats = tuple(
+                replace(repeat, estimates=_boundary_node_labels(repeat.estimates))
+                for repeat in repeats
+            )
+            if unprojected is not None:
+                unprojected = _boundary_node_labels(unprojected)
         # The sparse-history label and the replicate and jackknife variances reach the report
         # alone, so no draw keeps a label the report lost.
         repeats = tuple(_following_report(repeat, estimates) for repeat in repeats)
@@ -12028,6 +12099,8 @@ class _SequentialEstimator:
         template._reported_rows = None
         template.n_bootstrap = 0
         template.simultaneous = False
+        # A refit under the fit's seeds draws its splits again, unless a caller gave them.
+        template._ran_given_folds = self._frozen_folds is not None
         template._frozen_folds = None
         template._frozen_seeds = None
         return template
@@ -12041,6 +12114,8 @@ class _SequentialEstimator:
         template = self._refit_template()
         template._frozen_g_bounds = bounds
         template._keeps_frozen_g_bounds = False
+        # An internal fit lifts the fold floor on its own copy. A user's refit meets it again.
+        vars(template).pop("_exempt_fold_floor", None)
         return template
 
     def _cumulative_bounds(self, data: LongitudinalData) -> tuple[float, float]:
@@ -12153,7 +12228,10 @@ class _SequentialEstimator:
             estimator.random_state = random_state
         if frozen_folds is not None:
             estimator._frozen_folds = tuple(frozen_folds)
+            estimator._exempt_fold_floor |= isinstance(frozen_folds, _FitSplits)
         if frozen_seeds is not None:
+            if frozen_folds is None:
+                refuse_repeated_seeds(tuple(frozen_seeds))
             estimator._frozen_seeds = tuple(frozen_seeds)  # type: ignore[arg-type]
         # A refit of a result keeps the pair its parent resolved (:meth:`_frozen_template`).
         estimator._keeps_frozen_g_bounds = True
@@ -12960,6 +13038,21 @@ class _SequentialEstimator:
         return _fresh_seed() if self.repeats > 1 else None
 
     def _draws(self, data: LongitudinalData) -> list[tuple[Folds, int | None]]:
+        """Every draw of the outer split and its seed, or the refusal of a few-fold split.
+
+        One split of two to four folds is refused (X310), also where the strata of a replicate
+        design cap the count: no study measured a longitudinal fit there.
+        """
+        draws = self._drawn(data)
+        if not self._exempt_fold_floor:
+            refuse_few_folds(
+                [folds for folds, _ in draws],
+                estimator=type(self).__name__,
+                in_sample="n_folds=1 to fit in sample",
+            )
+        return draws
+
+    def _drawn(self, data: LongitudinalData) -> list[tuple[Folds, int | None]]:
         """Every draw of the outer split and its seed, each checked for cluster integrity.
 
         One draw takes ``random_state``, or a fresh seed under ``None``, as an ordinary fit
@@ -13140,6 +13233,7 @@ class LTMLE(_SequentialEstimator):
         fluctuation per node then targets those predictions over every follower, with the
         out-of-fold mechanism in its loss weight, so every node's score equation is solved
         as on a single-fold fit.  The fit divides by the out-of-fold mechanism alone.
+        One split needs at least five realized folds; two to four are refused.
         With ``msm=``, the fold recursions run for every regimen and horizon cell, and the
         pooled fluctuation at each node is one stacked solve over every live cell.
     learner_folds : int
@@ -13679,7 +13773,8 @@ class SDR(_SequentialEstimator):
         Outer cross-fitting folds.  Above one fold, each fold fits the mechanism and the
         backward recursion on its training rows alone, with its own mechanism in every
         training row's transform.  Its held-out rows take the first-node transform from
-        that fold's models, and the estimate pools every row.
+        that fold's models, and the estimate pools every row.  One split needs at least five
+        realized folds; two to four are refused.
     learner_folds : int
         The inner folds of a default :class:`~cleverly.learners.SuperLearner`.
     g_bounds : "auto", float or tuple of float, default="auto"
@@ -14023,7 +14118,8 @@ class IPSI(_SequentialEstimator):
     n_folds : int
         Outer cross-fitting folds.  Above one fold, each fold fits every nuisance on its
         training rows alone, and its held-out rows take the influence function from that
-        fold's models (Kennedy 2019, Algorithm 1).  One fold is Kennedy's Algorithm 2, which
+        fold's models (Kennedy 2019, Algorithm 1).  One split needs at least five realized
+        folds; two to four are refused.  One fold is Kennedy's Algorithm 2, which
         needs Donsker-type conditions.
     learner_folds : int
         The inner folds of a default :class:`~cleverly.learners.SuperLearner`.

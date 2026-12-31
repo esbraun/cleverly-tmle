@@ -568,9 +568,14 @@ G14_SOURCE = ("point-treatment-survival", "interval_calibration/three_arm_t3__co
 
 
 def g14_views() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Paired census dd68127d, rows/X316/width-census, identical report and repeat stored once."""
+    """Paired census dd68127d, rows/X316/width-census, identical report and repeat stored once.
+
+    The census ran while the advice named two folds, and the library now names five (X310), so
+    its sentences are read with the present number. No label or count of the census changes.
+    """
     with gzip.open(Path(__file__).with_name("g14_views.json.gz")) as stream:
-        views, records = json.load(stream)
+        text = stream.read().decode()
+    views, records = json.loads(text.replace("n_folds of two or more", "n_folds of five or more"))
     if [r["i"] for r in records] != list(range(1600)):
         raise ValueError("incomplete G14 census")
     return views, records

@@ -13,6 +13,10 @@ the constants of each type and the design degrees of freedom.
 [Replicate-weight designs](../user-guide/data-design.md#replicate-weight-designs) shows a
 declaration.
 
+For a [DR-TMLE projection with known probabilities](conditional-effects.md#the-dr-tmle-projection),
+the point and the influence curve include the same correction. The check on the curve mean
+therefore uses the residual of the ordinary outcome score.
+
 ## The estimand
 
 The estimand stays $\Psi_w(P)=\Psi(P_w)$, with $dP_w=w\,dP/E_P[w]$, as for
@@ -111,6 +115,10 @@ PSUs of stratum $h$ (`cleverly.learners.crossfit.psu_balanced_folds`). At $n_h=2
 Karim's leave-one-PSU-per-stratum split. A stratum with fewer than two positive-weight PSU groups,
 such as a certainty stratum declared with `id=`, cannot be split that way and refuses as an
 invalid declaration.
+
+`TMLE` runs on the few folds that the strata allow. `LTMLE`, `SDR` and `IPSI` refuse one split of two
+to four folds, so under a design with fewer than five PSUs in a stratum they fit in sample or combine
+splits with `repeats=` ([what is refused](cv-tmle.md#one-split-of-two-folds)).
 
 Two cases miss the balance clause. A stratified type (BRR, Fay, JKn) declared without `strata=`
 gets whole-PSU folds that ignore the strata. A declared split plan may hold more folds than the

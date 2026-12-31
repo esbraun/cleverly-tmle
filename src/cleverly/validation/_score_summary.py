@@ -343,8 +343,15 @@ def _held_note(check: ScoreCheck, parts: dict[str, tuple[str, str, int | None]])
     """Why each recomputed diagnostic row is held to nothing, grouped by reason."""
     unsolved: list[str] = []
     ruled: list[str] = []
+    subtracted = distance = False
     for row in check.rows:
         if row.kind != "diagnostic" or row.method != "recomputed":
+            continue
+        if "total correction" in row.failure:
+            subtracted = True
+            continue
+        if row.failure.startswith("largest distance"):
+            distance = True
             continue
         (ruled if "stopping rule" in row.failure else unsolved).append(_row_words(row, parts))
     reasons = []
@@ -358,6 +365,10 @@ def _held_note(check: ScoreCheck, parts: dict[str, tuple[str, str, int | None]])
         reasons.append(
             vocabulary.HELD_BY_RULE.format(names=_joined(ruled), s="s" if len(ruled) == 1 else "")
         )
+    if subtracted:
+        reasons.append(vocabulary.HELD_SUBTRACTED)
+    if distance:
+        reasons.append(vocabulary.HELD_DISTANCE)
     if not reasons:
         return None
     text = "; ".join(reasons)
@@ -583,6 +594,8 @@ def _correction_reading(check: CorrectionCheck) -> str:
         return vocabulary.CORRECTION_READINGS["none"]
     identity, correction = check.identity_failures(), check.correction_failures()
     if not identity and not correction:
+        if any(row.subtracted for row in check.rows):
+            return vocabulary.CORRECTION_READINGS["subtracted"]
         partial = any(not row.solved for row in check.rows)
         return vocabulary.CORRECTION_READINGS["passed_partial" if partial else "passed"]
     sentences = []
@@ -617,6 +630,8 @@ def _correction_notes(check: CorrectionCheck) -> list[Note]:
             ),
         )
     ]
+    if any(row.subtracted for row in check.rows):
+        return []
     active = check.truncations_active
     if active:
         which = _joined([vocabulary.CAP_NAMES.get(name, name) for name in active])
@@ -660,8 +675,15 @@ def _correction_details(check: CorrectionCheck) -> SummarySection:
             n=f"{check.n:,}",
             margin=f"{margin:.2g}",
             observation=(f", the recording model within {recording:.2g}" if observation else ""),
-            regression="regressions" if observation else "regression",
-            reduced=f"{reduced:.2g}",
+            # Declared probabilities need no reduced regression of the mechanism.
+            reduced=(
+                vocabulary.CORRECTION_REDUCED_MARGIN.format(
+                    regression="regressions" if observation else "regression",
+                    reduced=f"{reduced:.2g}",
+                )
+                if math.isfinite(reduced)
+                else ""
+            ),
         )
         lines.append(line[0].upper() + line[1:])
     return SummarySection(vocabulary.SECTION_DETAILS, tuple(lines))

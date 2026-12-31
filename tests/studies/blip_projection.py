@@ -306,8 +306,7 @@ class EarlyStoppedCatBoost(BaseEstimator):
     A fifth of the training rows (stratified for a classifier whose every class has two
     members) is held out; the booster fits
     at most ``iterations`` trees on the rest, stops after ``patience`` rounds without a gain
-    on the held-out loss and keeps its best iteration.  Training requests one thread.
-    Prediction calls omit the thread count and use the backend default.
+    on the held-out loss and keeps its best iteration.  Training and prediction use one thread.
     """
 
     def __init__(
@@ -371,10 +370,11 @@ class EarlyStoppedCatBoost(BaseEstimator):
         return self
 
     def predict(self, X: Any) -> np.ndarray:
-        return np.asarray(self.model_.predict(np.asarray(X, dtype=float)), dtype=float).reshape(-1)
+        rows = np.asarray(X, dtype=float)
+        return np.asarray(self.model_.predict(rows, thread_count=1), dtype=float).reshape(-1)
 
     def predict_proba(self, X: Any) -> np.ndarray:
-        return np.asarray(self.model_.predict_proba(np.asarray(X, dtype=float)))
+        return np.asarray(self.model_.predict_proba(np.asarray(X, dtype=float), thread_count=1))
 
 
 #: The study Super Learner's booster member: ``"catboost"`` (Eric, 2026-11-30: early stopping

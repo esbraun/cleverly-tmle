@@ -199,9 +199,10 @@ instrument law. There the nested terminal rises by about 0.2%, and the `W1` cand
 
 `DRTMLEMethod` solves extra equations beside the one TMLE solves. They are meant to keep the
 interval valid when one of the two models is wrong, under conditions on the models that a fit
-cannot check ([DR-TMLE](../technical-reference/dr-tmle/index.md) states them). Its reduced regressions, which regress on the current outcome
-and treatment predictions, are refit on every round of the loop that solves those equations. On a
-cross-fitted fit each fold refits its own reduced regressions so that the fold's own data never
+cannot check ([DR-TMLE](../technical-reference/dr-tmle/index.md) states them). For arm means the fit repeats the reduced regressions on the
+current outcome and treatment predictions at each round. A projection uses one pass.
+
+On a cross-fitted fit each fold refits its own reduced regressions so that the fold's own data never
 reach them (`reduced_crossfit="foldwise"`, the default).
 [Reduced-regression cross-fitting](../technical-reference/dr-tmle/targeting.md#reduced-regression-cross-fitting)
 states the fold rule. With two sampling units per stratum in balanced repeated
@@ -210,7 +211,8 @@ units cannot help. With `reduced_crossfit="pooled"`, a fold can influence the
 predictions used to train its own reduced regressions.
 
 `DRTMLEMethod` takes `guard=` (which extra equations to solve), `reduction=`, `update_order=` and
-`randomized=`, with learners for its reduced regressions
+`randomized=`. Leave `update_order=` and `max_outer=` at their defaults for a projection.
+Choose learners for its reduced regressions
 ([doubly-robust inference](../technical-reference/dr-tmle/index.md)).
 
 ### Adaptive-propensity IPTW
@@ -965,7 +967,7 @@ alone is marked experimental: in the package's simulation its standard error cam
 large on average, so its intervals were wider than needed and covered the truth 95.4 to 96.4% of the
 time ([the Deep LTMLE joint
 learner](../technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)). The stacked fit
-described below is supported on a cross-fitted survival panel of five time points, for always and
+described below is supported on a survival panel of five time points, cross-fitted on five folds or more, for always and
 never treating at times 3 to 5.
 
 Pass a `TDTransformer` as `joint_learner=`. Its keywords set the network's size and training,
@@ -999,7 +1001,7 @@ def cosine(optimizer):
 
 
 network = TDTransformer(optimizer=sgd, lr_scheduler=cosine, max_epochs=30, random_state=0)
-joint_fit = LTMLE({"always": 1, "never": 0}, n_folds=2, joint_learner=network, random_state=0).fit(
+joint_fit = LTMLE({"always": 1, "never": 0}, n_folds=5, joint_learner=network, random_state=0).fit(
     panel, **columns
 )
 joint_fit.diagnostics.nuisance_models().networks
@@ -1024,7 +1026,7 @@ seeds (`n_networks=5`).
 point, the network's predictions with those of the usual chain of regressions fitted by
 `outcome_learner`, which may be any learner or a `SuperLearner`. The blend weight is chosen on the
 people each fold held out, so a better chain earns more weight and a worse one less. A stacked fit
-needs at least two folds, and it fits the chain of regressions in every fold besides the network,
+needs at least five folds, and it fits the chain of regressions in every fold besides the network,
 so pass an explicit learner: the default library costs far more than a regression. On one core,
 with five folds and five time points, the chain took about 1 second with a quadratic logistic
 regression at 2,000 and at 8,000 people, against 6 and 15 minutes with the default library, while
@@ -1042,7 +1044,7 @@ of about 0.15 to 0.22 of the estimate's standard deviation, from the network's p
 and the interval does not account for it. A joint fit without the stack stays `experimental`.
 
 The label reads only the structure of the fit: a survival outcome with censoring, one yes-or-no
-treatment at each of five time points, cross-fitting, any static plan or known rule (the study
+treatment at each of five time points, cross-fitting on five folds or more, any static plan or known rule (the study
 measured always and never treat), the Wald interval, and the stack. Any such fit carries
 `supported`, whatever its network, chain of regressions, sample size or data. The study measured
 one network, one chain, 2,000 people and one simulated population, so check your own learners'
@@ -1074,7 +1076,7 @@ def clipped(step):
 
 
 own = TDTransformer(module=module, train_step=clipped, max_epochs=30, random_state=0)
-own_fit = LTMLE({"always": 1, "never": 0}, n_folds=2, joint_learner=own, random_state=0).fit(
+own_fit = LTMLE({"always": 1, "never": 0}, n_folds=5, joint_learner=own, random_state=0).fit(
     panel, **columns
 )
 ```
@@ -1136,7 +1138,7 @@ kept = (
     TMLE(
         outcome_learner=LogisticRegression(),
         treatment_learner=LogisticRegression(),
-        n_folds=3,
+        n_folds=5,
         random_state=0,
         keep_learners=True,
     )
@@ -1163,7 +1165,8 @@ lists every key and fold label, and the fits that refuse the option.
 ## Two fold layers
 
 - `n_folds` defines the outer cross-fitting split used to keep each observation out of the nuisance
-  fit that predicts it. Default 10.
+  fit that predicts it. Default 10. `TMLE`, `LTMLE`, `SDR` and `IPSI` refuse a single split of two to
+  four folds ([why](../technical-reference/cv-tmle.md#one-split-of-two-folds)).
 - `learner_folds` sets the folds of the model selection inside each training set: the default
   Super Learner's scoring of its candidates, and the penalty or model choice of the adaptive,
   collaborative and survival fits. Default 5, and at least 2. A `SuperLearner` you pass yourself

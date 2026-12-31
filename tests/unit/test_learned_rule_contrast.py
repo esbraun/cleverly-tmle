@@ -463,7 +463,7 @@ class TestWc5Scores:
 class TestTheLabel:
     @pytest.mark.parametrize(
         "settings",
-        [{}, {"cv_evaluation": False}],
+        [{"n_folds": 10}, {"n_folds": 10, "cv_evaluation": False}],
         ids=["fold_evaluated", "stacked"],
     )
     def test_a_contrast_fit_keys_known_regimes_and_reads_experimental(

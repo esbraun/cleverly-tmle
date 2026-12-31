@@ -6,7 +6,7 @@
 >>> frame, _ = make_longitudinal(n=200, seed=0)
 >>> result = LTMLE(
 ...     {"always": 1, "never": 0},
-...     n_folds=2,
+...     n_folds=5,
 ...     random_state=0,
 ...     outcome_learner=LinearRegression(),
 ...     treatment_learner=LogisticRegression(max_iter=1000),

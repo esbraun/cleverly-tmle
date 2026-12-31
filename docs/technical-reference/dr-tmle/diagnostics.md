@@ -1,5 +1,10 @@
 # Diagnostics to inspect
 
+On a [projection with declared probabilities](../conditional-effects.md#the-dr-tmle-projection),
+the arm means of the correction and maximum distances to training indices are diagnostics.
+For each term the signed difference of arm means must equal the correction subtracted before
+applying the inverse Gram matrix. The curve subtracts each row’s term.
+
 In cost order. The first two are free.
 
 | call | what it answers |

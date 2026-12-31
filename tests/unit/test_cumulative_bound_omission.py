@@ -161,7 +161,9 @@ def _tuned(target: str, *, method: type = LTMLE, n: int = 1_200, weighted: bool 
     if weighted:
         frame["weight"] = rng.uniform(0.5, 1.5, n)
         columns["weights"] = "weight"
-    settings = tuned_sweep._panel(g_bounds=(0.4, 1.0), censoring_learner=LogisticRegression())
+    settings = tuned_sweep._panel(
+        g_bounds=(0.4, 1.0), censoring_learner=LogisticRegression(), n_folds=5
+    )
     regimens = [tuned_sweep._quantile_regimen(target), tuned_sweep._natural()]
     return _quiet(lambda: method(regimens, **settings).fit(frame, **columns))
 
@@ -804,7 +806,9 @@ def test_a_function_of_a_withheld_and_a_shown_risk_keeps_a_diagnostic(route: str
     _restricted_diagnostics(result, TRUNCATED, difference)
     pair = ["risk_regimen[always @ t=2]", "risk_regimen[always @ t=1]"]
     assert pair[0] in withheld and pair[1] in shown
-    assert result[pair[1]].inference == "influence_curve"
+    # The jackknife route has 25 clusters, where no study measured a curve on the shipped code.
+    labels = {"jackknife": "unmeasured_estimand_plugin", "refit": "influence_curve"}
+    assert result[pair[1]].inference == labels[route]
     for estimate in (result.contrast(lambda p: p[0] - p[1], pair), result.ratio(*pair)):
         _withheld_diagnostic(estimate, TRUNCATED)
     # Two shown risks still read the refits.

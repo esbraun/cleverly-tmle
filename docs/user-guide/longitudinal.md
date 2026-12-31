@@ -38,7 +38,7 @@ result = study.estimate(
     outcome_learner=LinearRegression(),
     pseudo_learner=LinearRegression(),
     treatment_learner=LogisticRegression(max_iter=1000),
-    n_folds=3,
+    n_folds=5,
     learner_folds=3,
     random_state=0,
 )
@@ -198,7 +198,7 @@ long_result = long_study.estimate(
     pseudo_learner=LinearRegression(),
     treatment_learner=LogisticRegression(max_iter=1000),
     censoring_learner=LogisticRegression(max_iter=1000),
-    n_folds=2,
+    n_folds=5,
     random_state=0,
 )
 print(long_result.summary())
@@ -396,7 +396,7 @@ clinic_learners = dict(
     pseudo_learner=LinearRegression(),
     treatment_learner=LogisticRegression(max_iter=1000),
     censoring_learner=LogisticRegression(max_iter=1000),
-    n_folds=2,
+    n_folds=5,
     random_state=0,
 )
 plans = RegimeContrast({"always": 1, "never": 0}, reference="never")
@@ -412,7 +412,7 @@ for variance in ("influence_curve", "jackknife"):
 The jackknife leaves out each clinic in turn. If even one of those fits cannot report an
 interval, the example prints the estimate and the reason instead.
 
-The default standard error gives an interval from 0.165 to 0.504 for the difference between
+The default standard error gives an interval from 0.142 to 0.461 for the difference between
 treating at both time points and at neither. It reads `experimental`, because the study behind its
 support row measured no fewer than 20 clusters. The third column is 10, the
 degrees of freedom of the interval. Below 40 clusters the interval comes from a t distribution
@@ -427,15 +427,15 @@ where at least one patient followed the plan to an observed outcome.
 How few clusters an interval can rest on depends on the estimate. Simulation studies measured this
 difference, on a cross-fitted fit with two time points, dropout and parametric models such as these,
 at every count from 4 clusters, and from 5 every count passed, so the fit reports an interval at 12.
-Its label reads `supported` from 20 clusters. The studies measured the mean under each of
+Its label asks for more: 20 clusters and five folds, the smallest numbers in the study it reads. The studies measured the mean under each of
 the two plans, which `RegimeMean` reports, from 5 clusters.
 
 With a flexible learner (anything but a
 parametric model), the default library included, the fit reads `experimental` below 40 clusters.
 
-Other estimates, such as the mean under a plan that depends on `L2`, have their own floors, which
-depend on the number of time points, treatment levels and the type of outcome. Below its floor an
-estimate reads `experimental`. At or above it the label still needs a study of that kind of
+Other estimates have their own floors, which depend on the number of time points, treatment levels and
+the type of outcome. Many of these floors read 40 until a study verifies a lower one for this version.
+Below its floor an estimate reads `experimental`. At or above it the label still needs a study of that kind of
 fit, and many of these fits have none, so read the label and the reason it gives. [Few
 clusters](../technical-reference/inference.md#few-clusters) gives the floor for each kind of fit,
 the [panel design study](../technical-reference/method-evidence/few-cluster-longitudinal-designs.md)

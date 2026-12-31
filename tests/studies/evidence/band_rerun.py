@@ -165,6 +165,10 @@ EXCLUDED = {
 #: entry to its manifest.  An entry leaves the committed plan, whose digest a complete rerun
 #: records, unchanged.
 POST_FLIP = {
+    "five-fold-cvtmle": (
+        "668ac528516339fe6ff9c4efdfc7bc825dadc7b1",
+        "X310, first registered 2026-12-24 from a run at 668ac52, after the flip",
+    ),
     "hazard-msm": (
         "1f52ba733f0c64946c875f67b83c2d45bf9207e8",
         "X70 part (d), first registered 2026-11-13 from a run at 1f52ba7, after the flip",

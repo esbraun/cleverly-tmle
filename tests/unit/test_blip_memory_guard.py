@@ -37,7 +37,7 @@ from tests.diagnostics.x141_p3_memory import blip_cases, blip_fit
 RECORDS = Path(blip_fit.__file__).parent / "blip.jsonl"
 
 #: A small censored panel: three nodes, the pre-node stage at nodes 2 and 3.
-CELL = dataclasses.replace(blip_cases.CENTRE, name="unit", n=600, width=4, folds=3)
+CELL = dataclasses.replace(blip_cases.CENTRE, name="unit", n=600, width=4, folds=5)
 
 
 @cache
@@ -173,7 +173,7 @@ def test_the_counts_read_the_node_layout(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(guard, "check_blip", kept)
     _fit(_estimator(max_memory_bytes=2**40))
     (counts,) = seen
-    assert (counts.n, counts.n_times, counts.folds, counts.jobs) == (CELL.n, 3, 3, 1)
+    assert (counts.n, counts.n_times, counts.folds, counts.jobs) == (CELL.n, 3, 5, 1)
     assert counts.retention_nodes == 2
     k = CELL.features
     for node in counts.nodes:

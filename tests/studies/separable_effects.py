@@ -75,6 +75,7 @@ from tests.studies.evidence import replication
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed
+from tests.studies.fold_floor import few_folds_allowed
 
 #: :func:`~tests.studies.repeated_sizing.primary_replicates` on the pilot (design test).
 PRIMARY_REPLICATES = 9_200
@@ -174,6 +175,7 @@ CONFIGURATION = {
 }
 
 
+@few_folds_allowed()
 def fit(frame: pd.DataFrame, scenario: str, **learners: Any) -> Any:
     """The one fit of each primary scenario.  ``learners`` replace the declared ones."""
     settings: dict[str, Any] = {
