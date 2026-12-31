@@ -26,7 +26,14 @@ from cleverly._support import POLICY_TIE
 from cleverly.estimators.serialize import dumps, loads
 from cleverly.exceptions import CapabilityError, DataWarning, RefusalReason
 from cleverly.inference import cluster_jackknife
-from cleverly.interventions import FittedPolicy, JointPolicy, ModifiedPolicy, Shift
+from cleverly.interventions import (
+    FittedPolicy,
+    Incremental,
+    JointPolicy,
+    ModifiedPolicy,
+    Shift,
+    Stochastic,
+)
 from cleverly.learners.crossfit import Folds
 from cleverly.longitudinal import LTMLE, SDR, DynamicRegimen, Repeated
 from tests.unit.test_cluster_jackknife import RaisingLearner
@@ -684,3 +691,218 @@ class TestSeveralSuppliedSplits:
         assert "cluster_variance='jackknife'" in str(error.value)
         assert cluster_jackknife.REPEATED_SPLIT in str(error.value)
         assert error.value.refusal.alternative == cluster_jackknife.ONE_SPLIT
+
+
+def tilt_frame() -> pd.DataFrame:
+    rng = np.random.default_rng(3)
+    w = rng.normal(size=400)
+    a, b = rng.integers(0, 2, (2, 400))
+    return pd.DataFrame(
+        {
+            "W": w,
+            "A1": a,
+            "A2": b,
+            "P": 0.5,
+            "Y": a + b + w + rng.normal(size=400),
+            "id": np.arange(400) // 40,
+        }
+    )
+
+
+def known_policy(*mass: float) -> Stochastic:
+    return Stochastic(lambda h: np.tile(mass, (len(h), 1)), "q", density_kind="known")
+
+
+def check_estimate(a: Any, b: Any) -> None:
+    assert (a.inference, a.supplies_inference, a.support.label) == (
+        b.inference,
+        b.supplies_inference,
+        b.support.label,
+    )
+    for field in ("psi", "influence_curve", "variance", "std_error", "ci"):
+        if not a.supplies_inference and field in ("std_error", "ci"):
+            continue
+        x, y = getattr(a, field), getattr(b, field)
+        if a.supplies_inference:
+            assert np.all(np.isfinite(x))
+        np.testing.assert_allclose(x, y, rtol=1e-10, atol=1e-11, equal_nan=False)
+
+
+def check_reports(a: Any, b: Any) -> None:
+    assert list(a.estimates) == list(b.estimates)
+    for name in a.estimates:
+        check_estimate(a.estimates[name], b.estimates[name])
+
+
+ARMS = (1, 0, 1, 0, 1)
+
+
+def check_plans(data: Any, a: Any, b: Any) -> None:
+    for left, right in zip(a.replay_recipe.plans, b.replay_recipe.plans, strict=True):
+        if left.folds is not None:
+            np.testing.assert_array_equal(left.folds.assignment, a.folds.assignment)
+        for p, q in zip((left, *left.fold_plans), (right, *right.fold_plans), strict=True):
+            assert not p.node_factors
+            assert p.point_mass_nodes == q.point_mass_nodes
+            np.testing.assert_array_equal(p.values, q.values)
+            pm, qm = p.masks(data), q.masks(data)
+            for t in range(1, data.n_times + 1):
+                np.testing.assert_array_equal(pm.at_risk(t), qm.at_risk(t))
+                np.testing.assert_array_equal(pm.following(t), qm.following(t))
+                assert p.is_policy_node(t) == q.is_policy_node(t)
+                if q.is_policy_node(t):
+                    rows = data.uncensored_through(t - 1) & data.event_free_through(t - 1)
+                    np.testing.assert_allclose(
+                        p.policy_at(t)[rows], q.policy_at(t)[rows], rtol=0, atol=1e-12
+                    )
+
+
+def tilt_pair(
+    frame: Any, nodes: Any, *, columns: Any = None, variance: Any = None, **settings: Any
+) -> Any:
+    options = dict(
+        **CONTINUOUS,
+        treatment_learner=LogisticRegression(),
+        n_folds=5,
+        random_state=0,
+        simultaneous=False,
+        cluster_variance=variance or "influence_curve",
+    )
+    cols = {
+        **FITTED_COLUMNS,
+        "id": "id" if variance else None,
+        "treatment_probabilities": {a: {0: "P", 1: "P"} for a in ("A1", "A2")},
+        **(columns or {}),
+    }
+    results = []
+    categories = []
+    for tilt in (True, False):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = LTMLE(nodes(tilt), **(options | settings)).fit(frame, **cols)
+        categories.append([w.category for w in caught])
+        results.append(result)
+    assert categories[0] == categories[1]
+    check_reports(*results)
+    for a, b in zip(*(r.repeats for r in results), strict=True):
+        np.testing.assert_array_equal(a.folds.assignment, b.folds.assignment)
+        check_reports(a, b)
+        check_plans(results[0].data, a, b)
+    return results[0], results[1], categories[0]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("variance", [None, "influence_curve", "jackknife"])
+def test_tilt_with_fitted_policy(reverse: bool, variance: Any) -> None:
+    def nodes(tilt: bool, refits: bool = False) -> Any:
+        t = Incremental(2.0) if tilt else known_policy(1 / 3, 2 / 3)
+        return scripted_regimens({"p": (ARMS, t) if reverse else (t, ARMS)}, refits=refits)
+
+    result, oracle, _ = tilt_pair(tilt_frame(), nodes, variance=variance)
+    estimate = next(iter(result.estimates.values()))
+    assert estimate.supplies_inference and estimate.support.label == "experimental"
+
+    plan = result.repeats[0].replay_recipe.plans[0]
+    for child, arm in zip(plan.fold_plans, ARMS, strict=True):
+        np.testing.assert_array_equal(child.policy_at(1 if reverse else 2)[:, arm], 1)
+    if variance == "jackknife":
+        check_deletions(
+            result,
+            oracle,
+            nodes,
+            tilt_frame(),
+            {
+                **FITTED_COLUMNS,
+                "treatment_probabilities": {a: {0: "P", 1: "P"} for a in ("A1", "A2")},
+            },
+        )
+    else:
+        check_replay(result, oracle)
+
+
+def check_replay(result: Any, oracle: Any) -> None:
+    saved = loads(dumps(result))
+    check_reports(saved, result)
+    for a, b in zip(saved.repeats, oracle.repeats, strict=True):
+        for bounds in (saved.config.g_bounds, (0.025, 1.0)):
+            left = estimator_module._refit_bound(saved, a, bounds)
+            right = estimator_module._refit_bound(oracle, b, bounds)
+            check_reports(left, right)
+            if bounds == saved.config.g_bounds:
+                check_reports(left, a)
+
+
+def check_deletions(
+    result: Any, oracle: Any, nodes: Any, frame: Any, columns: Any, **settings: Any
+) -> None:
+    manual = refits_by_hand(lambda: nodes(False, True), frame=frame, columns=columns, **settings)
+    expected = complete(oracle)
+    for fit in (result, loads(dumps(result))):
+        check_reports(fit, oracle)
+        got = complete(fit)
+        assert got.names == expected.names
+        np.testing.assert_array_equal(got.clusters, expected.clusters)
+        np.testing.assert_array_equal(got.clusters, manual.index)
+        values = manual[list(got.names)].to_numpy()
+        for field in ("leave_one_out", "matrix"):
+            np.testing.assert_allclose(
+                getattr(got, field), getattr(expected, field), rtol=1e-10, atol=1e-11
+            )
+        np.testing.assert_allclose(got.leave_one_out, values, rtol=1e-10, atol=1e-11)
+        np.testing.assert_allclose(got.matrix, spread_of(values), rtol=1e-10, atol=1e-11)
+
+
+@pytest.mark.parametrize("case", ["weighted", "first", "last", "survival"])
+def test_tilt_deletions(case: str) -> None:
+    frame = tilt_frame()
+    columns = dict(FITTED_COLUMNS)
+    settings = {}
+    reverse = case != "first"
+    visit = "A2" if reverse else "A1"
+    if case in ("first", "last"):
+        p = (frame.W > 0).astype(float)
+        frame["Y"] += p - frame[visit]
+        frame[visit] = p
+        frame = frame.assign(G=p, B=1 - p)
+        columns["treatment_probabilities"] = {visit: {0: "B", 1: "G"}}
+
+        def density(h: Any) -> Any:
+            return np.column_stack([h["W"] <= 0, h["W"] > 0]).astype(float)
+
+        known = Stochastic(density, "q", density_kind="known")
+    else:
+        known = known_policy(1 / 3, 2 / 3)
+        columns["treatment_probabilities"] = {a: {0: "P", 1: "P"} for a in ("A1", "A2")}
+    if case == "weighted":
+        frame["id"] = np.arange(400) // 25
+        frame["wt"] = np.where(frame.id == 3, 0.0, 1.0 + frame.id % 3)
+        columns.update(weights="wt", mechanism_law="target")
+        settings["reference"] = "control"
+    if case == "survival":
+        rng = np.random.default_rng(369)
+        frame["E1"] = rng.binomial(1, 0.25, len(frame))
+        frame["E2"] = np.maximum(frame.E1, rng.binomial(1, 0.4, len(frame)))
+        frame["A2"] = frame.A2.where(frame.E1 == 0)
+        columns["outcome"] = ["E1", "E2"]
+        settings.update(outcome_learner=LogisticRegression(), q_bounds=None)
+
+    def nodes(tilt: bool, refits: bool = False) -> Any:
+        t = Incremental(2.0) if tilt else known
+        script = {"p": (ARMS, t) if reverse else (t, ARMS)}
+        if case == "weighted":
+            script["control"] = (1, 1)
+        return scripted_regimens(script, refits=refits)
+
+    result, oracle, _ = tilt_pair(frame, nodes, columns=columns, variance="jackknife", **settings)
+    check_deletions(result, oracle, nodes, frame, columns, **settings)
+    if case == "survival":
+        assert len(result.estimates) == 2
+    if case == "weighted":
+        names = list(result.estimates)[:2]
+
+        def difference(r: Any, keys: Any) -> Any:
+            return r.contrast(lambda x: x[0] - x[1], keys, gradient=lambda x: np.array([1.0, -1.0]))
+
+        for order in (names, names[::-1]):
+            for r in (result, loads(dumps(result))):
+                check_estimate(difference(r, order), difference(oracle, order))

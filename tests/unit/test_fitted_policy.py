@@ -26,14 +26,16 @@ from sklearn.dummy import DummyRegressor
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import tests.discrete_law_policy_point as grid_law
+from cleverly import CausalStudy, LongitudinalTreatment, RegimeMean
 from cleverly.data.causal_data import CausalData
 from cleverly.estimators import TMLE
 from cleverly.estimators import _tuned_policies as tuned_module
 from cleverly.estimators.serialize import dumps, loads
-from cleverly.exceptions import CapabilityError, RefusalReason
+from cleverly.exceptions import CapabilityError, ConvergenceWarning, DataError, RefusalReason
 from cleverly.interventions import (
     DoseQuantile,
     FittedPolicy,
+    Incremental,
     JointPolicy,
     ModifiedPolicy,
     Piece,
@@ -44,12 +46,22 @@ from cleverly.interventions import (
 from cleverly.learners.crossfit import Folds
 from cleverly.longitudinal import LTMLE, SDR, DynamicRegimen, LongitudinalError
 from cleverly.longitudinal import regimen as regimen_module
+from cleverly.longitudinal.data import LongitudinalData
 from tests.discrete_law_longitudinal import CellMeans
 from tests.discrete_law_longitudinal_multivalue import CellProbabilities
 
 from .. import law_q_point as lawp
 from .. import law_q_tuned as lawq
 from .. import longitudinal_mtp as mtp
+from .test_cluster_jackknife_fitted import (
+    ARMS,
+    check_replay,
+    check_reports,
+    known_policy,
+    scripted_regimens,
+    tilt_frame,
+    tilt_pair,
+)
 from .test_point_tuned_caps import COLUMNS, FOLD_CAPS, _check_fold_average
 
 refute_module = importlib.import_module("cleverly.validation.refute")
@@ -1297,3 +1309,399 @@ def test_observed_course_uses_each_fitted_policy_on_its_held_out_rows(
     )
     expected = "influence_curve" if training else "constant_node_plugin"
     assert result.estimate.inference == expected
+
+
+TILT_COLUMNS = {"outcome": "Y", "baseline": ["W"], "treatment": ["A1", "A2"]}
+HALF = {0: "P", 1: "P"}
+
+
+@pytest.mark.parametrize("route", ["fit", "_planned_fits", "_preflight_policies", "public"])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("sample", [False, True])
+@pytest.mark.parametrize("kind", ["separate", "fitted", "tuned"])
+def test_tilt_refuses_before_any_policy(
+    monkeypatch: pytest.MonkeyPatch, route: str, reverse: bool, sample: bool, kind: str
+) -> None:
+    from cleverly.methods import LTMLE_TILT_REFUSAL
+
+    def never_tune(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("fitted a tuner")
+
+    monkeypatch.setattr(regimen_module, "fit_tuner", never_tune)
+    frame = tilt_frame()
+    f = FittedPolicy("rule", fit=_never, target="fold_average")
+    t = Incremental(2.0)
+    visit, other = ("A2", "A1") if reverse else ("A1", "A2")
+    cols = dict(TILT_COLUMNS)
+    node = f
+    if kind == "separate":
+        node = 1
+    if kind == "tuned":
+        node = Shift(0.25, cap=DoseQuantile(0.75), target="fold_average")
+        cols["continuous_treatment"] = [other]
+        frame[other] = np.random.default_rng(41).normal(size=len(frame))
+    if sample:
+        frame["wt"] = 1.0 + frame.id % 3
+        cols.update(weights="wt", mechanism_law="sample", treatment_probabilities={visit: HALF})
+    regimens = [
+        DynamicRegimen("first", (f, f)),
+        DynamicRegimen("p", (node, t) if reverse else (t, node)),
+    ]
+    options = {
+        "n_folds": 5,
+        "outcome_learner": _Raises(),
+        "pseudo_learner": _Raises(),
+        "treatment_learner": _Raises(),
+        "q_bounds": (-9.0, 9.0),
+        "random_state": 0,
+    }
+    model = LTMLE(regimens, **options)
+    with pytest.raises(CapabilityError) as error:
+        if route == "public":
+            study = CausalStudy(frame, design=LongitudinalTreatment(**cols))
+            study.identify(RegimeMean(regimens)).estimate(method="tmle", **options)
+        elif route == "_preflight_policies":
+            model._preflight_policies(LongitudinalData.from_frame(frame, **cols))
+        else:
+            getattr(model, route)(frame, **cols)
+    refusal = error.value.refusal
+    assert refusal.reason is RefusalReason.API_REDIRECTION
+    if kind == "separate":
+        assert refusal.alternative == LTMLE_TILT_REFUSAL.alternative
+    else:
+        assert all(repr(name) in str(error.value) for name in ("p", visit, other))
+        assert repr(visit) in refusal.alternative and "Stochastic" in refusal.alternative
+
+
+def test_public_tilt_and_preview() -> None:
+    frame = tilt_frame()
+    cols = dict(TILT_COLUMNS, treatment_probabilities={"A1": HALF})
+    options = {
+        "outcome_learner": LinearRegression(),
+        "pseudo_learner": LinearRegression(),
+        "treatment_learner": LogisticRegression(),
+        "q_bounds": (-9.0, 9.0),
+        "random_state": 0,
+        "n_folds": 5,
+    }
+    study = CausalStudy(frame, design=LongitudinalTreatment(**cols))
+    reports = []
+    for t in (Incremental(2.0), known_policy(1 / 3, 2 / 3)):
+        plans = scripted_regimens({"p": (t, ARMS)})
+        LTMLE(plans, **options)._planned_fits(frame, **cols)
+        reports.append(study.identify(RegimeMean(plans)).estimate(method="tmle", **options))
+    check_reports(*reports)
+
+
+@pytest.mark.parametrize(("settings", "text"), LONG_R75_5)
+def test_tilt_fold_average_limits(settings: Any, text: str) -> None:
+    plan = DynamicRegimen(
+        "p", (Incremental(2.0), FittedPolicy("f", fit=_never, target="fold_average"))
+    )
+    with pytest.raises(CapabilityError, match=text):
+        LTMLE([plan], **settings).fit(
+            tilt_frame(), **TILT_COLUMNS, treatment_probabilities={"A1": HALF}
+        )
+
+
+def test_tilt_zero_mass(monkeypatch: pytest.MonkeyPatch) -> None:
+    frame = tilt_frame()
+    owner = np.arange(len(frame)) % 5
+    frame["wt"] = (owner != 0).astype(float)
+    monkeypatch.setattr(LTMLE, "_folds", lambda self, data, seed=None: Folds(owner, 5))
+    plan = DynamicRegimen(
+        "p", (Incremental(2.0), FittedPolicy("f", fit=_never, target="fold_average"))
+    )
+    with pytest.raises(DataError, match=r"\[0\]"):
+        LTMLE([plan], n_folds=5).fit(
+            frame,
+            **TILT_COLUMNS,
+            weights="wt",
+            mechanism_law="target",
+            treatment_probabilities={"A1": HALF},
+        )
+
+
+@pytest.mark.parametrize("case", ["varying", "partial", "exact", "three", "two"])
+def test_tilt_densities(case: str) -> None:
+    frame = tilt_frame()
+    cols = {}
+    if case == "three":
+        frame["A1"] = np.random.default_rng(49).integers(0, 3, len(frame))
+        frame["Y"] = (
+            frame.W + frame.A1 + frame.A2 + np.random.default_rng(11).normal(size=len(frame))
+        )
+        frame["P"] = 1 / 3
+        cols["treatment_probabilities"] = {"A1": {0: "P", 1: "P", 2: "P"}}
+        factor = {0: 1.0, 1: 3.0, 2: 2.0}
+        known = known_policy(1 / 6, 1 / 2, 1 / 3)
+    elif case == "two":
+        frame["A3"] = np.random.default_rng(71).integers(0, 2, len(frame))
+        frame["Y"] += frame.A3
+        cols.update(treatment=["A1", "A2", "A3"], treatment_probabilities={"A1": HALF, "A3": HALF})
+        factor = 2.0
+        known = known_policy(1 / 3, 2 / 3)
+    else:
+        lo, hi, ql, qh = {
+            "varying": (0.2, 0.8, 1 / 3, 8 / 9),
+            "partial": (0.0, 0.7, 0.0, 14 / 17),
+            "exact": (0.0, 1.0, 0.0, 1.0),
+        }[case]
+        p = np.where(frame.W > 0, hi, lo)
+        a = np.random.default_rng(71 if case == "varying" else 18).binomial(1, p)
+        frame = frame.assign(A1=a, Y=frame.Y - frame.A1 + a, G=p, B=1 - p)
+        cols["treatment_probabilities"] = {"A1": {0: "B", 1: "G"}}
+        factor = 2.0
+
+        def density(h: Any) -> Any:
+            q = np.where(h["W"] > 0, qh, ql)
+            return np.column_stack([1 - q, q])
+
+        known = Stochastic(density, "q", density_kind="known")
+
+    def nodes(tilt: bool) -> Any:
+        t = Incremental(factor) if tilt else known
+        if case == "two":
+            last = Incremental(0.4) if tilt else known_policy(5 / 7, 2 / 7)
+            return scripted_regimens({"p": (t, ARMS, last), "single": (t, 1, 1)})
+        return scripted_regimens({"p": (t, ARMS)})
+
+    fit, oracle, _ = tilt_pair(frame, nodes, columns=cols)
+    assert next(iter(fit.estimates.values())).supplies_inference
+    check_replay(fit, oracle)
+
+
+@pytest.mark.parametrize("case", [0.001, 1.0, 1000.0, "units", "constant", "step"])
+def test_tilt_limits(case: Any) -> None:
+    frame = tilt_frame()
+    delta = case if isinstance(case, float) else 2.0
+    options = {}
+    if case == "units":
+        frame["Y"] = 100 * frame.Y + 30
+        options.update(q_bounds=(-870.0, 930.0))
+    if case == "constant":
+        frame["Y"] = 1.0
+        options.update(q_bounds=None)
+    if case == "step":
+        options.update(max_iter=1, tol=1e-14, step_bound=1e-8)
+
+    def nodes(tilt: bool) -> Any:
+        q = delta / (1 + delta)
+        return scripted_regimens(
+            {"p": (Incremental(delta) if tilt else known_policy(1 - q, q), ARMS)}
+        )
+
+    fit, _, categories = tilt_pair(frame, nodes, **options)
+    estimate = next(iter(fit.estimates.values()))
+    if case == "constant":
+        assert estimate.psi == 1 and estimate.inference == "constant_node_plugin"
+        assert not estimate.supplies_inference
+    else:
+        assert estimate.supplies_inference
+    if case == "step":
+        assert ConvergenceWarning in categories
+
+
+@pytest.mark.parametrize(
+    ("code", "folds", "variance"),
+    [
+        ("TD", 5, None),
+        ("DT", 5, None),
+        ("TP", 5, None),
+        ("PT", 5, None),
+        ("TP", 1, None),
+        ("TP", 5, "influence_curve"),
+        ("TP", 5, "jackknife"),
+        ("TP", 5, "bootstrap"),
+    ],
+)
+def test_tilt_cap(code: str, folds: int, variance: Any) -> None:
+    frame = tilt_frame()
+    dose = 1 if code.startswith("T") else 0
+    name = f"A{dose + 1}"
+    frame[name] = np.random.default_rng(41 + dose).normal(size=len(frame))
+    frame["Y"] = frame.A1 + frame.A2 + frame.W + np.random.default_rng(8).normal(size=len(frame))
+    cols = {"continuous_treatment": [name], "treatment_probabilities": {f"A{2 - dose}": HALF}}
+    population = "P" in code
+
+    def nodes(tilt: bool) -> Any:
+        t = Incremental(2.0) if tilt else known_policy(1 / 3, 2 / 3)
+        cap = Shift(
+            0.25, cap=DoseQuantile(0.75), target="population" if population else "fold_average"
+        )
+        return [DynamicRegimen("p", (t, cap) if dose else (cap, t))]
+
+    options = {
+        "columns": cols,
+        "variance": variance,
+        "n_folds": folds,
+        "density_bins": 10,
+        "repeats": 2 if population and folds > 1 and not variance else 1,
+    }
+    if variance == "bootstrap":
+        options.update(variance=None, n_bootstrap=2)
+    if variance == "jackknife":
+        with pytest.raises(CapabilityError, match="continuous"):
+            tilt_pair(frame, nodes, **options)
+        return
+    result, oracle, _ = tilt_pair(frame, nodes, **options)
+    assert next(iter(result.estimates.values())).supplies_inference
+    if variance == "bootstrap":
+        for name in result.estimates:
+            draws = result.bootstrap.draws[name]
+            assert len(draws) == 2 and np.isfinite(draws).all()
+            np.testing.assert_allclose(draws, oracle.bootstrap.draws[name], rtol=1e-10, atol=1e-11)
+    for a, b in zip(result.repeats, oracle.repeats, strict=True):
+        if folds > 1:
+            left, right = (draw.replay_recipe.plans[0] for draw in (a, b))
+            caps = [child.regimen.plan[dose].cap for child in left.fold_plans]
+            assert len(set(caps)) > 1
+            assert caps == [child.regimen.plan[dose].cap for child in right.fold_plans]
+        if population:
+            term = a.fits["p"].tuning_term
+            assert np.any(term)
+            np.testing.assert_allclose(term, b.fits["p"].tuning_term, rtol=1e-10, atol=1e-11)
+    check_replay(result, oracle)
+
+
+def test_tilt_balanced_mean(monkeypatch: pytest.MonkeyPatch) -> None:
+    from itertools import product
+
+    frame = pd.DataFrame(
+        list(product(range(5), (-1, 1), (0, 1), (0, 1))), columns=["fold", "W", "A1", "A2"]
+    )
+    frame["Y"] = frame.W + frame.A1 + frame.A2
+    frame["P"] = 0.5
+    split = Folds(frame.fold.to_numpy(), 5)
+    monkeypatch.setattr(LTMLE, "_folds", lambda self, data, seed=None: split)
+    means = []
+    for delta in (2.0, 1.0):
+
+        def nodes(tilt: bool, d: float = delta) -> Any:
+            t = Incremental(d) if tilt else known_policy(1 / (1 + d), d / (1 + d))
+            return scripted_regimens({"p": (t, ARMS)})
+
+        fit, _, _ = tilt_pair(frame, nodes)
+        means.append(next(iter(fit.estimates.values())).psi)
+    assert means[0] == pytest.approx(19 / 15, abs=1e-11)
+    assert means[0] - means[1] == pytest.approx(1 / 6, abs=1e-11)
+
+
+@pytest.mark.parametrize("case", ["weighted", "cluster", "missing", "degenerate"])
+def test_tilt_preflight_and_replay(case: str) -> None:
+    frame = tilt_frame()
+    cols = dict(TILT_COLUMNS, treatment_probabilities={"A2": HALF})
+    options = {
+        "n_folds": 5,
+        "random_state": 0,
+        "keep_learners": True,
+        "outcome_learner": LinearRegression(),
+        "pseudo_learner": LinearRegression(),
+        "treatment_learner": LogisticRegression(),
+        "censoring_learner": LogisticRegression(),
+        "q_bounds": (-9.0, 9.0),
+    }
+    known = known_policy(1 / 3, 2 / 3)
+    if case != "weighted":
+        cols.update(id="id")
+    if case != "cluster":
+        frame["wt"] = np.where(frame.id == 3, 0.0, 1.0 + frame.id % 3)
+        cols.update(weights="wt", mechanism_law="target")
+    if case in ("missing", "degenerate"):
+        rng = np.random.default_rng(5)
+        frame["C1"] = rng.binomial(1, 0.95, len(frame))
+        frame["C2"] = frame.C1 * rng.binomial(1, 0.95, len(frame))
+        frame["A2"] = frame.A2.where(frame.C1 == 1)
+        frame["Y"] = frame.Y.where(frame.C2 == 1)
+        cols.update(censoring=["C1", "C2"])
+    if case == "degenerate":
+        frame["G"] = (frame.W > 0).astype(float)
+        frame["B"] = 1 - frame.G
+        frame["Y"] += frame.G - frame.A2
+        frame["A2"] = frame.G.where(frame.C1 == 1)
+        cols.update(mechanism_law="sample", treatment_probabilities={"A2": {0: "B", 1: "G"}})
+        known = Stochastic(
+            lambda h: np.column_stack([h["W"] <= 0, h["W"] > 0]).astype(float),
+            "q",
+            density_kind="known",
+        )
+    t = Incremental(2.0)
+    bad = LTMLE(
+        [DynamicRegimen("p", (FittedPolicy("f", fit=_never, target="fold_average"), t))], **options
+    )
+    missing = LongitudinalData.from_frame(
+        frame, **(cols | {"treatment_probabilities": None, "mechanism_law": None})
+    )
+    for run in (bad.fit, bad._planned_fits, bad._preflight_policies, bad.refit):
+        with pytest.raises(CapabilityError) as error:
+            run(missing)
+        assert error.value.refusal.reason is RefusalReason.API_REDIRECTION
+    data = LongitudinalData.from_frame(frame, **cols)
+    for node in (t, known):
+        LTMLE(scripted_regimens({"p": (ARMS, node)}), **options)._preflight_policies(data)
+    fit, oracle, _ = tilt_pair(
+        frame,
+        lambda tilt: scripted_regimens({"p": (ARMS, t if tilt else known)}),
+        columns=cols,
+        **options,
+    )
+    assert fit.fitted_learners is not None
+    check_replay(fit, oracle)
+
+
+def test_tilt_jackknife_needs_two_positive_clusters_per_fold() -> None:
+    frame = tilt_frame()
+    frame["wt"] = (frame.id != 3).astype(float)
+    with pytest.raises(CapabilityError, match="positive-mass cluster"):
+        tilt_pair(
+            frame,
+            lambda tilt: scripted_regimens(
+                {"p": (ARMS, Incremental(2.0) if tilt else known_policy(1 / 3, 2 / 3))}
+            ),
+            variance="jackknife",
+            columns={"weights": "wt", "mechanism_law": "target"},
+        )
+
+
+def test_tilt_incompatible_targets_and_msm() -> None:
+    from cleverly.msm import MSM
+
+    f = FittedPolicy("f", fit=_never, target="fold_average")
+    t = Incremental(2.0)
+    cap = Shift(0.25, cap=DoseQuantile(0.75), target="population")
+    model = MSM(
+        design=lambda label, horizon, w: np.ones((len(w), 1)),
+        terms=("intercept",),
+        design_kind="known",
+    )
+    frame = tilt_frame()
+    with pytest.raises(CapabilityError, match="declares the targets"):
+        LTMLE([DynamicRegimen("p", (t, f, cap))], n_folds=5).fit(
+            frame.assign(D=frame.W + 1),
+            outcome="Y",
+            baseline=["W"],
+            treatment=["A1", "A2", "D"],
+            continuous_treatment=["D"],
+            treatment_probabilities={"A1": HALF},
+        )
+    with pytest.raises(CapabilityError, match="msm="):
+        LTMLE([DynamicRegimen("p", (t, f))], msm=model, n_folds=5).fit(
+            frame, **TILT_COLUMNS, treatment_probabilities={"A1": HALF}
+        )
+
+
+def test_held_tilt_refuses_before_a_separate_policy() -> None:
+    """One baseline decision can span several event times."""
+    from cleverly.methods import LTMLE_TILT_REFUSAL
+
+    f = FittedPolicy("rule", fit=_never, target="fold_average")
+    regimens = [DynamicRegimen("tilt", (Incremental(2.0),)), DynamicRegimen("other", (f,))]
+    frame = tilt_frame()
+    rng = np.random.default_rng(369)
+    frame["E1"] = rng.binomial(1, 0.25, len(frame))
+    frame["E2"] = np.maximum(frame.E1, rng.binomial(1, 0.4, len(frame)))
+    with pytest.raises(CapabilityError) as error:
+        LTMLE(regimens, n_folds=5, random_state=0).fit(
+            frame, outcome=["E1", "E2"], treatment="A1", baseline=["W"]
+        )
+    assert error.value.refusal == LTMLE_TILT_REFUSAL
