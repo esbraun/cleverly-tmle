@@ -59,9 +59,9 @@ POLICY_CELLS: Final[Mapping[str, tuple[str, ...]]] = {
 POLICY_NOTES: Final[Mapping[str, tuple[str, ...]]] = {
     "G24.mtp.in_sample": (
         "variance='policy_weighted' (mtp-policy-variance): conservative under plan p4, SE ratio "
-        "1.046 to 1.062, coverage 0.966 to 0.969, with a UnitRangePseudo or LinearRegression "
+        "1.042 to 1.084, coverage 0.964 to 0.972, with a UnitRangePseudo or LinearRegression "
         f"first node; {_POLICY_CONDITION}. With the default SuperLearner pseudo learner the "
-        "option covers 0.971 (reported)",
+        "option covers 0.967 (reported)",
     ),
 }
 
@@ -70,15 +70,15 @@ TAIL_NOTES: Final[Mapping[str, tuple[str, ...]]] = {
     "G24.mtp.in_sample_atoms": (
         "X39-below-tail-size: ate_regimen[p5 vs natural] and the p5_sdr calibration cell are "
         "below the tail-size rule at the committed n (n_kappa 3,120); the 6,400-row twins read "
-        "coverage 0.950 and 0.947, SE ratio 0.991 (truth twin) and 0.993 (0.966 to 1.023)",
+        "coverage 0.957 and 0.944, SE ratio 1.043 (truth twin) and 1.002 (0.974 to 1.032)",
     ),
     "G24.mtp.in_sample": (
         "X40: the p4_sdr cell at n = 4,000 reads coverage 0.937 and SE ratio 0.919 (0.891 to "
-        "0.950), below its tail size; its 104,400-row twin reads SE ratio 0.990 (0.963 to 1.020) "
-        "and coverage 0.946. The p4 rows at n = 5,000 read an RMS ratio interval that "
+        "0.950), below its tail size; its 104,400-row twin reads SE ratio 1.016 (0.987 to 1.047) "
+        "and coverage 0.954. The p4 rows at n = 5,000 read an RMS ratio interval that "
         "contains 1, so the committed shortfall reads as chance. With the default SuperLearner "
-        "pseudo learner the interval covers 0.948 (0.930 to 0.963), SE ratio 0.946 (0.903 to "
-        "0.994)",
+        "pseudo learner the interval covers 0.940 (0.920 to 0.956), SE ratio 0.959 (0.912 to "
+        "1.011)",
     ),
 }
 

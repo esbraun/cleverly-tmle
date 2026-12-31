@@ -164,6 +164,8 @@ A study whose simulated data had no missing outcomes does not cover a fit with t
 weights and for settings that the study did not run, such as your own `g_bounds=` or a policy it
 did not test. The default `DRTMLE` gets no pass or fail for the shuffled treatment or a negative
 control, because the study ran it with `reduced_crossfit="pooled"`.
+That study also gives no pass or fail when the fit skips the extra regressions.
+Each refit starts from your original settings and checks the new data.
 
 ## Check against a known answer
 

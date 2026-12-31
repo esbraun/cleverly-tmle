@@ -7,6 +7,10 @@ replicates of the primary phase change no coverage flag, so the result stands. T
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates X334. X334 adjusts intervals for differences between means that
+share observations or have correlation above .3. Contrast limits, standard errors and coverage can
+change. The draws behind every gate that this could turn were refitted, and no verdict changed.
+
 This study validates longitudinal TMLE under modified treatment policies at its nodes. The main
 law has two nodes, a dose at each node, a covariate between them, and a binary outcome. The
 [modified treatment policies at a node](../longitudinal-tmle.md#modified-treatment-policies-at-a-node)

@@ -255,7 +255,7 @@ def test_the_direct_contrast_reads_three_full_variances(arm: float) -> None:
     )
     direct = result["ate_learned_rule[learned rule vs known]"]
     built = result.contrast(lambda p: p[0] - p[1], [NAME, "ey_known_regime[known]"])
-    assert direct.folds.added > 0.0 and direct.interval_scale == "mover"
+    assert direct.folds.added > 0.0 and direct.interval_scale == "skew_t"
     assert direct.ci == pytest.approx(built.ci, abs=1e-8)
 
 
@@ -272,7 +272,7 @@ def test_the_direct_contrast_over_splits_reads_the_split_means() -> None:
     for part, name in zip(direct.components, (NAME, KNOWN), strict=True):
         assert part.psi == pytest.approx(result[name].psi, abs=1e-12)
         assert part.variance == pytest.approx(result[name].variance, rel=1e-12)
-    assert direct.interval_scale == contrast.interval_scale == "mover"
+    assert direct.interval_scale == contrast.interval_scale == "skew_t"
     np.testing.assert_allclose(direct.ci, contrast.ci, atol=1e-8)
     assert direct.pvalue == pytest.approx(contrast.pvalue, abs=1e-8)
 
@@ -294,7 +294,8 @@ def test_a_stratum_s_direct_contrast_reads_them_too() -> None:
         direct = result[f"ate_learned_rule[learned rule vs known]{stratum}"]
         names = [f"{NAME}{stratum}", f"ey_known_regime[known]{stratum}"]
         built = result.contrast(lambda p: p[0] - p[1], names)
-        assert direct.interval_scale == "mover"
+        # In S=1 the learned rule treats everyone and the comparator treats nobody.
+        assert direct.interval_scale == ("skew_t" if stratum == "[S=0]" else "mover")
         assert direct.ci == pytest.approx(built.ci, abs=1e-8)
         added.append(direct.folds.added)
     assert max(added) > 0.0

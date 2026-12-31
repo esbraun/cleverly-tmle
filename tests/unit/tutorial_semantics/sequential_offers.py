@@ -370,12 +370,12 @@ def _check_fits(namespace: dict[str, Any]) -> None:
     # is a record of the draw and not a selected outcome.
     win = result[_key("win_back")]
     assert (round(win.psi, 4), round(win.std_error, 4)) == (0.0754, 0.0204)
-    assert [round(value, 4) for value in win.ci] == [0.0353, 0.1153]
+    assert [round(value, 4) for value in win.ci] == [0.0350, 0.1155]
     assert [round(result[key].psi, 4) for key in keys] == [-0.0878, 0.0569, 0.0754, 0.0820]
     for key in keys:
         assert covers(result[key], truth[key])
     assert namespace["against_truth"](result)["covers"].all()
-    assert [round(result[key].ci[0], 4) for key in keys] == [-0.146, 0.0008, 0.0353, 0.0354]
+    assert [round(result[key].ci[0], 4) for key in keys] == [-0.146, 0.0008, 0.0350, 0.0354]
     # The discount interval excludes zero from above, the rules and shipping exclude it from
     # below, and the shipping interval starts at 0.0008: its lower end is positive and small.
     assert result[_key("discount")].ci[1] < 0
@@ -873,15 +873,15 @@ def _check_probe_logs() -> None:
     assert round(first["blind_win_back_psi"], 3) == 0.080
     assert round(first["blindg_win_back_psi"], 3) == 0.049
     assert round(first["crude_win_back_psi"], 3) == 0.049
-    # The interval ends of the first row are the page's, so the log was made under the current
-    # interval (a difference of two proportions built from their log-odds intervals).
-    page_ends = {
+    # The recorded sweep used log-odds intervals for all four contrasts. The live
+    # win-back comparison now accounts for shared rows and is checked separately.
+    logged_ends = {
         "discount": (-0.146, -0.0285),
         "shipping": (0.0008, 0.1121),
         "win_back": (0.0353, 0.1153),
         "win_back_ship": (0.0354, 0.1283),
     }
-    for contrast, ends in page_ends.items():
+    for contrast, ends in logged_ends.items():
         logged = (first[f"ltmle_{contrast}_lo"], first[f"ltmle_{contrast}_hi"])
         assert tuple(round(value, 4) for value in logged) == ends
     assert round(first["ipw_win_back_psi"], 3) == 0.080

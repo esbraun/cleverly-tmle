@@ -178,8 +178,10 @@ descriptive and its plug-in limits refuse. `tests/unit/test_fold_evaluated_strat
 the robustness value, the truncation curve and the default simultaneous band on such a fit.
 
 The interval's shape follows the estimate: [small-sample scale](inference.md#small-sample-scale)
-states when an unclustered estimate takes the logit interval, correlated MOVER or the skew-widened
+explains when shared rows or correlation above 0.3 lead to the skew-widened
 $t$, and the `interval_scale` column of `to_frame()` names the one each estimate used.
+A median over repeated splits carries no [variance supplement](inference.md#the-flag-for-several-treatment-decisions)
+for hidden outcomes. Its interval can be too short even with one treatment decision.
 
 Implementation:
 [`estimators/tmle.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/estimators/tmle.py),

@@ -204,6 +204,9 @@ class ColumnLogistic(BaseEstimator, ClassifierMixin):
             return values
         return values[:, list(self.columns)]
 
+    def cleverly_design_columns(self, p: int) -> int:
+        return p if self.columns is None else len(self.columns)
+
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> ColumnLogistic:
         self.model_ = LogisticRegression(
             C=np.inf,

@@ -8,6 +8,10 @@ that shift leaves every verdict as it is, so the result stands. The [recorded-be
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates X334. X334 adjusts intervals for differences between means that
+share observations or have correlation above .3. Contrast limits, standard errors and coverage can
+change. The draws behind every gate that this could turn were refitted, and no verdict changed.
+
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
 that targeting resolves from the outcome (X337). A paired screen of the first five draws of each
 cell at both versions moves each estimate by less than 0.0001 standard errors and a cell's average

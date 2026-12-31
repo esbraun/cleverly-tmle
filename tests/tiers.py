@@ -131,6 +131,9 @@ ONCE: frozenset[str] = frozenset(
         "continuous_survival_functionals_design",
         "continuous_survival_shards",
         "continuous_survival_variance_design",
+        "correlated_contrast_interval_design",
+        "x334_design",
+        "x334_registration",
         "crossfit_longitudinal_msm_design",
         "crowded_fits_registry",
         "ctmle_derivative_study_design",
@@ -474,6 +477,7 @@ ONCE: frozenset[str] = frozenset(
 EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
     {
         "binary_band_family",
+        "drtmle_flexible",
         "few_folds",
         "fit_record",
         "model_columns",
@@ -543,6 +547,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "fold_training_floor",
         "fractional_glm",
         "gformula_rule_support",
+        "hidden_flag",
         "in_sample_donsker_gate",
         "incremental_binary_surface",
         "influence_gateaux_natural_course_mar",

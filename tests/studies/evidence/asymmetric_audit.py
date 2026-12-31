@@ -177,12 +177,12 @@ CURRENT: dict[str, str] = {
     "weighted-ltmle": "regenerated under the shipped intervals (Fix-3 PR 3, step 7d)",
     "refuter-calibration-band": "regenerated under the shipped intervals (Fix-3 PR 3, step 7d)",
     "cde-tmle": "regenerated under the shipped intervals (Fix-3 PR 3, step 7d)",
-    "hazard-time-varying-multinode": "regenerated under the shipped intervals (Fix-3 PR 3, step 9)",
+    "hazard-time-varying-multinode": "reported and unadjusted intervals checked on the same fits (X334)",
     "dose-response": "regenerated under the shipped intervals (Fix-9)",
     "hazard-mtp": "regenerated under the shipped intervals (Fix-9)",
     "mtp-tuning": "regenerated under the shipped intervals (Fix-9)",
     "mtp-pricing": "regenerated under the shipped intervals (Fix-9)",
-    "mtp-policy-variance": "regenerated under the shipped intervals (Fix-9)",
+    "mtp-policy-variance": "reported and unadjusted intervals checked on the same fits (X334)",
     "shift-policies": "regenerated under the shipped intervals (Fix-9)",
     "vector-mtp": "regenerated under the shipped intervals (Fix-9)",
     "mtp-boundaries": "regenerated under the shipped intervals (Fix-9)",
@@ -928,6 +928,87 @@ def settled_verdicts(
                     if not (np.abs(point - limit) > shift)[guarded].all():
                         return None
     return covered, rejected
+
+
+def contrast_replicates(
+    group: Group,
+    moments: pd.DataFrame,
+    *,
+    alpha: float,
+    gate: str,
+) -> tuple[set[int], tuple[np.ndarray, np.ndarray | None] | None, str]:
+    """Select actual replicate keys, never a prefix, before adding hidden variance.
+
+    Missing moments require the full group. Containment alone preserves only a
+    Wald coverage floor. A MOVER result has no such containment guarantee.
+    """
+    from cleverly.inference.influence import MOVER_MAX_CORRELATION
+
+    rows = group.rows
+    keys = set(map(int, rows.index))
+    if not rows.index.is_unique or not moments.index.is_unique:
+        raise ValueError("a contrast audit needs unique replicate keys")
+    data = moments.reindex(rows.index)
+    df = "curve_df" if "curve_df" in data else "effective_df"
+    required = ["acceleration", df, "correlation", "shared_rows", "no_gap"]
+    missing = [c for c in required if c not in data or data[c].isna().any()]
+    if missing:
+        return keys, None, "missing " + ", ".join(missing)
+    estimate, se, truth = (_values(group, c) for c in ("estimate", "std_error", "truth"))
+    skew = ~data.no_gap.to_numpy(bool) & (
+        data.shared_rows.to_numpy(bool) | (data.correlation.to_numpy(float) > MOVER_MAX_CORRELATION)
+    )
+    z = _z(alpha)
+    critical = stats.t.isf(alpha / 2, np.maximum(5, data[df].to_numpy(float)))
+    shift = data.acceleration.to_numpy(float) * (2 * z**2 + 1)
+    low = estimate - se * (critical + np.maximum(-shift, 0))
+    high = estimate + se * (critical + np.maximum(shift, 0))
+    if not skew.all():
+        arms = ["minuend", "minuend_se", "subtrahend", "subtrahend_se"]
+        if any(c not in data or data.loc[~skew, c].isna().any() for c in arms):
+            return keys, None, "missing MOVER arms"
+        lower, upper = mover_interval(estimate, *(data[c] for c in arms), se, alpha=alpha)
+        low, high = np.where(skew, low, lower), np.where(skew, high, upper)
+    if not np.isfinite([low, high]).all():
+        return keys, None, "non-finite limits"
+    covered = ((low <= truth) & (truth <= high)).astype(int)
+    rejected = None
+    if gate == "rejection":
+        rejected = ((low > 0) | (high < 0)).astype(float)
+        if _null_coverage(group, z):
+            covered = 1 - rejected.astype(int)
+        select = rejected == 1
+    elif gate == "coverage":
+        select = covered == 0
+    elif gate in {"length", "se"}:
+        select = np.ones(len(rows), dtype=bool)
+    else:
+        raise ValueError(f"unknown gate {gate!r}")
+    return set(map(int, rows.index[select])), (covered, rejected), "recomputed"
+
+
+def contrast_audit(
+    record: StudyRecord, gates: Mapping[str, str], moments: pd.DataFrame
+) -> tuple[dict[str, set[int]], dict[str, str], list[str]]:
+    """Read only available study groups. Return refit keys, reasons and changed verdicts."""
+    study = _load(record)
+    groups = {g.key: g for g in study.groups}
+    selected, reasons, moved = {}, {}, {}
+    for key, gate in gates.items():
+        if key not in groups:
+            reasons[key] = "no committed rows"
+            continue
+        group = groups[key]
+        data = moments.loc[moments["group"] == key].set_index("replicate")
+        data = data.combine_first(group.rows)
+        keys, reading, reason = contrast_replicates(
+            group, data, alpha=record.margins.alpha, gate=gate
+        )
+        selected[key] = keys
+        reasons[key] = reason
+        if reading is not None:
+            moved[key] = reading
+    return selected, reasons, _judge(study, moved, groups)
 
 
 def widened_verdicts(group: Group, z: float, factor: float) -> tuple[np.ndarray, np.ndarray | None]:

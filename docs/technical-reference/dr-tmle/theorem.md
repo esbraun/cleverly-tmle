@@ -111,7 +111,7 @@ This is a case where the interval with a wrong outcome regression is established
 ([the conditioning terms](#the-conditioning-terms-are-linear-in-one-error)). The ordinary TMLE
 interval is valid here too.
 
-| guard | what the fit does with the declared `g_0` |
+| effective guard | what the fit does with the declared `g_0` |
 | --- | --- |
 | `()` | the ordinary TMLE at `g_0`, which is exact for any `Q̄` |
 | `("g",)` | equation (10) fluctuates `Q̄` only, so the mechanism stays `g_0` |
@@ -146,6 +146,54 @@ gives what follows for the randomized missing-outcome route.
 | when the interval is established | when the outcome regression and `g_Delta` are both consistent |
 | what a declared `g_A` alone gives | no established interval with a wrong outcome regression. This is a gap in the theory, not in the evidence |
 | `n_bootstrap=` | admitted, as on the route with an estimated `g_A`. A full-refit bootstrap resamples the same estimator, so its range rests on the same remainder as the analytic interval and carries the same limit |
+
+### Ordinary targeting at a declaration
+
+The [width rule](nuisance-conditions.md#how-the-fit-counts-coefficients) can leave
+no effective guard. Assume consistency, exchangeability given $W$, positivity and
+a correct declaration under the target law $P$. With fixed weights use
+$P f=E(wf)/E(w)$ and its empirical counterpart $P_n$. For arm $a$ write
+$H_a=1(A=a)/g_a(W)$, $U_a(q)=q_a(W)+H_a(Y-q_a(W))$ and
+$s_a=P_n H_a(Y-q_a(W))$ after targeting. Conditioning on $W$ at fixed $q$ gives
+
+$$
+P U_a(q)-\psi_a=P[(1-g_{0a}/g_a)(q_a-Q_{0a})]=0.
+$$
+
+For a common limit $q_\infty$, the reported $P_n q_a$ therefore satisfies
+
+$$
+\widehat\psi_a-\psi_a=(P_n-P)U_a(q_\infty)
+ +(P_n-P)[U_a(q)-U_a(q_\infty)]-s_a.
+$$
+
+The fitted curve is $(w/\bar w)[U_a(q)-\widehat\psi_a]$ by differentiation of
+the weight normalization. Even at a wrong limit, the extra term
+$(1-H_a)(q_{\infty a}-Q_{0a})$ has mean zero. A wrong declaration loses that identity.
+Estimated weights retain the ordinary conditional interpretation.
+
+Require negligible score and second empirical term on the root independent-unit scale,
+finite second moments, convergence of unit contributions in $L^2$, nondegenerate variance
+and a central limit theorem with no dominating cluster. In sample this requires
+stochastic equicontinuity, for example from a suitable Donsker class. With fixed splits
+and a fixed limiting tilt, the conditional variance of the scaled difference on each
+validation fold vanishes with the training-conditional second moment. Weight by validation
+mass and require equicontinuity for the common fitted tilt. Fixed repeats with the same
+leading term retain it through the median and keep the split adjustment.
+
+Sum curves within independent clusters and keep ordinary leverage and reference corrections.
+Use joint curves within strata and empirical stratum masses. Subtract curves for a difference.
+On their domains log RR uses $D_1/\psi_1-D_0/\psi_0$ and log OR uses
+$D_1/[\psi_1(1-\psi_1)]-D_0/[\psi_0(1-\psi_0)]$. PAR and PAF retain the observed mean
+and its covariance.
+
+With estimated probabilities, let $F$ be outcome error centered given $g_0$. The term
+$P[E(F\mid\hat g,g_0)(g_0-\hat g)/\hat g]=P[F(g_0-\hat g)/\hat g]$
+can be linear. Replacing the denominator by $g_0$ leaves the difference
+$P[F(g_0-\hat g)^2/(\hat g g_0)]$, quadratic under positivity and bounded errors.
+The mirror argument conditions on the estimated outcome index. The width check establishes
+neither H1 nor H2. The guarded calculation keeps its joint consistency or one-wrong
+conditions and rate requirements, subtracting only solved terms.
 
 ## Randomized trials with missing outcomes
 
