@@ -1066,3 +1066,31 @@ def test_a_large_record_file_is_written_and_read_compressed(
         read = refit.read_records(tmp_path / name, refit.SETTLE_FILE)
         assert read is not None
         pd.testing.assert_frame_equal(read[frame.columns], frame, check_dtype=False)
+
+
+def test_correlated_replicate_keys_and_missing_moments() -> None:
+    from tests.studies.evidence.asymmetric_refit import Job, select
+
+    group = _truth_group(2.0, 401)
+    group.rows.loc[400, "estimate"] = 1.0
+    data = group.rows.assign(
+        acceleration=0.0, effective_df=100, correlation=0.1, shared_rows=True, no_gap=False
+    )
+    keys, reading, _ = screen_module.contrast_replicates(
+        group, data.iloc[::-1], alpha=0.05, gate="coverage"
+    )
+    assert reading is not None
+    assert keys == set(data.index[data.estimate > 0.8])
+    assert 400 in keys and len(keys) < len(data)
+    for gate in ("se", "length"):
+        assert screen_module.contrast_replicates(group, data, alpha=0.05, gate=gate)[0] == set(
+            data.index
+        )
+    missing = data.drop(index=400)
+    assert screen_module.contrast_replicates(group, missing, alpha=0.05, gate="coverage")[0] == set(
+        data.index
+    )
+    job = Job(
+        "primary", "s", [400, 0, 17], [], None, None, str, int, None, None, lambda _: {"s/ate"}
+    )
+    assert select(job, replicates=None, selected={"s/ate": {17, 400}}) == [0, 2]

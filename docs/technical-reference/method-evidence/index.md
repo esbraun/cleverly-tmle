@@ -340,6 +340,7 @@ outcome-floor-targeting
 :maxdepth: 1
 
 asymmetric-wald-intervals
+correlated-contrast-interval
 band-t-reference
 band-t-reference-held-out
 band-t-reference-stochastic

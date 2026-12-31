@@ -21,6 +21,47 @@ from tests.studies.evidence.inference import se_ratio_for_coverage
 ROOT = Path(__file__).resolve().parents[3]
 
 
+# The three declarations ran on a single revision with this shared source list.
+X334_MODULES = (
+    "tests/studies/correlated_contrast_interval.py",
+    "tests/studies/x334_gates.py",
+    "tests/studies/canonical_hazard_time_varying_multinode.py",
+    "tests/studies/hazard_time_varying_multinode_properties.py",
+    "tests/studies/hazard_time_varying_multinode_law.py",
+    "tests/studies/canonical_hazard_time_varying.py",
+    "tests/studies/hazard_time_varying_properties.py",
+    "tests/studies/hazard_time_varying_law.py",
+    "src/cleverly/longitudinal/hazard.py",
+    "src/cleverly/longitudinal/hazard_backward.py",
+    "tests/studies/evidence/inference.py",
+    "tests/studies/evidence/performance.py",
+    "tests/studies/evidence/properties.py",
+    "tests/studies/evidence/property_verdicts.py",
+    "tests/studies/evidence/schema.py",
+    "tests/studies/evidence/seeds.py",
+    "tests/studies/evidence/simultaneous.py",
+    "tests/studies/canonical_mtp_policy_variance.py",
+    "tests/studies/mtp_policy_variance_properties.py",
+    "tests/studies/canonical_mtp_boundaries.py",
+    "tests/studies/canonical_mtp_pricing.py",
+    "tests/studies/mtp_boundaries_common.py",
+    "tests/studies/mtp_boundaries_properties.py",
+    "tests/studies/mtp_pricing_common.py",
+    "tests/studies/mtp_pricing_properties.py",
+    "tests/studies/mtp_study_tools.py",
+    "tests/studies/fractional_glm.py",
+    "tests/studies/oracle_density_bins.py",
+    "tests/diagnostics/fix5_heavy_ratios/law_p_moments.csv",
+    "tests/diagnostics/fix5_heavy_ratios/quadrature.csv",
+    "tests/diagnostics/fix5_heavy_ratios/law_b_own_moments.csv",
+    "tests/studies/mtp_policy_variance_screen.csv.gz",
+    "tests/studies/mtp_policy_variance_pilot.csv.gz",
+    "tests/studies/x334_driver.py",
+    "tests/studies/x334_parts.py",
+    "tests/studies/x334_fits.py",
+)
+
+
 @dataclass(frozen=True)
 class Margins:
     """Pre-declared acceptance margins.
@@ -141,6 +182,7 @@ class StudyRecord:
     #: observed law reported under several intervention levels: each exported scenario keeps
     #: its own rows, while all mapped scenarios draw the owner's realized sample.
     scenario_seed_owners: Mapping[str, str] = field(default_factory=dict)
+    named_sample_streams: bool = False
     #: Scenario -> its own sample size, for a study whose scenarios run at different sizes.
     #:
     #: A scenario this mapping omits runs at :attr:`n`, so an empty mapping is a single-size
@@ -828,6 +870,7 @@ def registered() -> tuple[StudyRecord, ...]:
     )
     from tests.studies.continuous_survival_variance import STUDY as CONTINUOUS_SURVIVAL_VARIANCE
     from tests.studies.continuous_time_longitudinal import STUDY as CONTINUOUS_TIME_LONGITUDINAL
+    from tests.studies.correlated_contrast_interval import STUDY as CORRELATED
     from tests.studies.cumulative_bound_rate import STUDY as CUMULATIVE_BOUND_RATE
     from tests.studies.deep_ltmle_stack import STUDY as DEEP_LTMLE_STACK
     from tests.studies.default_bands import STUDY as DEFAULT_SIMULTANEOUS_BANDS
@@ -1085,6 +1128,7 @@ def registered() -> tuple[StudyRecord, ...]:
         ISOTONIC_BINDING,
         SMALL_SAMPLE_WALD,
         ASYMMETRIC_WALD,
+        CORRELATED,
         DOSE_RESPONSE,
         MISSINGNESS_TILT_INFERENCE,
         DOSE_RESPONSE_NEAR_FLOOR,

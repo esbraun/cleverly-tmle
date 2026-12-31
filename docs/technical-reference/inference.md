@@ -113,7 +113,7 @@ standard error and curve stay in time units
 other than $(0, 1)$ keeps the identity interval.
 
 A bounded difference of two such means of one fit, $\hat d = \hat\psi_1 - \hat\psi_0$ with
-`bounds` $(-1, 1)$, unclustered, forms its interval by correlated MOVER from the two means' logit
+`bounds` $(-1, 1)$, unclustered, uses correlated MOVER for disjoint arms with $r \le 0.3$. It combines their logit
 intervals $(l_j, u_j)$. With $r$ the correlation of the two estimates,
 $r = (\widehat{se}_1^2 + \widehat{se}_0^2 - \widehat{se}_d^2) / (2\,\widehat{se}_1\widehat{se}_0)$,
 
@@ -131,12 +131,163 @@ two means as `components` only after it checks that identity in the estimate and
 (`cleverly.inference.with_components`). The point-treatment TMLE family records them for an
 arm-mean difference such as `ate` and a stratum effect, the longitudinal estimators for a
 contrast of two bounded levels, and `result.contrast()` for a difference of two bounded level
-means of one result. `interval_scale` is `"mover"`. A
+means of one result. This rule reports `"mover"`. A
 difference without recorded components keeps the identity normal interval and says so with
 `interval_scale == "identity"`: an `att` or `atc`, a contrast that reads more than two arms, a
 difference formed as the median over repeated cross-fitting splits, which does not carry the
 splits' arms, and a risk difference of a survival fit (`ate_regimen` of `cleverly.survival`),
 whose builder records no components.
+
+When both means give positive weight to the same row at any node, or $r>0.3$, the
+difference uses the skew-widened $t$ below (`"skew_t"`). The two marginal intervals
+and their correlation cannot recover the mixed third moments of the curves. When
+the curves nearly coincide, even a small error on the scale of one mean can dominate
+their difference. The cutoff preserves the sparse-arm performance measured in
+[Asymmetric Wald intervals](method-evidence/asymmetric-wald-intervals.md).
+If no row distinguishes the policies, the interval keeps MOVER and the estimate
+reads `experimental`. Its p-value gives no evidence of no effect.
+
+**Variance hidden in a policy difference**
+
+Only a difference of two means from one fit can receive this check.
+A contrast built from another difference, a transformed contrast and a ratio
+skip it. They carry no variance added for a policy difference. For a median
+over splits, the warning about a lost supplement applies when an input
+difference received it in at least half the splits.
+
+At each decision, split each treatment level by the sign of the difference in
+policy probabilities. Weight each absolute gap by the observation weight and
+the common probability of the preceding path divided by its bounded mechanism.
+For each group, order these masses divided by the treatment and observation
+probabilities, once before bounding the treatment mechanism and once after.
+The observation probability is evaluated at the group's treatment level for
+every row.
+
+For a categorical modified treatment policy at a single decision,
+evaluate the initial outcome prediction, response probability and intermediate
+density at that level even for a person whose observed treatment maps elsewhere.
+If the fit supplies retention only at the observed treatment, omit that
+factor from both orderings and scan followers by full weight even at the last
+decision. The full weights and residuals still use observed retention.
+
+Keep ties together. A prefix with $m$ followers who all show the same outcome
+$v$ has reach $(1-(\alpha/2)^{1/m})\max(v,1-v)$ times its mass divided by
+the total observation weight. With no followers, use the entire mass fraction.
+Also scan low initial predictions for zeros and high predictions for ones.
+With later decisions, repeat the scan among followers with full path weights
+and final predictions. An event that ends follow-up counts as a known outcome.
+
+For group $g$ take the largest reach $R_g$. Write $e_{ig}$ for its unsigned
+weighted residual contribution from that decision onward. Credit its square
+times $f_i=\min(1,(\sum_g s_g e_{ig})^2/\sum_g e_{ig}^2)$, where $s_g$ is the
+gap sign and a zero denominator gives one. Subtract the total credit divided
+by $n^2$ from $(R_g/z)^2$ and keep the positive part. Sum within each node,
+then sum the node standard deviations and square. Subtract any existing
+[boundary-node supplement](longitudinal-tmle.md#a-node-with-no-event) and take the positive part
+so that the same uncertainty enters at most once.
+The [correlated contrast study](method-evidence/correlated-contrast-interval.md) tests this construction.
+For a learned rule averaged over splits, compute the supplement on each
+split, average the square roots and square the average. A shared row in any
+split counts. The policies are indistinguishable only if they agree in every
+split. A median over splits has no component means and keeps its interval.
+
+For a policy averaged over $V$ folds, each person follows only the map
+fitted outside their fold. Let $W$ be the total observation weight for
+the estimate and $W_k$ the weight in fold $k$, both within the stratum
+for a stratum estimate. To give each fold equal weight, multiply the
+first decision's policy probabilities or dose ratio by $W/(V W_k)$
+before computing the residual contributions and cuts. Later decisions
+inherit this factor through the preceding weights. Use the original
+probabilities or ratios to decide whether the policies share a row or
+differ on it.
+
+For a direct Riesz fit, order each arm's people once, by the size of the
+observation weight times the fitted representer, which already holds the
+observation probability. A representer can be negative. That person still
+follows the arm, and the residual contribution keeps the sign. With
+`calibrate_propensity=True`, read the calibrated propensity, as the
+influence curve does.
+
+For a separable effect, a trial is one person's hazard of one cause at one
+visit. Treat a static comparator at level $a$ as the pair $(a,a)$. Group
+trials by cause, level and sign of the difference between the two signed
+hazard covariate numerators. A plan contributes zero at levels it does not
+use for that cause. Two plans that use the same level can still give the
+hazard different weights.
+
+Multiply the absolute difference by the observation weight. Order this mass
+divided by $g(a)G_k(a)S(k-1 \mid a)$, using both the raw and bounded
+$g(a)G_k(a)$. For the second cause, also include the probability of escaping
+the first cause at that visit in the denominator. Count only trials at risk
+at that level and, for the second cause, free of the first. Scan the initial
+hazard against the event at that visit. Each trial ends there, so there is
+no full-path scan. Divide reach by total weight over people. Sum weighted
+residuals over each person's visits before computing credit. Add group
+variances within each cause, then add the two standard deviations and square.
+
+The supplement stays fixed at the fitted confidence level. It changes neither
+correlation nor skewness. A difference of differences has no such supplement.
+A transform or a further contrast inherits the flag of any flagged input, including
+an input median. Its reason states that it carries no added variance.
+
+The large-sample argument requires uniformly positive probabilities, bounded
+weights and density ratios, positive curve variance and an ordering learned on
+other folds or of bounded complexity. The follower count ignores unequal weights.
+A part that neither weights nor predictions distinguish can escape the check.
+For continuous treatment only follower cuts are available, so empty groups are
+invisible. Fewer than about 25 distinguishing rows can give unreliable limits.
+So can frequent binding of the treatment bound, even with a supplement.
+The limits can extend beyond $(-1,1)$.
+
+### The flag for several treatment decisions
+
+Write $T$ for the remaining supplement and $V$ for the reported variance before
+adding it, including any boundary-node contribution and using the policy-weighted
+variance where reported. Count treatment decisions through the outcome, including
+ones where both plans agree. Visits that hold a baseline assignment add no decision.
+Separable effects have one baseline decision.
+
+With one decision, add $T$ without changing the support label. With several,
+add $T$ and mark the contrast `experimental` only if $\sqrt{1+T/V}>1.3$
+with relative tolerance $10^{-9}$. A positive $T$ triggers the flag for $V\leq0$.
+Otherwise add zero.
+
+Replaying the fit at another truncation bound repeats the check.
+Reading another confidence level or evaluating a sensitivity bound keeps the fitted
+decision. A simultaneous band carries the flag if it contains a flagged member.
+
+For a mean over splits, check $(\operatorname{mean}_m\sqrt{T_m})^2$ once against the
+variance of the mean. **A median over repeated splits adds nothing at any number of
+decisions.** With several decisions, compare the median of the split multipliers to
+1.3, applying the tolerance once. A flagged median reports `experimental` and can
+have a much too short interval. Each split keeps its own flag. A split that withholds
+the interval takes precedence.
+
+The checks below used simulated data. Coverage is the share of intervals that included
+the true difference when the analysis was repeated. A law specifies how to draw a new
+sample, including the chances of treatment and of each outcome.
+
+1. The cutoff of 1.3, chosen on 27,247 laws, failed two of four checks on 22,118
+   fresh laws. At 20,773 of those laws at least 10% of fits escaped the flag. A screen
+   estimated that their 95% intervals covered at least 94.5% of the time at 99.2% of
+   those laws. Coverage fell below 93% at 17 laws, down to 88%. There is no guaranteed
+   minimum. Laws designed to expose failures gave coverage as low as 73%.
+2. Coverage can be poor when few people follow the treatment paths that distinguish the
+   policies. It can also be poor at any sample size when almost every fit gets a flag.
+3. The flag depends on the outcomes. Keeping only unflagged fits can shift the estimates
+   and put every miss on one side. Do not use one end alone for a one-sided conclusion.
+4. At ordinary risks, flagged intervals can be too long. No coverage claim applies to them.
+5. Even with well-estimated risks, 63% of fits of one contrast in
+   `hazard-time-varying-multinode` got a flag. Two almost identical samples can fall on
+   opposite sides of the cutoff, making one standard error 1.3 times as large. With
+   `variance="policy_weighted"` the interval can grow by less.
+6. With one treatment decision, even a `supported` interval can be long. In one simulation
+   with few events, the standard error averaged 1.4 times the original size, the interval
+   averaged 1.5 times the length of a normal interval and coverage was 99.4%.
+   When variance is added, `estimate.variance_source` reads `"hidden_variance"` and
+   `estimate.to_dict()["hidden_std_err"]` gives the square root of the added amount.
+
+### The skew-widened t interval
 
 An unclustered estimate of a continuous outcome (`outcome_family == "gaussian"`) takes the
 skew-widened t, and so does every pair of a [smoothed dose-response curve](dose-response.md), whose
@@ -189,11 +340,10 @@ $\Phi^{-1}(1 - p/2)$ with the sign of $\hat\psi - h$. The floor caps the statist
 an estimate hundreds of standard errors from the null reports 8.03, so read the p-value, not the
 statistic, far from the null. Where the limits widen as $\alpha$ falls,
 the p-value is at most $\alpha$ exactly when the null lies outside the level-$(1 - \alpha)$
-interval. MOVER's limits can fail to widen monotonically when the two arms are strongly
-correlated ($r$ above about 0.87) and of unequal spread; there a p-value below $\alpha$ still
-means the null is outside the interval, but a null outside it can have a p-value above $\alpha$.
-The arms of a TMLE difference are nearly uncorrelated on the registered laws ($r$ about 0.005), and
-$r$ can be large when the covariates strongly predict the outcome.
+interval. The skew-widened limits widen with confidence level. MOVER limits can turn,
+even at low correlation with large logit standard errors. A p-value below $\alpha$
+still puts the null outside. The small correlations measured in the asymmetric Wald
+study do not describe policy pairs in general.
 
 A sensitivity bound forms its limits about its own end point with its own standard error, under
 the rule of the estimate it bounds. `cleverly.inference.interval_reference` reads that rule at a
@@ -2794,12 +2944,11 @@ nuisances, so each refuses a jackknife fit with its reason. `to_frame()` adds `v
 `influence_curve_std_err`, `jackknife_std_err` and `jackknife_failed_refits`.
 
 Each refit takes the targeting controls of the fit (`stopping`, `step_bound`, `max_iter`,
-`submodel_alpha`, `node_bounds` and the rest). A refit whose targeting stops early enters the
-variance like the others, and the fit neither counts it nor warns. Two cases withhold the interval,
-as above: a refit whose score equation separates, and a hazard refit where a positive lower bound
-meets a regimen with no events.
+`submodel_alpha`, `node_bounds` and the rest). Stopping early alone does not remove a
+refit from the variance. The exceptions above still withhold the interval when a refit's score
+equation separates or a positive hazard lower bound meets a regimen with no events.
 
-**A declared node bound can make this standard error much too small, without a warning.** When a
+**A declared node bound can make the standard error much too small.** When a
 refit's event proportion falls outside `node_bounds=`, its estimate can stay near the bound.
 Several such refits differ too little from each other, even if the full fit converged. The table is
 from simulated end-of-study `LTMLE` fits with a node bound of 0.03, 12 rows per cluster and 600
@@ -2821,10 +2970,33 @@ with a risk of 0.32 lost less: it covered in 93% to 96% of the same samples, wit
 about 0.95 of the one without the bound. A hazard fit (`survival_model="hazard"`) can have the same
 problem. Its loss of coverage was smaller in the one simulation run.
 
-The library does not detect the case. When a bound is near the event proportion of a regimen, or
-near that proportion with one cluster left out, fit again without `node_bounds=`. If the standard
-errors differ, report the fit without the bound. [Refitted replicate weights](#replicate-weights)
-refit in the same way, so expect the same there.
+#### Checking node bounds in variance refits
+
+`LTMLE` issues one `DataWarning` if targeting fails to converge at a node with a declared bound in
+a returned jackknife or [replicate refit](#replicate-weights). For a hazard walk, the test is
+nonconvergence of the walk and a declared hazard bound at or before the horizon of the fit
+carrying that walk. A joint walk can couple several causes, regimens and horizons. The warning
+lists the targeted regimens and horizons and up to ten applicable bounds on the hazard scale.
+It cannot locate the failure within the walk or tell which intervals it affects.
+
+The count includes each matching deletion of a positive-weight cluster or positive-scale replicate
+column once, even when the refit withholds estimates. A refit that raises or stops before fitting
+for lack of followers contributes nothing to the count. The warning identifies the first match
+in task order by internal cluster code or column name. For an iterated mean it gives the regimen,
+cause, horizon, node, grid time and bounds in outcome units. The check includes all fitted
+horizons, even after isotonic pooling or selection of the reported levels.
+
+A step limit can stop targeting even when the bound has no effect on the standard error.
+Conversely, clipping predictions can change a refit's estimate even when every solve converges.
+**Silence does not show that the standard error is right.** The warning changes no estimate,
+interval or support label.
+
+Inspect the indicated deletion or column for sparse follow-up. If the warning appears or a bound
+is close to a regimen's event proportion, repeat the fit without `node_bounds=` when scientifically
+reasonable. Keep the same design and seed and compare estimates, standard errors, contrasts and
+bands across the curve. Report the sensitivity before relying on the intervals, including any
+change in scientific assumptions or any status that withholds an interval. Neither fit guarantees
+coverage, and choosing between them by significance invalidates the comparison.
 
 A cap on the steps did no harm in the settings tried. In simulated `TMLE` fits with 20 replicate
 columns, `step_bound=0.1` and `max_iter=5`, 234 samples had a converged full fit and at least one
@@ -2838,6 +3010,8 @@ covered in 39% of 89 such samples, against 100% without the bound. With `submode
 replicate columns and about 1.5% events, the interval of the risk difference covered in 87% of 205,
 against 93% with the default. Remove or widen the bound, or use the default
 `submodel_alpha="auto"`.
+
+#### Evidence for cluster floors
 
 The two floor studies compare the jackknife (C) with the shipped reference (A) and with Wang et
 al.'s inflated variance (B), $\frac{J}{J-p}\hat\sigma^2$ on $t_{J-p}$, on the same draws:
@@ -2994,6 +3168,10 @@ role, in sample, with no df floor; `LTMLE`, `SDR` and `IPSI` read the linearized
 stored curves ([longitudinal fits](replicate-weights.md#longitudinal-and-survival-fits)). A ratio
 or contrast of replicate estimates reads the replicate records of its inputs under either route.
 
+With `node_bounds=`, the [variance refit warning](#checking-node-bounds-in-variance-refits)
+counts only returned `LTMLE` refits with positive rscale. A zero scale changes nothing about the
+checks for failed refits.
+
 A coefficient that [too few units decide](#leverage-of-a-projection-coefficient) is withheld but keeps the
 refitted values, so a contrast in which the thin level cancels has the refitted variance too. The
 cluster jackknife does the same.
@@ -3052,7 +3230,7 @@ Let $h$ be a smooth function of estimates $\hat\psi$ with joint influence curve 
 $f$ a monotone transform with derivative $f'$. For ordinary Wald limits, $q$ is the
 two-sided normal or Student $t$ critical value at the applicable degrees of freedom, including
 the [arm leverage cap](#arm-leverage-correction). The standard error uses the curve on the
-inference scale. A bounded difference with eligible components uses MOVER instead.
+inference scale. A bounded difference follows the [two rules](#small-sample-scale) for its components.
 
 | construction | estimate | curve on the inference scale | interval |
 | --- | --- | --- | --- |
@@ -3448,7 +3626,7 @@ The pointwise interval of a band member is its own `ci`, and the band is symmetr
 with half-width $\hat c\,\widehat{se}$. The two share the centre and the standard error, so the band
 contains the pointwise interval exactly when $\hat c$ reaches the member's pointwise critical value
 on each side. That value is 1.96 for a member on the identity scale (the log scale for a ratio).
-A `"skew_t"` member (a continuous outcome, or a dose-response pair of either outcome type) reaches $t + |\hat a| K$ standard
+A `"skew_t"` member (including a policy difference on this scale) reaches $t + |\hat a| K$ standard
 errors on its heavy side and $t$ on the other, where $t$ is its capped $t$ quantile and
 $K = 2z^2 + 1$. A MOVER
 difference (`"mover"`) has two half-widths that differ:
@@ -3457,6 +3635,7 @@ difference (`"mover"`) has two half-widths that differ:
 | --- | --- | --- |
 | an `"identity"` or `"log"` member: a ratio, or an unbounded target that takes neither the skew-widened $t$ nor MOVER, under either band scale | contains the pointwise interval when $\hat c \ge 1.96$ | contains it when $\hat c \ge 1.96$, since $c_j \ge \hat c$ |
 | a `"skew_t"` member (its band is on the identity scale) | contains it only when $\hat c \ge t + \lvert\hat a\rvert K$; otherwise not nested | the same, with $c_j$ |
+| a policy difference with a variance supplement on the identity scale | the critical value uses the curves alone. The half-width uses the total SE and contains the pointwise interval only if it reaches both sides | the same with $c_j$ |
 | a `"mover"` difference under `band_scale="identity"` | contains it only when $\hat c\,\widehat{se}$ reaches both MOVER half-widths; otherwise not nested | the same, with $c_j$ |
 | bounded binary-outcome mean or difference under `band_scale="logit"` | not nested: the band sits on the range-logit scale | not nested |
 
@@ -3596,10 +3775,10 @@ no study measures a band over the subset.
 
 Some inference rules belong to one method each, and each method entry states its own.
 `ParameterEstimate.variance_source` names the variance an estimate reports, and `to_frame()`
-carries it as a column when a rule other than the influence curve applies. Its seven values are
+carries it as a column when a rule other than the influence curve applies. Its eight values are
 `"influence_curve"`, the curve's variance on this page; `"jackknife"`, the
 [cluster jackknife](#cluster-jackknife) above; `"replicate"`, the
-[replicate-weight variance](#replicate-weights) above; and the four method rules in the table.
+[replicate-weight variance](#replicate-weights) above; and the rules in the table.
 
 | rule | where it is stated |
 | --- | --- |
@@ -3607,6 +3786,7 @@ carries it as a column when a rule other than the influence curve applies. Its s
 | the plug-in influence-curve variance for `LTMLE`, and what it does not absorb | [Longitudinal TMLE](longitudinal-tmle.md#validation-issues-special-to-this-method) |
 | `"policy_weighted"`: the larger of the curve's variance and a policy-weighted one, under `variance="policy_weighted"` on `LTMLE` and `SDR` | [the interval under heavy cumulative density ratios](longitudinal-tmle.md#the-interval-under-heavy-cumulative-density-ratios) |
 | `"fold_covariance"`: the curve's variance plus the covariance between the folds that learned a treatment rule | [learned rules](point-treatment-tmle.md#learned-rules) |
+| `"hidden_variance"` when the contrast adds variance for outcomes that the observed policy followers may have missed | [small-sample scale](#small-sample-scale) |
 | `"boundary_node"`: the curve's variance plus the node-variance supplement, which bounds the error that a node held at a constant can hide, inside the supplement's reach | [a node with no event](longitudinal-tmle.md#a-node-with-no-event) |
 | `"predictable_variation"`: the larger of the curve's variance and the predictable variation of its martingale part, when the curve is sparse, under the default `variance="switched"` of `ContinuousSurvivalTMLE` | [the switched variance](continuous-time-survival.md#the-switched-variance) |
 
