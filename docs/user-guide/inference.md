@@ -226,6 +226,17 @@ too low. On a cross-fitted fit with two treatment options, `cleverly` estimates 
 to the end of the interval on that side. A note under the table gives the amount, and
 `estimate.regret` holds it ([learned rules](learned-rules.md#learned-treatment-rules)).
 
+When almost everyone in one treatment group has the outcome, a few people without it
+can make the uncertainty in the risk ratio uneven. For two fixed treatment levels,
+`cleverly` can widen one end of the interval. The test then finds the confidence level
+at which the interval just includes the value being tested, usually 1. Read
+`log_skew_t` for this adjustment and `log` for the ordinary log interval.
+
+Use `result.ratio()` for this comparison. A function passed to `result.contrast()`
+can give the same estimate without identifying the comparison as two risks.
+A simultaneous band answers a different question and can end inside a widened
+interval. See [when the adjustment applies](../technical-reference/inference.md#risk-ratios-of-static-arms).
+
 Each estimate records which interval it carries in `estimate.interval_scale`: `"range_logit"` for a
 mean kept inside its range, `"mover"` for separate arms with low correlation or policies that agree on every row, `"skew_t"` for the
 widened t interval and `"identity"` for the ordinary one. `estimate.effective_df` holds the t

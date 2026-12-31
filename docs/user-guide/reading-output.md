@@ -415,6 +415,11 @@ name instead, with `ATE()`.
 
 ### Labels of ratios and other derived estimates
 
+For a risk ratio of two fixed treatment levels, few people without the outcome in
+one group can make one end of the interval too short. The summary says when the
+interval widens that end. The estimate, standard error and support label stay the
+same. A supported comparison can still miss the true ratio too often in small groups.
+
 In `interval_scale`, `log_skew_t` means the interval allows for skew on the log
 scale before returning to a ratio. A transform name followed by `_skew_t` means
 the same adjustment on that scale. The attributable risk and fraction use `skew_t`

@@ -1,5 +1,10 @@
 # Sensitivity and validation
 
+For a risk ratio of two fixed treatment levels, the E-value uses the reported
+limit nearest 1 when the interval excludes 1. Marginal bounds and targeted
+missingness analyses use the [interval rule](../technical-reference/inference.md#risk-ratios-of-static-arms)
+at their own estimates. Omitted-variable bounds require a linear target.
+
 Use these objects after estimation. `result.sensitivity` is a `SensitivityFacade`. Its methods vary
 assumptions that the data cannot check, such as no unmeasured confounding, and report how the
 estimate moves. `result.diagnostics` is a `DiagnosticsFacade`, whose methods check the fit itself.

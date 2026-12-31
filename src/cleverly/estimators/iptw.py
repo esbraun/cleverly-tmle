@@ -2166,7 +2166,10 @@ class AdaptiveIPTW(TMLE):
                         rule_widened=estimate.rule_widened,
                     )
                     estimates[name] = replace(
-                        estimates[name], _contrast=estimate._contrast, _record=estimate._record
+                        estimates[name],
+                        _contrast=estimate._contrast,
+                        _record=estimate._record,
+                        _static_rr=data.cluster is None and estimate._static_rr,
                     )
                     stratum_of[name] = code
         return estimates, stratum_of

@@ -12732,6 +12732,7 @@ class TMLE:
                 # The embedding scales every unit's share alike and adds units that hold none.
                 return replace(
                     whole,
+                    _static_rr=data.cluster is None and estimate._static_rr,
                     deciding=estimate.deciding,
                     _record=estimate._record,
                     _contrast=estimate._contrast,
@@ -13790,6 +13791,9 @@ def _carry_cell_status(
             ),
             outcome_family=None if source is None else source.outcome_family,
             skew_interval=source is not None and source.skew_interval,
+            _static_rr=source is not None
+            and source._static_rr
+            and estimate.n_clusters == estimate.n,
         )
     return out
 
@@ -13965,6 +13969,7 @@ def _average_over_folds(
             bounds=parts[0].bounds,
             _record=fold_record([part._record for part in parts]),
             skew_interval=all(part.skew_interval for part in parts),
+            _static_rr=cluster is None and all(part._static_rr for part in parts),
             _contrast=_PolicyInterval.pooled(parts, alpha, variance),
             rule_widened=any(part.rule_widened for part in parts),
             # The aggregate curve's mean is the folds' equal average of their means, so the

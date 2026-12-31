@@ -250,6 +250,18 @@ def assert_shows_interval(
             assert estimate.reference_df == reference_df
         assert estimate.support.label == "experimental"
         assert estimate.std_error == estimate.plugin_std_error
+        if estimate._static_rr and estimate.reads_skew_t:
+            from cleverly.inference import skew_widened_ci
+
+            log_limits = skew_widened_ci(
+                estimate.log_psi,
+                estimate.std_error,
+                estimate.alpha,
+                df=estimate.effective_df,
+                acceleration=estimate.acceleration,
+                margin=estimate.residual_margin,
+            )
+            assert estimate.ci == pytest.approx(np.exp(log_limits), rel=1e-9)
         if estimate.log_psi is not None or estimate.transform is not None:
             continue
         level = 1.0 - estimate.alpha / 2.0

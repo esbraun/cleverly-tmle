@@ -703,11 +703,14 @@ class WaldTest:
         The scale the test and the estimate's interval are computed on, as
         :attr:`ParameterEstimate.interval_scale` gives it. On ``"range_logit"`` the null is
         mapped through the logit, and a null on or outside the open range has an infinite
-        statistic and p-value 0. On ``"mover"`` and ``"skew_t"`` the interval is asymmetric,
-        so the p-value inverts it: it is the largest ``alpha`` at which the null still lies inside
+        statistic and p-value 0. On ``"mover"``, ``"skew_t"`` and ``"log_skew_t"`` the interval is
+        asymmetric. The p-value is the largest ``alpha`` at which the null still lies inside
         the level ``1 - alpha`` interval, and the statistic is ``Phi^-1(1 - p/2)`` with the
         sign of the estimate minus the null. The p-value's floor of ``1e-15`` caps that
         statistic at about 8.03, so far from the null read the p-value, not the statistic.
+    _static_rr : bool
+        Whether the estimate is a static arm risk ratio. Its summary distinguishes
+        the normal and t references when the interval widens.
 
     Notes
     -----
@@ -726,6 +729,7 @@ class WaldTest:
     reference_df: float | None = None
     transform: str | None = None
     interval_scale: str = "identity"
+    _static_rr: bool = field(default=False, repr=False, kw_only=True)
 
     def to_dict(self) -> dict[str, Any]:
         """The test as a mapping of its fields.
@@ -2721,6 +2725,9 @@ class ParameterEstimate:
         How far an error of the outcome model in treatment histories that no unit has can move the
         estimate (:mod:`cleverly.inference.unseen_history`). ``None`` when no policy of the fit
         uses such a history, and on the median of a repeated fit, whose draws carry it.
+    _static_rr : bool
+        Whether the estimate comes from two distinct static arms with a binary outcome
+        and no declared clusters. The final curve and variance determine any widening.
     _unspecified_contrast : bool
         A hint for forest labels when a custom function has no declared scale. A saved
         estimate records it only when it is set. It has no effect on inference.
@@ -2849,6 +2856,7 @@ class ParameterEstimate:
     sampled_clusters: SampledClusters | None = None
     curve_t_reference: bool = False
     skew_interval: bool = False
+    _static_rr: bool = field(default=False, repr=False, kw_only=True)
     leverage: LeverageCorrection | None = None
     propensity_calibration: PropensityCalibration | None = None
     partition: FoldPartition | None = field(default=None, compare=False, repr=False)
@@ -3088,12 +3096,14 @@ class ParameterEstimate:
         :attr:`reference_df` capped by :attr:`leverage`. On any other,
         ``max(small_sample_df, 5)`` when it declares :attr:`curve_t_reference` (its interval
         and test then read that t), when :attr:`outcome_family` is ``"gaussian"``, or when it
-        takes the skew-widened interval, including a difference with shared rows or high
+        takes the skew-widened t for a shared policy or a difference with shared rows or high
         correlation, and ``None``, the normal
         reference, otherwise: for a binary outcome and for an estimate whose family is not
         recorded alike. The skew-widened interval reads it (:attr:`interval_scale`
         ``"skew_t"``). A :attr:`deciding_df` caps any of them with no floor: the floor of 5
-        guards a noisy moment of the curve, and that count is not one.
+        guards a noisy moment of the curve, and that count is not one. Widening a static
+        risk ratio preserves the base interval's degrees of freedom, including the normal
+        reference when there are none.
         """
         if self.n_clusters < self.n or self.reference_df is not None:
             return self._capped_reference()
@@ -3176,7 +3186,8 @@ class ParameterEstimate:
         ``"range_logit"`` for an unclustered mean of a binary outcome (:attr:`bounds`
         ``(0, 1)`` on the ``"level"`` scale) or an estimate under :attr:`range_interval`,
         ``"mover"`` for disjoint bounded arms at correlation at most 0.3 or identical policies,
-        ``"log_skew_t"`` for ratios of overlapping policies and the transform name with
+        ``"log_skew_t"`` for ratios of overlapping policies or a static risk ratio with
+        twice the absolute acceleration above its log standard error, and the transform name with
         ``"_skew_t"`` for their mapped contrasts. The scale is
         ``"skew_t"`` for other eligible differences with or without added variance,
         ``"skew_t"`` for an unclustered estimate of a continuous outcome (:attr:`outcome_family`
@@ -3305,6 +3316,29 @@ class ParameterEstimate:
             and self._mover_arms() is None
         )
 
+    def _widens_static_rr(self) -> bool:
+        """Screen the final log ratio using its reported variance, including corrections."""
+        if not (
+            self._static_rr
+            and self.supplies_inference
+            and self.scale == "ratio"
+            and self.transform is None
+            and self.psi > 0
+            and math.isfinite(self.psi)
+            and self.log_psi is not None
+            and math.isfinite(self.log_psi)
+            and self.n_clusters == self.n
+            and self.replicate is None
+            and self.reference_df is None
+            and not self.curve_t_reference
+            and self.acceleration is not None
+            and math.isfinite(self.acceleration)
+            and math.isfinite(self.variance)
+            and self.variance > 0
+        ):
+            return False
+        return 2 * abs(float(self.acceleration)) > math.sqrt(self.variance)
+
     def _skew_reference(self) -> tuple[float, float] | None:
         """``(df, acceleration)`` of the skew-widened interval, or ``None`` when it does not apply.
 
@@ -3315,6 +3349,11 @@ class ParameterEstimate:
         on a continuous outcome, but a copy made with ``dataclasses.replace`` can, and its interval,
         test and scale then agree.
         """
+        # Keep the base reference. Entering _takes_skew would change the df itself.
+        if self._widens_static_rr():
+            assert self.acceleration is not None
+            df = self.effective_df
+            return (math.inf if df is None else float(df)), float(self.acceleration)
         if not self._takes_skew():
             return None
         df = self.effective_df
@@ -3595,7 +3634,9 @@ class ParameterEstimate:
         one with :attr:`skew_interval`, takes the skew-widened t at :attr:`effective_df` with
         :attr:`acceleration`
         (:attr:`interval_scale` ``"mover"`` and ``"skew_t"``). On either, ``widen`` adds the
-        remaining score to each side's half-width.
+        remaining score to each side's half-width. A static risk ratio with
+        :attr:`interval_scale` ``"log_skew_t"`` keeps its own critical value and
+        widens only the side indicated by :attr:`acceleration`.
 
         Under ``variance="policy_weighted"`` the half-width on the same scale is the larger
         of the default one and the normal half-width at the policy-weighted standard error
@@ -3770,6 +3811,7 @@ class ParameterEstimate:
             reference_df=self._test_df(),
             transform=None if self.transform is None else self.transform.name,
             interval_scale=self.interval_scale,
+            _static_rr=self._static_rr,
         )
 
     def _allowed_test(self, null: float) -> tuple[float, float]:
@@ -3978,7 +4020,9 @@ class ParameterEstimate:
     def ci(self) -> tuple[float, float]:
         """Confidence interval at level ``1 - alpha``.
 
-        A shared-policy ratio uses the skew-widened t on the log scale.
+        A shared-policy ratio uses the skew-widened t on the log scale. A static arm risk
+        ratio compares twice the endpoint's absolute acceleration with its log standard
+        error and keeps the endpoint's usual critical value.
         The limits return to the reported scale in increasing order.
 
         For a difference of two policy means, the skew-widened t uses the total
@@ -5158,7 +5202,9 @@ def interval_reference(
 ) -> IntervalReference:
     """Read the interval rule an estimate ships, at another point, spread or level.
 
-    A shared-policy ratio uses the skew-widened t on the log scale.
+    A shared-policy ratio uses the skew-widened t on the log scale. A static arm risk
+    ratio compares twice the endpoint's absolute acceleration with its log standard
+    error and keeps the endpoint's usual critical value.
     The limits return to the reported scale in increasing order.
 
     A sensitivity bound forms its limits about its own end point with its own standard
@@ -6371,6 +6417,7 @@ def median_estimates(
             outcome_family=parts[0].outcome_family,
             curve_t_reference=all(part.curve_t_reference for part in parts),
             skew_interval=all(part.skew_interval for part in parts),
+            _static_rr=all(part._static_rr and part.n_clusters == part.n for part in parts),
             rule_widened=any(part.rule_widened for part in parts),
             score_offset=score_offset,
             # Every draw shares one replicate design, so the median carries the record and
@@ -8069,6 +8116,8 @@ def ratio_estimates(
             rule_widened=rule_widened,
             centring=centring,
         )
+        if cluster is None:
+            out["rr"] = replace(out["rr"], _static_rr=True)
     if "or" in which:
         log_psi, ic = log_odds_ratio_influence(psi_one, ic_one, psi_zero, ic_zero)
         out["or"] = make_estimate(
