@@ -403,9 +403,8 @@ rule](few-cluster-longitudinal-designs.md#heavy-tailed-standard-errors). Such a 
 at 8,000 draws, and the readings of its two control clauses are unreliable. 1,096 of the marked
 cells are red, each below its key's floor.
 
-**No truncation label.** A `msm=` coefficient carries no `"truncated_cumulative_plugin"` status, so
-the study withheld no interval for truncation. A fit whose truncation would withhold a plan mean's
-interval therefore reads 40 for its coefficients. In a diagnostic of 400 draws of
+**Clipping in the recorded run.** The run predates the coefficient decision added in December 2026.
+It withheld no interval for truncation. The measured floor exclusion still applies. In a diagnostic of 400 draws of
 `k3_l2_censored_end` at 30 clusters with `g_bounds=(0.1, 1)`, in sample, the intervals of two plan
 coefficients held the coefficient's own average on 0.81 and 0.85 of draws. The withheld intervals
 here come from unequal clusters whose effective number is below 3, at 4 or 5 clusters
@@ -682,8 +681,8 @@ the committed results and checked at the precision printed.
   nodes, a node of four levels, or mixed level counts reads 40.
 - **A floor from refused fits depends on the event rate.** Rarer events refuse more fits, and
   commoner events fewer, at the same cluster count. A refused fit gives an error and no interval.
-- **No truncation label.** From 40 clusters up, a heavily truncated coefficient shows its interval
-  without a label. Read the fit's truncation diagnostics beside it.
+- **Recorded run before December 2026.** From 40 clusters up, a heavily truncated coefficient could
+  show its interval without a label. Read the fit's truncation diagnostics beside it.
 - **Covariates that vary within clusters.** A covariate that varies mostly, but not only, between
   clusters was not measured, and can take the entry. With half of the variance between clusters, at
   6 clusters, the shown intervals of its two coefficients covered 0.93 on 800 fits, and 10% and 3%

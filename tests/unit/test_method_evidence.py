@@ -1939,6 +1939,36 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own gates"
                 )
 
+        # ``msm-cumulative-bound`` (X338): the same rule on its own family, whose bounded cell of
+        # ``O`` also turns red at an ordinary stop.
+        coefficients = published["property"] == "msm_cumulative_bound"
+        if coefficients.any():
+            assert study.slug == "msm-cumulative-bound", (
+                f"{study.slug} reuses the msm_cumulative_bound family name, which only X338's "
+                f"rule below checks; give it its own per-row rule"
+            )
+            declared = study.runner()
+            rows = read_rows(study.artifact("property-replicates.parquet"))
+            # The probabilities round by library version, and every count and verdict is exact.
+            pd.testing.assert_frame_equal(
+                declared.design.gate_table(study.properties().fit_records(rows)),
+                pd.read_csv(study.artifact(declared.GATES_ARTIFACT)),
+                check_dtype=False,
+                rtol=1e-6,
+                atol=1e-9,
+                obj="gates.csv against the gate table of its committed rows",
+            )
+            own = published.loc[coefficients]
+            assert sorted(own.cell) == sorted(declared.PROPERTY_CELLS[declared.FAMILY])
+            expected_cells = study.properties().cell_verdicts(rows)
+            for row in own.itertuples():
+                gated = row.role != property_verdicts.DIAGNOSTIC_ROLE
+                assert (row.cell in expected_cells) is gated, f"{row.cell} has the wrong role"
+                assert bool(row.passed) is expected_cells.get(row.cell, True), (
+                    f"{row.cell} publishes passed={row.passed} against its own gates"
+                )
+                assert bool(row.property_passed) is all(expected_cells.values())
+
         # ``cumulative-bound-rate`` (X164-F5): a positive cell passes when every gate that
         # reads it passes. The gates are recomputed here from the committed rows by the study's
         # own gate table and held to ``gates.csv``; a cell no gate reads is diagnostic.
@@ -3595,6 +3625,8 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # row by row above.
         "g_targeting_necessity",
         "slow_g_coverage",
+        # ``msm-cumulative-bound`` (X338): the same rule on its own family. Checked above.
+        "msm_cumulative_bound",
         # ``cumulative-bound-omission`` (X340): a positive cell answers to each declared gate of its
         # arm, recomputed from the committed rows. Checked row by row above.
         "cumulative_bound_omission",
@@ -4514,6 +4546,11 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "tests/unit/test_inverse_weight_calibration_longitudinal_design.py::"
         "test_every_committed_property_truth_is_declared binds every committed row"
     ),
+    "msm-cumulative-bound": (
+        "a declared cell names a law of its own and an arm, not a DGP; "
+        "tests/unit/test_msm_cumulative_bound_design.py::"
+        "test_every_committed_truth_is_its_law_s_own binds every committed row"
+    ),
     "cumulative-bound-omission": (
         "a declared cell names a law of its own and an arm, not a DGP; "
         "tests/unit/test_cumulative_bound_omission_design.py::"
@@ -4842,6 +4879,9 @@ STREAM_SEEDED_STUDIES: dict[str, str] = {
     ),
     "snmm-near-floor": (
         "tests/unit/test_snmm_near_floor_design.py::test_a_smoke_never_draws_a_declared_sample"
+    ),
+    "msm-cumulative-bound": (
+        "tests/unit/test_msm_cumulative_bound_design.py::test_the_run_and_a_smoke_draw_apart"
     ),
     "cumulative-bound-omission": (
         "tests/unit/test_cumulative_bound_omission_design.py::"
@@ -6572,6 +6612,9 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         ("reassignment_rules", "B5 L2-1000 on L2-1000-P-qg__false_alarm"),
         ("reassignment_rules", "c1 L2-4000 on L2-4000-P-mis-main__c1"),
         ("reassignment_rules", "S6 on L1-1000-P-ins__below"),
+        # msm-cumulative-bound (X338): each gate counts draws by the rule's own decision, so a lost
+        # draw has no candidate value to defend.
+        ("msm_cumulative_bound", "the declared gates of msm-cumulative-bound on the cell"),
         # cumulative-bound-omission (X340): each gate pairs the two fits of a draw or reads the
         # draws that the rule withholds, so a lost pair has no candidate value to defend.
         (

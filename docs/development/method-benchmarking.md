@@ -136,14 +136,14 @@ bytes it published before.
 
 | item | rule |
 | --- | --- |
-| declaration | Every property module declares `FAILURE_BOUND`. The value is 0.01 in every module except `snmm_near_floor_properties.py`, `snmm_clustered_thin_properties.py`, `clustered_arm_reference_properties.py`, `projection_thin_cells_properties.py` and `replicate_thin_projections_properties.py`, whose runs applied 0. The range is 0 to 0.05 |
+| declaration | Every property module declares `FAILURE_BOUND`. The value is 0.01 in every module except `snmm_near_floor_properties.py`, `snmm_clustered_thin_properties.py`, `clustered_arm_reference_properties.py`, `projection_thin_cells_properties.py`, `replicate_thin_projections_properties.py`, `cumulative_bound_omission_properties.py` and `msm_cumulative_bound_properties.py`, whose runs applied 0. The range is 0 to 0.05 |
 | allowance | A cell may lose `floor(b * R)` replicates. The smallest committed cell (`R` = 400) allows 4. A contraction rung of 73,000 replicates allows 730 |
 | gate | A cell above its allowance reads `bound exceeded` before any clause runs. A cell inside it reads `within bound` or `worst case fails`, by its clauses |
-| declared before the run | The value governs a study's next property run. No committed property run lost a replicate, so the value rescues no committed result |
+| declared before the run | The value governs a study's next property run. One committed property run lost replicates: `msm-cumulative-bound` lost 21 in two cells without a verdict, under a bound of 0. So the value rescues no committed result |
 | raising | Raise the bound only while no committed run of the study shows a property failure. The driver refuses a property run whose `FAILURE_BOUND` exceeds the bound of a committed run that recorded failures (`property_failures.raised_after_failures`) |
 | lowering | Lowering is allowed. It changes the `bound` and `allowed` columns, so the property phase reruns in the same change |
 | manifest | A property run writes `configuration.property_failure_bound`. A `--skip-properties` run copies the committed manifest's key, or its absence. The fast tier fails a manifest whose key differs from the module, and failure files without the key |
-| primary phase | Each implementation of each registered study declares 0.01 for its next run, except the zero-bound studies named above. No committed primary run lost a replicate, so the value moves no committed verdict. The primary bound has the same facts as the property bound (see the next table) |
+| primary phase | Each implementation of each registered study declares 0.01 for its next run, except the studies in `ZERO_BOUND_STUDIES` of `tests/unit/test_failure_accounting.py`. No committed primary run lost a replicate, so the value moves no committed verdict. The primary bound has the same facts as the property bound (see the next table) |
 
 The value 0.01 follows from these facts.
 

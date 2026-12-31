@@ -59,6 +59,7 @@ CARRIED = {
     ("estimators/tmle.py", "_average_over_folds"),
     ("inference/influence.py", "make_estimate"),
     ("inference/results.py", "smooth_contrast"),
+    ("inference/results.py", "smooth_contrast.level_difference"),
     ("inference/results.py", "transform_estimate"),
     ("inference/results.py", "ratio_contrast"),
     ("interventions/learned.py", "mean_over_splits"),

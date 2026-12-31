@@ -646,3 +646,24 @@ def test_the_committed_run_kept_the_declared_fits_and_its_tables_recompute() -> 
     ):
         committed = pd.read_csv(study.STUDY.artifact(file))
         pd.testing.assert_frame_equal(build(rows), committed, check_dtype=False)
+
+
+def test_truncation_precedes_the_few_event_gate(monkeypatch):
+    from dataclasses import replace
+
+    cell = study.CELLS["loss_confounded"]
+    _, estimates = _fit(cell.name)
+    public = next(iter(estimates.values()))
+    assert study.before(public) is not None
+    truncated = replace(public, inference="truncated_cumulative_plugin")
+    few = replace(public, inference="few_deciding_units_plugin")
+    assert study.before(few) is not None
+    assert study.before(truncated) is None
+    attempts = iter((truncated, replace(few, inference=truncated.inference), few, public))
+    monkeypatch.setattr(laws, "fit", lambda law, frame: next(attempts))
+    monkeypatch.setattr(laws, "estimates", lambda law, fit: dict.fromkeys(cell.targets, fit))
+    result = study.replicate_of(cell, lambda k: _rng(cell.name, 0, k))
+    for item in result.values():
+        assert item.lost["withheld_before"] == 2
+        assert item.withheld_today and item.attempts == 4 and item.kept
+    assert "loss" in _failed(monkeypatch, loss=0.02)

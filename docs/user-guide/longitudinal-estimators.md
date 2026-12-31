@@ -99,6 +99,14 @@ In 60 samples of 600 people, an indicator for a group of 8 lost its interval 19 
 For groups of 12, 20 and 40 the counts were 15, 3 and 0. With effect coding the intercept
 also depends on that group and loses its interval too.
 
+### Check the total across causes
+
+When you add risks such as readmission and death, check the
+[total at each visit](inference.md#when-every-patient-has-had-an-event).
+The last visit can lose its interval even if each cause has one.
+You choose the prediction models and [check how well they work](assessment.md#run-every-check-at-once).
+One person who stays free of both events can keep an interval available without making it reliable.
+
 ## Fit the sequentially doubly robust estimator
 
 Pass `method="sdr"` to `estimate()` to fit the sequentially doubly robust estimator. It reports
@@ -673,7 +681,7 @@ rows, and the settings line prints the pair it chose.
 
 An `LTMLE` or `SDR` estimate reports no
 interval, under the status `truncated_cumulative_plugin`, when the bound hides too much of its
-error or when a few rows carry its weights. The fit warning prints two numbers of each such
+error or, for plans under automatic bounds, when a few rows carry its weights. The fit warning prints two numbers of each such
 estimate. `bound_ratio` is its standard error divided by the error it would have without the bound.
 `omission_reach` is the error that the bound could hide, in standard errors, given how much of the
 population it affects. The interval is withheld when the first is below 0.95 and the second at least
@@ -684,8 +692,19 @@ a dozen or fewer people or clusters carry the affected weight. A
 [simulation study](../technical-reference/method-evidence/cumulative-bound-omission.md) checks the
 rule and lists its limits.
 
-A `bound_ratio` of 0 means that a learner gave a probability of 0 to what some unit did. A smaller
-bound changes nothing then, and a smoother learner helps.
+For a working model or a blip, check each coefficient separately. Read
+`result.config.g_bounds`, then `result[name].support`, `result[name].bound_ratio` and
+`result[name].omission_reach`. For a blip, inspect `result.node_fit(2)` for the second
+visit. Its coefficients answer a different question and have their own intervals.
+A withheld coefficient keeps its point. Its `plugin_interval` is a diagnostic. A
+[second study](../technical-reference/method-evidence/msm-cumulative-bound.md) checks the rule for these
+coefficients. An interval that is shown can still miss often when few people followed the plan, or when `bound_ratio` is just
+above 0.95 and `omission_reach` is large.
+
+Check how many people with similar histories followed each plan. Try a smaller bound
+when the data and subject matter justify it. A zero ratio can signal a raw probability
+of zero. Lowering the bound cannot fix that. Check overlap and choose and validate
+learners that predict well in those histories.
 
 The rule behind `"auto"` was tuned
 in the literature for a single treatment decision. `cleverly`'s own

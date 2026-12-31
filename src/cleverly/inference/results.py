@@ -19,6 +19,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
 
 from .._inference_status import (
+    CONSTANT_NODE_STATUS,
     ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_THRESHOLD,
     FEW_DECIDING_UNITS_STATUS,
@@ -52,6 +53,7 @@ from .._support import (
 )
 from .._typing import FloatArray, IntArray
 from ..exceptions import CapabilityError, RefusalReason
+from . import _incidence
 from ._projection_leverage import DecidingCombination
 from .bootstrap import BootstrapInterval, BootstrapResult, bca_acceleration
 from .cluster import (
@@ -1057,6 +1059,10 @@ def _decided(
     (:func:`~cleverly.inference.influence.derived_deciding`).  Any other inputs give it the
     smallest degrees of freedom among them.
     """
+    if status == TRUNCATED_CUMULATIVE_STATUS and any(
+        item.first_order_curve is not None for item in inputs
+    ):
+        return status, None, {}, support, ()
     lowered = [item.deciding_df for item in inputs if item.deciding_df is not None]
     fields: dict[str, Any] = {"deciding_df": min(lowered)} if lowered else {}
     own = derived_deciding(inputs, slopes) if supplies_inference(status) else None
@@ -1331,67 +1337,79 @@ def smooth_contrast(
     estimate = _judged_unseen(
         estimate, inputs, [outer * float(slope) for slope in slopes], support_at
     )
-    if transform is not None:
-        return replace(estimate, transform=transform)
-    result = _difference_of_means(estimate, inputs)
-    if (
-        result.components
-        and any(p._before_level for p in inputs)
-        and cluster is None
-        and np.allclose(slopes, [1.0, -1.0], atol=1e-9, rtol=0)
-    ):
-        from .influence import _level_difference, _matches_difference
 
-        a, b = inputs
-        if not _matches_difference(result, a, b):
-            return result
-        for stored in estimates.values():
-            if stored.components is None:
-                continue
-            if stored._level_loss is None:
-                if {p.name for p in stored.components} == set(chosen):
-                    return result
-                continue
-            for sign, (left, right) in ((1, stored.components), (-1, stored.components[::-1])):
-                if a._record is left._record and b._record is right._record:
-                    if not stored._restored:
-                        return result
-                    return replace(
-                        stored,
-                        name=result.name,
-                        alpha=alpha,
-                        psi=sign * stored.psi,
-                        folds=stored.folds,
-                        regret=stored.regret,
-                        influence_curve=sign * stored.influence_curve,
-                        components=(a, b),
-                        _level_records=(a._record, b._record),
-                        _unspecified_contrast=implicit,
-                    )
+    def level_difference(result: ParameterEstimate) -> ParameterEstimate:
         if (
-            a._record
-            and b._record
-            and a._record.population is b._record.population
-            and all(p._level_records == (p._record,) for p in inputs)
-            and a._record.fold_scale is None
-            and b._record.fold_scale is None
+            result.components
+            and any(p._before_level for p in inputs)
+            and cluster is None
+            and np.allclose(slopes, [1.0, -1.0], atol=1e-9, rtol=0)
         ):
-            private = {key: p._before_level or p for key, p in zip(chosen, inputs, strict=True)}
-            candidate = smooth_contrast(
-                private,
-                function,
-                chosen,
-                gradient=gradient,
-                n=n,
-                alpha=alpha,
-                name=result.name,
-                scale=scale,
-                own_target=own_target,
-                support_kind=support_kind,
+            from .influence import _level_difference, _matches_difference
+
+            a, b = inputs
+            if not _matches_difference(result, a, b):
+                return result
+            for stored in estimates.values():
+                if stored.components is None:
+                    continue
+                if stored._level_loss is None:
+                    if {p.name for p in stored.components} == set(chosen):
+                        return result
+                    continue
+                for sign, (left, right) in ((1, stored.components), (-1, stored.components[::-1])):
+                    if a._record is left._record and b._record is right._record:
+                        if not stored._restored:
+                            return result
+                        return replace(
+                            stored,
+                            name=result.name,
+                            alpha=alpha,
+                            psi=sign * stored.psi,
+                            folds=stored.folds,
+                            regret=stored.regret,
+                            influence_curve=sign * stored.influence_curve,
+                            components=(a, b),
+                            _level_records=(a._record, b._record),
+                            _unspecified_contrast=implicit,
+                        )
+            if (
+                a._record
+                and b._record
+                and a._record.population is b._record.population
+                and all(p._level_records == (p._record,) for p in inputs)
+                and a._record.fold_scale is None
+                and b._record.fold_scale is None
+            ):
+                private = {key: p._before_level or p for key, p in zip(chosen, inputs, strict=True)}
+                candidate = smooth_contrast(
+                    private,
+                    function,
+                    chosen,
+                    gradient=gradient,
+                    n=n,
+                    alpha=alpha,
+                    name=result.name,
+                    scale=scale,
+                    own_target=own_target,
+                    support_kind=support_kind,
+                )
+                if candidate.supplies_inference:
+                    return _level_difference(candidate, (a, b), result.inference)
+        return result
+
+    if transform is not None:
+        estimate = replace(estimate, transform=transform)
+    else:
+        estimate = level_difference(_difference_of_means(estimate, inputs))
+    if any(item._incidence for item in inputs):
+        leaves = _incidence.combine(inputs, slopes)
+        estimate = replace(estimate, _incidence=leaves)
+        if estimate.supplies_inference and _incidence.withhold(leaves, not np.any(slopes)):
+            return replace(
+                estimate, inference=CONSTANT_NODE_STATUS, support=support_at(CONSTANT_NODE_STATUS)
             )
-            if candidate.supplies_inference:
-                return _level_difference(candidate, (a, b), result.inference)
-    return result
+    return estimate
 
 
 def _derived_omission(
@@ -1433,10 +1451,22 @@ def _derived_omission(
     """
     if any(item.bound_ratio is None for item in inputs):
         return {}, status
+    fields: dict[str, Any] = {}
+    if all(item.first_order_curve is not None for item in inputs):
+        curve = sum(
+            (
+                slope * item.reported_slope * np.asarray(item.first_order_curve)
+                for slope, item in zip(slopes, inputs, strict=True)
+                if slope * item.reported_slope != 0.0
+            ),
+            start=np.zeros_like(curve),
+        )
+        centring = inputs[0].omission_centring
+        fields.update(first_order_curve=curve, omission_centring=centring)
     parts = [
         slope * item.reported_slope * item.omitted_curve
         for slope, item in zip(slopes, inputs, strict=True)
-        if item.omitted_curve is not None and slope != 0.0
+        if item.omitted_curve is not None and slope * item.reported_slope != 0.0
     ]
     omitted = combined_omission(parts)
     ratio = omitted_ratio(curve, omitted, cluster, centring)
@@ -1446,12 +1476,13 @@ def _derived_omission(
     error = sum(
         abs(slope * item.reported_slope) * item.omission_error
         for slope, item in zip(slopes, inputs, strict=True)
-        if item.omission_error and slope != 0.0
+        if item.omission_error and slope * item.reported_slope != 0.0
     )
     reach = omission_reach(error, curve, cluster, centring)
     if bound_hides(ratio, reach):
         status = precedent_status((status, TRUNCATED_CUMULATIVE_STATUS))
     return {
+        **fields,
         "omitted_curve": omitted,
         "bound_ratio": ratio,
         "omission_error": error,
@@ -1663,6 +1694,10 @@ def transform_estimate(
         curve_t_reference=estimate.curve_t_reference,
         rule_widened=estimate.rule_widened,
         # The ratio and the reach do not move with the scale of the curve.
+        first_order_curve=None
+        if estimate.first_order_curve is None
+        else slope * estimate.first_order_curve,
+        omission_centring=estimate.omission_centring,
         omitted_curve=None if estimate.omitted_curve is None else slope * estimate.omitted_curve,
         bound_ratio=estimate.bound_ratio,
         omission_error=None
@@ -1680,6 +1715,7 @@ def transform_estimate(
     return replace(
         with_leverage(mapped, scaled_leverage(estimate.leverage, slope, float(mapped.variance))),
         transform=transform,
+        _incidence=estimate._incidence,
         _inherited_flag=_input_reason([estimate]),
         _unspecified_contrast=estimate._unspecified_contrast and estimate.components is None,
         score_offset=slope * estimate.score_offset,
