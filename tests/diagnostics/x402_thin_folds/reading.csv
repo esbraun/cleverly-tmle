@@ -1,0 +1,15 @@
+estimate,rows,folds,rows_per_arm_in_fold,targeting,fold_evaluation,fits,variance_ratio,coverage
+average effect,100,10,5.0,pooled,False,1000,1.029,0.96
+average effect,100,10,5.0,fold,False,1000,0.825,0.929
+average effect,100,10,5.0,fold,True,1000,0.723,0.912
+average effect,60,15,2.0,pooled,False,1000,0.997,0.962
+average effect,60,15,2.0,fold,False,1000,0.661,0.908
+average effect,60,15,2.0,fold,True,1000,0.443,0.808
+average effect,40,20,1.0,pooled,False,1000,1.09,0.97
+average effect,40,20,1.0,fold,False,1000,0.573,0.889
+average effect,40,20,1.0,fold,True,1000,0.258,0.68
+working-model coefficient,40,20,1,fold,False,20000,0.501,0.8365
+working-model coefficient,80,20,2,fold,False,20000,1.257,0.9697
+working-model coefficient,100,10,5,fold,False,20000,1.103,0.9625
+working-model coefficient,240,4,30,fold,False,20000,1.017,0.9509
+working-model coefficient (three terms),80,20,2,fold,False,1000,0.759,0.913
