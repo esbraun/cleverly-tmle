@@ -74,10 +74,6 @@ for your data. A support label does not certify a learner.
 | X18 | the natural-extension review; the [natural-extension verdicts](technical-reference/natural-extension-verdicts.md) hold its answers | [commit `6a55f038`](https://github.com/esbraun/cleverly-tmle/blob/6a55f0388b703765eab79c78efec82474e67ab8e/docs/roadmap.md#x18-natural-extension-reviews) |
 | RM8 to RM33 | the remediation rows delivered before the remediation queue emptied | [commit `4ce96cda`](https://github.com/esbraun/cleverly-tmle/blob/4ce96cda2bda93ba9233026977e3ff63ea3e0003/docs/roadmap.md) |
 
-**Rerun pending** for the [point-treatment cluster floors](technical-reference/method-evidence/few-cluster-point-estimands.md)
-of log-ratio projections with known assignment probabilities. The published floors still
-use the earlier interval derivative.
-
 The shipped behavior of each item is described in the [user guide](user-guide/index.md) and the
 [technical reference](technical-reference/index.md), and its evidence in the
 [implementation validation grid](technical-reference/method-evidence/validation-grid.md).

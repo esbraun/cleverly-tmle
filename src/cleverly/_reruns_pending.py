@@ -37,9 +37,6 @@ DECIDING_UNITS: Final[str] = (
 RERUNS_PENDING: Final[Mapping[str, str]] = MappingProxyType(
     {
         "few-cluster-longitudinal-msm": DECIDING_UNITS,
-        "few-cluster-point-estimands": (
-            "the correction of log-ratio projection intervals with known assignment probabilities"
-        ),
     }
 )
 

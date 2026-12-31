@@ -51,11 +51,7 @@ item names.
 | 5 | continuous-time studies run before the window fit, which fits every hazard only up to the last target time; the code merged first (the owner, 2026-12-07) | the eleven runs listed in [reruns-pending.md](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md), each regenerated and registered in its own change, which removes its row. Done on 2026-12-10: every continuous-time run was regenerated and registered. The continuous-time longitudinal calibration cell the regeneration turned red passed again after the X171-F7 regeneration (2026-12-11), which closed its owner |
 | 6 | Recheck the studies affected by the effective cluster reference and arm leverage correction | Done on 2026-12-28: every run is registered. The last was [`few-cluster-point-estimands`](technical-reference/method-evidence/few-cluster-point-estimands.md) |
 | 7 | the low-count floors of the longitudinal working models, measured before X319's leverage correction and its rule for coefficients that few clusters decide | X54 part (l) owns the run of the [working-model floor study](technical-reference/method-evidence/few-cluster-longitudinal-msm.md) in [reruns-pending.md](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md). It reads the affected low counts again on the shipped code, and its registration removes the entry and the raises. |
-| 8 | Recheck the cluster floors for log-ratio projections with known assignment probabilities | X392 owns the 63 replacement keys in [reruns-pending.md](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md). |
-
-**Rerun pending** for the [point-treatment cluster floors](technical-reference/method-evidence/few-cluster-point-estimands.md)
-of log-ratio projections with known assignment probabilities. The published floors still
-use the earlier interval derivative.
+| 8 | Recheck the cluster floors for log-ratio projections with known assignment probabilities | Done on 2026-12-31: the 63 affected keys ran again and are registered in [`few-cluster-point-estimands`](technical-reference/method-evidence/few-cluster-point-estimands.md#the-replaced-log-ratio-projections). No entry changed. |
 
 The `composite-high-arm`, `F4-calibration-draws`, `X8-logit-small-stratum` and
 `X8-identity-small-stratum` owners are not scheduled among the fixes, because the interval changes

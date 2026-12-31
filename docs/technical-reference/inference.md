@@ -2592,10 +2592,6 @@ and for the point families also in
 ATE again on unequal-share and unequal-arm laws and raised three floors to 9. A floor holds for
 the measured contrast alone.
 
-**Rerun pending** for the [point-treatment cluster floors](method-evidence/few-cluster-point-estimands.md)
-of log-ratio projections with known assignment probabilities. The published floors still
-use the earlier interval derivative.
-
 Each floor of a point family is the larger of its readings. With the variance of
 [clustered arm estimates](#clustered-arm-estimates), the rerun of
 [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) reads 5 for in-sample `TMLE`, 7 for

@@ -1,14 +1,11 @@
 # The clustered interval floors of the other point estimates
 
-**Rerun pending.** The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-lists the log-ratio projection variance with unchanged known assignment probabilities
-as invalidated. The committed floors still reflect the fitted derivative. Paired draws
-at 9 and 10 clusters suggest slope coverage will fall by 0.5 to 1 percentage point.
-A red at either count raises the entry under the existing rule.
-
-The ledger also preserves the earlier screens for inherited fits. The run predates
-the change to which coefficients read the measured floor (X339). No verdict reads
-that classification.
+**Recorded before** later changes, except the log-ratio projections. The
+[recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run, and names one change that no verdict reads (X339). The
+[log-ratio projections](#the-replaced-log-ratio-projections) ran again on 2026-12-31, because X392 changed
+the interval of the fits with known assignment probabilities. The notes below describe the other estimates.
 
 A working-model or projection coefficient reads the clusters
 that decide it (X319, X336): its interval is wider on average, and is [withheld where fewer than three
@@ -135,7 +132,8 @@ The record ran again, on the same seeds, after the package gave each clustered a
 correction ([clustered arm estimates](../inference.md#clustered-arm-estimates)). The run before it used
 the leverage factor of independent rows on clusters. That factor made the intervals too wide: 62
 keys read a floor above the package's entry, because an IID control cannot show its failure beside
-an over-wide positive.
+an over-wide positive. The numbers of this section were read before the log-ratio projections were
+[replaced](#the-replaced-log-ratio-projections).
 
 | reading | run before | this run |
 | --- | --- | --- |
@@ -162,6 +160,50 @@ experimental label pass here.
 
 At and above the entries, the only red cells are IID controls on a law that does not license the
 first control clause for the estimate ([the declared route](#the-declared-route)).
+
+## The replaced log-ratio projections
+
+X392 changed the [interval derivative of a log-ratio
+projection](../conditional-effects.md#known-assignment-probabilities-for-log-ratios) when the assignment
+probabilities are known. That variance decides a floor of this study, so all 63 draw keys of the
+projection ran again at commit `42b7b1aa`, on the same seeds and 8,000 draws. They hold the in-sample and
+stacked fits, with the mechanism declared and estimated. Every other row is the earlier run's, and the
+manifest records both sources.
+
+| reading of the log-ratio projections | earlier run | this run |
+| --- | --- | --- |
+| red positives, of 504 | 0 | 48 |
+| the floor in sample | 7 | 9 |
+| the floor of the stacked fit | 10 | 10 |
+| largest share of withheld intervals from 9 clusters up | 0.001 | 0.089 |
+| lowest coverage limit from the package's entry up | 0.918 | 0.905 |
+
+**No entry changes.** The entries stay 9 in sample and 10 for the stacked fit, and every positive
+from its entry up passes. In sample, the entry now equals the reading.
+
+**Why the 48 cells are red.** Each fails on coverage over all draws, where a withheld interval is a
+miss. They lie at 6 to 9 clusters, and all but six are the slope. The intervals that are shown cover
+the truth in at least 0.951 of the draws in each of them.
+
+**The withheld intervals come from an earlier change, not from X392.** The package withholds a coefficient's
+interval where [fewer than three clusters decide
+it](../inference.md#leverage-of-a-projection-coefficient) (X319, X336), or where the rows that decide it
+show [one outcome value](../inference.md#rows-of-one-outcome-value) (X343). The earlier run predates these
+rules. The fits with an estimated mechanism, which X392 does not touch, lose even more intervals. We
+fitted 400 fresh draws of 12 designs with the code of the earlier run, the code just before X392, and the
+code with it:
+
+- All 1,966 intervals that the earlier code showed and the present code withholds carry the status for few
+  deciding units.
+- The estimated-mechanism fits are identical just before and with X392.
+- For the known-mechanism fits, X392 lowers the share of draws whose interval covers from 0.925 to 0.922
+  over both coefficients. It withholds 60 intervals of 19,200 and shows 52 others.
+
+**Coverage of the slope with known probabilities.** Averaged over the seven laws, it moves from 0.950 to 0.943 at 9
+clusters in sample and from 0.955 to 0.950 at 10 in the stacked fit. At 15 clusters it rises by about 0.002 in both.
+
+One more fit was lost, at 6 clusters: no unit of the untreated arm has an event, and the fit cannot form
+the variance.
 
 ## Screened on the later code
 
@@ -321,7 +363,7 @@ committed `properties.csv`.
 | `few_cluster_reference` | `tmle_in_sample/learned_rule_contrast_natural` | key | every `learned_rule_contrast_natural` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 40 (raised: 40); 146 red cells, each below the floor or an unpowered control | reported |
 | `few_cluster_reference` | `tmle_in_sample/learned_rule_contrast_static` | key | every `learned_rule_contrast_static` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 40 (raised: 40); 126 red cells, each below the floor or an unpowered control | reported |
 | `few_cluster_reference` | `tmle_in_sample/learned_rule_mean` | key | every `learned_rule_mean` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 40 (raised: 40); 123 red cells, each below the floor or an unpowered control | reported |
-| `few_cluster_reference` | `tmle_in_sample/log_crr_projection` | key | every `log_crr_projection` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 7 (raised: 7); 132 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/log_crr_projection` | key | every `log_crr_projection` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 9 (raised: 9); 151 red cells, each below the floor or an unpowered control | reported |
 | `few_cluster_reference` | `tmle_in_sample/msm_identity` | key | every `msm_identity` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 30 (raised: 30); 351 red cells, each below the floor or an unpowered control | reported |
 | `few_cluster_reference` | `tmle_in_sample/msm_log` | key | every `msm_log` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 20 (raised: 20); 325 red cells, each below the floor or an unpowered control | reported |
 | `few_cluster_reference` | `tmle_in_sample/msm_logit` | key | every `msm_logit` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 30 (raised: 30); 283 red cells, each below the floor or an unpowered control | reported |
@@ -361,7 +403,7 @@ committed `properties.csv`.
 | `few_cluster_reference` | `tmle_stacked/learned_rule_contrast_natural` | key | every `learned_rule_contrast_natural` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 40 (raised: 40); 94 red cells, each below the floor or an unpowered control | reported |
 | `few_cluster_reference` | `tmle_stacked/learned_rule_contrast_static` | key | every `learned_rule_contrast_static` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 30 (raised: 30); 40 red cells, each below the floor or an unpowered control | reported |
 | `few_cluster_reference` | `tmle_stacked/learned_rule_mean` | key | every `learned_rule_mean` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 39 (raised: 39); 84 red cells, each below the floor or an unpowered control | reported |
-| `few_cluster_reference` | `tmle_stacked/log_crr_projection` | key | every `log_crr_projection` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 10 (raised: 10); 140 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/log_crr_projection` | key | every `log_crr_projection` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 10 (raised: 10); 172 red cells, each below the floor or an unpowered control | reported |
 | `few_cluster_reference` | `tmle_stacked/msm_identity` | key | every `msm_identity` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 30 (raised: 30); 306 red cells, each below the floor or an unpowered control | reported |
 | `few_cluster_reference` | `tmle_stacked/msm_log` | key | every `msm_log` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15); 330 red cells, each below the floor or an unpowered control | reported |
 | `few_cluster_reference` | `tmle_stacked/msm_logit` | key | every `msm_logit` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15); 279 red cells, each below the floor or an unpowered control | reported |
@@ -396,12 +438,6 @@ committed `properties.csv`.
 
 ## The declared route
 
-The replacement covers all 63 `projection_log_ratio` keys. The same 8,000 draws per
-key pair known and estimated assignment for both in-sample and stacked fits. Other
-options, the primary ATT, pilot and previous screens retain their original provenance.
-The new entry cannot fall below the historical maximum. The reported results here
-precede this replacement.
-
 `tests/unit/test_few_cluster_point_estimands_record.py` recomputes each key's floor from the
 committed summary and failure accounting, and checks that each package entry is the larger of this
 floor and the first run's. A new key's
@@ -429,7 +465,7 @@ cluster dependence, so their IID control has nothing to detect.
 
 ## Heavy-tailed standard errors
 
-In 1,505 cells the positive arm's standard error has a sample kurtosis above 20: near-singular
+In 1,446 cells the positive arm's standard error has a sample kurtosis above 20: near-singular
 fits, most of them at 6 to 10 clusters, give rare SEs far above the mean. There neither the bootstrap nor the
 delta method holds the level of the SE-ratio intervals, so the control-clause readings of those
 cells are unreliable. The rule is unchanged for them. Every such cell that is red lies below its
@@ -439,21 +475,22 @@ key's shipped floor, or is an IID control that its law cannot make fail.
 
 These readings carry no verdict.
 
-- 4,829 fits were lost: a GLM with a singular information matrix or a fitted probability at
+- 4,830 fits were lost: a GLM with a singular information matrix or a fitted probability at
   separation (2,739), a fit that did not report the estimate (1,966, every one a fold-evaluated
   attributable fraction), a GLM that did not converge (21), and folds with one outcome class or too
-few clusters of an arm (103). The
-  run before lost the same number of fits in each draw key. 509 cells failed their failure
+  few clusters of an arm (103), and one [log-ratio projection](#the-replaced-log-ratio-projections)
+  without a variance (1). Of
+  the fits that were not replaced, the run before lost the same number in each draw key. 525 cells failed their failure
   accounting (134 over the bound, the rest on their complete-case or worst-case verdict) and read
   red in every role, each below its key's shipped floor.
-- The fits took 1,228 CPU-hours across 120 shards.
+- The fits took 1,228 CPU-hours across 120 shards, and the replacement another 27.
 - In the primary, one of the 3,000 draws (replicate 1241) has an arm with one outcome value, so
   the package withholds its interval. That draw is published as the interval at the point and
   counts as a miss in the primary's coverage of 0.959. No primary fit was lost.
 - The committed record holds the summary of every cell, the additive moments of each cell's
   errors and standard errors, and the per-draw rows of replicates 0 to 99 only. The fast suite
   recomputes coverage and bias from the moments and checks the bootstrap ratio ends against the
-  delta method. On 146 working-model and projection slopes at 6 to 10 clusters and one `DRTMLE`
+  delta method. On 144 working-model and projection slopes at 6 to 10 clusters and one `DRTMLE`
   arm-mean control, the two ends differ by more than 0.005; each lies below its key's floor and
   reads the same verdict both ways.
 
@@ -474,7 +511,7 @@ from the committed results and checked at the precision printed.
 | `n` | 100 | rows per primary replication |
 | `independent_tests_passed` | 1 | truth tests passing |
 | `independent_tests_total` | 1 | truth tests reported |
-| `property_cells_passed` | 38979 | gated property cells passing |
+| `property_cells_passed` | 38928 | gated property cells passing |
 | `property_cells_total` | 45360 | gated property cells reported |
 | `max_standardized_bias` | 0.0896 | largest primary standardized bias |
 | `min_coverage` | 0.9593 | lowest primary coverage |

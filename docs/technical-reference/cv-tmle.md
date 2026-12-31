@@ -647,10 +647,6 @@ fold-evaluated fit, and a fit below it keeps `"few_cluster_plugin"` even when ev
 means share that floor of 8
 ([`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md)).
 
-**Rerun pending** for the [point-treatment cluster floors](method-evidence/few-cluster-point-estimands.md)
-of log-ratio projections with known assignment probabilities. The published floors still
-use the earlier interval derivative.
-
 The ATT and the ATC share that floor of 8 too
 ([`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md)).
 

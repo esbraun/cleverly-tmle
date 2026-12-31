@@ -734,18 +734,9 @@ population, log-ratio calibration and projection use residual-corrected arm tota
 derivative. The point estimate stays the same. A small sample can give negative totals. We blend
 toward the fitted derivative when needed for stability. These intervals remain experimental.
 
-Existing safeguards can withhold an interval even on ordinary data. In trials with few events,
-5 of 703 previously reported intervals disappeared and one became available. In most designs
-almost none is lost. When one arm has hardly any events at one end of the score, about one in
-five disappeared at 120 rows and one in forty at 600.
-
-On the six-score law in the derivative test, the independent screen lost 74 of 387 intervals
-and gained 31 at 120 rows. With logistic regression at 600 rows it lost 5 of 211 and gained
-none. We never weaken or bypass safeguards or choose a matrix according to whether it gives
-an interval. In the cluster study we expect slope coverage to fall by 0.5 to 1 percentage
-point at 9 and 10 clusters, based on paired draws before the rerun.
-
-See the [derivative and assumptions](conditional-effects.md#known-assignment-probabilities-for-log-ratios).
+Existing safeguards can withhold an interval that the earlier derivative reported. The [rule and how
+often that happened](conditional-effects.md#known-assignment-probabilities-for-log-ratios) are on the
+method page.
 
 | instrument | what it checks | what it cannot see |
 | --- | --- | --- |
@@ -845,10 +836,6 @@ and [`few-cluster-arm-means-cross-fitted-ltmle`](method-evidence/few-cluster-arm
 for the two arm means, and
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) for every other
 point-treatment estimate kind.
-
-**Rerun pending** for the [point-treatment cluster floors](method-evidence/few-cluster-point-estimands.md)
-of log-ratio projections with known assignment probabilities. The published floors still
-use the earlier interval derivative.
 
 The point-estimands study also measured both point arm means and raised
 the in-sample and stacked arm floors as well as three point ATE floors. The point TMLE

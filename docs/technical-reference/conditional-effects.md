@@ -129,8 +129,9 @@ five disappeared at 120 rows and one in forty at 600.
 On the six-score law in the derivative test, the independent screen lost 74 of 387 intervals
 and gained 31 at 120 rows. With logistic regression at 600 rows it lost 5 of 211 and gained
 none. We never weaken or bypass safeguards or choose a matrix according to whether it gives
-an interval. In the cluster study we expect slope coverage to fall by 0.5 to 1 percentage
-point at 9 and 10 clusters, based on paired draws before the rerun.
+an interval. The [cluster study](method-evidence/few-cluster-point-estimands.md#the-replaced-log-ratio-projections)
+ran again with this derivative, and no cluster count from which an interval loses its
+experimental label changed.
 
 Write $X=\varphi(V)$ or $(1,S)^\top$ for one fixed external score, $e=\operatorname{expit}(X^\top\hat\beta)$
 and $v_i=w_i/\sum_j w_j$ on the rows of this projection. In original outcome units, set

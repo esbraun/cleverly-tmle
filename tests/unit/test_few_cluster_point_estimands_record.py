@@ -17,7 +17,7 @@ failure accounting and the per-key floors ``point-floors.csv``. These tests read
   witnesses of checks 2 and 5 are ``test_few_cluster_moments``'s.
 
 **The exceptions to check 2.** The declared check measured at most 0.002 on part (k). On S-l1's
-light-tailed cells the gap exceeds 0.005 in 146 positive SE-ratio ends. All are ratio-scale
+light-tailed cells the gap exceeds 0.005 in 144 positive SE-ratio ends. All are ratio-scale
 working-model and projection slopes (``msm_log``, ``msm_logit``, ``log_crr_projection``) at 6 to
 10 clusters: their errors are heavy-tailed (error kurtosis 9 to 145) though their SEs are not, so
 the delta method's fourth-moment term is itself noisy. One paired end misses too (0.011, a ``DRTMLE`` arm mean at 10 clusters on the
@@ -26,7 +26,8 @@ verdict both ways. The test holds each exception to those conditions and pins th
 new one fails.
 
 **The record.** The property shards, the combine and the primary ran under the clustered arm rule
-(X313). Every positive passes from its key's package entry up. Four ``DRTMLE`` keys read a floor
+(X313). The ``projection_log_ratio`` keys ran again with X392's interval derivative, and the manifest
+records both sources. Every positive passes from its key's package entry up. Four ``DRTMLE`` keys read a floor
 above the first run's entry (:data:`RAISED_BY_RERUN`), and the package raised them.
 """
 
@@ -63,7 +64,7 @@ CLAUSE_TWO = 1.20
 CLAUSE_ONE = 0.80
 #: The kinds whose light-SE cells may miss the agreement (module docstring), and the count.
 RATIO_SLOPE_KINDS = frozenset({"msm_log", "msm_logit", "log_crr_projection"})
-SE_EXCEPTIONS = 146
+SE_EXCEPTIONS = 144
 #: The entries the rerun under the clustered arm rule raised, each of declared-mechanism ``DRTMLE``.
 RAISED_BY_RERUN = {
     ("drtmle_cross_fitted_known_mechanism", kind): count
