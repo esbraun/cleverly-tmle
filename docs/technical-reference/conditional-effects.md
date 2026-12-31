@@ -424,15 +424,48 @@ calibrated scores, not in $\beta$, is within tolerance, and a fit that does not 
 is the substitution estimate from the targeted $\bar Q^*$, for example
 $\hat\psi_{12} = P_n[s_1^2 - s_2^2] - 2P_n[(s_1 - s_2)(\bar Q^*_t - \bar Q^*_r)]$.
 
+**Score units.** The fit uses $z=(s-\bar s)/d$, with the weighted mean and standard deviation
+on rows of positive weight. Those rows alone determine the span. For coefficients $b$ on $(1,z)$,
+the reported intercept and slope are $b_0-\bar s b_1/d$ and $b_1/d$. The same linear map takes
+both influence curves and their leverage correction back to the score's units. This change of
+coordinates leaves the estimating equations equivalent in the sample.
+
+On the difference scale the calibration agrees across units after conversion. On the log-ratio
+scale each risk column uses $[\ell_a(s)-\ell_a(\bar s)]/d$, since the span already holds the arm
+constants. Changing the unit changes the score's risk and can change the targeted fit in a finite
+sample. On either scale an intercept far from the observed scores extrapolates and can have a
+wide interval.
+
+When the level exceeds about 100,000 standard deviations, cancellation can spoil the
+variance of a fitted value computed from the reported covariance. Subtract a constant near the
+centre before assessment to read the line there as the intercept.
+
 **Reduced-span retry.** Near a calibration slope of about 0 or 0.5, a score's log-ratio
 numerators are collinear to second order, and the rounds can cycle. A fit whose full-span rounds
-do not settle reruns from its best round along the span without its thinnest direction, then
-without its two thinnest, at most one per score. It reports the first that settles with every
-numerator within $10^{-3}$ of the reduced span and every original score equation, the dropped
-ones included, inside the `scaled_var` threshold at the accepted $\bar Q^*$; otherwise it raises
-the `DataError`. The span record's `reduced` counts the dropped directions, and such a fit reads
-`experimental`. Coverage at a true slope near 0 or 0.5, where the retry keeps firing as $n$
-grows, is not measured.
+do not settle retries from its best round at a fixed rank one below the widest rank seen, then
+two below for a pair. It accepts the first fit that settles with every numerator within a relative
+distance $3\cdot10^{-3}$ of the span and every original equation within the `scaled_var` threshold.
+Otherwise it raises `DataError`.
+
+The span record's `reduced` counts directions removed on retry.
+A relative distance above $10^{-8}$ makes a fit `experimental` however the direction was lost.
+Coverage where retries persist as $n$ grows has not been measured.
+
+**Paired risk.** The fit forms the loss difference directly from $s_1-s_2$. If the rank falls
+below the column count, let $L$ be the paired loading and $P$ the projection onto the kept span.
+The fraction $\|wH(L-PL)\|/\|wH(L)\|$ may be at most 0.01. With
+$V=wH(L-PL)(Y-\bar Q^*)$, the fit also requires
+$|P_n V|+2\,\mathrm{SE}(V)\le 0.02\,\mathrm{SE}(\text{pair})$.
+Both errors use the sampling design and the full first-order paired curve supplies the reference
+before leverage correction.
+
+When $\mathrm{SE}(\text{pair})$ is 0 up to rounding, as with identical clusters, the second limit
+cannot be read, and the comparison is refused. This also refuses two scores that carry the same
+information, such as $s$ and $-s$, although their dropped columns lose nothing. Each score can
+still be assessed without `compare=`.
+
+These checks limit the contribution omitted in this fit. A wider
+targeting span can still give a different estimate.
 
 **Why a TMLE.** The TMLE and the one-step share the influence curve and the remainder, so
 neither is more efficient. The substitution has three exact properties the one-step lacks. The
@@ -446,8 +479,8 @@ to the solver's tolerance, which the tests check, and the `score-assessment` stu
 at the initial fit beside the TMLE.
 
 With `compare=` the span grows from $\{1, s_1\}$ to $\{1, s_1, s_2\}$, so the first score's own
-rows differ in finite samples from a call without it. Both are valid TMLEs with the same
-influence curve and remainder.
+rows differ in finite samples from a call without it. The two TMLEs have the same limiting
+influence curve when both nuisances converge.
 
 **Few rows and cells without information.** The risk rows and the calibration carry one joint
 [leverage correction](inference.md#leverage-of-a-projection-coefficient), with a Student $t$ when fewer
@@ -489,7 +522,9 @@ has no interval. The risk rows do not read that rule.
 [Remainders](#remainders), with $c_a$ in place of $s(a)\varphi$, so the intervals need both
 nuisances to converge at the product rate, strong positivity, a bounded outcome and bounded
 scores. With a known mechanism, complete outcomes and a truncation that does not bind, any
-outcome regression will do. A single score's risk difference also carries the best-constant term
+outcome regression suffices for the risks and the difference-scale calibration. The log-ratio
+calibration interval also needs consistent outcome regressions because its Jacobian uses them.
+With incorrect regressions its coverage can be far too low in any unit. A single score's risk difference also carries the best-constant term
 of Remainders, and the paired row does not.
 
 Every interval needs each score to be a fixed function, fitted on other rows. A score fitted on
@@ -1133,7 +1168,12 @@ $-0.0123$ and $-0.0108$, and row `T49.ctmle_oat` labels them `supported`.
 | a log-ratio `final_learner` without `predict_proba`, or whose `fit` does not name `sample_weight` (a `fit(**kwargs)` might drop the weights, which carry the targeted means) | the final stage is a weighted log loss on two labels | `invalid_declaration` |
 | `EPMethod` with `cross_fit=False`, `repeats` above 1, `cv_evaluation=True`, a non-default targeting scheme, or a fluctuation setting | the debiasing pools every row with its own out-of-fold nuisances and fits no fluctuation | `invalid_declaration` |
 | `assess_score` without `score_kind="external"`, with `computed_from` outside the adjustment set, or on an in-sample curve | the interval needs a fixed function of adjustment columns | `invalid_declaration` |
-| `assess_score` with `compare=` naming the score column, or a column with the same value on every row | the paired risk is 0 with no spread | `DataError` |
+| either score in `assess_score` has a range within 16 floating-point spacings of its largest absolute value on positive-weight rows | the calibration has no reliable slope | `DataError` |
+| either score on those rows has magnitude above $10^{30}$ or largest absolute deviation from its weighted mean below $10^{-30}$ | interval arithmetic can exceed double precision's range. Change units | `DataError` |
+| `compare=` repeats the column or its values on positive-weight rows | the paired risk is zero with no spread | `DataError` |
+| `compare=` where the fit dropped a direction and the paired risk has a standard error of 0 up to rounding, as with identical clusters | nothing can judge what the dropped direction carried. Assess each score without `compare=` | `DataError` |
+| the two losses differ by a constant | the paired row has no spread | `DataError` |
+| the paired direction exceeds either [loss limit](#external-scores) | the fit cannot distinguish the scores reliably. Assess each separately | `DataError` |
 | `assess_score` or `targeting_curve` naming another design column: the outcome, the treatment, an indicator, weights, a cluster, replicate or sampling column, an encoded categorical, or an adjustment column dropped as constant | the study keeps such a column only as prepared, and a score computed from adjustment columns by a rule fitted on other rows is none of them | `DataError` |
 | `assess_score` or `targeting_curve` naming a two-phase adjustment column that is not in `phase_one=` | the study holds it filled outside phase two; a column recorded on every row is named in `phase_one=` | `DataError` |
 | `assess_score` with `compare=` a sequence of two or more columns | a joint interval over every pair of three or more scores is not built | `implementation_gap`, roadmap X98 |
@@ -1275,8 +1315,8 @@ replications at equal risks and in 0.896 at the declared difference. Under a dec
 outcome regression every TMLE risk difference stays within 0.11 SD of the truth, while the
 untargeted plug-in misses by 4 to 49 SD. An estimate of `assess_score` reads `supported` when
 its configuration is one a group measured, with a binary treatment, iid unweighted rows,
-complete outcomes, nuisances cross-fitted on 10 folds or more and a fluctuation settled on the
-full span:
+complete outcomes, nuisances cross-fitted on 10 folds or more and every numerator within
+relative distance $10^{-8}$ of the retained span:
 
 | scale, outcome, mechanism | single-score rows | paired row |
 | --- | --- | --- |
@@ -1296,7 +1336,7 @@ and no interval was measured there. The study page gives that term's measured si
 counts, and the limits of what the study can see.
 
 Weights, clusters, missing outcomes, a pair of arms of a multi-arm treatment, an ATE fit without
-cross-fitting, a reduced-span fit and every other configuration read `experimental`, except the
+cross-fitting, a larger distance and every other configuration read `experimental`, except the
 single compositions measured next. A clustered fit with fewer than 40 clusters gives the reason
 that its interval takes a $t(J - 2)$ reference no score-assessment study measures, in place of
 the reason for clusters. The registered

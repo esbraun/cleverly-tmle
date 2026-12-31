@@ -7572,8 +7572,8 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         """A study column declared as an external score, after the three R13 checks.
 
         The column must be declared ``score_kind="external"`` (R13 (iii)), computed from
-        adjustment columns (R13 (ii)), and match no curve fitted on these rows, nor carry the
-        ``effect_curve:`` prefix (R13 (i)).  :meth:`assess_score` and
+        adjustment columns (R13 (ii)), and match no curve fitted on these rows where they have
+        a weight, nor carry the ``effect_curve:`` prefix (R13 (i)).  :meth:`assess_score` and
         :meth:`targeting_curve` read every score through here.
         """
         from .effect_curves import PREDICTION_PREFIX
@@ -7598,8 +7598,11 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             score = _design_score(self._study.design, data, column)
         if score.shape[0] != data.n or not np.all(np.isfinite(score)):
             raise DataError(f"the score column {column!r} must hold one finite value per study row")
+        on = np.asarray(data.weights) > 0
         if column.startswith(PREDICTION_PREFIX) or any(
-            np.allclose(score, curve) for curve in self._curves if curve.shape == score.shape
+            np.allclose(score[on], curve[on])
+            for curve in self._curves
+            if curve.shape == score.shape
         ):
             raise CapabilityError.from_refusal(SCORE_IN_SAMPLE_REFUSAL)
         return np.asarray(score, dtype=float)
@@ -7679,7 +7682,11 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             split, bootstraps, weights its targeting, declares a stopping rule, or targets by
             fold.
         DataError
-            If ``compare=`` names the score column or holds the same values.
+            If a score is missing or nonfinite on any row, or constant up to rounding or outside
+            the numerical range on rows of positive weight. Also if ``compare=`` repeats the score
+            on those rows, the loss difference is constant, the fit loses too much of the
+            difference to estimate the paired risk reliably, or the fit loses a direction and
+            the paired risk has no standard error to judge it by, as with identical clusters.
 
         See Also
         --------
@@ -7765,6 +7772,8 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                 reason=RefusalReason.INVALID_DECLARATION,
                 alternative="Identify ConditionalContrast(modifiers=...) on a CausalStudy.",
             )
+        data = self._study.data
+        assert isinstance(data, CausalData)
         scores = {column: self._external_score(column, computed_from, score_kind)}
         if compare is not None:
             if not isinstance(compare, str):
@@ -7779,13 +7788,13 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             if compare == column:
                 raise DataError("compare= names the same column as the score")
             scores[compare] = self._external_score(compare, compare_computed_from, score_kind)
-            if np.array_equal(scores[column], scores[compare]):
+            on = np.asarray(data.weights) > 0
+            if np.array_equal(scores[column][on], scores[compare][on]):
                 raise DataError(
                     f"the score column {column!r} and the compare= column {compare!r} hold the "
-                    "same value on every row, so their risk difference is 0 with no spread"
+                    "same value on every row that has a weight, so their risk difference is 0 "
+                    "with no spread"
                 )
-        data = self._study.data
-        assert isinstance(data, CausalData)
         if data.has_missing_treatment:
             raise CapabilityError.from_refusal(SCORE_MISSING_TREATMENT_REFUSAL)
         if data.has_strata:

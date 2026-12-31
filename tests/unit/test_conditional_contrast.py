@@ -985,7 +985,7 @@ class TestScoreRefusalsBeforeAnyLearner:
     def test_x97_compare_holds_the_same_values(self) -> None:
         text = (
             "the score column 'S' and the compare= column 'S_copy' hold the same value on "
-            "every row, so their risk difference is 0 with no spread"
+            "every row that has a weight, so their risk difference is 0 with no spread"
         )
         with pytest.raises(DataError) as caught:
             self.compare("S_copy")
