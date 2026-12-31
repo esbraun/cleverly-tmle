@@ -517,7 +517,10 @@ def hidden_variance(
 
 
 def observed_variance(
-    arm: PolicyRecord, natural: PolicyRecord, alpha: float, slopes: tuple[float, float]
+    arm: PolicyRecord,
+    natural: PolicyRecord,
+    alpha: float,
+    slopes: tuple[float | FloatArray, float | FloatArray],
 ) -> tuple[float, float]:
     """Slope and exact additions for a mean against the natural course."""
     p = arm.population

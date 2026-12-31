@@ -363,3 +363,54 @@ def test_each_scenario_reads_the_rule_it_licenses(scenario: str) -> None:
     rules = dict(zip(targets, (rule for _, rule in seen), strict=True))
     for target, rule in RULES[scenario].items():
         assert rules[target] == rule, target
+
+
+def test_withheld_tilt_is_a_miss_but_has_no_standard_error() -> None:
+    from dataclasses import replace
+
+    from tests.studies.evidence import performance, replication, schema
+
+    scenario = study.NATURAL_COURSE
+    name = study.estimand_name("par", 2.0)
+    record = replace(study.STUDY, replicates=51, scenarios={scenario: (name,)}, scenario_n={})
+    rows = []
+    for i in range(51):
+        hidden = i == 50
+        frame = pd.DataFrame(
+            [
+                {
+                    "estimand": "par",
+                    "gamma": 2.0,
+                    "is_mar": False,
+                    "psi": 0.9 if hidden else i / 100,
+                    "std_err": np.nan if hidden else 0.15,
+                    "ci_lower": np.nan if hidden else -0.1,
+                    "ci_upper": np.nan if hidden else 0.6,
+                    "interval_status": "few_responders" if hidden else "supported",
+                }
+            ]
+        )
+        (row,) = study.tilt_rows(
+            frame, {name: 0.25}, scenario=scenario, replicate=i, n=record.n, initial={name: 0.1}
+        )
+        if hidden:
+            assert row["withheld"] == 1 and row["covered"] == 0
+            assert all(np.isnan(row[k]) for k in ("ci_lower", "ci_upper", "std_error"))
+        else:
+            assert tuple(row) == schema.REPLICATE_COLUMNS
+        rows.append(row)
+    assert replication.invalid_rows(rows) is None
+    table = pd.DataFrame(rows, columns=schema.REPLICATE_COLUMNS)
+    schema.validate_replicates(table, record=record)
+    summary = performance.summarize(table).iloc[0]
+    assert summary.withheld_share == pytest.approx(1 / 51)
+    key = (record.implementation, scenario, name)
+    verdict = performance._cell((record, table, key, 17))
+    shown = performance._cell((record, table.iloc[:-1], key, 17))
+    assert summary.coverage == verdict["coverage"] == 50 / 51
+    assert summary.se_ratio == pytest.approx(0.15 / np.std(np.arange(50) / 100, ddof=1))
+    for field in ("se_ratio", "se_ratio_ci_lower", "se_ratio_ci_upper"):
+        assert verdict[field] == shown[field]
+    table.loc[0, "std_error"] = np.nan
+    with pytest.raises(ValueError, match="non-finite"):
+        schema.validate_replicates(table, record=record)

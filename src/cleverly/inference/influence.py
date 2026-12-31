@@ -2390,6 +2390,25 @@ class _PolicyInterval:
     largest: float
     reason: str = ""
     exact: float = 0.0
+    fold: tuple[PolicyRecord, PolicyRecord, tuple[float, float]] | None = None
+
+    @classmethod
+    def pooled(
+        cls, parts: Sequence[ParameterEstimate], alpha: float, variance: float
+    ) -> _PolicyInterval | None:
+        """Pool validation rows before checking cuts, retaining each fold's gradient."""
+        from ._hidden import fold_record, observed_variance
+
+        folds = [p._contrast.fold for p in parts if p._contrast and p._contrast.fold]
+        if not folds:
+            return cls.mixture(parts, [1.0 / len(parts)] * len(parts))
+        assert len(folds) == len(parts)
+        arm = fold_record([a for a, _, _ in folds])
+        natural = fold_record([b for _, b, _ in folds])
+        assert arm is not None and natural is not None
+        gradients = np.vstack([np.tile(s, (len(a.population.rows), 1)) for a, _, s in folds])
+        bound, _ = observed_variance(arm, natural, alpha, (gradients[:, 0], gradients[:, 1]))
+        return cls(bound, 1, variance)
 
     @classmethod
     def mixture(
@@ -2815,6 +2834,7 @@ class ParameterEstimate:
         default=None, compare=False, repr=False
     )
     _record: PolicyRecord | None = field(default=None, compare=False, repr=False, kw_only=True)
+    _split_withheld: bool = field(default=False, repr=False, kw_only=True)
     _split_added: bool | None = field(default=None, repr=False, kw_only=True)
     _contrast: _PolicyInterval | None = field(default=None, repr=False, kw_only=True)
     _added: float = field(init=False, default=0.0, repr=False)
@@ -2918,9 +2938,21 @@ class ParameterEstimate:
         return record is not None and record.decisions > 1
 
     @property
+    def _tilt_factor(self) -> float:
+        if self._contrast is None:
+            return 1.0
+        denominator = self.variance + self._added
+        numerator = self.variance + self._contrast.exact
+        if denominator == 0:
+            return np.inf if numerator else 1.0
+        return float(np.sqrt(numerator / denominator))
+
+    @property
     def _withheld_tilt(self) -> bool:
         from ._hidden import withhold_tilt
 
+        if self._split_withheld:
+            return True
         return self._contrast is not None and withhold_tilt(
             self.variance, self._added, self._contrast.exact
         )
@@ -4289,7 +4321,8 @@ cast(Any, ParameterEstimate).__signature__ = _estimate_signature.replace(
     parameters=[
         p
         for p in _estimate_signature.parameters.values()
-        if p.name not in {"_record", "_inherited_flag", "_contrast", "_split_added"}
+        if p.name
+        not in {"_record", "_inherited_flag", "_contrast", "_split_added", "_split_withheld"}
     ]
 )
 
@@ -6327,6 +6360,8 @@ def median_estimates(
                 if any(part._contrast or part._added for part in parts)
                 else None
             ),
+            _split_withheld=any(p._contrast and p._contrast.exact for p in parts)
+            and bool(np.median([p._tilt_factor for p in parts]) > 1.1),
             _inherited_flag=_MEDIAN_REASON
             if parts[0].supplies_inference
             and any(part._hidden for part in parts)

@@ -12460,7 +12460,7 @@ class TMLE:
                     if group == "mean" and raw_submodel is not None
                     else None,
                 )
-            out = _with_arm_components(out, context, data.family, records)
+            out = _with_arm_components(out, context, data.family, records, fold=not checks_cells)
         sink = READS_SINK.get()
         if sink is not None:
             sink.update(context.reads)
@@ -13412,6 +13412,8 @@ def _with_arm_components(
     context: TargetContext,
     family: str,
     records: dict[float | None, Any],
+    *,
+    fold: bool = False,
 ) -> dict[str, ParameterEstimate]:
     """Record each bounded difference's two arm means, so its interval reads them.
 
@@ -13441,6 +13443,7 @@ def _with_arm_components(
                 natural,
                 context.means[context.reference].psi,
                 context.observed_mean.psi,
+                fold=fold,
             )
         if estimate.bounds == (0.0, 1.0) and read and len(read) == 1:
             out[name] = replace(estimate, _record=records.get(next(iter(read))))
@@ -13962,7 +13965,7 @@ def _average_over_folds(
             bounds=parts[0].bounds,
             _record=fold_record([part._record for part in parts]),
             skew_interval=all(part.skew_interval for part in parts),
-            _contrast=_PolicyInterval.mixture(parts, [1.0 / len(parts)] * len(parts)),
+            _contrast=_PolicyInterval.pooled(parts, alpha, variance),
             rule_widened=any(part.rule_widened for part in parts),
             # The aggregate curve's mean is the folds' equal average of their means, so the
             # mean each fold's curve carries by construction averages the same way.

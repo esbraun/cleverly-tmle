@@ -119,3 +119,42 @@ def test_score_command(monkeypatch, tmp_path):
         else:
             study.main()
         assert len(pd.read_csv(out)) == sum(map(len, study.READS.values()))
+
+
+@pytest.mark.parametrize("cell", sorted(study.MEDIATION))
+def test_mediation_design(cell, monkeypatch):
+    from types import SimpleNamespace
+
+    plain = cell.endswith("_plain")
+
+    class Fit:
+        def __init__(self, **kwargs):
+            assert kwargs["n_folds"] == 10
+
+        def fit(self, data):
+            assert data.n == (4000 if plain else 2000)
+            assert data.treatment.mean() == pytest.approx(0.5 if plain else 0.3, abs=0.04)
+            return SimpleNamespace(estimates=dict.fromkeys(("iie", "de_", "ie_", "te_")))
+
+    monkeypatch.setattr(study, "MediationTMLE", Fit)
+    monkeypatch.setattr(study, "_read", lambda e, truth: truth)
+    truths = study._mediation(cell, np.random.default_rng(19), 1)
+    if cell.startswith("mediation_"):
+        expected = {
+            "ratio": 0.010 / 0.0076 if plain else 0.0125 / 0.0095,
+            "difference": 0.0024 if plain else 0.003,
+        }
+    else:
+        change = 0.0004 if plain else (6 / 13 - 0.3) * 0.003
+        expected = {"direct": 0.0, "indirect": change, "total": change}
+    assert truths == pytest.approx(expected)
+    assert set(truths) == set(study.READS[cell])
+    for read in truths:
+        rows = _rows(cell, read)
+        rows.loc[3800:, "label"] = "experimental"
+        summary, checks = study.gates(cell, read, rows)
+        assert summary["labels"] == {"supported": 3800, "experimental": 200}
+        assert summary["coverage_by_label"] == {"supported": 1.0, "experimental": 0.0}
+        if plain:
+            assert set(checks) == {"floor", "above", "below"}
+            assert all(checks.values())

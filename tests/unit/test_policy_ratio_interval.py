@@ -174,6 +174,18 @@ def test_mediation_rare(mode):
     ).fit(data)
     from cleverly.inference.results import estimate_covariance
 
+    if mode == "ratio":
+        from cleverly.estimators._mediation_targeting import _final_relative
+
+        for k, record in enumerate(fit.targeting._records):
+            pop = record.population
+            targeted = pop.outcome - record.residuals[0]
+            h = record.chances[0][:, 0]
+            assert not np.allclose(targeted, record.predictions[0][:, 0])
+            assert _final_relative(pop.outcome, targeted, h, pop.weights) == pytest.approx(
+                fit.targeting.final[f"b[{k}]"], abs=1e-12
+            )
+
     selected = {
         k: v
         for k, v in fit.estimates.items()
@@ -1021,3 +1033,113 @@ def test_attributable_scale_and_direction():
         .single()
     )
     assert larger.ratio("ey0", "ey_obs").ci[1] < 1 and larger["paf"].ci[0] > 0
+
+
+def test_repeated_tilt_median():
+    from cleverly.inference.influence import median_estimates
+
+    fit = _paf()
+    for name in ("par", "paf"):
+        e = fit[name]
+        for factors, hide in [
+            ((1, 1, 1), False),
+            ((1, 1, 2), False),
+            ((2, 1, 2), True),
+            ((2, 2, 2), True),
+            ((1, 1.15), False),
+            ((1, 1.25), True),
+        ]:
+            draws = []
+            for i, factor in enumerate(factors, 1):
+                v, a = i * 0.01, i**2 * 0.003
+                b = factor**2 * (v + a) - v
+                draws.append(
+                    {
+                        name: replace(
+                            e,
+                            variance=v,
+                            leverage=None,
+                            _contrast=replace(e._contrast, bound=a, exact=b),
+                        )
+                    }
+                )
+            assert median_estimates(draws)[name]._withheld_tilt is hide
+
+
+def test_natural_raw_order():
+    from cleverly.inference._hidden import observed_variance
+
+    # All bounded weights and predictions tie. Only the raw order isolates
+    # the first two treated rows, both events, from the other treated rows.
+    raw = np.array([0.001, 0.001, 0.05, 0.05, 0.05, 0.05])
+    arm = _record(
+        np.array([1, 1, 1, 1, 0, 0]),
+        np.array([1.0, 1.0, 0.0, 1.0, 0.0, 1.0]),
+        0.0,
+        g=np.full(6, 0.05),
+        raw=np.column_stack([1 - raw, raw]),
+    )
+    g = np.tile([0.95, 0.05], (6, 1))
+    natural = replace(arm, chances=(g,), response=np.ones_like(g))
+    reach = (1 - np.sqrt(0.025)) * 2 * 0.05
+    expected = (reach / 6 / norm.isf(0.025)) ** 2
+    assert observed_variance(arm, natural, 0.05, (-1.0, 1.0))[0] == pytest.approx(expected)
+
+
+def test_stratum_variance_weights():
+    from cleverly.inference.influence import _PolicyInterval
+
+    e = _ratio()
+    parts = [replace(e, _contrast=replace(e._contrast, bound=x, exact=2 * x)) for x in (0.1, 0.3)]
+    mixed = _PolicyInterval.mixture(parts, [0.25, 0.75])
+    expected = 0.25**2 * 0.1 + 0.75**2 * 0.3
+    assert mixed.bound == pytest.approx(expected)
+    assert mixed.exact == pytest.approx(2 * expected)
+
+
+@pytest.mark.parametrize("empty", [False, True])
+def test_fold_attributable(empty):
+    from cleverly.estimators.tmle import _average_over_folds
+    from cleverly.inference.results import attributable
+
+    fit = _paf()
+    folds = []
+    # Each fold has one outcome value per arm. The two pooled arms have
+    # both values unless nobody took treatment. Slopes differ in that case.
+    for i in range(2):
+        taken = np.zeros(100, int) if empty else np.arange(100) % 2
+        y = np.arange(100, dtype=float) % 2 if empty else np.full(100, float(i))
+        arm = _record(taken, y, 0.0)
+        g = np.full((100, 2), 0.5)
+        natural = replace(arm, chances=(g,), response=np.ones_like(g))
+        mu = 0.25 if empty and i else 0.5
+        folds.append(
+            {
+                name: attributable(
+                    replace(
+                        fit[name],
+                        influence_curve=np.zeros(100),
+                        n=100,
+                        n_clusters=100,
+                        leverage=None,
+                    ),
+                    arm,
+                    natural,
+                    mu,
+                    mu,
+                    fold=True,
+                )
+                for name in ("par", "paf")
+            }
+        )
+    estimates = _average_over_folds(
+        folds,
+        ("par", "paf"),
+        [np.arange(100), np.arange(100, 200)],
+        n=200,
+        cluster=None,
+        alpha=0.05,
+    )
+    for name, slope in (("par", 1.0), ("paf", 3.0)):
+        expected = (0.5 * slope / norm.isf(0.025)) ** 2 if empty else 0.0
+        assert estimates[name]._contrast.bound == pytest.approx(expected)

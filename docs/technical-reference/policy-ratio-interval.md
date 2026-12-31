@@ -7,7 +7,7 @@ The design awaits review. No coverage results are available.
 ## What the study compares
 
 The [study module](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/policy_ratio_interval.py)
-specifies 25 laws and 4,000 independent samples per law. It compares limits on
+specifies 27 laws and 4,000 independent samples per law. It compares limits on
 the same sample. Controls remove the added variance, restore the earlier
 interval or change which shared observations count. There is no external
 comparator.
@@ -17,6 +17,18 @@ They include an empty shared level, an event before policies diverge,
 stochastic interventions, a separable effect, mediation and attributable
 fractions with missing outcomes. Repeated splits use the same observations.
 A separate tilt case checks how often a limit must be withheld.
+
+The four mediation laws use ten folds. Each pair measures the indirect
+ratio and difference under static treatment and the direct, indirect and
+total differences when treatment odds double. The rare pair uses 2,000
+observations, treatment probability 0.3 and risks 0.005 and 0.02 by
+mediator value. The plain pair uses 4,000 observations, probability 0.5
+and risks 0.004 and 0.016.
+
+In both pairs the mediator probabilities are
+0.3 and 0.5 by treatment. Every effect has coverage and tail checks.
+The plain pair has no negative control. Counts and coverage by support
+label are descriptive.
 
 ## How to read a result
 

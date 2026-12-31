@@ -1113,7 +1113,13 @@ def _input_reason(inputs: Sequence[ParameterEstimate]) -> str:
 
 
 def attributable(
-    estimate: ParameterEstimate, arm: Any, natural: Any, reference: float, observed: float
+    estimate: ParameterEstimate,
+    arm: Any,
+    natural: Any,
+    reference: float,
+    observed: float,
+    *,
+    fold: bool = False,
 ) -> ParameterEstimate:
     """Read both solves at the reported means, including a tilt when present."""
     from ._hidden import observed_variance
@@ -1128,6 +1134,12 @@ def attributable(
     slopes = (
         (-1.0 / observed, reference / observed**2) if estimate.scale == "fraction" else (-1.0, 1.0)
     )
+    if fold:
+        return replace(
+            estimate,
+            skew_interval=True,
+            _contrast=_PolicyInterval(0.0, 1, estimate.variance, fold=(arm, natural, slopes)),
+        )
     bound, exact = observed_variance(arm, natural, estimate.alpha, slopes)
     return replace(
         estimate,

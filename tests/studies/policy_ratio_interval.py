@@ -522,12 +522,13 @@ def _ratio(cell, rng):
 
 
 def _mediation(cell, rng, seed):
-    n = 2000
+    plain = cell.endswith("_plain")
+    n, treatment, risk, change = (4000, 0.5, 0.004, 0.012) if plain else (2000, 0.3, 0.005, 0.015)
     w = rng.binomial(1, 0.5, n)
-    a = rng.binomial(1, 0.3, n)
+    a = rng.binomial(1, treatment, n)
     z = rng.binomial(1, 0.4 + 0.2 * a)
     m = rng.binomial(1, 0.3 + 0.2 * a)
-    y = rng.binomial(1, 0.005 + 0.015 * m)
+    y = rng.binomial(1, risk + change * m)
     data = MediationData.from_design(
         pd.DataFrame({"W": w, "A": a, "Z": z, "M": m, "Y": y}).astype(float),
         outcome="Y",
@@ -551,14 +552,14 @@ def _mediation(cell, rng, seed):
             mediated_treatment_learner=model(),
             mediated_intermediate_learner=model(),
             pseudo_learner=_px(),
-            n_folds=5,
+            n_folds=10,
             random_state=seed,
             **options,
         ).fit(data)
 
-    high, low = 0.005 + 0.015 * 0.5, 0.005 + 0.015 * 0.3
+    high, low = risk + change * 0.5, risk + change * 0.3
     out = {}
-    if cell == "mediation_rare":
+    if cell.startswith("mediation_"):
         for scale, truth in (("ratio", high / low), ("difference", high - low)):
             result = fit(scale=scale)
             out[scale] = _read(
@@ -568,7 +569,12 @@ def _mediation(cell, rng, seed):
         result = fit(functional="incremental", interventions=[Incremental(2.0)])
         for name, stem in (("direct", "de_"), ("indirect", "ie_"), ("total", "te_")):
             e = next(v for k, v in result.estimates.items() if k.startswith(stem))
-            out[name] = _read(e, 0.0 if name == "direct" else (0.6 / 1.3 - 0.3) * (high - low))
+            out[name] = _read(
+                e,
+                0.0
+                if name == "direct"
+                else (2 * treatment / (1 + treatment) - treatment) * (high - low),
+            )
     return out
 
 
@@ -683,6 +689,9 @@ for _name in ("paf_hidden", "paf_median", "paf_rare", "paf_missing", "paf_missin
         tuple(f"{s}_{g}" for g in (-1, 1, 2) for s in ("paf", "par")) if "missing" in _name else ()
     )
 READS["tilt_few"] = ("par_2",)
+READS["mediation_plain"] = READS["mediation_rare"]
+READS["incremental_plain"] = READS["incremental_rare"]
+MEDIATION = {name for name in READS if name.startswith(("mediation_", "incremental_"))}
 
 TODAY = {
     "skewed",
@@ -717,7 +726,7 @@ def run_key(cell, index, *, smoke):
         try:
             if cell.startswith("paf") or cell == "tilt_few":
                 rows = _attributable(cell, rng, seed)
-            elif cell.endswith("mediation_rare") or cell == "incremental_rare":
+            elif cell in MEDIATION:
                 rows = _mediation(cell, rng, seed)
             else:
                 rows = _ratio(cell, rng)
@@ -783,6 +792,8 @@ def gates(cell, read, rows):
         "length": rows.loc[valid, "length"].mean() if valid.any() else np.nan,
     }
     covered = column("covered")
+    if cell in MEDIATION:
+        summary["coverage_by_label"] = covered.groupby(d.label).mean().to_dict()
     lo, hi = bounds(int(covered.sum()), n)
     summary.update(
         coverage=covered.mean(), lower=lo, upper=hi, below=lower("below"), above=lower("above")
