@@ -53,9 +53,9 @@ def test_rule(value, binary):
     assert len(held(after)) == 2
     for n, e in after.estimates.items():
         old = before.estimates[n]
+        # A shown contrast can also add variance for outcomes its followers may have missed.
         assert (
-            np.array([e.psi, e.plugin_std_error]).tobytes()
-            == np.array([old.psi, old.plugin_std_error]).tobytes()
+            np.array([e.psi, e.variance]).tobytes() == np.array([old.psi, old.variance]).tobytes()
         )
         if n not in held(after):
             assert e.ci == old.ci
