@@ -114,6 +114,68 @@ size, so the last round does not depend on the units of the modifiers. The one-s
 bound and a declared stopping rule do not read the coding of the basis either
 ([columns the user codes](point-treatment-tmle.md#columns-the-user-codes)).
 
+### Known assignment probabilities for log ratios
+
+With complete point-treatment data and unchanged known assignment probabilities in the target
+population, log-ratio calibration and projection use residual-corrected arm totals for the interval
+derivative. The point estimate stays the same. A small sample can give negative totals. We blend
+toward the fitted derivative when needed for stability. These intervals remain experimental.
+
+Existing safeguards can withhold an interval even on ordinary data. In trials with few events,
+5 of 703 previously reported intervals disappeared and one became available. In most designs
+almost none is lost. When one arm has hardly any events at one end of the score, about one in
+five disappeared at 120 rows and one in forty at 600.
+
+On the six-score law in the derivative test, the independent screen lost 74 of 387 intervals
+and gained 31 at 120 rows. With logistic regression at 600 rows it lost 5 of 211 and gained
+none. We never weaken or bypass safeguards or choose a matrix according to whether it gives
+an interval. The [cluster study](method-evidence/few-cluster-point-estimands.md#the-replaced-log-ratio-projections)
+fitted its log-ratio projections again with this derivative, and no cluster count from which an
+interval loses its experimental label changed.
+
+Write $X=\varphi(V)$ or $(1,S)^\top$ for one fixed external score, $e=\operatorname{expit}(X^\top\hat\beta)$
+and $v_i=w_i/\sum_j w_j$ on the rows of this projection. In original outcome units, set
+$d_a=q_a+1\{A=a\}(Y-q_a)/g_a$ with the final targeted predictions $q_a$. The score is
+$U=X[(d_t+d_r)e-d_t]$. Its derivative and the fitted derivative are
+
+$$
+A_1=\sum_i v_i X_iX_i^\top e_i(1-e_i)(d_{it}+d_{ir}),\qquad
+B=\sum_i v_i X_iX_i^\top e_i(1-e_i)(q_{it}+q_{ir}).
+$$
+
+Skip zero mass. Symmetrize both matrices and scale each entry $jk$ by dividing by
+$\sqrt{B_{jj}B_{kk}}$ for the generalized eigenvalues. For their minimum $m$ relative to
+$B$, halve $k$ from 1 until $1-k+km\ge\lVert v\rVert_2$. Use zero on underflow or if the
+floor rounds to one and $m$ falls below it. Both scaled $B$ and scaled $J=(1-k)B+kA_1$
+must admit Cholesky factors. Invalid matrices raise a data error.
+
+The first-order curve is $-w J^{-1}U/Ew$. Use $J$ also in the joint coefficient map
+and the projection fluctuation metric. Local leverage still reads the fitted equations.
+Sum within independent clusters, with expected cluster mass as denominator, keeping
+row weights in the blend. Each stratum, fold and score uses its own matrix.
+
+The gate reads the whole fit, including zero-weight rows for truncation. A varying-weight
+sample-law declaration estimates a tilted mechanism. It stays outside this rule, as do
+missing data, observation mechanisms, intermediates, two-phase and case-control designs.
+
+Assume consistency, exchangeability given baseline variables including $X$, overlap,
+bounded nonnegative outcomes and bounded fixed-dimensional regressors. Require a
+unique regular finite solution with positive definite truth and limiting fitted derivatives.
+Under the weighted law, the conditional mean of $d_a$ equals the true arm mean for
+any fixed regression when $g_a$ is correct. This gives the correct limiting derivative
+even with a wrong regression. The full correction then wins asymptotically as the
+largest mass share vanishes. Efficiency at a wrong regression does not follow.
+
+Require stable common square-integrable limits in score norms, a derivative law of large
+numbers, stochastic equicontinuity, a consistent root and solver error negligible relative
+to the inverse square root of the independent unit count. Unit sums need a central limit
+theorem with no dominant clusters or weights. Use fixed cluster-disjoint folds with
+nonvanishing shares and a regular smooth finite-dimensional update, or Donsker or
+equivalent stability in sample. For separate fold solves, expansion about each fold root
+uses the same limiting fitted derivative, giving the mass-weighted expansion on pooling.
+
+These conditions give no new guarantee for few clusters, early stops, repeat medians or bootstrap intervals.
+
 ## Remainders
 
 With cross-fitted nuisances and the pooled fluctuation, the CATE projection's second-order
@@ -126,10 +188,13 @@ $$
 a product of the two nuisance errors. The submodel's features $s(A)\varphi(V)$ are fixed and
 known, so the estimator does not regress on an estimated index, and the remainder is not of the
 linear-remainder form. It is identically 0 with a known treatment mechanism and no missing
-outcomes. The log-CRR remainder at fixed $\beta$ is the same product with weight
+outcomes.
+
+The log-CRR remainder at fixed $\beta$ is the same product with weight
 $\varphi(V)\{\operatorname{expit}(\eta) - 1\{a = t\}\}$, plus the $O(\lVert\beta_n - \beta_0\rVert^2)$
-term of a Z-estimator. The interval holds when both nuisances converge at the product rate. One
-consistent nuisance gives a consistent point estimate, not a valid interval.
+term of a Z-estimator. With estimated assignment, intervals require both nuisance limits and the product rate.
+One consistent nuisance suffices for the point. With [unchanged known assignment](#known-assignment-probabilities-for-log-ratios)
+the product vanishes even at a wrong regression limit.
 
 The score assessment's parameters have the same product remainder with weight $c_a(W)$ (see
 [External scores](#external-scores)), and it is not of the linear-remainder form either: the
@@ -518,13 +583,14 @@ The calibration coefficients follow the [rule for rows of one outcome
 value](inference.md#rows-of-one-outcome-value): with few high scores and no event among them in one arm, the slope
 has no interval. The risk rows do not read that rule.
 
+For the calibration derivative see [known assignment probabilities for log ratios](#known-assignment-probabilities-for-log-ratios).
+
 **Conditions.** The remainder is the product of nuisance errors of
-[Remainders](#remainders), with $c_a$ in place of $s(a)\varphi$, so the intervals need both
+[Remainders](#remainders), with $c_a$ in place of $s(a)\varphi$, so with estimated assignment the intervals need both
 nuisances to converge at the product rate, strong positivity, a bounded outcome and bounded
 scores. With a known mechanism, complete outcomes and a truncation that does not bind, any
-outcome regression suffices for the risks and the difference-scale calibration. The log-ratio
-calibration interval also needs consistent outcome regressions because its Jacobian uses them.
-With incorrect regressions its coverage can be far too low in any unit. A single score's risk difference also carries the best-constant term
+outcome regression suffices for the risks and the difference-scale calibration. For log-ratio
+calibration the same conclusion requires the stability and regularity conditions above. A single score's risk difference also carries the best-constant term
 of Remainders, and the paired row does not.
 
 Every interval needs each score to be a fixed function, fitted on other rows. A score fitted on

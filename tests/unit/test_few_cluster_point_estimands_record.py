@@ -17,22 +17,26 @@ failure accounting and the per-key floors ``point-floors.csv``. These tests read
   witnesses of checks 2 and 5 are ``test_few_cluster_moments``'s.
 
 **The exceptions to check 2.** The declared check measured at most 0.002 on part (k). On S-l1's
-light-tailed cells the gap exceeds 0.005 in 146 positive SE-ratio ends. All are ratio-scale
-working-model and projection slopes (``msm_log``, ``msm_logit``, ``log_crr_projection``) at 6 to
-10 clusters: their errors are heavy-tailed (error kurtosis 9 to 145) though their SEs are not, so
+light-tailed cells the gap exceeds 0.005 in 144 positive SE-ratio ends. All are ratio-scale
+working-model coefficients (107 of ``msm_log``, 37 of ``msm_logit``, 38 of them intercepts) at 6 to
+10 clusters: their errors are heavy-tailed (error kurtosis up to 219) though their SEs are not, so
 the delta method's fourth-moment term is itself noisy. One paired end misses too (0.011, a ``DRTMLE`` arm mean at 10 clusters on the
 cluster-randomized law). Every exception lies below its key's floor and reads the same clause
 verdict both ways. The test holds each exception to those conditions and pins their count, so a
 new one fails.
 
 **The record.** The property shards, the combine and the primary ran under the clustered arm rule
-(X313). Every positive passes from its key's package entry up. Four ``DRTMLE`` keys read a floor
+(X313). The ``projection_log_ratio`` keys ran again with X392's interval derivative, and the manifest
+records both sources. Every positive passes from its key's package entry up. Four ``DRTMLE`` keys read a floor
 above the first run's entry (:data:`RAISED_BY_RERUN`), and the package raised them.
 """
 
 from __future__ import annotations
 
+import json
 import math
+from collections.abc import Callable
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -40,7 +44,9 @@ import pytest
 
 from cleverly import _inference_status as status
 from cleverly.estimators import _estimand_kinds
+from cleverly.utils.quantiles import beta_quantile
 from tests.diagnostics.x313_later_code import run as later_code
+from tests.diagnostics.x392_withheld_intervals import run as withheld
 from tests.studies import few_cluster_floor as floor
 from tests.studies import few_cluster_moments as fm
 from tests.studies import few_cluster_point_estimands as study
@@ -62,8 +68,8 @@ HEAVY_KURTOSIS = 20.0
 CLAUSE_TWO = 1.20
 CLAUSE_ONE = 0.80
 #: The kinds whose light-SE cells may miss the agreement (module docstring), and the count.
-RATIO_SLOPE_KINDS = frozenset({"msm_log", "msm_logit", "log_crr_projection"})
-SE_EXCEPTIONS = 146
+RATIO_KINDS = frozenset({"msm_log", "msm_logit"})
+SE_EXCEPTIONS = 144
 #: The entries the rerun under the clustered arm rule raised, each of declared-mechanism ``DRTMLE``.
 RAISED_BY_RERUN = {
     ("drtmle_cross_fitted_known_mechanism", kind): count
@@ -291,7 +297,7 @@ def test_the_delta_ends_agree_with_the_committed_bootstrap(cells: pd.DataFrame) 
             exceptions[which] += 1
             family, kind = row["package_family"], row["kind"]
             if which == "se":
-                assert kind in RATIO_SLOPE_KINDS, (name, which)
+                assert kind in RATIO_KINDS, (name, which)
             assert row["clusters"] < status._MEASURED_POINT_FLOORS[(family, kind)], (name, which)
             assert (delta <= threshold) == (committed <= threshold), (name, which)
     assert exceptions == {"se": SE_EXCEPTIONS, "paired": PAIRED_EXCEPTIONS}
@@ -397,6 +403,133 @@ def test_the_accounting_lost_fits_are_the_moments(cells: pd.DataFrame) -> None:
     }
 
 
+def test_every_interval_verdict_follows_from_the_moments(cells: pd.DataFrame) -> None:
+    """Each positive's withheld count, both ends of its coverage and its verdict, from the moments
+    and the accounting: it passes when the lower end is at least 0.90, the bias is within its
+    margin and its failure accounting passes. A swap of two cells' verdicts fails here."""
+    requested = cells["pos_requested_draws"].astype(int)
+    hits = cells["hits__t_reference"].astype(int)
+    withheld = cells["present"] - cells["shown__t_reference"]
+    assert (withheld == cells["pos_withheld_draws"]).all()
+    tail = (1.0 - LEVEL) / 2.0
+    missed = requested - hits
+    low = np.where(hits == 0, 0.0, beta_quantile(tail, hits.clip(lower=1), missed + 1))
+    high = np.where(missed == 0, 1.0, beta_quantile(1.0 - tail, hits + 1, missed.clip(lower=1)))
+    assert np.allclose(low, cells["pos_all_draw_ci_lower"], rtol=1e-10, atol=0)
+    assert np.allclose(high, cells["pos_all_draw_ci_upper"], rtol=1e-10, atol=0)
+    unaccounted = {
+        name.rsplit("/", 1)[-1].removesuffix(f"__{fm.POSITIVE_ARM}")
+        for name in floor.accounting_failures(ARTIFACTS)
+        if name.endswith(f"__{fm.POSITIVE_ARM}")
+    }
+    accounted = ~cells.index.isin(unaccounted)
+    expected = (low >= 0.90) & cells["pos_bias_equivalent"].astype(bool) & accounted
+    wrong = cells.index[expected != cells["pos_passed"].astype(bool)]
+    assert list(wrong) == []
+
+
+def test_the_composite_names_both_sources() -> None:
+    """The manifest of the partial rerun (X392) names the 63 replaced keys and their revision, the
+    earlier run they were put into, and the digest of every inherited row. Damage to any fails."""
+    manifest = json.loads((ARTIFACTS / "manifest.json").read_bytes())
+    assert study.replacement_findings(manifest) == []
+
+    def damaged(change: Callable[[dict[str, Any]], object]) -> list[str]:
+        copy = json.loads(json.dumps(manifest))
+        change(copy)
+        return study.replacement_findings(copy)
+
+    first = next(iter(manifest["composite"]["selection"]))
+    assert damaged(lambda m: m.pop("generation_mode"))
+    assert damaged(lambda m: m["composite"]["selection"].pop(first))
+    assert damaged(lambda m: m["composite"]["baseline"]["manifest"].update(slug="other"))
+    assert damaged(lambda m: m["composite"]["replacement"]["subject"].update(numpy="0"))
+    assert damaged(lambda m: m["composite"]["analysis"]["source"]["subject"].update(numpy="0"))
+
+    def corrupt_modules(m: dict[str, Any]) -> None:
+        stamp = m["composite"]["replacement"]
+        stamp["modules"][next(iter(stamp["modules"]))] = "0" * 64
+        m["composite"]["analysis"]["source"] = stamp
+
+    assert damaged(corrupt_modules)
+    assert damaged(lambda m: m["configuration"].pop("property_failure_bound"))
+    assert damaged(lambda m: m["sha256"].update({"summary.csv": "0"}))
+    assert damaged(lambda m: m["composite"]["retained_sha256"].update({"properties.csv": "0"}))
+
+
+@pytest.mark.parametrize("name", sorted(study.RETAINED_SHA256))
+def test_the_partial_rerun_left_the_other_rows_alone(name: str) -> None:
+    """The rows outside the replaced option are the earlier run's, by value and in order."""
+    frame = study._table(ARTIFACTS / name)
+    assert study.replaced_row_findings(name, frame) == []
+    if name == study.PROPERTY_TIMING:
+        at = frame.index[~study._ratio_rows(frame)][0]
+        frame.loc[at, "cpu_seconds"] += 1.0
+        assert study.replaced_row_findings(name, frame)
+
+
+def test_the_diagnosis_reads_every_failing_projection(summary: pd.DataFrame) -> None:
+    """The fresh comparison covers each red log-ratio positive, moves no point estimate and
+    leaves the fits with estimated probabilities alone."""
+    reading = pd.read_csv(withheld.HERE / "reading.csv")
+    named = (
+        reading["fit"]
+        + f"-{withheld.OPTION}-"
+        + reading["estimand"]
+        + "__"
+        + reading["law"]
+        + "__j"
+        + reading["clusters"].astype(str)
+        + f"__{fm.POSITIVE_ARM}"
+    )
+    positive = summary.loc[summary["role"] == "positive"]
+    red = positive.loc[~positive["passed"].astype(bool), "cell"]
+    assert set(red[red.str.contains(f"-{withheld.OPTION}-", regex=False)]) == set(
+        named[reading["red"]]
+    )
+    for version in withheld.VERSIONS:
+        assert (
+            reading[f"shown_{version}"] + reading[f"failed_{version}"] <= reading["draws"]
+        ).all()
+    assert (reading["withheld_since_record"] == reading["of_few_deciding_units"]).all()
+    assert not reading["points_moved_by_x392"].any()
+    estimated = reading.loc[reading["fit"].str.endswith("_estimated")]
+    moved = [
+        "lost_by_x392",
+        "gained_by_x392",
+        "std_errors_moved_by_x392",
+        "lower_changed_by_x392",
+        "upper_changed_by_x392",
+        "status_changed_by_x392",
+    ]
+    assert not estimated[moved].any(axis=None)
+
+
+def test_diagnostic_pairs_do_not_require_the_third_fit(tmp_path, monkeypatch):
+    fit = "tmle_stacked_estimated"
+    monkeypatch.setattr(withheld, "FITS", (fit,))
+    monkeypatch.setattr(withheld, "DESIGNS", (("unequal_share", 6),))
+    monkeypatch.setattr(withheld, "DRAWS", 4)
+    for lost, version in enumerate(withheld.VERSIONS):
+        rows = []
+        for draw in range(4):
+            key = (fit, "unequal_share", 6, draw)
+            if draw == lost:
+                rows.append((*key, "", None, None, "DataError", None, None))
+                continue
+            for term in ("(intercept)", "W1"):
+                low = -2 if version == "after" and draw == 0 else -1
+                rows.append((*key, f"log_crr_projection[{term}]", draw, 1, "shown", low, 5))
+        pd.DataFrame(rows, columns=withheld.COLUMNS).to_csv(
+            tmp_path / f"{version}.csv.gz", index=False
+        )
+    result = withheld.reading(tmp_path)
+    assert result.filter(like="failed_").eq(1).all(axis=None)
+    assert result.filter(like="paired_").eq(2).all(axis=None)
+    assert result["lower_changed_by_x392"].eq(1).all()
+    assert result["upper_changed_by_x392"].eq(0).all()
+
+
 def test_a_learned_rule_truth_varies_and_enters_the_errors() -> None:
     """Check 5: in the audit block each learned-rule kind's per-draw truth varies, and
     replacing it by its cell mean moves the squared-error sum by more than ``1e-6`` relative."""
@@ -412,3 +545,44 @@ def test_a_learned_rule_truth_varies_and_enters_the_errors() -> None:
         exact = float(((rows["estimate"] - rows["truth"]) ** 2).sum())
         flat = float(((rows["estimate"] - mean) ** 2).sum())
         assert abs(flat - exact) > 1e-6 * exact, kind
+
+
+@pytest.mark.parametrize("extra", [True, False])
+def test_ratio_completion(tmp_path, extra):
+    keys = [key for shard in study.ratio_shards() for key in shard]
+    declared = study.keys()
+    assert sorted(keys) == [k for k in declared if k[1] == "projection_log_ratio"]
+    for key in keys if extra else keys[:-1]:
+        here = tmp_path / study.key_label(key)
+        here.mkdir()
+        (here / "done").touch()
+    if extra:
+        (tmp_path / "other").mkdir()
+        (tmp_path / "other" / "done").touch()
+    with pytest.raises(RuntimeError, match="unfinished keys"):
+        study._collect_keys(tmp_path, keys, set())
+
+
+def test_ratio_replacement_removes_stale_failure_records():
+    old = pd.DataFrame({"scenarios": ["a/fit-plain-ate", "a/fit-projection_log_ratio-W1"]})
+    kept = study._splice(old, pd.DataFrame())
+    pd.testing.assert_frame_equal(kept, old.iloc[:1])
+    with pytest.raises(RuntimeError, match="mixed failure"):
+        study._splice(pd.DataFrame({"scenarios": [";".join(old.scenarios)]}), pd.DataFrame())
+
+
+def test_ratio_resume_reuses_the_completed_key(tmp_path, monkeypatch):
+    key = study.ratio_shards()[0][0]
+    folder = tmp_path / study.key_label(key)
+    folder.mkdir()
+    (folder / "done").touch()
+    monkeypatch.setattr(study, "key_rows", lambda *a, **kw: pytest.fail("refitted completed key"))
+    assert study.run_shard(
+        stream="property",
+        replicates=study.PROPERTY_REPLICATES,
+        shard=0,
+        shards=1,
+        output=tmp_path,
+        scratch=tmp_path / "scratch",
+        costs={key: 1.0},
+    ) == [folder.name]

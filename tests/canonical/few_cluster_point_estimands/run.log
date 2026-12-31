@@ -23,3 +23,15 @@ sha256 property-replacements.csv: 89e17b993b8e1a8e38707d50f2d16ec8898e0f8ea69fc2
 sha256 replicates.parquet: 6631e3f0984c5ff4cdc9b44a889c09649417c9dcd88c866b6894cb17c423c237
 sha256 summary.csv: d6861432cbf2b8d7adab2900da24478682a1db3f33b80ac741791e6cda685525
 
+targeted replacement of the projection_log_ratio keys (few_cluster_point_estimands --replace-ratio) at 42b7b1aaa3fc46f9cb296ea175bdef5a6d8214f5
+replaced keys: 63 of 736; draws per key: 8000; red positives among them: 48; entries changed: none
+the combiner wrote manifest f5fa239fca0a93ec8ef80c71e75e444255195d8c4951ae8363cfa83290d677be; registration added its generation mode, the property failure bound and the digests of the inherited rows, and named the primary's producer at its top level. No result file changed
+combined on python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+sha256 point-floors.csv: be932ec3feac1b3c191509d2491907c51a3f4e95abea2d72d15c4951f1225e5a
+sha256 properties.csv: 46d367d76c555b13ef2e82edf693a5176ebf0ec5a3f835398e700128b8b79ae8
+sha256 property-audit-rows.parquet: e8fefa78d46a674dcbde5c0097933a9743857195a1115e27b4dcec9888caaceb
+sha256 property-failure-accounting.csv: 56ef6db64050275e9a91c56d34f0ec70116948707af2eab03869c4c14da37a64
+sha256 property-failures.csv: 6c7de7648b0362ad90bf431e3966e77929bc1e87a75aabfbcc52ecc3746c05a4
+sha256 property-moments.parquet: 48cf454272ecc259bb6376a74290888e2b3907f1dd9f9a5fe3ce096323a0c59f
+sha256 property-timing.csv: 241ecc2798719008c145ab8a2bf8e074f070b70c6efc352a3a126170118aa139
+sha256 manifest.json: fa51040a27ac5caa59cf2170440942e89c4250328a4bd2c83d1be4bc4dcaf967

@@ -275,6 +275,8 @@ from ..inference.influence import (
     OutcomeFamily,
     ParameterEstimate,
     PropensityCalibration,
+    _declared_complete,
+    _ratio_probabilities,
     bars_default_band,
     bounded_status,
     carry_support,
@@ -6696,6 +6698,7 @@ class TMLE:
             multiplier=self.multiplier_kind,
             root_matrices=roots,
             log_ratio=spec.scale == "log_ratio",
+            declared_ratio=spec.scale == "log_ratio" and _declared_complete(data),
             cluster_bootstrap=cluster_bootstrap,
             smallest_cluster=smallest,
             resampled_rows=resampled,
@@ -10668,6 +10671,17 @@ class TMLE:
             transfers = self._learned_transfers(
                 data, nuisance, group, bounds, intermediate_value, missingness, nuisance_bound
             )
+            ratio_inverse = None
+            if group in ("effect_modification_ratio", STRATIFIED_RATIO_GROUP):
+                probabilities = _ratio_probabilities(prepared, targeted, bounds, missingness)
+                if probabilities is not None:
+                    assert targeted.effect_modification is not None
+                    ratio_inverse = np.zeros(data.n)
+                    for arm in targeted.effect_modification.pair:
+                        take = (data.treatment == arm) & (data.weights > 0)
+                        column = targeted.propensity.column_for(arm)
+                        ratio_inverse[take] = 1 / probabilities[take, column]
+                    del probabilities
             # Each name comes from exactly one group. Under strata= on the log ratio the
             # unstratified group reports only the marginal names and the stratified group only
             # the stratum names; every other group reports both from one fluctuation.
@@ -10683,6 +10697,7 @@ class TMLE:
                     requested,
                     level,
                     reference,
+                    ratio_inverse=ratio_inverse,
                     natural_course=natural_course if group == "mean" else None,
                     raw_submodel=None if raw is None else raw[0],
                     align_folds=_alignment_groups(fluctuation, data),
@@ -10710,6 +10725,7 @@ class TMLE:
                     requested,
                     level,
                     reference,
+                    ratio_inverse=ratio_inverse,
                     natural_course=natural_course_strata if group == "mean" else None,
                     raw=raw,
                     align_folds=_alignment_groups(fluctuation, data),
@@ -10803,6 +10819,7 @@ class TMLE:
                     requested,
                     level,
                     index,
+                    ratio_inverse=ratio_inverse,
                     raw_submodel=None if raw is None else raw[0],
                 )
                 for fold, index in enumerate(indices)
@@ -11036,6 +11053,7 @@ class TMLE:
         alpha_sig: float,
         index: IntArray,
         raw_submodel: Submodel | None = None,
+        ratio_inverse: FloatArray | None = None,
     ) -> dict[str, ParameterEstimate]:
         """Every estimand this group supports, computed inside one validation fold.
 
@@ -11057,6 +11075,7 @@ class TMLE:
             supported,
             alpha_sig,
             self._reference_arm(data, nuisance.regimes, nuisance.policies),
+            ratio_inverse=ratio_inverse,
             index=index,
             drop_undefined=True,
             raw_submodel=raw_submodel,
@@ -12155,6 +12174,7 @@ class TMLE:
         align_folds: Sequence[IntArray] | None = None,
         fold_transfer: FoldTransfer | None = None,
         intermediate_value: float | None = None,
+        ratio_inverse: FloatArray | None = None,
     ) -> dict[str, ParameterEstimate]:
         """Build every estimand that this fluctuation supports.
 
@@ -12218,6 +12238,8 @@ class TMLE:
             weights = weights / weights.mean()
             observed = observed[index]
             treatment = treatment[index]
+            if ratio_inverse is not None:
+                ratio_inverse = ratio_inverse[index]
             cluster = None if cluster is None else cluster[index]
             regimes = None if regimes is None else regimes.subset(index)
             policies = None if policies is None else policies.subset(index)
@@ -12247,6 +12269,7 @@ class TMLE:
             scaled=scaled,
             targeted=targeted,
             submodel=submodel,
+            ratio_inverse=ratio_inverse,
             treatment=treatment,
             weights=weights,
             observed=observed,
@@ -12700,6 +12723,7 @@ class TMLE:
         align_folds: Sequence[IntArray] | None = None,
         fold_transfers: Sequence[FoldTransfer] | None = None,
         intermediate_value: float | None = None,
+        ratio_inverse: FloatArray | None = None,
     ) -> tuple[dict[str, ParameterEstimate], dict[str, int]]:
         """Conditional plug-ins and full-sample influence curves for every stratum.
 
@@ -12744,6 +12768,7 @@ class TMLE:
                 requested,
                 alpha_sig,
                 reference,
+                ratio_inverse=ratio_inverse,
                 index=index,
                 natural_course=None if not natural_course else natural_course[code],
                 cell_rows=index,
