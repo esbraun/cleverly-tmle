@@ -35,7 +35,7 @@ from typing import Any, Literal
 import numpy as np
 from scipy.special import expit
 
-from ._typing import FloatArray
+from ._typing import FloatArray, IntArray
 from .bases import INTERCEPT, Modifiers, check_basis, resolve
 from .data.causal_data import CausalData
 from .exceptions import (
@@ -66,6 +66,38 @@ __all__ = [
     "no_projection_target",
     "refuse_cde_curve_tools",
 ]
+
+_TermTransform = tuple[FloatArray, FloatArray, IntArray]
+
+
+def orthonormal_terms(design: FloatArray, weights: FloatArray) -> tuple[FloatArray, _TermTransform]:
+    """Orthonormalize reduced targets in declaration order with the constant first."""
+    n, p = design.shape
+    if not p or p > np.count_nonzero(weights):
+        raise ValueError("basis needs at least one term and full rank on positive-weight rows")
+    w = weights / weights.mean()
+    constant = np.ptp(design[w > 0], axis=0) == 0
+    order = np.argsort(~constant, kind="stable")
+    scales = np.sqrt(np.mean(w[:, None] * design**2, axis=0))
+    if np.any(scales == 0):
+        raise ValueError("basis contains a zero column")
+    scaled = (design / scales)[:, order]
+    weighted = np.sqrt(w / n)[:, None] * scaled
+    if np.linalg.matrix_rank(weighted) < p:
+        raise ValueError("basis is singular on positive-weight rows")
+    factor = np.linalg.qr(weighted, mode="r")
+    factor *= np.sign(np.diag(factor))[:, None]
+    # Evaluate on every row, including those absent from the weighted inner product.
+    return scaled @ np.linalg.inv(factor), (factor, scales, order)
+
+
+def restore_terms(values: FloatArray, transform: _TermTransform) -> FloatArray:
+    """Map the final axis of fresh predictions back to the declared basis."""
+    factor, scales, order = transform
+    restored = np.empty_like(values)
+    restored[..., order] = values @ factor
+    return restored * scales
+
 
 #: The two scales a conditional contrast is reported on.
 ContrastScale = Literal["difference", "log_ratio"]

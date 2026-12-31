@@ -920,10 +920,35 @@ Write $s(a)$ for the sign of an arm in the contrast and $\tau^*$ for the targete
 The ordinary TMLE solves (8) along $\varphi s(A)/g_A$ and projects $\tau^*$ to give
 $\hat\beta_T$. An empty guard gives that fit.
 
+**Coding the terms.** Only the reduced regressions use $Z=\varphi T$. Move the constant
+first, keep the other terms in declaration order and divide each by its weighted root mean
+square. Take the QR factorization of the scaled design multiplied rowwise by $\sqrt{w_i/n}$,
+with positive diagonal in $R$. Applying $R^{-1}$ to the scaled columns gives $Z$, including
+on rows with zero weight. Then $Z^\top\operatorname{diag}(w)Z/n=I$.
+
+Every arm and fold uses the same transform. The fit multiplies fresh predictions by $T^{-1}$ on the term axis,
+including those on the foldwise training rows. Targeting, stored predictions and reported
+coefficients use the declared basis.
+
+For fixed primary predictions, $\varphi'=\varphi B$ gives the same $Z$ when $B$ is upper
+triangular with positive diagonal in that order. On each split the estimate and standard
+error of the same contrast agree up to numerical error (tested to $10^{-6}$ standard errors).
+This covers a change of units, a shift with an intercept, and a shift inside a product or
+power whose factors and lower powers come first. A negative unit also needs a learner whose
+prediction changes sign when its target does. A tree can choose either of two splits whose
+gains tie to rounding, moving a fit by a substantial fraction of a standard error.
+
+A new reference level, a different order or a product before its factors can change the
+correction. Without a constant or a required lower term, a shift can change the projection.
+The guarantee excludes designs rejected by the rank check, simultaneous bands and the
+intercept combined across splits, since each coefficient has its own median. A stopped
+solve can also change the decision of `score_check`, which compares scores in the original
+units with a common threshold.
+
 **Declared probabilities.** The default guard and `guard=("Q",)` give a TMLE plus one correction.
-After ordinary targeting, regress $\varphi_j(Y-\bar Q^1)$ on $g_{0,a}$ within arm $a$.
-Read the prediction $Q_{r,j,a}$ at the nearest index among that fit's positive-weight training
-rows in the arm. Ties go to the smaller value. Define
+After ordinary targeting, regress $Z_j(Y-\bar Q^1)$ on $g_{0,a}$ within arm $a$.
+Read the prediction at the nearest index among that fit's positive-weight training rows in
+the arm, choosing the smaller value in a tie. Map the predictions back to $Q_{r,a}$. Define
 
 $$
 C=\sum_a s(a)\frac{Q_{r,a}}{g_{0,a}}(1\{A=a\}-g_{0,a}),\qquad
@@ -944,9 +969,8 @@ clusters, and the fits are cross-fitted or belong to a Donsker class such as fix
 polynomials.
 
 For each fold $k$, arm $a$ and term, let $q_{-k,e}$ denote the cross-fitted $Q_r$ at
-coefficients $e$ of (8). The shared estimate $\hat e$ uses treatments and outcomes in the
-held-out fold, so conditioning on covariates or assuming mean-square convergence alone does
-not suffice. For its fixed limit $e_0$, the interval requires
+shared parameters $e$, including both the coefficients of (8) and the entries of $T$.
+For their fixed limit $e_0$, the interval requires
 
 $$
 n^{-1/2}\sum_{i\in k} w_i
@@ -955,7 +979,20 @@ n^{-1/2}\sum_{i\in k} w_i
 \xrightarrow{P}0.
 $$
 
-Pooled training targets can depend on the held-out fold.
+The transform depends smoothly on weighted second moments at full rank. For a reduction
+linear in its target with a common design and weights, it cancels in exact arithmetic.
+For the change in $T$ alone, condition on the training rows and the held-out covariates
+and weights. If assignments are then independent with the declared probabilities bounded
+away from zero and one, the sum has mean zero and its variance is bounded by a constant
+times $n^{-1}\sum_{i\in k}w_i^2(\Delta q_i)^2$, where $\Delta q_i$ is the prediction
+change on that fold. Convergence of this bound to zero is an assumption for trees.
+For independent clusters use the variance of the cluster sums.
+
+A declaration for the weighted law alone need not give that independence. The shared
+coefficients of (8) also read held-out treatments and outcomes, and pooled training targets
+can depend on the held-out fold. In these cases the displayed condition itself is needed.
+Mean-square convergence alone does not establish it. In sample the Donsker class must be
+fixed independently of $T$.
 
 Equation (10) addresses mechanism error. With known probabilities its estimated direction is
 noise and fitting it can still move the outcome regression by a nonvanishing amount. The fit
@@ -967,10 +1004,17 @@ correction can widen an interval, especially with weights, clusters or a pair fr
 initial probability $\bar g$, then tilts the mechanism once from $\hat g$ with columns fixed at
 $Q_r/\bar g$. A regression on the raw $\hat g$ can add a direction that is nonzero only on the
 rows outside the bounds, and the bounded score of (9) may have no root along it. It fits
-$g_{r1,a}$ and $g_{r2,j,a}$ by regressing $1_a$ and $\varphi_j(1_a-g^*_a)/g^*_a$ on the first
-targeted arm prediction. It then solves (8) and (10) jointly for all arms. The additional solves
+$g_{r1,a}$ and $g_{r2,j,a}$ by regressing $1_a$ and $Z_j(1_a-g^*_a)/g^*_a$ on the first
+targeted arm prediction.
+
+It then solves (8) and (10) jointly for all arms. The additional solves
 use the span of the columns and report scores in the original basis. Only the guarded equations
 contribute.
+
+Consistency of the reductions must hold for the orthonormal targets. A class
+closed under linear combinations can represent either set of conditional means. A monotone
+class need not. The map preserves the exact span, but the relative singular-value cutoff
+of $10^{-9}$ after scaling can retain different directions near the boundary.
 
 The point projects the final contrast. In the curve use the final outcome regression and
 bounded $g^*$ in the ordinary score and replace $C$ by the signed sum of
