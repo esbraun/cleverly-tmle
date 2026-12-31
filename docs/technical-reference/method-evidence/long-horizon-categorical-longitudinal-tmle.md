@@ -10,6 +10,10 @@ t quantile and a skew term of order 1/n, so the result stands. The [recorded-bef
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The recorded run also predates X334. X334 adjusts intervals for differences between means that
+share observations or have correlation above .3. Contrast limits, standard errors and coverage can
+change. The draws behind every gate that this could turn were refitted, and no verdict changed.
+
 The run also predates the [bound ratio and the omission
 reach](../longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) (X340). They
 withhold the interval of `high` in 18 of 20 replayed draws of `support_loss:static__k5__n4000`,

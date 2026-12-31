@@ -1,5 +1,11 @@
 # Modified treatment policies at declared boundaries
 
+**Recorded before**
+[X334](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md). X334
+adjusts intervals for differences between means that share observations or have correlation above
+.3. Contrast limits, standard errors and coverage can change. The draws behind every gate that this
+could turn were refitted, and no verdict changed.
+
 This study validates a longitudinal modified treatment policy on a continuous dose whose declared
 support depends on the history. The policies bind at that support, change their Jacobian with the
 dose, have two inverse branches, or send an interval of doses to a declared atom. `LTMLE` and
