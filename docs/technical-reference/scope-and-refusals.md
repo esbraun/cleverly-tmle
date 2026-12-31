@@ -66,14 +66,16 @@ uses, is not refused. The fit runs, and it withholds the interval where the outc
 there could matter. [Histories that no unit has](longitudinal-tmle.md#histories-that-no-unit-has)
 gives the rule.
 
-A visit at which no follower with positive weight had the event is not refused, as long as such a
-follower is at risk there. Its regression is zero, the maximum-likelihood hazard. When the fitted
-risk lies strictly between 0 and 1, an `LTMLE` fit inside the reach of the node-variance
-supplement adds a variance that bounds the error the visit can hide. Any other fit withholds the
-interval under `constant_node_plugin`, and its warning names what it lacks. A fitted risk of 0 or
-1 has no interval, under `out_of_range_plugin`. It is 0 when there is no event through the
-horizon. A cost also loses its interval when all scored followers at the reported visit have the
-same cost, even within one treatment level.
+If followers with positive weight are at risk at a visit and none has the event, the fitted
+hazard is zero. An iterated-mean regression at the same visit can carry events from later
+visits, so its target can still vary. When a regression is constant at the boundary and the
+fitted risk lies strictly between 0 and 1, an eligible `LTMLE` fit adds the node-variance
+supplement to bound the error the visit can hide. Outside its reach, the fit withholds the
+interval under `constant_node_plugin` and the warning names what it lacks.
+
+A fitted risk of 0 or 1 has no interval. It takes `out_of_range_plugin` unless an earlier
+status already withholds inference. A cost also loses its interval when all scored followers at
+the reported visit have the same cost, even within one treatment level.
 [A node with no event](longitudinal-tmle.md#a-node-with-no-event) gives the rule.
 
 Cross-fitting narrows what the sample supports. Each outer fold fits its regressions and its

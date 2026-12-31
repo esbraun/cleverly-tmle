@@ -340,12 +340,17 @@ The solve checks both target and initial prediction on these rows, even when a c
 weight vanishes. Only the pooled working-model refusal keeps all fitted rows, to preserve
 estimable coefficients in other cells.
 
+For a hazard fit, `constant_nodes` and `boundary_cells` count a cell as read only if the regimen
+assigns it positive probability for a unit with positive observation weight. With several
+treatment nodes, use the treatment prefix at each node as the cell key.
+
 Outside the supplement's reach, a level takes the status when its own fit has such a node.
 A contrast takes it when either fit has one. A fit status that withholds inference
 comes first in `STATUS_RECORDS`, so it stays.
 
 `bounded_status` sets the two bounded-mean statuses. `make_estimate` applies it to every estimate
-with `bounds`, so an estimate on or outside its bounds takes `out_of_range_plugin`.
+with `bounds`. An estimate on or outside its bounds, including a risk of 0 or 1, has no interval.
+It takes `out_of_range_plugin` unless an earlier status already withholds inference.
 
 For any outcome, TMLE's `_estimates_for` uses `TargetContext.reads`, then `outcome_arms`
 for conditional effects, then all codes. It passes `constant_cell=True` when an

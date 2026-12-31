@@ -7339,15 +7339,18 @@ def _observed_course(data: LongitudinalData, plan: Plan, horizon: int) -> bool:
                     return False
             else:
                 # A fitted policy is resolved on each fold, so the fold plans hold the policies.
-                for part in plan.fold_plans or (plan,):
+                for k, part in enumerate(plan.fold_plans or (plan,)):
                     policy = cast(Any, part.regimen).plan[t - 1]
                     if data.node_kind(t) == "mixed":
+                        active = rows
+                        if plan.fold_average and plan.folds is not None:
+                            active = rows & (np.asarray(plan.folds.assignment) == k)
                         if not _identity_joint(
                             policy,
                             data.node_components(t),
                             np.nan_to_num(data.node_values(t)),
                             partial(data.policy_frame, t),
-                            rows,
+                            active,
                         ):
                             return False
                     elif policy_moves_dose(policy):

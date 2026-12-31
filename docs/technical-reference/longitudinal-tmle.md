@@ -1669,7 +1669,7 @@ finite-sample variance correction.
 
 | case | result |
 | --- | --- |
-| no follower had the event at every node through the horizon | risk zero, on the bound of the parameter's range, so the parameter takes `out_of_range_plugin` and reports no interval or p-value. A contrast against it takes that status too |
+| fitted risk of 0 or 1, including zero risk when no positive-weight follower had the event through the horizon | no interval or p-value. The risk takes `out_of_range_plugin` unless an earlier status already withholds inference. A contrast against it also loses its interval |
 | a node of the recursion read a constant, at a horizon with events at other nodes, inside the supplement's reach | the point estimate stands, and the variance adds the node-variance supplement below |
 | the same, outside the reach | the point estimate stands. The node's term of the influence curve is zero, so the parameter takes the `constant_node_plugin` status |
 | the followers of one outer training fold all hold 0, or all hold 1 | that fold's regression is the value. The pooled fluctuation then bounds its predictions as it does any prediction |
@@ -2168,10 +2168,10 @@ The full-cell module has a mutation of the same name, and it clips the full cell
 Each parameter whose regimen reads a flagged cell at a node up to its horizon adds the
 node-variance supplement, or outside its reach takes the `constant_node_plugin` status, as
 [a node with no event](#a-node-with-no-event) states. A regimen reads a level when it puts mass on
-that level for some unit, and on a policy of a continuous dose the cell is the key of each unit's
-observed slot. `RegimenFit.hazard_constant_nodes` lists the flagged nodes, `constant_nodes(fit)`
-reports them, and `RegimenFit.hazard_boundary` holds each flagged cell's rows and dropped
-residuals.
+that level for at least one unit with positive observation weight. For a continuous dose policy,
+the cell key comes from the unit's observed slot. `RegimenFit.hazard_constant_nodes` lists the flagged
+nodes, `constant_nodes(fit)` reports them, and `RegimenFit.hazard_boundary` holds each flagged
+cell's rows and dropped residuals.
 
 The empty-cell witness is
 `make_point_survival(n=400, seed=36, layout="wide", hazard_scale={3: 0.05})`. Arm 1 has followers at

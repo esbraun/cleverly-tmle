@@ -1249,3 +1249,51 @@ def test_distinct_fold_labels_with_a_censored_reference(
             f"{label} t={time}" for label in labels for time in (1, 2)
         }
     assert all(len(calls) == 3 for calls in seen)
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+@pytest.mark.parametrize("training", [False, True])
+def test_observed_course_uses_each_fitted_policy_on_its_held_out_rows(
+    mixed: bool, training: bool
+) -> None:
+    """An untouched dose leaves the categorical policy's interval decision unchanged."""
+
+    def learn(frame: Any) -> Any:
+        seen = np.asarray(frame["W"])
+
+        def apply(a: Any, h: Any) -> Any:
+            return np.where(np.isin(h["W"], seen) == training, 0, a)
+
+        p = ModifiedPolicy("p", apply=apply, policy_kind="known")
+        return JointPolicy("j", {"B": p}, policy_kind="known") if mixed else p
+
+    g = np.random.default_rng(385)
+    a, b = g.integers(2, size=(2, 400))
+    d = pd.DataFrame(
+        {
+            "A": a,
+            "B": b,
+            "W": g.random(400),
+            "D": g.normal(size=400),
+            "Y": np.where(a, 0.0, g.normal(size=400)),
+        }
+    )
+    node = FittedPolicy("f", fit=learn, target="fold_average")
+    rule = DynamicRegimen("r", (Shift(0.0, cap=None), node))
+    result = LTMLE(
+        {"r": rule},
+        n_folds=5,
+        random_state=0,
+        q_bounds=(-10, 10),
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+    ).fit(
+        d,
+        outcome="Y",
+        treatment=["A", ["B", "D"] if mixed else "B"],
+        continuous_treatment=["D"] if mixed else [],
+        baseline=["W"],
+        time_varying=[[], []],
+    )
+    expected = "influence_curve" if training else "constant_node_plugin"
+    assert result.estimate.inference == expected

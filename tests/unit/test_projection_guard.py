@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from cleverly.inference import _projection_leverage as L
+from cleverly.inference.influence import ClusterReference
 from tests.unit.test_replicate_projection_leverage import replicates
 
 K = 2 + np.sqrt(2)
@@ -212,10 +213,15 @@ def test_panel_limits_use_the_new_reference(draw, term, value, error):
     result = msm.fit_draw("ltmle_cross_fitted_estimated_identity", d, j, sample)
     estimate = result.estimates[f"msm_regimen[{term}]"]
     assert estimate.psi == pytest.approx(value, abs=1e-6)
-    assert estimate.plugin_std_error == pytest.approx(error, abs=2e-5)
+    assert (estimate.plugin_std_error if draw == 33467 else estimate.std_error) == pytest.approx(
+        error, abs=2e-5
+    )
     if draw == 33467:
         # Followers who share a treatment level at a visit have one outcome here.
         assert estimate.inference == "constant_node_plugin"
+        assert ClusterReference(result.data.cluster).with_deciding(result.estimates).reference_df(
+            estimate.name, estimate.influence_curve
+        ) == pytest.approx(7.028496657)
     elif draw == 33547:
         assert estimate.ci == pytest.approx((-0.28369, 0.20253), abs=2e-5)
 
