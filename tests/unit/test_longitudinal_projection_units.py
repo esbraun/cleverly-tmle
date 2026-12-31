@@ -37,9 +37,38 @@ def test_blip_units(monkeypatch, node, copies):
         np.testing.assert_allclose(
             transform @ exact.reported(fit, node), exact.truth(law, node), rtol=0, atol=COEFFICIENT
         )
+        # Curves reach 37 here, and rounding in the recoded solve moves them by about 1e-7.
         np.testing.assert_allclose(
-            exact.curves(fit, node) @ transform.T, exact.curves(ref, node), rtol=0, atol=CURVE
+            exact.curves(fit, node) @ transform.T, exact.curves(ref, node), rtol=0, atol=1e-6
         )
+
+
+@pytest.mark.parametrize("node", [3, 1])
+def test_blip_regressions_are_refined(monkeypatch, node):
+    law = exact.laws.law_q() if node == 3 else exact.laws.law_p()
+    law = replace(law, features={node: law.features[node]})
+    original = blip._phi
+    ref = exact.fit(law)
+
+    def recode(*args):
+        x = original(*args)
+        x[:, 1] += 8000
+        return x
+
+    monkeypatch.setattr(blip, "_phi", recode)
+    transform = np.array([[1, 8000], [0, 1]])
+
+    def gap():
+        fit = exact.fit(law)
+        alpha = transform @ fit.reference_projection[0] - ref.reference_projection[0]
+        beta = transform @ exact.reported(fit, node) - exact.truth(law, node)
+        # Only a node without a pre-node stage solves its effects from the observed rows.
+        return np.max(abs(alpha)), np.max(abs(beta)) if node == 1 else 0
+
+    assert max(gap()) < COEFFICIENT
+    monkeypatch.setattr(blip, "_refine_projection", lambda *args: None)
+    alpha, beta = gap()
+    assert alpha > COEFFICIENT and (node == 3 or beta > COEFFICIENT)
 
 
 @pytest.mark.parametrize("s", [1.0, 1e12, 1e-12])

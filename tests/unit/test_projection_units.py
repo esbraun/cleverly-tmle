@@ -52,6 +52,24 @@ def test_four_atoms(n, split, m, s):
     )
 
 
+def test_effect_difference_is_refined(monkeypatch):
+    from cleverly import effect_modification as effects
+
+    z = np.tile([-1.0, 1.0], 600)
+    w = np.tile([1.0, 1.0, 2.0, 2.0], 300)
+    x = np.column_stack((np.ones_like(z), 45000.13 + z))
+    q = np.column_stack((np.full_like(z, 0.3), 0.8 + 0.2 * z))
+    model = effects.EffectModificationSet(("1", "x"), x, (0, 1), (1, 0), "difference")
+
+    def gap():
+        beta = model.project(q, w).beta
+        return np.max(abs(np.array([[1, 45000.13], [0, 1]]) @ beta - [0.5, 0.2]))
+
+    assert gap() < COEFFICIENT
+    monkeypatch.setattr(effects, "_refine_projection", lambda *args: None)
+    assert gap() > 1e-7
+
+
 @pytest.mark.parametrize("axis", ["arms", "regimens", "histories at node 3"])
 def test_rank_units(axis):
     z, v = np.random.default_rng(388).normal(size=(2, 1200))
