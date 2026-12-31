@@ -21352,7 +21352,7 @@ STUDY_ESTIMANDS.update(
 _MCB_SLUG = "msm-cumulative-bound"
 PROPERTIES["msm_cumulative_bound"] = (
     "the interval of a working-model or blip coefficient is withheld where the cumulative bound makes "
-    "it too narrow, and kept where it covers: the same draws at the bound and at one that clips no row"
+    "it miss, and kept in ordinary fits: the same draws at the bound and at one that clips no row"
 )
 IMPLEMENTATIONS["cleverly-msm-cumulative-bound"] = (
     "`cleverly` `LTMLE(msm=)` in sample with cell-mean learners and `g_bounds=(1e-6, 1)`, a sanity row "
@@ -21392,7 +21392,7 @@ _MCB_CELLS = {
     "C8": ("harm", f"{_MCB_SMOOTH}, bound 0.30: the second visit's coefficient of W"),
     "I8": (
         "harm",
-        f"{_MCB_SMOOTH}, bound 0.30: the coefficient of W in the second visit's model of the treated mean",
+        f"{_MCB_SMOOTH}, bound 0.30: the coefficient of W in the second visit's inner model, as treated minus reference",
     ),
     "C9": (
         "harm",
@@ -21413,7 +21413,7 @@ _MCB_CELLS = {
     ),
     "S4": (
         "ordinary",
-        f"`LTMLE(msm=)` in sample, {_MCB_PLANS}, bound 0.12: the mean of treatment at the second visit",
+        f"`LTMLE(msm=)` in sample, {_MCB_PLANS}, bound 0.12: the mean outcome under treatment at the second visit only",
     ),
     "N1": (
         "ordinary",

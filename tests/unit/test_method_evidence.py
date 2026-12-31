@@ -1949,19 +1949,25 @@ class TestPublishedVerdicts:
             )
             declared = study.runner()
             rows = read_rows(study.artifact("property-replicates.parquet"))
-            keys = ["stream", "gate", "verdict"]
-            recomputed = declared.design.gate_table(study.properties().fit_records(rows))[keys]
-            committed = pd.read_csv(study.artifact(declared.GATES_ARTIFACT))[keys]
-            assert recomputed.to_numpy().tolist() == committed.to_numpy().tolist(), (
-                "gates.csv is not the gate table its committed rows render"
+            # The probabilities round by library version, and every count and verdict is exact.
+            pd.testing.assert_frame_equal(
+                declared.design.gate_table(study.properties().fit_records(rows)),
+                pd.read_csv(study.artifact(declared.GATES_ARTIFACT)),
+                check_dtype=False,
+                rtol=1e-6,
+                atol=1e-9,
+                obj="gates.csv against the gate table of its committed rows",
             )
+            own = published.loc[coefficients]
+            assert sorted(own.cell) == sorted(declared.PROPERTY_CELLS[declared.FAMILY])
             expected_cells = study.properties().cell_verdicts(rows)
-            for row in published.loc[coefficients].itertuples():
+            for row in own.itertuples():
                 gated = row.role != property_verdicts.DIAGNOSTIC_ROLE
                 assert (row.cell in expected_cells) is gated, f"{row.cell} has the wrong role"
                 assert bool(row.passed) is expected_cells.get(row.cell, True), (
                     f"{row.cell} publishes passed={row.passed} against its own gates"
                 )
+                assert bool(row.property_passed) is all(expected_cells.values())
 
         # ``cumulative-bound-rate`` (X164-F5): a positive cell passes when every gate that
         # reads it passes. The gates are recomputed here from the committed rows by the study's

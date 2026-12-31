@@ -653,7 +653,8 @@ For a working model or a blip, check each coefficient separately. Read
 visit. Its coefficients answer a different question and have their own intervals.
 A withheld coefficient keeps its point. Its `plugin_interval` is a diagnostic. A
 [second study](../technical-reference/method-evidence/msm-cumulative-bound.md) checks the rule for these
-coefficients.
+coefficients. An interval that is shown can still miss often when few people followed the plan, or when `bound_ratio` is just
+above 0.95 and `omission_reach` is large.
 
 Check how many people with similar histories followed each plan. Try a smaller bound
 when the data and subject matter justify it. A zero ratio can signal a raw probability
