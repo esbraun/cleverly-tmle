@@ -56,6 +56,10 @@ def folds(monkeypatch):
 
     monkeypatch.setattr(TMLE, "_folds", partition)
     monkeypatch.setattr(_SequentialEstimator, "_folds", partition)
+    # These tests check each row's algebra at three unequal folds. They read no
+    # coverage, so the floor on the folds of one split does not apply.
+    monkeypatch.setattr(TMLE, "_exempt_fold_floor", True)
+    monkeypatch.setattr(_SequentialEstimator, "_exempt_fold_floor", True)
 
 
 def _check_curve(ctx, records):
@@ -378,7 +382,7 @@ def test_calibrated_residuals(monkeypatch, route):
         estimands=["ey", "ate"],
         outcome_learner=LogisticRegression(),
         treatment_learner=LogisticRegression(),
-        n_folds=3,
+        n_folds=5,
         cross_fit=route != "single",
         cv_evaluation=route.startswith("fold"),
         g_bounds=(0.2, 0.8) if route == "numeric" else "auto",
