@@ -813,11 +813,22 @@ def test_course(j, missing):
 
 
 @pytest.mark.parametrize("delta", [0.0, 0.1])
-def test_mixed(delta):
-    from cleverly.interventions import JointPolicy, Shift
+@pytest.mark.parametrize("fitted", [False, True])
+@pytest.mark.parametrize("alone", [False, True])
+def test_mixed(delta, fitted, alone):
+    """A fitted policy is read as the policy that each fold got, on a dose alone or with B."""
+    from cleverly.interventions import FittedPolicy, JointPolicy, Shift
 
-    j = JointPolicy("j", components={"D": Shift(delta, cap=None)}, policy_kind="known")
-    rule = DynamicRegimen("r", (Shift(0.0, cap=None), j))
+    j = Shift(delta, cap=None)
+    if not alone:
+        j = JointPolicy("j", components={"D": j}, policy_kind="known")
+    # One fold in two moves the dose, which is enough.
+    still = Shift(0.0, cap=None)
+    if not alone:
+        still = JointPolicy("j", components={"D": still}, policy_kind="known")
+    choices = iter([still, j])
+    node = FittedPolicy("f", fit=lambda _: next(choices), target="fold_average") if fitted else j
+    rule = DynamicRegimen("r", (Shift(0.0, cap=None), node))
     g = np.random.default_rng(385)
     a, b = g.integers(2, size=(2, 400))
     w = g.random(400)
@@ -826,7 +837,7 @@ def test_mixed(delta):
     )
     r = LTMLE(
         {"r": rule},
-        n_folds=1,
+        n_folds=2 if fitted else 1,
         random_state=0,
         q_bounds=(-10, 10),
         outcome_learner=LinearRegression(),
@@ -834,7 +845,7 @@ def test_mixed(delta):
     ).fit(
         d,
         outcome="Y",
-        treatment=[["A"], ["B", "D"]],
+        treatment=[["A"], ["D"] if alone else ["B", "D"]],
         continuous_treatment=["D"],
         baseline=["W"],
         time_varying=[[], []],
