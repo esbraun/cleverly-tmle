@@ -1030,9 +1030,14 @@ def test_a_small_design_variance_above_rounding_still_judges_the_lost_part(
     d = pd.DataFrame({"Y": 0.5 + 0.05 * r, "A": a, "W": b, "S": s, "psu": np.arange(s.size) // 16})
     d.loc[9, "Y"] += 1e-8
     seen, shipped = [], ec._pair_lost
-    monkeypatch.setattr(ec, "_pair_lost", lambda *x: seen.append(shipped(*x)) or seen[-1])
-    assess(d.assign(Z=-s + 1e-11 * b), cluster="psu", q_bounds=(0.0, 1.0))
-    assert seen[0][1] < ec._PAIR_ERROR_BOUND
+    monkeypatch.setattr(ec, "_pair_lost", lambda *x: seen.append(x) or shipped(*x))
+    found = assess(d.assign(Z=-s + 1e-11 * b), cluster="psu", q_bounds=(0.0, 1.0))
+    *fit, pair, curve = seen[0]
+    assert shipped(*fit, pair, curve)[1] < ec._PAIR_ERROR_BOUND
+    # The switch is at 16 roundings of the largest curve value: that value is set, not the error.
+    unit = found[f"{RISK}[S - Z]"].plugin_std_error / np.finfo(float).eps
+    assert shipped(*fit, pair._replace(size=unit / 15.99), curve) is None
+    assert shipped(*fit, pair._replace(size=unit / 16.01), curve) is not None
 
 
 def test_a_tiny_lost_part_is_judged_by_its_error(monkeypatch: pytest.MonkeyPatch) -> None:
