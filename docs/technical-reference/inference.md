@@ -2742,7 +2742,9 @@ replaces the cluster influence-curve variance of every reported estimate with th
 jackknife. `TMLE` takes the same argument on a stacked cross-fitted fit from 10 positive-mass
 clusters, and refuses it otherwise (the last table of this section). For each of the $J$
 positive-mass clusters the fit refits every nuisance and redoes the targeting with that cluster
-removed, giving $\hat\theta^{-g}$ on each estimate's inference scale.
+removed, giving $\hat\theta^{-g}$ on each estimate's inference scale. A `FittedPolicy` stays as each
+fold of the full fit got it, because the target is the average over folds at those policies
+([below](#a-fitted-policy-under-the-jackknife)).
 The reported covariance is
 $\frac{J-1}{J}\sum_g(\hat\theta^{-g}-\bar\theta)(\hat\theta^{-g}-\bar\theta)^\top$, and the
 interval keeps the $t$ reference of [Few clusters](#few-clusters). A contrast, a ratio or a
@@ -2760,16 +2762,19 @@ outcome regression, $\tilde\psi$ is the efficient curve minus its projection on 
 scores, so the reported influence-curve variance is conservative and the jackknife is not. A
 data-adaptive learner would need a stability bound on its refits that no source read here gives.
 
-The option therefore runs only where that argument holds, and refuses the rest before any
+The option therefore runs only where that argument can hold, and refuses the rest before any
 learner with code `inference_gap` and roadmap
 [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals):
 
 | condition | why |
 | --- | --- |
 | each nuisance in use is `LogisticRegression`, `LinearRegression`, `GLM`, a Super Learner of those, a learner whose class declares `cleverly_learner_family = "parametric"`, or a declared known mechanism | the expansion needs finite-dimensional smooth estimating equations |
-| a cross-fitted fit's drawn split puts at least 2 positive-mass clusters in every fold | a refit holds the split fixed and removes one cluster from its fold, so a fold must not empty |
-| a plain `"tmle"` fit with one split: not fold-evaluated, not fold-targeted, `repeats=1`, no learned rule, incremental intervention, effect-modification projection, policy-weighted variance, or vector or continuous treatment | each of these centres its variance within folds, aggregates over splits, or moves its target with the refit |
+| a cross-fitted fit's drawn split puts at least 2 positive-mass clusters in every fold | a refit holds the split fixed and removes one cluster from its fold, so a fold must not empty. A `FittedPolicy` has run its `fit` once per fold by the time this check reads the split |
+| a plain `"tmle"` fit with one split: not fold-evaluated, not fold-targeted, `repeats=1` and at most one split given to `refit`, no learned rule, incremental intervention, effect-modification projection, policy-weighted variance, or continuous treatment, and at a point treatment no vector treatment | each of these centres its variance within folds, aggregates over splits, or moves its target with the refit |
 | `n_bootstrap=0` | the bootstrap and the jackknife both replace the variance (`invalid_declaration`) |
+
+The learned rule here is `LearnedRegimen` or a point-treatment rule, whose choice comes from the
+nuisances that each refit replaces. A `FittedPolicy` is not one.
 
 `SDR` and `IPSI` take no `cluster_variance` argument, and `SDRMethod` and `IPSIMethod` refuse
 `Inference(cluster_variance="jackknife")` at construction with the same reason.
@@ -2854,6 +2859,77 @@ jackknife is refused. Its JK1 deletions are these refits, and the refusal rests 
 measurement from 5 clusters. The refit route requires a design df of at least
 `REPLICATE_DF_FLOOR` (15, because study `replicate-weight-tmle` passes there and measured no smaller df) on the design and on each
 declared baseline stratum, and refuses below it ([Replicate weights](#replicate-weights)).
+
+#### A fitted policy under the jackknife
+
+The target of a `FittedPolicy` is $V^{-1}\sum_v\Phi(P_0,d_{n,v})$, the average over folds at the
+policies $d_{n,v}$ that this split gave ([fitted policies](longitudinal-tmle.md#data-tuned-caps-and-fitted-policies)).
+Each refit evaluates $d_{n,v}$ on the kept rows and does not call `fit`. A refit with another policy
+would estimate another target, and the jackknife would count the difference between the targets as
+sampling error.
+
+No source gives a jackknife for this target. With a fixed number of folds, the expansion above
+extends to it: $\hat\Sigma_J$ is consistent for the variance of the linear part of
+$\hat\theta-V^{-1}\sum_v\Phi(P_0,d_{n,v})$ as $J$ grows, under these conditions.
+
+- The clusters are independent and represent their population. The split is drawn independently of
+  every measurement, and each fold keeps a positive share of the clusters. The library's own draw is
+  independent. A split chosen from the data and passed to `refit` is not.
+- $J$ times the variance of the linear part stays between two positive bounds, and no few clusters
+  decide it. For fixed cluster masses $w_i$ scaled to mean 1, it is enough that
+  $\sum_i w_i^2=O(J)$ and $\max_i w_i^2/\sum_i w_i^2\to0$, with contributions centred given the
+  masses, bounded cluster means and coefficients, and bounded fourth moments of the scores. Random
+  masses need a bound on the tail of their distribution too. A largest cluster whose share of the
+  mass vanishes is not enough.
+- Each nuisance is a smooth finite-dimensional model with its equations solved. The derivatives of
+  those equations have bounded inverses near the limit, and the bounds on the treatment and
+  censoring probabilities are inactive.
+- Each fold's policy settles, as the second condition of Hubbard et al. (2016), Theorem 1, asks, and
+  the nuisance terms at it converge.
+- The treatment and censoring models are correct. The outcome regressions can be wrong.
+- The remainder of the full fit is $o_P(J^{-1/2})$. The remainders $\rho_g$ of the deletions
+  $\hat\theta^{-g}-\hat\theta$ satisfy $\sum_g\rho_g^2=o_P(J^{-1})$. Both hold uniformly over the
+  policies that `fit` can return.
+
+The library checks none of these. All but the fourth, and the uniformity in the last, are what the
+jackknife of a fixed regimen needs too, the condition on the cluster masses included. For a fixed
+regimen the outcome regressions can also be right in place of the treatment model. When the outcome
+regressions are wrong, the default influence-curve variance can differ from the jackknife to first
+order, because it leaves out the estimated treatment and censoring models. The two agree where the
+targeted means do not move with those models to first order. Nothing is claimed with
+a wrong treatment or censoring model, or where the policy does not settle.
+
+**The limit near a tie.** A policy does not settle when `fit` switches a whole group between
+policies that are about equally good, however many clusters there are. If the choice is also linked
+to the errors of the estimate, the errors of the folds can depend on each other through it. No
+variance here estimates that part, and the interval can lose coverage. A choice that is independent
+of those errors does not cause this loss. In two simulated designs with an exact tie and
+100 clusters, 95% intervals covered as follows (spread: the mean standard error over the true one):
+
+| design | default variance | this jackknife |
+| --- | --- | --- |
+| one normal mean per arm and cluster, 100,000 samples | 0.886 | 0.903, spread 0.84 |
+| a strong covariate in the treatment model only, 20,000 samples | 0.951 | 0.926, spread 0.88 |
+
+Neither variance is the better one in general.
+
+In `LTMLE` fits with 100 clusters whose step reads the outcome, the jackknife covered 0.893 and the
+default 0.877 (300 samples). A step that never reads the outcome can lose as much when it switches on
+a covariate that changes the effect: 0.873 at 100 clusters and 0.868 at 300 in one design. A cut on
+tied values of a covariate switches all of them together and loses the same way (0.866 to 0.872),
+while a cut that moves smoothly through a covariate does not. In these designs the loss was gone when
+the policies differed by about three standard errors. They are examples and not a bound.
+
+Each interval that reads a policy fitted at a visit with treatment categories states this limit in
+its support reason, under both variances, and reads `experimental`. A risk or a restricted mean that
+ends before the first such visit does not state it, unless `isotonic=True` averaged it with a later
+risk. A visit that holds one dose does not state it either. A
+visit with categories beside a dose states it under the default variance, the only one that takes
+such a visit.
+
+`tests/unit/test_cluster_jackknife_fitted.py` compares each refit with a fit that calls `fit` again
+and gets the same policies, for contrasts, weights, survival, competing causes, a repeated outcome, a
+held decision and a vector node, and holds a mutation for the fold, the visit and the regimen.
 
 ### Replicate weights
 

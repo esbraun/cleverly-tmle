@@ -23,6 +23,7 @@ BENEATH = {
     "_support.py": {
         "with_width",
         "_with_condition",
+        "without_policy_tie",
         "_combined",
         "_combine",
         "experimental_for",

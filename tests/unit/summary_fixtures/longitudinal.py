@@ -113,6 +113,19 @@ def rule() -> Any:
 
 
 @functools.cache
+def fitted_rule() -> Any:
+    """Witness: a plan whose second step each fold chooses from its training rows."""
+    from cleverly.interventions import FittedPolicy, ModifiedPolicy
+
+    def choose(rows: Any) -> Any:
+        return ModifiedPolicy("treat", apply=lambda a, h: np.ones(len(a)), policy_kind="known")
+
+    chosen = DynamicRegimen("chosen", (1, FittedPolicy("rule", choose, target="fold_average")))
+    estimator = LTMLE({"never": 0, "chosen": chosen}, reference="never", **learners(n_folds=5))
+    return estimator.fit(_frame(), **COLUMNS)
+
+
+@functools.cache
 def sdr() -> Any:
     """The sequentially doubly robust estimator, cross-fitted."""
     return SDR(PLANS, reference="never", **learners(n_folds=5)).fit(_frame(), **COLUMNS)
@@ -298,6 +311,7 @@ FIXTURES = {
     "means": means,
     "contrast": contrast,
     "rule": rule,
+    "fitted_rule": fitted_rule,
     "sdr": sdr,
     "ipsi": ipsi,
     "gcomp": gcomp,

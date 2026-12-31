@@ -1354,6 +1354,11 @@ check can see. `fit` must return a fixed known policy (R75-6). The population ta
 (R75-1), because a callable declares no pathwise derivative of its fitting rule, and a fitted
 policy meets every refusal of the fold-average target (R75-5).
 
+With `cluster_variance="jackknife"` each refit keeps the policies of the full fit's folds. An
+interval that reads a policy fitted at a visit with treatment categories states what a near tie can
+do to its coverage
+([a fitted policy under the jackknife](inference.md#a-fitted-policy-under-the-jackknife)).
+
 At a categorical visit, both the regression and the treatment ratio use the held-out
 row's fold policy. If branch $b$ of fold $v$ maps level $a$ to $d_{vb}(a,H)$ with probability
 $p_{vb}$, the regression averages its predictions at $d_{vb}(A,H)$ with weights $p_{vb}$.

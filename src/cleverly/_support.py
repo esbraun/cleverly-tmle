@@ -467,6 +467,11 @@ CLUSTER_POPULATION: Final = (
     "cannot show, or drawn too few times. The interval can then miss the population effect, "
     "however many rows each cluster has."
 )
+POLICY_TIE: Final = (
+    "The policy was chosen on the training rows of each fold. If the choice is between policies "
+    "that are about equally good, the folds can choose different ones, and the interval can cover "
+    "less than it says. In simulated examples a 95% interval covered as little as 87%."
+)
 RULE_SELECTION: Final = (
     "In at least one sample split, the rule learned from this sample gives at most 5% of the rows, "
     "by weight, another treatment than its most common one. If the sample led to such a rule by "
@@ -487,7 +492,7 @@ RULE_CONDITIONS: Final[Mapping[str, str]] = {
 #: replicate design is none of them: its design, not a cluster sample, defines its population.
 _CLUSTERED_TIERS: Final[frozenset[str]] = frozenset({"clustered", "t", "below_floor"})
 #: The conditions that never set a label, so a caveat always states them apart.
-_APART_CONDITIONS: Final = (CLUSTER_POPULATION, *RULE_CONDITIONS)
+_APART_CONDITIONS: Final = (CLUSTER_POPULATION, POLICY_TIE, *RULE_CONDITIONS)
 _OUTCOME_CONDITIONS: Final = {
     ("gaussian", "unbounded"): UNDECLARED_BOUNDS,
     ("binomial",): BINARY_ASSUMPTION,
@@ -573,6 +578,27 @@ def stated_support(support: Any) -> tuple[tuple[str, ...], str]:
 def with_cluster_condition(support: Support) -> Support:
     """``support`` with the cluster condition stated once, before a closing rate sentence."""
     return _with_condition(support, CLUSTER_POPULATION)
+
+
+def with_policy_tie(support: Support) -> Support:
+    """``support`` with the condition on a policy chosen among near equals stated once."""
+    return _with_condition(support, POLICY_TIE)
+
+
+@under_width
+def without_policy_tie(support: Support) -> Support:
+    """``support`` without that condition, for an estimate that shows no interval it limits.
+
+    The record before the target check loses it too, since other records are built from it.
+    """
+    if POLICY_TIE not in support.reason:
+        return support
+    before = support.row_record
+    return replace(
+        support,
+        reason=_without_text(support.reason, POLICY_TIE),
+        row_record=None if before is None else without_policy_tie(before),
+    )
 
 
 def rule_conditions(reason: str) -> tuple[str, ...]:
