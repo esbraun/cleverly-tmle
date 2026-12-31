@@ -41,7 +41,7 @@ probability and read at the vector the branch assigns with the component set
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any, cast
@@ -85,6 +85,7 @@ from ..interventions.tuning import (
     warn_tuning_edges,
 )
 from ..learners._keeping import held_out, in_sample, kept_as, not_kept
+from ..targets.base import _check_parameter_names
 
 if TYPE_CHECKING:
     from ..data import CausalData
@@ -853,6 +854,35 @@ def _assigned(policy: object, data: CausalData) -> tuple[FloatArray, ...]:
     return tuple(np.asarray(values, dtype=float) for _, values in evaluated)
 
 
+def _policy_label(policy: object, stratified: bool) -> str:
+    """The reported name after fitting caps within strata and averaging folds."""
+    label = str(getattr(policy, "name", ""))
+    if stratified and not isinstance(policy, FittedPolicy) and tuned_maps(policy):
+        label += STRATUM_SUFFIX
+    if _policy_target(policy) == "fold_average":
+        label += FOLD_AVERAGE_SUFFIX
+    return label
+
+
+def _check_policy_names(declared: Sequence[object], data: CausalData, count: int) -> None:
+    """Check reported policies separately from the components evaluated on each fold."""
+    _check_parameter_names(
+        (_policy_label(policy, data.has_strata), f"policy {i} ({getattr(policy, 'name', '')!r})")
+        for i, policy in enumerate(declared, 1)
+    )
+
+    def components() -> Iterator[tuple[str, str]]:
+        for policy in declared:
+            name = str(getattr(policy, "name", ""))
+            if _policy_target(policy) == "fold_average":
+                for k in range(1, count + 1):
+                    yield f"{name} [fold {k}]", f"policy {name!r} fold {k}"
+            else:
+                yield name, f"policy {name!r}"
+
+    _check_parameter_names(components())
+
+
 def check_point_tunings(policies: Sequence[object], data: CausalData, folds: Folds) -> None:
     """Refuse, before any tuner is fitted, a tuner that reads the outcome and R-e4.
 
@@ -886,6 +916,7 @@ def check_point_tunings(policies: Sequence[object], data: CausalData, folds: Fol
         (str(data.outcome_name),),
     )
     targets = {_policy_target(policy) for policy in declared}
+    _check_policy_names(declared, data, folds.n_folds)
     if "fold_average" not in targets:
         return
     if folds.is_single:
@@ -978,13 +1009,12 @@ def resolve_point_policies(
             trains.append(rows)
     expanded: list[object] = []
     groups: list[tuple[int, ...]] = []
-    labels: list[str] = []
+    labels = [_policy_label(policy, data.has_strata) for policy in declared]
     masks: list[BoolArray] = []
     by_fold: list[list[object]] = [[] for _ in trains]
     tunings: list[PointTuning] = []
     records: list[TuningRecord] = []
     cells = _cells(data)
-    stratified = data.has_strata
     for index, policy in enumerate(declared):
         name = str(getattr(policy, "name", ""))
         if isinstance(policy, FittedPolicy):
@@ -998,12 +1028,10 @@ def resolve_point_policies(
                 for fold in by_fold:
                     fold.append(component)
             groups.append(tuple(range(start, len(expanded))))
-            labels.append(f"{name}{FOLD_AVERAGE_SUFFIX}")
             continue
         maps = tuned_maps(policy)
         if not maps:
             groups.append((len(expanded),))
-            labels.append(name)
             expanded.append(policy)
             masks.append(everyone)
             for fold in by_fold:
@@ -1049,7 +1077,7 @@ def resolve_point_policies(
         fitted = [_joined(own, data) for own in cell_fits]
         fits = [tuple(_joined(own, data) for own in folds_of) for folds_of in fold_cells]
         at_fold = [_at(policy, maps, [own[k] for own in fits]) for k in range(len(trains))]
-        label = f"{name}{STRATUM_SUFFIX}" if stratified else name
+        label = labels[index]
         if _policy_target(policy) == "fold_average":
             for (part, tuned, _), source, folds_of in zip(maps, sources, fold_cells, strict=True):
                 atoms = _atoms(data, source)
@@ -1062,7 +1090,7 @@ def resolve_point_policies(
                         data.weights,
                         atoms,
                         atom_moves(tuned, atoms),
-                        policy=f"{label}{FOLD_AVERAGE_SUFFIX}",
+                        policy=label,
                         component=part,
                         fold=k + 1,
                         stratum=stratum,
@@ -1078,11 +1106,9 @@ def resolve_point_policies(
                 for fold in by_fold:
                     fold.append(component)
             groups.append(tuple(range(start, len(expanded))))
-            labels.append(f"{label}{FOLD_AVERAGE_SUFFIX}")
             continue
         main = _at(policy, maps, fitted)
         groups.append((len(expanded),))
-        labels.append(label)
         expanded.append(main)
         masks.append(everyone)
         for fold, resolved in zip(by_fold, at_fold, strict=True):

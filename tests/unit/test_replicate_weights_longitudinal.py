@@ -318,18 +318,19 @@ def _check_refit_components(result: Any, *, sparse: bool = False, failed: bool =
             own = draw.estimates[part.name]
             assert part.support.label == level.support.label == "experimental"
             if sparse and arm == "always" and report is result:
-                assert part.support == level.support
-                assert part.support.evidence == ("F44",)
+                # The copy also names the floor of its own draw, which the refit replaces.
+                assert level.support.evidence == ("F44",)
+                assert part.support.evidence == ("F28", "F44")
                 note = uncorrected_arm_note(
                     result.fits[arm].effective_n, ARM_SUPPORT_FLOOR, _HISTORY_ROWS
                 )
-                assert note and note in part.support.reason
+                assert note and note in part.support.reason and note in level.support.reason
                 continue
             # The copy keeps its in-sample width warning. The final level alone
             # reads the refit failures or the concentration of PSU weights.
             assert part.support == own.support
             assert f'plan "{arm}"' in part.support.reason
-            assert part.support.evidence == (("F28",) if failed and arm == "always" else ())
+            assert part.support.evidence == ("F28",)
             if report is result:
                 assert level.inference == (
                     REPLICATE_REFIT_STATUS if failed else CONCENTRATED_PSU_STATUS

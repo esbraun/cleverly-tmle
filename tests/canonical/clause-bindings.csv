@@ -2172,6 +2172,11 @@ structural-nested-mean-repeated,root_n_and_efficiency,coverage floor,coverage/0.
 structural-nested-mean-repeated,root_n_and_efficiency,se ratio sanity,se_high
 structural-nested-mean-repeated,root_n_rate,slope in root-n band,contract
 structural-nested-mean-repeated,split_variance_witness,se ratio below band,se/20
+thin-node-supplement,thin_node_supplement,bounded width,se_high
+thin-node-supplement,thin_node_supplement,control falls short,se_high
+thin-node-supplement,thin_node_supplement,coverage of flagged samples,se_low
+thin-node-supplement,thin_node_supplement,no status moves,extra|status_moved|thin_node_supplement|light__t1__rule|shift
+thin-node-supplement,thin_node_supplement,paired gain over the binomial part,pair_collapse
 vector-mtp,double_robustness,bias discriminated,pair_collapse
 vector-mtp,double_robustness,bias equivalent,bias
 vector-mtp,double_robustness,se ratio in union band,se/0.05

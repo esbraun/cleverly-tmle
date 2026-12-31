@@ -12,7 +12,8 @@ that study measures (see [Labels](#labels)). With a treatment fixed at baseline,
 
 Regime labels must be distinct after conversion to strings. For example, using both `1` and
 `"1"` raises `MethodConfigurationError` even with a different reference. Choose regime and
-cause labels that give unique parameter names. For `horizons=(1209600, 1209601)`,
+cause labels that give unique parameter names. The preview and fit check the risks
+and the comparisons with the reference before fitting any model. For `horizons=(1209600, 1209601)`,
 `result.curve(times=[1209601])` selects just the later time. Each row's `parameter` gives the key
 for `result[parameter]`. The [same naming rules](continuous-time-survival.md#selecting-an-estimate-by-time)
 apply to both continuous-time fits.

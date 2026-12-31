@@ -141,6 +141,7 @@ from .._support import (
     band_support,
     classify_longitudinal_fit,
     declares_targets,
+    experimental_for,
     few_event_reason,
     floor_reason,
     for_estimate,
@@ -287,6 +288,7 @@ from ..inference.multiplier import (
     out_of_range,
     simultaneous_bands,
 )
+from ..inference.node_variance import analytic_decision_variance
 from ..inference.policy import PolicyCovariance
 from ..inference.replicate import BOOTSTRAP_REFUSAL as REPLICATE_BOOTSTRAP_REFUSAL
 from ..inference.replicate import (
@@ -5016,6 +5018,7 @@ def _run_hazard(
     # The shared walk is the last reader of the per-level columns: they are handed over in a
     # list ``target_regimens`` empties once its inputs hold the reciprocals (X137 part 2c).
     columns = [pair[1] for pair in pairs]
+    unbounded_columns = [pair[0] for pair in pairs]
     del pairs
     fits = target_regimens(
         data,
@@ -5036,6 +5039,7 @@ def _run_hazard(
         step_search=step_search,
         iterate=iterate,
         trimmed=trimmed,
+        unbounded=unbounded_columns,
     )
     keyed = {
         _fit_key(label, cause, horizon, True): fit for (label, cause, horizon), fit in fits.items()
@@ -5903,6 +5907,48 @@ def with_bootstrap_target_check(
     return replace(estimate, bootstrap=replace(summary, support=support))
 
 
+#: The studies that counted a fit with a boundary node as a lost draw, so that their rows hold no
+#: evidence for an interval with the node supplement.
+_WITHOUT_BOUNDARY_NODES: Final[frozenset[str]] = frozenset(
+    {
+        "hazard-multinode",
+        "hazard-time-varying",
+        "hazard-time-varying-multinode",
+        "survival-node-bounds",
+    }
+)
+
+_BOUNDARY_NODE_UNMEASURED: Final[str] = (
+    "The estimate reads a visit where a treatment group has no event, or nothing but events. The "
+    "study behind this row left such estimates out, so no study measured this interval."
+)
+
+
+def _boundary_node_labels(
+    estimates: Mapping[str, ParameterEstimate],
+) -> dict[str, ParameterEstimate]:
+    """``estimates`` with every one that carries a node supplement experimental, components too."""
+
+    def labelled(estimate: ParameterEstimate) -> ParameterEstimate:
+        if estimate.node is None:
+            return estimate
+        support = experimental_for(estimate.support, _BOUNDARY_NODE_UNMEASURED)
+        summary = estimate.bootstrap
+        if summary is not None:
+            record = experimental_for(summary.support, _BOUNDARY_NODE_UNMEASURED)
+            estimate = replace(estimate, bootstrap=replace(summary, support=record))
+        return replace(estimate, support=support)
+
+    out = {}
+    for name, estimate in estimates.items():
+        estimate = labelled(estimate)
+        if estimate.components is not None:
+            first, second = estimate.components
+            estimate = replace(estimate, components=(labelled(first), labelled(second)))
+        out[name] = estimate
+    return out
+
+
 def _checked_targets(
     estimates: Mapping[str, ParameterEstimate], targets: Mapping[str, Target]
 ) -> dict[str, ParameterEstimate]:
@@ -6744,11 +6790,12 @@ def _judge_unseen(
         gradient = np.zeros(len(record.names))
         for position, entry in gradients[name].items():
             gradient[position] = entry
-        variance = estimate.variance
-        if data.replicates is not None:
+        if data.replicates is None:
+            variance = analytic_decision_variance(estimate.variance, estimate.node)
+        else:
             variance = linearized_variance(estimate, data.replicates)
             if estimate.node is not None:
-                variance += estimate.node.node_variance
+                variance += estimate.node.decision_variance
         out[name] = with_unseen(estimate, UnseenShift(record, gradient), variance, support_of)
     # A contrast recorded its two means before the rule, and a reader can open their intervals.
     return {
@@ -7576,17 +7623,17 @@ def _warn_boundary_nodes(estimates: Mapping[str, ParameterEstimate]) -> None:
     nodes = [node for loadings in seen for node in loadings.nodes]
     listed = "; ".join(
         f"{node.level} node {node.node} (held {node.value:g}): {node.units} units, hazard bound "
-        f"{node.bound:.3g}"
+        f"{node.bound:.3g}" + ("" if node.reach is None else f", hidden error {node.reach:.3g}")
         for node in nodes[:_WARNED_NAMES]
     )
     extra = f"; and {len(nodes) - _WARNED_NAMES} more" if len(nodes) > _WARNED_NAMES else ""
     _warn(
         f"{len(names)} reported parameter(s) read a node regression that held one value, 0 or "
         f"1, on its fitted rows: {shown}{more} (boundary_node_parameters(result) lists "
-        f"them). Their variance adds the node's variance at the exact one-sided binomial "
-        f"bound of its hazard over the node's independent units, so their intervals are "
-        f"wider and can be conservative. Flagged nodes: {listed}{extra}. The simultaneous "
-        "band leaves these parameters out",
+        f"them). Their variance bounds the error that the node can hide, at the exact "
+        f"one-sided binomial bound of its hazard over the units that carry the regimen's "
+        f"weight there, so their intervals are wider and can be conservative. Flagged nodes: "
+        f"{listed}{extra}. The simultaneous band leaves these parameters out",
         DataWarning,
         stacklevel=4,
     )
@@ -7596,9 +7643,9 @@ def boundary_node_parameters(result: LongitudinalResult) -> tuple[str, ...]:
     """The reported parameters whose variance adds the boundary-node supplement.
 
     A parameter of an ``LTMLE`` iterated-mean or hazard fit whose recursion read a node
-    regression as a constant 0 or 1 keeps the fit's status and adds a bound on that node's
-    variance (:mod:`cleverly.inference.node_variance`).  Its ``node`` record holds the
-    supplement and the fit's per-unit loadings.
+    regression as a constant 0 or 1 keeps the fit's status and adds a variance that bounds the
+    error the node can hide (:mod:`cleverly.inference.node_variance`).  Its ``node`` record holds
+    the supplement and the fit's per-unit loadings.
 
     Parameters
     ----------
@@ -9713,6 +9760,14 @@ class _SequentialEstimator:
             )
             if unprojected is not None:
                 unprojected = fit_widths.label(unprojected)
+        if row is not None and _WITHOUT_BOUNDARY_NODES.issuperset(row.evidence):
+            estimates = _boundary_node_labels(estimates)
+            repeats = tuple(
+                replace(repeat, estimates=_boundary_node_labels(repeat.estimates))
+                for repeat in repeats
+            )
+            if unprojected is not None:
+                unprojected = _boundary_node_labels(unprojected)
         # The sparse-history label and the replicate and jackknife variances reach the report
         # alone, so no draw keeps a label the report lost.
         repeats = tuple(_following_report(repeat, estimates) for repeat in repeats)

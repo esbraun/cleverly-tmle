@@ -265,7 +265,9 @@ and $\theta_{1,0}$ is $\theta_{1,\delta}$ at $\delta = 1$. In $\theta_{1,\delta}
 drawn from $g_\delta$ and $Z$ and $M$ follow it; in $\theta_{2,\delta}$ the mediators keep their
 law under the observed treatment mechanism. $\theta_{1,0}$ equals $E[Y]$ only without $Z$, and the
 fit never uses $E[Y]$ as its estimate (mutation M16). `IncrementalMediation(interventions=)` takes
-one or more `Incremental` interventions, each with its own name `L`, and the fit reports
+one or more `Incremental` interventions, each with its own name `L`. The preview and fit
+refuse `natural` and the simultaneous use of `L` and `L|natural mediator` because the
+three means per intervention share a naming convention. The fit reports
 `ey_med_ipsi[natural]` ($\theta_{1,0}$), `ey_med_ipsi[L]` ($\theta_{1,\delta}$) and
 `ey_med_ipsi[L|natural mediator]` ($\theta_{2,\delta}$), with the effects
 

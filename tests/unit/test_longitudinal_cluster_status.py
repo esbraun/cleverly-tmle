@@ -327,8 +327,8 @@ class TestFewClustersShowALabelledLongitudinalInterval:
             )
         )
         assert result.data.n_clusters == FEW_CLUSTER_THRESHOLD - 1
-        # Its panel is measured, and every floor of it lies below 39 (X54 (l)).
-        assert {e.inference for e in result.estimates.values()} == {"influence_curve"}
+        # No study verified the floors of this in-sample design for this version (X353).
+        assert {e.inference for e in result.estimates.values()} == {UNMEASURED_ESTIMAND_STATUS}
         assert {e.reference_df for e in result.estimates.values()} == {37}
         assert all(low < high for low, high in (e.ci for e in result.estimates.values()))
         assert result.simultaneous is None
@@ -530,7 +530,7 @@ class TestTheFloorHoldsForTheMeasuredContrast:
         assert panel_design(fit_end_of_study(IN_SAMPLE_FLOOR).data) != IN_SAMPLE_LTMLE_DESIGN
 
     @pytest.mark.parametrize("kind", ["survival", "competing risks"])
-    def test_a_curve_reads_the_entries_of_its_design(self, kind: str) -> None:
+    def test_a_curve_reads_forty_as_not_measured(self, kind: str) -> None:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             result = FITS[kind](IN_SAMPLE_FLOOR)
@@ -538,15 +538,12 @@ class TestTheFloorHoldsForTheMeasuredContrast:
         assert design is not None
         assert design.outcome == {"survival": "survival", "competing risks": "competing"}[kind]
         assert set(result.estimand_floors) == set(result.estimates)
-        for name, floor in result.estimand_floors.items():
-            read = "contrast" if " vs " in name else "arm_mean"
-            key = ("ltmle_in_sample", design, f"{read}_always_never")
-            assert floor == LONGITUDINAL_ESTIMAND_FLOORS[key], name
-            low = result.data.n_clusters < floor
-            assert result[name].inference == (
-                FEW_CLUSTER_ESTIMAND_STATUS if low else "influence_curve"
-            )
-        assert result.estimand_floor_reasons == {}
+        reason = "floor not verified for this version"
+        for name in result.estimates:
+            assert result.estimand_floors[name] == FEW_CLUSTER_THRESHOLD, name
+            assert result[name].inference == UNMEASURED_ESTIMAND_STATUS
+            assert result[name].ci is not None
+        assert result.estimand_floor_reasons == dict.fromkeys(result.estimates, reason)
         assert {e.support.label for e in result.estimates.values()} == {"experimental"}
 
     def test_a_coefficient_reads_forty(self) -> None:
