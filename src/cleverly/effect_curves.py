@@ -122,7 +122,7 @@ from .inference.multiplier import (
     multiplier_critical_value,
     replicate_critical_value,
 )
-from .inference.replicate import replicate_estimates
+from .inference.replicate import linearized_variance, replicate_estimates
 from .inference.results import estimate_covariance
 from .utils.frames import as_frame, backend_of, frame_from_dict, is_dataframe
 
@@ -1702,8 +1702,7 @@ def score_assessment_codes(
         The realized folds of the ATE fit's split, ``1`` for an in-sample fit. Below
         :data:`SCORE_MEASURED_FOLDS` a cross-fitted fit adds the code ``"fold_count"``.
     reduced_span : bool, default False
-        Whether the log-ratio fluctuation settled only on a reduced span (the span record's
-        ``reduced`` is positive).
+        Whether a numerator lies more than 1e-8 outside the kept span in relative norm.
     replicate : bool, default False
         Whether the data declare a replicate-weight design (``replicates=``). Its PSU groups
         are the data's clusters, so it replaces the cluster codes with ``"replicate"``, which
@@ -1831,8 +1830,7 @@ def score_assessment_support(
         The realized folds of the ATE fit's split, ``1`` for an in-sample fit. Below
         :data:`SCORE_MEASURED_FOLDS` a cross-fitted fit adds the code ``"fold_count"``.
     reduced_span : bool, default False
-        Whether the log-ratio fluctuation settled only on a reduced span, which no study
-        measures.
+        Whether a numerator lies more than 1e-8 outside the kept span in relative norm.
     replicate : bool, default False
         Whether the data declare a replicate-weight design, which no study measures.
     truncated : bool, default False
@@ -2072,30 +2070,94 @@ def _pseudo_outcomes(
 _WHAT: Final = "the score assessment"
 
 
+#: A score within this many spacings on the positive-weight rows counts as constant.
+_ROUNDINGS: Final = 16.0
+
+
+#: Powers up to the eighth of a score's values and of its inverse spread stay in a double's range.
+_LARGEST_SCORE: Final = 1e30
+
+
+class _Axis(NamedTuple):
+    """One score, and the coordinate its calibration is solved in.
+
+    Parameters
+    ----------
+    raw : ndarray
+        The score with excluded rows filled from the first positive-weight row.
+    z : ndarray
+        The standardized score.
+    centre : float
+        The weighted mean.
+    spread : float
+        The weighted standard deviation.
+    back : ndarray
+        The matrix taking coefficients on ``(1, z)`` to coefficients on ``(1, raw)``.
+    """
+
+    raw: FloatArray
+    z: FloatArray
+    centre: float
+    spread: float
+    back: FloatArray
+
+
+def _axis(name: str, score: FloatArray, weights: FloatArray) -> _Axis:
+    on = weights > 0.0
+    values, mass = score[on], weights[on] / weights[on].sum()
+    centre = float(mass @ values)
+    deviation = values - centre
+    peak = float(np.max(np.abs(deviation)))
+    if np.ptp(values) <= _ROUNDINGS * np.spacing(np.max(np.abs(values))):
+        raise DataError(
+            f"the score {name!r} is constant up to rounding, so it has no calibration slope"
+        )
+    if np.max(np.abs(values)) > _LARGEST_SCORE or peak < 1.0 / _LARGEST_SCORE:
+        raise DataError(
+            f"the score {name!r} has values or a spread outside 1e-30 to 1e30, where the "
+            "arithmetic of its interval leaves the range of a double; put it in other units"
+        )
+    spread = peak * math.sqrt(float(mass @ (deviation / peak) ** 2))
+    # Fill excluded rows before any loss squares the score.
+    raw = np.where(on, score, values[0])
+    z = (raw - centre) / spread
+    back = np.array([[1.0, -centre / spread], [0.0, 1.0 / spread]])
+    return _Axis(raw, z, centre, spread, back)
+
+
+def _softplus_change(centre: float | FloatArray, step: FloatArray) -> FloatArray:
+    """``log(1 + exp(centre + step)) - log(1 + exp(centre))``, using expm1 for small steps."""
+    small = np.abs(step) < 1.0
+    near = np.log1p(expit(centre) * np.expm1(np.where(small, step, 0.0)))
+    return np.where(small, near, np.logaddexp(0.0, centre + step) - np.logaddexp(0.0, centre))
+
+
 def _difference_columns(scores: Sequence[FloatArray]) -> FloatArray:
     """The numerator columns on the difference scale: the constant and each score."""
     return np.column_stack([np.ones(scores[0].size), *scores])
 
 
 def _log_ratio_numerators(
-    scores: Sequence[FloatArray], betas: Sequence[FloatArray]
+    scores: Sequence[_Axis], betas: Sequence[FloatArray]
 ) -> tuple[FloatArray, FloatArray]:
     r"""The arm-specific numerator pairs on the log-ratio scale.
 
     :math:`(1, 0)` and :math:`(0, 1)` for the two arm means, which fix the constant;
     :math:`(\ell_t(s), \ell_r(s))` with :math:`\ell_t(\theta) = \log(1 + e^{-\theta})` and
     :math:`\ell_r(\theta) = \log(1 + e^\theta)` for each score's risk; and
-    :math:`(\varphi\{e - 1\}, \varphi e)` with :math:`\varphi = (1, s)` and
-    :math:`e = \operatorname{expit}(\varphi^\top\beta)` for each score's calibration.
+    :math:`(\varphi\{e - 1\}, \varphi e)` with :math:`\varphi = (1, z)` and
+    :math:`e = \operatorname{expit}(\varphi^\top b)` for each calibration in standardized
+    coordinates. The risk pair subtracts the losses at the mean and divides by the spread.
     """
-    n = scores[0].size
+    n = scores[0].z.size
     ones, zeros = np.ones(n), np.zeros(n)
     at_t, at_r = [ones, zeros], [zeros, ones]
-    for s, beta in zip(scores, betas, strict=True):
-        at_t.append(np.logaddexp(0.0, -s))
-        at_r.append(np.logaddexp(0.0, s))
-        e = expit(beta[0] + beta[1] * s)
-        for column in (ones, s):
+    for axis, beta in zip(scores, betas, strict=True):
+        step = axis.spread * axis.z
+        at_t.append(_softplus_change(-axis.centre, -step) / axis.spread)
+        at_r.append(_softplus_change(axis.centre, step) / axis.spread)
+        e = expit(beta[0] + beta[1] * axis.z)
+        for column in (ones, axis.z):
             at_t.append(column * (e - 1.0))
             at_r.append(column * e)
     return np.column_stack(at_t), np.column_stack(at_r)
@@ -2153,14 +2215,15 @@ def _span_record(
 def _target_scores(
     fit: Any,
     data: Any,
-    scores: Sequence[FloatArray],
+    scores: Sequence[_Axis],
     *,
     scale: str,
     pair: tuple[float, float],
 ) -> _TargetedScores:
     """One pooled fluctuation of the fit's outcome regression along every score's columns."""
     if scale == "difference":
-        columns = _difference_columns(scores)
+        columns = _difference_columns([axis.z for axis in scores])
+        columns[np.asarray(data.weights) == 0] = 0.0
         basis, out_of_span = span_basis(columns)
         pooled = solve_pooled(fit, data, basis, -basis, pair, what=_WHAT)
         span = _span_record(columns.shape[1], basis.shape[1], out_of_span, pooled)
@@ -2172,7 +2235,11 @@ def _target_scores(
 #: dropped, at which a log-ratio fit still reports.  Each numerator's score equation then holds
 #: up to that fraction of the column's norm times the residual's; :func:`_numerator_score_ratio`
 #: judges the equations themselves.
-_REDUCED_SPAN_BOUND: Final = 1e-3
+#: Removing the constant from the risk can more than double this relative distance.
+_REDUCED_SPAN_BOUND: Final = 3e-3
+
+#: Below this relative residual the dropped direction has negligible effect on the equations.
+_SPAN_NEGLIGIBLE: Final = 1e-8
 
 
 def _numerator_score_ratio(
@@ -2199,7 +2266,7 @@ def _numerator_score_ratio(
 
 
 def _alternate_log_ratio(
-    fit: Any, data: Any, scores: Sequence[FloatArray], pair: tuple[float, float]
+    fit: Any, data: Any, scores: Sequence[_Axis], pair: tuple[float, float]
 ) -> _TargetedScores:
     r"""Alternate the log-ratio fluctuation with the calibration projections until both settle.
 
@@ -2220,24 +2287,43 @@ def _alternate_log_ratio(
     span only third-order thin, and the
     span jumps as :math:`\beta` crosses the slope, so the rounds cycle without settling (12 of
     the ``score-assessment`` pilot's 1,600 log-ratio fits).  Such a fit runs the rounds again
-    from its best one along the span without its thinnest direction, at that fixed rank, then
+    from its best one at one rank below the widest span seen in the rounds, then
     without its two thinnest, up to one per score.  It reports the first that settles with every
     numerator within :data:`_REDUCED_SPAN_BOUND` of the span (the span record's
     ``out_of_span``) **and** every numerator's score equation, the dropped directions' included,
-    inside its ``scaled_var`` threshold (:func:`_numerator_score_ratio`), so the remainder stays
-    :math:`o_P(n^{-1/2})` at every n; otherwise it refuses.  The span record's ``reduced`` counts
-    the dropped directions, and such a fit reads ``experimental``.  Every fit the first rounds
-    settle is unchanged.
+    inside its ``scaled_var`` threshold (:func:`_numerator_score_ratio`). Otherwise it refuses.
+    The span record's ``reduced`` counts the directions removed on retry. A relative distance
+    above :data:`_SPAN_NEGLIGIBLE` makes the fit ``experimental`` even without a retry.
+
+    Parameters
+    ----------
+    fit : TMLEResult
+        The initial ATE fit.
+    data : CausalData
+        The rows prepared for the fit.
+    scores : sequence of _Axis
+        Each raw score and its calibration coordinate.
+    pair : tuple of float
+        The treatment and reference arm codes.
+
+    Returns
+    -------
+    _TargetedScores
+        The pooled fit, calibration coefficients in standardized units and span record.
     """
     w = np.asarray(data.weights, dtype=float)
     w = w / w.mean()
     tol = float(fit.config.targeting_spec.tol)
     initial_t, initial_r, _, _ = _pseudo_outcomes(fit.nuisance, data, pair)
-    designs = [np.column_stack([np.ones(int(np.sum(w > 0.0))), s[w > 0.0]]) for s in scores]
+    designs = [np.column_stack([np.ones(int(np.sum(w > 0.0))), s.z[w > 0.0]]) for s in scores]
+    widest = 0
 
     def solve(betas: Sequence[FloatArray], rank: int | None) -> tuple[PooledFit, dict[str, float]]:
+        nonlocal widest
         at_t, at_r = _log_ratio_numerators(scores, betas)
+        at_t[w == 0] = at_r[w == 0] = 0.0
         basis_t, basis_r, out_of_span = arm_span_basis(at_t, at_r, rank)
+        widest = max(widest, basis_t.shape[1])
         pooled = solve_pooled(fit, data, basis_t, basis_r, pair, what=_WHAT)
         return pooled, _span_record(
             at_t.shape[1], basis_t.shape[1], out_of_span, pooled, 0 if rank is None else dropped
@@ -2253,7 +2339,7 @@ def _alternate_log_ratio(
         best: tuple[float, tuple[FloatArray, ...]] = (math.inf, betas)
         while rounds < DEFAULT_MAX_OUTER:
             rounds += 1
-            solved = tuple(_log_ratio_projection(pooled.q_t, pooled.q_r, s, w) for s in scores)
+            solved = tuple(_log_ratio_projection(pooled.q_t, pooled.q_r, s.z, w) for s in scores)
             shift = fitted_shift(designs, np.concatenate(betas), np.concatenate(solved))
             best = min(best, (shift, betas), key=lambda item: item[0])
             if shift <= tol:
@@ -2270,9 +2356,9 @@ def _alternate_log_ratio(
         return _numerator_score_ratio(pooled, at_t, at_r, data) <= 1.0
 
     dropped = 0
-    start = tuple(_log_ratio_projection(initial_t, initial_r, s, w) for s in scores)
+    start = tuple(_log_ratio_projection(initial_t, initial_r, s.z, w) for s in scores)
     shift, rounds, betas, pooled, span, best = rounds_from(start, None)
-    full = int(span["rank"])
+    full = widest
     # Each score has one risk pair, so at most one thin direction each.
     for dropped in range(1, len(scores) + 1):
         if shift <= _UNSOLVED or full - dropped < 1:
@@ -2294,6 +2380,34 @@ def _alternate_log_ratio(
             f"after {rounds} rounds"
         )
     return _TargetedScores(pooled, betas, span)
+
+
+#: The largest part of the paired row's clever covariate that a fit may leave out.
+_PAIR_OUTSIDE_BOUND: Final = 1e-2
+
+#: The largest error that the part left out may put into the paired row, in its standard errors.
+_PAIR_ERROR_BOUND: Final = 2e-2
+
+#: A standard error of the paired row, over the row's largest curve value, that is only rounding.
+_PAIR_ROUNDING: Final = 16.0 * float(np.finfo(float).eps)
+
+
+class _PairLoading(NamedTuple):
+    """The equation of the paired risk difference.
+
+    Parameters
+    ----------
+    risk : tuple of ndarray
+        The loss differences at the treatment and reference arms.
+    plug_in : ndarray
+        The centred difference of conditional losses.
+    size : float
+        The maximum absolute contribution to the first-order curve.
+    """
+
+    risk: tuple[FloatArray, FloatArray]
+    plug_in: FloatArray
+    size: float
 
 
 class _ScoreLoading(NamedTuple):
@@ -2394,8 +2508,8 @@ def _one_step_estimates(
     out: dict[str, dict[str, float]] = {}
     risks: dict[str, float] = {}
     for name in names:
-        s = np.asarray(scores[name], dtype=float)
-        phi = np.column_stack([np.ones(n), s])
+        axis = _axis(name, np.asarray(scores[name], dtype=float), w)
+        s, phi = axis.raw, np.column_stack([np.ones(n), axis.z])
         if scale == "difference":
             risk = mean(s**2 - 2.0 * s * d)
             psi = risk + mean(d) ** 2
@@ -2415,6 +2529,7 @@ def _one_step_estimates(
                 if np.max(np.abs(step)) < 1e-12:
                     break
         risks[name] = risk
+        beta = axis.back @ beta
         out[name] = {
             "risk_difference": float(psi),
             "calibration[(intercept)]": float(beta[0]),
@@ -2471,7 +2586,8 @@ def score_assessment(
     which the constant's terms cancel.
 
     The column's own rows depend on whether a second score is passed: the span grows, so the
-    targeted fit differs in finite samples.  Both are TMLEs with the same influence curve.
+    targeted fit differs in finite samples.  The two TMLEs have the same limiting influence
+    curve when both nuisances converge.
 
     Parameters
     ----------
@@ -2500,8 +2616,10 @@ def score_assessment(
         On rows with an intermediate (a controlled direct effect fit), whose pseudo-outcomes
         would need the intermediate's selection and density.
     DataError
-        For a score without one finite value per row, two scores that are equal on every row,
-        or a fluctuation that does not converge.
+        For a nonfinite or missing score, a score constant up to rounding or outside the
+        numerical range on positive-weight rows, or failure of the fluctuation to converge.
+        Also for equal scores on those rows, a constant loss difference or a fit that loses
+        too much of the paired direction.
     """
     from .effect_modification import refuse_cde_curve_tools
 
@@ -2513,14 +2631,16 @@ def score_assessment(
     for name, values in zip(names, arrays, strict=True):
         if values.shape[0] != data.n or not np.all(np.isfinite(values)):
             raise DataError(f"the score {name!r} must hold one finite value per row")
+    raw = np.asarray(data.weights, dtype=float)
+    axes = [_axis(name, score, raw) for name, score in zip(names, arrays, strict=True)]
+    arrays = [axis.raw for axis in axes]
     if len(arrays) == 2 and np.array_equal(arrays[0], arrays[1]):
         raise DataError(
             f"the score column {names[0]!r} and the compare= column {names[1]!r} hold the same "
-            "value on every row, so their risk difference is 0 with no spread"
+            "value on every row that has a weight, so their risk difference is 0 with no spread"
         )
-    targeted = _target_scores(fit, data, arrays, scale=scale, pair=pair)
+    targeted = _target_scores(fit, data, axes, scale=scale, pair=pair)
     pooled = targeted.pooled
-    raw = np.asarray(data.weights, dtype=float)
     w = raw / raw.mean()
     n = w.size
     q_t, q_r = pooled.q_t, pooled.q_r
@@ -2533,22 +2653,24 @@ def score_assessment(
     loadings: list[_ScoreLoading] = []
     # Each score's (name, point, curve) triples; then the paired row's.
     blocks: list[list[tuple[str, float, FloatArray]]] = []
-    risks: list[tuple[float, FloatArray]] = []
     if scale == "difference":
         tau, dtilde = q_t - q_r, d_t - d_r
         ate = mean(tau)
-        for name, s in zip(names, arrays, strict=True):
+        for name, s, axis in zip(names, arrays, axes, strict=True):
             risk = mean(s**2 - 2.0 * s * tau)
             augmented = s**2 - 2.0 * s * dtilde
             curve = w * ((augmented - risk) + 2.0 * ate * (dtilde - ate))
-            phi = np.column_stack([np.ones(n), s])
+            phi = np.column_stack([np.ones(n), axis.z])
             gram = phi.T @ (w[:, None] * phi) / n
             beta = np.linalg.solve(gram, phi.T @ (w * tau) / n)
             calibration = np.linalg.solve(
                 gram, (w[:, None] * phi * (dtilde - phi @ beta)[:, None]).T
             ).T
-            risks.append((risk, augmented))
-            blocks.append(_score_block(name, risk + ate**2, curve, beta, calibration))
+            blocks.append(
+                _score_block(
+                    name, risk + ate**2, curve, axis.back @ beta, calibration @ axis.back.T
+                )
+            )
             omega = -2.0 * (s - ate)
             loadings.append(
                 _ScoreLoading(
@@ -2576,17 +2698,20 @@ def score_assessment(
         risk_c = mean(plug_in(constant))
         centred_c = augmented_loss(constant) - risk_c
         total = q_t + q_r
-        for name, s, beta in zip(names, arrays, targeted.betas, strict=True):
+        for name, s, beta, axis in zip(names, arrays, targeted.betas, axes, strict=True):
             risk = mean(plug_in(s))
             augmented = augmented_loss(s)
             curve = w * ((augmented - risk) - centred_c)
-            phi = np.column_stack([np.ones(n), s])
+            phi = np.column_stack([np.ones(n), axis.z])
             e = expit(phi @ beta)
             jacobian = phi.T @ ((w * total * e * (1.0 - e))[:, None] * phi) / n
             contribution = w[:, None] * phi * ((d_t + d_r) * e - d_t)[:, None]
             calibration = -np.linalg.solve(jacobian, contribution.T).T
-            risks.append((risk, augmented))
-            blocks.append(_score_block(name, risk - risk_c, curve, beta, calibration))
+            blocks.append(
+                _score_block(
+                    name, risk - risk_c, curve, axis.back @ beta, calibration @ axis.back.T
+                )
+            )
             at_t, at_r = phi * (e - 1.0)[:, None], phi * e[:, None]
             at_c = float(np.logaddexp(0.0, -c)), float(np.logaddexp(0.0, c))
             loadings.append(
@@ -2603,24 +2728,62 @@ def score_assessment(
                 )
             )
     paired: tuple[str, float, FloatArray] | None = None
+    pair_loading: _PairLoading | None = None
     if len(names) == 2:
-        (risk_1, augmented_1), (risk_2, augmented_2) = risks
-        psi = risk_1 - risk_2
-        paired = (
-            f"risk_difference[{names[0]} - {names[1]}]",
-            psi,
-            w * ((augmented_1 - augmented_2) - psi),
-        )
+        # Each loss difference is formed from the difference of the scores, so that two scores
+        # that are close, or small beside the effect, keep every digit of it.
+        s, z = arrays
+        gap = s - z
+        if scale == "difference":
+            middle = s + z
+            lost, augmented = gap * middle - 2.0 * gap * tau, gap * middle - 2.0 * gap * dtilde
+            at_1, at_0 = -2.0 * gap, 2.0 * gap
+        else:
+            at_1, at_0 = _softplus_change(-z, -gap), _softplus_change(z, gap)
+            lost, augmented = q_t * at_1 + q_r * at_0, d_t * at_1 + d_r * at_0
+        psi = mean(lost)
+        curve = w * (augmented - psi)
+        size = float(np.max(np.abs(curve)))
+        if not size > 0.0:
+            raise DataError(
+                f"the losses of the scores {names[0]!r} and {names[1]!r} differ by the same amount "
+                "on every row, so their risk difference has no spread"
+            )
+        paired = (f"risk_difference[{names[0]} - {names[1]}]", psi, curve)
+        pair_loading = _PairLoading((at_1, at_0), lost - psi, size)
+        # Two scores that nearly agree can differ along a direction that the span dropped.
+        if targeted.span["rank"] < targeted.span["columns"]:
+            left_out = _pair_lost(data, pooled, w, pair_loading, curve)
+            if left_out is None:
+                raise DataError(
+                    f"the fit dropped a direction of the scores {names[0]!r} and {names[1]!r}, "
+                    "and their risk difference has no standard error above rounding, as with "
+                    "identical clusters, so nothing can judge what was lost; assess each "
+                    "without compare="
+                )
+            outside, error = left_out
+            if not (outside <= _PAIR_OUTSIDE_BOUND and error <= _PAIR_ERROR_BOUND):
+                raise DataError(
+                    f"the scores {names[0]!r} and {names[1]!r} are too close for one fit to tell "
+                    "them apart, so their risk difference has no valid interval; assess each "
+                    "without compare="
+                )
     # A row of the first arm has a weight there, and any other row that informs the pooled
     # fluctuation is of the reference arm.  A row without an outcome has neither weight.
     received = pooled.weight_t > 0.0
     informs = received | (pooled.weight_r > 0.0)
     arm = np.where(informs, received.astype(float), np.nan)
     record = (
-        _corrected_scores(fit, data, pooled, w, loadings, arm)
+        _corrected_scores(fit, data, pooled, w, loadings, arm, pair_loading)
         if data.replicates is not None or supplies_inference(inference)
         else None
     )
+    if record is not None:
+        rows = np.eye(record.curve.shape[1])
+        for index, axis in enumerate(axes):
+            own = slice(3 * index + 1, 3 * index + 3)
+            rows[own, own] = axis.back
+        record = record.mapped(rows)
     silent = _SilentScores(
         data,
         arm,
@@ -2629,6 +2792,7 @@ def score_assessment(
         arrays,
         loadings,
         scale,
+        pair_loading,
         # The configuration holds the resolved scale, which pads the observed range of an outcome
         # whose range was not declared.
         getattr(fit.estimator, "q_bounds", None),
@@ -2644,7 +2808,7 @@ def score_assessment(
         "missing": bool(not np.all(np.asarray(data.observed, dtype=bool))),
         "arms": len(tuple(fit.nuisance.arms)),
         "n_folds": int(fit.nuisance.folds.n_folds),
-        "reduced_span": targeted.span["reduced"] > 0,
+        "reduced_span": targeted.span["out_of_span"] > _SPAN_NEGLIGIBLE,
         "replicate": data.replicates is not None,
         "truncated": not divides_by_declaration(data)
         and truncation_reason([(tuple(fit.config.g_bounds), False)], float(data.effective_n))
@@ -2703,10 +2867,9 @@ def score_assessment(
             if record is None:
                 estimates[label] = estimate(label, psi, curve, paired_support)
             else:
-                # The risk of the first score less that of the second.
-                own = record.curve[:, 0] - record.curve[:, 3]
-                unit = np.zeros(record.curve.shape[1])
-                unit[[0, 3]] = 1.0, -1.0
+                assert pair_loading is not None
+                own = record.curve[:, -1] * pair_loading.size
+                unit = np.eye(record.curve.shape[1])[-1] * pair_loading.size
                 estimates[label] = replace(
                     estimate(label, psi, own, paired_support),
                     deciding=(DecidingCombination(record.design, unit),),
@@ -2810,6 +2973,68 @@ def score_assessment(
     return replace(primary, compare=None if compared is None else names[1], compared=compared)
 
 
+def _pair_lost(
+    data: Any,
+    pooled: PooledFit,
+    weights: FloatArray,
+    pair: _PairLoading,
+    curve: FloatArray,
+) -> tuple[float, float] | None:
+    """What a fit that dropped a direction left out of the paired row, by two measures.
+
+    The first is the part of the row's clever covariate that lies outside the span, over its size.
+    The second is the largest error that part can leave in the estimate, over the standard error
+    of the row: its mean, which the fluctuation did not solve, and twice its own standard error.
+    When that standard error is 0 up to rounding, as with identical clusters, the ratio says
+    nothing, and there is no answer.
+    """
+    inference, reference_df = _cluster_inference(
+        data.cluster, np.asarray(data.weights, dtype=float)
+    )
+
+    def error(values: FloatArray) -> float:
+        item = make_estimate(
+            "lost",
+            0.0,
+            values,
+            n=weights.size,
+            cluster=data.cluster,
+            centring=data.weights if data.is_weighted else None,
+            inference=inference,  # type: ignore[arg-type]
+            reference_df=reference_df,
+            rule_widened=False,
+        )
+        if data.replicates is None:
+            return float(item.plugin_std_error)
+        return math.sqrt(linearized_variance(item, data.replicates))
+
+    on = weights > 0.0
+    at_t, at_r = (np.where(on, part / pair.size, 0.0) for part in pair.risk)
+    basis = np.vstack([pooled.numerators_t, pooled.numerators_r])
+    loading = np.concatenate([at_t, at_r])
+    left = loading - basis @ np.linalg.solve(basis.T @ basis, basis.T @ loading)
+    n = weights.size
+    lost_t, lost_r = left[:n], left[n:]
+
+    def size(one: FloatArray, two: FloatArray) -> float:
+        return float(np.linalg.norm(weights * (pooled.weight_t * one + pooled.weight_r * two)))
+
+    own = error(curve / pair.size)
+    if own <= _PAIR_ROUNDING:
+        return None
+    whole = size(at_t, at_r)
+    # The scores may differ only on rows without an outcome, where the covariate is 0.
+    outside = size(lost_t, lost_r) / whole if whole > 0.0 else math.inf
+    lost = weights * (
+        pooled.weight_t * (pooled.y - pooled.q_t) * lost_t
+        + pooled.weight_r * (pooled.y - pooled.q_r) * lost_r
+    )
+    mean = float(np.mean(lost))
+    # Cluster deletion centres on the mass of each cluster, as for the reported row.
+    centred = lost - (weights * mean if data.cluster is not None else mean)
+    return outside, (abs(mean) + 2.0 * error(centred)) / own
+
+
 def _corrected_scores(
     fit: Any,
     data: Any,
@@ -2817,12 +3042,13 @@ def _corrected_scores(
     weights: FloatArray,
     loadings: Sequence[_ScoreLoading],
     arm: FloatArray,
+    pair: _PairLoading | None,
 ) -> Corrected:
     """The leverage-corrected curves of each score's risk difference and calibration.
 
     Three columns a score, as :func:`_score_block` orders them.  Their equations read numerators
-    that are a map of the ones the fluctuation solved.  The paired row is the difference of two
-    risk columns, so one record serves every row of the call.
+    that are a map of the ones the fluctuation solved.  A final column carries the paired
+    risk difference in units of its largest absolute curve value.
 
     Parameters
     ----------
@@ -2838,17 +3064,27 @@ def _corrected_scores(
         What each score's rows read.
     arm : ndarray
         ``(n,)``: 1 on a row that informs the first arm, 0 on one of the second, ``nan`` elsewhere.
+    pair : _PairLoading or None
+        The paired risk difference, when two scores are assessed.
+
+    Returns
+    -------
+    Corrected
+        The joint record in the coordinates of the solved equations.
     """
     spec = fit.config.targeting_spec
     lower, span = float(fit.nuisance.scaler.lower), float(fit.nuisance.scaler.range)
     basis_t, basis_r = pooled.numerators_t, pooled.numerators_r
     metric = basis_t.T @ basis_t + basis_r.T @ basis_r
-    count = len(loadings)
     at_t, at_r = (
         np.column_stack([part for item in loadings for part in (item.risk[k], item.slopes[k])])
         for k in (0, 1)
     )
     signs = np.concatenate([[1.0, item.sign, item.sign] for item in loadings])
+    if pair is not None:
+        at_t = np.column_stack([at_t, pair.risk[0] / pair.size])
+        at_r = np.column_stack([at_r, pair.risk[1] / pair.size])
+        signs = np.append(signs, 1.0)
     loading = signs[:, None] * np.linalg.solve(metric, basis_t.T @ at_t + basis_r.T @ at_r).T
     observed = np.asarray(data.observed, dtype=bool)
     fitted = np.where(pooled.weight_t > 0.0, pooled.q_t, pooled.q_r)
@@ -2870,7 +3106,8 @@ def _corrected_scores(
             metric=metric / weights.size,
         )
     ]
-    jacobian, whole = np.eye(3 * count), np.eye(3 * count)
+    total = signs.size
+    jacobian, whole = np.eye(total), np.eye(total)
     unread: list[Unread] = []
     outcome = _score_outcomes(pooled, weights, loadings, arm, loading, observed)
     for index, item in enumerate(loadings):
@@ -2893,14 +3130,24 @@ def _corrected_scores(
         )
     # The plug-in terms of two scores are correlated, so they enter as one piece.
     plug_in = np.column_stack([item.plug_in for item in loadings])
+    if pair is not None:
+        # A column of its own: read from the other two, it would lose its digits when the scores
+        # nearly agree.
+        plug_in = np.column_stack([plug_in, pair.plug_in / pair.size])
+    # The correction drops a direction whose variance is small beside the largest, so each term
+    # enters at its own size.
+    peaks = np.max(np.abs(plug_in) * active, axis=0)
+    peaks = np.where(peaks > 0.0, peaks, 1.0)
+    plug_in, reads = plug_in / peaks, whole[:, ::3] * peaks
+    terms = plug_in.shape[1]
     pieces.append(
         ScorePiece(
-            np.broadcast_to(np.eye(count), (weights.size, count, count)),
-            np.repeat(weights[:, None], count, axis=1),
+            np.broadcast_to(np.eye(terms), (weights.size, terms, terms)),
+            np.repeat(weights[:, None], terms, axis=1),
             np.ones_like(plug_in),
             plug_in,
-            pooled_covariance(plug_in, np.repeat(active, count, axis=1), weights),
-            whole[:, ::3],
+            pooled_covariance(plug_in, np.repeat(active, terms, axis=1), weights),
+            reads,
         )
     )
     return correct(
@@ -3003,6 +3250,8 @@ class _SilentScores:
         What each score's rows read.
     scale : {"difference", "log_ratio"}
         The scale of the scores.
+    pair : _PairLoading or None
+        The loadings of the paired row.
     bounds : tuple of float or None
         The declared range of a continuous outcome (``q_bounds=``).
     """
@@ -3014,6 +3263,7 @@ class _SilentScores:
     scores: Sequence[FloatArray]
     loadings: Sequence[_ScoreLoading]
     scale: str
+    pair: _PairLoading | None
     bounds: tuple[float, float] | None = None
 
     @property
@@ -3054,7 +3304,7 @@ class _SilentScores:
         """The coefficients, 0 or 1, of a score of two values that read a constant cell."""
         from .estimators.tmle import _coefficients_on_constant_cells
 
-        phi = self.loadings[index].phi
+        phi = np.column_stack([np.ones(self.weights.size), self.scores[index]])
         return _coefficients_on_constant_cells(
             self._outcome,
             self.arm,
@@ -3089,8 +3339,10 @@ class _SilentScores:
         """The same of the difference of two risks, in which the constant cancels."""
         joint = np.column_stack(self.scores)
         cells = self._cells([joint, *(score[:, None] for score in self.scores)])
-        first, second = (np.column_stack(item.risk) for item in self.loadings)
-        return cells, risk_move(self.weights, cells.silent, first - second, self._room)
+        assert self.pair is not None
+        return cells, risk_move(
+            self.weights, cells.silent, np.column_stack(self.pair.risk), self._room
+        )
 
 
 def _withhold_silent_risk(

@@ -1832,7 +1832,7 @@ def _longitudinal_nuisances(result: Any) -> LongitudinalNuisanceDiagnostics:
             target = (
                 step.pseudo_outcome if step.regression_target is None else step.regression_target
             )
-            if constant_target(target, mask) is not None:
+            if constant_target(target, mask & (fit.obs_weights > 0.0)) is not None:
                 omissions.append(
                     LongitudinalNuisanceOmission(
                         role,

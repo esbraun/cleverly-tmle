@@ -73,6 +73,7 @@ import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from ..data.causal_data import CausalData
+from ..effect_modification import orthonormal_terms, restore_terms
 from ..exceptions import CapabilityError, CleverlyError, RefusalReason
 from ..fluctuation.iterative import InitialFit
 from ..learners._fitting import Task, predict_mean
@@ -549,12 +550,15 @@ def fit_reduced(
         Workers for the per-fold fits.
     basis : ndarray or None
         ``(n, p)``, the known weights :math:`\varphi(V)` of a conditional contrast's
-        projection, or ``None`` for the arm means.  Given it, :math:`Q_r` and
-        :math:`g_{r,2}` fit one regression per arm and term, on the targets
-        :math:`\varphi_j(V)\{Y - \hat{\bar Q}(a, W)\}` and
-        :math:`\varphi_j(V)\{1_a - \hat g(a|W)\}/\hat g(a|W)`, and
-        :math:`g_{r,1}` stays one regression per arm: the weight multiplies each
-        target and enters no design.  Each :math:`\psi_{j,a} = E[\varphi_j(V)\bar Q(a, W)]`
+        projection, or ``None`` for the arm means. The reduced regressions use
+        :math:`Z=\varphi T`, orthonormal under the analysis weights with the constant
+        first, then the declared order. The targets for :math:`Q_r` and :math:`g_{r,2}`
+        are :math:`Z_j(Y-\hat{\bar Q}(a,W))` and
+        :math:`Z_j(1_a-\hat g(a|W))/\hat g(a|W)`. Multiplying the predictions by
+        :math:`T^{-1}` on the term axis restores the declared columns in both the
+        returned set and its foldwise slabs. A carried family stays in those columns.
+        The term never enters the design, and :math:`g_{r,1}` stays one fit per arm.
+        Each :math:`\psi_{j,a} = E[\varphi_j(V)\bar Q(a, W)]`
         is a known-weight mean of an arm regression, so Benkeser et al. (2017) Theorem 1
         holds term by term with the weight carried through every display; the mechanism
         branch's residual is orthogonal to every function of :math:`\bar Q_0`, which is why
@@ -658,6 +662,7 @@ def fit_reduced(
     if len(set(selected)) != len(selected):
         raise ValueError(f"families names a reduced-regression family twice: {list(selected)}")
     terms: FloatArray | None = None
+    transform = None
     if basis is not None:
         terms = np.asarray(basis, dtype=float)
         if terms.ndim != 2 or terms.shape[0] != data.n:
@@ -668,6 +673,7 @@ def fit_reduced(
             )
         if companion is not None:
             raise ValueError("a projection's reduced regressions take no evaluation companion")
+        terms, transform = orthonormal_terms(terms, data.weights)
     declared = terms is not None and data.known_treatment is not None and selected == ("qr",)
     partial = not declared and set(selected) != set(available)
     base = nuisance.reduced if isinstance(nuisance.reduced, ReducedSet) else None
@@ -825,11 +831,11 @@ def fit_reduced(
                     ]
                 )
             # A projection weights the targets of Q_r and g_{r,2} by each basis term, and the
-            # foldwise training targets by the same term: phi(V) is data, so every slab
+            # foldwise training targets by the same term: Z is shared, so every slab
             # carries the production weight. g_{r,1} stays one unweighted regression.
+            original = design
             if declared:
                 assert fit_mask is not None
-                original = design
                 design = original.copy()
                 eligible = fit_mask & (data.weights > 0)
                 for fold, (train, test) in enumerate(nuisance.folds):
@@ -869,6 +875,9 @@ def fit_reduced(
                     values, at_companion = _reduced_column(
                         learner,
                         design=design,
+                        # In sample each row trains at the index it is read at: only rows of
+                        # weight zero can move there, onto a value that a weighted row has.
+                        fit_design=None if nuisance.folds.is_single else original,
                         target=target if weight is None else target * weight,
                         training=(
                             None
@@ -896,9 +905,14 @@ def fit_reduced(
                             companion_columns[name].append(at_companion[:, :m])
                         if training is not None:
                             term_slabs.append(at_companion[:, m:])
-            columns[name].append(np.stack(term_values, 1) if weighted else term_values[0])
-            if term_slabs:
-                slab_columns[name].append(np.stack(term_slabs, -1) if weighted else term_slabs[0])
+            if weighted and transform is not None:
+                columns[name].append(restore_terms(np.stack(term_values, 1), transform))
+                if term_slabs:
+                    slab_columns[name].append(restore_terms(np.stack(term_slabs, -1), transform))
+            else:
+                columns[name].append(term_values[0])
+                if term_slabs:
+                    slab_columns[name].append(term_slabs[0])
 
     at_folds: tuple[ReducedSet, ...] = ()
     if companion is not None:
@@ -1054,6 +1068,7 @@ def _reduced_column(
     learner: Learner,
     *,
     design: FloatArray,
+    fit_design: FloatArray | None = None,
     target: FloatArray,
     training: list[tuple[FloatArray, FloatArray]] | None,
     companion: list[FloatArray] | None,
@@ -1077,8 +1092,11 @@ def _reduced_column(
     ``training`` is the foldwise construction: one ``(design, target)`` per outer fold, read
     off that fold's slab, used for the rows a fold **trains** on while the row it
     **predicts** keeps the production design.  ``None`` is the pooled
-    construction and goes through :func:`~cleverly.estimators._nuisance.cross_fit_companion`
-    unchanged, which is what makes a pooled fit bit for bit what it was.
+    construction and goes through :func:`~cleverly.estimators._nuisance.cross_fit_companion`.
+
+    ``fit_design`` is the design the pooled construction trains on, where it differs from the
+    ``design`` it predicts at: a declared projection predicts at the nearest training index and
+    trains at each row's own.  ``None`` trains on ``design``.
 
     ``companion`` is one design per outer fold at the evaluation rows, predicted at by that
     fold's model and returned as a ``(K, m)`` slab beside the ``(n,)`` production column.
@@ -1125,6 +1143,7 @@ def _reduced_column(
     return _pooled_column(
         learner,
         design=design,
+        fit_design=fit_design,
         target=target,
         training=training,
         companion=companion,
@@ -1301,6 +1320,7 @@ def _pooled_column(
     learner: Learner,
     *,
     design: FloatArray,
+    fit_design: FloatArray | None = None,
     target: FloatArray,
     training: list[tuple[FloatArray, FloatArray]] | None,
     companion: list[FloatArray] | None,
@@ -1347,7 +1367,7 @@ def _pooled_column(
         )
     predictions, at_companion, fitted = cross_fit_companion(
         learner,
-        matrix,
+        matrix if fit_design is None else _as_reduced_design(fit_design),
         np.asarray(target, dtype=float),
         data.weights,
         nuisance.folds,

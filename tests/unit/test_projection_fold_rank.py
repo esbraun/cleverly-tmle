@@ -439,17 +439,18 @@ def test_a_stratum_that_loses_the_feature_counts(scale: str) -> None:
         assert np.isnan(estimate.bootstrap.ci).all()
 
 
-def test_a_stratum_that_only_the_model_itself_refuses_counts() -> None:
-    """One rare row a stratum passes the scaled rank check and fails the model's own check."""
+def test_a_stratum_recovers_identified_draws_after_scaling() -> None:
     stratum = np.arange(N) % 2
     data = frame([0, 1, 2, 3]).assign(S=stratum)
     data["V"] = 100 + 20 * stratum + (1 + 0.4 * stratum) * data["V"]
     settings = {"columns": {"strata": "S"}, "cross_fit": False, "n_bootstrap": 60}
     result = fit(data, **settings, **msm(additive=True)).single()
-    assert result.bootstrap.n_unidentified == result.bootstrap.n_failed > 30
-    name = next(iter(result.estimates))
-    assert np.isnan(result.estimates[name].bootstrap.ci).all()
-    assert np.isnan(result.contrast(lambda x: x[0], [name]).bootstrap.ci).all()
+    assert result.bootstrap.n_unidentified == result.bootstrap.n_failed == 18
+    for name, estimate in result.estimates.items():
+        assert np.isfinite(estimate.bootstrap.ci).all()
+        assert result.contrast(lambda x: x[0], [name]).bootstrap.ci == pytest.approx(
+            estimate.bootstrap.ci
+        )
 
 
 @pytest.mark.parametrize("axis", [msm("log"), contrast("log_ratio")], ids=["msm", "contrast"])
@@ -591,18 +592,19 @@ def test_the_score_loop_stops_on_the_calibrated_scores(monkeypatch: pytest.Monke
     tol = result.config.targeting_spec.tol
     # A score far from 0 with a small spread: its intercept and slope are large and nearly cancel.
     score = 3.0 + 0.002 * data["W"].to_numpy()
+    axis = effect_curves._axis("S", score, np.ones(N))
     rounds: list[tuple[float, float]] = []
 
     def spy(designs: Any, old: np.ndarray, new: np.ndarray) -> float:
-        design = np.column_stack([np.ones(N), score])
+        design = np.column_stack([np.ones(N), axis.z])
         own = np.max(np.abs(design @ (new - old))) / (1.0 + np.max(np.abs(design @ old)))
         read = targeting.fitted_shift(designs, old, new)
         assert read == pytest.approx(own, rel=1e-6, abs=1e-15)
-        rounds.append((read, coefficient_shift(designs, old, new)))
+        rounds.append((read, coefficient_shift(designs, axis.back @ old, axis.back @ new)))
         return read
 
     monkeypatch.setattr(effect_curves, "fitted_shift", spy)
-    effect_curves._alternate_log_ratio(result, result.data, [score], (1.0, 0.0))
+    effect_curves._alternate_log_ratio(result, result.data, [axis], (1.0, 0.0))
     fitted, coefficients = np.array(rounds).T
     assert fitted[-1] <= tol and np.all(fitted[:-1] > tol)
     # The same rounds read on the coefficients would stop at another one.
@@ -889,19 +891,30 @@ def test_a_logit_model_reports_past_a_fold_of_weight_zero() -> None:
     assert values == pytest.approx([values[0]] * 3, rel=1e-5)
 
 
-def test_the_unscaled_rule_of_the_model_leaves_a_fold_out() -> None:
-    """A feature in large units, whose spread is small in one fold, fails the shipped rule there."""
+def test_a_fold_identified_after_scaling_is_evaluated_again_on_retarget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     rng = np.random.default_rng(0)
     v = 5e3 * rng.normal(size=N)
     v[FOLDS[0]] *= 10.0
     data = frame([0]).assign(V=v)
     result = fit(data, targeting_scheme="fold", **msm(additive=True)).single()
-    assert not result.cv_targeting.fold_evaluated
-    said = "are too far apart in validation fold 0, so that fold gives no usable estimate"
-    with pytest.warns(UserWarning, match=said):
+    assert result.cv_targeting.fold_evaluated
+    detailed = TMLE._retarget_detailed
+    reports = []
+
+    def capture(*args: Any, **kwargs: Any) -> Any:
+        output = detailed(*args, **kwargs)
+        reports.append(output[2])
+        return output
+
+    monkeypatch.setattr(TMLE, "_retarget_detailed", capture)
+    with warnings.catch_warnings(record=True) as caught:
         result.estimator.retarget(
             result.data, result.nuisance, estimands=tuple(result.config.estimands)
         )
+    assert reports[0].fold_estimates == result.cv_targeting.fold_estimates
+    assert not any("omitted from the fold-evaluated report" in str(w.message) for w in caught)
 
 
 def test_collinear_terms_are_named_together() -> None:

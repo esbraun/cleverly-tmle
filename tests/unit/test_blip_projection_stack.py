@@ -382,18 +382,28 @@ def test_m19_stage_b_regressed_from_the_targeted_values_reads_the_held_out_rows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Rev 1's construction: every fold regresses the targeted stage-A value down."""
-    mutate(
-        monkeypatch,
-        module,
-        module,
-        "_read_node",
-        [
-            (
-                "[_targets(node, phi, weight, chosen) for chosen in per_fold]",
-                "[targeted for chosen in per_fold]",
-            )
-        ],
-    )
+    original = module.target_prefix
+
+    def pooled(
+        data: Any,
+        folds: Any,
+        retention: Any,
+        targeted: Any,
+        fold_targets: Any,
+        *args: Any,
+        **kwargs: Any,
+    ) -> Any:
+        return original(
+            data,
+            folds,
+            retention,
+            targeted,
+            np.broadcast_to(targeted, fold_targets.shape),
+            *args,
+            **kwargs,
+        )
+
+    monkeypatch.setattr(module, "target_prefix", pooled)
     table = laws.frame(laws.law_q(), copies=3)
     assert _purity_breaks(table, _q_fit(table)) > 1e-6
 

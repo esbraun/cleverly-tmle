@@ -40,13 +40,27 @@ The package cannot inspect a callable, so it reads a declaration for each one. `
 declares the design, and `weights_kind` declares the weights. [Variations](#variations) gives both
 declarations and their refusals.
 
+The numerical rank check first asks whether the Gram matrix $G$ is finite and its reciprocal
+condition number is at least $10^{-10}$. If that check fails, the fit tries the same bound on
+$G_{ij}/\sqrt{G_{ii}G_{jj}}$. This requires finite entries and strictly positive diagonal
+entries. Each solve checks its own weighted matrix. For the identity link, a solve that needs
+scaling takes two corrections from the row residuals. The coefficients, influence curves and
+intervals use the declared units throughout the report.
+
+For example, with an intercept and temperature near 310 kelvin, the slope gives the change per
+kelvin. A birth year near 1950 or a calendar year near 2015 can also pass after scaling.
+The spread and the other terms matter. A square or interaction can still be nearly collinear
+with the main effects. Subtract a fixed typical value before building powers and interactions,
+for example use temperature minus 310. This changes the interpretation of the intercept and
+can change the main effects in a model with interactions.
+
 With the identity link the clever covariate is $h(a,V)\,\phi(a,V)/g(a\mid W)$, one column per term,
 so the score equation is one per coefficient rather than one per arm. The counterfactuals are still
 the arms. What changed is the summary. A **saturated** working model, with one indicator per arm,
 reproduces the per-arm point estimate and first-order estimating curve. Reported uncertainty
 uses the [joint correction](inference.md#leverage-of-a-projection-coefficient) for the
-coefficients. Choose the nuisance regressions and check their predictions and overlap even
-where the correction limits the reported variance.
+coefficients. Choose the nuisance regressions and [check their predictions](validation-methods.md)
+and overlap even where the correction limits the reported variance.
 
 On a continuous dose, an integral over the dose range replaces the sum over arms. The estimand
 is the projection on Lebesgue measure over $[d_1, d_K]$, the first and last of the declared
@@ -385,8 +399,8 @@ asymptotically linear with its own curve, so the stacked-curve covariance of any
 stratum coefficients stays valid.
 
 Before any learner, the fit restricts the evaluated design to each stratum's rows and reruns the
-shipped rank rule. A design singular inside a stratum refuses with the stratum named first. A
-term that is constant there, such as the stratum column itself, and a term that copies another
+raw and, if needed, column-scaled rank checks. A refusal names the stratum first. A term
+that is constant there, such as the stratum column itself, and a term that copies another
 there, such as `a:S` in stratum `S = 1`, are both singular. A link does not change the rank,
 because $dm/d\eta>0$.
 
@@ -559,7 +573,8 @@ missing outcome, or received a third arm.
 The rule applies to `TMLE`, `CTMLE` and `DRTMLE`, in each stratum of `strata=`, and to each refit of
 the bootstrap, a replicate-weight variance or a jackknife. Under `targeting_scheme="fold"` it also
 applies inside each validation fold, and the message names the fold. For a continuous dose it reads the nodes of
-the quadrature rule, so observed doses outside `doses=` do not count. Each column is scaled to unit
+the quadrature rule, so observed doses outside `doses=` do not count. Scaling the projection
+columns cannot supply missing rows for the update. For the update, each column is scaled to unit
 mean square, singular values below $10^{-10}$ of the largest count as zero, and a row is in the span
 when at most $10^{-6}$ of its length is outside. The error is a `DataError` that names the arm and
 the terms. `tests/unit/test_projection_fold_rank.py` checks each case beside a fit that must run. It
@@ -586,10 +601,11 @@ withholds their intervals (`few_deciding_units_plugin`). The variance check read
 cannot assess. The status does not mean here that few rows decide the estimate.
 
 A fold is judged on the unit-diagonal Gram matrix of its rows of positive weight, whose reciprocal
-condition number must exceed $10^{-10}$, and for `msm=` on the unscaled matrix too. A log-ratio
-contrast reads the fold's fitted $\varphi^\top\beta$ in its covariate. That fold solves for it in a
-basis of the directions its rows determine, so the covariate is unique, and its recorded coefficients
-are `NaN`.
+condition number must exceed $10^{-10}$. The subset must also pass its model's own rank check.
+A fold that passes after column scaling contributes to the report if the other checks pass.
+When a fold lacks the feature, a log-ratio contrast still reads the fold's fitted
+$\varphi^\top\beta$ in its covariate. The fold solves for it in a basis of the directions
+its rows determine. The covariate is unique and the recorded coefficients are `NaN`.
 
 The covariate columns of such a fold are linearly dependent, so its steps are taken in a basis built
 from the weighted covariate rows, which leaves out only the directions whose singular value is below

@@ -521,6 +521,7 @@ from .regimen import (
     RegimenSpec,
     _check_report_names,
     _check_tuned_declarations,
+    _tuned_tilt_refusal,
     attach_policy_numerators,
     declares_data_dependent,
     declares_fold_average,
@@ -8685,7 +8686,9 @@ class _SequentialEstimator:
         mechanism into a known stochastic policy: :math:`q_t` is then a fixed function of
         the history (Kennedy 2019, Section 3.3), so the plan is an F1 policy plan.  A tilt
         node with an estimated mechanism is refused, and so is a node whose declaration is
-        read in the sample beside weights, since its tilted mechanism is estimated.
+        read in the sample when weighting requires estimating its tilted mechanism.
+        With fold-specific policies, every training plan uses the same declared tilt
+        density as the parent, evaluated on the full panel of the current fit.
 
         Parameters
         ----------
@@ -8714,7 +8717,11 @@ class _SequentialEstimator:
             if any(values is None for values in declared.values()):
                 raise CapabilityError.from_refusal(LTMLE_TILT_REFUSAL)
             propensity = {time: _filled_matrix(values) for time, values in declared.items()}
-            out.append(replace(plan.with_tilts(propensity), node_factors=()))
+            resolved = plan.with_tilts(propensity)
+            if plan.fold_plans:
+                out.append(resolved._with_fold_tilts(data, nodes))
+            else:
+                out.append(replace(resolved, node_factors=()))
         return tuple(out)
 
     def _targeting(self) -> dict[str, Any]:
@@ -9159,6 +9166,10 @@ class _SequentialEstimator:
                 folds._check_validation_mass(prepared.weights)
             _check_report_names(regimens, labels)
             self._check_grid_names(prepared, regimens, labels)
+            if isinstance(self, LTMLE) and self._fits_tuned_policies:
+                refusal = _tuned_tilt_refusal(regimens, prepared)
+                if refusal is not None:
+                    raise CapabilityError.from_refusal(refusal)
             resolve_tuned_plans(regimens, prepared, folds)
         else:
             self._check_grid_names(prepared, regimens, [plan.label for plan in regimens])
@@ -10168,6 +10179,10 @@ class _SequentialEstimator:
             # after the design checks. There is no unique reference to use yet.
             if not preview or len(set(labels)) == len(labels):
                 self._check_grid_names(prepared, regimens, labels, separable)
+            if isinstance(self, LTMLE) and self._fits_tuned_policies:
+                refusal = _tuned_tilt_refusal(regimens, prepared)
+                if refusal is not None:
+                    raise CapabilityError.from_refusal(refusal)
             if not self._fits_tuned_policies:
                 plan_tuned_fits(regimens, prepared, tuned_folds)
                 plans = None
@@ -13343,6 +13358,9 @@ class LTMLE(_SequentialEstimator):
         before any learner.  A node that draws its arm from a known policy is a
         :class:`~cleverly.interventions.Stochastic` node declared ``density_kind="known"``,
         inside a :class:`~cleverly.longitudinal.DynamicRegimen` or as a mapping value.
+        A plan combining an odds tilt with a fitted policy or tuned cap needs known
+        treatment probabilities in the target population at each tilted visit. Each
+        fold uses those probabilities with its own fitted policy or cap.
     reference : str or None
         Which regimen contrasts are taken against; the first declared by default.
         Part of the estimand rather than a display setting -- ``ate_regimen[a vs b]``

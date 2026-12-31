@@ -67,6 +67,7 @@ import numpy as np
 
 from .._declarations import FunctionKind
 from .._typing import BoolArray, FloatArray, IntArray
+from ..data.known_mechanism import divided_treatment_at
 from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
 from ..interventions.base import (
     _RULE_DECLARATION,
@@ -844,6 +845,36 @@ class Plan:
             else:
                 policy[time - 1] = tilted_density_general(g, factors)
         return replace(self, policy=tuple(policy))
+
+    def _with_fold_tilts(self, data: LongitudinalData, nodes: Sequence[int]) -> Plan:
+        """Give every training recursion the parent's full declared tilt densities."""
+        # Only plans with fold plans collapse one-hot tilts like known policies. This
+        # keeps the design identical across folds without changing tilt-only fits.
+        rules = {}
+        for time in nodes:
+            density = self.policy_at(time)
+            reachable = data.uncensored_through(time - 1) & data.event_free_through(time - 1)
+            if _is_point_mass(density[reachable]):
+                rules[time] = np.where(reachable, np.argmax(density, axis=1), 0.0)
+
+        def converted(plan: Plan) -> Plan:
+            policy = list(plan.policy or (None,) * data.n_times)
+            values = plan.values.copy() if rules else plan.values
+            for time in nodes:
+                if time in rules:
+                    values[:, time - 1] = rules[time]
+                    policy[time - 1] = None
+                else:
+                    policy[time - 1] = self.policy_at(time)
+            return replace(
+                plan,
+                policy=tuple(policy) if any(p is not None for p in policy) else (),
+                values=values,
+                point_mass_nodes=tuple(sorted((*plan.point_mass_nodes, *rules))),
+                node_factors=(),
+            )
+
+        return replace(converted(self), fold_plans=tuple(converted(p) for p in self.fold_plans))
 
     @property
     def has_mtp(self) -> bool:
@@ -2435,6 +2466,43 @@ def tilt_nodes(regimens: Any, n_times: int) -> frozenset[int]:
             continue
         times.update(time for time, node in enumerate(nodes, 1) if _is_tilt(node))
     return frozenset(times)
+
+
+def _tuned_tilt_refusal(regimens: Any, data: Any) -> Refusal | None:
+    """Refuse the first unknown tilt before fitting any policy in the set."""
+    from ..methods import LTMLE_TILT_REFUSAL
+
+    decisions = getattr(data, "n_decisions", None)
+    if decisions is None or not hasattr(data, "is_held_node") or not hasattr(data, "decision_name"):
+        return None
+    for label, plan in _plans(regimens):
+        try:
+            nodes = _plan_nodes(label, plan)
+        except DataError:
+            continue
+        if nodes is None or len(nodes) != decisions:
+            continue
+        for time, node in enumerate(nodes, 1):
+            if not _is_tilt(node) or data.is_held_node(time):
+                continue
+            if divided_treatment_at(data, time) is not None:
+                continue
+            for index, other in enumerate(nodes, 1):
+                if isinstance(other, FittedPolicy) or tuned_maps(other):
+                    tilt = data.decision_name(time)
+                    fitted = data.decision_name(index)
+                    return Refusal(
+                        RefusalReason.API_REDIRECTION,
+                        f"Regimen {label!r} combines an odds tilt at {tilt!r} with a fitted "
+                        f"or tuned policy at {fitted!r}. LTMLE needs a known treatment "
+                        f"mechanism at {tilt!r} in the target population.",
+                        alternative=(
+                            "Declare that mechanism if known, or specify a fixed Stochastic "
+                            f"policy at {tilt!r}."
+                        ),
+                    )
+            return LTMLE_TILT_REFUSAL
+    return None
 
 
 def tilt_mix_refusal(label: str, node: str, kind: str) -> Refusal:

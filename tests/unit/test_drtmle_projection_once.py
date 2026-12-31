@@ -277,7 +277,10 @@ def test_wrong_reduction():
     )
     r = old.fit(l.frame, est, known=old.G_TIED)
     np.testing.assert_allclose(point(r), l.beta, atol=old.EXACT)
-    np.testing.assert_allclose(fluct(r).reduction.reduced.qr, 0.2)
+    # Both standardized targets predict 0.2. Undo centering and scaling of W.
+    expected = 0.2 * np.array([1, l.w.mean() + l.w.std()])
+    qr = fluct(r).reduction.reduced.qr
+    np.testing.assert_allclose(qr, np.broadcast_to(expected, qr.shape), rtol=0, atol=1e-12)
     for i in l.frame.drop_duplicates().index:
         w = np.zeros(len(l.frame))
         w[i] = 1

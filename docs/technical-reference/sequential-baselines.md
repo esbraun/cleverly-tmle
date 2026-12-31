@@ -109,6 +109,13 @@ most the fixed-mechanism variance.
 | `weights_estimated=True` | `estimated_weight_plugin` | the stacked curve as a diagnostic |
 | a boundary node or a single observed outcome value among followers at the last visit | `constant_node_plugin`, on that parameter | as for `LTMLE` |
 
+Only followers with positive observation weight count for the
+[boundary check](longitudinal-tmle.md#a-node-with-no-event). G-computation checks each
+regression target. Both IPW normalizations check the final outcome for an end-of-study
+mean and each event indicator for a risk. With competing causes, IPW checks both the
+cause-specific and the all-cause indicator. A zero-weight exception cannot restore the
+interval of the affected level or its difference from a reference.
+
 G-computation reads the outcome and pseudo-outcome regressions only. IPW reads the treatment and
 censoring mechanisms only. A g-computation fit with a data-adaptive `treatment_learner` therefore
 keeps its interval. The mechanism of a g-computation fit enters only the diagnostics.

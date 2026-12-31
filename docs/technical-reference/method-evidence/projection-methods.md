@@ -5,7 +5,7 @@ one. With declared probabilities the fit now subtracts one correction and omits 
 estimated probabilities it holds the tilt columns fixed. [The third run](#the-third-run) sets the
 second and third results side by side.
 
-**Recorded before** two later changes, neither of which moves a verdict. The run fitted the C-TMLE
+**Recorded before** later changes. The run fitted the C-TMLE
 points at a fixed outcome floor, so that they repeat the first run exactly, and the package now
 resolves the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) from the outcome (X337).
 On 1,200 committed draws that moves no C-TMLE estimate by more than 0.000002 standard errors. The
@@ -14,6 +14,13 @@ run. It moves no estimate, standard error or label of 3,900 DR-TMLE fits on this
 [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
+
+The [DR-TMLE projection](../conditional-effects.md#the-dr-tmle-projection) now weights
+reduced targets by orthonormal terms (X356). The transform cancels for this study's cubic
+least squares. On 20 paired draws in each of the seven DR-TMLE groups, including the size
+ladder, estimates, standard errors and interval limits moved by less than $10^{-12}$ standard
+errors. Interval status, labels and exits agreed. This comparison gives no evidence about
+trees or boosting.
 
 This study validates two estimators of the difference-scale projection of a
 `ConditionalContrast`, on `Linear(["W1"])` and, in one group, on `Linear(["V", "W"])`. Both are
