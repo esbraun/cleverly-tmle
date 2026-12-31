@@ -56,7 +56,7 @@ tmle_in_sample,tmle_in_sample,known_regime_mean,6,kept,,0,0
 tmle_in_sample,tmle_in_sample,learned_rule_contrast_natural,40,raised: 40,,146,0
 tmle_in_sample,tmle_in_sample,learned_rule_contrast_static,40,raised: 40,,126,0
 tmle_in_sample,tmle_in_sample,learned_rule_mean,40,raised: 40,,123,0
-tmle_in_sample,tmle_in_sample,log_crr_projection,7,raised: 7,,132,0
+tmle_in_sample,tmle_in_sample,log_crr_projection,9,raised: 9,,151,0
 tmle_in_sample,tmle_in_sample,msm_identity,30,raised: 30,,351,0
 tmle_in_sample,tmle_in_sample,msm_log,20,raised: 20,,325,0
 tmle_in_sample,tmle_in_sample,msm_logit,30,raised: 30,,283,0
@@ -96,7 +96,7 @@ tmle_stacked,tmle_stacked,known_regime_mean,7,raised: 7,,3,0
 tmle_stacked,tmle_stacked,learned_rule_contrast_natural,40,raised: 40,,94,0
 tmle_stacked,tmle_stacked,learned_rule_contrast_static,30,raised: 30,,40,0
 tmle_stacked,tmle_stacked,learned_rule_mean,39,raised: 39,,84,0
-tmle_stacked,tmle_stacked,log_crr_projection,10,raised: 10,,140,0
+tmle_stacked,tmle_stacked,log_crr_projection,10,raised: 10,,172,0
 tmle_stacked,tmle_stacked,msm_identity,30,raised: 30,,306,0
 tmle_stacked,tmle_stacked,msm_log,15,raised: 15,,330,0
 tmle_stacked,tmle_stacked,msm_logit,15,raised: 15,,279,0

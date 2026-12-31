@@ -58,11 +58,14 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple, cast
 
 import numpy as np
+from scipy.linalg import eigvalsh
 from scipy.linalg.lapack import dgetrf, dgetrs
 from scipy.special import expit
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
+    from ..data.causal_data import CausalData
+    from ..estimators._nuisance import NuisanceEstimates
 
 from .._inference_status import (
     ARM_LEVERAGE_COUNT_FLOOR,
@@ -94,7 +97,7 @@ from .._support import (
 from .._typing import BoolArray, FloatArray, IntArray
 from .._warnings import warn as _warn
 from ..data.replicates import ReplicateWeights
-from ..exceptions import CapabilityError, ConvergenceWarning, refuse_inference
+from ..exceptions import CapabilityError, ConvergenceWarning, DataError, refuse_inference
 from ..fluctuation.iterative import InitialFit
 from ..fluctuation.node_arms import is_lazy
 from ..fluctuation.submodel import Submodel
@@ -108,6 +111,7 @@ from ..msm import (
 )
 from ..utils.bounds import OutcomeScaler, bound
 from ._hidden import PolicyRecord, hidden_variance
+from ._incidence import Leaf
 from ._projection_leverage import (
     DecidingCombination,
     PointLeverage,
@@ -2691,19 +2695,24 @@ class ParameterEstimate:
         withheld it. A contrast that more units decide reads it. On an estimate of
         ``"unseen_history_plugin"``, the status before that rule, which a refit's variance reads.
         ``None`` on every other estimate.
+    first_order_curve : ndarray or None
+        Uncorrected coefficient curve for the cumulative bound diagnostic.
+    omission_centring : ndarray or None
+        Observation masses for its cluster sums. None uses unit masses.
     omitted_curve : ndarray or None
         On an estimate of a longitudinal fit whose cumulative bound clips a row that the
-        estimate reads, what the bound leaves out of :attr:`influence_curve`, on its scale: the
+        estimate reads, what the bound leaves out of :attr:`first_order_curve` for a
+        coefficient or :attr:`influence_curve` for a plan. The
         curve at the raw weights with the same residuals is the sum of the two. A derived
         estimate combines the omitted curves of its inputs as it combines their curves.
         ``None`` on every other estimate.
     bound_ratio : float or None
         The estimate's own :func:`omitted_ratio`: its standard error, over the error that the
         same residuals give at the raw weights. It is 1 when the cumulative bound clips no row
-        that the estimate reads, and 0 when a unit that it reads has a raw probability of
-        exactly 0. An estimate below :data:`BOUND_RATIO_CUT` whose :attr:`omission_reach` is
+        that the estimate reads, and 0 for a nonfinite restoration, including a scored raw zero.
+        An estimate below :data:`BOUND_RATIO_CUT` whose :attr:`omission_reach` is
         at least :data:`REACH_CUT` takes the ``"truncated_cumulative_plugin"`` status. Any
-        other can still take that status, from a level that it reads or from a few large
+        other can still take that status, from a named input or, for plans alone, a few large
         weights under ``g_bounds="auto"``. A fit with ``repeats`` above 1 holds the ratio and
         the reach of one draw (:func:`deciding_draw`). ``None`` where the rule does not run.
     omission_error : float or None
@@ -2721,6 +2730,8 @@ class ParameterEstimate:
         How far an error of the outcome model in treatment histories that no unit has can move the
         estimate (:mod:`cleverly.inference.unseen_history`). ``None`` when no policy of the fit
         uses such a history, and on the median of a repeated fit, whose draws carry it.
+    _incidence : tuple
+        Signed contributions to a derived incidence within one complete fold draw.
     _unspecified_contrast : bool
         A hint for forest labels when a custom function has no declared scale. A saved
         estimate records it only when it is set. It has no effect on inference.
@@ -2860,6 +2871,8 @@ class ParameterEstimate:
     deciding_df: float | None = None
     design_df: float | None = None
     design_status: InferenceStatus | None = None
+    first_order_curve: FloatArray | None = field(default=None, compare=False, repr=False)
+    omission_centring: FloatArray | None = field(default=None, compare=False, repr=False)
     omitted_curve: FloatArray | None = field(default=None, compare=False, repr=False)
     bound_ratio: float | None = None
     omission_error: float | None = None
@@ -2867,11 +2880,14 @@ class ParameterEstimate:
     unseen: UnseenShift | None = field(default=None, compare=False, repr=False)
     small_sample_df: float | None = field(init=False, compare=False, repr=False)
     acceleration: float | None = field(init=False, compare=False, repr=False)
+    _incidence: tuple[Leaf, ...] = field(default=(), kw_only=True, compare=False, repr=False)
     _unspecified_contrast: bool = field(default=False, kw_only=True, compare=False, repr=False)
 
     def __getstate__(self) -> dict[str, Any]:
-        """Record the plot hint only when it is set, so a fit's own estimates save as before."""
+        """Omit empty incidence records and the unset plot hint."""
         state = vars(self).copy()
+        if not self._incidence:
+            state.pop("_incidence", None)
         if not self._unspecified_contrast:
             state.pop("_unspecified_contrast", None)
         return state
@@ -5569,6 +5585,8 @@ def make_estimate(
     centring: FloatArray | None = None,
     cluster_terms: ClusterTerms | None = None,
     score_offset: float = 0.0,
+    first_order_curve: FloatArray | None = None,
+    omission_centring: FloatArray | None = None,
     omitted_curve: FloatArray | None = None,
     bound_ratio: float | None = None,
     omission_error: float | None = None,
@@ -5706,6 +5724,10 @@ def make_estimate(
         given beside them.
     score_offset : float, default=0.0
         The curve's mean by construction (:attr:`ParameterEstimate.score_offset`).
+    first_order_curve : ndarray or None, default=None
+        First-order coefficient curve before variance corrections.
+    omission_centring : ndarray or None, default=None
+        Cluster centring masses for the cumulative bound diagnostic.
     omitted_curve : ndarray or None, default=None
         What a cumulative bound leaves out of the curve
         (:attr:`ParameterEstimate.omitted_curve`).
@@ -5932,6 +5954,8 @@ def make_estimate(
         centring=None if cluster is None or centring is None else np.asarray(centring, dtype=float),
         cluster_terms=cluster_terms,
         score_offset=float(score_offset),
+        first_order_curve=first_order_curve,
+        omission_centring=omission_centring,
         omitted_curve=omitted_curve,
         bound_ratio=bound_ratio,
         omission_error=omission_error,
@@ -6383,6 +6407,10 @@ def median_estimates(
                 part._unspecified_contrast and part.components is None for part in parts
             ),
             sampled_clusters=parts[0].sampled_clusters,
+            first_order_curve=None
+            if parts[0].first_order_curve is None
+            else np.mean([np.asarray(parts[int(i)].first_order_curve) for i in central], axis=0),
+            omission_centring=parts[0].omission_centring,
             omitted_curve=None
             if all(curve is None for curve in omitted)
             else np.mean(
@@ -7621,6 +7649,84 @@ def _corrected_coefficients(
 _INFLUENCE_BLOCK = 4096
 
 
+def _declared_complete(data: CausalData) -> bool:
+    """Can this full fit use the declared divisor, before inspecting truncation?"""
+    from ..data.known_mechanism import divides_by_declaration
+
+    return (
+        divides_by_declaration(data)
+        and not data.has_missing_outcome
+        and not data.has_missing_treatment
+        and not data.has_intermediate
+        and data.two_phase is None
+        and data.case_control is None
+    )
+
+
+def _ratio_probabilities(
+    data: CausalData,
+    nuisance: NuisanceEstimates,
+    bounds: tuple[float, float],
+    missingness: FloatArray | None = None,
+) -> FloatArray | None:
+    """Return the actual declared probabilities only if every row kept them."""
+    if (
+        not _declared_complete(data)
+        or missingness is not None
+        or nuisance.treatment_mechanism != "known"
+        or nuisance.missingness is not None
+        or nuisance.treatment_observation is not None
+    ):
+        return None
+    bounded = nuisance.propensity.truncate(bounds)
+    return None if np.any(bounded.units) else bounded.values
+
+
+def _ratio_jacobian(
+    plugin: FloatArray, design: FloatArray, e: FloatArray, weights: FloatArray, total: FloatArray
+) -> FloatArray:
+    """Blend the signed derivative toward the fitted one in the fitted metric."""
+    error = "Cannot form a positive log-ratio inference Jacobian on these rows."
+    try:
+        with np.errstate(over="raise", divide="raise", invalid="raise", under="ignore"):
+            w = np.asarray(weights, dtype=float)
+            if not np.isfinite(w).all() or np.any(w < 0) or w.sum() <= 0:
+                raise DataError(error)
+            v = w / w.sum()
+            base = (plugin + plugin.T) / 2
+            if not np.isfinite(base).all() or np.any(base.diagonal() <= 0):
+                raise DataError(error)
+            scale = np.sqrt(base.diagonal())
+            norm = np.outer(scale, scale)
+            metric = base / norm
+            np.linalg.cholesky(metric)
+            signed = np.zeros_like(base, dtype=float)
+            for start in range(0, len(w), _INFLUENCE_BLOCK):
+                rows = slice(start, start + _INFLUENCE_BLOCK)
+                keep = w[rows] > 0
+                x = design[rows][keep]
+                prob = e[rows][keep]
+                factor = v[rows][keep] * total[rows][keep] * prob * (1 - prob)
+                signed += x.T @ (factor[:, None] * x)
+            signed = (signed + signed.T) / 2
+            spectrum = eigvalsh(signed / norm, metric)
+            if not np.isfinite(spectrum).all():
+                raise DataError(error)
+            minimum = float(spectrum[0])
+            floor = float(np.linalg.norm(v))
+            k = 0.0 if floor >= 1 and minimum < floor else 1.0
+            while k and 1 - k + k * minimum < floor:
+                k /= 2
+            result = (1 - k) * base + k * signed
+            scaled = result / norm
+            if not np.isfinite(scaled).all():
+                raise DataError(error)
+            np.linalg.cholesky(scaled)
+            return result
+    except (ValueError, FloatingPointError, np.linalg.LinAlgError) as exc:
+        raise DataError(error) from exc
+
+
 def effect_modification_coefficients(
     outcome: FloatArray,
     targeted: InitialFit,
@@ -7633,6 +7739,7 @@ def effect_modification_coefficients(
     leverage: PointLeverage | None = None,
     treatment: FloatArray | None = None,
     corrects_point: bool = False,
+    ratio_inverse: FloatArray | None = None,
 ) -> dict[float, ArmMean]:
     r"""A conditional contrast's projection coefficients and their influence curves.
 
@@ -7662,8 +7769,15 @@ def effect_modification_coefficients(
           D_\beta(O) = -J^{-1}\big[\varphi\{(\bar Q^*_t + \bar Q^*_r) e - \bar Q^*_t\}
                         + H(A, W)\,\Delta\,\{Y - \bar Q^*(A, W)\}\big],
 
-      with :math:`J = P_n[\varphi\varphi^\top(\bar Q^*_t + \bar Q^*_r) e(1 - e)]` and
+      with fitted derivative
+      :math:`B = P_n[\varphi\varphi^\top(\bar Q^*_t + \bar Q^*_r) e(1 - e)]` and
       :math:`H = \varphi\{e - \mathbb 1\{A = t\}\}/(g\,\Pi)` on the pair's rows.
+
+      Normally :math:`J=B`. With complete data and unchanged declared assignment
+      probabilities in the target population, replace each fitted arm mean in the derivative
+      by :math:`d_a=\bar Q_a^*+1\{A=a\}(Y-\bar Q_a^*)/g_a`. Use the largest dyadic share
+      of this derivative whose blend with :math:`B` has minimum relative eigenvalue at least
+      the Euclidean norm of the normalized row weights. Only inference uses this blend.
 
     Both are on the outcome's own scale, so a target finishes them with
     :meth:`~cleverly.targets.TargetContext.finish_unscaled`.  The difference scale reports
@@ -7686,6 +7800,8 @@ def effect_modification_coefficients(
         Maps the targeted predictions back off ``[0, 1]``.
     observed : ndarray or None
         The outcome-observation mask.
+    ratio_inverse : ndarray or None
+        Inverse declared probability of the received arm, zero outside the pair.
     corrects_point : bool
         Subtract the projected mean correction before forming the curve and leverage.
     corrections : mapping of float to ndarray, or None
@@ -7745,7 +7861,11 @@ def effect_modification_coefficients(
     # contribution and the solver's copies of each at once (X159-F5).
     # LAPACK's getrf, as lu_factor calls it, without lu_factor's process-wide warning on a
     # singular matrix: an exactly singular Jacobian raises as np.linalg.solve did.
-    lu, pivots, info = dgetrf(np.asarray(fit.jacobian, dtype=float))
+    jacobian = fit.jacobian
+    if not difference and ratio_inverse is not None:
+        total = predictions[:, t] + predictions[:, r] + residual * ratio_inverse
+        jacobian = _ratio_jacobian(jacobian, phi, e, w, total)
+    lu, pivots, info = dgetrf(np.asarray(jacobian, dtype=float))
     if info > 0:
         raise np.linalg.LinAlgError("Singular matrix")
     if info < 0:  # pragma: no cover - a malformed argument, which numpy's arrays never are
@@ -7780,7 +7900,7 @@ def effect_modification_coefficients(
             residual,
             observed,
             loading=loading,
-            metric=fit.jacobian,
+            metric=jacobian,
         ),
         ScorePiece(
             phi[:, None, :],
@@ -7822,7 +7942,7 @@ def effect_modification_coefficients(
         influence,
         np.zeros(model.n_terms),
         pieces,
-        fit.jacobian,
+        jacobian,
         leverage,
         fixed,
         unread,

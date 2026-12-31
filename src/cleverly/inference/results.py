@@ -19,6 +19,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
 
 from .._inference_status import (
+    CONSTANT_NODE_STATUS,
     ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_THRESHOLD,
     FEW_DECIDING_UNITS_STATUS,
@@ -52,6 +53,7 @@ from .._support import (
 )
 from .._typing import FloatArray, IntArray
 from ..exceptions import CapabilityError, RefusalReason
+from . import _incidence
 from ._projection_leverage import DecidingCombination
 from .bootstrap import BootstrapInterval, BootstrapResult, bca_acceleration
 from .cluster import (
@@ -1057,6 +1059,10 @@ def _decided(
     (:func:`~cleverly.inference.influence.derived_deciding`).  Any other inputs give it the
     smallest degrees of freedom among them.
     """
+    if status == TRUNCATED_CUMULATIVE_STATUS and any(
+        item.first_order_curve is not None for item in inputs
+    ):
+        return status, None, {}, support, ()
     lowered = [item.deciding_df for item in inputs if item.deciding_df is not None]
     fields: dict[str, Any] = {"deciding_df": min(lowered)} if lowered else {}
     own = derived_deciding(inputs, slopes) if supplies_inference(status) else None
@@ -1430,8 +1436,17 @@ def smooth_contrast(
         active=transform is not None or scale == "ratio",
     )
     if transform is not None:
-        return replace(estimate, transform=transform)
-    return _difference_of_means(estimate, [estimates[key] for key in chosen])
+        estimate = replace(estimate, transform=transform)
+    else:
+        estimate = _difference_of_means(estimate, inputs)
+    if any(item._incidence for item in inputs):
+        leaves = _incidence.combine(inputs, slopes)
+        estimate = replace(estimate, _incidence=leaves)
+        if estimate.supplies_inference and _incidence.withhold(leaves, not np.any(slopes)):
+            return replace(
+                estimate, inference=CONSTANT_NODE_STATUS, support=support_at(CONSTANT_NODE_STATUS)
+            )
+    return estimate
 
 
 def _derived_omission(
@@ -1473,10 +1488,22 @@ def _derived_omission(
     """
     if any(item.bound_ratio is None for item in inputs):
         return {}, status
+    fields: dict[str, Any] = {}
+    if all(item.first_order_curve is not None for item in inputs):
+        curve = sum(
+            (
+                slope * item.reported_slope * np.asarray(item.first_order_curve)
+                for slope, item in zip(slopes, inputs, strict=True)
+                if slope * item.reported_slope != 0.0
+            ),
+            start=np.zeros_like(curve),
+        )
+        centring = inputs[0].omission_centring
+        fields.update(first_order_curve=curve, omission_centring=centring)
     parts = [
         slope * item.reported_slope * item.omitted_curve
         for slope, item in zip(slopes, inputs, strict=True)
-        if item.omitted_curve is not None and slope != 0.0
+        if item.omitted_curve is not None and slope * item.reported_slope != 0.0
     ]
     omitted = combined_omission(parts)
     ratio = omitted_ratio(curve, omitted, cluster, centring)
@@ -1486,12 +1513,13 @@ def _derived_omission(
     error = sum(
         abs(slope * item.reported_slope) * item.omission_error
         for slope, item in zip(slopes, inputs, strict=True)
-        if item.omission_error and slope != 0.0
+        if item.omission_error and slope * item.reported_slope != 0.0
     )
     reach = omission_reach(error, curve, cluster, centring)
     if bound_hides(ratio, reach):
         status = precedent_status((status, TRUNCATED_CUMULATIVE_STATUS))
     return {
+        **fields,
         "omitted_curve": omitted,
         "bound_ratio": ratio,
         "omission_error": error,
@@ -1706,6 +1734,10 @@ def transform_estimate(
         curve_t_reference=estimate.curve_t_reference,
         rule_widened=estimate.rule_widened,
         # The ratio and the reach do not move with the scale of the curve.
+        first_order_curve=None
+        if estimate.first_order_curve is None
+        else slope * estimate.first_order_curve,
+        omission_centring=estimate.omission_centring,
         omitted_curve=None if estimate.omitted_curve is None else slope * estimate.omitted_curve,
         bound_ratio=estimate.bound_ratio,
         omission_error=None
@@ -1731,6 +1763,7 @@ def transform_estimate(
         transform=transform,
         _contrast=None if estimate._contrast is None else estimate._contrast.mapped(slope),
         skew_interval=estimate._contrast is not None,
+        _incidence=estimate._incidence,
         _inherited_flag=_input_reason([estimate]) if estimate._contrast is None else "",
         _unspecified_contrast=estimate._unspecified_contrast and estimate.components is None,
         score_offset=slope * estimate.score_offset,

@@ -1,6 +1,6 @@
 # Use and save a result
 
-A fitted result (`CausalResult`) holds every estimate, its interval, the models and settings that
+A fitted result (`CausalResult`) holds each estimate, any available interval, the models and settings that
 produced it, and what the checks need. This page reads it from code, and saves and loads it.
 [Read cleverly's output](reading-output.md) reads the printed summary, and
 [confidence intervals](inference.md) explains the intervals.
@@ -38,6 +38,11 @@ A ratio of policies that share observations can have a skew-adjusted
 interval on the log scale. Use the reported limits when assessing the
 result. See [intervals](inference.md).
 
+Check `estimate.supplies_inference` before reading its interval. For example, a
+[sum of competing risks](inference.md#when-every-patient-has-had-an-event)
+can lose its interval even if each risk has one. Saving and loading the result
+preserves the information needed to check a new sum.
+
 A result (`CausalResult`) is a read-only mapping from each row name of the summary, such as `ate` or
 `ey[1]`, to that row's estimate (`ParameterEstimate`). A dose-response curve, a conditional effect
 curve and an exact-event-time survival fit return results with a different shape; [results and
@@ -57,6 +62,10 @@ print(point.psi, point.std_error, point.ci, point.pvalue)
 the summary table. `result.covariance(names)` gives how the estimates vary together. For the value of
 the best possible treatment rule, `point.regret` holds what the interval adds for the
 [gap between the learned rules and the best rule](learned-rules.md).
+
+A longitudinal coefficient with `truncated_cumulative_plugin` keeps its point. Leave the
+interval blank when you export it. The range in `plugin_interval` is a diagnostic. A
+difference that names that coefficient also loses its interval.
 
 Keep `support_reason` with the interval when exporting the table. It can record a population
 assumption even for a supported estimate, about the [outcome](inference.md#when-rare-outcomes-are-missing)
