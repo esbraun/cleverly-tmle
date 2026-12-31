@@ -58,11 +58,14 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple, cast
 
 import numpy as np
+from scipy.linalg import eigvalsh
 from scipy.linalg.lapack import dgetrf, dgetrs
 from scipy.special import expit
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
+    from ..data.causal_data import CausalData
+    from ..estimators._nuisance import NuisanceEstimates
 
 from .._inference_status import (
     ARM_LEVERAGE_COUNT_FLOOR,
@@ -94,7 +97,7 @@ from .._support import (
 from .._typing import BoolArray, FloatArray, IntArray
 from .._warnings import warn as _warn
 from ..data.replicates import ReplicateWeights
-from ..exceptions import CapabilityError, ConvergenceWarning, refuse_inference
+from ..exceptions import CapabilityError, ConvergenceWarning, DataError, refuse_inference
 from ..fluctuation.iterative import InitialFit
 from ..fluctuation.node_arms import is_lazy
 from ..fluctuation.submodel import Submodel
@@ -7499,6 +7502,84 @@ def _corrected_coefficients(
 _INFLUENCE_BLOCK = 4096
 
 
+def _declared_complete(data: CausalData) -> bool:
+    """Can this full fit use the declared divisor, before inspecting truncation?"""
+    from ..data.known_mechanism import divides_by_declaration
+
+    return (
+        divides_by_declaration(data)
+        and not data.has_missing_outcome
+        and not data.has_missing_treatment
+        and not data.has_intermediate
+        and data.two_phase is None
+        and data.case_control is None
+    )
+
+
+def _ratio_probabilities(
+    data: CausalData,
+    nuisance: NuisanceEstimates,
+    bounds: tuple[float, float],
+    missingness: FloatArray | None = None,
+) -> FloatArray | None:
+    """Return the actual declared probabilities only if every row kept them."""
+    if (
+        not _declared_complete(data)
+        or missingness is not None
+        or nuisance.treatment_mechanism != "known"
+        or nuisance.missingness is not None
+        or nuisance.treatment_observation is not None
+    ):
+        return None
+    bounded = nuisance.propensity.truncate(bounds)
+    return None if np.any(bounded.units) else bounded.values
+
+
+def _ratio_jacobian(
+    plugin: FloatArray, design: FloatArray, e: FloatArray, weights: FloatArray, total: FloatArray
+) -> FloatArray:
+    """Blend the signed derivative toward the fitted one in the fitted metric."""
+    error = "Cannot form a positive log-ratio inference Jacobian on these rows."
+    try:
+        with np.errstate(over="raise", divide="raise", invalid="raise", under="ignore"):
+            w = np.asarray(weights, dtype=float)
+            if not np.isfinite(w).all() or np.any(w < 0) or w.sum() <= 0:
+                raise DataError(error)
+            v = w / w.sum()
+            base = (plugin + plugin.T) / 2
+            if not np.isfinite(base).all() or np.any(base.diagonal() <= 0):
+                raise DataError(error)
+            scale = np.sqrt(base.diagonal())
+            norm = np.outer(scale, scale)
+            metric = base / norm
+            np.linalg.cholesky(metric)
+            signed = np.zeros_like(base, dtype=float)
+            for start in range(0, len(w), _INFLUENCE_BLOCK):
+                rows = slice(start, start + _INFLUENCE_BLOCK)
+                keep = w[rows] > 0
+                x = design[rows][keep]
+                prob = e[rows][keep]
+                factor = v[rows][keep] * total[rows][keep] * prob * (1 - prob)
+                signed += x.T @ (factor[:, None] * x)
+            signed = (signed + signed.T) / 2
+            spectrum = eigvalsh(signed / norm, metric)
+            if not np.isfinite(spectrum).all():
+                raise DataError(error)
+            minimum = float(spectrum[0])
+            floor = float(np.linalg.norm(v))
+            k = 0.0 if floor >= 1 and minimum < floor else 1.0
+            while k and 1 - k + k * minimum < floor:
+                k /= 2
+            result = (1 - k) * base + k * signed
+            scaled = result / norm
+            if not np.isfinite(scaled).all():
+                raise DataError(error)
+            np.linalg.cholesky(scaled)
+            return result
+    except (ValueError, FloatingPointError, np.linalg.LinAlgError) as exc:
+        raise DataError(error) from exc
+
+
 def effect_modification_coefficients(
     outcome: FloatArray,
     targeted: InitialFit,
@@ -7511,6 +7592,7 @@ def effect_modification_coefficients(
     leverage: PointLeverage | None = None,
     treatment: FloatArray | None = None,
     corrects_point: bool = False,
+    ratio_inverse: FloatArray | None = None,
 ) -> dict[float, ArmMean]:
     r"""A conditional contrast's projection coefficients and their influence curves.
 
@@ -7540,8 +7622,15 @@ def effect_modification_coefficients(
           D_\beta(O) = -J^{-1}\big[\varphi\{(\bar Q^*_t + \bar Q^*_r) e - \bar Q^*_t\}
                         + H(A, W)\,\Delta\,\{Y - \bar Q^*(A, W)\}\big],
 
-      with :math:`J = P_n[\varphi\varphi^\top(\bar Q^*_t + \bar Q^*_r) e(1 - e)]` and
+      with fitted derivative
+      :math:`B = P_n[\varphi\varphi^\top(\bar Q^*_t + \bar Q^*_r) e(1 - e)]` and
       :math:`H = \varphi\{e - \mathbb 1\{A = t\}\}/(g\,\Pi)` on the pair's rows.
+
+      Normally :math:`J=B`. With complete data and unchanged declared assignment
+      probabilities in the target population, replace each fitted arm mean in the derivative
+      by :math:`d_a=\bar Q_a^*+1\{A=a\}(Y-\bar Q_a^*)/g_a`. Use the largest dyadic share
+      of this derivative whose blend with :math:`B` has minimum relative eigenvalue at least
+      the Euclidean norm of the normalized row weights. Only inference uses this blend.
 
     Both are on the outcome's own scale, so a target finishes them with
     :meth:`~cleverly.targets.TargetContext.finish_unscaled`.  The difference scale reports
@@ -7564,6 +7653,8 @@ def effect_modification_coefficients(
         Maps the targeted predictions back off ``[0, 1]``.
     observed : ndarray or None
         The outcome-observation mask.
+    ratio_inverse : ndarray or None
+        Inverse declared probability of the received arm, zero outside the pair.
     corrects_point : bool
         Subtract the projected mean correction before forming the curve and leverage.
     corrections : mapping of float to ndarray, or None
@@ -7623,7 +7714,11 @@ def effect_modification_coefficients(
     # contribution and the solver's copies of each at once (X159-F5).
     # LAPACK's getrf, as lu_factor calls it, without lu_factor's process-wide warning on a
     # singular matrix: an exactly singular Jacobian raises as np.linalg.solve did.
-    lu, pivots, info = dgetrf(np.asarray(fit.jacobian, dtype=float))
+    jacobian = fit.jacobian
+    if not difference and ratio_inverse is not None:
+        total = predictions[:, t] + predictions[:, r] + residual * ratio_inverse
+        jacobian = _ratio_jacobian(jacobian, phi, e, w, total)
+    lu, pivots, info = dgetrf(np.asarray(jacobian, dtype=float))
     if info > 0:
         raise np.linalg.LinAlgError("Singular matrix")
     if info < 0:  # pragma: no cover - a malformed argument, which numpy's arrays never are
@@ -7658,7 +7753,7 @@ def effect_modification_coefficients(
             residual,
             observed,
             loading=loading,
-            metric=fit.jacobian,
+            metric=jacobian,
         ),
         ScorePiece(
             phi[:, None, :],
@@ -7700,7 +7795,7 @@ def effect_modification_coefficients(
         influence,
         np.zeros(model.n_terms),
         pieces,
-        fit.jacobian,
+        jacobian,
         leverage,
         fixed,
         unread,

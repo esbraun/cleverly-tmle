@@ -2585,6 +2585,10 @@ def score_assessment(
     truncated mechanism; the paired curve is the difference of the two single-score curves, in
     which the constant's terms cancel.
 
+    With complete data and unchanged known assignment probabilities in the target
+    population, the log-ratio calibration interval uses residual-corrected arm totals.
+    The derivative blends toward the fitted one for stability on small samples.
+
     The column's own rows depend on whether a second score is passed: the span grows, so the
     targeted fit differs in finite samples.  The two TMLEs have the same limiting influence
     curve when both nuisances converge.
@@ -2622,6 +2626,7 @@ def score_assessment(
         too much of the paired direction.
     """
     from .effect_modification import refuse_cde_curve_tools
+    from .inference.influence import _ratio_jacobian, _ratio_probabilities
 
     refuse_cde_curve_tools(data)
     names = list(scores)
@@ -2697,6 +2702,7 @@ def score_assessment(
         constant = np.full(n, c)
         risk_c = mean(plug_in(constant))
         centred_c = augmented_loss(constant) - risk_c
+        declared = _ratio_probabilities(data, fit.nuisance, fit.config.g_bounds) is not None
         total = q_t + q_r
         for name, s, beta, axis in zip(names, arrays, targeted.betas, axes, strict=True):
             risk = mean(plug_in(s))
@@ -2706,6 +2712,8 @@ def score_assessment(
             e = expit(phi @ beta)
             jacobian = phi.T @ ((w * total * e * (1.0 - e))[:, None] * phi) / n
             contribution = w[:, None] * phi * ((d_t + d_r) * e - d_t)[:, None]
+            if declared:
+                jacobian = _ratio_jacobian(jacobian, phi, e, w, d_t + d_r)
             calibration = -np.linalg.solve(jacobian, contribution.T).T
             blocks.append(
                 _score_block(
