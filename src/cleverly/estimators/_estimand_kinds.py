@@ -13,7 +13,7 @@ unmeasured below 40 clusters.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, cast
 
@@ -22,6 +22,7 @@ import numpy as np
 from .._inference_status import KIND_RANGES, MEASURED_SHIFT_BOUNDS
 from .._model_scope import between_cluster_direction, cluster_shares, equal_weights
 from ..inference.cluster import follow_share
+from ..targets.base import _check_parameter_names, arm_alias, parameter_name, stratum_alias
 
 if TYPE_CHECKING:
     from ..inference.influence import ArmsRead
@@ -55,6 +56,116 @@ OUTSIDE: Final[str] = "outside the measured magnitudes"
 NO_STUDY: Final[str] = "no floor study"
 
 Kind = tuple[str | None, str | None, float | None]
+
+
+def _point_aliases(
+    axis: str,
+    target: str,
+    labels: Sequence[Any],
+    reference: float,
+    natural: str | None = None,
+    flip: bool = False,
+) -> Iterator[tuple[str, Any, Any]]:
+    """Yield each marginal alias, its level or term, and its comparator in report order."""
+    if axis == "arm":
+        binary = len(labels) == 2
+        if target in ("ey0", "ey1"):
+            yield target, labels[int(target == "ey1")], None
+        elif target == "ey_obs":
+            yield target, None, None
+        elif target in ("par", "paf"):
+            ref = labels[int(reference)]
+            yield arm_alias(target, arm=ref, collapse=binary), ref, None
+        elif target == "ey":
+            for value in labels:
+                yield parameter_name(target, arm=value), value, None
+        else:
+            ref = labels[int(reference)]
+            for i, value in enumerate(labels):
+                if i != reference:
+                    yield arm_alias(target, arm=value, versus=ref, collapse=binary), value, ref
+    elif axis == "learned_rule":
+        rule = labels[0]
+        if target.startswith("ate_"):
+            for comparator in labels[1:]:
+                a, b = (comparator, rule) if reference == 0 else (rule, comparator)
+                yield parameter_name(target, arm=a, versus=b), a, b
+            if natural is not None:
+                a, b = (natural, rule) if flip else (rule, natural)
+                yield parameter_name(target, arm=a, versus=b), a, b
+        elif target == "ey_known_regime":
+            for value in labels[1:]:
+                yield parameter_name(target, arm=value), value, None
+        elif target == "ey_natural_course":
+            if natural is not None:
+                yield parameter_name(target, arm=natural), natural, None
+        else:
+            yield parameter_name(target, arm=rule), rule, None
+    elif target.startswith("ate_"):
+        for i, value in enumerate(labels):
+            if i != reference:
+                ref = labels[int(reference)]
+                yield parameter_name(target, arm=value, versus=ref), value, ref
+    else:
+        for value in labels:
+            yield parameter_name(target, arm=value), value, None
+
+
+def _point_labels(estimator: Any, data: Any, nuisance: Any = None) -> Sequence[Any]:
+    """Use the retained axis on a retarget and the declared axis before fitting."""
+    axis = estimator._axis
+    if axis == "arm":
+        return tuple(data.arm_label(code) for code in data.arm_codes)
+    if axis in ("msm", "effect_modification"):
+        return tuple(getattr(estimator if nuisance is None else nuisance, axis).terms)
+    if axis in ("policy", "rr_tilt"):
+        if nuisance is not None:
+            return tuple(nuisance.policies.names)
+        from ._tuned_policies import _policy_label
+
+        return tuple(_policy_label(policy, data.has_strata) for policy in estimator.policies)
+    if axis == "ipsi":
+        if nuisance is not None:
+            return tuple(nuisance.incremental.names)
+        return tuple(item.name for item in estimator.incremental)
+    if nuisance is not None:
+        return tuple(nuisance.regimes.names)
+    names = tuple(item.name for item in estimator.interventions)
+    return (estimator.learned_rule.name, *names) if axis == "learned_rule" else names
+
+
+def _check_point_names(
+    estimator: Any, data: Any, targets: Sequence[str], reference: float, nuisance: Any = None
+) -> None:
+    """Check only requested built-ins. Custom builders own their own names."""
+    from ..targets import TARGETS
+    from ..targets.builtin import BUILTIN_TARGETS
+
+    labels = _point_labels(estimator, data, nuisance)
+    axis = estimator._axis
+    natural = getattr(estimator.natural_course, "name", None)
+    marginal = [
+        (
+            alias,
+            f"{target} level {value!r}"
+            if other is None
+            else f"{target} {value!r} against {other!r}",
+        )
+        for target in targets
+        if any(TARGETS.get(target) is item for item in BUILTIN_TARGETS)
+        for alias, value, other in _point_aliases(
+            axis, target, labels, reference, natural, estimator._natural_course_flip()
+        )
+    ]
+
+    def entries() -> Iterator[tuple[str, str]]:
+        yield from marginal
+        for code in range(data.n_strata):
+            label = data.stratum_label(code)
+            for alias, owner in marginal:
+                yield stratum_alias(alias, label), f"{owner} in stratum {code} ({label!r})"
+
+    _check_parameter_names(entries())
 
 
 def _split(name: str) -> tuple[str, str | None]:
@@ -179,7 +290,9 @@ _ALL_ARM_STEMS: Final[frozenset[str]] = frozenset(
 _CONTRAST_STEMS: Final[frozenset[str]] = frozenset({"ate", "rr", "or", "att", "atc"})
 
 
-def _codes_read(name: str, data: Any, objects: dict[str, Any]) -> tuple[float, ...] | None:
+def _codes_read(
+    name: str, data: Any, objects: dict[str, Any], reference: float = 0.0
+) -> tuple[float, ...] | None:
     """The arm codes one estimate of a categorical treatment reads, ``None`` when not known."""
     from ..interventions import Static
 
@@ -207,11 +320,25 @@ def _codes_read(name: str, data: Any, objects: dict[str, Any]) -> tuple[float, .
     if stem in ("ey", "ey_regime"):
         return (by_label[inside],) if inside in by_label else None
     # Compose each pair forward: a label may hold the separator itself.
-    pairs = {f"{a} vs {b}": (by_label[a], by_label[b]) for a in by_label for b in by_label}
-    return pairs.get(inside)
+    if stem == "ate_regime":
+        labels = tuple(objects)
+        if not 0 <= reference < len(labels):
+            return None
+        ref = labels[int(reference)]
+    elif stem in _CONTRAST_STEMS and reference in codes:
+        ref = str(data.arm_label(int(reference)))
+    else:
+        return None
+    if ref in by_label:
+        for label, code in by_label.items():
+            if label != ref and f"{label} vs {ref}" == inside:
+                return code, by_label[ref]
+    return None
 
 
-def point_arms_read(names: Iterable[str], data: Any, estimator: Any) -> dict[str, ArmsRead]:
+def point_arms_read(
+    names: Iterable[str], data: Any, estimator: Any, reference: float = 0.0
+) -> dict[str, ArmsRead]:
     """The arms each point-treatment estimate reads, for its count of sampled clusters.
 
     Parameters
@@ -222,6 +349,8 @@ def point_arms_read(names: Iterable[str], data: Any, estimator: Any) -> dict[str
         The prepared data.
     estimator : TMLE, DRTMLE or AdaptiveIPTW
         The fitted estimator, read for its declared interventions.
+    reference : float, default 0
+        The resolved arm code or intervention position.
 
     Returns
     -------
@@ -241,7 +370,7 @@ def point_arms_read(names: Iterable[str], data: Any, estimator: Any) -> dict[str
     objects = _interventions(estimator)
     out: dict[str, ArmsRead] = {}
     for name in names:
-        codes = _codes_read(name, data, objects)
+        codes = _codes_read(name, data, objects, reference)
         if codes is not None:
             out[name] = (
                 "arm" if len(codes) == 1 else "smallest_arm",
@@ -362,6 +491,35 @@ def _model_reason(name: str, term: str, scope: PointModelScope | None) -> str | 
     return scope.reason(term)
 
 
+def _contrast_sides(
+    name: str, stem: str, estimator: Any, data: Any, regimes: Any, objects: dict[str, Any]
+) -> tuple[str, str]:
+    """Read the reported sides, including labels containing the contrast separator."""
+    if not hasattr(estimator, "_axis"):
+        # A classification from declarations alone has no fitted reference.
+        left = [a for a in objects if name.startswith(f"{stem}[{a} vs ")]
+        right = [b for b in objects if name.endswith(f" vs {b}]")]
+        if (
+            len(left) == len(right) == 1
+            and parameter_name(stem, arm=left[0], versus=right[0]) == name
+        ):
+            return left[0], right[0]
+        return "", ""
+    labels = regimes.names if regimes is not None else _point_labels(estimator, data)
+    reference = regimes.reference if regimes is not None else estimator._reference_arm(data)
+    for alias, first, second in _point_aliases(
+        estimator._axis,
+        stem,
+        labels,
+        reference,
+        getattr(estimator.natural_course, "name", None),
+        estimator._natural_course_flip(),
+    ):
+        if alias == name:
+            return first, second
+    return "", ""
+
+
 def point_estimand_kind(
     name: str,
     *,
@@ -452,13 +610,15 @@ def point_estimand_kind(
     if stem in ("ey_optimal_rule", "ate_optimal_rule"):
         return None, "optimal target needs C3", None
     objects = _interventions(estimator)
+    first, reference = inside, ""
+    if stem in ("ate_regime", "ate_ipsi", "ate_rr_tilt", "ate_policy", "ate_learned_rule"):
+        first, reference = _contrast_sides(name, stem, estimator, data, regimes, objects)
     if stem == "ey_regime":
         kind, reason, follow = _regime(inside, objects, data, regimes)
         if kind is None:
             return None, reason, None
         return "regime_mean", None, follow
     if stem == "ate_regime":
-        first, _, reference = inside.partition(" vs ")
         side, side_reason, follow = _regime(first, objects, data, regimes)
         ref, _, _ = _regime(reference, objects, data, regimes)
         if ref != "static":
@@ -469,7 +629,6 @@ def point_estimand_kind(
             return None, side_reason, None
         return "regime_contrast", None, follow
     if stem in ("ey_ipsi", "ate_ipsi"):
-        first, _, reference = inside.partition(" vs ")
         value = _scalar(getattr(objects.get(first), "delta", None))
         if not _in_range(value, "ipsi_delta"):
             return None, OUTSIDE, None
@@ -479,7 +638,6 @@ def point_estimand_kind(
             return None, OUTSIDE, None
         return "ipsi_contrast", None, None
     if stem in ("ey_rr_tilt", "ate_rr_tilt"):
-        first, _, reference = inside.partition(" vs ")
         value = _scalar(getattr(objects.get(first), "delta", None))
         if not _in_range(value, "tilt_ratio"):
             return None, OUTSIDE, None
@@ -489,7 +647,6 @@ def point_estimand_kind(
             return None, OUTSIDE, None
         return "tilt_contrast", None, None
     if stem in ("ey_policy", "ate_policy"):
-        first, _, reference = inside.partition(" vs ")
         kind = "shift_mean" if stem == "ey_policy" else "shift_contrast"
         reason = _shift(objects.get(first), data, estimator, family, kind)
         if reason is not None:
@@ -502,7 +659,6 @@ def point_estimand_kind(
                 return None, OUTSIDE, None
         return kind, None, None
     if stem in ("ey_learned_rule", "ate_learned_rule"):
-        first, _, reference = inside.partition(" vs ")
         shares = _regime_shares(first, data, regimes)
         follow = None if shares is None else shares[1]
         if stem == "ey_learned_rule":

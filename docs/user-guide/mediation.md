@@ -152,6 +152,11 @@ the third, and `te_ipsi[odds x2]` is their sum, the change from doubling the odd
 reports the opposite sign, observed minus intervention. These effects need no cross-world
 assumption, and they are reported as differences only.
 
+If you supply `name=`, choose a name other than `natural`, which already labels the first
+mean. The fit adds `|natural mediator` to each name for the third mean. For example,
+you can use `up` and `up-other` together, but `up` and `up|natural mediator` would give
+two means the same name.
+
 ## What the effects assume
 
 Both kinds of effect need no unmeasured common cause, given the covariates, of the treatment and

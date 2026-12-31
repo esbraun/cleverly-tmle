@@ -81,6 +81,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "interval of the effect the limits adjust, so it licenses no estimate of an effect. "
         "Its validation-methods page states the limits it calibrates."
     ),
+    "thin-node-supplement": (
+        "It gates the interval of an LTMLE risk that carries the boundary-node supplement on "
+        "samples where few units, or few heavy units, show no event. Its ungated readings hold "
+        "laws where the interval covers too rarely, so it licenses no row, and such an estimate "
+        "stays experimental."
+    ),
     "boundary-node-ltmle": (
         "It measures the boundary-node supplement of LTMLE under the reporting policy, with "
         "two primary SE-ratio legs red by design under the owner X54-supplement-width. No "

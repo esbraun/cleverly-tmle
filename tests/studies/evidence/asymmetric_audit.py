@@ -282,6 +282,7 @@ CURRENT: dict[str, str] = {
     "projection-thin-cells": "run under the shipped intervals (X319 declared run at b5268477; its "
     "two four-visit hazard cells, X343 rerun at 363cc3d8)",
     "outcome-floor-targeting": "run under the shipped intervals (X337 declared run at 12fe60a9)",
+    "thin-node-supplement": "run under the shipped intervals (X353 declared run at 71d6b412)",
     "learned-rule-fold-covariance": "run under the shipped intervals (X332 declared run at 98b6dd88)",
     "learned-regimen-fold-covariance": "run under the shipped intervals (X335 declared run at "
     "5638348d)",

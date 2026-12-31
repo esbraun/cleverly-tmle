@@ -48,7 +48,9 @@ print(result.blip(2))
 A coefficient is named `blip_projection[<treatment>:<level>:<feature>]`, so it maps by prefix to
 the `blip[...]` name of a structural fit with the same features. On a curve outcome the name adds
 the horizon, `blip_projection[A2:1:L2 @ t=3]`, and with competing causes the cause before it,
-`blip_projection[A2:1:L2, Y @ t=3]`.
+`blip_projection[A2:1:L2, Y @ t=3]`. Each coefficient needs a unique name across
+nodes. Within a node, a nonreference level named `reference` would duplicate the
+reference block's terms. Rename that level before fitting.
 
 ## The estimand
 

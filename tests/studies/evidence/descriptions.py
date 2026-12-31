@@ -21727,3 +21727,132 @@ STUDY_CELLS.update(
         for target in targets
     }
 )
+
+# ------------------------------------------------- the variance of a node with no event
+#: ``thin-node-supplement`` (X353): one fit per sample, read in up to four arms. Mirrored from
+#: ``tests.studies.thin_node_supplement``, which this module cannot import.
+_TNS_SLUG = "thin-node-supplement"
+_TNS = "thin_node_supplement"
+_TNS_LAW = "three visits, a hazard LTMLE of the risk under a policy, n = 2,000"
+PROPERTIES[_TNS] = (
+    "the interval covers in the samples where a visit of the policy shows no event, its width stays "
+    "bounded, and it covers more often there than the earlier variance"
+)
+#: Each cell: its law, the horizon its gates read, and its gated and other arms at that horizon.
+_TNS_CELLS: dict[str, tuple[str, int, tuple[str, ...], tuple[str, ...]]] = {
+    "primary": (
+        "1% treated at visit 1, a policy that treats 5%, treated hazard 0.3",
+        3,
+        (),
+        ("rule", "binomial", "oracle"),
+    ),
+    "light": (
+        "0.4% treated, a policy that treats 5%, treated hazard 0.3",
+        3,
+        ("rule",),
+        ("binomial", "oracle"),
+    ),
+    "rare": (
+        "0.3% treated, a policy that treats 20%, treated hazard 0.4",
+        3,
+        ("rule", "binomial"),
+        ("oracle",),
+    ),
+    "rare_mid": (
+        "0.3% treated, a policy that treats 15%, treated hazard 0.25",
+        3,
+        ("rule", "binomial"),
+        ("oracle",),
+    ),
+    "rare_high": (
+        "0.3% treated, a policy that treats 15%, treated hazard 0.5",
+        3,
+        ("rule", "binomial"),
+        ("oracle",),
+    ),
+    "rare_low": (
+        "0.3% treated, a policy that treats 20%, treated hazard 0.05",
+        3,
+        ("rule",),
+        ("binomial", "oracle"),
+    ),
+    "rare_zero": (
+        "0.3% treated, a policy that treats 20%, treated hazard 0",
+        3,
+        ("rule",),
+        ("binomial", "oracle"),
+    ),
+    "unequal": (
+        "0.4% and 6% treated by W, a policy that treats 30% and 0.3%, treated hazards 0.3 and 0.002",
+        1,
+        ("rule", "binomial", "one_cut"),
+        ("oracle",),
+    ),
+    "swapped": (
+        "30% and 0.4% treated by W, a policy that treats 60% and 15%, treated hazards 0 and 0.4",
+        1,
+        ("rule", "binomial", "share_cuts"),
+        ("oracle",),
+    ),
+    "static_late": (
+        "30% and 0.4% treated by W, the plan always treat, treated hazards 0.15 and 0.02, then 0 and 0.4",
+        2,
+        ("rule", "binomial"),
+        ("oracle",),
+    ),
+    "static": (
+        "30% and 0.4% treated by W, the plan always treat, treated hazards 0 and 0.4",
+        3,
+        (),
+        ("rule", "binomial", "oracle"),
+    ),
+    "wrong_treatment_model": (
+        "the law of swapped with a treatment model that leaves W out",
+        1,
+        (),
+        ("rule", "binomial", "oracle"),
+    ),
+}
+_TNS_ARMS = {
+    "rule": "the shipped interval",
+    "binomial": "the variance before the bound on the hidden error",
+    "one_cut": "the shipped rule with every row in one group",
+    "share_cuts": "the shipped rule with the rows ordered by the policy's share, not by their weight",
+    "oracle": "the variance at the true hazards",
+}
+_TNS_GAIN = ("rare", "rare_mid", "rare_high", "unequal", "swapped", "static_late")
+
+
+def _tns_required(cell: str, horizon: int, arm: str) -> str:
+    _, gated_at, gated, _ = _TNS_CELLS[cell]
+    if horizon != gated_at or arm not in gated:
+        return _DIAGNOSTIC_REQUIRED
+    if arm == "rule":
+        width = ", the upper end of the SE ratio below 2" if cell in _TNS_GAIN else ""
+        return (
+            f"on the flagged samples, the exact 99% lower end of coverage at least 0.90{width}, "
+            "and no moved status at any visit"
+        )
+    clauses = []
+    if arm == "binomial":
+        clauses.append("the exact paired test finds that the shipped interval covers more often")
+    if not (arm == "binomial" and cell == "rare_high"):
+        clauses.append("the exact 99% upper end of coverage below 0.90")
+    return "on the flagged samples, " + " and ".join(clauses)
+
+
+STUDY_SCENARIOS[(_TNS_SLUG, "primary")] = f"{_TNS_LAW}; {_TNS_CELLS['primary'][0]}"
+STUDY_ESTIMANDS[(_TNS_SLUG, "risk_regimen[stay @ t=3]")] = (
+    "the risk by visit 3 under the policy that draws the treatment at visit 1 and then keeps it"
+)
+STUDY_CELLS.update(
+    {
+        (_TNS_SLUG, _TNS, f"{cell}__t{horizon}__{arm}"): (
+            f"{words}; the risk by visit {horizon}: {_TNS_ARMS[arm]}",
+            _tns_required(cell, horizon, arm),
+        )
+        for cell, (words, gated_at, gated, others) in _TNS_CELLS.items()
+        for horizon in (1, 2, 3)
+        for arm in ((*gated, *others) if horizon == gated_at else ("rule", "binomial"))
+    }
+)
