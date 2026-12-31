@@ -722,25 +722,54 @@ class Exclusive(Wrapped):
 
 
 class ExclusiveFit(Wrapped):
-    """A user learner that records whether two threads were ever inside its fit at once."""
+    """A user learner that records whether two threads were ever inside its fit at once.
+
+    The first fit waits inside until a second one has come: into the fit, or to the lock that
+    keeps it out (``WatchedLock``). So no pause has to be long enough for the machine, and the
+    limit only ends a run in which no second fit comes.
+    """
 
     overlapped = False
+    _second = threading.Event()
     _inside = 0
     _guard = threading.Lock()
 
-    def fit(self, X: Any, time_: Any, event: Any) -> ExclusiveFit:
-        cls = type(self)
+    @classmethod
+    def reset(cls) -> None:
+        cls.overlapped = False
+        cls._second.clear()
+
+    @classmethod
+    @contextmanager
+    def inside(cls) -> Iterator[None]:
         with cls._guard:
             cls._inside += 1
             if cls._inside > 1:
                 cls.overlapped = True
+                cls._second.set()
         try:
-            time.sleep(0.01)  # long enough that a second thread arrives while the first is in
-            super().fit(X, time_, event)
-            return self
+            assert cls._second.wait(60.0), "no second fit came"
+            yield
         finally:
             with cls._guard:
                 cls._inside -= 1
+
+    def fit(self, X: Any, time_: Any, event: Any) -> ExclusiveFit:
+        with self.inside():
+            super().fit(X, time_, event)
+            return self
+
+
+class WatchedLock:
+    """The walk's learner lock, telling ``ExclusiveFit`` when a thread finds it taken."""
+
+    def __enter__(self) -> None:
+        if not _chunked._LEARNER_LOCK.acquire(blocking=False):
+            ExclusiveFit._second.set()
+            _chunked._LEARNER_LOCK.acquire()
+
+    def __exit__(self, *_: object) -> None:
+        _chunked._LEARNER_LOCK.release()
 
 
 @pytest.mark.parametrize("locked", [True, False])
@@ -751,10 +780,10 @@ def test_a_user_learner_s_nuisance_fits_never_overlap(
 
     Mutation control: without the lock, the cause and censoring jobs fit at once.
     """
-    if not locked:
-        monkeypatch.setattr(engine, "_LEARNER_LOCK", contextlib.nullcontext())
+    lock = WatchedLock() if locked else contextlib.nullcontext()
+    monkeypatch.setattr(engine, "_LEARNER_LOCK", lock)
     extra = {"hazard_library": [ExclusiveFit()], "censoring_library": [ExclusiveFit()]}
-    ExclusiveFit.overlapped = False
+    ExclusiveFit.reset()
     three = _fit("two causes", rows=37, resident=0.0, n_jobs=3, **extra)
     assert ExclusiveFit.overlapped is not locked
     if locked:
@@ -768,20 +797,10 @@ class ExclusiveClassifier(BaseEstimator):  # type: ignore[misc]
     def fit(self, X: Any, y: Any) -> ExclusiveClassifier:
         from sklearn.linear_model import LogisticRegression
 
-        cls = ExclusiveFit
-        with cls._guard:
-            cls._inside += 1
-            if cls._inside > 1:
-                cls.overlapped = True
-        try:
-            # Long enough that a later fold's treatment job starts while this one is inside.
-            time.sleep(0.2)
+        with ExclusiveFit.inside():
             self.model_ = LogisticRegression().fit(X, y)
             self.classes_ = self.model_.classes_
             return self
-        finally:
-            with cls._guard:
-                cls._inside -= 1
 
     def predict_proba(self, X: Any) -> np.ndarray:
         return np.asarray(self.model_.predict_proba(X))
@@ -796,9 +815,9 @@ def test_a_user_treatment_learner_s_fits_never_overlap(
     The hazards are the shipped ones, so only the three folds' treatment jobs could overlap;
     without the lock (mutation control) they do.
     """
-    if not locked:
-        monkeypatch.setattr(engine, "_LEARNER_LOCK", contextlib.nullcontext())
-    ExclusiveFit.overlapped = False
+    lock = WatchedLock() if locked else contextlib.nullcontext()
+    monkeypatch.setattr(engine, "_LEARNER_LOCK", lock)
+    ExclusiveFit.reset()
     extra = {"treatment_learner": ExclusiveClassifier(), "cross_fit": True}
     three = _fit("two causes", rows=37, resident=0.0, n_jobs=3, **extra)
     assert ExclusiveFit.overlapped is not locked
