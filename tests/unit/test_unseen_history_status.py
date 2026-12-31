@@ -237,7 +237,8 @@ def test_a_shown_contrast_can_read_a_withheld_mean(variance: str) -> None:
     with pytest.raises(CapabilityError, match="treatment histories"):
         _ = part.ci
     assert contrast.components[1].inference != UNSEEN
-    assert contrast.interval_scale == "mover"
+    assert part._record.shared(contrast.components[1]._record)
+    assert contrast.interval_scale == "skew_t"
     # A quantity the user forms keeps the rule that a withheld input withholds it.
     own = result.contrast(lambda p: p[0] - p[1], ["ey_regimen[q]", "ey_regimen[both]"])
     assert own.inference == UNSEEN

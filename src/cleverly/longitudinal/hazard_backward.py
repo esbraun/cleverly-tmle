@@ -1779,6 +1779,21 @@ def _regimen_fits(
                 for panel in fit.panels
                 if panel.node <= t and panel.inputs.constant_nodes(0, t - panel.node + 1)
             )
+            predictions, residuals = [], []
+            for panel, state in zip(fit.panels[:t], fit.states[:t], strict=True):
+                k = panel.node - 1
+                rows = panel.rows
+                terms = node_curve_terms(state, panel.inputs, (t - k,))[j, 0]
+                residual = np.zeros(data.n)
+                np.divide(terms, clever[rows, k], out=terms, where=clever[rows, k] != 0)
+                residual[rows] = terms
+                residuals.append(residual)
+                risk = panel.initial.incidence[:, t - k - 1, :, j]
+                if data.node_kind(k + 1) != "categorical":
+                    risk = risk[:, :1]
+                prediction = np.zeros((data.n, risk.shape[1]))
+                prediction[rows] = risk
+                predictions.append(prediction)
             limits = fit.panels[0].inputs.limits
             excluded = False
             if limits is not None:
@@ -1798,6 +1813,8 @@ def _regimen_fits(
                 obs_weights=np.asarray(data.weights, dtype=float),
                 policy=plan.policy,
                 hazard=fit.record,
+                _hazard_predictions=tuple(predictions),
+                _hazard_residuals=tuple(residuals),
                 hazard_clever=clever,
                 hazard_constant_nodes=constant,
                 hazard_limit_excluded=excluded,

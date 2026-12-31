@@ -59,16 +59,17 @@ from tests.parallel import STUDY_JOBS
 from tests.studies import canonical_hazard_time_varying as held
 from tests.studies import hazard_time_varying_multinode_law as law
 from tests.studies.evidence import replication
-from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
+from tests.studies.evidence.registry import ROOT, X334_MODULES, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_seed
+from tests.studies.x334_parts import without_addition
 
 #: The shared primary rule (``repeated_sizing.primary_replicates``) read from the committed
 #: ``multinode`` calibration pilot (the design test).
 PRIMARY_REPLICATES = 2_400
 PRIMARY_N = 2_000
-SEED = 20261902
-RESAMPLING_SEED = 2026190201
+SEED = 33419503
+RESAMPLING_SEED = 33419504
 
 #: The targeting settings of every hazard fit of this study.
 ALGORITHM = "one_step"
@@ -284,23 +285,9 @@ STUDY = StudyRecord(
     margins=Margins(),
     implementation="cleverly",
     failure_bound={"cleverly": 0.01},
-    modules=(
-        "tests/studies/canonical_hazard_time_varying_multinode.py",
-        "tests/studies/hazard_time_varying_multinode_properties.py",
-        "tests/studies/hazard_time_varying_multinode_law.py",
-        "tests/studies/canonical_hazard_time_varying.py",
-        "tests/studies/hazard_time_varying_properties.py",
-        "tests/studies/hazard_time_varying_law.py",
-        "src/cleverly/longitudinal/hazard.py",
-        "src/cleverly/longitudinal/hazard_backward.py",
-        "tests/studies/evidence/inference.py",
-        "tests/studies/evidence/performance.py",
-        "tests/studies/evidence/properties.py",
-        "tests/studies/evidence/property_verdicts.py",
-        "tests/studies/evidence/schema.py",
-        "tests/studies/evidence/seeds.py",
-        "tests/studies/evidence/simultaneous.py",
-    ),
+    modules=X334_MODULES,
+    named_sample_streams=True,
+    property_artifacts=("gates.csv", "details.parquet"),
     runner_module="tests.studies.canonical_hazard_time_varying_multinode",
     properties_module="tests.studies.hazard_time_varying_multinode_properties",
     property_cells=PROPERTY_CELLS,
@@ -547,7 +534,9 @@ def _replicate(
     frame, truth = drawn
     sample, truth_rows, _ = _reference_input(key, drawn)
     result = fit(scenario, frame)
-    return sample, truth_rows, subject_rows(result, truth, scenario, replicate, len(frame))
+    # The committed primary rows read the interval without the added variance.
+    rows = subject_rows(result, truth, scenario, replicate, len(frame))
+    return sample, truth_rows, without_addition(rows, result)
 
 
 def draw_and_fit(*, replicates: int, n: int, n_jobs: int = STUDY_JOBS) -> replication.PhaseResult:

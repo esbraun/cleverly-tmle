@@ -1346,6 +1346,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             median = median_derived(
                 self._draws_of(chosen, "contrast()"),
                 per_draw,
+                reported_inputs={key: self.estimates[key] for key in chosen},
                 transform=transform,
                 cluster=self.data.cluster,
             )
@@ -1382,7 +1383,8 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         if any(item.row is not None for item in parents):
             # The shared helper already qualified the registered inputs.
             return estimate
-        support = point_contrast_gap(estimate.support, parents, custom=True, point_fit=True)
+        ordinary = estimate.support._ordinary
+        support = point_contrast_gap(ordinary, parents, custom=True, point_fit=True)
         summary = estimate.bootstrap
         if summary is not None:
             support_boot = point_contrast_gap(

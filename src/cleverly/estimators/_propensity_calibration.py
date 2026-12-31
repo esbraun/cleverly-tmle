@@ -295,7 +295,6 @@ def _calibrated_arm(
     weights: FloatArray,
     k_min: int,
     cluster: np.ndarray | None,
-    bounds: tuple[float, float] | None,
     strata: np.ndarray | None = None,
 ) -> FloatArray:
     """One arm's variance propensity, calibrated within each stratum when ``strata`` is given.
@@ -306,7 +305,7 @@ def _calibrated_arm(
     """
     if strata is None:
         _, level_set = calibrate(raw, indicator, weights, k_min, cluster=cluster)
-        return _truncated(level_rescaled(shape, indicator, weights, level_set), bounds)
+        return level_rescaled(shape, indicator, weights, level_set)
     out = np.empty(len(raw))
     for code in np.unique(strata):
         rows = np.flatnonzero(strata == code)
@@ -317,7 +316,6 @@ def _calibrated_arm(
             weights[rows],
             k_min,
             None if cluster is None else cluster[rows],
-            bounds,
         )
     return out
 
@@ -383,9 +381,9 @@ def pair_odds(
         np.asarray(weights, dtype=float)[pair],
         k_min,
         None if cluster is None else np.asarray(cluster, dtype=object)[pair],
-        bounds,
         None if strata is None else np.asarray(strata)[pair],
     )
+    share = _truncated(share, bounds)
     odds = np.zeros(raw.shape[0])
     rows = np.flatnonzero(pair)[indicator == 1.0]
     odds[rows] = 1.0 / share[indicator == 1.0] - 1.0
@@ -401,6 +399,8 @@ class VarianceMechanism:
     mean : ndarray
         ``(n, K)``: column ``j`` is arm ``j``'s variance propensity (:func:`level_rescaled`),
         which the arm means, their contrasts and the population attributable measures read.
+    unbounded_mean : ndarray
+        The same rescaled columns before the final truncation.
     conditional : ndarray
         ``(n, K)`` inside ``(0, 1)``, for the ATT and the ATC. Only its ratios mean anything: on
         a reference row, column ``a`` over the reference column is the pair's calibrated odds
@@ -417,6 +417,7 @@ class VarianceMechanism:
     """
 
     mean: FloatArray
+    unbounded_mean: FloatArray
     conditional: FloatArray
     max_weight_ratio: float
 
@@ -472,12 +473,16 @@ def variance_mechanism(
     w = np.asarray(weights, dtype=float)
     columns = np.asarray(treatment_columns, dtype=np.int64)
     mean = np.empty((n, k))
+    unbounded = mean
     largest = 0.0
     for j in range(k):
         indicator = (columns == j).astype(float)
-        mean[:, j] = _calibrated_arm(
-            raw[:, j], mean_shape[:, j], indicator, w, k_min, cluster, mean_bounds, strata
-        )
+        column = _calibrated_arm(raw[:, j], mean_shape[:, j], indicator, w, k_min, cluster, strata)
+        mean[:, j] = _truncated(column, mean_bounds)
+        if unbounded is mean and not np.array_equal(mean[:, j], column):
+            unbounded = mean.copy()
+        if unbounded is not mean:
+            unbounded[:, j] = column
         own = (indicator == 1.0) & (mean[:, j] > 0.0)
         if own.any():
             largest = max(largest, float(np.max(1.0 / mean[own, j])))
@@ -524,4 +529,4 @@ def variance_mechanism(
     rows = np.flatnonzero(elsewhere)
     conditional[rows, columns[elsewhere]] = base
     conditional[rows, reference] = atc_odds[elsewhere] * base
-    return VarianceMechanism(mean, conditional, largest * float(auto_bound))
+    return VarianceMechanism(mean, unbounded, conditional, largest * float(auto_bound))

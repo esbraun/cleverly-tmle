@@ -44,7 +44,7 @@ UNPRINTED_DECIMALS = {
     "1.02": f"mean SE over the SD, more pharmacist time, 400 draws: {_PROBE}/sweep.log",
     "0.98": f"mean SE over the SD, both raises, 400 draws: {_PROBE}/sweep.log",
     "7.5": "the both-raises estimate +0.0747 in percentage points",
-    "6.2": "the lower limit +0.0625 of the both-raises interval in percentage points",
+    "6.2": "the lower limit +0.0622 of the both-raises interval in percentage points",
     "4.6": "the printed movement -4.6 standard errors, read as a size without its sign",
     "refutation-reading: 0.03": f"pooled plasmode bias +0.028, eight seeds: {_PROBE}/plasmode.log",
     "refutation-reading: -0.01": f"lower limit -0.006 of the pooled bias: {_PROBE}/plasmode.log",

@@ -115,7 +115,7 @@ def _gaussian(seed: int, n: int = 200, psi: float = 1.0) -> ParameterEstimate:
 
 
 def test_a_difference_with_components_takes_mover() -> None:
-    _, _, difference = _arms(1, share=0.6)
+    _, _, difference = _arms(1, share=0.29)
     assert difference.components is not None
     assert difference.interval_scale == "mover"
     r = implied_correlation(*(e.variance for e in (difference, *difference.components)))
@@ -133,7 +133,8 @@ def test_a_difference_with_components_takes_mover() -> None:
 
 
 def test_dropping_the_correlation_term_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    _, _, difference = _arms(2, share=0.6)
+    _, _, difference = _arms(2, share=0.23)
+    assert difference.interval_scale == "mover"
     expected = _mover_of(difference)
     mutate(
         monkeypatch,
@@ -333,7 +334,19 @@ def test_a_p_value_below_alpha_always_means_outside() -> None:
     turned = 0
     for seed in range(40):
         difference = _arms(400 + seed, n=90, p1=0.95, p0=0.3, share=2.5)[2]
-        lows = [replace(difference, alpha=a).ci[0] for a in np.linspace(0.005, 0.5, 40)]
+        assert difference.components is not None
+        one, zero = difference.components
+        r = implied_correlation(difference.variance, one.variance, zero.variance)
+        lows = [
+            mover_ci(
+                one.psi,
+                replace(one, alpha=a).ci,
+                zero.psi,
+                replace(zero, alpha=a).ci,
+                correlation=r,
+            )[0]
+            for a in np.linspace(0.005, 0.5, 40)
+        ]
         turned += bool(np.any(np.diff(lows) < -1e-12))
         for alpha in ALPHAS:
             low, high = replace(difference, alpha=alpha).ci

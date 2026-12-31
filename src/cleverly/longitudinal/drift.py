@@ -1557,6 +1557,9 @@ def run_drift(
             )
             records[(plan.label, int(t))] = fit.record
             clever = base[:, : int(t)]
+            survival = fit.state.survival(t)
+            residual = np.where(view.at_risk[:, :t], view.events[:, :t] - fit.state.h[:, :t], 0.0)
+            residual *= _ratio(survival[:, t : t + 1], survival[:, 1:])
             fits[_fit_key(plan.label, None, int(t), True)] = RegimenFit(
                 regimen=plan.regimen,
                 psi_scaled=fit.curve.risk,
@@ -1576,6 +1579,8 @@ def run_drift(
                     view.floors[int(t)],
                 ),
                 hazard_clever=clever,
+                _hazard_predictions=(1 - initial_survival[:, t - 1 : t],) * int(t),
+                _hazard_residuals=tuple(residual.T),
                 hazard_constant_nodes=tuple(k + 1 for k in range(int(t)) if view.held_hazard[k]),
             )
             # The targeted state and covariates are read only above: free them before the next

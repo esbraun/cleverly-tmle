@@ -31,10 +31,20 @@ def replicate_seed(record: StudyRecord, scenario: str, replicate: int) -> int:
     if replicate < 0:
         raise ValueError(f"replicate must be non-negative; got {replicate}")
     owner = record.scenario_seed_owners.get(scenario, scenario)
+    if record.named_sample_streams:
+        return sample_seed(record, "primary", owner, replicate)
     sequence = np.random.SeedSequence(
         entropy=record.seed, spawn_key=(scenarios.index(owner), replicate)
     )
     return int(sequence.generate_state(1)[0])
+
+
+def sample_seed(record: StudyRecord, family: str, label: str, i: int) -> int:
+    """Separate primary and property roots and reserve 32 bits for diagnostic draws."""
+    root = record.seed if family == "primary" else record.resampling_seed
+    if root is None:
+        raise ValueError("Named property draws require a resampling root")
+    return ((i + 1) << 32) | named_seed(root, "sample", family, label, i)
 
 
 def draw_replicate(
@@ -73,9 +83,14 @@ def stream_seed(record: StudyRecord, *labels: str | int) -> int:
     analysis rather than numbering it means adding a cell no longer moves every other cell's
     stream.  ``blake2b`` rather than :func:`hash`, which is salted per process.
     """
+    entropy = record.seed if record.resampling_seed is None else record.resampling_seed
+    return named_seed(entropy, *labels)
+
+
+def named_seed(entropy: int, *labels: str | int) -> int:
+    """A labelled stream from an explicit root, also used by historical diagnostics."""
     joined = "\x1f".join(str(label) for label in labels)
     digest = hashlib.blake2b(joined.encode("utf-8"), digest_size=8).digest()
-    entropy = record.seed if record.resampling_seed is None else record.resampling_seed
     sequence = np.random.SeedSequence(entropy=entropy, spawn_key=(int.from_bytes(digest, "big"),))
     return int(sequence.generate_state(1)[0])
 

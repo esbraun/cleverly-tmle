@@ -991,11 +991,19 @@ def screen_row(
     }
 
 
-def write_screen() -> Path:
+def write_screen(slugs: set[str] | None = None) -> Path:
     """Recompute the screen of every registered study and write it; its path."""
     heads = bounded_heads()
+    kept = read_screen().set_index("study", drop=False) if slugs is not None else None
     frame = pd.DataFrame(
-        [screen_row(record, heads) for record in sorted(registered(), key=lambda r: r.slug)],
+        [
+            screen_row(record, heads)
+            if kept is None
+            or (slugs is not None and record.slug in slugs)
+            or record.slug not in kept.index
+            else kept.loc[record.slug].to_dict()
+            for record in sorted(registered(), key=lambda r: r.slug)
+        ],
         columns=list(SCREEN_COLUMNS),
     )
     frame.to_csv(SCREEN_FILE, index=False, lineterminator="\n")

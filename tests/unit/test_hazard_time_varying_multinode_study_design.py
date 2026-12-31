@@ -1250,10 +1250,16 @@ def _pilot_seeds() -> set[int]:
 
 class TestTheCells:
     def test_the_record_lists_every_study_specific_module(self) -> None:
-        from tests.unit.test_study_provenance import _required_from
+        from tests.studies.x334_fits import RECORDS
+        from tests.unit.test_study_provenance import DECLARED_GAPS, _recorded, _required_from
 
-        required = _required_from(study.STUDY.runner_module, study.STUDY.properties_module)
-        assert required <= set(study.STUDY.modules)
+        current = study.STUDY
+        assert RECORDS[current.slug] is current
+        assert set(current.modules) == _recorded(current)
+        assert current.slug not in DECLARED_GAPS
+        assert _required_from(current.runner_module, current.properties_module) <= set(
+            current.modules
+        )
 
     def test_the_record_declares_every_cell_the_module_writes(self) -> None:
         declared = {
@@ -1287,7 +1293,7 @@ class TestTheCells:
         assert study.RESAMPLING_SEED not in taken | _pilot_seeds()
         seeds = [replicate_seed(study.STUDY, "multinode", r) for r in range(50)]
         seeds += [
-            stream_seed(study.STUDY, "property_sample", family, stream, r)
+            properties._seed(family, stream, r)
             for family, stream, *_ in properties.FIT_SETS
             for r in range(50)
         ]
@@ -1386,7 +1392,22 @@ class TestTheSupportRows:
         assert set(row.cells) <= {*study.CALIBRATION_LABELS, *study.JOINT_LABELS}
         assert {e.support.row for e in result.estimates.values()} == {row.id}
         supported = {n for n, e in result.estimates.items() if e.support.label == "supported"}
-        assert supported == MEASURED.get(row.id, set(result.estimates))
+        expected = MEASURED.get(row.id, set(result.estimates))
+        ordinary = {
+            n for n, e in result.estimates.items() if e.support._ordinary.label == "supported"
+        }
+        assert ordinary == expected
+        flags = (
+            {"ate_regimen[policy vs never @ t=3]", "ate_regimen[rule vs never @ t=3]"}
+            if row.id in ("G63.multinode.in_sample", "G63.multinode.cross_fitted")
+            else set()
+        )
+        assert {n for n, e in result.estimates.items() if e._flag} == flags
+        assert supported == expected - flags
+        for name in flags:
+            e = result.estimates[name]
+            assert e.support.label == "experimental" and e._flag in e.support.reason
+            assert e._added > 0
 
     def test_no_other_row_covers_these_fits(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The ``later_covariates`` option keeps every fit off the baseline multi-node rows.

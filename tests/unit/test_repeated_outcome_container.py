@@ -370,11 +370,24 @@ def test_w10_the_study_withholds_the_kinds_that_have_no_reduction() -> None:
 def test_w11_the_bootstrap_is_a_diagnostic_on_a_repeated_fit(kind: type[Any]) -> None:
     data = LongitudinalData.from_frame(panel(), **ROLES)
     result = _quiet_fit(_fresh(kind, n_bootstrap=3), data)
-    for estimate in result.estimates.values():
+    for name, estimate in result.estimates.items():
+        if kind is IPSI and name == "ate_regimen[odds x2 vs odds x0.5 @ t=2]":
+            assert estimate._hidden > 0 and estimate._hidden_factor < 1.3
+            assert estimate.bootstrap is not None
+        assert estimate._added == 0
         assert estimate.bootstrap is None or (
             estimate.bootstrap.diagnostic is False
             and estimate.bootstrap.support.label == "experimental"
         )
+    if kind is IPSI:
+        # The same panel's prefix leaves few followers at the last visit.
+        short = LongitudinalData.from_frame(panel().iloc[:150], **ROLES)
+        fit = _quiet_fit(_fresh(kind, n_bootstrap=3), short)
+        flagged = fit["ate_regimen[odds x2 vs odds x0.5 @ t=3]"]
+        assert flagged._added == flagged._hidden > 0 and flagged._flag
+        assert flagged.bootstrap is not None
+        assert flagged.bootstrap.diagnostic is True
+        assert flagged.bootstrap.support.label == "experimental"
 
 
 @pytest.mark.parametrize("kind", [LTMLE, SDR, IPSI], ids=["LTMLE", "SDR", "IPSI"])
