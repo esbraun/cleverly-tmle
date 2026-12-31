@@ -259,6 +259,10 @@ def test_a_summary_has_a_heading_a_table_and_fits_the_width(key: str, detail: st
 #: column, cannot print narrower than 79.
 WIDER_THAN_WIDTH: frozenset[tuple[str, str]] = frozenset(
     {
+        ("interval:omitted", "short"),
+        ("interval:omitted", "full"),
+        ("interval:comparison", "short"),
+        ("interval:comparison", "full"),
         ("longitudinal_records:snmm_in_sample", "short"),
         ("longitudinal_records:snmm_in_sample", "full"),
         ("longitudinal_records:blip_projection", "short"),

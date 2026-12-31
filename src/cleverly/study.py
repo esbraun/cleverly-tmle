@@ -477,6 +477,17 @@ class CausalResult(Protocol):
         """Return the diagnostics facade for saved fit artifacts."""
         ...
 
+    def check_interval(
+        self,
+        estimand: str | None = None,
+        *,
+        n_draws: int = 400,
+        n_jobs: int = 1,
+        random_state: int | None = None,
+    ) -> Any:
+        """Simulate coverage of one reported interval."""
+        ...
+
     def validate(self) -> Any:
         """Run validation checks available without new arguments."""
         ...
@@ -6552,6 +6563,54 @@ def _incremental_mediation_identification(design: MediatedTreatment) -> Identifi
     )
 
 
+def _point_parameter_keys(
+    result: TMLEResult, axis: str, targets: tuple[str, ...]
+) -> dict[str, ParameterKey]:
+    from .estimators._estimand_kinds import _point_aliases, _point_labels
+
+    data = result.data
+    engine = result.estimator
+    labels = (
+        tuple(data.arm_label(code) for code in data.arm_codes)
+        if engine is None and axis == "arm"
+        else _point_labels(engine, data, result.nuisance)
+    )
+    target = targets[0]
+    if axis == "learned_rule" and target.startswith("ate_"):
+        value = "ey_optimal_rule" if target == "ate_optimal_rule" else "ey_learned_rule"
+        targets = (value, "ey_known_regime", "ey_natural_course", target)
+    base: dict[str, ParameterKey] = {}
+    for stem in targets:
+        for alias, level, reference in _point_aliases(
+            axis,
+            stem,
+            labels,
+            result.config.reference_arm,
+            getattr(engine.natural_course, "name", None) if engine is not None else None,
+            engine._natural_course_flip() if engine is not None else False,
+        ):
+            if axis in ("msm", "effect_modification"):
+                base[alias] = ParameterKey(alias, stem, axis, term=level)
+            else:
+                base[alias] = ParameterKey(alias, stem, axis, value=level, reference=reference)
+
+    keys = dict(base)
+    if data.has_strata:
+        for code in range(data.n_strata):
+            stratum = data.strata_levels[code]
+            label = data.stratum_label(code)
+            for alias, key in base.items():
+                conditional = stratum_alias(alias, label)
+                keys[conditional] = replace(key, alias=conditional, stratum=stratum)
+    selected = {name: keys[name] for name in result.estimates if name in keys}
+    if set(selected) != set(result.estimates):
+        raise CleverlyError(
+            "structured parameter keys disagree with the point estimator output: "
+            f"{list(selected)} != {list(result.estimates)}"
+        )
+    return selected
+
+
 def _static_mediation_keys(result: MediationResult, levels: Any) -> dict[str, ParameterKey]:
     """The keys of a static mediation fit: each block's ``(a', a*)``, each effect's control."""
     treated, control = levels
@@ -9660,7 +9719,9 @@ DoseResponseResult, MediationResult or ContinuousSurvivalResult
                 )
             ),
             method=method,
-            parameter_keys=self._point_parameter_keys(raw),
+            parameter_keys=_point_parameter_keys(
+                raw, self.functional.axis, (self.functional.target,)
+            ),
         )
 
     def _point_engine(self, method: EstimationMethod) -> Any:
@@ -9761,48 +9822,6 @@ DoseResponseResult, MediationResult or ContinuousSurvivalResult
             simultaneous=_narrow_bands(result, estimates, method),
             bootstrap=_narrow_bootstrap(result.bootstrap, estimates),
         )
-
-    def _point_parameter_keys(self, result: TMLEResult) -> dict[str, ParameterKey]:
-        from .estimators._estimand_kinds import _point_aliases, _point_labels
-
-        data = result.data
-        axis, target = self.functional.axis, self.functional.target
-        engine = result.estimator
-        labels = _point_labels(engine, data, result.nuisance)
-        targets: tuple[str, ...] = (target,)
-        if axis == "learned_rule" and target.startswith("ate_"):
-            value = "ey_optimal_rule" if target == "ate_optimal_rule" else "ey_learned_rule"
-            targets = (value, "ey_known_regime", "ey_natural_course", target)
-        base: dict[str, ParameterKey] = {}
-        for stem in targets:
-            for alias, level, reference in _point_aliases(
-                axis,
-                stem,
-                labels,
-                result.config.reference_arm,
-                getattr(engine.natural_course, "name", None),
-                engine._natural_course_flip(),
-            ):
-                if axis in ("msm", "effect_modification"):
-                    base[alias] = ParameterKey(alias, stem, axis, term=level)
-                else:
-                    base[alias] = ParameterKey(alias, stem, axis, value=level, reference=reference)
-
-        keys = dict(base)
-        if data.has_strata:
-            for code in range(data.n_strata):
-                stratum = data.strata_levels[code]
-                label = data.stratum_label(code)
-                for alias, key in base.items():
-                    conditional = stratum_alias(alias, label)
-                    keys[conditional] = replace(key, alias=conditional, stratum=stratum)
-        selected = {name: keys[name] for name in result.estimates if name in keys}
-        if set(selected) != set(result.estimates):
-            raise CleverlyError(
-                "structured parameter keys disagree with the point estimator output: "
-                f"{list(selected)} != {list(result.estimates)}"
-            )
-        return selected
 
     def _estimate_continuous(self, method: EstimationMethod) -> ContinuousSurvivalResult:
         """Fit the continuous-time one-step TMLE (X91 part G)."""

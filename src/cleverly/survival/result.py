@@ -12,6 +12,7 @@ import numpy as np
 
 from .._assessment_cache import AssessmentCache, result_cache_token
 from .._continuous_survival_family import CONTINUOUS_SURVIVAL_FAMILY
+from .._interval import IntervalCheckMixin
 from .._refusal import RefusalReason
 from .._reruns_pending import pending_limits
 from .._support import Support, combine_support
@@ -1670,7 +1671,7 @@ def _band_dict(band: Any) -> dict[str, Any]:
 
 
 @dataclass(frozen=True)
-class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
+class ContinuousSurvivalResult(IntervalCheckMixin, _TargetedRisks, Mapping[str, ParameterEstimate]):
     """The targeted risks of a continuous-time survival fit.
 
     Behaves as a mapping from parameter name to

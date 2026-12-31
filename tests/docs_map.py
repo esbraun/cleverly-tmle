@@ -674,6 +674,8 @@ AREAS: tuple[Area, ...] = (
             S + "_assessment_cache.py",
             S + "_assessment_summary.py",
             S + "_truncation_summary.py",
+            S + "_interval.py",
+            S + "validation/interval_check.py",
             S + "validation/score.py",
             S + "validation/nuisance.py",
             S + "validation/longitudinal.py",

@@ -463,6 +463,9 @@ NoteKind = Literal["warning", "note"]
 #: explains one. A summary may only print a code listed here.
 NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
     {
+        "interval_scenarios": "note",
+        "interval_assumptions": "note",
+        "interval_omitted": "note",
         "no_inference": "warning",
         "experimental": "note",
         "outcome_assumption": "note",
@@ -765,6 +768,18 @@ SAMPLED_CLUSTERS: Final[Mapping[str, str]] = MappingProxyType(
 
 NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
     {
+        "interval_scenarios": (
+            "The interval is meant to cover {level}%. Each row says how often the interval "
+            "would hold the truth if these people had the average risk shown. The range gives "
+            "the {range_level}% limits for simulation error among intervals shown. A low row "
+            "does not say that your interval is wrong, and high rows do not say that it is right."
+        ),
+        "interval_assumptions": (
+            "The check assumes that your models describe everyone else, that rows are "
+            "independent and that no confounder is missing. If your outcome model leaves out "
+            "a difference between these people and the others, the check can miss it."
+        ),
+        "interval_omitted": "Rows left out for {rows}.",
         "no_inference": (
             "No confidence interval or p-value for {names}. {reason} The {label} column is "
             "a diagnostic, not a standard error."
@@ -6341,3 +6356,16 @@ HEADER_LABELS = HEADER_LABELS | {
     MEDIATION_CONTRAST,
     MEDIATION_INTERVENTIONS,
 }
+
+INTERVAL_TITLE: Final = "Interval check for {name}"
+INTERVAL_HEADER: Final = ("Your interval", "Draws per row")
+INTERVAL_GROUPS: Final = (
+    "The check moves the risk of the people least likely to get each treatment toward "
+    "limits computed from those who did."
+)
+INTERVAL_COUNTS: Final = ("Treatment", "People", "Expected", "Received", "Events")
+INTERVAL_COLUMNS: Final = ("True value", "Interval covers (range)", "Shown", "Failed", "Withheld")
+INTERVAL_ALL: Final = "Covers, of all draws"
+INTERVAL_RISK: Final = "Risk, {arm}"
+INTERVAL_NONE: Final = "none shown"
+INTERVAL_SCENARIO: Final = "Risk scenario"

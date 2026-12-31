@@ -46,6 +46,7 @@ from ._inference_status import (
     status_record,
     supplies_inference,
 )
+from ._interval import IntervalCheckMixin
 from ._pooled_targeting import PooledFit, arm_span_basis, solve_pooled, span_basis
 from ._score_cells import (
     BIAS_SHARE,
@@ -1039,7 +1040,7 @@ class ProjectionCurve:
 
 
 @dataclass(frozen=True)
-class EffectCurveResult:
+class EffectCurveResult(IntervalCheckMixin):
     """A fitted conditional effect curve: its model, its predictions and how it was fitted.
 
     Two fits produce it.  A projection fit (``method="tmle"``) produces it through
