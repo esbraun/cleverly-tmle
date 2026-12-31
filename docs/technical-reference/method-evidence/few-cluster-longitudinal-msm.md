@@ -43,13 +43,26 @@ record.
 | property family `few_cluster_reference` | 180 keys (fit family, design, link), read at 1,000 to 8,000 draws per configuration: each coefficient's shipped interval and its IID control | the [key table](#theory-properties); the cells are in `properties.csv` |
 | comparator runs | none | pending |
 
+## Floors awaiting verification
+
+An interval withheld because a treatment level has a constant outcome counts
+as a miss in this study. Until a complete eligible run replaces each affected
+entry, the package uses 40 clusters and records “floor not verified for this
+version”. This changes the support label below the floor. It does not change
+the estimate or shorten an interval. A measured failure at 40 has no such mark.
+
+The planned runs reuse earlier draws. Earlier results and stopping times
+influenced the queue. The fits, pilot decisions and stopping times may change.
+Freezing the queue limits discretion. It gives no independent confirmation
+and the original error rates do not carry over.
+
 ## The floors
 
 A design's name gives its nodes, levels, censoring and outcome: `k2_l3_censored_end` has two nodes
 of three levels, realized censoring and an end-of-study outcome, and `lc` marks a continuous dose.
 One entry covers every coefficient of a model with that link. An entry of 40 means that no count
-below 40 passed from there on, or that the entry [inherits](#entries-above-the-measured-floor) a 40
-that is no measurement. The coefficients then read `experimental` below 40 clusters. 65 of the entries
+below 40 passed from there on, or that the entry has a direct or [inherited](#entries-above-the-measured-floor)
+default awaiting verification. The coefficients then read `experimental` below 40 clusters. 65 of the entries
 are [raised above the measured floor](#entries-raised-after-the-run), 14 of them to 40.
 
 [Floors of `LTMLE` estimates](../inference.md#floors-of-ltmle-estimates) says which models, plans
@@ -60,28 +73,28 @@ label also needs a study of that kind of fit, and most of these fits have none.
 
 | design | `msm_identity` | `msm_log` | `msm_logit` |
 | --- | --- | --- | --- |
-| `k1_l2_none_end` | 40 | 12 | 12 |
-| `k1_l2_censored_end` | 40 | 6 | 7 |
-| `k1_l3_none_end` | 40 | 8 | 8 |
-| `k1_l3_censored_end` | 40 | 9 | 9 |
-| `k2_l2_none_end` | 40 | 8 | 8 |
-| `k2_l2_censored_end` | 40 | 13 | 14 |
+| `k1_l2_none_end` | 40 | 40 | 40 |
+| `k1_l2_censored_end` | 40 | 40 | 40 |
+| `k1_l3_none_end` | 40 | 40 | 40 |
+| `k1_l3_censored_end` | 40 | 40 | 40 |
+| `k2_l2_none_end` | 40 | 40 | 40 |
+| `k2_l2_censored_end` | 40 | 40 | 40 |
 | `k2_l3_none_end` | 40 | 40 | 40 |
-| `k2_l3_censored_end` | 40 | 39 | 40 |
-| `k3_l2_none_end` | 40 | 17 | 17 |
-| `k3_l2_censored_end` | 40 | 20 | 39 |
+| `k2_l3_censored_end` | 40 | 40 | 40 |
+| `k3_l2_none_end` | 40 | 40 | 40 |
+| `k3_l2_censored_end` | 40 | 40 | 40 |
 | `k3_l3_none_end` | 40 | 40 | 40 |
 | `k3_l3_censored_end` | 40 | 40 | 40 |
-| `k2_l2_none_survival` | 40 | 12 | 11 |
-| `k2_l2_censored_survival` | 40 | 12 | 12 |
-| `k2_l3_none_survival` | 40 | 20 | 20 |
-| `k2_l3_censored_survival` | 40 | 30 | 30 |
-| `k3_l2_none_survival` | 40 | 30 | 30 |
-| `k3_l2_censored_survival` | 40 | 30 | 30 |
+| `k2_l2_none_survival` | 40 | 40 | 40 |
+| `k2_l2_censored_survival` | 40 | 40 | 40 |
+| `k2_l3_none_survival` | 40 | 40 | 40 |
+| `k2_l3_censored_survival` | 40 | 40 | 40 |
+| `k3_l2_none_survival` | 40 | 40 | 40 |
+| `k3_l2_censored_survival` | 40 | 40 | 40 |
 | `k3_l3_none_survival` | 40 | 40 | 40 |
 | `k3_l3_censored_survival` | 40 | 40 | 40 |
-| `k2_l2_none_competing` | 40 | 30 | 30 |
-| `k2_l2_censored_competing` | 40 | 30 | 30 |
+| `k2_l2_none_competing` | 40 | 40 | 40 |
+| `k2_l2_censored_competing` | 40 | 40 | 40 |
 | `k2_l3_none_competing` | 40 | 40 | 40 |
 | `k2_l3_censored_competing` | 40 | 40 | 40 |
 | `k3_l2_none_competing` | 40 | 40 | 40 |
@@ -96,27 +109,27 @@ label also needs a study of that kind of fit, and most of these fits have none.
 | design | `msm_identity` | `msm_log` | `msm_logit` |
 | --- | --- | --- | --- |
 | `k1_l2_none_end` | 40 | 40 | 40 |
-| `k1_l2_censored_end` | 40 | 7 | 8 |
-| `k1_l3_none_end` | 40 | 11 | 11 |
-| `k1_l3_censored_end` | 40 | 16 | 9 |
-| `k2_l2_none_end` | 40 | 14 | 9 |
-| `k2_l2_censored_end` | 40 | 15 | 12 |
+| `k1_l2_censored_end` | 40 | 40 | 40 |
+| `k1_l3_none_end` | 40 | 40 | 40 |
+| `k1_l3_censored_end` | 40 | 40 | 40 |
+| `k2_l2_none_end` | 40 | 40 | 40 |
+| `k2_l2_censored_end` | 40 | 40 | 40 |
 | `k2_l3_none_end` | 40 | 40 | 40 |
 | `k2_l3_censored_end` | 40 | 40 | 40 |
 | `k3_l2_none_end` | 40 | 40 | 40 |
-| `k3_l2_censored_end` | 40 | 40 | 39 |
+| `k3_l2_censored_end` | 40 | 40 | 40 |
 | `k3_l3_none_end` | 40 | 40 | 40 |
 | `k3_l3_censored_end` | 40 | 40 | 40 |
-| `k2_l2_none_survival` | 40 | 12 | 11 |
-| `k2_l2_censored_survival` | 40 | 13 | 13 |
-| `k2_l3_none_survival` | 40 | 20 | 20 |
-| `k2_l3_censored_survival` | 40 | 30 | 30 |
-| `k3_l2_none_survival` | 40 | 30 | 30 |
-| `k3_l2_censored_survival` | 40 | 30 | 30 |
+| `k2_l2_none_survival` | 40 | 40 | 40 |
+| `k2_l2_censored_survival` | 40 | 40 | 40 |
+| `k2_l3_none_survival` | 40 | 40 | 40 |
+| `k2_l3_censored_survival` | 40 | 40 | 40 |
+| `k3_l2_none_survival` | 40 | 40 | 40 |
+| `k3_l2_censored_survival` | 40 | 40 | 40 |
 | `k3_l3_none_survival` | 40 | 40 | 40 |
 | `k3_l3_censored_survival` | 40 | 40 | 40 |
-| `k2_l2_none_competing` | 40 | 30 | 30 |
-| `k2_l2_censored_competing` | 40 | 30 | 30 |
+| `k2_l2_none_competing` | 40 | 40 | 40 |
+| `k2_l2_censored_competing` | 40 | 40 | 40 |
 | `k2_l3_none_competing` | 40 | 40 | 40 |
 | `k2_l3_censored_competing` | 40 | 40 | 40 |
 | `k3_l2_none_competing` | 40 | 40 | 40 |
@@ -127,6 +140,12 @@ label also needs a study of that kind of fit, and most of these fits have none.
 | `k2_lc_censored_end` | 40 | 15 | 12 |
 
 ### Entries above the measured floor
+
+Of the 94 categorical working-model entries previously below 40, 34 already
+inherited an unverified floor. The other 60 receive the same mark directly.
+An identity link inherits the largest final mean or contrast floor. On one
+binary node, each link also inherits the never-mean minimum.
+
 
 The study read one working model. Under the identity link, a
 model with one coefficient per plan reports the plan means and their differences themselves, with

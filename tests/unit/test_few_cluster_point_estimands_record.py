@@ -148,14 +148,27 @@ def test_the_package_tables_are_the_largest_reading() -> None:
         for (family, kind), value in measured.items()
         if kind != status.MEASURED_POINT_ESTIMAND
     }
-    assert dict(status.POINT_ESTIMAND_FLOORS) == expected
+    assert dict(status._MEASURED_POINT_FLOORS) == expected
+    raised = {
+        ("tmle_fold_evaluated", "learned_rule_contrast_static"),
+        ("tmle_fold_evaluated", "learned_rule_mean"),
+        ("tmle_fold_evaluated", "regime_contrast"),
+        ("tmle_fold_evaluated", "regime_mean"),
+        ("tmle_in_sample", "regime_contrast"),
+        ("tmle_in_sample", "regime_mean"),
+        ("tmle_stacked", "learned_rule_contrast_static"),
+        ("tmle_stacked", "regime_contrast"),
+        ("tmle_stacked", "regime_mean"),
+    }
+    assert raised == status._UNMEASURED_POINT_ENTRIES
+    assert dict(status.POINT_ESTIMAND_FLOORS) == expected | dict.fromkeys(raised, 40)
 
 
 def test_the_rerun_raises_the_named_entries_alone() -> None:
     """The entries that this record reads above the first run's (:data:`RAISED_BY_RERUN`)."""
     registered, recorded = study.registered_floors(), study.recorded_floors()
     raised = {
-        (family, kind): status.POINT_ESTIMAND_FLOORS[(family, kind)]
+        (family, kind): status._MEASURED_POINT_FLOORS[(family, kind)]
         for (family, kind), value in recorded.items()
         if value > max(registered[(family, kind)], status.CLUSTER_INTERVAL_FLOORS[family])
     }
@@ -191,6 +204,10 @@ def test_every_red_from_the_package_entry_up_is_an_unlicensed_control(
     examined = 0
     for (family, kind), route in routes.items():
         entry = red_cells.package_floor(study.PACKAGE_FAMILIES[family], kind)
+        # Continue judging all historical reds even when the new default is higher.
+        measured = status._MEASURED_POINT_FLOORS.get((study.PACKAGE_FAMILIES[family], kind), entry)
+        assert measured <= entry
+        entry = measured
         assert route.floor <= entry, (family, kind)
         for red in route.owners:
             name = red.split("/", 1)[1]
@@ -275,7 +292,7 @@ def test_the_delta_ends_agree_with_the_committed_bootstrap(cells: pd.DataFrame) 
             family, kind = row["package_family"], row["kind"]
             if which == "se":
                 assert kind in RATIO_SLOPE_KINDS, (name, which)
-            assert row["clusters"] < status.POINT_ESTIMAND_FLOORS[(family, kind)], (name, which)
+            assert row["clusters"] < status._MEASURED_POINT_FLOORS[(family, kind)], (name, which)
             assert (delta <= threshold) == (committed <= threshold), (name, which)
     assert exceptions == {"se": SE_EXCEPTIONS, "paired": PAIRED_EXCEPTIONS}
 
@@ -335,11 +352,18 @@ def test_the_audit_block_rebuilds_its_moments(moments: pd.DataFrame, summary: pd
     assert len(whole) == len(declared) == len(declared.drop_duplicates())
 
 
-def test_the_screen_on_later_code_reads_every_cell_it_judges() -> None:
+def test_the_screen_on_later_code_reads_every_cell_it_judges(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The screen behind the study's row in ``recorded-before.md`` holds one row for each cell from
     the package's entry up that a later change moves, and each stands."""
     reading = pd.read_csv(later_code.HERE / "reading.csv")
-    judged = {cell.removesuffix(later_code.POSITIVE) for cell in later_code._judged()}
+    current = set(later_code._judged())
+    # The historical screen included cells between the measured and default entries.
+    monkeypatch.setattr(later_code, "POINT_ESTIMAND_FLOORS", status._MEASURED_POINT_FLOORS)
+    historical = set(later_code._judged())
+    assert current <= historical
+    judged = {cell.removesuffix(later_code.POSITIVE) for cell in historical}
     assert not reading["cell"].duplicated().any()
     assert set(reading["cell"]) == judged
     assert reading["stands"].all()

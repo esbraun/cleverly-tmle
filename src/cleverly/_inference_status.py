@@ -463,17 +463,17 @@ def _model_floor(
     link. In sample ``few-cluster-arm-means`` read that mean red at 11 clusters on a law the
     working-model study did not run, so there every link takes the mean's entry.
     """
+    if (family, design, kind) in _longitudinal_floors.UNMEASURED_MODEL_ENTRIES:
+        measured = max(measured, FEW_CLUSTER_THRESHOLD)
     for name, key, raised in _longitudinal_floors.MODEL_ENTRY_RAISES:
         if (name, key) == (family, design):
             after_run = raised[_longitudinal_floors.MODEL_KINDS.index(kind)]
             measured = max(measured, after_run or 0)
     rows = {(name, key): floors for name, key, floors in _longitudinal_floors.FLOORS}
     entries = dict(zip(_longitudinal_kinds(design), rows[(family, design)], strict=True))
-    entries |= {
-        entry: floor
-        for name, key, entry, floor in _longitudinal_floors.ENTRY_RAISES
-        if (name, key) == (family, design)
-    }
+    for name, key, entry, floor in _longitudinal_floors.ENTRY_RAISES:
+        if (name, key) == (family, design):
+            entries[entry] = max(entries[entry] or 0, floor)
     entries |= {
         entry: FEW_CLUSTER_THRESHOLD
         for name, key, entry in unmeasured
@@ -676,7 +676,7 @@ MEASURED_MODEL_PLANS: Final[Mapping[tuple[str, PanelDesign, str], float]] = Mapp
 #: first run's (``point-floors-registered.csv``), or the rerun's under the clustered arm rule
 #: (``point-floors.csv``) where that one is higher. The rerun reads four ``DRTMLE`` kinds higher
 #: (``arms3_mean``, ``par``, ``rr`` and ``stratum_arm_mean``) and no other key.
-POINT_ESTIMAND_FLOORS: Final[Mapping[tuple[str, str], int]] = MappingProxyType(
+_MEASURED_POINT_FLOORS: Final[Mapping[tuple[str, str], int]] = MappingProxyType(
     {
         ("drtmle_cross_fitted_known_mechanism", "arm_mean"): 15,
         ("drtmle_cross_fitted_known_mechanism", "arms3_contrast"): DEFAULT_POINT_INTERVAL_CLUSTERS,
@@ -798,6 +798,40 @@ POINT_ESTIMAND_FLOORS: Final[Mapping[tuple[str, str], int]] = MappingProxyType(
     }
 )
 
+_UNMEASURED_POINT_ENTRIES: Final = frozenset(
+    {
+        ("tmle_fold_evaluated", "learned_rule_contrast_static"),
+        ("tmle_fold_evaluated", "learned_rule_mean"),
+        ("tmle_fold_evaluated", "regime_contrast"),
+        ("tmle_fold_evaluated", "regime_mean"),
+        ("tmle_in_sample", "regime_contrast"),
+        ("tmle_in_sample", "regime_mean"),
+        ("tmle_stacked", "learned_rule_contrast_static"),
+        ("tmle_stacked", "regime_contrast"),
+        ("tmle_stacked", "regime_mean"),
+    }
+)
+
+#: Shipped point floors after applying the defaults awaiting verification.
+POINT_ESTIMAND_FLOORS: Final[Mapping[tuple[str, str], int]] = MappingProxyType(
+    dict(_MEASURED_POINT_FLOORS) | dict.fromkeys(_UNMEASURED_POINT_ENTRIES, FEW_CLUSTER_THRESHOLD)
+)
+
+
+def _direct_floors() -> dict[tuple[str, PanelDesign, str], int]:
+    """Apply the largest direct raise for each present mean or contrast."""
+    entries = {
+        (family, PanelDesign(*design), kind): floor
+        for family, design, floors in _longitudinal_floors.FLOORS
+        for kind, floor in zip(_longitudinal_kinds(design), floors, strict=True)
+        if floor is not None
+    }
+    for family, design, kind, raised in _longitudinal_floors.ENTRY_RAISES:
+        key = (family, PanelDesign(*design), kind)
+        entries[key] = max(entries[key], raised)
+    return entries
+
+
 #: The interval floor of each measured ``LTMLE`` estimate kind, by ``(family, design, kind)``.
 #: Each entry is the floor ``few-cluster-longitudinal-designs`` measured for the key (X54 (l), its
 #: ``point-floors.csv``; :mod:`cleverly._longitudinal_floors` holds the rows). Four keys were
@@ -808,16 +842,7 @@ POINT_ESTIMAND_FLOORS: Final[Mapping[tuple[str, str], int]] = MappingProxyType(
 #: are raised after the run by ``_longitudinal_floors.ENTRY_RAISES``, and those of
 #: :data:`UNMEASURED_LONGITUDINAL_ENTRIES` read 40.
 LONGITUDINAL_ESTIMAND_FLOORS: Final[Mapping[tuple[str, PanelDesign, str], int]] = MappingProxyType(
-    {
-        (family, PanelDesign(*design), kind): floor
-        for family, design, floors in _longitudinal_floors.FLOORS
-        for kind, floor in zip(_longitudinal_kinds(design), floors, strict=True)
-        if floor is not None
-    }
-    | {
-        (family, PanelDesign(*design), kind): floor
-        for family, design, kind, floor in _longitudinal_floors.ENTRY_RAISES
-    }
+    _direct_floors()
     | {
         (family, PanelDesign(*design), kind): FEW_CLUSTER_THRESHOLD
         for family, design, kind in _longitudinal_floors.UNMEASURED_ENTRIES
@@ -829,19 +854,25 @@ LONGITUDINAL_ESTIMAND_FLOORS: Final[Mapping[tuple[str, PanelDesign, str], int]] 
     }
 )
 
-#: The keys of :data:`LONGITUDINAL_ESTIMAND_FLOORS` whose 40 clusters are no measurement: the
-#: entries of ``_longitudinal_floors.UNMEASURED_ENTRIES``, and a coefficient that reads 40 only
-#: because it inherits one of them (:func:`_model_floor`).
-UNMEASURED_LONGITUDINAL_ENTRIES: Final[frozenset[tuple[str, PanelDesign, str]]] = frozenset(
-    (family, PanelDesign(*design), kind)
-    for family, design, kind in _longitudinal_floors.UNMEASURED_ENTRIES
-) | frozenset(
-    (family, PanelDesign(*design), kind)
-    for family, design, floors in _longitudinal_floors.MODEL_FLOORS
-    for kind, floor in zip(_longitudinal_floors.MODEL_KINDS, floors, strict=True)
-    if _model_floor(family, design, kind, floor, ())
-    < FEW_CLUSTER_THRESHOLD
-    <= _model_floor(family, design, kind, floor)
+#: Unverified 40s on means, contrasts and models, including coefficients that reach 40
+#: only by inheritance (:func:`_model_floor`).
+UNMEASURED_LONGITUDINAL_ENTRIES: Final[frozenset[tuple[str, PanelDesign, str]]] = (
+    frozenset(
+        (family, PanelDesign(*design), kind)
+        for family, design, kind in _longitudinal_floors.UNMEASURED_ENTRIES
+    )
+    | frozenset(
+        (family, PanelDesign(*design), kind)
+        for family, design, kind in _longitudinal_floors.UNMEASURED_MODEL_ENTRIES
+    )
+    | frozenset(
+        (family, PanelDesign(*design), kind)
+        for family, design, floors in _longitudinal_floors.MODEL_FLOORS
+        for kind, floor in zip(_longitudinal_floors.MODEL_KINDS, floors, strict=True)
+        if _model_floor(family, design, kind, floor, ())
+        < FEW_CLUSTER_THRESHOLD
+        <= _model_floor(family, design, kind, floor)
+    )
 )
 
 #: Why no study sets an estimate's floor below 40 clusters: the closed set of reasons an
@@ -1005,7 +1036,9 @@ def estimand_interval_floor(
     The key, family included, is read here and nowhere else: ``(family, kind)`` in
     :data:`POINT_ESTIMAND_FLOORS` for a point fit, ``(family, design, kind)`` in
     :data:`LONGITUDINAL_ESTIMAND_FLOORS` for an ``LTMLE`` fit. A key with an entry reads its
-    floor and :data:`FEW_CLUSTER_ESTIMAND_STATUS`. A floor family's key without an entry (kind
+    floor and :data:`FEW_CLUSTER_ESTIMAND_STATUS` when verified. A default pending a new run
+    reads 40 and :data:`UNMEASURED_ESTIMAND_STATUS` with the reason
+    ``floor not verified for this version``. A floor family's key without an entry (kind
     ``None`` included) reads :data:`FEW_CLUSTER_THRESHOLD` and
     :data:`UNMEASURED_ESTIMAND_STATUS`: no study sets a floor for the
     estimate below that count. When
@@ -1069,6 +1102,12 @@ def estimand_interval_floor(
     else:
         key = (family, kind)
         entry = POINT_ESTIMAND_FLOORS.get((family, kind))
+        if entry is not None and (family, kind) in _UNMEASURED_POINT_ENTRIES:
+            return (
+                FEW_CLUSTER_THRESHOLD,
+                UNMEASURED_ESTIMAND_STATUS,
+                "floor not verified for this version",
+            )
     if entry is None:
         return FEW_CLUSTER_THRESHOLD, UNMEASURED_ESTIMAND_STATUS, reason or "no floor study"
     if follow is not None:

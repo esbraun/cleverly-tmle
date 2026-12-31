@@ -2555,6 +2555,10 @@ is numerically the fit's own measured contrast, carries the label while the repo
 does not. The label errs on the conservative side; read the reported contrast for the measured
 interval.
 
+Nine [one-visit entries](method-evidence/few-cluster-point-estimands.md#floors-awaiting-verification)
+read 40 with the reason `"floor not verified for this version"`. A constant treatment level
+can now withhold an interval on a draw the earlier study counted as covered.
+
 An arm-mean floor sits at or above its family's contrast floor. A cluster effect partly cancels in
 a contrast and enters an arm mean in full: on `few-cluster-floor-tmle`'s primary, in-sample
 `LTMLE` at 10 clusters, `ey_regimen[never]` covers 0.914 [0.889, 0.935] against 0.931 for the ATE
@@ -2570,8 +2574,9 @@ below each floor.
 An `LTMLE` entry is keyed on the fit family, the panel design and the estimate's kind. The study
 pages list all of them, 448 for the
 [plan means and contrasts](method-evidence/few-cluster-longitudinal-designs.md#the-floors) and 180
-for the [working-model coefficients](method-evidence/few-cluster-longitudinal-msm.md#the-floors). The
-entries of 40 for a mean or a contrast are of two kinds. Most, 358, are [not verified for this
+for the [working-model coefficients](method-evidence/few-cluster-longitudinal-msm.md#the-floors).
+
+The entries of 40 for a mean or a contrast are of two kinds. Most, 360, are [not verified for this
 version](method-evidence/few-cluster-longitudinal-designs.md#entries-not-verified-for-this-version).
 The others are on panels of three nodes with three levels each, where few rows follow a plan at every
 node. They are measured failures, not missing studies. Three of them,

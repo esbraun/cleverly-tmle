@@ -56,8 +56,8 @@ floor and does not lower one:
 | `ipsi_mean` | 40 | 40 | 40 | none (40) |
 | `known_regime_mean` | 15 | 9 | 9 | none (40) |
 | `learned_rule_contrast_natural` | 40 | 40 | 40 | none (40) |
-| `learned_rule_contrast_static` | 40 | 39 | 30 | none (40) |
-| `learned_rule_mean` | 40 | 40 | 39 | none (40) |
+| `learned_rule_contrast_static` | 40 | 40 | 40 | none (40) |
+| `learned_rule_mean` | 40 | 40 | 40 | none (40) |
 | `log_crr_projection` | 9 | 10 | none (40) | none (40) |
 | `msm_identity` | 40 | 40 | none (40) | none (40) |
 | `msm_log` | 30 | 20 | none (40) | none (40) |
@@ -66,8 +66,8 @@ floor and does not lower one:
 | `or` | 9 | 10 | none (40) | 15 |
 | `paf` | 9 | 10 | 40 | 10 |
 | `par` | 9 | 10 | 8 | 10 |
-| `regime_contrast` | 15 | 9 | 8 | none (40) |
-| `regime_mean` | 30 | 30 | 20 | none (40) |
+| `regime_contrast` | 40 | 40 | 40 | none (40) |
+| `regime_mean` | 40 | 40 | 40 | none (40) |
 | `rr` | 9 | 9 | none (40) | 10 |
 | `shift_contrast` | 20 | 9 | 8 | none (40) |
 | `shift_mean` | 9 | 9 | 8 | none (40) |
@@ -93,6 +93,33 @@ ratio) also reads 40.
 | primary | stacked `TMLE` with an estimated mechanism at 10 clusters of `unequal_share`, 3,000 replications: the ATT | the accuracy table below |
 | property family `few_cluster_reference` | 736 draw keys and 22,680 estimate cells at 8,000 draws each: each estimate's shipped interval, its IID control and the reported references | the key table below; the cells are in `properties.csv` |
 | comparator runs | none | no other implementation computes these intervals |
+
+## Floors awaiting verification
+
+An interval withheld because a treatment level has a constant outcome counts
+as a miss in this study. Until a complete eligible run replaces each affected
+entry, the package uses 40 clusters and records “floor not verified for this
+version”. This changes the support label below the floor. It does not change
+the estimate or shorten an interval. A measured failure at 40 has no such mark.
+
+The planned runs reuse earlier draws. Earlier results and stopping times
+influenced the queue. The fits, pilot decisions and stopping times may change.
+Freezing the queue limits discretion. It gives no independent confirmation
+and the original error rates do not carry over.
+
+| Family | Kind | Previous | Default | Reason |
+| --- | --- | ---: | ---: | --- |
+| `tmle_fold_evaluated` | `learned_rule_contrast_static` | 30 | 40 | floor not verified for this version |
+| `tmle_fold_evaluated` | `learned_rule_mean` | 39 | 40 | floor not verified for this version |
+| `tmle_fold_evaluated` | `regime_contrast` | 8 | 40 | floor not verified for this version |
+| `tmle_fold_evaluated` | `regime_mean` | 20 | 40 | floor not verified for this version |
+| `tmle_in_sample` | `regime_contrast` | 15 | 40 | floor not verified for this version |
+| `tmle_in_sample` | `regime_mean` | 30 | 40 | floor not verified for this version |
+| `tmle_stacked` | `learned_rule_contrast_static` | 39 | 40 | floor not verified for this version |
+| `tmle_stacked` | `regime_contrast` | 9 | 40 | floor not verified for this version |
+| `tmle_stacked` | `regime_mean` | 30 | 40 | floor not verified for this version |
+
+Only a complete new run can lower a default. No point study is queued.
 
 ## What raised the shipped floors
 

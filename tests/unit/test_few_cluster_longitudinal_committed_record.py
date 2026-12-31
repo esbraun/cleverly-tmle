@@ -497,3 +497,50 @@ def test_the_page_tables_are_the_package_tables(study: StudyRecord) -> None:
                     if entry != "none"
                 }
     assert printed == _entries(model=study is msm.STUDY)
+
+
+def test_unverified_longitudinal_entries() -> None:
+    assert len(UNMEASURED) == 458
+    assert sum(_is_model(key[2]) for key in UNMEASURED) == 98
+    for family, design, kind in UNMEASURED:
+        assert status.LONGITUDINAL_ESTIMAND_FLOORS[family, design, kind] == 40
+        assert status.estimand_interval_floor(family, kind, longitudinal=True, design=design) == (
+            40,
+            status.UNMEASURED_ESTIMAND_STATUS,
+            "floor not verified for this version",
+        )
+
+
+def test_final_floor_inheritance(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A complete rerun removes a provisional mark before inheritance."""
+    family = "ltmle_in_sample"
+    design = (1, 2, "censored", "end")
+    key = (family, design, "rule_mean")
+
+    def identity() -> int:
+        return status._model_floor(family, design, "msm_identity", 6, ())
+
+    monkeypatch.setattr(longitudinal_floors, "UNMEASURED_MODEL_ENTRIES", frozenset())
+    restored = identity()
+    assert restored < 40
+    assert status._model_floor(family, design, "msm_identity", 6, {key}) == 40
+    original = longitudinal_floors.ENTRY_RAISES
+    for pair in ((39, 7), (7, 39)):
+        monkeypatch.setattr(
+            longitudinal_floors, "ENTRY_RAISES", original + tuple((*key, n) for n in pair)
+        )
+        assert status._direct_floors()[family, status.PanelDesign(*design), "rule_mean"] == 39
+        assert identity() == 39
+    special = (1, 2, "none", "end")
+    assert status.PanelDesign(*special) == status.IN_SAMPLE_LTMLE_DESIGN
+    static = "arm_mean_always_never"
+    monkeypatch.setattr(
+        longitudinal_floors,
+        "ENTRY_RAISES",
+        (*original, (family, design, static, 39), (family, special, static, 40)),
+    )
+    assert identity() == 39
+    for link in longitudinal_floors.MODEL_KINDS:
+        assert status._model_floor(family, special, link, 6, ()) == 40
+    monkeypatch.setattr(longitudinal_floors, "ENTRY_RAISES", original)
+    assert identity() == restored

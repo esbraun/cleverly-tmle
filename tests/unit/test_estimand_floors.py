@@ -133,6 +133,11 @@ def mechanism_tables(monkeypatch: pytest.MonkeyPatch) -> None:
 def ship_point(monkeypatch: pytest.MonkeyPatch, entries: dict[tuple[str, str], int]) -> None:
     monkeypatch.setattr(
         _inference_status,
+        "_UNMEASURED_POINT_ENTRIES",
+        _inference_status._UNMEASURED_POINT_ENTRIES - set(entries),
+    )
+    monkeypatch.setattr(
+        _inference_status,
         "POINT_ESTIMAND_FLOORS",
         MappingProxyType({**_inference_status.POINT_ESTIMAND_FLOORS, **entries}),
     )
@@ -1591,10 +1596,15 @@ class TestTheWorkingModelScope:
         assert self.reads(static) == (self.ENTRY, None)
 
     @pytest.mark.parametrize("family", ["ltmle_in_sample", "ltmle_cross_fitted"])
-    def test_a_curve_reads_its_entry_on_both_families(self, family: str) -> None:
-        """The study's own model on a competing-risks curve, with the shipped tables."""
+    @pytest.mark.parametrize("verified", [False, True])
+    def test_a_curve_reads_its_entry_on_both_families(
+        self, family: str, verified: bool, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The study's competing-risk model with the shipped and earlier measured floors."""
         name, link = "k2_l2_none_competing", "log"
         design = law.DESIGNS_BY_NAME[name]
+        if verified:
+            ship_longitudinal(monkeypatch, {(family, design.package, f"msm_{link}"): 30})
         nodes: dict[str, Any] = law.columns(design)
         outcome = nodes.pop("outcome")
         with warnings.catch_warnings():
@@ -1605,8 +1615,12 @@ class TestTheWorkingModelScope:
         entry = _inference_status.LONGITUDINAL_ESTIMAND_FLOORS[
             (family, design.package, f"msm_{link}")
         ]
-        assert entry < FEW_CLUSTER_THRESHOLD
-        assert self.reads(result) == (entry, None)
+        if verified:
+            assert entry == 30 < FEW_CLUSTER_THRESHOLD
+            assert self.reads(result) == (entry, None)
+        else:
+            assert entry == FEW_CLUSTER_THRESHOLD
+            assert self.reads(result) == (entry, "floor not verified for this version")
 
     def test_another_term_count_reads_forty(self, monkeypatch: pytest.MonkeyPatch) -> None:
         name = "k2_l2_none_end"

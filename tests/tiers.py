@@ -512,6 +512,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "collaborative_learner_messages",
         "composite_missing_data",
         "conditional_contrast",
+        "constant_level",
         "continuous_longitudinal_coarsen",
         "continuous_survival",
         "continuous_survival_blocks",

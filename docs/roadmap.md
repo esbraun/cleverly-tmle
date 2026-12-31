@@ -2805,6 +2805,22 @@ reports the `working_model_projection` status. A testable form of the condition 
 
 ### F41. Intervals for a constant arm cell or an estimate on its bound
 
+Nine one-visit entries now require 40 clusters for the supported label.
+The [point study](technical-reference/method-evidence/few-cluster-point-estimands.md#floors-awaiting-verification)
+measured the earlier rule. Only a complete new run can lower these defaults.
+
+| Family | Kind | Previous | Default | Reason |
+| --- | --- | ---: | ---: | --- |
+| `tmle_fold_evaluated` | `learned_rule_contrast_static` | 30 | 40 | floor not verified for this version |
+| `tmle_fold_evaluated` | `learned_rule_mean` | 39 | 40 | floor not verified for this version |
+| `tmle_fold_evaluated` | `regime_contrast` | 8 | 40 | floor not verified for this version |
+| `tmle_fold_evaluated` | `regime_mean` | 20 | 40 | floor not verified for this version |
+| `tmle_in_sample` | `regime_contrast` | 15 | 40 | floor not verified for this version |
+| `tmle_in_sample` | `regime_mean` | 30 | 40 | floor not verified for this version |
+| `tmle_stacked` | `learned_rule_contrast_static` | 39 | 40 | floor not verified for this version |
+| `tmle_stacked` | `regime_contrast` | 9 | 40 | floor not verified for this version |
+| `tmle_stacked` | `regime_mean` | 30 | 40 | floor not verified for this version |
+
 A rule mean checks only the rows whose residuals it weights within an arm. A constant
 history or covariate group can still escape detection when the arm varies overall.
 
