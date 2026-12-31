@@ -1528,6 +1528,7 @@ def resolve_tuned_plans(
     regimens: Sequence[RegimenSpec],
     data: LongitudinalData,
     folds: Folds,
+    held: Sequence[Sequence[Sequence[Any]]] | None = None,
 ) -> tuple[Plan, ...]:
     """Resolve every regimen, fitting each tuned cap before any learner (X40 part (e)).
 
@@ -1550,6 +1551,11 @@ def resolve_tuned_plans(
         The validated panel.
     folds : Folds
         The outer split.
+    held : sequence, optional
+        Per regimen and outer fold, the plan nodes that an earlier fit resolved. A
+        :class:`~cleverly.interventions.FittedPolicy` then takes the policy of its regimen, fold and
+        node from it, and its ``fit`` is not called. A tuned cap ignores it. The cluster jackknife
+        passes the full fit's.
 
     Returns
     -------
@@ -1564,12 +1570,14 @@ def resolve_tuned_plans(
         :func:`~cleverly.interventions.policy.tuned_components`.
     """
     plans = []
-    for regimen in regimens:
+    for index, regimen in enumerate(regimens):
         if not _data_dependent(regimen):
             plans.append(_resolve_plan(regimen, data, collapse=True))
             continue
         assert isinstance(regimen, DynamicRegimen)
-        plans.append(_resolve_tuned_plan(regimen, data, folds))
+        plans.append(
+            _resolve_tuned_plan(regimen, data, folds, None if held is None else held[index])
+        )
     return tuple(plans)
 
 
@@ -1650,7 +1658,12 @@ def _outcome_columns(data: LongitudinalData) -> tuple[str, ...]:
     return tuple(str(name) for name in names if name)
 
 
-def _resolve_tuned_plan(regimen: DynamicRegimen, data: LongitudinalData, folds: Folds) -> Plan:
+def _resolve_tuned_plan(
+    regimen: DynamicRegimen,
+    data: LongitudinalData,
+    folds: Folds,
+    held: Sequence[Sequence[Any]] | None = None,
+) -> Plan:
     from dataclasses import replace
 
     target = _regimen_target(regimen)
@@ -1747,6 +1760,10 @@ def _resolve_tuned_plan(regimen: DynamicRegimen, data: LongitudinalData, folds: 
     # risk at the node, and fold k's plan reads the policy it returns.
     for time, node in enumerate(regimen.plan, start=1):
         if not isinstance(node, FittedPolicy):
+            continue
+        if held is not None:
+            for k, nodes in enumerate(held):
+                by_fold[k][time] = nodes[time - 1]
             continue
         reachable = data.uncensored_through(time - 1) & data.event_free_through(time - 1)
         for k, (train, _) in enumerate(folds):

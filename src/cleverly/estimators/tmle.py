@@ -253,6 +253,7 @@ from ..inference.cluster import (
 )
 from ..inference.cluster_jackknife import (
     CLUSTER_VARIANCES,
+    REPEATED_SPLIT,
     ClusterVariance,
     RefitRoute,
     jackknife_count_refusal,
@@ -310,6 +311,7 @@ from ..inference.regret import mean_regret
 from ..inference.replicate import BOOTSTRAP_REFUSAL as REPLICATE_BOOTSTRAP_REFUSAL
 from ..inference.replicate import (
     CROSS_FIT_REFIT_REFUSAL,
+    REFIT_SPLIT_ALTERNATIVE,
     REFIT_WITHOUT_REPLICATES_REFUSAL,
     REPLICATE_VARIANCES,
     ReplicateRoute,
@@ -2636,7 +2638,7 @@ class TMLE:
         elif self.targeting_scheme == "fold" and self.cross_fit:
             what = "fold-specific targeting, whose variance is centred within folds"
         elif self.repeats != 1:
-            what = "a repeated split, whose median over splits no leave-one-out refit reproduces"
+            what = REPEATED_SPLIT
         elif self.learned_rule is not None:
             what = "a learned rule, which every refit would learn again"
         elif self.incremental:
@@ -8861,6 +8863,12 @@ class TMLE:
                 source_fingerprint=data_fingerprint(data),
             )
         self._refuse_few_folds(data, folds)
+        if self.replicate_variance == "refit" and not all(draw.is_single for draw in folds):
+            # ``cross_fit=False`` passed the configuration check, and a split given to ``refit``
+            # cross-fits all the same.
+            raise CapabilityError.from_refusal(
+                replace(CROSS_FIT_REFIT_REFUSAL, alternative=REFIT_SPLIT_ALTERNATIVE)
+            )
         self._preflight_cluster_validation_folds(data, folds)
         if self.cluster_variance == "jackknife" and data.cluster is not None:
             # The jackknife holds this split fixed, so every fold must keep a positive-mass

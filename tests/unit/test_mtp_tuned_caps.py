@@ -443,9 +443,9 @@ def test_t75_g1_each_repeat_is_a_single_split_fit_and_the_estimate_their_median(
     resolve = estimator_module.resolve_tuned_plans
     first: list[Any] = []
 
-    def reused(regimens: Any, data: Any, folds: Any) -> Any:
+    def reused(regimens: Any, data: Any, folds: Any, held: Any = None) -> Any:
         if not first:
-            first.append(resolve(regimens, data, folds))
+            first.append(resolve(regimens, data, folds, held))
         return first[0]
 
     monkeypatch.setattr(estimator_module, "resolve_tuned_plans", reused)
@@ -695,8 +695,8 @@ class _Log:
         self.regressions: list[dict[str, Any]] = []
         resolve = estimator_module.resolve_tuned_plans
 
-        def resolved(regimens: Any, data: Any, folds: Any) -> Any:
-            plans = resolve(regimens, data, folds)
+        def resolved(regimens: Any, data: Any, folds: Any, held: Any = None) -> Any:
+            plans = resolve(regimens, data, folds, held)
             self.plans.append(plans)
             self.folds = folds
             return plans
