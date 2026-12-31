@@ -30,6 +30,8 @@ from cleverly.exceptions import CapabilityError, DataError, DataWarning, MethodC
 from cleverly.inference.cluster import influence_variance
 from cleverly.inference.cluster_jackknife import (
     IPSI_JACKKNIFE_CONSTRUCTION,
+    ONE_SPLIT,
+    REPEATED_SPLIT,
     SDR_JACKKNIFE_CONSTRUCTION,
     jackknife_learner_refusal,
 )
@@ -38,6 +40,7 @@ from cleverly.inference.replicate import (
     CONCENTRATED_PSU_STATUS,
     CROSS_FIT_REFIT_REFUSAL,
     POLICY_WEIGHTED_REFUSAL,
+    REFIT_SPLIT_ALTERNATIVE,
     REFIT_WITHOUT_REPLICATES_REFUSAL,
     baseline_refusal,
     jackknife_beside_replicates,
@@ -45,12 +48,14 @@ from cleverly.inference.replicate import (
     replicate_covariance,
     replicate_variance,
 )
-from cleverly.interventions import Incremental
+from cleverly.interventions import FittedPolicy, Incremental, ModifiedPolicy
 from cleverly.learners import GLM
+from cleverly.learners.crossfit import Folds
 from cleverly.longitudinal import (
     IPSI,
     LTMLE,
     SDR,
+    DynamicRegimen,
     LongitudinalData,
     SequentialGComputation,
 )
@@ -283,9 +288,9 @@ def test_t23_psu_balanced_folds_and_the_median_record() -> None:
 # ---- T24: the refit route -------------------------------------------------------------------
 
 
-def _glm_ltmle(**kwargs: Any) -> LTMLE:
+def _glm_ltmle(regimens: Any = REGIMENS, **kwargs: Any) -> LTMLE:
     return LTMLE(
-        REGIMENS,
+        regimens,
         outcome_learner=GLM(family="binomial"),
         treatment_learner=LogisticRegression(C=np.inf, max_iter=1000),
         n_folds=1,
@@ -313,18 +318,19 @@ def _check_refit_components(result: Any, *, sparse: bool = False, failed: bool =
             own = draw.estimates[part.name]
             assert part.support.label == level.support.label == "experimental"
             if sparse and arm == "always" and report is result:
-                assert part.support == level.support
-                assert part.support.evidence == ("F44",)
+                # The copy also names the floor of its own draw, which the refit replaces.
+                assert level.support.evidence == ("F44",)
+                assert part.support.evidence == ("F28", "F44")
                 note = uncorrected_arm_note(
                     result.fits[arm].effective_n, ARM_SUPPORT_FLOOR, _HISTORY_ROWS
                 )
-                assert note and note in part.support.reason
+                assert note and note in part.support.reason and note in level.support.reason
                 continue
             # The copy keeps its in-sample width warning. The final level alone
             # reads the refit failures or the concentration of PSU weights.
             assert part.support == own.support
             assert f'plan "{arm}"' in part.support.reason
-            assert part.support.evidence == (("F28",) if failed and arm == "always" else ())
+            assert part.support.evidence == ("F28",)
             if report is result:
                 assert level.inference == (
                     REPLICATE_REFIT_STATUS if failed else CONCENTRATED_PSU_STATUS
@@ -465,6 +471,46 @@ def test_t25_refit_without_replicates_refuses() -> None:
     with pytest.raises(CapabilityError) as raised:
         _fit(_ltmle(replicate_variance="refit"), data)
     assert raised.value.refusal == REFIT_WITHOUT_REPLICATES_REFUSAL
+
+
+def test_supplied_splits_refuse_the_refit() -> None:
+    """``refit`` takes splits that ``repeats=`` and ``n_folds=`` do not count (X369).
+
+    The replicate refits read one in-sample split. With several, the report would be the median
+    over them with the variance of the first. With one that cross-fits, a fitted policy would be
+    fitted again under each replicate, and the refits would estimate other targets.
+    """
+    frame, design = _jk1_frame(J=20)
+    data = LongitudinalData.from_frame(frame, replicates=design, **KW)
+    psu = frame["psu"].to_numpy()
+    splits = (Folds(psu % 5, 5), Folds(psu // 4, 5))
+    calls: list[int] = []
+
+    def step(rows: Any) -> Any:
+        calls.append(len(rows))
+        return ModifiedPolicy("on", apply=lambda a, h: np.ones(len(a)), policy_kind="known")
+
+    fitted = [DynamicRegimen("p", (1, FittedPolicy("rule", fit=step, target="fold_average")))]
+    several = replace(jackknife_learner_refusal(REPEATED_SPLIT, "refit"), alternative=ONE_SPLIT)
+    refitted = _glm_ltmle(replicate_variance="refit")
+    with pytest.raises(CapabilityError) as raised:
+        refitted.refit(data, frozen_folds=splits)
+    assert raised.value.refusal == several
+    for regimens in (REGIMENS, fitted):
+        estimator = _glm_ltmle(regimens, replicate_variance="refit")
+        with pytest.raises(CapabilityError) as raised:
+            estimator.refit(data, frozen_folds=splits[:1])
+        assert raised.value.refusal == replace(
+            CROSS_FIT_REFIT_REFUSAL, alternative=REFIT_SPLIT_ALTERNATIVE
+        )
+    assert not calls
+    # An in-sample split runs, and so does each of these under the linearized variance.
+    own = refitted.refit(data, frozen_folds=(Folds.single(data.n),))
+    assert len(own.repeats) == 1
+    assert {estimate.inference for estimate in own.estimates.values()} == {"influence_curve"}
+    assert len(_glm_ltmle().refit(data, frozen_folds=splits).repeats) == 2
+    assert len(_glm_ltmle(fitted).refit(data, frozen_folds=splits[:1]).repeats) == 1
+    assert len(calls) == 5
 
 
 def test_t25_methods_refuse_the_sdr_and_ipsi_refit() -> None:

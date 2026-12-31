@@ -8,6 +8,13 @@ at most 0.02 percent, and changes the coverage of no interval, so the result sta
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run also predates the reach of [a node with no event](../longitudinal-tmle.md#a-node-with-no-event)
+(X353), which can only widen an interval. In 40 replayed draws of each cell with 4 to 8 clusters, 2 of
+400 fits have such a node, all with 4 or 5 clusters. The positive cells gate a lower end of coverage
+and the bias, which a wider interval cannot turn red. The control also gates the upper end of the SE
+ratio at 1.20. Its largest value at these counts is 1.001, and flagged fits this rare cannot lift it to
+that line. The result stands.
+
 This study sets the clustered interval floor of the two static regimen means of cross-fitted
 `LTMLE`, `ey_regimen[always]` and `ey_regimen[never]`: the smallest positive-mass cluster count
 from which their intervals on $t_{J-2}$ carry no experimental label

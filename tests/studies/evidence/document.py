@@ -570,6 +570,29 @@ def _outcome_floor_gates() -> dict[str, str]:
     return {cell: ", ".join(parts) for cell, parts in out.items()}
 
 
+@functools.cache
+def _thin_node_gates() -> dict[str, str]:
+    """What each gate of ``thin-node-supplement`` read, by property cell."""
+    from tests.studies.canonical_thin_node_supplement import GATES_ARTIFACT, STUDY, cell_name
+
+    words = {
+        "coverage": "coverage {observed} on {draws} flagged samples, lower end {value}",
+        "control": "coverage {observed} on {draws} flagged samples, upper end {value}",
+        "width": "SE ratio over the shown samples {observed}, upper end {value}",
+        "gain": "coverage {observed} below the shipped interval on the same samples",
+        "status": "{observed} statuses moved in {draws} readings",
+    }
+    out: dict[str, list[str]] = {}
+    for gate in pd.read_csv(STUDY.artifact(GATES_ARTIFACT)).itertuples(index=False):
+        text = words[gate.gate].format(
+            observed=int(gate.observed) if gate.gate == "status" else render(gate.observed),
+            value=render(gate.value),
+            draws=f"{int(gate.draws):,}",
+        )
+        out.setdefault(cell_name(gate.cell, gate.horizon, gate.arm), []).append(text)
+    return {cell: "; ".join(parts) for cell, parts in out.items()}
+
+
 def measured(row: Any) -> str:
     """The endpoint a cell's own verdict was read from, named and valued.
 
@@ -597,6 +620,13 @@ def measured(row: Any) -> str:
             f"{missing:,} of {int(row.attempts):,} attempts without an interval"
         )
     family = str(row.property)
+    if family == "thin_node_supplement":
+        # A gated row prints what its gates read, a reported one the reading of all its samples.
+        gates = _thin_node_gates().get(str(row.cell))
+        return gates or (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"mean-SE ratio {render(float(row.se_ratio))}"
+        )
     riesz = _riesz_measured(row, family)
     if riesz is not None:
         return riesz

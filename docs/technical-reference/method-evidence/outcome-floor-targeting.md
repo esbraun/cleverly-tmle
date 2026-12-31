@@ -11,6 +11,16 @@ lies too near either end to a *floor*. This study asks three things of the
 It also checks `variance="policy_weighted"` on the default floor, on two cells of the law of
 [MTP pricing](mtp-pricing.md).
 
+**Recorded before.** The recorded run predates the bound on the error that [a node with no
+event](../longitudinal-tmle.md#a-node-with-no-event) can hide (X353). Only the gates of `hazard_fitted`
+read a standard error that it changes. All 604 of the 6,400 committed draws with a visit and arm without
+an event were fitted at both versions. The risk of the untreated arm at the last visit has a ratio of
+the mean standard error to the empirical SD of 0.973 in the recorded run and 1.023 with the bound, and
+its coverage goes from 93.8% to 94.6%. The difference goes from 0.991 to 1.029 and from 94.6% to 95.3%.
+Every gate keeps its verdict, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 No canonical implementation is compared. No package known to the project resolves this floor from
 the sample.
 

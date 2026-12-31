@@ -568,6 +568,21 @@ one minus a cause-specific incidence is not all-cause survival. A fit that decla
 reports the view, because the sum over the causes is that one incidence. `incidence_total()` sums
 the cause-specific influence curves and reports their joint standard error.
 
+**The interval of a total can be far too narrow at the last horizon.** It can happen when two
+or more causes occur during follow-up and every follower of the regimen with positive weight who is
+still at risk has an event by that horizon. The estimated total is then 1, up to targeting error. When the incidences it
+sums keep their intervals and their influence curves nearly cancel, the total keeps its interval too,
+with a standard error near 0, and that interval can miss a true total below 1. The curves need not
+cancel: when the last events all come from one cause, for example, the standard error can stay
+larger.
+
+This can affect both survival models. With `survival_model="hazard"`, the total of a static regimen
+keeps a larger standard error. A `contrast()` that adds the causes behaves as the total does, and a
+restricted mean, or a difference between regimens, that reads such a total can have too narrow an
+interval as well. To check, refit with one outcome for an event of any cause: that fit
+[withholds the interval](inference.md#inference-status) of a risk estimated at 1. These fits print
+`experimental`.
+
 On a fit whose status supplies no inference, `incidence_total()` names its `std_err` column
 `plugin_std_err`, a diagnostic. On such a fit, `curve()` renames its three spread columns as
 `to_frame()` does, and it adds an `inference` column
@@ -1073,6 +1088,9 @@ $$
 \sum_c |\lambda_c|\, U_c\, \sigma_c \ge 0.5 \times \text{SE}.
 $$
 
+Where a node held one value, SE counts its supplement with $\hat h(1-\hat h)$ over the whole cell and
+$\kappa = 1$ ([a node with no event](#a-node-with-no-event)). The rest of the supplement pays for the
+error that such a node hides, so it must not make room for an empty history as well.
 The gradient is the one of its variance: 1 and $-1$ for a contrast, $1 / \hat\psi$ for a log risk
 ratio, the time weights for a restricted mean. Each estimate is judged by its own shift and its own
 standard error, so a difference of two policies can lose its interval while both means keep theirs. A
@@ -1335,6 +1353,11 @@ $L_2(P_0)$. The second condition fails when a discrete choice has a tied best va
 check can see. `fit` must return a fixed known policy (R75-6). The population target is refused
 (R75-1), because a callable declares no pathwise derivative of its fitting rule, and a fitted
 policy meets every refusal of the fold-average target (R75-5).
+
+With `cluster_variance="jackknife"` each refit keeps the policies of the full fit's folds. An
+interval that reads a policy fitted at a visit with treatment categories states what a near tie can
+do to its coverage
+([a fitted policy under the jackknife](inference.md#a-fitted-policy-under-the-jackknife)).
 
 At a categorical visit, both the regression and the treatment ratio use the held-out
 row's fold policy. If branch $b$ of fold $v$ maps level $a$ to $d_{vb}(a,H)$ with probability
@@ -1615,15 +1638,45 @@ A node's term of the influence curve, $C_{t,i}(Z_{t,i} - \bar Q^*_{t,i})$, is id
 when the node reads a constant. The true residual variance there can still be positive, so the
 plug-in standard error leaves that node's variance out.
 
-**The node-variance supplement.** With no event among the $m$ independent units of the node's
-fitted rows (rows, or clusters on a fit with `id=`), the exact one-sided $1 - \alpha/2$ upper
-limit of a binomial proportion with zero events is $\hat h_U = 1 - (\alpha/2)^{1/m}$, and a
-row's residual variance is at most $s^2 = \hat h_U(1 - \hat h_U)$. A cluster holds no event with
-probability at most $1 - h$ whatever the dependence inside it, so the clustered limit needs no
-dependence model. All ones is the mirror image. Each unit $u$ then carries the loading
-$\ell_u = s \sum_{i \in u} k\,|C_{t,i}|$, with $k$ the residuals the node dropped (the causes held
-at zero, plus one for a cell held at one), and an estimate with gradient $\lambda$ over the levels
-adds
+**The node-variance supplement.** The fit also holds the node's hazard at 0. Where the true hazard
+is $d$, the estimate is off by $d$ times the share of the plug-in that rests on the node. The
+supplement adds a variance that reaches this error. It works cell by cell. A cell is a node, a treatment
+level or path, and the units at risk there (rows, or clusters on a fit with `id=`).
+
+With no event among $m$ independent units, the exact one-sided $1 - \alpha/2$ upper limit of the
+hazard is $\hat h(m) = 1 - (\alpha/2)^{1/m}$. A cluster holds no event with probability at most
+$1 - h$ whatever the dependence inside it, so the clustered limit needs no dependence model. All ones
+is the mirror image. Three quantities of row $i$ turn the limit into a limit of the error:
+
+- $C_i$, the weighted clever covariate, with the bounded treatment chance;
+- $M_i$, the plug-in mass: the row's weight, times the plan's probability of the cell for the row,
+  times the fitted probability of being event-free before the node;
+- $\omega_i$, the weight at the plan: the clever weight the plan would give the row in the cell, with
+  the treatment chance before `g_bounds` and `ratio_trim`. Every row at risk has one, whether or not it
+  follows the plan.
+
+The reach limits the error the cell can hide:
+
+$$R = \max_c\; \hat h(m(c))\, \max\Big(n^{-1}\sum_{\omega_i \ge c} M_i,\;
+n^{-1}\sum_{\text{cell},\, \omega_i \ge c} |C_i|\Big), \qquad \hat h(0) = 1,$$
+
+where $m(c)$ counts the units of the cell that hold a row with $C_i \ne 0$ and $\omega_i \ge c$. With a
+known mass and true treatment chances, the limit has the stated level when the units share one hazard.
+For unlike hazards it is an approximation. It needs many units at least as heavy as the heaviest ones
+that hold risk, and weights that no clipping or trimming lowers. The default `g_bounds` can clip a
+cumulative probability too.
+
+The cuts matter when the weights differ. A few followers with a large weight can carry the estimate, and
+one count over the whole cell would hide them among many followers with a small weight. "No event"
+limits how many rows of a stratum can be at risk, which is the stratum's mass over its weight, so the
+cuts run by weight. When a cluster holds more than one such row in the cell, a second set of cuts
+orders the clusters by their total $|C_u|$, because the rows of a cluster can share one fate, and $R$
+is the larger of the two.
+
+Each unit $u$ carries the loading $\ell_u = \kappa\, k \sqrt{p(1-p)} \sum_{i \in u} |C_i|$, with
+$p = \min(\hat h(m), 1/2)$ and $k$ the residuals the node dropped (the causes held at zero, plus one
+for a cell held at one). The factor $\kappa \ge 1$ is the smallest for which
+$z\, n^{-1} (\sum_u \ell_u^2)^{1/2} \ge R$. An estimate with gradient $\lambda$ over the levels adds
 
 $$\hat\sigma^2_{node} = n^{-2} \sum_u \Big(\sum_t \sum_r |\lambda_r|\,\ell_{r,t,u}\Big)^2$$
 
@@ -1632,24 +1685,69 @@ whose residuals at different nodes are uncorrelated martingale increments. On th
 $C$ is the clever weight at the node, which bounds the coefficient of every residual of the cell.
 The reported variance is $\hat\sigma^2_{IC} + \hat\sigma^2_{node}$, on the interval scale and
 reference the estimate already uses, and `variance_source` reads `"boundary_node"`
-(`cleverly.inference.node_variance`; the witnesses are in
-`tests/unit/test_boundary_node_variance.py`). There a central difference of the estimate in one
+(`cleverly.inference.node_variance`). `tests/unit/test_boundary_node_reach.py` checks the reach
+against an enumeration of every cut, and seven wrong orders or counts fail there.
+`tests/unit/test_boundary_node_mass.py` checks the mass on both algorithms.
+
+At three kinds of node $\omega_i$ is not known for a row that does not follow: every node of a modified
+treatment policy, an iterated-mean fit with `ratio_trim`, and an iterated-mean node at which the plan
+draws the treatment. There the cuts run by $|C_i|$, and the rows that carry no weight come last.
+A cell in which no row has $C_i \ne 0$ adds nothing. An estimate at 0 or 1 reports no interval, and its
+diagnostic standard error uses $\hat h(1-\hat h)$ with $\kappa = 1$.
+
+In `tests/unit/test_boundary_node_variance.py` a central difference of the estimate in one
 unit's weight, on cell-mean learners, gives the coefficient of the last node's residual without
 reading the clever weight, and it equals the clever weight to $10^{-6}$; a stored weight off by
 half, or without its censoring inverse, fails that check.
 
-What it claims: at a law whose node hazards lie in $(0, 1)$ and whose node risk sets grow with
-$n$, a flagged node has probability at most $(1 - h_{min})^{cn}$, and the supplemented interval
-differs from the ordinary one only on that event. At a true hazard of exactly 0 the node term is
-zero and the supplement only widens a correct interval. In finite samples at a law where the
-event is common, nothing here guarantees coverage.
+**What it claims.** On the scale of the risk, take one hidden cell beside a known rest, with a known
+mass and true treatment chances. The error exceeds $R$ with probability at most $\alpha/2$ when the
+rows of the cell share one hazard, at any $m$. For any hazards the same holds approximately, when the
+heaviest group of rows that holds risk has many units. With clusters it holds with the cluster as the
+unit, when `g_bounds` clips no chance. Where the cuts run by $|C_i|$, both statements need a weight
+that `g_bounds` and `ratio_trim` leave alone.
+
+In large samples, at a law whose node hazards lie in $(0, 1)$ and whose node risk sets grow with $n$, a
+flagged node has probability at most $(1 - h_{min})^{cn}$, and the supplemented interval differs from
+the ordinary one only on that event. At a true hazard of exactly 0 the node term is zero and the
+supplement only widens a correct interval.
+
+**What it does not claim.**
+
+- The weights are fitted. A treatment model that gives a thin stratum too large a chance of treatment
+  puts the rows in the wrong order, and the reach misses that stratum. The same holds where the cuts run
+  by $|C_i|$ and `g_bounds` or `ratio_trim` lowers that weight. The gap has no general size. In one
+  constructed sample of 5,000 rows a plan treats 99% of a stratum in which 1% are treated, and the 19
+  treated rows there show no event. The true risk is 0.240. Without a bound the interval is 0.158 to
+  0.241. With `g_bounds=(0.25, 1)` it is 0.185 to 0.208.
+- The reach takes the largest cut and does not add the strata. It can fall short when a stratum with few
+  followers or none holds risk and a second stratum holds risk as well.
+- The mass is estimated from the followers of earlier nodes, so it is too small when they had more
+  events than expected.
+- The supplement does not repair truncation.
+- The limit uses the fit's `alpha`. An interval read later at another level keeps it.
+- Coverage where no node is flagged, but one or two events carry the estimate, is a limit of the
+  ordinary interval ([F31](../roadmap.md#f31-inference-at-a-boundary-node-estimate)).
+  [`thin-node-supplement`](method-evidence/thin-node-supplement.md#limitations) reports it on thin
+  laws.
 
 The supplement also reaches `SurvivalDRTMLE(guard=())`, which runs hazard `LTMLE`. With the drift
 correction the curve carries residual-regression terms at the node, and the fit is outside the
 reach.
 
-The registered study [`boundary-node-ltmle`](method-evidence/boundary-node-ltmle.md) measures it,
-and a supplemented estimate carries the support label its fit already has. Its gates read only what
+The registered study [`boundary-node-ltmle`](method-evidence/boundary-node-ltmle.md) measures it.
+[`thin-node-supplement`](method-evidence/thin-node-supplement.md) measures it on the hazard path where
+few units, or few heavy units, show no event. Its interval covers there at the visit that each law
+gates. With a wrong hazard model and few treated rows it covers too rarely at later visits.
+A supplemented estimate carries the support label its fit already has, with one exception. The studies
+[`hazard-multinode`](method-evidence/hazard-multinode.md),
+[`hazard-time-varying`](method-evidence/hazard-time-varying.md),
+[`hazard-time-varying-multinode`](method-evidence/hazard-time-varying-multinode.md) and
+[`survival-node-bounds`](method-evidence/survival-node-bounds.md) counted a fit with a flagged node as a
+lost draw. Under their rows a supplemented estimate therefore reads `experimental`, and so does a
+contrast that reads it. The run of `boundary-node-ltmle` used
+$\hat h(1-\hat h)$ over the whole cell with $\kappa = 1$, so its intervals are never wider than the
+ones that ship now. Its gates read only what
 the supplement changes: coverage on the draws where node 4 is flagged, bias, and a zero-hazard
 cell. Every gated row passes. On the iterated-mean path at n = 200, the supplemented interval
 covers every one of the 2,039 draws where node 4 is flagged under `always`. The interval without
@@ -1661,12 +1759,14 @@ share of the variance, so no such paired control has power. Law B measures the c
 hazard-path interval on draws with a flagged node, and the coefficient bound rests on its unit
 witness.
 
-The supplement is a bound, so it costs width. For the risk under `always`, on the flagged draws
-of the law A cells, the supplemented interval is 1.6 to 1.8 times as wide as the one with the
-node's true variance, 3.2 times in the zero cell, and 1.07 times on law B. The primary's standard-error ratio reads 1.26 for the risk under `always` and
-1.17 for the contrast, above the 1.20 band's upper end or with an interval reaching past it,
-while their coverage reads 0.927 and 0.947. Those two SE-ratio legs were declared red before the
-run under the owner `X54-supplement-width`. A draw on which no node is flagged or supplemented
+The supplement is a bound, so it costs width. In the recorded run, on the flagged draws of the law A
+cells, the interval for the risk under `always` was 1.6 to 1.8 times as wide as the one with the
+node's true variance, 3.2 times in the zero cell, and 1.07 times on law B. The primary's
+standard-error ratio read 1.26 for the risk under `always` and 1.17 for the contrast, above the 1.20
+band's upper end or with an interval reaching past it, and their coverage read 0.927 and 0.947. The
+shipped supplement reads 1.66 and 1.47 on the same draws
+([the recorded run](method-evidence/boundary-node-ltmle.md)). Those two SE-ratio legs were declared red
+before the run under the owner `X54-supplement-width`. A draw on which no node is flagged or supplemented
 keeps the ordinary interval at a node with one or two events. The study publishes that coverage,
 whose exact lower end falls below 0.90 at n = 100 and 200, as F31's rare-event limit and not as a
 failure of the supplement (`tests/canonical/boundary_node_ltmle/regenerate.py`).

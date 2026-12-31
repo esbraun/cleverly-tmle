@@ -81,6 +81,7 @@ which follow-up was checked, such as scheduled calls; a finer grid costs more ti
 | Give `horizons=` and the `tau` of `rmst` as grid times | the parameter name keeps the position on the grid, and `curve()` and `to_frame()` report the grid time in a `time` column |
 | Expect $K(K+1)/2$ regressions per regimen and cause for $K$ grid times | a default grid on day-level times can hold thousands of time points |
 | Expect zero risk without an interval before anyone following the treatment plan has the event | with no event there is nothing to vary, so the fit reports no interval and warns. A contrast against that plan at that time loses its interval, standard error and p-value too ([a node with no event](../technical-reference/longitudinal-tmle.md#a-node-with-no-event)) |
+| Expect a wide interval when nobody who follows the plan has the event at one of several visits | a few people without an event say little about the true risk at that visit, so the interval also reaches the risk they could hide, and the fit warns with their number |
 :::
 
 The [hazard fit](../technical-reference/longitudinal-tmle.md#a-hazard-cell-with-no-event)

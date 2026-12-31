@@ -136,6 +136,12 @@ CROSS_FIT_REFIT_REFUSAL: Final[Refusal] = Refusal(
     ),
 )
 
+#: The remedy where the split came from ``refit(frozen_folds=...)`` and not from a setting.
+REFIT_SPLIT_ALTERNATIVE: Final = (
+    "Give refit no split, so that it fits in sample, or use the default "
+    "replicate_variance='linearized'."
+)
+
 #: ``n_bootstrap`` beside a replicate design.
 BOOTSTRAP_REFUSAL: Final[Refusal] = Refusal(
     RefusalReason.INVALID_DECLARATION,

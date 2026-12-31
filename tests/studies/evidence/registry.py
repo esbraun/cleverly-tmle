@@ -795,6 +795,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.canonical_stratified_tmle import STUDY as CANONICAL_STRATIFIED_TMLE
     from tests.studies.canonical_structural_nested_mean import STUDY as STRUCTURAL_NESTED_MEAN
     from tests.studies.canonical_survival_node_bounds import STUDY as SURVIVAL_NODE_BOUNDS
+    from tests.studies.canonical_thin_node_supplement import STUDY as THIN_NODE_SUPPLEMENT
     from tests.studies.canonical_tmle import STUDY as CANONICAL_TMLE
     from tests.studies.canonical_vector_mtp import STUDY as VECTOR_MTP
     from tests.studies.canonical_weighted_ltmle import STUDY as CANONICAL_WEIGHTED_LTMLE
@@ -1131,6 +1132,7 @@ def registered() -> tuple[StudyRecord, ...]:
         OPTION_RATIO_TRIM,
         OPTION_MARKOV_ORDER,
         BOUNDARY_NODE_LTMLE,
+        THIN_NODE_SUPPLEMENT,
         FEW_CLUSTER_FOLD_VARIANCE,
         FEW_CLUSTER_FLOOR_TMLE,
         FEW_CLUSTER_FLOOR_LTMLE,
