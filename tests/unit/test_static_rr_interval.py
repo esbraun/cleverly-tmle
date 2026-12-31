@@ -207,12 +207,12 @@ def test_exclusions():
     fit = rw._fit(rw._tmle(estimands=("ey", "rr")), rw._data(frame, replicates=design))
     for e in (fit["rr"], fit.ratio("ey[1]", "ey[0]")):
         assert e.replicate is not None and e.interval_scale == "log"
-    for column in ("c", "row"):
-        r = _fit(options={"id": column})
+    for column, repeats in (("c", 1), ("row", 1), ("row", 3)):
+        r = _fit(options={"id": column}, repeats=repeats)
         for m in (r["rr"], r.ratio("ey[1]", "ey[0]")):
             assert m.interval_scale == "log"
             assert not m._static_rr
-        if column == "row":
+        if column == "row" and repeats == 1:
             assert r["rr"].ci == pytest.approx((0.9666119, 1.0191918))
     for change in ({"reference_df": 10.0}, {"curve_t_reference": True}):
         assert replace(_atoms(), **change).interval_scale == "log"
@@ -514,10 +514,12 @@ def test_routes():
     )
 
 
-def test_other_ratios():
+@pytest.mark.parametrize("repeats", [1, 3])
+def test_other_ratios(repeats):
     from cleverly.sensitivity._limits import bound_limits
 
-    fit = _fit(targets=("ey", "or"))
+    fit = _fit(targets=("ey", "or"), repeats=repeats)
+    assert not fit["or"]._static_rr
     odds = fit.ratio("ey[1]", "ey[0]", kind="or")
     assert not odds._static_rr and odds.interval_scale == "log" and odds.ci == fit["or"].ci
     costs = _fit(
@@ -525,6 +527,7 @@ def test_other_ratios():
         targets=("ey",),
         q_bounds=(0.9, 2.1),
         learner=LinearRegression(),
+        repeats=repeats,
     ).ratio("ey[1]", "ey[0]")
     assert not costs._static_rr and costs.interval_scale == "log"
     # A withheld interval's diagnostic bound keeps the ordinary reading.
