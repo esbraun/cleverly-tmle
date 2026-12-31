@@ -3,10 +3,11 @@ r"""The delete-one-cluster jackknife variance of a clustered fit (X54 part (c)).
 ``TMLE(cluster_variance="jackknife")`` and ``LTMLE(cluster_variance="jackknife")`` refit the
 whole estimator once per positive-mass cluster with that cluster's rows removed: every
 nuisance is refitted and the targeting is redone, and a cross-fitted fit keeps the drawn split
-less the removed cluster. With :math:`\hat\theta^{-g}` the vector of reported estimates of the
-refit without cluster :math:`g`, each on its inference scale (the log of a ratio, the
-transform's scale of a transformed estimate), and :math:`\bar\theta` their mean over the
-:math:`J` refits, the covariance is
+less the removed cluster. A :class:`~cleverly.interventions.FittedPolicy` stays as each fold of the
+full fit got it, because the target is the average over folds at those policies. With
+:math:`\hat\theta^{-g}` the vector of reported estimates of the refit without cluster :math:`g`,
+each on its inference scale (the log of a ratio, the transform's scale of a transformed
+estimate), and :math:`\bar\theta` their mean over the :math:`J` refits, the covariance is
 
 .. math::
 
@@ -140,6 +141,15 @@ REFIT_LEARNER_REFUSAL: Final[str] = (
 REFIT_ALTERNATIVE: Final[str] = (
     "Use the default replicate_variance='linearized', or pass GLM learners."
 )
+
+#: The construction both refit variances refuse when a fit reads more than one split, from
+#: ``repeats=`` or from several splits given to ``refit``.
+REPEATED_SPLIT: Final[str] = (
+    "a repeated split, whose median over splits no leave-one-out refit reproduces"
+)
+
+#: The way out where the splits were given to ``refit`` and not asked for by ``repeats=``.
+ONE_SPLIT: Final[str] = "Pass one split."
 
 #: Which refit variance a route check speaks for: the cluster jackknife, or the refitted
 #: replicate variance.

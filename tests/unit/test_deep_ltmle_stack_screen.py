@@ -153,3 +153,29 @@ def test_the_stage_arms() -> None:
 def test_the_cache_refuses_a_path_in_the_repository() -> None:
     with pytest.raises(SystemExit, match="outside the repository"):
         screen.main(["cache", "--cache", str(study.ROOT / "sd2-cache"), "--n", "300"])
+
+
+def test_one_bin_is_the_shipped_fluctuation() -> None:
+    """The node patch takes every argument the library passes, and one bin changes nothing.
+
+    At visit 2 a row of weight 0 disagrees with every weighted follower of one regimen, so
+    dropping the observation weights on the way changes the solve.
+    """
+    from cleverly.longitudinal import LTMLE
+    from tests.unit.test_positive_weight_nodes import PANEL, _est, _sample
+
+    frame = _sample()
+    shipped = _est(LTMLE).fit(frame, **PANEL)
+    with screen.strata_fluctuation(1):
+        patched = _est(LTMLE).fit(frame, **PANEL)
+    for result in (shipped, patched):
+        fit = result.fits["a @ t=2"]
+        step = next(step for step in fit.steps if step.time == 2)
+        live = step.trained_on & (fit.obs_weights > 0.0)
+        assert step.trained_on.sum() > live.sum() > 0
+        # Every follower with weight is event-free, so the shared solve has nothing to move.
+        assert step.fluctuation.n_iter == 0
+        assert not step.initial[live].any() and not step.targeted[live].any()
+    assert [(e.psi, e.inference) for e in patched.estimates.values()] == [
+        (e.psi, e.inference) for e in shipped.estimates.values()
+    ]

@@ -363,6 +363,7 @@ def test_m75_f1_the_fold_rows_count_loosens_the_rule(monkeypatch: pytest.MonkeyP
         "pseudo_outcome": rng.binomial(1, 0.6, size=n).astype(float),
         "initial": np.full(n, 0.5),
         "loss_weights": np.ones(n),
+        "obs_weights": np.ones(n),
         "fitted_on": rows,
         "label": "r",
         "time": 1,
@@ -442,9 +443,9 @@ def test_t75_g1_each_repeat_is_a_single_split_fit_and_the_estimate_their_median(
     resolve = estimator_module.resolve_tuned_plans
     first: list[Any] = []
 
-    def reused(regimens: Any, data: Any, folds: Any) -> Any:
+    def reused(regimens: Any, data: Any, folds: Any, held: Any = None) -> Any:
         if not first:
-            first.append(resolve(regimens, data, folds))
+            first.append(resolve(regimens, data, folds, held))
         return first[0]
 
     monkeypatch.setattr(estimator_module, "resolve_tuned_plans", reused)
@@ -694,8 +695,8 @@ class _Log:
         self.regressions: list[dict[str, Any]] = []
         resolve = estimator_module.resolve_tuned_plans
 
-        def resolved(regimens: Any, data: Any, folds: Any) -> Any:
-            plans = resolve(regimens, data, folds)
+        def resolved(regimens: Any, data: Any, folds: Any, held: Any = None) -> Any:
+            plans = resolve(regimens, data, folds, held)
             self.plans.append(plans)
             self.folds = folds
             return plans
@@ -966,6 +967,7 @@ def test_m_e3_a_pooled_fluctuation_leaves_a_fold_score(
             node.initial,
             data.weights * node.counterfactual,
             node.fitted_on,
+            obs_weights=data.weights,
             label=plan.label,
             time=time,
             arms=node.initial_by_arm,

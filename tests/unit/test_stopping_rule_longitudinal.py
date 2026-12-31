@@ -545,6 +545,7 @@ def crafted_node(n: int = 400, seed: int = 4) -> dict[str, Any]:
         "pseudo_outcome": pseudo,
         "initial": offset,
         "loss_weights": rng.uniform(0.5, 2.0, size=n),
+        "obs_weights": np.ones(n),
         "fitted_on": np.ones(n, dtype=bool),
         "label": "r",
         "time": 1,

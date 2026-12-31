@@ -1260,10 +1260,36 @@ class Corrected:
         The ``(n, p)`` corrected influence curve.
     design : DecidingDesign
         The working variances of its units.
+    rows : ndarray or None
+        Coefficients of the reported rows in the design's coordinates, or None for the identity.
+    design_curve : ndarray or None
+        Before a refit, the corrected curve in the original coordinates if the rows were mapped.
     """
 
     curve: FloatArray
     design: DecidingDesign
+    rows: FloatArray | None = None
+    design_curve: FloatArray | None = field(default=None, repr=False, compare=False)
+
+    def mapped(self, rows: FloatArray) -> Corrected:
+        """Express the curves and deciding combinations in the requested coordinates.
+
+        Parameters
+        ----------
+        rows : ndarray
+            One linear combination of the current coefficients per output row.
+
+        Returns
+        -------
+        Corrected
+            The mapped curve and coefficient rows on the original deciding design.
+        """
+        return replace(
+            self,
+            curve=self.curve @ rows.T,
+            rows=rows if self.rows is None else rows @ self.rows,
+            design_curve=self.curve if self.rows is None else self.design_curve,
+        )
 
     def keeping(self, first_order: FloatArray, replicates: ReplicateWeights | None) -> Corrected:
         """The record of a fit whose variance reads refitted estimates.
@@ -1283,8 +1309,10 @@ class Corrected:
         if replicates is not None:
             from .replicate import replicate_covariance
 
-            design = replace(design, linearized=replicate_covariance(self.curve, replicates))
-        return Corrected(first_order, design)
+            # The deciding combination applies the row map when reading this covariance.
+            curve = self.curve if self.design_curve is None else self.design_curve
+            design = replace(design, linearized=replicate_covariance(curve, replicates))
+        return replace(self, curve=first_order, design=design, design_curve=None)
 
     def coefficient(self, column: int, first_order: FloatArray) -> dict[str, Any]:
         """What the estimate of one coefficient records beside its corrected curve.
@@ -1299,7 +1327,7 @@ class Corrected:
         first_order : ndarray
             The ``(n,)`` curve without the correction.
         """
-        unit = np.eye(self.curve.shape[1])[column]
+        unit = np.eye(self.curve.shape[1])[column] if self.rows is None else self.rows[column]
         return {
             "deciding": (DecidingCombination(self.design, unit),),
             "score_offset": float(np.mean(self.curve[:, column]) - np.mean(first_order)),

@@ -160,8 +160,8 @@ class TestTheShapes:
     def test_the_constant_term_is_the_arm_mean_set(self, law_q: tuple) -> None:
         _, frame, reduced = law_q
         plain = fit_at(frame, G_WRONG, Q_TIED)
-        np.testing.assert_array_equal(reduced.qr[:, :, 0], plain.qr)
-        np.testing.assert_array_equal(reduced.gr2[:, :, 0], plain.gr2)
+        np.testing.assert_allclose(reduced.qr[:, :, 0], plain.qr, rtol=0, atol=EXACT)
+        np.testing.assert_allclose(reduced.gr2[:, :, 0], plain.gr2, rtol=0, atol=EXACT)
         np.testing.assert_array_equal(reduced.gr1, plain.gr1)
 
 

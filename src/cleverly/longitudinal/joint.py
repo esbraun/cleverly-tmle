@@ -633,7 +633,7 @@ def _stitch_cell(
             for fold, (train, test, _, _) in enumerate(fitted, start=1):
                 rows = np.zeros(data.n, dtype=bool)
                 rows[train] = True
-                value = constant_target(target, masks.following(time) & rows)
+                value = constant_target(target, masks.following(time) & rows & (data.weights > 0.0))
                 if value is None:
                     continue
                 held = np.zeros(data.n, dtype=bool)

@@ -12,6 +12,28 @@ from tests.unit.test_replicate_projection_leverage import replicates
 K = 2 + np.sqrt(2)
 
 
+def test_mapped_refit_reads_the_guarded_replicate_covariance_once():
+    piece, jac, kw = _attack("JK1")
+    n = len(piece.fold)
+    raw = L.first_order_curve([piece], jac, n, None)
+    record = L.correct([piece], jac, n, **kw)
+    rows = np.array([[1.0, -3.0], [0.0, 2.0]])
+    mapped = record.mapped(rows)
+    assert mapped.design is record.design
+    rw = kw["replicates"]
+    for kept in (
+        mapped.keeping(raw @ rows.T, rw),
+        record.keeping(raw, rw).mapped(rows),
+    ):
+        np.testing.assert_array_equal(kept.curve, raw @ rows.T)
+        parts = [kept.coefficient(i, kept.curve[:, i])["deciding"][0] for i in range(2)]
+        joint = L.combine([(1.0, parts[0]), (0.5, parts[1])])
+        c = joint.coefficients
+        np.testing.assert_array_equal(c, [1.0, -2.0])
+        expected = _report(record.curve @ c[:, None], kw)
+        assert c @ joint.design.linearized @ c == pytest.approx(np.sum(expected**2))
+
+
 def test_disjoint_coefficient_pays_for_joint_protection():
     x = np.zeros((8, 2))
     x[:4, 0] = [15, 1, 1, 1]

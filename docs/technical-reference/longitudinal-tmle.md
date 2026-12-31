@@ -568,6 +568,21 @@ one minus a cause-specific incidence is not all-cause survival. A fit that decla
 reports the view, because the sum over the causes is that one incidence. `incidence_total()` sums
 the cause-specific influence curves and reports their joint standard error.
 
+**The interval of a total can be far too narrow at the last horizon.** It can happen when two
+or more causes occur during follow-up and every follower of the regimen with positive weight who is
+still at risk has an event by that horizon. The estimated total is then 1, up to targeting error. When the incidences it
+sums keep their intervals and their influence curves nearly cancel, the total keeps its interval too,
+with a standard error near 0, and that interval can miss a true total below 1. The curves need not
+cancel: when the last events all come from one cause, for example, the standard error can stay
+larger.
+
+This can affect both survival models. With `survival_model="hazard"`, the total of a static regimen
+keeps a larger standard error. A `contrast()` that adds the causes behaves as the total does, and a
+restricted mean, or a difference between regimens, that reads such a total can have too narrow an
+interval as well. To check, refit with one outcome for an event of any cause: that fit
+[withholds the interval](inference.md#inference-status) of a risk estimated at 1. These fits print
+`experimental`.
+
 On a fit whose status supplies no inference, `incidence_total()` names its `std_err` column
 `plugin_std_err`, a diagnostic. On such a fit, `curve()` renames its three spread columns as
 `to_frame()` does, and it adds an `inference` column
@@ -1296,6 +1311,21 @@ each tuned node to the curve. The fold-average target is the average
 $V^{-1}\sum_v \Phi(P_0, \theta_{n,v})$ of Hubbard, Kherad-Pajouh and van der Laan (2016),
 estimated by a TMLE per fold on the fold's held-out rows.
 
+**Odds tilts at other visits.** In `LTMLE`, each `Incremental` visit in the same plan needs
+a treatment mechanism $g_t$ known in the target population. With varying sampling weights,
+a sample declaration suffices only when it is degenerate. In every fold the tilt then equals
+the known stochastic policy
+$q_t(a\mid h)=\delta_a g_t(a\mid h)/\sum_b \delta_b g_t(b\mid h)$.
+The training recursion and the held-out predictions use the same function of history.
+The tilt adds no mechanism term to the influence curve.
+
+For `target="fold_average"`, each fold retains its own fitted rule or cap.
+For `target="population"`, the fold regressions use training caps, while the reported
+target uses the full-sample cap and retains the chain-rule term above. A callable
+`FittedPolicy` admits only the fold average. The comparisons with explicit policies in
+`tests/unit/test_fitted_policy.py` and `tests/unit/test_cluster_jackknife_fitted.py`
+check numerical equality, including refits. They establish no coverage guarantee.
+
 **Atoms.** At a node with declared atoms, `dose_atoms={name: (...)}`, the at-risk dose law is
 $F = F_c + \sum_k p_k 1\{\cdot \ge a_k\}$. Along a smooth submodel the atoms keep their place
 and only their masses and the continuous part move. So the sample quantile has the influence
@@ -1338,6 +1368,11 @@ $L_2(P_0)$. The second condition fails when a discrete choice has a tied best va
 check can see. `fit` must return a fixed known policy (R75-6). The population target is refused
 (R75-1), because a callable declares no pathwise derivative of its fitting rule, and a fitted
 policy meets every refusal of the fold-average target (R75-5).
+
+With `cluster_variance="jackknife"` each refit keeps the policies of the full fit's folds. An
+interval that reads a policy fitted at a visit with treatment categories states what a near tie can
+do to its coverage
+([a fitted policy under the jackknife](inference.md#a-fitted-policy-under-the-jackknife)).
 
 At a categorical visit, both the regression and the treatment ratio use the held-out
 row's fold policy. If branch $b$ of fold $v$ maps level $a$ to $d_{vb}(a,H)$ with probability
@@ -1599,11 +1634,19 @@ them, even when each level is constant at a different value. The interval can be
 An earlier prediction carried back from a regression can be constant inside the range
 without this defect.
 
-A node regression whose fitted rows all hold 0, or all hold 1, is that value, and no learner runs
-there. A grid node at which no follower of a regimen had the event has this shape, with hazard
-zero. Zero is the maximum-likelihood hazard, and `survtmle` reads such a node the same way. The
-fluctuation at the node is skipped, because the score is exactly zero at the initial fit. The rule
-applies to every outcome and pseudo-outcome node, on both layouts.
+For a node regression, check the target on the fitted rows with positive observation weight.
+If every such row holds exactly 0 or every row holds exactly 1, the regression predicts that
+value without fitting a learner. For example, suppose that at visit two the three followers
+still at risk have outcomes $(0,0,1)$ and weights $(1,1,0)$. The fitted hazard is zero.
+The third follower contributes nothing to the weighted score. Even a weight of $10^{-12}$
+on that follower would make the target vary.
+
+Each outer fold checks its own training rows. The pooled check reads the regression targets
+stitched across held-out rows, so one constant training fold need not make the node constant.
+An intercept fluctuation skips the solve only if the initial predictions also equal the
+endpoint on the positive-weight rows of that solve. A replicate refit uses its own weights.
+Rows of weight zero stay in the panel, so deleting them can change the split and the
+finite-sample variance correction.
 
 | case | result |
 | --- | --- |
@@ -1611,8 +1654,15 @@ applies to every outcome and pseudo-outcome node, on both layouts.
 | a node of the recursion read a constant, at a horizon with events at other nodes, inside the supplement's reach | the point estimate stands, and the variance adds the node-variance supplement below |
 | the same, outside the reach | the point estimate stands. The node's term of the influence curve is zero, so the parameter takes the `constant_node_plugin` status |
 | the followers of one outer training fold all hold 0, or all hold 1 | that fold's regression is the value. The pooled fluctuation then bounds its predictions as it does any prediction |
-| `msm=` with a cell whose followers all hold 0, or all hold 1 | `CapabilityError`. The pooled logistic fluctuation would move the value into its bounds |
+| pooled `LTMLE` with `msm=` when all fitted followers of a cell, including those of weight zero, hold 0 or all hold 1 | `CapabilityError`. The pooled logistic fluctuation would move the value into its bounds |
 | a pseudo-outcome that holds one value inside $(0, 1)$, such as an intercept-only regression carried back | not read by this rule. The learner fits it and the fluctuation moves it, so a fit that ran before the rule keeps its numbers |
+
+The pooled working-model refusal keeps all fitted rows because refusing an entire fit can
+discard an estimable reference coefficient. When only the positive-weight followers agree,
+the pooled update can move the endpoint into the interior. A difference that reads that
+cell can lack a variance contribution. The SDR projection does not read per-regimen
+constant-node statuses and can report such a difference with an interval even after the
+zero-weight rows are deleted.
 
 A node's term of the influence curve, $C_{t,i}(Z_{t,i} - \bar Q^*_{t,i})$, is identically zero
 when the node reads a constant. The true residual variance there can still be positive, so the
@@ -4001,6 +4051,11 @@ transform is consistent (Lemma 4). That property is sequential double robustness
 LTMLE does not have it. In `tests/unit/test_sdr_double_robustness.py`, node 1's mechanism and
 node 2's regression are both wrong. SDR is exact on that law, and LTMLE is not.
 
+In the [visit-two example](#a-node-with-no-event), the per-regimen SDR estimate keeps
+the risk and the risk difference but withholds both intervals. The binary variance
+supplement does not cover transformed outcomes. Each regression checks its own target
+on positive-weight fitted rows, including within a training fold.
+
 ```python
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
@@ -4274,6 +4329,11 @@ and E8, and the mutation controls in `tests/unit/test_repeated_outcome_sdr_mutat
 stand behind the point estimate and the curve.
 
 ## Incremental interventions over time
+
+For `IPSI`, a fixed regimen compared with a tilt can have a
+[constant node](#a-node-with-no-event) even when the tilted regimen has none.
+Only fitted rows with positive observation weight count. The affected regimen and its
+contrast keep their estimates and withhold their intervals.
 
 An incremental intervention multiplies each unit's odds of treatment by a fixed $\delta$ at each
 node. With more than two levels at a node it multiplies the odds of each level by that level's

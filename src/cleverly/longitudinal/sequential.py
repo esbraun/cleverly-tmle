@@ -801,8 +801,8 @@ class SequentialStep:
     fluctuation: Fluctuation | None
     #: Super Learner diagnostics retained from the regression that produced ``initial``.
     learner_diagnostics: tuple[SuperLearnerDiagnostics, ...] = ()
-    #: On a cross-fitted fit, the one-based outer folds whose training rows held one target
-    #: value, 0 or 1, at this node.  Each such fold's regression is
+    #: On a cross-fitted fit, the one-based outer folds whose positive-weight training
+    #: rows held one target value, 0 or 1, at this node.  Each such fold's regression is
     #: that value (:func:`constant_target`), and the nuisance report records the folds.
     constant_folds: tuple[int, ...] = ()
     #: What the node regression was fitted to, where that is not ``pseudo_outcome``.  On a
@@ -4271,7 +4271,7 @@ def _fit_node_regression(
         else "regression"
     )
     fitted_target = next_outcome if bound is None else bound.scale(next_outcome)
-    constant = constant_target(fitted_target, fitted_on)
+    constant = constant_target(fitted_target, fitted_on & (data.weights > 0.0))
     models: list[Any] | None = [] if keep_model else None
     keyed = kept_as(
         nuisance="outcome" if time == horizon else "pseudo_outcome",
@@ -4282,8 +4282,8 @@ def _fit_node_regression(
         cause=cause,
     )
     if constant is not None:
-        # Every row the regression is fitted on holds 0, such as a grid node at which no
-        # follower had the event, or every row holds 1.  The maximum-likelihood regression is
+        # Every positive-weight fitted row holds 0, as at a visit with no event,
+        # or every such row holds 1.  The maximum-likelihood regression is
         # that value, so the node fits no learner, and the node's score is zero there.  The
         # constant is kept under each fold label in the learner's place.
         with keyed:
@@ -4789,6 +4789,7 @@ def _fluctuate_node(
     loss_weights: FloatArray,
     fitted_on: BoolArray,
     *,
+    obs_weights: FloatArray,
     label: str,
     time: int,
     floor: OutcomeFloor,
@@ -4821,6 +4822,9 @@ def _fluctuate_node(
         Observation weight times the node's inverse-probability weight.
     fitted_on : BoolArray
         Rows the score is summed over.
+    obs_weights : FloatArray
+        Observation weights of this fit. The endpoint and initial prediction must agree
+        on every fitted row with positive observation weight.
     label : str
         Regimen label, used to name the coefficient.
     time : int
@@ -4871,6 +4875,7 @@ def _fluctuate_node(
             initial,
             loss_weights,
             fitted_on,
+            obs_weights=obs_weights,
             bound=bound,
             label=label,
             time=time,
@@ -4891,6 +4896,7 @@ def _fluctuate_node(
             initial,
             loss_weights,
             fitted_on,
+            obs_weights=obs_weights,
             label=label,
             time=time,
             floor=floor,
@@ -4915,8 +4921,9 @@ def _fluctuate_node(
         for key, column in zip(_probe_arms(probes.shape[1]), probes.T, strict=True):
             initial_arms[key] = column
             submodel_arms[key] = intercept
-    constant = constant_target(pseudo_outcome, fitted_on)
-    if constant is not None and np.all(np.asarray(initial)[fitted_on] == constant):
+    rows = fitted_on & (obs_weights > 0.0)
+    constant = constant_target(pseudo_outcome, rows)
+    if constant is not None and np.all(np.asarray(initial)[rows] == constant):
         # The regression already equals its one target value on every row the score reads,
         # so the score is zero at epsilon = 0.  The logistic solver would first shrink a
         # prediction of 0 or 1 into the bounds and then chase it, so it is not called.
@@ -4965,6 +4972,7 @@ def _fluctuate_node_bounded(
     loss_weights: FloatArray,
     fitted_on: BoolArray,
     *,
+    obs_weights: FloatArray,
     bound: NodeBound,
     label: str,
     time: int,
@@ -4999,6 +5007,8 @@ def _fluctuate_node_bounded(
 
     Parameters
     ----------
+    obs_weights : FloatArray
+        Observation weights for the constant-target check.
     pseudo_outcome, initial, loss_weights, fitted_on, label, time, floor, max_iter, tol, arms
         As :func:`_fluctuate_node` reads them, on the ``[0, 1]`` outcome scale.
     bound : NodeBound
@@ -5013,9 +5023,10 @@ def _fluctuate_node_bounded(
     """
     rescaled_outcome = bound.scale(pseudo_outcome)
     rescaled_initial = bound.scale(initial)
-    constant = constant_target(rescaled_outcome, fitted_on)
+    rows = fitted_on & (obs_weights > 0.0)
+    constant = constant_target(rescaled_outcome, rows)
     at_constant = constant is not None and bool(
-        np.all(np.asarray(rescaled_initial)[fitted_on] == constant)
+        np.all(np.asarray(rescaled_initial)[rows] == constant)
     )
     weights = np.where(fitted_on, loss_weights, 0.0)
     total = float(weights.sum())
@@ -5061,6 +5072,7 @@ def _fluctuate_node_bounded(
         rescaled_initial,
         loss_weights,
         fitted_on,
+        obs_weights=obs_weights,
         label=label,
         time=time,
         floor=floor,
@@ -5089,6 +5101,7 @@ def _fluctuate_node_ruled(
     loss_weights: FloatArray,
     fitted_on: BoolArray,
     *,
+    obs_weights: FloatArray,
     label: str,
     time: int,
     floor: OutcomeFloor,
@@ -5123,6 +5136,8 @@ def _fluctuate_node_ruled(
 
     Parameters
     ----------
+    obs_weights : FloatArray
+        Observation weights for the constant-target check.
     pseudo_outcome, initial, loss_weights, fitted_on, label, time, floor, max_iter, tol, arms
         As :func:`_fluctuate_node` reads them.
     stopping : {"relative", "scaled_var", "sample_size"}
@@ -5159,8 +5174,9 @@ def _fluctuate_node_ruled(
         for key, column in zip(_probe_arms(probes.shape[1]), probes.T, strict=True):
             initial_arms[key] = column
             submodel_arms[key] = intercept
-    constant = constant_target(pseudo_outcome, fitted_on)
-    if constant is not None and np.all(np.asarray(initial)[fitted_on] == constant):
+    rows = fitted_on & (obs_weights > 0.0)
+    constant = constant_target(pseudo_outcome, rows)
+    if constant is not None and np.all(np.asarray(initial)[rows] == constant):
         names = (f"epsilon[{label}, t={time}]",)
         zero = np.zeros(1)
         thresholds: FloatArray | None = None
@@ -5295,12 +5311,13 @@ def constant_last_outcome(data: LongitudinalData, fit: RegimenFit) -> bool:
 
 
 def constant_nodes(fit: RegimenFit) -> tuple[int, ...]:
-    """The nodes of ``fit`` whose regression read a constant 0 or 1 over the whole sample.
+    """The nodes of ``fit`` whose regression read only 0 or only 1 on positive-weight fitted rows.
 
     The target is the one the regression was fitted to: the untargeted recursion's on a
-    cross-fitted fit, else the pseudo-outcome.  A non-empty answer gives every parameter
-    that reads ``fit`` the ``"constant_node_plugin"`` status, because each such node's term
-    of the influence curve is identically zero.
+    cross-fitted fit, else the pseudo-outcome. The pooled check uses the stored observation
+    weights across folds. A constant training complement alone does not flag a node.
+    A parameter that reads a flagged node needs the boundary supplement or a status
+    that withholds inference.
 
     Parameters
     ----------
@@ -5323,7 +5340,7 @@ def constant_nodes(fit: RegimenFit) -> tuple[int, ...]:
         for step in fit.steps
         if constant_target(
             step.pseudo_outcome if step.regression_target is None else step.regression_target,
-            step.trained_on,
+            step.trained_on & (fit.obs_weights > 0.0),
         )
         is not None
     )
@@ -5333,8 +5350,9 @@ def boundary_cells(fit: RegimenFit) -> tuple[BoundaryCell, ...]:
     """The flagged cells of a targeted ``LTMLE`` fit, with their rows and coefficients' source.
 
     An iterated-mean fit flags each node whose regression target held one value on its fitted
-    rows (:func:`constant_nodes`), with those rows and what :func:`_iterated_mass` reads.  A
-    hazard fit flags each cell of :attr:`RegimenFit.hazard_boundary`.
+    rows with positive observation weight (:func:`constant_nodes`), with those rows and what
+    :func:`_iterated_mass` reads.  A hazard fit flags each cell of
+    :attr:`RegimenFit.hazard_boundary`.
 
     A fit at 0 or 1 withholds its interval, so its cells carry no order and no mass and its
     diagnostic standard error keeps the binomial part of the supplement alone, on both
@@ -5363,9 +5381,10 @@ def boundary_cells(fit: RegimenFit) -> tuple[BoundaryCell, ...]:
     cells = []
     for step in fit.steps:
         target = step.pseudo_outcome if step.regression_target is None else step.regression_target
-        value = constant_target(target, step.trained_on)
+        rows = step.trained_on & (fit.obs_weights > 0.0)
+        value = constant_target(target, rows)
         if value is not None:
-            cell = BoundaryCell(step.time, np.asarray(step.trained_on, dtype=bool), value)
+            cell = BoundaryCell(step.time, rows, value)
             if inside:
                 order, mass = _iterated_mass(fit, step)
                 cell = cell._replace(order=order, mass=mass)
@@ -5486,6 +5505,9 @@ def boundary_loadings(
     loadings = np.zeros((n_units, len(flagged), len(times)))
     decision = np.zeros_like(loadings)
     critical = normal_quantile(1.0 - alpha / 2.0)
+    # The weights sum to the rows, those of weight zero included.  The cuts read the order to nine
+    # digits, so it is put on the scale the fit has without those rows.
+    per_row = np.count_nonzero(w > 0.0) / n
     nodes: list[BoundaryNode] = []
     for position, (name, fit, cells) in enumerate(flagged):
         for cell in cells:
@@ -5507,11 +5529,13 @@ def boundary_loadings(
             carriers = np.bincount(units[carried], minlength=n_units)
             m = int(np.count_nonzero(carriers))
             bound = hazard_bound(m, alpha)
-            order = coefficient if cell.order is None else cell.order
+            order = per_row * (coefficient if cell.order is None else cell.order)
             reach = cell_reach(units, order, cell.mass, coefficient, alpha=alpha, n=n)
             if carriers.max() > 1:
                 every = np.arange(n_units)
-                by_unit = cell_reach(every, per_unit, per_unit, per_unit, alpha=alpha, n=n)
+                by_unit = cell_reach(
+                    every, per_row * per_unit, per_unit, per_unit, alpha=alpha, n=n
+                )
                 reach = max(reach, by_unit)
             risk = min(bound, 0.5)
             # The largest coefficient is taken out: the square of a tiny one would be zero.
@@ -5535,12 +5559,13 @@ def boundary_loadings(
 def constant_target(target: FloatArray, fitted_on: BoolArray) -> float | None:
     """``0.0`` or ``1.0`` when ``target`` holds that one value on ``fitted_on``, else ``None``.
 
-    A node whose regression rows all hold 0, such as a grid node at which no follower had
-    the event, or all hold 1, has that value as its maximum-likelihood regression and fits
-    no learner.  The nuisance report shows ``LONGITUDINAL_CONSTANT_TARGET`` in place of its
-    row.  A constant strictly inside ``(0, 1)``, such as an intercept-only regression carried
-    back from a later node, is not read here: the learner fits it and the fluctuation moves
-    it as any prediction, so a fit that never refused keeps its numbers bit for bit.
+    Callers select the positive-weight fitted rows, except for the pooled working-model
+    refusal, which checks all fitted rows. A node whose selected rows all hold 0, as
+    at a visit with no event, or all hold 1, has that value as its maximum-likelihood
+    regression and fits no learner. The nuisance report shows
+    ``LONGITUDINAL_CONSTANT_TARGET`` in place of its row. A constant strictly inside
+    ``(0, 1)``, such as an intercept-only prediction carried back from a later node,
+    still goes through regression and targeting.
     """
     values = np.unique(np.asarray(target, dtype=float)[np.asarray(fitted_on, dtype=bool)])
     if values.size == 1 and values[0] in (0.0, 1.0):
@@ -5976,6 +6001,7 @@ def fit_regimen(
                 node.initial,
                 data.weights * node.counterfactual,
                 node.fitted_on,
+                obs_weights=data.weights,
                 label=plan.label,
                 time=time,
                 floor=node_floor(
@@ -6323,9 +6349,9 @@ def plan_recursion(
     One regression per node from ``horizon`` down to 1, each on the node's followers
     (:func:`_fit_node_regression`), as every recursion of the iterated-mean, sequentially
     doubly robust, incremental and g-computation estimators fits it.  The horizon node
-    regresses data, so whether it fits is known: it fits no learner when its target is one
-    value on its rows (:func:`constant_target`), or on its positive-weight rows when it is a
-    classification.  Every earlier node regresses the later node's prediction, which may turn
+    regresses data. It fits no learner when its positive-weight fitted rows all hold
+    one endpoint (:func:`constant_target`). The classifier also checks for a single class.
+    Every earlier node regresses the later node's prediction, which may turn
     out constant, so its fit is the most the node can make.
 
     Parameters
@@ -6375,7 +6401,7 @@ def plan_recursion(
         target = _pseudo_outcome(data, carried, time, cause)
         if bound is not None:
             target = bound.scale(target)
-        if constant_target(target, fitted_on) is not None:
+        if constant_target(target, fitted_on & (weights > 0.0)) is not None:
             continue
         classify = data.family == "binomial" and bound is None
         if classify and not counter.nominal:
@@ -6444,7 +6470,7 @@ def _untargeted_recursion_in_fold(
             node.pseudo_outcome[test],
             node.learner_diagnostics,
             None if node.initial_by_arm is None else node.initial_by_arm[test],
-            constant_target(node.pseudo_outcome, node.fitted_on) is not None,
+            constant_target(node.pseudo_outcome, node.fitted_on & (data.weights > 0.0)) is not None,
             None if node.probes is None else node.probes[test],
             # Every row, not only the held-out ones: a fold's rule is read on its own
             # training rows too.
@@ -6897,6 +6923,7 @@ def _pooled_targeting(
                     node.initial,
                     data.weights * node.counterfactual,
                     node.fitted_on,
+                    obs_weights=data.weights,
                     label=plan.label,
                     time=time,
                     floor=node_floor(
@@ -6972,6 +6999,7 @@ def _fold_fluctuations(
             node.initial,
             weights,
             node.fitted_on & rows,
+            obs_weights=data.weights,
             label=f"{plan.label}, fold {k + 1}",
             time=time,
             floor=node_floor(

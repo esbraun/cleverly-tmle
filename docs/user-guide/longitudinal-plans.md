@@ -220,6 +220,22 @@ For a policy that raises a dose at random, each fold uses its own chance of rais
 The dose balance check averages each function over the stored choices without calling
 `fit` again.
 
+A clustered `LTMLE` fit whose treatments are all categories can use `cluster_variance="jackknife"`,
+which repeats the analysis with one cluster left out at a time. Each repeat keeps the policy that
+each fold already has. The
+[cluster jackknife](../technical-reference/inference.md#cluster-jackknife) lists what else it needs.
+
+Be careful when your step chooses between options that are about equally good. The folds may then
+pick different ones, and a 95% interval can cover the true value less than 90% of the time. In
+simulated `LTMLE` fits with 100 clusters and two equally good options, it covered 89% with the
+jackknife and 88% with the default. This can happen when the step reads the outcome, and also when it
+reads a covariate that changes how well the treatment works.
+
+Treat such an interval as too narrow. The fit cannot see how your step chooses, so the result's
+summary repeats this warning for every estimate that depends on a policy fitted at a visit with
+treatment categories. To learn which fixed policy is better, compare the fixed policies in one fit. That answers a different
+question and does not repair this interval.
+
 Both the preview and the fit check that the reported plan names are distinct before
 fitting any policy or learner. A fitted policy or a cap with `target="fold_average"`
 turns the plan name `raise` into `raise, fold average`. A fixed plan called
@@ -235,6 +251,70 @@ combination seen among people still at risk. Only people with positive weight co
 to the balance check.
 [Data-tuned caps and fitted policies](../technical-reference/longitudinal-tmle.md#data-tuned-caps-and-fitted-policies)
 gives the conditions for an interval.
+
+### Change the odds at one visit and learn a rule at another
+
+You can combine these choices in `LTMLE` when you know the treatment chances at the
+visit where you change the odds. Suppose a trial randomly assigns treatment to half
+the participants at the first visit. Doubling the odds raises that chance to two
+thirds in every fold. At the second visit, treat people whose baseline score exceeds
+the average score in the training rows.
+
+```python
+import numpy as np
+import pandas as pd
+from sklearn.linear_model import LinearRegression, LogisticRegression
+
+from cleverly.interventions import FittedPolicy, Incremental, ModifiedPolicy
+from cleverly.longitudinal import LTMLE, DynamicRegimen
+
+rng = np.random.default_rng(3)
+score = rng.normal(size=400)
+first, second = rng.integers(0, 2, (2, 400))
+trial = pd.DataFrame(
+    dict(
+        score=score,
+        first=first,
+        second=second,
+        half=0.5,
+        outcome=score + first + second + rng.normal(size=400),
+    )
+)
+
+
+def choose(rows):
+    cutoff = rows["score"].mean()
+    return ModifiedPolicy(
+        "above average",
+        apply=lambda arm, history: (history["score"] > cutoff).astype(float),
+        policy_kind="known",
+    )
+
+
+rule = FittedPolicy("score rule", fit=choose, target="fold_average")
+plan = DynamicRegimen("trial", (Incremental(2.0), rule))
+mixed = LTMLE(
+    [plan],
+    outcome_learner=LinearRegression(),
+    pseudo_learner=LinearRegression(),
+    treatment_learner=LogisticRegression(),
+    q_bounds=(-9.0, 9.0),
+    n_folds=5,
+    random_state=0,
+).fit(
+    trial,
+    treatment=["first", "second"],
+    baseline=["score"],
+    outcome="outcome",
+    treatment_probabilities={"first": {0: "half", 1: "half"}},
+)
+assert "ey_regimen[trial, fold average]" in mixed.estimates
+```
+
+The reported mean gives equal weight to the five rules, each evaluated on people
+left out when choosing its cutoff. The `half` column comes from the trial design.
+If you only have estimated treatment chances, you cannot use them for this combination.
+You can instead specify fixed chances yourself with `Stochastic` if that answers your question.
 
 ## Shift a continuous dose over time
 
@@ -519,7 +599,7 @@ doubling each customer's odds of a free-shipping code over three weeks.
 | use one tilt per node | `DynamicRegimen("ramp", (Incremental(1.5), Incremental(2.0)))` |
 | tilt one node and fix another | `DynamicRegimen("tilt then stop", (Incremental(2.0), 0))` |
 | tilt a node with three levels | `Incremental({"high": 2.0, "low": 0.5})`. A scalar there is refused before any learner, and so is a key that is not a level of the node |
-| declare a known treatment mechanism | pass `treatment_probabilities=` to the design. The tilt is then a known policy. Beside weights, `LTMLE` reads it as one only with `mechanism_law="target"`; with `"sample"` it refuses and `IPSI` estimates the tilt |
+| declare a known treatment mechanism | pass `treatment_probabilities=` to the design. The tilt is then a known policy. With varying weights, `LTMLE` reads it as one only with `mechanism_law="target"`, or when every declared chance is 0 or 1. Otherwise `"sample"` makes it refuse, and `IPSI` estimates the tilt. See [how to combine a tilt with a fitted rule](#change-the-odds-at-one-visit-and-learn-a-rule-at-another) |
 
 A level can leave the outcome range, because the estimate is an average of influence-function
 values. The fit then warns with `ParameterSpaceWarning`. A risk curve can also be non-monotone

@@ -182,6 +182,9 @@ class BootstrapResult:
         outcome class out of a training complement. Either way the interval below is
         *conditional* on the replicates that ran, and this count is how far it is from
         the one that was asked for.
+        A resample that identifies the terms after column scaling counts as a successful refit
+        if the rest of the fit succeeds, so fewer draws may be dropped and a bootstrap interval
+        may move or become available.
     resampling : str
         Whether rows or clusters were resampled.
     std_errors : dict of str to ndarray, default={}
