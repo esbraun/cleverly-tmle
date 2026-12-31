@@ -15,14 +15,14 @@ gives the recursion, which keeps people with an earlier competing event out of l
 [Readmission or death with exact event times](../examples/exact-event-times.ipynb) does the same
 when each event's exact time is recorded.
 
-To get the risk of any of the events, `result.incidence_total()` adds up the causes. Do not use its
-standard error at the last time if everyone who followed the plan, was still being followed and has
-a weight above 0 has had one of the events by then. People with weight 0 do not count. The total is
-then almost exactly 1, and its standard error can be close to 0, which claims far more certainty
-than the data give. Fit the events as one combined outcome instead. That fit gives no interval for
-such a risk.
-[Survival and competing risks](../technical-reference/longitudinal-tmle.md#survival-and-competing-risks)
-says which other results this affects.
+For results by visit, `result.incidence_total()` adds the risks of the different causes.
+If everyone still under observation who followed the plan had an event, the
+[total can lose its interval](inference.md#when-every-patient-has-had-an-event).
+Some plans that assign everyone the same treatment keep a standard error because the fit
+allows for people who might remain event-free. Fitting a single outcome for any event can
+still give no interval at a risk of one.
+[The rule for sums](../technical-reference/longitudinal-tmle.md#when-every-follower-has-had-an-event)
+explains the difference.
 
 ## Ask what the risk would be had the other event been prevented
 

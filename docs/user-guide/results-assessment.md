@@ -1,6 +1,6 @@
 # Use and save a result
 
-A fitted result (`CausalResult`) holds every estimate, its interval, the models and settings that
+A fitted result (`CausalResult`) holds each estimate, any available interval, the models and settings that
 produced it, and what the checks need. This page reads it from code, and saves and loads it.
 [Read cleverly's output](reading-output.md) reads the printed summary, and
 [confidence intervals](inference.md) explains the intervals.
@@ -33,6 +33,11 @@ panel per time point, and a fit that adds rows from outside the study, such as a
 group. [Plotting](../api/plotting.md) lists which results each plot draws.
 
 ## Result structure
+
+Check `estimate.supplies_inference` before reading its interval. For example, a
+[sum of competing risks](inference.md#when-every-patient-has-had-an-event)
+can lose its interval even if each risk has one. Saving and loading the result
+preserves the information needed to check a new sum.
 
 A result (`CausalResult`) is a read-only mapping from each row name of the summary, such as `ate` or
 `ey[1]`, to that row's estimate (`ParameterEstimate`). A dose-response curve, a conditional effect

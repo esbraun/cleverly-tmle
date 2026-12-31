@@ -1904,6 +1904,11 @@ picks one in two tiers. The first withheld status in table order wins. When none
 first shown status wins. A fit that loses its interval for one reason therefore never regains it for another.
 `tests/unit/test_inference_status_registry.py` pins the table order and the two tiers.
 
+A [sum of longitudinal incidences](longitudinal-tmle.md#when-every-follower-has-had-an-event)
+can take `constant_node_plugin` even if every cause supplies inference. The point, curve
+and diagnostic spread remain available. The decision uses the reported function's slopes
+before any change of inference scale.
+
 A parameter status can sit beside the fit status on some estimates.
 `cleverly._inference_status.PARAMETER_STATUSES` lists them. A longitudinal fit outside the reach of the boundary-node supplement stamps
 `"constant_node_plugin"` on a parameter whose recursion read a constant node regression, which is
@@ -1944,6 +1949,10 @@ rename a number on a non-inferential status.
 | `LongitudinalResult.incidence_total()` | `std_err` | `plugin_std_err` |
 | `to_frame()` of a fit with `n_bootstrap` | `bootstrap_std_err`, `bootstrap_ci_lower`, `bootstrap_ci_upper` | `bootstrap_sd`, `bootstrap_range_lower`, `bootstrap_range_upper` |
 | the bootstrap table of `summary()` | `bootstrap SE`, `percentile <level> CI` | `bootstrap SD (diagnostic)`, `percentile range (diagnostic)` |
+
+In a mixed `incidence_total()` table, read `inference` on each row. A withheld total has
+`NaN` under `std_err`. An inferential total keeps its standard error even if its status
+differs from the fit's.
 
 The bootstrap spread is the sample standard deviation of the replicate estimates. A standard error
 is an inference claim, so a non-inferential status publishes that number as `bootstrap_sd`, which

@@ -19,6 +19,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
 
 from .._inference_status import (
+    CONSTANT_NODE_STATUS,
     ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_THRESHOLD,
     FEW_DECIDING_UNITS_STATUS,
@@ -52,6 +53,7 @@ from .._support import (
 )
 from .._typing import FloatArray, IntArray
 from ..exceptions import CapabilityError, RefusalReason
+from . import _incidence
 from ._projection_leverage import DecidingCombination
 from .bootstrap import BootstrapInterval, BootstrapResult, bca_acceleration
 from .cluster import (
@@ -1314,8 +1316,17 @@ def smooth_contrast(
         estimate, inputs, [outer * float(slope) for slope in slopes], support_at
     )
     if transform is not None:
-        return replace(estimate, transform=transform)
-    return _difference_of_means(estimate, [estimates[key] for key in chosen])
+        estimate = replace(estimate, transform=transform)
+    else:
+        estimate = _difference_of_means(estimate, inputs)
+    if any(item._incidence for item in inputs):
+        leaves = _incidence.combine(inputs, slopes)
+        estimate = replace(estimate, _incidence=leaves)
+        if estimate.supplies_inference and _incidence.withhold(leaves, not np.any(slopes)):
+            return replace(
+                estimate, inference=CONSTANT_NODE_STATUS, support=support_at(CONSTANT_NODE_STATUS)
+            )
+    return estimate
 
 
 def _derived_omission(
@@ -1604,6 +1615,7 @@ def transform_estimate(
     return replace(
         with_leverage(mapped, scaled_leverage(estimate.leverage, slope, float(mapped.variance))),
         transform=transform,
+        _incidence=estimate._incidence,
         _unspecified_contrast=estimate._unspecified_contrast and estimate.components is None,
         score_offset=slope * estimate.score_offset,
         # The slope is one constant, so the variance ratio is the source estimate's.

@@ -371,7 +371,7 @@ inherit them through `inference_status`.
 | a longitudinal estimator | `cluster_inference_status` on the prepared cluster labels and weights. The fit and the truncation-curve replay pass it through `_estimates` and `_msm_estimates` to each `make_estimate` call. The replay computes the status again from the data and folds of each draw, so the replay of each draw at the fitted bound equals that draw in every field that `_fitted_replay_matches` compares |
 | a longitudinal parameter | `_parameter_status` in `_estimates`: `constant_node_plugin` when `constant_nodes` of its fit, or of its reference fit for a contrast, is not empty and the fit's `boundary_reach` names a kind outside the supplement's reach. Inside the reach the estimate keeps the fit status and carries `node` (`boundary_loadings`). For continuous outcomes `_msm_estimates` also checks which coefficients read a constant final outcome, including terms outside the measured set |
 | a longitudinal parameter, or a point-treatment projection coefficient, under `repeats` above 1 | `with_precedent_status` over the draws, then `median_estimates`. Each draw's estimate of a name takes `precedent_status` of that name's draws, so a `constant_node_plugin` in one draw reaches the report. `median_derived`, `median_covariance` and `median_bands` apply the same stamp before they combine draws. The median takes the smallest count of deciding units over the draws, and the support record of the draw that has it. `result.repeats[r].estimates` keep their own statuses |
-| `incidence_total()` | each total's own status, through `inference_status` over the incidences it sums |
+| `incidence_total()` | each total's own status after the [derived incidence check](technical-reference/longitudinal-tmle.md#the-observed-range-of-a-combination). A mixed table uses `supplies_inference` on each row |
 | a band | none. `LTMLE._bands` and `CausalStudy`'s `_narrow_bands` build the band over the estimates that supply inference, and below two of them they build none. Two status rules: a member under `constant_arm_cell_plugin` or `separated_score_plugin` refuses the whole band (`constant_arm_members`, an `inference_gap` refusal of `simultaneous_bands()`; the fit skips its default band and `summary()` names the reason), and a member under `out_of_range_plugin` stays in the family at its plug-in standard error and keeps the band it had before the status, as `band_member` decides: the logit band refuses it and the identity band covers it. An estimate with a `reference_df` stops the default band, and one with a `deciding_df` stops the band on the normal reference (`bars_default_band`). Under `repeats` above 1 both use `median_bands`, which stamps each draw with the precedent status first |
 
 The same stamp sets the Student $t$ reference of a clustered fit. A builder records the rows an
@@ -1063,6 +1063,14 @@ The method `HazardState.levels` holds that reduction. Rounding to nearest is mon
 order keeps each curve non-decreasing. `tests/unit/test_survival_monotone.py` pins the
 monotonicity with no tolerance.
 *Reconsider when* the plug-in moves to a reduction whose order changes between horizons.
+
+After pooling folds, `_with_incidence` records first-event support on the finished report.
+A replay rebuilds it before restricted means. A variance refit keeps the original support
+and checks the carried terminal loading. `smooth_contrast` applies the reported-scale slopes
+after the numerical calculation, preserving earlier refusals. Only draws carry the records
+on a repeated fit. `tests/unit/test_longitudinal_incidence_total.py` checks the masks,
+projection derivatives and static hazard exemption. *Reconsider when* an interval for the
+missing survival variation ships under [F31](roadmap.md#f31-inference-at-a-boundary-node-estimate).
 
 Direct hazard targets additionally count positive-weight followers across levels for each
 cause and horizon. A limit leaves the score vector with a zero entry, so the other targets
