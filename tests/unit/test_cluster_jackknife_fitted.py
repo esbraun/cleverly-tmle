@@ -18,6 +18,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.dummy import DummyRegressor
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import CausalStudy, LongitudinalTreatment, RegimeContrast
@@ -521,6 +522,52 @@ class TestTheLimitNearATie:
         assert POLICY_TIE not in result.rmst(fitted, 2).support.reason
         stored = [x for name, x in result.estimates.items() if name.startswith("rmst")]
         assert stored and not any(POLICY_TIE in x.support.reason for x in stored)
+
+    def test_a_pooled_early_risk_reads_the_later_policy(self) -> None:
+        # The covariates drive the events and the treatment so that the unprojected risk of "p"
+        # falls from visit 1 to visit 2 with arm 0, and rises with arm 1.
+        rng = np.random.default_rng(369)
+        frame = fitted_frame(300).copy()
+        sign = np.sign(frame["W"])
+        frame["A1"] = rng.binomial(1, 0.5 + 0.38 * sign)
+        frame["E1"] = rng.binomial(1, 0.5 - 0.4 * sign)
+        frame["E2"] = np.maximum(frame["E1"], rng.binomial(1, 0.1 + 0.45 * (frame["V1"] == 1)))
+        frame["A2"] = frame["V1"].where(frame["E1"] == 0)
+        early = {}
+        for arm in (0, 1):
+            result = fitted_policy_fit(
+                scripted_regimens({"p": (0, (arm,) * FITTED_FOLDS), "a": (1, 1)}),
+                # Without clusters, since only such a fit has bands here.
+                columns={**FITTED_COLUMNS, "outcome": ["E1", "E2"], "id": None},
+                frame=frame,
+                outcome_learner=LogisticRegression(),
+                pseudo_learner=DummyRegressor(),
+                q_bounds=None,
+                g_bounds=(1e-6, 1.0),
+                isotonic=True,
+                reference="a",
+                restricted_horizons=[2],
+                simultaneous=True,
+                cluster_variance="influence_curve",
+            )
+            moved = {label for label, *_ in result.isotonic_moves}
+            pooled = arm == 0
+            assert ("p, fold average" in moved) is pooled
+            replay = estimator_module._refit_bound(
+                result, result.repeats[0], result.config.g_bounds
+            )
+            level, later = (f"risk_regimen[p, fold average @ t={time}]" for time in (1, 2))
+            contrast = "ate_regimen[p, fold average vs a @ t=1]"
+            for report in (result.estimates, result.repeats[0].estimates, replay.estimates):
+                read = [report[level], report[contrast], report[contrast].components[0]]
+                assert [x.support.reason.count(POLICY_TIE) for x in read] == [int(pooled)] * 3
+                assert report[later].support.reason.count(POLICY_TIE) == 1
+                assert POLICY_TIE not in report["risk_regimen[a @ t=1]"].support.reason
+            restricted = result.rmst("p, fold average", 2)
+            assert restricted.support.reason.count(POLICY_TIE) == int(pooled)
+            assert POLICY_TIE in result.simultaneous.support.reason
+            early[arm] = result[level].psi
+        assert early[0] != early[1]
 
     @pytest.mark.parametrize("bounds", [(0.25, 0.01), (0.01, 0.25)])
     def test_a_truncation_replay_takes_it_with_its_own_interval(self, bounds: Any) -> None:

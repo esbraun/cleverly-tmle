@@ -5598,6 +5598,49 @@ def sparse_history_labels(
     return out
 
 
+def pooled_reads(
+    contributors: Mapping[str, tuple[RegimenFit, ...]],
+    fits: Iterable[RegimenFit],
+    moves: Iterable[tuple[str, str | None, int, float, float]],
+) -> dict[str, tuple[RegimenFit, ...]]:
+    """``contributors`` with every horizon that an isotonic projection pooled into a level.
+
+    A pooled level is the average of the levels in its block (:func:`_project_fits`), so an early
+    risk can read a later horizon. The fits of one regimen and cause that share a projected level
+    are its block, when the projection moved one of them. An excluded hazard limit raised to a
+    pooled level reads that block too.
+
+    Parameters
+    ----------
+    contributors : mapping of str to tuple of RegimenFit
+        The projected fits behind each name.
+    fits : iterable of RegimenFit
+        Every projected fit.
+    moves : iterable of tuple
+        The levels that the projection moved, as :func:`_project_fits` returns them.
+
+    Returns
+    -------
+    dict of str to tuple of RegimenFit
+        The fits that each estimate reads, itself unchanged where no level moved.
+    """
+    moved = {(label, cause, after) for label, cause, _, _, after in moves}
+    if not moved:
+        return dict(contributors)
+    blocks: dict[tuple[str, str | None, float], list[RegimenFit]] = {}
+    for fit in fits:
+        blocks.setdefault((fit.regimen.label, fit.cause, fit.psi_scaled), []).append(fit)
+
+    def read(fit: RegimenFit) -> list[RegimenFit]:
+        block = (fit.regimen.label, fit.cause, fit.psi_scaled)
+        return blocks[block] if block in moved else [fit]
+
+    return {
+        name: tuple(other for fit in own for other in read(fit))
+        for name, own in contributors.items()
+    }
+
+
 def policy_tie_labels(
     estimates: Mapping[str, ParameterEstimate],
     contributors: Mapping[str, tuple[RegimenFit, ...]],
@@ -5621,7 +5664,7 @@ def policy_tie_labels(
     estimates : mapping of str to ParameterEstimate
         The report, or one draw's estimates.
     contributors : mapping of str to tuple of RegimenFit
-        The fits behind each name.
+        The fits that each name reads (:func:`pooled_reads`).
     plans : sequence of Plan
         The resolved plans, whose regimens keep their declared nodes.
     data : LongitudinalData
@@ -9627,8 +9670,11 @@ class _SequentialEstimator:
             )
         if declares_fitted(node for plan in plans for node in getattr(plan.regimen, "plan", ())):
             # The one draw too: a truncation replay starts from the draw's own labels.
-            read = outcomes[0].reported.contributors
+            read = pooled_reads(outcomes[0].reported.contributors, repeats[0].fits.values(), moves)
             estimates = policy_tie_labels(estimates, read, plans, prepared)
+            if unprojected is not None:
+                # The band is built from these records, and its limits are pooled as the levels.
+                unprojected = policy_tie_labels(unprojected, read, plans, prepared)
             drawn = policy_tie_labels(repeats[0].estimates, read, plans, prepared)
             repeats = (replace(repeats[0], estimates=drawn),)
         # After the last step that stamps a label, and before the bands combine the labels.
@@ -16031,8 +16077,9 @@ def _refit_bound(
             else None,
         )
     # The fit reports the projected levels, so the replay projects them too.
+    moves: tuple[tuple[str, str | None, int, float, float], ...] = ()
     if recipe.isotonic:
-        fits, _ = _project_fits(fits)
+        fits, moves = _project_fits(fits)
     replay_family = longitudinal_floor_family(
         recipe.estimator,
         cross_fitted=not draw.folds.is_single,
@@ -16199,7 +16246,8 @@ def _refit_bound(
         )
         estimates = labelled
     # The replayed bound decides which intervals show, and with them which state the limit.
-    estimates = policy_tie_labels(estimates, contributors, recipe.plans, result.data)
+    pooled = pooled_reads(contributors, fits.values(), moves)
+    estimates = policy_tie_labels(estimates, pooled, recipe.plans, result.data)
     return _BoundReplay(
         estimates={name: estimates[name] for name in result.estimates},
         fits=fits,

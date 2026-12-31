@@ -2909,7 +2909,8 @@ the policies differed by about three standard errors. They are examples and not 
 
 Each interval that reads a policy fitted at a visit with treatment categories states this limit in
 its support reason, under both variances, and reads `experimental`. A risk or a restricted mean that
-ends before the first such visit does not state it, and neither does a visit that holds one dose. A
+ends before the first such visit does not state it, unless `isotonic=True` averaged it with a later
+risk. A visit that holds one dose does not state it either. A
 visit with categories beside a dose states it under the default variance, the only one that takes
 such a visit.
 
