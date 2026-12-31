@@ -416,12 +416,12 @@ def _check_renewal_fit(namespace: dict[str, Any]) -> None:
 
     up, down = (result[_key(plan)] for plan in PLANS)
     # "The `price_up` contrast is -0.1065, with a standard error of 0.0075 and a 95% interval of
-    # (-0.1214, -0.0919) ... The `price_down` contrast is 0.1091, with an interval of (0.0936,
-    # 0.1234)." The seed is the first of the swept range, so the coverage is a record of the draw.
+    # (-0.1214, -0.0917) ... The `price_down` contrast is 0.1091, with an interval of (0.0934,
+    # 0.1240)." The seed is the first of the swept range, so the coverage is a record of the draw.
     assert (round(up.psi, 4), round(up.std_error, 4)) == (-0.1065, 0.0075)
-    assert [round(value, 4) for value in up.ci] == [-0.1214, -0.0919]
+    assert [round(value, 4) for value in up.ci] == [-0.1214, -0.0917]
     assert (round(down.psi, 4), round(down.std_error, 4)) == (0.1091, 0.0076)
-    assert [round(value, 4) for value in down.ci] == [0.0936, 0.1234]
+    assert [round(value, 4) for value in down.ci] == [0.0934, 0.1240]
     for plan in PLANS:
         assert covers(result[_key(plan)], truth[_key(plan)])
     table = namespace["against_truth"](result, "ate_regimen")
@@ -514,8 +514,8 @@ def _check_failure_mode(namespace: dict[str, Any]) -> None:
         "price_down": 0.0268,
     }
     printed = stored_output(NOTEBOOK, "failure-mode")
-    assert "price_up   -0.1003 -0.1065    -0.1214     -0.0919 -0.0796 -0.0202" in printed
-    assert "price_down  0.1149  0.1091     0.0936      0.1234  0.0938  0.0268" in printed
+    assert "price_up   -0.1003 -0.1065    -0.1214     -0.0917 -0.0796 -0.0202" in printed
+    assert "price_down  0.1149  0.1091     0.0934      0.1240  0.0938  0.0268" in printed
     up, down = (result[_key(plan)] for plan in PLANS)
     # price_up: the adjust regression lies outside the LTMLE interval and between LTMLE and omit.
     assert not covers(up, adjust["price_up"])
@@ -581,7 +581,7 @@ def _check_support(namespace: dict[str, Any]) -> None:
         {"up_6": 11.343, "price_up": 15.469, "up_25": 21.835}, rel=WEIGHT_TAIL_REL
     )
     assert month3["effective_n"].to_dict() == pytest.approx(
-        {"up_6": 5325.470, "price_up": 2922.186, "up_25": 1973.710}, rel=WEIGHT_TAIL_REL
+        {"up_6": 5325.456, "price_up": 2922.185, "up_25": 1973.711}, rel=WEIGHT_TAIL_REL
     )
     assert (support["share_truncated"] == 0.0).all()
     assert support.equals(rise_fit.diagnostics.support().to_frame())
@@ -622,7 +622,7 @@ def _check_support(namespace: dict[str, Any]) -> None:
     keys = {plan: _key(plan) for plan in ("up_6", "price_up", "up_25")}
     estimates = [rise_fit[key] for key in keys.values()]
     widths = [estimate.ci[1] - estimate.ci[0] for estimate in estimates]
-    assert [round(width, 4) for width in widths] == [0.0173, 0.0295, 0.0374]
+    assert [round(width, 4) for width in widths] == [0.0175, 0.0297, 0.0374]
     assert widths == sorted(widths)
     assert [round(estimate.psi, 4) for estimate in estimates] == [-0.0654, -0.1065, -0.1234]
     assert [round(truth[key], 4) for key in keys.values()] == [-0.0587, -0.1003, -0.1283]
@@ -691,15 +691,15 @@ def _check_assessment(namespace: dict[str, Any]) -> None:
     assert report.equals(result.diagnostics.support().to_frame())
     at_end = report[report["time"] == 3].set_index("regimen")
     assert at_end["max_weight"].to_dict() == pytest.approx(
-        {"natural_prices": 1.0, "price_up": 15.469, "price_down": 32.389}, rel=WEIGHT_TAIL_REL
+        {"natural_prices": 1.0, "price_up": 15.469, "price_down": 32.388}, rel=WEIGHT_TAIL_REL
     )
     assert at_end["effective_n"].to_dict() == pytest.approx(
-        {"natural_prices": 10000.0, "price_up": 2922.186, "price_down": 1451.848},
+        {"natural_prices": 10000.0, "price_up": 2922.185, "price_down": 1451.852},
         rel=WEIGHT_TAIL_REL,
     )
     # "its largest weight grows from about 4 at month 1 to about 32 at month 3"
     down = report[report["regimen"] == "price_down"].set_index("time")["max_weight"]
-    assert down.tolist() == pytest.approx([4.321, 13.012, 32.389], rel=WEIGHT_TAIL_REL)
+    assert down.tolist() == pytest.approx([4.321, 13.012, 32.388], rel=WEIGHT_TAIL_REL)
     assert down.is_monotonic_increasing
     assert (report["share_truncated"] == 0.0).all()
     ratio = report["effective_n"] / report["n_followed"]
@@ -707,7 +707,7 @@ def _check_assessment(namespace: dict[str, Any]) -> None:
     assert ratio.min() == pytest.approx(namespace["ess_ratio"])
     assert report.loc[ratio.idxmin(), "regimen"] == "price_down"
     assert report.loc[ratio.idxmin(), "time"] == 3
-    # The rise's month-3 weights count as 2922.186 of 10000 subscribers, more than the cut's.
+    # The rise's month-3 weights count as 2922.185 of 10000 subscribers, more than the cut's.
     assert 0.25 < at_end.loc["price_up", "effective_n"] / 10_000 < 0.35
     assert at_end["max_weight"].idxmax() == "price_down"
     # "It leaves 19.7% of the month-3 prices at the engine's value."
@@ -1363,7 +1363,7 @@ def _check_reading_attribution(namespace: dict[str, Any]) -> None:
         assert covers(rise_fit[_key(plan)], truth[_key(plan)]), plan
     # "the largest month-3 weight goes from 11.3 to 21.8, the effective sample size falls from about
     # 5,325 to about 1,974, a fifth of the sample, and the interval width more than doubles, from
-    # 0.0173 to 0.0374"
+    # 0.0175 to 0.0374"
     weight = {plan: float(ladder_tail[(plan, 3)][0]) for plan in held}
     size = {plan: float(ladder_tail[(plan, 3)][1]) for plan in held}
     assert (
@@ -1640,12 +1640,21 @@ def _check_no_protocol(namespace: dict[str, Any]) -> None:
 
 
 def _check_probe_row_matches_page(namespace: dict[str, Any]) -> None:
-    """Row 0 of the sweep holds the intervals that the page prints, so the probe cannot drift."""
+    """Reproduce the sweep's row-zero limits from the page's current fits."""
     folder = Path(__file__).resolve().parents[3] / _PROBE
     row = pd.read_csv(folder / "sweep.csv", float_precision="round_trip").iloc[0]
     assert row["seed"] == 1000
     for prefix, fit in (("y", namespace["result"]), ("r", namespace["revenue_result"])):
         for plan in PLANS:
-            low, high = fit[_key(plan)].ci
+            estimate = fit[_key(plan)]
+            if prefix == "y":
+                # The sweep predates the change for shared rows. Reconstruct
+                # its MOVER limits on the same arms. _check_renewal_fit pins
+                # the current limits to four decimals.
+                assert estimate.interval_scale == "skew_t"
+                assert estimate.components is not None
+                low, high = estimate._mover_interval(estimate.components, estimate.alpha, 0.0)
+            else:
+                low, high = estimate.ci
             assert row[f"{prefix}_{plan}_lo"] == pytest.approx(low, abs=5e-4), (prefix, plan)
             assert row[f"{prefix}_{plan}_hi"] == pytest.approx(high, abs=5e-4), (prefix, plan)

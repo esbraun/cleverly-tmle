@@ -88,6 +88,7 @@ from .exceptions import (
     RefusalReason,
 )
 from .inference.bootstrap import bootstrap_band
+from .inference.influence import _flag_band
 from .inference.multiplier import (
     SimultaneousBands,
     band_member,
@@ -4476,8 +4477,11 @@ def _narrow_bands(
     # row licenses for the engine's own band.
     return replace(
         narrowed,
-        support=combine_support(
-            [bands.support, _NARROWED_BAND], interval="wald", width_kind="band"
+        support=_flag_band(
+            combine_support(
+                [bands.support._ordinary, _NARROWED_BAND], interval="wald", width_kind="band"
+            ),
+            family.values(),
         ),
     )
 
@@ -4537,8 +4541,13 @@ def _narrow_bootstrap_band(result: Any, retained: Mapping[str, Any]) -> Any:
         return None
     return replace(
         narrowed,
-        support=combine_support(
-            [band.support, _NARROWED_BAND], interval="wald", width_kind="bootstrap_band"
+        support=_flag_band(
+            combine_support(
+                [band.support._ordinary, _NARROWED_BAND],
+                interval="wald",
+                width_kind="bootstrap_band",
+            ),
+            family.values(),
         ),
     )
 

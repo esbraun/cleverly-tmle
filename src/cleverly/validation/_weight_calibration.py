@@ -2438,9 +2438,8 @@ def _cannot_show(
     seconds: float | None,
 ) -> tuple[str, ...]:
     extra = []
-    estimator = getattr(result, "estimator", None)
-    if getattr(result, "fitted_method", None) == "drtmle" and "Q" in tuple(
-        getattr(estimator, "guard", ())
+    if getattr(result, "fitted_method", None) == "drtmle" and "Q" in getattr(
+        result.extra.get("drtmle"), "guard_in_force", ()
     ):
         extra.append(IW_DRTMLE)
     if any(test.clipped_share > 0.0 for test in tests):

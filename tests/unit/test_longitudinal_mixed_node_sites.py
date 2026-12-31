@@ -39,6 +39,7 @@ _DISPATCHING: dict[tuple[str, str], str] = {
     ("data/causal_data.py", "RowDesign.block"): "a counterfactual block, not a node slot",
     ("data/causal_data.py", "RowDesign.dtype"): "a counterfactual block's dtype, not a node slot",
     ("data/known_mechanism.py", "KnownNodeMechanisms.treatment_at"): "declared matrices",
+    ("estimators/iptw.py", "AdaptiveIPTW._leveraged"): "point CausalData",
     (
         "estimators/targeting.py",
         "solve_projection_once",
@@ -296,6 +297,11 @@ _LEVEL_READERS: dict[tuple[str, str], str] = {
     ("longitudinal/hazard.py", "fit_hazards"): (
         "reads the level sets under current_levels only, after refuse_multinode_time_varying: "
         "categorical nodes (H22)"
+    ),
+    ("longitudinal/hazard.py", "_initial_predictions"): (
+        "mixed nodes read the observed slot without looking up levels; "
+        "held visits read the observed arm after the first decision; "
+        "only categorical paths read levels, at the visit being predicted"
     ),
     ("longitudinal/hazard.py", "_path_structure"): (
         "after refuse_multinode_design: categorical nodes"

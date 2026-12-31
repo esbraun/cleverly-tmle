@@ -151,6 +151,15 @@ RECORD_COLUMNS = (
     "correlation",
 )
 
+CONTRAST_COLUMNS = (
+    *RECORD_COLUMNS,
+    "shared_rows",
+    "no_gap",
+    "curve_se",
+    "curve_df",
+    "added_variance",
+)
+
 
 # ---------------------------------------------------------------------------- the recorder
 
@@ -201,7 +210,16 @@ def _estimate_entry(estimate: Any, original: Callable[..., Any]) -> dict[str, An
         normal_lower=psi - half,
         normal_upper=psi + half,
     )
-    arms = estimate._mover_arms() if entry["scale"] == "mover" else None
+    arms = estimate._difference_arms()
+    if arms is not None:
+        first, second = (arm._record for arm in arms)
+        if first is not None and second is not None:
+            entry.update(shared_rows=first.shared(second), no_gap=first.identical(second))
+        entry.update(
+            curve_se=np.sqrt(estimate._default_variance()),
+            curve_df=_float(estimate.small_sample_df),
+            added_variance=estimate._added,
+        )
     if arms is not None:
         from cleverly.inference import implied_correlation
 
@@ -212,7 +230,9 @@ def _estimate_entry(estimate: Any, original: Callable[..., Any]) -> dict[str, An
             subtrahend=_float(subtrahend.psi),
             subtrahend_se=float(subtrahend._plugin_std_error()),
             correlation=implied_correlation(
-                float(estimate.variance), float(minuend.variance), float(subtrahend.variance)
+                estimate._default_variance(),
+                estimate._arm_variance(minuend),
+                estimate._arm_variance(subtrahend),
             ),
         )
     return entry
@@ -586,7 +606,13 @@ def capture_properties(record: StudyRecord) -> list[Job]:
     return jobs
 
 
-def select(job: Job, *, replicates: int | None, names: set[str] | None = None) -> list[int]:
+def select(
+    job: Job,
+    *,
+    replicates: int | None,
+    names: set[str] | None = None,
+    selected: Mapping[str, set[int]] | None = None,
+) -> list[int]:
     """The positions of the keys that hold the first ``replicates`` replicates of each named
     group (every group the job writes when ``names`` is ``None``; every replicate when
     ``replicates`` is ``None``)."""
@@ -594,11 +620,13 @@ def select(job: Job, *, replicates: int | None, names: set[str] | None = None) -
     for position, key in enumerate(job.keys):
         replicate = int(job.replicate_of(key))
         for name in job.names_of(key):
+            if selected is not None and replicate not in selected.get(name, set()):
+                continue
             if names is None or name in names:
                 by_name.setdefault(name, []).append((replicate, position))
     chosen: set[int] = set()
     for items in by_name.values():
-        if replicates is None:
+        if selected is not None or replicates is None:
             chosen.update(position for _, position in items)
             continue
         first = set(sorted({replicate for replicate, _ in items})[:replicates])
@@ -730,7 +758,7 @@ def records(
                     "replay": replay,
                     **{
                         name: entry.get(name, np.nan)
-                        for name in RECORD_COLUMNS[9:]
+                        for name in CONTRAST_COLUMNS[9:]
                         if name != "scale"
                     },
                     "scale": entry["scale"],
@@ -913,7 +941,13 @@ def remaining_groups(slug: str, scope: pd.DataFrame | None = None) -> set[str]:
 
 
 def run_study(
-    slug: str, *, stage: str, jobs: int, cache: Path | None, output: Path = AUDIT_DIR
+    slug: str,
+    *,
+    stage: str,
+    jobs: int,
+    cache: Path | None,
+    output: Path = AUDIT_DIR,
+    selected: Mapping[str, set[int]] | None = None,
 ) -> dict[str, Any]:
     """Refit one study's scope (``stage="scope"``), remaining groups (``"refits"``) or flagged
     groups on every replicate (``"settle"``)."""
@@ -923,23 +957,31 @@ def run_study(
     property_jobs = capture_properties(record)
     primary_jobs = capture_primary(record)
     captured = time.perf_counter() - started
-    names, replicates = stage_selection(slug, stage, output=output)
+    if selected is None:
+        names, replicates = stage_selection(slug, stage, output=output)
+    else:
+        names, replicates = set(selected), None
     committed = committed_rows(record)
     rows: list[dict[str, Any]] = []
     errors: list[str] = []
     fitted = 0
     for job in [*property_jobs, *primary_jobs]:
-        job.selected = select(job, replicates=replicates, names=names)
+        job.selected = select(job, replicates=replicates, names=names, selected=selected)
         if not job.selected:
             continue
         values = _fit(record, job, jobs=jobs, cache=cache, stage=stage)
         fitted += len(job.selected)
         out, failed = records(stage, job, values, committed, alpha=record.margins.alpha)
-        rows.extend(out)
+        rows.extend(
+            row
+            for row in out
+            if selected is None or row["replicate"] in selected.get(row["group"], set())
+        )
         errors.extend(failed)
-    frame = pd.DataFrame(rows, columns=list(RECORD_COLUMNS))
+    columns = RECORD_COLUMNS if selected is None else CONTRAST_COLUMNS
+    frame = pd.DataFrame(rows, columns=list(columns))
     frame = frame.sort_values(["phase", "group", "replicate"], kind="stable")
-    name = STAGE_FILES[stage]
+    name = STAGE_FILES[stage] if selected is None else "contrast.csv"
     summary: dict[str, Any] = {
         "study": slug,
         "stage": stage,

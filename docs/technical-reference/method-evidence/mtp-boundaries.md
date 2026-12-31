@@ -222,16 +222,17 @@ A Wald reading is gated only at an $n$ of at least twice the tail size of its qu
 (`X39-below-tail-size`; `tests/diagnostics/fix5_heavy_ratios/quadrature.csv`). The `p4` cells and
 rows sit below it ($n_\kappa$ = 52,158), and so do the `ate_regimen[p5 vs natural]` rows and the
 `p5` and `p5_sdr` calibration cells ($n_\kappa$ = 3,120). The
-[`mtp-policy-variance`](mtp-policy-variance.md) study runs a gated twin of each. At 104,400 rows the
-`p4` truth twins cover 0.945 to 0.953 with an SE ratio of 0.972 to 1.013, and the `p4` and `p4_sdr`
-calibration twins read SE ratios of 0.995 and 0.990 with coverage of 0.950 and 0.946. At 6,400 rows
-the `p5` contrast twins cover 0.947 and 0.951 with SE ratios of 1.009 and 0.991, and the `p5` and
-`p5_sdr` calibration twins read 1.001 and 0.993 with coverage of 0.947. Every twin passes.
+[`mtp-policy-variance`](mtp-policy-variance.md) study runs a gated twin of each.
 
-On the
-`p4` rows of this study's primary configuration, the `p4` Wald rows read an RMS ratio interval that
-contains 1, so the shortfall above reads as chance, and `variance="policy_weighted"` reads
-conservative with coverage of 0.965 to 0.972 under the oracle hazard.
+At 104,400 rows the `p4` truth twins cover 0.947 to 0.952 with SE ratios of 0.987 to 0.993. The `p4` and `p4_sdr`
+calibration twins have SE ratios of 1.007 and 1.016 with coverage of 0.955 and 0.954.
+At 6,400 rows the `p5` contrast twins cover 0.951 and 0.957 with SE ratios of 0.983 and 1.043.
+The `p5` and `p5_sdr` calibration twins have SE ratios of 1.001 and 1.002 with coverage of
+0.949 and 0.944. Every twin passes.
+
+In this study's primary configuration the `p4` Wald RMS ratio intervals include 1,
+so the shortfall is consistent with chance. Under the oracle hazard, `variance="policy_weighted"`
+reads conservative with normal-interval coverage of 0.961 to 0.964.
 
 ## Measured values and declared margins
 

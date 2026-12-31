@@ -5639,6 +5639,9 @@ class TMLE:
             intermediate_value=intermediate_value,
             extra=extra if cv_detail is None else {**extra, "cv_tmle": cv_detail},
         )
+        decision = nuisances[0].arm_decision
+        if decision is not None and decision.notice:
+            _warn(decision.notice, UserWarning, stacklevel=3)
         centring = replicate_centring_warning(result)
         if centring is not None:
             _warn(centring, UserWarning, stacklevel=3)
@@ -6749,6 +6752,9 @@ class TMLE:
         policies = len(self.policies) + len(self.incremental)
         designs = arms + len(self.interventions) + policies + int(self.natural_course is not None)
         keys = 1 + designs + arms + policies
+        if self.policies and data.has_arms and data.family == "binomial":
+            # Interval predictions at every treatment, beside the policy columns.
+            keys += arms * (max(1, levels) + data.has_missing_outcome + data.has_intermediate)
         if data.has_missing_outcome or data.has_missing_treatment:
             keys += 1 + arms
         if data.has_intermediate:
@@ -9462,7 +9468,7 @@ class TMLE:
 
         Empty on a fit that needs none: no plug-in rule to learn,
         ``LearnedRule(fold_covariance=False)``, or fewer than three folds.  A pair that cannot
-        be fitted gives its :class:`~cleverly.estimators._nuisance.PairFitError` at every
+        be fitted gives its :class:`~cleverly.inference.fold_covariance.PairFitError` at every
         level, since the levels share every model.
         """
         if not self._fits_rule_pairs(estimates.folds) or not self._reads_fold_plug_in_rules():
@@ -10038,6 +10044,7 @@ class TMLE:
         its estimates here read the label of a single split, and a split of two to four folds that
         a fit refuses raises :class:`~cleverly.exceptions.MethodConfigurationError` here too.
         """
+        self._check_arm_cache(data, nuisance, estimands)
         realized = self._realized_splits(data)[0]
         counts = realized if isinstance(realized, tuple) else (realized,)
         if nuisance.folds.n_folds not in counts:
@@ -10159,6 +10166,18 @@ class TMLE:
         classification = resolved_policy_maps(classification, self, (nuisance,), estimands)
         return resolved_fold_covariance(classification, (nuisance,))
 
+    def _check_arm_cache(
+        self, data: CausalData, nuisance: NuisanceEstimates, estimands: Sequence[str]
+    ) -> None:
+        """A complete DR-TMLE arm cache belongs to its requested construction."""
+        if nuisance.arm_decision is not None:
+            if nuisance.reduced is not None:
+                raise DataError(
+                    "These nuisances carry reduced-dimension regressions this estimator has "
+                    "no learners for. Retarget with the DRTMLE that fitted them."
+                )
+            raise DataError("The cached DR-TMLE construction differs. Fit again.")
+
     def _retarget_detailed(
         self,
         data: CausalData,
@@ -10203,6 +10222,7 @@ class TMLE:
         target, and the nuisances of this fit would then be read as that target's.  A
         learned rule would be reported as a known regime.
         """
+        self._check_arm_cache(data, nuisance, estimands)
         if not self._design_pass and (data.two_phase is not None or data.case_control is not None):
             # A sampling design rebuilds the retargeted curves as its fit built them, so the
             # truncation curve and the derived risk ratio keep the design's variance.
@@ -10281,6 +10301,14 @@ class TMLE:
         conditional_bounds = g_bounds_conditional or resolve_g_bounds(
             self.g_bounds, self._bounds_n(data), for_att=True
         )
+        if nuisance.arm_decision is not None and nuisance.arm_decision.fallback:
+            moved = nuisance.propensity.truncate(mean_bounds).units
+            if np.any(moved):
+                raise CapabilityError.from_refusal(
+                    moved_known_values_refusal(
+                        int(np.count_nonzero(moved)), mean_bounds, nuisance.propensity.values
+                    )
+                )
         # The propensity the influence curve and the arm counts read (X151-F18). Targeting keeps
         # the raw, bounded fit, so no point estimate moves. Built before the composite route
         # replaces the data, which it skips: that route's mechanism carries the observation
@@ -10311,6 +10339,7 @@ class TMLE:
         calibration: dict[str, PropensityCalibration] = {}
         # The inference status reads the prepared data, which the composite route replaces.
         prepared = data
+        raw_composite = None
         if missing_data_route(self, data) == "composite":
             # Targeting, the curve and the corrections read the composite indicator, and
             # the composite mechanism is formed here from the fitted factors at this call's
@@ -10324,6 +10353,16 @@ class TMLE:
                 nuisance_bound=self.nuisance_bound if nuisance_bound is None else nuisance_bound,
                 missingness=missingness,
             )
+            if data.family == "binomial" and nuisance.fits_treatment:
+                raw_composite = nuisance.propensity.values
+                for factor in (
+                    nuisance.treatment_observation,
+                    nuisance.missingness if missingness is None else missingness,
+                ):
+                    if factor is not None:
+                        raw_composite = raw_composite * (
+                            factor[:, None] if factor.ndim == 1 else factor
+                        )
             data, nuisance, mean_bounds = state.data, state.nuisance, state.bounds
             conditional_bounds = mean_bounds
             missingness = None
@@ -10615,6 +10654,17 @@ class TMLE:
                         data, nuisance, submodel, targeting_submodel, fluctuation
                     )
                 continue
+            if data.family == "binomial":
+                targeted = replace(
+                    targeted,
+                    missingness=targeted.missingness if missingness is None else missingness,
+                    _record_inputs=(
+                        bounds,
+                        self.nuisance_bound if nuisance_bound is None else nuisance_bound,
+                        intermediate_value,
+                        raw_composite,
+                    ),
+                )
             transfers = self._learned_transfers(
                 data, nuisance, group, bounds, intermediate_value, missingness, nuisance_bound
             )
@@ -12398,7 +12448,28 @@ class TMLE:
                 for name, estimate in out.items()
             }
         if data.family == "binomial":
-            out = _with_arm_components(out, context, data.family)
+            records = {}
+            if (
+                any(e.bounds in ((0.0, 1.0), (-1.0, 1.0)) for e in out.values())
+                and nuisance.fits_outcome
+            ):
+                records = _point_records(
+                    context,
+                    nuisance,
+                    index,
+                    data.intermediate,
+                    nuisance._record_inputs
+                    or (
+                        resolve_g_bounds(self.g_bounds, self._bounds_n(data), for_att=False),
+                        self.nuisance_bound,
+                        None,
+                        None,
+                    ),
+                    fluctuation.variance_mechanism
+                    if group == "mean" and raw_submodel is not None
+                    else None,
+                )
+            out = _with_arm_components(out, context, data.family, records)
         sink = READS_SINK.get()
         if sink is not None:
             sink.update(context.reads)
@@ -12668,7 +12739,7 @@ class TMLE:
                     folds=estimate.folds,
                 )
                 # The embedding scales every unit's share alike and adds units that hold none.
-                return replace(whole, deciding=estimate.deciding)
+                return replace(whole, deciding=estimate.deciding, _record=estimate._record)
 
             for estimate in estimates.values():
                 name = stratum_alias(estimate.name, label)
@@ -12902,7 +12973,8 @@ class TMLE:
         # The plug-in standard error is the replicate's own curve at every status, which is
         # what a studentized interval divides by (``RefitFn``).
         return {
-            name: (estimate.psi, estimate.plugin_std_error) for name, estimate in combined.items()
+            name: (estimate.psi, estimate._bootstrap_std_error())
+            for name, estimate in combined.items()
         }
 
 
@@ -13109,6 +13181,171 @@ def _second_moment_over_n_squared(curve: FloatArray) -> float:
     return float(np.sum(np.square(values)) / values.size**2)
 
 
+def _point_records(
+    context: TargetContext,
+    nuisance: NuisanceEstimates,
+    index: IntArray | None,
+    intermediate: FloatArray | None,
+    settings: tuple[tuple[float, float], float, float | None, FloatArray | None],
+    variance: VarianceMechanism | None = None,
+) -> dict[float, Any]:
+    """Retain the initial predictions and the residual at the fitted fluctuation."""
+    from ..inference._hidden import Node, PointPredictions, PolicyRecord, Population
+
+    bounds, lower, level, composite = settings
+    n = context.n
+    rows = np.arange(n) if index is None else index
+    followed = context.observed
+    if intermediate is not None and level is not None:
+        followed = followed & (intermediate[rows] == level)
+    y = context.scaled if np.all(followed) else np.where(followed, context.scaled, np.nan)
+    residual = np.where(followed, context.scaled - context.targeted.observed, 0.0)
+    maps = None if nuisance.policies is None else nuisance.policies.component_codes
+    mask = context.policy_rows
+    shares = None
+    if mask is not None:
+        w = context.weights
+        # policy_means centres each component over its own held-out rows.
+        # The weights here already refer to the estimate's stratum.
+        masses = np.array([w[held].sum() for held in mask.T])
+        shares = w.sum() / masses
+    scales: dict[int, FloatArray] = {}
+    if context.policies is not None and maps is None:
+        design = context.submodel.observed
+        if context.policy_mixing is not None:
+            if mask is None or shares is None:
+                design = design @ context.policy_mixing.T
+            else:
+                mixing = context.policy_mixing * shares
+                design = (design * mask) @ mixing.T
+                scales = {j: mask @ row for j, row in enumerate(mixing)}
+        unit = np.ones((n, 1))
+        node = Node(np.zeros(n, dtype=np.int64), unit, unit, np.ones(n, bool), True)
+        population = Population(rows, context.weights, y, (1, None), (node,))
+        return {
+            code: PolicyRecord(
+                population,
+                (design[:, [int(code)]],),
+                (nuisance.outcome.observed[rows, None],),
+                (residual,),
+                fold_scale=scales.get(int(code)),
+            )
+            for code in context.arms
+        }
+    if nuisance.riesz is not None:
+        # The direct representer includes the response mechanism. The
+        # ordinary inverse-probability factors are therefore both one.
+        members = nuisance.riesz.members
+        taken = np.full(n, -1, dtype=np.int64)
+        arm_columns = []
+        for j, member in enumerate(members):
+            taken[context.treatment == member.level] = j
+            column = nuisance.outcome.arms[member.level]
+            arm_columns.append(column if index is None else column[index])
+        predictions_by_arm = PointPredictions(tuple(arm_columns))
+        unit = np.broadcast_to(1.0, (n, len(members)))
+        node = Node(taken, unit, unit, np.ones(n, bool))
+        population = Population(rows, context.weights, y, (1, None), (node,))
+        static = np.eye(len(members))
+        return {
+            member.level: PolicyRecord(
+                population,
+                (np.broadcast_to(static[j], unit.shape),),
+                predictions_by_arm,
+                (residual,),
+                representer=member.alpha_star if index is None else member.alpha_star[index],
+            )
+            for j, member in enumerate(members)
+        }
+    if not nuisance.fits_treatment:
+        return {}
+    levels = nuisance.propensity.arms
+    if not levels:
+        return {}
+    predictions: Sequence[FloatArray]
+    if maps is None:
+        columns = tuple(nuisance.outcome.arms.get(a, nuisance.outcome.observed) for a in levels)
+    else:
+        columns = nuisance.record_predictions[level]
+        nuisance = replace(
+            nuisance,
+            missingness=nuisance.record_missingness,
+            intermediate=nuisance.record_intermediate,
+        )
+    predictions = PointPredictions(columns if index is None else tuple(c[index] for c in columns))
+    if variance is None:
+        raw = nuisance.propensity.values
+        bounded = nuisance.propensity.bounded(bounds)
+        if index is not None:
+            raw = raw[index]
+            bounded = bounded[index]
+    else:
+        # The score alignment shifts the curve's mean. Its residual
+        # coefficient reads the calibrated level propensity.
+        bounded = variance.mean if index is None else variance.mean[index]
+        raw = variance.unbounded_mean
+        if index is not None:
+            raw = bounded if raw is variance.mean else raw[index]
+    if maps is not None and nuisance.policies is not None:
+        from ..interventions.policy import induced_probabilities
+
+        mixing = nuisance.policies.weights
+        induced = np.stack(
+            [induced_probabilities(maps[rows, j], bounded) for j in range(maps.shape[1])],
+            axis=2,
+        )
+        if mask is not None and shares is not None:
+            mixing = mixing * shares
+            induced *= mask[:, None, :]
+            scales = {j: mask @ row for j, row in enumerate(mixing)}
+        chances = induced @ mixing.T
+    elif context.incremental is not None:
+        chances = context.incremental.values
+        bounded = context.incremental.propensity.copy()
+    elif context.regimes is not None:
+        chances = context.regimes
+    else:
+        chances = np.broadcast_to(np.eye(len(levels)), (n, len(levels), len(levels)))
+    recorded = np.isfinite(context.treatment)
+    taken = nuisance.propensity.columns_for(np.where(recorded, context.treatment, levels[0]))
+    response = nuisance.bounded_missingness(lower)
+    omitted = composite is None and response is None and not np.all(context.observed)
+    raw_response = nuisance.missingness
+    if level is not None:
+        density = nuisance.intermediate_density(level, lower)
+        unbounded = nuisance.intermediate_density(level, 0.0)
+        if density is not None and unbounded is not None:
+            response = density if response is None else response * density
+            raw_response = unbounded if raw_response is None else raw_response * unbounded
+    if nuisance.treatment_observation is not None:
+        pi = nuisance.treatment_observation[rows]
+        if pi.ndim == 1:
+            pi = pi[:, None]
+        raw = raw * pi
+        bounded = bounded * np.maximum(pi, lower)
+    before = raw if composite is None else composite[rows]
+    after = bounded
+    if response is not None and raw_response is not None:
+        before = raw * raw_response[rows]
+        after = bounded * response[rows]
+    # Missing treatments contribute mass but can never follow a level.
+    node = Node(np.where(recorded, taken, -1), after, before, np.ones(n, bool))
+    population = Population(rows, context.weights, y, (1, None), (node,))
+    result = {}
+    for j, code in enumerate(context.arms):
+        if j >= chances.shape[2]:
+            continue
+        result[code] = PolicyRecord(
+            population,
+            (chances[:, :, j],),
+            predictions,
+            (residual,),
+            ((after, before, omitted),),
+            fold_scale=scales.get(j),
+        )
+    return result
+
+
 def _unsolved_codes(
     context: TargetContext, fluctuation: Fluctuation, index: IntArray | None
 ) -> frozenset[float]:
@@ -13157,7 +13394,10 @@ def _unsolved_codes(
 
 
 def _with_arm_components(
-    estimates: dict[str, ParameterEstimate], context: TargetContext, family: str
+    estimates: dict[str, ParameterEstimate],
+    context: TargetContext,
+    family: str,
+    records: dict[float, Any],
 ) -> dict[str, ParameterEstimate]:
     """Record each bounded difference's two arm means, so its interval reads them.
 
@@ -13175,6 +13415,8 @@ def _with_arm_components(
     means: dict[float, ArmMean] | None = None
     for name, estimate in estimates.items():
         read = context.reads.get(name)
+        if estimate.bounds == (0.0, 1.0) and read and len(read) == 1:
+            out[name] = replace(estimate, _record=records.get(next(iter(read))))
         if estimate.bounds != (-1.0, 1.0) or read is None or len(read) != 2:
             continue
         if means is None:
@@ -13200,6 +13442,7 @@ def _with_arm_components(
                 outcome_family=cast("OutcomeFamily", family),
                 folds=context.fold_transfer if code == LEARNED_RULE_CODE else None,
             )
+            arms[code] = replace(arms[code], _record=records.get(code))
         first, second = sorted(read)
         for minuend, subtrahend in ((first, second), (second, first)):
             recorded = with_components(estimate, arms[minuend], arms[subtrahend])
@@ -13682,6 +13925,8 @@ def _average_over_folds(
         else FoldPartition(tuple(indices), np.asarray(cluster), form="second_moment")
     )
 
+    from ..inference._hidden import fold_record
+
     for name in supported:
         if not all(name in values for values in per_fold):
             dropped.append(name)
@@ -13733,6 +13978,7 @@ def _average_over_folds(
             if cluster is None
             else fold_cluster_terms(influence_curve, indices, np.asarray(cluster), mass),
             bounds=parts[0].bounds,
+            _record=fold_record([part._record for part in parts]),
             rule_widened=any(part.rule_widened for part in parts),
             # The aggregate curve's mean is the folds' equal average of their means, so the
             # mean each fold's curve carries by construction averages the same way.

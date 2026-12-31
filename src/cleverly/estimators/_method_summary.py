@@ -724,6 +724,8 @@ def _guard_text(fit: ReducedFit) -> str:
 
 
 def _guard_note(fit: ReducedFit) -> Note:
+    if fit.arm_decision is not None and fit.arm_decision.notice:
+        return note("guard_scope", fit.arm_decision.notice)
     if fit.guard != fit.guard_in_force or (
         getattr(fit, "declared_projection", False) and fit.guard
     ):

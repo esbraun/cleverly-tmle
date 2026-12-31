@@ -197,9 +197,15 @@ instrument law. There the nested terminal rises by about 0.2%, and the `W1` cand
 
 ### DR-TMLE
 
+Keep the default cross-fitting to train the extra models separately for each fold.
+If you turn it off or pool predictions across folds, a flexible extra model can
+[change the result](../technical-reference/dr-tmle/index.md#which-guard-runs).
+With known treatment probabilities the fit then uses ordinary TMLE. With estimated
+probabilities the interval may be too short. Both fits warn you.
+
 `DRTMLEMethod` solves extra equations beside the one TMLE solves. They are meant to keep the
 interval valid when one of the two models is wrong, under conditions on the models that a fit
-cannot check ([DR-TMLE](../technical-reference/dr-tmle/index.md) states them). For arm means the fit repeats the reduced regressions on the
+cannot check ([DR-TMLE](../technical-reference/dr-tmle/index.md) states them). For guarded arm means the fit repeats the reduced regressions on the
 current outcome and treatment predictions at each round. A projection uses one pass.
 
 On a cross-fitted fit each fold refits its own reduced regressions so that the fold's own data never

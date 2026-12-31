@@ -82,6 +82,7 @@ from typing import (
     NoReturn,
     TypeAlias,
     cast,
+    overload,
 )
 
 import numpy as np
@@ -256,6 +257,7 @@ from ..inference.influence import (
     ClusterReference,
     ParameterEstimate,
     Scale,
+    _flag_band,
     bars_default_band,
     bound_hides,
     bounded_status,
@@ -549,6 +551,7 @@ from .sequential import (
     Mechanism,
     NodeBound,
     RegimenFit,
+    SequentialStep,
     StitchedInitial,
     SuppliedFactors,
     _filled_matrix,
@@ -2331,10 +2334,10 @@ def _component_support(
 
     def updated(part: ParameterEstimate, index: int) -> ParameterEstimate:
         prior = before.get(part.name)
-        if prior is None or prior.support == after[part.name].support:
+        if prior is None or prior.support._ordinary == after[part.name].support._ordinary:
             return part
-        support = after[part.name].support
-        if part.support != prior.support:
+        support = after[part.name].support._ordinary
+        if part.support._ordinary != prior.support._ordinary:
             # An independent reason on this copy survives the history check.
             count = counts.get(part.name)
             if count is None:
@@ -2347,8 +2350,8 @@ def _component_support(
             )
             if note is None:
                 return part
-            support = with_sparse_note(part, note, counted=not math.isnan(count)).support
-        originals[name, index] = part.support
+            support = with_sparse_note(part, note, counted=not math.isnan(count)).support._ordinary
+        originals[name, index] = part.support._ordinary
         return replace(part, support=support)
 
     for name, estimate in after.items():
@@ -2370,9 +2373,9 @@ def _following_report(
         estimates=carried,
         replaced_components=_component_support(draw.estimates, carried, {}),
         replaced_support={
-            name: estimate.support
+            name: estimate.support._ordinary
             for name, estimate in draw.estimates.items()
-            if carried[name].support != estimate.support
+            if carried[name].support._ordinary != estimate.support._ordinary
         },
     )
 
@@ -2380,7 +2383,7 @@ def _following_report(
 def _own_estimates(draw: LongitudinalRepeat) -> dict[str, ParameterEstimate]:
     """The estimates of ``draw`` with the support records it had before the report's."""
     own = {
-        name: replace(estimate, support=draw.replaced_support.get(name, estimate.support))
+        name: replace(estimate, support=draw.replaced_support.get(name, estimate.support._ordinary))
         for name, estimate in draw.estimates.items()
     }
     for (name, index), support in draw.replaced_components.items():
@@ -3044,6 +3047,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                 median_derived(
                     self._draw_estimates(),
                     per_draw,
+                    reported_inputs={key: self.estimates[key] for key in names},
                     transform=transform,
                     cluster=self.data.cluster,
                 ),
@@ -3262,7 +3266,9 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
 
         Empty unless the row of the fit declares its targets, since nothing else reads them.
         """
-        if not any(declares_targets(estimate.support) for estimate in self.estimates.values()):
+        if not any(
+            declares_targets(estimate.support._ordinary) for estimate in self.estimates.values()
+        ):
             return {}
         plans = self.repeats[0].replay_recipe.plans
         return reported_targets(self.estimates, self.parameter_index, plans, self.config, self.data)
@@ -3524,7 +3530,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         bootstrap = estimate.bootstrap
         # Beneath the width of its regressions: a sum that only the width made experimental
         # still needs evidence of its own.
-        if without_width(estimate.support).label != "supported" and (
+        if without_width(estimate.support._ordinary).label != "supported" and (
             bootstrap is None
             or bootstrap.interval != "percentile"
             or without_width(bootstrap.support).label != "supported"
@@ -3589,7 +3595,9 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
 
         if bootstrap is not None and bootstrap.interval == "percentile":
             bootstrap = replace(bootstrap, support=qualify(bootstrap.support, "percentile"))
-        return replace(estimate, support=qualify(estimate.support, "wald"), bootstrap=bootstrap)
+        return replace(
+            estimate, support=qualify(estimate.support._ordinary, "wald"), bootstrap=bootstrap
+        )
 
     def _restricted_weights(
         self, key: RestrictedKey, spacings: Sequence[float]
@@ -3663,7 +3671,11 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     own_target=own_target,
                 )
 
-            return median_derived(self._draw_estimates(), per_draw, cluster=self.data.cluster)
+            return median_derived(
+                self._draw_estimates(),
+                per_draw,
+                cluster=self.data.cluster,
+            )
         derived = linear_functional(
             self.estimates,
             weights,
@@ -4982,6 +4994,7 @@ def _run_hazard(
             separable,
             initial.hazards,
             [pair[1] for pair in pairs],
+            [pair[0] for pair in pairs],
             (unbounded, bounded),
             horizons=horizons,
             alpha=alpha,
@@ -5734,7 +5747,9 @@ def with_target_check(estimate: ParameterEstimate, target: Target | None) -> Par
     if interval == "policy" and target is not None and target.regimens == ("natural",):
         # The option leaves the variance of the natural level at the influence curve's.
         interval = "wald"
-    checked = replace(estimate, support=qualify_target(estimate.support, target, interval))
+    checked = replace(
+        estimate, support=qualify_target(estimate.support._ordinary, target, interval)
+    )
     return with_bootstrap_target_check(checked, target)
 
 
@@ -5876,7 +5891,9 @@ class _FitWidths:
                 estimate = replace(estimate, bootstrap=replace(summary, support=support))
             return replace(
                 estimate,
-                support=with_width(estimate.support, ratios, *_shown_kind(estimate), scope=scope),
+                support=with_width(
+                    estimate.support._ordinary, ratios, *_shown_kind(estimate), scope=scope
+                ),
             )
 
         out = {}
@@ -5938,7 +5955,7 @@ def _boundary_node_labels(
     def labelled(estimate: ParameterEstimate) -> ParameterEstimate:
         if estimate.node is None:
             return estimate
-        support = experimental_for(estimate.support, _BOUNDARY_NODE_UNMEASURED)
+        support = experimental_for(estimate.support._ordinary, _BOUNDARY_NODE_UNMEASURED)
         summary = estimate.bootstrap
         if summary is not None:
             record = experimental_for(summary.support, _BOUNDARY_NODE_UNMEASURED)
@@ -6376,6 +6393,235 @@ def _truncation_status(
     return precedent_status((status, TRUNCATED_CUMULATIVE_STATUS))
 
 
+@dataclass
+class _RecordCache:
+    """A node belongs to the panel and an order to a plan, across horizons and causes."""
+
+    nodes: list[Any] = field(default_factory=list)
+    identities: dict[int, FloatArray] = field(default_factory=dict)
+    designs: dict[tuple[str, int], Any] = field(default_factory=dict)
+    fold_scales: dict[str, FloatArray] = field(default_factory=dict)
+    targets: dict[tuple[int, str | None], Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class _StepResiduals(Sequence[FloatArray]):
+    """Read one residual at a time from the fitted steps."""
+
+    steps: tuple[SequentialStep, ...]
+
+    def __len__(self) -> int:
+        return len(self.steps)
+
+    @overload
+    def __getitem__(self, index: int) -> FloatArray: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> Sequence[FloatArray]: ...
+
+    def __getitem__(self, index: int | slice) -> FloatArray | Sequence[FloatArray]:
+        if isinstance(index, slice):
+            return _StepResiduals(self.steps[index])
+        step = self.steps[index]
+        return np.where(step.trained_on, step.pseudo_outcome - step.targeted, 0.0)
+
+
+def _regimen_record(
+    data: LongitudinalData,
+    fit: RegimenFit,
+    scaler: OutcomeScaler,
+    mechanism: Mechanism | None,
+    bounds: tuple[float, float] | None,
+    populations: _RecordCache,
+    plans: Sequence[Plan],
+) -> Any:
+    """Use ratios of bounded prefixes so the carried residuals use the fit's weights."""
+    from ..inference._hidden import Node, PolicyRecord, Population
+    from ..utils.bounds import bound
+
+    if (
+        mechanism is None
+        or bounds is None
+        or not (fit.steps or fit._hazard_predictions)
+        or not mechanism.treatment_observed
+    ):
+        return None
+    plan = next((p for p in plans if p.label == fit.regimen.label), None)
+    horizon = fit.horizon
+    nodes = populations.nodes
+    chances, predictions, orders = [], [], []
+    prefix = np.broadcast_to(1.0, (data.n,))
+    previous = prefix
+    for k in range(horizon):
+        key = (fit.regimen.label, k)
+        if key in populations.designs:
+            chance, order_pair = populations.designs[key]
+            chances.append(chance)
+            orders.append(order_pair)
+            if k + 1 < horizon and (fit.regimen.label, horizon - 1) not in populations.designs:
+                old = nodes[k]
+                prefix = prefix * old.raw[np.arange(data.n), old.taken]
+                previous = bound(prefix, *bounds)
+            continue
+        policy = fit.policy[k] if fit.policy else None
+        g = mechanism.treatment_observed[k]
+        node = nodes[k] if k < len(nodes) else None
+        active = node.active if node else data.uncensored_through(k) & data.event_free_through(k)
+        continuous = data.node_kind(k + 1) != "categorical"
+        if data.is_held_node(k + 1):
+            if k not in populations.identities:
+                populations.identities[k] = np.broadcast_to(1.0, (data.n, 1))
+            g = chance = populations.identities[k]
+            taken = node.taken if node else np.broadcast_to(np.int64(0), (data.n,))
+        elif continuous:
+            if fit.node_ratio is None:
+                return None
+            g = np.broadcast_to(1.0, (data.n, 1))
+            taken = np.broadcast_to(np.int64(0), (data.n,))
+            chance = fit.node_ratio[:, k : k + 1]
+        else:
+            taken = (
+                node.taken
+                if node
+                else np.where(active, data.node_codes(k + 1), 0).astype(np.int64, copy=False)
+            )
+            if policy is None:
+                arm = fit.assignment[:, k : k + 1]
+                if np.all(arm == arm[0]):
+                    arm = arm[:1]
+                chance = np.broadcast_to((arm == np.arange(g.shape[1])).astype(float), g.shape)
+            else:
+                chance = policy
+        if plan is not None and plan.is_mtp_node(k + 1) and not continuous:
+            from ..interventions.policy import induced_probabilities
+
+            branches = plan.mtp_assignments[k]
+            if branches is not None:
+                policy = np.zeros_like(g)
+                for probability, level_map in branches:
+                    # A fold average holds one probability per row.
+                    mass = np.asarray(probability).reshape(-1, 1)
+                    policy += mass * induced_probabilities(level_map, g)
+                chance = policy
+        if fit._factor_levels and k == 0:
+            chance = np.broadcast_to(
+                np.isin(np.arange(g.shape[1]), fit._factor_levels).astype(float), g.shape
+            )
+        if node is None:
+            raw = g
+            if mechanism.censoring_observed:
+                retention = mechanism.censoring_observed[k][:, None]
+                if data.is_held_node(k + 1) or continuous:
+                    raw = retention
+                elif not np.all(retention == 1.0):
+                    raw = g * retention
+            cumulative = prefix[:, None] * raw
+            bounded = bound(cumulative, *bounds)
+            factor = bounded / previous[:, None]
+            node = Node(
+                taken,
+                raw if np.array_equal(raw, factor) else factor,
+                raw,
+                active,
+                continuous,
+                held=data.is_held_node(k + 1),
+            )
+            nodes.append(node)
+        # The order cannot use a patient's realized arm to predict retention.
+        time = k + 1
+        complete = (not data.censoring_names or time in mechanism.no_censoring_nodes) and (
+            not data.eliminated or time in mechanism.no_competing_nodes
+        )
+        omitted = not complete and (
+            policy is not None
+            or continuous
+            or time in mechanism.known_censoring_nodes
+            or (
+                bool(data.censoring_names) and data.censoring_names[k] in mechanism.tilt_effective_n
+            )
+        )
+        order = g
+        if not complete and not omitted:
+            from .hazard import level_label
+
+            by_plan = mechanism.censoring[k]
+            label = fit.regimen.label
+            if label in by_plan:
+                chance_observed = by_plan[label][:, None]
+                order = (
+                    chance_observed
+                    if data.is_held_node(time) or continuous
+                    else g * chance_observed
+                )
+            elif all(level_label(j) in by_plan for j in range(g.shape[1])):
+                order = (
+                    by_plan[level_label(0)][:, None]
+                    if data.is_held_node(time)
+                    else g * np.column_stack([by_plan[level_label(j)] for j in range(g.shape[1])])
+                )
+            else:
+                omitted = True
+        if np.array_equal(order, node.raw):
+            order, limited = node.raw, node.bounded
+        else:
+            limited = bound(prefix[:, None] * order, *bounds) / previous[:, None]
+            if np.array_equal(order, limited):
+                limited = order
+        order_pair = (limited, order, omitted)
+        if k == 0 and plan is not None and plan.fold_average:
+            assert plan.folds is not None
+            owner = np.asarray(plan.folds.assignment)
+            w = fit.obs_weights
+            masses = np.array([w[owner == j].sum() for j in range(plan.folds.n_folds)])
+            scale = w.sum() / (plan.folds.n_folds * masses[owner])
+            populations.fold_scales[plan.label] = scale
+            chance = chance * scale[:, None]
+        populations.designs[key] = chance, order_pair
+        chances.append(chance)
+        orders.append(order_pair)
+        if k + 1 < horizon:
+            prefix = prefix * node.raw[np.arange(data.n), taken]
+            previous = bound(prefix, *bounds)
+    for k in range(horizon):
+        shape = nodes[k].raw.shape
+        if fit._hazard_predictions:
+            predictions.append(np.broadcast_to(fit._hazard_predictions[k], shape))
+        else:
+            step = fit.steps[k]
+            initial = step.initial_by_arm
+            predictions.append(
+                np.broadcast_to(step.initial[:, None], shape) if initial is None else initial
+            )
+    target = (horizon, fit.cause)
+    if target not in populations.targets:
+        y = (
+            data.event_by(horizon, fit.cause)
+            if data.is_survival
+            else scaler.scale(data.outcome_at(horizon))
+        )
+        known = data.uncensored_through(horizon)
+        if data.event is not None:
+            known = known | data.event[:, horizon - 1]
+        rows = (
+            next(iter(populations.targets.values())).rows
+            if populations.targets
+            else np.arange(data.n)
+        )
+        populations.targets[target] = Population(
+            rows, fit.obs_weights, np.where(known, y, np.nan), target, tuple(nodes[:horizon])
+        )
+    return PolicyRecord(
+        populations.targets[target],
+        tuple(chances),
+        tuple(predictions),
+        fit._hazard_residuals if fit._hazard_predictions else _StepResiduals(fit.steps),
+        tuple(orders),
+        factor_levels=fit._factor_levels,
+        factors=fit._factors,
+        fold_scale=populations.fold_scales.get(fit.regimen.label),
+    )
+
+
 def clips_materially(result: LongitudinalResult) -> bool:
     """Whether the bound clips more than 5% of a scored node's rows, or T2 holds, in a fit.
 
@@ -6466,6 +6712,9 @@ def _estimates(
     classification: Classification | None = None,
     policy: _PolicyMatrix | None = None,
     boundary_reach: str | None = None,
+    plans: Sequence[Plan] = (),
+    mechanism: Mechanism | None = None,
+    bounds: tuple[float, float] | None = None,
     scope: FloorScope = FloorScope(),
     truncation: str = "off",
 ) -> _Reported:
@@ -6555,6 +6804,9 @@ def _estimates(
             reference,
             alpha_sig=alpha_sig,
             inference=general,
+            plans=plans,
+            mechanism=mechanism,
+            bounds=bounds,
             classification=classification,
             policy=policy,
             truncation=truncation,
@@ -6578,6 +6830,8 @@ def _estimates(
     # guessing where a label ends, and a regimen called "a, b" would decide it wrongly.
     index: dict[str, tuple[str, str | None, int]] = {}
     contributors: dict[str, tuple[RegimenFit, ...]] = {}
+    mechanism_bounds = bounds
+    populations = _RecordCache()
     level_of: dict[int, ParameterEstimate] = {}
     level_name = {
         id(fit): parameter_name(head, arm=_index(fit.regimen.label, fit.cause, fit.horizon, curve))
@@ -6656,6 +6910,13 @@ def _estimates(
             folds=None if fit.folds is None else fit.folds.scaled(scaler.range),
             **omission._asdict(),
         )
+        if estimates[name].bounds == (0.0, 1.0):
+            estimates[name] = replace(
+                estimates[name],
+                _record=_regimen_record(
+                    data, fit, scaler, mechanism, mechanism_bounds, populations, plans
+                ),
+            )
         level_of[id(fit)] = estimates[name]
     for fit in fits.values():
         if fit.regimen.label == reference.label:
@@ -6888,6 +7149,9 @@ def _policy_estimates(
     inference: InferenceStatus,
     classification: Classification | None,
     policy: _PolicyMatrix,
+    plans: Sequence[Plan] = (),
+    mechanism: Mechanism | None = None,
+    bounds: tuple[float, float] | None = None,
     truncation: str = "off",
 ) -> _Reported:
     """:func:`_estimates` under ``variance="policy_weighted"``.
@@ -6946,6 +7210,8 @@ def _policy_estimates(
         return {"covariance_rule": "policy_weighted", "policy": covariance, "gradient": gradient}
 
     positions = {id(fit): position for position, fit in enumerate(ordered)}
+    mechanism_bounds = bounds
+    populations = _RecordCache()
     level_of: dict[int, ParameterEstimate] = {}
     admits = {id(fit): truncation != "off" and _admits_small(fit) for fit in ordered}
     for fit, name in zip(ordered, level_names, strict=True):
@@ -6981,6 +7247,13 @@ def _policy_estimates(
             rule_widened=_rule_widened(fit),
             **omission._asdict(),
         )
+        if estimates[name].bounds == (0.0, 1.0):
+            estimates[name] = replace(
+                estimates[name],
+                _record=_regimen_record(
+                    data, fit, scaler, mechanism, mechanism_bounds, populations, plans
+                ),
+            )
         level_of[id(fit)] = estimates[name]
     for fit in fits.values():
         if fit.regimen.label == reference.label:
@@ -9350,7 +9623,7 @@ class _SequentialEstimator:
         """
         if not self._retention_guard:
             return None
-        return _memory_guard.check_fit(self, prepared, **counts)
+        return _memory_guard.check_fit(self, prepared, resolved=resolved, **counts)
 
     def _preflight_followers(
         self,
@@ -11894,6 +12167,9 @@ class _SequentialEstimator:
                         inference=status,
                         classification=classification,
                         policy=policy,
+                        plans=plans,
+                        mechanism=mechanism,
+                        bounds=bounds,
                         boundary_reach=boundary_reach,
                         scope=scope,
                         truncation=truncation,
@@ -11934,6 +12210,9 @@ class _SequentialEstimator:
                     unprojected_fits,
                     scaler,
                     reference,
+                    plans=plans,
+                    mechanism=mechanism,
+                    bounds=bounds,
                     alpha_sig=self.alpha_sig,
                     inference=status,
                     classification=classification,
@@ -12076,12 +12355,15 @@ class _SequentialEstimator:
             {name: estimate.psi for name, estimate in banded.items()},
             {name: estimate.plugin_std_error for name, estimate in banded.items()},
             alpha=self.alpha_sig,
-            support=band_support(
-                classification,
-                status,
-                (estimate.support for estimate in banded.values()),
-                kind="bootstrap_band",
-                targets=(targets.get(name) for name in banded),
+            support=_flag_band(
+                band_support(
+                    classification,
+                    status,
+                    (estimate.support._ordinary for estimate in banded.values()),
+                    kind="bootstrap_band",
+                    targets=(targets.get(name) for name in banded),
+                ),
+                banded.values(),
             ),
         )
         return replace(result, bootstrap_band=band)
@@ -12405,9 +12687,13 @@ class _SequentialEstimator:
             source = result.estimates if single else draw.estimates
             own = _own_estimates(draw)
             # A mean over a risk whose label the report replaced has a record of its own too.
-            moved = {risk for risk in own if own[risk].support != source[risk].support}
+            moved = {
+                risk
+                for risk in own
+                if own[risk].support._ordinary != source[risk].support._ordinary
+            }
             supports = {
-                name: estimate.support
+                name: estimate.support._ordinary
                 for name, estimate in (_restricted_estimates(stored, own) if moved else {}).items()
                 if not moved.isdisjoint(weights[name][1])
             }
@@ -12634,15 +12920,9 @@ class _SequentialEstimator:
             replicate._frozen_g_bounds = g_bounds
             replicate._keeps_frozen_g_bounds = True
         refit = replicate.fit(data)
-        # The curve's own standard error: a boundary-node supplement is not part of the
-        # influence curve, and the frequency fast path reads the curve alone.
+        # The frequency fast path reads the curve alone.
         return {
-            name: (
-                estimate.psi,
-                estimate.curve_std_error
-                if estimate.node is None
-                else float(np.sqrt(max(estimate.node.influence_variance, 0.0))),
-            )
+            name: (estimate.psi, estimate._bootstrap_std_error())
             for name, estimate in refit.estimates.items()
         }
 
@@ -13030,16 +13310,19 @@ class _SequentialEstimator:
             )
         return replace(
             bands,
-            support=band_support(
-                classification,
-                status,
-                (estimate.support for estimate in estimates.values()),
-                options=(self.multiplier_kind, self.band_scale, self.band_reference),
-                draws=int(self.n_multiplier),
-                shape=band_shape(
-                    weighted=data.is_weighted, repeated=len(repeats) > 1, cluster=data.cluster
+            support=_flag_band(
+                band_support(
+                    classification,
+                    status,
+                    (estimate.support._ordinary for estimate in estimates.values()),
+                    options=(self.multiplier_kind, self.band_scale, self.band_reference),
+                    draws=int(self.n_multiplier),
+                    shape=band_shape(
+                        weighted=data.is_weighted, repeated=len(repeats) > 1, cluster=data.cluster
+                    ),
+                    targets=(targets.get(name) for name in estimates),
                 ),
-                targets=(targets.get(name) for name in estimates),
+                estimates.values(),
             ),
         )
 
@@ -16376,6 +16659,9 @@ def _refit_bound(
             alpha_sig=result.config.alpha_sig,
             inference=status,
             boundary_reach=recipe.boundary_reach,
+            plans=recipe.plans,
+            mechanism=draw.mechanism,
+            bounds=bounds,
             scope=replay_scope,
             truncation=truncation,
             policy=(
@@ -16444,7 +16730,7 @@ def _refit_bound(
     reasons = {
         row: _replay_truncation(result, recipe.estimator, bounds, row)
         for row in {
-            record.support.row
+            record.support._ordinary.row
             for estimate in fitted.values()
             for record in (estimate, *(estimate.components or ()))
         }
@@ -16485,7 +16771,7 @@ def _refit_bound(
                 for part in estimate.components or ()
             } | dict(result.estimates)
             labelled = {
-                name: replace(estimate, support=shown[name].support)
+                name: replace(estimate, support=shown[name].support._ordinary)
                 if estimate is not estimates[name]
                 else estimate
                 for name, estimate in labelled.items()
@@ -16598,7 +16884,9 @@ def _with_support_of(
     def taken(own: ParameterEstimate, source: ParameterEstimate) -> ParameterEstimate:
         # A component without an entry takes the sentence of the contrast that reads it.
         support = replay_support(
-            source.support, truncation[source.support.row], few.get(own.name, few[replayed.name])
+            source.support._ordinary,
+            truncation[source.support._ordinary.row],
+            few.get(own.name, few[replayed.name]),
         )
         if support.width is not None:
             # A replay can show an interval that the fit withheld, so the width is read for the

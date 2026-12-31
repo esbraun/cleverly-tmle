@@ -38,7 +38,9 @@ missing confounder with a covariate you recorded ([Compare with a covariate you
 recorded](#compare-with-a-covariate-you-recorded)); report the robustness value and the E-value
 beside it.
 
-A truncation curve cannot change a probability you declared for a guarded DR-TMLE projection.
+A truncation curve cannot change a probability you declared for a guarded DR-TMLE projection
+or for an arm mean that DR-TMLE fitted with ordinary TMLE. After changing the treatment
+probabilities or the extra models, fit again before drawing the curve.
 Choose limits that leave every declared probability unchanged.
 
 ## Run the quick analyses
@@ -522,6 +524,11 @@ predicted chances (`g_bounds`) that the fitted treatment model does not approach
 refusal. The [learner
 rule](../technical-reference/validation-methods.md#plug-in-limits-and-the-learner-rule) lists every
 key.
+
+When a difference between two means uses a widened t interval, each end of
+the bound keeps the [extra variance](inference.md#when-a-policy-difference-gets-a-flag)
+of the original difference. The fit makes that decision once, even when the
+standard error changes with the strength you choose.
 
 ### Which fits the worst-case bounds cover
 

@@ -1,5 +1,9 @@
 # DR-TMLE with one inconsistent nuisance
 
+The scalar cubic reductions have four coefficients including the intercept. The in-sample
+cells retain their guards, and the foldwise cells do not undergo a width check.
+See the [complete arm rule](../dr-tmle/index.md#which-guard-runs).
+
 **Recorded before** X151's F5, the smaller sparse-arm leverage correction. A paired probe of two
 draws of both versions moves the standard errors by less than 0.1 percent, and no passing verdict
 turns red when the committed rows are rescaled by them, so the result stands.

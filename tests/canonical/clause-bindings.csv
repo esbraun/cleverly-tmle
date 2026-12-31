@@ -2464,23 +2464,23 @@ multi-arm-drtmle-foldwise,double_robustness,se ratio in union band,se/0.05
 stratified-drtmle-foldwise,stratified_contraction,control slope fails to contract,shrink_role/control/1.5
 stratified-drtmle-foldwise,stratified_contraction,rung se ratio in sanity band,se_low
 stratified-drtmle-foldwise,stratified_contraction,slope consistent with second order,contract
-mtp-policy-variance,policy_calibration,se ratio above clause,se_low
-mtp-policy-variance,policy_variance,se ratio above clause,se_low
+mtp-policy-variance,interval_calibration,coverage in calibration band,bias
 mtp-policy-variance,interval_calibration,noise se ratio below band,se_high
 mtp-policy-variance,interval_calibration,se ratio below band,se_high
+mtp-policy-variance,interval_calibration,se ratio in calibration band,se/0.05
+mtp-policy-variance,policy_calibration,bias equivalent,bias
+mtp-policy-variance,policy_calibration,coverage floor,coverage/0.5
 mtp-policy-variance,policy_calibration,coverage floor control below ceiling,se_high
+mtp-policy-variance,policy_calibration,se ratio above clause,se_low
 mtp-policy-variance,policy_calibration,se ratio below clause,se_high
 mtp-policy-variance,policy_calibration,se ratio clause,se_high
+mtp-policy-variance,policy_variance,bias equivalent,bias
+mtp-policy-variance,policy_variance,coverage floor,coverage/0.5
 mtp-policy-variance,policy_variance,coverage floor control below ceiling,se_high
+mtp-policy-variance,policy_variance,coverage reaches nominal,coverage/0.925
+mtp-policy-variance,policy_variance,se ratio above clause,se_low
 mtp-policy-variance,policy_variance,se ratio clause,se_high
 mtp-policy-variance,policy_variance,wald coverage below nominal,se_high
-mtp-policy-variance,interval_calibration,coverage in calibration band,bias
-mtp-policy-variance,policy_calibration,bias equivalent,bias
-mtp-policy-variance,policy_variance,bias equivalent,bias
-mtp-policy-variance,interval_calibration,se ratio in calibration band,se/0.05
-mtp-policy-variance,policy_calibration,coverage floor,coverage/0.5
-mtp-policy-variance,policy_variance,coverage floor,coverage/0.5
-mtp-policy-variance,policy_variance,coverage reaches nominal,coverage/0.925
 known-mechanism-sample-weights,both_misspecified,bias discriminated,affine
 known-mechanism-sample-weights,interval_calibration,coverage in calibration band,shift/0.7
 known-mechanism-sample-weights,interval_calibration,noise se ratio below band,se_high
@@ -2592,3 +2592,13 @@ in-sample-design-width-clusters,interval_calibration,coverage in calibration ban
 in-sample-design-width-clusters,interval_calibration,se ratio below band,se_high
 in-sample-design-width-clusters,interval_calibration,se ratio in calibration band,se/0.05
 in-sample-design-width-clusters,narrow_past_limit,se ratio below ceiling,se_high
+correlated-contrast-interval,contrast_interval,above,extra|above|contrast_interval|rare_tilt|shift
+correlated-contrast-interval,contrast_interval,below,extra|below|contrast_interval|rare_tilt|shift
+correlated-contrast-interval,contrast_interval,ceiling,se_high
+correlated-contrast-interval,contrast_interval,floor,se_low
+correlated-contrast-interval,contrast_interval,length,extra|length|contrast_interval|hidden_side|scale
+correlated-contrast-interval,contrast_interval,mover,extra|mover_covered|contrast_interval|low_correlation|scale
+correlated-contrast-interval,contrast_interval,none,extra|none_covered|contrast_interval|empty_side|scale
+correlated-contrast-interval,contrast_interval,plain,extra|plain_covered|contrast_interval|two_stochastic|scale
+correlated-contrast-interval,contrast_interval,reverse_above,extra|reverse_above|contrast_interval|thin_tilt|floor
+correlated-contrast-interval,contrast_interval,wald_above,extra|wald_above|contrast_interval|thin_tilt|floor

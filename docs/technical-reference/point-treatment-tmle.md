@@ -952,8 +952,16 @@ reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
 The method's `alpha` sets the interval's significance level, independently of `submodel_alpha`.
 
 The interval's shape follows the estimate: [small-sample scale](inference.md#small-sample-scale)
-states when an unclustered estimate takes the logit interval, correlated MOVER or the skew-widened
+explains when shared rows or correlation above 0.3 lead to the skew-widened
 $t$, and the `interval_scale` column of `to_frame()` names the one each estimate used.
+
+For a categorical modified treatment policy with a binary outcome, the interval
+uses three fields of the nuisance fit. `record_predictions` holds the initial
+outcome predictions by treatment level, keyed by the intermediate level or
+`None` when absent. `record_missingness` and `record_intermediate` hold the
+unbounded probabilities of observation and of intermediate value one,
+respectively, where applicable. All three use propensity column order so that
+the check can evaluate a treatment level even for a person assigned another one.
 
 ### The outcome floor
 
@@ -1158,8 +1166,7 @@ on the scale the interval is built on ([small-sample scale](inference.md#small-s
 the logit or log scale for a transformed estimate, the log scale for a ratio. On an unclustered
 mean of a binary outcome, whose interval is built on the logit scale, the residual enters as
 $\lvert r_n\rvert / \bigl(\hat\psi(1 - \hat\psi)\bigr)$, the slope that carries the standard
-error. On an unclustered difference of two such means with recorded components (correlated
-MOVER) and on an unclustered estimate of a continuous outcome (the skew-widened $t$),
+error. On an unclustered difference of two such means with recorded components (MOVER or the skew-widened $t$) and on an unclustered estimate of a continuous outcome (the skew-widened $t$),
 $\lvert r_n\rvert$ is added to each side's half-width. It covers whenever $\lvert Z\rvert \le z$, whatever $B$ is, so it keeps
 its level asymptotically. `ParameterEstimate.rule_widened` records the widening, which every
 fit under `scaled_var` or `sample_size` sets. Each derived estimate inherits it with its own
@@ -1820,6 +1827,11 @@ mutation controls are in `tests/unit/test_outcome_screen.py`: each law was check
 the witness holding on every seed and each control failing on every seed.
 
 ### Known treatment mechanism
+
+For complete arm targets, [DR-TMLE](dr-tmle/index.md#which-guard-runs) also uses
+ordinary targeting at the declaration when an in-sample or pooled reduced regression
+is flexible. The cached probabilities must agree by row and arm. Bounds that move
+them are refused. Varying weights require the probabilities of the target population.
 
 A randomized trial fixes its treatment mechanism $g_0(a\mid W)$ by design. Declare it with
 `treatment_probabilities=` in `TMLE.fit` or in `CausalData.from_frame`. In the study API, declare
@@ -3140,7 +3152,8 @@ share of rows on which a fold's rule could go either way
 - *Its test.* The p-value is the largest one without the allowance over the nulls from the tested
   null minus the upper allowance to the null plus the lower one, so it is 1 when that range holds
   the estimate. It inverts the interval wherever the interval without the allowance grows with its
-  level. A MOVER interval of two nearly equal means with a correlation near 1 can shrink instead.
+  level. The [skew-widened interval](inference.md#small-sample-scale) grows with the level.
+  A difference that still uses MOVER can shrink instead.
   With an allowance above 0, a null outside the parameter's range has p-value 0.
 - *Functions of estimates.* A contrast, a ratio or a transform takes the allowance by its gradient
   on the reported scale, and a negative slope swaps the ends. This is a first-order step. Odds bend
