@@ -711,6 +711,10 @@ class HazardInputs:
         weights the plug-in.  ``None`` keeps the untrimmed arithmetic.
     limits : HazardLimits or None
         Targets at a follower limit, including those outside declared bounds.
+    unbounded : FloatArray or None
+        ``(n, T, L)`` :math:`1 / (g(a \\mid W) G_k(a, W))` before ``g_bounds``, ``inf`` where
+        the chance is zero, in the layout of ``inverse``.  :meth:`boundary_cells` orders the rows
+        of a held cell by it.  ``None`` on a fit without a held cell and on a weighted walk.
     cut : ScoredRows or None
         The rows whose score is not exactly zero, set by a trial of the collaborative search
         alone (:class:`~cleverly.longitudinal.collaborative._Trials`).  :func:`scores` then
@@ -738,6 +742,7 @@ class HazardInputs:
     cut: ScoredRows | None = None
     _paths: tuple[FloatArray, ...] = field(default=(), repr=False, kw_only=True)
     limits: HazardLimits | None = None
+    unbounded: FloatArray | None = None
 
     def follows(self, regimen: int) -> BoolArray:
         """Positive-weight followers at risk at each node."""
@@ -962,6 +967,7 @@ class HazardInputs:
             observed_cells=rows(self.observed_cells),
             weight=None if self.weight is None else self.weight[:, start:stop],
             cut=None,
+            unbounded=rows(self.unbounded),
         )
 
     def path_weight(self) -> FloatArray:
@@ -1062,17 +1068,21 @@ class HazardInputs:
         flagged = held[:horizon][:, read].any(axis=1)
         return tuple(int(k) + 1 for k in np.flatnonzero(flagged))
 
-    def boundary_cells(self, regimen: int, horizon: int) -> tuple[BoundaryCell, ...]:
+    def boundary_cells(
+        self, regimen: int, horizon: int, survival: FloatArray | None = None
+    ) -> tuple[BoundaryCell, ...]:
         """The cells of :meth:`constant_nodes`, each with its rows, for the node supplement.
 
         A cell is a node and a cell key ``regimen`` reads: an observed level, or on a slot
         state the key of a unit's observed slot.  Its rows are the rows at risk at the node
         with that key and positive weight, the rows :func:`_held_cells` found it from.  Its
         dropped residuals are the causes held at zero, plus one when the all-cause hazard is
-        held at one.
+        held at one.  With ``survival``, the ``(n, T, L)`` probability of no event through each
+        node at the reported hazards, a cell in which some row carries the regimen's weight also
+        gets its order and its mass (:meth:`_weighed`).
         """
         if self.cells is not None and self.cells.ndim == 3:
-            return self._multinode_boundary_cells(regimen, horizon)
+            return self._multinode_boundary_cells(regimen, horizon, survival)
         if self.cells is None:
             keys = self.observed
             read = np.any(self.q[regimen] > 0.0, axis=0)
@@ -1091,9 +1101,53 @@ class HazardInputs:
                 cells.append(
                     BoundaryCell(k + 1, rows, 1.0 if full and not empty else 0.0, empty + full)
                 )
+                if survival is not None:
+                    slots: Any = (
+                        np.arange(self.n_levels) == level
+                        if self.cells is None
+                        else self.cells == level
+                    )
+                    cells[-1] = self._weighed(cells[-1], regimen, slots, survival)
         return tuple(cells)
 
-    def _multinode_boundary_cells(self, regimen: int, horizon: int) -> tuple[BoundaryCell, ...]:
+    def _weighed(
+        self, cell: BoundaryCell, regimen: int, slots: BoolArray, survival: FloatArray
+    ) -> BoundaryCell:
+        """``cell`` with the order and the mass of every row, where a row of it carries weight.
+
+        ``slots`` marks the levels or slots with the cell's key, ``(L,)`` or ``(n, L)``.  The mass
+        is the plug-in's: a policy at a continuous dose sums the slots its branches assign, and
+        its observed slot has probability zero.  A weighted walk has no order: its ratio is known at
+        the observed treatment and not at the policy's, so the cuts run by the clever weight.
+        """
+        k = cell.time - 1
+        q = np.asarray(self.q[regimen], dtype=float)
+        chosen = np.broadcast_to(slots, q.shape) & (q > 0.0)
+        if self.observed_match is not None:
+            follows = (chosen & self.observed_match[:, k]).any(axis=1) & self.at_risk[:, k]
+        elif self.loss_weight is not None:
+            follows = self.loss_weight[:, k] > 0.0
+        else:
+            follows = q[self.rows, self.observed] > 0.0
+        if not np.any(cell.rows & follows):
+            return cell
+        share = np.where(chosen, q, 0.0)
+        before = share if k == 0 else share * survival[:, k - 1]
+        mass = self.weights * before.sum(axis=1)
+        if self.weighted:
+            return cell._replace(order=None, mass=mass)
+        if self.unbounded is None:  # pragma: no cover - caller contract
+            raise AssertionError("a held cell is ordered by the treatment chance before the bound")
+        # A slot of probability zero adds nothing, also where its chance is zero.
+        terms = np.zeros(q.shape)
+        np.multiply(share, self.unbounded[:, k], out=terms, where=chosen)
+        order = np.zeros(self.n)
+        np.multiply(self.weights, terms.sum(axis=1), out=order, where=self.weights > 0.0)
+        return cell._replace(order=order, mass=mass)
+
+    def _multinode_boundary_cells(
+        self, regimen: int, horizon: int, survival: FloatArray | None = None
+    ) -> tuple[BoundaryCell, ...]:
         """:meth:`boundary_cells` on a design with a treatment at several nodes.
 
         The key of a slot depends on the node, so the cells ``regimen`` reads at node ``k``
@@ -1115,6 +1169,9 @@ class HazardInputs:
                 cells.append(
                     BoundaryCell(k + 1, rows, 1.0 if full and not empty else 0.0, empty + full)
                 )
+                if survival is not None:
+                    slots = self.cells[:, k, :] == key
+                    cells[-1] = self._weighed(cells[-1], regimen, slots, survival)
         return tuple(cells)
 
 
@@ -5485,6 +5542,7 @@ def target_regimens(
     step_search: bool = True,
     iterate: str = "last",
     trimmed: TrimmedWeights | None = None,
+    unbounded: list[FloatArray],
 ) -> dict[tuple[str, str | None, int], RegimenFit]:
     """Target the hazards and report one fit per regimen, cause and horizon.
 
@@ -5534,6 +5592,9 @@ def target_regimens(
     trimmed : TrimmedWeights or None
         The trimmed clever weights of a fit with ``ratio_trim=``, from
         :func:`trimmed_weights`, ``None`` when the trim moves no weight.
+    unbounded : list of FloatArray
+        The columns of ``cumulative`` before ``g_bounds``, handed over in the same way.  Their
+        reciprocals are kept only on a fit with a held cell.
 
     Returns
     -------
@@ -5544,6 +5605,13 @@ def target_regimens(
     inputs = hazard_inputs(data, plans, cumulative, alpha=alpha, node_bounds=node_bounds)
     # The inputs hold the reciprocals; nothing below reads the columns (X137 part 2c).
     cumulative.clear()
+    if inputs.empty.any() or inputs.full.any():
+        raw = np.stack(unbounded, axis=2)
+        reciprocal = np.full(raw.shape, np.inf)
+        np.divide(1.0, raw, out=reciprocal, where=raw > 0.0)
+        inputs = replace(inputs, unbounded=reciprocal)
+        del raw, reciprocal
+    unbounded.clear()
     if trimmed is not None:
         inputs = replace(inputs, weight=trimmed.weight)
     inputs = inputs.with_limits()
@@ -5698,9 +5766,10 @@ def _target(
             record = report_limits(state, record, levels, curves, horizons)
         omitted = omitted_curves(state, inputs, horizons, share)
         pieces = _node_scores(state, inputs, horizons)
+        cells = _reported_cells(state, inputs, horizons)
         del state
         columns = {t: h for h, t in enumerate(horizons)}
-        shared = (_Report(levels, curves, omitted, columns, pieces), record)
+        shared = (_Report(levels, curves, omitted, columns, cells, pieces), record)
         return dict.fromkeys(horizons, shared)
     start = handoff.pop()
     for t in horizons:
@@ -5724,6 +5793,7 @@ def _target(
             record = report_limits(state, record, levels, curves, (t,))
         omitted = omitted_curves(state, inputs, (t,), share)
         pieces = _node_scores(state, inputs, (t,))
+        cells = _reported_cells(state, inputs, (t,))
         del state
         h = horizons.index(t)
         own = _Report(
@@ -5731,6 +5801,7 @@ def _target(
             curves[:, :, h : h + 1].copy(),
             omitted,
             {t: 0},
+            cells,
             pieces,
         )
         del levels, curves
@@ -5744,13 +5815,16 @@ class _Report(NamedTuple):
     ``levels`` is ``(R, J, K)``, ``curves`` and ``omitted`` (:func:`omitted_curves`) are
     ``(R, J, K, n)``, with ``omitted`` ``None`` when the bound clips no row.  ``column`` maps a
     horizon to its index ``k`` along the third axis: every horizon of a one-step walk, whose
-    one state serves them all, or the one horizon a per-horizon fit solved.
+    one state serves them all, or the one horizon a per-horizon fit solved.  ``cells`` holds the
+    held cells of each regimen and horizon (:func:`_reported_cells`).  ``residuals`` holds the
+    final score brackets by horizon, shared across plans for a single treatment node.
     """
 
     levels: FloatArray
     curves: FloatArray
     omitted: FloatArray | None
     column: dict[int, int]
+    cells: dict[tuple[int, int], tuple[BoundaryCell, ...]]
     residuals: tuple[tuple[FloatArray, ...], ...] = ()
 
 
@@ -5789,6 +5863,26 @@ def _node_scores(
                 rows[r][start:stop] = obs.residual[:, :t] - average * obs.total[:, :t, None]
         del block, obs, tail
     return pieces
+
+
+def _reported_cells(
+    state: HazardState | None, inputs: HazardInputs, horizons: Sequence[int]
+) -> dict[tuple[int, int], tuple[BoundaryCell, ...]]:
+    """The held cells of each regimen up to each horizon, with their order and mass.
+
+    Built where the reported state is at hand, so that no report keeps it.  The cells of the last
+    horizon serve the earlier ones, so horizons of one state share their arrays.  Without a
+    ``state`` the cells carry no order and no mass, as for a working model, which takes no
+    supplement.
+    """
+    out = {}
+    held = bool(inputs.empty.any() or inputs.full.any())
+    survival = state.survival if held and state is not None else None
+    for r in range(inputs.n_regimens):
+        cells = inputs.boundary_cells(r, max(horizons), survival) if held else ()
+        for t in horizons:
+            out[r, t] = tuple(cell for cell in cells if cell.time <= t)
+    return out
 
 
 def _fit_share(
@@ -6092,12 +6186,16 @@ def _cell_fits(
                 if report.residuals:
                     scores = report.residuals[h][r if inputs.multinode else 0]
                     residuals = [scores[:, k, j] for k in range(t)]
-                cells = inputs.boundary_cells(r, t)
+                cells = report.cells[r, t]
                 nodes = inputs.constant_nodes(r, t)
                 excluded = False
                 if inputs.limits is not None:
                     excluded = bool(inputs.limits.excluded[r, j, t - 1])
                     cells = _limit_cells(inputs, r, j, t, cells)
+                    if inputs.limits.zero[r, j, t - 1] or inputs.limits.one[r, j, t - 1]:
+                        # The interval is withheld at a limit. Its diagnostic standard error
+                        # keeps the binomial part alone, as on an iterated-mean fit at 0 or 1.
+                        cells = tuple(cell._replace(order=None, mass=None) for cell in cells)
                     nodes = tuple(sorted({cell.time for cell in cells}))
                 out[(plan.label, cause, t)] = RegimenFit(
                     regimen=plan.regimen,
@@ -6328,7 +6426,9 @@ def target_hazard_msm(
     omitted = omitted_curves(
         state, inputs, horizons, _fit_share(inputs, observed_cumulative, trimmed)
     )
-    report = _Report(levels, curves, omitted, {t: h for h, t in enumerate(horizons)})
+    # A working model takes no supplement, so its cells need no order and no mass.
+    cells = _reported_cells(None, inputs, horizons)
+    report = _Report(levels, curves, omitted, {t: h for h, t in enumerate(horizons)}, cells)
     reports = dict.fromkeys(horizons, (report, record))
     fits = _cell_fits(data, plans, inputs, reports, horizons, observed_cumulative, trimmed=trimmed)
     terms, _ = _score_terms(state, inputs, horizons)

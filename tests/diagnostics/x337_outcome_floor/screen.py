@@ -285,7 +285,11 @@ def missed(record: StudyRecord, study: Study) -> list[str]:
 
 
 def committed_cells(record: StudyRecord) -> set[str]:
-    """The cells of the committed rows: each scenario, and each property cell."""
+    """The cells of the committed rows: each scenario, and each property cell.
+
+    A study with its own property runner commits no ``property-replicates.parquet``. Its cells come
+    from ``properties.csv``, so a screen that cannot capture them names them as missed.
+    """
     out: set[str] = set()
     path = record.artifacts / "replicates.parquet"
     if row_file_exists(path):
@@ -294,6 +298,9 @@ def committed_cells(record: StudyRecord) -> set[str]:
     path = record.artifacts / "property-replicates.parquet"
     if row_file_exists(path):
         rows = read_row_columns(path, ["property", "cell"]).drop_duplicates()
+        out |= {f"property:{p}/{c}" for p, c in zip(rows["property"], rows["cell"], strict=True)}
+    elif (record.artifacts / "properties.csv").exists():
+        rows = pd.read_csv(record.artifacts / "properties.csv", usecols=["property", "cell"])
         out |= {f"property:{p}/{c}" for p, c in zip(rows["property"], rows["cell"], strict=True)}
     return out
 

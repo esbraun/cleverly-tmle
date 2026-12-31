@@ -2454,6 +2454,13 @@ def _in_sample_learners(estimator: Any, data: Any) -> list[Any]:
         "reduced_treatment_learner": "treatment_learner",
         "reduced_mechanism_residual_learner": "outcome_learner",
     }
+    if hasattr(estimator, "reduced_families") and estimator.effect_modification is not None:
+        families = estimator.reduced_families(data)
+        fallbacks = {
+            name: fallbacks[name]
+            for name, family in zip(fallbacks, ("qr", "gr1", "gr2"), strict=True)
+            if family in families
+        }
     for name, fallback in fallbacks.items():
         if not hasattr(estimator, name):
             continue
@@ -3041,7 +3048,8 @@ def point_key(
             options[name] = getattr(estimator, name)
         # The construction that runs: only a guarded, cross-fitted fit builds the foldwise
         # slabs, and every other fit runs the one in-sample or unguarded path.
-        options["reduced_crossfit"] = "foldwise" if estimator._foldwise() else "pooled"
+        options["guard"] = estimator.guard_in_force(data)
+        options["reduced_crossfit"] = "foldwise" if estimator._foldwise(data) else "pooled"
         options["evaluation"] = estimator.evaluation is not None
     if method == "adaptive_iptw":
         # The two forms are two estimators of one target, so a row of one never covers a
@@ -3166,6 +3174,27 @@ def point_key(
     adaptive = _adaptive_qualifiers(
         key, _point_nuisance_learners(estimator, data), _in_sample_learners(estimator, data)
     )
+    if (
+        method == "drtmle"
+        and estimator.effect_modification is not None
+        and "in_sample" in key.splitting
+        and estimator.guard_in_force(data)
+    ):
+        from sklearn.pipeline import Pipeline
+
+        learner = estimator.reduced_outcome_learner
+        if learner is None:
+            learner = estimator.outcome_learner
+        fixed = True
+        if type(learner) is Pipeline:
+            *steps, (_, learner) = learner.steps
+            fixed = all(type(step) in _fixed_basis_transforms() for _, step in steps)
+        if not fixed or not (
+            type(learner) in _parametric_classes() + _donsker_classes()
+            or getattr(type(learner), LEARNER_FAMILY_MARKER, None)
+            in ("known", "parametric", "donsker")
+        ):
+            adaptive = adaptive | {IN_SAMPLE_ADAPTIVE}
     key = replace(key, qualifiers=key.qualifiers | adaptive)
     learners = {
         "outcome": _learner_type(estimator.outcome_learner),

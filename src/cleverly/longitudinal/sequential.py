@@ -853,6 +853,15 @@ class BoundaryCell(NamedTuple):
     #: hazard fit the number of causes held at zero plus one when the all-cause hazard is held
     #: at one.
     terms: int = 1
+    #: ``(n,)`` :math:`\omega_i`, the clever weight the regimen would give each row in this cell,
+    #: with the treatment chance before ``g_bounds`` and a ratio trim: ``inf`` where that chance
+    #: is zero.  ``None`` with a :attr:`mass` where that weight is not known for a row that does
+    #: not follow: the rows are then ordered by their coefficient in the cell.
+    order: FloatArray | None = None
+    #: ``(n,)`` :math:`M_i`, the plug-in mass of each row in this cell: its weight times the
+    #: regimen's probability of the cell times the fitted probability of being event-free before
+    #: the node.  ``None`` keeps the binomial part of the supplement alone.
+    mass: FloatArray | None = None
 
 
 class ScoredNode(NamedTuple):
@@ -5324,8 +5333,12 @@ def boundary_cells(fit: RegimenFit) -> tuple[BoundaryCell, ...]:
     """The flagged cells of a targeted ``LTMLE`` fit, with their rows and coefficients' source.
 
     An iterated-mean fit flags each node whose regression target held one value on its fitted
-    rows (:func:`constant_nodes`), with those rows.  A hazard fit flags each cell of
-    :attr:`RegimenFit.hazard_boundary`.
+    rows (:func:`constant_nodes`), with those rows and what :func:`_iterated_mass` reads.  A
+    hazard fit flags each cell of :attr:`RegimenFit.hazard_boundary`.
+
+    A fit at 0 or 1 withholds its interval, so its cells carry no order and no mass and its
+    diagnostic standard error keeps the binomial part of the supplement alone, on both
+    algorithms.
 
     Parameters
     ----------
@@ -5346,13 +5359,51 @@ def boundary_cells(fit: RegimenFit) -> tuple[BoundaryCell, ...]:
                 f"{fit.hazard_constant_nodes} but carries no boundary cell"
             )
         return fit.hazard_boundary
+    inside = 0.0 < fit.psi_scaled < 1.0
     cells = []
     for step in fit.steps:
         target = step.pseudo_outcome if step.regression_target is None else step.regression_target
         value = constant_target(target, step.trained_on)
         if value is not None:
-            cells.append(BoundaryCell(step.time, np.asarray(step.trained_on, dtype=bool), value))
+            cell = BoundaryCell(step.time, np.asarray(step.trained_on, dtype=bool), value)
+            if inside:
+                order, mass = _iterated_mass(fit, step)
+                cell = cell._replace(order=order, mass=mass)
+            cells.append(cell)
     return tuple(cells)
+
+
+def _iterated_mass(fit: RegimenFit, step: SequentialStep) -> tuple[FloatArray | None, FloatArray]:
+    r"""``(n,)`` the order and the mass of a flagged node of an iterated-mean fit.
+
+    The recursion has no hazard for the earlier nodes, so the mass is the clever weight of the
+    node before on the rows still at risk, :math:`w_i C_{t-1,i} 1\{i \text{ at risk at } t\}` with
+    :math:`C_0 = 1`.  The order is the observation weight over the cumulative treatment chance at
+    the plan's arm, before any bound, times the ratio numerator of the nodes before: a row that
+    does not follow at ``t`` has the weight it would have had there.  It is ``None``, the row's own
+    clever weight, at a node that draws its treatment, whose cell mixes the levels, and under
+    ``ratio_trim=``, whose chance before the bound is trimmed on the followers alone.
+    """
+    weights = np.asarray(fit.obs_weights, dtype=float)
+    column = step.time - 1
+    if column == 0:
+        carried = weights
+    else:
+        before = next(other for other in fit.steps if other.time == column)
+        carried = weights * np.abs(before.clever)
+    mass = np.where(step.at_risk, carried, 0.0)
+    drawn = len(fit.policy) > column and fit.policy[column] is not None
+    if drawn or fit.ratio_trim is not None:
+        return None, mass
+    top = weights
+    if fit.cumulative_numerator is not None and column > 0:
+        top = weights * fit.cumulative_numerator[:, column - 1]
+    chance = np.asarray(fit.cumulative_unbounded[:, column], dtype=float)
+    positive = top > 0.0
+    order = np.zeros(weights.size)
+    np.divide(top, chance, out=order, where=positive & (chance > 0.0))
+    order[positive & (chance == 0.0)] = np.inf
+    return order, mass
 
 
 def boundary_coefficient(fit: RegimenFit, time: int) -> FloatArray:
@@ -5380,14 +5431,22 @@ def boundary_loadings(
 ) -> NodeLoadings | None:
     r"""The boundary-node loadings of a fit's levels, or ``None`` when no level read a flagged node.
 
-    For each flagged cell of each level fit (:func:`boundary_cells`), :math:`m_t` is the
-    number of independent units with a positive-weight row in the cell: rows when
-    unclustered, clusters when clustered.  The loading of unit :math:`u` is
-    :math:`\ell = s_t \sum_{i \in R_t \cap u} k\,|C_{t,i}|`, with
-    :math:`s_t^2 = \hat h_U(1 - \hat h_U)` at :func:`~cleverly.inference.node_variance.hazard_bound`
-    of :math:`m_t`, :math:`k` the cell's dropped residuals (Minkowski over them) and
-    :math:`C_{t,i}` the node coefficient (:func:`boundary_coefficient`), times ``scale``, the
-    outcome range that carries the scaled curve onto the outcome's scale.
+    For each flagged cell of each level fit (:func:`boundary_cells`), :math:`m` is the number of
+    independent units, rows or clusters, that carry the regimen's weight in the cell.  The loading
+    of unit :math:`u` is :math:`\ell = \kappa\,s \sum_{i \in R_t \cap u} k\,|C_{t,i}|`, with
+    :math:`s^2 = p(1 - p)` at :math:`p = \min(\hat h(m), 1/2)` of
+    :func:`~cleverly.inference.node_variance.hazard_bound`, :math:`k` the cell's dropped residuals
+    (Minkowski over them) and :math:`C_{t,i}` the node coefficient (:func:`boundary_coefficient`),
+    times ``scale``, the outcome range that carries the scaled curve onto the outcome's scale.
+    :math:`\kappa \ge 1` is the smallest factor at which the normal interval of the cell alone
+    reaches the error the cell can hide (:func:`~cleverly.inference.node_variance.cell_reach`),
+    cut by the rows' weight at the plan, or by :math:`|C_{t,i}|` in a cell with a mass and no order,
+    and, where a cluster has more than one row that carries
+    weight in the cell, by the clusters' total weight too.
+
+    The ``decision`` loadings are the binomial part alone: :math:`s^2 = \hat h(1 - \hat h)` over
+    every unit with a positive-weight row in the cell, and :math:`\kappa = 1`.  A cell without a
+    mass, or in which no row carries the regimen's weight, has these loadings and no other.
 
     Parameters
     ----------
@@ -5407,7 +5466,8 @@ def boundary_loadings(
     NodeLoadings or None
         The loadings of the levels with at least one flagged cell.
     """
-    from ..inference.node_variance import BoundaryNode, NodeLoadings, hazard_bound
+    from ..inference.delta import normal_quantile
+    from ..inference.node_variance import BoundaryNode, NodeLoadings, cell_reach, hazard_bound
 
     flagged = [(name, fit, boundary_cells(fit)) for name, fit in levels]
     flagged = [(name, fit, cells) for name, fit, cells in flagged if cells]
@@ -5424,6 +5484,8 @@ def boundary_loadings(
     times = tuple(sorted({cell.time for _, _, cells in flagged for cell in cells}))
     column = {time: position for position, time in enumerate(times)}
     loadings = np.zeros((n_units, len(flagged), len(times)))
+    decision = np.zeros_like(loadings)
+    critical = normal_quantile(1.0 - alpha / 2.0)
     nodes: list[BoundaryNode] = []
     for position, (name, fit, cells) in enumerate(flagged):
         for cell in cells:
@@ -5432,11 +5494,33 @@ def boundary_loadings(
             if m == 0:
                 continue
             bound = hazard_bound(m, alpha)
-            spread = float(np.sqrt(bound * (1.0 - bound)))
             coefficient = np.abs(boundary_coefficient(fit, cell.time)) * rows
             per_unit = np.bincount(units, weights=coefficient, minlength=n_units)
-            loadings[:, position, column[cell.time]] += abs(scale) * cell.terms * spread * per_unit
-            nodes.append(BoundaryNode(name, cell.time, cell.value, m, bound))
+            node = column[cell.time]
+            binomial = abs(scale) * cell.terms * np.sqrt(bound * (1.0 - bound)) * per_unit
+            decision[:, position, node] += binomial
+            carried = coefficient > 0.0
+            if cell.mass is None or not carried.any():
+                loadings[:, position, node] += binomial
+                nodes.append(BoundaryNode(name, cell.time, cell.value, m, bound))
+                continue
+            carriers = np.bincount(units[carried], minlength=n_units)
+            m = int(np.count_nonzero(carriers))
+            bound = hazard_bound(m, alpha)
+            order = coefficient if cell.order is None else cell.order
+            reach = cell_reach(units, order, cell.mass, coefficient, alpha=alpha, n=n)
+            if carriers.max() > 1:
+                every = np.arange(n_units)
+                by_unit = cell_reach(every, per_unit, per_unit, per_unit, alpha=alpha, n=n)
+                reach = max(reach, by_unit)
+            risk = min(bound, 0.5)
+            # The largest coefficient is taken out: the square of a tiny one would be zero.
+            largest = float(per_unit.max())
+            shape = per_unit / largest
+            own = cell.terms * np.sqrt(risk * (1.0 - risk)) * largest
+            own = shape * max(own, reach * n / (critical * float(np.linalg.norm(shape))))
+            loadings[:, position, node] += abs(scale) * own
+            nodes.append(BoundaryNode(name, cell.time, cell.value, m, bound, abs(scale) * reach))
     return NodeLoadings(
         levels=tuple(name for name, _, _ in flagged),
         loadings=loadings,
@@ -5444,6 +5528,7 @@ def boundary_loadings(
         clustered=cluster is not None,
         n=n,
         nodes=tuple(nodes),
+        decision=decision,
     )
 
 

@@ -72,6 +72,7 @@ from ._targeting import default_cutoff
 from .cox import CoxHazard, HazardSelection, StratifiedNelsonAalen, default_library
 from .engine import PropensitySelection
 from .longitudinal_result import FEW_FOLLOWERS, PAST_CAP_SHARE, build_result
+from .result import _check_survival_names
 
 _LOG = logging.getLogger(__name__)
 #: The exit code the nuisance fits give a segment cut at the last target time: no event.
@@ -655,7 +656,8 @@ class ContinuousLongitudinalTMLE:
     reference : str or None
         The comparison regime of the risk differences; ``None`` takes the first.
     causes : mapping of int to str, or None
-        The label of each nonzero event code.
+        The label of each nonzero event code. Each regimen or comparison followed
+        by the cause must give a unique name within its measure.
     cross_fit : bool
         Fit every nuisance out of fold, with folds drawn per unit.
     n_folds : int
@@ -1957,6 +1959,8 @@ class _Fit:
         self._on_grid()
         self._levels()
         self._causes()
+        arms = (est.reference, *(r.label for r in est._regimens if r.label != est.reference))
+        _check_survival_names(arms, tuple(self.causes.values()), est.horizons)
         n = data.n
         self.unit_weights = np.ones(n) if data._weight is None else data._weight
         self.total_weight = float(self.unit_weights.sum())

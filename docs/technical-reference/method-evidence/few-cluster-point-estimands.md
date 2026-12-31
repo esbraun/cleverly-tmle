@@ -1,6 +1,6 @@
 # The clustered interval floors of the other point estimates
 
-**Recorded before** six later changes. A working-model or projection coefficient reads the clusters
+**Recorded before** seven later changes. A working-model or projection coefficient reads the clusters
 that decide it (X319, X336): its interval is wider on average, and is [withheld where fewer than three
 clusters decide](../inference.md#leverage-of-a-projection-coefficient), which this study counts as a
 miss. The log-ratio projection runs to a tighter solution (X333), which moves a few estimates at 9 and
@@ -10,7 +10,9 @@ floor](../point-treatment-tmle.md#the-outcome-floor) that targeting resolves fro
 moves many `DRTMLE` fits, and a `TMLE` fit by about 0.0001 standard errors on average, with more in a
 log-ratio projection at 9 and 10 clusters and in a nearly degenerate stratum at 6 and 7. A coefficient
 also loses its interval where [rows of one outcome value](../inference.md#rows-of-one-outcome-value)
-decide it (X343). The result stands, because a [screen of these estimates on the
+decide it (X343). A `DRTMLE` projection with declared probabilities [subtracts one
+correction](../conditional-effects.md#the-dr-tmle-projection) instead of alternating (X359), which moves
+every `projection_difference` estimate of that fit. The result stands, because a [screen of these estimates on the
 later code](#screened-on-the-later-code) gives no reason to believe that a pass at or above a floor is
 now false. Below a floor some recorded passes may fail. The
 [recorded-before
@@ -187,6 +189,21 @@ and `tests/diagnostics/x313_later_code/run.py` writes it.
 
 No cell below its floor was screened. More intervals are withheld at lower counts, so a recorded
 pass there describes the earlier interval. Those counts carry the experimental label.
+
+### The corrected DR-TMLE projection
+
+X359 replaced the alternation of a `DRTMLE` projection with declared probabilities. The study fits it
+on seven laws, with two coefficients each. A second screen fitted the code before and after the change
+on the same committed draws, 400 at 20 clusters and 200 at 30 and 39, and added the paired change to
+the reading above. Here every estimate moves, so the screen also reads the bias rule at each size.
+
+One of the 42 cells missed the width rule on 200 draws, with a limit of 1.28 against 1.20. As
+declared before the screen, its law and count were extended to 2,000 draws on both versions, where the
+limit reads 1.10. All 42 cells then pass. The smallest coverage limit is 0.901 against 0.90, on 200
+draws, the largest bias limit 0.183 standard deviations against 0.25, and the largest width limit 1.18
+against 1.20. Two hundred draws cannot show a small change in the coverage of one cell. The table is
+[`reading.csv`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x359_projection/reading.csv),
+and `tests/diagnostics/x359_projection/run.py` writes it.
 
 ## What was fitted
 

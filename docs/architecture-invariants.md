@@ -437,7 +437,9 @@ it from `STATUS_RECORDS`. The estimator that stamps a parameter status names it 
 gives the public contract. *Reconsider when* [F18](roadmap.md#f18-selector-path-c-tmle-inference)
 supplies the selector paths' influence curve, or when a second parameter status is added. Inside the reach of the
 node-variance supplement (X54 part (i)) a boundary node no longer stamps a status: the estimate
-carries `node` and adds the supplement. `constant_node_plugin` stays for the kinds
+carries `node` and adds the supplement. A rule that withholds an interval by comparing another error
+with the standard error reads `NodeVariance.decision_variance`, never the whole supplement: the part
+that pays for a hidden event must not make room for a second error. `constant_node_plugin` stays for the kinds
 `BOUNDARY_NODE_OUT_OF_REACH` lists.
 
 Where a configuration group serves more than one engine, a default that differs between them is

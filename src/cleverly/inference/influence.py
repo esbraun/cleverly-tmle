@@ -3804,13 +3804,16 @@ class ParameterEstimate:
 
     @property
     def curve_std_error(self) -> float:
-        """Plug-in standard error of the influence curve, without the covariance between folds.
+        """Plug-in standard error of the influence curve alone.
 
-        :attr:`plugin_std_error` on every estimate but one that carries :attr:`folds`. A
-        numerical tolerance, and a test that holds the learned rules fixed, reads this one:
-        fixed rules have no covariance between folds, and a longer interval must not loosen a
-        tolerance.
+        :attr:`plugin_std_error` on every estimate but one that carries :attr:`folds` or
+        :attr:`node`: it leaves out the covariance between folds and the boundary-node
+        supplement. A numerical tolerance, and a test that holds the learned rules fixed, reads
+        this one: fixed rules have no covariance between folds, and a longer interval must not
+        loosen a tolerance.
         """
+        if self.node is not None:
+            return _root(self.node.influence_variance)
         if self.folds is None:
             return self._plugin_std_error()
         return _root(self.folds.influence_variance + self._added)
@@ -6663,10 +6666,13 @@ def reduced_correction_parts(
     *,
     bounds: tuple[float, float],
     guard: tuple[str, ...],
+    mechanism_index: FloatArray | None = None,
 ) -> CorrectionParts:
     """:func:`reduced_corrections`' two terms before they are added, and the clipping bias.
 
-    Every argument means what it means there.  Both terms are built whatever ``guard``
+    A projection uses ``mechanism_index`` for the divisor of the mechanism correction
+    and the returned probabilities for the residual. With declared probabilities the
+    second correction is absent. Otherwise both terms are built whatever ``guard``
     says; it is :meth:`~cleverly.inference.influence.CorrectionParts.total` that selects,
     in the same association the single expression used, so the reported curve is unchanged
     to the last bit.
@@ -6704,7 +6710,7 @@ def reduced_correction_parts(
         # column here, and counting the cells would report "3800 row(s) of 2000" on a
         # three-armed fit whose bound binds on two arms at most rows.
         clipped = np.asarray((raw != bounded).any(axis=1), dtype=bool)
-    gr = reduced.bounded_gr1(bounds)
+    gr = None if reduced.gr2 is None else reduced.bounded_gr1(bounds)
 
     d_g: dict[float, FloatArray] = {}
     d_q: dict[float, FloatArray] = {}
@@ -6717,11 +6723,16 @@ def reduced_correction_parts(
             indicator = (a == float(arm)).astype(float)[:, None]
             g_a = mechanism[arm][:, None]
             qr_terms = np.asarray(reduced.qr, dtype=float)[:, j, :]
-            d_g[arm] = qr_terms / g_a * (indicator - g_a)
+            divisor = g_a if mechanism_index is None else mechanism_index[:, j, None]
+            d_g[arm] = qr_terms / divisor * (indicator - g_a)
+            clip_bias[arm] = qr_terms / divisor * (untruncated[arm][:, None] - g_a)
+            if gr is None:
+                continue
             ratio_terms = np.asarray(reduced.gr2, dtype=float)[:, j, :] / gr[:, j, None]
             d_q[arm] = indicator * ratio_terms * residual
-            clip_bias[arm] = qr_terms / g_a * (untruncated[arm][:, None] - g_a)
+
         return CorrectionParts(d_g, d_q, clip_bias, clipped, tuple(guard))
+    assert gr is not None
     for j, arm in enumerate(reduced.arms):
         # The residual and the mechanism have to denote the same event -- `mechanism` is
         # P(A = a | W), so the indicator is 1(A = a) and nothing else multiplies it.  A
@@ -7474,6 +7485,7 @@ def effect_modification_coefficients(
     corrections: Mapping[float, FloatArray] | None = None,
     leverage: PointLeverage | None = None,
     treatment: FloatArray | None = None,
+    corrects_point: bool = False,
 ) -> dict[float, ArmMean]:
     r"""A conditional contrast's projection coefficients and their influence curves.
 
@@ -7527,6 +7539,8 @@ def effect_modification_coefficients(
         Maps the targeted predictions back off ``[0, 1]``.
     observed : ndarray or None
         The outcome-observation mask.
+    corrects_point : bool
+        Subtract the projected mean correction before forming the curve and leverage.
     corrections : mapping of float to ndarray, or None
         The doubly-robust corrections of a DR-TMLE projection, ``(n, p)`` per arm on the
         scaled outcome: :math:`D_{A,j,a} + D_{Y,j,a}`, or the one a single guard solved.
@@ -7556,6 +7570,11 @@ def effect_modification_coefficients(
     predictions = _raw_predictions(targeted, model.arms, scaler)
     fit = model.project(predictions, w)
     beta = fit.beta
+    if corrects_point:
+        assert corrections is not None
+        treated, reference = model.pair
+        correction = scaler.unscale_influence(corrections[treated] - corrections[reference])
+        beta = beta - np.linalg.solve(fit.jacobian, w @ correction / w.sum())
     phi = model.design
     t, r = model.arms.index(model.pair[0]), model.arms.index(model.pair[1])
     difference = model.scale == "difference"

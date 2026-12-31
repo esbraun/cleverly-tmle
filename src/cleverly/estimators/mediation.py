@@ -82,6 +82,7 @@ from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import Folds
 from ..learners.super_learner import resolve_learner
 from ..provenance import fingerprint_array, record
+from ..targets.base import _check_parameter_names
 from ..utils.bounds import resolve_g_bounds
 from ..utils.frames import frame_from_dict
 from ..utils.text import distinct_texts
@@ -971,7 +972,8 @@ class MediationTMLE:
         The relative score bar of every tilt.
     interventions : sequence of Incremental
         The incremental interventions of ``functional="incremental"``, each with its own
-        name; unused otherwise.
+        name. The natural course uses ``natural``. Each name and its version
+        with ``|natural mediator`` appended must identify a single block.
     max_iter : int
         The passes of the incremental targeting loop; ``20``, the ``Targeting`` default, is
         read as unset and resolves to 2,000.
@@ -1087,6 +1089,11 @@ class MediationTMLE:
                 reason=RefusalReason.INVALID_DECLARATION,
             )
 
+        owners = ["natural course"]
+        for name in names:
+            owners.extend((f"shift {name!r}", f"shift {name!r} with natural mediator"))
+        _check_parameter_names(zip(incremental_block_names(names), owners, strict=True))
+
     def _lower_bound(self, n: float) -> float:
         """The lower bound of ``g``, ``h`` and ``r``, refusing a pair with its own cap."""
         lower, upper = resolve_g_bounds(self.g_bounds, n)
@@ -1129,6 +1136,11 @@ class MediationTMLE:
                 "treated and control name the same level; a mediation effect compares two",
                 reason=RefusalReason.INVALID_DECLARATION,
             )
+        a, c = self.treated, self.control
+        _check_parameter_names(
+            (block_name(x, y), f"{role} block ({x!r}, {y!r})")
+            for role, x, y in (("AA", a, a), ("AC", a, c), ("CC", c, c))
+        )
         return codes[0], codes[1]
 
     def _outcome(self, data: MediationData) -> FloatArray:

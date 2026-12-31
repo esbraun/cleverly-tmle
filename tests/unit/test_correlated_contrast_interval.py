@@ -378,7 +378,9 @@ def test_supplements():
         part = size * e._added
         weights = np.full((100, 1, 1), np.sqrt(100 * part))
         node = NodeVariance(
-            NodeLoadings(("a",), weights, (1,), False, 100, ()), np.ones(1), e.variance
+            NodeLoadings(("a",), weights, (1,), False, 100, (), decision=weights / 2),
+            np.ones(1),
+            e.variance,
         )
         item = replace(e, node=node, variance=e.variance + part)
         assert item.std_error**2 == pytest.approx(e.variance + max(part, e._added))

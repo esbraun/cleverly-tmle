@@ -1,17 +1,7 @@
-"""The first declared run of ``projection-methods``, and the check that the second reproduces it.
+"""Compare only the unchanged C-TMLE cells at the original outcome floor.
 
-The first run was declared at ``32f9d8ac`` and ran at :data:`FIRST_RUN`.  Plan rev 3 (R3.5)
-re-declares ``dr_glm_4k`` and the ladder on the ``property_r3`` stream and keeps every other
-group, and the primary, on the streams the first run drew.  Their seeds depend only on the
-record's seed, the stream, the group and the replicate, so their rows must come out as the first
-run's.  :func:`check` compares them while the second run is in progress, through the shared
-driver's ``check_rows`` hook (:func:`tests.studies.projection_methods.check_rows`):
-
-- the primary rows (``replicates.parquet``) and the property rows of the unchanged groups
-  (``property-replicates.parquet``): estimate, standard error, covered and rejected, per
-  replicate;
-- their summary rows (``summary.csv`` and ``properties.csv``): the verdict, the intervals and the
-  SE ratios.
+The primary and every DR-TMLE group changed when projections left the alternation.
+Their historical numbers remain evidence for that earlier estimator.
 
 Exact equality is expected.  A relative difference up to :data:`TOLERANCE` is recorded with the
 difference between the two runs' library stacks (the first run's is in its manifest, this run's
@@ -119,7 +109,7 @@ def unchanged_groups() -> tuple[str, ...]:
     """The groups the second run draws on the first run's stream."""
     from tests.studies import projection_methods as study
 
-    return tuple(g.label for g in study.GROUPS if g.stream == study.PROPERTY_STREAM)
+    return tuple(g.label for g in study.GROUPS if g.label == "ctmle_points_4k")
 
 
 def unchanged_cells() -> frozenset[tuple[str, str]]:
@@ -215,11 +205,11 @@ def check(
         "properties.csv": property_summary,
     }
     if first is None:
-        first = {name: read(name) for name in FRAMES}
+        first = {name: read(name) for name in ("property-replicates.parquet", "properties.csv")}
     lines: list[str] = []
     problems: list[str] = []
     worst = 0.0
-    for name in FRAMES:
+    for name in ("property-replicates.parquet", "properties.csv"):
         a, b = _select(name, first[name]), _select(name, second[name])
         difference, found = compare(name, a, b)
         lines.append(
@@ -235,14 +225,14 @@ def check(
         )
     if worst == 0.0:
         lines.append(
-            f"first-run check: the unchanged groups {list(unchanged_groups())} and the primary "
+            f"first-run check: the unchanged groups {list(unchanged_groups())} "
             f"equal the first run {FIRST_RUN[:8]} exactly"
         )
         return lines
     before, now = stacks if stacks is not None else (first_run_stack(), current_stack())
     drift = {k: f"{before.get(k)} -> {now.get(k)}" for k in STACK if before.get(k) != now.get(k)}
     lines.append(
-        f"first-run check: the unchanged groups {list(unchanged_groups())} and the primary match "
+        f"first-run check: the unchanged groups {list(unchanged_groups())} match "
         f"the first run {FIRST_RUN[:8]} within relative {worst:.3g} (tolerance {TOLERANCE:g}); "
         f"stack differences {drift or 'none'}"
     )

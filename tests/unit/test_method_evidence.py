@@ -2207,6 +2207,36 @@ class TestPublishedVerdicts:
             reported = published.loc[outcome_floor & (published["role"] == "diagnostic")]
             assert reported["passed"].all()
 
+        # ``thin-node-supplement`` (X353): the same rule on its own family.
+        thin_node = published["property"] == "thin_node_supplement"
+        if thin_node.any():
+            assert study.slug == "thin-node-supplement", (
+                f"{study.slug} reuses the thin_node_supplement family name, which only X353's rule "
+                f"below checks; give it its own per-row rule"
+            )
+            declared, properties = study.runner(), study.properties()
+            records = properties.fit_records(
+                read_rows(study.artifact("property-replicates.parquet"))
+            )
+            for name, table in (
+                (declared.GATES_ARTIFACT, declared.design.gate_table(records)),
+                (declared.READINGS_ARTIFACT, declared.design.reading_table(records)),
+                (declared.STATUSES_ARTIFACT, declared.design.status_table(records)),
+            ):
+                committed = pd.read_csv(study.artifact(name))
+                pd.testing.assert_frame_equal(
+                    table.reset_index(drop=True), committed, check_dtype=False, rtol=1e-6
+                )
+            gates = pd.read_csv(study.artifact(declared.GATES_ARTIFACT))
+            names = [declared.cell_name(g.cell, g.horizon, g.arm) for g in gates.itertuples()]
+            decided = (gates["verdict"] == "pass").groupby(names).all()
+            gated = published.loc[thin_node & (published["role"] != "diagnostic")]
+            assert set(gated["cell"]) == set(decided.index)
+            for row in gated.itertuples():
+                assert bool(row.passed) is bool(decided[row.cell]), row.cell
+            reported = published.loc[thin_node & (published["role"] == "diagnostic")]
+            assert reported["passed"].all()
+
         gain = published.loc[
             (published["property"] == "efficiency_gain")
             & published["role"].isin(["positive", "control"])
@@ -3573,6 +3603,8 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         "thin_projection_calibration",
         # ``outcome-floor-targeting`` (X337): the same rule on its own family. Checked above.
         "outcome_floor",
+        # ``thin-node-supplement`` (X353): the same rule on its own family. Checked above.
+        "thin_node_supplement",
         # ``replicate-thin-projections`` (X336): the same rule on its own family. Checked above.
         "replicate_projection_calibration",
         # ``working-model-few-events`` (X343): the same rule on its two families. Checked above.
@@ -4489,6 +4521,11 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "law; tests/unit/test_working_model_few_events_design.py::"
         "test_every_committed_truth_is_the_laws_own binds every committed row"
     ),
+    "thin-node-supplement": (
+        "a declared cell names a law, a visit and an arm, and its truth is exact for the law; "
+        "tests/unit/test_thin_node_supplement_design.py::"
+        "test_every_committed_truth_is_the_laws_own binds every committed row"
+    ),
     "outcome-floor-targeting": (
         "a declared cell names a law, a target and a reading, and its truth is exact for the law; "
         "tests/unit/test_outcome_floor_targeting_design.py::"
@@ -4765,6 +4802,10 @@ STREAM_SEEDED_STUDIES: dict[str, str] = {
     "working-model-few-events": (
         "tests/unit/test_working_model_few_events_design.py::"
         "test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
+    ),
+    "thin-node-supplement": (
+        "tests/unit/test_thin_node_supplement_design.py::"
+        "test_the_run_the_smoke_and_the_pilot_draw_apart"
     ),
     "outcome-floor-targeting": (
         "tests/unit/test_outcome_floor_targeting_design.py::"

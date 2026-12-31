@@ -1,0 +1,27 @@
+=== thin-node-supplement declared run
+command: /home/user/cleverly-x353/.venv/bin/python tests/canonical/thin_node_supplement/regenerate.py --output /tmp/x353-out --jobs 4
+commit: 71d6b4120bbce45a4f6be67b2636145dbbbda861; upstream 71d6b4120bbce45a4f6be67b2636145dbbbda861
+clean tree: True
+cleverly 0.2.12 from /home/user/cleverly-x353/src/cleverly/__init__.py
+python 3.13.14; numpy 2.6.0; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.10.0; joblib 1.6.0
+installed distributions: 118, sha256 b179161abe2fae5c125e77e2503cd3413e4cf3353d5b390c3b390fc925aa3ab1
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-30T16:25:49+00:00
+finished: 2026-12-30T17:08:34+00:00
+wall seconds: 2564.7
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 gates.csv: b700a145d7ad628155cc1d07b50958526bf56e1f519d36b238b7430f6a2c6f8f
+sha256 manifest.json: 58c701d1e7fb669a60309e1a45264e90519e7d569d629b85a4aa90284ee31b2f
+sha256 performance-tests.csv: bd6e8c4827b476a38ed0ca9df5f31e5a44a98ba9bdc34ebe15de4c9afd7f3a9e
+sha256 properties.csv: 10268fe54de71352df22555570a42d4ce12a7b7af8d3836d8a42995ddbb01c47
+sha256 property-failure-accounting.csv: f2ac52e6ea16555bdb8a8f3f24d8ce1200495cb0d67fb30fdcbcf699028fa79b
+sha256 property-failure-witnesses.parquet: 6f799c979c315978f1949258f969dcb32d8e0c4d90703d0f567ffaa6c94fbb1e
+sha256 property-failures.csv: b7275e5e37d2edb69bf99365ed7abc5e538c34d48d91b364953cfebd76977a3a
+sha256 property-replicates.parquet: 1f15f915645ae0cc8a669a88fc9dbbd647e76ee73cfd8b04e2013bb2cdc2f49e
+sha256 readings.csv: c75015bd2dafeb0aa69eab3bb54cfa5e58ee38ff5217c9c636fe756080434e26
+sha256 replicates.parquet: 782691ab581929ebd9c5bfee16ff237ed532eaa50063857bd4c3bffa3be97e73
+sha256 statuses.csv: 6d77c4e577c7cbd9bc71d2042638573d231be9526fd922e05f774c93d59b58e5
+sha256 summary.csv: c48ebaae7cc6f017e6c3c4aafb3103e9651828ed84ae5a39782177c6c03e5018
+

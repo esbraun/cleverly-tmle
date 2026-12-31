@@ -1,5 +1,9 @@
 # Point-treatment TMLE
 
+For a [DR-TMLE difference projection](conditional-effects.md#the-dr-tmle-projection), the
+target context sets `corrects_point` when the draw stores a point correction. The same
+ordinary outcome update then serves the projection and its held-out predictions.
+
 ## What this solves
 
 You have one exposure, measured once, and an outcome measured after it. You want the effect of that
@@ -73,6 +77,18 @@ $$
 non-reference arm. `RiskRatio` and `OddsRatio` apply smooth transformations and use delta-method
 influence curves. Binary and multi-valued discrete treatments run through the same code. The arm
 label stays a structured parameter-key field rather than a string to parse.
+
+The preview and fit check the names of requested parameters before training. For example,
+with baseline strata `S=0` and `S=1`, regimens `a` and `a][S=1` would both use
+`ey_regime[a][S=1]` for different means. Rename the second regimen to `a-S1` to keep
+the marginal and conditional estimates distinct. A label containing ` vs ` is legal
+when the full names differ. Contrasts use the declared reference.
+
+A tuned policy with a separate cap per baseline stratum adds `, stratum caps` to its name.
+Fold averages append `, fold average` after any cap suffix. Fitted policies use only the
+fold suffix. The fit also checks the component names separately, so with five folds
+`up [fold 1]` conflicts with the first component of a fold-average policy called `up`,
+while `up [fold 6]` is available.
 
 ### Conditional-population effects
 
@@ -1057,6 +1073,9 @@ The tests in `tests/unit/test_stopping_rule.py`, `test_step_bound.py` and `test_
 assert that a written-out default gives the same fit as an omitted option. The
 [architecture invariants](../architecture-invariants.md#option-defaults-keep-the-shipped-code-path)
 state the rule that holds the defaults.
+
+The refits of a cluster jackknife or of `replicate_variance="refit"` take these options too
+([cluster jackknife](inference.md#cluster-jackknife) gives what that means for the interval).
 
 #### The three rules
 

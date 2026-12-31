@@ -438,9 +438,9 @@ the two plans, which `RegimeMean` reports, from 5 clusters.
 With a flexible learner (anything but a
 parametric model), the default library included, the fit reads `experimental` below 40 clusters.
 
-Other estimates, such as the mean under a plan that depends on `L2`, have their own floors, which
-depend on the number of time points, treatment levels and the type of outcome. Below its floor an
-estimate reads `experimental`. At or above it the label still needs a study of that kind of
+Other estimates have their own floors, which depend on the number of time points, treatment levels and
+the type of outcome. Many of these floors read 40 until a study verifies a lower one for this version.
+Below its floor an estimate reads `experimental`. At or above it the label still needs a study of that kind of
 fit, and many of these fits have none, so read the label and the reason it gives. [Few
 clusters](../technical-reference/inference.md#few-clusters) gives the floor for each kind of fit,
 the [panel design study](../technical-reference/method-evidence/few-cluster-longitudinal-designs.md)

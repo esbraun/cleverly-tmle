@@ -123,14 +123,37 @@ def test_flag_reported_variance():
     from cleverly.inference.node_variance import NodeLoadings, NodeVariance
 
     extra = e._hidden / 2
+    weights = np.full((100, 1, 1), np.sqrt(100 * extra))
     node = NodeVariance(
-        NodeLoadings(("a",), np.full((100, 1, 1), np.sqrt(100 * extra)), (1,), False, 100, ()),
+        NodeLoadings(("a",), weights, (1,), False, 100, (), decision=weights / 2),
         np.ones(1),
         e.variance,
     )
     with_node = replace(e, variance=e.variance + extra, node=node)
     assert with_node._hidden == pytest.approx(extra)
     assert not with_node._flag and not with_node._added
+
+
+def test_boundary_reason_survives_removing_the_contrast_flag():
+    from cleverly.inference.node_variance import NodeLoadings, NodeVariance
+    from cleverly.longitudinal.estimator import _boundary_node_labels
+
+    e = _two(2.0)
+    weights = np.full((100, 1, 1), np.sqrt(100 * e._hidden / 10))
+    node = NodeVariance(
+        NodeLoadings(("a",), weights, (1,), False, 100, (), decision=weights / 2),
+        np.ones(1),
+        e.variance,
+    )
+    both = replace(e, variance=node.variance, node=node)
+    assert both._flag and both._added > 0
+    shown = _boundary_node_labels({"contrast": both})["contrast"]
+    plain = replace(both, components=None)
+    expected = _boundary_node_labels({"contrast": plain})["contrast"]
+    assert expected.support.label == "experimental"
+    assert shown._flag in shown.support.reason
+    assert expected.support.reason in shown.support.reason
+    assert replace(shown, components=None).support == expected.support
 
 
 def test_flag_mean():

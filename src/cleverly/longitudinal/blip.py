@@ -146,6 +146,7 @@ from ..learners.super_learner import resolve_learner
 from ..msm import _WEIGHTS_DECLARATION, MSM, check_projection_rank
 from ..provenance import Provenance, design_fingerprint, fingerprint_array
 from ..provenance import build as provenance_build
+from ..targets.base import _check_parameter_names
 from ..utils.bounds import OutcomeFloor, OutcomeScaler, resolve_cumulative_g_bounds
 from ..utils.frames import columns_of
 from ..utils.memory import check_max_memory_bytes
@@ -496,6 +497,14 @@ class _NodePieces:
     prefix: PrefixFit | None = None
 
 
+def _node_terms(node: BlipNode) -> Iterator[tuple[str, str]]:
+    for feature in node.features:
+        yield f"reference:{feature}", f"node {node.time} reference feature {feature!r}"
+    for level in node.contrasts:
+        for feature in node.features:
+            yield f"{level}:{feature}", f"node {node.time} level {level!r}, feature {feature!r}"
+
+
 def _node_design(
     node: BlipNode, phi: FloatArray
 ) -> tuple[tuple[str, ...], dict[tuple[str, int | None], FloatArray]]:
@@ -509,10 +518,7 @@ def _node_design(
     cell's label and its horizon on the node's sub-panel (``None`` on an end-of-study outcome).
     """
     contrasts = node.contrasts
-    names = (
-        *(f"reference:{feature}" for feature in node.features),
-        *(f"{level}:{feature}" for level in contrasts for feature in node.features),
-    )
+    names = tuple(name for name, _ in _node_terms(node))
     single: dict[str, FloatArray] = {}
     for level in node.levels:
         blocks = [phi]
@@ -971,6 +977,8 @@ class BlipProjection:
         node or a treatment column, a value lists terms, and a term is a column name or a
         tuple of names for a product.  A feature reads the baseline columns, the covariates
         through its node and the treatments before it.  The intercept is always included.
+        Each treatment, level and feature must give a distinct coefficient name.
+        A nonreference level named ``reference`` duplicates the reference terms.
     weights : callable or None, default=None
         The projection weight ``weights(node, frame) -> (n_t,)``, called once per declared
         node with the node counted from one and ``frame`` the
@@ -1504,6 +1512,17 @@ class BlipProjection:
                     f"two levels of node {node.time} print alike ({list(node.levels)}), so "
                     "their cells cannot be named apart"
                 )
+            _check_parameter_names(_node_terms(node))
+        _check_parameter_names(
+            (
+                blip_name(node, level, feature, slot),
+                f"node {node.time} ({node.treatment!r}), level {level!r}, "
+                f"feature {feature!r}, slot {slot!r}",
+            )
+            for node in nodes
+            for slot, level in _blocks(node)
+            for feature in node.features
+        )
         return nodes, layouts, references
 
     def _horizons(self, data: LongitudinalData, times: Sequence[int]) -> tuple[int, ...] | None:

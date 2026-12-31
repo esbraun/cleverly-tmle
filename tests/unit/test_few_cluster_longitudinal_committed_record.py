@@ -156,7 +156,11 @@ def _entries(model: bool) -> dict[tuple[str, status.PanelDesign, str], int]:
     }
 
 
-#: The mean and contrast entries above their recorded floor, as (family, design, kind): (recorded,
+#: The entries that ship at 40 because the recorded floor is not verified for the
+#: shipped code, by family, design and kind.
+UNMEASURED = status.UNMEASURED_LONGITUDINAL_ENTRIES
+
+#: The mean and contrast entries on measured keys above their recorded floor, as (family, design, kind): (recorded,
 #: shipped). The run counted the intervals that the former clipping rule showed (X340).
 RAISED_ENTRIES: dict[tuple[str, str, str], tuple[int, int]] = {
     ("ltmle_in_sample", "k3_l3_none_end", "stochastic_mean"): (10, 40),
@@ -249,8 +253,12 @@ def test_the_working_model_entries_are_the_recorded_floors() -> None:
     assert {
         (family, names[design], kind): (recorded[(family, design, kind)], entry)
         for (family, design, kind), entry in entries.items()
-        if entry != recorded[(family, design, kind)]
-    } == RAISED_MODEL_ENTRIES
+        if entry != recorded[(family, design, kind)] and (family, design, kind) not in UNMEASURED
+    } == {
+        (family, name, kind): pair
+        for (family, name, kind), pair in RAISED_MODEL_ENTRIES.items()
+        if (family, law.DESIGNS_BY_NAME[name].package, kind) not in UNMEASURED
+    }
     for (family, design, _), entry in _entries(model=False).items():
         assert entries[(family, design, "msm_identity")] >= entry
 
@@ -309,7 +317,11 @@ def test_the_package_tables_are_the_recorded_floors() -> None:
         for (family, name, kind), pair in RAISED_ENTRIES.items()
     }
     assert {key: expected[key] for key in raised} == {key: was for key, (was, _) in raised.items()}
-    assert _entries(model=False) == expected | {key: now for key, (_, now) in raised.items()}
+    unmeasured = {key: 40 for key in UNMEASURED if not _is_model(key[2])}
+    assert all(expected[key] < 40 for key in unmeasured)
+    assert _entries(model=False) == (
+        expected | {key: now for key, (_, now) in raised.items()} | unmeasured
+    )
     # A shipped entry never falls (plan 5.4).
     for (family, name, kind), before in record.SHIPPED_BEFORE.items():
         key = (family, law.DESIGNS_BY_NAME[name].package, kind)

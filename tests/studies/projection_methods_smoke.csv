@@ -6,3 +6,4 @@ dr_slow_16k,19,1.872
 dr_slow_64k,5,5.642
 dr_glm_4k,20,0.4934
 ctmle_points_4k,20,0.02604
+dr_known_three_4k,2,0.10938
