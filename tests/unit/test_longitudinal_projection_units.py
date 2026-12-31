@@ -37,10 +37,24 @@ def test_blip_units(monkeypatch, node, copies):
         np.testing.assert_allclose(
             transform @ exact.reported(fit, node), exact.truth(law, node), rtol=0, atol=COEFFICIENT
         )
-        # Curves reach 37 here, and rounding in the recoded solve moves them by about 1e-7.
+        # Rounding in the recoded solve grows with the curve, which reaches 37 here.
+        curve = exact.curves(ref, node)
         np.testing.assert_allclose(
-            exact.curves(fit, node) @ transform.T, exact.curves(ref, node), rtol=0, atol=1e-6
+            exact.curves(fit, node) @ transform.T,
+            curve,
+            rtol=0,
+            atol=1e-8 * max(1, np.max(abs(curve))),
         )
+
+
+def _reference_projection(law, node):
+    """Weighted least squares of the reference mean on the enumerated histories."""
+    table = exact.laws._Table(law, exact.laws.probabilities(law))
+    histories = exact.laws.history_law(table, node)
+    root = np.sqrt([mass * law.weight(h) for h, mass in histories])
+    phi = np.array([law.phi(node, h) for h, _ in histories])
+    mean = np.array([exact.laws.mu(table, node, h, law.reference) for h, _ in histories])
+    return np.linalg.lstsq(root[:, None] * phi, root * mean, rcond=None)[0]
 
 
 @pytest.mark.parametrize("node", [3, 1])
@@ -48,7 +62,7 @@ def test_blip_regressions_are_refined(monkeypatch, node):
     law = exact.laws.law_q() if node == 3 else exact.laws.law_p()
     law = replace(law, features={node: law.features[node]})
     original = blip._phi
-    ref = exact.fit(law)
+    reference = _reference_projection(law, node)
 
     def recode(*args):
         x = original(*args)
@@ -60,15 +74,17 @@ def test_blip_regressions_are_refined(monkeypatch, node):
 
     def gap():
         fit = exact.fit(law)
-        alpha = transform @ fit.reference_projection[0] - ref.reference_projection[0]
+        alpha = transform @ fit.reference_projection[0][:, 0] - reference
         beta = transform @ exact.reported(fit, node) - exact.truth(law, node)
         # Only a node without a pre-node stage solves its effects from the observed rows.
         return np.max(abs(alpha)), np.max(abs(beta)) if node == 1 else 0
 
-    assert max(gap()) < COEFFICIENT
+    # Refined errors are near 1e-12. Without refinement they are 2e-9 to 6e-8, by machine.
+    floor = 1e-10
+    assert max(gap()) < floor
     monkeypatch.setattr(blip, "_refine_projection", lambda *args: None)
     alpha, beta = gap()
-    assert alpha > COEFFICIENT and (node == 3 or beta > COEFFICIENT)
+    assert alpha > floor and (node == 3 or beta > floor)
 
 
 @pytest.mark.parametrize("s", [1.0, 1e12, 1e-12])
