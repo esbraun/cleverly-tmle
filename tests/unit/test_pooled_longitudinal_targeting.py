@@ -783,6 +783,7 @@ def test_a_misplaced_fold_fails_the_longhand_but_not_the_solver_row() -> None:
         rotated,
         weights * counterfactual,
         step.trained_on,
+        obs_weights=weights,
         label="always",
         time=1,
         floor=OutcomeFloor.fixed(0.9995),

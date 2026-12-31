@@ -439,7 +439,9 @@ def _recursion(
                 weight=weights.weights[time],
                 mechanism_term=term,
                 diagnostics=regression.learner_diagnostics,
-                constant=constant_target(regression.pseudo_outcome, regression.fitted_on)
+                constant=constant_target(
+                    regression.pseudo_outcome, regression.fitted_on & (data.weights > 0.0)
+                )
                 is not None,
                 binding=(weights.paths[time - 1], weights.binding[time - 1]),
             )

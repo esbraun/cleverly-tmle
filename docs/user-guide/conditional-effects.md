@@ -329,9 +329,19 @@ When it estimates the probabilities, the default fit reports the coefficients wi
 With true probabilities the regressions may converge to imperfect predictions. For the interval
 to work, their predictions must settle as the sample grows. Use a simple model such as a fixed
 low-degree polynomial or train on separate folds. A flexible reduced learner needs cross-fitting
-and must remain stable when the shared outcome update changes slightly. The
+and must remain stable when the outcome update and the scales computed across folds change
+slightly. The
 [reference page](../technical-reference/conditional-effects.md#the-dr-tmle-projection) gives the
 conditions and the cases it refuses.
+
+Include an intercept and list each variable before its products or powers. For example,
+put age and sex before age times sex. If the initial predictions stay the same, centering
+age then preserves the slope for the same group on each split. The fit accounts for the
+origin and units before it trains the extra regressions.
+
+With trees, changing the reference group, reordering the terms or putting a product first
+can still change the answer. When two splits tie to rounding, a change of units alone can
+tip the choice and move the estimate by a substantial fraction of a standard error.
 
 ## Check a score fitted elsewhere
 

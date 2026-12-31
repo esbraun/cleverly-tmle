@@ -711,6 +711,9 @@ def fit_regimens_msm(
             # A cell whose followers all hold 0 or all hold 1, such as a node with no event,
             # has that value as its regression.  The pooled logistic fluctuation would first
             # move it into its bounds, so such a cell is refused.
+            # Keep all fitted rows here. Extending this pooled refusal to a cell
+            # constant only on positive mass would also discard estimable coefficients
+            # of other cells, including the reference intercept.
             pinned = sorted(
                 {
                     model.cells[k].label

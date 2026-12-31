@@ -394,7 +394,9 @@ def _recursion(
                 transform=transform,
                 clever=clever,
                 diagnostics=regression.learner_diagnostics,
-                constant=constant_target(regression.pseudo_outcome, regression.fitted_on)
+                constant=constant_target(
+                    regression.pseudo_outcome, regression.fitted_on & (data.weights > 0.0)
+                )
                 is not None,
                 binding=(paths, binding),
                 probes=regression.probes,
