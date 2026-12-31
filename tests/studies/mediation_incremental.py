@@ -85,6 +85,15 @@ withdraws the power statement.  The ``g``, ``g+h``, ``g+r``, ``g+q``, ``g+b`` an
 have no must-fail cell: each is carried by its exact-law pin, a reading cell and the contract
 line above.  Every red cell is diagnosed before it is routed; a defect is fixed and re-run
 under a fresh declaration commit.
+
+**Rerun, declared 2026-12-31 (X352).**  The direct and indirect effects now count the rows that
+both blocks share: hidden variance is added and the interval is a skew-widened ``t``.  The reason
+is *invalidated*.  Refits of the committed draws of the calibration, power and type-I families
+project one failed verdict: the power of S ``ie[2]`` falls from 0.880 to 0.795, against 0.80.  The
+other verdicts of those families stand.  The diagnosis is no defect: on the 8,000 calibration
+draws the earlier interval missed 3.6% on the far side of the truth, and this one 2.4%.  Laws,
+seeds, counts, margins and readings are unchanged, so the red power row withdraws the power
+statement of that effect.
 """
 
 from __future__ import annotations
