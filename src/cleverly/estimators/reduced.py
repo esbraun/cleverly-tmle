@@ -73,6 +73,7 @@ import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from ..data.causal_data import CausalData
+from ..effect_modification import orthonormal_terms, restore_terms
 from ..exceptions import CapabilityError, CleverlyError, RefusalReason
 from ..fluctuation.iterative import InitialFit
 from ..learners._fitting import Task, predict_mean
@@ -549,12 +550,15 @@ def fit_reduced(
         Workers for the per-fold fits.
     basis : ndarray or None
         ``(n, p)``, the known weights :math:`\varphi(V)` of a conditional contrast's
-        projection, or ``None`` for the arm means.  Given it, :math:`Q_r` and
-        :math:`g_{r,2}` fit one regression per arm and term, on the targets
-        :math:`\varphi_j(V)\{Y - \hat{\bar Q}(a, W)\}` and
-        :math:`\varphi_j(V)\{1_a - \hat g(a|W)\}/\hat g(a|W)`, and
-        :math:`g_{r,1}` stays one regression per arm: the weight multiplies each
-        target and enters no design.  Each :math:`\psi_{j,a} = E[\varphi_j(V)\bar Q(a, W)]`
+        projection, or ``None`` for the arm means. The reduced regressions use
+        :math:`Z=\varphi T`, orthonormal under the analysis weights with the constant
+        first, then the declared order. The targets for :math:`Q_r` and :math:`g_{r,2}`
+        are :math:`Z_j(Y-\hat{\bar Q}(a,W))` and
+        :math:`Z_j(1_a-\hat g(a|W))/\hat g(a|W)`. Multiplying the predictions by
+        :math:`T^{-1}` on the term axis restores the declared columns in both the
+        returned set and its foldwise slabs. A carried family stays in those columns.
+        The term never enters the design, and :math:`g_{r,1}` stays one fit per arm.
+        Each :math:`\psi_{j,a} = E[\varphi_j(V)\bar Q(a, W)]`
         is a known-weight mean of an arm regression, so Benkeser et al. (2017) Theorem 1
         holds term by term with the weight carried through every display; the mechanism
         branch's residual is orthogonal to every function of :math:`\bar Q_0`, which is why
@@ -658,6 +662,7 @@ def fit_reduced(
     if len(set(selected)) != len(selected):
         raise ValueError(f"families names a reduced-regression family twice: {list(selected)}")
     terms: FloatArray | None = None
+    transform = None
     if basis is not None:
         terms = np.asarray(basis, dtype=float)
         if terms.ndim != 2 or terms.shape[0] != data.n:
@@ -668,6 +673,7 @@ def fit_reduced(
             )
         if companion is not None:
             raise ValueError("a projection's reduced regressions take no evaluation companion")
+        terms, transform = orthonormal_terms(terms, data.weights)
     declared = terms is not None and data.known_treatment is not None and selected == ("qr",)
     partial = not declared and set(selected) != set(available)
     base = nuisance.reduced if isinstance(nuisance.reduced, ReducedSet) else None
@@ -825,7 +831,7 @@ def fit_reduced(
                     ]
                 )
             # A projection weights the targets of Q_r and g_{r,2} by each basis term, and the
-            # foldwise training targets by the same term: phi(V) is data, so every slab
+            # foldwise training targets by the same term: Z is shared, so every slab
             # carries the production weight. g_{r,1} stays one unweighted regression.
             if declared:
                 assert fit_mask is not None
@@ -896,9 +902,14 @@ def fit_reduced(
                             companion_columns[name].append(at_companion[:, :m])
                         if training is not None:
                             term_slabs.append(at_companion[:, m:])
-            columns[name].append(np.stack(term_values, 1) if weighted else term_values[0])
-            if term_slabs:
-                slab_columns[name].append(np.stack(term_slabs, -1) if weighted else term_slabs[0])
+            if weighted and transform is not None:
+                columns[name].append(restore_terms(np.stack(term_values, 1), transform))
+                if term_slabs:
+                    slab_columns[name].append(restore_terms(np.stack(term_slabs, -1), transform))
+            else:
+                columns[name].append(term_values[0])
+                if term_slabs:
+                    slab_columns[name].append(term_slabs[0])
 
     at_folds: tuple[ReducedSet, ...] = ()
     if companion is not None:
