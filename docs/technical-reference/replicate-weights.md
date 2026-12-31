@@ -143,6 +143,13 @@ no follower under the column's weights fails before any learner, since the GLM w
 extrapolate to the regimen arm. A failed refit withholds the interval of each estimate that reads
 it and is never dropped. `planned_fits()` and the memory guard count one refit per column.
 
+With `node_bounds=`, `LTMLE` counts positive-scale columns whose returned refit did not converge
+at a bounded node or in a hazard walk with a bound through the fitted horizon. One `DataWarning`
+names the first such column and gives bounds in outcome units or on the hazard scale. For a
+joint walk it names the targeted regimens and horizons without attributing failure to one of
+them. [Check sensitivity to the bounds](inference.md#checking-node-bounds-in-variance-refits)
+before relying on the intervals.
+
 No df floor applies to the longitudinal refit. The point-TMLE floor rests on the point
 jackknife's measured shortfall, and [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md)
 found the in-sample LTMLE delete-one-cluster jackknife non-inferior to the influence-curve

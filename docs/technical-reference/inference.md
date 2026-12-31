@@ -2982,12 +2982,11 @@ nuisances, so each refuses a jackknife fit with its reason. `to_frame()` adds `v
 `influence_curve_std_err`, `jackknife_std_err` and `jackknife_failed_refits`.
 
 Each refit takes the targeting controls of the fit (`stopping`, `step_bound`, `max_iter`,
-`submodel_alpha`, `node_bounds` and the rest). A refit whose targeting stops early enters the
-variance like the others, and the fit neither counts it nor warns. Two cases withhold the interval,
-as above: a refit whose score equation separates, and a hazard refit where a positive lower bound
-meets a regimen with no events.
+`submodel_alpha`, `node_bounds` and the rest). Stopping early alone does not remove a
+refit from the variance. The exceptions above still withhold the interval when a refit's score
+equation separates or a positive hazard lower bound meets a regimen with no events.
 
-**A declared node bound can make this standard error much too small, without a warning.** When a
+**A declared node bound can make the standard error much too small.** When a
 refit's event proportion falls outside `node_bounds=`, its estimate can stay near the bound.
 Several such refits differ too little from each other, even if the full fit converged. The table is
 from simulated end-of-study `LTMLE` fits with a node bound of 0.03, 12 rows per cluster and 600
@@ -3009,10 +3008,33 @@ with a risk of 0.32 lost less: it covered in 93% to 96% of the same samples, wit
 about 0.95 of the one without the bound. A hazard fit (`survival_model="hazard"`) can have the same
 problem. Its loss of coverage was smaller in the one simulation run.
 
-The library does not detect the case. When a bound is near the event proportion of a regimen, or
-near that proportion with one cluster left out, fit again without `node_bounds=`. If the standard
-errors differ, report the fit without the bound. [Refitted replicate weights](#replicate-weights)
-refit in the same way, so expect the same there.
+#### Checking node bounds in variance refits
+
+`LTMLE` issues one `DataWarning` if targeting fails to converge at a node with a declared bound in
+a returned jackknife or [replicate refit](#replicate-weights). For a hazard walk, the test is
+nonconvergence of the walk and a declared hazard bound at or before the horizon of the fit
+carrying that walk. A joint walk can couple several causes, regimens and horizons. The warning
+lists the targeted regimens and horizons and up to ten applicable bounds on the hazard scale.
+It cannot locate the failure within the walk or tell which intervals it affects.
+
+The count includes each matching deletion of a positive-weight cluster or positive-scale replicate
+column once, even when the refit withholds estimates. A refit that raises or stops before fitting
+for lack of followers contributes nothing to the count. The warning identifies the first match
+in task order by internal cluster code or column name. For an iterated mean it gives the regimen,
+cause, horizon, node, grid time and bounds in outcome units. The check includes all fitted
+horizons, even after isotonic pooling or selection of the reported levels.
+
+A step limit can stop targeting even when the bound has no effect on the standard error.
+Conversely, clipping predictions can change a refit's estimate even when every solve converges.
+**Silence does not show that the standard error is right.** The warning changes no estimate,
+interval or support label.
+
+Inspect the indicated deletion or column for sparse follow-up. If the warning appears or a bound
+is close to a regimen's event proportion, repeat the fit without `node_bounds=` when scientifically
+reasonable. Keep the same design and seed and compare estimates, standard errors, contrasts and
+bands across the curve. Report the sensitivity before relying on the intervals, including any
+change in scientific assumptions or any status that withholds an interval. Neither fit guarantees
+coverage, and choosing between them by significance invalidates the comparison.
 
 A cap on the steps did no harm in the settings tried. In simulated `TMLE` fits with 20 replicate
 columns, `step_bound=0.1` and `max_iter=5`, 234 samples had a converged full fit and at least one
@@ -3026,6 +3048,8 @@ covered in 39% of 89 such samples, against 100% without the bound. With `submode
 replicate columns and about 1.5% events, the interval of the risk difference covered in 87% of 205,
 against 93% with the default. Remove or widen the bound, or use the default
 `submodel_alpha="auto"`.
+
+#### Evidence for cluster floors
 
 The two floor studies compare the jackknife (C) with the shipped reference (A) and with Wang et
 al.'s inflated variance (B), $\frac{J}{J-p}\hat\sigma^2$ on $t_{J-p}$, on the same draws:
@@ -3181,6 +3205,10 @@ raises gives `"replicate_refit_plugin"`. On `LTMLE` the refit takes the same lea
 role, in sample, with no df floor; `LTMLE`, `SDR` and `IPSI` read the linearized form from their
 stored curves ([longitudinal fits](replicate-weights.md#longitudinal-and-survival-fits)). A ratio
 or contrast of replicate estimates reads the replicate records of its inputs under either route.
+
+With `node_bounds=`, the [variance refit warning](#checking-node-bounds-in-variance-refits)
+counts only returned `LTMLE` refits with positive rscale. A zero scale changes nothing about the
+checks for failed refits.
 
 A coefficient that [too few units decide](#leverage-of-a-projection-coefficient) is withheld but keeps the
 refitted values, so a contrast in which the thin level cancels has the refitted variance too. The
