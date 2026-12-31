@@ -265,10 +265,15 @@ def test_many_hazard_bounds():
     fits = dict.fromkeys(draw.fits, replace(fit, hazard=replace(fit.hazard, converged=False)))
     causes = {f"c{k}": {1: bound} for k in range(module._WARNED_NAMES + 2)}
     recipe = replace(draw.replay_recipe, node_bounds=causes)
-    copied = replace(result, repeats=(replace(draw, fits=fits, replay_recipe=recipe),))
+    copied = replace(
+        result,
+        data=replace(result.data, time_grid=(4.5, 7.0)),
+        repeats=(replace(draw, fits=fits, replay_recipe=recipe),),
+    )
     detail = module._bound_refit_witness(copied)
     assert detail.count("grid time") == module._WARNED_NAMES
     assert "2 more" in detail
+    assert "horizons (4.5,)" in detail
 
 
 def test_cause_and_grid():
@@ -296,14 +301,14 @@ def test_cause_and_grid():
         id="g",
     )
     options = {
-        "horizons": grid[1:],
+        "horizons": grid[2:],
         "pseudo_learner": LinearRegression(),
         "competing_learner": LogisticRegression(),
         "censoring_learner": LogisticRegression(),
         "step_bound": 1e-5,
         "max_iter": 1,
     }
-    result, refs = trace(model(node_bounds={"second": {6.0: (0.001, 0.999)}}, **options), prepared)
+    result, refs = trace(model(node_bounds={"second": {3.0: (0.001, 0.999)}}, **options), prepared)
     stopped = [
         {
             (fit.cause, step.time)
@@ -313,15 +318,15 @@ def test_cause_and_grid():
         }
         for ref in refs
     ]
-    matches = [k for k, seen in enumerate(stopped) if ("second", 3) in seen]
-    assert matches and {("first", 3), ("second", 2)} <= stopped[matches[0]]
+    matches = [k for k, seen in enumerate(stopped) if ("second", 2) in seen]
+    assert matches and {("first", 3), ("second", 3)} <= stopped[matches[0]]
     check(
         result,
         len(matches),
         f"cluster code {matches[0]}.",
         "cause 'second'",
         "horizon 6.0",
-        "node 3 (grid time 6.0",
+        "node 2 (grid time 3.0, outcome bounds (0.001, 0.999))",
     )
 
 

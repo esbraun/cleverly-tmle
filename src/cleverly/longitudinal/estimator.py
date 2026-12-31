@@ -7954,7 +7954,7 @@ def _bound_refit_witness(result: LongitudinalResult) -> str | None:
                         )
                     )
                     more = (
-                        f" There are {len(applicable) - _WARNED_NAMES} more."
+                        f" Not listed: {len(applicable) - _WARNED_NAMES} more."
                         if len(applicable) > _WARNED_NAMES
                         else ""
                     )
