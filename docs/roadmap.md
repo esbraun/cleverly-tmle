@@ -2840,7 +2840,9 @@ truth in none of 191 such samples
 ([small-sample-wald](technical-reference/method-evidence/small-sample-wald-intervals.md)). An
 estimate on its bound has no logit interval at all. Both statuses withhold the interval, the
 p-value and the band, and a contrast or ratio that reads such a mean, `rr`, `or` and `paf`
-included, inherits the status. A bounded difference inherits withholding from either mean under both MOVER and the skew-widened t.
+included, inherits the status. A whole-arm loss applies under both MOVER and the skew-widened t.
+A loss confined to one treatment level in a varying node allows [a direct difference](technical-reference/inference.md#a-difference-with-a-constant-treatment-level)
+when its full additional variance is included.
 
 The check reads the arm means, these regime-type means and the
 working-model and projection coefficients of a point-treatment TMLE-family fit; a coefficient reads

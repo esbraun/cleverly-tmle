@@ -49,8 +49,9 @@ def test_rule(value, binary):
     before = fit(d, binary=binary, off=True, reference="never")
     after = fit(d, binary=binary, reference="never")
     assert not held(before)
-    assert held(after) == {n for n in before.estimates if "[r" in n}
-    assert len(held(after)) == 2
+    assert held(after) == {
+        n for n, e in before.estimates.items() if "[r" in n and (not binary or not e.components)
+    }
     for n, e in after.estimates.items():
         old = before.estimates[n]
         # A shown contrast can also add variance for outcomes its followers may have missed.
@@ -1691,3 +1692,283 @@ def test_panel_second_paths(option, fast, tmp_path):
     loaded = cleverly.load(path)
     assert held(r) == held(loaded) == {"ey_regimen[r]", "ate_regimen[never vs r]"}
     assert held(_refit_bound(loaded, loaded.repeats[0], (0.05, 1.0))) == held(r)
+
+
+def _level_pair():
+    result = fit(panel(0, True), binary=True, reference="never")
+    return result, next(e for e in result.estimates.values() if e.components)
+
+
+def _screen(e):
+    from cleverly.inference.influence import _level_difference
+
+    a, b = e.components
+    held_a = replace(
+        a,
+        inference="constant_node_plugin",
+        _before_level=a,
+        _level_hits=("visit 1, level 1, value 0 (2 units)",),
+    )
+    return _level_difference(e, (held_a, b), "constant_node_plugin")
+
+
+@pytest.mark.parametrize("levels", [2, 3])
+def test_level_pair_reach(levels):
+    from scipy.stats import norm
+
+    from cleverly.inference._hidden import Node, PolicyRecord, Population
+    from tests.unit.test_asymmetric_default import _arms
+
+    j = np.arange(4 * levels)
+    a = j % levels
+    s = j < 2 * levels
+    g = np.full((len(j), levels), 1 / levels)
+    y = np.where(s & (a == levels - 1), 0.0, (j // levels) % 2)
+    q = np.full_like(g, 0.5)
+    q[s, -1] = 0.0
+    node = Node(a, g, g, np.ones_like(s))
+    p = Population(j, np.ones(len(j)), y, (1, None), (node,))
+
+    def rec(ch):
+        u = np.zeros_like(g)
+        u[:, 0] = 1 - ch
+        u[:, -1] = ch
+        return PolicyRecord(p, (u,), (q,), (y - q[j, a],))
+
+    left, right, e = _arms(1, n=len(j), share=1)
+    for other, mass in [(rec(s * 0.0), 0.5), (rec(0.4 * s), 0.3), (rec(np.ones_like(y)), 0.0)]:
+        expected = ((1 - 0.025**0.5) * mass / norm.isf(0.025)) ** 2
+        for u, v in [(rec(s * 1.0), other), (other, rec(s * 1.0))]:
+            ordinary = replace(e, components=(replace(left, _record=u), replace(right, _record=v)))
+            x = _screen(ordinary)
+            assert x.supplies_inference and x._added == pytest.approx(expected, abs=1e-15)
+            assert (x.std_error, x.ci, x.pvalue) == (
+                ordinary.std_error,
+                ordinary.ci,
+                ordinary.pvalue,
+            )
+
+
+def test_level_pair_records():
+    from tests.unit.test_correlated_contrast_interval import _pair
+
+    _, e = _level_pair()
+    assert e.supplies_inference
+    a, b = e.components
+    r = b._record
+    for part in [
+        None,
+        a._record,
+        replace(r, population=replace(r.population, rows=r.population.rows[::-1])),
+        replace(r, population=replace(r.population, target=(2, None))),
+        replace(r, population=replace(r.population, target=(1, "other"))),
+    ]:
+        assert not replace(e, components=(a, replace(b, _record=part))).supplies_inference
+    assert not replace(e, components=(replace(a, _record=None), b)).supplies_inference
+    assert not replace(e, components=None).supplies_inference
+    assert not replace(e, outcome_family="gaussian").supplies_inference
+    assert not _screen(_pair(shared=False)).supplies_inference
+    x = _pair()
+    u, v = x.components
+    dead = replace(u._record.population, weights=np.r_[0.0, np.ones(99)])
+    chances = u._record.chances[0].copy()
+    chances[0] = [0.5, 0.5]
+    x = replace(
+        x,
+        components=(
+            replace(u, _record=replace(u._record, population=dead)),
+            replace(v, _record=replace(v._record, population=dead, chances=(chances,))),
+        ),
+    )
+    assert not _screen(x).supplies_inference
+    # A compatible record from another fit has the same row numbers.
+    _, other = _level_pair()
+    assert not replace(e, components=(a, other.components[1])).supplies_inference
+
+
+def test_level_pair_limit():
+    from tests.unit.test_hidden_flag import _two
+
+    for shift, want in [(0, False), (5e-10, False), (2e-9, True)]:
+        e = _two(1.3 * (1 + shift))
+        x = _screen(e)
+        assert e.supplies_inference and bool(x.supplies_inference) == want
+        assert bool(x._flag) == want
+
+
+def test_level_pair_veto():
+    from tests.unit.test_correlated_contrast_interval import _pair
+
+    result, e = _level_pair()
+    assert e.supplies_inference
+    a, b = e.components
+    assert not a.supplies_inference
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("cleverly.longitudinal.estimator._separated", lambda f: f.regimen.label == "r")
+        separated, missing = _level_pair()
+        assert not missing.supplies_inference
+        assert not separated.contrast(lambda p: p[0] - p[1], [a.name, b.name]).supplies_inference
+    for arms in [(a, b), (b, a)]:
+        for kind in ("rr", "or"):
+            assert not result.ratio(*(p.name for p in arms), kind=kind).supplies_inference
+    for i in range(2):
+        parts = list(_pair().components)
+        parts[i] = replace(parts[i], inference="separated_score_plugin")
+        x = replace(_pair(), components=tuple(parts))
+        assert not _screen(x).supplies_inference
+
+
+@pytest.mark.parametrize("long,weighted", [(False, False), (False, True), (True, False)])
+def test_level_pair_folds(monkeypatch, long, weighted):
+    from tests.unit import test_fold_average_record as f
+
+    def partition(self, data, seed=None):
+        return f.Folds(assignment=f.OWNER, n_folds=3)
+
+    for cls in f.TMLE, f._SequentialEstimator:
+        monkeypatch.setattr(cls, "_folds", partition)
+        monkeypatch.setattr(cls, "_exempt_fold_floor", True)
+    d = f._frame(weighted)
+    policy = f._alternate(f.KEEP, f.ZERO, f.KEEP)
+    opts = {
+        "n_folds": 3,
+        "random_state": 1,
+        "simultaneous": False,
+        "outcome_learner": f.DummyClassifier(),
+        "reference": "zero",
+    }
+    if long:
+        est = LTMLE(
+            [DynamicRegimen("alt", (policy,)), DynamicRegimen("zero", (f.ZERO,))],
+            pseudo_learner=f.DummyRegressor(),
+            **opts,
+        )
+        r = est.fit(
+            d,
+            treatment=["A"],
+            baseline=["W"],
+            outcome="Y",
+            weights="w",
+            mechanism_law="target",
+            treatment_probabilities={"A": {j: np.full(f.N, 0.5) for j in (0, 1)}},
+        )
+    else:
+        est = f.TMLE(policies=[policy, f.ZERO], treatment_learner=f.DummyClassifier(), **opts)
+        r = est.fit(d, treatment="A", covariates=["W"], outcome="Y", weights="w").single()
+    e = next(x for x in r.estimates.values() if x.components)
+    assert e._added > 0 and bool(e.supplies_inference) == long
+    assert ("hidden_std_err" in e.to_dict()) == long
+    if not long:
+        assert e.plugin_std_error == np.sqrt(e.variance)
+        assert e.variance_source != "hidden_variance"
+        assert r.covariance([e.name])[0, 0] == pytest.approx(e.variance, abs=1e-15)
+        from cleverly.exceptions import CapabilityError
+
+        for attr in ("std_error", "ci", "pvalue"):
+            with pytest.raises(CapabilityError):
+                getattr(e, attr)
+
+
+def test_level_pair_saved(tmp_path):
+    import cleverly
+    from cleverly.longitudinal.estimator import _refit_bound
+    from cleverly.plotting._core import estimate_interval
+
+    r, e = _level_pair()
+    off = fit(panel(0, True), binary=True, reference="never", off=True)
+    path = tmp_path / "fit.pkl"
+    r.save(path)
+    saved = cleverly.load(path)
+    x = saved[e.name]
+    assert x.supplies_inference and x._added > 0
+    assert x._restored and not x.components[0].supplies_inference
+    expected = off[e.name]
+    assert (x.std_error, x.ci, x.pvalue) == (expected.std_error, expected.ci, expected.pvalue)
+    assert x.support == e.support and x.support.reason != expected.support.reason
+    assert x.to_dict()["hidden_std_err"] == np.sqrt(x._added)
+    assert (estimate_interval(x).lower, estimate_interval(x).upper) == x.ci
+    names = [p.name for p in x.components]
+    for order, limits in [(names, x.ci), (names[::-1], tuple(-v for v in x.ci[::-1]))]:
+        later = saved.contrast(lambda p: p[0] - p[1], order)
+        assert later.ci == pytest.approx(limits) and later._added == x._added
+    assert not saved.contrast(lambda p: 100 * p[0], [x.name]).supplies_inference
+    assert not saved.contrast(lambda p: p[0] - p[1], [x.name, names[1]]).supplies_inference
+    from cleverly.inference.results import smooth_contrast
+
+    both = {"a": x, "b": replace(x, name="b")}
+    assert not smooth_contrast(both, lambda p: p[0] - p[1], list(both), n=x.n).supplies_inference
+
+    def replay(fitted):
+        return _refit_bound(fitted, fitted.repeats[0], (0.15, 1.0)).estimates[x.name]
+
+    assert replay(saved).ci == replay(off).ci
+
+    means = {n: saved[n] for n in names}
+    later = smooth_contrast(means, lambda p: p[0] - p[1], names, n=x.n)
+    assert later.ci == pytest.approx(x.ci)
+    assert not saved.contrast(lambda p: 100 * (p[0] - p[1]), names).supplies_inference
+
+
+def test_level_pair_family():
+    from cleverly.exceptions import CapabilityError
+    from cleverly.inference.influence import bootstrap_is_diagnostic
+    from cleverly.inference.multiplier import band_member, simultaneous_bands
+    from cleverly.inference.node_variance import NodeLoadings, NodeVariance
+    from tests.unit.test_correlated_contrast_interval import _pair
+
+    e = _pair()
+    w = np.full((100, 1, 1), np.sqrt(200 * e._added))
+    node = NodeVariance(
+        NodeLoadings(("a",), w, (1,), False, 100, (), decision=w / 2), np.ones(1), e.variance
+    )
+    zero = _screen(replace(e, node=node, variance=node.variance))
+    assert zero.supplies_inference and zero._added == 0
+    paid = _screen(e)
+    assert replace(paid, components=paid.components)._added > 0
+    for item in [zero, paid]:
+        neighbor = e.components[1]
+        assert [x.name for x in (item, neighbor) if band_member(x)] == [neighbor.name]
+        assert bootstrap_is_diagnostic(item)
+        with pytest.raises(CapabilityError):
+            simultaneous_bands([item, neighbor])
+
+
+def test_level_pair_reader():
+    from tests.studies import x334_fits as f
+
+    spec = next(x for x in f.cells(f.c.STUDY.slug) if x.label == "policy_pair")
+    rows, details = f.correlated(spec, 1955, spec.seed(1955))
+    assert rows[0]["withheld"] and details[0]["lost"]
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(LTMLE, "_check_levels", False)
+        off, _ = f.c._fit_longitudinal(*f.c._sample(spec.label, spec.n, spec.seed(1955)))
+        assert off.supplies_inference and off._hidden > off._added == 0
+        assert off._hidden_factor == pytest.approx(1.234359, rel=1e-5)
+    r, e = _level_pair()
+    row = f.c.measure("low_correlation", 1, (r.data.outcome,), e, 2.0)
+    assert not row["withheld"] and not row["covered"] and "mover_covered" in row
+
+
+def test_level_pair_whole_family():
+    from tests.studies import x334_fits as f
+    from tests.studies.evidence.simultaneous import joint_coverage_rows
+
+    spec = next(s for s in f.cells(f.h.STUDY.slug) if s.key == "root_n_and_efficiency-n_1000")
+    d = f.h.law.LAW.draw(spec.n, spec.seed(772))
+    r = f.h._estimator(spec.fit, spec.config, True).fit(d, **f.h.law.LAW.columns())
+    e = r[f.h.contrast_name("rule", 3)]
+    assert e.supplies_inference and not e.components[0].supplies_inference
+    assert set(r.simultaneous.bands) == set(r.estimates) - {e.name, e.components[0].name}
+    assert set(f.Family(r).simultaneous.bands) == set(r.simultaneous.bands)
+    truth = {n: v.psi for n, v in r.estimates.items()}
+    band, _ = joint_coverage_rows(
+        r,
+        truth,
+        tuple(r.estimates),
+        label="multinode_curve",
+        replicate=772,
+        n=spec.n,
+        requested=spec.count,
+        pointwise_critical=1.96,
+    )
+    assert not band["covered"]

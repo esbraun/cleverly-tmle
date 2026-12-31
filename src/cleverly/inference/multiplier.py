@@ -1496,7 +1496,8 @@ def constant_arm_members(
     return tuple(
         name
         for name, estimate in pairs
-        if str(estimate.inference) in (CONSTANT_ARM_CELL_STATUS, SEPARATED_SCORE_STATUS)
+        if str(getattr(estimate, "_level_loss", None) or estimate.inference)
+        in (CONSTANT_ARM_CELL_STATUS, SEPARATED_SCORE_STATUS)
     )
 
 
@@ -1521,7 +1522,9 @@ def band_member(estimate: ParameterEstimate) -> bool:
     """
     if getattr(estimate, "node", None) is not None:
         return False
-    return bool(estimate.supplies_inference) or str(estimate.inference) == OUT_OF_RANGE_STATUS
+    return not getattr(estimate, "_restored", False) and (
+        bool(estimate.supplies_inference) or str(estimate.inference) == OUT_OF_RANGE_STATUS
+    )
 
 
 def _band_std_error(estimate: ParameterEstimate) -> float:
@@ -1582,7 +1585,9 @@ def _checked_items(
     for _, estimate in items:
         if str(estimate.inference) == OUT_OF_RANGE_STATUS:
             continue
-        refuse_inference(estimate.inference, operation="simultaneous_bands()")
+        refuse_inference(
+            estimate._level_loss or estimate.inference, operation="simultaneous_bands()"
+        )
     if any(
         estimate.reference_df is not None and estimate.replicate is None for _, estimate in items
     ):

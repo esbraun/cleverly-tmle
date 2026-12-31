@@ -1634,9 +1634,12 @@ an iterated-mean working-model coefficient that reads that regimen and horizon i
 When these outcomes vary, group the scored rows by the treatment received at each
 categorical visit through the horizon, even at a visit left natural by the plan. For an
 event, restrict to followers still at risk and use this cause's event at the horizon.
-One nonempty level with a single value suffices to withhold inference. This includes
-two levels constant at different values. No variance bound here covers unlike risks
-within a varying node. The check skips the observed course, a continuous or mixed node,
+One nonempty level with a single value suffices to withhold the mean's interval.
+This includes two levels constant at different values. A [direct risk difference](inference.md#a-difference-with-a-constant-treatment-level)
+can retain its pointwise interval if it accounts for the full remaining variance
+and passes the independent checks, including separation. It stays out of the band.
+
+The check skips the observed course, a continuous or mixed node,
 separable effects and parametric simulation. A treatment set once counts at visit one.
 
 A policy leaves a categorical visit unchanged only if every branch of positive probability

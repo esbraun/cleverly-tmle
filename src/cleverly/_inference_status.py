@@ -2083,8 +2083,8 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "such as a grid node at which no follower of the regimen had the event, and the "
                 "fit is outside the reach of the boundary-node supplement. The final outcomes "
                 "may all be equal within numerical tolerance, even just among scored followers "
-                "who received one treatment level at an earlier or current visit. No supplement "
-                "covers such a level within a varying node. A coefficient also loses its interval "
+                "who received one treatment level at an earlier or current visit. The mean "
+                "then lacks a variance bound. A coefficient also loses its interval "
                 "when the rows it reads cannot be resolved. "
                 "On an eligible binary LTMLE iterated-mean or "
                 "hazard fit whose estimate lies inside its bounds, the interval instead bounds the "
@@ -2101,8 +2101,9 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "bound here covers; a hazard fit with covariates measured after baseline adds "
                 "the residual of a regression of the future at each node; and a continuous "
                 "outcome's node has no binomial bound. The fit's warning names which. A "
-                "contrast or a restricted mean that reads such a parameter takes this status "
-                "too, and the simultaneous band leaves it out. The plug-in standard error"
+                "contrast or restricted mean inherits the loss unless a direct risk difference "
+                "accounts for all variance hidden within a varying node. The band leaves "
+                "that difference out too. The plug-in standard error"
                 " remains as a diagnostic under plugin_std_error and "
                 "plugin_interval. F31 in docs/roadmap.md holds these kinds and the rare-event "
                 "regime in which the node hazard shrinks with n."
@@ -2315,7 +2316,8 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "coefficient reads every arm, and on a model saturated over its "
                 "arm-by-modifier cells also each cell it is a function of; a pooled model's "
                 "coefficient is checked on the whole rows only. A contrast or ratio that reads "
-                "such an estimate takes this status too, and a fit with such an estimate reports "
+                "such an estimate takes this status too unless a direct risk difference "
+                "accounts for all variance hidden within a varying arm. The fit reports "
                 "no simultaneous band. The plug-in standard error remains as a diagnostic under "
                 "plugin_std_error. F41 in docs/roadmap.md holds the route that reopens it."
             ),
@@ -2572,7 +2574,7 @@ BOUNDARY_NODE_OUT_OF_REACH: Final[Mapping[str, tuple[str, str]]] = MappingProxyT
     {
         "level": (
             "a treatment level within a varying node",
-            "no bound here covers people with unlike risks",
+            "the mean lacks a bound for people with unlike risks",
         ),
         "sdr": (
             "a sequentially doubly robust (SDR) fit",

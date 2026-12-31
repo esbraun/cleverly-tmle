@@ -383,8 +383,14 @@ def _groups(
     return groups
 
 
-def hidden_variance(one: PolicyRecord, zero: PolicyRecord, alpha: float) -> float:
-    """Credit all residuals together before summing within and across nodes."""
+def hidden_variance(
+    one: PolicyRecord, zero: PolicyRecord, alpha: float, *, require_group: bool = False
+) -> float:
+    """Credit all residuals together before summing within and across nodes.
+
+    For a single split, ``require_group`` distinguishes an empty comparison (NaN)
+    from a zero bound after residual credit.
+    """
     if one.splits or zero.splits:
         if not one.compatible(zero):
             return 0.0
@@ -402,7 +408,7 @@ def hidden_variance(one: PolicyRecord, zero: PolicyRecord, alpha: float) -> floa
     total = p.weights.sum()
     share = p.weights
     if not groups:
-        return 0.0
+        return float("nan") if require_group else 0.0
     squares = np.sum([e**2 for _, _, e, _ in groups], axis=0)
     combined = np.sum([sign * e for _, sign, e, _ in groups], axis=0)
     credit = np.minimum(

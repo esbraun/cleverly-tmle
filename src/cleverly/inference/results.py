@@ -283,7 +283,7 @@ def inference_status(
     takes it, through :func:`~cleverly._inference_status.precedent_status`, so a contrast of
     a constant-node risk and an ordinary one is a constant-node diagnostic.
     """
-    statuses = {estimates[name].inference for name in names}
+    statuses = {estimates[name]._level_loss or estimates[name].inference for name in names}
     fit_level = {status for status in statuses if status not in PARAMETER_STATUSES}
     if len(fit_level) > 1:
         raise ValueError(
@@ -872,7 +872,8 @@ def estimate_covariance(
         covariance = covariance + fold_covariance_matrix(records)
     covariance = leverage_scaled(covariance, estimates, chosen)
     for index, name in enumerate(chosen):
-        covariance[index, index] += estimates[name]._added
+        if estimates[name].supplies_inference:
+            covariance[index, index] += estimates[name]._added
     return covariance
 
 
@@ -1332,7 +1333,64 @@ def smooth_contrast(
     )
     if transform is not None:
         return replace(estimate, transform=transform)
-    return _difference_of_means(estimate, [estimates[key] for key in chosen])
+    result = _difference_of_means(estimate, inputs)
+    if (
+        result.components
+        and any(p._before_level for p in inputs)
+        and cluster is None
+        and np.allclose(slopes, [1.0, -1.0], atol=1e-9, rtol=0)
+    ):
+        from .influence import _level_difference, _matches_difference
+
+        a, b = inputs
+        if not _matches_difference(result, a, b):
+            return result
+        for stored in estimates.values():
+            if stored.components is None:
+                continue
+            if stored._level_loss is None:
+                if {p.name for p in stored.components} == set(chosen):
+                    return result
+                continue
+            for sign, (left, right) in ((1, stored.components), (-1, stored.components[::-1])):
+                if a._record is left._record and b._record is right._record:
+                    if not stored._restored:
+                        return result
+                    return replace(
+                        stored,
+                        name=result.name,
+                        psi=sign * stored.psi,
+                        folds=stored.folds,
+                        regret=stored.regret,
+                        influence_curve=sign * stored.influence_curve,
+                        components=(a, b),
+                        _level_records=(a._record, b._record),
+                        _unspecified_contrast=implicit,
+                    )
+        if (
+            a._record
+            and b._record
+            and a._record.population is b._record.population
+            and all(p._level_records == (p._record,) for p in inputs)
+            and a._record.fold_scale is None
+            and b._record.fold_scale is None
+        ):
+            private = {key: p._before_level or p for key, p in zip(chosen, inputs, strict=True)}
+            candidate = smooth_contrast(
+                private,
+                function,
+                chosen,
+                gradient=gradient,
+                n=n,
+                alpha=alpha,
+                name=result.name,
+                scale=scale,
+                own_target=own_target,
+                support_kind=support_kind,
+            )
+            if candidate.supplies_inference:
+                return _level_difference(candidate, (a, b), result.inference)
+    return result
 
 
 def _derived_omission(
@@ -2626,7 +2684,7 @@ def derived_bootstrap(
     withheld = (
         any(item.withheld for item in kept) if derived is None else not derived.supplies_inference
     )
-    hidden = bool(derived is not None and derived._added) or any(
+    hidden = bool(derived is not None and (derived._added or derived._restored)) or any(
         item.hidden_variance for item in kept
     )
     return replace(
@@ -2957,13 +3015,13 @@ def attach_bootstrap(
             if RATE_CONDITION_SENTENCE in support.reason:
                 reasons.append(RATE_CONDITION_SENTENCE)
             support = replace(support, label="experimental", reason=" ".join(reasons), evidence=())
-        unavailable = bool(estimate._added) or not estimate.supplies_inference
+        unavailable = estimate._restored or bool(estimate._added) or not estimate.supplies_inference
         return replace(
             _finalize_bootstrap(support, interval, alpha, bootstrap, drawn, name),
             diagnostic=diagnostic or estimate.node is not None or unavailable,
             withheld=not estimate.supplies_inference,
             boundary_node=estimate.node is not None,
-            hidden_variance=bool(estimate._added),
+            hidden_variance=estimate._restored or bool(estimate._added),
             below_floor=below_floor or unmeasured,
             cluster_floor=(
                 (estimate.estimand_floor or default_floor) if unmeasured else cluster_floor

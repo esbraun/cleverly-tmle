@@ -12318,12 +12318,14 @@ class TMLE:
         modifier_cells: frozenset[float] | None = None
         arm_reads: dict[float, frozenset[float]] | None = None
         # Fold estimates inherit the whole-sample status through _carry_cell_status.
+        eligible_hits: dict[float, tuple[str, ...]] = {}
+        before_level: dict[str, ParameterEstimate] = {}
         checks_cells = cell_rows is not None
         if checks_cells:
             scored = np.asarray(targeted_rows(data, intermediate_value), dtype=bool)
             scale = scored_outcome_scale(data.outcome, scored, data.weights)
             keep = (np.asarray(weights) > 0.0) & (scored if index is None else scored[index])
-            level_hits: dict[float, list[tuple[float, float]]] = {}
+            level_hits: dict[float, list[tuple[float, float, int]]] = {}
             arm_reads = _arms_read_by_code(
                 codes,
                 np.asarray(treatment),
@@ -12415,6 +12417,19 @@ class TMLE:
                                     for code in recorded
                                 )
                             )
+                        if (
+                            builtin
+                            and level_hits
+                            and recorded
+                            and not coefficient
+                            and arm_reads
+                            and any(code in level_hits for code in recorded)
+                            and not (cells and cells & arms)
+                            and not inherited
+                            and not outside_bounds(estimate.psi, bounds)
+                            and estimate.supplies_inference
+                        ):
+                            before_level[estimate.name] = replace(estimate, **changes)
                         changes["inference"] = bounded_status(
                             estimate.inference,
                             estimate.psi,
@@ -12430,6 +12445,9 @@ class TMLE:
                     raise
         if fluctuation.separation is not None:
             unsolved = _unsolved_codes(context, fluctuation, index)
+            before_level = {
+                n: e for n, e in before_level.items() if not unsolved.intersection(context.reads[n])
+            }
             out = {
                 name: (
                     replace(
@@ -12469,7 +12487,32 @@ class TMLE:
                     if group == "mean" and raw_submodel is not None
                     else None,
                 )
-            out = _with_arm_components(out, context, data.family, records)
+            if (
+                checks_cells
+                and level_hits
+                and type(self) is TMLE
+                and self.repeats == 1
+                and not self.cv_evaluation
+                and data.cluster is None
+                and data.replicates is None
+                and self.learned_rule is None
+                and incremental is None
+                and msm is None
+                and contrast is None
+                and data.intermediate is None
+                and data.treatment_kind == "discrete"
+            ):
+                eligible_hits = {
+                    code: tuple(
+                        f"visit 1, level {arm:g}, value {value:g} ({count} units)"
+                        for arm, value, count in entries
+                    )
+                    for code, entries in level_hits.items()
+                    if arm_reads and not (arm_reads[code] & (cells or frozenset()))
+                }
+            out = _with_arm_components(
+                out, context, data.family, records, eligible_hits, before_level
+            )
         sink = READS_SINK.get()
         if sink is not None:
             sink.update(context.reads)
@@ -13398,6 +13441,8 @@ def _with_arm_components(
     context: TargetContext,
     family: str,
     records: dict[float, Any],
+    hits: dict[float, tuple[str, ...]],
+    before: dict[str, ParameterEstimate],
 ) -> dict[str, ParameterEstimate]:
     """Record each bounded difference's two arm means, so its interval reads them.
 
@@ -13409,14 +13454,22 @@ def _with_arm_components(
     difference of the two in its estimate and its curve, so a contrast of another form (an
     ``att``, say) keeps its identity interval. The mean under a learned rule carries the
     covariance between its folds, as the difference does. A withheld difference keeps its
-    status; the arms carry none, because the difference already inherits theirs.
+    status. A screened pair keeps the level refusal on its public arms.
     """
     out = dict(estimates)
     means: dict[float, ArmMean] | None = None
     for name, estimate in estimates.items():
         read = context.reads.get(name)
         if estimate.bounds == (0.0, 1.0) and read and len(read) == 1:
-            out[name] = replace(estimate, _record=records.get(next(iter(read))))
+            code = next(iter(read))
+            mean = replace(estimate, _record=records.get(code))
+            if code in hits and mean.inference == CONSTANT_ARM_CELL_STATUS and name in before:
+                mean = replace(
+                    mean,
+                    _level_hits=hits[code],
+                    _before_level=replace(before[name], _record=mean._record),
+                )
+            out[name] = replace(mean, _level_records=(mean._record,)) if hits else mean
         if estimate.bounds != (-1.0, 1.0) or read is None or len(read) != 2:
             continue
         if means is None:
@@ -13448,16 +13501,48 @@ def _with_arm_components(
             recorded = with_components(estimate, arms[minuend], arms[subtrahend])
             if recorded.components is not None:
                 out[name] = recorded
+                if (
+                    recorded.inference == CONSTANT_ARM_CELL_STATUS
+                    and any(c in hits for c in read)
+                    and name in before
+                ):
+                    from ..inference.influence import _level_difference
+
+                    def public_arm(code: float, arm: ParameterEstimate) -> ParameterEstimate:
+                        return (
+                            replace(
+                                arm,
+                                inference=CONSTANT_ARM_CELL_STATUS,
+                                _before_level=arm,
+                                _level_hits=hits[code],
+                            )
+                            if code in hits
+                            else arm
+                        )
+
+                    public = (
+                        public_arm(minuend, arms[minuend]),
+                        public_arm(subtrahend, arms[subtrahend]),
+                    )
+                    diagnostic = any(
+                        p._record is not None and p._record.fold_scale is not None for p in public
+                    )
+                    out[name] = _level_difference(
+                        before[name],
+                        public,
+                        CONSTANT_ARM_CELL_STATUS,
+                        diagnostic=diagnostic,
+                    )
                 break
     return out
 
 
-def _warn_level_hits(data: CausalData, hits: dict[float, list[tuple[float, float]]]) -> None:
+def _warn_level_hits(data: CausalData, hits: dict[float, list[tuple[float, float, int]]]) -> None:
     details = list(
         dict.fromkeys(
             f"arm {data.arm_label(arm)}, value {value:g}"
             for entries in hits.values()
-            for arm, value in entries
+            for arm, value, _ in entries
         )
     )
     if details:
@@ -13479,7 +13564,7 @@ def _arms_read_by_code(
     *,
     outcome: FloatArray | None = None,
     active: BoolArray | None = None,
-    hits: dict[float, list[tuple[float, float]]] | None = None,
+    hits: dict[float, list[tuple[float, float, int]]] | None = None,
     discrete: bool,
     regimes: RegimeSet | None,
     incremental: IPSISet | None,
@@ -13517,7 +13602,7 @@ def _arms_read_by_code(
     active : ndarray or None
         Positive-weight histories, including those with a missing outcome.
     hits : dict or None
-        Receives the constant arms and values by parameter code.
+        Receives each constant arm, outcome value and scored count by parameter code.
     discrete : bool
         Whether the treatment is a single discrete column.
     regimes : RegimeSet or None
@@ -13553,7 +13638,7 @@ def _arms_read_by_code(
             for arm in arms:
                 values = outcome[rows & (treatment == arm)]
                 if one_value(values, scale):
-                    hits.setdefault(code, []).append((arm, float(values[0])))
+                    hits.setdefault(code, []).append((arm, float(values[0]), len(values)))
         return arms
 
     if policies is not None:

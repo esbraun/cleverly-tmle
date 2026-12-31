@@ -6717,6 +6717,7 @@ def _estimates(
     bounds: tuple[float, float] | None = None,
     scope: FloorScope = FloorScope(),
     truncation: str = "off",
+    screen_levels: bool = False,
 ) -> _Reported:
     """Compose every reported name, its estimate, its index and its fits, in one pass.
 
@@ -6760,6 +6761,9 @@ def _estimates(
         bound binds takes :data:`~cleverly._inference_status.TRUNCATED_CUMULATIVE_STATUS`
         (:func:`_truncation_status`).  LTMLE and SDR pass ``"auto"`` under
         ``g_bounds="auto"`` and ``"fixed"`` otherwise; every other estimator passes ``"off"``.
+    screen_levels : bool, default False
+        Whether to assess a direct binary difference with the level hits removed.
+        The public means retain their original statuses.
 
     Returns
     -------
@@ -7007,7 +7011,7 @@ def _estimates(
         minimum=cluster_interval_floor(family, longitudinal=True),
         floors={name: floor for name, (floor, _) in floor_records.items()},
     )
-    return _Reported(
+    reported = _Reported(
         estimates=_judge_unseen_means(
             data,
             _with_floors(estimates, family, data, floor_records, effective_of),
@@ -7018,6 +7022,59 @@ def _estimates(
         index=index,
         contributors=contributors,
     )
+
+    if (
+        screen_levels
+        and data.family == "binomial"
+        and not data.is_competing
+        and not data.is_repeated
+        and cluster is None
+        and data.replicates is None
+        and any(f._level_hits for f in fits.values())
+    ):
+        from ..inference.influence import _level_difference
+
+        # Run exactly the ordinary assembly, including truncation and unseen histories.
+        # A refusal hidden by the level's precedence must still veto the exception.
+        before = _estimates(
+            data,
+            {k: replace(f, _level_hits=()) for k, f in fits.items()},
+            scaler,
+            reference,
+            alpha_sig=alpha_sig,
+            inference=inference,
+            classification=classification,
+            plans=plans,
+            mechanism=mechanism,
+            bounds=mechanism_bounds,
+            boundary_reach=boundary_reach,
+            scope=scope,
+            truncation=truncation,
+        ).estimates
+        public = reported.estimates
+        for name, read in contributors.items():
+            if len(read) == 1:
+                hits = read[0]._level_hits
+                public[name] = replace(
+                    public[name],
+                    _record=before[name]._record,
+                    _level_records=(before[name]._record,),
+                    _before_level=before[name] if hits else None,
+                    _level_hits=hits,
+                )
+        for name, item in before.items():
+            if (
+                item.components
+                and public[name].inference == CONSTANT_NODE_STATUS
+                and item.supplies_inference
+            ):
+                left, right = item.components
+                arms = (public[left.name], public[right.name])
+                if any(a._level_hits for a in arms):
+                    candidate = _level_difference(item, arms, CONSTANT_NODE_STATUS)
+                    if candidate.supplies_inference:
+                        public[name] = candidate
+    return reported
 
 
 def _judge_unseen(
@@ -12255,6 +12312,13 @@ class _SequentialEstimator:
                         inference=status,
                         classification=classification,
                         policy=policy,
+                        screen_levels=(
+                            type(self) is LTMLE
+                            and replay_recipe.estimator == "tmle"
+                            and not self.isotonic
+                            and learned_record is None
+                            and getattr(self, "repeats", 1) == 1
+                        ),
                         plans=plans,
                         mechanism=mechanism,
                         bounds=bounds,
@@ -12425,6 +12489,7 @@ class _SequentialEstimator:
             name: estimate
             for name, estimate in result.estimates.items()
             if estimate.supplies_inference
+            and not estimate._restored
             and estimate.node is None
             and name in bootstrap.std_errors
             and (bootstrap._first_success is None or name in bootstrap._first_success)
@@ -16758,6 +16823,10 @@ def _refit_bound(
             mechanism=draw.mechanism,
             bounds=bounds,
             scope=replay_scope,
+            screen_levels=type(result.estimator) is LTMLE
+            and recipe.estimator == "tmle"
+            and not recipe.isotonic
+            and result.n_repeats == 1,
             truncation=truncation,
             policy=(
                 _policy_matrix(

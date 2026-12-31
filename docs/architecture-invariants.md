@@ -333,6 +333,13 @@ through each pooled block. `_msm_estimates` uses `_row_support` once per cause a
 each term on its pooled and block-specific rows. Neither engine checks these levels in
 a cluster deletion or replicate refit. Both retain the whole-arm or whole-node rule.
 
+For a [direct binary difference](technical-reference/inference.md#a-difference-with-a-constant-treatment-level),
+keep the public means withheld and check the private means with only the level hits
+removed. `_resolve_level` requires the ordered records, curve identity, a positive-mass
+group and the complete net addition, even when it is zero. Keep the original status
+for any later function of that difference. Neither band includes the difference.
+`test_constant_level.py` checks both orders, persistence and the full-family reading.
+
 The iterated-mean boundary check reads `constant_nodes(fit)` on the regression target
 over `step.trained_on & (fit.obs_weights > 0)`. Use the same rows for `boundary_cells`.
 Training folds and replicate refits use their own positive observation weights.
@@ -383,7 +390,7 @@ inherit them through `inference_status`.
 | a longitudinal parameter | `_parameter_status` in `_estimates`: `constant_node_plugin` when `constant_nodes` of its fit, or of its reference fit for a contrast, is not empty and the fit's `boundary_reach` names a kind outside the supplement's reach. Inside the reach the estimate keeps the fit status and carries `node` (`boundary_loadings`). For continuous outcomes `_msm_estimates` also checks which coefficients read a constant final outcome, including terms outside the measured set |
 | a longitudinal parameter, or a point-treatment projection coefficient, under `repeats` above 1 | `with_precedent_status` over the draws, then `median_estimates`. Each draw's estimate of a name takes `precedent_status` of that name's draws, so a `constant_node_plugin` in one draw reaches the report. `median_derived`, `median_covariance` and `median_bands` apply the same stamp before they combine draws. The median takes the smallest count of deciding units over the draws, and the support record of the draw that has it. `result.repeats[r].estimates` keep their own statuses |
 | `incidence_total()` | each total's own status, through `inference_status` over the incidences it sums |
-| a band | none. `LTMLE._bands` and `CausalStudy`'s `_narrow_bands` build the band over the estimates that supply inference, and below two of them they build none. Two status rules: a member under `constant_arm_cell_plugin` or `separated_score_plugin` refuses the whole band (`constant_arm_members`, an `inference_gap` refusal of `simultaneous_bands()`; the fit skips its default band and `summary()` names the reason), and a member under `out_of_range_plugin` stays in the family at its plug-in standard error and keeps the band it had before the status, as `band_member` decides: the logit band refuses it and the identity band covers it. An estimate with a `reference_df` stops the default band, and one with a `deciding_df` stops the band on the normal reference (`bars_default_band`). Under `repeats` above 1 both use `median_bands`, which stamps each draw with the precedent status first |
+| a band | none. `LTMLE._bands` and `CausalStudy`'s `_narrow_bands` build the band over eligible members of `band_member`, and below two of them they build none. Two status rules: a member under `constant_arm_cell_plugin` or `separated_score_plugin` refuses the whole band (`constant_arm_members`, an `inference_gap` refusal of `simultaneous_bands()`; the fit skips its default band and `summary()` names the reason), and a member under `out_of_range_plugin` stays in the family at its plug-in standard error and keeps the band it had before the status, as `band_member` decides: the logit band refuses it and the identity band covers it. An estimate with a `reference_df` stops the default band, and one with a `deciding_df` stops the band on the normal reference (`bars_default_band`). Under `repeats` above 1 both use `median_bands`, which stamps each draw with the precedent status first |
 
 The same stamp sets the Student $t$ reference of a clustered fit. A builder records the rows an
 estimate reads, and not its degrees of freedom: `_stratum_estimates` returns the stratum code of

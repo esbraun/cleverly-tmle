@@ -287,6 +287,37 @@ sample, including the chances of treatment and of each outcome.
    When variance is added, `estimate.variance_source` reads `"hidden_variance"` and
    `estimate.to_dict()["hidden_std_err"]` gives the square root of the added amount.
 
+### A difference with a constant treatment level
+
+A constant outcome among the scored followers at one treatment level of a varying
+node withholds the mean. A direct difference can still use the skew-widened $t$
+when its own calculation accounts for all the missing variance. Equal policy
+coefficients on a shared level cancel. Unequal coefficients require the signed
+gap calculation above, even on a level both plans use.
+
+This applies to two binary means from the same pooled, single-split categorical
+`TMLE` or `LTMLE` fit, including a single event risk at one horizon under either
+survival engine. The plans can be fixed, rules or known stochastic assignments.
+A single-decision longitudinal fold average can qualify with all validation maps
+and their equal-fold weights. A point-treatment fold average stays withheld.
+The exception excludes clusters, replicate inference, repeated splits, learned
+rules, projections, competing causes and policy-weighted variance.
+
+Both means and the difference must otherwise support inference. The difference
+must equal the subtraction in point and influence curve, with matching units
+and covariance rule. The policy records must agree on the endpoint and rows
+and differ on a group with positive mass. With $B$ the hidden variance at the
+fit's confidence level and $N$ the node variance already included, require the
+full $T=\max(0,B-N)$ exactly once. A computed zero qualifies. With several
+decisions, a positive $T$ below or at the flag threshold leaves the interval withheld.
+
+The support reason warns about sparse events even at zero. See the
+[conditional results](method-evidence/correlated-contrast-interval.md#limitations).
+A later direct subtraction with the same evidence uses the same decision.
+MOVER, ratios and further functions of the difference inherit the refusal.
+The bound supplies no joint covariance. The difference stays out of automatic
+bands, an explicit band requiring it is refused, and bootstrap results are diagnostic.
+
 ### The skew-widened t interval
 
 An unclustered estimate of a continuous outcome (`outcome_family == "gaussian"`) takes the
@@ -435,9 +466,9 @@ Three cases report no interval, no p-value and no standard error
   value in its stratum, among rows of positive weight. The arm's term of the curve is then close
   to zero although the true outcome variance there can be positive, so the plug-in standard error
   leaves that arm's variance out. No interval built on that standard error, on any scale, can
-  repair it. A difference or ratio that reads such a mean takes the status, `rr`, `or` and `paf`
-  included, and the fit builds no simultaneous
-  band.
+  repair it. Apart from [a fully adjusted difference](#a-difference-with-a-constant-treatment-level),
+  a difference or ratio takes the status, `rr`, `or` and `paf` included. The fit then builds
+  no simultaneous band.
 - `"separated_score_plugin"`: the estimate's own score column has no finite solution in the
   targeting step, although every arm the estimate reads has two outcome values or more. Some combination of arms, strata or design columns
   separates the outcomes, the fitted values of its rows run to an end of the range, and the
@@ -2017,13 +2048,13 @@ status. A shown status returns the plug-in interval and the estimate carries the
 | `"few_cluster_estimand_plugin"` | an estimate of a measured fit family, on a fit that reads at least the family's floor but fewer than the estimate's own floor: the entry of its kind in `POINT_ESTIMAND_FLOORS` or `LONGITUDINAL_ESTIMAND_FLOORS`. A parameter status: the measured contrast of the same fit keeps the ordinary status. [Clusters](#clusters) gives the reason | shown: return the plug-in values on the Student t reference of [Clusters](#clusters), with at most $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"low_dose_support_plugin"` | a `DoseResponseTMLE` pair whose clever covariate has a node Kish effective size below the declaration's `support_floor` (default 60). The pair stays in the simultaneous band. [Support](dose-response.md#support) gives the reason | shown: return the influence-curve values under the experimental label | `std. error` | [X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) |
 | `"sparse_arm_plugin"` | an estimate of an unclustered or clustered cross-fitted `TMLE` arm mean or contrast whose arm-variance count $c_{\mathrm{lab}}$, the Kish count of the squared inverse-propensity weights of an arm it reads, is below `ARM_SUPPORT_FLOOR` (20), or below `ARM_SUPPORT_FLOOR_IN_SAMPLE` (160) for a fit without cross-fitting. The estimate keeps the leverage-corrected interval of [Arm leverage correction](#arm-leverage-correction). An estimate at or above the floor takes the label too when one row or cluster holds more than half an arm's variance share. An estimate that is not an arm mean or contrast takes the label below its fit's floor, where the value of a treatment rule on a cross-fitted fit counts all rows that follow the rule, and a longitudinal estimate below 20. Of these only the coefficients of a projection or a working model carry a correction. Such a coefficient also takes the label when fewer than 24 rows decide it on a cross-fitted fit, or a count that rounds below 40 on an in-sample one ([its count](#leverage-of-a-projection-coefficient)). So does an estimate of a `StructuralNestedMean` fit with a binary outcome or unequal weights, and one with 1% to 10% of its variance in cells whose outcome never varies ([rare events](structural-dynamic-effects.md#rare-events-and-constant-cells)). A fit without an arm propensity takes it with no count. The estimate stays in the simultaneous band, which then takes the label too | shown: return the reported values, leverage-corrected where the correction applies, under the experimental label | `std. error` | [F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
-| `"constant_node_plugin"` | a single outcome within a scored treatment level of a varying node, unresolved coefficient support, or a longitudinal parameter that reads a constant final outcome or whose recursion read a constant 0 or 1 on the fitted rows with positive observation weight, such as a horizon at a grid node with no event among the regimen's followers at risk, on a fit outside the reach of the boundary-node supplement (SDR, IPSI, the IPW and g-formula baselines, repeated fold draws, `variance="policy_weighted"` and the other kinds [A node with no event](longitudinal-tmle.md#a-node-with-no-event) lists), and every contrast or restricted mean that reads it. An `LTMLE` iterated-mean or hazard fit, or a `SurvivalDRTMLE(guard=())` fit, inside the reach keeps its status and adds a variance that bounds the error the node can hide. The simultaneous band leaves it out. The other parameters of the fit keep their status. Outside the supplement's reach this includes a hazard risk at a follower limit. | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F31](../roadmap.md#f31-inference-at-a-boundary-node-estimate) |
+| `"constant_node_plugin"` | a single outcome within a scored treatment level of a varying node, unresolved coefficient support, or a longitudinal parameter that reads a constant final outcome or whose recursion read a constant 0 or 1 on the fitted rows with positive observation weight, such as a horizon at a grid node with no event among the regimen's followers at risk, on a fit outside the reach of the boundary-node supplement (SDR, IPSI, the IPW and g-formula baselines, repeated fold draws, `variance="policy_weighted"` and the other kinds [A node with no event](longitudinal-tmle.md#a-node-with-no-event) lists), and every contrast or restricted mean that reads it except [a fully adjusted difference](#a-difference-with-a-constant-treatment-level). An `LTMLE` iterated-mean or hazard fit, or a `SurvivalDRTMLE(guard=())` fit, inside the reach keeps its status and adds a variance that bounds the error the node can hide. The simultaneous band leaves it out. The other parameters of the fit keep their status. Outside the supplement's reach this includes a hazard risk at a follower limit. | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F31](../roadmap.md#f31-inference-at-a-boundary-node-estimate) |
 | `"stack_failure_plugin"` | an estimate of an admitted per-arm `CTMLE` fit whose arm stack failed on the sample. The arm mean of a sound arm keeps its status. The fit emits a `DataWarning` that names the arm and the failed condition. [Parametric per-arm intervals](collaborative-tmle.md#parametric-per-arm-intervals) gives the three conditions | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [X58](../roadmap.md#x58-per-arm-outcome-adaptive-c-tmle-intervals-with-a-parametric-outcome) |
 | `"jackknife_refit_plugin"` | an estimate of a fit with `cluster_variance="jackknife"` whose leave-one-cluster-out refit raised or withheld that estimate's interval on at least one cluster. The fit emits a `DataWarning` that names each cluster and what happened, and the estimate's jackknife record lists them. The other estimates keep their status. [Cluster jackknife](#cluster-jackknife) gives the construction | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"replicate_refit_plugin"` | an estimate of a fit with `replicate_variance="refit"` whose refit under at least one replicate column raised or withheld that estimate's interval. No replicate is dropped, because dropping one breaks the balance of BRR and Fay and the one-deletion-per-PSU structure of a jackknife. The fit emits a `DataWarning` that names each column. [Replicate weights](#replicate-weights) gives the construction | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"replicate_refit_floor_plugin"` | an estimate of an in-sample `TMLE` fit with `replicate_variance="refit"` whose own design df, over the rows its curve reads, is below `REPLICATE_DF_FLOOR` (15). The data preflight refuses a design or baseline stratum below the floor, so this is the backstop for an estimate on fewer rows | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"concentrated_psu_plugin"` | an estimate of a replicate-weight fit (`replicates=`) whose PSUs, among the rows its curve reads, differ in weight mass and amount to fewer effective PSUs $\lfloor K+0.5\rfloor$ than the default interval floor of the fit's kind (10 point, 20 longitudinal). [Replicate weights](replicate-weights.md#conditions) gives the reason | shown: return the replicate values on the design degrees of freedom, under the experimental label | `std. error` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
-| `"constant_arm_cell_plugin"` | an estimate of any outcome from `TMLE`, `DRTMLE`, `CTMLE` or another point-treatment TMLE-family fit with a discrete treatment, an arm mean or a mean under a regime, learned rule, IPSI tilt, policy or risk-ratio tilt, that reads a treatment arm holding a single observed outcome value (among positive-weight rows with nonzero density or ratio for that code) in the stratum the estimate reads, and every contrast or ratio that reads it, `rr`, `or` and `paf` included. A working-model or projection coefficient of such a fit reads every arm and takes it too, and a coefficient of a model saturated over its arm-by-modifier cells also takes it when a cell it reads holds one outcome value. A difference reported by the same fit takes it too. The fit builds no simultaneous band. The other estimates keep their status. [Small-sample scale](#small-sample-scale) gives the reason | raise `CapabilityError` with the reason of the status. `plugin_interval` is `(nan, nan)` and no p-value is computed | `plug-in SE (diagnostic)` | [F41](../roadmap.md#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
+| `"constant_arm_cell_plugin"` | an estimate of any outcome from `TMLE`, `DRTMLE`, `CTMLE` or another point-treatment TMLE-family fit with a discrete treatment, an arm mean or a mean under a regime, learned rule, IPSI tilt, policy or risk-ratio tilt, that reads a treatment arm holding a single observed outcome value (among positive-weight rows with nonzero density or ratio for that code) in the stratum the estimate reads, and every contrast or ratio that reads it except [a fully adjusted difference](#a-difference-with-a-constant-treatment-level), `rr`, `or` and `paf` included. A working-model or projection coefficient of such a fit reads every arm and takes it too, and a coefficient of a model saturated over its arm-by-modifier cells also takes it when a cell it reads holds one outcome value. The fit builds no simultaneous band. The other estimates keep their status. [Small-sample scale](#small-sample-scale) gives the reason | raise `CapabilityError` with the reason of the status. `plugin_interval` is `(nan, nan)` and no p-value is computed | `plug-in SE (diagnostic)` | [F41](../roadmap.md#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
 | `"separated_score_plugin"` | an estimate whose own score column has no finite solution in a logistic targeting step, and every contrast or ratio that reads it. The rows that a combination of arms, strata or design columns separates leave the coefficient of that column open. With fold-specific steps, one such fold is enough. An estimate whose column the other rows fix keeps its status, and the result reads experimental. The fit builds no simultaneous band. [Small-sample scale](#small-sample-scale) gives the reason. A declared hazard bound that excludes the follower limit also gives this status, unless a higher-priority status applies. | raise `CapabilityError` with the reason of the status. `plugin_interval` is `(nan, nan)` and no p-value is computed | `plug-in SE (diagnostic)` | [F41](../roadmap.md#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
 | `"out_of_range_plugin"` | an estimate of a mean or a difference of a yes/no outcome, clustered or not, whose value lies on or outside the range the parameter can take, `(0, 1)` or `(-1, 1)` in float arithmetic, and every contrast or ratio that reads it. A constant arm cell takes precedence. The estimate stays in a band with `band_scale="identity"`. [Small-sample scale](#small-sample-scale) gives the reason. This includes a hazard risk of zero or one at a follower limit within the supplement's reach. | raise `CapabilityError` with the reason of the status. `plugin_interval` is `(nan, nan)` and no p-value is computed | `plug-in SE (diagnostic)` | [F41](../roadmap.md#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
 | `"riesz_fixed_dictionary_plugin"` | a solved `RieszTMLEMethod` fit with a `fixed` dictionary at any `DirectRiesz` stage. This includes every user `Sieve`, since the basis limits cap even a growing schedule. The dictionary may fail to approximate the required weights, leaving a term linear in the outcome regression error. The point estimate remains available. Use `plugin_std_error` and `plugin_interval` only as diagnostics. See the [projection argument](riesz-tmle.md#remainder-and-the-support-condition) | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [R2](../roadmap.md#r2-evidence-gated-riesz-catalog-expansion) |
@@ -2158,12 +2189,15 @@ clustered point-treatment fit and checks its reports in this section. The file
 `tests/unit/test_longitudinal_cluster_status.py` checks the `LongitudinalResult` reports on a fit
 with 39 clusters.
 
-A contrast inherits the status of its inputs, so a contrast of two diagnostic estimates refuses
-`ci` as its inputs do. A simultaneous band refuses a status that withholds its interval with
-`CapabilityError`. A status that shows its interval, without a $t$ reference, builds a band. The
-band of a fit carries `support`, which combines the estimates' support with the `band` kind of the
-matching row. The summary header prints `[experimental]` when that support is experimental. On a fit with a
-withheld status, `TMLE` and `LTMLE` skip the band, so the default (`None` on `TMLE`, `True` on
+A contrast inherits its inputs' status except for a
+[direct difference with a complete variance bound](#a-difference-with-a-constant-treatment-level).
+A call to `simultaneous_bands()` requiring that difference or a withheld mean raises
+`CapabilityError`. The automatic longitudinal band can still cover the remaining eligible
+estimates when at least two remain.
+
+The band of a fit carries `support`, which combines the estimates' support with the `band` kind of the
+matching row. The summary header prints `[experimental]` when that support is experimental. When a
+refusal applies to the whole family, `TMLE` and `LTMLE` skip the band, so the default (`None` on `TMLE`, `True` on
 `LTMLE`) does not raise. An explicit `simultaneous=True` has the same behavior. Neither case emits a
 warning; `summary()` states the omission on a fit with two or more estimates. A repeated point fit
 is the exception: the default skips its band, and an explicit `simultaneous=True` refuses before
@@ -2173,7 +2207,7 @@ A selection that mixes statuses either takes the parameter status or raises `Val
 
 | function | selection | result |
 | --- | --- | --- |
-| `contrast()`, `ratio()`, `rmst()`, `rmtl()`, and `smooth_contrast` in `cleverly.inference.results` | a fit status and the parameter status, such as an inferential risk and a constant-node risk | the derived estimate takes the status `precedent_status` picks. `"constant_node_plugin"` withholds its interval, so it wins over any fit status, and the derived estimate reports no interval |
+| `contrast()`, `ratio()`, `rmst()`, `rmtl()`, and `smooth_contrast` in `cleverly.inference.results` | a fit status and the parameter status, such as an inferential risk and a constant-node risk | apart from [a fully adjusted difference](#a-difference-with-a-constant-treatment-level), the derived estimate takes the status `precedent_status` picks. `"constant_node_plugin"` withholds its interval, so it wins over any fit status, and the derived estimate reports no interval |
 | the same functions | inputs that carry the node-variance supplement ([a node with no event](longitudinal-tmle.md#a-node-with-no-event)) | the derived estimate adds the supplement at its own gradient over the fit's shared loadings. Inputs whose loadings come from different fits raise `CapabilityError` |
 | the same functions | two different fit statuses | `ValueError`. An inferential status would give the refused input an interval. No fit produces this input, because the estimator stamps one fit status on every estimate |
 | `median_estimates` in `cleverly.inference.influence` | repeats whose estimates declare different statuses, of any kind | `ValueError`. The median would report one draw's refusal under the other draw's name |
@@ -3775,9 +3809,11 @@ family and keeping the critical value would assert a coverage property over para
 no longer contains. `cleverly` recomputes from the retained influence curves under the same
 significance level, draw count, multiplier distribution, seed, and cluster structure. A
 longitudinal fit's studentized bootstrap band is rebuilt the same way, from the retained
-parameters' replicate estimates and replicate standard errors at the same level. Below two
-retained parameters neither band exists. A narrowed band of either kind is `experimental`, because
-no study measures a band over the subset.
+parameters' replicate estimates and replicate standard errors at the same level.
+
+A [difference with a constant treatment level](#a-difference-with-a-constant-treatment-level)
+stays out of both families. Below two retained parameters neither band exists.
+A narrowed band of either kind is `experimental` because no study measures a band over the subset.
 
 ## What is not on this page
 

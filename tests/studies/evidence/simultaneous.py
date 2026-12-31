@@ -392,7 +392,14 @@ def refused_critical_value(result: Any, estimates: Mapping[str, Any]) -> float:
     the split, which a refused band never computes.
     """
     estimator = result.estimator
-    inferential = {name: value for name, value in estimates.items() if value.supplies_inference}
+    # A sentinel critical value reads the original curves, never a pointwise addition.
+    inferential = {
+        name: replace(value, _level_loss=None, components=None)
+        if getattr(value, "_restored", False)
+        else value
+        for name, value in estimates.items()
+        if value.supplies_inference
+    }
     data = getattr(result, "data", None)
     bands = simultaneous_bands(
         inferential,
@@ -549,6 +556,7 @@ def joint_coverage_rows(
         name
         for name, value in estimates.items()
         if getattr(value, "inference", None) == CONSTANT_NODE_STATUS
+        or getattr(value, "_restored", False)
     }
     available = {name: value for name, value in estimates.items() if name not in nodes}
     incomplete = bool(nodes) and not constant and refused is None

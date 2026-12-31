@@ -196,6 +196,17 @@ decide this study. In particular, it has no power or rate experiment.
 
 ## Limitations
 
+Among the `subset_pair` draws with a constant treatment level whose differences
+retain intervals, only **21 of 26** covered. In 25,000 fresh draws, 149 of 175
+such intervals covered (0.851). All 26 misses were on one side and accounted
+for 0.1% of all draws. Coverage over the whole law does not guarantee coverage
+conditional on observing a constant level.
+
+**Recorded before** the [constant-level check](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md).
+The check withholds the previously covering `policy_pair` interval on draw 1955.
+The positive remaining variance fell below the threshold for addition. Counting
+that interval as lost keeps every registered gate passing.
+
 These simulations do not establish calibration for weights, clustering,
 missing outcomes, cross-fitting or flexible nuisance learners.
 The rows retain the support label. In design checks, every fit of

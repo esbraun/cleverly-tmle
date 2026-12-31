@@ -67,6 +67,13 @@ even though some untreated followers had costs. The data cannot tell you how muc
 vary among those treated followers. The [check](../technical-reference/longitudinal-tmle.md#a-node-with-no-event)
 can also remove intervals that would have covered the true value.
 
+For a yes/no outcome, you may still see an interval for the difference between two plans
+when one mean has none. For example, if the plans agree for some people, the
+uncertainty for those people can cancel when you subtract. Check the numbers of
+events and non-events among followers at that visit. With few events, even an interval
+that [accounts for the missing variation](../technical-reference/inference.md#a-difference-with-a-constant-treatment-level)
+can be too narrow. This exception does not cover costs or ratios.
+
 If the value is fixed by design, treat it as known. Otherwise consider a plan or a longer
 follow-up with more variation. A later visit can still have no events. With many distinct
 doses, check the counts before treating each dose as a category. A single observation
@@ -272,7 +279,9 @@ evidence that the policies have equal effects in the population.
 
 Only a difference between two means from the same fit gets this check for
 missing variance. A contrast built from another difference, a transformed
-contrast and a ratio all skip it. Their intervals can be too short.
+contrast and a ratio all skip it. If the check was needed to show the difference,
+a further calculation using that difference loses its interval. A bootstrap cannot
+recover the missing variation either.
 
 #### When a policy difference gets a flag
 
@@ -582,7 +591,9 @@ bounded means can use their component intervals. A transformed contrast builds t
 on the chosen scale and maps the limits back. With clusters, a contrast takes the smallest
 available degrees of freedom from its inputs and any applicable
 [cap](../technical-reference/inference.md#arm-leverage-correction). A contrast has no band of
-its own. If an input withholds inference, the contrast also refuses `ci`.
+its own. If an input has no interval, the contrast also refuses `ci` except for the
+[direct difference of two risks](#when-one-treatment-group-has-just-one-outcome-value)
+when the fit can account for the missing variation.
 
 Use `risk_ratio.wald_test(null=1.5)` to test a risk ratio of 1.5. In the formula for a
 transformed interval, $q$ is the critical value from the normal or t distribution.

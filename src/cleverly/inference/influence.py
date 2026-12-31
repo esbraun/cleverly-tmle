@@ -585,8 +585,10 @@ def bootstrap_is_diagnostic(estimate: ParameterEstimate) -> bool:
         diagnostic names.
     """
     summary = estimate.bootstrap
-    return not estimate.supplies_inference or (
-        summary is not None and (summary.diagnostic or summary.below_floor)
+    return (
+        estimate._restored
+        or not estimate.supplies_inference
+        or (summary is not None and (summary.diagnostic or summary.below_floor))
     )
 
 
@@ -612,7 +614,7 @@ def bootstrap_diagnostic_reason(estimate: ParameterEstimate) -> str:
         return "withheld"
     if summary.below_floor:
         return "below_floor"
-    if estimate._added or summary.hidden_variance:
+    if estimate._restored or estimate._added or summary.hidden_variance:
         return "hidden_variance"
     if summary.boundary_node:
         return "boundary_node"
@@ -659,7 +661,7 @@ def bootstrap_line(estimate: ParameterEstimate) -> str:
         note = status_record(estimate.inference).bootstrap_note
     elif summary.below_floor:
         note = status_record("few_cluster_plugin").bootstrap_note
-    elif estimate._added or summary.hidden_variance:
+    elif estimate._restored or estimate._added or summary.hidden_variance:
         note = "a diagnostic: resampling cannot recover the variance added for unseen outcomes"
     elif summary.boundary_node:
         note = BOUNDARY_NODE_BOOTSTRAP_NOTE
@@ -2783,6 +2785,15 @@ class ParameterEstimate:
         default=None, compare=False, repr=False
     )
     _record: PolicyRecord | None = field(default=None, compare=False, repr=False, kw_only=True)
+    _before_level: ParameterEstimate | None = field(
+        default=None, compare=False, repr=False, kw_only=True
+    )
+    _level_hits: tuple[str, ...] = field(default=(), repr=False, kw_only=True)
+    _level_loss: InferenceStatus | None = field(default=None, repr=False, kw_only=True)
+    _level_records: tuple[PolicyRecord | None, ...] = field(
+        default=(), compare=False, repr=False, kw_only=True
+    )
+    _fold_diagnostic: bool = field(default=False, repr=False, kw_only=True)
     _added: float = field(init=False, default=0.0, repr=False)
     _hidden: float = field(init=False, default=0.0, repr=False)
     _inherited_flag: str = field(default="", kw_only=True, repr=False)
@@ -2839,7 +2850,7 @@ class ParameterEstimate:
         that its observed policy followers may have missed.
         ``"influence_curve"`` otherwise.
         """
-        if self._added:
+        if self._added and self.supplies_inference:
             return "hidden_variance"
         if self.replicate is not None:
             return "replicate"
@@ -2884,6 +2895,16 @@ class ParameterEstimate:
             return 1.0
         return math.sqrt(1.0 + self._hidden / self.variance) if self.variance > 0 else math.inf
 
+    @property
+    def _restored(self) -> bool:
+        return self._level_loss is not None and self.supplies_inference
+
+    def _private_arms(self) -> tuple[ParameterEstimate, ParameterEstimate] | None:
+        if self.components is None or not self._restored:
+            return self.components
+        a, b = self.components
+        return a._before_level or a, b._before_level or b
+
     def __post_init__(self) -> None:
         # replace() passes the displayed support back. Rebuild from the ordinary
         # record even when the new components or status remove the flag.
@@ -2902,10 +2923,101 @@ class ParameterEstimate:
             else:
                 support = self.support._with_flag(self._inherited_flag)
             object.__setattr__(self, "support", support)
+        if self._level_loss is not None:
+            self._resolve_level()
+        else:
+            self._assemble_difference()
+
+    def _resolve_level(self) -> None:
+        # Only the private means can supply the interval algebra. Public components
+        # keep every refusal, including the one that triggered this calculation.
+        assert self._level_loss is not None
+        if self._fold_diagnostic and self.inference == self._level_loss:
+            object.__setattr__(self, "inference", "influence_curve")
+        parts = self._private_arms()
+        if (
+            self.supplies_inference
+            and parts is not None
+            and self.components is not None
+            and self.outcome_family == "binomial"
+            and self.policy is None
+            and self.replicate is None
+            and self.jackknife is None
+            and self.transform is None
+            and self.scale == "difference"
+            and self.sampled_clusters is None
+            and any(p._level_hits for p in self.components)
+            and tuple(p._record for p in self.components) == self._level_records
+            and all(
+                p.outcome_family == "binomial"
+                and p.scale == "level"
+                and p.supplies_inference
+                and (public.supplies_inference or public.inference == self._level_loss)
+                and public.outcome_family == "binomial"
+                and p._record is public._record
+                for p, public in zip(parts, self.components, strict=True)
+            )
+            and _matches_difference(self, *self.components)
+            and _matches_difference(self, *parts)
+            and self._difference_arms() is not None
+            and self._mover_arms() is None
+        ):
+            one, zero = (p._record for p in parts)
+            if (
+                one is not None
+                and zero is not None
+                and not one.splits
+                and not zero.splits
+                and one.compatible(zero)
+                and not one.identical(zero)
+                and all(not n.continuous for n in one.population.nodes)
+                and (one.decisions == 1 or (one.fold_scale is None and zero.fold_scale is None))
+            ):
+                required = self._assemble_difference()
+                if (
+                    required is not None
+                    and self._hidden == self._added == required
+                    and not self._fold_diagnostic
+                    and self.interval_scale == "skew_t"
+                    and np.isfinite(self.std_error)
+                    and np.isfinite(self.ci).all()
+                ):
+                    outcomes = " or ".join(
+                        word
+                        for v, word in (("0", "events"), ("1", "non-events"))
+                        if any(
+                            f"value {v} " in hit
+                            for arm in self.components
+                            for hit in arm._level_hits
+                        )
+                    )
+                    reason = (
+                        f"One treatment level had 0 {outcomes}. The mean has no interval. "
+                        "The difference accounts for that level, but sparse events can make its "
+                        "interval too narrow. Check the follower counts at this visit."
+                    )
+                    object.__setattr__(
+                        self,
+                        "support",
+                        replace(
+                            self.support,
+                            reason=f"{self.support.reason} {reason}",
+                            _before_flag=self.support._ordinary,
+                        ),
+                    )
+                    return
+        if self.supplies_inference:
+            object.__setattr__(self, "inference", self._level_loss)
+        if not self._fold_diagnostic:
+            object.__setattr__(self, "_added", 0.0)
+            object.__setattr__(self, "_hidden", 0.0)
+        object.__setattr__(self, "support", self.support._ordinary)
+
+    def _assemble_difference(self) -> float | None:
         if self.components is None or self.scale != "difference" or self.bounds != (-1.0, 1.0):
-            return
+            return None
         if not self.supplies_inference:
-            return
+            return None
         one, zero = (arm._record for arm in self.components)
         skew = self._difference_arms() is not None and self._mover_arms() is None
         if skew and not np.any(self.influence_curve):
@@ -2920,7 +3032,13 @@ class ParameterEstimate:
                 "p-value give no evidence of no effect."
             )
         elif skew:
-            bound = hidden_variance(one, zero, self.alpha)
+            bound = (
+                hidden_variance(one, zero, self.alpha, require_group=True)
+                if self._level_loss is not None
+                else hidden_variance(one, zero, self.alpha)
+            )
+            if self._level_loss is not None and (not np.isfinite(bound) or bound < 0):
+                return None
             existing = 0.0 if self.node is None else self.node.node_variance
             object.__setattr__(self, "_hidden", max(0.0, bound - existing))
             if not self._several_decisions or _over_limit(self._hidden_factor):
@@ -2932,6 +3050,9 @@ class ParameterEstimate:
             if self.support.label == "experimental":
                 updated = replace(updated, reason=f"{reason} {self.support.reason}")
             object.__setattr__(self, "support", updated)
+        if skew and not reason:
+            return max(0.0, bound - existing)
+        return None
 
     def _carrying_curve(self) -> tuple[FloatArray, BoolArray, bool] | None:
         """The terms the small-sample quantities read, or ``None`` when they do not apply.
@@ -3138,7 +3259,7 @@ class ParameterEstimate:
         :attr:`psi` (to ``1e-9``). Anything else, including a copy whose components no longer match
         it, keeps the identity interval.
         """
-        parts = self.components
+        parts = self._private_arms()
         if (
             parts is None
             or self.transform is not None
@@ -3291,7 +3412,7 @@ class ParameterEstimate:
 
     def _default_std_error(self) -> float:
         """The square root of :meth:`_default_variance`, ``nan`` when it is not usable."""
-        variance = self._default_variance() + self._added
+        variance = self._default_variance() + (self._added if self.supplies_inference else 0.0)
         if not np.isfinite(variance) or variance < 0:
             return float("nan")
         return float(np.sqrt(variance))
@@ -3432,7 +3553,7 @@ class ParameterEstimate:
         """
         if not np.isfinite(self.variance) or self.variance < 0:
             return float("nan")
-        return float(np.sqrt(self.variance + self._added))
+        return float(np.sqrt(self.variance + (self._added if self.supplies_inference else 0.0)))
 
     def _residual_margin(self, widen: bool) -> float:
         """What a declared stopping rule adds to the half-width, on the inference scale.
@@ -3816,7 +3937,9 @@ class ParameterEstimate:
             return _root(self.node.influence_variance)
         if self.folds is None:
             return self._plugin_std_error()
-        return _root(self.folds.influence_variance + self._added)
+        return _root(
+            self.folds.influence_variance + (self._added if self.supplies_inference else 0.0)
+        )
 
     @property
     def plugin_std_error(self) -> float:
@@ -4075,7 +4198,7 @@ class ParameterEstimate:
             row["policy_weighted_std_err"] = (
                 float(np.sqrt(self.policy.policy_variance)) if self.policy.usable else float("nan")
             )
-        if self._added:
+        if self._added and self.supplies_inference:
             row["variance_source"] = self.variance_source
             row.setdefault("influence_curve_std_err", _root(self.variance))
             row["hidden_std_err"] = _root(self._added)
@@ -4924,6 +5047,33 @@ def with_components(
     >>> with_components(ate, one, zero).interval_scale
     'mover'
     """
+    if not _matches_difference(difference, minuend, subtrahend, tolerance):
+        return difference
+    return replace(difference, components=(minuend, subtrahend))
+
+
+def _level_difference(
+    candidate: ParameterEstimate,
+    public: tuple[ParameterEstimate, ParameterEstimate],
+    loss: InferenceStatus,
+    *,
+    diagnostic: bool = False,
+) -> ParameterEstimate:
+    return replace(
+        candidate,
+        components=public,
+        _level_loss=loss,
+        _fold_diagnostic=diagnostic,
+        _level_records=tuple(p._record for p in public),
+    )
+
+
+def _matches_difference(
+    difference: ParameterEstimate,
+    minuend: ParameterEstimate,
+    subtrahend: ParameterEstimate,
+    tolerance: float = 1e-9,
+) -> bool:
     if (
         difference.bounds != (-1.0, 1.0)
         or minuend.bounds != (0.0, 1.0)
@@ -4932,19 +5082,17 @@ def with_components(
         or not (difference.n_clusters == minuend.n_clusters == subtrahend.n_clusters)
         or not (difference.covariance_rule == minuend.covariance_rule == subtrahend.covariance_rule)
     ):
-        return difference
+        return False
     curve = np.asarray(difference.influence_curve, dtype=float).reshape(-1)
     one = np.asarray(minuend.influence_curve, dtype=float).reshape(-1)
     zero = np.asarray(subtrahend.influence_curve, dtype=float).reshape(-1)
     if not (curve.shape == one.shape == zero.shape) or curve.size == 0:
-        return difference
+        return False
     scale = max(1.0, float(np.max(np.abs(one))), float(np.max(np.abs(zero))))
-    if not (
+    return bool(
         abs(difference.psi - (minuend.psi - subtrahend.psi)) <= tolerance
         and float(np.max(np.abs(curve - (one - zero)))) <= tolerance * scale
-    ):
-        return difference
-    return replace(difference, components=(minuend, subtrahend))
+    )
 
 
 @dataclass(frozen=True)
@@ -5152,7 +5300,13 @@ def interval_reference(
         if estimate.scale == "ratio":
             changes["log_psi"] = math.log(point) if point > 0.0 else float("nan")
         if rule == "skew_t" and estimate._difference_arms() is not None:
-            changes.update(components=None, skew_interval=True, _inherited_flag=estimate._flag)
+            changes.update(
+                components=None,
+                skew_interval=True,
+                _inherited_flag=estimate._flag,
+                _level_loss=None,
+                _level_records=(),
+            )
             changes["variance"] = changes.get("variance", estimate.variance) + estimate._added
         endpoint = replace(estimate, **changes)
         if changes["components"] is not None and endpoint._difference_arms() is None:
