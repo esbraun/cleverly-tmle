@@ -23,6 +23,7 @@ from .._inference_status import (
     status_record,
     supplies_inference,
 )
+from .._interval import IntervalCheckMixin
 from .._ratio_route import RatioRoute
 from .._refusal import Refusal
 from .._summary import Detail, Summary, check_detail
@@ -715,7 +716,7 @@ class CVTargeting:
 
 
 @dataclass(frozen=True)
-class TMLEResult(Mapping[str, ParameterEstimate]):
+class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
     """Store a fitted point-treatment TMLE result.
 
     Behaves like a mapping from estimand name to

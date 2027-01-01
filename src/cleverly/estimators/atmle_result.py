@@ -28,6 +28,7 @@ from .._inference_status import (
     WORKING_MODEL_STATUS,
     InferenceStatus,
 )
+from .._interval import IntervalCheckMixin
 from .._summary import Detail, Summary, check_detail, vocabulary
 from .._support import Support
 from .._trial_family import AUGMENTED_TRIAL_FAMILY
@@ -274,7 +275,7 @@ class AdaptiveTMLECorrections:
 
 
 @dataclass
-class AdaptiveTMLEResult(Mapping[str, ParameterEstimate]):
+class AdaptiveTMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
     """The adaptive TMLE estimate of a trial's effect with external data.
 
     Behaves as a mapping from parameter name to

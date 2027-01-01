@@ -9,6 +9,9 @@ intervals that hold the true value, which should be near 95%. It cannot detect r
 each other when you have not declared it, such as repeated visits of one person entered as separate
 people: declare those as clusters ([data and study design](data-design.md)).
 
+For risks estimated from your own fit, use `result.check_interval()` to
+[check the interval on data like yours](inference.md#check-the-interval-on-data-like-yours).
+
 A refutation cannot show that no confounder is missing. A confounder is a variable that affects both
 the treatment and the outcome, and a missing one is a confounder the data do not record;
 [sensitivity analysis](sensitivity.md) asks how strong one would have to be. Passing these tests

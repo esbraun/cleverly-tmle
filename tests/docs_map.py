@@ -669,6 +669,19 @@ AREAS: tuple[Area, ...] = (
     ),
     # ---- checking a result ------------------------------------------------------------------
     _area(
+        "interval check",
+        (S + "_interval.py", S + "validation/interval_check.py"),
+        (
+            UG + "inference.md",
+            TR + "validation-methods.md",
+            TR + "scope-and-refusals.md",
+            API + "results-assessment.md",
+            API + "sensitivity-validation.md",
+        ),
+        guards=("tests/unit/test_interval_check.py", "tests/unit/test_interval_screen.py"),
+        see=(UG + "assessment.md", UG + "run-time-and-memory.md"),
+    ),
+    _area(
         "post-fit assessment",
         (
             S + "assessment.py",
