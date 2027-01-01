@@ -7783,7 +7783,7 @@ def _with_score_verdict(
         ),
     )
     updated = with_score_condition(updated, longitudinal_score_reason(check))
-    from .._cautions import Caution, merge
+    from .._cautions import Caution, merge, worst_score
     from .._support import _unsolved_row
     from ..validation._longitudinal_summary import _score_node
 
@@ -7805,6 +7805,7 @@ def _with_score_verdict(
         floor = getattr(row, "outcome_floor", None)
         if floor is not None and floor.few_events:
             thin.append(Caution("thin_data", "few_events", floor.events, 10, _score_node(row)))
+    unsolved = worst_score(unsolved)
     if repeats and repeats[0].learned_regimen is not None:
         resolved = resolved_fold_covariance(updated, repeats[0].fits.values())
         assert resolved is not None

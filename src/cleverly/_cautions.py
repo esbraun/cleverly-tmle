@@ -140,13 +140,13 @@ def _distance(item: Caution) -> float:
     """Order readings from furthest past their line to least severe."""
     if item.line is None or item.count is None:
         return float("inf")
-    if (
-        item.code in ("limits_bind", "same_rows")
-        or item.where.endswith(", fold bias")
-        or (item.code == "poor_overlap" and item.line == 1)
-    ):
-        return item.line / item.count if item.count else float("inf")
-    return item.count / item.line if item.line else 0.0
+    low, high = sorted((abs(item.line), abs(item.count)))
+    return low / high if high else 0.0
+
+
+def worst_score(rows: list[Caution]) -> list[Caution]:
+    """Report a single failed equation for the fit, wherever the result is read."""
+    return [min(rows, key=_distance)] if rows else []
 
 
 def merge(cautions: Iterable[Caution]) -> tuple[Caution, ...]:

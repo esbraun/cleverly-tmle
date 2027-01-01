@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import replace
+from copy import copy
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -25,6 +25,25 @@ if TYPE_CHECKING:
     from .influence import ParameterEstimate
 
 
+def with_readings(
+    estimate: ParameterEstimate, readings: tuple[Reading, ...] = (), sources: tuple[str, ...] = ()
+) -> ParameterEstimate:
+    """Attach annotations to a fresh shallow copy without recomputing the interval."""
+    result = copy(estimate)
+    object.__setattr__(result, "_readings", readings)
+    object.__setattr__(result, "_reading_sources", sources)
+    return result
+
+
+def _marked(
+    estimate: ParameterEstimate, cautions: tuple[Caution, ...], assumptions: tuple[str, ...]
+) -> ParameterEstimate:
+    result = copy(estimate)
+    object.__setattr__(result, "cautions", cautions)
+    object.__setattr__(result, "assumptions", assumptions)
+    return result
+
+
 def annotate(
     estimate: ParameterEstimate, items: Iterable[Caution] = (), notes: Iterable[str] = ()
 ) -> ParameterEstimate:
@@ -35,7 +54,7 @@ def annotate(
     assumptions = tuple(dict.fromkeys((*estimate.assumptions, *notes)))
     if estimate.cautions == cautions and estimate.assumptions == assumptions:
         return estimate
-    return replace(estimate, cautions=cautions, assumptions=assumptions)
+    return _marked(estimate, cautions, assumptions)
 
 
 def rows(estimate: ParameterEstimate, count: float, floor: float, where: str) -> ParameterEstimate:
@@ -254,7 +273,7 @@ def remeasure(
             )
         )
         items.extend(limit_caution(reading.where, _divide(reading.bias, se)))
-    return replace(current, cautions=merge(items))
+    return _marked(current, merge(items), current.assumptions)
 
 
 def finish(
@@ -282,7 +301,7 @@ def finish(
         kept.extend(mark for parent in parents for mark in parent.cautions if measured(mark))
         final = merge(kept)
         if final != item.cautions:
-            report[name] = replace(item, cautions=final)
+            report[name] = _marked(item, final, item.assumptions)
     return report
 
 

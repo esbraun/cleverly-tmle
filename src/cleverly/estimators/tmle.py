@@ -1651,7 +1651,7 @@ def score_verdict_support(
         return result, classification
     equations = _score_equations(result, check)
     reason = score_reason(equations)
-    from .._cautions import Caution
+    from .._cautions import Caution, worst_score
     from .._support import _NOT_AN_EQUATION
     from ..inference._readings import annotate
 
@@ -1664,6 +1664,7 @@ def score_verdict_support(
                         "not_solved", "not_solved", float(row.score), float(row.threshold), row.name
                     )
                 )
+    items = worst_score(items)
     if separated:
         items.append(Caution("not_solved", "not_solved", None, None, "separation"))
     for row in check.rows:
@@ -11420,23 +11421,24 @@ class TMLE:
         intermediate_value: float | None = None,
     ) -> dict[str, PropensityCalibration]:
         """Each estimate's plug-in variance at the variance propensity over the one at raw ``g``."""
-        before, after = (
-            self._estimates_for(
-                data,
-                targeted,
-                group,
-                submodel,
-                fluctuation,
-                requested,
-                level,
-                reference,
-                natural_course=natural_course if group == "mean" else None,
-                raw_submodel=aligned_to,
-                intermediate_value=intermediate_value,
-                align_folds=_alignment_groups(fluctuation, data),
+        with variance_refit():
+            before, after = (
+                self._estimates_for(
+                    data,
+                    targeted,
+                    group,
+                    submodel,
+                    fluctuation,
+                    requested,
+                    level,
+                    reference,
+                    natural_course=natural_course if group == "mean" else None,
+                    raw_submodel=aligned_to,
+                    intermediate_value=intermediate_value,
+                    align_folds=_alignment_groups(fluctuation, data),
+                )
+                for submodel, aligned_to in ((raw, None), (calibrated, raw))
             )
-            for submodel, aligned_to in ((raw, None), (calibrated, raw))
-        )
         return _calibration_records(before, after, variance)
 
     def _submodel(
@@ -14362,7 +14364,7 @@ def _point_findings(
     """Read each arm once per target population, including unreported component means."""
     from .._cautions import Caution, Reading
     from ..inference._hidden import Node, PolicyRecord, Population
-    from ..inference._readings import annotate, design, fold_findings, read_record
+    from ..inference._readings import annotate, design, fold_findings, read_record, with_readings
     from ..inference.cluster import influence_variance
     from ..inference.thin_data import unseen_error
 
@@ -14512,12 +14514,12 @@ def _point_findings(
                 cache[key] = (items, notes)
             part = annotate(part, *cache[key])
             if estimate.scale == "level" and len(codes) == 1 and key in measurements:
-                part = replace(part, _readings=tuple(measurements[key]))
+                part = with_readings(part, tuple(measurements[key]))
         if estimate.scale != "level" and conditioning is None:
             sources = tuple(
                 levels[code].name for code in codes if code is not None and code in levels
             )
             if sources:
-                part = replace(part, _reading_sources=sources)
+                part = with_readings(part, sources=sources)
         out[name] = part
     return out
