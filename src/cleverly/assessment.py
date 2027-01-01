@@ -5252,6 +5252,16 @@ def _score_item(
     if conditioning:
         detail += f"; {conditioning}"
     if not passed:
+        bounds = [
+            fit.hazard.coding_bound
+            for draw in (result._repeats if hasattr(result, "msm_fits") else ())
+            for fit in draw.msm_fits
+            if fit.hazard is not None
+            and fit.hazard.coding_bound is not None
+            and fit.hazard.coding_bound > fit.hazard.tol
+        ]
+        if bounds:
+            detail += f"; coefficient score bound {max(bounds):.3g}"
         detail += _constant_cell_cause(result)
     steps = (
         ("inspect result.repeats[*].fluctuations['mean'].reduction.ill_conditioned",)

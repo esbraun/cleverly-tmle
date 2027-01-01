@@ -14,6 +14,12 @@ page, which stay at 0 of 2,000, so the result stands. The
 [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The hazard working model fits also predate the [check across coefficient codings](../longitudinal-tmle.md#targeting-rules-on-the-hazard-walk)
+(X372). Extra steps can move estimates and intervals. All 12 projected gates passed in the Google check of 240 pairs.
+For `hazard_dose`, projected coverage of the kept intervals for `V` moved
+by -0.0042 to 0.9886 (floor 0.94). Control coverage moved by -0.0083 to 0.8833 (limit 0.95).
+The study stands.
+
 This study checks the rule that withholds the interval of a working-model or projection coefficient when
 [the rows that decide it show one outcome value](../inference.md#rows-of-one-outcome-value). In a sample
 of 1,000, a rare group can hold 40 rows and no event. The fit then sees no noise in those rows, its

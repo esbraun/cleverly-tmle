@@ -45,6 +45,7 @@ import numpy as np
 from scipy.special import expit, logit
 
 from .._typing import FloatArray, IntArray
+from ..learners.parametric import _centered_basis, _centered_derivative, _Retry
 from ..utils.bounds import OutcomeFloor
 
 __all__ = [
@@ -150,6 +151,33 @@ class _ArmState:
     inside_outer: FloatArray
 
 
+_RetryGrid = tuple[tuple[_Retry | None, ...], ...]
+
+
+def _validate_retry(grid: _RetryGrid, widths: tuple[int, ...], folds: int) -> None:
+    """Reject corrupted coordinates before packing any part of the saved stack."""
+    try:
+        if not isinstance(grid, tuple) or len(grid) != len(widths):
+            raise ValueError
+        for arm, width in zip(grid, widths, strict=True):
+            if not isinstance(arm, tuple) or len(arm) != folds:
+                raise ValueError
+            for record in arm:
+                if record is None:
+                    continue
+                m, s, b = record
+                if (
+                    not isinstance(record, tuple)
+                    or not isinstance(b, tuple)
+                    or len(b) != width
+                    or not s > 0
+                    or not all(isinstance(x, (float, int)) and np.isfinite(x) for x in (m, s, *b))
+                ):
+                    raise ValueError
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise StackRecordError("invalid polynomial retry record") from exc
+
+
 class FoldStackProblem:
     """The per-arm OAT system of one sample, in sample or cross-fitted over ``V`` folds.
 
@@ -174,6 +202,9 @@ class FoldStackProblem:
         passes its quadrature masses. The masses are normalized to sum to one, so a constant
         factor moves nothing. The curves stay ``-A^{-1} U_i``, unweighted by the mass.
 
+    retry : tuple, optional
+        Fixed polynomial coordinates per arm and fold, absent for raw fits.
+
     Raises
     ------
     ValueError
@@ -189,6 +220,7 @@ class FoldStackProblem:
         floor: OutcomeFloor,
         folds: IntArray | None = None,
         mass: FloatArray | None = None,
+        retry: _RetryGrid | None = None,
     ) -> None:
         self.features = np.asarray(features, dtype=float)
         self.outcome = np.asarray(outcome, dtype=float).reshape(-1)
@@ -222,6 +254,9 @@ class FoldStackProblem:
             self.held = held
             self.training = held if n_folds == 1 else 1.0 - held
         self.r = tuple(int(arm.basis(np.full(1, 0.5)).shape[1]) for arm in self.arms)
+        self.retry = retry
+        if retry is not None:
+            _validate_retry(retry, self.r, self.n_folds)
         sizes = [(self.beta_name(k), self.p) for k in range(self.n_folds)]
         for j, width in enumerate(self.r):
             sizes += [(self.gamma_name(j, k), width) for k in range(self.n_folds)]
@@ -346,6 +381,9 @@ class FoldStackProblem:
         q = expit(arm.features @ beta)
         phi = np.asarray(arm.basis(q), dtype=float)
         dphi = np.asarray(arm.basis_derivative(q), dtype=float)
+        if self.retry is not None and (record := self.retry[j][k]) is not None:
+            phi = _centered_basis(phi, record)
+            dphi = _centered_derivative(phi, dphi, record[1])
         mechanism = expit(phi @ gamma)
         lo, hi = arm.bounds
         inside_bounds = ((mechanism > lo) & (mechanism < hi)).astype(float)
@@ -652,6 +690,8 @@ class FoldCoefficients:
         Per arm, ``gamma_{a,k}`` of each fold ``k``, in fold order.
     folds : int
         ``V``, the number of folds.
+    retry : tuple, optional
+        Center, scale and coefficients for each recovered arm and fold. Raw entries are None.
 
     Raises
     ------
@@ -662,6 +702,7 @@ class FoldCoefficients:
     outcome: tuple[tuple[float, ...], ...]
     mechanism: tuple[tuple[tuple[float, ...], ...], ...]
     folds: int
+    retry: _RetryGrid | None = None
 
     def __post_init__(self) -> None:
         """Refuse a record that does not hold one entry per fold."""
@@ -706,6 +747,7 @@ class FoldCoefficients:
             If a fold lacks an outcome entry, or an arm of a fold lacks its mechanism
             entry. A positional record would shift every later fold into its place.
         """
+        retries: list[list[_Retry | None]] = [[] for _ in range(arms)]
         betas: list[tuple[float, ...]] = []
         gammas: list[list[tuple[float, ...]]] = [[] for _ in range(arms)]
         for k in range(folds):
@@ -726,10 +768,14 @@ class FoldCoefficients:
                     f"one ParametricMechanism fit per arm and fold, {arms} arms"
                 )
             for j, arm_entry in enumerate(per_arm):
+                retries[j].append(getattr(arm_entry, "retry", None))
                 gammas[j].append(tuple(float(value) for value in arm_entry.coef))
         return cls(
             outcome=tuple(betas),
             mechanism=tuple(tuple(arm) for arm in gammas),
+            retry=tuple(tuple(arm) for arm in retries)
+            if any(r is not None for arm in retries for r in arm)
+            else None,
             folds=folds,
         )
 
@@ -887,10 +933,21 @@ def stack_from_fit(
         fluctuation.outcome_floor,
         folds=None if folds.is_single else np.asarray(folds.assignment),
         mass=weights if data.is_weighted else None,
+        retry=record.retry,
     )
+    gammas = [[np.asarray(gamma, dtype=float) for gamma in arm] for arm in record.mechanism]
+    if record.retry is not None:
+        if len(gammas) != len(arms):
+            raise StackRecordError("invalid polynomial retry record")
+        for j, entries in enumerate(record.retry):
+            for k, entry in enumerate(entries):
+                if entry is not None:
+                    if len(gammas[j][k]) != len(entry[2]):
+                        raise StackRecordError("invalid polynomial retry record")
+                    gammas[j][k] = np.asarray(entry[2], dtype=float)
     theta = problem.pack(
         [np.asarray(beta, dtype=float) for beta in record.outcome],
-        [[np.asarray(gamma, dtype=float) for gamma in arm] for arm in record.mechanism],
+        gammas,
         epsilons,
         (
             [float(np.average(targeted[:, j], weights=weights)) for j in range(len(arms))]

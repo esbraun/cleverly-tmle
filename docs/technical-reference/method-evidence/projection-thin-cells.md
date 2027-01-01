@@ -10,6 +10,9 @@ or event outcome were drawn again, and none has such a set of deciding rows, so 
 [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The hazard working model fits also predate the [check across coefficient codings](../longitudinal-tmle.md#targeting-rules-on-the-hazard-walk)
+(X372). Extra steps can move estimates and intervals. This study reports results without a gate.
+
 The run predates the [bound across contrasts](../inference.md#leverage-of-a-projection-coefficient)
 (X380). Only diagnostic targets moved in the paired screen of 583 fits. No sampled change
 affected a gate.

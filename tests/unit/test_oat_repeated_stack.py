@@ -424,3 +424,50 @@ def test_a_failed_draw_warns_once(monkeypatch: pytest.MonkeyPatch) -> None:
         w for w in caught if issubclass(w.category, DataWarning) and "forced" in str(w.message)
     ]
     assert len(forced) == 1
+
+
+def test_polynomial_draws(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
+    from cleverly.learners import parametric
+
+    solver = parametric.logistic_newton
+    calls = 0
+
+    def alternate(*args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        if kwargs["label"] == "ParametricMechanism":
+            calls += 1
+            if calls % 3 == 1:
+                raise parametric.DataError("injected numerical failure")
+        return solver(*args, **kwargs)
+
+    monkeypatch.setattr(parametric, "logistic_newton", alternate)
+    frame = laws.BINARY_ACTIVE.sample(1500, 71)[0]
+    frame["wt"] = np.linspace(0.4, 1.6, len(frame))
+    result = (
+        CTMLE(
+            strategy="oat",
+            outcome_learner=ParametricOutcome(),
+            treatment_learner=ParametricMechanism(),
+            cross_fit=True,
+            n_folds=5,
+            repeats=3,
+            simultaneous=False,
+            estimands=ESTIMANDS,
+            random_state=0,
+        )
+        .fit(frame, outcome="Y", treatment="A", covariates=["W1", "W2", "W3"], weights="wt")
+        .single()
+    )
+    saved = cleverly.load(result.save(tmp_path / "stack.pkl"))
+    for draw in range(3):
+        before = fitted_stack(result, draw=draw)
+        after = fitted_stack(saved, draw=draw)
+        assert before.problem.retry == after.problem.retry
+        assert after.problem.retry is not None
+        assert {item is None for arm in after.problem.retry for item in arm} == {True, False}
+        np.testing.assert_array_equal(before.theta, after.theta)
+        assert after.targeted_mismatch <= 1e-10
+        np.testing.assert_array_equal(
+            corrected_curves(before.problem, before.theta).curves,
+            corrected_curves(after.problem, after.theta).curves,
+        )
