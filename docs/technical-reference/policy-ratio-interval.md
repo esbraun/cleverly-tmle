@@ -111,13 +111,14 @@ it, and every check of their intervals holds. Of 7,025 ratios in which a mean ha
 a constant level, 26 have no interval now. Each of those had covered its truth,
 and the checks count it as a miss. Three laws change visibly:
 
-| Law | Coverage before | Coverage now | Mean length before | Mean length now |
+| Law | Coverage before | Coverage now | Mean log length before | Mean log length now |
 | --- | ---: | ---: | ---: | ---: |
 | `empty_shared` | 0.975 | 0.985 | 0.919 | 1.023 |
 | `shared_event` | 0.982 | 0.981 | 4.350 | 5.070 |
 | `early_event` | 0.973 | 0.967 | 2.760 | 2.733 |
 
-`early_event` loses 24 intervals and `shared_event` two. Odds ratios were not
+Lengths are on the log scale, over the intervals shown. `early_event` loses 24
+intervals and `shared_event` two. Odds ratios were not
 part of this reading.
 
 For a gated interval the lower confidence limit for coverage must reach

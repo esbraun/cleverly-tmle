@@ -15,7 +15,10 @@ No canonical implementation is compared. No package known to the project adds th
 **Recorded before** the [check for a constant treatment level](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md). That check withholds an interval when
 every row at one treatment level had the event, because the supplement adds variance only where
 nobody had it. All 26,800 samples of the nine gated laws were fitted again with the check. No
-estimate and no standard error changed. At the gated visit, four laws lose many intervals:
+estimate changed, and neither did any standard error that the study computes for its diagnostics.
+A fit reports no standard error beside a withheld interval. At the gated visit, four laws lose many
+intervals. In all 600 losses that were opened, 150 in each of these laws, everyone at a level had
+the event:
 
 | cell | samples fitted | newly withheld | of those, had covered | coverage of the flagged samples, newly withheld as misses | the same, over the shown intervals |
 | --- | ---: | ---: | ---: | ---: | ---: |

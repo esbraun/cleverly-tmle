@@ -209,11 +209,13 @@ draw 1955 because the increase fell below the cutoff. The
 removes that cutoff for affected pairs and gives this interval back.
 
 The 1,953 registered pairs that the change could reach were fitted again with the
-new calculation. None lost its interval and none got a shorter one. Every gate
-holds with the new rows in place. In `half_hidden` the 828 affected intervals
+new calculation. None lost its interval and none got a shorter one. All 107
+checks hold with the new rows in place. In `half_hidden` the 828 affected intervals
 became 1.71 times as long at the median, because the plans already part at the
-first visit and both allowances are paid. Elsewhere no interval grew by more than
-1%. The table above keeps the recorded run.
+first visit and both allowances are paid. The `policy_pair` interval that came back
+is 23% longer than the one in the recorded run, [0.0253, 0.0629] in place of
+[0.0287, 0.0592]. No other interval grew by more than 1%. The table above
+keeps the recorded run.
 
 A separate two-visit example shows what the earlier calculation missed. Among
 2,400 people, both plans give positive probability to the same eight
