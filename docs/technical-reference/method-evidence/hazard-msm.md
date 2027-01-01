@@ -9,6 +9,9 @@ carry the `sparse_arm_plugin` label.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The hazard working model fits also predate the [check across coefficient codings](../longitudinal-tmle.md#targeting-rules-on-the-hazard-walk)
+(X372). Extra steps can move estimates and intervals. At tolerance 1e-10 the remaining correction on a regular design is of tolerance order after applying the inverse projection derivative.
+
 The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
 walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions are
 bit-identical, so the result stands.

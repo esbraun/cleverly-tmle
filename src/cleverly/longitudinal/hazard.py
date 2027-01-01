@@ -1663,6 +1663,9 @@ class HazardFit:
         The summed score of a stalled node is divided by the scale summed over every node and
         can cancel against another node's, so :attr:`relative_score` reads the largest node
         relative score instead.  Empty on every other fit.
+    coding_bound : float or None
+        Bound across coefficient codings at the reported hazards under relative stopping.
+        Infinite on numerical failure of the bound, absent when the bound was not evaluated.
     limit_targets : tuple
         Regimen, cause, horizon and follower limit for each unsolved target.
     outcome_floor : OutcomeFloor or None
@@ -1696,6 +1699,7 @@ class HazardFit:
     nodes: tuple[HazardFit, ...] = ()
     outcome_floor: OutcomeFloor | None = None
     limit_targets: tuple[tuple[str, str | None, int, int | BoundPass], ...] = ()
+    coding_bound: float | None = None
 
     @property
     def relative_score(self) -> float:
@@ -4990,6 +4994,44 @@ def _full_metric(curves: FloatArray, sigma: FloatArray) -> FloatArray:
     return np.asarray(metric + SIGMA_FLOOR * np.eye(metric.shape[0]), dtype=float)
 
 
+def _whitened(
+    combination: MSMTargets, state: HazardState, inputs: HazardInputs, horizons: Sequence[int]
+) -> tuple[Whitening, Callable[[IntArray], FloatArray]]:
+    """The whitened Gram matrix of the covariate at ``state``, and that covariate."""
+    covariate = combination.covariate(state, inputs, horizons)
+    weights = np.asarray(inputs.weights, dtype=float) / inputs.n
+    # The triangular factor of each row block carries its part of G.
+    factors = []
+    for start, end in _row_blocks(inputs.n):
+        rows = np.sqrt(weights[start:end])[:, None, None] * covariate(np.arange(start, end))
+        factors.append(np.linalg.qr(rows.reshape(-1, rows.shape[-1]), mode="r"))
+    stacked = np.vstack(factors)
+    return Whitening.of(stacked, np.ones(stacked.shape[0]), 1), covariate
+
+
+def _coding_bound(
+    combination: MSMTargets,
+    state: HazardState,
+    inputs: HazardInputs,
+    horizons: Sequence[int],
+    flat: FloatArray,
+) -> float:
+    r"""A bound on the relative score at ``state`` of every column of every coding.
+
+    :math:`L \sqrt{s^\top G^+ s}` with :math:`G` and the largest leverage :math:`L^2` of the
+    covariate at ``state``, as :meth:`~cleverly.fluctuation._basis.FreeBasis.state` has it for
+    a point fit.  A small score on the coded columns can arise because an
+    intercept hides a rare feature.
+    """
+    gram, covariate = _whitened(combination, state, inputs, horizons)
+    largest = 0.0
+    for start, end in _row_blocks(inputs.n):
+        rows = covariate(np.arange(start, end)[inputs.weights[start:end] > 0.0])
+        leverage = np.square(rows @ gram.transform).sum(axis=-1)
+        largest = max(largest, float(np.max(leverage, initial=0.0)))
+    return float(np.sqrt(largest) * np.linalg.norm(gram.transform.T @ flat))
+
+
 class _TermRule:
     r"""A declared stopping rule on a working model's coefficient scores, at every coding at once.
 
@@ -5050,34 +5092,12 @@ class _TermRule:
     def _whitened(
         self, state: HazardState, inputs: HazardInputs, horizons: Sequence[int]
     ) -> tuple[Whitening, Callable[[IntArray], FloatArray]]:
-        """The whitened Gram matrix of the covariate at ``state``, and that covariate."""
-        covariate = self._combination.covariate(state, inputs, horizons)
-        weights = np.asarray(inputs.weights, dtype=float) / inputs.n
-        # The triangular factor of each row block carries its part of G.
-        factors = []
-        for start, end in _row_blocks(inputs.n):
-            rows = np.sqrt(weights[start:end])[:, None, None] * covariate(np.arange(start, end))
-            factors.append(np.linalg.qr(rows.reshape(-1, rows.shape[-1]), mode="r"))
-        stacked = np.vstack(factors)
-        return Whitening.of(stacked, np.ones(stacked.shape[0]), 1), covariate
+        return _whitened(self._combination, state, inputs, horizons)
 
     def _statistic(
         self, state: HazardState, inputs: HazardInputs, horizons: Sequence[int], flat: FloatArray
     ) -> float:
-        r"""A bound on the relative score at ``state`` of every column of every coding.
-
-        :math:`L \sqrt{s^\top G^+ s}` with :math:`G` and the largest leverage :math:`L^2` of the
-        covariate at ``state``, as :meth:`~cleverly.fluctuation._basis.FreeBasis.state` has it for
-        a point fit.  The relative score of the columns as coded can be small only because an
-        intercept hides a rare feature.
-        """
-        gram, covariate = self._whitened(state, inputs, horizons)
-        largest = 0.0
-        for start, end in _row_blocks(inputs.n):
-            rows = covariate(np.arange(start, end)[inputs.weights[start:end] > 0.0])
-            leverage = np.square(rows @ gram.transform).sum(axis=-1)
-            largest = max(largest, float(np.max(leverage, initial=0.0)))
-        return float(np.sqrt(largest) * np.linalg.norm(gram.transform.T @ flat))
+        return _coding_bound(self._combination, state, inputs, horizons, flat)
 
     def solve(self, flat: FloatArray) -> FloatArray:
         """The metric's generalized inverse times ``flat``."""
@@ -5187,7 +5207,10 @@ def walk_curve(
     Under a declared ``stopping`` rule it stops when the largest score over its threshold,
     over every target, is at most one.  With ``combination`` the largest is over every
     combination of the coefficients, and the metric's ridge follows the basis
-    (:class:`_TermRule`), so the walk does not depend on how the basis is coded.  Under
+    (:class:`_TermRule`), so the walk does not depend on how the basis is coded.
+    Relative stopping on coefficients requires both the coded relative score and its bound
+    across codings to meet ``tol``.
+    The trace records the coded score alone.  Under
     ``iterate="best"`` it reports the step ``k >= 1`` with the smallest
     :math:`\\Sigma`-norm, the last of tied steps, which is the last accepted step (finding M5 of
     the bounded-hazard design).  ``converged``, ``failure`` and the rule ratio are judged at the
@@ -5277,14 +5300,28 @@ def walk_curve(
         thresholds, ratio = judged()
     best = BestIterate(last_on_ties=True) if iterate == "best" else None
 
-    def met() -> bool:
-        # ``not > tol`` rather than ``<= tol``: a NaN relative score stops the default rule,
-        # as the shipped ``while trace[-1] > tol`` did.
-        return ratio <= 1.0 if ratio is not None else not trace[-1] > tol
+    def verdict(raw: float) -> tuple[bool, float | None]:
+        """Whether to stop, and the bound if the relative rule evaluated it."""
+        if ratio is not None:
+            return bool(ratio <= 1.0), None
+        if combination is None:
+            return not raw > tol, None
+        if not np.isfinite(raw):
+            return True, None
+        if raw > tol:
+            return False, None
+        try:
+            bound = _coding_bound(combination, state, inputs, horizons, score.reshape(-1))
+        except np.linalg.LinAlgError:
+            return True, np.inf
+        if not np.isfinite(bound):
+            return True, np.inf
+        return bound <= tol, bound
 
     dx = float(step_size)
     steps = 0
-    while not met() and steps < max_steps and norm > 0.0:
+    stopped, last_bound = verdict(trace[-1])
+    while not stopped and steps < max_steps and norm > 0.0:
         if combination is None:
             coefficients = score / sigma / norm
         else:
@@ -5318,6 +5355,7 @@ def walk_curve(
             thresholds, ratio = judged()
         if best is not None:
             best.offer(steps, norm, (state, score, scale, thresholds, ratio))
+        stopped, last_bound = verdict(trace[-1])
     reported: int | None = None
     if best is not None:
         reported = steps
@@ -5325,15 +5363,31 @@ def walk_curve(
             reported = best.k
             state, score, scale, thresholds, ratio = best.state
     relative = relative_score(score.reshape(-1), scale.reshape(-1))
-    converged = bool(ratio <= 1.0) if ratio is not None else bool(relative <= tol)
+    stopped, coding_bound = verdict(relative)
+    if last_bound == np.inf:
+        coding_bound = np.inf
+    numerical = (
+        ratio is None
+        and combination is not None
+        and (not np.isfinite(relative) or coding_bound == np.inf)
+    )
+    converged = stopped and not numerical and (ratio is not None or bool(relative <= tol))
     if not converged and warn:
-        detail = (
-            f"with a relative score of {relative:.3g} > {tol:g}"
-            if ratio is None
-            else f"without meeting the {stopping} stopping rule (largest score over its "
-            f"threshold{'' if combination is None else ', over every combination of the terms,'} "
-            f"= {ratio:.3g})"
-        )
+        if ratio is not None:
+            scope = "" if combination is None else ", over every combination of the terms,"
+            detail = (
+                f"without meeting the {stopping} stopping rule (largest score over its "
+                f"threshold{scope} = {ratio:.3g})"
+            )
+        elif numerical:
+            detail = "with a numerical failure in the coefficient score or its coding bound"
+        elif coding_bound is not None:
+            detail = (
+                f"because the coefficient score bound {coding_bound:.3g} exceeds {tol:g} although "
+                f"the coded relative score is {relative:.3g}"
+            )
+        else:
+            detail = f"with a relative score of {relative:.3g} > {tol:g}"
         _warn(
             f"one-step hazard targeting stopped after {steps} step(s) {detail}. Try a smaller "
             "step_size, or check result.diagnostics for a positivity problem",
@@ -5360,6 +5414,7 @@ def walk_curve(
         rule_ratio=ratio,
         best_iterate=reported,
         outcome_floor=inputs.floor,
+        coding_bound=coding_bound,
     )
 
 
