@@ -9,12 +9,13 @@ the intervals that are still shown: 33 of the 36 withheld `fold_targeting` inter
 which leaves the coverage of the rest at about 0.940, against 0.939 for all. That is a projection
 and not a verdict, and no SE ratio was projected. Counted as misses, the withheld intervals would
 bring the 99% lower bound of the `fold_targeting`, `levels` and `strata` values below the gate of
-0.92. The study's runner stops at a withheld interval, so it cannot complete on the current code,
-and a rerun must first declare how it reads one. No label rests on the study, because every
+0.92. The study's reader now counts a withheld interval as a miss. The
+reader of the recorded run would have stopped there. No label rests on the study, because every
 learned-rule value reads `experimental`, so the result stands. The
 [check for a constant treatment level](../inference.md#a-difference-with-a-constant-treatment-level)
 (X385) came later too. All recorded samples of eight settings were fitted with it, which decides 16
-coverage gates. It withholds 0.3% to 2.5% of their intervals. Over the shown intervals all 16 hold.
+coverage gates. It withholds 0.3% to 2.5% of their intervals, some
+of which X337 already withheld (22 of the 65 flagged samples of the first screen). Over the shown intervals all 16 hold.
 With the withheld ones as misses six fail: two of the 500-row setting, two of `strata`, one of
 `levels` and `five_splits`. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)

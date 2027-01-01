@@ -3,9 +3,9 @@
 **Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
 resolves from the outcome (X337). The change withholds the interval as `separated_score_plugin` in 4
 of 328 committed draws of the `small_constant_effect` cells, and in none of 570 draws of its other
-settings. Those cells are diagnostics with no verdict, and no label rests on the study. Its runner
-stops at a withheld interval, so it cannot complete on the current code, and a rerun must first
-declare how it reads one, so the result stands. The [recorded-before
+settings. Those cells are diagnostics with no verdict, and no label rests on the study. Its reader now counts a
+withheld interval as a miss, where the reader of the recorded run would have stopped, so the result
+stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 

@@ -214,7 +214,7 @@ checks hold with the new rows in place. In `half_hidden` the 828 affected interv
 became 1.71 times as long at the median, because the plans already part at the
 first visit and both allowances are paid. The `policy_pair` interval that came back
 is 23% longer than the one in the recorded run, [0.0253, 0.0629] in place of
-[0.0287, 0.0592]. No other interval grew by more than 1%. The table above
+[0.0287, 0.0591]. No other interval grew by more than 1%. The table above
 keeps the recorded run.
 
 A separate two-visit example shows what the earlier calculation missed. Among
