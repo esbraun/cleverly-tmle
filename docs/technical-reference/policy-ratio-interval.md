@@ -104,8 +104,21 @@ hold every sample, the verdicts and the record of the run.
 These readings predate the [full allowance for a constant treatment level](inference.md#a-difference-with-a-constant-treatment-level).
 The net weight of a shared row depends on both risks. The new interval can
 therefore be wider even for a rule that differs from its reference on very
-few rows. The table does not verify coverage of that interval.
+few rows.
 
+The samples of the ten laws that the allowance can reach were read again with
+it, and every check of their intervals holds. Of 7,025 ratios in which a mean has
+a constant level, 26 have no interval now. Each of those had covered its truth,
+and the checks count it as a miss. Three laws change visibly:
+
+| Law | Coverage before | Coverage now | Mean length before | Mean length now |
+| --- | ---: | ---: | ---: | ---: |
+| `empty_shared` | 0.975 | 0.985 | 0.919 | 1.023 |
+| `shared_event` | 0.982 | 0.981 | 4.350 | 5.070 |
+| `early_event` | 0.973 | 0.967 | 2.760 | 2.733 |
+
+`early_event` loses 24 intervals and `shared_event` two. Odds ratios were not
+part of this reading.
 
 For a gated interval the lower confidence limit for coverage must reach
 92%. Each tail has its own 4% check. The two precision checks for common

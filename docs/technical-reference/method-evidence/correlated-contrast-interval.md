@@ -206,8 +206,14 @@ conditional on observing a constant level.
 The earlier check withheld the previously covering `policy_pair` interval on
 draw 1955 because the increase fell below the cutoff. The
 [full level calculation](../inference.md#a-difference-with-a-constant-treatment-level)
-removes that cutoff for affected pairs. The registered results above do
-not evaluate the new calculation.
+removes that cutoff for affected pairs and gives this interval back.
+
+The 1,953 registered pairs that the change could reach were fitted again with the
+new calculation. None lost its interval and none got a shorter one. Every gate
+holds with the new rows in place. In `half_hidden` the 828 affected intervals
+became 1.71 times as long at the median, because the plans already part at the
+first visit and both allowances are paid. Elsewhere no interval grew by more than
+1%. The table above keeps the recorded run.
 
 A separate two-visit example shows what the earlier calculation missed. Among
 2,400 people, both plans give positive probability to the same eight
