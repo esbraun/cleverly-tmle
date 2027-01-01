@@ -79,6 +79,11 @@ events and non-events among followers at that visit. With few events, even an in
 that [accounts for the missing variation](../technical-reference/inference.md#a-difference-with-a-constant-treatment-level)
 can be too narrow.
 
+If the plans first differ at an earlier visit, the interval can also be
+wider than needed. The fit can count the same followers twice because
+they can represent different people at the two visits. Keeping only the
+larger of the two allowances can miss some of that uncertainty.
+
 For a ratio, even shared followers can contribute uncertainty.
 The exception does not cover costs, comparisons with the observed course or later
 transformations of the reported pair. With `AdaptiveIPTW`, this check covers

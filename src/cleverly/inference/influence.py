@@ -6800,6 +6800,9 @@ def median_estimates(
             _median_adjusted_variance(points, [part.variance for part in parts]) if added else None
         )
         checked = all(part._checked_difference for part in parts)
+        # A restored split licenses only the original difference, even
+        # when another split needed no allowance.
+        restored = [part for part in parts if part._restored]
         centring, terms = _central_mass([parts[int(index)] for index in central])
         omitted = [parts[int(index)].omitted_curve for index in central]
         errors = [part.omission_error for part in parts if part.omission_error is not None]
@@ -6845,12 +6848,8 @@ def median_estimates(
             _split_base=base,
             _split_implicit=checked and not any(p._contrast for p in parts),
             _split_adaptive=all(p._adaptive_checked for p in parts),
-            _level_hits=parts[0]._level_hits
-            if all(p._adaptive_checked and p._restored for p in parts)
-            else (),
-            _level_loss=CONSTANT_ARM_CELL_STATUS
-            if all(p._adaptive_checked and p._restored for p in parts)
-            else None,
+            _level_hits=tuple(hit for part in restored for hit in part._level_hits),
+            _level_loss=restored[0]._level_loss if restored else None,
             _split_withheld=any(p._contrast and p._contrast.exact for p in parts)
             and bool(np.median([p._tilt_factor for p in parts]) > 1.1),
             _inherited_flag=_MEDIAN_REASON
