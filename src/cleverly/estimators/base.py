@@ -23,6 +23,7 @@ from .._inference_status import (
     status_record,
     supplies_inference,
 )
+from .._interval import IntervalCheckMixin
 from .._ratio_route import RatioRoute
 from .._refusal import Refusal
 from .._summary import Detail, Summary, check_detail
@@ -221,6 +222,7 @@ def _same_log_interval(
         or native.transform is not None
         or ratio.log_psi is None
         or native.log_psi is None
+        or ratio.interval_scale != native.interval_scale
         or ratio.alpha != native.alpha
         or ratio.inference != native.inference
         or ratio.covariance_rule != native.covariance_rule
@@ -714,7 +716,7 @@ class CVTargeting:
 
 
 @dataclass(frozen=True)
-class TMLEResult(Mapping[str, ParameterEstimate]):
+class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
     """Store a fitted point-treatment TMLE result.
 
     Behaves like a mapping from estimand name to
@@ -1438,8 +1440,10 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         """The risk ratio or odds ratio of two level estimates of this fit.
 
         Policies that share rows use a skew-widened t on the log scale when the
-        fit has no separate reference. For two static arms the log Wald interval
-        can cover too rarely when risk is close to one.
+        fit has no separate reference. For two distinct static arms with a binary
+        outcome, the unclustered risk ratio can widen one log limit when twice
+        the absolute acceleration exceeds its standard error. The test then
+        inverts that interval. A custom function does not identify an arm pair.
 
         The interval is computed on the log scale and exponentiated, as
         ``lmtp_contrast(type = "rr")`` and ``type = "or"`` in R ``lmtp`` 1.5.4 compute
@@ -1506,6 +1510,9 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         label = name or self._ratio_name(numerator, denominator, kind)
         # A reciprocal has a generic display name. Verify its log interval in _point_ratio.
         arm_ratio = kind if self._ratio_arms(numerator, denominator) is not None else None
+        static_rr = (
+            arm_ratio == "rr" and self.config.family == "binomial" and self.data.cluster is None
+        )
         if self._median_draws > 1:
             # Per draw, then the median rule, as contrast() does; no bootstrap is attached.
             select_estimates(self.estimates, (numerator, denominator))
@@ -1525,6 +1532,8 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                     name=label,
                     own_target=True,
                 )
+                if static_rr:
+                    corrected = replace(corrected, _static_rr=True)
                 draw = correction.uncorrected(corrected)
 
                 # Keep a common provisional record for median_estimates. A failed check
@@ -1555,6 +1564,8 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             name=label,
             own_target=True,
         )
+        if static_rr:
+            derived = replace(derived, _static_rr=True)
         attached = with_derived_bootstrap(
             self._point_ratio(derived, numerator, denominator, kind),
             self.estimates,
@@ -1606,7 +1617,10 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             or not ratio.supplies_inference
             or ratio.covariance_rule != "centered"
             or ratio.transform is not None
-            or ratio.interval_scale != "log"
+            or not (
+                ratio.interval_scale == "log"
+                or (kind == "rr" and ratio._static_rr and ratio.interval_scale == "log_skew_t")
+            )
             or ratio.log_psi is None
             or (self.data.cluster is not None) != (key.dependence == "clustered")
             or any(item.transform is not None for item in inputs)
@@ -1654,6 +1668,8 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             return ratio
         quantity = "risk ratio" if kind == "rr" else "odds ratio"
         claim = f"Row {row.id} measures this {quantity} and its 95% log-scale Wald interval."
+        if ratio._static_rr and ratio.reads_skew_t:
+            claim += " The reported interval widens one side of that base interval for skewness."
         reason = " ".join((claim, *kept_conditions(combined)))
         return replace(ratio, support=replace(combined, reason=reason, evidence=(study,)))
 
@@ -1711,6 +1727,8 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                 outcome_family=shared_family((a, b)),
                 rule_widened=a.rule_widened or b.rule_widened,
             )
+            if kind == "rr" and config.family == "binomial" and data.cluster is None:
+                expected = replace(expected, _static_rr=True)
             draws.append({name: expected})
         if report is not None:
             return draws[0][name]

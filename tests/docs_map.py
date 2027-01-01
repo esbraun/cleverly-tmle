@@ -346,6 +346,7 @@ AREAS: tuple[Area, ...] = (
             S + "_longitudinal_floors.py",
             S + "_model_scope.py",
             S + "inference/*",
+            "tests/studies/*_interval.py",
             S + "estimators/_arm_leverage.py",
             S + "estimators/_propensity_calibration.py",
             S + "estimators/_estimand_kinds.py",
@@ -667,6 +668,19 @@ AREAS: tuple[Area, ...] = (
         see=(UG + "survival.md",),
     ),
     # ---- checking a result ------------------------------------------------------------------
+    _area(
+        "interval check",
+        (S + "_interval.py", S + "validation/interval_check.py"),
+        (
+            UG + "inference.md",
+            TR + "validation-methods.md",
+            TR + "scope-and-refusals.md",
+            API + "results-assessment.md",
+            API + "sensitivity-validation.md",
+        ),
+        guards=("tests/unit/test_interval_check.py", "tests/unit/test_interval_screen.py"),
+        see=(UG + "assessment.md", UG + "run-time-and-memory.md"),
+    ),
     _area(
         "post-fit assessment",
         (

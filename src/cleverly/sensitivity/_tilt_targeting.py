@@ -43,7 +43,7 @@ moves and the estimate is the reported one.  The tilted parameter is not doubly 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, TypeVar
 
 import numpy as np
@@ -770,6 +770,8 @@ def targeted_tilt_estimates(
                 outcome_family=reported.outcome_family,
                 skew_interval=reported.skew_interval,
             )
+            if scale == "ratio" and reported._static_rr and cluster is None:
+                estimate = replace(estimate, _static_rr=True)
             if (
                 target.kind in ("par", "paf")
                 and data.family == "binomial"
@@ -842,8 +844,6 @@ def targeted_tilt_estimates(
                 for side, (arm_psi, arm_curve) in zip(("arm", "versus"), arms, strict=True)
             )
             if reported.components is not None:
-                from dataclasses import replace
-
                 one = replace(one, _record=reported.components[0]._record)
                 zero = replace(zero, _record=reported.components[1]._record)
             return with_components(estimate, one, zero)

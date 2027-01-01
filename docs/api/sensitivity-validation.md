@@ -1,5 +1,10 @@
 # Sensitivity and validation
 
+For a risk ratio of two fixed treatment levels, the E-value uses the reported
+limit nearest 1 when the interval excludes 1. Marginal bounds and targeted
+missingness analyses use the [interval rule](../technical-reference/inference.md#risk-ratios-of-static-arms)
+at their own estimates. Omitted-variable bounds require a linear target.
+
 Use these objects after estimation. `result.sensitivity` is a `SensitivityFacade`. Its methods vary
 assumptions that the data cannot check, such as no unmeasured confounding, and report how the
 estimate moves. `result.diagnostics` is a `DiagnosticsFacade`, whose methods check the fit itself.
@@ -16,6 +21,12 @@ The functions listed below take the result as their first argument. [Sensitivity
 analysis](../user-guide/sensitivity.md) and [Refutation](../user-guide/refutation.md)
 show the common calls, and [validation
 methods](../technical-reference/validation-methods.md) states the conditions of each.
+
+## Interval check
+
+`check_interval(result, estimand)` runs the [interval check](../user-guide/inference.md#check-the-interval-on-data-like-yours).
+`interval_check_refusal(result, estimand)` gives the first refusal or `None` without refitting.
+`interval_check_call(result, name)` formats the method call for that estimate.
 
 ## Sensitivity
 
@@ -117,6 +128,9 @@ measures bias and coverage over repeated draws from a law you declare.
    cleverly.validation.LearnerAssessment
    cleverly.validation.LearnerCheck
    cleverly.validation.CoverageStudy
+   cleverly.validation.interval_check.check_interval
+   cleverly.validation.interval_check.interval_check_refusal
+   cleverly.validation.interval_check.interval_check_call
    cleverly.validation.StudyResult
    cleverly.validation.ReplicationRecord
    cleverly.validation.ReplicationFailure
