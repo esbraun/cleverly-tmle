@@ -58,7 +58,7 @@ from cleverly.interventions.base import RegimeSet
 from cleverly.learners._fitting import as_target, fit_learner, predict_mean
 from tests.studies.evidence import replication
 from tests.studies.evidence.registry import StudyRecord
-from tests.studies.evidence.schema import REPLICATE_COLUMNS, reported_inference
+from tests.studies.evidence.schema import REPLICATE_COLUMNS, study_inference
 from tests.studies.evidence.seeds import replicate_seed, stream_seed
 
 #: The outer folds of every fit.  At n = 2,000 each fold holds 200 rows, so the weights
@@ -600,15 +600,6 @@ def harness(
     )
 
 
-def count_withheld(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
-    """Leave previously recorded summaries intact when the draw record had no flag."""
-    if "withheld" in rows:
-        counts = rows.groupby(["property", "cell"])["withheld"].sum()
-        summary["withheld_replicates"] = counts.reindex(
-            pd.MultiIndex.from_frame(summary[["property", "cell"]])
-        ).to_numpy(dtype=int)
-
-
 def measured(
     frame: pd.DataFrame,
     learner: Any,
@@ -630,8 +621,7 @@ def measured(
         result = fit(frame, learner, fold_seed, mutation=mutation, rule=rule)
         truth = harness(result, learner, law, source="validation" if mutation else "training")
     estimate = result.estimates[ESTIMAND]
-    if not (np.isfinite(estimate.psi) and np.isfinite(estimate.std_error)):
-        raise RuntimeError(f"a non-finite estimate or standard error (rule L4): {estimate}")
+    study_inference(estimate)
     return result, truth, count[0]
 
 
@@ -653,7 +643,7 @@ def primary_row(
     fold_seed = stream_seed(record, "fold_partition", "primary", scenario, replicate)
     result, truth, solver_warnings = measured(frame, outcome_learner(), scenario, fold_seed)
     estimate = result.estimates[ESTIMAND]
-    std_error, low, high = reported_inference(estimate)
+    std_error, low, high = study_inference(estimate)
     return {
         "implementation": record.implementation,
         "scenario": scenario,
@@ -664,6 +654,7 @@ def primary_row(
         "estimate": float(estimate.psi),
         "inference_estimate": float(estimate.psi),
         "std_error": std_error,
+        "withheld": int(np.isnan(low)),
         "ci_lower": low,
         "ci_upper": high,
         "inference_scale": "identity",

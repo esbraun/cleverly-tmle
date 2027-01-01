@@ -64,6 +64,7 @@ from cleverly.inference.multiplier import (
     simultaneous_bands,
 )
 from tests.studies.evidence.properties import PropertyCell
+from tests.studies.evidence.schema import STUDY_WITHHELD, study_inference
 
 #: The cell suffixes of a joint pair, and the role each answers to.
 BAND = "simultaneous_band"
@@ -500,6 +501,7 @@ def joint_coverage_rows(
     n: int,
     requested: int,
     pointwise_critical: float,
+    strict: bool = False,
 ) -> list[dict[str, Any]]:
     """The band row and its pointwise control, from one fit's estimates.
 
@@ -545,9 +547,15 @@ def joint_coverage_rows(
     lost replicate, as the band-t-reference study counts it. If only constant
     nodes are missing, the same sentinel uses all retained curves. A missing
     band then requires fewer than two available members. The pointwise control
-    always reads the whole family.
+    always reads the whole family. Under strict reading, either joint claim
+    misses when a member withholds, even if its plug-in limits are finite.
     """
-    result = plugin_family(result, names)
+    if strict:
+        # A strict study needs the full family for either coverage claim.
+        for name in names:
+            study_inference(result[name])
+    else:
+        result = plugin_family(result, names)
     estimates = {name: result[name] for name in names}
     bands = result.simultaneous
     refused = refused_scale(result, estimates)
@@ -555,7 +563,8 @@ def joint_coverage_rows(
     nodes = {
         name
         for name, value in estimates.items()
-        if getattr(value, "inference", None) == CONSTANT_NODE_STATUS
+        if (strict and value.inference in STUDY_WITHHELD)
+        or getattr(value, "inference", None) == CONSTANT_NODE_STATUS
         or getattr(value, "_restored", False)
     }
     available = {name: value for name, value in estimates.items() if name not in nodes}
@@ -587,7 +596,7 @@ def joint_coverage_rows(
             subset_hit = band
     if bands is None or incomplete:
         family = estimates
-        if incomplete:
+        if incomplete or (strict and nodes):
             if any(not value.supplies_inference for value in available.values()):
                 raise AssertionError(f"the {label} family has another withheld member")
             family = {
@@ -601,9 +610,13 @@ def joint_coverage_rows(
         BAND_OBSERVER[-1].update(
             replicate=replicate, incomplete=incomplete, subset_covered=subset_hit, covered=band
         )
-    point_statistic, pointwise = _pointwise_reading(estimates, truth, pointwise_critical)
+    held = strict and bool(nodes)
+    if held:
+        point_statistic, pointwise = float(pointwise_critical) + REFUSED_MARGIN, False
+    else:
+        point_statistic, pointwise = _pointwise_reading(estimates, truth, pointwise_critical)
     band_cell, control_cell = joint_cells(label)
-    return [
+    rows = [
         _judged_row(
             cell=cell,
             role=role,
@@ -619,6 +632,12 @@ def joint_coverage_rows(
             (control_cell, "control", point_statistic, float(pointwise_critical), pointwise),
         )
     ]
+    if strict:
+        for row in rows:
+            row["withheld"] = int(held)
+            if held:
+                row["rejected"] = 0
+    return rows
 
 
 @dataclass(frozen=True)

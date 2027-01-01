@@ -240,6 +240,13 @@ def _tested(
     return f"{tested}. {context}"
 
 
+def _withheld_count(row: Any) -> str:
+    count = getattr(row, "withheld_replicates", None)
+    if count is None or pd.isna(count):
+        return ""
+    return f" ({int(count)} of {int(row.replicates)} withheld)"
+
+
 def accuracy_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[str]:
     """One row per implementation-estimand test against the law's known truth."""
     frame = data["performance"].sort_values(["scenario", "estimand", "implementation"])
@@ -250,7 +257,7 @@ def accuracy_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
             _tested(record, data, row),
             descriptions.implementation(str(row.implementation)),
             _interval(row.bias_ci_lower, row.bias_ci_upper),
-            render(float(row.coverage)),
+            render(float(row.coverage)) + _withheld_count(row),
             render(float(row.se_ratio)),
             _accuracy_verdict(record, row),
         )
@@ -363,7 +370,9 @@ def property_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
                 (
                     _iwc_measured(row, record)
                     if record.slug in _IWC_SLUGS
-                    else measured(row) + _ladder_sides(row, data)
+                    else measured(row)
+                    + _ladder_sides(row, data)
+                    + (_withheld_count(row) if row.property != "shared_target" else "")
                 ),
                 _property_verdict(row),
             )

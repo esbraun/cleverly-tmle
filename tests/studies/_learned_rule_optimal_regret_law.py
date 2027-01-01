@@ -30,7 +30,7 @@ from cleverly.estimators import TMLE
 from cleverly.inference import RegretAllowance
 from cleverly.interventions import Static
 from tests.studies import _learned_rule_fold_covariance_law as shared
-from tests.studies.evidence.schema import reported_inference
+from tests.studies.evidence.schema import study_inference
 
 base = shared.base
 
@@ -249,9 +249,14 @@ class Reading:
     unsettled: float
     curve_std_error: float
 
+    @property
+    def withheld(self) -> bool:
+        """Whether the strict reader returned absent limits."""
+        return bool(np.isnan(self.low))
+
 
 def _holds(estimate: Any, truth: float) -> bool:
-    _, low, high = reported_inference(estimate)
+    _, low, high = study_inference(estimate, separated=True)
     return bool(low - shared.COPIED_TOLERANCE <= truth <= high + shared.COPIED_TOLERANCE)
 
 
@@ -267,17 +272,16 @@ def reading(estimate: Any, truth: float, learned_truth: float) -> Reading:
     regret = estimate.regret
     if regret is None or estimate.folds is None:
         raise RuntimeError(f"{estimate} carries no allowance or no covariance between folds")
-    std_error, low, high = reported_inference(estimate)
+    std_error, low, high = study_inference(estimate, separated=True)
     point = float(estimate.psi)
-    if not np.isfinite([point, std_error, low, high]).all():
-        raise RuntimeError(f"a non-finite estimate or standard error (rule L4): {estimate}")
+
     swapped = RegretAllowance(regret.above, regret.below, regret.unsettled)
     without = replace(estimate, regret=None)
     return Reading(
         truth=truth,
         learned_truth=learned_truth,
         estimate=point,
-        std_error=max(std_error, shared.COPIED_SE),
+        std_error=std_error if np.isnan(low) else max(std_error, shared.COPIED_SE),
         low=low,
         high=high,
         covered=_holds(estimate, truth),

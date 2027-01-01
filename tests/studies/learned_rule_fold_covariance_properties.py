@@ -25,7 +25,13 @@ from tests.studies import _learned_rule_fold_covariance_law as law
 from tests.studies import learned_rule_fold_covariance as study
 from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence import property_verdicts
-from tests.studies.evidence.properties import REPLICATE_COLUMNS, cell_groups, control_row
+from tests.studies.evidence.properties import (
+    REPLICATE_COLUMNS,
+    cell_groups,
+    control_row,
+    count_withheld,
+    shown_intervals,
+)
 from tests.studies.evidence.property_verdicts import (
     DIAGNOSTIC_ROLE,
     apply_shared_verdicts,
@@ -136,6 +142,7 @@ def draw_rows(setting: str, fitted: law.Measured, where: tuple[int, int]) -> lis
         family: str, name: str, role: str, item: law.Reading, std_error: float, covered: Any = None
     ) -> dict[str, Any]:
         out = control_row(
+            withheld=item.withheld,
             property_name=family,
             cell=name,
             replicate=replicate,
@@ -221,7 +228,7 @@ def _fit(keys: list[Key], n_jobs: int) -> pd.DataFrame:
         seed_of=lambda key: key[3],
     )
     rows = pd.DataFrame([row for records in outcomes for row in records])
-    return rows.loc[:, [*REPLICATE_COLUMNS, *ROW_COLUMNS]]
+    return rows.loc[:, [*REPLICATE_COLUMNS, "withheld", *ROW_COLUMNS]]
 
 
 def generate_property_rows(
@@ -274,7 +281,9 @@ def describe(group: pd.DataFrame) -> dict[str, float]:
     kept = group.loc[~copied]
     spread = float(np.std(error[~copied], ddof=1)) if len(kept) > 1 else np.nan
     return {
-        "curve_coverage": float(np.mean(np.abs(error) <= half + law.COPIED_TOLERANCE)),
+        "curve_coverage": float(
+            np.mean(shown_intervals(group) & (np.abs(error) <= half + law.COPIED_TOLERANCE))
+        ),
         "copied_share": float(np.mean(copied)),
         "se_ratio_not_copied": float(kept["std_error"].mean()) / spread,
         "joint_coverage": float(group["jointly_covered"].mean()),
@@ -295,6 +304,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
             if family not in study.REPORTED:
                 summary.loc[mask, "passed"] = row_passes(family, cell, summary.loc[mask].iloc[0])
     diagnostic_rows_state_no_verdict(summary)
+    count_withheld(summary, rows)
     return finish(summary, rates)
 
 

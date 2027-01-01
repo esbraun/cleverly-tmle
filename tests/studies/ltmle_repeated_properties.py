@@ -250,6 +250,7 @@ from tests.studies.evidence import property_verdicts
 from tests.studies.evidence.properties import (
     REPLICATE_COLUMNS,
     control_row,
+    count_withheld,
     payload_cell,
     payload_replicate,
     replicate_row,
@@ -268,6 +269,7 @@ from tests.studies.evidence.property_verdicts import (
     simultaneous_coverage_verdicts,
 )
 from tests.studies.evidence.replication import fit_properties, splat_draw, splat_drawn
+from tests.studies.evidence.schema import STUDY_WITHHELD, study_inference
 from tests.studies.evidence.seeds import stream_seed
 from tests.studies.evidence.simultaneous import FAMILY as JOINT_FAMILY
 from tests.studies.evidence.simultaneous import joint_cells, joint_coverage_rows
@@ -807,6 +809,8 @@ def _row(
     n: int | None = None,
 ) -> dict[str, Any]:
     return replicate_row(
+        strict=True,
+        withheld_statuses=STUDY_WITHHELD,
         property_name=family,
         cell=cell,
         role=role,
@@ -937,6 +941,7 @@ def _fit_drawn(payload: _Payload, frame: pd.DataFrame) -> list[dict[str, Any]]:
                     n=n,
                     requested=requested,
                     pointwise_critical=CRITICAL,
+                    strict=True,
                 )
             )
         return rows
@@ -976,6 +981,7 @@ def _fit_drawn(payload: _Payload, frame: pd.DataFrame) -> list[dict[str, Any]]:
             # fit's standard error and the family gates on bias alone.
             rows.append(
                 control_row(
+                    withheld=rows[-1]["withheld"],
                     property_name=family,
                     cell=f"{label}__untargeted",
                     replicate=replicate,
@@ -983,7 +989,7 @@ def _fit_drawn(payload: _Payload, frame: pd.DataFrame) -> list[dict[str, Any]]:
                     requested=requested,
                     truth=TRUTH[name],
                     estimate=untargeted(frame, label),
-                    standard_error=float(result[name].std_error),
+                    standard_error=study_inference(result[name])[0],
                     critical=CRITICAL,
                 )
             )
@@ -1179,7 +1185,7 @@ def generate_property_rows(*, n_jobs: int = STUDY_JOBS) -> pd.DataFrame:
         ],
         ignore_index=True,
     )
-    return rows.loc[:, list(REPLICATE_COLUMNS)].sort_values(
+    return rows.loc[:, [*REPLICATE_COLUMNS, "withheld"]].sort_values(
         ["property", "cell", "replicate"], ignore_index=True
     )
 
@@ -1296,6 +1302,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     )
     for necessity in NECESSITIES:
         alternative_target_necessity_verdicts(summary, rows, STUDY, necessity)
+    count_withheld(summary, rows)
     return finish(summary, rates)
 
 
@@ -1715,7 +1722,7 @@ def _pilot_replication(payload: tuple[str, int, int]) -> dict[str, tuple[float, 
     return {
         label: (
             float(result[label_estimand(label)].psi),
-            float(result[label_estimand(label)].std_error),
+            study_inference(result[label_estimand(label)])[0],
         )
         for label in (*GATED_LABELS, *EARLIER_LABELS)
     }
@@ -1774,13 +1781,14 @@ def _primary_pilot_replication(payload: tuple[int, int]) -> list[dict[str, Any]]
             plan_name, horizon_text = name[len("ey_regimen[") : -1].rsplit(" @ t=", 1)
             initial = means[_short(plan_name), int(horizon_text)]
         estimate = result[name]
-        low, high = estimate.ci
+        std_error, low, high = study_inference(estimate)
         rows.append(
             {
                 "replicate": replicate,
                 "estimand": name,
                 "estimate": float(estimate.psi),
-                "std_error": float(estimate.std_error),
+                "std_error": std_error,
+                "withheld": int(np.isnan(low)),
                 "covered": int(low <= TRUTH[name] <= high),
                 "plug_in": float(initial),
             }
@@ -1832,6 +1840,11 @@ def pilot_cell_summary(
                 "se_ratio": float(group["std_error"].mean() / spread),
                 "coverage": float(group["covered"].mean()),
                 "covered": int(group["covered"].sum()),
+                **(
+                    {"withheld_replicates": int(group["withheld"].sum())}
+                    if "withheld" in group
+                    else {}
+                ),
             }
         )
     return pd.DataFrame(records)

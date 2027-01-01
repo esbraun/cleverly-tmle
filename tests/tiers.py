@@ -427,6 +427,7 @@ ONCE: frozenset[str] = frozenset(
         "structural_nested_mean_repeated_design",
         "study_drivers",
         "study_provenance",
+        "study_withheld",
         "support_dispositions",
         "support_measurement",
         "support_row_citations",

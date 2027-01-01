@@ -491,6 +491,7 @@ def cleverly_rows(
         scenario,
         replicate,
         n=len(frame),
+        strict=True,
     )
 
 

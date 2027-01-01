@@ -40,6 +40,8 @@ import pandas as pd
 
 from tests.studies import _learned_rule_optimal_compositions_law as law
 from tests.studies import learned_rule_optimal_compositions as study
+from tests.studies.evidence.properties import shown_intervals
+from tests.studies.evidence.schema import STUDY_WITHHELD, study_inference
 from tests.studies.evidence.seeds import stream_seed
 
 #: The pilot's seed, chosen before the record's own seed and distinct from it.
@@ -86,7 +88,8 @@ def one(task: tuple[str, int]) -> dict[str, Any]:
         estimate = fitted.estimate(label)
         labels[label] = {
             "estimate": float(estimate.psi),
-            "std_error": float(estimate.std_error),
+            "std_error": study_inference(estimate)[0],
+            "withheld": int(estimate.inference in STUDY_WITHHELD),
             "truth": law.truth(label),
             "rule_value": float(fitted.rule_values[label]),
         }
@@ -99,11 +102,13 @@ def one(task: tuple[str, int]) -> dict[str, Any]:
     }
 
 
-def _readings(error: pd.Series, std_error: pd.Series) -> tuple[float, float, float]:
+def _readings(
+    error: pd.Series, std_error: pd.Series, shown: np.ndarray
+) -> tuple[float, float, float]:
     spread = float(error.std(ddof=1))
     return (
         float(std_error.mean()) / spread,
-        float((error.abs() <= CRITICAL * std_error).mean()),
+        float((shown & (error.abs() <= CRITICAL * std_error)).mean()),
         float(error.mean()) / spread,
     )
 
@@ -119,10 +124,10 @@ def summarize(raw: Path) -> pd.DataFrame:
         for label in law.PARAMETERS[setting]:
             frame = pd.DataFrame([record["labels"][label] for record in records])
             se_ratio, coverage, bias = _readings(
-                frame["estimate"] - frame["truth"], frame["std_error"]
+                frame["estimate"] - frame["truth"], frame["std_error"], shown_intervals(frame)
             )
             rule_ratio, rule_coverage, rule_bias = _readings(
-                frame["estimate"] - frame["rule_value"], frame["std_error"]
+                frame["estimate"] - frame["rule_value"], frame["std_error"], shown_intervals(frame)
             )
             out.append(
                 {
@@ -130,6 +135,7 @@ def summarize(raw: Path) -> pd.DataFrame:
                     "setting": setting,
                     "n": study.PRIMARY_N,
                     "replicates": len(frame),
+                    "withheld_replicates": int((~shown_intervals(frame)).sum()),
                     "se_ratio": se_ratio,
                     "coverage": coverage,
                     "standardized_bias": bias,

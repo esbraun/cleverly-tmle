@@ -44,6 +44,7 @@ from cleverly.utils.quantiles import beta_quantile
 from tests.studies import _learned_rule_fold_covariance_law as law
 from tests.studies import learned_rule_fold_covariance as study
 from tests.studies import learned_rule_fold_covariance_properties as properties
+from tests.studies.evidence.properties import shown_intervals
 from tests.studies.evidence.registry import ROOT
 from tests.studies.evidence.seeds import stream_seed
 
@@ -79,6 +80,7 @@ KEPT = [
     "estimate",
     "std_error",
     "covered",
+    "withheld",
     "curve_std_error",
     "copied",
     "setting",
@@ -175,12 +177,15 @@ def read_cell(group: pd.DataFrame) -> dict[str, float]:
     return {
         "draws": len(group),
         "failed": failed,
+        "withheld_replicates": int((~shown_intervals(group)).sum()),
         "covered": int(group["covered"].sum()),
         "coverage": float(group["covered"].mean()),
         "se_ratio": float(std_error.mean() / spread),
         "log_ratio_sd": float(np.std(contribution, ddof=1)),
         "standardized_bias": float(error.mean() / spread),
-        "curve_coverage": float(np.mean(np.abs(error) <= half + law.COPIED_TOLERANCE)),
+        "curve_coverage": float(
+            np.mean(shown_intervals(group) & (np.abs(error) <= half + law.COPIED_TOLERANCE))
+        ),
         "copied_share": float(group["copied"].mean()),
         "seconds": float(group["seconds"].mean()),
     }

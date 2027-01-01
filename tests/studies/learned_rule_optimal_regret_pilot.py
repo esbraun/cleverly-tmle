@@ -40,6 +40,7 @@ from cleverly.utils.quantiles import beta_quantile
 from tests.studies import _learned_rule_optimal_regret_law as law
 from tests.studies import learned_rule_optimal_regret as study
 from tests.studies import learned_rule_optimal_regret_properties as properties
+from tests.studies.evidence.properties import shown_intervals
 from tests.studies.evidence.registry import ROOT
 from tests.studies.evidence.seeds import stream_seed
 
@@ -70,6 +71,7 @@ KEPT = [
     "estimate",
     "std_error",
     "covered",
+    "withheld",
     *properties.ROW_COLUMNS,
     "setting",
     "seconds",
@@ -165,6 +167,7 @@ def read_cell(group: pd.DataFrame) -> dict[str, float]:
     return {
         "draws": len(group),
         "failed": failed,
+        "withheld_replicates": int((~shown_intervals(group)).sum()),
         "covered": int(group["covered"].sum()),
         "coverage": float(group["covered"].mean()),
         "standardized_bias": float(error.mean() / np.std(error, ddof=1)),

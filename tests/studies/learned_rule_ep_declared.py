@@ -51,7 +51,7 @@ from tests.studies import _learned_rule_law as base
 from tests.studies import _learned_rule_optimal_law as optimal_law
 from tests.studies.evidence import replication
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
-from tests.studies.evidence.schema import REPLICATE_COLUMNS, reported_inference
+from tests.studies.evidence.schema import REPLICATE_COLUMNS, study_inference
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_seed
 
 SLUG = "learned-rule-ep-declared"
@@ -456,21 +456,8 @@ def measured(
             verify(result, rules)
         truth = integrate(result, rules, "non_exceptional" if optimal else law)
     estimate = result.estimates[OPTIMAL_ESTIMAND if optimal else ESTIMAND]
-    if not (np.isfinite(estimate.psi) and np.isfinite(estimate.std_error)):
-        raise RuntimeError(f"a non-finite estimate or standard error (rule L4): {estimate}")
-    require_interval(estimate)
+    study_inference(estimate)
     return Measured(result=result, truth=truth, warnings=count[0], verified=check)
-
-
-def require_interval(estimate: Any) -> None:
-    """Stop on a withheld interval (rule L4), which would otherwise count as uncovered.
-
-    Since Fix-3 a bounded mean on its bound or with a constant arm cell carries
-    ``plugin_interval == (nan, nan)`` with a finite standard error (design review 3, F2).
-    """
-    low, high = estimate.plugin_interval
-    if not (estimate.supplies_inference and np.isfinite(low) and np.isfinite(high)):
-        raise RuntimeError(f"a withheld interval ({estimate.inference}) (rule L4): {estimate}")
 
 
 def optimal_estimator(curve: str, fold_seed: int) -> TMLE:
@@ -546,7 +533,9 @@ def paired_fit(
     if not ep_law._same_folds(result, fitted):
         raise RuntimeError("the limit-rule fit drew other outer folds than the declared fit")
     estimate = fitted.estimates[OPTIMAL_ESTIMAND if optimal else ESTIMAND]
-    return ep_law.Paired(float(estimate.psi), float(estimate.std_error), float(limit_value(law)[0]))
+    return ep_law.Paired(
+        float(estimate.psi), study_inference(estimate)[0], float(limit_value(law)[0])
+    )
 
 
 def d0_value(law: str) -> float:
@@ -566,7 +555,7 @@ def scenario_of(cell: str) -> tuple[str, str]:
 
 
 def _row(cell: str, replicate: int, n: int, truth: float, estimate: Any) -> dict[str, Any]:
-    std_error, low, high = reported_inference(estimate)
+    std_error, low, high = study_inference(estimate)
     return {
         "implementation": STUDY.implementation,
         "scenario": cell,
@@ -577,6 +566,7 @@ def _row(cell: str, replicate: int, n: int, truth: float, estimate: Any) -> dict
         "estimate": float(estimate.psi),
         "inference_estimate": float(estimate.psi),
         "std_error": std_error,
+        "withheld": int(np.isnan(low)),
         "ci_lower": low,
         "ci_upper": high,
         # ``inference_scale`` is the scale of ``std_error`` and ``inference_estimate``. The

@@ -70,6 +70,7 @@ from tests.studies.evidence.inference import clopper_pearson
 from tests.studies.evidence.properties import (
     REPLICATE_COLUMNS,
     control_row,
+    count_withheld,
     paired_displacement,
     payload_cell,
     payload_replicate,
@@ -787,7 +788,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     report_diagnostics(summary, reported)
     conditional_coverage(summary, reported)
     if "withheld" in rows and (rows["withheld"].eq(1) & ~withheld(rows)).any():
-        base.count_withheld(summary, rows)
+        count_withheld(summary, rows)
     return finish(summary, rates)
 
 

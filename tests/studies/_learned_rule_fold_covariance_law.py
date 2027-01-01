@@ -55,7 +55,7 @@ from tests.studies import _learned_rule_law as base
 from tests.studies import _learned_rule_learners_law as learners_law
 from tests.studies import _learned_rule_optimal_law as optimal_law
 from tests.studies import _learned_rule_split_mean_law as split_mean_law
-from tests.studies.evidence.schema import reported_inference
+from tests.studies.evidence.schema import study_inference
 
 #: The blip ``b(W)`` of each law on the logit scale, as a function of ``W1``.
 BLIPS: dict[str, Callable[[np.ndarray], np.ndarray]] = {
@@ -572,6 +572,11 @@ class Reading:
     squared_std_error: float
     copied: bool
 
+    @property
+    def withheld(self) -> bool:
+        """Whether the strict reader returned absent limits."""
+        return bool(np.isnan(self.low))
+
 
 def reading(estimate: Any, truth: float) -> Reading:
     """The :class:`Reading` of one estimate.
@@ -584,10 +589,9 @@ def reading(estimate: Any, truth: float) -> Reading:
     """
     if estimate.folds is None:
         raise RuntimeError(f"{estimate} carries no covariance between folds")
-    std_error, low, high = reported_inference(estimate)
+    std_error, low, high = study_inference(estimate, separated=True)
     point = float(estimate.psi)
-    if not np.isfinite([point, std_error, low, high]).all():
-        raise RuntimeError(f"a non-finite estimate or standard error (rule L4): {estimate}")
+
     folds = estimate.folds
     squares = 0.0
     if not folds.dropped:
@@ -595,7 +599,7 @@ def reading(estimate: Any, truth: float) -> Reading:
     return Reading(
         truth=truth,
         estimate=point,
-        std_error=max(std_error, COPIED_SE),
+        std_error=std_error if np.isnan(low) else max(std_error, COPIED_SE),
         low=low,
         high=high,
         covered=bool(low - COPIED_TOLERANCE <= truth <= high + COPIED_TOLERANCE),
@@ -633,7 +637,7 @@ class Measured:
     def jointly_covered(self, critical: float) -> bool:
         """Whether ``estimate +- critical * std_error`` holds the target of every value reading."""
         return all(
-            abs(item.estimate - item.truth) <= critical * item.std_error
+            not item.withheld and abs(item.estimate - item.truth) <= critical * item.std_error
             for tag, item in self.readings.items()
             if tag.startswith("value")
         )
