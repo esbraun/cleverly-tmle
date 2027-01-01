@@ -558,13 +558,27 @@ Keep the registered regeneration driver, run guard, retries, witnesses, referenc
 publication checks. Move an existing study at its next substantive edit and compare its
 rows and decisions byte for byte.
 
-Give each shard one writer and private scratch. Call `run` with time left for admitted
-work to finish, checks, export and shutdown. The deadline stops admissions. A paused
-shard can resume under the same declaration. Use `snapshot` under the writer's lock.
+List the allowed machine types in the declaration's `machines` field. They stay outside
+the plan digest. Different shards can use different types. Give each shard one writer
+and private scratch. For a declared run, set `CLEVERLY_MACHINE_TYPE` to the provisioned
+type. Each shard keeps the type recorded on its first run.
 
-After a machine loss, stop the old workers and use `restore` on the same machine type
-in an absent directory. Resume any partial shard. Only `merge` of a complete set of
-sealed shards can supply results, in the original order. Keep the attempt history private.
+Call `run` with time left for admitted work to finish, checks, export and shutdown.
+The deadline stops admissions. A paused shard can resume under the same declaration.
+
+For periodic exports, run for part of the available time. Wait for `run` to return,
+call `snapshot`, then run again. After a crash,
+stop any surviving workers first. The snapshot takes the shard lock and counts interrupted
+fits before copying the verified files.
+
+After a machine loss, stop the old workers and use `restore` on the shard's original
+machine type in an absent directory. Resume any partial shard. Calling `run` on a sealed
+shard verifies it without adding an attempt. Keep the attempt history private.
+
+Only `merge` of a complete set of sealed shards can supply results, in the original
+order. It can run on another machine type and still checks the commit, versions and
+inputs. It checks each failure's attempt against the recorded kill count. The reader
+accepts any positive integer attempt unless the fit request declares an exact one.
 
 Use `reading.read` before summarizing. Check every expected output against the original
 rows and expanded failure records. A missing key or an invalid observation stops the
@@ -579,8 +593,11 @@ a hidden interval's reference limits and `would_cover` separately from delivered
 
 Of $N$ successful fits, $W$ withhold and $S=N-W$ show an interval. Let $H$ count shown
 events and $k$ count recorded losses, so $T=N+k$. Report all five counts and both rates.
-The shown rate is undefined at zero shown. Require a positive observed minimum for
-each shown leg. A conditional claim needs its declared availability protection.
+The shown rate is undefined at zero shown.
+
+Require a positive observed minimum for each shown leg. A shown-only claim needs
+a binding availability gate on the same population. A ban on withholding fails on any
+withheld result or recorded loss.
 
 | Marginal test | Observed | Adverse completion |
 | --- | --- | --- |

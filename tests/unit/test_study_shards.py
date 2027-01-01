@@ -64,7 +64,7 @@ def fixture_plan(n=4, total=2, losses="account", *, paired=False):
         "failure": losses,
         "gates": {"coverage": gate},
         "outputs": ids,
-        "machine": sh.platform.machine(),
+        "machines": [sh.platform.machine()],
         "statistics": {"coverage": "all completions"},
     }
     return sh.Plan(
@@ -619,3 +619,116 @@ def test_seal(local, tmp_path):
         list(sh.merge(p, [a, b]))
     with pytest.raises(ValueError, match="receipt"):
         sh.run(p, 1, a, seconds=0, execute=loop())
+
+
+def test_resumed_failure(local, tmp_path):
+    import pandas as pd
+
+    from tests.studies.evidence import reading
+
+    def fit(task, _):
+        if task.replicate == 1:
+            raise FloatingPointError("singular")
+        return pd.DataFrame({"replicate": [task.replicate]})
+
+    tmp_path = tmp_path / "root"
+    p = fixture_plan(2, 1)
+    assert sh.run(p, 1, tmp_path, seconds=0, execute=loop(fit)) == "paused"
+    final = tmp_path / p.checkpoints()[1]
+    final.parent.mkdir(parents=True, exist_ok=True)
+    final.with_name(final.name[:-7] + ".started").write_text("9\n")
+    assert sh.run(p, 1, tmp_path, seconds=60, execute=loop(fit)) == "complete"
+    checked = reading.read_merged(
+        p,
+        sh.merge(p, [tmp_path]),
+        identify=lambda r: sh.Output("test", "a", r["replicate"]),
+        validate=lambda r: [("coverage", 0, 1)],
+        direct=lambda t: t.outputs,
+        expand=lambda t, v: v,
+    )
+    assert checked.failures["attempt"].tolist() == [2]
+    assert checked.counts["coverage"] == reading.Counts(1, 0, 1, 1)
+
+
+def test_machine_types(local, tmp_path, monkeypatch):
+    p = fixture_plan()
+    for bad in ([], "fast", [1], [""]):
+        with pytest.raises(ValueError, match="machines"):
+            replace(p, declaration=sh.canonical(p.spec | {"machines": bad}))
+    mixed = replace(p, declaration=sh.canonical(p.spec | {"machines": ["fast", "large"]}))
+    assert mixed.digest == p.digest
+    a, b = tmp_path / "a", tmp_path / "b"
+    monkeypatch.setenv("CLEVERLY_MACHINE_TYPE", "fast")
+    assert sh.run(mixed, 1, a, seconds=0, execute=loop()) == "paused"
+    src = tmp_path / "snapshot"
+    sh.snapshot(mixed, 1, a, src)
+    monkeypatch.setenv("CLEVERLY_MACHINE_TYPE", "large")
+    with pytest.raises(ValueError, match="machine"):
+        sh.restore(mixed, 1, src, tmp_path / "wrong")
+    with pytest.raises(ValueError, match="machine"):
+        sh.run(mixed, 1, a, seconds=60, execute=loop())
+    assert sh.run(mixed, 2, b, seconds=60, execute=loop()) == "complete"
+    monkeypatch.setenv("CLEVERLY_MACHINE_TYPE", "fast")
+    assert sh.run(mixed, 1, a, seconds=60, execute=loop()) == "complete"
+    monkeypatch.setenv("CLEVERLY_MACHINE_TYPE", "merge")
+    with pytest.raises(ValueError, match="machine"):
+        sh.run(mixed, 1, tmp_path / "new", seconds=60, execute=loop())
+    assert [v for _, v, _ in sh.merge(mixed, [a, b])] == list(range(4))
+    monkeypatch.setattr(regenerate, "python_versions", lambda: {"numpy": "different"})
+    with pytest.raises(ValueError, match="versions"):
+        list(sh.merge(mixed, [a, b]))
+
+
+def test_unsealed_transplant(local, tmp_path):
+    p = fixture_plan(2, 1)
+    (foreign,) = finish(replace(p, run="other"), tmp_path / "other")
+    root = tmp_path / "paused"
+    assert sh.run(p, 1, root, seconds=0, execute=loop()) == "paused"
+    path = p.checkpoints()[0]
+    (root / path).parent.mkdir(parents=True, exist_ok=True)
+    (root / path).write_bytes((foreign / path).read_bytes())
+    with pytest.raises(ValueError, match="Invalid checkpoint"):
+        sh.run(p, 1, root, seconds=60, execute=loop())
+
+
+def test_interleaved_merge(local, tmp_path):
+    p = fixture_plan()
+    p = replace(p, tasks=tuple(replace(t, index=1 + t.replicate % 2) for t in p.tasks))
+    roots = finish(p, tmp_path)
+    assert [v for _, v, _ in sh.merge(p, roots)] == [0, 1, 2, 3]
+
+
+def test_sealed_run_is_read_only(local, tmp_path, monkeypatch):
+    p = fixture_plan(2, 1)
+    (root,) = finish(p, tmp_path)
+    monkeypatch.setattr(sh, "write", lambda *args: pytest.fail("sealed write"))
+    assert sh.run(p, 1, root, seconds=0, execute=loop()) == "complete"
+
+
+def test_snapshot_after_interruption(local, tmp_path):
+    p = fixture_plan(2, 1)
+    root, src, dest = (tmp_path / name for name in ("root", "export", "copy"))
+    assert sh.run(p, 1, root, seconds=0, execute=loop()) == "paused"
+    final = root / p.checkpoints()[1]
+    final.parent.mkdir(parents=True, exist_ok=True)
+    marker = final.with_name(final.name[:-7] + ".started")
+    marker.write_text("9\n")
+    with sh.owned(p, 1, root), pytest.raises(ValueError, match="already owned"):
+        sh.snapshot(p, 1, root, src)
+    assert marker.exists()
+    sh.snapshot(p, 1, root, src)
+    assert not marker.exists()
+    sh.restore(p, 1, src, dest)
+    execute = loop(validate=lambda value: "bad" if value == 1 else None)
+    assert sh.run(p, 1, dest, seconds=60, execute=execute) == "complete"
+    assert list(sh.merge(p, [dest]))[1][2]["attempt"] == 2
+
+
+def test_cached_declaration(monkeypatch):
+    p = fixture_plan()
+    spec = p.spec
+    with pytest.raises(TypeError):
+        spec["gates"]["coverage"]["members"][0][0] = "foreign"
+    monkeypatch.setattr(sh, "decode", lambda data: pytest.fail("decoded again"))
+    assert p.spec["gates"]["coverage"]["members"][0][0] == "test"
+    assert p.checkpoints((1, 2)) == p.checkpoints()[:2]

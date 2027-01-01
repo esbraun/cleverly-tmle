@@ -1482,3 +1482,14 @@ def test_cell_summary_refuses_invalid_flags(column, bad):
     flags[column] = [bad]
     with pytest.raises(ValueError):
         cell_summary([1], [1], [1], **flags, n=1, alpha=0.05)
+
+
+@pytest.mark.parametrize("dtype", [bool, np.int64, np.uint8, float, object])
+def test_cell_summary_flag_arrays(dtype):
+    flags = np.array([0, 1], dtype=dtype)
+    result = cell_summary([1, 1], [1, 1], [1, 1], flags, flags, n=2, alpha=0.05)
+    np.testing.assert_array_equal(result.covered, [0.0, 1.0])
+    if dtype is not bool:
+        flags[1] = 2
+        with pytest.raises(ValueError, match="flag"):
+            cell_summary([1, 1], [1, 1], [1, 1], flags, flags, n=2, alpha=0.05)

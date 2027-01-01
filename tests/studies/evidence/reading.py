@@ -209,7 +209,7 @@ def read(plan, rows, failures, *, identify, validate):
         if key not in tasks or key in lost:
             raise ValueError(f"Invalid failure at {key}.")
         task = tasks[key]
-        check_failure(task, f, spec["implementation"], decode(task.request).get("attempt", 1))
+        check_failure(task, f, spec["implementation"], decode(task.request).get("attempt"))
         lost.add(key)
         for o in task.outputs:
             actual.append(o)

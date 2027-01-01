@@ -143,6 +143,9 @@ def test_hits():
 
 def test_rows():
     p = fixture_plan()
+    last = p.tasks[-1]
+    exact = replace(last, request=sh.canonical(sh.decode(last.request) | {"attempt": 1}))
+    p = replace(p, tasks=(*p.tasks[:-1], exact))
     rows = pd.DataFrame({"family": ["test"] * 4, "replicate": range(4), "arm": [""] * 4})
 
     def read(frame, failures=None, validate=lambda r: [("coverage", 0, 1)]):
@@ -182,6 +185,9 @@ def test_rows():
         "stage": "cleverly fit",
         "call": "test",
     }
+    for attempt in (0, -1, True, 1.5, "2", None):
+        with pytest.raises(ValueError, match="Invalid failure"):
+            rd.check_failure(last, f | {"attempt": attempt}, "local")
     assert read(rows[:3], [f]).counts["coverage"] == rd.Counts(3, 0, 3, 1)
     for change in (
         {"attempt": 2},
@@ -194,6 +200,10 @@ def test_rows():
             read(rows[:3], [f | change])
     with pytest.raises(ValueError, match="repeated"):
         read(rows, [f])
+    alone = replace(exact, cell="alone")
+    p = replace(p, tasks=(*p.tasks[:-1], alone))
+    with pytest.raises(ValueError, match=r"No surviving fit.*alone"):
+        read(rows[:3], [f | {"group_id": rd.group(alone)}])
     with pytest.raises(ValueError, match="Missing withheld rule"):
         replace(p, rules=())
 
@@ -215,3 +225,42 @@ def test_direct_children():
     assert check(frames).counts["coverage"] == rd.Counts(4, 0, 4, 0)
     with pytest.raises(ValueError, match="Row mismatch"):
         check(frames[::-1])
+
+
+def test_loss_verdicts():
+    def share(leg, pair, limit):
+        return pair[0] / pair[1] <= limit
+
+    gate = {"legs": {"maximum_withheld": 0.02}}
+    assert rd.Counts(1000, 20, 0, 0).passes("maximum_withheld", gate, share)
+    assert not rd.Counts(1000, 20, 0, 1).passes("maximum_withheld", gate, share)
+
+    def floor(leg, pair, limit):
+        return pair[0] / pair[1] >= limit
+
+    gate = {"legs": {"delivered_floor": 0.5}}
+    assert rd.Counts(10, 0, 10, 0).passes("forbidden", gate, floor)
+    assert not rd.Counts(10, 0, 10, 1).passes("forbidden", gate, floor)
+    # A study judge must also see the observed denominator before completion.
+    assert not rd.Counts(10, 0, 10, 1).passes(
+        "delivered_floor", gate, lambda leg, pair, limit: pair[1] >= 11
+    )
+
+
+def test_availability_population():
+    p = fixture_plan()
+    original = p.spec["gates"]["coverage"]
+    shown = original | {"availability": "availability", "minimum": 1, "legs": {"shown_floor": 0.92}}
+    availability = original | {"legs": {"maximum_withheld": 0.02}}
+
+    def bind(population):
+        gates = {"coverage": shown, "availability": availability | {"population": population}}
+        return replace(
+            p,
+            declaration=sh.canonical(p.spec | {"gates": gates}),
+            rules=(("availability", "maximum_withheld"), ("coverage", "shown_only")),
+        )
+
+    bind("all")
+    with pytest.raises(ValueError, match="coverage"):
+        bind("another")

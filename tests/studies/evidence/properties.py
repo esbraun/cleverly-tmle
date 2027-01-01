@@ -943,6 +943,10 @@ def _flags(values: Any) -> np.ndarray:
     """Validate each scalar before any conversion to floats."""
     from .reading import bit
 
+    if type(values) is np.ndarray and values.ndim == 1 and values.dtype.kind in "biuf":
+        if not ((values == 0) | (values == 1)).all():
+            raise ValueError("Invalid coverage at observation: flag.")
+        return values.astype(float)
     return np.fromiter(map(bit, values), dtype=float, count=len(values))
 
 

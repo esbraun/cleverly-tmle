@@ -15,9 +15,10 @@ import subprocess
 import tempfile
 import time
 from collections import Counter
-from dataclasses import astuple, dataclass, field
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from types import MappingProxyType
 
 from . import replication as core
 
@@ -35,7 +36,7 @@ def canonical(value):
     """Encode only JSON values, without implicit key conversion."""
 
     def check(x):
-        if isinstance(x, dict):
+        if isinstance(x, (dict, MappingProxyType)):
             for name, item in x.items():
                 require(type(name) is str, "name")
                 check(item)
@@ -47,7 +48,12 @@ def canonical(value):
 
     check(value)
     return json.dumps(
-        value, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")
+        value,
+        default=dict,
+        ensure_ascii=False,
+        allow_nan=False,
+        sort_keys=True,
+        separators=(",", ":"),
     ).encode()
 
 
@@ -139,6 +145,7 @@ class Task:
             isinstance(r["options"], dict) and all(r[k] for k in ("phase", "recipe")), "request"
         )
         require(r["seed"] is None or integer(r["seed"]), "seed")
+        require("attempt" not in r or integer(r["attempt"], 1), "attempt")
         require(
             isinstance(r["scenarios"], list)
             and r["scenarios"]
@@ -149,6 +156,15 @@ class Task:
 
     def path(self, implementation):
         return core.checkpoint_file(implementation, self.label, self.cell, self.replicate)
+
+
+def _freeze(value):
+    """Keep cached JSON read-only down to each gate and output."""
+    if isinstance(value, dict):
+        return MappingProxyType({k: _freeze(v) for k, v in value.items()})
+    if isinstance(value, list):
+        return tuple(map(_freeze, value))
+    return value
 
 
 @dataclass(frozen=True)
@@ -162,9 +178,7 @@ class Plan:
     losses: str
     digest: str = field(init=False)
 
-    @property
-    def spec(self):
-        return decode(self.declaration)
+    spec: MappingProxyType = field(init=False, repr=False, compare=False)
 
     def __post_init__(self):
         from .reading import check_rules
@@ -183,7 +197,7 @@ class Plan:
             "tasks",
         )
         require(self.losses in ("refuse", "account"), "losses")
-        d = self.spec
+        d = decode(self.declaration)
         require(
             type(self.declaration) is bytes
             and isinstance(d, dict)
@@ -203,7 +217,7 @@ class Plan:
                 "failure",
                 "gates",
                 "outputs",
-                "machine",
+                "machines",
                 "statistics",
             }
             <= d.keys(),
@@ -212,6 +226,13 @@ class Plan:
         require(
             component(d["implementation"]) and d["mode"] in ("smoke", "declared", "audit"),
             "implementation",
+        )
+        machines = d["machines"]
+        require(
+            isinstance(machines, list)
+            and machines
+            and all(type(m) is str and m.strip() for m in machines),
+            "machines",
         )
         require(d["cap"] is None or integer(d["cap"], 1), "cap")
         require(
@@ -226,10 +247,11 @@ class Plan:
         require(len({group(t) for t in self.tasks}) == len(self.tasks), "group_id")
         labels = {
             prefix.as_posix()
-            for t in self.tasks
-            for prefix in (Path(t.label), *Path(t.label).parents)
+            for label in {t.label for t in self.tasks}
+            for prefix in (Path(label), *Path(label).parents)
         }
         require(len({s.casefold() for s in labels}) == len(labels), "label")
+        object.__setattr__(self, "spec", _freeze(d))
         paths = self.checkpoints()
         require(len(set(paths)) == len(paths), "checkpoint")
         outputs = [o for t in self.tasks for o in t.outputs]
@@ -237,7 +259,10 @@ class Plan:
         census("Row", [Output(*x) for x in d["outputs"]], outputs)
         check_rules(self.rules, d["gates"], set(outputs))
         h = hashlib.sha256()
-        h.update(canonical([1, self.run, self.commit, d, self.total, self.rules, self.losses]))
+        scientific = {k: v for k, v in d.items() if k != "machines"}
+        h.update(
+            canonical([1, self.run, self.commit, scientific, self.total, self.rules, self.losses])
+        )
         for t in self.tasks:
             h.update(
                 canonical(
@@ -245,8 +270,9 @@ class Plan:
                         t.label,
                         t.cell,
                         t.replicate,
-                        decode(t.request),
-                        [astuple(o) for o in t.outputs],
+                        # Task already checked canonical bytes and duplicate names.
+                        json.loads(t.request),
+                        [(o.family, o.cell, o.replicate, o.arm) for o in t.outputs],
                         t.index,
                     ]
                 )
@@ -286,6 +312,17 @@ def machine_type():
     return os.environ.get("CLEVERLY_MACHINE_TYPE", platform.machine())
 
 
+def check_machine(plan, attempts=()):
+    d = plan.spec
+    current = machine_type()
+    require(
+        current in d["machines"]
+        and (d["mode"] != "declared" or "CLEVERLY_MACHINE_TYPE" in os.environ)
+        and (not attempts or current == attempts[0]["type"]),
+        "machine",
+    )
+
+
 def verify(plan):
     from tests.canonical import regenerate, sharded_run
 
@@ -294,11 +331,6 @@ def verify(plan):
     state = regenerate.git_state()
     require(state["clean"] and state["head"] == plan.commit, "HEAD")
     require(regenerate.python_versions() == d["versions"], "versions")
-    require(
-        machine_type() == d["machine"]
-        and (d["mode"] != "declared" or "CLEVERLY_MACHINE_TYPE" in os.environ),
-        "machine",
-    )
     for kind in ("inputs", "sources"):
         for name, sha in d[kind].items():
             path = Path(name)
@@ -395,6 +427,7 @@ def history(root):
         ),
         "history",
     )
+    require(all(a["type"] == attempts[0]["type"] for a in attempts), "history")
     return attempts
 
 
@@ -443,7 +476,7 @@ def inventory(root, allowed, optional=(), live=False, clean=False):
     return set(actual)
 
 
-def audit(plan, index, root, *, sealed=False, clean=False, export=False):
+def audit(plan, index, root, *, sealed=False, clean=False, export=False, writer=False):
     from .reading import check_failure
 
     receipt = root / "receipt.json"
@@ -478,7 +511,9 @@ def audit(plan, index, root, *, sealed=False, clean=False, export=False):
             raise ValueError(
                 f"Checkpoint identity.json differs in {key}: expected {want}, got {stored[key]}."
             )
-    history(root)
+    attempts = history(root)
+    if writer:
+        check_machine(plan, attempts)
     impl = plan.spec["implementation"]
     failures = {}
     hashes = {}
@@ -515,17 +550,18 @@ def audit(plan, index, root, *, sealed=False, clean=False, export=False):
 
 
 def snapshot(plan, index, root, dest):
-    """Export a frozen subset. The live writer holds ownership during this call."""
-    seal, _, copies, closed = audit(plan, index, root)
-    for name in ["identity.json", "attempts.json"] + (["receipt.json"] if closed else []):
-        copies[name] = sha(root / name)
-    with stage(dest) as temp:
-        copy_files(root, temp, copies)
-        audit(plan, index, temp, sealed=closed)
-        write(
-            temp / "manifest.json",
-            {"identity": seal["identity"], "sealed": closed, "files": copies},
-        )
+    """Export between runs, after all workers have stopped."""
+    with owned(plan, index, root):
+        seal, _, copies, closed = audit(plan, index, root, clean=True)
+        for name in ["identity.json", "attempts.json"] + (["receipt.json"] if closed else []):
+            copies[name] = sha(root / name)
+        with stage(dest) as temp:
+            copy_files(root, temp, copies)
+            audit(plan, index, temp, sealed=closed)
+            write(
+                temp / "manifest.json",
+                {"identity": seal["identity"], "sealed": closed, "files": copies},
+            )
 
 
 def copy_files(source, dest, files):
@@ -551,7 +587,9 @@ def restore(plan, index, source, dest):
         inventory(source, [*copies, "manifest.json"])
         copy_files(source, temp, copies)
         audit(plan, index, temp, sealed=closed)
-        record(temp, "restore", history(temp))
+        attempts = history(temp)
+        check_machine(plan, attempts)
+        record(temp, "restore", attempts)
 
 
 def merge(plan, roots):
@@ -720,14 +758,15 @@ def run(plan, index, root, *, seconds, execute):
     identity = plan.identity(index)
     with owned(plan, index, root):
         if not root.exists():
+            check_machine(plan)
             with stage(root) as temp:
                 write(temp / "identity.json", identity)
                 record(temp, "run", [])
         else:
-            *_, closed = audit(plan, index, root, clean=True)
-            record(root, "run", history(root))
+            *_, closed = audit(plan, index, root, clean=True, writer=True)
             if closed:
                 return "complete"
+            record(root, "run", history(root))
         labels = {}
         for t in tasks:
             labels.setdefault(t.label, []).append(t)
