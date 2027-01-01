@@ -35,6 +35,7 @@ from ..provenance import build as provenance_build
 from .result import (
     _band_dict,
     _check_parameter,
+    _finish_time_estimate,
     _json_ready,
     _TargetedRisks,
     contrast_name,
@@ -1084,7 +1085,6 @@ def build_result(
     coarsened = () if record.resolution is None else (coarsened_limit(record.resolution),)
 
     from .._cautions import Caution
-    from ..inference._readings import annotate
 
     readings: dict[str, list[Caution]] = {}
 
@@ -1132,6 +1132,10 @@ def build_result(
         relative = influence_row(name, curve).variance_rel_sd
         if scale != "ratio" and relative > LONGITUDINAL_REL_SD:
             items.append(Caution("thin_data", "few_rows", relative, LONGITUDINAL_REL_SD, name))
+        if len(regimes) > 1:
+            for r in regimes:
+                source = level_name(labels[r], None if single else causes[j], est.horizons[k])
+                items.extend(readings[source])
         readings[name] = items
         label = continuous_longitudinal_support(
             scale=scale,
@@ -1165,11 +1169,7 @@ def build_result(
             support=sup,
             **kw,
         )
-        return annotate(
-            built,
-            readings.get(name, ()),
-            ("poor_overlap not checked in continuous time. No expected count exists.",),
-        )
+        return _finish_time_estimate(built, readings.get(name, []))
 
     estimates: dict[str, ParameterEstimate] = {}
     for r in order:

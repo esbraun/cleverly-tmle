@@ -1482,20 +1482,15 @@ def _rebuilt(
         skew_interval=estimate.skew_interval,
         range_interval=estimate.range_interval,
     )
-    from ..inference._readings import remeasure
-
-    return remeasure(
-        estimate,
-        replace(
-            rebuilt,
-            cautions=estimate.cautions,
-            assumptions=estimate.assumptions,
-            _record=estimate._record,
-            _contrast=estimate._contrast,
-            propensity_calibration=estimate.propensity_calibration,
-            sampled_clusters=estimate.sampled_clusters,
-        ),
-        cluster,
+    return replace(
+        rebuilt,
+        _readings=estimate._readings,
+        cautions=estimate.cautions,
+        assumptions=estimate.assumptions,
+        _record=estimate._record,
+        _contrast=estimate._contrast,
+        propensity_calibration=estimate.propensity_calibration,
+        sampled_clusters=estimate.sampled_clusters,
     )
 
 
@@ -1526,7 +1521,9 @@ def _mapped(
             )
             rebuilt = with_components(rebuilt, minuend, subtrahend)
         out[name] = rebuilt
-    return out
+    from ..inference._readings import refresh_inputs
+
+    return refresh_inputs(out)
 
 
 def augmented(

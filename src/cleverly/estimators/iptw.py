@@ -2088,7 +2088,10 @@ class AdaptiveIPTW(TMLE):
 
             idx = np.arange(data.n) if rows is None else rows
             binary = data.family == "binomial"
-            error = unseen_error(ctx.scaled[ctx.observed], binary=binary)
+            error = unseen_error(ctx.scaler.unscale_levels(ctx.scaled[ctx.observed]), binary=binary)
+            from .._cautions import _Reading
+
+            retained: dict[float, list[_Reading]] = {}
             owner_readings = {}
             for owner, mean in ctx.means.items():
                 pieces = [part for part in solved if part.spec.owner == owner]
@@ -2128,13 +2131,22 @@ class AdaptiveIPTW(TMLE):
                     )
                 )
                 owner_readings[owner] = read_record(
-                    record, f"arm {owner:g}", se, error, binary, ctx.cluster
+                    record,
+                    f"arm {owner:g}",
+                    se,
+                    error,
+                    binary,
+                    ctx.cluster,
+                    retain=retained.setdefault(owner, []),
                 )
             for name, part_estimate in items.items():
                 part_estimate = design(part_estimate, ctx.cluster, binary)
                 for owner in sorted(ctx.reads.get(name) or ()):
                     if owner in owner_readings:
                         part_estimate = annotate(part_estimate, *owner_readings[owner])
+                        part_estimate = replace(
+                            part_estimate, _readings=(*part_estimate._readings, *retained[owner])
+                        )
                 items[name] = part_estimate
             if (
                 data.family != "binomial"
@@ -2228,6 +2240,7 @@ class AdaptiveIPTW(TMLE):
                     )
                     estimates[name] = replace(
                         estimates[name],
+                        _readings=estimate._readings,
                         cautions=estimate.cautions,
                         assumptions=estimate.assumptions,
                         _contrast=estimate._contrast,

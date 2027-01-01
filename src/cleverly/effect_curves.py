@@ -2963,8 +2963,22 @@ def score_assessment(
 
         for label, item in estimates.items():
             found_items = []
-            if "few_clusters" in codes and item.n_clusters < 40:
-                found_items.append(Caution("thin_data", "few_clusters", item.n_clusters, 40, label))
+            if "few_clusters" in codes and configuration["clusters"] < 40:
+                found_items.append(
+                    Caution("thin_data", "few_clusters", configuration["clusters"], 40, label)
+                )
+            if "reduced_span" in codes:
+                found_items.append(
+                    Caution(
+                        "not_solved",
+                        "not_solved",
+                        targeted.span["out_of_span"],
+                        _SPAN_NEGLIGIBLE,
+                        "score span",
+                    )
+                )
+            if item.inference == CONSTANT_ARM_CELL_STATUS or any(p.silent for p in item.deciding):
+                found_items.append(Caution("thin_data", "few_events", 0, 10, label))
             estimates[label] = annotate(
                 design(item, data.cluster, data.family == "binomial"), found_items
             )

@@ -550,3 +550,807 @@ def test_bootstrap_worker_omits_counts_on_each_draw() -> None:
     assert rows(original, 9, 10, "arm 1").cautions == (
         Caution("thin_data", "few_rows", 9, 10, "arm 1"),
     )
+
+
+@pytest.mark.parametrize("longitudinal", [False, True])
+def test_final_divisor_in_both_directions(longitudinal: bool) -> None:
+    from cleverly._cautions import _Reading
+    from cleverly.inference.cluster_jackknife import jackknife_estimates
+    from cleverly.interventions.learned import mean_over_splits
+
+    where = "always, visit 1" if longitudinal else "arm 1"
+    place = "always" if longitudinal else where
+    r = _Reading(where, 25, 0.02, 1.0, 0.015, place)
+    a = replace(level(), n_clusters=20, _readings=(r,))
+    b = replace(level("diff"), scale="difference", n_clusters=20, _readings=(r,))
+    raw = {"one": a, "diff": b}
+    assert {m.code for m in a.cautions} == {"limits_bind"}
+    assert _exact_replay_equal(a, replace(a, _readings=(), cautions=()))
+    assert a._cache_token().keys() == level()._cache_token().keys()
+    reports = []
+    for se in (0.01, 0.04, 0.01):
+        draws = [
+            (
+                i,
+                {k: replace(v, psi=v.psi + (-1) ** i * se / np.sqrt(19)) for k, v in raw.items()},
+                "",
+            )
+            for i in range(20)
+        ]
+        report = jackknife_estimates(raw, draws)
+        for item in report.values():
+            assert item.std_error == pytest.approx(se)
+            marks = {m.code: m.count for m in item.cautions}
+            assert marks == (
+                pytest.approx({"limits_bind": 1.5, "poor_overlap": 2}) if se < 0.02 else {}
+            )
+        reports.append({"one": report["one"]})
+    for order in (reports, reports[1:] + reports[:1]):
+        expected = tuple(sorted(reports[0]["one"].cautions, key=lambda item: item.code))
+        assert median_estimates(order)["one"].cautions == expected
+        assert mean_over_splits(order, variance=lambda curve: 0.04**2)["one"].cautions == expected
+    assert not replace(a, variance=0).cautions
+    assert len(replace(a, variance=0).assumptions) == 2
+    assert replace(replace(a, variance=0), variance=a.variance).assumptions == ()
+
+
+@pytest.mark.parametrize("structural", [False, True])
+def test_fitted_band_members(structural: bool) -> None:
+    from tests.unit.test_band_exports import _blip, _structural, _with_band
+
+    result = _with_band(_structural() if structural else _blip())
+    members = list(result.simultaneous.bands)
+    marks = [Caution("thin_data", "few_events", 5 + j, 10, k) for j, k in enumerate(members)]
+    for omit in (False, True):
+        parts = {
+            k: replace(result.estimates[k], cautions=() if omit and j == 0 else (marks[j],))
+            for j, k in enumerate(members)
+        }
+        band = simultaneous_bands(
+            parts, n_replicates=200, random_state=71304987, band_reference="t"
+        )
+        assert band.cautions == tuple(marks[int(omit) :])
+
+
+def test_side_reports_are_independent() -> None:
+    from cleverly.datasets import make_binary_outcome
+    from cleverly.estimators.tmle import _carry_cell_status
+    from tests.conftest import fast_tmle
+
+    frame = make_binary_outcome(n=501, seed=71304987)[0]
+    fit = (
+        fast_tmle(n_folds=5, cv_evaluation=True, estimands=("ey0", "ey1", "ate"))
+        .fit(frame, outcome="Y", treatment="A")
+        .single()
+    )
+    detail = fit.cv_targeting
+    pooled, folded = detail.pooled["ey1"], detail.fold_evaluated["ey1"]
+    assert pooled._readings and folded._readings
+    for x, y in ((pooled, folded), (folded, pooled)):
+        mark = Caution("thin_data", "few_events", 3, 10, "side only")
+        changed = replace(
+            x, cautions=(*x.cautions, mark), assumptions=(*x.assumptions, "side only")
+        )
+        result = _carry_cell_status({"ey1": y}, {"ey1": changed})["ey1"]
+        assert result.cautions == y.cautions and result.assumptions == y.assumptions
+        assert result._readings == y._readings
+
+
+def test_adjustments_are_column_local() -> None:
+    from tests.unit.summary_fixtures.point_methods import exposure_ranking
+
+    for method in ("bh", "max_t"):
+        fit = exposure_ranking(adjustment=method)
+        assert any(v.code == "experimental" for v in fit.adjusted_cautions) == (method == "bh")
+        assert any("0.08" in text for text in fit.adjusted_assumptions) == (method == "max_t")
+        assert not any(v.code == "experimental" for e in fit.entries for v in e.estimate.cautions)
+        for n in (3999, 4000):
+            adjusted = replace(fit, facts=replace(fit.facts, n=n))
+            assert any("0.08" in note for note in adjusted.adjusted_assumptions) == (
+                method == "max_t" and n < 4000
+            )
+
+
+def test_top_counts_and_block_edges() -> None:
+    from cleverly.targeting_curves import targeting_fit
+    from tests.unit.test_targeting_curves import _exact
+
+    fit, data, score = _exact()
+    for tied in (True, False):
+        s = score if tied else np.arange(len(score), dtype=float)
+        curve = targeting_fit(
+            fit,
+            data,
+            {"S": s},
+            pair=(1.0, 0.0),
+            grid=[0.1, 0.15, 0.2, 0.5],
+            groups=2,
+            n_half_samples=20,
+            random_state=71304987,
+        )
+        assert [m.count for m in curve.cautions if m.code == "few_rows"] == pytest.approx([60, 80])
+        assert any("0.75" in s for s in curve.assumptions) == tied
+        assert any("edge" in s for s in curve.assumptions) == tied
+
+
+def test_hidden_variance_rebuild() -> None:
+    from tests.unit.test_correlated_contrast_interval import _pair
+    from tests.unit.test_hidden_flag import _two
+
+    for factor in (1.2, 1.5):
+        item = _two(factor)
+        assert any(v.where == "hidden variance" for v in item.cautions) == (factor > 1.3)
+        removed = replace(item, components=None)
+        assert not any(v.where == "hidden variance" for v in removed.cautions)
+        assert not any("unseen outcomes" in s for s in removed.assumptions)
+    a, b = _pair().components
+    for missing in (False, True):
+        ratio = ratio_contrast(
+            {"a": a, "b": replace(b, _record=None) if missing else b}, "a", "b", n=100, name="ratio"
+        )
+        assert any("few_events not checked" in s for s in ratio.assumptions) == missing
+        assert any(v.where == "hidden variance" for v in ratio.cautions) != missing
+
+
+@pytest.mark.parametrize("changed", [23, 24])
+def test_adaptive_policy_deciding_rows(changed: int) -> None:
+    import pandas as pd
+
+    from cleverly.interventions import Rule, Static
+    from tests.unit._capability_sweep_support import _iptw
+
+    x = np.arange(800)
+    frame = pd.DataFrame({"W": (x < changed).astype(float), "A": x % 2, "Y": (x // 2) % 2})
+    rule = Rule(lambda d: np.asarray(d["W"]), name="rule", rule_kind="known")
+    fit = (
+        _iptw(interventions=(Static(0.0, name="never"), rule))
+        .fit(frame, outcome="Y", treatment="A", covariates=("W",))
+        .single()
+    )
+    name = "ate_regime[rule vs never]"
+    marks = [
+        m.count
+        for m in fit.estimates[name].cautions
+        if m.code == "few_rows" and m.where == name and m.line == 24
+    ]
+    assert marks == ([23] if changed == 23 else [])
+
+
+def test_score_span_has_its_own_reading(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cleverly import effect_curves as ec
+    from tests.unit.test_score_assessment_tmle import six, six_scores
+
+    fit, data, frame = six()
+    real = ec._target_scores
+
+    def target(*args: Any, **kwargs: Any) -> Any:
+        result = real(*args, **kwargs)
+        return replace(result, span={**result.span, "out_of_span": gap})
+
+    monkeypatch.setattr(ec, "_target_scores", target)
+    for gap in (0.0, 2 * ec._SPAN_NEGLIGIBLE):
+        report = ec.score_assessment(fit, data, six_scores(frame), scale="log_ratio")
+        for item in report.estimates.values():
+            assert [
+                v.count for v in item.cautions if v.code == "not_solved" and v.where == "score span"
+            ] == ([gap] if gap else [])
+
+
+def test_missing_exposure_check_and_mediation_setting() -> None:
+    from cleverly.data.mediation_data import MediationData
+    from cleverly.estimators import MediationTMLE
+    from tests.unit._capability_sweep_support import _mediation_frame, _mediation_learners
+    from tests.unit.test_mediation_incremental import _cached
+
+    data = MediationData.from_design(
+        _mediation_frame(confounder=False),
+        outcome="Y",
+        treatment="A",
+        covariates=["W"],
+        mediators=["M1", "M2"],
+        confounder=None,
+    )
+    for cross in (False, True):
+        fit = MediationTMLE(
+            functional="natural",
+            cross_fit=cross,
+            n_folds=5,
+            random_state=71304987,
+            **_mediation_learners(),
+        ).fit(data)
+        for e in fit.estimates.values():
+            assert any(m.code == "same_rows" for m in e.cautions) != cross
+            assert not any("incremental" in n for n in e.assumptions)
+    for bound in (0.001, 0.49):
+        fit = MediationTMLE(
+            functional="natural",
+            cross_fit=False,
+            g_bounds=bound,
+            random_state=71304987,
+            **_mediation_learners(),
+        ).fit(data)
+        assert any(m.code == "limits_bind" for e in fit.estimates.values() for m in e.cautions) == (
+            bound == 0.49
+        )
+    for e in _cached("with_z").estimates.values():
+        assert any("poor_overlap" in n for n in e.assumptions)
+        assert any(m.code == "same_rows" for m in e.cautions)
+
+
+def test_unread_width_only_in_sample() -> None:
+    from tests.unit.test_design_width import BrokenDeclaration, plain, quiet, tmle
+
+    for cross in (False, True):
+        item = quiet(
+            tmle(cross_fit=cross, n_folds=5, outcome_learner=BrokenDeclaration()), plain(2000, 2)
+        )["ate"]
+        assert [m.count for m in item.cautions if m.code == "same_rows"] == (
+            [] if cross else [None]
+        )
+
+
+def test_weight_declaration_on_a_fit() -> None:
+    from cleverly.datasets import make_binary_outcome
+    from tests.unit.test_estimated_weight_status import fit
+
+    frame = make_binary_outcome(n=3000, seed=71304987)[0]
+    frame["w"] = 1 + np.arange(len(frame)) % 2
+    for estimated in (True, False):
+        result = fit(frame, estimated=estimated)
+        for item in result.estimates.values():
+            assert any(m.code == "fixed_weights" for m in item.cautions) == estimated
+
+
+def test_rule_assumption_is_local() -> None:
+    from cleverly._support import RULE_ONE_TREATMENT, RULE_SELECTION
+    from tests.unit._learned_rule_support import CovariatesOnly, fit, law_frame, outcome_learner
+
+    for one_sided in (False, True):
+        df = law_frame(2000, 71304987)
+        report = fit(df, outcome_learner=CovariatesOnly() if one_sided else outcome_learner())
+        assert bool(np.unique(report.nuisance.regimes.values[:, 1, 0]).size == 1) == one_sided
+        for e in report.estimates.values():
+            assert any(m.code == "experimental" for m in e.cautions)
+            assert (
+                bool({RULE_ONE_TREATMENT, RULE_SELECTION}.intersection(e.assumptions)) == one_sided
+            )
+
+
+def test_structural_sparse_and_dense() -> None:
+    from tests.unit.test_structural_leverage import _fit, _frame
+
+    for thin, folds, floor in ((8, 5, 0), (8, 5, 24), (8, 1, 40), (None, 5, 24)):
+        frame = _frame(thin)
+        settings: dict[str, Any] = {}
+        if floor:
+            frame["w"] = 1.0 + (np.arange(len(frame)) % 2) * 0.01
+            settings["weights"] = "w"
+        fit = _fit(frame, n_folds=folds, **settings)
+        rows = [v for e in fit.estimates.values() for v in e.cautions if v.code == "few_rows"]
+        assert bool(rows) == (thin is not None and floor > 0)
+        assert all(v.count is not None and v.line == floor and v.count < floor for v in rows)
+
+
+@pytest.mark.parametrize("method", ["linearized", "refit"])
+def test_replicate_divisor(method: str) -> None:
+    from cleverly.estimators import TMLE
+    from tests.unit._capability_sweep_support import _linear_frame, _replicate_fit, linear_in_sample
+
+    estimator = TMLE(
+        **linear_in_sample(
+            estimands=("ey0", "ey1", "ate"), replicate_variance=method, g_bounds=(0.4, 0.6)
+        )
+    )
+    fit = _replicate_fit(estimator, _linear_frame(), "BRR")
+    for name in ("ey0", "ey1"):
+        e = fit[name]
+        assert e.replicate is not None and e.supplies_inference
+        (r,) = e._readings
+        assert r.bias and r.bias > 0
+        for part in (e, replace(e, variance=(r.bias / 0.5) ** 2), replace(e, variance=r.bias**2)):
+            assert [m.count for m in part.cautions if m.code == "limits_bind"] == pytest.approx(
+                [r.bias / part.std_error] if r.bias / part.std_error >= 0.65 else []
+            )
+        assert all(m in fit["ate"].cautions for m in e.cautions if m.code == "limits_bind")
+
+
+def _ratio_witnesses(tmp_path: Path) -> Any:
+    import pandas as pd
+    from sklearn.dummy import DummyClassifier
+
+    import cleverly
+    from cleverly.estimators import TMLE
+
+    x = np.arange(800)
+    a = x % 2
+    data = pd.DataFrame({"W": x % 7, "A": a, "Y": np.where(a == 1, x // 2 >= 9, x // 2 % 2)})
+    names: tuple[EstimandName, ...] = ("ey0", "ey1", "ey_obs", "rr", "paf")
+    model = TMLE(
+        cross_fit=False,
+        simultaneous=False,
+        outcome_learner=DummyClassifier(strategy="prior"),
+        treatment_learner=DummyClassifier(strategy="prior"),
+        estimands=names,
+        random_state=71304987,
+    )
+    fitted = model.fit(data, outcome="Y", treatment="A", covariates=["W"]).single()
+    loaded = cleverly.load(fitted.save(tmp_path / "ratios.joblib"))
+    replay, _ = model.retarget(loaded.data, loaded.nuisance, estimands=names)
+    for stage, report in (
+        ("fit", fitted),
+        ("loaded", loaded),
+        ("retarget", replace(loaded, estimates=replay)),
+    ):
+        yield (
+            stage,
+            {
+                "direct": report["rr"],
+                "derived": report.ratio("ey1", "ey0"),
+                "reversed": report.ratio("ey0", "ey1"),
+                "shared": report.ratio("ey1", "ey_obs"),
+                "shared reverse": report.ratio("ey_obs", "ey1"),
+            },
+        )
+
+
+def test_interval_aliases_and_widening_control(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cleverly.inference import skew_widened_ci
+    from cleverly.inference.delta import reference_quantile
+
+    def verify(e: ParameterEstimate) -> None:
+        assert e.ci == e.plugin_interval
+        assert any(m.code == "few_events" and m.count == 9 for m in e.cautions)
+
+    saved = {}
+    for stage, rows in _ratio_witnesses(tmp_path):
+        assert rows["direct"].ci == pytest.approx(rows["derived"].ci)
+        for name, e in rows.items():
+            verify(e)
+            if stage == "fit":
+                saved[name] = (e.ci, e.cautions)
+            if stage == "loaded":
+                assert saved[name] == (e.ci, e.cautions)
+            assert [(m.code, m.count) for m in saved[name][1] if m.code == "few_events"] == [
+                (m.code, m.count) for m in e.cautions if m.code == "few_events"
+            ]
+            plain = tuple(
+                np.exp(
+                    e.inference_value
+                    + np.array([-1.0, 1.0])
+                    * (
+                        reference_quantile(
+                            e.alpha, e.effective_df if e.reads_skew_t else e._test_df()
+                        )
+                        * e.std_error
+                        + e.residual_margin
+                    )
+                )
+            )
+            if name.startswith("shared"):
+                assert e.interval_scale == "log_skew_t"
+                assert e.ci == pytest.approx(
+                    np.exp(
+                        skew_widened_ci(
+                            e.inference_value,
+                            e.std_error,
+                            e.alpha,
+                            df=e.effective_df,
+                            acceleration=e.acceleration,
+                            margin=e.residual_margin,
+                        )
+                    )
+                )
+                assert not np.allclose(plain, e.ci)
+                with monkeypatch.context() as patch:
+                    patch.setattr(
+                        ParameterEstimate,
+                        "plugin_interval",
+                        property(lambda self, value=plain: value),
+                    )
+                    with pytest.raises(AssertionError):
+                        verify(e)
+            else:
+                assert e.interval_scale == "log" and e.ci == pytest.approx(plain)
+
+
+def test_quadrature_on_a_fit(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.unit.test_continuous_msm_integral import WrongOutcome, fit, rule
+
+    for nodes in (2, 32):
+        with monkeypatch.context() as patch:
+            result = fit(patch, the_rule=rule(nodes), outcome=WrongOutcome(wiggle=0.3))
+        record = result.extra["msm_quadrature"]
+        assert (record["shift"] > record["limit"]) == (nodes == 2)
+        for item in result.estimates.values():
+            assert [m.count for m in item.cautions if m.where == "quadrature"] == (
+                [record["shift"]] if nodes == 2 else []
+            )
+
+
+def test_outcome_floor_on_a_fit() -> None:
+    import pandas as pd
+
+    from tests.unit.test_outcome_floor_fits import KnownClass, fit
+
+    x = np.arange(20000)
+    w = x % 2
+    for k in (2, 100):
+        flip = x // 2 < k
+        data = pd.DataFrame({"y": w ^ flip, "a": (x // 2) % 2, "w": w})
+        learner = KnownClass(lambda z: np.where(z[:, 1] > 0.5, 1 - 5e-5, 5e-5))
+        result = fit(data, outcome_learner=learner, cross_fit=False)
+        floor = result.fluctuations["mean"].outcome_floor
+        assert bool(floor.few_events) == (k == 2)
+        assert [m.count for m in result["ate"].cautions if m.where.endswith("outcome floor")] == (
+            [floor.events] if k == 2 else []
+        )
+
+
+def test_learned_covariance_gap() -> None:
+    from cleverly._support import NO_FOLD_COVARIANCE_REASON
+    from tests.unit.test_learned_rule_fold_covariance_readers import NAME, _pair
+
+    for i, result in enumerate(_pair()):
+        item = result[NAME]
+        assert any(m.code == "experimental" for m in item.cautions)
+        assert (NO_FOLD_COVARIANCE_REASON in item.assumptions) == bool(i)
+
+
+@pytest.mark.parametrize("name", ["learned_rule+strata", "optimal_rule+strata"])
+def test_stratum_mixture_keeps_the_learning_gap(name: str) -> None:
+    from tests.unit._capability_sweep_support import KINDS
+
+    result = KINDS[name].fit()
+    for item in result.estimates.values():
+        if item.name.startswith(("ey_learned_rule", "ey_optimal_rule")):
+            assert any(m.code == "experimental" for m in item.cautions)
+
+
+def test_in_sample_reduced_dimension() -> None:
+    from tests.unit.test_drtmle_flexible import Means, data, estimator
+
+    for dimension in (4, 5):
+        result = estimator(reduced_outcome_learner=Means(dimension)).fit(data(False)).single()
+        for e in result.estimates.values():
+            assert [m.count for m in e.cautions if m.where == "reduced regression qr"] == (
+                [5] if dimension == 5 else []
+            )
+
+
+def test_policy_identity_and_missing_record() -> None:
+    from tests.unit.test_correlated_contrast_interval import _pair
+
+    fit = _pair()
+    a, b = fit.components
+    for same in (True, False):
+        e = replace(fit, components=(a, replace(b, _record=a._record if same else b._record)))
+        assert [m.count for m in e.cautions if m.where == "policy contrast"] == (
+            [0] if same else []
+        )
+        assert not any("few_events not checked" in note for note in e.assumptions)
+        missing = replace(e, components=(a, replace(b, _record=None)))
+        assert not any(v.where == "policy contrast" for v in missing.cautions)
+        assert sum("few_events not checked" in note for note in missing.assumptions) == 1
+
+
+def test_concentrated_arm_leverage() -> None:
+    from tests.unit.test_arm_leverage_derived import ArmLeverage, _count, _run
+
+    for n in (1.5, 2.5):
+        item = _run("ey1", _count(ArmLeverage.unit(n)))
+        assert [m.count for m in item.cautions if m.where == "ey1 leverage"] == (
+            [n] if n < 2 else []
+        )
+
+
+@pytest.mark.parametrize("cross", [False, True])
+def test_continuous_bootstrap_gap(cross: bool) -> None:
+    from tests.unit.test_continuous_survival_bootstrap import _engine, _fit, _frame
+
+    result = _fit(_frame(), _engine(cross_fit=cross, n_bootstrap=4, simultaneous=True))
+    gap = Caution("experimental", "experimental", None, None, "continuous-time bootstrap")
+    for name, e in result.estimates.items():
+        assert gap not in e.cautions and gap in e.bootstrap.cautions
+        assert gap in result.bootstrap.interval(name, e.alpha).cautions
+        assert not ({"cautions", "assumptions"} & result.bootstrap._marks.get(name, {}).keys())
+    assert gap in result.bootstrap_band.cautions
+
+
+def test_continuous_limits_by_regime(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cleverly.survival import longitudinal as engine
+    from cleverly.survival import longitudinal_result as lr
+    from tests.unit._capability_sweep_support import fit_continuous_longitudinal
+
+    real = engine.build_result
+    cap = lr.LONGITUDINAL_PAST_CAP_SHARE
+    floor = lr.LONGITUDINAL_BOUNDED_SHARE
+
+    def build(fit: Any, psis: Any, curves: Any, record: Any, **kwargs: Any) -> Any:
+        updated = replace(
+            record,
+            past_cap_share=tuple(
+                tuple(cap + (step if i == 0 else 0) for _ in shares)
+                for i, shares in enumerate(record.past_cap_share)
+            ),
+            bounded_share=floor + step,
+            visit_bound_share=step,
+        )
+        return real(fit, psis, curves, updated, jump_bounded=bool(step))
+
+    monkeypatch.setattr(engine, "build_result", build)
+    for step in (0.0, 0.001):
+        result = fit_continuous_longitudinal()
+        for name, e in result.estimates.items():
+            places = {m.where for m in e.cautions if m.code in ("limits_bind", "not_solved")}
+            expected = {"weight floor", "visit bound", "extrapolated jumps"} if step else set()
+            if step and (e.scale != "level" or result.record.regimes[0] in name):
+                expected.add(result.record.regimes[0] + " cap")
+            assert places == expected
+
+
+def test_analytic_riesz_clipped_mass(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.unit import test_riesz_longitudinal as r
+
+    study = r._nested_study(2000, 11)
+    target = r._estimand("static")
+    maxima = []
+    for clipped in (False, True):
+        if clipped:
+            monkeypatch.setattr(
+                r.estimator_module, "resolve_cumulative_g_bounds", lambda *_: (0.2, 1.0)
+            )
+        ordinary = r._fit(study, target, "tmle", n_folds=5, **r.MECHANISMS)
+        analytic = r._fit(
+            study,
+            target,
+            "riesz_tmle",
+            n_folds=5,
+            representer=r.AnalyticRepresenter(),
+            submodel="weighted",
+            **r.MECHANISMS,
+        )
+        bias = []
+        for name, e in analytic.estimates.items():
+            if e.scale != "level":
+                continue
+            (reading,) = e._readings
+            assert not reading.check_overlap
+            assert any("No expected count" in note for note in e.assumptions)
+            assert reading.bias is not None
+            bias.append(reading.bias)
+            assert reading.bias == pytest.approx(ordinary.estimates[name]._readings[-1].bias)
+            if reading.bias > 0:
+                for factor in (1.0, 2.0):
+                    changed = replace(e, variance=(factor * reading.bias) ** 2)
+                    assert [
+                        m.count
+                        for m in changed.cautions
+                        if m.where == name and m.code == "limits_bind"
+                    ] == (pytest.approx([1.0]) if factor == 1 else [])
+        maxima.append(max(bias))
+    assert maxima[0] < maxima[1]
+
+
+def test_rate_conditions_without_a_covered_row() -> None:
+    from cleverly._support import RATE_CONDITION_SENTENCE
+    from tests.unit._capability_sweep_support import (
+        fit_gcomp,
+        fit_learned_rule_ep_learner,
+        fit_learned_rule_ep_sieve,
+    )
+
+    for make in (fit_gcomp, fit_learned_rule_ep_sieve, fit_learned_rule_ep_learner):
+        fit = make()
+        assert fit.estimates
+        for item in fit.estimates.values():
+            assert item.assumptions.count(RATE_CONDITION_SENTENCE) == 1
+            if make is fit_gcomp:
+                assert not item._readings
+                assert not any(m.code == "poor_overlap" for m in item.cautions)
+
+
+def test_psu_concentration_with_large_design_df() -> None:
+    from cleverly.inference.cluster import effective_clusters
+    from cleverly.inference.replicate import with_linearized
+    from tests.unit.test_effective_clusters import TestTheConcentratedPsuStatus
+
+    for dominant in (False, True):
+        groups = np.r_[np.zeros(400 if dominant else 10, int), np.repeat(np.arange(1, 41), 10)]
+        weights = np.ones(len(groups))
+        rw = TestTheConcentratedPsuStatus.jk1(groups, weights)
+        curve = np.where(groups % 2, -1.0, 1.0)
+        e = ParameterEstimate("one", 0.4, curve, 0.001, len(groups), len(groups), scale="level")
+        fitted = with_linearized(e, rw, weights=weights)
+        assert fitted.replicate.df >= 15
+        assert [m.count for m in fitted.cautions if m.where == "effective PSUs"] == (
+            [effective_clusters(groups).effective] if dominant else []
+        )
+
+
+def test_fixed_values_beside_rules() -> None:
+    from tests.unit._capability_sweep_support import (
+        fit_learned_rule_contrast_study,
+        fit_optimal_rule_known_regimes,
+    )
+
+    for make in (fit_learned_rule_contrast_study, fit_optimal_rule_known_regimes):
+        readings = {
+            name: any(mark.code == "experimental" for mark in e.cautions)
+            for name, e in make().estimates.items()
+        }
+        assert set(readings.values()) == {False, True}
+        assert all(flag != name.startswith("ey_known_regime") for name, flag in readings.items())
+
+
+def test_score_assessment_configuration_alone() -> None:
+    from cleverly.effect_curves import score_assessment
+    from tests.unit.test_score_assessment_tmle import six_fit, six_frame, six_scores
+
+    weighted = six_frame(weights=True)
+    duplicated = weighted.loc[weighted.index.repeat(weighted["wt"])].reset_index(drop=True)
+    for frame, column in ((weighted, "wt"), (duplicated, None)):
+        fit, data = six_fit(frame, weights=column)
+        for names in (("S",), ("S", "SB")):
+            report = score_assessment(fit, data, six_scores(frame, names), scale="difference")
+            assert ("observation weights" in report.status_reason) == bool(column)
+            assert report.estimates
+            assert not any(
+                m.code in ("experimental", "fixed_weights")
+                for e in report.estimates.values()
+                for m in e.cautions
+            )
+
+
+def test_unstudied_band_configuration() -> None:
+    from tests.unit.test_band_exports import _point
+
+    for options in ({}, {"band_scale": "identity"}, {"multiplier_kind": "rademacher"}):
+        report = _point(cross_fit=True, **options)
+        band = report.simultaneous
+        assert (band.support.label == "experimental") == bool(options)
+        assert not any(m.code == "experimental" for m in band.cautions)
+
+
+def test_declared_outcome_range() -> None:
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+
+    from cleverly._support import BINARY_ASSUMPTION, BOUNDS_ASSUMPTION
+    from cleverly.estimators import TMLE
+    from tests.unit.test_band_exports import _point_data
+
+    frame = _point_data()
+    frame["Y"] = 0.2 + 0.4 * frame["Y"] + 0.1 * np.tanh(frame["W"])
+    for bounds in (None, (0.0, 1.0)):
+        fit = (
+            TMLE(
+                cross_fit=False,
+                simultaneous=False,
+                q_bounds=bounds,
+                outcome_learner=LinearRegression(),
+                treatment_learner=LogisticRegression(),
+                random_state=71304987,
+            )
+            .fit(frame, outcome="Y", treatment="A", covariates=["W"])
+            .single()
+        )
+        for item in fit.estimates.values():
+            assert BINARY_ASSUMPTION not in item.assumptions
+            assert (BOUNDS_ASSUMPTION in item.assumptions) == bool(bounds)
+            assert any("No outcome bounds" in text for text in item.assumptions) != bool(bounds)
+
+
+def test_dose_windows_on_each_setting() -> None:
+    from tests.unit.test_dose_response import FIT_CURVE, _fit, _sample
+
+    frame = _sample(500, 0)
+    for cross, kernel in ((False, "epanechnikov"), (True, "epanechnikov"), (True, "triweight")):
+        result = _fit(frame, replace(FIT_CURVE, kernel=kernel), cross_fit=cross)
+        observed = []
+        for pair in result.pair_support:
+            e = result.estimates[pair.name]
+            size = min(pair.kish, pair.rows)
+            observed.append(size < 60)
+            assert [m.count for m in e.cautions if m.code == "few_rows" and m.where == e.name] == (
+                [size] if size < 60 else []
+            )
+            assert not any(m.code == "experimental" for m in e.cautions)
+        assert set(observed) == {True, False}
+
+
+def test_hidden_variance_compatibility_and_median() -> None:
+    from tests.unit.test_correlated_contrast_interval import _pair
+    from tests.unit.test_hidden_flag import _median, _two
+
+    e = _pair()
+    one, zero = e.components
+    p = zero._record.population
+    changed = replace(zero._record, population=replace(p, rows=p.rows[::-1]))
+    bad = replace(e, components=(one, replace(zero, _record=changed)))
+    for item, available in ((e, True), (bad, False), (replace(bad, components=e.components), True)):
+        assert any("few_events not checked" in note for note in item.assumptions) != available
+    high, low = _two(1.347), _two(1.2175)
+    single = replace(high, components=e.components)
+    for item, action in (
+        (high, "added"),
+        (_median(high, high), "flagged"),
+        (_median(low, high), None),
+        (_median(single, single), "added"),
+    ):
+        assert [note for note in item.assumptions if "Variance for unseen outcomes" in note] == (
+            [f"Variance for unseen outcomes was {action}."] if action else []
+        )
+        assert [m.count for m in item.cautions if m.where == "hidden variance"] == (
+            [0] if action else []
+        )
+
+
+def test_evalue_and_percentile_columns() -> None:
+    from cleverly.inference.bootstrap import BootstrapResult
+    from cleverly.inference.results import attach_bootstrap
+    from cleverly.sensitivity.evalue import evalue
+    from tests.unit.test_band_exports import _point
+
+    for cross in (False, True):
+        fit = _point(cross_fit=cross, estimands=("rr", "ate", "ey1", "ey0"))
+        mark = Caution("thin_data", "few_rows", 4, 24, "input")
+        for target in ("rr", "ate"):
+            changed = replace(
+                fit, estimates={**fit.estimates, target: replace(fit[target], cautions=(mark,))}
+            )
+            assert (mark in evalue(changed, "rr").cautions) == (target == "rr")
+        draws = {
+            name: item.psi + np.linspace(-0.01, 0.01, 20) for name, item in fit.estimates.items()
+        }
+        result = attach_bootstrap(fit, BootstrapResult(draws, 20, 0, "iid"))
+        for key in ("ate", "ey1", "rr"):
+            item = result[key]
+            assert not any(m.code == "experimental" for m in item.cautions)
+            assert any(m.code == "experimental" for m in item.bootstrap.cautions) == cross
+
+
+def test_continuous_restricted_inputs() -> None:
+    from tests.unit._capability_sweep_support import fit_continuous_survival_restricted
+
+    fit = fit_continuous_survival_restricted()
+    both = fit.rmst("1", 1.0, versus="0")
+    reverse = fit.rmst("0", 1.0, versus="1")
+    assert both.cautions == reverse.cautions
+    assert both.assumptions == reverse.assumptions
+    for arm in ("0", "1"):
+        own = fit.rmst(arm, 1.0)
+        for label in fit.causes:
+            part = fit.rmtl(arm, 1.0, cause=label)
+            marks = {m for m in part.cautions if m.where == part.name}
+            assert marks and marks.issubset(own.cautions) and marks.issubset(both.cautions)
+            other = fit.rmst(str(1 - int(arm)), 1.0)
+            assert marks.isdisjoint(other.cautions)
+
+
+def test_collaborative_option_alone() -> None:
+    from tests.unit.test_patience import STRATEGIES, fit
+
+    for patience in (None, 2):
+        report = fit(**STRATEGIES["ordered"], patience=patience)
+        assert report.estimates
+        for item in report.estimates.values():
+            assert not any(m.code == "experimental" for m in item.cautions)
+            assert ("pre-ordered candidate path" in item.support.reason) == bool(patience)
+
+
+def test_uncorrected_arm_at_its_floor() -> None:
+    from cleverly.estimators._arm_leverage import label_sparse_arms, sparse_arm_floor
+    from tests.unit._capability_sweep_support import fit_learned_rule
+
+    fit = fit_learned_rule()
+    floor = sparse_arm_floor(True)
+    for count in (floor - 1, floor):
+        report = label_sparse_arms(
+            fit.estimates, fit.estimates, count, floor, None, what="test arm"
+        )
+        assert report
+        for item in report.values():
+            assert [m.count for m in item.cautions if m.where == "test arm"] == (
+                [count] if count < floor else []
+            )

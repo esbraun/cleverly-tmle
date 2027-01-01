@@ -1634,8 +1634,13 @@ class MediationTMLE:
                 count = rarer_events(data.outcome[mask])
                 if count < 10:
                     items.append(Caution("thin_data", "few_events", count, 10, f"exposure {arm}"))
+        unavailable = (
+            ("poor_overlap not checked for the incremental exposure mechanism.",)
+            if isinstance(targeting, IncrementalTargeting)
+            else ()
+        )
         estimates = {
-            name: annotate(design(part, None, data.family == "binomial"), items)
+            name: annotate(design(part, None, data.family == "binomial"), items, unavailable)
             for name, part in estimates.items()
         }
         notes: list[str] = []

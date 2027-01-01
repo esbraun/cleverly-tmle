@@ -125,6 +125,33 @@ class Caution:
         return CODES[self.code][2]
 
 
+@dataclass(frozen=True)
+class _Reading:
+    """Keep both candidates, including noncrossings, for a change of variance."""
+
+    where: str
+    followers: float | None
+    share: float | None
+    error: float
+    bias: float | None
+    bias_place: str | None
+    check_overlap: bool = True
+
+    def evaluate(self, se: float) -> tuple[list[Caution], list[str]]:
+        usable = se > 0 and math.isfinite(se)
+        notes = []
+        shift = self.share * self.error / se if self.share is not None and usable else None
+        items = list(overlap_cautions(self.where, self.followers, shift, self.share))
+        if self.check_overlap and (self.followers is None or shift is None):
+            notes.append(f"poor_overlap not checked in full for {self.where}.")
+        if self.bias_place is not None:
+            if self.bias is None or not usable:
+                notes.append(f"limits_bind not checked for {self.bias_place}.")
+            else:
+                items.extend(limit_caution(self.bias_place, self.bias / se))
+        return items, notes
+
+
 def _distance(item: Caution) -> float:
     """Order readings from furthest past their line to least severe."""
     if item.line is None or item.count is None:

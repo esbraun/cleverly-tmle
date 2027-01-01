@@ -95,7 +95,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, cast, get_args
 import numpy as np
 from joblib import effective_n_jobs
 
-from .._cautions import REFIT, variance_refit
+from .._cautions import REFIT, _Reading, variance_refit
 from .._cost_check import cost_checked, fit_threads, nested
 from .._design_width import model_columns
 from .._inference_status import (
@@ -6063,6 +6063,12 @@ class TMLE:
                 by_regime.setdefault(own, []).append(name)
             for regime, names in by_regime.items():
                 learned = [name for name in names if name.startswith(_LEARNED_VALUE_STEMS)]
+                if learned and self.learned_rule is not None and self.learned_rule.loss == "ep":
+                    from .._support import RATE_CONDITION_SENTENCE
+                    from ..inference._readings import annotate
+
+                    for name in learned:
+                        out[name] = annotate(out[name], notes=(RATE_CONDITION_SENTENCE,))
                 counts = []
                 shares: list[float] = []
                 for nuisance, variance, extra in zip(nuisances, variances, divisors, strict=True):
@@ -6107,8 +6113,10 @@ class TMLE:
                 if classification is not None and shares and min(shares) <= ONE_SIDED_SHARE + 1e-12:
                     text = RULE_SELECTION if max(shares) > 0.0 else RULE_ONE_TREATMENT
                     for name in learned:
+                        from ..inference._readings import annotate
+
                         support = with_rule_condition(out[name].support, text)
-                        out[name] = replace(out[name], support=support)
+                        out[name] = annotate(replace(out[name], support=support), notes=(text,))
         return out
 
     def _retarget_leverage(
@@ -10867,6 +10875,7 @@ class TMLE:
                     centring=_fold_centring(self, data, pooled, reference),
                     folds=equal,
                     left_out=tuple(left_out.values()),
+                    outcome=data.outcome,
                 ),
                 pooled,
             )
@@ -12912,7 +12921,12 @@ class TMLE:
                     # The record holds the stratum's own fold weights, so it embeds unchanged.
                     folds=estimate.folds,
                 )
-                whole = replace(whole, cautions=estimate.cautions, assumptions=estimate.assumptions)
+                whole = replace(
+                    whole,
+                    cautions=estimate.cautions,
+                    assumptions=estimate.assumptions,
+                    _readings=estimate._readings,
+                )
                 # The embedding scales every unit's share alike and adds units that hold none.
                 return replace(
                     whole,
@@ -13024,6 +13038,7 @@ class TMLE:
             per_fold,
             tuple(names),
             indices,
+            outcome=data.outcome,
             n=data.n,
             cluster=None,
             alpha=alpha_sig,
@@ -13049,7 +13064,11 @@ class TMLE:
                 [values[name] for name in labels],
                 alpha=alpha_sig,
             )
-            report[marginal] = estimate
+            from .._cautions import findings, notes
+            from ..inference._readings import annotate
+
+            strata_parts = [stratum_report[name] for name in labels]
+            report[marginal] = annotate(estimate, findings(strata_parts), notes(strata_parts))
             values[marginal] = mixed
         report.update(stratum_report)
         return report, values
@@ -14064,8 +14083,6 @@ def _carry_cell_status(
                 constant_cell=constant,
                 reads_out_of_range=inherited,
             ),
-            cautions=() if source is None else source.cautions,
-            assumptions=() if source is None else source.assumptions,
             outcome_family=None if source is None else source.outcome_family,
             skew_interval=source is not None and source.skew_interval,
         )
@@ -14143,6 +14160,7 @@ def _average_over_folds(
     centring: Mapping[str, FloatArray] | None = None,
     folds: Mapping[str, FoldTransfer] | None = None,
     left_out: Sequence[str] = (),
+    outcome: FloatArray | None = None,
 ) -> dict[str, ParameterEstimate]:
     """Assemble the original fold-evaluated CV-TMLE from its fold-wise pieces.
 
@@ -14250,6 +14268,31 @@ def _average_over_folds(
             score_offset=float(np.mean([part.score_offset for part in parts])),
             regret=mean_regret([part.regret for part in parts]),
         )
+
+        if not REFIT.get():
+            from ..inference._readings import fold_average
+
+            out[name] = fold_average(out[name], parts, cluster, outcome)
+
+    if out and not REFIT.get():
+        from .._cautions import findings, notes
+        from ..inference._readings import annotate
+
+        # A fold-local reading is shared only by estimates reading that mean.
+        # Resolve those links inside this report, never through the pooled report.
+        owners = {
+            id(r): part
+            for key, part in out.items()
+            if part.scale == "level"
+            for r in per_fold[0][key]._readings
+        }
+        for key, part in out.items():
+            if part.scale == "level":
+                continue
+            parents = [owners[id(r)] for r in per_fold[0][key]._readings if id(r) in owners]
+            if parents:
+                linked = replace(part, _readings=tuple(r for p in parents for r in p._readings))
+                out[key] = annotate(linked, findings(parents), notes(parents))
 
     if left_out:
         stems = ", ".join(repr(stem) for stem in dict.fromkeys(map(parameter_stem, dropped)))
@@ -14362,6 +14405,7 @@ def _point_findings(
     error = unseen_error(y, binary=binary)
     out = {}
     cache: dict[tuple[float | None, float | None], tuple[list[Caution], list[str]]] = {}
+    retained: dict[tuple[float | None, float | None], list[_Reading]] = {}
     levels = {
         next(iter(read)): estimates[name]
         for name, read in ctx.reads.items()
@@ -14485,12 +14529,22 @@ def _point_findings(
                         )
                     elif estimate.scale == "level":
                         se = estimate.plugin_std_error
-                    found, extra = read_record(record, where, se, error, binary, ctx.cluster)
+                    found, extra = read_record(
+                        record,
+                        where,
+                        se,
+                        error,
+                        binary,
+                        ctx.cluster,
+                        retain=retained.setdefault(key, []),
+                    )
                     items.extend(found)
                     notes.extend(extra)
                 elif code is not None:
                     notes.append(f"poor_overlap not checked for {where}.")
                 cache[key] = (items, notes)
             part = annotate(part, *cache[key])
+            if retained.get(key) and (part.scale != "level" or len(codes) == 1):
+                part = replace(part, _readings=(*part._readings, *retained[key]))
         out[name] = part
     return out

@@ -34,6 +34,8 @@ def test_unmapped_audit_values_fail() -> None:
         ("unknown_status", None, ""),
         (None, "unknown_row", ""),
         (None, None, "Unknown reason."),
+        (None, None, "Row T01.binary covers this configuration. Unknown reason."),
+        (None, None, "Row T01.binary covers this configuration, with an unknown limit."),
     ):
         with pytest.raises(ValueError):
             check_home(*fields)

@@ -1540,7 +1540,9 @@ def stamp_inference(
     from .._support import (
         BINARY_ASSUMPTION,
         IN_SAMPLE_ADAPTIVE,
+        NO_FOLD_COVARIANCE_REASON,
         RATE_CONDITION_SENTENCE,
+        STRUCTURAL_RATE_CONDITION_SENTENCE,
         support_conditions,
     )
     from ._readings import annotate
@@ -1553,6 +1555,10 @@ def stamp_inference(
         notes = [note for note in support_conditions(support.reason) if note != BINARY_ASSUMPTION]
         if RATE_CONDITION_SENTENCE in support.reason:
             notes.append(RATE_CONDITION_SENTENCE)
+        if STRUCTURAL_RATE_CONDITION_SENTENCE in support.reason:
+            notes.append(STRUCTURAL_RATE_CONDITION_SENTENCE)
+        if NO_FOLD_COVARIANCE_REASON in support.reason:
+            notes.append(NO_FOLD_COVARIANCE_REASON)
         if "in_sample" in classification.key.splitting:
             width = classification.design_width
             if IN_SAMPLE_ADAPTIVE in classification.key.qualifiers:
@@ -2877,6 +2883,9 @@ class ParameterEstimate:
     assumptions: tuple[str, ...] = field(
         metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
     )
+    _readings: tuple[annotations_for._Reading, ...] = field(
+        metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
+    )
     _record: PolicyRecord | None = field(default=None, compare=False, repr=False, kw_only=True)
     _before_level: ParameterEstimate | None = field(
         default=None, compare=False, repr=False, kw_only=True
@@ -3080,8 +3089,48 @@ class ParameterEstimate:
         notes = [
             note for note in self.assumptions if note != unchecked or self.omission_reach is None
         ]
+        # Re-read the action on the combined estimate. Several-decision
+        # splits can add variance individually while their median only flags.
+        notes = [
+            n
+            for n in notes
+            if n
+            not in (
+                "Variance for unseen outcomes was added.",
+                "Variance for unseen outcomes was flagged.",
+            )
+        ]
+        if self._readings and self.scale == "level":
+            places = {
+                place for reading in self._readings for place in (reading.where, reading.bias_place)
+            }
+            items = [
+                item
+                for item in items
+                if item.where not in places or item.code not in ("limits_bind", "poor_overlap")
+            ]
+            for reading in self._readings:
+                fresh, unavailable = reading.evaluate(self.plugin_std_error)
+                for prefix in ("poor_overlap not checked in full", "limits_bind not checked"):
+                    place = reading.where if prefix.startswith("poor") else reading.bias_place
+                    note = f"{prefix} for {place}."
+                    if note in notes and (
+                        prefix.startswith("poor")
+                        or self.omission_reach is None
+                        or np.isfinite(self.omission_reach)
+                    ):
+                        notes.remove(note)
+                items.extend(fresh)
+                notes.extend(unavailable)
         if self.components:
-            items.extend(annotations_for.findings(self.components))
+            # A joint estimate can outlive the original component variances.
+            # Read its refreshed measurements instead of adding obsolete crossings.
+            refreshed = {p for r in self._readings for p in (r.where, r.bias_place)}
+            items.extend(
+                v
+                for v in annotations_for.findings(self.components)
+                if v.where not in refreshed or v.code not in ("poor_overlap", "limits_bind")
+            )
             notes.extend(annotations_for.notes(self.components))
         if self.supplies_inference:
             if self.omission_reach is not None and not np.isfinite(self.omission_reach):
@@ -3105,7 +3154,7 @@ class ParameterEstimate:
                 )
             if self.inference == "working_model_projection":
                 items.append(Caution("experimental", "experimental", None, None, "working model"))
-            if self._added or self._inherited_flag:
+            if self._added or self._split_added or self._inherited_flag:
                 items.append(Caution("thin_data", "few_events", 0, 10, "hidden variance"))
                 notes.append(
                     "Variance for unseen outcomes was added."
@@ -3259,7 +3308,23 @@ class ParameterEstimate:
                 object.__setattr__(self, "support", self.support._with_flag(self._flag))
 
     def _explain(self, reason: str) -> None:
-        if reason:
+        # A rebuild can replace the policy records, including an unavailable pair.
+        if self.cautions:
+            object.__setattr__(
+                self, "cautions", tuple(v for v in self.cautions if v.where != "policy contrast")
+            )
+        if self.assumptions:
+            object.__setattr__(
+                self,
+                "assumptions",
+                tuple(
+                    s
+                    for s in self.assumptions
+                    if s != "few_events not checked for hidden variance."
+                    and not s.startswith("No row of this sample tells the two policies apart.")
+                ),
+            )
+        if reason and not annotations_for.REFIT.get():
             if reason.startswith("No row"):
                 object.__setattr__(
                     self,
@@ -4107,7 +4172,8 @@ class ParameterEstimate:
         return {
             field_.name: getattr(self, field_.name)
             for field_ in fields(self)
-            if field_.name not in {"deciding", "_unspecified_contrast", "cautions", "assumptions"}
+            if field_.name
+            not in {"deciding", "_unspecified_contrast", "cautions", "assumptions", "_readings"}
         }
 
     @property
@@ -4565,6 +4631,7 @@ cast(Any, ParameterEstimate).__signature__ = _estimate_signature.replace(
         not in {
             "cautions",
             "assumptions",
+            "_readings",
             "_record",
             "_inherited_flag",
             "_contrast",
@@ -5244,9 +5311,7 @@ def apply_leverage(estimate: ParameterEstimate, record: LeverageCorrection) -> P
                 influence_variance=float(estimate.policy.influence_variance) * factor,
                 policy_variance=float(estimate.policy.policy_variance) * factor,
             )
-    from ._readings import remeasure
-
-    return remeasure(estimate, replace(estimate, **changes))
+    return replace(estimate, **changes)
 
 
 def with_components(

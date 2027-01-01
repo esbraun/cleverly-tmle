@@ -154,3 +154,10 @@ def test_the_shipped_floor_binds_through_weights_on_generated_folds() -> None:
     assert smallest_training_clusters(cluster, same, weights) == 3
     assert len(np.unique(cluster[weights > 0])) >= 10  # the whole-fit floor does not decide it
     assert weighted.estimates["ate"].inference == "few_cluster_plugin"
+    for result, counts in ((weighted, [3]), (unweighted, [])):
+        assert [
+            m.count for m in result.estimates["ate"].cautions if m.where == "training clusters"
+        ] == counts
+        assert not any(
+            m.where == "training clusters" for m in result.cv_targeting.pooled["ate"].cautions
+        )

@@ -811,8 +811,13 @@ def attach_bootstrap(
         )
     bootstrap = replace(
         bootstrap,
-        _marks={
-            name: {"cautions": item.bootstrap.cautions, "assumptions": item.bootstrap.assumptions}
+        cautions={
+            name: item.bootstrap.cautions
+            for name, item in estimates.items()
+            if item.bootstrap is not None
+        },
+        assumptions={
+            name: item.bootstrap.assumptions
             for name, item in estimates.items()
             if item.bootstrap is not None
         },
@@ -858,6 +863,7 @@ CONTRAST_SUPPORT: Final[Support] = _experimental(
 _LEVEL_PATTERN: Final = re.compile(r"^(?:risk|cif)_regimen\[.+ @ t=(?P<time>[^\]]+)\]$")
 
 if TYPE_CHECKING:
+    from .._cautions import Caution
     from ..inference.bootstrap import BootstrapBand, BootstrapResult
     from ._targeting import WalkResult
     from .data import ContinuousSurvivalData
@@ -872,6 +878,25 @@ __all__ = [
     "continuous_survival_support",
     "risk_names",
 ]
+
+
+def _finish_time_estimate(
+    built: ParameterEstimate, items: Sequence[Caution], inputs: Sequence[ParameterEstimate] = ()
+) -> ParameterEstimate:
+    """Finish a fresh estimate before the result publishes it under its time coordinate."""
+    from .._cautions import REFIT, merge, notes
+
+    if REFIT.get():
+        return built
+    assumptions = (
+        *built.assumptions,
+        *notes(inputs),
+        "poor_overlap not checked in continuous time. No expected count exists.",
+    )
+    # Both continuous-time builders retain the identity of each time coordinate.
+    object.__setattr__(built, "cautions", merge((*built.cautions, *items)))
+    object.__setattr__(built, "assumptions", tuple(dict.fromkeys(assumptions)))
+    return built
 
 
 def _influence_view(estimate: ParameterEstimate) -> ParameterEstimate:
@@ -1177,10 +1202,14 @@ def build_estimates(
             **kw,
             **extra,
         )
-        from .._cautions import Caution
-        from ..inference._readings import annotate
+        from .._cautions import REFIT, Caution, findings
 
-        items = []
+        if REFIT.get():
+            return built
+        # The same gradient that maps the targeted risks and times lost to
+        # this estimate identifies its inputs even without stored covariance.
+        inputs = [out[targets[i]] for i in np.flatnonzero(row) if targets[i] in out]
+        items = list(findings(inputs))
         if event_shares is not None:
             share = event_shares[q]
             low, high = RESTRICTED_EVENT_SHARE if q >= K else MEASURED_EVENT_SHARE
@@ -1197,11 +1226,7 @@ def build_estimates(
             items.append(Caution("not_solved", "not_solved", None, None, "survival score"))
         if same_rows:
             items.append(Caution("fit_setting", "same_rows", None, None, "survival nuisances"))
-        return annotate(
-            built,
-            items,
-            ("poor_overlap not checked in continuous time. No expected count exists.",),
-        )
+        return _finish_time_estimate(built, items, inputs)
 
     def e(p: int) -> FloatArray:
         row = np.zeros(P)
@@ -1444,6 +1469,8 @@ class _TargetedRisks:
         return replace(
             rebuilt,
             transform=derived.transform,
+            cautions=derived.cautions,
+            assumptions=derived.assumptions,
             _contrast=derived._contrast,
             _unspecified_contrast=derived._unspecified_contrast and derived.components is None,
         )
@@ -2182,6 +2209,8 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
                 skew_interval=stored.skew_interval,
                 predictable_variance=None if record is None else record.predictable_variance,
             ),
+            cautions=stored.cautions,
+            assumptions=stored.assumptions,
             _contrast=stored._contrast,
         )
 

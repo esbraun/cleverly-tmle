@@ -89,7 +89,7 @@ import numpy as np
 from sklearn.base import clone
 
 from .._assessment_cache import AssessmentCache, result_cache_token
-from .._cautions import REFIT, variance_refit
+from .._cautions import REFIT, _Reading, variance_refit
 from .._cost_check import cost_checked, fit_threads, in_fit, nested
 from .._design_width import G14Scope, RegressionWidth, longitudinal_advice, node_columns
 from .._inference_status import (
@@ -7114,7 +7114,15 @@ def _estimates(
                 ),
             )
         estimates[name] = _level_findings(
-            estimates[name], data, fit, scaler, mechanism, mechanism_bounds, populations, plans
+            estimates[name],
+            data,
+            fit,
+            scaler,
+            mechanism,
+            mechanism_bounds,
+            populations,
+            plans,
+            classification,
         )
         level_of[id(fit)] = estimates[name]
     for fit in fits.values():
@@ -7522,7 +7530,15 @@ def _policy_estimates(
                 ),
             )
         estimates[name] = _level_findings(
-            estimates[name], data, fit, scaler, mechanism, mechanism_bounds, populations, plans
+            estimates[name],
+            data,
+            fit,
+            scaler,
+            mechanism,
+            mechanism_bounds,
+            populations,
+            plans,
+            classification,
         )
         level_of[id(fit)] = estimates[name]
     for fit in fits.values():
@@ -18296,6 +18312,7 @@ def _level_findings(
     bounds: tuple[float, float] | None,
     populations: _RecordCache,
     plans: Sequence[Plan],
+    classification: Classification | None,
 ) -> ParameterEstimate:
     """Read follower weights at the horizon of this regimen."""
     from .._cautions import Caution
@@ -18305,8 +18322,27 @@ def _level_findings(
 
     if REFIT.get():
         return estimate
+    from .._support import BINARY_ASSUMPTION, RATE_CONDITION_SENTENCE, support_conditions
+
+    conditions = [v for v in support_conditions(estimate.support.reason) if v != BINARY_ASSUMPTION]
+    if classification is not None and classification.key.engine == ("gcomp",):
+        return annotate(estimate, notes=(*conditions, RATE_CONDITION_SENTENCE))
+    if RATE_CONDITION_SENTENCE in estimate.support.reason:
+        conditions.append(RATE_CONDITION_SENTENCE)
+    estimate = annotate(estimate, notes=conditions)
     where = estimate.name
     if hasattr(fit, "stages"):
+        # Only the analytic representer divides by a bounded cumulative mechanism.
+        if getattr(fit, "strategy", None) == "analytic":
+            plan = next((p for p in plans if p.label == fit.regimen.label), None)
+            masses = None
+            if plan is not None and mechanism is not None and bounds is not None:
+                masses = clipped_mass(data, fit, plan, mechanism, bounds)
+            observed = data.outcome[np.isfinite(data.outcome)]
+            span = unseen_error(observed, binary=data.family == "binomial" or data.is_survival)
+            bias = None if masses is None or span is None else float(masses.sum() * span)
+            reading = _Reading(where, None, None, 0.0, bias, where, check_overlap=False)
+            estimate = replace(estimate, _readings=(reading,))
         return annotate(
             estimate, notes=(f"poor_overlap not checked for {where}. No expected count exists.",)
         )
@@ -18324,6 +18360,7 @@ def _level_findings(
     error = unseen_error(scaler.unscale_levels(y[np.isfinite(y)]), binary=binary)
     if error is None:
         return annotate(estimate, notes=(f"poor_overlap not checked for {where}.",))
+    retained: list[_Reading] = []
     items, notes = read_record(
         record,
         where,
@@ -18333,7 +18370,9 @@ def _level_findings(
         data.cluster,
         longitudinal=True,
         clipped=clipped,
+        retain=retained,
     )
+    estimate = replace(estimate, _readings=tuple(retained))
     if fit.folds is not None:
         items.append(Caution("experimental", "experimental", None, None, where))
     return annotate(estimate, items, notes)
@@ -18347,4 +18386,7 @@ def _with_level_findings(
     from ..inference._readings import annotate
 
     parts = (one, zero)
-    return annotate(with_components(estimate, one, zero), findings(parts), notes(parts))
+    combined = replace(
+        with_components(estimate, one, zero), _readings=(*one._readings, *zero._readings)
+    )
+    return annotate(combined, findings(parts), notes(parts))

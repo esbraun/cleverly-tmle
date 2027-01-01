@@ -1166,7 +1166,9 @@ def with_arm_leverage(
                 corrected, record.leverage_count, ARM_LEVERAGE_COUNT_FLOOR, f"{name} leverage"
             )
         out[name] = corrected
-    return out
+    from ..inference._readings import refresh_inputs
+
+    return refresh_inputs(out)
 
 
 def _readable(count: ArmCount) -> bool:

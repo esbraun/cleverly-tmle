@@ -25,7 +25,7 @@ import cleverly
 from tests.unit._capability_sweep_support import KINDS, sweep_arguments
 
 BASE = "ed1d27b3030825a8d7ecffc60b52ed516fdbde81"
-PRIVATE = {"cautions", "assumptions", "adjusted_cautions", "adjusted_assumptions"}
+PRIVATE = {"_readings", "cautions", "assumptions", "adjusted_cautions", "adjusted_assumptions"}
 
 
 def freeze(obj: Any) -> Any:
