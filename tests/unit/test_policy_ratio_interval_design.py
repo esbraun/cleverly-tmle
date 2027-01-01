@@ -1,5 +1,8 @@
 """Artificial outcomes exercise the design without drawing study keys."""
 
+import ast
+import hashlib
+import json
 from pathlib import Path
 
 import numpy as np
@@ -165,15 +168,23 @@ def test_mediation_design(cell, monkeypatch):
 def test_committed_verdicts():
     """The committed samples give the committed verdicts, and every gate passes."""
     folder = Path(__file__).resolve().parents[1] / "canonical" / "policy_ratio_interval"
-    rows = pd.read_parquet(folder / "rows.parquet").astype(
-        dict.fromkeys(("cell", "read", "label"), str)
-    )
+    run = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+    archive = folder / "rows.parquet"
+    assert hashlib.sha256(archive.read_bytes()).hexdigest() == run["rows_sha256"]
+    rows = pd.read_parquet(archive).astype(dict.fromkeys(("cell", "read", "label"), str))
     verdicts = study.summarize(rows)
-    committed = pd.read_csv(folder / "verdicts.csv")
-    assert verdicts[["cell", "read"]].equals(committed[["cell", "read"]])
-    assert verdicts.checks.astype(str).tolist() == committed.checks.tolist()
     assert verdicts.passed.dropna().all()
-    for name in committed.select_dtypes("number"):
-        assert verdicts[name].to_numpy(float) == pytest.approx(
-            committed[name].to_numpy(float), rel=1e-9, nan_ok=True
-        )
+    committed = pd.read_csv(folder / "verdicts.csv", keep_default_na=False, na_values=[""])
+    assert committed.columns.equals(verdicts.columns)
+    for name in ("labels", "coverage_by_label"):
+        actual, expected = committed.pop(name), verdicts.pop(name)
+        assert actual.isna().equals(expected.isna())
+        for index, mapping in expected.dropna().items():
+            assert ast.literal_eval(actual[index]) == pytest.approx(mapping, rel=1e-9, abs=0)
+    verdicts["checks"] = verdicts.checks.astype(str)
+    pd.testing.assert_frame_equal(
+        committed.astype({"passed": "boolean"}),
+        verdicts.astype({"passed": "boolean"}),
+        rtol=1e-9,
+        atol=0,
+    )

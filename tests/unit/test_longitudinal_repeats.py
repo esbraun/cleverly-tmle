@@ -1928,3 +1928,20 @@ def test_every_data_declaration_has_a_repeat_witness() -> None:
     missing = sorted(_live_data_declarations() - set(DATA_DECLARATIONS))
     assert not missing, f"{missing} have no repeat witness. Add a row that names one."
     _assert_named_tests_exist(DATA_DECLARATIONS)
+
+
+def test_mixed_incidence_table_shows_the_sparse_arms_interval_spread() -> None:
+    result = _fit("competing", repeats=1, n_folds=1)
+    names = ["cif_regimen[always, relapse @ t=2]", "cif_regimen[always, death @ t=2]"]
+    withheld = "cif_regimen[never, death @ t=2]"
+    estimates = dict(result.estimates)
+    estimates[names[0]] = replace(estimates[names[0]], inference="sparse_arm_plugin")
+    estimates[withheld] = replace(estimates[withheld], inference="constant_node_plugin")
+    mixed = replace(result, estimates=estimates)
+    total = mixed.contrast(np.sum, names, gradient=lambda x: np.ones_like(x), scale="level")
+    assert total.inference == "sparse_arm_plugin" and total.supplies_inference
+    frame = mixed.incidence_total().set_index(["regimen", "time"])
+    assert frame.loc[("always", 2), "std_err"] == total.std_error
+    assert np.isnan(frame.loc[("always", 2), "plugin_std_err"])
+    assert np.isnan(frame.loc[("never", 2), "std_err"])
+    assert np.isfinite(frame.loc[("never", 2), "plugin_std_err"])

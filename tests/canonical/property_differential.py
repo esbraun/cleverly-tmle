@@ -500,7 +500,8 @@ def declared_subset(module: ModuleType, rows: pd.DataFrame) -> pd.DataFrame:
     """The rows the differential reads of a module that declares its size; else ``rows``.
 
     ``DIFFERENTIAL_BUDGET`` keeps replicates below it and caps each cell's
-    ``requested_replicates`` at it, so a cell keeps its shape at a smaller size.
+    ``requested_replicates`` at it, so a cell keeps its shape at a smaller size, and its
+    ``failed_replicates`` counts the lost replicates below it.
     ``differential_cells()`` keeps those ``family/cell`` cells. The module names whole groups,
     so every pair and group its rule reads is complete.
 
@@ -522,6 +523,11 @@ def declared_subset(module: ModuleType, rows: pd.DataFrame) -> pd.DataFrame:
     names = rows["property"].astype(str) + "/" + rows["cell"].astype(str)
     kept = rows.loc[names.isin(module.differential_cells()) & (rows["replicate"] < budget)]
     kept = kept.assign(requested_replicates=kept["requested_replicates"].clip(upper=budget))
+    # A stamp counts the losses of the whole cell. The subset lost the ids below the budget, and a gap
+    # larger than the stamp stays unexplained.
+    count = kept.groupby(["property", "cell"], observed=True)["replicate"].transform("size")
+    lost = (kept["requested_replicates"] - count).clip(lower=0)
+    kept = kept.assign(failed_replicates=np.minimum(kept["failed_replicates"], lost))
     return kept.reset_index(drop=True)
 
 

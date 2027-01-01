@@ -729,8 +729,18 @@ with `compare=`, the paired risk difference of two
 ([external scores](conditional-effects.md#external-scores)). None is a `Target`, so none enters
 the registry-gated table.
 
+With complete point-treatment data and unchanged known assignment probabilities in the target
+population, log-ratio calibration and projection use residual-corrected arm totals for the interval
+derivative. The point estimate stays the same. A small sample can give negative totals. We blend
+toward the fitted derivative when needed for stability. These intervals remain experimental.
+
+Existing safeguards can withhold an interval that the earlier derivative reported. The [rule and how
+often that happened](conditional-effects.md#known-assignment-probabilities-for-log-ratios) are on the
+method page.
+
 | instrument | what it checks | what it cannot see |
 | --- | --- | --- |
+| `tests/unit/test_log_ratio_inference.py` | Both coefficient curves against the derivative of the stacked equations on 24 atoms, with a wrong regression and known probabilities | coverage in finite samples |
 | `tests/unit/test_score_assessment_tmle.py`, three-cell law (T1, T3 to T6, T10) | the paired point equals the functional and its curve the Gâteaux derivative on both scales; swapping the scores negates the row; the point without the second moments, the curve without its residual term and a comparator term left in the paired curve each fail, with a witness that each term is not small; missing outcomes enter through the response mechanism | the limit theory, which an exact law cannot test, and the paired curve at $s_1 = s_2$, where every term vanishes |
 | `tests/unit/test_score_assessment_tmle.py`, six-cell law (T2, T7, T8, T17, T18) | on a law where the span does not saturate the cells, the paired row equals the difference of the single rows of one fit; every targeted estimate equals the functional under a wrong outcome regression and the oracle mechanism, and dropping the second score from the span, contrast numerators on the log-ratio scale, or calibration columns frozen at the initial coefficients each miss it; the substitution equals the one-step at the targeted fit, and an untruncated $g$ breaks that identity; an alternation that cannot settle raises; a fit at a collinear slope settles on the reduced span, solves every original score equation and reads `experimental`, while a wrong outcome regression on the same draw is refused | the solver tolerance in production, and coverage on reduced-span fits |
 | `tests/unit/test_score_assessment_tmle.py`, range and compositions (T9, T11, T12) | the targeted regressions stay in range where the one-step's weights turn negative, and the log-ratio calibration is the unique minimizer of a convex loss; integer weights equal a duplicated frame; clustered rows sum the curve within clusters and take the few-cluster reference in each of its three cases | coverage under weights, clusters or missing outcomes, which no study measures |

@@ -624,6 +624,8 @@ class TargetContext:
     #: record of what decides them: under a status that withholds the intervals of the fit, and
     #: in a fold-level diagnostic.
     leverage: PointLeverage | None = None
+    #: Received-arm inverse for declared log ratios, already restricted to these rows.
+    ratio_inverse: FloatArray | None = None
 
     @cached_property
     def observed_mean(self) -> ArmMean:
@@ -689,6 +691,7 @@ class TargetContext:
                 self.observed,
                 self.corrections,
                 corrects_point=self.corrects_point,
+                ratio_inverse=self.ratio_inverse,
                 leverage=self.leverage,
                 treatment=self.treatment,
             )

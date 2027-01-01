@@ -185,12 +185,19 @@ SHORT_EXCEPTIONS = {
         "clustered_arm_calibration/site24__att__shipped",
     ): "X313-one-cluster-arm"
 }
+#: The power row that the interval for shared rows turned red, with an owner.
+POWER_EXCEPTIONS = {
+    RedKey(
+        "mediation-incremental", "property", "power/S_ie_x2__alternative"
+    ): "X352-incremental-power"
+}
 #: Each exception and the dated written decision of the project owner that granted it.
 EXCEPTION_DECISIONS = {
     ACCEPTED_KEY: "2026-11-10",
     **dict.fromkeys(OWNED_EXCEPTIONS, "2026-12-22"),
     **dict.fromkeys(TWO_PHASE_EXCEPTIONS, "2026-12-23"),
     **dict.fromkeys(SHORT_EXCEPTIONS, "2026-12-24"),
+    **dict.fromkeys(POWER_EXCEPTIONS, "2026-12-31"),
 }
 
 
@@ -206,6 +213,7 @@ def test_the_selective_row_is_unowned_and_the_green_stratified_row_is_released()
     assert OWNED_EXCEPTION_KEY not in OWNERS
     assert {key: OWNERS.get(key) for key in OWNED_EXCEPTIONS} == OWNED_EXCEPTIONS
     assert {key: OWNERS.get(key) for key in SHORT_EXCEPTIONS} == SHORT_EXCEPTIONS
+    assert {key: OWNERS.get(key) for key in POWER_EXCEPTIONS} == POWER_EXCEPTIONS
 
 
 def test_x315_keeps_twelve_red_rows_and_only_seven_named_exceptions() -> None:

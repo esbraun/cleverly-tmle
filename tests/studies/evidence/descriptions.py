@@ -21347,6 +21347,129 @@ STUDY_ESTIMANDS.update(
     }
 )
 
+#: ``msm-cumulative-bound`` (X338): the joint rule on the coefficients of a working model or a blip.
+#: The streams and gates are those of ``tests/studies/msm_cumulative_bound.py``, restated here.
+_MCB_SLUG = "msm-cumulative-bound"
+PROPERTIES["msm_cumulative_bound"] = (
+    "the interval of a working-model or blip coefficient is withheld where the cumulative bound makes "
+    "it miss, and kept in ordinary fits: the same draws at the bound and at one that clips no row"
+)
+IMPLEMENTATIONS["cleverly-msm-cumulative-bound"] = (
+    "`cleverly` `LTMLE(msm=)` in sample with cell-mean learners and `g_bounds=(1e-6, 1)`, a sanity row "
+    "that no verdict of the msm-cumulative-bound study reads"
+)
+STUDY_SCENARIOS[(_MCB_SLUG, "c4_open")] = (
+    "two visits, four plans, a covariate on -1, 0 and 1, n = 6,000, with no row clipped"
+)
+STUDY_ESTIMANDS[(_MCB_SLUG, "msm_regimen[never]")] = "the coefficient of the plan never"
+_MCB_STRATA = (
+    "a model with a stratum S, treated more often, and its products with `always`, n = 16,000"
+)
+_MCB_PLANS = "a model with one mean for each of four plans, n = 6,000"
+_MCB_DOSE = "a model in the number of treated visits, n = 6,000"
+_MCB_BLIP = "`BlipProjection` with two folds and dropout, a covariate W on -1, 0 and 1, n = 12,000"
+_MCB_SMOOTH = (
+    "`BlipProjection` with two folds and dropout, a normal W and `GLM` learners that leave out a "
+    "squared term, n = 8,000"
+)
+_MCB_CELLS = {
+    "C1": ("harm", f"`LTMLE(msm=)` in sample, {_MCB_STRATA}, bound 0.08: the mean of `never` in S"),
+    "C2": (
+        "harm",
+        f"`LTMLE(msm=)` with five folds, {_MCB_STRATA}, bound 0.08: the mean of `never` in S",
+    ),
+    "C3": (
+        "harm",
+        f"`SDR(msm=)` with five folds, {_MCB_STRATA}, bound 0.08: the mean of `never` in S",
+    ),
+    "C4": ("harm", f"`LTMLE(msm=)` in sample, {_MCB_PLANS}, bound 0.12: the mean of `never`"),
+    "C5": ("harm", f"`LTMLE(msm=)` in sample, {_MCB_DOSE}, bound 0.12: the slope"),
+    "C6": ("harm", f"{_MCB_BLIP}, bound 0.35: the second visit's coefficient of W"),
+    "C7": (
+        "harm",
+        f"{_MCB_BLIP}, most rows lost, bound 0.35: the second visit's coefficient of W",
+    ),
+    "C8": ("harm", f"{_MCB_SMOOTH}, bound 0.30: the second visit's coefficient of W"),
+    "I8": (
+        "harm",
+        f"{_MCB_SMOOTH}, bound 0.30: the coefficient of W in the second visit's inner model, as treated minus reference",
+    ),
+    "C9": (
+        "harm",
+        "`LTMLE(msm=)` in sample, a model with a normal modifier V and its product with `always`, "
+        "`GLM` learners, n = 4,000, bound 0.07: the coefficient of that product",
+    ),
+    "S1": (
+        "ordinary",
+        f"`LTMLE(msm=)` in sample, {_MCB_STRATA}, bound 0.08: the effect of `always` outside S",
+    ),
+    "S2": (
+        "ordinary",
+        f"`LTMLE(msm=)` with five folds, {_MCB_STRATA}, bound 0.08: the effect of `always` outside S",
+    ),
+    "S3": (
+        "ordinary",
+        f"`SDR(msm=)` with five folds, {_MCB_STRATA}, bound 0.08: the effect of `always` outside S",
+    ),
+    "S4": (
+        "ordinary",
+        f"`LTMLE(msm=)` in sample, {_MCB_PLANS}, bound 0.12: the mean outcome under treatment at the second visit only",
+    ),
+    "N1": (
+        "ordinary",
+        f'`LTMLE(msm=)` in sample, {_MCB_STRATA}, `g_bounds="auto"`: the effect of `always` in S',
+    ),
+    "N2": ("ordinary", f'{_MCB_BLIP}, `g_bounds="auto"`: the second visit\'s coefficient of W'),
+    "O": (
+        "default",
+        "`LTMLE(msm=)` in sample, four plans and a normal W, a third of the rows treated, `GLM` learners, "
+        'n = 4,000, `g_bounds="auto"`: the effect of `always`',
+    ),
+    "E1": ("edge", f"`LTMLE(msm=)` in sample, {_MCB_DOSE}, bound 0.055: the slope"),
+    "E2": ("edge", f"{_MCB_BLIP}, most rows lost, bound 0.125: the second visit's intercept"),
+    "Mix": (
+        "mixture",
+        "`LTMLE(msm=)` in sample with a constant outcome model, one visit, two small groups with a "
+        "treatment probability under the bound, n = 5,000, bound 0.4: the mean of `always`",
+    ),
+    "Rare": (
+        "reported",
+        "`LTMLE(msm=)` in sample, four plans and a normal W, treatment rare, `GLM` learners, n = 4,000, "
+        '`g_bounds="auto"`: the effect of `always`',
+    ),
+}
+_MCB_REFERENCE = "coverage at least 0.925 on the {draws} draws (lower 99.5% limit)"
+_MCB_EDGE_SHOWN = "the shown intervals cover at least 0.90 (lower 99.5% limit)"
+_MCB_BOUNDED = {
+    "harm": "control: at least 0.99 of the intervals are withheld, and more than 0.105 of those miss "
+    "(lower 99.5% limits)",
+    "ordinary": "at least 0.99 of the intervals are shown, and they cover at least 0.925 (lower 99.5% "
+    "limits)",
+    "default": "at least 0.99 of the intervals are shown, they cover at least 0.925, and at most 0.015 "
+    "of them miss where the small-bound interval covers (99.5% limits); at most 0.01 of the intervals "
+    "are lost while each plan and contrast that they read is shown",
+    "edge": f"at least 12,000 intervals are shown and 4,500 withheld; {_MCB_EDGE_SHOWN}",
+    "mixture": "at least 29,000 intervals are shown, 27,000 of them by the reach alone, and 12,000 "
+    f"withheld; {_MCB_EDGE_SHOWN}, and so do those that the reach alone keeps",
+}
+_MCB_OPEN = {
+    "harm": _MCB_REFERENCE.format(draws="withheld"),
+    "edge": _MCB_REFERENCE.format(draws="shown"),
+}
+STUDY_CELLS.update(
+    {
+        (_MCB_SLUG, "msm_cumulative_bound", f"{cell}__{arm}"): (
+            f"{words}; {own}",
+            required.get(role, _DIAGNOSTIC_REQUIRED),
+        )
+        for cell, (role, words) in _MCB_CELLS.items()
+        for arm, own, required in (
+            ("bounded", "the fit at that bound", _MCB_BOUNDED),
+            ("open", "the same draws at the bound 1e-6, which clips no row", _MCB_OPEN),
+        )
+    }
+)
+
 #: ``working-model-few-events`` (X343): the rule on rows of one outcome value. The laws, cells and gates
 #: are those of ``tests/studies/working_model_few_events.py``, restated here.
 _WFE_SLUG = "working-model-few-events"

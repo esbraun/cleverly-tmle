@@ -73,7 +73,7 @@ label are descriptive.
 | `paf_missing_plain`: missing outcomes, 30% treated | PAR, tilt -1 | 95.5% | 94.6% | not a gate |
 | `paf_missing_plain`: missing outcomes, 30% treated | PAR, tilt 1 | 95.5% | 94.6% | not a gate |
 | `paf_missing_plain`: missing outcomes, 30% treated | PAR, tilt 2 | 95.0% | 94.0% | not a gate |
-| `tilt_few`: tilted bound, few responders | PAR, tilt 2 | 97.3% | 96.5% | not a gate |
+| `tilt_few`: tilted bound, few responders | PAR, tilt 2 | 97.3% among 3,168 shown bounds | 96.5% | not a gate |
 | `mediation_plain`: mediation, more events | ratio | 98.2% | 97.6% | not a gate |
 | `mediation_plain`: mediation, more events | difference | 96.4% | 95.5% | not a gate |
 | `incremental_plain`: incremental mediation, more events | direct | 97.9% | 97.2% | not a gate |
@@ -85,11 +85,10 @@ on the same samples. Where the design gates it, its limit has to stay below
 92%, and it does. For the indirect mediation ratio with rare events that
 interval covered so rarely that its limit was 74.8%.
 
-The new interval is wide where few events decide the answer, and there it
-covers more than 95%. With many events its length is 1.003 times the earlier
-one (`large`), and 1.024 times when the policies part in both directions
-(`two_ways`). In `tilt_few` the bound was withheld in 20.8% of the samples.
-The coverage in the table is that of the bounds shown.
+In `hidden_side`, the new interval covered the true ratio in 3,979 of 4,000
+samples. With many events its length is 1.003 times the earlier one (`large`),
+and 1.024 times when the policies part in both directions (`two_ways`).
+In `tilt_few` the bound was withheld in 20.8% of the samples.
 
 Of the 108,000 samples 153 were lost, 97 of them in `natural`, 37 in
 `separable_ratio` and 16 in `empty_side`. Every ratio of two policies outside

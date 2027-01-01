@@ -30,7 +30,9 @@ Other named exceptions keep red rows of `gated` studies on the ledger. These inc
 truth rows of [ordinary multi-arm TMLE](ordinary-multi-arm-tmle.md), three calibration cells of
 [two-phase TMLE](two-phase-tmle.md) and one property cell of
 [outcome-adaptive per-arm C-TMLE](outcome-adaptive-per-arm-c-tmle-parametric.md).
-All eight intervals were too wide. Each table still prints the failures.
+All eight intervals were too wide. One power cell of
+[incremental mediation effects](incremental-mediation-effects.md) is on the ledger by an exception
+too. Each table still prints the failures.
 
 The ledger reads verdict rows and accounting rows only. Fourteen study modules also define a `scientific_failures` hook.
 The regeneration adds each hook's rows to the failures it gates or reports. These hooks audit
@@ -94,6 +96,9 @@ in design I for the untreated mean and the risk ratio, and three checks of the a
 case-cohort ATE in the [two-phase study](two-phase-tmle.md).
 
 The `X313-held-factor` owner holds one row whose labelled fits hold the leverage factor at 3.
+
+The `X352-incremental-power` owner holds one power row. The interval that counts shared rows covers
+better on that law and rejects less often.
 
 A red row stays red under the `reporting` policy. It is read again only under the condition its
 owner names. The ledger moves no margin and changes no verdict.
@@ -167,11 +172,12 @@ The test fails on four states.
 | [`X313-fitted-propensity-floor`](../../roadmap.md#red-cell-owners) | 1 | the centred fold cluster variance at few clusters per fold |
 | [`X315-calibrated-variance`](../../roadmap.md#red-cell-owners) | 12 | ordinary multi-arm point-treatment TMLE, omitted-variable bound plug-in standard error, The augmented two-phase TMLE, The case-control TMLE with a known prevalence |
 | [`X313-held-factor`](../../roadmap.md#red-cell-owners) | 1 | outcome-adaptive per-arm C-TMLE with a parametric outcome |
+| [`X352-incremental-power`](../../roadmap.md#red-cell-owners) | 1 | incremental mediation effects |
 | [`X337-few-events`](../../roadmap.md#red-cell-owners) | 1 | the targeting floor of the outcome scale |
 | [`X335-rare-arm-withheld`](../../roadmap.md#red-cell-owners) | 1 | Covariance between folds of a learned regimen |
 | [`X335-adaptive-long-se`](../../roadmap.md#red-cell-owners) | 1 | Covariance between folds of a learned regimen |
 | [`X337-overfitting-control`](../../roadmap.md#red-cell-owners) | 2 | longitudinal modified treatment policies |
-| total | 1071 | 56 studies |
+| total | 1072 | 57 studies |
 <!-- /generated -->
 
 ## The red rows
@@ -226,6 +232,7 @@ same text as the "measured" column of its study page.
 | [multi-arm point-treatment DR-TMLE](multi-arm-dr-tmle.md) | property | `double_robustness/treatment_correct` | positive | its own rule | bias 0.0015 to 0.0072, margin 0.0068, SE ratio 1.0022 | [`RM18-one-sided-bias`](../../roadmap.md#red-cell-owners) |
 | [multi-arm point-treatment DR-TMLE](multi-arm-dr-tmle.md) | property | `interval_calibration/correctly_specified` | positive | its own rule | coverage 0.9321 to 0.9614, SE ratio 0.9281 to 1.0148 | [`RM18-boundary`](../../roadmap.md#red-cell-owners) |
 | [multi-arm point-treatment DR-TMLE](multi-arm-dr-tmle.md) | property | `root_n_and_efficiency/n_500` | positive | its own rule | bias -0.000902, coverage 0.8965 to 0.9627, SE ratio 1.0021 | [`RM18-boundary`](../../roadmap.md#red-cell-owners) |
+| [incremental mediation effects](incremental-mediation-effects.md) | property | `power/S_ie_x2__alternative` | positive | its own rule | rejection 0.7950, 0.7602 to 0.8269 | [`X352-incremental-power`](../../roadmap.md#red-cell-owners) |
 | [observational missing-data DR-TMLE with a composite indicator](observational-missing-data-dr-tmle.md) | truth | `cleverly-composite-drtmle/three_arm_mar_outcome_and_treatment/ey[high]` | cleverly-composite-drtmle | its truth gate | bias -0.0054 to 0.0013, coverage 0.9263, SE ratio 0.9342 | [`composite-high-arm`](../../roadmap.md#red-cell-owners) |
 | [observational missing-data DR-TMLE with a composite indicator](observational-missing-data-dr-tmle.md) | truth | `drtmle-r-composite/three_arm_mar_outcome_and_treatment/ey[high]` | drtmle-r-composite | its truth gate | bias -0.0054 to 0.0013, coverage 0.9237, SE ratio 0.9349 | [`composite-high-arm`](../../roadmap.md#red-cell-owners) |
 | [CV-TMLE of the fold-local learned-rule value at exceptional and weak-blip laws](learned-rule-cvtmle-boundary.md) | truth | `cleverly-learned-rule-cvtmle/exceptional/ey_learned_rule[learned rule]` | cleverly-learned-rule-cvtmle | its truth gate | bias -0.000748 to 0.000535, coverage 0.8938, SE ratio 0.8211 | [`F27`](../../roadmap.md#f27-learned-policy-value-outside-the-published-conditions) |
@@ -517,7 +524,7 @@ same text as the "measured" column of its study page.
 | [the clustered interval floors of the other point estimates](few-cluster-point-estimands.md) | property | `key/tmle_in_sample/learned_rule_contrast_natural` | key | 146 cells below the key's floor 40 or controls unpowered by law | floor 40 (raised: 40) | [`X54-estimand-floor`](../../roadmap.md#red-cell-owners) |
 | [the clustered interval floors of the other point estimates](few-cluster-point-estimands.md) | property | `key/tmle_in_sample/learned_rule_contrast_static` | key | 126 cells below the key's floor 40 or controls unpowered by law | floor 40 (raised: 40) | [`X54-estimand-floor`](../../roadmap.md#red-cell-owners) |
 | [the clustered interval floors of the other point estimates](few-cluster-point-estimands.md) | property | `key/tmle_in_sample/learned_rule_mean` | key | 123 cells below the key's floor 40 or controls unpowered by law | floor 40 (raised: 40) | [`X54-estimand-floor`](../../roadmap.md#red-cell-owners) |
-| [the clustered interval floors of the other point estimates](few-cluster-point-estimands.md) | property | `key/tmle_in_sample/log_crr_projection` | key | 132 cells below the key's floor 7 or controls unpowered by law | floor 7 (raised: 7) | [`X54-estimand-floor`](../../roadmap.md#red-cell-owners) |
+| [the clustered interval floors of the other point estimates](few-cluster-point-estimands.md) | property | `key/tmle_in_sample/log_crr_projection` | key | 151 cells below the key's floor 9 or controls unpowered by law | floor 9 (raised: 9) | [`X54-estimand-floor`](../../roadmap.md#red-cell-owners) |
 | [the clustered interval floors of the other point estimates](few-cluster-point-estimands.md) | property | `key/tmle_in_sample/msm_identity` | key | 351 cells below the key's floor 30 or controls unpowered by law | floor 30 (raised: 30) | [`X54-estimand-floor`](../../roadmap.md#red-cell-owners) |
 | [the clustered interval floors of the other point estimates](few-cluster-point-estimands.md) | property | `key/tmle_in_sample/msm_log` | key | 325 cells below the key's floor 20 or controls unpowered by law | floor 20 (raised: 20) | [`X54-estimand-floor`](../../roadmap.md#red-cell-owners) |
 | [the clustered interval floors of the other point estimates](few-cluster-point-estimands.md) | property | `key/tmle_in_sample/msm_logit` | key | 283 cells below the key's floor 30 or controls unpowered by law | floor 30 (raised: 30) | [`X54-estimand-floor`](../../roadmap.md#red-cell-owners) |
@@ -547,7 +554,7 @@ same text as the "measured" column of its study page.
 | [the clustered interval floors of the other point estimates](few-cluster-point-estimands.md) | property | `key/tmle_stacked/learned_rule_contrast_natural` | key | 94 cells below the key's floor 40 or controls unpowered by law | floor 40 (raised: 40) | [`X54-estimand-floor`](../../roadmap.md#red-cell-owners) |
 | [the clustered interval floors of the other point estimates](few-cluster-point-estimands.md) | property | `key/tmle_stacked/learned_rule_contrast_static` | key | 40 cells below the key's floor 30 or controls unpowered by law | floor 30 (raised: 30) | [`X54-estimand-floor`](../../roadmap.md#red-cell-owners) |
 | [the clustered interval floors of the other point estimates](few-cluster-point-estimands.md) | property | `key/tmle_stacked/learned_rule_mean` | key | 84 cells below the key's floor 39 or controls unpowered by law | floor 39 (raised: 39) | [`X54-estimand-floor`](../../roadmap.md#red-cell-owners) |
-| [the clustered interval floors of the other point estimates](few-cluster-point-estimands.md) | property | `key/tmle_stacked/log_crr_projection` | key | 140 cells below the key's floor 10 or controls unpowered by law | floor 10 (raised: 10) | [`X54-estimand-floor`](../../roadmap.md#red-cell-owners) |
+| [the clustered interval floors of the other point estimates](few-cluster-point-estimands.md) | property | `key/tmle_stacked/log_crr_projection` | key | 172 cells below the key's floor 10 or controls unpowered by law | floor 10 (raised: 10) | [`X54-estimand-floor`](../../roadmap.md#red-cell-owners) |
 | [the clustered interval floors of the other point estimates](few-cluster-point-estimands.md) | property | `key/tmle_stacked/msm_identity` | key | 306 cells below the key's floor 30 or controls unpowered by law | floor 30 (raised: 30) | [`X54-estimand-floor`](../../roadmap.md#red-cell-owners) |
 | [the clustered interval floors of the other point estimates](few-cluster-point-estimands.md) | property | `key/tmle_stacked/msm_log` | key | 330 cells below the key's floor 15 or controls unpowered by law | floor 15 (raised: 15) | [`X54-estimand-floor`](../../roadmap.md#red-cell-owners) |
 | [the clustered interval floors of the other point estimates](few-cluster-point-estimands.md) | property | `key/tmle_stacked/msm_logit` | key | 279 cells below the key's floor 15 or controls unpowered by law | floor 15 (raised: 15) | [`X54-estimand-floor`](../../roadmap.md#red-cell-owners) |
