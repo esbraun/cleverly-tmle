@@ -359,3 +359,23 @@ def standardized_bias_verdict(
         margin=margin * spread,
         scale=spread,
     )
+
+
+def binary_pairs(N, W, H, k, j, v):
+    """Integer inputs to each marginal test for one feasible completion."""
+    if any(type(x) is not int for x in (N, W, H, k, j, v)) or not (
+        0 <= H <= N - W <= N and min(j, v) >= 0 and j + v <= k
+    ):
+        raise ValueError("Invalid binary counts")
+    total, held, hits = N + k, W + v, H + j
+    shown = total - held
+    conditional = (hits, shown) if shown else None
+    return {
+        "delivered_floor": (hits, total),
+        "shown_floor": conditional,
+        "shown_upper": conditional,
+        "worst_upper": (hits + held, total),
+        "maximum_withheld": (held, total),
+        "minimum_shown": (shown, total),
+        "minimum_withheld": (held, total),
+    }

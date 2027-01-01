@@ -549,6 +549,54 @@ unsupported estimands. Validate changes with the complete fast suite, and rerun 
 studies the change gives a reason to rerun ([When a study reruns](#when-a-study-reruns)). Record each
 rerun study, its reason and its regeneration command in the pull request.
 
+### Run and read a study
+
+For a new study, freeze the ordered fit keys and their outputs in
+`tests.studies.evidence.shards.Plan` before drawing. Derive both shard selectors from
+`keys` and `checkpoints`. Use the same runner for a pilot, audit or replay with one shard.
+Keep the registered regeneration driver, run guard, retries, witnesses, references and
+publication checks. Move an existing study at its next substantive edit and compare its
+rows and decisions byte for byte.
+
+Give each shard one writer and private scratch. Call `run` with time left for admitted
+work to finish, checks, export and shutdown. The deadline stops admissions. A paused
+shard can resume under the same declaration. Use `snapshot` under the writer's lock.
+
+After a machine loss, stop the old workers and use `restore` on the same machine type
+in an absent directory. Resume any partial shard. Only `merge` of a complete set of
+sealed shards can supply results, in the original order. Keep the attempt history private.
+
+Use `reading.read` before summarizing. Check every expected output against the original
+rows and expanded failure records. A missing key or an invalid observation stops the
+reading. With `refuse`, any recorded loss stops publication. With `account`, declare
+how every statistic treats losses and retain the original failure bounds and witnesses.
+Neither choice permits a failed cell to disappear.
+
+Declare the population, event, status, withholding sentinel, decision and thresholds
+for each gate. Coverage and rejection indicators must be booleans or real numeric zeros
+and ones. Validate the applicable limits and comparison on the declared scale. Record
+a hidden interval's reference limits and `would_cover` separately from delivered coverage.
+
+Of $N$ successful fits, $W$ withhold and $S=N-W$ show an interval. Let $H$ count shown
+events and $k$ count recorded losses, so $T=N+k$. Report all five counts and both rates.
+The shown rate is undefined at zero shown. Require a positive observed minimum for
+each shown leg. A conditional claim needs its declared availability protection.
+
+| Marginal test | Observed | Adverse completion |
+| --- | --- | --- |
+| Delivered floor | $H/N$ | $H/T$ |
+| Shown floor | $H/S$ | $H/(S+k)$ |
+| Shown ceiling | $H/S$ | $(H+k)/(S+k)$ |
+| Unconditional worst ceiling | $(H+W)/N$ | $(H+W+k)/T$ |
+| Maximum withheld | $W/N$ | $(W+k)/T$ |
+| Minimum shown share | $S/N$ | $S/T$ |
+| Minimum withheld share | $W/N$ | $W/T$ |
+
+Apply the original raw or confidence test at full precision to observed fits and every
+allowed completion. The adverse column suffices only for monotone marginal decisions.
+Enumerate feasible joint assignments for paired, subgroup or coupled decisions, preserving
+common draws. Never write hypothetical events into the observations.
+
 ### Comparator runs pending
 
 A method merges when its Python studies pass. The comparator study does not block the merge or a

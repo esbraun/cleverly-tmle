@@ -871,6 +871,12 @@ AREAS: tuple[Area, ...] = (
     ),
     # ---- study status -----------------------------------------------------------------------
     _area(
+        "study tools",
+        ("tests/studies/evidence/shards.py", "tests/studies/evidence/reading.py"),
+        (DEV + "method-benchmarking.md",),
+        guards=("tests/unit/test_study_shards.py", "tests/unit/test_study_reading.py"),
+    ),
+    _area(
         "registered studies and their status",
         ("tests/canonical/*/manifest.json", "tests/studies/evidence/registry.py"),
         see=(

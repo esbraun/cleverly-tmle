@@ -940,12 +940,10 @@ def error_summary(
 
 
 def _flags(values: Any) -> np.ndarray:
-    """Each value as ``bool(value)`` would give it, as the floats a summary stores."""
-    array = np.asarray(values)
-    if array.dtype.kind in "biuf":
-        # ``bool`` of a number is ``value != 0``, and of NaN ``True``, which ``!=`` also gives.
-        return (array != 0).astype(float)
-    return np.fromiter(map(bool, array), dtype=float, count=len(array))
+    """Validate each scalar before any conversion to floats."""
+    from .reading import bit
+
+    return np.fromiter(map(bit, values), dtype=float, count=len(values))
 
 
 def cell_summary(
