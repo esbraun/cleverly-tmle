@@ -7,6 +7,9 @@ rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 The run also predates the interval for attributable risk or fraction that accounts for shared observations. Point estimates stand. Wider limits preserve coverage floors on the same fits. Other interval checks describe the recorded run.
+The PD calibration cells for d and s against never, both targeted and one-step,
+predate the shared-follower variance check. The first three declared draws per
+cell kept all coverage indicators. The recorded SE ratios were .988 to .993.
 
 This study validates `AdaptiveIPTW`, the Horvitz-Thompson mean whose propensity is targeted along
 $H = Q_r / g$. The reduced regression $Q_r$ is the regression of the outcome on the propensity.
