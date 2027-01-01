@@ -12,7 +12,7 @@ visit therefore stays `experimental` where its own study left such samples out.
 
 No canonical implementation is compared. No package known to the project adds this variance.
 
-**Recorded before** the check for a constant treatment level. That check withholds an interval when
+**Recorded before** the [check for a constant treatment level](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md). That check withholds an interval when
 every row at one treatment level had the event, because the supplement adds variance only where
 nobody had it. All 26,800 samples of the nine gated laws were fitted again with the check. No
 estimate and no standard error changed. At the gated visit, four laws lose many intervals:
@@ -28,8 +28,7 @@ estimate and no standard error changed. At the gated visit, four laws lose many 
 of the shipped rule still holds, and the earlier variance now covers 0.905 of the flagged samples of
 `rare_mid`, so the control of that cell no longer shows its failure. With the newly withheld intervals
 as misses, the coverage gates of the four cells in the table fail. The verdicts below are those of the
-recorded run. See the
-[ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md).
+recorded run.
 
 ## What was tested
 
