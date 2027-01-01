@@ -112,6 +112,7 @@ from .._inference_status import (
     status_record,
     supplies_inference,
 )
+from .._interval import IntervalCheckMixin
 from .._planned_fits import (
     Count,
     FitCounter,
@@ -2534,7 +2535,7 @@ class _Preflight(NamedTuple):
 
 
 @dataclass(frozen=True)
-class LongitudinalResult(Mapping[str, ParameterEstimate]):
+class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
     """Store estimates and fitted artifacts for longitudinal regimens.
 
     Behaves as a mapping from parameter name to

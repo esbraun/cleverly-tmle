@@ -59,6 +59,7 @@ def test_formula(kind, complement):
 def test_disjoint():
     for kind in ("rr", "or"):
         e = _ratio(_pair(shared=False), kind=kind)
+        assert not e._static_rr
         assert e.interval_scale == "log"
         assert e.ci == pytest.approx(
             np.exp(e.inference_value + np.array([-1, 1]) * norm.isf(0.025) * e.std_error)
@@ -1023,7 +1024,11 @@ def test_multi_decision_median():
     for factors in ((1.2, 1.31, 1.35), (1.2, 1.25, 1.35)):
         parts = [replace(e, variance=e._hidden / (f**2 - 1)) for f in factors]
         m = median_estimates([{"r": p} for p in parts])["r"]
-        assert not m._added and m.variance == pytest.approx(np.median([p.variance for p in parts]))
+        assert not m._added and m._split_added
+        assert m.variance == pytest.approx(
+            np.median([p.variance + p._added for p in parts]), rel=1e-10
+        )
+        assert m._split_base == np.median([p.variance for p in parts])
         assert bool(m._flag) == (np.median(factors) > 1.3)
         assert m.reads_skew_t
 

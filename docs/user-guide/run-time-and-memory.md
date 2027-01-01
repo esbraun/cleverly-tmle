@@ -8,6 +8,11 @@ treatment plans or time points, that takes a while and can need a lot of memory.
 steps before a long run: count what it will fit and what it will cost, fit less, use more cores,
 set a memory limit, and save progress on the longest checks so a stopped run can resume.
 
+An [interval check](inference.md#check-the-interval-on-data-like-yours) can cost 2,000
+refits, 400 draws in each of five scenarios. It runs one refit at a time by default.
+Use `result.check_interval(n_jobs=2)` to run two at once if both fit in memory.
+For a quick timing try `n_draws=10`. With so few draws the coverage percentages are imprecise.
+
 ## Count the model fits before a long run
 
 Call `planned_fits` with the same arguments you would pass to `estimate`. It reads your data,

@@ -3,7 +3,9 @@
 A fitted result (`CausalResult`) holds each estimate, any available interval, the models and settings that
 produced it, and what the checks need. This page reads it from code, and saves and loads it.
 [Read cleverly's output](reading-output.md) reads the printed summary, and
-[confidence intervals](inference.md) explains the intervals.
+[confidence intervals](inference.md) explains the intervals. After loading, use
+`result.ratio()` on two saved arm means to get the risk ratio with the same
+interval rule as a fit that requested it directly.
 
 ## Use a summary in code, and plot a result
 
@@ -162,7 +164,9 @@ saves and loads the same way.
 
 A saved policy difference keeps its [flag](inference.md#when-a-policy-difference-gets-a-flag)
 and the variance used for the interval. Reading a different confidence level keeps
-both. Repeating the analysis at a different treatment probability bound checks
+both. For a saved AdaptiveIPTW fit, subtract the two policy means directly
+to check for outcomes the observed followers may have missed. Subtracting
+two differences loses that check. Repeating the analysis at a different treatment probability bound checks
 the new weights, so the label and the width can change.
 
 The loader is `joblib.load`, which uses pickle. Loading can execute arbitrary code, so load only

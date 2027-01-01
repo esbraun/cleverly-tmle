@@ -1993,7 +1993,10 @@ sizes only the cluster sum is the delta-method variance of the row mean
 - Petersen, Porter, Gruber, Wang & van der Laan (2012), [*Diagnosing and responding to
   violations in the positivity assumption*](https://doi.org/10.1177/0962280210386207),
   *Statistical Methods in Medical Research* 21(1):31–54. Read first-hand in the author
-  manuscript (PMC4107929). Section 3.3 states that a doubly robust estimator stays consistent when
+  manuscript (PMC4107929). Section 4.1 gives the fitted-law simulation behind the
+  [interval check](technical-reference/validation-methods.md#interval-check). Its optimism
+  comes from simulating under the fitted models. The four changes of risk are specific to
+  `cleverly`. Section 3.3 states that a doubly robust estimator stays consistent when
   the outcome regression is consistent and the fitted mechanism converges to one that satisfies
   positivity, and that bounding it to $[\gamma, 1 - \gamma]$ can improve finite-sample
   performance. Section

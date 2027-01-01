@@ -794,3 +794,96 @@ def test_a_random_common_cause_refit_repeats_every_draw() -> None:
         test = refute(result, estimand="ate", tests=("random_common_cause",)).tests[0]
     assert test.statistic is not None and abs(test.statistic) < 1e-12
     np.testing.assert_allclose(test.values, result["ate"].psi, rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize("rep", [1, 5])
+def test_shared_follower_difference(rep: int) -> None:
+    from cleverly.inference.influence import _DROPPED_REASON
+    from cleverly.interventions import Rule, Static
+
+    i, n, risk, form = 4, 4000, 0.1, "targeted"
+    r = np.random.default_rng([3533, n, i])
+    S = r.binomial(1, 0.05, n)
+    A = r.binomial(1, 0.1, n)
+    Y = r.binomial(1, np.where(S, risk, 0.2))
+    d = pd.DataFrame({"Y": Y, "A": A, "S": S, "X": r.normal(size=n)})
+    g = np.tile([0.9, 0.1], (n, 1))
+    kw: dict[str, Any] = {
+        "reduced_outcome_learner": laws.DesignBasisGLM(1),
+        "simultaneous": False,
+        "form": form,
+        "random_state": i,
+        "cross_fit": True,
+        "n_folds": 5,
+        "interventions": [
+            Static(0, name="never"),
+            Rule(lambda w: np.asarray(w["S"]).astype(int), name="d", rule_kind="known"),
+            Rule(
+                lambda w: (np.asarray(w["S"]) * (np.asarray(w["X"]) > 0)).astype(int),
+                name="h",
+                rule_kind="known",
+            ),
+        ],
+    }
+
+    f = _quiet(
+        AdaptiveIPTW(**kw, repeats=rep),
+        d,
+        outcome="Y",
+        treatment="A",
+        covariates=["S", "X"],
+        treatment_probabilities=g,
+    )
+
+    def difference(fit: Any, prefix: str, reverse: bool = False) -> Any:
+        keys = [k for k in fit.estimates if k.startswith(prefix)][-2:]
+        return fit.contrast(lambda v: v[0] - v[1], keys[::-1] if reverse else keys)
+
+    a, b = difference(f, "ate"), difference(f, "ey")
+    assert a.psi == pytest.approx(b.psi, abs=1e-13, rel=1e-10)
+    assert _DROPPED_REASON in a.support.reason and not a._added
+    from cleverly.inference import interval_reference
+    from cleverly.inference.results import _input_reason
+
+    assert b.reads_skew_t
+    assert _input_reason([b]) == _DROPPED_REASON
+    assert all(x._added or x._split_added for k, x in f.estimates.items() if k.startswith("ate"))
+    assert b.to_dict()["variance_source"] == (
+        "hidden_variance" if rep == 1 else "split_hidden_variance"
+    )
+    for limit in b.ci:
+        assert b.wald_test(null=limit).pvalue == pytest.approx(0.05, abs=1e-10)
+    if rep == 1:
+        end = interval_reference(b, psi=0.04, std_error=0.001)
+        assert end.std_error**2 == pytest.approx(1e-6 + b._added, rel=1e-10)
+    assert difference(f, "ey", True).std_error == pytest.approx(b.std_error, rel=1e-10)
+    if rep == 1:
+        assert b._added == pytest.approx(2.3105435402051242e-5, rel=1e-10, abs=1e-13)
+    else:
+        assert b._split_added and not b._added
+        for prefix, item in [("ate", a), ("ey", b)]:
+            parts = [
+                difference(dataclasses.replace(f, repeats=(), estimates=draw.estimates), prefix)
+                for draw in f.repeats
+            ]
+            base = np.median([p.variance + (p.psi - item.psi) ** 2 for p in parts])
+            complete = np.median([p.variance + p._added + (p.psi - item.psi) ** 2 for p in parts])
+            assert item.variance == pytest.approx(
+                complete + base * (item.leverage.multiplier - 1 if item.leverage else 0.0),
+                rel=1e-10,
+                abs=1e-13,
+            )
+
+        # T can coincide after the prediction ties merge. Check the records too.
+        from unittest.mock import patch
+
+        from cleverly.inference import results
+
+        with patch.object(results, "median_estimates", wraps=results.median_estimates) as pool:
+            difference(f, "ey")
+        levels = [k for k in f.estimates if k.startswith("ey")][-2:]
+        pooled = pool.call_args.args[0]
+        for draw, report in zip(f.repeats, pooled, strict=True):
+            pair = next(iter(report.values()))._adaptive_pair
+            for key, record in zip(levels, pair, strict=True):
+                assert record is draw.estimates[key]._adaptive
