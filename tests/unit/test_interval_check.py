@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
+import polars as pl
 import pytest
 from joblib import parallel_config
 from scipy.special import logit
@@ -563,3 +564,10 @@ def test_refits_build_no_bootstrap_or_band(monkeypatch):
     fit.check_interval(n_draws=1, random_state=8)
     assert set(seen) == {(0, False)}
     assert fit.estimator.n_bootstrap == 20
+
+
+def test_frame_keeps_the_backend_of_the_fit():
+    check = _fit(pl.DataFrame(_data())).check_interval(n_draws=1, random_state=3)
+    frame = check.to_frame()
+    assert isinstance(frame, pl.DataFrame)
+    assert frame["population"].to_list() == [row.population for row in check.rows]
