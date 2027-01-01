@@ -297,7 +297,7 @@ def test_a_gram_matrix_without_the_weights_is_caught(monkeypatch: pytest.MonkeyP
     mutate(
         monkeypatch,
         hazard,
-        hazard._TermRule,
+        hazard,
         "_whitened",
         [("np.asarray(inputs.weights, dtype=float)", "np.ones(inputs.n)")],
     )
@@ -484,3 +484,141 @@ def test_curves_centred_cell_by_cell_are_caught(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(hazard._TermRule, "judge", judged)
     with pytest.raises(AssertionError):
         check_reported_curve()
+
+
+@pytest.mark.parametrize("light", [False, True])
+def test_relative_hidden_group(light: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    from cleverly.assessment import _score_item
+    from cleverly.longitudinal._summary import _hazard_lines
+
+    n, m = (300, 20) if light else (120, 8)
+    group = np.arange(n) < m
+    data = frame(n, seed=[8, 1] if light else 0)
+    data["W"] = group + (2010.0 if light else 1.0)
+    data["wt"] = np.where(group, 1e-4 if light else 0.001, 1.0)
+    k = np.arange(m)
+    data.loc[group, "A"] = k % 2
+    data.loc[group, "Y1"] = (k % 5 == 0).astype(int) if light else 0
+    data.loc[group, "Y2"] = ((k % 5 == 0) | (k % 3 == 0)).astype(int) if light else 0
+    walk = hazard.walk_curve
+    records = []
+
+    def short(*args: Any, **kwargs: Any) -> Any:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            state, record = walk(*args, **(kwargs | {"max_steps": budget, "warn": True}))
+        records.append((record, caught))
+        return state, record
+
+    monkeypatch.setattr(hazard, "walk_curve", short)
+    for budget in (0, 2):
+        result = fit(
+            data,
+            **HAZARD,
+            outcome_learner=DecisionTreeClassifier(max_depth=1 if light else None, random_state=0),
+            **({} if light else {"step_size": 0.02, "alpha": 0.9999995}),
+        )
+        record, caught = records[-1]
+        assert not record.converged
+        if budget:
+            assert record.n_iter > 0
+            continue
+        assert record.relative_score <= record.tol < record.coding_bound
+        assert record.failure is not None
+        assert any(
+            w.category is hazard.ConvergenceWarning
+            and f"{record.coding_bound:.3g}" in str(w.message)
+            for w in caught
+        )
+        report = result.diagnostics.score_equations()
+        assert not report.passed and all(not row.converged for row in report.rows)
+        assert f"{record.coding_bound:.2g}" in " ".join(_hazard_lines(result))
+        assert f"{record.coding_bound:.3g}" in _score_item(report, result).detail
+
+
+def test_current_coding_bound() -> None:
+    data = uneven(False)
+    data.loc[:9, "wt"] = 0.0
+    (_, inputs, horizons, combination, state), record, _ = captured("relative", data)
+    x = combination.covariate(state, inputs, horizons)(np.arange(inputs.n))
+    weighted = x * np.sqrt(inputs.weights / inputs.n)[:, None, None]
+    _, values, vt = np.linalg.svd(weighted.reshape(-1, x.shape[-1]), full_matrices=False)
+    transform = vt.T / values
+    largest = np.linalg.norm(x[inputs.weights > 0] @ transform, axis=-1).max()
+    expected = largest * np.linalg.norm(record.score @ transform)
+    assert record.coding_bound == pytest.approx(expected, rel=1e-8, abs=1e-20)
+
+
+def test_relative_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
+    (start, inputs, horizons, combination, _), fit_record, _ = captured(
+        "relative", frame(), step_size=0.02
+    )
+
+    def walk(**options: Any) -> Any:
+        return hazard.walk_curve(
+            start,
+            inputs,
+            horizons,
+            fit_record.targets,
+            step_size=0.02,
+            combination=combination,
+            tol=0.5,
+            **options,
+        )[1]
+
+    monkeypatch.setattr(hazard, "relative_score", lambda *_: 0.5)
+    monkeypatch.setattr(hazard, "_coding_bound", lambda *_: 0.5)
+    assert walk(max_steps=0).converged
+    for value in (np.nan, np.inf):
+        monkeypatch.setattr(hazard, "_coding_bound", lambda *_, b=value: b)
+        with pytest.warns(hazard.ConvergenceWarning):
+            failed = walk()
+        assert not failed.converged and failed.n_iter == 0 and failed.coding_bound == np.inf
+
+    def broken(*args: Any) -> float:
+        raise np.linalg.LinAlgError
+
+    monkeypatch.setattr(hazard, "_coding_bound", broken)
+    with pytest.warns(hazard.ConvergenceWarning):
+        assert walk().coding_bound == np.inf
+    monkeypatch.setattr(hazard, "relative_score", lambda *_: np.inf)
+    failed = walk(warn=False)
+    assert not failed.converged and failed.n_iter == 0 and failed.coding_bound is None
+
+    monkeypatch.setattr(hazard, "relative_score", lambda *_: 0.0)
+    seen = []
+
+    def bound(model: Any, state: Any, *args: Any) -> float:
+        seen.append(state)
+        return 1.0 if state is seen[0] else 2.0 if state is seen[1] else 3.0
+
+    offer = hazard.BestIterate.offer
+
+    def keep_first(self: Any, k: int, norm: float, state: Any) -> None:
+        if k == 1:
+            offer(self, k, norm, state)
+
+    monkeypatch.setattr(hazard.BestIterate, "offer", keep_first)
+    monkeypatch.setattr(hazard, "_coding_bound", bound)
+    restored = walk(max_steps=2, iterate="best", warn=False)
+    assert restored.n_iter == 2 and restored.best_iterate == 1
+    assert seen[-1] is seen[1] and restored.coding_bound == 2.0
+
+
+def test_positive_mass_leverage(monkeypatch: pytest.MonkeyPatch) -> None:
+    (state, inputs, horizons, combination, _), record, _ = captured(
+        "relative", frame().assign(wt=lambda d: (d.index > 0).astype(float)), step_size=0.02
+    )
+    rows = np.zeros((inputs.n, 1, record.score.size))
+
+    def covariate(*args: Any) -> Any:
+        return lambda index: rows[index]
+
+    monkeypatch.setattr(type(combination), "covariate", covariate)
+    score = np.ones_like(record.score)
+    assert hazard._coding_bound(combination, state, inputs, horizons, score) == 0.0
+    rows[:, 0, 0] = 1.0
+    rows[0, 0, 0] = 100.0
+    assert hazard._coding_bound(combination, state, inputs, horizons, score) == pytest.approx(
+        inputs.n / inputs.weights.sum()
+    )

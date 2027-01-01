@@ -10,6 +10,9 @@ ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recor
 identifies the recorded run.
 X334 adjusts intervals for differences between means that share observations or have correlation above .3. Contrast limits, standard errors and coverage can change. Recomputing the affected gates on the committed draws with the flag left their verdicts unchanged.
 
+The hazard working model fits also predate the [check across coefficient codings](../longitudinal-tmle.md#targeting-rules-on-the-hazard-walk)
+(X372). Extra steps can move estimates and intervals. At tolerance 1e-10 the remaining correction on a regular design is of tolerance order after applying the inverse projection derivative.
+
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
 that targeting resolves from the outcome (X337). A paired probe of 175 committed draws of each cell
 that the screen marked, at both versions, moves each estimate by less than 0.0001 standard errors

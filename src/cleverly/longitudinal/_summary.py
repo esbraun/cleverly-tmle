@@ -1308,6 +1308,9 @@ def _hazard_lines(result: LongitudinalResult) -> list[str]:
             f"The hazard update of each of {len(records)} horizons took at most {steps} "
             f"steps and {verdict}; largest relative score {largest:.2g}."
         ]
+    bounds = [r.coding_bound for r in records.values() if r.coding_bound is not None]
+    if bounds:
+        lines.append(f"Largest coefficient score bound {max(bounds):.2g}.")
     if first.share_clipped:
         node, cause, share = max(first.share_clipped, key=lambda item: item[2])
         time = result._time_of(node)
