@@ -12803,7 +12803,7 @@ class TMLE:
                     alpha=estimate.alpha,
                     log_psi=estimate.log_psi,
                     covariance_rule=estimate.covariance_rule,
-                    inference=estimate.inference,
+                    inference=estimate._derived_inference,
                     bounds=estimate.bounds,
                     outcome_family=estimate.outcome_family,
                     skew_interval=estimate.skew_interval,

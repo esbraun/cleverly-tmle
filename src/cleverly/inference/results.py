@@ -286,7 +286,7 @@ def inference_status(
     takes it, through :func:`~cleverly._inference_status.precedent_status`, so a contrast of
     a constant-node risk and an ordinary one is a constant-node diagnostic.
     """
-    statuses = {estimates[name]._level_loss or estimates[name].inference for name in names}
+    statuses = {estimates[name]._derived_inference for name in names}
     fit_level = {status for status in statuses if status not in PARAMETER_STATUSES}
     if len(fit_level) > 1:
         raise ValueError(
@@ -1712,10 +1712,10 @@ def transform_estimate(
     The arithmetic of :func:`smooth_contrast` with ``transform=``: the curve is multiplied
     by the transform's slope at the value, and the variance is read off that curve under the
     estimate's covariance rule; a switched estimate's predictable variation is multiplied by
-    the slope squared, and the switch is read on the mapped curve.  So
-    ``transform_estimate(smooth_contrast(...), T)`` equals ``smooth_contrast(..., transform=T)``
-    bit for bit, support record included: a change of inference scale does not change where
-    the estimate came from.
+    the slope squared, and the switch is read on the mapped curve. A difference that
+    regained its interval by accounting for a constant treatment level loses that
+    exception under a transform, just as in ``smooth_contrast(..., transform=T)``.
+    The support record comes from the input estimate.
 
     Parameters
     ----------
@@ -1789,7 +1789,7 @@ def transform_estimate(
         cluster_terms=None
         if estimate.cluster_terms is None
         else estimate.cluster_terms.scaled(slope),
-        inference=estimate.inference,
+        inference=estimate._derived_inference,
         reference_df=estimate.reference_df,
         support=estimate.support._ordinary,
         outcome_family=estimate.outcome_family,

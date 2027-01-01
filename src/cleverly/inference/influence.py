@@ -2999,6 +2999,13 @@ class ParameterEstimate:
     def _restored(self) -> bool:
         return self._level_loss is not None and self.supplies_inference
 
+    @property
+    def _derived_inference(self) -> InferenceStatus:
+        """A restored difference's bound covers only the original subtraction."""
+        if self._level_loss is not None and self.supplies_inference:
+            return self._level_loss
+        return self.inference
+
     def _private_arms(self) -> tuple[ParameterEstimate, ParameterEstimate] | None:
         if self.components is None or not self._restored:
             return self.components
@@ -6255,6 +6262,10 @@ def restamp_parameter_statuses(
         return out
     shared = [name for name in out[0] if all(name in report for report in out)]
     for name in shared:
+        for report in out:
+            part = report[name]
+            if part._restored:
+                report[name] = replace(part, inference=part._derived_inference)
         statuses = [report[name].inference for report in out]
         if not any(status in PARAMETER_STATUSES for status in statuses):
             continue
