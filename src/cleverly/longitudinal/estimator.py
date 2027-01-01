@@ -18287,6 +18287,47 @@ def gformula(
     )
 
 
+def _retention_record(
+    record: Any,
+    data: LongitudinalData,
+    fit: RegimenFit,
+    plan: Plan,
+    mechanism: Mechanism,
+    bounds: tuple[float, float],
+) -> Any:
+    """Read retention under the plan without changing the shared variance population."""
+    raw, limited = (
+        (fit.cumulative_unbounded, fit.cumulative)
+        if fit.hazard is None
+        else mechanism.cumulative_with_unbounded(data, plan, bounds)
+    )
+    previous = before = np.ones(data.n)
+    nodes = []
+    for k, node in enumerate(record.population.nodes):
+        if node.continuous:
+            return record
+        if (
+            fit.policy
+            and fit.policy[k] is not None
+            or plan.is_policy_node(k + 1)
+            or plan.is_mtp_node(k + 1)
+        ):
+            retention = mechanism.retention_by_arm[k] if mechanism.retention_by_arm else None
+            if retention is None:
+                if k + 1 not in mechanism.no_censoring_nodes:
+                    return None
+                retention = np.ones_like(node.raw)
+            g = mechanism.treatment_observed[k] * retention
+            bounded = np.clip(before[:, None] * g, *bounds) / previous[:, None]
+        else:
+            ratio = np.divide(raw[:, k], before, out=np.zeros_like(before), where=before > 0)
+            g = np.broadcast_to(ratio[:, None], node.raw.shape)
+            bounded = np.broadcast_to((limited[:, k] / previous)[:, None], node.raw.shape)
+        nodes.append(replace(node, raw=g, bounded=bounded))
+        before, previous = raw[:, k], limited[:, k]
+    return replace(record, population=replace(record.population, nodes=tuple(nodes)))
+
+
 def _level_findings(
     estimate: ParameterEstimate,
     data: LongitudinalData,
@@ -18319,6 +18360,15 @@ def _level_findings(
     clipped = None
     if plan is not None and mechanism is not None and bounds is not None:
         clipped = clipped_mass(data, fit, plan, mechanism, bounds)
+        if data.censoring_names:
+            record = _retention_record(record, data, fit, plan, mechanism, bounds)
+            if record is None:
+                return annotate(
+                    estimate,
+                    notes=(
+                        f"poor_overlap and limits_bind not checked for {where}. No retention by level.",
+                    ),
+                )
     y = record.population.outcome
     binary = data.family == "binomial" or data.is_survival
     error = unseen_error(scaler.unscale_levels(y[np.isfinite(y)]), binary=binary)

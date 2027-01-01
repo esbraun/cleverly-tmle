@@ -91,10 +91,10 @@ def _cluster_cells(
     first, inverse = np.unique(cluster, return_index=True, return_inverse=True)[1:]
     if np.any(taken[first[inverse]] != taken):
         return h, g, c
-    _, first, inverse = np.unique(
-        inverse * (int(level.max()) + 1) + level, return_index=True, return_inverse=True
-    )
-    return np.bincount(inverse, weights=h), g[first], np.bincount(inverse, weights=c)
+    inverse = np.unique(inverse * (int(level.max()) + 1) + level, return_inverse=True)[1]
+    mass = np.bincount(inverse, weights=h)
+    chance = np.bincount(inverse, weights=h * g) / mass
+    return mass, chance, np.bincount(inverse, weights=c)
 
 
 def read_record(
@@ -139,6 +139,11 @@ def read_record(
             break
         c = h / limited
         own = node.taken[row] == level
+        # A person can follow at any eligible level, once per visit.
+        stay = None
+        if longitudinal and len(record.chances) > 1:
+            allowed = np.bincount(row, weights=g, minlength=n)
+            stay = (prior[live], allowed[live])
         prior = np.bincount(row[own], weights=c[own], minlength=n)
         bias = None
         if not longitudinal:
@@ -153,9 +158,9 @@ def read_record(
                 notes.append(f"limits_bind not checked for {place}.")
         if cluster is not None:
             h, g, c = _cluster_cells(cluster[row], node.taken[row], level, h, g, c)
-        visits.append((place, h, g, c, bias))
+        visits.append((place, h, g, c, bias, stay))
     rho = 1.0
-    for place, h, g, c, bias in reversed(visits):
+    for place, h, g, c, bias, stay in reversed(visits):
         followers = counts.half_weight_followers(c, g)
         share = counts.one_follower_shift(c, g, h, 1.0, n, rho)
         numerator = None if share is None else share * error
@@ -165,8 +170,8 @@ def read_record(
         items.extend(overlap_cautions(place, followers, shift, share))
         if followers is None or shift is None:
             notes.append(f"poor_overlap not checked in full for {place}.")
-        if len(visits) > 1:
-            rho = counts.stay_chance(h, g, rho)
+        if stay is not None:
+            rho = counts.stay_chance(*stay, rho)
     if longitudinal:
         size = counts.cumulative_bias(clipped, error, se, None)
         items.extend(limit_caution(where, size))
