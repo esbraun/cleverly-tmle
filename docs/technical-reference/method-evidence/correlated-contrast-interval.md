@@ -207,6 +207,18 @@ The check withholds the previously covering `policy_pair` interval on draw 1955.
 The positive remaining variance fell below the threshold for addition. Counting
 that interval as lost keeps every registered gate passing.
 
+A separate two-visit example shows a limitation of the calculation. Among
+2,400 people, both plans give positive probability to the same eight
+followers with no events at the last treatment level. At the first visit the
+plans assign treatment with probabilities .999 and .001 in the relevant
+group. At the second they use 1 and .5. With balanced treatment assignments
+the shared prefix contributes .002 to the coefficient on each row. The
+difference actually uses 3.994 on four and −1.994 on four. The earlier
+groups contain both outcomes, so their cuts add nothing. The final group
+alone misses most of the variation these eight rows can hide. This example
+is outside the registered cells. Check treatment histories even when the
+difference has an interval.
+
 These simulations do not establish calibration for weights, clustering,
 missing outcomes, cross-fitting or flexible nuisance learners.
 The rows retain the support label. In design checks, every fit of

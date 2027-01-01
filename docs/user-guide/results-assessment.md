@@ -41,7 +41,10 @@ result. See [intervals](inference.md).
 Check `estimate.supplies_inference` before reading its interval. For example, a
 [sum of competing risks](inference.md#when-every-patient-has-had-an-event)
 can lose its interval even if each risk has one. Saving and loading the result
-preserves the information needed to check a new sum.
+preserves the information needed to check a new sum. A [hazard risk](inference.md#when-one-treatment-group-has-just-one-outcome-value) can also keep its interval when a treatment group has zero events. Check a difference between two risks separately.
+If the difference has an interval only because it accounts for a constant
+level, transforming it later loses that interval. Check the transformed
+result's `supplies_inference` before reading limits.
 
 A result (`CausalResult`) is a read-only mapping from each row name of the summary, such as `ate` or
 `ey[1]`, to that row's estimate (`ParameterEstimate`). A dose-response curve, a conditional effect

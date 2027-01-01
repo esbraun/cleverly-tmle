@@ -12,6 +12,12 @@ visit therefore stays `experimental` where its own study left such samples out.
 
 No canonical implementation is compared. No package known to the project adds this variance.
 
+**Recorded before** the check for a constant treatment level. The rule keeps
+the measured interval when the supplement covers every affected level.
+Other levels can lose an interval. The recorded results describe the original
+samples and require a paired check before release. See the
+[ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md).
+
 ## What was tested
 
 Each sample has 2,000 rows, a binary $W$ with probability 1/2 and three visits. A row is treated at
@@ -236,6 +242,15 @@ the committed results and checked at the precision printed.
 | `margin:type_i_ceiling` | 0.1000 | the rate a size cell must bound |
 
 ## Limitations
+
+A separate check on 1,000 samples per law found low coverage even without
+a constant treatment level. At visit 2 of `swapped`, the interval covered
+346 of 412 risks with a constant level covered by the supplement (84.0%)
+and 469 of 582 without a constant level (80.6%). At visit 3 of `unequal`
+the counts were 478 of 571 (83.7%) and 343 of 428 (80.1%). These comparisons
+omit six and one unavailable intervals respectively. Both visits are
+diagnostic. These counts group by the level at that horizon, whereas the
+registered results below group by a flagged node anywhere in the walk.
 
 | limit | what it means for use |
 | --- | --- |

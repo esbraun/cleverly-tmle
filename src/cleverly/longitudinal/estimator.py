@@ -561,10 +561,12 @@ from .sequential import (
     StitchedInitial,
     SuppliedFactors,
     _filled_matrix,
+    _level_rows,
     at_risk_lower,
     at_risk_positivity,
     at_risk_threshold,
     boundary_cells,
+    boundary_coefficient,
     boundary_loadings,
     constant_last_outcome,
     constant_levels,
@@ -6875,6 +6877,37 @@ def _omission(
     )
 
 
+def _covered_levels(data: LongitudinalData, fit: RegimenFit, mean: ParameterEstimate) -> bool:
+    """Check every hit against this risk's final zero-event cells and loadings."""
+    node = mean.node
+    h = fit.horizon
+    if (
+        fit.hazard_clever is None
+        or not mean.supplies_inference
+        or node is None
+        or mean.name not in node.loadings.levels
+        or h not in node.loadings.times
+    ):
+        return False
+    loads = node.loadings
+    column = loads.levels.index(mean.name)
+    if node.gradient[column] != 1 or np.count_nonzero(node.gradient) != 1:
+        return False
+    paid = np.zeros(data.n, dtype=bool)
+    for cell in boundary_cells(fit):
+        if cell.time == h and cell.value == 0 and cell.order is not None and cell.mass is not None:
+            paid |= cell.rows
+    # At a fixed visit the received prefixes partition the rows. An earlier
+    # contribution or another plan's loading cannot pay for this residual.
+    own = loads.loadings[:, column, loads.times.index(h)]
+    paid &= (own > 0) & np.isfinite(own)
+    carries = boundary_coefficient(fit, h) != 0
+    hits = _level_rows(data, fit)
+    return bool(hits) and all(
+        value == 0 and np.all(paid[rows & carries]) for _, _, value, rows in hits
+    )
+
+
 def _estimates(
     data: LongitudinalData,
     fits: Mapping[str, RegimenFit],
@@ -6892,6 +6925,7 @@ def _estimates(
     scope: FloorScope = FloorScope(),
     truncation: str = "off",
     screen_levels: bool = False,
+    unpooled_hazard: bool = False,
 ) -> _Reported:
     """Compose every reported name, its estimate, its index and its fits, in one pass.
 
@@ -6937,7 +6971,8 @@ def _estimates(
         ``g_bounds="auto"`` and ``"fixed"`` otherwise; every other estimator passes ``"off"``.
     screen_levels : bool, default False
         Whether to assess a direct binary difference with the level hits removed.
-        The public means retain their original statuses.
+    unpooled_hazard : bool, default False
+        Check whether the boundary supplement covers a constant level at this horizon.
 
     Returns
     -------
@@ -7236,6 +7271,29 @@ def _estimates(
                     _before_level=before[name] if hits else None,
                     _level_hits=hits,
                 )
+                ordinary = before[name]
+                if (
+                    hits
+                    and unpooled_hazard
+                    and supplemented
+                    and public[name].inference == CONSTANT_NODE_STATUS
+                    and _covered_levels(data, read[0], ordinary)
+                ):
+                    support = replace(
+                        ordinary.support,
+                        reason=(
+                            f"{ordinary.support.reason} A treatment level had 0 events. "
+                            "The interval accounts for that level, but sparse events can make "
+                            "it too narrow. Check the follower counts at this visit."
+                        ),
+                    )
+                    public[name] = replace(
+                        ordinary,
+                        support=support,
+                        _level_hits=hits,
+                        _before_level=ordinary,
+                        _level_records=(ordinary._record,),
+                    )
         for name, item in before.items():
             if (
                 item.components
@@ -7244,6 +7302,8 @@ def _estimates(
             ):
                 left, right = item.components
                 arms = (public[left.name], public[right.name])
+                if any(a._level_hits and a.supplies_inference for a in arms):
+                    public[name] = replace(public[name], components=arms)
                 if any(a._level_hits for a in arms):
                     candidate = _level_difference(item, arms, CONSTANT_NODE_STATUS)
                     if candidate.supplies_inference:
@@ -12596,6 +12656,7 @@ class _SequentialEstimator:
                         inference=status,
                         classification=classification,
                         policy=policy,
+                        unpooled_hazard=self.hazard_pooling == "node",
                         screen_levels=(
                             type(self) is LTMLE
                             and replay_recipe.estimator == "tmle"
@@ -17113,6 +17174,7 @@ def _refit_bound(
             mechanism=draw.mechanism,
             bounds=bounds,
             scope=replay_scope,
+            unpooled_hazard=result.estimator.hazard_pooling == "node",
             screen_levels=type(result.estimator) is LTMLE
             and recipe.estimator == "tmle"
             and not recipe.isotonic

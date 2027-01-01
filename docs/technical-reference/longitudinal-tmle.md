@@ -1735,9 +1735,21 @@ an iterated-mean working-model coefficient that reads that regimen and horizon i
 When these outcomes vary, group the scored rows by the treatment received at each
 categorical visit through the horizon, even at a visit left natural by the plan. For an
 event, restrict to followers still at risk and use this cause's event at the horizon.
-One nonempty level with a single value suffices to withhold the mean's interval.
-This includes two levels constant at different values. A [direct risk difference](inference.md#a-difference-with-a-constant-treatment-level)
-can retain its pointwise interval if it accounts for the full remaining variance
+One nonempty level with a single value normally withholds the mean's interval.
+This includes two levels constant at different values.
+
+An unpooled single-event hazard `LTMLE` can keep an individual risk interval
+within the supplement's reach. Every constant level must have value zero.
+For each such level at any visit, every scored row with nonzero coefficient
+must belong to a zero-event path at the reported horizon with order, mass
+and a loading for this risk. An earlier empty path alone cannot qualify.
+All ordinary checks still apply, including the unseen-history check with
+the binomial part alone. Functions carry the node loadings. The band still
+excludes supplemented estimates. This exception does not extend to repeated
+splits, cluster or replicate inference, or pooled hazards.
+
+A level with only events keeps the refusal. A [direct risk difference](inference.md#a-difference-with-a-constant-treatment-level)
+can retain its pointwise interval if it includes the full amount its calculation finds
 and passes the independent checks, including separation. It stays out of the band.
 
 The check skips the observed course, a continuous or mixed node,

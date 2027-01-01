@@ -313,7 +313,11 @@ AREAS: tuple[Area, ...] = (
             S + "provenance.py",
         ),
         (UG + "results-assessment.md",),
-        see=(UG + "reading-output.md", API + "results-assessment.md"),
+        see=(
+            UG + "reading-output.md",
+            API + "results-assessment.md",
+            TR + "method-evidence/correlated-contrast-interval.md",
+        ),
     ),
     _area(
         "support labels",
@@ -574,6 +578,7 @@ AREAS: tuple[Area, ...] = (
         ),
         see=(
             TR + "method-evidence/learned-regimen-fold-covariance.md",
+            TR + "method-evidence/thin-node-supplement.md",
             EX + "sequential-pricing.ipynb",
             EX + "weekly-outcomes.ipynb",
             EX + "two-decision-rules.ipynb",

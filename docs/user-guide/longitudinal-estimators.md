@@ -70,6 +70,11 @@ even though some untreated followers had costs. The data cannot tell you how muc
 vary among those treated followers. The [check](../technical-reference/longitudinal-tmle.md#a-node-with-no-event)
 can also remove intervals that would have covered the true value.
 
+For a single event, a hazard fit can still show the risk interval. If a group has
+zero events, the fit checks that its extra variance covers every follower who
+contributes to that group's score at the visit. Check how many people still
+follow the plan. With few events, even the wider interval can be too narrow.
+
 For a yes/no outcome, you may still see an interval for the difference between two plans
 when one mean has none. For example, if the plans agree for some people, the
 uncertainty for those people can cancel when you subtract. Check the numbers of

@@ -1449,6 +1449,12 @@ def smooth_contrast(
             a, b = inputs
             if not _matches_difference(result, a, b):
                 return result
+            # Hazard means can now both supply inference. The direct difference
+            # still needs its own decision, including when the stored pair failed.
+            if result.supplies_inference:
+                result = replace(
+                    result, inference=CONSTANT_NODE_STATUS, support=support_at(CONSTANT_NODE_STATUS)
+                )
             for stored in estimates.values():
                 if stored.components is None:
                     continue
