@@ -215,6 +215,15 @@ def test_reference():
     assert ref.interval_scale == "log_skew_t"
 
 
+def test_reference_of_a_contrast():
+    # A moved end point adds the variance for hidden outcomes once, not twice.
+    a, b = _pair().components
+    e = smooth_contrast({"a": a, "b": b}, lambda p: p[0] - p[1], ["a", "b"], n=100)
+    assert e._added > 0 and e._contrast is not None
+    ref = interval_reference(e, psi=e.psi)
+    assert (ref.lower, ref.upper) == pytest.approx(e.ci)
+
+
 def test_inversion():
     e = _ratio()
     a, b = _pair().components

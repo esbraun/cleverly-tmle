@@ -5216,8 +5216,9 @@ def interval_reference(
     psi : float or None, default=None
         The end point, on the reported scale.
     std_error : float or None, default=None
-        The end point's standard error, on the inference scale. Required with
-        ``influence_curve``.
+        The end point's standard error, on the inference scale, without the variance a
+        skew-widened difference or ratio adds for hidden outcomes. The rule adds that itself.
+        Required with ``influence_curve``.
     influence_curve : ndarray or None, default=None
         The end point's influence curve.
     components : tuple of ParameterEstimate or None, default=None
@@ -5301,7 +5302,9 @@ def interval_reference(
             and estimate._difference_arms() is not None
             and not (estimate._contrast and estimate.skew_interval)
         ):
+            # The variance below already holds the addition, so drop the record it comes from.
             changes.update(components=None, skew_interval=True, _inherited_flag=estimate._flag)
+            changes["_contrast"] = None
             changes["variance"] = changes.get("variance", estimate.variance) + estimate._added
         endpoint = replace(estimate, **changes)
         if changes["components"] is not None and endpoint._difference_arms() is None:
