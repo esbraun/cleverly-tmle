@@ -1804,11 +1804,12 @@ cuts run by weight. When a cluster holds more than one such row in the cell, a s
 orders the clusters by their total $|C_u|$, because the rows of a cluster can share one fate, and $R$
 is the larger of the two.
 
-The cuts compare the weights $\omega_i$ after rounding to nine significant digits. When two weights
-nearly agree, that rounding can join them in one cut or keep them apart. The interval can then change
-materially when the rows are reordered or the observation weights are rescaled, although the estimated
-risk stays the same. If a fit has such weights at a boundary node, refit it both ways and compare the
-intervals. The wider one is the cautious choice.
+The cuts compare the weights $\omega_i$, multiplied by the share of rows with a positive observation
+weight, after rounding to nine significant digits. When two of these products nearly agree, rounding can
+join them in one cut or keep them apart. The interval can then change materially when the rows are
+reordered or the observation weights are rescaled, although the estimated risk stays the same. If a fit
+has such weights at a boundary node, refit it both ways with the same folds and compare the estimated
+risks and the interval limits. If only the limits differ, the wider interval is the cautious choice.
 
 Each unit $u$ carries the loading $\ell_u = \kappa\, k \sqrt{p(1-p)} \sum_{i \in u} |C_i|$, with
 $p = \min(\hat h(m), 1/2)$ and $k$ the residuals the node dropped (the causes held at zero, plus one

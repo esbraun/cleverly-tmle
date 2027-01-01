@@ -13,9 +13,9 @@ keep another candidate and a bootstrap may retain more draws, changing the inter
 
 The fast longitudinal bootstrap now works when a panel has fewer than ten distinct
 rows, as can happen with a binary covariate, treatment and outcome. The panel still
-needs at least ten observations. With a continuous outcome it also keeps the draws that
-hold fewer than ten distinct rows. It used to drop them as failed, which could change the
-bootstrap interval of a small panel.
+needs at least ten observations. With a continuous outcome it no longer drops a draw only
+because the draw has fewer than ten distinct rows, which could change the bootstrap
+interval of a small panel.
 
 Ratios of policies that share rows can now have wider, asymmetric intervals.
 Attributable risks and fractions, indirect mediation effects and incremental
