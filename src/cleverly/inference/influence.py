@@ -2402,7 +2402,9 @@ class _PolicyInterval:
     largest: float
     reason: str = ""
     exact: float = 0.0
-    fold: tuple[PolicyRecord, PolicyRecord, tuple[float, float]] | None = None
+    fold: (
+        tuple[PolicyRecord, PolicyRecord, tuple[float, float], tuple[float, float] | None] | None
+    ) = None
 
     @classmethod
     def pooled(
@@ -2415,11 +2417,17 @@ class _PolicyInterval:
         if not folds:
             return cls.mixture(parts, [1.0 / len(parts)] * len(parts))
         assert len(folds) == len(parts)
-        arm = fold_record([a for a, _, _ in folds])
-        natural = fold_record([b for _, b, _ in folds])
+        arm = fold_record([a for a, _, _, _ in folds])
+        natural = fold_record([b for _, b, _, _ in folds])
         assert arm is not None and natural is not None
-        gradients = np.vstack([np.tile(s, (len(a.population.rows), 1)) for a, _, s in folds])
-        bound, _ = observed_variance(arm, natural, alpha, (gradients[:, 0], gradients[:, 1]))
+        gradients = np.vstack([np.tile(s, (len(a.population.rows), 1)) for a, _, s, _ in folds])
+        ratio = tuple(
+            (len(a.population.rows), *means) for a, _, _, means in folds if means is not None
+        )
+        assert not ratio or len(ratio) == len(folds)
+        bound, _ = observed_variance(
+            arm, natural, alpha, (gradients[:, 0], gradients[:, 1]), ratio=ratio or None
+        )
         return cls(bound, 1, variance)
 
     @classmethod

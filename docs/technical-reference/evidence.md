@@ -80,6 +80,11 @@ follows from it.
 
 ## Where the repeated-sampling evidence lives
 
+For binary PAF, [the policy ratio study](policy-ratio-interval.md) predates the
+risk replacement. Direct prefix enumeration checks the arithmetic in
+`tests/unit/test_policy_ratio_interval.py`. Coverage of the revised interval
+on the six declared laws remains to be measured.
+
 The table above asks whether each parameter is implemented correctly. The registered studies ask
 the complementary question. Apply a complete estimator to samples from a known law, and does its
 bias and uncertainty behave as its source theory predicts?

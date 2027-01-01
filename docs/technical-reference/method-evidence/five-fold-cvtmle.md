@@ -1,6 +1,8 @@
 # Stacked point-treatment CV-TMLE at five folds
 
 **Recorded before.** The run predates the interval for attributable risk or fraction that accounts for shared observations. Point estimates stand. Wider limits preserve coverage floors on the same fits. Other interval checks describe the recorded run. See the [ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md).
+This run also predates the [binary PAF correction](../policy-ratio-interval.md) in X424.
+The change leaves bias fixed. No evidence suggests a shift as large as the acceptance margin.
 
 This study validates `cleverly`'s default point-treatment TMLE when one split has five folds. The
 [ten-fold study](stacked-point-treatment-cv-tmle.md) measured the same construction at the default

@@ -187,7 +187,32 @@ For `par` and `paf` the signed derivatives on the reference and observed means a
 $(-1,1)$ and $(-1/\psi_{obs},\psi_0/\psi_{obs}^2)$. The natural course uses the
 treatment probability before bounding. Its residual divides only by the response
 probability. Add the two signed residual terms before squaring them for variance credit.
-The [coverage study](policy-ratio-interval.md) measures these intervals.
+For binary `paf` at zero shift, write $B$ for the reported reference risk and $O$ for
+the reported natural risk. With independent rows, take each arm and order rows with
+nonzero weighted slope by absolute combined residual coefficient, raw inverse-weighted
+mass, and initial prediction from each end. Keep ties together. Count only responders
+in that arm. From the low end of prediction use prefixes with only zeros, from the
+high end only ones, and in either other order allow either outcome alone.
+
+For $m$ such responders, replace the risk on the prefix by $q=1-(\alpha/2)^{1/m}$
+after zeros or $1-q$ after ones. With no responders the fitted risk is a prediction.
+Try both zero and one in every order. In each mean subtract the contribution of the
+initial predictions and add the replacement, using population weights and the
+respective policy probabilities. Project the new reference risk $B'$ onto $[0,1]$.
+Leave the new natural risk $O'$ uncapped.
+
+Use the absolute change $|B/O-B'/O'|$. For validation folds, normalize weights within
+each fold and average signed changes before taking the absolute value. Skip a direction
+if any affected denominator is nonpositive or within eight floating-point steps of
+zero at the scale of the largest original, removed or replacement natural contribution.
+Skip nonfinite changes and contributions whose square would overflow. A finite interval
+offers no guarantee near a zero denominator.
+
+Take the larger of the largest change and the slope allowance, divide by the normal
+critical value and square. Deduct the arm's variance credit once, keeping a nonnegative
+remainder. The point and influence curve stay fixed. Clustered fits, replicate weights
+and fits with an explicit or curve-based $t$ reference do not get this addition.
+See the [coverage study and its limits](policy-ratio-interval.md).
 
 At each decision, split each treatment level by the sign of the difference in
 policy probabilities. Weight each absolute gap by the observation weight and

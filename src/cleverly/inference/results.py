@@ -1156,13 +1156,17 @@ def attributable(
     slopes = (
         (-1.0 / observed, reference / observed**2) if estimate.scale == "fraction" else (-1.0, 1.0)
     )
+    means = (reference, observed) if estimate.scale == "fraction" and natural.tilt is None else None
     if fold:
         return replace(
             estimate,
             skew_interval=True,
-            _contrast=_PolicyInterval(0.0, 1, estimate.variance, fold=(arm, natural, slopes)),
+            _contrast=_PolicyInterval(
+                0.0, 1, estimate.variance, fold=(arm, natural, slopes, means)
+            ),
         )
-    bound, exact = observed_variance(arm, natural, estimate.alpha, slopes)
+    ratio = ((len(arm.population.rows), *means),) if means is not None else None
+    bound, exact = observed_variance(arm, natural, estimate.alpha, slopes, ratio=ratio)
     return replace(
         estimate,
         skew_interval=True,

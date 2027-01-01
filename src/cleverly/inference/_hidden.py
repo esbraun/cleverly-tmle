@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import sys
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, overload
+from math import fsum, isfinite, sqrt, ulp
+from typing import TYPE_CHECKING, Any, overload
 
 import numpy as np
 
@@ -219,19 +221,21 @@ def _gap(a: FloatArray, b: FloatArray) -> FloatArray:
     return np.where(np.abs(a - b) <= 1e-12 * np.maximum(a, b), 0.0, a - b)
 
 
-def _reach(
+_Cuts = tuple[IntArray, IntArray, FloatArray, FloatArray]
+
+
+def _qualifying_cuts(
     order: FloatArray,
-    mass: FloatArray,
     y: FloatArray,
     alpha: float,
-    value: int | None = None,
+    value: int | None,
     *,
     prediction_atol: float = 0.0,
-    exact: tuple[FloatArray, FloatArray, float] | None = None,
-) -> float:
-    """Maximize over whole ties. Missing outcomes count towards mass only."""
+) -> _Cuts:
+    """Return row order, inclusive ends, common responses (NaN if empty) and risks."""
     if not order.size:
-        return 0.0
+        empty = np.empty(0, dtype=np.int64)
+        return empty, empty, order, order
     idx = np.argsort(-order, kind="stable")
     c = order[idx]
     y = y[idx]
@@ -247,11 +251,123 @@ def _reach(
     end = np.r_[distinct | (np.isfinite(c[1:]) != np.isfinite(c[:-1])), True]
     hidden = lo == hi if value is None else (lo == value) & (hi == value)
     keep = end & ((m == 0) | hidden)
-    if not keep.any():
-        return 0.0
     counts = m[keep]
-    v = np.where(counts, lo[keep], 0.0)
+    v = np.where(counts, lo[keep], np.nan)
     q = np.fromiter((hazard_bound(int(i), alpha) if i else 1.0 for i in counts), float)
+    return idx, np.flatnonzero(keep), v, q
+
+
+def _risk_moves(
+    cuts: _Cuts,
+    group: IntArray,
+    weights: FloatArray,
+    H: FloatArray,
+    G: FloatArray,
+    U: FloatArray,
+    P: FloatArray,
+    t: float,
+) -> Iterator[tuple[int, int, FloatArray, FloatArray, FloatArray, FloatArray]]:
+    """Yield fitted and replacement contributions in fold order, for whole prefixes."""
+    idx, ends, common, risks = cuts
+    if not ends.size:
+        return
+    from scipy.special import expit, logit
+
+    def shifted(x: FloatArray | float) -> Any:
+        return expit(logit(x) + t)
+
+    fitted = np.where((U == 0) | (U == 1), U, P * U + (1 - P) * shifted(U)) if t else U
+    h, g = weights * H, weights * G
+    terms = np.column_stack((h, g, h * P, g * P, h * fitted, g * fitted))
+    totals = np.zeros((int(group.max()) + 1, 6))
+    errors = np.zeros_like(totals)
+    start = 0
+    for end, seen, q in zip(ends, common, risks, strict=True):
+        # Neumaier compensation retains small terms even when the next row dominates.
+        for row in idx[start : end + 1]:
+            f = group[row]
+            old = totals[f]
+            x = terms[row]
+            new = old + x
+            errors[f] += np.where(abs(old) >= abs(x), (old - new) + x, (x - new) + old)
+            totals[f] = new
+        start = end + 1
+        mass, response, current = np.split((totals + errors).T, 3)
+        for direction, target in ((0, q), (1, 1 - q)):
+            if np.isfinite(seen) and seen != direction:
+                continue
+            moved = mass * target
+            if t and 0 < target < 1:
+                moved = response * target + (mass - response) * shifted(target)
+            yield int(end), direction, current[0], current[1], moved[0], moved[1]
+
+
+def _moved_means(
+    B: FloatArray, O: FloatArray, C_H: FloatArray, C_G: FloatArray, A_H: FloatArray, A_G: FloatArray
+) -> tuple[FloatArray, FloatArray, BoolArray]:
+    """Project the reference risk only. Keep the raw denominator for the pole test."""
+
+    def move(x: FloatArray, c: FloatArray, a: FloatArray) -> FloatArray:
+        return np.array([fsum((v, -u, w)) for v, u, w in zip(x, c, a, strict=True)])
+
+    numerator = np.clip(move(B, C_H, A_H), 0.0, 1.0)
+    denominator = move(O, C_G, A_G)
+    scale = np.maximum(np.maximum(O, C_G), A_G)
+    valid = denominator > 8 * np.array([ulp(x) for x in scale])
+    return numerator, denominator, valid
+
+
+def _ratio_reach(
+    cuts: _Cuts,
+    group: IntArray,
+    weights: FloatArray,
+    H: FloatArray,
+    G: FloatArray,
+    U: FloatArray,
+    P: FloatArray,
+    t: float,
+    B: FloatArray,
+    O: FloatArray,
+    alpha: float,
+) -> float:
+    """Largest finite absolute change of the equal-fold average of fractions."""
+    best = 0.0
+    z = reference_quantile(alpha)
+    for _, _, ch, cg, ah, ag in _risk_moves(cuts, group, weights, H, G, U, P, t):
+        # Masking can remove trailing folds. They still count in the average.
+        b, o = B[: len(ch)], O[: len(ch)]
+        ref, obs, valid = _moved_means(b, o, ch, cg, ah, ag)
+        active = (ch != 0) | (cg != 0) | (ah != 0) | (ag != 0)
+        if not valid[active].all():
+            continue
+        with np.errstate(over="ignore", invalid="ignore"):
+            changes = b[active] / o[active] - ref[active] / obs[active]
+        if not np.isfinite(changes).all():
+            continue
+        try:
+            reach = abs(fsum(changes) / len(B))
+        except OverflowError:
+            continue
+        if isfinite(reach) and reach / z <= sqrt(sys.float_info.max):
+            best = max(best, reach)
+    return best
+
+
+def _reach(
+    order: FloatArray,
+    mass: FloatArray,
+    y: FloatArray,
+    alpha: float,
+    value: int | None = None,
+    *,
+    prediction_atol: float = 0.0,
+    exact: tuple[FloatArray, FloatArray, float] | None = None,
+) -> float:
+    """Maximize over whole ties. Missing outcomes count towards mass only."""
+    idx, keep, common, q = _qualifying_cuts(order, y, alpha, value, prediction_atol=prediction_atol)
+    if not keep.size:
+        return 0.0
+    v = np.where(np.isnan(common), 0.0, common)
     if exact is not None:
         # Each cut has one q. Sum the observed and missing masses separately
         # so the exact calculation stays linear after the sort.
@@ -596,6 +712,8 @@ def observed_variance(
     natural: PolicyRecord,
     alpha: float,
     slopes: tuple[float | FloatArray, float | FloatArray],
+    *,
+    ratio: tuple[tuple[int, float, float], ...] | None = None,
 ) -> tuple[float, float]:
     """Slope and exact additions for a mean against the natural course."""
     p = arm.population
@@ -606,6 +724,13 @@ def observed_variance(
     prediction = arm.predictions[0]
     total = p.weights.sum()
     z = reference_quantile(alpha)
+    if ratio is not None:
+        sizes = [n for n, _, _ in ratio]
+        group = np.repeat(np.arange(len(sizes)), sizes)
+        B = np.array([b for _, b, _ in ratio])
+        O = np.array([o for _, _, o in ratio])
+        totals = np.array([fsum(w) for w in np.split(p.weights, np.cumsum(sizes)[:-1])])
+        unit = p.weights / totals[group]
     linear = exact = 0.0
     for a in range(g.shape[1]):
         on = slopes[0] * arm.chances[0][:, a]
@@ -613,7 +738,7 @@ def observed_variance(
         use = base > 0
         if not use.any():
             continue
-        k = 1.0 if natural.kappa is None else natural.kappa[:, a]
+        k = 1.0 if ratio is not None or natural.kappa is None else natural.kappa[:, a]
         mass = base * k
         left = p.weights * k * on / node.bounded[:, a]
         right = p.weights * k * slopes[1] / pi[:, a]
@@ -623,7 +748,12 @@ def observed_variance(
         credit = np.sum(amount**2) / total**2
         with np.errstate(divide="ignore"):
             raw = mass / np.where(g[:, a] > 0, node.raw[:, a], 1.0)
-        small = large = 0.0
+        small = large = reach = 0.0
+        if ratio is not None:
+            H, G = arm.chances[0][use, a], g[use, a]
+            P, U = pi[use, a], prediction[use, a]
+            secondary = np.lexsort((y, U, P, G, H, p.weights[use], group[use]))
+
         for order, value in (
             (abs(left + right), None),
             (raw, None),
@@ -631,6 +761,25 @@ def observed_variance(
             (prediction[:, a], 1),
         ):
             small = max(small, _reach(order[use], mass[use], y, alpha, value))
+            if ratio is not None:
+                cuts = _qualifying_cuts(order[use][secondary], y[secondary], alpha, value)
+                idx, ends, common, q = cuts
+                reach = max(
+                    reach,
+                    _ratio_reach(
+                        (secondary[idx], ends, common, q),
+                        group[use],
+                        unit[use],
+                        H,
+                        G,
+                        U,
+                        P,
+                        0.0,
+                        B,
+                        O,
+                        alpha,
+                    ),
+                )
             if natural.tilt is not None:
                 large = max(
                     large,
@@ -643,8 +792,8 @@ def observed_variance(
                         exact=(base[use], pi[use, a], float(natural.tilt[a])),
                     ),
                 )
-        linear += max(0.0, (small / total / z) ** 2 - credit)
-        exact += max(0.0, (max(small, large) / total / z) ** 2 - credit)
+        linear += max(0.0, (max(small / total, reach) / z) ** 2 - credit)
+        exact += max(0.0, (max(max(small, large) / total, reach) / z) ** 2 - credit)
     return float(linear), float(exact)
 
 

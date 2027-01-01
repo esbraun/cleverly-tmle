@@ -5,6 +5,21 @@ policies share observations and one group has few outcomes of one kind.
 Every check passes. The lower 99% confidence limit for coverage is at
 least 93.9% in each gated reading, against a floor of 92%.
 
+## Limits for attributable fractions
+
+These results predate the [risk replacement for binary PAF](inference.md).
+The five PAF readings keep their historical verdicts. Enlarging a single-fit
+interval can help coverage and both tail checks, and these readings have no width
+ceiling. The historical controls are separate. The new six-cell coverage study
+is pending review and has no results yet.
+
+In a group with no responders the fitted risk comes from the outcome model.
+A small change in the natural risk near zero can send the lower limit below
+any plausible fraction. Mixed responses can still give intervals that miss.
+Check overlap and validate your learners on data like yours, including groups
+with little response. The addition does not yet apply to clustered, replicate-weight
+or $t$-reference fits.
+
 ## What the study compares
 
 The [study module](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/policy_ratio_interval.py)

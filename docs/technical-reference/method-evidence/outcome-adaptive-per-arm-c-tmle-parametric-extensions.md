@@ -9,6 +9,8 @@ identifies the recorded run.
 The run also predates the interval for attributable risk or fraction that accounts for shared
 observations. This interval change leaves point estimates unchanged. Other changes also affected
 the refits. The verdicts recomputed from the refits agree with the recorded verdicts.
+This run also predates the [binary PAF correction](../policy-ratio-interval.md) in X424.
+The change leaves bias fixed. No evidence suggests a shift as large as the acceptance margin.
 
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
 that targeting resolves from the outcome (X337). A paired screen of the first five draws of each
