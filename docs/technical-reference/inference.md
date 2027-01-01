@@ -316,6 +316,8 @@ For curve resampling, compute the same median without $T_j$. Leverage
 scales this base alone. A direct simultaneous band standardizes by the
 base after undoing leverage and uses the full SE for width. A repeated
 fit's band still combines split critical values.
+The joint covariance matrix multiplies the complete median by leverage, so
+its diagonal can differ from the reported variance.
 
 In 100 development draws per fault example, the median length ratio
 to the first split was 1.00 for both laws. The benchmark is 3.92 times the

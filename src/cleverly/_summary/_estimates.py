@@ -850,7 +850,7 @@ def estimates_table(
             )
             for name in skewed
         ):
-            skew_cause = "few outcomes deciding the contrast because the policies share rows"
+            skew_cause = "a small number of outcomes that decide the contrast"
         elif any(
             items_by_name[name]._difference_arms() or items_by_name[name]._split_added is not None
             for name in skewed
