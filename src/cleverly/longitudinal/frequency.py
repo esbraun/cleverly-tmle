@@ -70,6 +70,7 @@ from typing import Any
 import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
+from ..data.validate import MIN_OBSERVATIONS
 from ..estimators._nuisance import cross_fit_predictions
 from ..learners.crossfit import Folds
 from ..utils.bounds import OutcomeScaler, resolve_outcome_floor
@@ -156,7 +157,8 @@ def distinct_rows(data: LongitudinalData) -> tuple[LongitudinalData, IntArray]:
     -------
     tuple
         The distinct rows, in the order of their first occurrence, and the ``(n,)`` map from
-        each row of ``data`` to its distinct row.
+        each row of ``data`` to its distinct row. If too few distinct rows remain for a
+        subset, return the original panel and the identity map.
     """
     columns: list[FloatArray] = [
         np.asarray(data.outcome, dtype=float).reshape(data.n, -1),
@@ -193,6 +195,8 @@ def distinct_rows(data: LongitudinalData) -> tuple[LongitudinalData, IntArray]:
     key = key + 0.0
     view = key.view(np.dtype((np.void, key.dtype.itemsize * key.shape[1]))).reshape(-1)
     _, first, inverse = np.unique(view, return_index=True, return_inverse=True)
+    if first.size < MIN_OBSERVATIONS:
+        return data, np.arange(data.n, dtype=np.int64)
     order = np.argsort(first, kind="stable")
     rank = np.empty_like(order)
     rank[order] = np.arange(order.size)

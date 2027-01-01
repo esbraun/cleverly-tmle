@@ -11,6 +11,10 @@ can now fit tightly grouped predictions by centering and scaling their logits. U
 or `predict_proba` to avoid cancellation in the expanded coefficients. A Super Learner may
 keep another candidate and a bootstrap may retain more draws, changing the interval.
 
+The fast longitudinal bootstrap now works when a panel has fewer than ten distinct
+rows, as can happen with a binary covariate, treatment and outcome. The panel still
+needs at least ten observations.
+
 Ratios of policies that share rows can now have wider, asymmetric intervals.
 Attributable risks and fractions, indirect mediation effects and incremental
 mediation effects also account for outcomes that few rows decide. A sensitivity
