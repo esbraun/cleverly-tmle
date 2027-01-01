@@ -88,6 +88,10 @@ def _exercise(slug: str, monkeypatch: pytest.MonkeyPatch) -> None:
     )
     monkeypatch.setitem(vars(record), "seed", 870114)
     monkeypatch.setitem(vars(record), "resampling_seed", 870115)
+    if slug == "learned-rule-cvtmle":
+        # Its declared suffixes belong to the registered seeds, which this smoke replaces.
+        suffixes = module.law.seed_labels(record, module.PRIMARY_REPLICATES, module.PROPERTY_DRAWS)
+        monkeypatch.setattr(module, "DECLARED_SUFFIXES", suffixes)
     if slug == "correlated-contrast-interval":
         from tests.studies import x334_driver as driver
 
