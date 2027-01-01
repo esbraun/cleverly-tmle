@@ -106,6 +106,11 @@ interval under the `experimental` label.
 [Parametric per-arm intervals](../technical-reference/collaborative-tmle.md#parametric-per-arm-intervals)
 gives each condition and the support table.
 
+When outcome predictions are close together, `ParametricMechanism` can retry the fit after
+centering and scaling their log odds. If you use the learner directly, call `predict` or
+`predict_proba`. Multiplying by the printed coefficients can lose precision. See
+[how the retry works](../technical-reference/nuisance-learners.md#parametric-learners-with-a-stacked-score).
+
 #### C-TMLE0: a derivative covariate with an interval
 
 `strategy="derivative"` fits one TMLE with an extra covariate for each arm. That covariate is the
