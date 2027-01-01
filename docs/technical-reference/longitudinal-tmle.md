@@ -1748,9 +1748,15 @@ the binomial part alone. Functions carry the node loadings. The band still
 excludes supplemented estimates. This exception does not extend to repeated
 splits, cluster or replicate inference, or pooled hazards.
 
-A level with only events keeps the refusal. A [direct risk difference](inference.md#a-difference-with-a-constant-treatment-level)
-can retain its pointwise interval if it includes the full amount its calculation finds
-and passes the independent checks, including separation. It stays out of the band.
+A level with only events keeps the refusal on the mean. A
+[direct risk difference](inference.md#a-difference-with-a-constant-treatment-level)
+checks its own net coefficients among observed followers still at risk at
+the horizon. Earlier events cannot supply variation there. The fit keeps
+the full allowance and checks separation independently. The difference
+stays out of the band.
+
+The ratio exception covers eligible iterated risks and final binary outcomes
+under fixed or known deterministic plans. It excludes hazard fits.
 
 The check skips the observed course, a continuous or mixed node,
 separable effects and parametric simulation. A treatment set once counts at visit one.

@@ -72,15 +72,18 @@ zero events, the fit checks that its extra variance covers every follower who
 contributes to that group's score at the visit. Check how many people still
 follow the plan. With few events, even the wider interval can be too narrow.
 
-For a yes/no outcome, you may still see an interval for the difference between two plans
+For a yes/no outcome, you may still see an interval for a difference, risk ratio or odds ratio
 when one mean has none. For example, if the plans agree for some people, the
 uncertainty for those people can cancel when you subtract. Check the numbers of
 events and non-events among followers at that visit. With few events, even an interval
 that [accounts for the missing variation](../technical-reference/inference.md#a-difference-with-a-constant-treatment-level)
-can be too narrow. Check earlier treatments too. When plans diverge, the
-calculation can miss variation among people who later receive the same
-treatment. This exception does not cover costs, ratios or a transformation
-of the reported difference.
+can be too narrow.
+
+For a ratio, even shared followers can contribute uncertainty.
+The exception does not cover costs, comparisons with the observed course or later
+transformations of the reported pair. With `AdaptiveIPTW`, this check covers
+a direct difference between two policies with shared followers. The two fits
+can give the same person different weights even when the policies agree.
 
 If the value is fixed by design, treat it as known. Otherwise consider a plan or a longer
 follow-up with more variation. A later visit can still have no events. With many distinct
@@ -347,7 +350,8 @@ t interval, `cleverly` checks how much larger the standard error could be if ano
 outcome were possible. With one treatment decision it adds that variance without
 changing the label. A treatment chosen once and held throughout counts as one decision.
 
-With several decisions up to the outcome, the fit adds the variance only if it would
+When a treatment level has only one outcome, an eligible comparison takes
+the full allowance. Otherwise, with several decisions, the fit adds it only if it would
 multiply the standard error by **more than 1.3**. It then marks that difference
 `experimental`. The two means keep their own labels. Changing the confidence level
 after fitting leaves that decision in place.

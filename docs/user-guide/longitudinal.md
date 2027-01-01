@@ -260,6 +260,8 @@ A difference between plans can depend on just a few people who followed one plan
 and had a recorded outcome. Check the [reason for a wide interval](inference.md#when-a-policy-difference-gets-a-flag)
 even if the study covered your design. With several treatment decisions, a large
 increase in the standard error also marks that difference `experimental`.
+When [one treatment group has a single outcome](longitudinal-estimators.md#when-one-treatment-group-has-just-one-outcome-value),
+even a small allowance for that group can widen the interval.
 
 ### Long horizons
 

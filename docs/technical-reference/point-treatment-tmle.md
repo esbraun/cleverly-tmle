@@ -1589,6 +1589,12 @@ accepts it returns a value at or near the class. The targeting step starts a pre
 at its probability bound (`alpha`), as it does any prediction. This is the point-treatment form of
 the longitudinal rule in [a node with no event](longitudinal-tmle.md#a-node-with-no-event).
 
+The [interval check](inference.md#a-difference-with-a-constant-treatment-level)
+uses scored followers of each policy. If just one treatment level among
+them has no events, the mean can lose its interval even when training
+succeeded. A direct comparison checks the net contribution of those rows
+on its own scale.
+
 | regression | result |
 | --- | --- |
 | the pooled outcome regression of a cross-fitted plain `TMLE` of a discrete treatment without a learned rule, stacked or fold-evaluated, outside the arm-indexed stacked contract | that fold's regression is the value. The sample still needs each class in one independent unit |

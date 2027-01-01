@@ -357,7 +357,12 @@ AREAS: tuple[Area, ...] = (
             S + "longitudinal/_estimand_kinds.py",
         ),
         (TR + "inference.md",),
-        see=(UG + "inference.md", TR + "policy-ratio-interval.md"),
+        see=(
+            UG + "inference.md",
+            TR + "policy-ratio-interval.md",
+            TR + "method-evidence/correlated-contrast-interval.md",
+            TR + "scope-and-refusals.md",
+        ),
         guards=("tests/unit/test_inference_status_registry.py",),
     ),
     # ---- nuisance learning and targeting ----------------------------------------------------
@@ -457,7 +462,7 @@ AREAS: tuple[Area, ...] = (
         "adaptive-propensity IPTW",
         (S + "estimators/iptw.py",),
         (TR + "adaptive-iptw.md",),
-        see=(EX + "randomized-pilot.ipynb",),
+        see=(TR + "inference.md", EX + "randomized-pilot.ipynb"),
     ),
     _area(
         "adaptive TMLE of a trial with external data",

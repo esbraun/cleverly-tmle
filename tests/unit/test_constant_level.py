@@ -58,7 +58,9 @@ def test_rule(value, binary):
         assert (
             np.array([e.psi, e.variance]).tobytes() == np.array([old.psi, old.variance]).tobytes()
         )
-        if n not in held(after):
+        if e._restored:
+            assert e.std_error >= old.std_error
+        elif n not in held(after):
             assert e.ci == old.ci
 
 
@@ -1707,17 +1709,22 @@ def _level_pair():
     return result, next(e for e in result.estimates.values() if e.components)
 
 
-def _screen(e):
+def _screen(e, hits=(True, False)):
     from cleverly.inference.influence import _level_difference
 
     a, b = e.components
-    held_a = replace(
-        a,
-        inference="constant_node_plugin",
-        _before_level=a,
-        _level_hits=("visit 1, level 1, value 0 (2 units)",),
-    )
-    return _level_difference(e, (held_a, b), "constant_node_plugin")
+
+    def hold(a, hit):
+        if not hit:
+            return a
+        return replace(
+            a,
+            inference="constant_node_plugin",
+            _before_level=a,
+            _level_hits=("visit 1, level 1, value 0 (2 units)",),
+        )
+
+    return _level_difference(e, (hold(a, hits[0]), hold(b, hits[1])), "constant_node_plugin")
 
 
 @pytest.mark.parametrize("levels", [2, 3])
@@ -1741,14 +1748,17 @@ def test_level_pair_reach(levels):
         u = np.zeros_like(g)
         u[:, 0] = 1 - ch
         u[:, -1] = ch
-        return PolicyRecord(p, (u,), (q,), (y - q[j, a],))
+        return PolicyRecord(p, (u,), (q,), (y - q[j, a],), final_score=levels * u[j, a])
 
     left, right, e = _arms(1, n=len(j), share=1)
     for other, mass in [(rec(s * 0.0), 0.5), (rec(0.4 * s), 0.3), (rec(np.ones_like(y)), 0.0)]:
         expected = ((1 - 0.025**0.5) * mass / norm.isf(0.025)) ** 2
         for u, v in [(rec(s * 1.0), other), (other, rec(s * 1.0))]:
             ordinary = replace(e, components=(replace(left, _record=u), replace(right, _record=v)))
-            x = _screen(ordinary)
+            x = _screen(
+                ordinary,
+                tuple(not np.all(t.chances[0][:, -1] == t.chances[0][0, -1]) for t in (u, v)),
+            )
             assert x.supplies_inference and x._added == pytest.approx(expected, abs=1e-15)
             assert (x.std_error, x.ci, x.pvalue) == (
                 ordinary.std_error,
@@ -1795,13 +1805,19 @@ def test_level_pair_records():
 
 
 def test_level_pair_limit():
-    from tests.unit.test_hidden_flag import _two
+    from tests.unit.test_asymmetric_default import _arms
+    from tests.unit.test_level_bound import crossing
 
-    for shift, want in [(0, False), (5e-10, False), (2e-9, True)]:
-        e = _two(1.3 * (1 + shift))
-        x = _screen(e)
-        assert e.supplies_inference and bool(x.supplies_inference) == want
-        assert bool(x._flag) == want
+    x, y = crossing()
+    left, right, e = _arms(719058627, n=64, share=1)
+    e = replace(e, components=(replace(left, _record=x), replace(right, _record=y)))
+    amount = _screen(e, (True, True))._added
+    assert amount > 0
+    for shift in (0.0, 5e-10, 2e-9):
+        f = 1.3 * (1 + shift)
+        x = _screen(replace(e, variance=amount / (f * f - 1)), (True, True))
+        assert x.supplies_inference and x._added == amount and x._flag
+        assert x._hidden_factor == pytest.approx(f)
 
 
 def test_level_pair_veto():
@@ -1818,7 +1834,10 @@ def test_level_pair_veto():
         assert not separated.contrast(lambda p: p[0] - p[1], [a.name, b.name]).supplies_inference
     for arms in [(a, b), (b, a)]:
         for kind in ("rr", "or"):
-            assert not result.ratio(*(p.name for p in arms), kind=kind).supplies_inference
+            ratio = result.ratio(*(p.name for p in arms), kind=kind)
+            assert ratio._restored and ratio._hidden == ratio._added > 0
+            assert ratio.components is None
+            assert not separated.ratio(*(p.name for p in arms), kind=kind).supplies_inference
     for i in range(2):
         parts = list(_pair().components)
         parts[i] = replace(parts[i], inference="separated_score_plugin")
@@ -1891,7 +1910,8 @@ def test_level_pair_saved(monkeypatch, tmp_path):
     assert x.supplies_inference and x._added > 0
     assert x._restored and not x.components[0].supplies_inference
     expected = off[e.name]
-    assert (x.std_error, x.ci, x.pvalue) == (expected.std_error, expected.ci, expected.pvalue)
+    assert (x.std_error, x.ci, x.pvalue) == (e.std_error, e.ci, e.pvalue)
+    assert x.std_error > expected.std_error
     assert x.support == e.support and x.support.reason != expected.support.reason
     assert x.to_dict()["hidden_std_err"] == np.sqrt(x._added)
     assert (estimate_interval(x).lower, estimate_interval(x).upper) == x.ci
@@ -1909,15 +1929,13 @@ def test_level_pair_saved(monkeypatch, tmp_path):
     def replay(fitted):
         return _refit_bound(fitted, fitted.repeats[0], (0.15, 1.0)).estimates[x.name]
 
-    assert replay(saved).ci == replay(off).ci
+    assert replay(saved).ci == replay(r).ci and replay(saved).std_error >= replay(off).std_error
 
     means = {n: saved[n] for n in names}
     later = smooth_contrast(means, lambda p: p[0] - p[1], names, n=x.n)
     assert later.ci == pytest.approx(x.ci)
     # A new level is read again, and the stored difference is not built a second time.
-    ninety = smooth_contrast(
-        {n: off[n] for n in names}, lambda p: p[0] - p[1], names, n=x.n, alpha=0.1
-    )
+    ninety = smooth_contrast(means, lambda p: p[0] - p[1], names, n=x.n, alpha=0.1)
     with monkeypatch.context() as patch:
         patch.setattr("cleverly.inference.influence._level_difference", None)
         later = smooth_contrast(
@@ -1933,19 +1951,18 @@ def test_level_pair_family():
     from cleverly.inference.influence import bootstrap_is_diagnostic
     from cleverly.inference.multiplier import band_member, simultaneous_bands
     from cleverly.inference.node_variance import NodeLoadings, NodeVariance
-    from tests.unit.test_correlated_contrast_interval import _pair
 
-    e = _pair()
-    w = np.full((100, 1, 1), np.sqrt(200 * e._added))
+    _, paid = _level_pair()
+    n = paid.n
+    w = np.full((n, 1, 1), np.sqrt(2 * n * paid._added))
     node = NodeVariance(
-        NodeLoadings(("a",), w, (1,), False, 100, (), decision=w / 2), np.ones(1), e.variance
+        NodeLoadings(("a",), w, (1,), False, n, (), decision=w / 2), np.ones(1), paid.variance
     )
-    zero = _screen(replace(e, node=node, variance=node.variance))
+    zero = replace(paid, node=node, variance=node.variance)
     assert zero.supplies_inference and zero._added == 0
-    paid = _screen(e)
     assert replace(paid, components=paid.components)._added > 0
     for item in [zero, paid]:
-        neighbor = e.components[1]
+        neighbor = paid.components[1]
         assert [x.name for x in (item, neighbor) if band_member(x)] == [neighbor.name]
         assert bootstrap_is_diagnostic(item)
         with pytest.raises(CapabilityError):
@@ -1955,14 +1972,11 @@ def test_level_pair_family():
 def test_level_pair_reader():
     from tests.studies import x334_fits as f
 
-    spec = next(x for x in f.cells(f.c.STUDY.slug) if x.label == "policy_pair")
-    rows, details = f.correlated(spec, 1955, spec.seed(1955))
-    assert rows[0]["withheld"] and details[0]["lost"]
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(LTMLE, "_check_levels", False)
-        off, _ = f.c._fit_longitudinal(*f.c._sample(spec.label, spec.n, spec.seed(1955)))
-        assert off.supplies_inference and off._hidden > off._added == 0
-        assert off._hidden_factor == pytest.approx(1.234359, rel=1e-5)
+    # Registered keys belong to the separate replay. Exercise both reader paths here.
+    r, paid = _level_pair()
+    hidden = replace(paid, components=None)
+    assert not hidden.supplies_inference
+    assert f.c.measure("low_correlation", 1, (r.data.outcome,), hidden, 2.0)["withheld"]
     r, e = _level_pair()
     row = f.c.measure("low_correlation", 1, (r.data.outcome,), e, 2.0)
     assert not row["withheld"] and not row["covered"] and "mover_covered" in row

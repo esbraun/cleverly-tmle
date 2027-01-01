@@ -101,6 +101,12 @@ hold every sample, the verdicts and the record of the run.
 
 ## How to read a result
 
+These readings predate the [full allowance for a constant treatment level](inference.md#a-difference-with-a-constant-treatment-level).
+The net weight of a shared row depends on both risks. The new interval can
+therefore be wider even for a rule that differs from its reference on very
+few rows. The table does not verify coverage of that interval.
+
+
 For a gated interval the lower confidence limit for coverage must reach
 92%. Each tail has its own 4% check. The two precision checks for common
 outcomes also cap the upper confidence limit for coverage at 98% and
