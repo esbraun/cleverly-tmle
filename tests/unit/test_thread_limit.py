@@ -34,8 +34,11 @@ kept and restored.
 from __future__ import annotations
 
 import contextvars
+import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
 
@@ -64,6 +67,7 @@ def _restore_global_state():
     refresh_thread_pools()
     assert _threads._STACK == [], "a block was left open"
     assert _threads._ROOT is None, "the root limiter was left holding the original"
+    assert not _threads._TORCH_ROOTS
 
 
 def _limits() -> list[int | None]:
@@ -161,6 +165,8 @@ def test_a_pool_loaded_after_the_cache_is_seen_once_something_says_so(monkeypatc
     seen: list[int] = []
 
     class FakeController:
+        lib_controllers = ()
+
         def __init__(self) -> None:
             seen.append(len(seen))
 
@@ -186,6 +192,8 @@ def test_concurrent_entry_builds_one_controller(monkeypatch):
     ready = threading.Barrier(4)
 
     class SlowController:
+        lib_controllers = ()
+
         def __init__(self) -> None:
             time.sleep(0.05)
             built.append(1)
@@ -291,16 +299,18 @@ class TestOverlappingBlocks:
         """
         calls: list[str] = []
 
-        class RecordingLimiter:
-            def restore_original_limits(self) -> None:
-                calls.append("restore")
+        class Handle:
+            prefix = internal_api = "unknown"
+            num_threads = 8
 
-        class RecordingController:
-            def limit(self, *, limits: int) -> RecordingLimiter:
-                calls.append(f"apply {limits}")
-                return RecordingLimiter()
+            def set_num_threads(self, n):
+                calls.append("restore" if n == 8 else f"apply {n}")
+                self.num_threads = n
 
-        monkeypatch.setattr(_threads, "_CONTROLLER", RecordingController())
+        monkeypatch.setattr(
+            _threads, "_ThreadpoolController", lambda: SimpleNamespace(lib_controllers=[Handle()])
+        )
+        refresh_thread_pools()
         with thread_limit(1), thread_limit(1), thread_limit(1):
             pass
 
@@ -364,7 +374,7 @@ class TestOverlappingBlocks:
         assert _limits() == before
         assert get_thread_limit() == _threads._LIMIT, "a block's setting outlived it"
 
-    def test_a_forked_child_starts_with_no_open_blocks(self):
+    def test_a_forked_child_starts_with_no_open_blocks(self, backend):
         """Called directly rather than by forking: pytest under xdist is a poor place to.
 
         A child inheriting the stack would record blocks no frame in it will ever exit, so
@@ -414,3 +424,337 @@ class TestTheSharedOpenBLASPool:
         assert after == before
         shared = getattr(_threads._OpenBLASController, "_SHARED_STATE", None)
         assert getattr(shared, "controlling_thread", None) is None
+
+
+class Pool:
+    user_api = internal_api = "openmp"
+
+    def __init__(self, name, initial):
+        self.prefix = self.filepath = name
+        self.initial, self.local = initial, threading.local()
+
+    def get_num_threads(self):
+        return getattr(self.local, "n", self.initial)
+
+    def set_num_threads(self, n):
+        self.local.n = n
+
+    num_threads = property(get_num_threads)
+
+    def info(self, **kw):
+        return {"num_threads": self.num_threads, "user_api": self.user_api, "prefix": self.prefix}
+
+
+class Torch:
+    def __init__(self):
+        self.omp = Pool("libgomp", 6)
+        self.default = None
+        self.local = threading.local()
+        self.writes = []
+
+    def get_num_threads(self):
+        if not hasattr(self.local, "ready"):
+            self.local.ready = True
+            if self.default is not None:
+                self.omp.set_num_threads(self.default)
+                self.local.hidden = self.default
+        return self.omp.num_threads
+
+    def set_num_threads(self, n):
+        self.get_num_threads()
+        self.writes.append(n)
+        self.default = self.local.hidden = n
+        self.omp.set_num_threads(n)
+
+    def pair(self):
+        n = self.get_num_threads()
+        return n, getattr(self.local, "hidden", n)
+
+
+def fresh(f):
+    with ThreadPoolExecutor(1) as ex:
+        return ex.submit(f).result(5)
+
+
+class StubController(threadpoolctl.ThreadpoolController):
+    def __init__(self, pools):
+        self.lib_controllers = pools.copy()
+
+
+@pytest.fixture
+def backend(monkeypatch):
+    m = Torch()
+    m.set_num_threads(4)
+    m.pools = [m.omp]
+    monkeypatch.setitem(sys.modules, "torch", m)
+    monkeypatch.setattr(_threads, "_ThreadpoolController", lambda: StubController(m.pools))
+    refresh_thread_pools()
+    return m
+
+
+def test_hidden_count(backend):
+    backend.omp.set_num_threads(1)
+    with thread_limit(1):
+        assert backend.pair() == (1, 1)
+
+
+def test_first_use(backend):
+    def run():
+        with thread_limit(1):
+            pass
+        return backend.pair()
+
+    assert fresh(run) == (4, 4)
+
+
+def test_default_repaired(backend):
+    with thread_limit(1):
+        assert fresh(backend.pair) == (4, 4)
+
+
+def test_writer(backend):
+    with thread_limit(1):
+        backend.set_num_threads(4)
+        with thread_limit():
+            assert backend.pair() == (1, 1)
+
+
+def test_readiness(backend, monkeypatch):
+    backend.__spec__ = SimpleNamespace(_initializing=True)
+    backend.pools.clear()
+    with thread_limit(2):
+        first = _threads._controller()
+        assert backend.pair() == (4, 4)
+        backend.__spec__._initializing = False
+        refresh_thread_pools()
+        with thread_limit(3):
+            assert _threads._controller() is first
+            assert backend.pair() == (3, 3)
+            monkeypatch.delitem(sys.modules, "torch")
+            with pytest.raises(RuntimeError), thread_limit(1):
+                pass
+            assert backend.pair() == (3, 3)
+    assert backend.pair() == (4, 4)
+    assert _threads._controller() is not first
+
+
+def test_atomic_selection(backend, monkeypatch):
+    def discover():
+        assert _threads._STATE_LOCK.locked() and _threads._CONTROLLER_LOCK.locked()
+        return StubController(backend.pools)
+
+    monkeypatch.setattr(_threads, "_ThreadpoolController", discover)
+    with thread_limit(2):
+        pass
+
+
+@pytest.mark.parametrize("order", [0, 1])
+def test_local_roots(backend, order):
+    local = Pool("libgomp", 6)
+    shared = Pool("other", 12)
+    shared.internal_api = "unknown"
+    shared.local = SimpleNamespace()
+    shared.set_num_threads = lambda n: setattr(shared.local, "n", n)
+    backend.pools.extend([local, shared])
+    events = [threading.Event() for _ in range(3)]
+
+    def worker(i):
+        local.set_num_threads(7 + i)
+        if i:
+            assert events[0].wait(10)
+        with thread_limit(2 + i):
+            events[i].set()
+            assert events[1].wait(10)
+            if i != order:
+                assert events[2].wait(10)
+            assert backend.pair() == (2 + i, 2 + i)
+            assert local.num_threads == 2 + i
+            assert shared.num_threads == (3 if i == order else 2 + i)
+        events[2].set()
+        assert local.num_threads == 7 + i
+        assert backend.pair() == (4, 4)
+
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(worker, [0, 1]))
+    assert shared.num_threads == 12
+    assert fresh(backend.pair) == (4, 4)
+
+
+@pytest.mark.parametrize("phase", ["entry", "exit"])
+@pytest.mark.parametrize(
+    "fault", ["start", "read", "setter", "helper", "before", "native", "after"]
+)
+def test_fault(backend, monkeypatch, phase, fault):
+    owner = threading.current_thread()
+    armed = phase == "entry"
+
+    def trip(kind):
+        nonlocal armed
+        if armed and kind == fault:
+            armed = False
+            raise RuntimeError(kind)
+
+    setter = backend.set_num_threads
+    getter = backend.get_num_threads
+    start = threading.Thread.start
+    extra = Pool("libomp", 8)
+    backend.pools.append(extra)
+    native = extra.set_num_threads
+
+    def write(n):
+        trip("before")
+        setter(n)
+        trip("setter" if threading.current_thread() is owner else "helper")
+
+    def read():
+        if threading.current_thread() is not owner:
+            trip("read")
+        return getter()
+
+    def launch(thread):
+        trip("start")
+        start(thread)
+
+    def apply(n):
+        trip("native")
+        native(n)
+        trip("after")
+
+    monkeypatch.setattr(backend, "set_num_threads", write)
+    monkeypatch.setattr(backend, "get_num_threads", read)
+    monkeypatch.setattr(threading.Thread, "start", launch)
+    monkeypatch.setattr(extra, "set_num_threads", apply)
+    before = get_thread_limit()
+    with pytest.raises(RuntimeError, match=fault), thread_limit(2):
+        armed = True
+    assert get_thread_limit() == before and extra.num_threads == 8
+    assert backend.pair() == fresh(backend.pair) == (4, 4)
+
+
+def test_permanent_failure(backend, monkeypatch):
+    with pytest.raises(RuntimeError, match="start") as caught, thread_limit(2):
+
+        def fail(_):
+            raise RuntimeError("start")
+
+        monkeypatch.setattr(threading.Thread, "start", fail)
+        raise ValueError("body")
+    assert isinstance(caught.value.__context__, ValueError)
+    assert "start" in caught.value.__notes__[0]
+    assert backend.omp.num_threads == 4
+    assert backend.writes == [4, 2, 4]
+
+
+def test_nested_and_close(backend, monkeypatch):
+    def generate():
+        with thread_limit(2):
+            yield backend.pair()
+
+    stream = generate()
+    assert next(stream) == (2, 2)
+    writes = backend.writes.copy()
+    with monkeypatch.context() as mp:
+        mp.setattr(_threads, "_helper", lambda *_: pytest.fail("covered helper"))
+        with thread_limit(2):
+            assert backend.pair() == (2, 2)
+    assert backend.writes == writes
+    with thread_limit(3):
+        assert backend.pair() == (3, 3)
+    assert backend.pair() == (2, 2)
+    stream.close()
+    assert backend.pair() == (4, 4)
+
+
+def test_aliases_and_unreadable(backend, monkeypatch):
+    other = Pool("libgomp", 8)
+    bad = Pool("libgomp", 0)
+    backend.pools.extend([other, other, bad])
+    with thread_limit(3):
+        assert other.num_threads == 3 and bad.num_threads == 0
+        bad.set_num_threads(7)
+        with thread_limit(2):
+            assert bad.num_threads == 7
+    assert other.num_threads == 8 and bad.num_threads == 7
+
+    def fail():
+        raise LookupError
+
+    monkeypatch.setattr(bad.local, "n", None, raising=False)
+    bad.local = type("Bad", (), {"n": property(lambda _: fail())})()
+    with pytest.raises(LookupError), thread_limit(2):
+        pass
+    assert other.num_threads == 8 and backend.pair() == (4, 4)
+
+
+def test_refresh_race(backend, monkeypatch):
+    chosen, waiting, published, entered = [threading.Event() for _ in range(4)]
+    late = Pool("libomp", 8)
+    built = []
+
+    def make():
+        controller = StubController(backend.pools)
+        built.append(controller)
+        if len(built) == 1:
+            chosen.set()
+            assert waiting.wait(10)
+        return controller
+
+    monkeypatch.setattr(_threads, "_ThreadpoolController", make)
+
+    def first():
+        with thread_limit(2):
+            published.set()
+            assert entered.wait(10)
+            assert _threads._controller() is built[0]
+
+    def second():
+        assert chosen.wait(10)
+        backend.pools.append(late)
+        waiting.set()
+        refresh_thread_pools()
+        refresh_thread_pools()
+        assert published.wait(10)
+        with thread_limit(3):
+            assert late.num_threads == 8
+            entered.set()
+
+    with ThreadPoolExecutor(2) as pool:
+        a, b = pool.submit(first), pool.submit(second)
+        a.result(30)
+        b.result(30)
+    with thread_limit(1):
+        assert late.num_threads == 1
+    assert late.num_threads == 8 and len(built) == 2
+
+
+def test_torch_out_of_order(backend):
+    a, b = contextvars.Context(), contextvars.Context()
+    outer, inner = thread_limit(2), thread_limit(3)
+    a.run(outer.__enter__)
+    b.run(inner.__enter__)
+    a.run(outer.__exit__, None, None, None)
+    assert backend.pair() == (3, 3)
+    b.run(inner.__exit__, None, None, None)
+    assert backend.pair() == fresh(backend.pair) == (4, 4)
+
+
+def test_failed_walk_and_removal(backend, monkeypatch):
+    calls = []
+
+    def build():
+        calls.append(1)
+        if len(calls) == 1:
+            raise LookupError
+        return StubController(backend.pools)
+
+    monkeypatch.setattr(_threads, "_ThreadpoolController", build)
+    with thread_limit(None):
+        assert not calls
+    with pytest.raises(LookupError), thread_limit(2):
+        pass
+    with thread_limit(2):
+        assert backend.pair() == (2, 2)
+    monkeypatch.delitem(sys.modules, "torch")
+    with thread_limit(1):
+        assert "torch" not in sys.modules
+    assert len(calls) == 3

@@ -11,6 +11,8 @@ import functools
 import math
 import os
 from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from typing import Any, TypeVar
 
 from joblib import Parallel, delayed
@@ -23,6 +25,21 @@ from .random import note_parallel
 __all__ = ["available_cpus", "map_parallel", "resolve_n_jobs"]
 
 T = TypeVar("T")
+
+
+def _torch_default(cleanup: ExitStack, module: Any) -> Callable[[], None]:
+    """Sample and repair torch's first-use default on the same fresh thread.
+
+    Only the getter and setter cross this boundary. A learner task through
+    map_parallel would enter the very thread limit whose locks the caller holds.
+    """
+    worker = cleanup.enter_context(ThreadPoolExecutor(1))
+    default = worker.submit(module.get_num_threads).result()
+
+    def restore() -> None:
+        worker.submit(module.set_num_threads, default).result()
+
+    return restore
 
 
 #: This process's control groups and the mount of the control group file system.
