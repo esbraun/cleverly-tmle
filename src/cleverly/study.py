@@ -485,7 +485,24 @@ class CausalResult(Protocol):
         n_jobs: int = 1,
         random_state: int | None = None,
     ) -> Any:
-        """Simulate coverage of one reported interval."""
+        """Simulate coverage of one reported interval in populations built from the fit.
+
+        Parameters
+        ----------
+        estimand : str or None
+            Estimate name. Required when the fit reports several.
+        n_draws : int
+            Independent samples per population.
+        n_jobs : int
+            Number of parallel refits.
+        random_state : int or None
+            Seed shared by the populations. Defaults to the fit's seed, if any.
+
+        Returns
+        -------
+        IntervalCheck
+            Counts and simulation ranges for the fitted population and changes in risk.
+        """
         ...
 
     def validate(self) -> Any:
