@@ -10388,7 +10388,7 @@ class TMLE:
                 nuisance_bound=self.nuisance_bound if nuisance_bound is None else nuisance_bound,
                 missingness=missingness,
             )
-            if data.family == "binomial" and nuisance.fits_treatment:
+            if nuisance.fits_treatment:
                 raw_composite = nuisance.propensity.values
                 for factor in (
                     nuisance.treatment_observation,
@@ -10689,7 +10689,7 @@ class TMLE:
                         data, nuisance, submodel, targeting_submodel, fluctuation
                     )
                 continue
-            if data.family == "binomial":
+            if data.family == "binomial" or raw_composite is not None:
                 targeted = replace(
                     targeted,
                     missingness=targeted.missingness if missingness is None else missingness,
@@ -12610,7 +12610,9 @@ class TMLE:
             )
         if (
             not REFIT.get()
-            and not records
+            # The stored record follows the variance mechanism for hidden variance.
+            # Counts follow the fitted and targeting mechanisms even on a calibrated fit.
+            and (not records or (group == "mean" and raw_submodel is not None))
             and nuisance.fits_outcome
             and nuisance.fits_treatment
             and group in ("mean", "att", "atc")
@@ -14350,7 +14352,7 @@ def _point_findings(
     lower: float,
 ) -> dict[str, ParameterEstimate]:
     """Read each arm once per target population, including unreported component means."""
-    from .._cautions import Caution
+    from .._cautions import Caution, Reading
     from ..inference._hidden import Node, PolicyRecord, Population
     from ..inference._readings import annotate, design, fold_findings, read_record
     from ..inference.cluster import influence_variance
@@ -14362,6 +14364,7 @@ def _point_findings(
     error = unseen_error(y, binary=binary)
     out = {}
     cache: dict[tuple[float | None, float | None], tuple[list[Caution], list[str]]] = {}
+    measurements: dict[tuple[float | None, float | None], list[Reading]] = {}
     levels = {
         next(iter(read)): estimates[name]
         for name, read in ctx.reads.items()
@@ -14485,12 +14488,22 @@ def _point_findings(
                         )
                     elif estimate.scale == "level":
                         se = estimate.plugin_std_error
-                    found, extra = read_record(record, where, se, error, binary, ctx.cluster)
+                    found, extra = read_record(
+                        record,
+                        where,
+                        se,
+                        error,
+                        binary,
+                        ctx.cluster,
+                        readings=measurements.setdefault(key, []),
+                    )
                     items.extend(found)
                     notes.extend(extra)
                 elif code is not None:
                     notes.append(f"poor_overlap not checked for {where}.")
                 cache[key] = (items, notes)
             part = annotate(part, *cache[key])
+            if estimate.scale == "level" and len(codes) == 1 and key in measurements:
+                part = replace(part, _readings=tuple(measurements[key]))
         out[name] = part
     return out

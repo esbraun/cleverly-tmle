@@ -566,7 +566,6 @@ class _Solved:
     """One key's targeting, in full."""
 
     spec: _Spec
-    raw_tilt: FloatArray | None
     mechanism_initial: FloatArray
     mechanism: FloatArray
     regression_initial: FloatArray
@@ -1655,7 +1654,6 @@ class AdaptiveIPTW(TMLE):
             slab = np.clip(np.asarray(fold_mechanism, dtype=float), lower, upper)
             slab[own, rows] = g
         g_initial = g.copy()
-        raw_tilt = None
         regression = fit(g)
         regression_initial = regression
         h = covariate(regression, g)
@@ -1668,7 +1666,6 @@ class AdaptiveIPTW(TMLE):
         rounds = 0
         while relative_score(score, scale) > self.tol and rounds < self.max_iter:
             fluctuation = solve_bounded_mechanism(indicator, g, h, weights, bounds=(lower, upper))
-            raw_tilt = apply_mechanism_tilt(g, h, fluctuation.epsilon)
             g = np.asarray(fluctuation.propensity, dtype=float)
             steps.append(np.asarray(fluctuation.epsilon, dtype=float))
             if slab is not None:
@@ -1695,7 +1692,6 @@ class AdaptiveIPTW(TMLE):
             rounds += 1
         return _Solved(
             spec=spec,
-            raw_tilt=raw_tilt,
             mechanism_initial=g_initial,
             mechanism=g,
             regression_initial=regression_initial,
@@ -2096,13 +2092,14 @@ class AdaptiveIPTW(TMLE):
                     continue
                 limited = np.column_stack([_ht_terms(part, self.form)[2][idx] for part in pieces])
                 unlimited = nuisance.propensity.values[idx]
-                if nuisance.missingness is not None:
-                    unlimited = unlimited * nuisance.missingness[idx]
+                for factor in (nuisance.missingness, nuisance.treatment_observation):
+                    if factor is not None:
+                        unlimited = unlimited * (
+                            factor[idx, None] if factor.ndim == 1 else factor[idx]
+                        )
                 raw = np.column_stack(
                     [
-                        part.raw_tilt[idx]
-                        if self.form != "one_step" and part.raw_tilt is not None
-                        else (unlimited * part.spec.arm_weights[idx]).sum(axis=1)
+                        (unlimited * part.spec.arm_weights[idx]).sum(axis=1)
                         if part.spec.arm_weights is not None
                         else part.mechanism_initial[idx]
                         for part in pieces

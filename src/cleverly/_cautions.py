@@ -125,6 +125,17 @@ class Caution:
         return CODES[self.code][2]
 
 
+@dataclass(frozen=True)
+class Reading:
+    """Counts independent of variance, with shifts and biases in outcome units."""
+
+    where: str
+    followers: float | None
+    share: float | None
+    shift: float | None
+    bias: float | None
+
+
 def _distance(item: Caution) -> float:
     """Order readings from furthest past their line to least severe."""
     if item.line is None or item.count is None:

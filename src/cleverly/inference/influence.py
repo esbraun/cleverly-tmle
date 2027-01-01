@@ -2877,6 +2877,9 @@ class ParameterEstimate:
     assumptions: tuple[str, ...] = field(
         metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
     )
+    _readings: tuple[annotations_for.Reading, ...] = field(
+        metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
+    )
     _record: PolicyRecord | None = field(default=None, compare=False, repr=False, kw_only=True)
     _before_level: ParameterEstimate | None = field(
         default=None, compare=False, repr=False, kw_only=True
@@ -4107,7 +4110,7 @@ class ParameterEstimate:
         return {
             field_.name: getattr(self, field_.name)
             for field_ in fields(self)
-            if field_.name not in {"deciding", "_unspecified_contrast", "cautions", "assumptions"}
+            if field_.name not in {"deciding", "_unspecified_contrast", "cautions", "assumptions", "_readings"}
         }
 
     @property
@@ -4565,6 +4568,7 @@ cast(Any, ParameterEstimate).__signature__ = _estimate_signature.replace(
         not in {
             "cautions",
             "assumptions",
+            "_readings",
             "_record",
             "_inherited_flag",
             "_contrast",

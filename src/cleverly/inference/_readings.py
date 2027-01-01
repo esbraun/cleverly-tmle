@@ -8,7 +8,15 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from .._cautions import REFIT, Caution, fold_cautions, limit_caution, merge, overlap_cautions
+from .._cautions import (
+    REFIT,
+    Caution,
+    Reading,
+    fold_cautions,
+    limit_caution,
+    merge,
+    overlap_cautions,
+)
 from .._typing import BoolArray, FloatArray, IntArray
 from . import thin_data as counts
 
@@ -97,6 +105,7 @@ def read_record(
     binary: bool,
     cluster: IntArray | None,
     *,
+    readings: list[Reading] | None = None,
     longitudinal: bool = False,
     clipped: FloatArray | None = None,
 ) -> tuple[list[Caution], list[str]]:
@@ -131,24 +140,28 @@ def read_record(
         c = h / limited
         own = node.taken[row] == level
         prior = np.bincount(row[own], weights=c[own], minlength=n)
+        bias = None
         if not longitudinal:
             q = (
                 record.predictions[k][row, level]
                 if binary and not np.array_equal(g, limited)
                 else None
             )
-            bias = counts.limit_bias(h, g, limited, q, error, se, n=n)
-            items.extend(limit_caution(place, bias))
+            bias = counts.limit_bias(h, g, limited, q, error, 1.0, n=n)
+            items.extend(limit_caution(place, _divide(bias, se)))
             if bias is None:
                 notes.append(f"limits_bind not checked for {place}.")
         if cluster is not None:
             h, g, c = _cluster_cells(cluster[row], node.taken[row], level, h, g, c)
-        visits.append((place, h, g, c))
+        visits.append((place, h, g, c, bias))
     rho = 1.0
-    for place, h, g, c in reversed(visits):
+    for place, h, g, c, bias in reversed(visits):
         followers = counts.half_weight_followers(c, g)
         share = counts.one_follower_shift(c, g, h, 1.0, n, rho)
-        shift = None if share is None or not se > 0 or not np.isfinite(se) else share * error / se
+        numerator = None if share is None else share * error
+        if readings is not None:
+            readings.append(Reading(place, followers, share, numerator, bias))
+        shift = _divide(numerator, se)
         items.extend(overlap_cautions(place, followers, shift, share))
         if followers is None or shift is None:
             notes.append(f"poor_overlap not checked in full for {place}.")
@@ -211,53 +224,30 @@ def design(
 def remeasure(
     previous: ParameterEstimate, current: ParameterEstimate, cluster: IntArray | None = None
 ) -> ParameterEstimate:
-    """Read a retained point mean again when a variance replacement changes its divisor."""
+    """Only the divisor changes. Never read the variance mechanism as a fitted chance."""
     if (
         REFIT.get()
-        or previous.scale != "level"
+        or not current._readings
         or previous.variance == current.variance
         or not current.supplies_inference
     ):
         return current
-    record = previous._record
-    if (
-        record is None
-        or record.splits
-        or len(record.chances) != 1
-        or record.population.target != (1, None)
-    ):
-        return current
-    if record.population.nodes[0].continuous or record.representer is not None:
-        return current
-    if current.n_clusters < current.n and cluster is None:
-        return current
-    if current.variance >= previous.variance and not any(
-        item.code == "limits_bind" or (item.code == "poor_overlap" and item.line == 1)
-        for item in current.cautions
-    ):
-        return current
-    if current.outcome_family != "binomial" or record.response is not None:
-        return current
-    locations = {
-        item.where
-        for item in current.cautions
-        if item.code in ("poor_overlap", "limits_bind") and item.where.startswith("arm ")
-    }
-    if len(locations) > 1:
-        return current
-    chance = record.chances[0]
-    columns = np.flatnonzero(np.any(chance > 0, axis=0))
-    if not locations and len(columns) != 1:
-        return current
-    where = next(iter(locations)) if locations else f"arm {columns[0]}"
+    places = {reading.where for reading in current._readings}
     items = [
         item
         for item in current.cautions
-        if item.where != where or item.code not in ("poor_overlap", "limits_bind")
+        if item.where not in places or item.code not in ("poor_overlap", "limits_bind")
     ]
-    found, notes = read_record(record, where, current.plugin_std_error, 1.0, True, cluster)
-    return replace(
-        current,
-        cautions=merge((*items, *found)),
-        assumptions=tuple(dict.fromkeys((*current.assumptions, *notes))),
-    )
+    se = current.plugin_std_error
+    for reading in current._readings:
+        items.extend(
+            overlap_cautions(
+                reading.where, reading.followers, _divide(reading.shift, se), reading.share
+            )
+        )
+        items.extend(limit_caution(reading.where, _divide(reading.bias, se)))
+    return replace(current, cautions=merge(items))
+
+
+def _divide(value: float | None, se: float) -> float | None:
+    return None if value is None or not se > 0 or not np.isfinite(se) else value / se
