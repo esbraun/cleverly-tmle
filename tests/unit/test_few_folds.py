@@ -550,6 +550,14 @@ def test_split_points(kind: Any, k: int) -> None:
     assert fit.repeats[0].estimates
 
 
+@pytest.mark.parametrize("kind", ESTIMATORS)
+def test_split_points_of_two_draws(kind: Any) -> None:
+    fit = _fit(kind, n_folds=2, repeats=2)
+    assert len(fit.repeats) == 2
+    for view, raw in zip(fit.repeats, fit._repeats, strict=True):
+        _check_split(view, raw)
+
+
 def test_split_ratio_units() -> None:
     fit = (
         TMLE(

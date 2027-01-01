@@ -3782,7 +3782,7 @@ the method is called.
 | `repeats` that is not an integer of at least 1 | `ValueError` | set an integer of 1 or more |
 | `repeats` above 1 with `n_folds=1` | `MethodConfigurationError`, code `invalid_declaration` | set `n_folds` to 2 or more, or set `repeats=1` |
 | `repeats` above 1 with `n_bootstrap` above 0 | `MethodConfigurationError`, code `inference_gap` | fit with `repeats=1` for the bootstrap, or with `n_bootstrap=0` for the split-adjusted median interval. No registered study measures a bootstrap of the median, and each replicate would refit every draw |
-| `contrast(..., transform=T)` where `T` has no finite value or slope at one draw’s value | `CapabilityError` that names the draw, code `invalid_declaration` | use a transform defined at every draw, drop `transform=`, or fit separately under the [conditions above](#repeated-fold-draws) |
+| `contrast(..., transform=T)` where `T` has no finite value or slope at one draw's value | `CapabilityError` that names the draw, code `invalid_declaration` | use a transform defined at every draw, drop `transform=`, or fit separately under the [conditions above](#repeated-fold-draws) |
 | any other refusal of a per-draw functional | the original type, with the message prefixed `draw r of R:` | the remedy of the original message |
 | `ratio()` on an `SDR` or `IPSI` fit where one draw's level is outside the log or odds domain | `CapabilityError` that names the draw, code `invalid_declaration` | report the difference scale. The fit checks every draw and not the median |
 

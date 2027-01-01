@@ -1635,7 +1635,9 @@ class StructuralDiagnostics:
 class StructuralRepeat:
     """One draw of the cross-fitting split of a structural fit, and what it produced.
 
-    A fit with ``repeats=R`` holds ``R`` of these in :attr:`StructuralNestedMeanResult.repeats`.
+    A fit of one split holds it in :attr:`StructuralNestedMeanResult.repeats`. A fit with
+    ``repeats=R`` above 1 keeps ``R`` of these for its own calculations, and the attribute gives
+    each split's points and diagnostics without an interval, test or evidence label.
     Each is the complete one-split fit at its own fold assignment and seed, so draw ``r``
     equals a fit with ``repeats=1`` at ``random_state=seed``.
 

@@ -199,10 +199,10 @@ def test_safe_rename(panel, bootstrap):
                 assert saved.simultaneous.bands[name] == clean.simultaneous.bands[alias]
             else:
                 assert name not in saved.simultaneous.bands
-            for draw in saved.repeats:
+            for draw in saved._repeats:
                 assert name in draw.estimates
     if not bootstrap:
-        draw = saved.repeats[0]
+        draw = saved._repeats[0]
         replay = engine._refit_bound(saved, draw, saved.config.g_bounds)
         assert engine._fitted_replay_matches(saved, draw, replay)
 

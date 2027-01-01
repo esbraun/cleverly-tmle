@@ -2257,7 +2257,9 @@ class LongitudinalConfig:
 class LongitudinalRepeat:
     """One draw of the cross-fitting split of a longitudinal fit, and what it produced.
 
-    A fit with ``repeats=R`` holds ``R`` of these in :attr:`LongitudinalResult.repeats`.
+    A fit of one split holds it in :attr:`LongitudinalResult.repeats`. A fit with ``repeats=R``
+    above 1 keeps ``R`` of these for its own calculations, and the attribute gives each split's
+    points and fitted objects without an interval, test or evidence label.
     Each is the complete single-draw fit at its own fold assignment and seed, so draw ``r``
     equals the single split that ``repeats=1`` draws at ``random_state=seed`` in every number and
     status, also at two to four folds, where a fit of one split is refused. On a refit with
