@@ -223,6 +223,24 @@ def test_reference_of_a_contrast():
     ref = interval_reference(e, psi=e.psi)
     assert (ref.lower, ref.upper) == pytest.approx(e.ci)
 
+    # The two hidden cells contribute 0.0006583829 to the new variance of 0.08**2.
+    # The fitted curve gives t = 1.98551737 and a lower-side shift of -0.05596167.
+    moved = interval_reference(e, psi=0.33, std_error=0.08)
+    assert (moved.lower, moved.upper) == pytest.approx((0.15848681, 0.49681162))
+
+
+def test_reference_of_a_median_with_pooled_variance() -> None:
+    from cleverly.inference.influence import median_estimates
+
+    a, b = _pair().components
+    e = smooth_contrast({"a": a, "b": b}, lambda p: p[0] - p[1], ["a", "b"], n=100)
+    median = median_estimates([{"x": e} for _ in range(3)])["x"]
+    ref = interval_reference(median, std_error=median.std_error)
+    assert ref.std_error**2 == pytest.approx(0.0034478783)
+    assert (ref.lower, ref.upper) == pytest.approx(median.ci)
+    with pytest.raises(ValueError, match="components"):
+        interval_reference(median, components=(a, b))
+
 
 def test_inversion():
     e = _ratio()
