@@ -167,7 +167,10 @@ def test_weights():
     for weight in ("w", "v"):
         fit = _fit(options={"weights": weight})
         assert fit["rr"].ci == pytest.approx((0.9444851, 1.0210736))
-        raw, _ = fit.estimator.retarget(fit.data, fit.repeats[0].nuisance, estimands=("rr",))
+        data, nuisance = fit.data, fit.repeats[0].nuisance
+        replay, _ = fit.estimator.retarget(data, nuisance, estimands=("rr",))
+        assert replay["rr"].ci == pytest.approx(fit["rr"].ci, rel=1e-10)
+        raw, _ = fit.estimator._retarget_draw(data, nuisance, estimands=("rr",))
         assert raw["rr"].ci[0] == pytest.approx(0.9454576)
 
 

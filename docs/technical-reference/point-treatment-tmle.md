@@ -536,6 +536,10 @@ widens the variance by a multiplier (set by the smallest arm on independent rows
 a $t$ at the correction's degrees of freedom. `covariance()` scales each estimate's row and column by the
 square root of its multiplier.
 
+`TMLE.retarget` applies this correction to the supplied split at the requested bounds.
+Use its interval directly. For a [repeated fit](cv-tmle.md), the interval for one split
+excludes variation across splits.
+
 A band is built by default: `Inference(simultaneous=None)` asks for one wherever the fit defines
 one. A repeated fit with `repeats` above 1 defines none and reports pointwise intervals. The
 exceptions are an effect-modification projection (`median_bands`) and a learned rule's stratified
