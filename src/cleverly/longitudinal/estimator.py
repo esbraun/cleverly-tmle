@@ -18374,6 +18374,9 @@ def _level_findings(
     error = unseen_error(scaler.unscale_levels(y[np.isfinite(y)]), binary=binary)
     if error is None:
         return annotate(estimate, notes=(f"poor_overlap not checked for {where}.",))
+    from .._cautions import Reading
+
+    readings: list[Reading] = []
     items, notes = read_record(
         record,
         where,
@@ -18382,11 +18385,12 @@ def _level_findings(
         binary,
         data.cluster,
         longitudinal=True,
+        readings=readings,
         clipped=clipped,
     )
     if fit.folds is not None:
         items.append(Caution("experimental", "experimental", None, None, where))
-    return annotate(estimate, items, notes)
+    return annotate(replace(estimate, _readings=tuple(readings)), items, notes)
 
 
 def _with_level_findings(
@@ -18397,4 +18401,8 @@ def _with_level_findings(
     from ..inference._readings import annotate
 
     parts = (one, zero)
-    return annotate(with_components(estimate, one, zero), findings(parts), notes(parts))
+    return annotate(
+        replace(with_components(estimate, one, zero), _reading_sources=(one.name, zero.name)),
+        findings(parts),
+        notes(parts),
+    )

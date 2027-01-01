@@ -1439,7 +1439,9 @@ def restamp_cluster_reference(
         if support_of is not None:
             changes["support"] = support_of(status, df)
         out[name] = replace(estimate, **changes)
-    return out
+    from ._readings import finish
+
+    return finish(out, estimates)
 
 
 def _own_cluster_status(
@@ -1535,6 +1537,9 @@ def stamp_inference(
                 changes["reference_df"] = reference.reference_df(name, read)
         final = replace(estimate, **changes) if changes else estimate
         stamped[name] = _with_deciding_rows(final) if reference is None else final
+    from ._readings import finish
+
+    stamped = finish(stamped, estimates)
     if classification is None:
         return stamped
     from .._support import (
@@ -2877,6 +2882,9 @@ class ParameterEstimate:
     assumptions: tuple[str, ...] = field(
         metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
     )
+    _reading_sources: tuple[str, ...] = field(
+        metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
+    )
     _readings: tuple[annotations_for.Reading, ...] = field(
         metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
     )
@@ -3084,7 +3092,12 @@ class ParameterEstimate:
             note for note in self.assumptions if note != unchecked or self.omission_reach is None
         ]
         if self.components:
-            items.extend(annotations_for.findings(self.components))
+            # A bounded component can predate the final variance correction.
+            items.extend(
+                item
+                for item in annotations_for.findings(self.components)
+                if not self._reading_sources or item.code not in ("poor_overlap", "limits_bind")
+            )
             notes.extend(annotations_for.notes(self.components))
         if self.supplies_inference:
             if self.omission_reach is not None and not np.isfinite(self.omission_reach):
@@ -4110,7 +4123,15 @@ class ParameterEstimate:
         return {
             field_.name: getattr(self, field_.name)
             for field_ in fields(self)
-            if field_.name not in {"deciding", "_unspecified_contrast", "cautions", "assumptions", "_readings"}
+            if field_.name
+            not in {
+                "deciding",
+                "_unspecified_contrast",
+                "cautions",
+                "assumptions",
+                "_readings",
+                "_reading_sources",
+            }
         }
 
     @property
@@ -4569,6 +4590,7 @@ cast(Any, ParameterEstimate).__signature__ = _estimate_signature.replace(
             "cautions",
             "assumptions",
             "_readings",
+            "_reading_sources",
             "_record",
             "_inherited_flag",
             "_contrast",

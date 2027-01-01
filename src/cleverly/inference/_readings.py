@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -173,7 +173,10 @@ def read_record(
         if stay is not None:
             rho = counts.stay_chance(*stay, rho)
     if longitudinal:
-        size = counts.cumulative_bias(clipped, error, se, None)
+        total = counts.cumulative_bias(clipped, error, 1.0, None)
+        if readings is not None:
+            readings.append(Reading(where, None, None, None, total))
+        size = _divide(total, se)
         items.extend(limit_caution(where, size))
         if size is None:
             notes.append(f"limits_bind not checked for {where}.")
@@ -252,6 +255,35 @@ def remeasure(
         )
         items.extend(limit_caution(reading.where, _divide(reading.bias, se)))
     return replace(current, cautions=merge(items))
+
+
+def finish(
+    report: dict[str, ParameterEstimate],
+    previous: Mapping[str, ParameterEstimate] | None = None,
+) -> dict[str, ParameterEstimate]:
+    """Replace provisional arm marks, including crossings that disappeared."""
+    if REFIT.get():
+        return report
+    if previous is not None:
+        for name, item in report.items():
+            report[name] = remeasure(previous[name], item)
+    for name, item in report.items():
+        if not item._reading_sources:
+            continue
+        parents = [report[key] for key in item._reading_sources if key in report]
+        places = {r.where for parent in parents for r in parent._readings}
+        if not places:
+            continue
+
+        def measured(mark: Caution) -> bool:
+            return mark.where in places and mark.code in ("poor_overlap", "limits_bind")
+
+        kept = [mark for mark in item.cautions if not measured(mark)]
+        kept.extend(mark for parent in parents for mark in parent.cautions if measured(mark))
+        final = merge(kept)
+        if final != item.cautions:
+            report[name] = replace(item, cautions=final)
+    return report
 
 
 def _divide(value: float | None, se: float) -> float | None:

@@ -12914,7 +12914,15 @@ class TMLE:
                     # The record holds the stratum's own fold weights, so it embeds unchanged.
                     folds=estimate.folds,
                 )
-                whole = replace(whole, cautions=estimate.cautions, assumptions=estimate.assumptions)
+                whole = replace(
+                    whole,
+                    cautions=estimate.cautions,
+                    assumptions=estimate.assumptions,
+                    _readings=estimate._readings,
+                    _reading_sources=tuple(
+                        stratum_alias(key, label) for key in estimate._reading_sources
+                    ),
+                )
                 # The embedding scales every unit's share alike and adds units that hold none.
                 return replace(
                     whole,
@@ -14505,5 +14513,11 @@ def _point_findings(
             part = annotate(part, *cache[key])
             if estimate.scale == "level" and len(codes) == 1 and key in measurements:
                 part = replace(part, _readings=tuple(measurements[key]))
+        if estimate.scale != "level" and conditioning is None:
+            sources = tuple(
+                levels[code].name for code in codes if code is not None and code in levels
+            )
+            if sources:
+                part = replace(part, _reading_sources=sources)
         out[name] = part
     return out

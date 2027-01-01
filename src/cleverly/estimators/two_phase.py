@@ -1490,6 +1490,8 @@ def _rebuilt(
             rebuilt,
             cautions=estimate.cautions,
             assumptions=estimate.assumptions,
+            _readings=estimate._readings,
+            _reading_sources=estimate._reading_sources,
             _record=estimate._record,
             _contrast=estimate._contrast,
             propensity_calibration=estimate.propensity_calibration,
@@ -1526,7 +1528,9 @@ def _mapped(
             )
             rebuilt = with_components(rebuilt, minuend, subtrahend)
         out[name] = rebuilt
-    return out
+    from ..inference._readings import finish
+
+    return finish(out)
 
 
 def augmented(

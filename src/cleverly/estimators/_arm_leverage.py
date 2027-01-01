@@ -1166,7 +1166,9 @@ def with_arm_leverage(
                 corrected, record.leverage_count, ARM_LEVERAGE_COUNT_FLOOR, f"{name} leverage"
             )
         out[name] = corrected
-    return out
+    from ..inference._readings import finish
+
+    return finish(out)
 
 
 def _readable(count: ArmCount) -> bool:
@@ -1200,15 +1202,19 @@ def with_draw_leverage(
     dict of str to ParameterEstimate
         The estimates, each with a count corrected at it.
     """
-    return {
-        name: apply_leverage(estimate, _record(estimate, [counts[name]], None, reference)[0])
-        if name in counts
-        and _readable(counts[name])
-        and supplies_inference(estimate.inference)
-        and estimate.leverage is None
-        else estimate
-        for name, estimate in estimates.items()
-    }
+    from ..inference._readings import finish
+
+    return finish(
+        {
+            name: apply_leverage(estimate, _record(estimate, [counts[name]], None, reference)[0])
+            if name in counts
+            and _readable(counts[name])
+            and supplies_inference(estimate.inference)
+            and estimate.leverage is None
+            else estimate
+            for name, estimate in estimates.items()
+        }
+    )
 
 
 def uncorrected_arm_note(

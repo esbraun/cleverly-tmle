@@ -2085,7 +2085,15 @@ class AdaptiveIPTW(TMLE):
             idx = np.arange(data.n) if rows is None else rows
             binary = data.family == "binomial"
             error = unseen_error(ctx.scaled[ctx.observed], binary=binary)
+            from .._cautions import Reading
+
             owner_readings = {}
+            measures: dict[float, list[Reading]] = {}
+            levels = {
+                next(iter(read)): items[name]
+                for name, read in ctx.reads.items()
+                if read and len(read) == 1 and name in items and items[name].scale == "level"
+            }
             for owner, mean in ctx.means.items():
                 pieces = [part for part in solved if part.spec.owner == owner]
                 if not pieces or error is None:
@@ -2125,13 +2133,29 @@ class AdaptiveIPTW(TMLE):
                     )
                 )
                 owner_readings[owner] = read_record(
-                    record, f"arm {owner:g}", se, error, binary, ctx.cluster
+                    record,
+                    f"arm {owner:g}",
+                    levels[owner].plugin_std_error if owner in levels else se,
+                    error,
+                    binary,
+                    ctx.cluster,
+                    readings=measures.setdefault(owner, []),
                 )
             for name, part_estimate in items.items():
                 part_estimate = design(part_estimate, ctx.cluster, binary)
                 for owner in sorted(ctx.reads.get(name) or ()):
                     if owner in owner_readings:
                         part_estimate = annotate(part_estimate, *owner_readings[owner])
+                owners = sorted(ctx.reads.get(name) or ())
+                if part_estimate.scale == "level" and len(owners) == 1:
+                    part_estimate = replace(
+                        part_estimate, _readings=tuple(measures.get(owners[0], ()))
+                    )
+                elif owners:
+                    part_estimate = replace(
+                        part_estimate,
+                        _reading_sources=tuple(levels[key].name for key in owners if key in levels),
+                    )
                 items[name] = part_estimate
             if (
                 data.family != "binomial"
@@ -2227,6 +2251,10 @@ class AdaptiveIPTW(TMLE):
                         estimates[name],
                         cautions=estimate.cautions,
                         assumptions=estimate.assumptions,
+                        _readings=estimate._readings,
+                        _reading_sources=tuple(
+                            stratum_alias(key, label) for key in estimate._reading_sources
+                        ),
                         _contrast=estimate._contrast,
                         _record=estimate._record,
                     )
