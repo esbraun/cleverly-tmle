@@ -1482,12 +1482,20 @@ def _rebuilt(
         skew_interval=estimate.skew_interval,
         range_interval=estimate.range_interval,
     )
-    return replace(
-        rebuilt,
-        _record=estimate._record,
-        _contrast=estimate._contrast,
-        propensity_calibration=estimate.propensity_calibration,
-        sampled_clusters=estimate.sampled_clusters,
+    from ..inference._readings import remeasure
+
+    return remeasure(
+        estimate,
+        replace(
+            rebuilt,
+            cautions=estimate.cautions,
+            assumptions=estimate.assumptions,
+            _record=estimate._record,
+            _contrast=estimate._contrast,
+            propensity_calibration=estimate.propensity_calibration,
+            sampled_clusters=estimate.sampled_clusters,
+        ),
+        cluster,
     )
 
 

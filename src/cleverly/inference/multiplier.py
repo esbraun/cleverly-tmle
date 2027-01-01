@@ -197,6 +197,8 @@ import numpy as np
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
 
+from .. import _cautions as annotations_for
+from .._cautions import Caution
 from .._inference_status import (
     CONSTANT_ARM_CELL_STATUS,
     FEW_CLUSTER_THRESHOLD,
@@ -496,6 +498,12 @@ class SimultaneousBands:
     n_replicates: int
     kind: str
     draw_critical_values: tuple[float, ...] = ()
+    cautions: tuple[Caution, ...] = field(
+        metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
+    )
+    assumptions: tuple[str, ...] = field(
+        metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
+    )
     support: Support = UNCLASSIFIED
     band_scale: str = "identity"
     scales: dict[str, str] = field(default_factory=dict)
@@ -1109,6 +1117,8 @@ def simultaneous_bands(
     if band_reference == "normal":
         bands, scales = _band_endpoints(items, critical, band_scale)
         return SimultaneousBands(
+            cautions=annotations_for.findings(item for _, item in items),
+            assumptions=annotations_for.notes(item for _, item in items),
             support=_flag_band(UNCLASSIFIED, (item for _, item in items)),
             critical_value=critical,
             bands=bands,
@@ -1190,6 +1200,8 @@ def _sidak_bands(
         return replace(band, critical_rule="sidak")
     bands, scales = _band_endpoints(items, critical, band_scale)
     return SimultaneousBands(
+        cautions=annotations_for.findings(item for _, item in items),
+        assumptions=annotations_for.notes(item for _, item in items),
         support=_flag_band(UNCLASSIFIED, (item for _, item in items)),
         critical_value=critical,
         bands=bands,
@@ -1311,6 +1323,8 @@ def _replicate_bands(
     if band_reference == "normal":
         bands, scales = _band_endpoints(items, critical, band_scale)
         return SimultaneousBands(
+            cautions=annotations_for.findings(item for _, item in items),
+            assumptions=annotations_for.notes(item for _, item in items),
             support=_flag_band(UNCLASSIFIED, (item for _, item in items)),
             critical_value=critical,
             bands=bands,
@@ -1336,6 +1350,8 @@ def _replicate_bands(
         scales.update(scale)
     names = [name for name, _ in items]
     return SimultaneousBands(
+        cautions=annotations_for.findings(item for _, item in items),
+        assumptions=annotations_for.notes(item for _, item in items),
         support=_flag_band(UNCLASSIFIED, (item for _, item in items)),
         critical_value=critical,
         bands=bands,
@@ -1457,6 +1473,8 @@ def _t_bands(
         scales.update(scale)
     names = [name for name, _ in items]
     return SimultaneousBands(
+        cautions=annotations_for.findings(item for _, item in items),
+        assumptions=annotations_for.notes(item for _, item in items),
         support=_flag_band(UNCLASSIFIED, (item for _, item in items)),
         critical_value=critical,
         bands=bands,
@@ -2016,6 +2034,8 @@ def median_bands(
         )
     bands, scales = _band_endpoints(items, critical, band_scale)
     return SimultaneousBands(
+        cautions=annotations_for.findings(item for _, item in items),
+        assumptions=annotations_for.notes(item for _, item in items),
         support=_flag_band(UNCLASSIFIED, (item for _, item in items)),
         critical_value=critical,
         bands=bands,

@@ -61,12 +61,13 @@ descriptive sentence.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from itertools import combinations
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
+from .._cautions import Caution, findings, notes
 from .._continuous_longitudinal_family import refuse_continuous_longitudinal
 from .._inference_status import status_record
 from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
@@ -329,6 +330,12 @@ class EValue:
     note: str = ""
     source_estimand: str | None = None
     truncated_bound: float | None = None
+    cautions: tuple[Caution, ...] = field(
+        metadata={"interval_annotation": True}, default=(), repr=False, compare=False, kw_only=True
+    )
+    assumptions: tuple[str, ...] = field(
+        metadata={"interval_annotation": True}, default=(), repr=False, compare=False, kw_only=True
+    )
     support: Support = UNCLASSIFIED
     bias_factor: Literal["single", "per_arm_product"] = "single"
     limit_reading: Resolution | None = None
@@ -1193,6 +1200,7 @@ def _evalue_from_selection(result: TMLEResult, selection: _EValueSelection) -> E
     """Execute the same branch used to declare this request available."""
     source = selection.source
     estimate = result[source]
+    inputs = [estimate]
     low, high = estimate.ci
     reported_estimand = source
     truncated_bound: float | None = None
@@ -1202,6 +1210,7 @@ def _evalue_from_selection(result: TMLEResult, selection: _EValueSelection) -> E
     if selection.branch in ("time_to_event_rr", "continuous_rr"):
         assert selection.versus is not None
         ratio = result.ratio(source, selection.versus, kind="rr")
+        inputs.append(ratio)
         estimate = ratio
         reported_estimand = ratio.name
         support = ratio.support
@@ -1238,6 +1247,7 @@ def _evalue_from_selection(result: TMLEResult, selection: _EValueSelection) -> E
             )
         rr, ci, approximate, scale = derived.psi, derived.ci, False, "risk ratio"
         reported_estimand = derived.name
+        inputs.append(derived)
         support = combine_support(
             [estimate.support, derived.support], kind="derived", interval="wald"
         )
@@ -1275,6 +1285,7 @@ def _evalue_from_selection(result: TMLEResult, selection: _EValueSelection) -> E
         truncated_bound = raw[0] if raw[0] < 0.0 else None
         ci = (0.0, raw[1]) if truncated_bound is not None else raw
         approximate, scale = True, "risk difference"
+        inputs.append(baseline)
         support = combine_support([estimate.support, baseline.support])
         parts = [
             (
@@ -1359,6 +1370,8 @@ def _evalue_from_selection(result: TMLEResult, selection: _EValueSelection) -> E
         estimate.alpha if selection.branch == "continuous_rr" else result.config.alpha_sig
     )
     return EValue(
+        cautions=findings(inputs),
+        assumptions=notes(inputs),
         estimand=reported_estimand,
         scale=scale,
         risk_ratio=rr,

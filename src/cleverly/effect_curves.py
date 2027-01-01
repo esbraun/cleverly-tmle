@@ -2958,6 +2958,16 @@ def score_assessment(
             "constant_cell": CONSTANT_ARM_CELL_STATUS in held,
         }
         codes = tuple(code for code in SCORE_REASONS if code in codes or flags.get(code, False))
+        from ._cautions import Caution
+        from .inference._readings import annotate, design
+
+        for label, item in estimates.items():
+            found_items = []
+            if "few_clusters" in codes and item.n_clusters < 40:
+                found_items.append(Caution("thin_data", "few_clusters", item.n_clusters, 40, label))
+            estimates[label] = annotate(
+                design(item, data.cluster, data.family == "binomial"), found_items
+            )
         return ScoreAssessment(
             column=name,
             scale=scale,

@@ -18,6 +18,8 @@ import numpy as np
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
 
+from .. import _cautions as annotations_for
+from .._cautions import Caution
 from .._inference_status import (
     CONSTANT_NODE_STATUS,
     ESTIMAND_FLOOR_STATUSES,
@@ -1437,6 +1439,12 @@ def smooth_contrast(
         active=transform is not None or scale == "ratio",
     )
 
+    estimate = replace(
+        estimate,
+        cautions=annotations_for.findings([estimate, *inputs]),
+        assumptions=annotations_for.notes([estimate, *inputs]),
+    )
+
     def level_difference(result: ParameterEstimate) -> ParameterEstimate:
         if (
             result.components
@@ -2577,6 +2585,11 @@ def ratio_contrast(
         slopes,
         lambda status: point_contrast_gap(support_at(status), parents),
     )
+    estimate = replace(
+        estimate,
+        cautions=annotations_for.findings([estimate, top, bottom]),
+        assumptions=annotations_for.notes([estimate, top, bottom]),
+    )
     # A direct comparison of unrecorded means cannot establish overlap.
     # Result methods verify their own static arms and regimen targets.
     if (
@@ -2592,7 +2605,11 @@ def ratio_contrast(
         and not (top.curve_t_reference or bottom.curve_t_reference)
     ):
         reason = "Missing policy records prevent checking whether these means share rows."
-        return replace(estimate, support=experimental_for(estimate.support, reason))
+        return replace(
+            estimate,
+            assumptions=(*estimate.assumptions, "few_events not checked for hidden variance."),
+            support=experimental_for(estimate.support, reason),
+        )
     return policy_contrast(estimate, [top, bottom], slopes)
 
 
@@ -2634,6 +2651,23 @@ def _finalize_bootstrap(
     incomplete: int | None = None,
 ) -> BootstrapSummary:
     """Restrict an existing percentile license to its measured settings and usable draws."""
+    missing = incomplete or 0
+    losses = (
+        ("failed refits", bootstrap.n_failed),
+        ("incomplete inputs", missing),
+        (
+            "nonfinite draws",
+            bootstrap.n_requested - bootstrap.n_failed - missing - drawn.n_replicates,
+        ),
+    )
+    drawn = replace(
+        drawn,
+        cautions=tuple(
+            Caution("not_solved", "not_solved", count, 0, where)
+            for where, count in losses
+            if count > 0
+        ),
+    )
     if interval != "percentile":
         return replace(drawn, support=provisional)
     setting = None
@@ -2859,6 +2893,14 @@ def derived_bootstrap(
     ) or any(item.hidden_variance for item in kept)
     return replace(
         summary,
+        cautions=annotations_for.merge(
+            (
+                *summary.cautions,
+                *(item for part in kept for item in part.cautions if item.code != "not_solved"),
+                *(derived.cautions if derived else ()),
+            )
+        ),
+        assumptions=annotations_for.notes(kept),
         hidden_variance=hidden,
         n_failed_refits=bootstrap.n_failed,
         # An input's own withheld interval does not decide that of a given derived estimate, but
@@ -3187,8 +3229,16 @@ def attach_bootstrap(
             support = replace(support, label="experimental", reason=" ".join(reasons), evidence=())
         added = estimate._restored or bool(estimate._added or estimate._split_added)
         unavailable = added or not estimate.supplies_inference
+        finalized = _finalize_bootstrap(support, interval, alpha, bootstrap, drawn, name)
+        gap = (
+            (Caution("experimental", "experimental", None, None, "cross-fitted bootstrap"),)
+            if getattr(result.config, "cross_fit", getattr(result.config, "n_folds", 1) > 1)
+            else ()
+        )
         return replace(
-            _finalize_bootstrap(support, interval, alpha, bootstrap, drawn, name),
+            finalized,
+            cautions=annotations_for.merge((*estimate.cautions, *finalized.cautions, *gap)),
+            assumptions=estimate.assumptions,
             diagnostic=diagnostic or estimate.node is not None or unavailable,
             withheld=not estimate.supplies_inference,
             boundary_node=estimate.node is not None,

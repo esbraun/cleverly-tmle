@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import math
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, Protocol
+
+if TYPE_CHECKING:
+    from .inference.influence import ParameterEstimate
 
 Name = Literal["thin_data", "fit_setting", "not_solved", "experimental"]
 
@@ -123,7 +129,11 @@ def _distance(item: Caution) -> float:
     """Order readings from furthest past their line to least severe."""
     if item.line is None or item.count is None:
         return float("inf")
-    if item.code == "limits_bind" or (item.code == "poor_overlap" and item.line == 1):
+    if (
+        item.code in ("limits_bind", "same_rows")
+        or item.where.endswith(", fold bias")
+        or (item.code == "poor_overlap" and item.line == 1)
+    ):
         return item.line / item.count if item.count else float("inf")
     return item.count / item.line if item.line else 0.0
 
@@ -196,3 +206,63 @@ def fold_cautions(where: str, rows: float) -> tuple[Caution, ...]:
     if rows < 10:
         return (Caution("thin_data", "few_rows", rows, 10.0, where),)
     return ()
+
+
+class Annotated(Protocol):
+    """Read annotations without requiring a particular kind of interval."""
+
+    @property
+    def cautions(self) -> tuple[Caution, ...]: ...
+
+    @property
+    def assumptions(self) -> tuple[str, ...]: ...
+
+
+def findings(inputs: Iterable[Annotated]) -> tuple[Caution, ...]:
+    """Combine the findings of the inputs read by one calculation."""
+    return merge(item for part in inputs for item in part.cautions)
+
+
+def notes(inputs: Iterable[Annotated]) -> tuple[str, ...]:
+    """Retain each assumption once in order of first appearance."""
+    return tuple(dict.fromkeys(note for part in inputs for note in part.assumptions))
+
+
+def repeated(parts: Iterable[ParameterEstimate]) -> tuple[Caution, ...]:
+    """Take the lower middle reading of crossings in at least half the shown splits."""
+    shown = [part for part in parts if part.supplies_inference]
+    groups: dict[str, list[Caution]] = {}
+    for part in shown:
+        worst: dict[str, Caution] = {}
+        for item in sorted(part.cautions, key=_distance):
+            if item.where != "hidden variance":
+                worst.setdefault(item.code, item)
+        for code, item in worst.items():
+            groups.setdefault(code, []).append(item)
+    return tuple(
+        sorted(items, key=_distance)[(len(items) - 1) // 2]
+        for items in groups.values()
+        if 2 * len(items) >= len(shown)
+    )
+
+
+def limit_caution(where: str, reach: float | None) -> tuple[Caution, ...]:
+    """Read either a directional limit bias or a cumulative omission reach."""
+    from .inference.influence import REACH_CUT
+
+    if reach is not None and math.isfinite(reach) and reach >= REACH_CUT:
+        return (Caution("fit_setting", "limits_bind", reach, REACH_CUT, where),)
+    return ()
+
+
+REFIT: ContextVar[bool] = ContextVar("variance_refit", default=False)
+
+
+@contextmanager
+def variance_refit() -> Iterator[None]:
+    """Skip descriptive counts for a draw used solely to measure variance."""
+    token = REFIT.set(True)
+    try:
+        yield
+    finally:
+        REFIT.reset(token)

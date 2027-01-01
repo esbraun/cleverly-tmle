@@ -790,7 +790,33 @@ def attach_bootstrap(
             )
         else:
             drawn = bootstrap.interval(name, alpha)
-        estimates[name] = estimate.with_bootstrap(replace(drawn, support=support))
+        from .._cautions import Caution, merge
+
+        losses = (("failed refits", failed), ("nonfinite draws", len(kept) - drawn.n_replicates))
+        items = [
+            Caution("not_solved", "not_solved", count, 0, where)
+            for where, count in losses
+            if count > 0
+        ]
+        items.append(
+            Caution("experimental", "experimental", None, None, "continuous-time bootstrap")
+        )
+        estimates[name] = estimate.with_bootstrap(
+            replace(
+                drawn,
+                support=support,
+                cautions=merge((*estimate.cautions, *items)),
+                assumptions=estimate.assumptions,
+            )
+        )
+    bootstrap = replace(
+        bootstrap,
+        _marks={
+            name: {"cautions": item.bootstrap.cautions, "assumptions": item.bootstrap.assumptions}
+            for name, item in estimates.items()
+            if item.bootstrap is not None
+        },
+    )
     band = None
     if simultaneous:
         risks = risk_names(result.arms, result.causes, result.horizons)
@@ -1044,6 +1070,10 @@ def build_estimates(
     support: Callable[[str, int, float], Support],
     restricted: tuple[float, ...] = (),
     predictable: FloatArray | None = None,
+    event_shares: Sequence[float] | None = None,
+    jumps: int = 0,
+    solved: bool = True,
+    same_rows: bool = False,
 ) -> tuple[dict[str, ParameterEstimate], PredictableCovariance | None]:
     """Assemble the risks, their contrasts and the restricted means from the targeted walk.
 
@@ -1134,7 +1164,7 @@ def build_estimates(
                 "covariance_rule": "switched",
                 "predictable_variance": float(row @ matrix @ row),
             }
-        return make_estimate(
+        built = make_estimate(
             name,
             value,
             curve,
@@ -1146,6 +1176,31 @@ def build_estimates(
             curve_t_reference=t_reference,
             **kw,
             **extra,
+        )
+        from .._cautions import Caution
+        from ..inference._readings import annotate
+
+        items = []
+        if event_shares is not None:
+            share = event_shares[q]
+            low, high = RESTRICTED_EVENT_SHARE if q >= K else MEASURED_EVENT_SHARE
+            if not low <= share <= high:
+                items.append(
+                    Caution("thin_data", "few_events", share, low if share < low else high, name)
+                )
+            floor = MEASURED_REL_SD_EARLY if share < SHARE_FLOOR_DEFAULT else MEASURED_REL_SD
+            if risk and floor is not None and relative_sd > floor:
+                items.append(Caution("thin_data", "few_rows", relative_sd, floor, name))
+        if jumps:
+            items.append(Caution("not_solved", "not_solved", jumps, 0, "extrapolated jumps"))
+        if not solved:
+            items.append(Caution("not_solved", "not_solved", None, None, "survival score"))
+        if same_rows:
+            items.append(Caution("fit_setting", "same_rows", None, None, "survival nuisances"))
+        return annotate(
+            built,
+            items,
+            ("poor_overlap not checked in continuous time. No expected count exists.",),
         )
 
     def e(p: int) -> FloatArray:

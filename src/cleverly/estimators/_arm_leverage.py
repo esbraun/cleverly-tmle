@@ -1095,9 +1095,14 @@ def with_arm_leverage(
         is concentrated. Every other estimate is unchanged.
     """
     out = dict(estimates)
+    from ..inference._readings import annotate, rows
+
     if any(draw is None for draw in counts):
         for name in _arm_names(estimates):
-            out[name] = _labelled(estimates[name], classification, None, counted=False)
+            out[name] = annotate(
+                _labelled(estimates[name], classification, None, counted=False),
+                notes=(f"few_rows not checked for {name} arm.",),
+            )
         return out
     if reference is not None and draws is None and len(counts) > 1:
         raise ValueError("a clustered correction after repeated splits needs draws=")
@@ -1106,6 +1111,7 @@ def with_arm_leverage(
         if not per_draw or not supplies_inference(estimate.inference):
             continue
         if not all(_readable(draw) for draw in per_draw):
+            out[name] = annotate(estimate, notes=(f"few_rows not checked for {name} arm.",))
             continue
         own = None
         if reference is not None and draws is not None:
@@ -1153,6 +1159,11 @@ def with_arm_leverage(
                     estimand=name,
                     completed_estimate=corrected,
                 ),
+            )
+        corrected = rows(corrected, count.label_count, floor, f"{name} arm")
+        if record.exact and record.leverage_count < ARM_LEVERAGE_COUNT_FLOOR:
+            corrected = rows(
+                corrected, record.leverage_count, ARM_LEVERAGE_COUNT_FLOOR, f"{name} leverage"
             )
         out[name] = corrected
     return out
@@ -1333,6 +1344,9 @@ def label_sparse_arms(
         if name not in out:
             continue
         parts = out[name].deciding
+        from ..inference._readings import rows as read_rows
+
+        out[name] = read_rows(out[name], count, floor, what)
         arm = uncorrected_arm_note(count, floor, what, corrected=bool(parts))
         if not supplies_inference(out[name].inference):
             before = out[name].design_status

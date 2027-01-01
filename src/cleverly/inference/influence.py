@@ -67,6 +67,8 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..data.causal_data import CausalData
     from ..estimators._nuisance import NuisanceEstimates
 
+from .. import _cautions as annotations_for
+from .._cautions import Caution
 from .._inference_status import (
     ARM_LEVERAGE_COUNT_FLOOR,
     CONSTANT_ARM_CELL_STATUS,
@@ -1535,15 +1537,38 @@ def stamp_inference(
         stamped[name] = _with_deciding_rows(final) if reference is None else final
     if classification is None:
         return stamped
-    return {
-        name: replace(
-            estimate,
-            support=support_for(
-                classification, estimate.inference, estimate.stamped_df, estimand=name
-            ),
+    from .._support import (
+        BINARY_ASSUMPTION,
+        IN_SAMPLE_ADAPTIVE,
+        RATE_CONDITION_SENTENCE,
+        support_conditions,
+    )
+    from ._readings import annotate
+
+    for name, estimate in stamped.items():
+        support = support_for(
+            classification, estimate.inference, estimate.stamped_df, estimand=name
         )
-        for name, estimate in stamped.items()
-    }
+        items = []
+        notes = [note for note in support_conditions(support.reason) if note != BINARY_ASSUMPTION]
+        if RATE_CONDITION_SENTENCE in support.reason:
+            notes.append(RATE_CONDITION_SENTENCE)
+        if "in_sample" in classification.key.splitting:
+            width = classification.design_width
+            if IN_SAMPLE_ADAPTIVE in classification.key.qualifiers:
+                items.append(Caution("fit_setting", "same_rows", None, None, "in-sample learner"))
+            if width is not None and width.past and not width.learned:
+                items.append(
+                    Caution(
+                        "fit_setting",
+                        "same_rows",
+                        None if width.unread else width.ratio,
+                        width.limit,
+                        "design width",
+                    )
+                )
+        stamped[name] = annotate(replace(estimate, support=support), items, notes)
+    return stamped
 
 
 def carry_support(
@@ -2846,6 +2871,12 @@ class ParameterEstimate:
     components: tuple[ParameterEstimate, ParameterEstimate] | None = field(
         default=None, compare=False, repr=False
     )
+    cautions: tuple[Caution, ...] = field(
+        metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
+    )
+    assumptions: tuple[str, ...] = field(
+        metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
+    )
     _record: PolicyRecord | None = field(default=None, compare=False, repr=False, kw_only=True)
     _before_level: ParameterEstimate | None = field(
         default=None, compare=False, repr=False, kw_only=True
@@ -3029,6 +3060,66 @@ class ParameterEstimate:
             self._resolve_contrast(self._contrast)
         else:
             self._assemble_difference()
+        if not annotations_for.REFIT.get():
+            self._annotate_interval()
+
+    def _annotate_interval(self) -> None:
+        """Read the final variance decision without feeding it back into inference."""
+        items = [
+            item
+            for item in self.cautions
+            if item.where
+            not in {
+                "hidden variance",
+                "stored omission reach",
+                "estimated weights",
+                "working model",
+            }
+        ]
+        unchecked = f"limits_bind not checked for {self.name}."
+        notes = [
+            note for note in self.assumptions if note != unchecked or self.omission_reach is None
+        ]
+        if self.components:
+            items.extend(annotations_for.findings(self.components))
+            notes.extend(annotations_for.notes(self.components))
+        if self.supplies_inference:
+            if self.omission_reach is not None and not np.isfinite(self.omission_reach):
+                notes.append(unchecked)
+            items.extend(
+                annotations_for.limit_caution("stored omission reach", self.omission_reach)
+            )
+            if self.replicate is not None and self.replicate.df < 15:
+                items.append(
+                    Caution(
+                        "thin_data",
+                        "few_clusters",
+                        self.replicate.df,
+                        15,
+                        "design degrees of freedom",
+                    )
+                )
+            if self.inference == "estimated_weight_plugin":
+                items.append(
+                    Caution("fit_setting", "fixed_weights", None, None, "estimated weights")
+                )
+            if self.inference == "working_model_projection":
+                items.append(Caution("experimental", "experimental", None, None, "working model"))
+            if self._added or self._inherited_flag:
+                items.append(Caution("thin_data", "few_events", 0, 10, "hidden variance"))
+                notes.append(
+                    "Variance for unseen outcomes was added."
+                    if self._added or self._split_added
+                    else "Variance for unseen outcomes was flagged."
+                )
+            if self._restored:
+                for arm in self.components or ():
+                    if arm._before_level:
+                        items.append(Caution("thin_data", "few_events", 0, 10, arm.name))
+            if self.node is not None:
+                items.append(Caution("thin_data", "few_events", 0, 10, "boundary node"))
+        object.__setattr__(self, "cautions", annotations_for.merge(items))
+        object.__setattr__(self, "assumptions", tuple(dict.fromkeys(notes)))
 
     def _resolve_contrast(self, part: _PolicyInterval) -> None:
         if (
@@ -3168,6 +3259,17 @@ class ParameterEstimate:
                 object.__setattr__(self, "support", self.support._with_flag(self._flag))
 
     def _explain(self, reason: str) -> None:
+        if reason:
+            if reason.startswith("No row"):
+                object.__setattr__(
+                    self,
+                    "cautions",
+                    (*self.cautions, Caution("thin_data", "few_rows", 0, 24, "policy contrast")),
+                )
+                note = reason
+            else:
+                note = "few_events not checked for hidden variance."
+            object.__setattr__(self, "assumptions", (*self.assumptions, note))
         if reason and reason not in self.support.reason:
             updated = experimental_for(self.support, reason)
             if self.support.label == "experimental":
@@ -4005,7 +4107,7 @@ class ParameterEstimate:
         return {
             field_.name: getattr(self, field_.name)
             for field_ in fields(self)
-            if field_.name not in {"deciding", "_unspecified_contrast"}
+            if field_.name not in {"deciding", "_unspecified_contrast", "cautions", "assumptions"}
         }
 
     @property
@@ -4460,7 +4562,15 @@ cast(Any, ParameterEstimate).__signature__ = _estimate_signature.replace(
         p
         for p in _estimate_signature.parameters.values()
         if p.name
-        not in {"_record", "_inherited_flag", "_contrast", "_split_added", "_split_withheld"}
+        not in {
+            "cautions",
+            "assumptions",
+            "_record",
+            "_inherited_flag",
+            "_contrast",
+            "_split_added",
+            "_split_withheld",
+        }
     ]
 )
 
@@ -4596,6 +4706,12 @@ class BootstrapSummary:
     n_failed: int
     draws: FloatArray
     n_requested: int
+    cautions: tuple[Caution, ...] = field(
+        metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
+    )
+    assumptions: tuple[str, ...] = field(
+        metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
+    )
     n_failed_refits: int
     level: float
     _measured: tuple[int, float] | None = None
@@ -5128,7 +5244,9 @@ def apply_leverage(estimate: ParameterEstimate, record: LeverageCorrection) -> P
                 influence_variance=float(estimate.policy.influence_variance) * factor,
                 policy_variance=float(estimate.policy.policy_variance) * factor,
             )
-    return replace(estimate, **changes)
+    from ._readings import remeasure
+
+    return remeasure(estimate, replace(estimate, **changes))
 
 
 def with_components(
@@ -6531,6 +6649,8 @@ def median_estimates(
             )
             if undecided or parts[0].inference == UNSEEN_HISTORY_STATUS
             else None,
+            cautions=annotations_for.repeated(parts),
+            assumptions=annotations_for.notes(parts),
             support=parts[0].support._ordinary,
             # False records a checked split contrast even when all additions
             # vanish. It still uses the skew correction on its inference scale.

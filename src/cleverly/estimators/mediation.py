@@ -1573,6 +1573,71 @@ class MediationTMLE:
         else:
             a, c = self.treated, self.control
             estimates = self._static_estimates(data, targeting, support, effect_support, low, width)
+            from .._cautions import findings
+            from .._cautions import notes as inherited_notes
+            from ..inference._hidden import Node, PolicyRecord, Population
+            from ..inference._readings import annotate, read_record
+            from ..inference.thin_data import unseen_error
+
+            binary = data.family == "binomial"
+            error = unseen_error(
+                data.outcome[data.observed.astype(bool)], binary=binary, span=width
+            )
+            g = nuisance.oof.g
+            node = Node(
+                data.treatment.astype(np.int64),
+                np.maximum(g, self._lower_bound(data.n)),
+                g,
+                data.weights > 0,
+            )
+            population = Population(
+                np.arange(data.n),
+                data.weights,
+                np.where(data.observed, data.outcome, np.nan),
+                (1, None),
+                (node,),
+            )
+            blocks = (block_name(a, a), block_name(a, c), block_name(c, c))
+            for key, arm in zip(blocks, (a, a, c), strict=True):
+                code = int(data.arm_code(arm))
+                chance = np.broadcast_to(np.eye(g.shape[1])[code], g.shape)
+                prediction = nuisance.oof.b[:, :, 0]
+                exposure = PolicyRecord(population, (chance,), (prediction,), ())
+                if error is not None:
+                    estimates[key] = annotate(
+                        estimates[key],
+                        *read_record(
+                            exposure, key, estimates[key].plugin_std_error, error, binary, None
+                        ),
+                    )
+            for effect, pair in zip(
+                effect_names(self.functional, self.scale), ((1, 2), (0, 1), (0, 2)), strict=True
+            ):
+                parents = [estimates[blocks[j]] for j in pair]
+                estimates[effect] = annotate(
+                    estimates[effect], findings(parents), inherited_notes(parents)
+                )
+        from .._cautions import Caution
+        from ..inference._readings import annotate, design
+        from ..inference.thin_data import rarer_events
+
+        items = []
+        if not self.cross_fit:
+            items.append(Caution("fit_setting", "same_rows", None, None, "mediation"))
+        for arm in (a, c):
+            mask = (
+                (data.treatment == data.arm_code(arm))
+                & (data.weights > 0)
+                & data.observed.astype(bool)
+            )
+            if data.family == "binomial" and np.any(mask):
+                count = rarer_events(data.outcome[mask])
+                if count < 10:
+                    items.append(Caution("thin_data", "few_events", count, 10, f"exposure {arm}"))
+        estimates = {
+            name: annotate(design(part, None, data.family == "binomial"), items)
+            for name, part in estimates.items()
+        }
         notes: list[str] = []
         if not self.cross_fit:
             theorem = (

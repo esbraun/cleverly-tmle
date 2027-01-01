@@ -95,6 +95,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, cast, get_args
 import numpy as np
 from joblib import effective_n_jobs
 
+from .._cautions import REFIT, variance_refit
 from .._cost_check import cost_checked, fit_threads, nested
 from .._design_width import model_columns
 from .._inference_status import (
@@ -1648,7 +1649,33 @@ def score_verdict_support(
         separated = _separated_outside_constant_arms(result)
     except Exception:
         return result, classification
-    reason = score_reason(_score_equations(result, check))
+    equations = _score_equations(result, check)
+    reason = score_reason(equations)
+    from .._cautions import Caution
+    from .._support import _NOT_AN_EQUATION
+    from ..inference._readings import annotate
+
+    items = []
+    if reason:
+        for row in equations.rows:
+            if not row.passed and row.kind not in _NOT_AN_EQUATION and float(row.score) != 0:
+                items.append(
+                    Caution(
+                        "not_solved", "not_solved", float(row.score), float(row.threshold), row.name
+                    )
+                )
+    if separated:
+        items.append(Caution("not_solved", "not_solved", None, None, "separation"))
+    for row in check.rows:
+        floor = getattr(row, "outcome_floor", None)
+        if floor is not None and floor.few_events:
+            items.append(
+                Caution("thin_data", "few_events", floor.events, 10, f"{row.name} outcome floor")
+            )
+    if items and not REFIT.get():
+        result = replace(
+            result, estimates={key: annotate(item, items) for key, item in result.estimates.items()}
+        )
     updated = with_floor_condition(classification, few)
     updated = with_separation_condition(updated, separated)
     updated = with_score_condition(updated, reason)
@@ -6229,8 +6256,13 @@ class TMLE:
         )
 
         def relabelled(estimate: ParameterEstimate) -> ParameterEstimate:
+            from .._cautions import Caution, merge
+
+            gap = Caution("not_solved", "not_solved", shift, QUADRATURE_SHIFT_LIMIT, "quadrature")
             return replace(
-                estimate, support=experimental_for(estimate.support, condition.condition)
+                estimate,
+                cautions=merge((*estimate.cautions, gap)),
+                support=experimental_for(estimate.support, condition.condition),
             )
 
         # Every estimate of a continuous MSM fit is a coefficient of the projection.
@@ -6396,7 +6428,7 @@ class TMLE:
         def one(code: int) -> tuple[int, dict[str, ParameterEstimate] | None, str]:
             keep = leave_one_cluster_out(cluster, code)
             try:
-                with _suppressed(), not_kept("cluster jackknife refit"):
+                with _suppressed(), not_kept("cluster jackknife refit"), variance_refit():
                     result = refitter.refit(
                         data.subset(keep),
                         intermediate_value=intermediate_value,
@@ -6485,7 +6517,7 @@ class TMLE:
 
         def one(r: int) -> tuple[int, dict[str, ParameterEstimate] | None, str]:
             try:
-                with _suppressed(), not_kept("replicate refit"):
+                with _suppressed(), not_kept("replicate refit"), variance_refit():
                     result = refitter.refit(
                         data.with_replicate_weights(r),
                         intermediate_value=intermediate_value,
@@ -10838,6 +10870,19 @@ class TMLE:
                 ),
                 pooled,
             )
+            if not REFIT.get():
+                from ..inference._readings import annotate, fold_findings
+
+                masses = _conditional_centring(
+                    data, fold_evaluated, reference, self._known_score(data, "att")
+                )
+                for key, part in fold_evaluated.items():
+                    mass = masses.get(key, data.weights)
+                    active = np.ones(data.n, bool)
+                    if key in stratum_of and data.strata is not None:
+                        active &= data.strata == stratum_of[key]
+                    items = fold_findings(key, indices, mass, data.cluster, active, update=False)
+                    fold_evaluated[key] = annotate(part, items)
             fold_evaluated_report.update(fold_evaluated)
             fold_estimates.update(
                 {
@@ -10870,6 +10915,23 @@ class TMLE:
             # floor of the fit's mechanism (few-cluster-fold-variance). Below it the nuisances
             # of some fold are fitted on too few clusters, and the interval is labelled.
             status = "few_cluster_plugin"
+            from .._cautions import Caution
+            from ..inference._readings import annotate
+
+            training = smallest_training_clusters(
+                data.cluster, indices, data.weights if data.is_weighted else None
+            )
+            item = Caution(
+                "thin_data",
+                "few_clusters",
+                training,
+                MINIMUM_FOLD_TRAINING_CLUSTERS[nuisance.treatment_mechanism],
+                "training clusters",
+            )
+            estimates = {name: annotate(part, [item]) for name, part in estimates.items()}
+            fold_evaluated_report = {
+                name: annotate(part, [item]) for name, part in fold_evaluated_report.items()
+            }
         cluster_reference = (
             None
             if prepared.cluster is None
@@ -12488,8 +12550,8 @@ class TMLE:
                 )
                 for name, estimate in out.items()
             }
+        records: dict[float | None, Any] = {}
         if data.family == "binomial":
-            records = {}
             if (
                 any(
                     e.bounds in ((0.0, 1.0), (-1.0, 1.0))
@@ -12546,6 +12608,40 @@ class TMLE:
                 before_level,
                 fold=not checks_cells,
             )
+        if (
+            not REFIT.get()
+            and not records
+            and nuisance.fits_outcome
+            and nuisance.fits_treatment
+            and group in ("mean", "att", "atc")
+            and data.treatment_kind == "discrete"
+        ):
+            records = _point_records(
+                context,
+                nuisance,
+                index,
+                data.intermediate,
+                nuisance._record_inputs
+                or (
+                    resolve_g_bounds(
+                        self.g_bounds, self._bounds_n(data), for_att=group in ("att", "atc")
+                    ),
+                    self.nuisance_bound,
+                    None,
+                    None,
+                ),
+            )
+        out = _point_findings(
+            out,
+            context,
+            nuisance,
+            records,
+            group,
+            data.family == "binomial",
+            index,
+            _align_groups(_targeting_folds(fluctuation), index, n),
+            self.nuisance_bound,
+        )
         sink = READS_SINK.get()
         if sink is not None:
             sink.update(context.reads)
@@ -12816,6 +12912,7 @@ class TMLE:
                     # The record holds the stratum's own fold weights, so it embeds unchanged.
                     folds=estimate.folds,
                 )
+                whole = replace(whole, cautions=estimate.cautions, assumptions=estimate.assumptions)
                 # The embedding scales every unit's share alike and adds units that hold none.
                 return replace(
                     whole,
@@ -13044,13 +13141,14 @@ class TMLE:
                 data, folds, scaler, config, intermediate_value, seed=seed
             )
             # Not the public ``retarget``: a replicate never classifies, it carries its fit's label.
-            estimates, _, _ = self._retarget_detailed(
-                data,
-                nuisance,
-                estimands=estimands,
-                intermediate_value=intermediate_value,
-                fold_report=False,
-            )
+            with variance_refit():
+                estimates, _, _ = self._retarget_detailed(
+                    data,
+                    nuisance,
+                    estimands=estimands,
+                    intermediate_value=intermediate_value,
+                    fold_report=False,
+                )
             per_repeat.append(estimates)
         combined = self._combine_repeats(per_repeat)
         # The plug-in standard error is the replicate's own curve at every status, which is
@@ -13178,6 +13276,9 @@ def _with_floors(
             estimand_floor=floor if family is not None else None,
             floor_reason=reason,
         )
+        from ..inference._readings import design
+
+        out[name] = design(out[name], data.cluster, data.family == "binomial", longitudinal=False)
     return out
 
 
@@ -13963,6 +14064,8 @@ def _carry_cell_status(
                 constant_cell=constant,
                 reads_out_of_range=inherited,
             ),
+            cautions=() if source is None else source.cautions,
+            assumptions=() if source is None else source.assumptions,
             outcome_family=None if source is None else source.outcome_family,
             skew_interval=source is not None and source.skew_interval,
         )
@@ -14233,3 +14336,161 @@ def tmle(
     )
     estimator = TMLE(**kwargs)
     return estimator.fit(data)
+
+
+def _point_findings(
+    estimates: dict[str, ParameterEstimate],
+    ctx: TargetContext,
+    nuisance: NuisanceEstimates,
+    records: dict[float | None, Any],
+    group: str,
+    binary: bool,
+    index: IntArray | None,
+    folds: Sequence[IntArray] | None,
+    lower: float,
+) -> dict[str, ParameterEstimate]:
+    """Read each arm once per target population, including unreported component means."""
+    from .._cautions import Caution
+    from ..inference._hidden import Node, PolicyRecord, Population
+    from ..inference._readings import annotate, design, fold_findings, read_record
+    from ..inference.cluster import influence_variance
+    from ..inference.thin_data import unseen_error
+
+    if REFIT.get():
+        return estimates
+    y = ctx.scaler.unscale_levels(ctx.scaled[ctx.observed])
+    error = unseen_error(y, binary=binary)
+    out = {}
+    cache: dict[tuple[float | None, float | None], tuple[list[Caution], list[str]]] = {}
+    levels = {
+        next(iter(read)): estimates[name]
+        for name, read in ctx.reads.items()
+        if read and len(read) == 1 and name in estimates and estimates[name].scale == "level"
+    }
+    if not nuisance.fits_treatment and nuisance.missingness is not None:
+        idx = np.arange(ctx.n) if index is None else index
+        raw = np.asarray(nuisance.missingness[idx]).reshape(ctx.n, -1)
+        if raw.shape[1] == 1:
+            node = Node(
+                np.zeros(ctx.n, dtype=np.int64), np.maximum(raw, lower), raw, np.ones(ctx.n, bool)
+            )
+            pop = Population(
+                idx, ctx.weights, np.where(ctx.observed, ctx.scaled, np.nan), (1, None), (node,)
+            )
+            records[None] = PolicyRecord(
+                pop, (np.ones_like(raw),), (ctx.targeted.observed[:, None],), ()
+            )
+    for name, estimate in estimates.items():
+        part = design(estimate, ctx.cluster, binary)
+        decision = getattr(nuisance, "arm_decision", None)
+        if decision is not None and not decision.cross_fit and not decision.fallback:
+            part = annotate(
+                part,
+                (
+                    Caution(
+                        "fit_setting", "same_rows", dimension, 4, f"reduced regression {family}"
+                    )
+                    for family, dimension, passed in decision.readings
+                    if not passed
+                ),
+            )
+        if nuisance.riesz is not None or (
+            ctx.policies is not None
+            and nuisance.policies is not None
+            and nuisance.policies.component_codes is None
+        ):
+            part = annotate(part, notes=("poor_overlap not checked. No expected count exists.",))
+        read = ctx.reads.get(name) or ctx.outcome_arms.get(name)
+        codes: list[float | None] = [*sorted(read)] if read else []
+        if parameter_stem(name) in ("ey_obs", "paf", "par") or (not codes and None in records):
+            codes.append(None)
+        conditioning = None
+        if group in ("att", "atc") and read:
+            conditioning = (
+                ctx.reference
+                if group == "atc"
+                else next((a for a in read if a != ctx.reference), None)
+            )
+        for code in codes:
+            where = "observed outcome" if code is None else f"arm {code:g}"
+            key = (code, conditioning)
+            if key not in cache:
+                items: list[Caution] = []
+                notes: list[str] = []
+                record = records.get(code)
+                if code == LEARNED_RULE_CODE and ("learned_rule" in name or "optimal_rule" in name):
+                    items.append(
+                        Caution("experimental", "experimental", None, None, "learned rule")
+                    )
+                if folds:
+                    arm = ctx.observed if code is None else ctx.observed & (ctx.treatment == code)
+                    if conditioning == code and ctx.known_score is not None:
+                        arm = np.ones(ctx.n, bool)
+                    items.extend(
+                        fold_findings(where, folds, ctx.weights, ctx.cluster, arm, update=True)
+                    )
+                if record is not None and error is not None:
+                    se = 0.0
+                    if conditioning is not None and code is not None:
+                        where += f" among arm {conditioning:g}"
+                        own = ctx.treatment == conditioning
+                        mass = np.average(own, weights=ctx.weights)
+                        score = nuisance.propensity.values[
+                            :, nuisance.propensity.column_for(conditioning)
+                        ]
+                        if index is not None:
+                            score = score[index]
+                        weight = (
+                            own.astype(float)
+                            if ctx.known_score is None
+                            else ctx.known_score[conditioning]
+                        )
+                        if (
+                            mass > 0
+                            and np.sum(weight * ctx.weights) > 0
+                            and code in ctx.targeted.arms
+                        ):
+                            record = replace(
+                                record, chances=(record.chances[0] * (score / mass)[:, None],)
+                            )
+                            q = ctx.targeted.arms[code]
+                            psi = np.average(q, weights=ctx.weights * weight)
+                            a = next(a for a in codes if a is not None and a != ctx.reference)
+                            column = ctx.submodel.contrast_column_for(a)
+                            sign = 1 if code != ctx.reference else -1
+                            residual = np.where(
+                                ctx.observed & (ctx.treatment == code),
+                                ctx.scaled - ctx.targeted.observed,
+                                0.0,
+                            )
+                            curve = ctx.weights * (
+                                sign * column * residual
+                                + weight / np.average(weight, weights=ctx.weights) * (q - psi)
+                            )
+                            se = float(
+                                np.sqrt(
+                                    influence_variance(
+                                        ctx.scaler.unscale_influence(curve),
+                                        ctx.cluster,
+                                        centring=ctx.weights * weight,
+                                    )
+                                )
+                            )
+                    elif code is not None and code in levels:
+                        se = levels[code].plugin_std_error
+                    elif code is not None and code in ctx.__dict__.get("means", {}):
+                        curve = ctx.scaler.unscale_influence(ctx.means[code].influence_curve)
+                        se = float(
+                            np.sqrt(influence_variance(curve, ctx.cluster, centring=ctx.weights))
+                        )
+                    elif estimate.scale == "level":
+                        se = estimate.plugin_std_error
+                    found, extra = read_record(record, where, se, error, binary, ctx.cluster)
+                    items.extend(found)
+                    notes.extend(extra)
+                elif code is not None:
+                    notes.append(f"poor_overlap not checked for {where}.")
+                cache[key] = (items, notes)
+            part = annotate(part, *cache[key])
+        out[name] = part
+    return out

@@ -2436,6 +2436,10 @@ class ContinuousSurvivalTMLE:
             alpha=self.alpha,
             support=support,
             restricted=restricted,
+            event_shares=initial.shares,
+            jumps=bounded_pairs,
+            solved=result.converged,
+            same_rows=not self.cross_fit and not nuisances_donsker,
             predictable=predictable,
         )
         return estimates, record, covariance

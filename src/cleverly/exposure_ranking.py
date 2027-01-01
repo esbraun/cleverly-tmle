@@ -20,6 +20,7 @@ import numpy as np
 from scipy import stats
 
 from ._assessment_cache import AssessmentCache
+from ._cautions import Caution, findings, notes
 from ._cost_check import cost_checked_call
 from ._inference_status import FEW_CLUSTER_THRESHOLD, is_labelled, supplies_inference
 from ._support import CLUSTER_POPULATION, Support, without_cluster_condition
@@ -687,6 +688,12 @@ class ExposureRankingResult:
     replayability : Replayability
     """
 
+    adjusted_cautions: tuple[Caution, ...] = field(
+        metadata={"interval_annotation": True}, default=(), init=False, repr=False, compare=False
+    )
+    adjusted_assumptions: tuple[str, ...] = field(
+        metadata={"interval_annotation": True}, default=(), init=False, repr=False, compare=False
+    )
     entries: tuple[ExposureRankingEntry, ...]
     facts: ExposureRankingFacts
     adjustment_key: AdjustmentKey
@@ -723,6 +730,19 @@ class ExposureRankingResult:
         _check_protocol(self.protocol)
         max_t = (self.method, self.error_rate) == (METHOD_NAMES["max_t"], "fwer")
         bh = (self.method, self.error_rate) == (METHOD_NAMES["bh"], "fdr")
+        inputs = [entry.estimate for entry in self.entries if entry.adjusted_pvalue is not None]
+        gap = (
+            (Caution("experimental", "experimental", None, None, "Benjamini-Hochberg"),)
+            if bh
+            else ()
+        )
+        small = (
+            ("Max-T family-wise error was 0.08 at 2,000 rows.",)
+            if max_t and self.facts.n < 4000
+            else ()
+        )
+        object.__setattr__(self, "adjusted_cautions", (*findings(inputs), *gap))
+        object.__setattr__(self, "adjusted_assumptions", (*notes(inputs), *small))
         if not max_t and not bh:
             raise ValueError(
                 "method and error_rate must be 'step-down max-T' with 'fwer' or "

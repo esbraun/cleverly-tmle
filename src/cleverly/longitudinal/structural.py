@@ -1285,6 +1285,16 @@ def _labelled(
 
 def _with_label(estimate: ParameterEstimate, decided: Sequence[_Decided]) -> ParameterEstimate:
     """``estimate`` with the sparse label if its records, one a split, give a reason for it."""
+    from .._cautions import Caution
+    from ..inference._readings import annotate
+
+    items = []
+    for part in decided:
+        if part.sparse:
+            items.append(Caution("thin_data", "few_rows", part.rows, part.floor, estimate.name))
+        if part.silent > LABELLED_SHARE:
+            items.append(Caution("thin_data", "few_events", 0, 10, estimate.name))
+    estimate = annotate(estimate, items)
     note = _label_note(decided)
     if note is None or not estimate.supplies_inference:
         return estimate

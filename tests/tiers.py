@@ -47,6 +47,7 @@ STATIC: frozenset[str] = frozenset(
     {
         "canonical_line_endings",
         "canonical_runner_parity",
+        "caution_counts",
         "docs_impact",
         "docs_map",
         "documentation_capability_map",
@@ -634,6 +635,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "support_label",
         "support_review_fixes",
         "support_same_numbers",
+        "thin_data",
         "truncation_label",
     }
 )

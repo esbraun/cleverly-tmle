@@ -44,6 +44,7 @@ from typing import Any, Final, Literal
 import numpy as np
 from scipy.special import digamma
 
+from ._cautions import Caution
 from ._pooled_targeting import TARGETING_SPAN_RTOL, solve_pooled, span_basis
 from ._support import CLUSTER_POPULATION, Support
 from ._typing import FloatArray, IntArray
@@ -1054,6 +1055,12 @@ class TargetingCurve:
     status_reason: str
     backend: str | None = None
     span: dict[str, float] = field(default_factory=dict, repr=False)
+    cautions: tuple[Caution, ...] = field(
+        metadata={"interval_annotation": True}, default=(), repr=False, compare=False, kw_only=True
+    )
+    assumptions: tuple[str, ...] = field(
+        metadata={"interval_annotation": True}, default=(), repr=False, compare=False, kw_only=True
+    )
     evaluation: TargetingEvaluation | None = field(default=None, repr=False, compare=False)
     fit: Any = field(default=None, repr=False, compare=False)
     score_curve: Any = field(default=None, repr=False, compare=False)
@@ -1484,6 +1491,10 @@ def targeting_fit(
                 return True
         return False
 
+    from .inference.thin_data import fold_rows
+
+    cautions = []
+    assumptions = []
     builder = _TargetingRows(
         z=z,
         alpha=float(alpha),
@@ -1500,6 +1511,33 @@ def targeting_fit(
         layout = layouts[name]
         plug_ins[name] = _point_values(layout, targeted.tau, mass, grid_, edges)
         facts = _cut_facts(layout, mass, grid_)
+        effective_units = fold_rows(mass, data.cluster)
+        for fraction, fact in facts.items():
+            if fraction >= 1 or fact.rows_in_top < TARGETING_MIN_TOP_ROWS:
+                continue
+            place = f"{name}, top {fraction:g}"
+            if fact.rows_in_top < TARGETING_MEASURED_TOP_ROWS:
+                cautions.append(
+                    Caution(
+                        "thin_data",
+                        "few_rows",
+                        fact.rows_in_top,
+                        TARGETING_MEASURED_TOP_ROWS,
+                        place,
+                    )
+                )
+            if fact.tied and math.isfinite(fact.share):
+                assumptions.append(f"{place} uses {fact.share:.6g} of the tied group.")
+            if effective_units > 0:
+                size = _block_sums(mass[layout.order], layout.starts) / mass.sum()
+                end = np.cumsum(size)
+                counts = np.diff(np.append(layout.starts, layout.order.size))
+                se = math.sqrt(fraction * (1 - fraction) / effective_units)
+                near = np.minimum(abs(end - fraction), abs(end - size - fraction)) <= 2 * se
+                for j in np.flatnonzero(near & (size >= se) & (counts > 1)):
+                    assumptions.append(
+                        f"{place} is near the edge of a tied group of {counts[j]} people."
+                    )
         atoms = _has_atoms(layout, data.n)
         m = _block_sums(mass[layout.order], layout.starts)
         cumulative = np.cumsum(m)
@@ -1548,6 +1586,8 @@ def targeting_fit(
     status = _worst([*statuses, config_status])
     reasons = list(dict.fromkeys([*config_reasons, *builder.reasons]))
     return TargetingCurve(
+        cautions=tuple(cautions),
+        assumptions=tuple(assumptions),
         score=names[0],
         compare=names[1] if len(names) == 2 else None,
         route=route,

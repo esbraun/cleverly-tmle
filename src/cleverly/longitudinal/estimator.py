@@ -89,6 +89,7 @@ import numpy as np
 from sklearn.base import clone
 
 from .._assessment_cache import AssessmentCache, result_cache_token
+from .._cautions import REFIT, variance_refit
 from .._cost_check import cost_checked, fit_threads, in_fit, nested
 from .._design_width import G14Scope, RegressionWidth, longitudinal_advice, node_columns
 from .._inference_status import (
@@ -5926,6 +5927,23 @@ class _FitWidths:
             ratios = self.ratios(estimate.name)
             if not ratios:
                 return estimate
+            from .._cautions import Caution
+            from ..inference._readings import annotate
+
+            estimate = annotate(
+                estimate,
+                (
+                    Caution(
+                        "fit_setting",
+                        "same_rows",
+                        None if ratio.unread else ratio.excess * ratio.limit,
+                        ratio.limit,
+                        f"{ratio.plan or estimate.name}, {ratio.role or 'design'}, "
+                        f"visit {ratio.visit}, {ratio.unit}",
+                    )
+                    for ratio in ratios
+                ),
+            )
             summary = estimate.bootstrap
             if summary is not None:
                 kind: Kind = "bootstrap_bca" if summary.interval == "bca" else "bootstrap"
@@ -7095,6 +7113,9 @@ def _estimates(
                     data, fit, scaler, mechanism, mechanism_bounds, populations, plans
                 ),
             )
+        estimates[name] = _level_findings(
+            estimates[name], data, fit, scaler, mechanism, mechanism_bounds, populations, plans
+        )
         level_of[id(fit)] = estimates[name]
     for fit in fits.values():
         if fit.regimen.label == reference.label:
@@ -7175,7 +7196,9 @@ def _estimates(
         )
         # A bounded contrast is the difference of the two levels in its estimate and its
         # curve, so its interval reads them (correlated MOVER on their logit intervals).
-        estimates[name] = with_components(estimates[name], level_of[id(fit)], level_of[id(base)])
+        estimates[name] = _with_level_findings(
+            estimates[name], level_of[id(fit)], level_of[id(base)]
+        )
     # Each estimate reads its own arms, so its count can fall below the design count the fit's
     # status read: below three it is withheld, below its floor labelled.
     estimates = restamp_cluster_reference(
@@ -7354,8 +7377,15 @@ def _with_floors(
     regimens' follow indicators, :func:`_follow_arms`); every other estimate records the fit's.
     """
     effective = _effective(data)
+    from ..inference._readings import design
+
     if effective is None:
-        return dict(estimates)
+        return {
+            name: design(
+                item, None, data.family == "binomial" or data.is_survival, longitudinal=True
+            )
+            for name, item in estimates.items()
+        }
     out = {}
     for name, estimate in estimates.items():
         floor, reason = floors.get(name, (None, None))
@@ -7366,6 +7396,12 @@ def _with_floors(
             effective_clusters=own.effective,
             estimand_floor=floor if family is not None else None,
             floor_reason=reason,
+        )
+        out[name] = design(
+            out[name],
+            data.cluster,
+            data.family == "binomial" or data.is_survival,
+            longitudinal=True,
         )
     return out
 
@@ -7485,6 +7521,9 @@ def _policy_estimates(
                     data, fit, scaler, mechanism, mechanism_bounds, populations, plans
                 ),
             )
+        estimates[name] = _level_findings(
+            estimates[name], data, fit, scaler, mechanism, mechanism_bounds, populations, plans
+        )
         level_of[id(fit)] = estimates[name]
     for fit in fits.values():
         if fit.regimen.label == reference.label:
@@ -7542,7 +7581,9 @@ def _policy_estimates(
         )
         # As in _estimates: the contrast's interval reads its two levels by MOVER, on their
         # influence-curve spreads, joined with the normal interval at its policy-weighted SE.
-        estimates[name] = with_components(estimates[name], level_of[id(fit)], level_of[id(base)])
+        estimates[name] = _with_level_findings(
+            estimates[name], level_of[id(fit)], level_of[id(base)]
+        )
     estimates = restamp_cluster_reference(
         estimates,
         _cluster_reference(data, contributors=contributors),
@@ -7742,6 +7783,28 @@ def _with_score_verdict(
         ),
     )
     updated = with_score_condition(updated, longitudinal_score_reason(check))
+    from .._cautions import Caution, merge
+    from .._support import _unsolved_row
+    from ..validation._longitudinal_summary import _score_node
+
+    unsolved = []
+    thin = []
+    for row in check.rows:
+        if _unsolved_row(row, float(check.tolerance)):
+            ratio = getattr(row, "rule_ratio", None)
+            amount = abs(float(row.relative_score)) if ratio is None else float(ratio)
+            unsolved.append(
+                Caution(
+                    "not_solved",
+                    "not_solved",
+                    amount,
+                    float(check.tolerance) if ratio is None else 1.0,
+                    _score_node(row),
+                )
+            )
+        floor = getattr(row, "outcome_floor", None)
+        if floor is not None and floor.few_events:
+            thin.append(Caution("thin_data", "few_events", floor.events, 10, _score_node(row)))
     if repeats and repeats[0].learned_regimen is not None:
         resolved = resolved_fold_covariance(updated, repeats[0].fits.values())
         assert resolved is not None
@@ -7759,6 +7822,9 @@ def _with_score_verdict(
             )
         return replace(
             estimate,
+            cautions=merge(
+                (*estimate.cautions, *unsolved, *(thin if estimate.name not in enough else ()))
+            ),
             support=_support_of(
                 updated,
                 estimate.inference,
@@ -9275,7 +9341,7 @@ class _SequentialEstimator:
                         f"no follower of {label!r} has replicate weight at node {time}",
                     ), None
             try:
-                with _suppressed(), not_kept("replicate refit"):
+                with _suppressed(), not_kept("replicate refit"), variance_refit():
                     result = refitter.refit(
                         data.with_replicate_weights(r),
                         frozen_folds=(folds,),
@@ -9411,7 +9477,7 @@ class _SequentialEstimator:
         def one(code: int) -> _VarianceRefit:
             keep = leave_one_cluster_out(cluster, code)
             try:
-                with _suppressed(), not_kept("cluster jackknife refit"):
+                with _suppressed(), not_kept("cluster jackknife refit"), variance_refit():
                     result = refitter.refit(
                         data.subset(keep),
                         frozen_folds=(refit_folds(folds, keep),),
@@ -12792,7 +12858,7 @@ class _SequentialEstimator:
         ):
             return result
         band = bootstrap_band(
-            bootstrap,
+            result.bootstrap if result.bootstrap is not None else bootstrap,
             {name: estimate.psi for name, estimate in banded.items()},
             {name: estimate.plugin_std_error for name, estimate in banded.items()},
             alpha=self.alpha_sig,
@@ -13359,7 +13425,8 @@ class _SequentialEstimator:
         if g_bounds is not None:
             replicate._frozen_g_bounds = g_bounds
             replicate._keeps_frozen_g_bounds = True
-        refit = replicate.fit(data)
+        with variance_refit():
+            refit = replicate.fit(data)
         # The frequency fast path reads the curve alone.
         return {
             name: (estimate.psi, estimate._bootstrap_std_error())
@@ -17378,6 +17445,7 @@ def _exact_replay_equal(left: Any, right: Any) -> bool:
         return all(
             _exact_replay_equal(getattr(left, item.name), getattr(right, item.name))
             for item in fields(left)
+            if not item.metadata.get("interval_annotation")
         )
     if isinstance(left, Mapping):
         return tuple(left) == tuple(right) and all(
@@ -18217,3 +18285,66 @@ def gformula(
         family=family,
         continuous_treatment=continuous_treatment,
     )
+
+
+def _level_findings(
+    estimate: ParameterEstimate,
+    data: LongitudinalData,
+    fit: RegimenFit,
+    scaler: OutcomeScaler,
+    mechanism: Mechanism | None,
+    bounds: tuple[float, float] | None,
+    populations: _RecordCache,
+    plans: Sequence[Plan],
+) -> ParameterEstimate:
+    """Read follower weights at the horizon of this regimen."""
+    from .._cautions import Caution
+    from ..inference._readings import annotate, read_record
+    from ..inference.thin_data import unseen_error
+    from ._omission import clipped_mass
+
+    if REFIT.get():
+        return estimate
+    where = estimate.name
+    if hasattr(fit, "stages"):
+        return annotate(
+            estimate, notes=(f"poor_overlap not checked for {where}. No expected count exists.",)
+        )
+    record = estimate._record
+    if record is None:
+        record = _regimen_record(data, fit, scaler, mechanism, bounds, populations, plans)
+    if record is None:
+        return annotate(estimate, notes=(f"poor_overlap not checked for {where}.",))
+    plan = next((p for p in plans if p.label == fit.regimen.label), None)
+    clipped = None
+    if plan is not None and mechanism is not None and bounds is not None:
+        clipped = clipped_mass(data, fit, plan, mechanism, bounds)
+    y = record.population.outcome
+    binary = data.family == "binomial" or data.is_survival
+    error = unseen_error(scaler.unscale_levels(y[np.isfinite(y)]), binary=binary)
+    if error is None:
+        return annotate(estimate, notes=(f"poor_overlap not checked for {where}.",))
+    items, notes = read_record(
+        record,
+        where,
+        estimate.plugin_std_error,
+        error,
+        binary,
+        data.cluster,
+        longitudinal=True,
+        clipped=clipped,
+    )
+    if fit.folds is not None:
+        items.append(Caution("experimental", "experimental", None, None, where))
+    return annotate(estimate, items, notes)
+
+
+def _with_level_findings(
+    estimate: ParameterEstimate, one: ParameterEstimate, zero: ParameterEstimate
+) -> ParameterEstimate:
+    """Carry both levels even when the scale precludes storing bounded components."""
+    from .._cautions import findings, notes
+    from ..inference._readings import annotate
+
+    parts = (one, zero)
+    return annotate(with_components(estimate, one, zero), findings(parts), notes(parts))

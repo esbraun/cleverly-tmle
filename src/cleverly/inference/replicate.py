@@ -1006,7 +1006,9 @@ def replicate_estimates(
             )
             for name, item in out.items()
         }
-    return out
+    from ._readings import remeasure
+
+    return {name: remeasure(estimates[name], item) for name, item in out.items()}
 
 
 def refit_estimates(
@@ -1100,7 +1102,9 @@ def refit_estimates(
             continue
         before = replace(item, inference=item.design_status or "influence_curve")
         out[name] = keep_withheld(item, with_refit(before, record, floor=floor), replicate=record)
-    return out
+    from ._readings import remeasure
+
+    return {name: remeasure(estimates[name], item) for name, item in out.items()}
 
 
 def with_refit(

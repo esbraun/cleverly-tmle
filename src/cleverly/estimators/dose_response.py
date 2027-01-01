@@ -2333,5 +2333,16 @@ class DoseResponseTMLE:
                     # range for a logit; the skew-widened t needs none (X290).
                     skew_interval=True,
                 )
+                from ..inference._readings import annotate, design
+                from ..inference._readings import rows as read_rows
+
+                measured = design(estimates[name], data.cluster, data.family == "binomial")
+                measured = read_rows(measured, min(report.kish, report.rows), 60, name)
+                estimates[name] = annotate(
+                    measured,
+                    notes=(
+                        "poor_overlap not checked for a continuous dose. No expected count exists.",
+                    ),
+                )
             out.append((estimates, tuple(supports), scores))
         return out

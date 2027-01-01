@@ -303,7 +303,11 @@ def _exact(value: Any, seen: frozenset[int]) -> Any:
         _named(type(value))
         return {
             "dataclass": _qualified(type(value)),
-            "fields": {f.name: _exact(getattr(value, f.name), inner) for f in fields(value)},
+            "fields": {
+                f.name: _exact(getattr(value, f.name), inner)
+                for f in fields(value)
+                if not f.metadata.get("interval_annotation")
+            },
         }
     get_params = getattr(value, "get_params", None)
     if callable(get_params):

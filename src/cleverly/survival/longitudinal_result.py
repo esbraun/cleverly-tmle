@@ -1083,8 +1083,56 @@ def build_result(
 
     coarsened = () if record.resolution is None else (coarsened_limit(record.resolution),)
 
+    from .._cautions import Caution
+    from ..inference._readings import annotate
+
+    readings: dict[str, list[Caution]] = {}
+
     def support(name: str, curve: FloatArray, scale: str, j: int, k: int, *regimes: int) -> Support:
         share = float(np.mean((event_code == codes[j]) & (event_time <= est.horizons[k])))
+        items = []
+        for r in regimes:
+            count = record.followers_at_last[r]
+            if count < LONGITUDINAL_FOLLOWERS:
+                items.append(
+                    Caution("thin_data", "few_rows", count, LONGITUDINAL_FOLLOWERS, labels[r])
+                )
+            excess = record.past_cap_share[r][k]
+            if excess > LONGITUDINAL_PAST_CAP_SHARE:
+                items.append(
+                    Caution(
+                        "fit_setting",
+                        "limits_bind",
+                        excess,
+                        LONGITUDINAL_PAST_CAP_SHARE,
+                        f"{labels[r]} cap",
+                    )
+                )
+        if record.bounded_share > LONGITUDINAL_BOUNDED_SHARE:
+            items.append(
+                Caution(
+                    "fit_setting",
+                    "limits_bind",
+                    record.bounded_share,
+                    LONGITUDINAL_BOUNDED_SHARE,
+                    "weight floor",
+                )
+            )
+        if record.visit_bound_share > 0:
+            items.append(
+                Caution("fit_setting", "limits_bind", record.visit_bound_share, 0, "visit bound")
+            )
+        if jump_bounded:
+            items.append(Caution("not_solved", "not_solved", None, None, "extrapolated jumps"))
+        low, high = LONGITUDINAL_EVENT_SHARE
+        if not low <= share <= high:
+            items.append(
+                Caution("thin_data", "few_events", share, low if share < low else high, name)
+            )
+        relative = influence_row(name, curve).variance_rel_sd
+        if scale != "ratio" and relative > LONGITUDINAL_REL_SD:
+            items.append(Caution("thin_data", "few_rows", relative, LONGITUDINAL_REL_SD, name))
+        readings[name] = items
         label = continuous_longitudinal_support(
             scale=scale,
             n=n,
@@ -1106,7 +1154,7 @@ def build_result(
         name: str, value: float, curve: FloatArray, scale: str, sup: Support, **kw: Any
     ) -> ParameterEstimate:
         _check_parameter(name, estimates)
-        return make_estimate(
+        built = make_estimate(
             name,
             float(value),
             curve,
@@ -1116,6 +1164,11 @@ def build_result(
             rule_widened=False,
             support=sup,
             **kw,
+        )
+        return annotate(
+            built,
+            readings.get(name, ()),
+            ("poor_overlap not checked in continuous time. No expected count exists.",),
         )
 
     estimates: dict[str, ParameterEstimate] = {}

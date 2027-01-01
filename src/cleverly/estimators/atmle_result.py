@@ -1219,6 +1219,36 @@ def fit_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> Ad
         support=_support(),
         outcome_family=family,
     )
+    from .._cautions import Caution, overlap_cautions
+    from ..inference._readings import annotate
+    from ..inference.thin_data import half_weight_followers, rarer_events
+
+    items = []
+    if not fit.converged:
+        items.append(Caution("not_solved", "not_solved", fit.passes, None, "trial targeting"))
+    for arm in (0, 1):
+        trial = checked.s == 1
+        g = fit.treatment_probability[trial]
+        raw = g if arm else 1 - g
+        limited = np.clip(raw, *fit.probability_bounds)
+        if fit.missingness_raw is not None:
+            response = fit.missingness_raw[trial]
+            raw = raw * response
+            limited = limited * np.clip(response, *fit.probability_bounds)
+        if limited.size and np.all(limited > 0):
+            items.extend(
+                overlap_cautions(f"trial arm {arm}", half_weight_followers(1 / limited, raw), None)
+            )
+        mask = trial & (checked.a == arm)
+        if checked.seen is not None:
+            mask &= checked.seen
+        if family == "binomial" and np.any(mask):
+            count = rarer_events(checked.y[mask])
+            if count < 10:
+                items.append(Caution("thin_data", "few_events", count, 10, f"trial arm {arm}"))
+    estimate = annotate(
+        estimate, items, ("poor_overlap one-follower shift not checked for trial arm means.",)
+    )
     levels = tuple(data.treatment_levels)
     provenance = record(
         data, fit.folds, random_state=seed, run_id=method.runtime.run_id, learners=(method,)
