@@ -83,6 +83,7 @@ from joblib import effective_n_jobs
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
+from ..data.weighting import positive_rows
 from ..exceptions import DataError, MethodConfigurationError
 from ..utils.memory import available_memory
 from ..utils.parallel import map_parallel, resolve_n_jobs
@@ -229,6 +230,7 @@ def _refuse_unaffordable(
     core: int | None = None,
     table_free: bool = False,
     gathers: int = 1,
+    allocated: int | None = None,
 ) -> None:
     """Refuse a hazard design larger than the available memory, before it is allocated.
 
@@ -259,7 +261,7 @@ def _refuse_unaffordable(
     """
     free = available_memory()
     table = (
-        _table_free_density(n, n_covariates, n_bins, gathers)
+        _table_free_density(n, n_covariates, n_bins, gathers, allocated)
         if table_free
         else records * columns * 8
     )
@@ -271,7 +273,7 @@ def _refuse_unaffordable(
         if table_at is not None:
             return table_at(k)
         if table_free:
-            return _table_free_density(n, n_covariates, k, gathers)
+            return _table_free_density(n, n_covariates, k, gathers, allocated)
         return hazard_design_bytes(n, k, n_covariates, index_only=index_only)
 
     def affordable(k: int) -> bool:
@@ -1809,12 +1811,17 @@ def _grid(
 
 
 def _table_at(
-    learner: Learner, n_covariates: int, grid: _Grid, name: str | None
+    learner: Learner,
+    n_covariates: int,
+    grid: _Grid,
+    name: str | None,
+    train: FloatArray | None = None,
 ) -> Callable[[int], int] | None:
     """The bytes of the hazard table at another core count, on that count's refined grid."""
     if grid.core is None or grid.values is None:
         return None
     values = grid.values
+    training = values if train is None else train
     index_only = _index_only(learner)
     free = is_table_free(learner)
 
@@ -1822,8 +1829,10 @@ def _table_at(
         edges = bin_edges(values, k, name=name)
         b = edges.size - 1
         if free:
-            return _table_free_density(values.size, n_covariates, b, covariate_copies(learner))
-        bins = np.clip(np.digitize(values, edges) - 1, 0, b - 1)
+            return _table_free_density(
+                training.size, n_covariates, b, covariate_copies(learner), grid.bins.size
+            )
+        bins = np.clip(np.digitize(training, edges) - 1, 0, b - 1)
         records = int(np.sum(np.minimum(bins, b - 2) + 1))
         sparse = _sparse_route(learner, records, n_covariates, b - 1)
         return records * _record_columns(n_covariates, b - 1, index_only, sparse) * 8
@@ -1943,15 +1952,18 @@ def density_fit_memory(
 _PREDICTION_PER_BIN = 6
 
 
-def _table_free_density(n: int, n_covariates: int, n_bins: int, gathers: int) -> int:
+def _table_free_density(
+    n: int, n_covariates: int, n_bins: int, gathers: int, allocated: int | None = None
+) -> int:
     """A table-free density fit on ``n`` rows with ``n_bins`` bins, for the density's refusal.
 
     The fit (:func:`~cleverly.learners.pooled_hazard.table_free_bytes`) or the blocked
     prediction, whichever is larger, beside the ``(n, B)`` output probabilities.
     """
-    block = _PREDICTION_PER_BIN * min(n * n_bins, _BLOCK_ENTRIES)
+    total = n if allocated is None else allocated
+    block = _PREDICTION_PER_BIN * min(total * n_bins, _BLOCK_ENTRIES)
     fit = table_free_bytes(n, n_covariates, n_bins - 1, gathers=gathers)
-    return max(fit, 8 * block) + 8 * n * n_bins
+    return max(fit, 8 * block) + 8 * total * n_bins
 
 
 def _table_free_fold(
@@ -2033,6 +2045,7 @@ def preflight_conditional_densities(
     *,
     n_bins: int | None = None,
     fit_mask: Any = None,
+    component_masks: Sequence[tuple[BoolArray, BoolArray]] = (),
     n_jobs: int = 1,
     names: Sequence[str | None] = (),
     predictions: Sequence[PredictionMemory] = (),
@@ -2056,6 +2069,8 @@ def preflight_conditional_densities(
         The outer split.
     n_bins : int or None
         The bin count, or ``None`` for the default.
+    component_masks : sequence of pairs of ndarray
+        Grid and training masks for each dose, overriding the shared mask.
     fit_mask : array_like or None
         The rows each density is fitted on.
     n_jobs : int
@@ -2077,10 +2092,13 @@ def preflight_conditional_densities(
     retained = 0
     labels = list(names) + [None] * (len(components) - len(names))
     costs = list(predictions) + [PredictionMemory()] * (len(components) - len(predictions))
-    for (n_covariates, dose), name, cost in zip(components, labels, costs, strict=True):
+    for i, ((n_covariates, dose), name, cost) in enumerate(
+        zip(components, labels, costs, strict=True)
+    ):
         a = np.asarray(dose, dtype=float).reshape(-1)
-        grid = _grid(a, mask, n_bins, None, name)
-        records, columns, rows = _table_size(learner, n_covariates, grid, mask)
+        owner, train = component_masks[i] if component_masks else (mask, mask)
+        grid = _grid(a, owner, n_bins, None, name)
+        records, columns, rows = _table_size(learner, n_covariates, grid, train)
         _refuse_unaffordable(
             records,
             columns,
@@ -2091,9 +2109,12 @@ def preflight_conditional_densities(
             concurrent=concurrent,
             retained=retained,
             designs=cost.peak(concurrent),
-            table_at=_table_at(learner, n_covariates, grid, name),
+            table_at=_table_at(
+                learner, n_covariates, grid, name, None if train is None else a[train]
+            ),
             core=grid.core,
             table_free=is_table_free(learner),
+            allocated=a.size,
             gathers=covariate_copies(learner),
         )
         retained += a.size * grid.n_total * 8 + cost.kept
@@ -2132,6 +2153,7 @@ def _density_checks(
         table_at=_table_at(learner, n_covariates, grid, name),
         core=grid.core,
         table_free=is_table_free(learner),
+        allocated=treatment.size,
         gathers=covariate_copies(learner),
     )
     return grid
@@ -2268,7 +2290,8 @@ def fit_conditional_density(
 
     ``fit_mask`` restricts the rows a fold trains on, and the rows the bin edges are read
     from, to the rows that hold a dose: a longitudinal node is fitted on the units still in
-    the study before it.  ``None`` reads every row, the point-treatment fit unchanged.
+    the study before it. Only positive-weight rows in the selection enter the grid and
+    training. With ``None``, all positive-weight rows qualify. Predictions cover every row.
 
     ``edges=`` fixes the grid.  ``occupied=`` travels with it: a caller that reads the edges
     from another sample passes that sample's :func:`bin_occupancy` beside them, so that a
@@ -2304,6 +2327,7 @@ def fit_conditional_density(
     a = np.asarray(treatment, dtype=float).reshape(-1)
     sample_weight = np.asarray(weights, dtype=float).reshape(-1)
     mask = None if fit_mask is None else np.asarray(fit_mask, dtype=bool).reshape(-1)
+    mask = positive_rows(sample_weight, mask)
     grid = _density_checks(
         learner,
         w.shape[1],
@@ -2503,6 +2527,7 @@ def plan_conditional_density(
     *,
     n_bins: int | None = None,
     edges: Sequence[float] | None = None,
+    occupied: BoolArray | None = None,
     groups: IntArray | None = None,
     fit_mask: Any = None,
     seed_fixed: bool = True,
@@ -2531,6 +2556,8 @@ def plan_conditional_density(
         The outer split, or ``None`` with ``nominal_folds``.
     n_bins : int or None
         The bin count, as the fit takes it.
+    occupied : ndarray or None
+        Occupancy of the sample that supplied explicit edges.
     edges : sequence of float or None
         Declared edges, as the fit takes them.
     groups : ndarray or None
@@ -2560,12 +2587,12 @@ def plan_conditional_density(
     from .._planned_fits import Count, count_learner, count_nominal, needs_target
     from ._fitting import accepts_groups
 
-    del weights
     if nominal_folds is not None:
         return count_nominal(learner, np.array([0.0, 1.0]), nominal_folds, task="classification")
     assert folds is not None
     a = np.asarray(treatment, dtype=float).reshape(-1)
     mask = None if fit_mask is None else np.asarray(fit_mask, dtype=bool).reshape(-1)
+    mask = positive_rows(np.asarray(weights, dtype=float).reshape(-1), mask)
     reads = needs_target(learner)
     if n_covariates is not None:
         checked = _density_checks(
@@ -2575,6 +2602,7 @@ def plan_conditional_density(
             folds,
             n_bins=n_bins,
             edges=edges,
+            occupied=occupied,
             mask=mask,
             name=name,
             n_jobs=n_jobs,
@@ -2582,7 +2610,7 @@ def plan_conditional_density(
         )
         grid = checked if reads else None
     else:
-        grid = _grid(a, mask, n_bins, edges, None) if reads else None
+        grid = _grid(a, mask, n_bins, edges, None, occupied) if reads else None
     routed = groups if groups is not None and accepts_groups(learner) else None
     out = Count()
     trains = [np.arange(a.size, dtype=np.int64)] if folds.is_single else [t for t, _ in folds]

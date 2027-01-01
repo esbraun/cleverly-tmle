@@ -34,7 +34,7 @@ import numpy as np
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from ..data.causal_data import _GATHER_BYTES, CausalData, RowDesign
 from ..data.known_mechanism import divides_by_declaration
-from ..data.weighting import effective_sample_size
+from ..data.weighting import effective_sample_size, positive_rows
 from ..exceptions import CapabilityError, DataError, RefusalReason
 from ..fluctuation.iterative import Fluctuation, InitialFit
 from ..fluctuation.node_arms import NodeArms
@@ -2997,6 +2997,8 @@ def fit_mixed_density(
 
     a = np.asarray(treatment, dtype=float).reshape(-1)
     declared = tuple(float(atom) for atom in atoms)
+    fit_mask = positive_rows(weights, fit_mask)
+    edge_rows = positive_rows(weights, edge_rows) if edge_rows is not None else None
     eligible = np.ones(a.size, dtype=bool) if fit_mask is None else np.asarray(fit_mask, bool)
     index = _atom_index(a, declared)
     none = eligible & (index < 0)
@@ -3316,7 +3318,7 @@ def fit_nuisances(
                 JointComponent(name, levels)
                 for name, levels in zip(data.component_names, data.component_levels, strict=True)
             ),
-            rows_all,
+            positive_rows(data.weights, rows_all) if policy_ratio == "density" else rows_all,
             data.component_atoms,
             folds,
             ratio=policy_ratio,
@@ -3376,7 +3378,7 @@ def fit_nuisances(
         if data.dose_atoms:
             check_declared_atoms(
                 data.treatment,
-                rows_all,
+                positive_rows(data.weights, rows_all),
                 data.dose_atoms,
                 folds,
                 node=data.treatment_name,
@@ -4163,7 +4165,7 @@ def plan_nuisances(
                 JointComponent(name, levels)
                 for name, levels in zip(data.component_names, data.component_levels, strict=True)
             ),
-            np.ones(data.n, dtype=bool),
+            data.weights > 0 if policy_ratio == "density" else np.ones(data.n, dtype=bool),
             data.component_atoms,
             folds,
             ratio=policy_ratio,
@@ -4229,7 +4231,7 @@ def plan_nuisances(
             if folds is not None:
                 check_declared_atoms(
                     data.treatment,
-                    np.ones(data.n, dtype=bool),
+                    data.weights > 0,
                     data.dose_atoms,
                     folds,
                     node=data.treatment_name,
@@ -4416,7 +4418,7 @@ def plan_mixed_density(
 
     a = np.asarray(data.treatment, dtype=float).reshape(-1)
     index = _atom_index(a, tuple(float(atom) for atom in data.dose_atoms))
-    none = index < 0
+    none = positive_rows(data.weights, index < 0)
     label = np.where(index >= 0, index + 1, 0).astype(float)
     if nominal_folds is not None:
         classifier = count_nominal(learner, label, nominal_folds, task="classification")
@@ -4428,6 +4430,7 @@ def plan_mixed_density(
             folds,
             task="classification",
             weights=np.asarray(data.weights, dtype=float),
+            fit_mask=positive_rows(data.weights),
             groups=data.cluster,
             seed_fixed=seed_fixed,
         )
@@ -5126,7 +5129,7 @@ def plan_vector_treatment(
     layout = NodeLayout(
         components,
         np.asarray(data.treatment_components, dtype=float),
-        np.ones(data.n, dtype=bool),
+        data.weights > 0,
         lambda extra: None,
         np.asarray(data.mechanism_covariates, dtype=float),
         f"treatment {data.treatment_name!r}",

@@ -11,6 +11,11 @@ can now fit tightly grouped predictions by centering and scaling their logits. U
 or `predict_proba` to avoid cancellation in the expanded coefficients. A Super Learner may
 keep another candidate and a bootstrap may retain more draws, changing the interval.
 
+Rows with zero observation weight no longer affect treatment density bins, their training
+records or dose support counts. Weighted estimates, intervals and warnings can change.
+A [dose-response curve](../technical-reference/dose-response.md#the-estimator) now requires
+at least 20 distinct doses and an interval inside the range among rows with positive weight.
+
 Ratios of policies that share rows can now have wider, asymmetric intervals.
 Attributable risks and fractions, indirect mediation effects and incremental
 mediation effects also account for outcomes that few rows decide. A sensitivity

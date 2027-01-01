@@ -81,6 +81,7 @@ reported. `cleverly.learners.isolated_dose_clusters` runs the same check on any 
 
 With `ratio="density"` the fit estimates the density on a grid of dose intervals instead.
 Setting `density_bins` selects this route and requests that many starting intervals.
+Only rows with positive observation weight help set the boundaries and fit the density.
 Repeated doses can give two boundaries the same value, leaving fewer intervals. The fit
 adds narrower intervals where doses thin out, then draws a smooth curve through the
 interval probabilities so even a small shift can change the ratio.

@@ -1315,6 +1315,14 @@ Other censored continuous-policy keys stay experimental.
 bin of a grid. The fit requests `density_bins` equal-mass bins and drops duplicate quantiles.
 The surviving bins form the core.
 
+At each visit, the grid uses the recorded doses of people still at risk just before that decision
+who have positive observation weight. Each continuous component excludes its own declared atoms.
+The number of these doses sets the default core count. They also determine which bins are empty
+and where the tails split or merge.
+
+Each fold and restricted fit retains the shared grid and its occupancy. Only eligible training rows supply hazard records. Predictions stay in
+the original row order.
+
 A core bin wider than $h$, the mean width of the interior core bins, is cut into pieces
 of width at most $h$. An empty
 run of pieces longer than $2h$, and longer than the span of the 20 observations on its inner side,

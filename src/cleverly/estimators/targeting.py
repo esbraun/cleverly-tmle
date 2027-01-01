@@ -494,8 +494,10 @@ def build_submodel(
         density = nuisance.density
         observed_numerator = msm.observed_clever_design()
         observed_density = density.density_at(data.treatment)
+        weights = getattr(data, "weights", None)
+        positive = np.ones(data.n, dtype=bool) if weights is None else weights > 0
         doses = np.asarray(msm.dose_values, dtype=float)
-        if np.any((observed_density <= 0.0) & np.any(observed_numerator != 0.0, axis=1)):
+        if np.any(positive & (observed_density <= 0.0) & np.any(observed_numerator != 0.0, axis=1)):
             raise DataError(
                 "the continuous-MSM outcome score has positive target weight where the "
                 "estimated observed-dose density is zero"
@@ -508,7 +510,10 @@ def build_submodel(
             rows = np.arange(start, min(start + step, data.n), dtype=np.int64)
             grid_density = _node_density(density, rows, doses)
             numerator = msm.grid_clever_design(rows)
-            unsupported |= np.any((grid_density <= 0.0) & np.any(numerator != 0.0, axis=2), axis=0)
+            unsupported |= np.any(
+                positive[rows, None] & (grid_density <= 0.0) & np.any(numerator != 0.0, axis=2),
+                axis=0,
+            )
         if np.any(unsupported):
             failed = doses[unsupported]
             raise DataError(
@@ -524,7 +529,7 @@ def build_submodel(
         # rather than one that grows without bound where g(a_k | W) is small.
         names = tuple(f"h_msm{j}" for j in range(msm.n_terms))
         codes = tuple(float(code) for code in msm.arms)
-        loaded = np.any(observed_numerator != 0.0, axis=1) & (observed_density > 0.0)
+        loaded = positive & np.any(observed_numerator != 0.0, axis=1) & (observed_density > 0.0)
         inverse_density = np.divide(1.0, observed_density, out=np.zeros(data.n), where=loaded)
         fitting = FittingForm(
             Submodel(

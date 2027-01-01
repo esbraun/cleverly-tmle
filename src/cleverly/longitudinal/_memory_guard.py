@@ -2751,7 +2751,7 @@ def density_route(estimator: Any) -> str:
     return "_index" if _index_only(clone) else ""
 
 
-def refined_bins(data: Any, nominal: int) -> int:
+def refined_bins(data: Any, nominal: int | None) -> int:
     """The most bins a binned density at any continuous node of ``data`` fits.
 
     :func:`~cleverly.learners.density.bin_edges` refines the outer core bins of ``nominal``,
@@ -2763,7 +2763,7 @@ def refined_bins(data: Any, nominal: int) -> int:
     ----------
     data : LongitudinalData
         The prepared panel.
-    nominal : int
+    nominal : int or None
         The core bin count: ``density_bins``, or its default at ``n``.
 
     Returns
@@ -2771,8 +2771,34 @@ def refined_bins(data: Any, nominal: int) -> int:
     int
         The largest bin count over the continuous nodes, at least ``nominal``.
     """
-    from ..learners.density import bin_edges
+    from ..learners.density import bin_edges, default_density_bins
 
+    if np.any(data.weights == 0):
+        most = 0
+        for time in range(1, int(data.n_times) + 1):
+            if data.is_held_node(time) or data.node_kind(time) not in ("continuous", "mixed"):
+                continue
+            rows = (
+                (data.weights > 0)
+                & data.uncensored_through(time - 1)
+                & data.event_free_through(time - 1)
+            )
+            if data.node_kind(time) == "mixed":
+                values = data.node_values(time)
+                components = [
+                    (values[:, j], data.component_atoms(time).get(c.name, ()))
+                    for j, c in enumerate(data.node_components(time))
+                    if c.continuous
+                ]
+            else:
+                components = [(data.node_codes(time), data.node_atoms(time))]
+            for values, atoms in components:
+                dose = values[rows & np.isfinite(values) & ~np.isin(values, atoms)]
+                if dose.size:
+                    core = default_density_bins(dose.size) if nominal is None else nominal
+                    most = max(most, core, len(bin_edges(dose, core)) - 1)
+        return most
+    nominal = nominal or default_density_bins(data.n)
     most = nominal
     for time in range(1, int(data.n_times) + 1):
         # A mixed node's vector has no one dose column; its continuous component is counted
@@ -2975,7 +3001,6 @@ def fit_counts(
         The counts.
     """
     from .._support import default_library_learner
-    from ..learners.density import default_density_bins
     from ..learners.pooled_hazard import is_table_free
 
     n, n_times = int(data.n), int(data.n_times)
@@ -2999,7 +3024,7 @@ def fit_counts(
             family += density_route(estimator)
     bins = 0
     if continuous and not family.endswith("_classifier"):
-        bins = refined_bins(data, int(estimator.density_bins or default_density_bins(n)))
+        bins = refined_bins(data, estimator.density_bins)
     # The widest design any node builds: without a Markov order that is the last node, but a
     # window can drop an early node's wide covariate block.
     width = max(data.history_width(t, include_current=True) for t in range(1, n_times + 1))

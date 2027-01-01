@@ -3727,6 +3727,12 @@ and at a declared support. The default `density_bins=None` grows the core count 
 `max(20, ceil(2 n^(1/3)))`, and the hazard learner must also be consistent. An explicit
 `density_bins=` sets the requested core count. The memory paragraph there applies here too.
 
+For each dose, $n$ in this bin rule counts recorded rows with positive observation weight
+outside the declared atoms. A continuous working model uses the same pooled bin edges and
+centres for integration, including in checks within strata. Excluded rows remain in the
+data, fold assignments and influence curves. Adding such rows can change the splits,
+so deleting them before fitting can give a different answer.
+
 `treatment_support=Support(lower, upper)` declares the support of the dose given the covariates.
 Besides the refusals of a dose or a policy outside it, it drives the reading: each row's bins are
 cut at its own bounds and the density is zero outside them, so a support edge that moves with the

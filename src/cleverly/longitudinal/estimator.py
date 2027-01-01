@@ -9995,7 +9995,9 @@ class _SequentialEstimator:
         id : str or None
             A cluster column, read as described above.
         weights : str or None
-            A column of observation weights, read as described above.
+            A column of observation weights, read as described above. Each binned
+            treatment density uses positive-weight rows at risk before the decision.
+            Folds share the grid and predictions retain the original row order.
         weights_type : str
             How to read ``weights``, as for :meth:`LongitudinalData.from_frame`.
         weights_estimated : bool

@@ -181,3 +181,62 @@ def test_the_size_estimate_matches_the_design_the_fit_builds() -> None:
         10_000, default_density_bins(10_000), 2
     )
     assert ratio == pytest.approx(8.0 ** (5.0 / 3.0), rel=0.15)
+
+
+@pytest.mark.parametrize("edges", [None, [-3.0, -0.5, 0.5, 3.0]])
+def test_zero_mass_gap_does_not_join_the_tails(edges):
+    from sklearn.linear_model import LogisticRegression
+
+    from cleverly.learners.crossfit import Folds
+
+    a = np.r_[np.linspace(-2, -1, 500), np.linspace(1, 2, 500), 0.0]
+    weights = np.ones(a.size)
+    weights[-1] = -0.0
+
+    def density(n):
+        return density_module.fit_conditional_density(
+            LogisticRegression(max_iter=500),
+            a[:n, None] ** 2,
+            a[:n],
+            weights[:n],
+            Folds(assignment=np.arange(n) % 5, n_folds=5),
+            edges=edges,
+        )[0]
+
+    expected, actual = density(1000), density(1001)
+    np.testing.assert_array_equal(actual.edges, expected.edges)
+    np.testing.assert_array_equal(actual.occupied, expected.occupied)
+    np.testing.assert_allclose(
+        actual.bin_probabilities[:-1], expected.bin_probabilities, atol=1e-12, rtol=0
+    )
+
+
+def test_preview_and_fit_count_only_positive_hazard_records(monkeypatch):
+    from sklearn.linear_model import LogisticRegression
+
+    from cleverly.learners.crossfit import Folds
+
+    a = np.r_[np.linspace(-2.0, 2.0, 1000), 7.0]
+    w = np.ones(a.size)
+    w[0] = 1e-100
+    w[-1] = 0
+    x = a[:, None] ** 2
+    folds = Folds.single(a.size)
+    learner = LogisticRegression(max_iter=500)
+    edges = density_module.bin_edges(a[:-1], 20)
+    bins = np.clip(np.digitize(a[:-1], edges) - 1, 0, len(edges) - 2)
+    design, _, _ = density_module._long_expansion(x[:-1], bins, len(edges) - 2)
+
+    def preview():
+        return density_module.plan_conditional_density(learner, a, w, folds, n_covariates=1)
+
+    def fit():
+        return density_module.fit_conditional_density(learner, x, a, w, folds)[0]
+
+    monkeypatch.setattr(density_module, "available_memory", lambda: design.nbytes - 1)
+    for call in (preview, fit):
+        with pytest.raises(MethodConfigurationError, match="Pass density_bins="):
+            call()
+    monkeypatch.setattr(density_module, "available_memory", lambda: design.nbytes + 1)
+    preview()
+    np.testing.assert_array_equal(fit().edges, edges)

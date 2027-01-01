@@ -182,6 +182,15 @@ def _density_bytes(estimator: Any, data: Any) -> tuple[int, int]:
             )
             largest, kept = max(largest, fit), kept + ratios
             continue
+        if np.any(data.weights == 0):
+            rows &= (
+                (data.weights > 0)
+                & data.uncensored_through(time - 1)
+                & data.event_free_through(time - 1)
+            )
+            rows &= ~np.isin(dose, data.node_atoms(time))
+            if not rows.any():
+                continue
         fit, reading, density = density_fit_memory(
             estimator.treatment_learner,
             dose,

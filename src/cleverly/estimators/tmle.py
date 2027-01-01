@@ -186,6 +186,7 @@ from ..data.known_mechanism import (
 )
 from ..data.treatment_covariates import known_and_restricted
 from ..data.validate import MISSING_OUTCOME_DECLARATION
+from ..data.weighting import positive_rows
 from ..effect_modification import (
     EffectModification,
     EffectModificationSet,
@@ -3099,7 +3100,9 @@ class TMLE:
             The 0/1 column that is 1 where the outcome is observed, when ``data`` is a
             dataframe.
         weights : str or None
-            The weight column, when ``data`` is a dataframe.
+            The weight column, when ``data`` is a dataframe. The binned treatment
+            density uses positive-weight rows for the grid and training. Predictions
+            and influence curves keep every row.
         weights_type : str
             How to read ``weights``.  Supplying weights changes the estimand to the
             causal parameter in the weight-tilted population -- see
@@ -6905,12 +6908,18 @@ class TMLE:
                 branches += len(policy_branches(policy))
             except (DataError, CapabilityError):
                 branches += 1  # not a policy; the fit refuses it, not this count
+        mask = positive_rows(data.weights)
+        if mask is not None and data.dose_atoms:
+            mask &= ~np.isin(data.treatment, data.dose_atoms)
+            if not mask.any():
+                return 0, 0, 0, 8 * int(data.n) * branches * branches
         mechanism, reading, kept = density_fit_memory(
             learner,
             np.asarray(data.treatment, dtype=float),
             draws,
             p,
             n_bins=self.density_bins,
+            mask=mask,
             clustered=data.cluster is not None,
             name=data.treatment_name,
         )

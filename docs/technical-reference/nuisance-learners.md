@@ -284,6 +284,11 @@ the density as a corrected log frequency polygon, its own construction.
 the reading and their conditions, and [the density route](longitudinal-tmle.md#the-density-route)
 gives its memory cost over time.
 
+The binned fit uses positive observation weights to select rows for the grid, then takes
+ordinary quantiles of their doses. Weight magnitudes enter the loss. An explicit grid keeps
+the occupancy supplied with it. Without that information, the fit measures occupancy on
+the eligible rows before splitting. Each refit uses its own observation weights.
+
 The classifier density ratio (`src/cleverly/learners/density_ratio.py`) stacks the observed rows
 and the rows the policy assigns. A classifier of the copy label then gives the ratio as the odds
 $\hat u / (1 - \hat u)$ (Díaz, Williams, Hoffman and Schenck 2023, Section 5.4). Two of its
