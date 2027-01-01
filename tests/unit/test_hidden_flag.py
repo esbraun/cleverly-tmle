@@ -469,6 +469,30 @@ def test_adaptive_prefixes():
         check(2 * (1 - np.sqrt(0.025)))
 
 
+def test_adaptive_weighted_credit():
+    from scipy.stats import norm
+
+    from cleverly.inference._hidden import AdaptivePopulation, AdaptiveRecord, adaptive_variance
+
+    # Rows 0 and 1 follow different policies. The others share one, so their loads never count.
+    w = np.array([2.0, 3.0, 5.0, 1.0])
+    half = np.full((4, 2), 0.5)
+    pop = AdaptivePopulation(np.arange(4), w, np.array([1, 1, 0, 1]), np.zeros(4), half)
+    p = np.array([[0.0, 1.0], [0.0, 1.0], [1.0, 0.0], [0.0, 1.0]])
+    q = np.array([[1.0, 0.0], [1.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
+    z = norm.isf(0.025)
+    unfollowed = (5 / 11 / z) ** 2
+    followed = (5 * (1 - np.sqrt(0.025)) / 11 / z) ** 2
+    for load, credit in [((0.25, -0.5), (0.5**2 + 1.5**2) / 11**2), ((2.0, 2.0), np.inf)]:
+        one = np.array([[0.0, load[0]], [0.0, load[1]], [9.0, 0.0], [0.0, 9.0]])
+        a = AdaptiveRecord(pop, p, half, np.zeros((4, 2)), one)
+        b = AdaptiveRecord(pop, q, half, np.zeros((4, 2)), np.zeros((4, 2)))
+        for x, u in [(a, b), (b, a)]:
+            assert adaptive_variance(x, u, 0.05) == pytest.approx(
+                unfollowed + max(0.0, followed - credit), rel=1e-10, abs=1e-13
+            )
+
+
 def test_split_triples_and_routes(monkeypatch):
     import cleverly.inference.influence as inf
     from cleverly.inference.results import estimate_covariance, median_covariance

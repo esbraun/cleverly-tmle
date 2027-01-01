@@ -888,6 +888,8 @@ def leverage_scaled(
     :attr:`~cleverly.inference.influence.LeverageCorrection.multiplier`. Scaling the row and the
     column of each such estimate by the square root of its multiplier carries the correction to
     the joint matrix: its diagonal is each stored variance, and its correlations are unchanged.
+    A median over splits that holds added variance is the exception: only its base takes the
+    multiplier, so with several names its diagonal need not equal the stored variance.
     A refit variance (``scales_variance`` false) is left as it is.
     """
     if len(chosen) == 1:
@@ -1588,7 +1590,9 @@ def _input_records(supports: Iterable[Support], own_target: bool) -> list[Suppor
 
 
 def _difference_of_means(
-    estimate: ParameterEstimate, inputs: Sequence[ParameterEstimate], slopes: Sequence[float]
+    estimate: ParameterEstimate,
+    inputs: Sequence[ParameterEstimate],
+    slopes: Sequence[float] | FloatArray,
 ) -> ParameterEstimate:
     """A contrast that is the difference of two bounded means of one fit, with its components.
 
