@@ -517,8 +517,10 @@ class FrequencyReplicate:
         """The outcome scaler of the rows present in the replicate."""
         if self.data.family == "binomial":
             return OutcomeScaler.identity()
-        rows = self.data.subset(np.flatnonzero(present))
-        return OutcomeScaler.from_outcome(rows.observed_outcomes(), self.q_bounds)
+        # Not ``data.subset``: it refuses fewer than ten rows, and a resample of ten or more
+        # units can hold fewer distinct ones.
+        observed = present & self.data.uncensored_through(self.data.n_times)
+        return OutcomeScaler.from_outcome(self.data.outcome[observed], self.q_bounds)
 
     def _regress(
         self,
