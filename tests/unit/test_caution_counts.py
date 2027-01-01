@@ -40,3 +40,27 @@ def test_silent_prefix_and_controls() -> None:
     study.add(table, row, True)
     assert cell["fires"] == 2
     assert not study.complete(table, 9999) and study.complete(table, 10000)
+
+
+def test_each_control_must_discriminate(monkeypatch):
+    """An invented table with one failing mean per control detects every omission."""
+    import pytest
+
+    monkeypatch.setattr(study, "truths", study.targets)
+    rows = {}
+    for law in study.LAWS:
+        names = study.targets(law)
+        bad = names[1 if law in study.CLUSTERS else 0] if law in study.OFF else None
+        cells = {
+            key: {"covered": key != bad, "unread": False, "marks": [], "fire": False}
+            for key in names
+        }
+        rows[law] = [{"estimates": cells}] * study.GOAL
+    study.report(rows)
+    for law in study.OFF:
+        with pytest.raises(RuntimeError, match=law):
+            study.report({**rows, law: []})
+        cells = rows[law][0]["estimates"]
+        passing = {key: {**value, "covered": True} for key, value in cells.items()}
+        with pytest.raises(RuntimeError, match=law):
+            study.report({**rows, law: [{"estimates": passing}] * study.GOAL})
