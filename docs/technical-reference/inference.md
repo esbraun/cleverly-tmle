@@ -329,8 +329,21 @@ true first-order SE. Ratios give the median and range across draws.
 | Two decisions, `two_stochastic` | 1.00 (.53 to 1.85) | 4.31 (2.52 to 9.47) | 6.14 (1.86 to 298) |
 
 These examples measure the cost of guarding against unseen outcomes.
-The paired coverage screen awaits review. No coverage conclusion follows
-from the development draws.
+A paired screen fitted 1,000 fresh draws of each law and read the old and the new
+interval from the same fit. The old one has neither the added variance nor the skew
+widening. This is a screen of these laws, not a registered study.
+The differences keep their `experimental` label. With few followers the new interval
+covers more than 95% because it is wide.
+
+| Laws | Comparisons | Coverage, new interval | Coverage, old interval |
+| --- | --- | --- | --- |
+| Few outcomes decide, such as the two above | 10 | .995 to 1.000 | .685 to .853 |
+| In between | 10 | .966 to .975 | .927 to .951 |
+| Policies with broad overlap | 10 | .952 to .971 | .941 to .966 |
+
+With broad overlap the mean standard error was .985 to 1.023 times the spread of the
+estimates. Four of those ten comparisons were unclear on the first 1,000 draws (1.027 to
+1.040), and the range gives their reading on 3,000 further draws.
 
 The checks below used simulated data. Coverage is the share of intervals that included
 the true difference when the analysis was repeated. A law specifies how to draw a new
