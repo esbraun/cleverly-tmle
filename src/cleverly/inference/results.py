@@ -888,8 +888,20 @@ def leverage_scaled(
     :attr:`~cleverly.inference.influence.LeverageCorrection.multiplier`. Scaling the row and the
     column of each such estimate by the square root of its multiplier carries the correction to
     the joint matrix: its diagonal is each stored variance, and its correlations are unchanged.
+    A median over splits that holds added variance is the exception: only its base takes the
+    multiplier, so with several names its diagonal need not equal the stored variance.
     A refit variance (``scales_variance`` false) is left as it is.
     """
+    if len(chosen) == 1:
+        item = estimates[chosen[0]]
+        if (
+            item._split_base is not None
+            and item.leverage is not None
+            and item.leverage.scales_variance
+        ):
+            # Only the base of a median takes leverage. The aggregate matrix
+            # cannot separate the two medians after norm ordering.
+            return np.array([[item.variance]], dtype=float)
     scale = np.ones(len(chosen))
     for index, name in enumerate(chosen):
         record = estimates[name].leverage
@@ -1107,13 +1119,17 @@ _UNCHECKED = "Hidden outcomes were not checked for this contrast of derived esti
 def _input_reason(inputs: Sequence[ParameterEstimate]) -> str:
     if len(inputs) == 2 and any(
         item.scale != "level"
+        and not item._adaptive_checked
         and (item._contrast is not None or item.components is not None or item._split_added)
         for item in inputs
     ):
         return _UNCHECKED
     if any(item._flag for item in inputs):
         return _DERIVED_REASON
-    if any(item._added or item._inherited_flag == _DROPPED_REASON for item in inputs):
+    if any(
+        item._added or item._split_added or item._inherited_flag == _DROPPED_REASON
+        for item in inputs
+    ):
         return _DROPPED_REASON
     return ""
 
@@ -1224,6 +1240,10 @@ def smooth_contrast(
     :func:`estimate_covariance` reads input inference scales and includes marginal
     corrections. Apply the chain rule to the uncorrected curves and correct the projected
     variance once using the contrast's own arm contributions.
+
+    Subtracting two AdaptiveIPTW levels of the same solve can check hidden
+    variance. Subtracting two derived differences uses the delta curve and loses
+    their individual allowances.
 
     A point-treatment callback has experimental support even when its local value and
     derivative agree with a registered target.
@@ -1438,7 +1458,7 @@ def smooth_contrast(
     if transform is not None:
         estimate = replace(estimate, transform=transform)
     else:
-        estimate = _difference_of_means(estimate, inputs)
+        estimate = _difference_of_means(estimate, inputs, slopes)
     if any(item._incidence for item in inputs):
         leaves = _incidence.combine(inputs, slopes)
         estimate = replace(estimate, _incidence=leaves)
@@ -1570,7 +1590,9 @@ def _input_records(supports: Iterable[Support], own_target: bool) -> list[Suppor
 
 
 def _difference_of_means(
-    estimate: ParameterEstimate, inputs: Sequence[ParameterEstimate]
+    estimate: ParameterEstimate,
+    inputs: Sequence[ParameterEstimate],
+    slopes: Sequence[float] | FloatArray,
 ) -> ParameterEstimate:
     """A contrast that is the difference of two bounded means of one fit, with its components.
 
@@ -1585,8 +1607,29 @@ def _difference_of_means(
         or estimate.n_clusters < estimate.n
         or estimate.stamped_df is not None
         or len(inputs) != 2
-        or any(part.bounds != (0.0, 1.0) or part.scale != "level" for part in inputs)
+        or any(part.scale != "level" for part in inputs)
     ):
+        return estimate
+    for j in (0, 1):
+        left, right = inputs[j], inputs[1 - j]
+        if (
+            left._adaptive is not None
+            and right._adaptive is not None
+            and left._adaptive.population is right._adaptive.population
+            and abs(slopes[j] - 1) <= 1e-9
+            and abs(slopes[1 - j] + 1) <= 1e-9
+            and abs(estimate.psi - (left.psi - right.psi)) <= 1e-9
+        ):
+            a, b = left.influence_curve, right.influence_curve
+            curve = estimate.influence_curve
+            if (
+                curve.shape == a.shape == b.shape
+                and curve.size
+                and np.max(abs(curve - (a - b)))
+                <= 1e-9 * max(1.0, float(np.max(abs(a))), float(np.max(abs(b))))
+            ):
+                return replace(estimate, _adaptive_pair=(left._adaptive, right._adaptive))
+    if any(part.bounds != (0.0, 1.0) for part in inputs):
         return estimate
     bounded = replace(estimate, bounds=(-1.0, 1.0))
     first, second = inputs
@@ -1938,8 +1981,14 @@ def median_derived(
     def supplemented(parts: Iterable[ParameterEstimate]) -> bool:
         return 2 * sum(bool(part._added and not part._flag) for part in parts) >= total
 
-    if any(supplemented(draw[key] for draw in per_draw) for key in inputs) or (
-        transform is not None and supplemented(unmapped) and not any(e._contrast for e in unmapped)
+    if (
+        any(item._split_adaptive and item._split_added for item in inputs.values())
+        or any(supplemented(draw[key] for draw in per_draw) for key in inputs)
+        or (
+            transform is not None
+            and supplemented(unmapped)
+            and not any(e._contrast for e in unmapped)
+        )
     ):
         return replace(median, _inherited_flag=_DROPPED_REASON)
     return median
@@ -1961,7 +2010,8 @@ def median_covariance(
     with the median operator norm, its largest eigenvalue, with ties to the lower draw
     index.  At an even draw count it is the mean of the two candidates with the central
     operator norms.  That mean is nonnegative definite, and its norm can be below both
-    candidates' norms.
+    candidates' norms. Each draw includes its own hidden variance on the diagonal
+    before ordering. A one-name median uses the complete split variances directly.
 
     The matrix is the rule for the **selected** vector.  The chosen draw depends on the
     selection, so an entry, the diagonal included, can differ between two selections that

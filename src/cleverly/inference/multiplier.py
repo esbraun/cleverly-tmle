@@ -1544,13 +1544,16 @@ def _critical_std_error(estimate: ParameterEstimate) -> float:
     (X6 plan, 2.1.5). Under the leverage correction (:attr:`ParameterEstimate.leverage`) it is
     the reported standard error over the square root of the multiplier, the curve's own, so the
     critical value is the uncorrected fit's and each half-width takes the multiplier once
-    (X151-F5).
+    (X151-F5). A median uses its base variance without split additions before
+    undoing leverage. Widths still use the full reported standard errors.
     """
     record = estimate.switched
     if record is None:
         std_error = (
             float(np.sqrt(estimate.variance)) if estimate._added else _band_std_error(estimate)
         )
+        if estimate._split_base is not None:
+            std_error = float(np.sqrt(estimate._split_base))
         leverage = estimate.leverage
         if leverage is not None and leverage.scales_variance:
             std_error /= float(np.sqrt(leverage.multiplier))

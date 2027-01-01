@@ -9,6 +9,10 @@ order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 X334 adjusts intervals for differences between means that share observations or have correlation above .3. Contrast limits, standard errors and coverage can change. Recomputing the affected gates on the committed draws with the flag left their verdicts unchanged.
+Law D's dynamic policy against never under LTMLE and SDR predates the
+complete split variance and skew widening of the median. In the primary
+and calibration cells the first three draws kept their SEs and coverage
+indicators. Primary intervals grew about 0.5%. The recorded verdict stands.
 
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
 that targeting resolves from the outcome (X337). A paired screen of the first five draws of each

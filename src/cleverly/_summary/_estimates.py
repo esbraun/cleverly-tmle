@@ -848,31 +848,36 @@ def estimates_table(
                 vocabulary.NOTE_TEXTS["interval_scale"].format(names=_names(range_logit)),
             )
         )
+    sentences = []
     if static_rr:
-        notes.append(
-            note(
-                "skew_widened",
-                f"For {_names(static_rr)}, few rows of one arm without the outcome can skew "
-                "the log risk ratio. The interval widens one side and the test inverts it.",
-            )
+        sentences.append(
+            f"For {_names(static_rr)}, few rows of one arm without the outcome can skew "
+            "the log risk ratio. The interval widens one side and the test inverts it."
         )
     if skewed:
         if any(
-            items_by_name[name]._contrast or items_by_name[name]._split_added is not None
+            items_by_name[name]._adaptive_checked
+            or items_by_name[name]._contrast
+            or (
+                items_by_name[name]._split_added is not None
+                and not items_by_name[name]._split_implicit
+            )
             for name in skewed
         ):
-            skew_cause = "few outcomes deciding the contrast because the policies share rows"
-        elif any(items_by_name[name]._difference_arms() for name in skewed):
+            skew_cause = "a small number of outcomes that decide the contrast"
+        elif any(
+            items_by_name[name]._difference_arms() or items_by_name[name]._split_added is not None
+            for name in skewed
+        ):
             skew_cause = "overlap or strong correlation between the two means"
         text = "skew_widened" if df_column else "skew_widened_large_df"
-        notes.append(
-            note(
-                "skew_widened",
-                vocabulary.NOTE_TEXTS[text].format(
-                    names=_names(skewed), df_floor=f"{DF_SHOWN_BELOW:.0f}", cause=skew_cause
-                ),
+        sentences.append(
+            vocabulary.NOTE_TEXTS[text].format(
+                names=_names(skewed), df_floor=f"{DF_SHOWN_BELOW:.0f}", cause=skew_cause
             )
         )
+    if sentences:
+        notes.append(note("skew_widened", " ".join(sentences)))
     if curve_t and df_column:
         by_cluster = [name for name in curve_t if _reads_clusters(estimates[name])]
         by_row = [name for name in curve_t if name not in by_cluster]

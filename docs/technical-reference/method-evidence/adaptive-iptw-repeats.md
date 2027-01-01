@@ -6,6 +6,10 @@ errors by less than 0.05 percent, and no passing verdict turns red when the comm
 rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
+The PD calibration cells for d and s against never, both targeted and one-step,
+predate the shared-follower check and the complete split variance. The first
+three draws per cell retained their SEs and coverage indicators. The recorded
+SE ratios were .998 to 1.006.
 
 This study measures `AdaptiveIPTW` with `cross_fit=True` and `repeats=5`. Each draw fits and
 targets the whole cross-fitted construction on its own outer split. The report is the median of
