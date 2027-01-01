@@ -1480,6 +1480,7 @@ class MediationTMLE:
         self,
         data: MediationData,
         targeting: IncrementalTargeting,
+        nuisance: MediationNuisance,
         support: Support,
         low: float,
         width: float,
@@ -1487,6 +1488,30 @@ class MediationTMLE:
         """The incremental blocks and, per intervention, their three effects."""
         labels = [item.name for item in self.interventions]
         names = incremental_block_names(labels)
+        from ..inference._hidden import Node, PolicyRecord, Population
+        from ..inference._readings import annotate, read_record
+        from ..inference.thin_data import unseen_error
+        from ..utils.bounds import expit
+        from ._mediation_targeting import _IncrementalState, _shifted, incremental_blocks
+
+        binary = data.family == "binomial"
+        observed = data.observed.astype(bool)
+        error = unseen_error(data.outcome[observed], binary=binary, span=width)
+        blocks = incremental_blocks(self._deltas(data))
+        state = targeting.state
+        population = None
+        if isinstance(state, _IncrementalState) and nuisance.oof.g is not None:
+            # The incremental loop tilts g. Its h and r floors never apply to g.
+            g1 = expit(state.g)
+            limited = np.column_stack((1 - g1, g1))
+            node = Node(data.treatment.astype(np.int64), limited, nuisance.oof.g, data.weights > 0)
+            population = Population(
+                np.arange(data.n),
+                data.weights,
+                np.where(observed, data.outcome, np.nan),
+                (1, None),
+                (node,),
+            )
         estimates: dict[str, ParameterEstimate] = {}
         cells = constant_outcome_cells(
             data.outcome, data.treatment, data.observed.astype(bool), weights=data.weights
@@ -1510,6 +1535,22 @@ class MediationTMLE:
             )
             if data.family == "binomial" and targeting._records:
                 estimates[name] = replace(estimates[name], _record=targeting._records[k])
+            if population is None or error is None:
+                estimates[name] = annotate(
+                    estimates[name],
+                    notes=(f"poor_overlap and limits_bind not checked for {name}.",),
+                )
+            else:
+                shifted, _ = _shifted(g1, blocks[k][0])
+                chance = np.column_stack((1 - shifted, shifted))
+                record = PolicyRecord(population, (chance,), (nuisance.oof.b[:, :, 0],), ())
+                marks, notes = read_record(
+                    record, name, estimates[name].plugin_std_error, error, binary, None
+                )
+                notes.append(
+                    "Only the exposure model was checked for overlap and limits. The mediator ratio was not checked."
+                )
+                estimates[name] = annotate(estimates[name], marks, notes)
         for j, label in enumerate(labels):
             role = {
                 "natural": names[0],
@@ -1569,7 +1610,7 @@ class MediationTMLE:
         )
         if isinstance(targeting, IncrementalTargeting):
             a, c = data.treatment_levels[1], data.treatment_levels[0]
-            estimates = self._incremental_estimates(data, targeting, support, low, width)
+            estimates = self._incremental_estimates(data, targeting, nuisance, support, low, width)
         else:
             a, c = self.treated, self.control
             estimates = self._static_estimates(data, targeting, support, effect_support, low, width)
