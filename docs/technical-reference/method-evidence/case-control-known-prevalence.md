@@ -4,7 +4,8 @@
 moves the mean standard error of a clustered cell by factors of 0.992 to 1, and the forecast turns no
 interval verdict red, so the result stands. The
 [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
-identifies the recorded run.
+identifies the recorded run. It also predates the [static risk ratio adjustment](../inference.md#risk-ratios-of-static-arms)
+(X395). In design I with one control per case, three draws had higher upper limits under both readings. Coverage and rejection stayed the same.
 
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
 that targeting resolves from the outcome (X337). A paired screen of the first five draws of each

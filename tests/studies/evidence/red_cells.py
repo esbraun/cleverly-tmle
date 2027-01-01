@@ -268,6 +268,19 @@ ACCEPTED_BY_EXCEPTION: Mapping[RedKey, AcceptedRow] = {
         ),
         replicates_sha256="f06213f6e0f6506dd075d0fab3131335bc4817801ebd24039c1e64dadcc19b5e",
     ),
+    RedKey(
+        "mediation-incremental",
+        "property",
+        "power/S_ie_x2__alternative",
+    ): AcceptedRow(
+        reason=(
+            'Eric, 2026-12-31 22:22Z, on the X352 decision card "Accept lower power for one '
+            'mediation effect to get the corrected interval?": "Accept it and drop the power '
+            'claim". The interval now counts the rows that both blocks share. No draw or margin '
+            "changed. X352-incremental-power owns it."
+        ),
+        replicates_sha256="6c9baa2d60cf9f24233bcaaa02a38709c282853f70f1b8e62a456487848f7355",
+    ),
     **{
         RedKey(
             "two-phase-tmle",
@@ -1235,6 +1248,10 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "ctmle-oat-per-arm-parametric",
         "property",
         "interval_calibration/kappa_cubic__ey0__corrected",
+    ),
+    # The interval that counts shared rows costs power on this law; the power claim is withdrawn.
+    "X352-incremental-power": _keys(
+        "mediation-incremental", "property", "power/S_ie_x2__alternative"
     ),
     # Declared before its run: where one cluster holds nearly the whole reference arm (a count under
     # 1.3) no degrees of freedom of the other clusters stand in for it.

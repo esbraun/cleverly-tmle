@@ -422,7 +422,7 @@ def df_cell(estimate: ParameterEstimate) -> Cell:
         df = float(reference)
         return Cell(reference, str(int(df)) if df.is_integer() else f"{df:.1f}")
     if (
-        estimate.interval_scale == "skew_t"
+        estimate.reads_skew_t
         or estimate.curve_t_reference
         or estimate.leverage is not None
         or estimate.deciding_df is not None
@@ -592,11 +592,17 @@ def estimates_table(
     inferential = {name: bool(estimate.supplies_inference) for name, estimate in items}
     whole_diagnostic = not any(inferential.values())
     t_reference = any(estimate.stamped_df is not None for _, estimate in items)
+    static_rr = [
+        name
+        for name, estimate in items
+        if inferential[name] and estimate._static_rr and estimate.reads_skew_t
+    ]
     skewed = [
         name
         for name, estimate in items
         if inferential[name]
-        and estimate.interval_scale == "skew_t"
+        and not estimate._static_rr
+        and estimate.reads_skew_t
         and estimate.effective_df is not None
     ]
     curve_t = [
@@ -842,8 +848,21 @@ def estimates_table(
                 vocabulary.NOTE_TEXTS["interval_scale"].format(names=_names(range_logit)),
             )
         )
+    if static_rr:
+        notes.append(
+            note(
+                "skew_widened",
+                f"For {_names(static_rr)}, few rows of one arm without the outcome can skew "
+                "the log risk ratio. The interval widens one side and the test inverts it.",
+            )
+        )
     if skewed:
-        if any(items_by_name[name]._difference_arms() for name in skewed):
+        if any(
+            items_by_name[name]._contrast or items_by_name[name]._split_added is not None
+            for name in skewed
+        ):
+            skew_cause = "few outcomes deciding the contrast because the policies share rows"
+        elif any(items_by_name[name]._difference_arms() for name in skewed):
             skew_cause = "overlap or strong correlation between the two means"
         text = "skew_widened" if df_column else "skew_widened_large_df"
         notes.append(

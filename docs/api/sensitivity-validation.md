@@ -1,5 +1,10 @@
 # Sensitivity and validation
 
+For a risk ratio of two fixed treatment levels, the E-value uses the reported
+limit nearest 1 when the interval excludes 1. Marginal bounds and targeted
+missingness analyses use the [interval rule](../technical-reference/inference.md#risk-ratios-of-static-arms)
+at their own estimates. Omitted-variable bounds require a linear target.
+
 Use these objects after estimation. `result.sensitivity` is a `SensitivityFacade`. Its methods vary
 assumptions that the data cannot check, such as no unmeasured confounding, and report how the
 estimate moves. `result.diagnostics` is a `DiagnosticsFacade`, whose methods check the fit itself.
@@ -62,6 +67,11 @@ methods](../technical-reference/validation-methods.md) states the conditions of 
    cleverly.sensitivity.marginal_sensitivity_bounds
    cleverly.sensitivity.simulated_confounding
 ```
+
+For `par` and `paf`, `missingness_tilt` can show a point without limits at a
+particular shift. The status `few_responders` means the exact change allowed by the
+observed responses raises the standard error by more than 10% over the slope
+calculation. See [Targeted missingness tilt](../technical-reference/validation-methods.md#targeted-missingness-tilt).
 
 ## Validation
 

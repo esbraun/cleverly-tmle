@@ -58,6 +58,7 @@ from ..data.mediation_data import MediationData
 from ..exceptions import DataError
 from ..fluctuation._score import finite_root, relative_score, score_columns, score_scale
 from ..fluctuation.iterative import _newton_logistic
+from ..inference._hidden import Node, PolicyRecord, Population
 from ..learners._fitting import fit_learner, predict_mean
 from ..utils.bounds import OUTCOME_FLOOR_CAP, OutcomeFloor, expit, logit, resolve_outcome_floor
 from ._mediation_nuisance import MediationNuisance, NuisanceView, _ArmDesign, out_of_fold
@@ -254,6 +255,7 @@ class StaticTargeting:
     floors: MediationFloors
     folds_v: tuple[tuple[object, ...], ...] = field(repr=False)
     v_target: FloatArray | None = field(default=None, repr=False)
+    _records: tuple[PolicyRecord, ...] = field(default=(), repr=False, compare=False)
     v_observed: FloatArray | None = field(default=None, repr=False)
 
 
@@ -530,6 +532,21 @@ def _pooled_tilts(
     return tilts, apply
 
 
+def _block_record(
+    weights: FloatArray,
+    outcome: FloatArray,
+    h: FloatArray,
+    prediction: FloatArray,
+    targeted: FloatArray,
+) -> PolicyRecord:
+    """Only the observed outcome contributes to a hidden cut."""
+    n = len(weights)
+    unit = np.ones((n, 1))
+    node = Node(np.zeros(n, dtype=np.int64), unit, unit, weights > 0, continuous=True)
+    population = Population(np.arange(n), weights, outcome, (1, "mediation"), (node,))
+    return PolicyRecord(population, (h[:, None],), (prediction[:, None],), (outcome - targeted,))
+
+
 def target_static(
     data: MediationData,
     outcome: FloatArray,
@@ -609,6 +626,7 @@ def target_static(
         q=_arm_floor(alpha, z_obs, view.q[rows, index], weights, treatment),
         b=_arm_floor(alpha, outcome, view.b[rows, index, level], weights, treatment),
     )
+    records = []
     v_floors: list[OutcomeFloor] = []
     tilts, applied = qb_tilts(obs, clever, blocks, floors, run)
     psi = np.empty(len(blocks))
@@ -672,6 +690,9 @@ def target_static(
         theta = float(np.average(v_star, weights=weights))
         b_tilde_obs = tilted.b[rows, index, level]
         h_y = clever.y(treated, control, treatment, z_obs, tilted.q)
+        records.append(
+            _block_record(weights, outcome, h_y, view.b[rows, index, level], b_tilde_obs)
+        )
         final[f"b[{k}]"] = _final_relative(outcome, b_tilde_obs, h_y, weights)
         z_term: FloatArray | float = 0.0
         if has_z:
@@ -695,6 +716,7 @@ def target_static(
         final=final,
         floors=replace(floors, v=tuple(v_floors)),
         folds_v=tuple(tuple(fits) for fits in v_fits),
+        _records=tuple(records),
         v_target=v_target,
         v_observed=v_observed,
     )
@@ -749,6 +771,7 @@ class IncrementalTargeting:
     bound: float
     floors: MediationFloors
     state: object | None = field(default=None, repr=False, compare=False)
+    _records: tuple[PolicyRecord, ...] = field(default=(), repr=False, compare=False)
     inner: dict[str, int] = field(default_factory=dict, compare=False)
 
 
@@ -1239,6 +1262,16 @@ def target_incremental(
         state, slot, outcome, treatment, z_obs, h, r_level, dv, ds, q2, deltas, weights, has_z
     )
     return IncrementalTargeting(
+        _records=tuple(
+            _block_record(
+                weights,
+                outcome,
+                b_column(k, expit(state.g), state)[rows, a_obs, level],
+                view.b[rows, a_obs, level],
+                expit(state.b[slot(k)][rows, a_obs, level]),
+            )
+            for k in range(len(blocks))
+        ),
         psi=psi,
         influence=influence,
         tilts=tilts,

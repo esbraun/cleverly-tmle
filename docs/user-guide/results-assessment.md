@@ -3,7 +3,9 @@
 A fitted result (`CausalResult`) holds each estimate, any available interval, the models and settings that
 produced it, and what the checks need. This page reads it from code, and saves and loads it.
 [Read cleverly's output](reading-output.md) reads the printed summary, and
-[confidence intervals](inference.md) explains the intervals.
+[confidence intervals](inference.md) explains the intervals. After loading, use
+`result.ratio()` on two saved arm means to get the risk ratio with the same
+interval rule as a fit that requested it directly.
 
 ## Use a summary in code, and plot a result
 
@@ -33,6 +35,10 @@ panel per time point, and a fit that adds rows from outside the study, such as a
 group. [Plotting](../api/plotting.md) lists which results each plot draws.
 
 ## Result structure
+
+A ratio of policies that share observations can have a skew-adjusted
+interval on the log scale. Use the reported limits when assessing the
+result. See [intervals](inference.md).
 
 Check `estimate.supplies_inference` before reading its interval. For example, a
 [sum of competing risks](inference.md#when-every-patient-has-had-an-event)

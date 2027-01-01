@@ -139,6 +139,10 @@ PAR and PAF with missing outcomes, cross-fitted, and the controlled direct effec
 
 ### Missing outcomes and controlled direct effects
 
+For attributable risk and fraction, a responder can contribute to both means.
+The [interval](inference.md) combines the two residual contributions before
+squaring them. With missing outcomes the two predictions may differ.
+
 With an observation indicator $\Delta$, let $X=(A,W)$,
 $m(X)=E(Y\mid\Delta=1,X)$, and $\pi(X)=P(\Delta=1\mid X)$. Under missingness at random given
 $(A,W)$ and response positivity, `NaturalCourseMean` identifies
@@ -871,7 +875,8 @@ Other admitted fits outside these rows read `experimental`.
 
 Support for a case-control [post-fit risk ratio](inference.md#transformed-parameters) from
 `result.ratio()` requires supported arm means and a match to the measured comparison and
-pointwise 95% log Wald interval. Reversing the arms negates the log risk ratio and its influence curve, so the
+base pointwise 95% log Wald interval. The reported limits include any
+[static risk ratio widening](inference.md#risk-ratios-of-static-arms). Reversing the arms negates the log risk ratio and its influence curve, so the
 reciprocal interval has the same coverage and retains the same limitations. Neither design
 measured the odds ratio interval. The odds ratio in either direction and any custom function
 passed to `result.contrast()` remain `experimental`, regardless of the display name.

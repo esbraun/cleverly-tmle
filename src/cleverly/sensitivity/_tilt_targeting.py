@@ -43,7 +43,7 @@ moves and the estimate is the reported one.  The tilted parameter is not doubly 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, TypeVar
 
 import numpy as np
@@ -119,6 +119,12 @@ def tilted_regression(outcome: FloatArray, mechanism: FloatArray, gamma: FloatAr
     """``m_a = pi_a Q_a + (1 - pi_a) h_a`` for every arm column."""
     h = expit(logit(outcome) + gamma)
     return np.asarray(mechanism * outcome + (1.0 - mechanism) * h, dtype=float)
+
+
+def tilt_slope(q: FloatArray, pi: FloatArray, gamma: FloatArray) -> FloatArray:
+    """Derivative of the tilted risk in the arm regression."""
+    h = expit(logit(q) + gamma)
+    return np.asarray(pi + (1 - pi) * h * (1 - h) / (q * (1 - q)), dtype=float)
 
 
 def residual_block(
@@ -764,6 +770,57 @@ def targeted_tilt_estimates(
                 outcome_family=reported.outcome_family,
                 skew_interval=reported.skew_interval,
             )
+            if scale == "ratio" and reported._static_rr and cluster is None:
+                estimate = replace(estimate, _static_rr=True)
+            if (
+                target.kind in ("par", "paf")
+                and data.family == "binomial"
+                and cluster is None
+                and replicates is None
+            ):
+                from ..inference._hidden import Node, PolicyRecord, Population
+                from ..inference.results import attributable
+
+                arm = cut(solved[("arm", target.group)])
+                natural = cut(solved["natural_course"])
+                pi = arm.mechanism
+                g = repeat.nuisance.propensity.values[at]
+                # Use the residual coefficient of the reported curve, including
+                # its calibration. The mass still uses the fitted treatment chance.
+                calibrated = variance_propensity(target.group)
+                bounded = propensity(target.group) if calibrated is None else calibrated
+                raw = g
+                if calibrated is not None:
+                    mechanism_fit = repeat.fluctuations[target.group].variance_mechanism
+                    assert mechanism_fit is not None
+                    raw = mechanism_fit.unbounded_mean[at]
+                node = Node(a, bounded[at] * pi, raw * pi, np.ones(size, bool))
+                pop = Population(np.arange(size), w, np.where(d, y, np.nan), (1, None), (node,))
+                predictions = np.column_stack(
+                    [repeat.nuisance.outcome.arms[code][at] for code in inputs.arms]
+                )
+                ref = column[target.code]
+                policy = np.broadcast_to(np.eye(len(inputs.arms))[ref], g.shape)
+                ix = (np.arange(size), a)
+                first = PolicyRecord(
+                    pop, (policy,), (predictions,), (np.where(d, y - arm.outcome[ix], 0.0),)
+                )
+                second = PolicyRecord(
+                    pop,
+                    (g,),
+                    (predictions,),
+                    (np.where(d, y - natural.outcome[ix], 0.0),),
+                    response=pi,
+                    tilt=tilt,
+                    kappa=tilt_slope(arm.outcome, pi, tilt),
+                )
+                return attributable(
+                    estimate,
+                    first,
+                    second,
+                    float(arm_means(target.group)[0][ref]),
+                    natural_course()[0],
+                )
             if arms is None or reported.bounds != (-1.0, 1.0):
                 return estimate
             one, zero = (
@@ -787,8 +844,6 @@ def targeted_tilt_estimates(
                 for side, (arm_psi, arm_curve) in zip(("arm", "versus"), arms, strict=True)
             )
             if reported.components is not None:
-                from dataclasses import replace
-
                 one = replace(one, _record=reported.components[0]._record)
                 zero = replace(zero, _record=reported.components[1]._record)
             return with_components(estimate, one, zero)

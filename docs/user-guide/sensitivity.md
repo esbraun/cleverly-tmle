@@ -438,6 +438,10 @@ treatment.
 
 ## Go deeper
 
+At a given tilt, few responders can leave the interval for attributable
+risk or fraction unreliable. The table keeps the estimate and explains
+why the limits are missing. Check each tilt separately.
+
 ### The weight term of the bound
 
 The bound needs one more number from the fit, a term that grows as the weights get more extreme (the

@@ -250,6 +250,18 @@ def assert_shows_interval(
             assert estimate.reference_df == reference_df
         assert estimate.support.label == "experimental"
         assert estimate.std_error == estimate.plugin_std_error
+        if estimate._static_rr and estimate.reads_skew_t:
+            from cleverly.inference import skew_widened_ci
+
+            log_limits = skew_widened_ci(
+                estimate.log_psi,
+                estimate.std_error,
+                estimate.alpha,
+                df=estimate.effective_df,
+                acceleration=estimate.acceleration,
+                margin=estimate.residual_margin,
+            )
+            assert estimate.ci == pytest.approx(np.exp(log_limits), rel=1e-9)
         if estimate.log_psi is not None or estimate.transform is not None:
             continue
         level = 1.0 - estimate.alpha / 2.0
@@ -297,7 +309,7 @@ def assert_shows_interval(
                 correlation=implied_correlation(estimate.variance, *variances),
             )
             assert (low, high) == pytest.approx(expected, rel=1e-9)
-        elif estimate.interval_scale == "skew_t":
+        elif estimate.reads_skew_t:
             # Both continuous targets and correlated differences read the curve's df.
             if estimate._difference_arms() is not None and estimate.policy is None:
                 assert estimate.plugin_std_error**2 == pytest.approx(
@@ -306,12 +318,16 @@ def assert_shows_interval(
             from cleverly.inference import skew_widened_ci
 
             expected = skew_widened_ci(
-                estimate.psi,
+                estimate.inference_value,
                 estimate.plugin_std_error,
                 estimate.alpha,
                 df=estimate.effective_df,
                 acceleration=estimate.acceleration,
             )
+            if estimate.transform is not None:
+                expected = sorted(estimate.transform.inverse(x) for x in expected)
+            elif estimate.scale == "ratio":
+                expected = np.exp(expected)
             assert (low, high) == pytest.approx(expected, rel=1e-9)
         else:
             assert low == pytest.approx(

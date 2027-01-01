@@ -633,6 +633,10 @@ class MediationResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
     ) -> ParameterEstimate:
         """The risk ratio or odds ratio of two blocks, with its interval on the log scale.
 
+        Policies that share rows use a skew-widened t on the log scale when the
+        fit has no separate reference. For two static arms the log Wald interval
+        can cover too rarely when risk is close to one.
+
         An odds ratio reads experimental: no study measures it.  A risk ratio reads the
         support of the fit's effects on the ratio scale.  A study measures those for the
         interventional effects of a binary outcome with a mediator-outcome confounder only, so
@@ -1445,6 +1449,8 @@ class MediationTMLE:
                     constant_cell=data.arm_code(a if k < 2 else c) in cells,
                 ),
             )
+            if data.family == "binomial" and targeting._records:
+                estimates[name] = replace(estimates[name], _record=targeting._records[k])
         direct, indirect, total = effect_names(self.functional, self.scale)
         pairs = {
             direct: (names[1], names[2]),
@@ -1503,6 +1509,8 @@ class MediationTMLE:
                 ),
                 support=support,
             )
+            if data.family == "binomial" and targeting._records:
+                estimates[name] = replace(estimates[name], _record=targeting._records[k])
         for j, label in enumerate(labels):
             role = {
                 "natural": names[0],

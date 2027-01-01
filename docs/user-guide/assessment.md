@@ -11,6 +11,10 @@ weight.
 To [check the interval on data like yours](inference.md#check-the-interval-on-data-like-yours),
 run `result.check_interval()` separately from `result.assess()`.
 
+For a risk ratio, count people without the outcome in each treatment group too.
+If very few remain, [widening the interval](inference.md) can help but cannot
+guarantee reliable limits. Use `assess()` to check your choice of models.
+
 Diagnostics ask whether the two models predict well, whether the weights are extreme, and whether
 the correction step finished its job. You [choose and validate the models](methods-learners.md#choosing-and-checking-learners).
 `assess()` combines the diagnostics, refutation tests and sensitivity analyses in one report.
@@ -921,6 +925,9 @@ with `standard_deviation` (the spread across the repeats), `reported_standard_er
 `ratio_to_standard_error`. The first two are on the scale the interval is built on: the log scale
 for `rr` and `or`, and the outcome scale otherwise, so the two are comparable. The ratio describes
 and carries no pass threshold.
+
+For two plans that share people, the log-scale interval can extend farther on one
+side. Read the reported limits when deciding whether the interval includes 1.
 
 Use `nuisance.repeat_spread_frame()` for a dataframe in the input backend. A one-draw fit keeps no
 spread row. `nuisance.repeat_spread_omission` then names the cause, and every absent or non-finite

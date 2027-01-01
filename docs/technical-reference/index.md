@@ -3,6 +3,10 @@
 This reference accounts for every statistical method `cleverly` ships, and for the evidence that
 each one is implemented correctly.
 
+For a risk ratio of two fixed arms, the support row describes the base interval.
+See [static risk ratios](inference.md#risk-ratios-of-static-arms) for the one-sided
+adjustment and the limits of the evidence.
+
 The project validates a method in two independent ways. It compares `cleverly` against a canonical
 implementation, where a maintained one exists. It also measures `cleverly` against the
 repeated-sampling properties the method's own source theory predicts. Neither one replaces the
@@ -119,6 +123,7 @@ method-evidence/index
 evidence
 validation-methods
 inference
+policy-ratio-interval
 replicate-weights
 point-treatment-tmle
 cv-tmle

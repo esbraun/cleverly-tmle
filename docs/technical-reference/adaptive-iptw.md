@@ -318,6 +318,10 @@ tilt.
 
 ## When an interval is reported
 
+For attributable risk and fraction, the interval uses the outcome predictions
+and treatment probabilities from the fit to check for unseen outcomes.
+See [small-sample inference](inference.md).
+
 A fit reports `std_error`, `ci` and `pvalue` when the whole treatment mechanism of every reported
 key is known. This is the H2 rule. A fit with any other key takes the status
 `estimated_mechanism_plugin` for every estimate.

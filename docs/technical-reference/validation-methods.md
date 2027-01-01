@@ -3691,6 +3691,9 @@ the result or assuming a direction or monotonic trend.
 
 ### E-value
 
+The limit E-value uses the reported ratio limit nearest 1 and equals 1 if the
+interval contains 1. A wider asymmetric interval can therefore reduce it.
+
 **How.** [`sensitivity/evalue.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/sensitivity/evalue.py)
 implements VanderWeele and Ding (2017): $E = RR + \sqrt{RR(RR-1)}$. It computes the E-value for the
 point estimate and, separately, for the confidence limit, because the second is the one an
@@ -3706,6 +3709,9 @@ For a single bounding factor and $RR>1$, two kinds of confounder cannot explain 
 one with both associations below the E-value, and one with either association below $RR$. The reason
 is that $B(x, y)=xy/(x+y-1)$ increases in each argument and is smaller than both.
 The confidence limit follows the same rules with its own ratio and E-value.
+For two static arms use the nearest reported limit after any
+[log risk ratio widening](inference.md#risk-ratios-of-static-arms). An interval
+containing 1 gives a limit E-value of 1.
 The E-value does not decide whether a confounder of either strength is plausible.
 
 `EValue.plot()` draws the level set $B(x, y) = RR$ of that bounding factor, the curve
@@ -4246,6 +4252,18 @@ there because a `CTMLE` fit keeps the plug-in diagnostic off $\gamma = 0$.
 [Collaborative TMLE](collaborative-tmle.md) states the refusal these columns come from.
 
 ### Targeted missingness tilt
+
+Tilted `par` and `paf` use a skew-widened $t$ on the identity scale. Each tilt
+recomputes its slopes and the outcome residuals of both solves. The response residual
+gives no credit for outcome variation. The slope of the tilted mean in the arm
+regression multiplies the mass and both loads. On the same cuts, compare its reach
+with the exact change in the tilted mean from 0 to $q$ or from 1 to $1-q$, with
+$q=1-(\alpha/2)^{1/m}$ for $m$ followers. An empty cut allows a change of one.
+
+Let $A$ use the slope and $B$ the larger reach at each level. With $V$ the variance
+before the addition, `interval_status` is `few_responders` when
+$\sqrt{(V+B)/(V+A)}>1.1$. The point remains visible. Equality keeps the limits.
+Each tilt is judged separately and the original fit stays unchanged.
 
 [`sensitivity/_tilt_targeting.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/sensitivity/_tilt_targeting.py)
 holds the estimator. For an arm mean

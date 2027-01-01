@@ -1,5 +1,7 @@
 # Adaptive-propensity IPTW against drtmle
 
+**Recorded before.** The run predates the interval for attributable risk or fraction that accounts for shared observations. Point estimates stand. Wider limits preserve coverage floors on the same fits. Other interval checks describe the recorded run. See the [ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md).
+
 This study pairs `AdaptiveIPTW` with R [`drtmle`](https://github.com/benkeser/drtmle) 1.1.2 at
 commit `538a3a2`, function `adaptive_iptw`, replicate by replicate. Both sides see the same rows,
 the same folds and the same initial mechanism at each key. Both fit the reduced regression $Q_r$

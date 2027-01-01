@@ -1,5 +1,7 @@
 # Static and natural mediation effects
 
+**Recorded before.** The run predates the interval for the indirect effect that accounts for shared observations. Point estimates stand. Wider limits preserve coverage floors on the same fits. The affected draws were refitted with the new interval and read by the study's own rules. No verdict changes, so the result stands. See the [ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md).
+
 This study validates `MediationTMLE` for the static interventional effects of Díaz, Hejazi,
 Rudolph and van der Laan (2021), with a binary mediator-outcome confounder $Z$, and for the
 natural effects when no such confounder exists. Each fit reports the three blocks

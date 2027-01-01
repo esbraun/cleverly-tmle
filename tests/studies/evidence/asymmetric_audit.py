@@ -226,7 +226,7 @@ CURRENT: dict[str, str] = {
     "blip-projection": "run under the shipped intervals (X99 declared run at 08459dcf)",
     "blip-projection-ladder": "run under the shipped intervals (X99 declared run at 08459dcf)",
     "mediation-static": "run under the shipped intervals (X5 PR 1 declared run)",
-    "mediation-incremental": "run under the shipped intervals (X5 PR 2 declared run at 84741ebc)",
+    "mediation-incremental": "run under the shipped intervals (X352 declared run at 5047b1ab)",
     "mediation-incremental-slow-g": "run under the shipped intervals (X5 PR 2 declared run at "
     "84741ebc)",
     "learned-rule-ovb-limits": "run under the intervals shipped at 80da1a41 (X11 (n2) declared run)"

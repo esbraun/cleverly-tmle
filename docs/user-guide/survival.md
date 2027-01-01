@@ -199,7 +199,7 @@ print(risk_ratio.ci, survival_ratio.psi, risks.rmst("arm1", 3).psi)
 
 | call | what it reports |
 | --- | --- |
-| `ratio(a, b)` | the risk ratio of two plans at one time, with its interval on the log scale |
+| `ratio(a, b)` | the risk ratio of two plans at one time, with limits formed on the log scale that can widen when plans share rows |
 | `ratio(a, b, view="survival")` | the ratio of the two survival probabilities |
 | `ratio(a, b, kind="or")` | the odds ratio of the two plans |
 | `rmst(d, tau)` | the RMST of plan `d` up to time `tau` |

@@ -82,6 +82,10 @@ existing withholding rules. Treat any displayed interval as experimental.
 
 ## Small-sample scale
 
+The property `reads_skew_t` identifies skew widening on any inference scale.
+The variance source `split_hidden_variance` means that each split included
+its own allowance for unobserved outcomes before taking the median.
+
 An unclustered estimate of a mean of a yes/no outcome, with `bounds` $(0, 1)$, the `"level"`
 scale and no `transform`, forms its interval and test on the logit scale. Let $q$ be the
 $1-\alpha/2$ quantile of the reference distribution. The default is normal. An
@@ -147,13 +151,47 @@ their difference. The cutoff preserves the sparse-arm performance measured in
 If no row distinguishes the policies, the interval keeps MOVER and the estimate
 reads `experimental`. Its p-value gives no evidence of no effect.
 
-**Variance hidden in a policy difference**
+**Variance hidden in a policy contrast**
 
-Only a difference of two means from one fit can receive this check.
-A contrast built from another difference, a transformed contrast and a ratio
-skip it. They carry no variance added for a policy difference. For a median
-over splits, the warning about a lost supplement applies when an input
-difference received it in at least half the splits.
+For a ratio of two policies sharing rows, use the skew-widened $t$ on the log scale
+at every correlation. Exponentiate both limits. The two-sided test inverts that interval.
+For a smooth contrast of two means, work on the requested inference scale and sort the
+limits after applying the inverse transform. An untransformed contrast keeps its own
+interval.
+
+A contrast of derived estimates, such as `paf` and `par`, has no further check
+for hidden outcomes. Neither does a ratio across times or populations, even when shared
+rows allow the skew correction. For separate static arms see
+[the risk ratio rule](#risk-ratios-of-static-arms).
+
+Let $b_1,b_0$ be the signed derivatives on the inference scale. For a log risk ratio they
+are $1/\psi_1,-1/\psi_0$. For log odds replace each denominator by $\psi_j(1-\psi_j)$.
+The final decision uses mass $|b_1p_1+b_0p_0|$ times the observation weight and the
+preceding common path weight. Earlier gaps take the slope of the policy with the larger
+probability of that level. Group by the sign of $p_1-p_0$.
+
+At a tie the shared mass is
+$p|b_1+b_0|$. With several visits take the larger of the sum over shared final levels and
+the variance from following the common path through the last observed visit, including
+early events. Count it once with the last node. A shared level nobody took at an earlier
+node stays unseen.
+
+With only a handful of shared followers the linear approximation can
+understate uncertainty. For separable effects the signed derivatives multiply the two
+numerators for each hazard factor before grouping by sign.
+
+The same flag and its limits apply to ratios. For one decision the complete variance of
+each split enters the median rule. The median stores one variance. Transforming that
+median later can give a different interval from transforming each split first. With
+several decisions the median adds nothing and uses the median inflation factor for
+the warning. A cluster reference, replicate weights or an explicit $t$ reference
+keeps its own rule.
+
+For `par` and `paf` the signed derivatives on the reference and observed means are
+$(-1,1)$ and $(-1/\psi_{obs},\psi_0/\psi_{obs}^2)$. The natural course uses the
+treatment probability before bounding. Its residual divides only by the response
+probability. Add the two signed residual terms before squaring them for variance credit.
+The [coverage study](policy-ratio-interval.md) measures these intervals.
 
 At each decision, split each treatment level by the sign of the difference in
 policy probabilities. Weight each absolute gap by the observation weight and
@@ -287,6 +325,77 @@ sample, including the chances of treatment and of each outcome.
    When variance is added, `estimate.variance_source` reads `"hidden_variance"` and
    `estimate.to_dict()["hidden_std_err"]` gives the square root of the added amount.
 
+### Risk ratios of static arms
+
+For two distinct levels of a point treatment with a binary outcome, the registered
+risk ratio and `result.ratio()` use the log influence curve $D_1/p_1-D_0/p_0$.
+Let $s$ be its reported standard error after corrections. For the terms $u$ on the
+rows carrying the curve, with the variance rule's centering, set
+$a=\sum u^3/[6(\sum u^2)^{3/2}]$. A repeat median uses its central curve and
+its full variance including displacement on the log scale. A sensitivity endpoint
+with a different curve or spread makes its own comparison.
+
+For a positive finite estimate with finite log, supplied inference, finite $a$ and
+finite $s>0$, widen only if $2|a|>s$. Equality keeps the base interval. A declared
+cluster, even singleton IDs, replicate weights, a separate t reference or a transform
+excludes this rule. So do an odds ratio, a ratio of continuous means and a custom
+function, even when the function returns the same ratio.
+
+With $e=\log(\hat p_1/\hat p_0)$, $z$ the two-sided normal critical value,
+$K=2z^2+1$, $t$ the existing critical value (normal when degrees of freedom are
+absent) and $m$ the score or caller margin, exponentiate the two limits
+
+$$
+e-s[t+\max(0,-aK)]-m,\qquad e+s[t+\max(0,aK)]+m.
+$$
+
+For a variance union the comparison uses the reported spread but the formula uses
+the curve spread, retaining the entire base interval in the union. Final allowances
+stay on the reported scale. The test inverts the nested intervals at the log null.
+Reversing the arms negates $e$ and $a$ and exchanges the two sides. No variance
+for shared followers enters this calculation.
+
+Few rows of one arm without the outcome can skew the log risk ratio. At a fixed law
+with positive variance and consistent absolute third moments, $a$ tends to zero.
+The additional width is at most $|a|Ks$ on the log scale. This first-order argument
+does not give equal tails or a second-order repair. The rule omits the log curvature
+term $-z^2(s_1^2-s_0^2)/(2s)$, where the two variances are those of the relative
+arm errors.
+
+A single Bernoulli mean gives $6a/s=(1-2p)/(1-p)$ in population
+moments, motivating the cutoff above .8. That interpretation is approximate for two arms.
+
+In paired exploratory simulations with 8,000 rows, treatment probability .0125
+and risks .95 versus .99, coverage over 3,000 attempts including losses rose from
+.902 to .958. Shown log intervals were 16.7% longer on average. Across eight
+ordinary designs the increase averaged .76%. These comparisons informed selection
+of the rule.
+
+In conditional binomial sums with 25 versus 475 observations and
+risks .60 versus .99, the rule applied only .95% of the time and coverage stayed
+at .9282. Sparse strata can still give unreliable inference.
+
+The registered `static-arm-rr-interval` study fits four laws, 4,000 samples each, and
+every check passes. A sample without an interval counts as a miss. The base interval is
+read on the same fits.
+
+| law | coverage | lower 99% limit | base interval | added log length | samples without an interval |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 8,000 rows, 1.25% treated, risks .95 and .99 | 96.4% | 95.5% | 91.5% | 16.6% | 32 |
+| the same, three repeated splits | 96.0% | 95.1% | 90.3% | 16.7% | 28 |
+| 4,000 rows, 50 of them treated, risks .936 and .99, 15 folds | 96.4% | 95.6% | 84.4% | 20.0% | 138 |
+| 1,000 rows, 10% treated, risks .05 and .10 | 96.6% | 95.8% | 96.6% | 0 | 26 |
+
+The rule applied to all but five intervals of the first three laws and to none of the fourth.
+With 50 treated rows, 3,857 of the 3,862 intervals shown cover the ratio, and most misses
+are samples without an interval. The misses of the first two laws stay uneven. The interval lies above the
+ratio in 101 and 119 samples and below it in 13 and 14. A second set of 4,000 samples of
+each law holds the controls. The learners contain the truth in every law, so the study
+does not test the choice of learners. The
+[committed results](https://github.com/esbraun/cleverly-tmle/tree/main/tests/canonical/static_arm_rr_interval)
+hold every sample, and `tests/unit/test_static_arm_rr_interval_design.py` recomputes the
+verdicts.
+
 ### The skew-widened t interval
 
 An unclustered estimate of a continuous outcome (`outcome_family == "gaussian"`) takes the
@@ -419,7 +528,7 @@ of both means can cover near 87%, also in the arm with 10. An arm whose outcome 
 interval, and the table leaves those draws out.
 
 Other interval scales apply to a working-model coefficient of a binary outcome, a ratio
-or a transformed contrast (normal or $t$ reference on its own scale), an estimate whose outcome family is
+or a transformed contrast outside the shared-policy rule, an estimate whose outcome family is
 not recorded, and every clustered estimate, whose reference is [Few clusters](#few-clusters). The
 point-treatment TMLE family (`TMLE`, `DRTMLE`, `CTMLE` and the composite missing-data fit) and the
 longitudinal estimators attach `bounds` to their means; `IPTW` and `ATMLE` attach none, so for a
@@ -3248,6 +3357,10 @@ inference scale. A bounded difference follows the [two rules](#small-sample-scal
 | `contrast(h, names, transform=f)` | $v=h(\hat\psi)$ | $f'(v)\,\nabla h^\top IC$ | the sorted pair $f^{-1}(f(v) \pm q\,se)$ |
 | `ratio(a, b)` | $v=\psi_a / \psi_b$ | $IC_a/\psi_a - IC_b/\psi_b$ | $\exp(\log v \pm q\,se)$ |
 
+These are the symmetric base intervals. For a ratio of two distinct static
+arms see [risk ratios of static arms](#risk-ratios-of-static-arms). A named ratio
+and a custom quotient can therefore give different limits and p-values.
+
 The transform row is `ci(contrast = list(f, f_inv, h, fh_grad))` of R `drtmle` 1.1.2
 (`R/confint.R`, lines 146 to 167). `drtmle` takes the gradient of $f \circ h$. This package takes
 $\nabla h$ and $f'$ and applies the chain rule. The limits are sorted after the inverse map, so a
@@ -3423,8 +3536,10 @@ scale and the logit band costs nothing beyond the identity band.
 | --- | --- |
 | a mean under an intervention, regimen, policy, regime, tilt or the observed law | $(0, 1)$ |
 | a difference of two such means, including `att`, `atc` and `par` | $(-1, 1)$ |
-| a ratio | none: it keeps its log scale |
-| `paf`, a projection or MSM coefficient, any estimate from `contrast(..., transform=)` | none: its own scale |
+| a ratio | no bounds, with a skew-widened $t$ on the log scale for overlapping policies or [one-sided widening for static risks](#risk-ratios-of-static-arms) |
+| `paf` | no bounds, with a skew-widened $t$ on the identity scale |
+| `contrast(..., transform=)` | no bounds, with a skew-widened $t$ on the transformed scale for two overlapping policies |
+| a projection or MSM coefficient | no bounds on its own scale |
 | any parameter of a continuous outcome, with or without `q_bounds` | none |
 
 Each target declares whether it is a mean, a difference of means, or neither
@@ -3635,15 +3750,15 @@ The pointwise interval of a band member is its own `ci`, and the band is symmetr
 with half-width $\hat c\,\widehat{se}$. The two share the centre and the standard error, so the band
 contains the pointwise interval exactly when $\hat c$ reaches the member's pointwise critical value
 on each side. That value is 1.96 for a member on the identity scale (the log scale for a ratio).
-A `"skew_t"` member (including a policy difference on this scale) reaches $t + |\hat a| K$ standard
-errors on its heavy side and $t$ on the other, where $t$ is its capped $t$ quantile and
+A `"log_skew_t"` member on the log scale or a `"skew_t"` member on the identity scale reaches $t + |\hat a| K$ standard
+errors on its heavy side and $t$ on the other, where $t$ is its existing critical value and
 $K = 2z^2 + 1$. A MOVER
 difference (`"mover"`) has two half-widths that differ:
 
 | target | default band | $t$ band |
 | --- | --- | --- |
 | an `"identity"` or `"log"` member: a ratio, or an unbounded target that takes neither the skew-widened $t$ nor MOVER, under either band scale | contains the pointwise interval when $\hat c \ge 1.96$ | contains it when $\hat c \ge 1.96$, since $c_j \ge \hat c$ |
-| a `"skew_t"` member (its band is on the identity scale) | contains it only when $\hat c \ge t + \lvert\hat a\rvert K$; otherwise not nested | the same, with $c_j$ |
+| a `"skew_t"` or `"log_skew_t"` member on its inference scale | contains it only when $\hat c \ge t + \lvert\hat a\rvert K$; otherwise not nested | the same, with $c_j$ |
 | a policy difference with a variance supplement on the identity scale | the critical value uses the curves alone. The half-width uses the total SE and contains the pointwise interval only if it reaches both sides | the same with $c_j$ |
 | a `"mover"` difference under `band_scale="identity"` | contains it only when $\hat c\,\widehat{se}$ reaches both MOVER half-widths; otherwise not nested | the same, with $c_j$ |
 | bounded binary-outcome mean or difference under `band_scale="logit"` | not nested: the band sits on the range-logit scale | not nested |
@@ -3784,7 +3899,8 @@ no study measures a band over the subset.
 
 Some inference rules belong to one method each, and each method entry states its own.
 `ParameterEstimate.variance_source` names the variance an estimate reports, and `to_frame()`
-carries it as a column when a rule other than the influence curve applies. Its eight values are
+carries it as a column when a rule other than the influence curve applies. Its nine values include
+`"split_hidden_variance"` when the split variances include the allowance for unseen outcomes,
 `"influence_curve"`, the curve's variance on this page; `"jackknife"`, the
 [cluster jackknife](#cluster-jackknife) above; `"replicate"`, the
 [replicate-weight variance](#replicate-weights) above; and the rules in the table.
