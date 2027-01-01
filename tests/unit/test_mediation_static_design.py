@@ -1682,7 +1682,8 @@ def test_the_static_engine_still_reproduces_the_committed_primary_fits(scenario:
 
     The limits of the indirect effect are the exception: its two blocks share rows, and its
     interval is a skew-widened ``t`` since X352 (``tests/canonical/recorded-before.md``). Its
-    estimate and standard error are unchanged, and its interval is wider than the committed one.
+    estimate and standard error are unchanged, and its interval is wider than the
+    committed one, on the lower side most.
     """
     record = study.STUDY
     committed = pd.read_parquet(record.artifacts / "replicates.parquet")
@@ -1707,4 +1708,7 @@ def test_the_static_engine_still_reproduces_the_committed_primary_fits(scenario:
             atol=1e-12,
         )
         width = [rows["ci_upper"] - rows["ci_lower"] for rows in (refit, expected)]
-        assert width[0][indirect] > width[1][indirect]
+        assert width[0][indirect] > (1 + 1e-6) * width[1][indirect]
+        lower, upper = refit.loc[indirect, ["ci_lower", "ci_upper"]]
+        centre = refit.at[indirect, "estimate"]
+        assert centre - lower > (1 + 1e-6) * (upper - centre)
