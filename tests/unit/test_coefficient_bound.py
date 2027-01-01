@@ -124,7 +124,7 @@ def weighted(engine, folds, project=True, bound=0.12, clusters=60, **extra):
 
 
 def replay(fit):
-    for draw in fit.repeats:
+    for draw in fit._repeats:
         same = _refit_bound(fit, draw, fit.config.g_bounds)
         assert _fitted_replay_matches(fit, draw, same)
         for name, item in draw.estimates.items():
@@ -448,8 +448,8 @@ def test_hazard_replay(multiple):
 
     f = _fit(COMPETING if multiple else LAW, _msm(weighted=True))
     replay(f)
-    changed = _refit_bound(f, f.repeats[0], (0.4, 1.0))
-    plans = {plan.label: plan for plan in f.repeats[0].replay_recipe.plans}
+    changed = _refit_bound(f, f._repeats[0], (0.4, 1.0))
+    plans = {plan.label: plan for plan in f._repeats[0].replay_recipe.plans}
     offset = 0
     for m in changed.msm_fits:
         loads = m.model.weighted_design @ np.linalg.inv(m.projection.jacobian).T
@@ -466,7 +466,7 @@ def test_hazard_replay(multiple):
                     f.data,
                     c,
                     plans[c.regimen.label],
-                    f.repeats[0].mechanism,
+                    f._repeats[0].mechanism,
                     (0.4, 1.0),
                     masses=f.data.weights * abs(loads[:, i, k]),
                 )
@@ -966,7 +966,7 @@ def test_node_isolation():
 
 def test_changed_bound_reads_that_bound():
     f = weighted(LTMLE, 1)
-    replayed = _refit_bound(f, f.repeats[0], (0.3, 1.0)).estimates
+    replayed = _refit_bound(f, f._repeats[0], (0.3, 1.0)).estimates
     for name, item in weighted(LTMLE, 1, bound=0.3).items():
         assert item.bound_ratio != pytest.approx(f[name].bound_ratio, abs=0.01)
         assert replayed[name].bound_ratio == pytest.approx(item.bound_ratio, rel=1e-9)

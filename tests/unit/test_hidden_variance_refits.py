@@ -223,7 +223,7 @@ def test_static_split_skew():
         .single()
     )
     e = f.estimates["ate"]
-    for r in f.repeats:
+    for r in f._repeats:
         p = r.estimates["ate"]
         rho = implied_correlation(
             p._default_variance(), *map(p._arm_variance, p._difference_arms())
@@ -267,7 +267,7 @@ def test_direct_median_band():
     from cleverly.inference.multiplier import median_bands
 
     combined = {k: e, other.name: other}
-    draws = [{name: r.estimates[name] for name in combined} for r in f.repeats]
+    draws = [{name: r.estimates[name] for name in combined} for r in f._repeats]
     repeated = median_bands(draws, combined, random_state=1)
     for report in (band, repeated):
         np.testing.assert_allclose(

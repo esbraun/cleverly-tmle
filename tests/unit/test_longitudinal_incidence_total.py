@@ -499,7 +499,7 @@ def test_t6_rows(kind):
     if kind == "repeat":
         opts.update(repeats=2, n_folds=5)
     r = fit(d, **opts)
-    for draw in r.repeats:
+    for draw in r._repeats:
         for mf in draw.msm_fits:
             loads = E._incidence_loadings(mf, r.data.weights)
             raw = np.stack([f.steps[0].value for f in mf.fits], 1)

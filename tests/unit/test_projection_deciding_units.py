@@ -517,7 +517,7 @@ def test_a_contrast_stays_when_some_draws_alone_withhold_its_inputs(held: str) -
                 for name, item in repeat.estimates.items()
             },
         )
-        for index, repeat in enumerate(result.repeats)
+        for index, repeat in enumerate(result._repeats)
     )
     stamped = {
         name: replace(

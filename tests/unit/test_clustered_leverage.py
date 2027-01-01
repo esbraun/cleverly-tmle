@@ -880,7 +880,7 @@ def test_a_median_takes_the_largest_multiplier_and_the_smallest_df() -> None:
     for name, estimate in fit.estimates.items():
         records = [
             _arm_leverage._record(draw.estimates[name], [count[name]], None, reference)[0]
-            for draw, count in zip(fit.repeats, counts, strict=True)
+            for draw, count in zip(fit._repeats, counts, strict=True)
         ]
         assert len({record.cluster_df for record in records}) == 3
         assert name not in ("ate", "ey1", "atc") or len({r.multiplier for r in records}) == 3
