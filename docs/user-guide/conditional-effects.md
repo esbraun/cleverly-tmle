@@ -110,6 +110,12 @@ result gives an interval after that choice. A fixed `Sieve(basis, size=3)` is ac
 `fit.coefficients(scale="ratio")` exponentiates them: the intercept to a baseline ratio, each
 slope to a ratio per unit of its modifier.
 
+With complete data and unchanged known treatment probabilities, the log-ratio interval
+uses observed outcomes to correct the fitted arm totals. This also applies when checking
+the calibration of an external score. The point stays the same. The intervals remain
+experimental, and the fit can withhold one when an arm has few events at one end of
+the score. See [how often this happened](../technical-reference/conditional-effects.md#known-assignment-probabilities-for-log-ratios).
+
 `fit.heterogeneity_test()` tests whether every coefficient but the intercept is zero. Its p-value
 allows for how well the data estimate the coefficients' joint spread, which matters when few rows
 or clusters carry a term. The printed line names the reference it used, and a very small p-value

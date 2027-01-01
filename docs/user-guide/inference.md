@@ -59,6 +59,17 @@ zero, use the treated mean's interval for the average effect if that interval is
 For a known fixed cost of 5, subtract 5 from each limit. Seeing only fives in the sample
 does not establish a fixed cost.
 
+## When every patient has had an event
+
+An interval for readmission and one for death can both look reasonable even when their
+sum looks almost certain. If everyone still under observation who followed the plan had
+one of the events, the data can miss the chance of surviving without either.
+
+In `result.incidence_total()`, check each row's `inference` column when present.
+For a [withheld total](../technical-reference/longitudinal-tmle.md#when-every-follower-has-had-an-event),
+report the point alone. The spread under `plugin_std_err` is a diagnostic.
+An earlier visit may still have an interval.
+
 ## Change the level or add a bootstrap
 
 Pass `alpha=0.1` for 90% intervals. The usual interval of a fitted average treatment

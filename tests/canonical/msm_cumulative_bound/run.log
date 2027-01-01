@@ -1,0 +1,27 @@
+=== msm-cumulative-bound declared run
+command: /home/user/cleverly-tmle/.venv/bin/python tests/canonical/msm_cumulative_bound/regenerate.py --output /tmp/rv/merged --jobs 4
+commit: ba043e627006ed15107854b74f3cadec5e528454; upstream ba043e627006ed15107854b74f3cadec5e528454
+clean tree: True
+cleverly 0.2.12 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 0b857103f1776cf9a2181164d5a70e0a95bfcde4c7c6e688fa97b8984d1e8494
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-31T14:34:24+00:00
+finished: 2026-12-31T14:36:13+00:00
+wall seconds: 108.3
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 gates.csv: 03e014fa4bdf0cf62b705105654f4967041e523746882257a42c3a2ae0d292bb
+sha256 manifest.json: 0f5ee650b330ff794ebeabd50c8e10897d8db2377c42cf6f2bb227eff827daf4
+sha256 performance-tests.csv: 5df39798cf316198522c414551a1bebf1723e41f41a95bc210b3abc41760fa20
+sha256 properties.csv: 2273805f5add7bb41043f50c504bcfa1946517037dbf6544a85874bcf533a8e0
+sha256 property-failure-accounting.csv: 39ddceffc0284ae9286fd25e10ffb5af4ecded326e670a13267a26d68d20c586
+sha256 property-failure-witnesses.parquet: 4b4930d85ef0401c9b799d99556961b8156efbeb265051432cab7e6553bb1559
+sha256 property-failures.csv: 40ac1748985edf9148b00c8d234e4bf40fcd05d5f0f297d360d28a21d83a0ff8
+sha256 property-replicates.parquet: 8345cc36dd544fb1bc3c0216f253261b74177ac98c67995c9265878d229d172d
+sha256 readings.csv: b9d33a34e69df7a3032b8af4c3403633b4b728641146e4949b2554e8a84ff903
+sha256 replicates.parquet: 5f575268859038e961626f4d12ffc7d84ae3c092cc277b37c99b59e212b41ac7
+sha256 summary.csv: 7a9278896b5fbe90144e1af7fafa249a3605a13d6c6497be65308ffbcfe6cf7d
+sha256 terms.csv: 326b8b19bba1aed97e433a406ef0f46164c87be1eff8ff3197f6b094837ab790
+

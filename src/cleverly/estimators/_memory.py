@@ -251,6 +251,7 @@ class _Projection:
     components: int
     modifier_copies: int
     replicate_columns: int = 0
+    declared_ratio: bool = False
 
     def replicate_record(self, p: int) -> int:
         """Doubles kept by the replicate forms of one draw and level."""
@@ -379,7 +380,12 @@ class _Projection:
         # Targeting precedes the current level's record. During the LU solve
         # only the first-order matrix of the pooled block has been allocated.
         level = self.retained(n, p, resampled=resampled)
-        return max(
+        # One full-group divisor and a single slice's signed derivative.
+        # Bootstrap workers pass the resampled row bound as n.
+        ratio = 0
+        if self.declared_ratio:
+            ratio = 12 * n + 12 * p * p + 3 * min(n, 4096) * p + 2 * n * self.arms
+        return 8 * ratio + max(
             8 * targeting - level,
             8 * (covariates + solve + n * p) - level,
             8 * (covariates + correction),

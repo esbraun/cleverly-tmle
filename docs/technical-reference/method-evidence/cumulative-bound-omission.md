@@ -31,7 +31,7 @@ are finite sums or integrals.
 | `k1` to `k3` | rows are clipped at little cost | at least 0.95 of the intervals are shown, and they cover at least 0.925 and at most 0.015 less than the unclipped fit |
 | `e1`, `e2` | the ratio lies near its cut | between 0.15 and 0.85 of the intervals are shown, and they cover as for `k1` to `k3` |
 | `k4` | 30 clusters, a design of [few-cluster-longitudinal-designs](few-cluster-longitudinal-designs.md) where the ratio alone withholds intervals that cover | at least 0.95 are shown and cover at least 0.90, and so do the ones that the ratio alone would withhold |
-| `b1` | many rows just under the bound and few far under it, with a wrong outcome model | between 0.15 and 0.85 are shown and cover at least 0.90, and so do the ones that the ratio alone would withhold |
+| `b1` | a group of 0.1% just under the bound and one of 1.2% far under it, with a wrong outcome model | between 0.15 and 0.85 are shown and cover at least 0.90, and so do the ones that the ratio alone would withhold |
 | `a1_*` | the near-violation law of the [rate-based bound study](cumulative-bound-rate.md) under `"auto"` | at least 0.90 of the intervals are withheld |
 | `d1` | `result.contrast` where each mean keeps its interval | the clipped contrast misses as in `c1`, and at least 0.99 are withheld |
 | `r1` to `r4` | reported only | nothing |

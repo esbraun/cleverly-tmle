@@ -533,10 +533,14 @@ def test_a_repeated_fit_reports_its_smallest_ratio() -> None:
     assert result[ALWAYS].inference == TRUNCATED
 
 
-def test_a_working_model_files_its_cells_and_gives_no_coefficient_a_ratio() -> None:
+def test_a_working_model_files_its_cells_and_gives_each_coefficient_its_ratio() -> None:
     result = _two(n_folds=1, msm=MODEL)
     assert any(fit.omitted_curve_scaled is not None for fit in result.fits.values())
-    assert {estimate.bound_ratio for estimate in result.estimates.values()} == {None}
+    for estimate in result.estimates.values():
+        assert estimate.bound_ratio is not None and estimate.omission_reach is not None
+        assert (estimate.inference == TRUNCATED) == (
+            estimate.bound_ratio < 0.95 and estimate.omission_reach >= 0.65
+        )
 
 
 def test_a_replay_keeps_the_status_and_a_lower_bound_gives_the_interval_back() -> None:

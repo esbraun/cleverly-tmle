@@ -64,6 +64,7 @@ from ..learners.crossfit import Folds
 from ..learners.super_learner import SuperLearnerDiagnostics
 from ..utils.bounds import OutcomeFloor, bound
 from ..utils.parallel import map_parallel
+from ._omission import _size
 from .data import LongitudinalData
 from .sequential import _retains_every_eligible_unit, _retention_factor
 
@@ -791,3 +792,53 @@ def plan_target_prefix(
                 continue
             total.add(counter.one(learner, placeholder, rows, task="regression"), times=components)
     return total
+
+
+def prefix_omission(
+    data: LongitudinalData,
+    stage: PrefixFit,
+    retention: PrefixRetention,
+    linear: FloatArray,
+    later: float,
+) -> tuple[FloatArray | None, float]:
+    """Restore observed prefix increments and propagate sizes back to incoming histories."""
+    raw = np.cumprod(retention.factors[:, : stage.time - 1], axis=1)
+    w = data.weights
+    linear = np.where(stage.constant, 0.0, linear)
+    omitted = np.zeros(data.n)
+    unknown = np.zeros(data.n, dtype=bool)
+    error = 0.0
+    clipped = False
+    successor = stage.target
+    for s in range(stage.time - 1, 0, -1):
+        incoming = _at_risk(data, s) & (w > 0)
+        observed = _observed_after(data, s) & (w > 0)
+        product = raw[:, s - 1]
+        bounded = retention.through(s)
+        current = stage.targeted[s - 1]
+        residual = (np.where(_dead_at(data, s)[:, None], 0.0, successor) - current) @ linear
+        successor = current
+        invalid = ~np.isfinite(product) | (product <= 0)
+        if linear.any():
+            unknown |= observed & invalid
+            read = observed & ~invalid & (bounded != product)
+            if read.any():
+                clipped = True
+                omitted[read] += (
+                    w[read] / bounded[read] * (bounded[read] / product[read] - 1) * residual[read]
+                )
+        if np.any(incoming & (~np.isfinite(product) | (bounded < product))):
+            error = np.inf
+            continue
+        later += _size(residual, w / bounded, observed, product, bounded)
+        mass = (
+            np.sum(
+                w[incoming]
+                / retention.through(s - 1)[incoming]
+                * (1 - product[incoming] / bounded[incoming])
+            )
+            / data.n
+        )
+        error += mass * later
+    omitted[unknown] = np.inf
+    return (omitted if clipped or unknown.any() else None), float(error)

@@ -267,6 +267,7 @@ known-node-mechanisms-ltmle
 long-horizon-categorical-longitudinal-tmle
 long-horizon-longitudinal-tmle
 long-horizon-sequentially-doubly-robust-estimation
+msm-cumulative-bound
 ordinary-categorical-longitudinal-tmle
 ordinary-end-of-study-longitudinal-tmle
 ordinary-longitudinal-msm-projection

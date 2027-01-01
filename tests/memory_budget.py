@@ -100,6 +100,10 @@ HEAVY: dict[str, int] = {
     "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
     "test_paper_property_verdicts_are_recomputed_from_the_replication_rows"
     "[few-cluster-floor-tmle]": 2978,
+    # The coefficient-bound study's 832,000 property rows of 39 columns, rewritten whole. Every other
+    # test of the study stays below 1,200 MiB.
+    "tests/unit/test_method_evidence.py::TestArtifacts::"
+    "test_the_row_files_are_parquet_and_the_writer_reproduces_them[msm-cumulative-bound]": 2025,
     # The arm-mean study's property rows, read whole by the artifact, verdict, gap and truth checks.
     "tests/unit/test_method_evidence.py::TestArtifacts::"
     "test_the_row_files_are_parquet_and_the_writer_reproduces_them[few-cluster-arm-means]": 2124,

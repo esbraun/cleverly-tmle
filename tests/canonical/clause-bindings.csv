@@ -2602,3 +2602,4 @@ correlated-contrast-interval,contrast_interval,none,extra|none_covered|contrast_
 correlated-contrast-interval,contrast_interval,plain,extra|plain_covered|contrast_interval|two_stochastic|scale
 correlated-contrast-interval,contrast_interval,reverse_above,extra|reverse_above|contrast_interval|thin_tilt|floor
 correlated-contrast-interval,contrast_interval,wald_above,extra|wald_above|contrast_interval|thin_tilt|floor
+msm-cumulative-bound,msm_cumulative_bound,the declared gates of msm-cumulative-bound on the cell,none
