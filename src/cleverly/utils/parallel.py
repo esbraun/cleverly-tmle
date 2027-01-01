@@ -10,9 +10,10 @@ from __future__ import annotations
 import functools
 import math
 import os
+import threading
 from collections.abc import Callable, Iterable
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+from queue import SimpleQueue
 from typing import Any, TypeVar
 
 from joblib import Parallel, delayed
@@ -32,12 +33,34 @@ def _torch_default(cleanup: ExitStack, module: Any) -> Callable[[], None]:
 
     Only the getter and setter cross this boundary. A learner task through
     map_parallel would enter the very thread limit whose locks the caller holds.
+    An executor would not do: it takes no work once the main thread has ended, and a fit
+    on a thread that outlives a script's last line still has to finish.
     """
-    worker = cleanup.enter_context(ThreadPoolExecutor(1))
-    default = worker.submit(module.get_num_threads).result()
+    calls: SimpleQueue[Callable[[], Any] | None] = SimpleQueue()
+    replies: SimpleQueue[tuple[Any, BaseException | None]] = SimpleQueue()
+
+    def serve() -> None:
+        while (call := calls.get()) is not None:
+            try:
+                replies.put((call(), None))
+            except BaseException as exc:
+                replies.put((None, exc))
+
+    def ask(call: Callable[[], Any]) -> Any:
+        calls.put(call)
+        value, error = replies.get()
+        if error is not None:
+            raise error
+        return value
+
+    worker = threading.Thread(target=serve, name="cleverly-torch-default", daemon=True)
+    worker.start()
+    cleanup.callback(worker.join)
+    cleanup.callback(calls.put, None)
+    default = ask(module.get_num_threads)
 
     def restore() -> None:
-        worker.submit(module.set_num_threads, default).result()
+        ask(functools.partial(module.set_num_threads, default))
 
     return restore
 

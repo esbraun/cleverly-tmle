@@ -34,6 +34,7 @@ kept and restored.
 from __future__ import annotations
 
 import contextvars
+import subprocess
 import sys
 import threading
 import time
@@ -517,6 +518,8 @@ def test_writer(backend):
         backend.set_num_threads(4)
         with thread_limit():
             assert backend.pair() == (1, 1)
+            backend.set_num_threads(4)
+        assert backend.pair() == (1, 1)
 
 
 def test_readiness(backend, monkeypatch):
@@ -758,3 +761,24 @@ def test_failed_walk_and_removal(backend, monkeypatch):
     with thread_limit(1):
         assert "torch" not in sys.modules
     assert len(calls) == 3
+
+
+def test_a_fit_that_outlives_the_main_thread():
+    """Python waits for a thread the script did not join, so its limited blocks must work."""
+    script = """
+import sys, threading
+from tests.unit.test_thread_limit import Torch
+from cleverly.learners import thread_limit
+m = sys.modules["torch"] = Torch()
+m.set_num_threads(4)
+def work():
+    threading.main_thread().join()
+    with thread_limit(1):
+        inside = m.pair()
+    print(inside, m.pair())
+threading.Thread(target=work).start()
+"""
+    done = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, timeout=120
+    )
+    assert done.stdout.strip() == "(1, 1) (4, 4)", done.stderr

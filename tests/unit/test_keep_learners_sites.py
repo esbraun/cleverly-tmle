@@ -251,7 +251,7 @@ def _imports(tree: ast.Module) -> Iterator[str]:
             yield from (f"{node.module}.{alias.name}" for alias in node.names)
 
 
-def _attribute_calls(tree: ast.Module) -> Iterator[str]:
+def _attribute_calls(tree: ast.AST) -> Iterator[str]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
             parts = []
@@ -266,6 +266,7 @@ def _attribute_calls(tree: ast.Module) -> Iterator[str]:
 
 def test_no_task_leaves_the_parent_except_through_map_parallel() -> None:
     offenders = []
+    threads = []
     for module, tree in _modules():
         imported = set(_imports(tree))
         called = set(_attribute_calls(tree))
@@ -275,12 +276,21 @@ def test_no_task_leaves_the_parent_except_through_map_parallel() -> None:
         ):
             offenders.append((module, "worker pool"))
         if "threading.Thread" in called or "threading.Thread" in imported:
-            offenders.append((module, "thread"))
+            threads.append(module)
         if ("contextvars.copy_context" in called or "copy_context" in called) and (
             module not in CONTEXT_COPIES
         ):
             offenders.append((module, "context copy"))
     assert not offenders, offenders
+    # One plain thread, in `_torch_default`: it reads and writes torch's count and fits nothing.
+    assert threads == [WORKER_ROUTE], threads
+    tree = dict(_modules())[WORKER_ROUTE]
+    owners = [
+        node.name
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and "threading.Thread" in _attribute_calls(node)
+    ]
+    assert owners == ["_torch_default"], owners
 
 
 def _not_kept_calls() -> Iterator[tuple[str, int, ast.Call]]:
