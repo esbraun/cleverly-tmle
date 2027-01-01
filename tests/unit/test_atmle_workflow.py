@@ -803,3 +803,40 @@ def test_the_fold_centred_terms_weight_each_fold_by_its_size() -> None:
     assert satterthwaite_df(unweighted, centered=False) != pytest.approx(
         satterthwaite_df(terms, centered=False), rel=1e-3
     )
+
+
+def test_trial_counts_read_difference(monkeypatch):
+    from cleverly import _cautions
+    from cleverly.inference import thin_data
+
+    frame = _frame()
+    captured = {}
+    limits = {}
+    original = _cautions.overlap_cautions
+    read = _cautions.limit_caution
+
+    def capture(where, f, s, share=None):
+        captured[where] = s
+        return original(where, f, s, share)
+
+    def bias(where, value):
+        limits[where] = value
+        return read(where, value)
+
+    monkeypatch.setattr(_cautions, "overlap_cautions", capture)
+    monkeypatch.setattr(_cautions, "limit_caution", bias)
+    result = _fit(frame)
+    trial = frame.S == 1
+    g = result.fit.treatment_probability[trial]
+    se = result["ate"].plugin_std_error
+    error = 2 * frame.Y[trial].std(ddof=0)
+    for arm, raw in enumerate((1 - g, g)):
+        limited = np.clip(raw, *result.fit.probability_bounds)
+        where = f"trial arm {arm}"
+        assert captured[where] == pytest.approx(
+            thin_data.one_follower_shift(1 / limited, raw, np.ones_like(raw), error, len(raw) * se)
+        )
+        assert limits[where] == pytest.approx(error * np.abs(1 - raw / limited).mean() / se)
+    captured.clear()
+    _fit(frame, population="pooled")
+    assert list(captured.values()) == [None, None]

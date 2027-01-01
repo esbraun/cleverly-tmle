@@ -469,7 +469,22 @@ def test_an_unsolved_node_score_keeps_the_t_reference_of_each_estimate(
     """The longitudinal fit stamps its estimates again once it has read its score equations."""
     module = importlib.import_module("cleverly.longitudinal.estimator")
     scores = importlib.import_module("cleverly.validation.longitudinal")
-    monkeypatch.setattr(scores, "_fitted_scores", lambda *args, **settings: None)
+    failed = scores.LongitudinalScoreRow(
+        regimen=ONE,
+        cause=None,
+        horizon=None,
+        time=1,
+        component=None,
+        kind="solver",
+        score=0.2,
+        relative_score=0.1,
+        converged=False,
+        passed=False,
+        n_iter=1,
+        failure="A score is unsolved.",
+    )
+    check = scores.LongitudinalScoreDiagnostics(rows=(failed,), tolerance=0.01)
+    monkeypatch.setattr(scores, "_fitted_scores", lambda *args, **settings: check)
     monkeypatch.setattr(module, "floor_reason", lambda check: None)
     monkeypatch.setattr(module, "longitudinal_score_reason", lambda check: "A score is unsolved.")
     row = next(row for row in registered_rows() if row.id == "G01")
@@ -486,6 +501,7 @@ def test_an_unsolved_node_score_keeps_the_t_reference_of_each_estimate(
     for name, estimate in [*stamped.items(), *parts.items()]:
         reason = estimate.support.reason
         assert "A score is unsolved." in reason
+        assert any(c.code == "not_solved" and c.count == 0.1 for c in estimate.cautions)
         assert ("Student t" in reason) == (name != X)
         assert "inverse-propensity" not in reason
 

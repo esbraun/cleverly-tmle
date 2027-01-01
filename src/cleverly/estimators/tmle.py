@@ -1651,7 +1651,7 @@ def score_verdict_support(
         return result, classification
     equations = _score_equations(result, check)
     reason = score_reason(equations)
-    from .._cautions import Caution
+    from .._cautions import Caution, worst_score
     from .._support import _NOT_AN_EQUATION
     from ..inference._readings import annotate
 
@@ -1664,6 +1664,7 @@ def score_verdict_support(
                         "not_solved", "not_solved", float(row.score), float(row.threshold), row.name
                     )
                 )
+    items = worst_score(items)
     if separated:
         items.append(Caution("not_solved", "not_solved", None, None, "separation"))
     for row in check.rows:
@@ -10396,7 +10397,7 @@ class TMLE:
                 nuisance_bound=self.nuisance_bound if nuisance_bound is None else nuisance_bound,
                 missingness=missingness,
             )
-            if data.family == "binomial" and nuisance.fits_treatment:
+            if nuisance.fits_treatment:
                 raw_composite = nuisance.propensity.values
                 for factor in (
                     nuisance.treatment_observation,
@@ -10697,7 +10698,7 @@ class TMLE:
                         data, nuisance, submodel, targeting_submodel, fluctuation
                     )
                 continue
-            if data.family == "binomial":
+            if data.family == "binomial" or raw_composite is not None:
                 targeted = replace(
                     targeted,
                     missingness=targeted.missingness if missingness is None else missingness,
@@ -11429,23 +11430,24 @@ class TMLE:
         intermediate_value: float | None = None,
     ) -> dict[str, PropensityCalibration]:
         """Each estimate's plug-in variance at the variance propensity over the one at raw ``g``."""
-        before, after = (
-            self._estimates_for(
-                data,
-                targeted,
-                group,
-                submodel,
-                fluctuation,
-                requested,
-                level,
-                reference,
-                natural_course=natural_course if group == "mean" else None,
-                raw_submodel=aligned_to,
-                intermediate_value=intermediate_value,
-                align_folds=_alignment_groups(fluctuation, data),
+        with variance_refit():
+            before, after = (
+                self._estimates_for(
+                    data,
+                    targeted,
+                    group,
+                    submodel,
+                    fluctuation,
+                    requested,
+                    level,
+                    reference,
+                    natural_course=natural_course if group == "mean" else None,
+                    raw_submodel=aligned_to,
+                    intermediate_value=intermediate_value,
+                    align_folds=_alignment_groups(fluctuation, data),
+                )
+                for submodel, aligned_to in ((raw, None), (calibrated, raw))
             )
-            for submodel, aligned_to in ((raw, None), (calibrated, raw))
-        )
         return _calibration_records(before, after, variance)
 
     def _submodel(
@@ -12619,14 +12621,23 @@ class TMLE:
             )
         if (
             not REFIT.get()
-            and not records
+            # The stored record follows the variance mechanism for hidden variance.
+            # Counts follow the fitted and targeting mechanisms even on a calibrated fit.
+            and (not records or (group == "mean" and raw_submodel is not None))
             and nuisance.fits_outcome
             and nuisance.fits_treatment
-            and group in ("mean", "att", "atc")
+            and group in ("mean", "att", "atc", "ipsi")
             and data.treatment_kind == "discrete"
         ):
+            # This record represents targeting, so its residual design must also
+            # describe the fitted mechanism. Keep the variance context for the SE.
+            count_context = (
+                context
+                if raw_submodel is None
+                else replace(context, submodel=raw_submodel, raw_submodel=None, align_groups=None)
+            )
             records = _point_records(
-                context,
+                count_context,
                 nuisance,
                 index,
                 data.intermediate,
@@ -14395,7 +14406,7 @@ def _point_findings(
     """Read each arm once per target population, including unreported component means."""
     from .._cautions import Caution
     from ..inference._hidden import Node, PolicyRecord, Population
-    from ..inference._readings import annotate, design, fold_findings, read_record
+    from ..inference._readings import annotate, design, fold_findings, read_record, with_readings
     from ..inference.cluster import influence_variance
     from ..inference.thin_data import unseen_error
 
@@ -14545,6 +14556,6 @@ def _point_findings(
                 cache[key] = (items, notes)
             part = annotate(part, *cache[key])
             if retained.get(key) and (part.scale != "level" or len(codes) == 1):
-                part = replace(part, _readings=(*part._readings, *retained[key]))
+                part = with_readings(part, (*part._readings, *retained[key]))
         out[name] = part
     return out

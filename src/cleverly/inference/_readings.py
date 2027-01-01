@@ -3,18 +3,35 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import replace
+from copy import copy
 from typing import TYPE_CHECKING
 
 import numpy as np
 
 from .._cautions import REFIT, Caution, _Reading, fold_cautions, limit_caution, merge
+from .._cautions import overlap_cautions as overlap_cautions
 from .._typing import BoolArray, FloatArray, IntArray
 from . import thin_data as counts
 
 if TYPE_CHECKING:
     from ._hidden import PolicyRecord
     from .influence import ParameterEstimate
+
+
+def with_readings(estimate: ParameterEstimate, readings: tuple[_Reading, ...]) -> ParameterEstimate:
+    """Attach annotations to a fresh shallow copy without recomputing the interval."""
+    result = copy(estimate)
+    object.__setattr__(result, "_readings", readings)
+    return result
+
+
+def _marked(
+    estimate: ParameterEstimate, cautions: tuple[Caution, ...], assumptions: tuple[str, ...]
+) -> ParameterEstimate:
+    result = copy(estimate)
+    object.__setattr__(result, "cautions", cautions)
+    object.__setattr__(result, "assumptions", assumptions)
+    return result
 
 
 def annotate(
@@ -27,7 +44,7 @@ def annotate(
     assumptions = tuple(dict.fromkeys((*estimate.assumptions, *notes)))
     if estimate.cautions == cautions and estimate.assumptions == assumptions:
         return estimate
-    return replace(estimate, cautions=cautions, assumptions=assumptions)
+    return _marked(estimate, cautions, assumptions)
 
 
 def rows(estimate: ParameterEstimate, count: float, floor: float, where: str) -> ParameterEstimate:
@@ -83,10 +100,10 @@ def _cluster_cells(
     first, inverse = np.unique(cluster, return_index=True, return_inverse=True)[1:]
     if np.any(taken[first[inverse]] != taken):
         return h, g, c
-    _, first, inverse = np.unique(
-        inverse * (int(level.max()) + 1) + level, return_index=True, return_inverse=True
-    )
-    return np.bincount(inverse, weights=h), g[first], np.bincount(inverse, weights=c)
+    inverse = np.unique(inverse * (int(level.max()) + 1) + level, return_inverse=True)[1]
+    mass = np.bincount(inverse, weights=h)
+    chance = np.bincount(inverse, weights=h * g) / mass
+    return mass, chance, np.bincount(inverse, weights=c)
 
 
 def read_record(
@@ -100,6 +117,7 @@ def read_record(
     longitudinal: bool = False,
     clipped: FloatArray | None = None,
     retain: list[_Reading] | None = None,
+    bias_chances: FloatArray | None = None,
 ) -> tuple[list[Caution], list[str]]:
     """Read the two overlap counts at every decision using the mean's own error."""
     if REFIT.get():
@@ -131,9 +149,17 @@ def read_record(
             break
         c = h / limited
         own = node.taken[row] == level
+        # A person can follow at any eligible level, once per visit.
+        stay = None
+        if longitudinal and len(record.chances) > 1:
+            allowed = np.bincount(row, weights=g, minlength=n)
+            stay = (prior[live], allowed[live])
         prior = np.bincount(row[own], weights=c[own], minlength=n)
         bias = None
         if not longitudinal:
+            # Targeting can change follower weights independently of clipping.
+            if bias_chances is not None:
+                limited = bias_chances[row, level]
             q = (
                 record.predictions[k][row, level]
                 if binary and not np.array_equal(g, limited)
@@ -142,9 +168,9 @@ def read_record(
             bias = counts.limit_bias(h, g, limited, q, error, 1.0, n=n)
         if cluster is not None:
             h, g, c = _cluster_cells(cluster[row], node.taken[row], level, h, g, c)
-        visits.append((place, h, g, c, bias))
+        visits.append((place, h, g, c, bias, stay))
     rho = 1.0
-    for place, h, g, c, bias in reversed(visits):
+    for place, h, g, c, bias, stay in reversed(visits):
         followers = counts.half_weight_followers(c, g)
         share = counts.one_follower_shift(c, g, h, 1.0, n, rho)
         bias_place = None if longitudinal else place
@@ -157,8 +183,8 @@ def read_record(
         fresh, unavailable = reading.evaluate(se)
         items.extend(fresh)
         notes.extend(unavailable)
-        if len(visits) > 1:
-            rho = counts.stay_chance(h, g, rho)
+        if stay is not None:
+            rho = counts.stay_chance(*stay, rho)
     if longitudinal and not visits:
         size = counts.cumulative_bias(clipped, error, se, None)
         items.extend(limit_caution(where, size))
@@ -237,7 +263,7 @@ def fold_average(
     items, notes = read_record(
         record, first.where, estimate.plugin_std_error, error, binary, units, retain=retained
     )
-    return annotate(replace(result, _readings=tuple(retained)), items, notes)
+    return annotate(with_readings(result, tuple(retained)), items, notes)
 
 
 def refresh_inputs(estimates: dict[str, ParameterEstimate]) -> dict[str, ParameterEstimate]:
@@ -268,9 +294,15 @@ def refresh_inputs(estimates: dict[str, ParameterEstimate]) -> dict[str, Paramet
             )
         }
         notes = [note for note in item.assumptions if note not in stale]
-        for r in sources:
-            fresh, unavailable = r.evaluate(owners[id(r)].plugin_std_error)
-            keep.extend(fresh)
-            notes.extend(unavailable)
-        estimates[name] = replace(item, cautions=merge(keep), assumptions=tuple(notes))
+        for parent in {id(owners[id(r)]): owners[id(r)] for r in sources}.values():
+            keep.extend(
+                v
+                for v in parent.cautions
+                if v.where in places and v.code in ("poor_overlap", "limits_bind")
+            )
+            notes.extend(n for n in parent.assumptions if n in stale)
+        final = merge(keep)
+        assumptions = tuple(dict.fromkeys(notes))
+        if final != item.cautions or assumptions != item.assumptions:
+            estimates[name] = _marked(item, final, assumptions)
     return estimates

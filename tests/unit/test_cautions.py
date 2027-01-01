@@ -1354,3 +1354,525 @@ def test_uncorrected_arm_at_its_floor() -> None:
             assert [m.count for m in item.cautions if m.where == "test arm"] == (
                 [count] if count < floor else []
             )
+
+
+def _rare_group():
+    import pandas as pd
+    from sklearn.linear_model import LogisticRegression
+
+    rng = np.random.default_rng(1)
+    x = rng.binomial(1, 0.04, 6000)
+    a = rng.binomial(1, np.where(x, 0.01, 0.5))
+    frame = pd.DataFrame({"X": x * 1.0, "A": a, "Y": rng.binomial(1, 0.1 + 0.55 * x * a)})
+    return frame, {
+        "outcome_learner": LogisticRegression(C=1e6),
+        "treatment_learner": LogisticRegression(C=1e6),
+        "random_state": 1,
+        "g_bounds": (0.05, 0.95),
+    }
+
+
+def _plan_counts(c, g):
+    """Interpolate cumulative sums at the ends of complete tie blocks."""
+
+    def upto(key, used, wanted, cut):
+        order = np.argsort(-key, kind="stable")
+        ranked = key[order]
+        end = np.r_[np.flatnonzero(ranked[1:] < ranked[:-1] * (1 - 1e-9)), len(g) - 1]
+        return np.interp(
+            cut, np.r_[0, used[order].cumsum()[end]], np.r_[0, wanted[order].cumsum()[end]]
+        )
+
+    mass = c * c * g
+    return upto(mass, mass, g, mass.sum() / 2), upto(c, g, np.ones(len(g)), 1) / len(g)
+
+
+@pytest.mark.parametrize("route", ["tmle", "uncalibrated", "adaptive", "one_step", "dr", "long"])
+def test_fitted_counts_follow_targeting(route, monkeypatch):
+    """The variance calibration can merge away the whole rarely treated group."""
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+
+    from cleverly.estimators import DRTMLE, TMLE, AdaptiveIPTW
+    from cleverly.inference import _readings
+    from cleverly.learners import GLM
+    from cleverly.longitudinal import LTMLE
+
+    frame, options = _rare_group()
+    raw = (
+        LogisticRegression(C=1e6)
+        .fit(frame[["X"]].to_numpy(), frame.A)
+        .predict_proba(frame[["X"]].to_numpy())[:, 1]
+    )
+    limited = np.clip(raw, 0.05, 0.95)
+    observed = {}
+    original = _readings.overlap_cautions
+
+    def capture(where, f, s, share=None):
+        if f is not None:
+            observed[where] = (f, s)
+        return original(where, f, s, share)
+
+    monkeypatch.setattr(_readings, "overlap_cautions", capture)
+    name, diff, place = "ey1", "ate", "arm 1"
+    if route == "long":
+        fit = LTMLE(
+            {"always": 1, "never": 0},
+            reference="never",
+            n_folds=1,
+            pseudo_learner=GLM(),
+            simultaneous=False,
+            **{**options, "g_bounds": (0.05, 1.0)},
+        ).fit(frame, outcome="Y", baseline=["X"], treatment=["A"], time_varying=[[]])
+        name, diff = "ey_regimen[always]", "ate_regimen[always vs never]"
+        place = name + ", visit 1"
+    else:
+        options.update(cross_fit=False, estimands=("ey1", "ey0", "ate"))
+        if route in ("adaptive", "one_step"):
+            solve = AdaptiveIPTW._solve_key
+
+            def record(self, *args, **kwargs):
+                part = solve(self, *args, **kwargs)
+                if part.spec.owner == 1 and route == "adaptive":
+                    limited[:] = part.mechanism
+                return part
+
+            monkeypatch.setattr(AdaptiveIPTW, "_solve_key", record)
+            method = AdaptiveIPTW(
+                **options, **({"form": "one_step"} if route == "one_step" else {})
+            )
+        elif route == "dr":
+            method = DRTMLE(
+                reduced_outcome_learner=LinearRegression(),
+                reduced_mechanism_residual_learner=LinearRegression(),
+                **options,
+            )
+        else:
+            method = TMLE(calibrate_propensity=route != "uncalibrated", **options)
+        fit = method.fit(frame, outcome="Y", covariates=["X"], treatment="A").single()
+    mean = fit.estimates[name]
+    half, share = _plan_counts(1 / limited, raw)
+    shift = share / mean.plugin_std_error
+    assert observed[place] == pytest.approx((half, shift), rel=0.005)
+    for key in (name, diff):
+        marks = {v.code: v for v in fit.estimates[key].cautions if v.where in (place, name)}
+        assert marks["poor_overlap"].count == pytest.approx(shift, rel=0.005)
+        assert marks["limits_bind"].count > 0.65
+
+
+def test_retention_under_requested_arm():
+    import pandas as pd
+    from sklearn.linear_model import LogisticRegression
+
+    from cleverly.learners import GLM
+    from cleverly.longitudinal import LTMLE
+
+    class Cells(LogisticRegression):
+        def features(self, x):
+            x = np.asarray(x, float)
+            return np.c_[x, x[:, 0] * x[:, 1]] if x.shape[1] > 1 else x
+
+        def fit(self, x, y, sample_weight=None):
+            return super().fit(self.features(x), y, sample_weight)
+
+        def predict_proba(self, x):
+            return super().predict_proba(self.features(x))
+
+    r = np.random.default_rng(5)
+    x = r.binomial(1, 0.05, 2000)
+    a = r.binomial(1, 0.1, len(x))
+    seen = r.binomial(1, np.where(a, np.where(x, 0.3, 0.9), 0.95))
+    frame = pd.DataFrame(
+        {
+            "X": x * 1.0,
+            "A": a,
+            "C": seen,
+            "Y": np.where(seen, r.binomial(1, 0.2 + 0.2 * x * a), np.nan),
+        }
+    )
+    fit = LTMLE(
+        {"always": 1, "never": 0},
+        reference="never",
+        n_folds=1,
+        outcome_learner=Cells(C=1e6),
+        pseudo_learner=GLM(),
+        treatment_learner=LogisticRegression(C=1e6),
+        censoring_learner=Cells(C=1e6),
+        simultaneous=False,
+        random_state=1,
+        g_bounds=(1e-4, 1.0),
+    ).fit(frame, outcome="Y", baseline=["X"], treatment=["A"], censoring=["C"], time_varying=[[]])
+    plan = next(p for p in fit.fits.values() if p.regimen.label == "always")
+    mean = fit.estimates["ey_regimen[always]"]
+    half, share = _plan_counts(1 / plan.cumulative[:, 0], plan.cumulative_unbounded[:, 0])
+    mark = next(m for m in mean.cautions if m.code == "poor_overlap")
+    assert mark.where == mean.name + ", visit 1"
+    assert mark.count == pytest.approx(share / mean.plugin_std_error)
+    assert half > 12
+
+
+def test_natural_policy_stays(monkeypatch):
+    import pandas as pd
+
+    from cleverly.inference import thin_data
+    from cleverly.interventions import Stochastic
+    from cleverly.learners import GLM
+    from cleverly.longitudinal import LTMLE, DynamicRegimen
+
+    rng = np.random.default_rng(3)
+    n = 2000
+    frame = pd.DataFrame(
+        {
+            "X": rng.normal(size=n),
+            "A": rng.binomial(1, 0.5, n),
+            "B": rng.binomial(1, 0.5, n),
+            "Y": rng.binomial(1, 0.3, n),
+        }
+    )
+    choice = Stochastic(lambda f: np.tile([0.5, 0.5], (len(f), 1)), "q", density_kind="known")
+    plan = DynamicRegimen("nat", (choice, choice))
+    measured = []
+    original = thin_data.stay_chance
+
+    def record(h, g, later=1.0):
+        value = original(h, g, later)
+        measured.append((len(h), value))
+        return value
+
+    monkeypatch.setattr(thin_data, "stay_chance", record)
+    LTMLE(
+        {"nat": plan, "never": 0},
+        reference="never",
+        n_folds=1,
+        outcome_learner=GLM(),
+        pseudo_learner=GLM(),
+        treatment_learner=GLM(),
+        simultaneous=False,
+        random_state=1,
+    ).fit(frame, outcome="Y", baseline=["X"], treatment=["A", "B"], time_varying=[[], []])
+    assert sum(size == n and np.isclose(value, 1) for size, value in measured) == 2
+
+
+def test_cluster_order_and_weighted_chances():
+    import pandas as pd
+
+    from cleverly.estimators import TMLE
+    from cleverly.inference._readings import _cluster_cells
+
+    _, options = _rare_group()
+    options["g_bounds"] = (0.01, 0.99)
+    r = np.random.default_rng(8)
+    cluster = np.repeat(np.arange(80), 12)
+    a = np.repeat(r.binomial(1, 0.5, 80), 12)
+    x = r.normal(size=len(a))
+    frame = pd.DataFrame(
+        {"X": x, "A": a, "id": cluster, "Y": r.binomial(1, 1 / (1 + np.exp(-x + 0.3 * a)))}
+    )
+
+    def read(data):
+        mean = (
+            TMLE(cross_fit=False, estimands=("ey1", "ey0", "ate"), **options)
+            .fit(data, id="id", outcome="Y", treatment="A", covariates=["X"])
+            .single()["ey1"]
+        )
+        return next(
+            v.count for v in mean.cautions if v.code == "poor_overlap" and v.where == "arm 1"
+        )
+
+    assert read(frame) == pytest.approx(read(frame.sample(frac=1, random_state=1)))
+    codes = np.zeros(2, dtype=int)
+    _, g, _ = _cluster_cells(
+        codes, codes, codes, np.array([1.0, 3.0]), np.array([0.2, 0.6]), np.ones(2)
+    )
+    assert g == pytest.approx([0.5])
+
+
+def _arm_marks(item):
+    return {
+        m
+        for m in item.cautions
+        if m.code in ("poor_overlap", "limits_bind") and m.where.startswith("arm ")
+    }
+
+
+def test_weighted_contrast_final_marks():
+    from cleverly.estimators import TMLE
+
+    data, options = _rare_group()
+    data["w"] = np.where(data.X, 3.0, 1.0)
+    f = (
+        TMLE(cross_fit=False, estimands=("ey1", "ey0", "ate"), **options)
+        .fit(data, outcome="Y", treatment="A", covariates=["X"], weights="w")
+        .single()
+    )
+    assert _arm_marks(f["ey1"])
+    assert _arm_marks(f["ate"]) == _arm_marks(f["ey1"]) | _arm_marks(f["ey0"])
+
+
+def test_variance_replacement_without_labels():
+    from cleverly.estimators import TMLE
+    from cleverly.inference.cluster_jackknife import jackknife_estimates
+
+    data, options = _rare_group()
+    data["id"] = np.arange(len(data)) // 10
+    mean = (
+        TMLE(cross_fit=False, estimands=("ey1",), **options)
+        .fit(data, id="id", outcome="Y", treatment="A", covariates=["X"])
+        .single()["ey1"]
+    )
+    for scale in (1e-6, 0.05):
+        draws = [(i, {"ey1": replace(mean, psi=mean.psi + scale * i)}, "") for i in range(4)]
+        item = jackknife_estimates({"ey1": mean}, draws)["ey1"]
+        if scale == 0.05:
+            assert not _arm_marks(item)
+        else:
+            for mark in _arm_marks(mean):
+                updated = next(m for m in _arm_marks(item) if m.code == mark.code)
+                assert updated.count == pytest.approx(
+                    mark.count * mean.plugin_std_error / item.plugin_std_error
+                )
+            assert len(_arm_marks(item)) == 2
+
+
+def test_score_distance():
+    from cleverly._cautions import merge
+
+    for code in ("not_solved", "few_rows"):
+        a, b = [
+            Caution("not_solved" if code == "not_solved" else "thin_data", code, v, 0.01, "fit")
+            for v in (0.02, 0.5)
+        ]
+        assert merge((a, b)) == merge((b, a)) == (b,)
+
+
+def test_one_score_and_one_count_per_arm(monkeypatch):
+    import importlib
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from cleverly.inference import thin_data
+
+    tmle = importlib.import_module("cleverly.estimators.tmle")
+    rows = [
+        SimpleNamespace(name=str(j), score=v, threshold=0.01, kind="score", passed=False)
+        for j, v in enumerate((0.02, 0.5))
+    ]
+    monkeypatch.setattr(tmle, "_score_equations", lambda *_: SimpleNamespace(rows=rows))
+    monkeypatch.setattr(tmle, "score_reason", lambda *_: "failed")
+    count = Mock(wraps=thin_data.half_weight_followers)
+    monkeypatch.setattr(thin_data, "half_weight_followers", count)
+    data, options = _rare_group()
+    fit = (
+        tmle.TMLE(cross_fit=False, estimands=("ey1", "ey0", "ate"), **options)
+        .fit(data, outcome="Y", treatment="A", covariates=["X"])
+        .single()
+    )
+    assert count.call_count == 2
+    for item in fit.estimates.values():
+        assert [(m.where, m.count) for m in item.cautions if m.code == "not_solved"] == [("1", 0.5)]
+
+
+@pytest.mark.parametrize("form", [{}, {"form": "one_step"}])
+def test_adaptive_limits_exclude_targeting(form):
+    from cleverly.estimators import AdaptiveIPTW
+
+    data, options = _rare_group()
+    options["g_bounds"] = (0.0001, 0.9999)
+    fit = (
+        AdaptiveIPTW(cross_fit=False, estimands=("ey1", "ey0", "ate"), **options, **form)
+        .fit(data, outcome="Y", treatment="A", covariates=["X"])
+        .single()
+    )
+    assert fit.nuisance.propensity.values.min() > 0.0001
+    for name in ("ey1", "ey0"):
+        (reading,) = fit[name]._readings
+        assert reading.bias == 0
+        assert not any(m.code == "limits_bind" for m in fit[name].cautions)
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_continuous_incremental_counts(missing, monkeypatch):
+    from unittest.mock import Mock
+
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+
+    from cleverly.estimators import TMLE
+    from cleverly.inference import _readings
+    from cleverly.inference.thin_data import half_weight_followers, one_follower_shift
+    from cleverly.interventions import Incremental
+
+    capture = Mock(wraps=_readings.read_record)
+    monkeypatch.setattr(_readings, "read_record", capture)
+    frame, options = _rare_group()
+    del options["g_bounds"]
+    frame["Y"] = 4 * frame.Y + np.arange(len(frame)) % 7
+    if missing:
+        frame["C"] = (frame.index % 11 != 0).astype(int)
+        frame.loc[frame.C == 0, "Y"] = np.nan
+    options["outcome_learner"] = LinearRegression()
+    fit = (
+        TMLE(
+            cross_fit=False,
+            incremental=[Incremental(2.0)],
+            missingness_learner=LogisticRegression(C=1e6),
+            **options,
+        )
+        .fit(
+            frame,
+            outcome="Y",
+            treatment="A",
+            covariates=["X"],
+            **({"delta": "C"} if missing else {}),
+        )
+        .single()
+    )
+    (mean,) = fit.estimates.values()
+    (reading,) = mean._readings
+    g = fit.nuisance.propensity.values
+    capture.assert_called_once()
+    record = capture.call_args.args[0]
+    h = record.chances[0]
+    limited = record.population.nodes[0].bounded
+    np.testing.assert_allclose(h.sum(axis=1), 1)
+    assert (h > 0).all()
+    if missing:
+        g = g * fit.nuisance.missingness
+    np.testing.assert_array_equal(record.population.nodes[0].raw, g)
+    c = (h / limited).ravel()
+    assert reading.followers == pytest.approx(half_weight_followers(c, g.ravel()))
+    share = one_follower_shift(c, g.ravel(), h.ravel(), 1, len(frame), 1)
+    assert reading.shift == pytest.approx(share * 2 * frame.Y.std(ddof=0))
+    assert reading.bias == pytest.approx(
+        2 * frame.Y.std(ddof=0) * np.sum(h * abs(1 - g / limited)) / len(frame)
+    )
+    assert not any("poor_overlap" in note for note in mean.assumptions)
+
+
+def test_mapping_separated_fold():
+    import pandas as pd
+    from sklearn.linear_model import LogisticRegression
+
+    from cleverly.estimators import TMLE
+    from tests.unit.test_outcome_floor_witnesses import half
+
+    rng = np.random.default_rng(0)
+    a, y = rng.binomial(1, 0.5, 800), rng.binomial(1, 0.3, 800)
+    frame = pd.DataFrame({"y": y, "a": a, "w": rng.normal(size=800)})
+    for separated in (False, True):
+        if separated:
+            frame.loc[a == 0, "y"] = 0
+            frame.loc[np.flatnonzero(a == 0)[0], "y"] = 1
+        fit = (
+            TMLE(
+                targeting_scheme="fold",
+                n_folds=5,
+                estimands=("ey", "ate"),
+                outcome_learner=LogisticRegression(),
+                treatment_learner=half(),
+                random_state=0,
+            )
+            .fit(frame, outcome="y", treatment="a", covariates=["w"])
+            .single()
+        )
+        item = fit["ey[0]"]
+        assert (item.inference == "separated_score_plugin") == separated
+        assert (
+            any(m.code == "not_solved" and m.where == "separation" for m in item.cautions)
+            == separated
+        )
+
+
+def test_mapping_history():
+    from cleverly.longitudinal.estimator import _HISTORY_ROWS
+    from tests.unit import test_longitudinal_truncation_refit as panel
+
+    frame, _ = panel.make_longitudinal(n=140, seed=17)
+    for options in ({}, {"g_bounds": (0.25, 1.0)}):
+        fit = panel.LTMLE({"always": 1, "never": 0}, **panel.SETTINGS, **options).fit(
+            frame, **panel.COLUMNS
+        )
+        item = fit.estimates["ey_regimen[never]"]
+        marks = [m for m in item.cautions if m.code == "few_rows" and m.where == _HISTORY_ROWS]
+        assert bool(marks) == (not options)
+        if marks:
+            assert 18 < marks[0].count < marks[0].line == 20
+
+
+def test_mapping_unmeasured_contrast():
+    from tests.unit.test_point_contrast_support import PAIR, _fit
+
+    fit = _fit()
+    other = fit.contrast(
+        lambda p: (p[0] - p[1]) * (2 - p[0] - p[1]), PAIR, name="rr", scale="difference"
+    )
+    assert other.support.label != fit["rr"].support.label
+    for item in (other, fit["rr"]):
+        assert not any(m.code == "experimental" for m in item.cautions)
+
+
+def test_mapping_options():
+    from tests.unit._capability_sweep_support import fit_shift
+    from tests.unit.test_patience import STRATEGIES, fit
+
+    for pair in (
+        [fit_shift(density_bins=bins) for bins in (None, 7)],
+        [fit(**STRATEGIES["ordered"], selection_folds=k) for k in (3, 5)],
+    ):
+        for result in pair:
+            assert result.estimates
+            assert not any(
+                m.code == "experimental" for e in result.estimates.values() for m in e.cautions
+            )
+        if "ctmle" in pair[0].extra:
+            assert [r.extra["ctmle"].folds.n_folds for r in pair] == [3, 5]
+        else:
+            assert pair[0].config != pair[1].config
+
+
+def test_mapping_score_clusters():
+    from tests.unit.test_score_assessment_tmle import _clustered
+    from tests.unit.test_targeting_curves import _clustered_curve
+
+    for n in (20, 80):
+        curve = _clustered_curve(n)
+        assert np.isfinite(curve.critical_value) == (n >= 40)
+        report, _ = _clustered(n, cross_fit=True)
+        item = report.estimates["risk_difference"]
+        assert any(
+            m.code == "few_clusters" and m.count == n and m.line == 40 for m in item.cautions
+        ) == (n < 40)
+        assert not any(m.code == "experimental" for m in item.cautions)
+
+
+def test_mapping_causes():
+    from tests.unit.test_continuous_survival_causes import _fit
+
+    for j in (1, 4):
+        result = _fit(j)
+        assert len(result.causes) == j
+        for item in result.estimates.values():
+            assert any("No study measures four causes" in s for s in item.support.limits) == (
+                j == 4
+            )
+            assert not any(m.code == "experimental" for m in item.cautions)
+
+
+def test_mapping_family():
+    from cleverly import rank_exposures
+    from tests.unit._capability_sweep_support import TMLE, _exposure_ranking_frame, linear_in_sample
+
+    frame = _exposure_ranking_frame()
+    rng = np.random.default_rng(13)
+    for j in range(3, 14):
+        frame[f"X{j}"] = rng.binomial(1, 0.5, len(frame))
+    for size in (12, 13):
+        fit = rank_exposures(
+            frame,
+            outcome="Y",
+            candidates=tuple(f"X{j}" for j in range(1, size + 1)),
+            covariates=("W",),
+            estimator=TMLE(**linear_in_sample()),
+            adjustment="max_t",
+        )
+        assert ("adjusts 13 rows" in fit.adjustment_support.reason) == (size == 13)
+        assert any("0.08" in text for text in fit.adjusted_assumptions)
+        assert not any(m.code == "experimental" for m in fit.adjusted_cautions)

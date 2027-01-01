@@ -581,3 +581,45 @@ def test_partial_counts_and_full_source_contract(monkeypatch: pytest.MonkeyPatch
     del sources[counts.G14_SOURCE]
     with pytest.raises(ValueError, match="exactly one scored G14 source"):
         counts.derive([])
+
+
+def test_replay_checks_fit_scope() -> None:
+    from tests.studies.curve_levels_replay import _view
+    from tests.unit.test_cautions import level
+
+    order = ("2", "0")
+    target = Target("difference", order, 3, 0)
+    scope = G14Scope(target, order, ("arm2", "arm0"), True)
+    item = RegressionWidth(
+        "outcome", "arm2", None, 3, 3, False, 31, 164, "events", 0.02, False, ROW, False, ""
+    )
+    widths = SimpleNamespace(
+        contributors={
+            NAME: [
+                SimpleNamespace(regimen=SimpleNamespace(label=k), cause=None, horizon=3)
+                for k in scope.labels
+            ]
+        },
+        ratios=lambda name: (item,),
+        scope=lambda name: scope,
+    )
+    ratios = [
+        {
+            "plan": 2,
+            "horizon": 3,
+            "visit": 3,
+            "past": True,
+            "columns": 31,
+            "units": 164,
+            "unit": "events",
+        }
+    ]
+    before = replace(level(NAME), support=Support("supported", "Covered.", (), row=ROW))
+
+    def overlay(s: G14Scope) -> Any:
+        return replace(before, support=with_width(before.support, [item], "wald", "wald", s))
+
+    view = _view(widths, before, overlay(scope), ratios, target)
+    assert not view["decisions"]["0"]["open"]
+    with pytest.raises(ValueError, match="width overlay"):
+        _view(widths, before, overlay(replace(scope, mates=False)), ratios, target)

@@ -6,7 +6,7 @@ import math
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 if TYPE_CHECKING:
@@ -137,18 +137,26 @@ class _Reading:
     bias_place: str | None
     check_overlap: bool = True
 
+    shift: float | None = field(init=False)
+
+    def __post_init__(self) -> None:
+        value = None if self.share is None else self.share * self.error
+        object.__setattr__(self, "shift", value)
+
     def evaluate(self, se: float) -> tuple[list[Caution], list[str]]:
+        from .inference import _readings
+
         usable = se > 0 and math.isfinite(se)
         notes = []
-        shift = self.share * self.error / se if self.share is not None and usable else None
-        items = list(overlap_cautions(self.where, self.followers, shift, self.share))
+        shift = self.shift / se if self.shift is not None and usable else None
+        items = list(_readings.overlap_cautions(self.where, self.followers, shift, self.share))
         if self.check_overlap and (self.followers is None or shift is None):
             notes.append(f"poor_overlap not checked in full for {self.where}.")
         if self.bias_place is not None:
             if self.bias is None or not usable:
                 notes.append(f"limits_bind not checked for {self.bias_place}.")
             else:
-                items.extend(limit_caution(self.bias_place, self.bias / se))
+                items.extend(_readings.limit_caution(self.bias_place, self.bias / se))
         return items, notes
 
 
@@ -156,13 +164,13 @@ def _distance(item: Caution) -> float:
     """Order readings from furthest past their line to least severe."""
     if item.line is None or item.count is None:
         return float("inf")
-    if (
-        item.code in ("limits_bind", "same_rows")
-        or item.where.endswith(", fold bias")
-        or (item.code == "poor_overlap" and item.line == 1)
-    ):
-        return item.line / item.count if item.count else float("inf")
-    return item.count / item.line if item.line else 0.0
+    low, high = sorted((abs(item.line), abs(item.count)))
+    return low / high if high else 0.0
+
+
+def worst_score(rows: list[Caution]) -> list[Caution]:
+    """Report a single failed equation for the fit, wherever the result is read."""
+    return [min(rows, key=_distance)] if rows else []
 
 
 def merge(cautions: Iterable[Caution]) -> tuple[Caution, ...]:

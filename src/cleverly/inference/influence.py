@@ -1439,7 +1439,9 @@ def restamp_cluster_reference(
         if support_of is not None:
             changes["support"] = support_of(status, df)
         out[name] = replace(estimate, **changes)
-    return out
+    from ._readings import refresh_inputs
+
+    return refresh_inputs(out)
 
 
 def _own_cluster_status(
@@ -1535,6 +1537,9 @@ def stamp_inference(
                 changes["reference_df"] = reference.reference_df(name, read)
         final = replace(estimate, **changes) if changes else estimate
         stamped[name] = _with_deciding_rows(final) if reference is None else final
+    from ._readings import refresh_inputs
+
+    stamped = refresh_inputs(stamped)
     if classification is None:
         return stamped
     from .._support import (
