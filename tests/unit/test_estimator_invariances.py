@@ -75,9 +75,9 @@ ROUTES = (
     ),
     Route(
         "iptw",
-        "SWZUYA",
+        "SWZUA",
         "point",
-        "",
+        "targeted_origin",
         "engine:adaptive_iptw method:point/adaptive_iptw result:TMLEResult",
     ),
     Route(
@@ -305,6 +305,11 @@ PUBLIC = [
 ]
 # Codes omitted, and the reason for each omission.
 OMISSIONS = {
+    "targeted_origin": (
+        "Y",
+        "Adding a constant changes the single Q_r/g tilt direction. The score does not "
+        "normalize each arm's weights. See docs/technical-reference/adaptive-iptw.md#the-estimator",
+    ),
     "binary": ("Y", "binary outcome"),
     "regime": ("YA", "binary outcome or event and named node codes"),
     "mediator": ("YA", "binary outcome and numeric interventions"),
@@ -355,7 +360,6 @@ ENGINES = {
     "collaborative_tmle/greedy",
 }
 ISSUES = {
-    ("iptw", "Y"): "X422 outcome origin",
     ("drtmle", "Z"): "X423 stopping",
     ("direct_ate", "Zdefault"): "X423 empirical dictionary",
     ("dose_response", "Z"): "X421 dose edges",
@@ -489,6 +493,8 @@ def build(name, ch, d, outer):
         return point.TMLE(**linear).fit(d, **xy).single()
     if name == "iptw":
         options = {"tol": 1e-12, "max_iter": 1000} if ch in ("Y", "scale") else {}
+        if ch == "Y":
+            options["form"] = "one_step"
         return (
             point.AdaptiveIPTW(**linear, missingness_learner=lr(), **options).fit(d, **xy).single()
         )
@@ -1088,18 +1094,7 @@ def finish(name, ch, checks):
         return
     issue = ISSUES.get((name, ch))
     assert issue, (name, ch, bad)
-    if name == "iptw":
-        # Adding a constant changes Q/g by a multiple of 1/g in the tilt.
-        assert {x.key for x in checks} == {"ate", "ey1", "ey0"}
-        for x in checks:
-            assert len(x.delta) == 1
-            sign = -1 if x.key == "ey0" else 1
-            assert (
-                1e-5
-                < sign * x.delta[0]
-                < {"ate": 0.000316, "ey1": 0.000029, "ey0": 0.000289}[x.key]
-            ), bad
-    elif name == "dose_response":
+    if name == "dose_response":
         signs = {
             "dose_response[h=0.75,a=1]": -1,
             "dose_response[h=0.75,a=2.5]": -1,
@@ -1134,6 +1129,7 @@ def finish(name, ch, checks):
 @pytest.mark.parametrize(
     "name,ch",
     [case(r.name, ch, r.name, ch) for r in ROUTES for ch in r.cells]
+    + [pytest.param("iptw", "Y", id="iptw-one_step-Y")]
     + [
         case(n, ch, n, ch)
         for n, ch in [
