@@ -450,7 +450,7 @@ _ALTERNATIVE = (
 
 
 def _gap(condition: str) -> Refusal:
-    return Refusal(RefusalReason.IMPLEMENTATION_GAP, condition, _ALTERNATIVE, "X82")
+    return Refusal(RefusalReason.IMPLEMENTATION_GAP, condition, _ALTERNATIVE, roadmap="X82")
 
 
 def _invalid(condition: str) -> Refusal:
