@@ -5762,7 +5762,11 @@ def interval_reference(
                 _level_loss=None,
                 _ratio_pair=None,
                 _level_records=(),
-                _contrast=None,
+                _contrast=(
+                    replace(estimate._contrast, bound=0.0)
+                    if estimate._contrast is not None and estimate.scale == "ratio"
+                    else None
+                ),
             )
             changes["variance"] = changes.get("variance", estimate.variance) + estimate._added
         endpoint = replace(estimate, **changes)

@@ -144,6 +144,10 @@ def test_level_pair_ratio(route, kind, tmp_path):
     assert not replace(e, _ratio_pair=(a, b, "other")).supplies_inference
     assert not transform_estimate(e, Transform.log()).supplies_inference
     assert not smooth_contrast({"r": e}, lambda p: 3 * p[0], ["r"], n=e.n).supplies_inference
+    # The same point and spread give the ratio's own interval on its own scale.
+    same = interval_reference(e, psi=e.psi, std_error=np.sqrt(e.variance))
+    assert same.interval_scale == e.interval_scale == "log_skew_t"
+    assert (same.lower, same.upper) == pytest.approx(e.ci)
     for spread in [None, 0.04]:
         ref = interval_reference(e, psi=1.1, std_error=spread)
         assert ref.std_error**2 == pytest.approx(
