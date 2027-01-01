@@ -130,13 +130,23 @@ def validate_replicates(
         )
     if not np.isin(rows["covered"], (0, 1)).all():
         raise ValueError(f"{record.slug}: the coverage column is not an indicator")
-    if not np.isfinite(rows[["estimate", "inference_estimate", "std_error"]].to_numpy()).all():
-        raise ValueError(f"{record.slug}: non-finite estimates or standard errors")
-    if not (rows["std_error"] > 0.0).all():
-        raise ValueError(f"{record.slug}: non-positive standard errors")
     # An interval that cleverly withholds has no limits. The recomputation below makes it a miss.
     withheld = rows[["ci_lower", "ci_upper"]].isna().all(axis=1)
     withheld &= rows["implementation"] == record.implementation
+    missing_se = (
+        withheld
+        & (record.slug == "missingness-tilt-inference")
+        & rows["estimand"].str.startswith(("par[", "paf["))
+        & rows["std_error"].isna()
+    )
+    errors = rows.loc[~missing_se, "std_error"]
+    if (
+        not np.isfinite(rows[["estimate", "inference_estimate"]].to_numpy()).all()
+        or not np.isfinite(errors).all()
+    ):
+        raise ValueError(f"{record.slug}: non-finite estimates or standard errors")
+    if not (errors > 0.0).all():
+        raise ValueError(f"{record.slug}: non-positive standard errors")
     if not (withheld | (rows["ci_lower"] <= rows["ci_upper"])).all():
         raise ValueError(f"{record.slug}: inverted confidence intervals")
 

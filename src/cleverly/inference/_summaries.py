@@ -118,7 +118,7 @@ def estimate_reference_text(estimate: ParameterEstimate) -> str:
         The words.
     """
     scale = estimate.interval_scale
-    if scale == "skew_t" and estimate.effective_df is not None:
+    if estimate.reads_skew_t and estimate.effective_df is not None:
         cause = " (shared rows or strong correlation)" if estimate._difference_arms() else ""
         return f"t, {float(estimate.effective_df):.1f} df, skew-widened{cause}"
     if scale == "mover":
@@ -166,7 +166,9 @@ def estimate_summary(estimate: ParameterEstimate, detail: Detail) -> Summary:
     table, notes = estimates_table(
         {estimate.name: estimate},
         level=1.0 - estimate.alpha,
-        skew_cause=vocabulary.DOSE_SKEW_CAUSE if estimate.skew_interval else "a skewed outcome",
+        skew_cause=vocabulary.DOSE_SKEW_CAUSE
+        if estimate.skew_interval and estimate._contrast is None
+        else "a skewed outcome",
     )
     header: list[tuple[str, str]] = [
         (vocabulary.ESTIMAND, estimate.name),
@@ -320,7 +322,12 @@ def wald_summary(test: WaldTest, detail: Detail) -> Summary:
             {
                 "mover": "MOVER (range-logit arms), inverted",
                 "skew_t": "skew-widened t, inverted",
-            }.get(test.interval_scale, reference_text(test.reference_df)),
+            }.get(
+                test.interval_scale,
+                "skew-widened t, inverted"
+                if test.interval_scale.endswith("_skew_t")
+                else reference_text(test.reference_df),
+            ),
         ),
     ]
     table = SummaryTable(
@@ -343,7 +350,7 @@ def wald_summary(test: WaldTest, detail: Detail) -> Summary:
             if test.reference_df is None
             else f"a t distribution with {_df_text(test.reference_df)} degrees of freedom"
         )
-        if test.interval_scale in ("mover", "skew_t"):
+        if test.interval_scale in ("mover", "skew_t") or test.interval_scale.endswith("_skew_t"):
             lines = [
                 "The interval is not symmetric about the estimate, so the p-value inverts it: "
                 "it is the largest significance level at which the interval still holds the null "

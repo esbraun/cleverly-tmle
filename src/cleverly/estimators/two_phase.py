@@ -1485,6 +1485,7 @@ def _rebuilt(
     return replace(
         rebuilt,
         _record=estimate._record,
+        _contrast=estimate._contrast,
         propensity_calibration=estimate.propensity_calibration,
         sampled_clusters=estimate.sampled_clusters,
     )

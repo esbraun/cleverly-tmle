@@ -34,6 +34,10 @@ group. [Plotting](../api/plotting.md) lists which results each plot draws.
 
 ## Result structure
 
+A ratio of policies that share observations can have a skew-adjusted
+interval on the log scale. Use the reported limits when assessing the
+result. See [intervals](inference.md).
+
 Check `estimate.supplies_inference` before reading its interval. For example, a
 [sum of competing risks](inference.md#when-every-patient-has-had-an-event)
 can lose its interval even if each risk has one. Saving and loading the result

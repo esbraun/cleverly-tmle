@@ -71,6 +71,16 @@ def summarize(rows: pd.DataFrame, *, truth_varies: bool = False) -> pd.DataFrame
             estimand=str(estimand),
             n=int(group["n"].iloc[0]),
         )
+        mean_se, ratio = summary.mean_std_error, summary.se_ratio
+        extra = {}
+        if implementation == "cleverly-missingness-tilt":
+            shown = group["std_error"].notna().to_numpy()
+            if rows["std_error"].isna().any():
+                extra["withheld_share"] = 1 - shown.mean()
+            if not shown.all():
+                mean_se = float(group["std_error"].mean())
+                sd = np.std(inference[shown], ddof=1) if shown.sum() > 1 else np.nan
+                ratio = mean_se / sd if sd > 0 else np.nan
         empirical_se = float(np.std(inference, ddof=1))
         inference_bias = float(np.mean(inference) - truth_inference)
         records.append(
@@ -87,12 +97,13 @@ def summarize(rows: pd.DataFrame, *, truth_varies: bool = False) -> pd.DataFrame
                 "root_n_bias": summary.root_n_bias,
                 "rmse": summary.rmse,
                 "empirical_se": empirical_se,
-                "mean_std_error": summary.mean_std_error,
-                "se_ratio": summary.se_ratio,
+                "mean_std_error": mean_se,
+                "se_ratio": ratio,
                 "coverage": summary.coverage,
                 "coverage_se": summary.coverage_se,
                 "inference_bias": inference_bias,
                 "standardized_bias": inference_bias / empirical_se,
+                **extra,
             }
         )
     return pd.DataFrame.from_records(records)
@@ -194,7 +205,14 @@ def _cell(payload: tuple[StudyRecord, pd.DataFrame, tuple[str, str, str], int]) 
     )
     covered = int(group["covered"].sum())
     coverage = clopper_pearson(covered, replicates, confidence_level=margins.confidence_level)
-    ratio = se_ratio_interval(spread, std_errors, record=record, seed=seed)
+    if implementation == "cleverly-missingness-tilt":
+        shown = ~np.isnan(std_errors)
+        spread, std_errors = spread[shown], std_errors[shown]
+    ratio = (
+        se_ratio_interval(spread, std_errors, record=record, seed=seed)
+        if len(spread) > 1
+        else Interval(np.nan, np.nan)
+    )
     se_calibrated = ratio.within(*margins.se_ratio_sanity)
     coverage_valid = bool(coverage.low >= margins.coverage_floor)
     point_only = scenario in record.point_only_scenarios
@@ -223,7 +241,9 @@ def _cell(payload: tuple[StudyRecord, pd.DataFrame, tuple[str, str, str], int]) 
         "coverage_floor": margins.coverage_floor,
         "coverage_valid": coverage_valid,
         "over_covered": bool(coverage.low > margins.over_coverage_ceiling),
-        "se_ratio": float(np.mean(std_errors) / np.std(spread, ddof=1)),
+        "se_ratio": float(np.mean(std_errors) / np.std(spread, ddof=1))
+        if len(spread) > 1
+        else np.nan,
         "se_ratio_ci_lower": ratio.low,
         "se_ratio_ci_upper": ratio.high,
         "se_ratio_resolution": ratio.resolution(1.0),

@@ -665,12 +665,15 @@ def _par(ctx: TargetContext) -> list[ParameterEstimate]:
     intervention = ctx.means[ctx.reference]
     name = ctx.name_for("par", ctx.reference)
     return [
-        ctx.finish(
-            name,
-            observed.psi - intervention.psi,
-            observed.influence_curve - intervention.influence_curve,
-            "difference",
-            reads=(ctx.reference,),
+        replace(
+            ctx.finish(
+                name,
+                observed.psi - intervention.psi,
+                observed.influence_curve - intervention.influence_curve,
+                "difference",
+                reads=(ctx.reference,),
+            ),
+            skew_interval=True,
         )
     ]
 
@@ -693,8 +696,11 @@ def _paf(ctx: TargetContext) -> list[ParameterEstimate]:
         + intervention.psi * observed.influence_curve / observed.psi**2
     )
     return [
-        ctx.finish_unscaled(
-            ctx.name_for("paf", ctx.reference), psi, curve, "fraction", reads=(ctx.reference,)
+        replace(
+            ctx.finish_unscaled(
+                ctx.name_for("paf", ctx.reference), psi, curve, "fraction", reads=(ctx.reference,)
+            ),
+            skew_interval=True,
         )
     ]
 

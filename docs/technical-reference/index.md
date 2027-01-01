@@ -119,6 +119,7 @@ method-evidence/index
 evidence
 validation-methods
 inference
+policy-ratio-interval
 replicate-weights
 point-treatment-tmle
 cv-tmle

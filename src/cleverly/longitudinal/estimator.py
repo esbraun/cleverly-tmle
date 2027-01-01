@@ -3127,6 +3127,10 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
     ) -> ParameterEstimate:
         """The risk ratio or odds ratio of two regimen levels, with log-scale inference.
 
+        Policies that share rows use a skew-widened t on the log scale when the
+        fit has no separate reference. For two static arms the log Wald interval
+        can cover too rarely when risk is close to one.
+
         The ratio of two ``ey_regimen`` means, of two ``risk_regimen`` risks at one
         horizon, or of two ``cif_regimen`` incidences at one cause and horizon. The
         interval is computed on the log scale and exponentiated, as

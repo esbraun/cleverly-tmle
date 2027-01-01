@@ -919,6 +919,9 @@ with `standard_deviation` (the spread across the repeats), `reported_standard_er
 for `rr` and `or`, and the outcome scale otherwise, so the two are comparable. The ratio describes
 and carries no pass threshold.
 
+For two plans that share people, the log-scale interval can extend farther on one
+side. Read the reported limits when deciding whether the interval includes 1.
+
 Use `nuisance.repeat_spread_frame()` for a dataframe in the input backend. A one-draw fit keeps no
 spread row. `nuisance.repeat_spread_omission` then names the cause, and every absent or non-finite
 spread gets its own machine-readable reason. A table cell with no finite value prints `-`.

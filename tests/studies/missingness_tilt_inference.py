@@ -375,11 +375,15 @@ def tilt_rows(
             continue
         name = estimand_name(str(record["estimand"]), float(record["gamma"]))
         std_error = float(record.get("std_err", float("nan")))
-        if not np.isfinite(std_error):
+        withheld = record.get("interval_status") == "few_responders"
+        if not withheld and not np.isfinite(std_error):
             raise AssertionError(f"{name} carries no finite targeted standard error")
         psi = float(record["psi"])
         ratio = str(record["estimand"]) == "rr"
-        low, high = float(record["ci_lower"]), float(record["ci_upper"])
+        if withheld:
+            low = high = std_error = float("nan")
+        else:
+            low, high = float(record["ci_lower"]), float(record["ci_upper"])
         reference = float(truth[name])
         rows.append(
             {
@@ -397,6 +401,7 @@ def tilt_rows(
                 "inference_scale": "log" if ratio else "identity",
                 "covered": int(low <= reference <= high),
                 "initial_estimate": float(initial[name]),
+                **({"withheld": 1} if withheld else {}),
             }
         )
     return rows
@@ -449,4 +454,6 @@ def draw_and_fit(*, replicates: int, n: int, n_jobs: int = STUDY_JOBS) -> replic
         seed_of=lambda key: replicate_seed(STUDY, key[0], key[1]),
     )
     rows = pd.DataFrame([row for result in outcomes.kept for row in result])
+    # The transient mark tells fit_primary the missing triplet is intentional.
+    # In the fixed replicate schema the triplet itself marks a withheld bound.
     return replication.result(outcomes, rows.loc[:, list(REPLICATE_COLUMNS)])

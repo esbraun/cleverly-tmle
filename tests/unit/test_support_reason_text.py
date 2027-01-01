@@ -387,7 +387,13 @@ class TestMediationDerived:
             name="helper",
         )
         assert helper.support.label == "experimental"
-        assert helper.support.reason == NO_ROW_DERIVED_REASON
+        # Blocks of a continuous outcome keep no policy record, and the helper says what that hides.
+        missing = result[self.TOP]._record is None
+        assert missing is (fit == "continuous")
+        expected = NO_ROW_DERIVED_REASON
+        if missing:
+            expected += " Missing policy records prevent checking whether these means share rows."
+        assert helper.support.reason == expected
 
     @pytest.mark.parametrize("fit", ["interventional", "natural"])
     def test_a_smooth_helper_agrees_with_the_result(self, fit: str) -> None:

@@ -12491,7 +12491,11 @@ class TMLE:
         if data.family == "binomial":
             records = {}
             if (
-                any(e.bounds in ((0.0, 1.0), (-1.0, 1.0)) for e in out.values())
+                any(
+                    e.bounds in ((0.0, 1.0), (-1.0, 1.0))
+                    or parameter_stem(e.name) in ("par", "paf")
+                    for e in out.values()
+                )
                 and nuisance.fits_outcome
             ):
                 records = _point_records(
@@ -12534,7 +12538,13 @@ class TMLE:
                     if arm_reads and not (arm_reads[code] & (cells or frozenset()))
                 }
             out = _with_arm_components(
-                out, context, data.family, records, eligible_hits, before_level
+                out,
+                context,
+                data.family,
+                records,
+                eligible_hits,
+                before_level,
+                fold=not checks_cells,
             )
         sink = READS_SINK.get()
         if sink is not None:
@@ -12807,7 +12817,12 @@ class TMLE:
                     folds=estimate.folds,
                 )
                 # The embedding scales every unit's share alike and adds units that hold none.
-                return replace(whole, deciding=estimate.deciding, _record=estimate._record)
+                return replace(
+                    whole,
+                    deciding=estimate.deciding,
+                    _record=estimate._record,
+                    _contrast=estimate._contrast,
+                )
 
             for estimate in estimates.values():
                 name = stratum_alias(estimate.name, label)
@@ -13256,7 +13271,7 @@ def _point_records(
     intermediate: FloatArray | None,
     settings: tuple[tuple[float, float], float, float | None, FloatArray | None],
     variance: VarianceMechanism | None = None,
-) -> dict[float, Any]:
+) -> dict[float | None, Any]:
     """Retain the initial predictions and the residual at the fitted fluctuation."""
     from ..inference._hidden import Node, PointPredictions, PolicyRecord, Population
 
@@ -13399,7 +13414,7 @@ def _point_records(
     # Missing treatments contribute mass but can never follow a level.
     node = Node(np.where(recorded, taken, -1), after, before, np.ones(n, bool))
     population = Population(rows, context.weights, y, (1, None), (node,))
-    result = {}
+    result: dict[float | None, Any] = {}
     for j, code in enumerate(context.arms):
         if j >= chances.shape[2]:
             continue
@@ -13410,6 +13425,24 @@ def _point_records(
             (residual,),
             ((after, before, omitted),),
             fold_scale=scales.get(j),
+        )
+    if (
+        any(parameter_stem(name) in ("par", "paf", "ey_obs") for name in context.reads)
+        and context.reference in result
+        and nuisance.propensity is not None
+    ):
+        treatment = nuisance.propensity.values[rows]
+        seen = (
+            np.ones_like(treatment)
+            if response is None
+            else np.broadcast_to(response[rows], treatment.shape)
+        )
+        observed_residual = context.observed_mean.residual
+        result[None] = replace(
+            result[context.reference],
+            chances=(treatment,),
+            response=seen,
+            residuals=(residual if observed_residual is None else observed_residual,),
         )
     return result
 
@@ -13465,9 +13498,11 @@ def _with_arm_components(
     estimates: dict[str, ParameterEstimate],
     context: TargetContext,
     family: str,
-    records: dict[float, Any],
+    records: dict[float | None, Any],
     hits: dict[float, tuple[str, ...]],
     before: dict[str, ParameterEstimate],
+    *,
+    fold: bool = False,
 ) -> dict[str, ParameterEstimate]:
     """Record each bounded difference's two arm means, so its interval reads them.
 
@@ -13483,8 +13518,22 @@ def _with_arm_components(
     """
     out = dict(estimates)
     means: dict[float, ArmMean] | None = None
+    natural = records.get(None)
     for name, estimate in estimates.items():
         read = context.reads.get(name)
+        if natural is not None and parameter_stem(name) == "ey_obs":
+            out[name] = replace(estimate, _record=natural)
+        if natural is not None and parameter_stem(name) in ("par", "paf"):
+            from ..inference.results import attributable
+
+            out[name] = attributable(
+                estimate,
+                records[context.reference],
+                natural,
+                context.means[context.reference].psi,
+                context.observed_mean.psi,
+                fold=fold,
+            )
         if estimate.bounds == (0.0, 1.0) and read and len(read) == 1:
             code = next(iter(read))
             mean = replace(estimate, _record=records.get(code))
@@ -14036,6 +14085,7 @@ def _average_over_folds(
     )
 
     from ..inference._hidden import fold_record
+    from ..inference.influence import _PolicyInterval
 
     for name in supported:
         if not all(name in values for values in per_fold):
@@ -14089,6 +14139,8 @@ def _average_over_folds(
             else fold_cluster_terms(influence_curve, indices, np.asarray(cluster), mass),
             bounds=parts[0].bounds,
             _record=fold_record([part._record for part in parts]),
+            skew_interval=all(part.skew_interval for part in parts),
+            _contrast=_PolicyInterval.pooled(parts, alpha, variance),
             rule_widened=any(part.rule_widened for part in parts),
             # The aggregate curve's mean is the folds' equal average of their means, so the
             # mean each fold's curve carries by construction averages the same way.

@@ -1437,6 +1437,10 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
     ) -> ParameterEstimate:
         """The risk ratio or odds ratio of two level estimates of this fit.
 
+        Policies that share rows use a skew-widened t on the log scale when the
+        fit has no separate reference. For two static arms the log Wald interval
+        can cover too rarely when risk is close to one.
+
         The interval is computed on the log scale and exponentiated, as
         ``lmtp_contrast(type = "rr")`` and ``type = "or"`` in R ``lmtp`` 1.5.4 compute
         it. The p-value tests a ratio of one. :meth:`ParameterEstimate.wald_test` tests
