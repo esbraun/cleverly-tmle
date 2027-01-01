@@ -118,6 +118,8 @@ def estimate_reference_text(estimate: ParameterEstimate) -> str:
         The words.
     """
     scale = estimate.interval_scale
+    if estimate._static_rr and estimate.reads_skew_t:
+        return f"{reference_text(estimate.effective_df)}, skew-widened log risk ratio"
     if estimate.reads_skew_t and estimate.effective_df is not None:
         cause = " (shared rows or strong correlation)" if estimate._difference_arms() else ""
         return f"t, {float(estimate.effective_df):.1f} df, skew-widened{cause}"
@@ -322,6 +324,11 @@ def wald_summary(test: WaldTest, detail: Detail) -> Summary:
             {
                 "mover": "MOVER (range-logit arms), inverted",
                 "skew_t": "skew-widened t, inverted",
+                "log_skew_t": (
+                    f"{reference_text(test.reference_df)}, skew-widened log risk ratio, inverted"
+                    if test._static_rr
+                    else "skew-widened t, inverted"
+                ),
             }.get(
                 test.interval_scale,
                 "skew-widened t, inverted"

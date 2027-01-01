@@ -59,6 +59,7 @@ def test_formula(kind, complement):
 def test_disjoint():
     for kind in ("rr", "or"):
         e = _ratio(_pair(shared=False), kind=kind)
+        assert not e._static_rr
         assert e.interval_scale == "log"
         assert e.ci == pytest.approx(
             np.exp(e.inference_value + np.array([-1, 1]) * norm.isf(0.025) * e.std_error)

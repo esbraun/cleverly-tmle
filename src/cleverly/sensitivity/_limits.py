@@ -45,6 +45,7 @@ def bound_limits(estimate: ParameterEstimate, **options: Any) -> IntervalReferen
             bounds=None,
             outcome_family=None,
             skew_interval=False,
+            _static_rr=False,
             components=None,
         )
     read = interval_reference(estimate, **options)

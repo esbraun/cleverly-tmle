@@ -3709,6 +3709,9 @@ For a single bounding factor and $RR>1$, two kinds of confounder cannot explain 
 one with both associations below the E-value, and one with either association below $RR$. The reason
 is that $B(x, y)=xy/(x+y-1)$ increases in each argument and is smaller than both.
 The confidence limit follows the same rules with its own ratio and E-value.
+For two static arms use the nearest reported limit after any
+[log risk ratio widening](inference.md#risk-ratios-of-static-arms). An interval
+containing 1 gives a limit E-value of 1.
 The E-value does not decide whether a confounder of either strength is plausible.
 
 `EValue.plot()` draws the level set $B(x, y) = RR$ of that bounding factor, the curve
