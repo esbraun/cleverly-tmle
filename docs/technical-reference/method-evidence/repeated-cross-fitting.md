@@ -6,6 +6,7 @@ errors by factors of 0.986 to 1.022, and no passing verdict turns red when the c
 rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
+The run also predates the interval for attributable risk or fraction that accounts for shared observations. Point estimates stand. Wider limits preserve coverage floors on the same fits. Other interval checks describe the recorded run.
 
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
 that targeting resolves from the outcome (X337). A paired screen of the first seven draws of each

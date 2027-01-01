@@ -1,0 +1,1160 @@
+"""Policy ratios, attributable risks and tilted bounds."""
+
+from dataclasses import replace
+
+import numpy as np
+import pandas as pd
+import pytest
+from scipy.stats import norm
+from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import PolynomialFeatures
+
+from cleverly.estimators import TMLE
+from cleverly.inference import Transform, interval_reference, skew_widened_ci
+from cleverly.inference._hidden import hidden_variance
+from cleverly.inference.results import (
+    median_covariance,
+    ratio_contrast,
+    smooth_contrast,
+    transform_estimate,
+)
+from tests.unit.test_correlated_contrast_interval import _pair, _record
+from tests.unit.test_hidden_flag import _two
+
+
+def _ratio(pair=None, **kw):
+    a, b = (pair or _pair()).components
+    return ratio_contrast({"a": a, "b": b}, "a", "b", name="result", n=100, **kw)
+
+
+def _part(u, v):
+    return ((1 - 0.025**0.02) / norm.isf(0.025)) ** 2 * ((u + 0.5 * v) ** 2 + (0.5 * v) ** 2)
+
+
+@pytest.mark.parametrize("kind,complement", [("rr", False), ("or", False), ("rr", True)])
+def test_formula(kind, complement):
+    a, b = _pair().components
+    e = _ratio(kind=kind, complement=complement)
+
+    def slope(p):
+        return 1 / (p * (1 - p)) if kind == "or" else 1 / (1 - p if complement else p)
+
+    part = _part(slope(a.psi), -slope(b.psi))
+    assert e._added == pytest.approx(part)
+    assert e.interval_scale == "log_skew_t"
+    assert e.ci == pytest.approx(
+        np.exp(
+            skew_widened_ci(
+                e.inference_value,
+                np.sqrt(e.variance + part),
+                0.05,
+                df=e.effective_df,
+                acceleration=e.acceleration,
+            )
+        )
+    )
+
+
+def test_disjoint():
+    for kind in ("rr", "or"):
+        e = _ratio(_pair(shared=False), kind=kind)
+        assert e.interval_scale == "log"
+        assert e.ci == pytest.approx(
+            np.exp(e.inference_value + np.array([-1, 1]) * norm.isf(0.025) * e.std_error)
+        )
+        assert e.pvalue == pytest.approx(2 * norm.sf(abs(e.inference_value / e.std_error)))
+
+
+def _lr():
+    return LogisticRegression(C=1e6, max_iter=500)
+
+
+def _ix():
+    return make_pipeline(PolynomialFeatures(2, interaction_only=True), _lr())
+
+
+def _paf(missing=False, repeats=1):
+    n = 3000 if missing else 2000
+    rng = np.random.default_rng(927)
+    w = rng.binomial(1, 0.5, n)
+    a = rng.binomial(1, 0.04 if missing else 0.02, n)
+    r = rng.binomial(1, 0.9 - 0.2 * a - 0.2 * w) if missing else np.ones(n)
+    y = np.where(r, rng.binomial(1, 0.035 + 0.03 * w if missing else 0.05, n), np.nan)
+    return (
+        TMLE(
+            outcome_learner=_ix() if missing else _lr(),
+            treatment_learner=_lr(),
+            missingness_learner=_ix(),
+            cross_fit=repeats > 1,
+            n_folds=5,
+            repeats=repeats,
+            simultaneous=False,
+            random_state=1,
+            estimands=("ey0", "ey_obs", "paf", "par"),
+        )
+        .fit(
+            pd.DataFrame({"Y": y, "A": a, "W": w, "R": r}),
+            delta="R" if missing else None,
+            outcome="Y",
+            treatment="A",
+            covariates=["W"],
+        )
+        .single()
+    )
+
+
+@pytest.mark.parametrize(
+    "missing,repeats",
+    [(False, 1), (False, 3), (True, 1)],
+    ids=["paf_hidden", "paf_median", "paf_missing"],
+)
+def test_attributable(missing, repeats):
+    fit = _paf(missing, repeats)
+    if missing:
+        from cleverly.sensitivity.missingness import missingness_tilt
+
+        tilt = missingness_tilt(fit, [-1.0, 0.0, 1.0, 2.0])
+        assert np.isfinite(tilt.column("psi")).all()
+        assert tilt.summary()
+    for name, e in fit.estimates.items():
+        if name.startswith(("par", "paf")):
+            assert e.interval_scale == "skew_t"
+            if repeats > 1:
+                parts = [d.estimates[name] for d in fit.repeats]
+                v = np.median([p.variance + p._added + (p.psi - e.psi) ** 2 for p in parts])
+                assert e.variance == pytest.approx(
+                    v * (e.leverage.multiplier if e.leverage else 1.0)
+                )
+                assert median_covariance([d.estimates for d in fit.repeats], [name])[
+                    0, 0
+                ] == pytest.approx(v)
+            else:
+                assert fit.estimates["ey_obs"]._record is not None
+
+
+@pytest.mark.parametrize("mode", ["ratio", "difference", "incremental"])
+def test_mediation_rare(mode):
+    from cleverly.data.mediation_data import MediationData
+    from cleverly.estimators.mediation import MediationTMLE
+    from cleverly.interventions import Incremental
+
+    rng = np.random.default_rng(952)
+    n = 2000
+    w = rng.binomial(1, 0.5, n)
+    a = rng.binomial(1, 0.3, n)
+    z = rng.binomial(1, 0.4 + 0.2 * a)
+    m = rng.binomial(1, 0.3 + 0.2 * a)
+    y = rng.binomial(1, 0.005 + 0.015 * m)
+    data = MediationData.from_design(
+        pd.DataFrame({"W": w, "A": a, "Z": z, "M": m, "Y": y}).astype(float),
+        outcome="Y",
+        treatment="A",
+        covariates=["W"],
+        mediators=["M"],
+        confounder="Z",
+        family="binomial",
+    )
+    fit = MediationTMLE(
+        **(
+            {"functional": "incremental", "interventions": [Incremental(2.0)]}
+            if mode == "incremental"
+            else {"scale": mode}
+        ),
+        outcome_learner=_ix(),
+        treatment_learner=_lr(),
+        intermediate_learner=_ix(),
+        mediated_treatment_learner=_ix(),
+        mediated_intermediate_learner=_ix(),
+        pseudo_learner=make_pipeline(
+            PolynomialFeatures(2, interaction_only=True), LinearRegression()
+        ),
+        n_folds=5,
+        random_state=1,
+    ).fit(data)
+    from cleverly.inference.results import estimate_covariance
+
+    if mode == "ratio":
+        from cleverly.estimators._mediation_targeting import _final_relative
+
+        for k, record in enumerate(fit.targeting._records):
+            pop = record.population
+            targeted = pop.outcome - record.residuals[0]
+            h = record.chances[0][:, 0]
+            assert not np.allclose(targeted, record.predictions[0][:, 0])
+            assert _final_relative(pop.outcome, targeted, h, pop.weights) == pytest.approx(
+                fit.targeting.final[f"b[{k}]"], abs=1e-12
+            )
+
+    selected = {
+        k: v
+        for k, v in fit.estimates.items()
+        if k.startswith(("iie", "de_ipsi", "ie_ipsi", "te_ipsi"))
+    }
+    assert len(selected) == (3 if mode == "incremental" else 1)
+    for e in selected.values():
+        assert e.interval_scale == ("log_skew_t" if mode == "ratio" else "skew_t")
+        assert e.ci[0] < e.psi < e.ci[1]
+    np.testing.assert_allclose(
+        np.diag(estimate_covariance(selected, None)), [e.std_error**2 for e in selected.values()]
+    )
+
+
+def test_leverage():
+    from cleverly.inference.influence import LeverageCorrection, with_leverage
+
+    e = with_leverage(_ratio(), LeverageCorrection(20.0, 20.0, 1.0))
+    assert e._added > 0
+    assert e.std_error**2 == pytest.approx(_ratio().variance * e.leverage.multiplier + e._added)
+
+
+def test_reference():
+    e = _ratio()
+    ref = interval_reference(e)
+    assert (ref.lower, ref.upper) == pytest.approx(e.ci)
+    assert ref.interval_scale == "log_skew_t"
+
+
+def test_inversion():
+    e = _ratio()
+    a, b = _pair().components
+    inv = _ratio(replace(_pair(), components=(b, a)))
+    assert inv.ci == pytest.approx(1 / np.array(e.ci[::-1]))
+    for null in (0.5, 1.0, 3.0):
+        test = e.wald_test(null)
+        assert np.sign(test.statistic) == np.sign(e.psi - null)
+        left = right = e.psi
+        for level in (0.5, 0.8, 0.9, 0.95, 0.99):
+            ref = interval_reference(e, level=level)
+            assert ref.lower <= left <= right <= ref.upper
+            left, right = ref.lower, ref.upper
+            assert (test.pvalue < 1 - level) == (not ref.lower <= null <= ref.upper)
+    assert e.reads_skew_t
+
+
+def test_maps():
+    a, b = _pair().components
+
+    def smooth(**kw):
+        return smooth_contrast({"a": a, "b": b}, lambda x: x[0] / x[1], ["a", "b"], n=100, **kw)
+
+    e = _ratio()
+    for q in (
+        smooth(scale="ratio"),
+        smooth(transform=Transform.log()),
+        transform_estimate(smooth(), Transform.log()),
+    ):
+        assert q.interval_scale == "log_skew_t"
+        assert q._added == pytest.approx(e._added, rel=1e-7)
+        assert q.ci == pytest.approx(e.ci, rel=1e-7)
+
+
+def test_shared():
+    a = np.arange(100) % 2
+    r = _record(a, np.zeros(100), 0.8)
+    assert hidden_variance(r, r, 0.05, slopes=(5.0, -10.0)) == pytest.approx(
+        (4**2 + 1) * ((1 - 0.025**0.02) / norm.isf(0.025)) ** 2
+    )
+
+
+def test_containment():
+    e = _ratio()
+    for v in np.linspace(0.0001, 1, 2000):
+        d = replace(e, variance=v)
+        lo, hi = d.ci
+        assert lo <= np.exp(e.inference_value - norm.isf(0.025) * np.sqrt(v)) * (1 + 1e-12)
+        assert hi >= np.exp(e.inference_value + norm.isf(0.025) * np.sqrt(v)) * (1 - 1e-12)
+
+
+def test_containment_with_flag():
+    e = _ratio(_two(1.4))
+    for factor in np.linspace(1.01, 1.6, 2000):
+        v = e._hidden / (factor**2 - 1)
+        d = replace(e, variance=v)
+        assert bool(d._flag) == (factor > 1.3)
+        assert d.support.label == e.support.label
+        radius = norm.isf(0.025) * np.sqrt(v)
+        lo, hi = d.ci
+        assert lo <= np.exp(e.inference_value - radius) * (1 + 1e-12)
+        assert hi >= np.exp(e.inference_value + radius) * (1 - 1e-12)
+
+
+def test_incompatible():
+    a, b = _pair().components
+    r = b._record
+    b = replace(b, _record=replace(r, population=replace(r.population, target=(2, None))))
+    e = _ratio(replace(_pair(), components=(a, b)))
+    assert e.reads_skew_t and not e._added and e.support.label == "experimental"
+
+
+def test_flag():
+    e = _ratio(_two(1.4))
+    assert e._hidden > 0
+    for f in (1.299, 1.301):
+        q = replace(e, variance=e._hidden / (f * f - 1))
+        assert bool(q._added) == bool(q._flag) == (f > 1.3)
+
+
+def test_withholding():
+    from cleverly.inference._hidden import withhold_tilt
+
+    for f in (1.099999, 1.1, 1.100001):
+        assert withhold_tilt(0.5, 0.5, f * f - 0.5) == (f > 1.1)
+
+
+def pair(seed):
+    rng = np.random.default_rng(seed)
+    n = 60
+    y = rng.binomial(1, 0.1, n).astype(float)
+    y[:4] = 1
+
+    def node():
+        a = rng.binomial(1, 0.5, n)
+        raw = rng.choice([0.001, 0.02, 0.3, 0.9], n)
+        g = np.clip(raw, 0.05, 0.95)
+        q = rng.choice([0.1, 0.3, 0.5], n)
+        return [
+            _record(
+                a,
+                y,
+                rng.choice([0.0, 0.1, 0.5, 0.7, 1.0], n),
+                q=q,
+                g=g,
+                residual=rng.normal(0, 0.03, n),
+                raw=np.column_stack([1 - raw, raw]),
+            )
+            for _ in range(2)
+        ]
+
+    def join(x, z):
+        last = replace(z.population.nodes[0], active=np.arange(n) >= 4)
+        return replace(
+            x,
+            population=replace(x.population, nodes=(*x.population.nodes, last)),
+            chances=x.chances + z.chances,
+            residuals=x.residuals + z.residuals,
+            predictions=x.predictions + z.predictions,
+        )
+
+    return tuple(join(x, z) for x, z in zip(node(), node(), strict=True))
+
+
+@pytest.mark.parametrize(
+    "seed,expected",
+    [
+        (0, 3.5374291357068124),
+        (1, 38.70963599803236),
+        (6, 67.18105761275305),
+        (9, 13.456895727911233),
+        (10, 12.60635237384815),
+    ],
+)
+def test_stopped_paths(seed, expected):
+    # Independent enumeration of both readings, with the first four events at visit one.
+    a, b = pair(seed)
+    assert hidden_variance(a, b, 0.05, (3.0, -1.0)) == pytest.approx(expected, rel=1e-12)
+    assert hidden_variance(b, a, 0.05, (-1.0, 3.0)) == pytest.approx(expected, rel=1e-12)
+
+
+def test_factor_and_paths():
+    from tests.unit.test_correlated_contrast_interval import _paths
+    from tests.unit.test_separable_contrast_variance import _trial_records
+
+    assert hidden_variance(*_trial_records()[:2], 0.05, (3.0, -1.0)) == pytest.approx(
+        0.0007016084628119155
+    )
+    assert hidden_variance(
+        _paths((0.8, 0.2)), _paths((0.4, 0.4)), 0.05, (3.0, -1.0)
+    ) == pytest.approx(0.0007344553338493883)
+
+
+def test_empty_shared():
+    n = 10000
+    a = np.ones(n, int)
+    t = np.zeros(n, int)
+    t[2200::2] = 1
+    y = np.zeros(n)
+    y[200:210] = 1
+    y[2200:2300] = 1
+    a[200:2200] = np.arange(2000) % 4 == 0
+    a[200:240] = np.arange(40) % 4 == 0
+    y[200:240] = a[200:240]
+    x = _record(a, y, 1.0)
+
+    def plan(value):
+        p = np.repeat([1.0, 0.0, value], [200, 2000, 7800])
+        last = _record(t, y, p)
+        return replace(
+            x,
+            population=replace(x.population, nodes=x.population.nodes + last.population.nodes),
+            chances=x.chances + last.chances,
+            predictions=x.predictions + last.predictions,
+            residuals=x.residuals + last.residuals,
+        )
+
+    # The shared treated level has mass .02 times the common path weight two.
+    slope = 0.757 / 0.04
+    assert hidden_variance(plan(1.0), plan(0.0), 0.05, (1.0 + slope, -1.0)) == pytest.approx(
+        (0.757 / norm.isf(0.025)) ** 2
+    )
+
+
+def test_identical_and_flat():
+    a, b = _pair().components
+    a = replace(a, influence_curve=np.zeros(100), variance=0.0)
+    b = replace(b, psi=a.psi, influence_curve=np.zeros(100), variance=0.0)
+    same = _ratio(replace(_pair(), components=(a, replace(b, _record=a._record))))
+    assert same.ci == (1.0, 1.0) and same._added == 0.0
+    assert (
+        same.support.label == "experimental"
+        and same._contrast.reason in same.support.reason
+        and same._contrast.reason
+    )
+    flat = _ratio(replace(_pair(), components=(a, b)))
+    assert flat._added > 0 and flat.acceleration == 0 and flat.effective_df == 99
+
+
+def test_supplement_max():
+    from cleverly.inference.node_variance import NodeLoadings, NodeVariance
+
+    e = _ratio()
+    for size in (0.5, 2.0):
+        part = size * e._added
+        w = np.full((100, 1, 1), np.sqrt(100 * part))
+        node = NodeVariance(
+            NodeLoadings(("a",), w, (1,), False, 100, (), decision=w / 2), np.ones(1), e.variance
+        )
+        q = replace(e, node=node, variance=e.variance + part)
+        assert q.std_error**2 == pytest.approx(e.variance + max(part, e._added))
+
+
+def test_references():
+    from scipy.stats import t
+
+    e = _ratio()
+    for q in (
+        replace(e, reference_df=15.0),
+        replace(e, curve_t_reference=True),
+        replace(e, n_clusters=10),
+    ):
+        assert not q._added and q.interval_scale == "log"
+        critical = (
+            norm.isf(0.025)
+            if q.n_clusters == 10
+            else t.isf(0.025, 15.0 if q.reference_df else q.effective_df)
+        )
+        assert q.ci == pytest.approx(
+            np.exp(e.inference_value + np.array([-1, 1]) * critical * np.sqrt(e.variance))
+        )
+    from cleverly.inference.policy import PolicyCovariance, PolicyVariance
+
+    v = e.variance * 4
+    policy = PolicyVariance(PolicyCovariance(("a",), np.array([[v]])), np.ones(1), e.variance, v)
+    q = replace(e, policy=policy, variance=v)
+    plain = np.log(interval_reference(e, margin=0.02).lower)
+    assert plain == pytest.approx(np.log(e.ci[0]) - 0.02)
+    ref = interval_reference(q, margin=0.02)
+    assert np.log(ref.upper) == pytest.approx(
+        max(np.log(e.ci[1]) + 0.02, e.inference_value + norm.isf(0.025) * np.sqrt(v) + 0.02)
+    )
+    assert np.log(ref.lower) == pytest.approx(
+        min(plain, e.inference_value - norm.isf(0.025) * np.sqrt(v) - 0.02)
+    )
+
+
+def test_negative_map():
+    a, b = _pair().components
+    minus = Transform("negative", lambda x: -x, lambda x: -x, lambda x: -1.0)
+    e = smooth_contrast(
+        {"a": a, "b": b}, lambda x: x[0] - x[1] + 0.28, ["a", "b"], n=100, transform=minus
+    )
+    assert e.psi == pytest.approx(0.8)
+    assert e.wald_test(0.5).statistic > 0 and e.ci[1] > e.ci[0]
+    assert e.interval_scale == "negative_skew_t"
+
+
+def test_natural_credit():
+    from cleverly.inference._hidden import observed_variance
+
+    # One event contributes -.8 or -4.16. Missing rows add mass but no credit.
+    n = 100
+    a = np.zeros(n, int)
+    y = np.full(n, np.nan)
+    y[0] = 1.0
+    one = _record(a, y, 0.0, g=np.full(n, 0.6), residual=np.full(n, 0.8))
+    g = np.tile([0.8, 0.2], (n, 1))
+    other = replace(one, chances=(g,), response=np.full_like(g, 0.5), residuals=(np.full(n, 0.6),))
+    for slopes, credit in [((-1.0, 1.0), -0.8), ((-4.0, 3.2), -4.16)]:
+        ref, obs = slopes
+        expected = (
+            (0.975 * (ref + 0.8 * obs) / norm.isf(0.025)) ** 2
+            - (credit / n) ** 2
+            + (0.2 * obs / norm.isf(0.025)) ** 2
+        )
+        assert observed_variance(one, other, 0.05, slopes)[0] == pytest.approx(expected, rel=1e-12)
+    g = np.tile([0.98, 0.02], (n, 1))
+    arm = _record(np.ones(n, int), y, 0.0, g=np.full(n, 0.05))
+    natural = replace(arm, chances=(g,), response=np.ones_like(g), residuals=(np.full(n, 0.6),))
+    expected = (
+        (0.02 / norm.isf(0.025)) ** 2 + (0.975 * 0.02 / norm.isf(0.025)) ** 2 - (0.6 / n) ** 2
+    )
+    assert observed_variance(arm, natural, 0.05, (-1.0, 1.0))[0] == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("gamma,value", [(2.0, 1.0), (-2.0, 0.0), (-1.0, 1.0)])
+def test_exact_change(gamma, value):
+    from cleverly.inference._hidden import observed_variance, withhold_tilt
+    from cleverly.sensitivity._tilt_targeting import tilt_slope, tilted_regression
+
+    n = 100
+    y = np.full(n, np.nan)
+    y[:2] = value
+    a = np.ones(n, int)
+    arm = _record(a, y, 0.0)
+    g = np.tile([0.6, 0.4], (n, 1))
+    pi = np.full_like(g, 0.01)
+    q = np.full_like(g, 0.99 if value else 0.01)
+    shifts = np.full(2, gamma)
+    k = tilt_slope(q, pi, shifts)
+
+    def m(u):
+        return tilted_regression(u, pi, shifts)
+
+    np.testing.assert_allclose(k, (m(q + 1e-6) - m(q - 1e-6)) / 2e-6, rtol=1e-7)
+    other = replace(arm, chances=(g,), response=pi, kappa=k, tilt=shifts)
+    linear, exact = observed_variance(arm, other, 0.05, (-1.0, 1.0))
+    risk = 1 - np.sqrt(0.025)
+    change = abs(m(np.full_like(q, value + (1 - 2 * value) * risk))[0, 0] - value)
+    slope = k[0, 0]
+    assert linear == pytest.approx((0.4 / norm.isf(0.025)) ** 2 * (slope**2 + (risk * slope) ** 2))
+    assert exact == pytest.approx(
+        (0.4 / norm.isf(0.025)) ** 2 * (max(1.0, slope) ** 2 + max(change, risk * slope) ** 2)
+    )
+    assert withhold_tilt(0.0, linear, exact) == (abs(gamma) == 2.0)
+
+
+@pytest.mark.parametrize("repeats", [1, 3])
+def test_package_maps(repeats):
+    from cleverly.estimators.serialize import dumps, loads
+    from tests.unit.test_hidden_variance_refits import _point_fit
+
+    _, fit = _point_fit(repeats)
+    keys = ["ey_regime[rare]", "ey_regime[always 0]"]
+
+    def ratio(x):
+        return x[0] / x[1]
+
+    def gradient(x):
+        return np.array([1.0 / x[1], -x[0] / x[1] ** 2])
+
+    expected = fit.ratio(*keys)
+    for e in (
+        fit.contrast(ratio, keys, scale="ratio", gradient=gradient),
+        fit.contrast(ratio, keys, transform=Transform.log(), gradient=gradient),
+        loads(dumps(fit)).ratio(*keys),
+    ):
+        np.testing.assert_allclose(
+            [*e.ci, e.std_error, e.wald_test(1.0).pvalue],
+            [*expected.ci, expected.std_error, expected.pvalue],
+            rtol=1e-12,
+        )
+        assert e.reads_skew_t
+
+
+def test_attributable_band():
+    from cleverly.inference.multiplier import simultaneous_bands
+    from cleverly.inference.results import estimate_covariance
+    from tests.unit.test_missingness_tilt_targeted import CONSTRUCTIONS, _fit
+
+    fit = _fit(**CONSTRUCTIONS["natural course"])
+    items = fit.estimates
+    assert items["par"]._added > 0 and items["paf"]._added > 0
+    plain = {k: replace(e, _contrast=None) for k, e in items.items()}
+    a, b = (simultaneous_bands(x, random_state=4, band_scale="identity") for x in (items, plain))
+    assert a.critical_value == b.critical_value
+    for k, e in items.items():
+        assert a.bands[k] == pytest.approx(
+            e.psi + np.array([-1, 1]) * a.critical_value * e.std_error
+        )
+    np.testing.assert_allclose(
+        np.diag(estimate_covariance(items, None)), [e.std_error**2 for e in items.values()]
+    )
+
+
+def test_regimens():
+
+    from cleverly.longitudinal import LTMLE
+
+    rng = np.random.default_rng(334)
+    n = 2400
+    frame = pd.DataFrame(
+        {
+            "W": rng.normal(size=n),
+            "L": rng.normal(size=n),
+            "A": rng.binomial(1, 0.5, n),
+            "B": rng.binomial(1, 0.5, n),
+            "Y": rng.binomial(1, 0.4, n),
+        }
+    )
+    fit = LTMLE(
+        {"one": (1, 1), "zero": (1, 0)},
+        reference="zero",
+        n_folds=1,
+        simultaneous=False,
+        random_state=0,
+        outcome_learner=LogisticRegression(),
+        pseudo_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+    ).fit(frame, outcome="Y", treatment=("A", "B"), baseline=("W",), time_varying=((), ("L",)))
+    e = next(e for k, e in fit.estimates.items() if k.startswith("ate"))
+    assert e.interval_scale == "skew_t"
+    assert e.components[0]._record.shared(e.components[1]._record)
+    assert e.components[0]._record.population is e.components[1]._record.population
+    assert fit.ratio("ey_regimen[one]", "ey_regimen[zero]").reads_skew_t
+
+
+def test_median_complete():
+    from cleverly.inference.influence import median_estimates
+
+    e = _ratio()
+    draws = [
+        {
+            "r": replace(
+                e, variance=v, log_psi=np.log(x), psi=x, _contrast=replace(e._contrast, bound=t)
+            )
+        }
+        for x, v, t in ((0.2, 0.01, 0.10), (0.4, 0.04, 0.03), (0.45, 0.05, 0.01))
+    ]
+    expected = np.median([0.11 + np.log(0.5) ** 2, 0.07, 0.06 + np.log(0.45 / 0.4) ** 2])
+    m = median_estimates(draws)["r"]
+    assert m.variance == pytest.approx(expected) and m._added == 0 and m._contrast is None
+    assert median_covariance(draws, ["r"])[0, 0] == pytest.approx(expected)
+    assert m.variance_source == "split_hidden_variance"
+
+
+@pytest.mark.parametrize("repeats", [1, 3])
+def test_derived(repeats):
+    fit = _paf(repeats=repeats)
+    keys = [k for k in fit.estimates if k.startswith(("paf", "par"))]
+    c = fit.contrast(lambda x: x[0] + x[1], keys)
+    assert not c._added and not c.reads_skew_t and c.support.label == "experimental"
+    assert "derived estimates" in c._inherited_flag
+
+
+def test_tilt_by_gamma():
+    from cleverly.sensitivity.missingness import missingness_tilt
+
+    rng = np.random.default_rng(813)
+    n = 2000
+    w = rng.binomial(1, 0.25, n)
+    a = rng.binomial(1, 0.4, n)
+    sparse = (w * a) == 1
+    r = rng.binomial(1, 0.9, n)
+    r[sparse] = 0
+    r[np.flatnonzero(sparse)[:2]] = 1
+    y = np.where(r, np.where(sparse, 1, rng.binomial(1, 0.05, n)), np.nan)
+    fit = (
+        TMLE(
+            outcome_learner=_ix(),
+            treatment_learner=_lr(),
+            missingness_learner=_ix(),
+            cross_fit=False,
+            simultaneous=False,
+            random_state=1,
+            estimands=("par", "paf"),
+        )
+        .fit(
+            pd.DataFrame({"Y": y, "A": a, "W": w, "R": r}),
+            delta="R",
+            outcome="Y",
+            treatment="A",
+            covariates=["W"],
+        )
+        .single()
+    )
+    from unittest.mock import patch
+
+    from cleverly.inference.results import attributable
+    from cleverly.sensitivity._tilt_targeting import solve_tilt, tilt_slope
+    from cleverly.sensitivity.missingness import _targeted_tilt, _tilt_targets
+
+    solves = []
+
+    def capture(*args, **kwargs):
+        result = solve_tilt(*args, **kwargs)
+        solves.append(result)
+        return result
+
+    with (
+        patch("cleverly.sensitivity._tilt_targeting.solve_tilt", capture),
+        patch("cleverly.inference.results.attributable", wraps=attributable) as add,
+    ):
+        estimates = _targeted_tilt(
+            fit, list(_tilt_targets(fit).values()), 2.0, {0.0: 1.0, 1.0: 1.0}
+        )
+        natural, arm = solves
+        ix = (np.arange(n), a)
+        for args, _ in add.call_args_list:
+            e, one, other, _, _ = args
+            np.testing.assert_allclose(
+                other.kappa, tilt_slope(arm.outcome, arm.mechanism, np.full(2, 2.0)), rtol=1e-12
+            )
+            np.testing.assert_allclose(one.residuals[0], np.where(r, y - arm.outcome[ix], 0.0))
+            np.testing.assert_allclose(
+                other.residuals[0], np.where(r, y - natural.outcome[ix], 0.0)
+            )
+            assert estimates[e.name]._added > 0
+            assert estimates[e.name]._added != fit[e.name]._added
+        assert add.call_count == 2
+    for key in fit.estimates:
+        before = fit[key].ci
+        tilt = missingness_tilt(fit, [-1.0, 0.0, 2.0], estimands=[key])
+        assert tilt.column("interval_status")[-1] == "few_responders"
+        assert np.isfinite(tilt.column("psi")).all()
+        assert np.isnan(tilt.column("ci_lower")[-1]) and np.isnan(tilt.column("ci_upper")[-1])
+        assert np.isfinite(tilt.column("ci_lower")[0])
+        assert "Few responders" in " ".join(str(tilt.summary()).split())
+        assert before == fit[key].ci
+
+
+def test_saved_and_bootstrap():
+    from tests.unit.test_hidden_variance_refits import _point_fit
+
+    model, fit = _point_fit(bootstrap=4)
+    keys = ["ey_regime[rare]", "ey_regime[always 0]"]
+    e = fit.ratio(*keys)
+    assert e._added > 0 and e.bootstrap.diagnostic
+    replay, _ = model.retarget(fit.data, fit.nuisance, estimands=fit.config.estimands)
+    r = ratio_contrast(replay, *keys, n=e.n, name=e.name)
+    assert r._added == pytest.approx(e._added)
+    np.testing.assert_allclose(r.influence_curve, e.influence_curve)
+    assert e.summary() and e.wald_test().summary()
+    from cleverly.sensitivity.evalue import _evalue_for_limit
+    from cleverly.validation.refute import _z_clause
+
+    test = e.wald_test()
+    clause = _z_clause(e, test, test.statistic, unit="ratio", reference="1")
+    assert "asymmetric interval" in clause
+    assert f"{e.inference_value / e.std_error:+.3g} ratio from 1" in clause
+    assert abs(test.statistic) == pytest.approx(norm.isf(test.pvalue / 2))
+    assert (test.pvalue < e.alpha) == (not e.ci[0] <= 1 <= e.ci[1])
+    from cleverly.sensitivity.evalue import _evalue_from_selection, _EValueSelection
+
+    value = _evalue_from_selection(
+        replace(fit, estimates={"rr": e}), _EValueSelection("rr", "reported_rr")
+    )
+    assert value.limit == pytest.approx(
+        _evalue_for_limit(e.ci[0] if e.psi > 1 else e.ci[1], above_null=e.psi > 1)
+    )
+
+
+def test_skew_sign():
+    a, b = _pair().components
+    cur = np.zeros(100)
+    cur[:3] = 1
+    cur -= cur.mean()
+    e = _ratio(
+        replace(
+            _pair(), components=(replace(a, influence_curve=cur), replace(b, influence_curve=-cur))
+        )
+    )
+    assert e.acceleration > 0
+    assert np.log(e.ci[1] / e.psi) > np.log(e.psi / e.ci[0])
+
+
+def test_orders():
+    from tests.unit.test_correlated_contrast_interval import test_both_orders
+
+    test_both_orders()
+    # Reverse which tail is event-free. The unbounded order now reveals it.
+    a = np.zeros(1100, int)
+    a[:24] = 1
+    a[-2:] = 1
+    y = np.zeros(1100)
+    y[:3] = 1
+    y[30] = 1
+    mass = np.repeat([1.0, 0.2], [600, 500])
+    raw = np.repeat([0.04, 0.004], [600, 500])
+    x, z = (
+        _record(a, y, p, g=np.full(1100, 0.05), raw=np.column_stack((1 - raw, raw)))
+        for p in (mass, 0.0)
+    )
+    expected = (100 * (1 - np.sqrt(0.025)) / 1100 / norm.isf(0.025)) ** 2
+    assert hidden_variance(x, z, 0.05) == pytest.approx(expected)
+
+
+def test_complete_transform():
+    from cleverly.inference.influence import median_estimates
+
+    e = _ratio()
+    a, b = _pair().components
+    d = smooth_contrast({"a": a, "b": b}, lambda x: x[0] / x[1], ["a", "b"], n=100)
+    assert transform_estimate(d, Transform.log()).std_error == pytest.approx(e.std_error)
+    values = [0.25, 0.5, 0.75]
+    draws = [
+        replace(
+            d,
+            psi=x,
+            influence_curve=d.influence_curve * x,
+            _contrast=replace(d._contrast, bound=0.01 * x * x),
+        )
+        for x in values
+    ]
+    mapped = [transform_estimate(x, Transform.log()) for x in draws]
+    assert [x._added for x in mapped] == pytest.approx([0.01] * 3)
+    before = median_estimates([{"r": x} for x in mapped])["r"]
+    median = median_estimates([{"r": x} for x in draws])["r"]
+    after = transform_estimate(median, Transform.log())
+    assert after.variance == pytest.approx(median.variance / median.psi**2)
+    assert before.variance != pytest.approx(after.variance)
+    assert after._contrast is None
+
+
+@pytest.mark.parametrize("role", ["plain", "weights", "cluster", "strata"])
+@pytest.mark.parametrize("missing", [False, True])
+def test_attributable_second_paths(role, missing):
+    from cleverly.estimators.serialize import dumps, loads
+    from tests.unit.test_attributable_mar_stack import _estimator, _frame
+
+    frame = _frame(n=800)
+    frame["weight"] = 1.0 + frame.W2
+    frame["group"] = np.arange(len(frame)) // 4
+    if not missing:
+        frame = frame.dropna().reset_index(drop=True)
+    options = {
+        "plain": {},
+        "weights": {"weights": "weight"},
+        "cluster": {"id": "group"},
+        "strata": {"strata": "W2"},
+    }[role]
+    names = ("ey0", "ey_obs", "par", "paf")
+    model = _estimator(names, cross_fit=False, n_bootstrap=3)
+    fit = model.fit(
+        frame,
+        outcome="Y",
+        treatment="A",
+        covariates=["W1", "W2"],
+        delta="Delta" if missing else None,
+        **options,
+    ).single()
+    saved = loads(dumps(fit))
+    replay, _ = model.retarget(fit.data, fit.nuisance, estimands=names)
+    for k, e in fit.estimates.items():
+        if not k.startswith(("par", "paf")):
+            continue
+        assert e.bootstrap is not None
+        assert e.reads_skew_t == (role != "cluster")
+        assert (e._contrast is not None) == (role != "cluster")
+        for q in (saved[k], replay[k]):
+            assert q.interval_scale == e.interval_scale
+            assert q._added == pytest.approx(e._added)
+            np.testing.assert_allclose(q.influence_curve, e.influence_curve)
+        assert saved[k].ci == e.ci
+        assert saved[k].support.label == e.support.label
+    if missing:
+        from cleverly.sensitivity.missingness import missingness_tilt
+
+        grid = [-1.0, 0.0, 1.0]
+        a, b = (missingness_tilt(f, grid).to_frame() for f in (fit, saved))
+        pd.testing.assert_frame_equal(a, b)
+
+
+def test_adaptive_attributable():
+    from tests.unit.test_adaptive_iptw_truncation import (
+        _natural_course,
+        make_missing_outcome_binary,
+    )
+
+    fit = _natural_course(
+        make_missing_outcome_binary(400, seed=4)[0], ("ey_obs", "ey0", "par", "paf")
+    )
+    for name in ("par", "paf"):
+        assert fit[name]._contrast is not None and fit[name].reads_skew_t
+    assert fit["ey_obs"]._record.response is not None
+    assert fit["ey0"]._record is not None
+
+
+def test_no_added_part_on_repeated_ratio_still_uses_skew():
+    from cleverly.inference.influence import median_estimates
+
+    e = _ratio()
+    parts = [{"r": replace(e, _contrast=replace(e._contrast, bound=0.0))} for _ in range(3)]
+    q = median_estimates(parts)["r"]
+    assert q.interval_scale == "log_skew_t" and q._contrast is None
+    assert q.variance_source == "influence_curve"
+
+
+@pytest.mark.parametrize(
+    "row,one,zero",
+    [
+        ("G31.survival", "risk_regimen[arm0 @ t=1]", "risk_regimen[arm0 @ t=2]"),
+        ("G63.held.mtp", "risk_regimen[up @ t=1]", "risk_regimen[natural @ t=1]"),
+        ("G49.in_sample", "cif_regimen[sep10, relapse @ t=2]", "cif_regimen[sep01, relapse @ t=2]"),
+        ("G49.in_sample", "cif_regimen[sep10, relapse @ t=2]", "cif_regimen[a0, relapse @ t=2]"),
+        ("mediation", "ey_med_ipsi[odds x0.5]", "ey_med_ipsi[odds x2]"),
+    ],
+)
+def test_ratio_builders(row, one, zero):
+    from tests.unit.test_measured_targets import _fit
+    from tests.unit.test_mediation_incremental import _cached
+
+    f = _cached("with_z") if row == "mediation" else _fit(row)
+    a, b = f[one], f[zero]
+    e = f.ratio(one, zero)
+    assert e.interval_scale == "log_skew_t"
+    expected = hidden_variance(a._record, b._record, e.alpha, (1 / a.psi, -1 / b.psi))
+    if row == "G31.survival":
+        assert expected == 0 and not a._record.compatible(b._record)
+    else:
+        assert e._contrast.decisions == 1
+    assert e._added == pytest.approx(expected)
+    if row == "G63.held.mtp":
+        assert expected == pytest.approx(0.039286631268740574, rel=1e-5)
+
+
+def test_no_record():
+    a, b = _pair().components
+    e = ratio_contrast(
+        {"a": replace(a, _record=None), "b": replace(b, _record=None)}, "a", "b", n=100, name="q"
+    )
+    assert e.interval_scale == "log" and e.support.label == "experimental"
+    assert "Missing policy records" in e.support.reason
+    assert not e._added
+
+
+def test_no_record_reaches_the_record_beneath_the_target_check():
+    """An unchecked overlap is a condition of the fit, so the row's own record carries it."""
+    from cleverly._support import Support, before_target_check
+
+    row = Support("supported", "Row G01 covers this configuration.", row="G01")
+    a, b = (replace(item, _record=None, support=row) for item in _pair().components)
+    means = {"a": a, "b": b}
+    support = ratio_contrast(means, "a", "b", n=100, name="q").support
+    beneath = before_target_check(support)
+    assert beneath is not support
+    for record in (support, beneath):
+        assert record.label == "experimental"
+        assert "Missing policy records" in record.reason
+
+
+def test_two_values_are_shown():
+    from cleverly.inference._hidden import observed_variance, withhold_tilt
+
+    g = np.tile([0.6, 0.4], (100, 1))
+    a = np.arange(100) % 2
+    y = np.full(100, np.nan)
+    y[:4] = [0.0, 0.0, 1.0, 1.0]
+    one = _record(a, y, 0.0)
+    other = replace(
+        one,
+        chances=(g,),
+        response=np.full_like(g, 0.01),
+        kappa=np.full_like(g, 0.2),
+        tilt=np.full(2, 2.0),
+    )
+    linear, exact = observed_variance(one, other, 0.05, (-1.0, 1.0))
+    assert linear == exact == 0
+    assert not withhold_tilt(0.0, linear, exact)
+
+
+@pytest.mark.parametrize("route", ["stochastic", "tilt", "modified", "fold"])
+def test_point_policy_builders(route):
+    from cleverly.interventions import Incremental, ModifiedPolicy, Rule, Stochastic
+
+    rng = np.random.default_rng(334)
+    n = 1200
+    w = rng.normal(size=n)
+    a = rng.binomial(1, 0.5, n)
+    data = pd.DataFrame({"W": w, "A": a, "Y": rng.binomial(1, 0.15 + 0.1 * a)})
+    if route == "stochastic":
+        options = {
+            "interventions": [
+                Stochastic(
+                    lambda h: np.full((len(h["W"]), 2), 0.5), name="coin", density_kind="known"
+                ),
+                Rule(lambda h: (h["W"] > 0).astype(float), name="rule", rule_kind="known"),
+            ]
+        }
+    elif route == "tilt":
+        options = {"incremental": [Incremental(1.0), Incremental(2.0)]}
+    else:
+        options = {
+            "policies": [
+                ModifiedPolicy("stay", apply=lambda a, h: a, policy_kind="known"),
+                ModifiedPolicy("up", apply=lambda a, h: np.ones_like(a), policy_kind="known"),
+            ]
+        }
+    fit = (
+        TMLE(
+            outcome_learner=_lr(),
+            treatment_learner=_lr(),
+            cross_fit=route == "fold",
+            cv_evaluation=route == "fold",
+            simultaneous=False,
+            random_state=0,
+            estimands=None,
+            **options,
+        )
+        .fit(data, outcome="Y", treatment="A", covariates=["W"])
+        .single()
+    )
+    names = [k for k, v in fit.estimates.items() if v.scale == "level" and v._record is not None]
+    assert len(names) == 2
+    one, zero = (fit[k] for k in names)
+    expected = hidden_variance(one._record, zero._record, 0.05, (1 / one.psi, -1 / zero.psi))
+    e = fit.ratio(*names)
+    assert e.interval_scale == "log_skew_t"
+    assert e._added == pytest.approx(expected)
+
+
+def test_multi_decision_median():
+    from cleverly.inference.influence import median_estimates
+
+    e = _ratio(_two(1.4))
+    for factors in ((1.2, 1.31, 1.35), (1.2, 1.25, 1.35)):
+        parts = [replace(e, variance=e._hidden / (f**2 - 1)) for f in factors]
+        m = median_estimates([{"r": p} for p in parts])["r"]
+        assert not m._added and m.variance == pytest.approx(np.median([p.variance for p in parts]))
+        assert bool(m._flag) == (np.median(factors) > 1.3)
+        assert m.reads_skew_t
+
+
+def test_attributable_scale_and_direction():
+    from tests.unit.test_missingness_tilt_targeted import CONSTRUCTIONS, _fit
+
+    fit = _fit(**CONSTRUCTIONS["natural course"])
+    ratio = fit.ratio("ey0", "ey_obs")
+    fraction = fit["paf"]
+    assert ratio.acceleration == pytest.approx(-fraction.acceleration)
+    assert fraction._added == pytest.approx(ratio.psi**2 * ratio._added)
+    assert ratio.ci == pytest.approx((0.725323592892592, 1.003614095599405))
+    assert fraction.ci == pytest.approx((0.00816993861030546, 0.2854366482555612))
+    for e in (fraction, fit["par"]):
+        assert e.ci == pytest.approx(
+            skew_widened_ci(
+                e.psi,
+                np.sqrt(e.variance + e._added),
+                e.alpha,
+                df=e.effective_df,
+                acceleration=e.acceleration,
+            )
+        )
+
+    from tests.unit.test_attributable_mar_stack import _estimator, _frame
+
+    larger = (
+        _estimator(("ey0", "ey_obs", "par", "paf"), cross_fit=False)
+        .fit(_frame(n=4000), outcome="Y", treatment="A", covariates=("W1", "W2"), delta="Delta")
+        .single()
+    )
+    assert larger.ratio("ey0", "ey_obs").ci[1] < 1 and larger["paf"].ci[0] > 0
+
+
+def test_repeated_tilt_median():
+    from cleverly.inference.influence import median_estimates
+
+    fit = _paf()
+    for name in ("par", "paf"):
+        e = fit[name]
+        for factors, hide in [
+            ((1, 1, 1), False),
+            ((1, 1, 2), False),
+            ((2, 1, 2), True),
+            ((2, 2, 2), True),
+            ((1, 1.15), False),
+            ((1, 1.25), True),
+        ]:
+            draws = []
+            for i, factor in enumerate(factors, 1):
+                v, a = i * 0.01, i**2 * 0.003
+                b = factor**2 * (v + a) - v
+                draws.append(
+                    {
+                        name: replace(
+                            e,
+                            variance=v,
+                            leverage=None,
+                            _contrast=replace(e._contrast, bound=a, exact=b),
+                        )
+                    }
+                )
+            assert median_estimates(draws)[name]._withheld_tilt is hide
+
+
+def test_natural_raw_order():
+    from cleverly.inference._hidden import observed_variance
+
+    # All bounded weights and predictions tie. Only the raw order isolates
+    # the first two treated rows, both events, from the other treated rows.
+    raw = np.array([0.001, 0.001, 0.05, 0.05, 0.05, 0.05])
+    arm = _record(
+        np.array([1, 1, 1, 1, 0, 0]),
+        np.array([1.0, 1.0, 0.0, 1.0, 0.0, 1.0]),
+        0.0,
+        g=np.full(6, 0.05),
+        raw=np.column_stack([1 - raw, raw]),
+    )
+    g = np.tile([0.95, 0.05], (6, 1))
+    natural = replace(arm, chances=(g,), response=np.ones_like(g))
+    reach = (1 - np.sqrt(0.025)) * 2 * 0.05
+    expected = (reach / 6 / norm.isf(0.025)) ** 2
+    assert observed_variance(arm, natural, 0.05, (-1.0, 1.0))[0] == pytest.approx(expected)
+
+
+def test_stratum_variance_weights():
+    from cleverly.inference.influence import _PolicyInterval
+
+    e = _ratio()
+    parts = [replace(e, _contrast=replace(e._contrast, bound=x, exact=2 * x)) for x in (0.1, 0.3)]
+    mixed = _PolicyInterval.mixture(parts, [0.25, 0.75])
+    expected = 0.25**2 * 0.1 + 0.75**2 * 0.3
+    assert mixed.bound == pytest.approx(expected)
+    assert mixed.exact == pytest.approx(2 * expected)
+
+
+@pytest.mark.parametrize("empty", [False, True])
+def test_fold_attributable(empty):
+    from cleverly.estimators.tmle import _average_over_folds
+    from cleverly.inference.results import attributable
+
+    fit = _paf()
+    folds = []
+    # Each fold has one outcome value per arm. The two pooled arms have
+    # both values unless nobody took treatment. Slopes differ in that case.
+    for i in range(2):
+        taken = np.zeros(100, int) if empty else np.arange(100) % 2
+        y = np.arange(100, dtype=float) % 2 if empty else np.full(100, float(i))
+        arm = _record(taken, y, 0.0)
+        g = np.full((100, 2), 0.5)
+        natural = replace(arm, chances=(g,), response=np.ones_like(g))
+        mu = 0.25 if empty and i else 0.5
+        folds.append(
+            {
+                name: attributable(
+                    replace(
+                        fit[name],
+                        influence_curve=np.zeros(100),
+                        n=100,
+                        n_clusters=100,
+                        leverage=None,
+                    ),
+                    arm,
+                    natural,
+                    mu,
+                    mu,
+                    fold=True,
+                )
+                for name in ("par", "paf")
+            }
+        )
+    estimates = _average_over_folds(
+        folds,
+        ("par", "paf"),
+        [np.arange(100), np.arange(100, 200)],
+        n=200,
+        cluster=None,
+        alpha=0.05,
+    )
+    for name, slope in (("par", 1.0), ("paf", 3.0)):
+        expected = (0.5 * slope / norm.isf(0.025)) ** 2 if empty else 0.0
+        assert estimates[name]._contrast.bound == pytest.approx(expected)

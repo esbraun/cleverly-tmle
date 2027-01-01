@@ -61,6 +61,7 @@ VarianceSource = Literal[
     "predictable_variation",
     "boundary_node",
     "hidden_variance",
+    "split_hidden_variance",
     "jackknife",
     "replicate",
     "fold_covariance",

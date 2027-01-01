@@ -82,6 +82,10 @@ existing withholding rules. Treat any displayed interval as experimental.
 
 ## Small-sample scale
 
+The property `reads_skew_t` identifies skew widening on any inference scale.
+The variance source `split_hidden_variance` means that each split included
+its own allowance for unobserved outcomes before taking the median.
+
 An unclustered estimate of a mean of a yes/no outcome, with `bounds` $(0, 1)$, the `"level"`
 scale and no `transform`, forms its interval and test on the logit scale. Let $q$ be the
 $1-\alpha/2$ quantile of the reference distribution. The default is normal. An
@@ -147,13 +151,47 @@ their difference. The cutoff preserves the sparse-arm performance measured in
 If no row distinguishes the policies, the interval keeps MOVER and the estimate
 reads `experimental`. Its p-value gives no evidence of no effect.
 
-**Variance hidden in a policy difference**
+**Variance hidden in a policy contrast**
 
-Only a difference of two means from one fit can receive this check.
-A contrast built from another difference, a transformed contrast and a ratio
-skip it. They carry no variance added for a policy difference. For a median
-over splits, the warning about a lost supplement applies when an input
-difference received it in at least half the splits.
+For a ratio of two policies sharing rows, use the skew-widened $t$ on the log scale
+at every correlation. Exponentiate both limits. The two-sided test inverts that interval.
+For a smooth contrast of two means, work on the requested inference scale and sort the
+limits after applying the inverse transform. An untransformed contrast keeps its own
+interval.
+
+A contrast of derived estimates, such as `paf` and `par`, has no further check
+for hidden outcomes. Neither does a ratio across times or populations, even when shared
+rows allow the skew correction. Separate static arms keep their log Wald interval.
+It can cover too rarely when a risk is close to one.
+
+Let $b_1,b_0$ be the signed derivatives on the inference scale. For a log risk ratio they
+are $1/\psi_1,-1/\psi_0$. For log odds replace each denominator by $\psi_j(1-\psi_j)$.
+The final decision uses mass $|b_1p_1+b_0p_0|$ times the observation weight and the
+preceding common path weight. Earlier gaps take the slope of the policy with the larger
+probability of that level. Group by the sign of $p_1-p_0$.
+
+At a tie the shared mass is
+$p|b_1+b_0|$. With several visits take the larger of the sum over shared final levels and
+the variance from following the common path through the last observed visit, including
+early events. Count it once with the last node. A shared level nobody took at an earlier
+node stays unseen.
+
+With only a handful of shared followers the linear approximation can
+understate uncertainty. For separable effects the signed derivatives multiply the two
+numerators for each hazard factor before grouping by sign.
+
+The same flag and its limits apply to ratios. For one decision the complete variance of
+each split enters the median rule. The median stores one variance. Transforming that
+median later can give a different interval from transforming each split first. With
+several decisions the median adds nothing and uses the median inflation factor for
+the warning. A cluster reference, replicate weights or an explicit $t$ reference
+keeps its own rule.
+
+For `par` and `paf` the signed derivatives on the reference and observed means are
+$(-1,1)$ and $(-1/\psi_{obs},\psi_0/\psi_{obs}^2)$. The natural course uses the
+treatment probability before bounding. Its residual divides only by the response
+probability. Add the two signed residual terms before squaring them for variance credit.
+The [coverage study](policy-ratio-interval.md) measures these intervals.
 
 At each decision, split each treatment level by the sign of the difference in
 policy probabilities. Weight each absolute gap by the observation weight and
@@ -419,7 +457,7 @@ of both means can cover near 87%, also in the arm with 10. An arm whose outcome 
 interval, and the table leaves those draws out.
 
 Other interval scales apply to a working-model coefficient of a binary outcome, a ratio
-or a transformed contrast (normal or $t$ reference on its own scale), an estimate whose outcome family is
+or a transformed contrast outside the shared-policy rule, an estimate whose outcome family is
 not recorded, and every clustered estimate, whose reference is [Few clusters](#few-clusters). The
 point-treatment TMLE family (`TMLE`, `DRTMLE`, `CTMLE` and the composite missing-data fit) and the
 longitudinal estimators attach `bounds` to their means; `IPTW` and `ATMLE` attach none, so for a
@@ -3423,8 +3461,10 @@ scale and the logit band costs nothing beyond the identity band.
 | --- | --- |
 | a mean under an intervention, regimen, policy, regime, tilt or the observed law | $(0, 1)$ |
 | a difference of two such means, including `att`, `atc` and `par` | $(-1, 1)$ |
-| a ratio | none: it keeps its log scale |
-| `paf`, a projection or MSM coefficient, any estimate from `contrast(..., transform=)` | none: its own scale |
+| a ratio | no bounds, with a skew-widened $t$ on the log scale for overlapping policies |
+| `paf` | no bounds, with a skew-widened $t$ on the identity scale |
+| `contrast(..., transform=)` | no bounds, with a skew-widened $t$ on the transformed scale for two overlapping policies |
+| a projection or MSM coefficient | no bounds on its own scale |
 | any parameter of a continuous outcome, with or without `q_bounds` | none |
 
 Each target declares whether it is a mean, a difference of means, or neither
@@ -3784,7 +3824,8 @@ no study measures a band over the subset.
 
 Some inference rules belong to one method each, and each method entry states its own.
 `ParameterEstimate.variance_source` names the variance an estimate reports, and `to_frame()`
-carries it as a column when a rule other than the influence curve applies. Its eight values are
+carries it as a column when a rule other than the influence curve applies. Its nine values include
+`"split_hidden_variance"` when the split variances include the allowance for unseen outcomes,
 `"influence_curve"`, the curve's variance on this page; `"jackknife"`, the
 [cluster jackknife](#cluster-jackknife) above; `"replicate"`, the
 [replicate-weight variance](#replicate-weights) above; and the rules in the table.

@@ -1389,6 +1389,7 @@ class _TargetedRisks:
         return replace(
             rebuilt,
             transform=derived.transform,
+            _contrast=derived._contrast,
             _unspecified_contrast=derived._unspecified_contrast and derived.components is None,
         )
 
@@ -2109,21 +2110,24 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
         # the same variances: the switch reads the same relative SD on the negated curve.
         label = self._derived_name(head, arm, versus, cause, tau)
         record = stored.switched
-        return make_estimate(
-            label,
-            -stored.psi,
-            -stored.influence_curve,
-            n=self.n,
-            scale="difference",
-            alpha=self._alpha,
-            bounds=(-tau, tau),
-            rule_widened=False,
-            support=stored.support,
-            covariance_rule=stored.covariance_rule,
-            partition=stored.partition,
-            curve_t_reference=stored.curve_t_reference,
-            skew_interval=stored.skew_interval,
-            predictable_variance=None if record is None else record.predictable_variance,
+        return replace(
+            make_estimate(
+                label,
+                -stored.psi,
+                -stored.influence_curve,
+                n=self.n,
+                scale="difference",
+                alpha=self._alpha,
+                bounds=(-tau, tau),
+                rule_widened=False,
+                support=stored.support,
+                covariance_rule=stored.covariance_rule,
+                partition=stored.partition,
+                curve_t_reference=stored.curve_t_reference,
+                skew_interval=stored.skew_interval,
+                predictable_variance=None if record is None else record.predictable_variance,
+            ),
+            _contrast=stored._contrast,
         )
 
     def rmtl(

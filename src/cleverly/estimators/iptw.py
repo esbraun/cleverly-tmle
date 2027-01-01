@@ -2069,9 +2069,64 @@ class AdaptiveIPTW(TMLE):
                 None if natural is None else ArmMean(*natural),
             )
 
+        def with_records(
+            ctx: _IptwContext, items: dict[str, ParameterEstimate], rows: IntArray | None
+        ) -> dict[str, ParameterEstimate]:
+            from ..inference._hidden import Node, PolicyRecord, Population
+            from ..inference.results import attributable
+
+            if (
+                data.family != "binomial"
+                or data.cluster is not None
+                or not any(parameter_stem(k) in ("par", "paf") for k in items)
+            ):
+                return items
+            index = np.arange(data.n) if rows is None else rows
+            keys = [key for key in solved if key.spec.kind == "arm"]
+            if not keys:
+                return items
+            initial = self.form == "one_step"
+            g = nuisance.propensity.values[index]
+            raw = g if nuisance.missingness is None else g * nuisance.missingness[index]
+            full = np.column_stack([_ht_terms(key, self.form)[2][index] for key in keys])
+            taken = nuisance.propensity.columns_for(ctx.treatment)
+            active = np.ones(ctx.n, bool)
+            node = Node(taken, full, raw, active)
+            y = np.where(ctx.observed, ctx.scaled, np.nan)
+            pop = Population(index, ctx.weights, y, (1, None), (node,))
+            q = np.column_stack([key.regression_initial[index] for key in keys])
+            updated = q if initial else np.column_stack([key.regression[index] for key in keys])
+            residual = y - updated[np.arange(ctx.n), taken]
+            ref = next(i for i, key in enumerate(keys) if key.spec.owner == reference)
+            arm = PolicyRecord(
+                pop, (np.broadcast_to(np.eye(len(keys))[ref], g.shape),), (q,), (residual,)
+            )
+            natural_key = next((key for key in solved if key.spec.owner is None), None)
+            seen = np.ones_like(g)
+            own = residual
+            if natural_key is not None:
+                seen = np.broadcast_to(_ht_terms(natural_key, self.form)[2][index, None], g.shape)
+                own = (
+                    y
+                    - (natural_key.regression_initial if initial else natural_key.regression)[index]
+                )
+            natural = replace(arm, chances=(g,), response=seen, residuals=(own,))
+            for name, estimate in items.items():
+                stem = parameter_stem(name)
+                if stem in ("par", "paf"):
+                    items[name] = attributable(
+                        estimate, arm, natural, ctx.means[reference].psi, ctx.observed_mean.psi
+                    )
+                elif stem == "ey_obs":
+                    items[name] = replace(estimate, _record=natural)
+                elif estimate.scale == "level" and ctx.reads.get(name) == {reference}:
+                    items[name] = replace(estimate, _record=arm)
+            return items
+
         owner_means, natural = means_on(None, self.form)
         context = self._context(data, nuisance, owner_means, natural, level, reference, None)
         estimates = self._targets(context, group, requested, family_of(data), data, regimes)
+        estimates = with_records(context, estimates, None)
         stratum_of: dict[str, int] = {}
         if data.strata is not None:
             for code, _ in enumerate(stratum_probabilities(data)):
@@ -2081,13 +2136,17 @@ class AdaptiveIPTW(TMLE):
                     data, nuisance, owner_s, natural_s, level, reference, rows
                 )
                 label = data.stratum_label(code)
-                for estimate in self._targets(
+                for estimate in with_records(
                     stratum_context,
-                    group,
-                    requested,
-                    family_of(data),
-                    data,
-                    None if regimes is None else regimes.subset(rows),
+                    self._targets(
+                        stratum_context,
+                        group,
+                        requested,
+                        family_of(data),
+                        data,
+                        None if regimes is None else regimes.subset(rows),
+                    ),
+                    rows,
                 ).values():
                     name = stratum_alias(estimate.name, label)
                     curve = embed_stratum_curve(estimate.influence_curve, rows, data.n)
@@ -2105,6 +2164,9 @@ class AdaptiveIPTW(TMLE):
                         outcome_family=estimate.outcome_family,
                         skew_interval=estimate.skew_interval,
                         rule_widened=estimate.rule_widened,
+                    )
+                    estimates[name] = replace(
+                        estimates[name], _contrast=estimate._contrast, _record=estimate._record
                     )
                     stratum_of[name] = code
         return estimates, stratum_of

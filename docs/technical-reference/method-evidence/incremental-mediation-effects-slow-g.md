@@ -1,5 +1,7 @@
 # Incremental mediation effects under a slowly learned treatment model
 
+**Recorded before.** The run predates the interval for the incremental effects that accounts for shared observations. Point estimates stand. Wider limits preserve coverage floors on the same fits. Other interval checks describe the recorded run. See the [ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md).
+
 This study publishes the coverage of the incremental mediation effects of `MediationTMLE`
 ([incremental mediation effects](incremental-mediation-effects.md)) when the treatment model is
 learned at a slow rate. On law S, the fitted treatment model is

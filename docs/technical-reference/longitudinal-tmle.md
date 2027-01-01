@@ -3051,6 +3051,11 @@ A row of a one-time treatment can declare targets too, by arm code and without a
 
 ## Functionals of a fitted result
 
+The ratio of two plans that share followers at any visit uses a skew-widened $t$
+on the log scale. This includes plans that part only after the first visit. The
+[variance check and its limits](inference.md#small-sample-scale) apply to both risk
+and survival ratios. An earlier shared level with no followers can escape the check.
+
 Each method below reads the influence curves of the reported estimates. Each one is an exact
 delta-method or linear-functional computation, so it needs no new theory. Each derived estimate
 takes the inference status, the covariance rule and the cluster unit of its inputs.

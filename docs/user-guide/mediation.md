@@ -170,6 +170,10 @@ confounder exists.
 
 ## How much to trust the interval
 
+For a binary outcome the indirect effect can have a wide interval when
+few outcomes distinguish the two interventions. The same check applies to
+incremental effects. It does not check for rare mediator events.
+
 If every control has the same cost, a mean that uses control outcomes has no interval.
 An indirect effect can still have one if both means use treated outcomes.
 

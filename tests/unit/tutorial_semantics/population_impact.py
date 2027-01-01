@@ -316,10 +316,10 @@ def _check_tilt(namespace: dict[str, Any]) -> None:
     values = near["psi"].to_numpy()
     assert values[0] < 0.0 < values[2] and abs(values[1]) < 1e-4
     assert namespace["offered_only"] is None
-    # "Its interval reaches zero sooner, at an odds factor of 3.98."  Nonzero witness: at that
+    # "Its interval reaches zero sooner, at an odds factor of 3.94."  Nonzero witness: at that
     # gamma the gain's lower limit (minus the PAR's upper limit) is zero, and at 1.912 it is not.
     interval_tip = namespace["interval_tip"]
-    assert interval_tip < tip and f"{np.exp(interval_tip):.2f}" == "3.98"
+    assert interval_tip < tip and f"{np.exp(interval_tip):.2f}" == "3.94"
     at_tip = missingness_tilt(gain_fit, (interval_tip, tip), arm_gamma=direction).to_frame()
     assert abs(float(at_tip["ci_upper"].iloc[0])) < 1e-4
     assert float(at_tip["ci_upper"].iloc[1]) > 0.01

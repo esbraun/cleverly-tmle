@@ -57,6 +57,11 @@ methods](../technical-reference/validation-methods.md) states the conditions of 
    cleverly.sensitivity.simulated_confounding
 ```
 
+For `par` and `paf`, `missingness_tilt` can show a point without limits at a
+particular shift. The status `few_responders` means the exact change allowed by the
+observed responses raises the standard error by more than 10% over the slope
+calculation. See [Targeted missingness tilt](../technical-reference/validation-methods.md#targeted-missingness-tilt).
+
 ## Validation
 
 `refute()` reads the outcome laws below (`GaussianAdjustmentOutcome` and the rest) for its
