@@ -83,8 +83,8 @@ existing withholding rules. Treat any displayed interval as experimental.
 ## Small-sample scale
 
 The property `reads_skew_t` identifies skew widening on any inference scale.
-The variance source `split_hidden_variance` means that each split included
-its own allowance for unobserved outcomes before taking the median.
+The variance source `split_hidden_variance` means that at least one split
+included an allowance for unseen outcomes. The median can stay unchanged.
 
 An unclustered estimate of a mean of a yes/no outcome, with `bounds` $(0, 1)$, the `"level"`
 scale and no `transform`, forms its interval and test on the logit scale. Let $q$ be the
@@ -137,9 +137,7 @@ arm-mean difference such as `ate` and a stratum effect, the longitudinal estimat
 contrast of two bounded levels, and `result.contrast()` for a difference of two bounded level
 means of one result. This rule reports `"mover"`. A
 difference without recorded components keeps the identity normal interval and says so with
-`interval_scale == "identity"`: an `att` or `atc`, a contrast that reads more than two arms, a
-difference formed as the median over repeated cross-fitting splits, which does not carry the
-splits' arms, and a risk difference of a survival fit (`ate_regimen` of `cleverly.survival`),
+`interval_scale == "identity"`: an `att` or `atc`, a contrast that reads more than two arms, and a risk difference of a survival fit (`ate_regimen` of `cleverly.survival`),
 whose builder records no components.
 
 When both means give positive weight to the same row at any node, or $r>0.3$, the
@@ -180,12 +178,10 @@ With only a handful of shared followers the linear approximation can
 understate uncertainty. For separable effects the signed derivatives multiply the two
 numerators for each hazard factor before grouping by sign.
 
-The same flag and its limits apply to ratios. For one decision the complete variance of
-each split enters the median rule. The median stores one variance. Transforming that
-median later can give a different interval from transforming each split first. With
-several decisions the median adds nothing and uses the median inflation factor for
-the warning. A cluster reference, replicate weights or an explicit $t$ reference
-keeps its own rule.
+The same flag and limits apply to ratios. At every decision count the median
+uses each split's own complete variance. Transform each split before pooling
+on the inference scale. A cluster reference, replicate weights or an explicit
+$t$ reference keeps its own rule.
 
 For `par` and `paf` the signed derivatives on the reference and observed means are
 $(-1,1)$ and $(-1/\psi_{obs},\psi_0/\psi_{obs}^2)$. The natural course uses the
@@ -227,7 +223,19 @@ The [correlated contrast study](method-evidence/correlated-contrast-interval.md)
 For a learned rule averaged over splits, compute the supplement on each
 split, average the square roots and square the average. A shared row in any
 split counts. The policies are indistinguishable only if they agree in every
-split. A median over splits has no component means and keeps its interval.
+split. A median has no component means.
+For eligible disjoint static arms and regimens, a correlation above .3 in
+every split gives the median a skew-widened $t$ interval. At or below .3
+a split uses MOVER and prevents that implicit widening of the median.
+A supported repeated `ate` can therefore have a wider interval and a different
+p-value at unchanged estimate, standard error and support. Shared followers
+can also trigger skew widening when the variance addition is zero.
+
+For [AdaptiveIPTW](adaptive-iptw.md#validation), subtract two fitted policy
+levels with `contrast()` to check their difference in each split. Subtracting
+two differences that use a common reference gives the same point per split
+but uses the delta curve and loses their allowances. The support reason
+reports this loss.
 
 For a policy averaged over $V$ folds, each person follows only the map
 fitted outside their fold. Let $W$ be the total observation weight for
@@ -295,11 +303,32 @@ Reading another confidence level or evaluating a sensitivity bound keeps the fit
 decision. A simultaneous band carries the flag if it contains a flagged member.
 
 For a mean over splits, check $(\operatorname{mean}_m\sqrt{T_m})^2$ once against the
-variance of the mean. **A median over repeated splits adds nothing at any number of
-decisions.** With several decisions, compare the median of the split multipliers to
-1.3, applying the tolerance once. A flagged median reports `experimental` and can
-have a much too short interval. Each split keeps its own flag. A split that withholds
-the interval takes precedence.
+variance of the mean. For a fixed number of repeated splits use
+$\operatorname{median}_j[V_j+T_j+(x_j-\operatorname{median}_k x_k)^2]$
+on the inference scale, with $T_j$ zero when the split declines the addition.
+Use the midpoint for even counts. The splits reuse observations, so there
+is no division by their count. The median of the pre-decision multipliers
+above 1.3 with the same tolerance marks a several-decision report
+`experimental`. This label never gates the variance again. Withholding
+takes precedence.
+
+For curve resampling, compute the same median without $T_j$. Leverage
+scales this base alone. A direct simultaneous band standardizes by the
+base after undoing leverage and uses the full SE for width. A repeated
+fit's band still combines split critical values.
+
+In 100 development draws per fault example, the median length ratio
+to the first split was 1.00 for both laws. The benchmark is 3.92 times the
+true first-order SE. Ratios give the median and range across draws.
+
+| Example | Relative to the first split | Relative to the benchmark | Relative to the old median |
+| --- | --- | --- | --- |
+| One decision, `hidden_side` | 1.00 (.67 to 1.45) | 1.64 (1.14 to 2.44) | 1.59 (1.18 to 5.16) |
+| Two decisions, `two_stochastic` | 1.00 (.53 to 1.85) | 4.31 (2.52 to 9.47) | 6.14 (1.86 to 298) |
+
+These examples measure the cost of guarding against unseen outcomes.
+The paired coverage screen awaits review. No coverage conclusion follows
+from the development draws.
 
 The checks below used simulated data. Coverage is the share of intervals that included
 the true difference when the analysis was repeated. A law specifies how to draw a new

@@ -283,7 +283,8 @@ risk curve, the study may have measured
 For a difference between policies, read the reason before interpreting the interval.
 The fit can [flag the difference](inference.md#when-a-policy-difference-gets-a-flag)
 when few people who matter most to the comparison show both outcomes.
-The interval for a median over repeated splits gets no extra width even when flagged.
+A median over repeated splits includes each split's own variance. A flag warns
+that few outcomes decide the comparison, even after the interval widens.
 
 The quickstart's `ate` reads `experimental` because the score has
 [no declared bounds](inference.md#when-rare-outcomes-are-missing).

@@ -33,7 +33,7 @@ The package's variance carries the small-sample leverage correction of an invers
 arm (:class:`~cleverly.inference.influence.LeverageCorrection`, X151-F5) and ``drtmle``'s does
 not, so each subject row also carries :data:`VARIANCE_MULTIPLIER`, and :func:`agreement`
 compares the curve each side computes: the package's standard error over the multiplier's
-square root.
+square root. For policy differences the multiplier also removes hidden variance here.
 
 **Folds.**  ``adaptive_iptw`` draws its folds inline as ``split(sample(seq_len(n)), rep(1:K,
 length = n))``.  For each cross-fitted draw this module draws a uniform permutation and deals
@@ -83,7 +83,7 @@ REFERENCE = "drtmle"
 
 #: The subject rows' variance multiplier: the leverage correction's
 #: :attr:`~cleverly.inference.influence.LeverageCorrection.multiplier` where it scales the
-#: variance, else 1.  Carried beside the published columns for :func:`agreement` only; the
+#: variance, else 1, times the hidden variance factor. Carried for :func:`agreement` only. The
 #: driver keeps :data:`~tests.studies.evidence.schema.REPLICATE_COLUMNS` in the record.
 VARIANCE_MULTIPLIER = "variance_multiplier"
 DRTMLE_COMMIT = "538a3a264c1ca984b6d88978ca7f96165f43152c"
@@ -989,11 +989,17 @@ def cleverly_rows(
 
 
 def variance_multiplier(estimate: Any) -> float:
-    """The factor the leverage correction put on ``estimate``'s variance (1 without one)."""
+    """Undo leverage and hidden variance only for the curve agreement comparison."""
     leverage = getattr(estimate, "leverage", None)
-    if leverage is None or not leverage.scales_variance:
+    factor = (
+        float(leverage.multiplier) if leverage is not None and leverage.scales_variance else 1.0
+    )
+    added = getattr(estimate, "_added", 0.0)
+    if estimate.variance == 0:
+        if added:
+            raise ValueError("Positive hidden variance with zero curve variance prevents agreement")
         return 1.0
-    return float(leverage.multiplier)
+    return factor * ((estimate.variance + added) / estimate.variance) if added else factor
 
 
 def _draw(key: tuple[str, int, int]) -> tuple[pd.DataFrame, dict[str, float]]:
@@ -1078,7 +1084,7 @@ def agreement(rows: pd.DataFrame) -> pd.DataFrame:
     ``gap`` is ``|cleverly - drtmle| / SE`` on the inference scale (the log for a ratio), with
     the package's curve standard error; ``se_gap`` is the relative difference of the curve
     standard errors.  The package's curve standard error is its reported one over the square
-    root of :data:`VARIANCE_MULTIPLIER`, the leverage correction ``drtmle`` does not apply;
+    root of :data:`VARIANCE_MULTIPLIER`, removing leverage and any hidden variance.
     ``multiplier_max`` publishes the largest one undone.
     ``passed`` needs the :data:`AGREEMENT_QUANTILE` quantile of both under the scenario's bound
     and initial estimates within :data:`INITIAL_AGREEMENT`, over the replicates both sides

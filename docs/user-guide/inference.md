@@ -268,9 +268,10 @@ multiply the standard error by **more than 1.3**. It then marks that difference
 `experimental`. The two means keep their own labels. Changing the confidence level
 after fitting leaves that decision in place.
 
-**A median over repeated splits can give a much too short interval.** The fit adds
-nothing to the median's variance, even with one decision. With several decisions it
-flags the median if the middle multiplier across splits exceeds 1.3. A fit that
+A median over repeated splits uses the variance from each split, including any
+increase that split took. With several decisions it flags the median if the middle
+multiplier across splits exceeds 1.3. Even one split can change the standard error
+without changing the label. A fit that
 averages the splits checks the average once, as described in the
 [interval calculation](../technical-reference/inference.md#the-flag-for-several-treatment-decisions).
 

@@ -1269,7 +1269,9 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         between the estimands is handled rather than ignored:
         :math:`D_\phi = \nabla\phi(\hat\psi)^\top D`. For example,
         ``result.contrast(lambda p: p[0] - p[1], ["ey1", "ey0"])`` compares two
-        means already stored on ``result``. A custom function has experimental support.
+        means already stored on ``result``. For AdaptiveIPTW subtract the two regime
+        levels directly to retain the shared-follower check. Subtracting derived
+        differences discards their allowances. A custom function has experimental support.
         Its name, value and local derivative cannot establish that a study measured
         the function and its interval. For a registered difference read the fitted ATE.
 

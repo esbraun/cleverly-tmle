@@ -551,6 +551,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "fractional_glm",
         "gformula_rule_support",
         "hidden_flag",
+        "hidden_variance_refits",
         "in_sample_donsker_gate",
         "incremental_binary_surface",
         "influence_gateaux_natural_course_mar",

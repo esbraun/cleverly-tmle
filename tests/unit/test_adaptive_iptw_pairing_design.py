@@ -432,3 +432,24 @@ def test_the_configuration_names_no_key_the_record_owns() -> None:
 
     assert not RECORD_CONFIGURATION_KEYS & set(study.CONFIGURATION)
     assert not RECORD_CONFIGURATION_KEYS & set(study.REFERENCE_METADATA)
+
+
+def test_agreement_isolates_curve() -> None:
+    from types import SimpleNamespace
+
+    for variance, added in [(2.0, 1.0), (2.0, 0.0), (0.0, 0.0), (0.0, 1.0)]:
+        item = SimpleNamespace(
+            variance=variance,
+            _added=added,
+            leverage=SimpleNamespace(multiplier=2.0, scales_variance=True),
+        )
+        if variance == 0 and added:
+            with pytest.raises(ValueError):
+                study.variance_multiplier(item)
+        else:
+            factor = study.variance_multiplier(item)
+            assert np.sqrt((variance + added) / factor) == pytest.approx(
+                np.sqrt(variance / 2), rel=1e-10
+            )
+            if not variance:
+                assert factor == 1.0

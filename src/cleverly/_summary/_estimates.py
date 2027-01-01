@@ -842,11 +842,19 @@ def estimates_table(
         )
     if skewed:
         if any(
-            items_by_name[name]._contrast or items_by_name[name]._split_added is not None
+            items_by_name[name]._adaptive_checked
+            or items_by_name[name]._contrast
+            or (
+                items_by_name[name]._split_added is not None
+                and not items_by_name[name]._split_implicit
+            )
             for name in skewed
         ):
             skew_cause = "few outcomes deciding the contrast because the policies share rows"
-        elif any(items_by_name[name]._difference_arms() for name in skewed):
+        elif any(
+            items_by_name[name]._difference_arms() or items_by_name[name]._split_added is not None
+            for name in skewed
+        ):
             skew_cause = "overlap or strong correlation between the two means"
         text = "skew_widened" if df_column else "skew_widened_large_df"
         notes.append(

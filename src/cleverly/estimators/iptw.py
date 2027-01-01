@@ -2069,19 +2069,71 @@ class AdaptiveIPTW(TMLE):
                 None if natural is None else ArmMean(*natural),
             )
 
+        def regime_records(
+            items: dict[str, ParameterEstimate], ctx: _IptwContext, index: IntArray
+        ) -> dict[str, ParameterEstimate]:
+            from ..inference._hidden import AdaptivePopulation, AdaptiveRecord
+
+            assert regimes is not None
+            if not self._has_known_keys(data) or data.replicates is not None:
+                return items
+            keep = ctx.weights > 0
+            rows = index[keep]
+            taken = nuisance.propensity.columns_for(ctx.treatment[keep])
+            pop = AdaptivePopulation(
+                rows, weights[rows], taken, ctx.scaled[keep], nuisance.propensity.values[rows]
+            )
+            records = {}
+            for code in regimes.codes:
+                chances = regimes.column(code)[rows]
+                effective = np.ones_like(chances, dtype=float)
+                prediction = np.zeros_like(effective)
+                load = np.zeros_like(effective)
+                for key in solved:
+                    if key.spec.owner != code:
+                        continue
+                    assert key.spec.arm_weights is not None
+                    column = np.argmax(key.spec.arm_weights[rows], axis=1)
+                    cell = (np.arange(rows.size), column)
+                    initial = self.form == "one_step"
+                    g = (key.mechanism_initial if initial else key.mechanism)[rows]
+                    regression = (key.regression_initial if initial else key.regression)[rows]
+                    effective[cell] = g
+                    prediction[cell] = key.regression_initial[rows]
+                    load[cell] = np.where(
+                        taken == column, (key.spec.target[rows] - regression) / g, 0.0
+                    )
+                records[code] = AdaptiveRecord(pop, chances, effective, prediction, load)
+            for name, item in items.items():
+                owners = ctx.reads.get(name, frozenset())
+                if (
+                    parameter_stem(name) == "ey_regime"
+                    and item.scale == "level"
+                    and len(owners) == 1
+                ):
+                    items[name] = replace(item, _adaptive=records[next(iter(owners))])
+                elif (
+                    parameter_stem(name) == "ate_regime"
+                    and reference in owners
+                    and len(owners) == 2
+                ):
+                    code = next(k for k in owners if k != reference)
+                    items[name] = replace(item, _adaptive_pair=(records[code], records[reference]))
+            return items
+
         def with_records(
             ctx: _IptwContext, items: dict[str, ParameterEstimate], rows: IntArray | None
         ) -> dict[str, ParameterEstimate]:
             from ..inference._hidden import Node, PolicyRecord, Population
             from ..inference.results import attributable
 
-            if (
-                data.family != "binomial"
-                or data.cluster is not None
-                or not any(parameter_stem(k) in ("par", "paf") for k in items)
-            ):
+            if data.family != "binomial" or data.cluster is not None:
                 return items
             index = np.arange(data.n) if rows is None else rows
+            if regimes is not None:
+                return regime_records(items, ctx, index)
+            if not any(parameter_stem(k) in ("par", "paf") for k in items):
+                return items
             keys = [key for key in solved if key.spec.kind == "arm"]
             if not keys:
                 return items
@@ -2166,7 +2218,11 @@ class AdaptiveIPTW(TMLE):
                         rule_widened=estimate.rule_widened,
                     )
                     estimates[name] = replace(
-                        estimates[name], _contrast=estimate._contrast, _record=estimate._record
+                        estimates[name],
+                        _contrast=estimate._contrast,
+                        _record=estimate._record,
+                        _adaptive=estimate._adaptive,
+                        _adaptive_pair=estimate._adaptive_pair,
                     )
                     stratum_of[name] = code
         return estimates, stratum_of
@@ -2365,7 +2421,31 @@ class AdaptiveIPTW(TMLE):
                     if name in out and np.any(
                         scope[rows] & follows[:, int(first)] & follows[:, int(second)]
                     ):
-                        support = experimental_for(out[name].support, reason)
+                        from ..inference._hidden import _gap
+                        from ..inference.influence import _NO_GAP_REASON
+
+                        item = out[name]
+                        note = reason
+                        if item.supplies_inference and item._adaptive_checked:
+                            note = (
+                                "Few outcomes can decide this difference "
+                                "even with the variance check."
+                            )
+                        elif (
+                            item.supplies_inference
+                            and self._has_known_keys(data)
+                            and data.cluster is None
+                            and data.replicates is None
+                            and item.stamped_df is None
+                            and not item.curve_t_reference
+                            and item.transform is None
+                        ):
+                            local = scope & (data.weights > 0)
+                            if not np.any(
+                                _gap(regimes.column(first)[local], regimes.column(second)[local])
+                            ):
+                                note = _NO_GAP_REASON
+                        support = experimental_for(out[name].support, note)
                         out[name] = replace(out[name], support=support)
         return out
 

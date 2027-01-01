@@ -159,7 +159,9 @@ saves and loads the same way.
 
 A saved policy difference keeps its [flag](inference.md#when-a-policy-difference-gets-a-flag)
 and the variance used for the interval. Reading a different confidence level keeps
-both. Repeating the analysis at a different treatment probability bound checks
+both. For a saved AdaptiveIPTW fit, subtract the two policy means directly
+to check for outcomes the observed followers may have missed. Subtracting
+two differences loses that check. Repeating the analysis at a different treatment probability bound checks
 the new weights, so the label and the width can change.
 
 The loader is `joblib.load`, which uses pickle. Loading can execute arbitrary code, so load only

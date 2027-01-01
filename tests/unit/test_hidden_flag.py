@@ -202,9 +202,10 @@ def test_flag_median():
         _median(high, replace(high, support=experimental_for(PLAIN, "Another condition.")))
     m = _median(high, high)
     assert m._flag and m._flag != high._flag and m._flag in m.support.reason
-    assert "no variance was added" in m.support.reason.lower()
+    assert m._split_added and m.variance_source == "split_hidden_variance"
     assert m._flag in " ".join(str(m.summary()).split())
-    assert m.ci == replace(high, components=None).ci and m._added == 0
+    assert m.ci == high.ci and m._added == 0
+    assert m.variance == high.variance + high._added
     assert replace(m)._flag == m._flag
     # A raw factor just inside tolerance must still participate in the median.
     assert _median(_two(1.3 * (1 + 5e-10)), _two(1.3 * (1 + 1.9e-9)))._flag
@@ -389,3 +390,106 @@ def test_flag_bare(monkeypatch):
                 bare, f.name
             )
     assert e.ci == bare.ci and e.pvalue == bare.pvalue
+
+
+def test_complete_split_variance():
+    from cleverly.inference.influence import LeverageCorrection, apply_leverage
+
+    for factor, take in [(1.3, False), (1.3000000013, False), (1.300000002, True)]:
+        assert bool(_two(factor)._added) == take
+    low, high = _two(1.2), _two(1.5)
+    for parts in [(_two(1.05), high), (low, high), (low, high, low), (high, low, high)]:
+        m = _median(*parts)
+        base = np.median([p.variance for p in parts])
+        assert m.variance == np.median([p.variance + p._added for p in parts])
+        assert m._split_added and m._bootstrap_std_error() == np.sqrt(base)
+        corrected = apply_leverage(m, LeverageCorrection(20.0, 20.0, 2.0))
+        assert corrected.variance == pytest.approx(base * 1.2 + m.variance - base, rel=1e-10)
+        assert corrected._bootstrap_std_error() == pytest.approx(np.sqrt(base * 1.2), rel=1e-10)
+
+    def hold(arm):
+        record = arm._record
+        pop = record.population
+        return replace(
+            arm,
+            _record=replace(
+                record,
+                population=replace(pop, nodes=(pop.nodes[0], replace(pop.nodes[1], held=True))),
+            ),
+        )
+
+    held = replace(low, components=tuple(map(hold, low.components)))
+    assert held._added == low._hidden and not held._flag
+    assert _median(held, held).variance == held.variance + held._added
+    cancelled = _median(high, replace(high, influence_curve=-high.influence_curve))
+    assert cancelled.reads_skew_t and cancelled.acceleration == 0
+    assert cancelled.small_sample_df == cancelled.n - 1
+
+
+def test_adaptive_prefixes():
+    from scipy.stats import norm
+
+    from cleverly.inference._hidden import AdaptivePopulation, AdaptiveRecord, adaptive_variance
+
+    # Only the first two rows distinguish policies. A third level is skipped.
+    p = np.array([[0.0, 1.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]])
+    q = np.array([[1.0, 0.0, 0.0]] * 3)
+    z = norm.isf(0.025)
+    for reverse in (False, True):
+        y = np.array([0.0, 1.0, 0.0])
+        if reverse:
+            y = 1 - y
+        raw = np.ones_like(p) * 0.5
+        pop = AdaptivePopulation(np.arange(3), np.ones(3), np.array([1, 1, 0]), y, raw)
+        a = AdaptiveRecord(pop, p, raw.copy(), np.zeros_like(p), np.zeros_like(p))
+        b = replace(a, chances=q)
+
+        def check(part, a=a, b=b):
+            expected = (2 / 3 / z) ** 2 + (part / 3 / z) ** 2
+            for x, u in [(a, b), (b, a)]:
+                assert adaptive_variance(x, u, 0.05) == pytest.approx(
+                    expected, rel=1e-10, abs=1e-13
+                )
+
+        check(0.0)
+        a.prediction[1, 1] = -1e-11 if reverse else 1e-11
+        check(0.0)
+        a.prediction[:2, 1] = [9e-9, 1e-9] if reverse else [1e-9, 9e-9]
+        check(0.975)
+        a.prediction[:] = 0.0
+        a.effective[0, 1] = 0.2
+        check(0.975)
+        a.effective[0, 1] = 0.5
+        raw[0, 1] = 0.0
+        check(0.975)
+        assert adaptive_variance(a, a, 0.05) is None
+        assert adaptive_variance(a, replace(b, population=replace(pop)), 0.05) is None
+        raw[0, 1] = 0.5
+        y[1] = y[0]
+        check(2 * (1 - np.sqrt(0.025)))
+
+
+def test_split_triples_and_routes(monkeypatch):
+    import cleverly.inference.influence as inf
+    from cleverly.inference.results import estimate_covariance, median_covariance
+
+    for v, t, expected in [
+        ([1, 1, 1], [0, 0, 99], 1),
+        ([0, 0, 1], [1, 2, 0], 1),
+        ([1, 4, 9], [8, 0, 0], 9),
+    ]:
+        parts = []
+        for base, extra in zip(v, t, strict=True):
+            monkeypatch.setattr(inf, "hidden_variance", lambda *_, x=extra: x)
+            parts.append(replace(_pair(), variance=base, support=PLAIN))
+        draws = [{"ate": p} for p in parts]
+        assert _median(*parts).variance == expected
+        assert median_covariance(draws, ["ate"])[0, 0] == expected
+    mover = replace(_pair(shared=False), support=PLAIN)
+    monkeypatch.setattr(inf, "implied_correlation", lambda *_: 0.3)
+    assert mover._mover_arms() and not _median(parts[0], mover, parts[1]).reads_skew_t
+    e = parts[0]
+    arm = e.components[0]
+    joint = estimate_covariance({"x": e, "y": arm}, ["x", "y"])
+    plain = estimate_covariance({"x": replace(e, components=None), "y": arm}, ["x", "y"])
+    np.testing.assert_allclose(joint - plain, np.diag([e._added, 0]), atol=1e-13, rtol=1e-10)
