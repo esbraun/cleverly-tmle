@@ -39,6 +39,7 @@ _DISPATCHING: dict[tuple[str, str], str] = {
     ("data/causal_data.py", "RowDesign.block"): "a counterfactual block, not a node slot",
     ("data/causal_data.py", "RowDesign.dtype"): "a counterfactual block's dtype, not a node slot",
     ("data/known_mechanism.py", "KnownNodeMechanisms.treatment_at"): "declared matrices",
+    ("estimators/iptw.py", "AdaptiveIPTW._assemble.regime_records"): "point CausalData",
     ("estimators/iptw.py", "AdaptiveIPTW._leveraged"): "point CausalData",
     (
         "estimators/targeting.py",

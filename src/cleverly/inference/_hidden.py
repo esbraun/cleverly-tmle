@@ -226,6 +226,7 @@ def _reach(
     alpha: float,
     value: int | None = None,
     *,
+    prediction_atol: float = 0.0,
     exact: tuple[FloatArray, FloatArray, float] | None = None,
 ) -> float:
     """Maximize over whole ties. Missing outcomes count towards mass only."""
@@ -240,7 +241,9 @@ def _reach(
     hi = np.maximum.accumulate(np.where(seen, y, -np.inf))
     # A zero raw chance gives an infinite weight, distinct from every finite weight.
     with np.errstate(invalid="ignore"):
-        distinct = np.abs(np.diff(c)) > 1e-9 * np.maximum(abs(c[1:]), abs(c[:-1]))
+        distinct = np.abs(np.diff(c)) > np.maximum(
+            prediction_atol, 1e-9 * np.maximum(abs(c[1:]), abs(c[:-1]))
+        )
     end = np.r_[distinct | (np.isfinite(c[1:]) != np.isfinite(c[:-1])), True]
     hidden = lo == hi if value is None else (lo == value) & (hi == value)
     keep = end & ((m == 0) | hidden)
@@ -263,13 +266,85 @@ def _reach(
 
 
 def _cuts(
-    weight: FloatArray, mass: FloatArray, y: FloatArray, prediction: FloatArray, alpha: float
+    weight: FloatArray,
+    mass: FloatArray,
+    y: FloatArray,
+    prediction: FloatArray,
+    alpha: float,
+    *,
+    prediction_atol: float = 0.0,
 ) -> float:
     return max(
         _reach(weight, mass, y, alpha),
-        _reach(-prediction, mass, y, alpha, 0),
-        _reach(prediction, mass, y, alpha, 1),
+        _reach(-prediction, mass, y, alpha, 0, prediction_atol=prediction_atol),
+        _reach(prediction, mass, y, alpha, 1, prediction_atol=prediction_atol),
     )
+
+
+@dataclass(frozen=True, eq=False)
+class AdaptivePopulation:
+    """Positive-weight rows of one complete-data solve in one scope."""
+
+    rows: IntArray
+    weights: FloatArray
+    taken: IntArray
+    outcome: FloatArray
+    raw: FloatArray
+
+
+@dataclass(frozen=True, eq=False)
+class AdaptiveRecord:
+    """Reduced predictions order cuts. Only observed columns carry residual loads."""
+
+    population: AdaptivePopulation
+    chances: FloatArray
+    effective: FloatArray
+    prediction: FloatArray
+    load: FloatArray
+
+    def identical(self, other: AdaptiveRecord) -> bool:
+        return not np.any(_gap(self.chances, other.chances))
+
+
+def adaptive_variance(one: AdaptiveRecord, zero: AdaptiveRecord, alpha: float) -> float | None:
+    """Return None outside a shared, distinguishable pair, including separate solves."""
+    pop = one.population
+    if pop is not zero.population:
+        return None
+    observed = (np.arange(pop.rows.size), pop.taken)
+    if not np.any((one.chances[observed] > 0) & (zero.chances[observed] > 0)):
+        return None
+    gap = _gap(one.chances, zero.chances)
+    if not gap.any():
+        return None
+    total = pop.weights.sum()
+    z = reference_quantile(alpha)
+    result = 0.0
+    for level, delta in enumerate(gap.T):
+        for owner, sign in ((one, 1), (zero, -1)):
+            keep = sign * delta > 0
+            if not keep.any():
+                continue
+            weights = pop.weights[keep]
+            mass = weights * abs(delta[keep])
+            y = np.where(pop.taken[keep] == level, pop.outcome[keep], np.nan)
+            with np.errstate(divide="ignore"):
+                raw = mass / pop.raw[keep, level]
+            reach = max(
+                _reach(raw, mass, y, alpha),
+                _cuts(
+                    mass / owner.effective[keep, level],
+                    mass,
+                    y,
+                    owner.prediction[keep, level],
+                    alpha,
+                    prediction_atol=1e-10,
+                ),
+            )
+            residual = one.load[keep, level] - zero.load[keep, level]
+            credit = np.sum((weights * residual) ** 2) / total**2
+            result += max(0.0, (reach / total / z) ** 2 - credit)
+    return float(result)
 
 
 def _factor_gaps(

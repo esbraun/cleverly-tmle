@@ -1,0 +1,17 @@
+{
+  "study": "static_arm_rr_interval",
+  "commit": "71983abf7815ff5bd6b3acbac898b8c2d8cf2fa7",
+  "seed_root": 395701,
+  "laws": 4,
+  "roles": 2,
+  "replicates": 4000,
+  "shards": "one process for each law, on one machine",
+  "interruption": "none",
+  "cpu_hours": 0.84,
+  "rows_sha256": "267133f99346d84d6d4c832c3a2c90610fe796908a03b4e46634f14c97a9e20e",
+  "score": "python -m tests.studies.static_arm_rr_interval verdicts.csv --score <laws>, exit code 0",
+  "files": {
+    "rows.parquet": "every draw, by law, role and index",
+    "verdicts.csv": "the output of the score step"
+  }
+}

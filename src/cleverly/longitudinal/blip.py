@@ -82,6 +82,7 @@ from .._inference_status import (
     precedent_status,
     supplies_inference,
 )
+from .._interval import IntervalCheckMixin
 from .._summary import Detail, Summary, check_detail
 from .._support import (
     Classification,
@@ -2731,7 +2732,7 @@ class NodeFits(Sequence["LongitudinalResult"]):
 
 
 @dataclass(frozen=True)
-class BlipProjectionResult:
+class BlipProjectionResult(IntervalCheckMixin):
     """The projection coefficients of each declared node's blip, with their joint covariance.
 
     Behaves as a mapping from parameter name to

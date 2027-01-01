@@ -1,6 +1,10 @@
 # Adaptive-propensity IPTW against drtmle
 
 **Recorded before.** The run predates the interval for attributable risk or fraction that accounts for shared observations. Point estimates stand. Wider limits preserve coverage floors on the same fits. Other interval checks describe the recorded run. See the [ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md).
+The PD primary comparisons of d and s against never in both forms predate
+the shared-follower check. On the first 150 pairs per form, the curve
+comparison stayed within its bounds. Each stochastic comparison gained one
+coverage hit. The recorded verdict stands.
 
 This study pairs `AdaptiveIPTW` with R [`drtmle`](https://github.com/benkeser/drtmle) 1.1.2 at
 commit `538a3a2`, function `adaptive_iptw`, replicate by replicate. Both sides see the same rows,
@@ -345,8 +349,11 @@ run the same arithmetic. It is 0.05 SE for a cross-fitted targeted fit on laws P
 C, where the tilt difference D9 is of order $1/n$. The measured-values table below gives the
 counts and the largest gap under each bound.
 
-The package multiplies a variance by a factor for the leverage of each arm and drtmle does not, so
-the rule divides each standard error by the square root of that factor before it compares the two.
+For curve agreement alone, divide the reported standard error by the square root
+of the leverage multiplier times $(V+T)/V$, where $V$ includes leverage and $T$
+is the added variance. For two zeros use a factor of one. A positive addition
+with zero curve variance prevents comparison. Coverage uses the reported
+interval. The recorded run had only the leverage correction.
 The `multiplier_max` column gives the largest factor of each key. It is above 1, at most 1.014, on `pd_known_arms`, `pd_known_arms_one_step` and
 `st_known`.
 

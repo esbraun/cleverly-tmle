@@ -234,7 +234,7 @@ def point_ratio_study(
     alpha: float,
     intermediate: float | None = None,
 ) -> str | None:
-    """Match a fitted arm pair to a study of its two-sided log Wald interval."""
+    """Match the base log Wald interval before any static risk ratio widening."""
     # Classification keeps the analytic fit's own key but gives it the shipped
     # TMLE twin's row. Use precisely the same normalization for the interval.
     key = _analytic_riesz_twin(key) or key
