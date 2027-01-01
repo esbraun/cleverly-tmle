@@ -416,3 +416,102 @@ def test_eight_shared_followers():
         groups = h._full_levels(left, right, 0.05, (1.0, -1.0), (1, 1))
         assert len(groups) == 1 and groups[0][1] == pytest.approx(full, abs=1e-15)
         assert h.hidden_variance(left, right, 0.05, level_counts=(1, 1)) >= full - 1e-15
+
+
+def test_mixed_adaptive_median(tmp_path):
+    import pandas as pd
+    from sklearn.dummy import DummyClassifier
+
+    import cleverly
+    from cleverly.estimators import AdaptiveIPTW
+    from cleverly.inference import Transform, median_estimates
+    from cleverly.inference.results import smooth_contrast, transform_estimate
+    from cleverly.interventions import Rule, Static
+
+    i = np.arange(800)
+    a, s = i % 2, i // 2 % 4
+    data = pd.DataFrame(
+        {"A": a, "S": s, "Y": ((a == 1) & (s == 0) | (i // 8 % 4 == 0)).astype(int)}
+    )
+
+    def split(limit):
+        # Only the narrower rule has a constant treated level.
+        est = AdaptiveIPTW(
+            interventions=[
+                Static(0, name="never"),
+                Rule(
+                    lambda w: (np.asarray(w["S"]) < limit).astype(int),
+                    name="mix",
+                    rule_kind="known",
+                ),
+            ],
+            cross_fit=True,
+            n_folds=5,
+            random_state=81227090 + limit,
+            simultaneous=False,
+            reduced_outcome_learner=DummyClassifier(),
+        )
+        return est.fit(
+            data,
+            outcome="Y",
+            treatment="A",
+            covariates=["S"],
+            treatment_probabilities=np.full((len(i), 2), 0.5),
+        ).single()
+
+    ordinary, restored = split(2), split(1)
+    name = next(k for k in ordinary.estimates if k.startswith("ate"))
+    assert ordinary[name]._adaptive_checked and not ordinary[name]._restored
+    assert restored[name]._restored
+    # Pool the split records before fit-level support is attached. Use the
+    # stored median itself for later functions, without recomputing by split.
+    for first, second in ((ordinary, restored), (restored, ordinary)):
+        draws = (first.repeats[0], second.repeats[0])
+        pooled = median_estimates([draw.estimates for draw in draws])
+        result = replace(first, estimates=pooled, repeats=draws)
+        path = tmp_path / "median.pkl"
+        result.save(path)
+        for fit in (result, cleverly.load(path)):
+            e = fit[name]
+            assert e.supplies_inference and e.ci == pooled[name].ci
+            assert transform_estimate(e, Transform.log()).inference == restored[name]._level_loss
+            ratio = smooth_contrast(
+                fit.estimates,
+                lambda v: v[0] / v[1],
+                [name, "ey_regime[never]"],
+                n=e.n,
+                scale="ratio",
+            )
+            assert ratio.inference == restored[name]._level_loss
+            assert e._restored and e._level_hits == restored[name]._level_hits
+
+
+def test_early_group_and_last_level_overlap():
+    # X and Z choose these two-visit paths. Only row 0 follows X in
+    # both the early gap (rows 0-2) and the flat final level (0, 3, 4).
+    x = np.array([[1, 1], [1, 0], [1, 0], [0, 1], [0, 1], [0, 0], [0, 0], [1, 0]])
+    z = np.column_stack((np.arange(8) >= 3, np.zeros(8, dtype=int)))
+    a = np.array([1, 0, 0, 1, 1, 0, 0, 1])
+    b = np.array([1, 0, 0, 0, 0, 0, 0, 0])
+    y = np.array([0, 0, 1, 0, 1, 0, 1, 1], float)
+    i = np.arange(8)
+
+    def node(taken, prob):
+        g = np.tile([1 - prob, prob], (8, 1))
+        return h.Node(taken, g, g, i >= 0)
+
+    pop = h.Population(i, np.ones(8), y, (2, None), (node(a, 0.5), node(b, 2 / 3)))
+
+    def plan(path):
+        u, v = path.T
+        q = np.full((8, 2), 0.1)
+        score = np.where((a == u) & (b == v), np.where(b, 3.0, 6.0), 0.0)
+        return h.PolicyRecord(
+            pop, (np.eye(2)[u], np.eye(2)[v]), (q, q), (np.zeros(8), y - 0.1), final_score=score
+        )
+
+    left, right = plan(x), plan(z)
+    for one, zero, counts in ((left, right, (1, 0)), (right, left, (0, 1))):
+        amount = h.hidden_variance(one, zero, 0.05, level_counts=counts)
+        # One zero gives a .975 limit for a common risk on all five people.
+        assert 8 * reference_quantile(0.05) * np.sqrt(amount) >= 5 * 0.975

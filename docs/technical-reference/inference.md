@@ -394,6 +394,20 @@ level once. Use the smallest containing level, breaking ties by row order.
 Take the larger of the full level variance and the sum assigned after credit.
 Keep other groups and earlier visits. Compare complete shared views as above.
 
+When the plans first differ before the last visit, adding the visit standard
+deviations can count the same followers twice and make the interval wider
+than needed. In a separate screen of event risks, among pairs that regained
+an interval, the median ratio of the reported standard error to the one
+using only the larger allowance was 1.45.
+
+Taking only the larger allowance can leave out uncertainty. The same
+scored followers can represent different people at the two visits.
+In the eight-row example in `test_early_group_and_last_level_overlap`,
+one follower represents three people at each visit, with five distinct
+people in all. With no events in that one follower, the 95% calculation
+allows a common risk of 0.975. On the scale of eight times the risk
+difference, the larger allowance reaches only 2.925 of the possible 4.875.
+
 Add the entire excess over the node variance already included, even below
 the 1.3 cutoff. With several decisions a positive addition gives an
 `experimental` interval. A sparse level can still make it
@@ -420,7 +434,9 @@ A direct [AdaptiveIPTW difference](adaptive-iptw.md#validation) has its own
 route for distinct policies sharing followers, with known probabilities,
 independent rows and complete outcomes. It uses the net outcome coefficient
 from the two fitted mechanisms. A repeated fit checks each split before
-forming the median. The affected means remain unavailable for inference.
+forming the median. If any split needed the constant-level exception, the
+median keeps its interval but a subsequent transformation or ratio of that
+median has none. The affected means remain unavailable for inference.
 
 ### Risk ratios of static arms
 
