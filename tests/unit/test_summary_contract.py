@@ -15,6 +15,7 @@ import pickle
 import re
 import warnings
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -484,6 +485,43 @@ def test_an_unsolved_score_equation_prints_its_warning() -> None:
     assert item.text == vocabulary.NOTE_TEXTS["score_unsolved"].format(
         names="ate", spread="interval"
     )
+
+
+@pytest.mark.parametrize("repeats", [1, 3])
+@pytest.mark.parametrize("other", [("ate",), ("par",), ("paf",), ("ate", "par", "paf")])
+def test_skew_note_covers_both_interval_rules(
+    other: tuple[str, ...], repeats: int, tmp_path: Path
+) -> None:
+    import pandas as pd
+
+    from cleverly import load
+    from tests.unit.test_static_rr_interval import _fit
+
+    # Strongly correlated arm means and few failures in the treated arm when W is one.
+    rng = np.random.default_rng([5876, 900])
+    n = 2000
+    w = rng.binomial(1, 0.5, n)
+    a = rng.binomial(1, 0.15, n)
+    y = rng.binomial(1, np.where(w, 1 - 0.02 * (1 + 5 * a), 0.02 / 50))
+    frame = pd.DataFrame({"Y": y, "W": w, "A": a})
+    fit = _fit(frame, targets=("rr", *other), repeats=repeats)
+
+    # Each explanation must still identify just the estimates its rule covers.
+    def explanation(names: tuple[str, ...]) -> str:
+        _, notes = estimates_table({k: fit[k] for k in names}, level=0.95)
+        (text,) = [item.text for item in notes if item.code == "skew_widened"]
+        for name in names:
+            assert re.search(rf"\b{name}\b", text)
+        return text
+
+    expected = explanation(("rr",)) + " " + explanation(other)
+    for result in (fit, load(fit.save(tmp_path / "mixed.joblib"))):
+        assert result["rr"].interval_scale == "log_skew_t"
+        assert all(result[k].interval_scale == "skew_t" for k in other)
+        summary = result.summary()
+        assert summary.note("skew_widened").text == expected
+        assert " ".join(summary.as_text().split()).count(expected) == 1
+        assert summary.as_html().count(f"<li>{html.escape(expected)}</li>") == 1
 
 
 def test_a_withheld_row_in_an_inferential_table_is_starred() -> None:
