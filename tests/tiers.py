@@ -57,6 +57,7 @@ STATIC: frozenset[str] = frozenset(
         "examples_navigation",
         "harness_drift",
         "harness_failures",
+        "interval_screen",
         "lean_checkout",
         "method_evidence_pages",
         "oracle_independence",

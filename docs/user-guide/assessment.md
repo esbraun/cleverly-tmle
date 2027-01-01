@@ -8,6 +8,9 @@ the outcome model leaves, when the treatment model is close to right. That step 
 one over its predicted chance of its own treatment, so a row with a near-zero chance gets an extreme
 weight.
 
+To [check the interval on data like yours](inference.md#check-the-interval-on-data-like-yours),
+run `result.check_interval()` separately from `result.assess()`.
+
 For a risk ratio, count people without the outcome in each treatment group too.
 If very few remain, [widening the interval](inference.md) can help but cannot
 guarantee reliable limits. Use `assess()` to check your choice of models.

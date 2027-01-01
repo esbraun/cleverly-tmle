@@ -6330,6 +6330,134 @@ confounding structure with the primary outcome. A non-null result flags residual
 control, and the refuter cannot tell you which. A null result does not establish that unmeasured
 confounding is absent. See [negative controls](../references.md#negative-controls).
 
+### Interval check
+
+`result.check_interval()` estimates coverage of `.ci` under up to five explicit laws.
+For each sample of size $n$, draw covariate rows uniformly with replacement, draw treatment
+from $g(a\mid W)$ and a Bernoulli outcome with risk $m(a,W)$. Use declared treatment
+probabilities when available, otherwise predictions before truncation. Start with the initial
+outcome regression, before targeting. Use the first split for both regressions and average
+predictions within identical covariate cells, including declared probabilities in the cell key.
+Otherwise the fold can act as an unobserved common cause of treatment and outcome.
+
+The true arm mean is the average of $m(a,W)$ over the original rows. Form differences,
+risk ratios and odds ratios from those means. For ATT and ATC average the risk difference
+with weights proportional to the probability of the conditioning arm. The as-fitted truth
+can differ from the reported estimate.
+
+This fitted-law simulation follows Petersen et al.
+(2012), section 4.1 ([references](../references.md)). The additional scenarios vary risks
+using the following rule.
+
+**Choosing a group.** For each arm in the estimate, consider every distinct threshold on its
+treatment probability. Include all people at or below that threshold, keeping ties together.
+Among recipients of that arm in the group, compute the 95% Clopper-Pearson limits $L,U$ for
+the event fraction, using $[0,1]$ with no recipients. Let $q$ be the average fitted risk in
+the group weighted by the arm probability, or the simple average at zero mass.
+
+- If $U>q$, increase each risk $m$ by $(1-m)(U-q)/(1-q)$.
+- If $L<q$, reduce each risk by $m(q-L)/q$. Leave a direction unchanged if its inequality fails.
+- Score the group by the larger absolute change in the arm mean with the target weights,
+  divided by $\sqrt{1+r}$. Here $r$ is the smaller of the expected event and non-event
+  counts among recipients, computed by summing $gm$ and $g(1-m)$ in the group.
+  Choose the highest score, breaking ties toward the smaller group.
+
+The lowest scenario lowers the comparison arm and raises the reference arm in their
+respective groups. The highest reverses those moves. A mean moves only its own arm.
+The halfway scenarios take half each change in risk. Omit a direction that changes nothing
+and any scenario with an undefined ratio.
+
+The displayed group risks are simple averages.
+Selection uses the data, so the limits have no confidence interpretation for the selected
+group. Even the fitted and halfway risks can fall outside them.
+
+**Reading coverage.** Each scenario uses the same random streams for sampling and refitting.
+Refits redraw fold membership, keeping the fold count, repeats and evaluation method.
+They omit bootstrap intervals and bands. Of 400 draws by default, some refits can fail
+or withhold the interval.
+
+Coverage divides the number containing the truth by the number
+shown. With none shown it is undefined. The additional all-draw fraction uses every requested
+draw.
+
+The 95% Clopper-Pearson range describes simulation error among intervals shown,
+whatever the fit's nominal level. At 95% coverage with 400 shown the standard error is
+about 1.1 percentage points. The ranges apply separately to each row.
+
+**What it cannot show.** The simulation assumes independent rows and no missing confounder.
+It cannot resolve a gap in the method's theory, detect a group the treatment model misses,
+or correct a wrong risk model for people outside the group. All members move in one direction,
+so differences within a group can escape the check.
+
+If the outcome regression uses treatment
+alone and truncation binds, a real risk difference between the group and everyone else can
+go unseen even when it is visible in the data. The outsiders keep their fitted risk.
+Copies of one person can also occur in both training and evaluation folds, changing the
+performance of learners that remember individuals.
+
+**Evidence.** `tests/unit/test_interval_check.py` checks the group, the moves and the truths
+against finite sums, and coverage against exact binomial sums. The screen
+(`tests/studies/interval_screen.py`) has three parts. Its results are in
+`tests/canonical/interval-screen.csv`, one line per data set and scenario.
+
+The first part compares three checks at 4,000 draws per row with a separate program. Groups and
+truths agreed, and no count differed in two-sided Fisher tests at 0.0005, or in an exact
+binomial test at the same level on the discrete grid.
+
+The second part asks whether the check shows a known failure. A low row is one below 90% coverage
+among the intervals shown, at 400 draws. Each of seven laws needed one in at least 48 of 60 data
+sets, and all seven passed. The first six have a small group with a low chance of treatment, whose
+risk differs from that of other treated people. The estimate is an arm mean in
+all seven. The as-fitted row alone was low in 3 of these 420 data sets.
+
+| Law with a failing interval | Coverage of the interval | Median lowest row | Data sets with a low row |
+| --- | ---: | ---: | ---: |
+| 8% of 1,200 people, chance 0.01, declared | 0.631 | 0.61 | 60 of 60 |
+| 4% of 6,000, chance 0.01 truncated at 0.05, risk 0.65 | 0.361 | 0.12 | 60 of 60 |
+| the same, risk 0.35 | 0.727 | 0.13 | 60 of 60 |
+| 2.1% of 4,000, chance 0.015, declared | 0.704 | 0.73 | 60 of 60 |
+| 0.4% of 6,000, chance 0.003 truncated at 0.05 | 0.765 | 0.74 | 55 of 60 |
+| 1% of 4,000, chance 0.02, declared | 0.845 | 0.81 | 60 of 60 |
+| opposite errors in two cells, truncated at 0.1 | 0.624 | 0.85 | 60 of 60 |
+
+The third part asks whether the check raises false alarms on ordinary laws. At most six of 60 data sets
+could have a low row, or a row showing fewer than 90% of the requested intervals. No data set had either.
+
+| Ordinary law | Coverage of the interval | Median lowest row | Data sets with a low row |
+| --- | ---: | ---: | ---: |
+| arm mean, 200 rows | 0.959 | 0.95 | 0 of 60 |
+| arm mean, 1,000 rows | 0.951 | 0.95 | 0 of 60 |
+| ATE, 1,000 rows | 0.957 | 0.94 | 0 of 60 |
+| ATT, 1,000 rows | 0.950 | 0.95 | 0 of 60 |
+| risk ratio, 1,000 rows | 0.951 | 0.95 | 0 of 60 |
+| ATE, 1,000 rows, ten folds | 0.949 | 0.95 | 0 of 60 |
+| difference between two of three arms, 1,000 rows | 0.951 | 0.94 | 0 of 60 |
+
+Eight more laws carry no criterion.
+
+| Described law | Coverage of the interval | Median lowest row | Data sets with a low row |
+| --- | ---: | ---: | ---: |
+| 5% of 2,000 people, chance 0.03, declared | 0.870 | 0.87 | 58 of 60 |
+| difference, opposite groups, 10,000 rows | 0.663 | 0.83 | 20 of 20 |
+| risk outside the group differs, 30,000 rows | 0.693 | 0.90 | 3 of 10 |
+| risk outside the group differs, 40,000 rows | 0.772 | 0.91 | 4 of 10 |
+| arm mean, poor overlap, 1,000 rows | 0.980 | 0.94 | 6 of 60 |
+| ATE, poor overlap, 1,000 rows | 0.975 | 0.96 | 0 of 60 |
+| 4% of 20,000, chance 0.00125, equal risks | 0.945 | 0.55 | 60 of 60 |
+| DR-TMLE, ATE, 400 rows, five folds | 0.935 | 0.95 | 0 of 10 |
+
+- **A sound interval can show a low row.** With equal risks and hardly any recipients in the group,
+  the interval covers 0.945 and every data set shows a low row. The row asks what would
+  happen if that group had another risk.
+- **The blind spot is real.** On the two laws whose outcome regression leaves out a difference outside
+  the group, the interval covers 0.69 and 0.77. The lowest row of any data set read 0.895,
+  and most data sets showed no low row.
+
+The coverage column comes from fresh data sets, 2,000 per law and 200 for DR-TMLE
+(`tests/canonical/interval-coverage.csv`). Its simulation standard error is at most 0.011, and
+about 0.017 for DR-TMLE. The screen covers TMLE with logistic or constant outcome models and one
+DR-TMLE law. See [interval check refusals](scope-and-refusals.md#interval-check-refusals) for other designs.
+
 ### Coverage studies
 
 **Why.** Coverage, bias, and standard-error calibration are claims about repeated sampling. One fit

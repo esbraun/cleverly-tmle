@@ -22,6 +22,12 @@ analysis](../user-guide/sensitivity.md) and [Refutation](../user-guide/refutatio
 show the common calls, and [validation
 methods](../technical-reference/validation-methods.md) states the conditions of each.
 
+## Interval check
+
+`check_interval(result, estimand)` runs the [interval check](../user-guide/inference.md#check-the-interval-on-data-like-yours).
+`interval_check_refusal(result, estimand)` gives the first refusal or `None` without refitting.
+`interval_check_call(result, name)` formats the method call for that estimate.
+
 ## Sensitivity
 
 ```{eval-rst}
@@ -122,6 +128,9 @@ measures bias and coverage over repeated draws from a law you declare.
    cleverly.validation.LearnerAssessment
    cleverly.validation.LearnerCheck
    cleverly.validation.CoverageStudy
+   cleverly.validation.interval_check.check_interval
+   cleverly.validation.interval_check.interval_check_refusal
+   cleverly.validation.interval_check.interval_check_call
    cleverly.validation.StudyResult
    cleverly.validation.ReplicationRecord
    cleverly.validation.ReplicationFailure

@@ -44,6 +44,8 @@ _TIE_DRAW = (
 
 #: Sites whose argument is never ``None`` there, or whose state is replaced before use.
 _SAFE = {
+    ("validation/interval_check.py", "SeedSequence(seed)"): "integer from sample_seed_streams",
+    ("validation/interval_check.py", "default_rng(sample_seed)"): "spawned sample sequence",
     ("_curve_assessment.py", "default_rng(seed)"): "seed from _seed(), an int",
     ("survival/engine.py", "default_rng(seed)"): "seed resolved by _resolved_seed",
     ("survival/diagnostics.py", "SeedSequence([int(seed), _LOCAL_SEED_KEY"): "list seed",
