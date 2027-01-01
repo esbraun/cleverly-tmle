@@ -6377,22 +6377,68 @@ go unseen even when it is visible in the data. The outsiders keep their fitted r
 Copies of one person can also occur in both training and evaluation folds, changing the
 performance of learners that remember individuals.
 
-**Evidence design.** `tests/unit/test_interval_check.py` checks finite sums and exact
-binomial coverage. The screen in `tests/studies/interval_screen.py` compares group membership,
-truths and counts against an independent calculation at 4,000 draws per row. The comparison
-uses two-sided Fisher tests at 0.0005 for the two simulated references and an exact binomial
-test at the same level for coverage on the discrete grid.
+**Evidence.** `tests/unit/test_interval_check.py` checks the group, the moves and the truths
+against finite sums, and coverage against exact binomial sums. The screen
+(`tests/studies/interval_screen.py`) has three parts. Its results are in
+`tests/canonical/interval-screen.csv`, one line per data set and scenario.
 
-With 400 draws per row, each of seven known failures must produce a row below 90% coverage
-among intervals shown in at least 48 of 60 data sets. At 42 to 47, the screen adds 60 data
-sets and requires 96 of 120. A row with no intervals shown never counts as low. On each of
-seven ordinary laws, at most six of 60 data sets may have a low row or one showing fewer
-than 90% of the requested intervals.
+The first part compares three checks at 4,000 draws per row with a separate program. Groups and
+truths agreed, and no count differed in two-sided Fisher tests at 0.0005, or in an exact
+binomial test at the same level on the discrete grid.
 
-These thresholds evaluate the procedure across data sets. A sound analysis with very few
-recipients can also show a low row. Separate descriptive laws probe that case and the blind
-spot outside the group. See [interval check refusals](scope-and-refusals.md#interval-check-refusals)
-for other designs.
+The second part asks whether the check shows a known failure. A low row is one below 90% coverage
+among the intervals shown, at 400 draws. Each of seven laws needed one in at least 48 of 60 data
+sets, and all seven passed. The first six have a small group with a low chance of treatment, whose
+risk differs from that of other treated people. The estimate is an arm mean in
+all seven. The as-fitted row alone was low in 3 of these 420 data sets.
+
+| Law with a failing interval | Coverage of the interval | Median lowest row | Data sets with a low row |
+| --- | ---: | ---: | ---: |
+| 8% of 1,200 people, chance 0.01, declared | 0.631 | 0.61 | 60 of 60 |
+| 4% of 6,000, chance 0.01 truncated at 0.05, risk 0.65 | 0.361 | 0.12 | 60 of 60 |
+| the same, risk 0.35 | 0.727 | 0.13 | 60 of 60 |
+| 2.1% of 4,000, chance 0.015, declared | 0.704 | 0.73 | 60 of 60 |
+| 0.4% of 6,000, chance 0.003 truncated at 0.05 | 0.765 | 0.74 | 55 of 60 |
+| 1% of 4,000, chance 0.02, declared | 0.845 | 0.81 | 60 of 60 |
+| opposite errors in two cells, truncated at 0.1 | 0.624 | 0.85 | 60 of 60 |
+
+The third part asks whether the check raises false alarms on ordinary laws. At most six of 60 data sets
+could have a low row, or a row showing fewer than 90% of the requested intervals. No data set had either.
+
+| Ordinary law | Coverage of the interval | Median lowest row | Data sets with a low row |
+| --- | ---: | ---: | ---: |
+| arm mean, 200 rows | 0.959 | 0.95 | 0 of 60 |
+| arm mean, 1,000 rows | 0.951 | 0.95 | 0 of 60 |
+| ATE, 1,000 rows | 0.957 | 0.94 | 0 of 60 |
+| ATT, 1,000 rows | 0.950 | 0.95 | 0 of 60 |
+| risk ratio, 1,000 rows | 0.951 | 0.95 | 0 of 60 |
+| ATE, 1,000 rows, ten folds | 0.949 | 0.95 | 0 of 60 |
+| difference between two of three arms, 1,000 rows | 0.951 | 0.94 | 0 of 60 |
+
+Eight more laws carry no criterion.
+
+| Described law | Coverage of the interval | Median lowest row | Data sets with a low row |
+| --- | ---: | ---: | ---: |
+| 5% of 2,000 people, chance 0.03, declared | 0.870 | 0.87 | 58 of 60 |
+| difference, opposite groups, 10,000 rows | 0.663 | 0.83 | 20 of 20 |
+| risk outside the group differs, 30,000 rows | 0.693 | 0.90 | 3 of 10 |
+| risk outside the group differs, 40,000 rows | 0.772 | 0.91 | 4 of 10 |
+| arm mean, poor overlap, 1,000 rows | 0.980 | 0.94 | 6 of 60 |
+| ATE, poor overlap, 1,000 rows | 0.975 | 0.96 | 0 of 60 |
+| 4% of 20,000, chance 0.00125, equal risks | 0.945 | 0.55 | 60 of 60 |
+| DR-TMLE, ATE, 400 rows, five folds | 0.935 | 0.95 | 0 of 10 |
+
+- **A sound interval can show a low row.** With equal risks and hardly any recipients in the group,
+  the interval covers 0.945 and every data set shows a low row. The row asks what would
+  happen if that group had another risk.
+- **The blind spot is real.** On the two laws whose outcome regression leaves out a difference outside
+  the group, the interval covers 0.69 and 0.77. The lowest row of any data set read 0.895,
+  and most data sets showed no low row.
+
+The coverage column comes from fresh data sets, 2,000 per law and 200 for DR-TMLE
+(`tests/canonical/interval-coverage.csv`). Its simulation standard error is at most 0.011, and
+about 0.017 for DR-TMLE. The screen covers TMLE with logistic or constant outcome models and one
+DR-TMLE law. See [interval check refusals](scope-and-refusals.md#interval-check-refusals) for other designs.
 
 ### Coverage studies
 
