@@ -5383,7 +5383,7 @@ def walk_curve(
             detail = "with a numerical failure in the coefficient score or its coding bound"
         elif coding_bound is not None:
             detail = (
-                f"because the coefficient score bound {coding_bound:.3g} exceeds {tol:g} although "
+                f"with a coefficient score bound of {coding_bound:.3g} > {tol:g}, although "
                 f"the coded relative score is {relative:.3g}"
             )
         else:
