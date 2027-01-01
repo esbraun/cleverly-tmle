@@ -585,8 +585,8 @@ def test_t2_mixed_repeats():
     r = fit(panel(150), repeats=3, n_folds=5)
     s = fit(survivor(panel(150)), repeats=3, n_folds=5)
     assert total(s).supplies_inference
-    assert all(draw.estimates[names()[0]]._incidence for draw in r.repeats)
-    mixed = replace(s, repeats=(*s.repeats[:2], r.repeats[-1]))
+    assert all(draw.estimates[names()[0]]._incidence for draw in r._repeats)
+    mixed = replace(s, _repeats=(*s._repeats[:2], r._repeats[-1]))
     withheld(total(mixed))
     assert not total(mixed)._incidence
 

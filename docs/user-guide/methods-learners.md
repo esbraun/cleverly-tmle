@@ -1164,6 +1164,36 @@ two-phase fit also keeps its sampling model (`"sampling"`) and its phase-one reg
 (`"phase_one"`), and its first pass under `scope="first-pass"`. The [technical reference](../technical-reference/nuisance-learners.md#fitted-learners-on-the-result)
 lists every key and fold label, and the fits that refuse the option.
 
+### Read one split
+
+For a risk ratio, the point is a ratio and the spread within the split is on the log scale.
+
+```python
+from cleverly.datasets import make_binary_outcome
+from cleverly.estimators import TMLE
+from cleverly.learners import GLM
+
+frame, _ = make_binary_outcome(n=600, seed=3)
+result = (
+    TMLE(
+        estimands=("rr",),
+        outcome_learner=GLM(),
+        treatment_learner=GLM(),
+        n_folds=5,
+        repeats=3,
+        random_state=0,
+    )
+    .fit(frame, outcome="Y", treatment="A", covariates=["W1", "W2"])
+    .single()
+)
+print(result.repeats[0].estimates["rr"])
+print(result.repeat_spread())
+print(result["rr"].ci)
+```
+
+The first line describes one split. The second measures how the log ratios vary across
+splits. Read the interval from the third line, which uses all the splits.
+
 ## Two fold layers
 
 - `n_folds` defines the outer cross-fitting split used to keep each observation out of the nuisance

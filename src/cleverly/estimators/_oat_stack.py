@@ -1031,7 +1031,7 @@ def fitted_stack(result: Any, draw: int | None = None) -> FittedStack:
         ParametricMechanism
     ):
         raise ValueError("the stack needs ParametricOutcome and ParametricMechanism learners")
-    repeat = result.repeats[0 if draw is None else draw]
+    repeat = result._repeats[0 if draw is None else draw]
     bounds = tuple(float(value) for value in result.config.g_bounds)
     submodel = build_submodel(
         result.data,

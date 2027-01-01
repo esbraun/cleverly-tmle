@@ -526,7 +526,7 @@ def test_a_zero_after_the_event_is_not_read() -> None:
 def test_a_repeated_fit_reports_its_smallest_ratio() -> None:
     frame = _law(3_000, share=0.3, treated=(0.215, 0.5), mean=(0.8, 0.4), seed=0)
     result = one_node(frame, (0.25, 1.0), n_folds=3, repeats=3)
-    draws = [draw.estimates[ALWAYS] for draw in result.repeats]
+    draws = [draw.estimates[ALWAYS] for draw in result._repeats]
     ratios = [draw.bound_ratio for draw in draws]
     assert sum(ratio < BOUND_RATIO_CUT for ratio in ratios) == 1
     assert result[ALWAYS].bound_ratio == min(ratios)

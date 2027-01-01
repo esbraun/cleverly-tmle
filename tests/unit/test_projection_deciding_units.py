@@ -528,7 +528,7 @@ def test_a_contrast_stays_when_some_draws_alone_withhold_its_inputs(held: str) -
         else item
         for name, item in result.estimates.items()
     }  # fmt: skip
-    mixed_draws = replace(result, estimates=stamped, repeats=repeats)
+    mixed_draws = replace(result, estimates=stamped, _repeats=repeats)
     again = mixed_draws.contrast(lambda t: t[0] + t[1], [ONE, slope])
     assert again.supplies_inference and again.ci == dense.ci
     (one, *_), (other, *_) = (

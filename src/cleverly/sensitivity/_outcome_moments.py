@@ -118,7 +118,7 @@ def missing_at_random_sd(result: TMLEResult, rows: BoolArray | None = None) -> f
     CapabilityError
         If the plug-in variance is not positive, which names no scale to standardize by.
     """
-    values = [_draw_sd(result, repeat, rows) for repeat in result.repeats]
+    values = [_draw_sd(result, repeat, rows) for repeat in result._repeats]
     sd = float(np.median(values))
     if not np.isfinite(sd) or sd <= 0.0:
         raise CapabilityError(

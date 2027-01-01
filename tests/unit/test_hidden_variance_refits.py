@@ -175,14 +175,14 @@ def test_dropped_supplement(repeats, count):
     _, fit = _point_fit(repeats)
     key = "ate_regime[rare vs always 0]"
     draws = []
-    for index, draw in enumerate(fit.repeats):
+    for index, draw in enumerate(fit._repeats):
         source = draw.estimates[key]
         assert source._added and not source._flag
         if index >= count:
             source = replace(source, components=None)
         draws.append(replace(draw, estimates={**draw.estimates, key: source}))
     fit = replace(
-        fit, repeats=tuple(draws), estimates=draws[0].estimates if repeats == 1 else fit.estimates
+        fit, _repeats=tuple(draws), estimates=draws[0].estimates if repeats == 1 else fit.estimates
     )
     transform = Transform("double", lambda x: 2 * x, lambda x: x / 2, lambda x: 2)
     for mapping in (None, transform):

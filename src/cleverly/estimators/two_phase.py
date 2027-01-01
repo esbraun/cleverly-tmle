@@ -1706,13 +1706,13 @@ def _with_design_state(
     """``result``'s repeat with the design state on its nuisances and its own standard errors."""
     from ._nuisance import DrawInference
 
-    repeat = result.repeats[0]
+    repeat = result._repeats[0]
     nuisance = replace(repeat.nuisance, design=state)
     inference = {
         name: DrawInference(status=estimate.inference, se=float(np.sqrt(estimate.variance)))
         for name, estimate in estimates.items()
     }
-    return replace(result, repeats=(replace(repeat, nuisance=nuisance, inference=inference),))
+    return replace(result, _repeats=(replace(repeat, nuisance=nuisance, inference=inference),))
 
 
 def _first_pass(engine: TMLE, data: CausalData) -> TMLEResult:
@@ -1910,7 +1910,7 @@ def fit_two_phase(estimator: TMLE, data: CausalData) -> TMLEResult:
     )
     # The design's own equations decide its label, as on an ordinary fit (X150-F6).
     result, classification = score_verdict_support(result, classification)
-    return engine._with_simultaneous(result, result.repeats, classification)
+    return engine._with_simultaneous(result, result._repeats, classification)
 
 
 def retarget_design(
@@ -2182,4 +2182,4 @@ def fit_case_control(estimator: TMLE, data: CausalData) -> TMLEResult:
     )
     # The design's own equations decide its label, as on an ordinary fit (X150-F6).
     result, classification = score_verdict_support(result, classification)
-    return engine._with_simultaneous(result, result.repeats, classification)
+    return engine._with_simultaneous(result, result._repeats, classification)

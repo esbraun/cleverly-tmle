@@ -72,7 +72,7 @@ def repeated() -> Any:
 def singles(repeated: Any) -> list[Any]:
     """A ``repeats=1`` fit at each draw's seed."""
     frame = laws.BINARY_ACTIVE.sample(1500, 71)[0]
-    return [_fit(frame, random_state=repeat.seed) for repeat in repeated.repeats]
+    return [_fit(frame, random_state=repeat.seed) for repeat in repeated._repeats]
 
 
 class TestRW1PerDrawIdentity:
@@ -82,11 +82,11 @@ class TestRW1PerDrawIdentity:
     def test_each_draw_is_its_single_fit(
         self, repeated: Any, singles: list[Any], draw: int
     ) -> None:
-        record = repeated.repeats[draw].inference
+        record = repeated._repeats[draw].inference
         single = singles[draw]
         assert set(record) == set(ESTIMANDS)
         for name in ESTIMANDS:
-            reference = single.repeats[0].inference[name]
+            reference = single._repeats[0].inference[name]
             assert repeated.repeats[draw].psi[name] == pytest.approx(single[name].psi, rel=1e-12)
             assert record[name].curve is not None
             np.testing.assert_allclose(
@@ -103,8 +103,10 @@ class TestRW1PerDrawIdentity:
         report = _oat_stack.stack_report(fitted_stack(single), (0.0, 1.0))
         for j, name in enumerate(("ey0", "ey1")):
             expected = report.shipped_std_error[float(j)] * fitted_stack(single).scale
-            assert single.repeats[0].inference[name].shipped_se == pytest.approx(expected, rel=1e-9)
-            assert single.repeats[0].inference[name].shipped_se < single[name].std_error
+            assert single._repeats[0].inference[name].shipped_se == pytest.approx(
+                expected, rel=1e-9
+            )
+            assert single._repeats[0].inference[name].shipped_se < single[name].std_error
 
     def test_the_median_is_the_singles(self, repeated: Any, singles: list[Any]) -> None:
         # The median combines the draws before the arm leverage multiplier (X151-F5), so it
@@ -159,7 +161,7 @@ def _fail_second_draw(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _draw_statuses(result: Any, name: str) -> list[str]:
-    return [repeat.inference[name].status for repeat in result.repeats]
+    return [repeat.inference[name].status for repeat in result._repeats]
 
 
 class TestRW2StatusPrecedence:
@@ -188,7 +190,7 @@ class TestRW2StatusPrecedence:
         loaded = cleverly.load(failed.save(tmp_path / "failed.pkl"))
         assert _draw_statuses(loaded, "ey1") == _draw_statuses(failed, "ey1")
         assert loaded["ate"].inference == "stack_failure_plugin"
-        for repeat, original in zip(loaded.repeats, failed.repeats, strict=True):
+        for repeat, original in zip(loaded._repeats, failed._repeats, strict=True):
             for name in ESTIMANDS:
                 assert repeat.inference[name].shipped_se == original.inference[name].shipped_se
                 np.testing.assert_array_equal(
@@ -209,7 +211,7 @@ class TestRW2StatusPrecedence:
         """A record written after the restamp loses the draws' own statuses."""
         mutant = [
             {name: replace(record, status=failed[name].inference) for name, record in draw.items()}
-            for draw in (repeat.inference for repeat in failed.repeats)
+            for draw in (repeat.inference for repeat in failed._repeats)
         ]
         assert [draw["ey1"].status for draw in mutant] != _draw_statuses(failed, "ey1")
 

@@ -109,7 +109,7 @@ def member_stages(result: Any, repeat: int, horizon: int | None) -> dict[str, li
         for stage in stacks[repeat - 1]:
             members.setdefault(str(stage.member), []).append(stage)
     else:
-        fits = list(result.repeats[repeat - 1].fits.values())
+        fits = list(result._repeats[repeat - 1].fits.values())
         reached = max(int(fit.horizon) for fit in fits) if horizon is None else int(horizon)
         for fit in fits:
             if int(fit.horizon) == reached:
@@ -158,13 +158,13 @@ def weights(
     from ._weights import _box, _chosen_regimens, _end_labels
 
     point = bool(getattr(result, "stacks", None))
-    draws = len(result.stacks) if point else len(result.repeats)
+    draws = len(result.stacks) if point else len(result._repeats)
     if isinstance(repeat, bool) or not isinstance(repeat, int) or not 1 <= repeat <= draws:
         raise DataError(f"repeat must be an integer from 1 to {draws}; got {repeat!r}")
     if point and horizon is not None:
         raise ValueError("horizon= picks a regimen curve's horizon; a point fit has one")
     if not point and horizon is not None:
-        held_horizons = {int(fit.horizon) for fit in result.repeats[repeat - 1].fits.values()}
+        held_horizons = {int(fit.horizon) for fit in result._repeats[repeat - 1].fits.values()}
         if int(horizon) not in held_horizons:
             raise DataError(
                 f"horizon {horizon!r} is not in the result; it holds {sorted(held_horizons)}"
@@ -285,7 +285,7 @@ def weights(
     strategy = getattr(result, "strategy", None)
     if not isinstance(strategy, str):
         strategy = next(
-            (fit.strategy for fit in result.repeats[repeat - 1].fits.values()), "analytic"
+            (fit.strategy for fit in result._repeats[repeat - 1].fits.values()), "analytic"
         )
     source = (
         "learned directly, with no treatment model"
@@ -317,5 +317,5 @@ def weights(
 
 def _fit_horizons(result: Any, repeat: int, horizon: int | None) -> list[int]:
     """The horizons :func:`weights` draws on a regimen fit."""
-    held = [int(fit.horizon) for fit in result.repeats[repeat - 1].fits.values()]
+    held = [int(fit.horizon) for fit in result._repeats[repeat - 1].fits.values()]
     return [int(horizon)] if horizon is not None else [max(held)]

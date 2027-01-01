@@ -250,7 +250,7 @@ def test_retention(c, b):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         f = censored(c, b)
-    inner = f.node_fit(2)
+    inner = f._node_fits[f._node(2)]
     table = f.blip(2)
     expected = (
         (0.6136554270617183, 14.897846945250516)
@@ -283,7 +283,7 @@ def test_no_unit_of_a_feature_moves_the_rule(monkeypatch):
 
     def readings():
         f = censored(n=4000)
-        table = {**f.estimates, **f.node_fit(2).estimates}
+        table = {**f.estimates, **f._node_fits[f._node(2)].estimates}
         return {k: (e.bound_ratio, e.omission_reach, e.inference) for k, e in table.items()}
 
     want, phi = readings(), blip._phi
@@ -735,7 +735,7 @@ def test_normal_prefix(law_name):
         if law_name == "Q"
         else censored(-0.85, None, 0.45, 4000, "K")
     )
-    inner = f.node_fit(2)
+    inner = f._node_fits[f._node(2)]
     check_inner(f, inner)
     assert inner._node_inference == "influence_curve"
     assert all(item.support.row is None for item in inner.estimates.values())
@@ -958,7 +958,8 @@ def test_node_isolation():
     with patch.object(blip, "_blip_omissions", no_outer):
         f = censored(-1, None)
     assert any(
-        e.inference == "truncated_cumulative_plugin" for e in f.node_fit(2).estimates.values()
+        e.inference == "truncated_cumulative_plugin"
+        for e in f._node_fits[f._node(2)].estimates.values()
     )
     assert all(e.supplies_inference for e in f.estimates.values())
 
@@ -1051,7 +1052,7 @@ def test_every_horizon_and_level_reads_its_own_cells():
     rows = survived[1]
     raw = np.cumprod(f.retention.factors[:, :2], axis=1)
     b = np.maximum(raw, bound)
-    node, inner, stage = f.config.nodes[0], f.node_fit(3), f.prefix_fits[0]
+    node, inner, stage = f.config.nodes[0], f._node_fits[f._node(3)], f.prefix_fits[0]
     names = list(f.blip(3)["name"])
     assert (len(node.slots), len(node.contrasts), len(names)) == (2, 2, 8)
     phi = np.column_stack([np.ones(rows.sum()), d.W.to_numpy()[rows]])

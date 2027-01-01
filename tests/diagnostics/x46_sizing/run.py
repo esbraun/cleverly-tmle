@@ -107,7 +107,7 @@ def law_sample(name: str, replicate: int) -> list[dict[str, Any]]:
             result = study.fit_scenario(scenario, frame, simultaneous=True)
         cpu = time.process_time() - start
         truth = _truth(scenario)
-        first = result.repeats[0].estimates
+        first = result._repeats[0].estimates
         for key, estimate in study.estimates(scenario, result).items():
             psi = float(estimate.inference_value)
             ratio = key == study.D_RATIO

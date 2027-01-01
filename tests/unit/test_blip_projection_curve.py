@@ -96,7 +96,7 @@ def _largest_epsilon(result: BlipProjectionResult) -> float:
     """The largest stage-A fluctuation coefficient over every node and time."""
     return max(
         float(np.max(np.abs(np.atleast_1d(step.epsilon))))
-        for node_fit in result.node_fits
+        for node_fit in result._node_fits
         for msm_fit in node_fit.msm_fits
         for step in msm_fit.nodes
     )

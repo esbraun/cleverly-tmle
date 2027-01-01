@@ -828,7 +828,7 @@ def test_repeated_restrictions_keep_their_parents_splitting_reason() -> None:
         )
     )
     assert result.n_repeats == 2
-    for fit in (result, *result.repeats):
+    for fit in (result, *result._repeats):
         risk = fit.estimates["risk_regimen[always @ t=1]"].support
         assert risk.label == "experimental" and "differing on splitting" in risk.reason
         for name in result.restricted_index:

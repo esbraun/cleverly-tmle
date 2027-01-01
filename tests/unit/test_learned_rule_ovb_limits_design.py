@@ -278,7 +278,7 @@ def test_a_one_sided_rule_carries_the_caution() -> None:
             ]
             assert rule_codes == ([code] if code else [])
         # The other reports of the same fit repeat the value, so they carry it as well.
-        copies = [result.cv_targeting.summary(), result.repeats[0].estimates[name].summary()]
+        copies = [result.cv_targeting.summary(), result._repeats[0].estimates[name].summary()]
         for copy in copies:
             rule_codes = [
                 c for c in copy.note_codes if c in ("one_sided_rule", "one_treatment_rule")

@@ -736,7 +736,7 @@ def test_a_withheld_level_enters_a_contrast_at_the_weights_mass() -> None:
 
 def test_a_repeated_fit_reads_the_fewest_rows_of_its_splits() -> None:
     result = _fit(_panel(_binary(_events(4))), repeats=3)
-    counts = [part.reference_design.deciding_df({MODIFIER: 1.0}) for part in result.repeats]
+    counts = [part.reference_design.deciding_df({MODIFIER: 1.0}) for part in result._repeats]
     assert len(set(counts)) == 3
     assert result[MODIFIER].deciding_df == pytest.approx(min(counts))
     assert result[MODIFIER].inference == SPARSE_ARM_STATUS
@@ -805,7 +805,7 @@ def test_a_repeated_contrast_reads_the_label_of_every_split(
 ) -> None:
     result = _fit(_panel(_binary(_events(4))), repeats=3)
     real = module._ReferenceDesign.decided
-    designs = [id(part.reference_design) for part in result.repeats]
+    designs = [id(part.reference_design) for part in result._repeats]
 
     def counted(self: Any, coefficients: Any) -> Any:
         rows = 7.0 if designs.index(id(self)) == thinnest else 19.0
@@ -831,7 +831,7 @@ def test_one_withheld_split_withholds_the_estimate(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(module._ReferenceDesign, "decided", one_split)
     result = _fit(frame, repeats=3)
     assert result[MODIFIER].inference == FEW_DECIDING_UNITS_STATUS
-    assert [part.estimates[MODIFIER].supplies_inference for part in result.repeats] == [
+    assert [part.estimates[MODIFIER].supplies_inference for part in result._repeats] == [
         True,
         False,
         True,

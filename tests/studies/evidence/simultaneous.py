@@ -468,14 +468,14 @@ def plugin_family(result: Any, names: Sequence[str]) -> Any:
         }
 
     estimates = shown(result.estimates)
-    repeats = tuple(replace(draw, estimates=shown(draw.estimates)) for draw in result.repeats)
+    repeats = tuple(replace(draw, estimates=shown(draw.estimates)) for draw in result._repeats)
     # The estimator that a result keeps for its refits builds no band.
     estimator = copy.copy(result.estimator)
     estimator.simultaneous = True
     bands = estimator._bands(
         estimates, result.data, "influence_curve", repeats, result.config.multiplier_seed
     )
-    return replace(result, estimates=estimates, repeats=repeats, simultaneous=bands)
+    return replace(result, estimates=estimates, _repeats=repeats, simultaneous=bands)
 
 
 def joint_coverage_rows(

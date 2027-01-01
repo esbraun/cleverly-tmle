@@ -602,7 +602,7 @@ def test_a_repeated_fit_reads_the_smallest_count_of_its_splits_and_survives_a_sa
     tmp_path: Any,
 ) -> None:
     result = _fit(_panel(EQUAL, 12), n_folds=2, repeats=11)
-    counts = [part.estimates[FIRST].reference_df for part in result.repeats]
+    counts = [part.estimates[FIRST].reference_df for part in result._repeats]
     assert len(set(counts)) > 1
     assert result[FIRST].reference_df == min(counts)
     loaded = cleverly.load(result.save(tmp_path / "fit"))
@@ -706,7 +706,7 @@ def test_a_repeated_contrast_reads_each_split_at_its_own_record() -> None:
     result = _fit(_panel(EQUAL, 12), n_folds=2, repeats=11)
     derived = result.contrast(_difference, [FIRST, SECOND])
     counts = [
-        part.reference_design.deciding_df({FIRST: 1.0, SECOND: -1.0}) for part in result.repeats
+        part.reference_design.deciding_df({FIRST: 1.0, SECOND: -1.0}) for part in result._repeats
     ]
     assert len(set(counts)) > 1
     assert derived.reference_df == pytest.approx(min(counts), rel=1e-6)

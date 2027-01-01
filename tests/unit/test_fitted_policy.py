@@ -1520,7 +1520,7 @@ def test_tilt_cap(code: str, folds: int, variance: Any) -> None:
             draws = result.bootstrap.draws[name]
             assert len(draws) == 2 and np.isfinite(draws).all()
             np.testing.assert_allclose(draws, oracle.bootstrap.draws[name], rtol=1e-10, atol=1e-11)
-    for a, b in zip(result.repeats, oracle.repeats, strict=True):
+    for a, b in zip(result._repeats, oracle._repeats, strict=True):
         if folds > 1:
             left, right = (draw.replay_recipe.plans[0] for draw in (a, b))
             caps = [child.regimen.plan[dose].cap for child in left.fold_plans]

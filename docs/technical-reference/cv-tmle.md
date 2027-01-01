@@ -251,7 +251,8 @@ and `covariance()`, the heterogeneity test, the effect curve and its band combin
 ([repeated splits](conditional-effects.md#repeated-splits)).
 
 **Repeated fits combine each derived quantity per draw.** `TMLE`, `LTMLE`, `SDR` and `IPSI`
-accept `repeats`. Each draw is the complete single-draw fit at its own split and seed. The fit
+accept `repeats`. With several draws, `result.repeats[r]` gives descriptive points only,
+even at five or more folds. Each draw is a complete fit at its own split and seed. The fit
 forms each derived quantity inside every draw and then applies the median rule to it. So it does
 not need an identity among medians. The table compares the two engines.
 
@@ -803,7 +804,7 @@ average and takes $t_{J-V}$; that fit's headline is the pooled value.
 `result.cv_targeting` holds two estimators, and the evidence label belongs to the one that the
 result reports, which its `headline` field names. The estimates of the other report read
 `experimental` on every fit. The estimates of the named report have the points of the result. They
-and the draws in `result.repeats` lack the
+lack the
 [arm leverage correction](inference.md#arm-leverage-correction), so their intervals can be narrower than
 the interval of the result. None of them reads `supported` where the result's estimate is
 experimental. `cv_targeting.to_frame()` shows both labels, and

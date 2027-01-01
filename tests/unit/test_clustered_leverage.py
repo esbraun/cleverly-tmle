@@ -689,7 +689,7 @@ def test_a_concentrated_draw_labels_a_repeated_estimate() -> None:
     fit = _fit("crossfit", repeats=3)
     counts = fit.estimator._correction_counts(fit)
     reference = fit.estimator._leverage_reference(fit.data, fit.estimates)
-    draws = [draw.estimates for draw in fit.repeats]
+    draws = [draw.estimates for draw in fit._repeats]
     bare = {"ate": influence.without_leverage(fit["ate"])[0]}
     records = [
         _arm_leverage._record(draw["ate"], [count["ate"]], None, reference)[0]

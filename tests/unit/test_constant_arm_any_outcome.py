@@ -325,14 +325,14 @@ def test_t16_reason(cost):
     from cleverly.validation.score import score_check
 
     fit = point(frame(cost))
-    repeat = fit.repeats[0]
+    repeat = fit._repeats[0]
     f = repeat.fluctuations["mean"]
     for j in (0, 1):
         values = np.zeros_like(f.score)
         values[j] = 1.0
         altered = replace(
             fit,
-            repeats=(
+            _repeats=(
                 replace(
                     repeat, fluctuations={**repeat.fluctuations, "mean": replace(f, score=values)}
                 ),
@@ -580,7 +580,7 @@ def test_t16_columns(cost, scheme, ratio, binary):
         changed = replace(f, folds=tuple(inject(fold) for fold in f.folds), rule_ratio=134.0)
     else:
         changed = inject(f)
-    altered = replace(fit, repeats=(replace(repeat, fluctuations={"mean": changed}),))
+    altered = replace(fit, _repeats=(replace(repeat, fluctuations={"mean": changed}),))
     reason = score_reason(_score_equations(altered, score_check(altered)))
     if ratio > 1:
         assert reason and "2 times" in reason and "h1" in reason
@@ -935,12 +935,12 @@ def test_t16_stratum(cost):
     d.loc[(d.A == 0) & (d.V == 1), "Y"] = d.W.abs() + 1
     fit = point(d, ("ey",), strata="V")
     assert held(fit) and "ey0" not in held(fit)
-    repeat = fit.repeats[0]
+    repeat = fit._repeats[0]
     f = repeat.fluctuations["mean"]
     values = np.zeros_like(f.score)
     values[0] = 1.0
     altered = replace(
-        fit, repeats=(replace(repeat, fluctuations={"mean": replace(f, score=values)}),)
+        fit, _repeats=(replace(repeat, fluctuations={"mean": replace(f, score=values)}),)
     )
     reason = score_reason(_score_equations(altered, score_check(altered)))
     assert reason and "h0" in reason
@@ -1023,11 +1023,11 @@ def test_t16_mechanism(cost):
     from cleverly.validation.score import score_check
 
     fit = study(frame(cost)).identify(c.IncrementalMean((Incremental(2.0),))).estimate(**settings())
-    repeat = fit.repeats[0]
+    repeat = fit._repeats[0]
     f = repeat.fluctuations["ipsi"]
     m = replace(f.mechanism, score=np.ones_like(f.mechanism.score))
     altered = replace(
-        fit, repeats=(replace(repeat, fluctuations={"ipsi": replace(f, mechanism=m)}),)
+        fit, _repeats=(replace(repeat, fluctuations={"ipsi": replace(f, mechanism=m)}),)
     )
     reason = score_reason(_score_equations(altered, score_check(altered)))
     assert reason and "mechanism" in reason
@@ -1062,11 +1062,11 @@ def test_t17_separated(cost):
     from cleverly.estimators.tmle import _separated_outside_constant_arms
 
     fit = point(frame(cost), ("ate",))
-    repeat = fit.repeats[0]
+    repeat = fit._repeats[0]
     for code in (0, 1):
         record = SimpleNamespace(rows=fit.data.treatment == code)
         f = replace(repeat.fluctuations["mean"], separation=record)
-        altered = replace(fit, repeats=(replace(repeat, fluctuations={"mean": f}),))
+        altered = replace(fit, _repeats=(replace(repeat, fluctuations={"mean": f}),))
         assert _separated_outside_constant_arms(altered) == bool(code)
 
 
@@ -1207,14 +1207,14 @@ def _failed_group(fit, group, column=None):
     from cleverly.estimators.tmle import _score_equations
     from cleverly.validation.score import score_check
 
-    repeat = fit.repeats[0]
+    repeat = fit._repeats[0]
     f = repeat.fluctuations[group]
     score = np.ones_like(f.score)
     if column is not None:
         score[:] = 0
         score[column] = 1
     changed = replace(repeat, fluctuations={**repeat.fluctuations, group: replace(f, score=score)})
-    altered = replace(fit, repeats=(changed,))
+    altered = replace(fit, _repeats=(changed,))
     return score_reason(_score_equations(altered, score_check(altered)))
 
 

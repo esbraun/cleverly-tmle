@@ -492,7 +492,7 @@ class TestPersistence:
 
     def test_a_repeated_fit_round_trips_its_draws(self, repeated: Any, tmp_path: Any) -> None:
         restored = cleverly.load(repeated.save(tmp_path / "fit.pkl"))
-        for repeat, original in zip(restored.repeats, repeated.repeats, strict=True):
+        for repeat, original in zip(restored._repeats, repeated._repeats, strict=True):
             assert repeat.inference.keys() == original.inference.keys()
             for name, record in repeat.inference.items():
                 assert record.status == original.inference[name].status

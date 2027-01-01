@@ -1235,9 +1235,10 @@ estimate.
 | 1 | the V-fold stack of one draw |
 | above 1 | the median over draws, with the split-adjusted variance of `median_estimates` (Chernozhukov et al., 2018, equation 3.14) |
 
-`result.repeats[r].inference` keeps the status, standard error and curve of draw $r$ for each
-estimand. It also keeps `shipped_se`, the standard error of the draw's uncorrected
-adaptive-propensity curve. When the stack of one arm fails on one draw, the median takes
+On a repeated fit, `result.repeats[r].diagnostics` gives each estimand's `source_status`,
+`spread`, `curve` and `uncorrected_spread` before combination. The last spread describes the
+uncorrected adaptive-propensity curve. Read both raw spreads on `spread_scale`. The status
+grants no interval. When the stack of one arm fails on one draw, the median takes
 `"stack_failure_plugin"` on the estimates that read that arm. Draws with different fit statuses
 make the median raise `ValueError`.
 
