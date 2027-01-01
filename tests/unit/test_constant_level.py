@@ -1983,3 +1983,193 @@ def test_level_pair_whole_family():
         pointwise_critical=1.96,
     )
     assert not band["covered"]
+
+
+def _transform_fit(route, hit=True, *, stratified=False):
+    from cleverly.estimators import TMLE
+    from cleverly.interventions import Rule, Static, Stochastic
+
+    i = np.arange(1200)
+    w, a = i % 2, (i // 2) % 2
+    y = ((i // 4 * 37 + w * 7 + a * 5) % 101 < 30 + 10 * w + 20 * a).astype(float)
+    y[(a == 1) & (w == 1)] = 0
+    if not hit:
+        y[3] = 1  # One event among followers leaves a positive variance addition.
+    d = pd.DataFrame({"W": w, "A": a, "V": (i // 4) % 7, "Y": y})
+    if route == "long":
+        return fit(d, binary=True, reference="never", simultaneous=False)
+
+    rule = (
+        Stochastic(lambda h: np.c_[1 - 0.5 * h["W"], 0.5 * h["W"]], "r", density_kind="known")
+        if route == "coin"
+        else Rule(lambda h: h["W"], "r", rule_kind="known")
+    )
+    if stratified:
+        d = pd.concat([d.assign(S=j) for j in (0, 1)], ignore_index=True)
+    return (
+        TMLE(
+            interventions=[Static(0), rule],
+            estimands=["ey_regime", "ate_regime"] if stratified else ["ey_regime"],
+            reference="always 0" if stratified else None,
+            cross_fit=False,
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(),
+            random_state=987643,
+            simultaneous=False,
+        )
+        .fit(
+            d,
+            outcome="Y",
+            treatment="A",
+            covariates=["W", "V", "S"] if stratified else ["W", "V"],
+            strata="S" if stratified else None,
+        )
+        .single()
+    )
+
+
+def _positive_pair(f):
+    return sorted(
+        (k for k, e in f.estimates.items() if e.scale == "level"), key=lambda k: -f[k].psi
+    )
+
+
+def _subtract(p):
+    return p[0] - p[1]
+
+
+def _slopes(p):
+    return [1.0, -1.0]
+
+
+@pytest.mark.parametrize("route", ["rule", "coin", "long"])
+@pytest.mark.parametrize("hit", [True, False])
+def test_level_pair_transform(route, hit):
+    from cleverly.inference import Transform
+    from cleverly.inference.results import transform_estimate
+
+    f = _transform_fit(route, hit)
+    names = _positive_pair(f)
+    d = f.contrast(_subtract, names, gradient=_slopes)
+    assert d.supplies_inference and d._added > 0
+    direct = f.contrast(_subtract, names, gradient=_slopes, transform=Transform.log())
+    later = transform_estimate(d, Transform.log())
+    assert later.inference == direct.inference
+    if hit:
+        assert not later.supplies_inference and later.inference == f[names[1]].inference
+    else:
+        assert direct._added > 0
+        assert later._added == pytest.approx(direct._added, rel=1e-12)
+        assert later.ci == pytest.approx(direct.ci, rel=1e-12)
+
+
+def test_level_pair_transform_separate():
+    from cleverly.inference import Transform
+    from cleverly.inference.results import transform_estimate
+
+    f = _transform_fit("rule")
+    d = f.contrast(_subtract, _positive_pair(f), gradient=_slopes)
+    assert d._restored
+    held = replace(d, inference="separated_score_plugin")
+    assert transform_estimate(held, Transform.log()).inference == held.inference
+
+
+def test_level_pair_contrast_separate():
+    from cleverly.inference.results import smooth_contrast
+
+    _, d = _level_pair()
+    assert d._restored
+    held = replace(d, inference="separated_score_plugin")
+    scaled = smooth_contrast({"d": held}, lambda p: 2 * p[0], ["d"], n=d.n)
+    assert scaled.inference == held.inference
+
+
+def test_level_pair_transform_saved(tmp_path):
+    import cleverly
+    from cleverly.inference import Transform
+    from cleverly.inference.results import transform_estimate
+
+    f = _transform_fit("long")
+    path = tmp_path / "fit.pkl"
+    f.save(path)
+    loaded = cleverly.load(path)
+    names = _positive_pair(loaded)
+    d = loaded.contrast(_subtract, names, gradient=_slopes)
+    assert d._restored
+    assert transform_estimate(d, Transform.log()).inference == "constant_node_plugin"
+
+
+def test_level_pair_transform_retarget():
+    from cleverly.inference import Transform
+    from cleverly.inference.results import smooth_contrast, transform_estimate
+
+    f = _transform_fit("rule")
+    items, _ = f.estimator.retarget(f.data, f.repeats[0].nuisance, estimands=["ey_regime"])
+    d = smooth_contrast(items, _subtract, _positive_pair(f), gradient=_slopes, n=f.n)
+    assert d._restored
+    assert transform_estimate(d, Transform.log()).inference == "constant_arm_cell_plugin"
+
+
+def test_level_pair_median():
+    from cleverly.inference import Transform, median_estimates
+    from cleverly.inference.results import transform_estimate
+
+    f = _transform_fit("coin")
+    d = f.contrast(_subtract, _positive_pair(f), gradient=_slopes)
+    assert d._restored
+    draws = [{"d": d}] * 3
+    median = median_estimates(draws)["d"]
+    assert median.inference == "constant_arm_cell_plugin"
+    assert transform_estimate(median, Transform.log()).inference == median.inference
+    assert d.supplies_inference
+
+
+def test_level_pair_transform_draws():
+    from cleverly.inference import Transform
+    from cleverly.inference.results import median_derived
+
+    f = _transform_fit("coin")
+    d = f.contrast(_subtract, _positive_pair(f), gradient=_slopes)
+    assert d._restored
+    mapped = median_derived([{"d": d}] * 3, lambda draw: draw["d"], transform=Transform.log())
+    assert mapped.inference == "constant_arm_cell_plugin"
+
+
+def test_level_pair_transform_band():
+    from cleverly.exceptions import CapabilityError
+    from cleverly.inference import Transform
+    from cleverly.inference.multiplier import band_member, simultaneous_bands
+    from cleverly.inference.results import transform_estimate
+
+    f = _transform_fit("long")
+    names = _positive_pair(f)
+    d = f.contrast(_subtract, names, gradient=_slopes)
+    mapped = transform_estimate(d, Transform.log())
+    assert not band_member(mapped)
+    with pytest.raises(CapabilityError):
+        simultaneous_bands([mapped, f[names[0]]], random_state=987643)
+
+
+def test_level_pair_embedded():
+    f = _transform_fit("rule", stratified=True)
+    pooled = f["ate_regime[r vs always 0]"]
+    assert pooled.supplies_inference and pooled._added > 0
+    for s in (0, 1):
+        key = f"ate_regime[r vs always 0][S={s}]"
+        names = [f"ey_regime[{arm}][S={s}]" for arm in ("r", "always 0")]
+        direct = f.contrast(_subtract, names, gradient=_slopes)
+        assert direct.inference == "constant_arm_cell_plugin"
+        assert f[key].inference == direct.inference
+        assert f.contrast(lambda p: 100 * p[0], [key]).inference == direct.inference
+
+
+def test_level_pair_split_mean():
+    from cleverly.interventions.learned import mean_over_splits
+
+    _, d = _level_pair()
+    assert d._restored
+    # Only the last split carries the level refusal. Copying the first status loses it.
+    plain = replace(d, components=None, _level_loss=None, _level_records=())
+    draws = [{"d": part} for part in (plain, plain, d)]
+    mean = mean_over_splits(draws, variance=lambda curve: curve.var() / len(curve))
+    assert mean["d"].inference == "constant_node_plugin"
