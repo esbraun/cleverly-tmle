@@ -8,6 +8,10 @@ the outcome model leaves, when the treatment model is close to right. That step 
 one over its predicted chance of its own treatment, so a row with a near-zero chance gets an extreme
 weight.
 
+For a risk ratio, count people without the outcome in each treatment group too.
+If very few remain, [widening the interval](inference.md) can help but cannot
+guarantee reliable limits. Use `assess()` to check your choice of models.
+
 Diagnostics ask whether the two models predict well, whether the weights are extreme, and whether
 the correction step finished its job. You [choose and validate the models](methods-learners.md#choosing-and-checking-learners).
 `assess()` combines the diagnostics, refutation tests and sensitivity analyses in one report.

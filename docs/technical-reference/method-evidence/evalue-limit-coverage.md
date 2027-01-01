@@ -5,7 +5,8 @@ calibrated variance propensity. A paired probe of 20 draws of both versions move
 errors by factors of 0.997 to 1.005, and no passing verdict turns red when the committed rows are
 rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
-identifies the recorded run.
+identifies the recorded run. It also predates the [static risk ratio adjustment](../inference.md#risk-ratios-of-static-arms)
+(X395). In E3, 15 primary and 28 property limits moved. Coverage stayed the same. Neither lost rejection enters a gate.
 
 The run also predates the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
 walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions agree

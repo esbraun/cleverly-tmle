@@ -592,10 +592,18 @@ def estimates_table(
     inferential = {name: bool(estimate.supplies_inference) for name, estimate in items}
     whole_diagnostic = not any(inferential.values())
     t_reference = any(estimate.stamped_df is not None for _, estimate in items)
+    static_rr = [
+        name
+        for name, estimate in items
+        if inferential[name] and estimate._static_rr and estimate.reads_skew_t
+    ]
     skewed = [
         name
         for name, estimate in items
-        if inferential[name] and estimate.reads_skew_t and estimate.effective_df is not None
+        if inferential[name]
+        and not estimate._static_rr
+        and estimate.reads_skew_t
+        and estimate.effective_df is not None
     ]
     curve_t = [
         name
@@ -838,6 +846,14 @@ def estimates_table(
             note(
                 "interval_scale",
                 vocabulary.NOTE_TEXTS["interval_scale"].format(names=_names(range_logit)),
+            )
+        )
+    if static_rr:
+        notes.append(
+            note(
+                "skew_widened",
+                f"For {_names(static_rr)}, few rows of one arm without the outcome can skew "
+                "the log risk ratio. The interval widens one side and the test inverts it.",
             )
         )
     if skewed:

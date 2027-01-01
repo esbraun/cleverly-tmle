@@ -148,6 +148,7 @@ class TestTheRatioScaleContrast:
             _ratio, ["ey1", "ey0"], scale="ratio", gradient=_ratio_gradient
         )
         registered = binary_fit["rr"]
+        assert not derived._static_rr and registered._static_rr
         # ``p1 / p0`` against ``exp(log p1 - log p0)``: equal to rounding.
         assert derived.psi == pytest.approx(registered.psi, rel=1e-15)
         assert derived.log_psi == pytest.approx(registered.log_psi, abs=1e-15)
@@ -176,6 +177,7 @@ class TestPointRatios:
     def test_the_risk_ratio_is_the_registered_one(self, binary_fit: Any) -> None:
         derived = binary_fit.ratio("ey1", "ey0")
         registered = binary_fit["rr"]
+        assert derived._static_rr and registered._static_rr
         assert derived.name == "rr"
         assert derived.psi == registered.psi
         assert derived.log_psi == registered.log_psi
@@ -273,6 +275,7 @@ class TestPointRatios:
             float(np.log(repeat.estimates["ey1"].psi / repeat.estimates["ey0"].psi))
             for repeat in result.repeats
         ]
+        assert ratio._static_rr
         assert ratio.log_psi == pytest.approx(float(np.median(logs)), abs=1e-14)
         assert ratio.bootstrap is None
 

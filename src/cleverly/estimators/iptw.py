@@ -2223,6 +2223,7 @@ class AdaptiveIPTW(TMLE):
                         _record=estimate._record,
                         _adaptive=estimate._adaptive,
                         _adaptive_pair=estimate._adaptive_pair,
+                        _static_rr=data.cluster is None and estimate._static_rr,
                     )
                     stratum_of[name] = code
         return estimates, stratum_of
