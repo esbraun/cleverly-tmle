@@ -1679,6 +1679,10 @@ def test_the_static_engine_still_reproduces_the_committed_primary_fits(scenario:
     The incremental engine shares ``_mediation_targeting.py`` with the static path, so this
     shows the static fits did not move and ``mediation-static`` needs no rerun. The tolerance
     admits rounding from floating library versions only.
+
+    The limits of the indirect effect are the exception: its two blocks share rows, and its
+    interval is a skew-widened ``t`` since X352 (``tests/canonical/recorded-before.md``). Its
+    estimate and standard error are unchanged, and its interval is wider than the committed one.
     """
     record = study.STUDY
     committed = pd.read_parquet(record.artifacts / "replicates.parquet")
@@ -1691,6 +1695,16 @@ def test_the_static_engine_still_reproduces_the_committed_primary_fits(scenario:
             (committed["scenario"] == scenario) & (committed["replicate"] == replicate)
         ]
         refit = refit.set_index("estimand").loc[expected["estimand"], columns]
+        expected = expected.set_index("estimand")[columns]
+        indirect = {"S": "iie", "S0": "nie"}[scenario]
         np.testing.assert_allclose(
-            refit.to_numpy(), expected[columns].to_numpy(), rtol=1e-9, atol=1e-12
+            refit[columns[:2]].to_numpy(), expected[columns[:2]].to_numpy(), rtol=1e-9, atol=1e-12
         )
+        np.testing.assert_allclose(
+            refit.drop(index=indirect).to_numpy(),
+            expected.drop(index=indirect).to_numpy(),
+            rtol=1e-9,
+            atol=1e-12,
+        )
+        width = [rows["ci_upper"] - rows["ci_lower"] for rows in (refit, expected)]
+        assert width[0][indirect] > width[1][indirect]
