@@ -1804,6 +1804,11 @@ cuts run by weight. When a cluster holds more than one such row in the cell, a s
 orders the clusters by their total $|C_u|$, because the rows of a cluster can share one fate, and $R$
 is the larger of the two.
 
+At a boundary node, rounding nearly equal treatment weights can change which rows
+contribute to the variance bound, so check whether reordering rows or rescaling
+observation weights changes the confidence interval materially even when the estimated
+risk stays the same.
+
 Each unit $u$ carries the loading $\ell_u = \kappa\, k \sqrt{p(1-p)} \sum_{i \in u} |C_i|$, with
 $p = \min(\hat h(m), 1/2)$ and $k$ the residuals the node dropped (the causes held at zero, plus one
 for a cell held at one). The factor $\kappa \ge 1$ is the smallest for which
