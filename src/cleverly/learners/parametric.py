@@ -11,18 +11,21 @@ The feature maps are a fixed vocabulary, not a callable: a callable can depend o
 
 Both learners solve Newton steps on internally equilibrated columns: each column is scaled to
 unit root mean square, and the coefficients are mapped back. The convergence and conditioning
-tests are therefore invariant to the scale of a column. A fit that does not converge, or whose
-equilibrated information matrix has a reciprocal condition number below
+tests are therefore invariant to the scale of a column. For a polynomial mechanism, a
+numerical failure triggers one retry on powers of the centered, scaled logit. A fit that
+still does not converge, or whose equilibrated information matrix has a reciprocal
+condition number below
 :data:`MIN_RECIPROCAL_CONDITION`, raises :class:`~cleverly.exceptions.DataError`. Separation
-is the usual cause.
+and deficient rank are checked on positive-weight knots before a polynomial solve.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 import numpy as np
+from numpy.polynomial import Polynomial
 from scipy.special import expit, logit
 from sklearn.base import BaseEstimator
 
@@ -63,6 +66,9 @@ _STEP_TOLERANCE = 1e-12
 _MAX_HALVINGS = 50
 
 
+_Retry = tuple[float, float, tuple[float, ...]]
+
+
 @dataclass(frozen=True)
 class ParametricFitDiagnostics:
     """What one parametric fit reports.
@@ -77,11 +83,15 @@ class ParametricFitDiagnostics:
         Whether Newton's method met its step tolerance. A fit that did not converge raises,
         so a stored entry always reads ``True``.
     score_norm : float
-        The largest absolute weighted mean score at the fitted coefficients.
+        The largest absolute weighted mean score on the original features.
     iterations : int
         The Newton steps taken.
     reciprocal_condition : float
-        The reciprocal condition number of the equilibrated information matrix at the fit.
+        The reciprocal condition number in the coordinates used by Newton's method.
+    retry : tuple or None, optional
+        For a recovered polynomial, the weighted mean and standard deviation of the
+        training logits and the tuple of coefficients in those coordinates. Otherwise
+        ``None``. Iterations and conditioning describe the successful solve.
     """
 
     learner: str
@@ -90,6 +100,7 @@ class ParametricFitDiagnostics:
     score_norm: float
     iterations: int
     reciprocal_condition: float
+    retry: _Retry | None = None
 
 
 def _deviance(
@@ -238,6 +249,137 @@ def _fit_weights(sample_weight: Any, n: int) -> FloatArray:
     return weights
 
 
+_LABEL = "ParametricMechanism"
+_UNRESOLVED = (
+    f"{_LABEL}: the centered polynomial fit is numerically unresolved. "
+    "Check the spread and weights."
+)
+
+
+def _admit(v: FloatArray, y: FloatArray, degree: int) -> None:
+    """Count the roots required by weak separation on the positive-weight knots."""
+    order = np.argsort(v)
+    knots, starts = np.unique(v[order], return_index=True)
+    labels = y[order]
+    ones = np.minimum.reduceat(labels, starts) == 1
+    zeros = np.maximum.reduceat(labels, starts) == 0
+    pure = np.flatnonzero(ones | zeros)
+    # Each mixed knot forces a root. Add one between consecutive pure knots
+    # whenever the forced roots would give the wrong sign change.
+    mixed = np.diff(pure) - 1
+    flips = np.diff(ones[pure])
+    roots = knots.size - pure.size + np.count_nonzero((mixed % 2) != flips)
+    if pure.size and roots <= degree:
+        raise DataError(
+            f"{_LABEL}: complete or quasi-complete separation on positive-weight rows."
+            " No finite maximum exists."
+        )
+    if knots.size <= degree:
+        raise DataError(
+            f"{_LABEL}: singular polynomial design."
+            " Too few distinct positive-weight logits for this degree."
+        )
+
+
+def _powers(v: FloatArray, m: float, s: float, degree: int) -> FloatArray:
+    u = (v - m) / s
+    return np.column_stack([u**j for j in range(degree + 1)])
+
+
+def _centered_basis(phi: FloatArray, retry: _Retry) -> FloatArray:
+    m, s, b = retry
+    return _powers(phi[:, 1], m, s, len(b) - 1)
+
+
+def _centered_derivative(basis: FloatArray, derivative: FloatArray, s: float) -> FloatArray:
+    slopes = np.arange(1, basis.shape[1]) * basis[:, :-1] / s
+    return np.column_stack((np.zeros(len(basis)), slopes * derivative[:, 1, None]))
+
+
+def _check_resolution(v: FloatArray, u: FloatArray, s: float, b: FloatArray) -> None:
+    rho = np.finfo(float).eps * np.max(abs(v) + 1 + np.exp(v))
+    slope = np.zeros_like(u)
+    for j in range(1, len(b)):
+        slope += j * b[j] * u ** (j - 1)
+    noise = rho * np.max(abs(slope)) / s
+    if not np.isfinite(noise):
+        raise FloatingPointError
+    if s <= 16 * rho or noise > 1e-8:
+        raise DataError(
+            f"{_LABEL}: the fitted polynomial is unresolved at the rounding scale"
+            " of the input predictions."
+        )
+
+
+def _retry_polynomial(
+    z: FloatArray, y: FloatArray, w: FloatArray
+) -> tuple[FloatArray, ParametricFitDiagnostics]:
+    v = z[:, 1]
+    t = w / w.max()
+    m = float(np.average(v, weights=t))
+    s = float(np.sqrt(np.average((v - m) ** 2, weights=t)))
+    if np.any(t <= 0) or not 0 < s < np.inf:
+        raise FloatingPointError
+    basis = _powers(v, m, s, z.shape[1] - 1)
+    try:
+        b, info = logistic_newton(basis, y, t, label=_LABEL)
+    except DataError as exc:
+        raise DataError(_UNRESOLVED) from exc
+    eta = basis @ b
+    rms = np.sqrt(np.average(basis**2, axis=0, weights=t))
+    if not np.all(np.isfinite(eta)) or not np.all(np.isfinite(rms) & (rms > 0)):
+        raise FloatingPointError
+    p = expit(eta)
+    scaled = basis / rms
+    h = scaled.T @ ((t * p * (1 - p))[:, None] * scaled) / t.sum()
+    residual = t * (y - p)
+    if not _reciprocal_condition(h) >= MIN_RECIPROCAL_CONDITION:
+        raise FloatingPointError
+    correction = scaled @ np.linalg.solve(h, scaled.T @ residual / t.sum())
+    if not np.max(abs(correction)) <= 1e-8:
+        raise FloatingPointError
+    _check_resolution(v, basis[:, 1], s, b)
+    expanded = Polynomial(b)(Polynomial([-m / s, 1 / s])).coef
+    coef = np.asarray(np.pad(expanded, (0, len(b) - len(expanded))), dtype=float)
+    score = z.T @ residual / t.sum()
+    if not np.all(np.isfinite(coef)) or not np.all(np.isfinite(score)):
+        raise FloatingPointError
+    return coef, replace(
+        info,
+        coef=tuple(map(float, coef)),
+        score_norm=float(np.max(abs(score))),
+        retry=(m, s, tuple(map(float, b))),
+    )
+
+
+def _fit_polynomial(
+    z: FloatArray, y: FloatArray, w: FloatArray
+) -> tuple[FloatArray, ParametricFitDiagnostics]:
+    if len(y) != len(z):
+        raise DataError(f"{_LABEL}: expected one target per row.")
+    with np.errstate(all="ignore"):
+        total = w.sum()
+        if total <= 0:
+            raise DataError(f"{_LABEL} has no row with positive weight to fit")
+        if np.any((y < 0) | (y > 1)) or not np.all(np.isfinite(y)):
+            raise DataError(f"{_LABEL} needs a target in [0, 1]")
+        if not np.all(np.isfinite(z)) or not np.isfinite(total):
+            raise DataError(f"{_LABEL}: nonfinite polynomial design or total weight.")
+        positive = w > 0
+        _admit(z[positive, 1], y[positive], z.shape[1] - 1)
+        # All data checks above precede the no-offset solve. Only its two
+        # numerical exits remain possible here.
+        try:
+            return logistic_newton(z, y, w, label=_LABEL)
+        except (DataError, np.linalg.LinAlgError):
+            pass
+    with np.errstate(over="raise", invalid="raise", divide="raise", under="ignore"):
+        try:
+            return _retry_polynomial(z[positive], y[positive], w[positive])
+        except (ArithmeticError, np.linalg.LinAlgError) as exc:
+            raise DataError(_UNRESOLVED) from exc
+
+
 class _ParametricLogistic(BaseEstimator):
     """The shared fit and prediction of the two parametric learners."""
 
@@ -251,6 +393,11 @@ class _ParametricLogistic(BaseEstimator):
 
     def fit(self, x: Any, y: Any, sample_weight: Any = None) -> _ParametricLogistic:
         """Fit the logistic model by Newton's method.
+
+        The exact ParametricMechanism class checks separation and rank at distinct
+        clipped logits with positive weight. After numerical failure it retries once
+        in weighted standard coordinates, checking the full next Newton correction
+        and sensitivity to rounding of the training predictions.
 
         Parameters
         ----------
@@ -269,12 +416,20 @@ class _ParametricLogistic(BaseEstimator):
         Raises
         ------
         DataError
-            If the fit does not converge or its information matrix is singular.
+            If the design is singular, the sample separates, the fit does not converge
+            or the retry cannot resolve the fitted logits.
         """
-        z = self.design_matrix(x)
+        if type(self) is ParametricMechanism:
+            with np.errstate(all="ignore"):
+                z = self.design_matrix(x)
+        else:
+            z = self.design_matrix(x)
         target = _fit_target(y)
         weights = _fit_weights(sample_weight, z.shape[0])
-        coef, diagnostics = logistic_newton(z, target, weights, label=type(self).__name__)
+        if type(self) is ParametricMechanism:
+            coef, diagnostics = _fit_polynomial(z, target, weights)
+        else:
+            coef, diagnostics = logistic_newton(z, target, weights, label=type(self).__name__)
         self.coef_ = coef
         self.classes_ = np.array([0, 1])
         self.converged_ = diagnostics.converged
@@ -295,6 +450,15 @@ class _ParametricLogistic(BaseEstimator):
         ndarray
             ``(n,)``, the fitted mean.
         """
+        if type(self) is ParametricMechanism and self.diagnostics_.retry is not None:
+            retry = self.diagnostics_.retry
+            with np.errstate(all="ignore"):
+                raw = self.design_matrix(x)
+                basis = _centered_basis(raw, retry)
+                eta = basis @ np.asarray(retry[2])
+            if not np.all(np.isfinite(raw)) or not np.all(np.isfinite(eta)):
+                raise DataError(_UNRESOLVED)
+            return np.asarray(expit(eta), dtype=float)
         return np.asarray(expit(self.design_matrix(x) @ self.coef_), dtype=float)
 
     def predict_proba(self, x: Any) -> FloatArray:
@@ -389,6 +553,10 @@ class ParametricOutcome(_ParametricLogistic):
 
 class ParametricMechanism(_ParametricLogistic):
     """An unpenalized logistic regression of an indicator on a polynomial in ``logit q``.
+
+    After a retry, use ``predict`` or ``predict_proba``. They evaluate the polynomial in
+    the coordinates saved in ``diagnostics_.retry``. Multiplying the raw design by
+    ``coef_`` can lose precision through cancellation.
 
     The design is one column ``q``, the outcome model's prediction at one arm. The basis is
     ``phi(q) = (1, l, l^2, ..., l^degree)`` with ``l = logit(clip(q, clip, 1 - clip))``.

@@ -197,3 +197,158 @@ def test_a_mutated_basis_breaks_point_parity() -> None:
     pipeline = _per_arm(frame, laws.interaction_outcome(2), laws.cubic_logit_learner())
     mutated = _per_arm(frame, ParametricOutcome(), ParametricMechanism(degree=2))
     assert abs(mutated["ate"].psi - pipeline["ate"].psi) > 1e-6  # type: ignore[index]
+
+
+@pytest.mark.parametrize("weighted", [False, True])
+def test_polynomial_recovery(weighted: bool) -> None:
+    x = np.random.default_rng(0).normal(size=400)
+    q = expit(-9 + 0.1 * x)
+    z = np.vander(logit(q), 4, increasing=True)
+    y = expit(np.vander((z[:, 1] + 9) / 0.1, 4, increasing=True) @ [0.2, 1, -0.17, 0.03])
+    w = np.linspace(0.4, 1.6, len(q)) if weighted else np.ones(len(q))
+    fit = ParametricMechanism().fit(q, y, w)
+    p = fit.predict(q)
+    np.testing.assert_allclose(p, y, rtol=0, atol=1e-10)
+    d = fit.diagnostics_
+    assert d.retry is not None
+    m, s, b = d.retry
+    B = np.vander((logit(q) - m) / s, 4, increasing=True)
+    S = B / np.sqrt(np.average(B**2, axis=0, weights=w))
+    H = S.T @ ((w * p * (1 - p))[:, None] * S) / w.sum()
+    assert d.reciprocal_condition == pytest.approx(1 / np.linalg.cond(H))
+    assert np.max(abs(S @ np.linalg.solve(H, S.T @ (w * (y - p)) / w.sum()))) <= 1e-8
+    assert (
+        fit.score_norm_
+        == d.score_norm
+        == pytest.approx(max(abs(z.T @ (w * (y - p)) / w.sum())), abs=1e-16)
+    )
+    np.testing.assert_array_equal(fit.coef_, d.coef)
+    held = expit(-9 + 0.2 * x)
+    expected = expit(np.vander((logit(held) - m) / s, 4, increasing=True) @ b)
+    for factor in (1e-80, 1e80):
+        other = clone(fit).fit(np.r_[q, 0.99], np.r_[y, 0], np.r_[w * factor, 0])
+        np.testing.assert_allclose(other.predict_proba(held)[:, 1], expected, rtol=0, atol=1e-10)
+    restored = pickle.loads(pickle.dumps(fit))
+    np.testing.assert_array_equal(restored.predict(q), p)
+    with pytest.raises(DataError, match="separation"):
+        fit.fit(q, np.ones_like(y))
+    assert fit.diagnostics_ is d
+    fit.fit(expit(x), y)
+    assert fit.diagnostics_.retry is None
+
+
+@pytest.mark.parametrize("degree", [1, 2, 3, 4])
+def test_polynomial_knots(degree: int) -> None:
+    q = expit(np.arange(-2.0, 3.0))
+    fit = ParametricMechanism(degree)
+    for y in (np.zeros(5), np.ones(5), [0, 0, 0, 1, 1]):
+        with pytest.raises(DataError, match="complete or quasi"):
+            fit.fit(q, y)
+    with pytest.raises(DataError, match="complete or quasi"):
+        fit.fit(np.insert(q, 2, 0.5), [0, 0, 1, 0, 1, 1])
+    if degree == 4:
+        with pytest.raises(DataError, match="complete or quasi"):
+            fit.fit(q, [0, 1, 0, 1, 0])
+    else:
+        fit.fit(q, [0, 1, 0, 1, 0])
+    if degree == 3:
+        with pytest.raises(DataError, match="complete or quasi"):
+            fit.fit(q, [0, 1, 0, 1, 0], [1, 1, 1, 1, 0])
+    fit.fit(q, np.full(5, 0.5))
+    if degree >= 2:
+        with pytest.raises(DataError, match="singular polynomial"):
+            fit.fit(expit([-40.0, -30.0, 30.0, 40.0]), [0, 1, 0, 1])
+
+
+def test_polynomial_validation() -> None:
+    fit = ParametricMechanism(1)
+    for q, y, w, reason in [
+        ([0.1, 0.3], [0.2], None, "one target"),
+        ([0.1, np.nan], [0.2, 0.3], None, "nonfinite polynomial"),
+        ([0.1, 0.3], [0.2, 0.3], [1e308, 1e308], "nonfinite polynomial"),
+        ([0.1, 0.3], [0.2, 0.3], [0, 0], "positive weight"),
+        ([0.1, 0.3], [0.2, np.nan], None, "needs a target"),
+        ([0.1, 0.3], [0.2, 0.3], [np.inf, 1], "nonnegative"),
+    ]:
+        with pytest.raises(DataError, match=reason):
+            fit.fit(q, y, w)
+    fit.fit([0.5, np.nextafter(0.5, 1.0)], [0.5, 0.5])
+    assert fit.diagnostics_.retry is None
+
+
+@pytest.mark.parametrize("center", [-0.85, 4.0, 9.0, 13.0])
+def test_polynomial_resolution(center: float) -> None:
+    q = expit(center)
+    for y in ([0.5, 0.5], [0.4, 0.6]):
+        with pytest.raises(DataError, match="rounding scale"):
+            ParametricMechanism(1).fit([q, np.nextafter(q, 1.0)], y)
+    with pytest.raises(DataError, match="rounding scale"):
+        ParametricMechanism().fit(q + np.arange(-3, 4) * np.spacing(q), np.full(7, 0.5))
+
+
+def test_polynomial_resolution_limits() -> None:
+    from cleverly.learners.parametric import _check_resolution
+
+    zero = np.zeros(1)
+    rho = 2 * np.finfo(float).eps
+    with pytest.raises(DataError, match="rounding scale"):
+        _check_resolution(zero, zero, 16 * rho, zero)
+    _check_resolution(zero, zero, 32 * rho, np.array([0.0, 32e-8]))
+    with pytest.raises(DataError, match="rounding scale"):
+        _check_resolution(zero, zero, 32 * rho, np.array([0.0, np.nextafter(32e-8, 1.0)]))
+
+
+@pytest.mark.parametrize("fault", ["step", "solve", "expansion", "mass", "none"])
+def test_polynomial_retry_checks(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+    from typing import Any
+
+    from cleverly.learners import parametric as p
+
+    v = np.linspace(-1.0, 2.0, 60)
+    q = expit(v)
+    y = expit(v + 0.2)
+    w = np.linspace(0.4, 1.6, len(y))
+    w[-1] = 0.0
+    if fault == "mass":
+        w[0], w[1] = 1e-320, 1e80
+    calls = []
+    solve = p.logistic_newton
+
+    def intercept(z: np.ndarray, target: np.ndarray, weight: np.ndarray, **kw: Any) -> Any:
+        calls.append(z)
+        if len(calls) == 1:
+            np.testing.assert_array_equal(weight, w)
+            raise DataError("injected numerical failure")
+        assert kw == {"label": "ParametricMechanism"}
+        t = w[:-1] / w.max()
+        np.testing.assert_array_equal(weight, t)
+        center = np.average(v[:-1], weights=t)
+        u = (v[:-1] - center) / np.sqrt(np.average((v[:-1] - center) ** 2, weights=t))
+        np.testing.assert_allclose(z, np.vander(u, 4, increasing=True), atol=1e-14)
+        if fault == "solve":
+            raise DataError("injected exhaustion")
+        b, d = solve(z, target, weight, **kw)
+        if fault == "step":
+            b[:] = 1e-16
+        return b, d
+
+    monkeypatch.setattr(p, "logistic_newton", intercept)
+    if fault == "expansion":
+        monkeypatch.setattr(p.Polynomial, "__call__", lambda *_: p.Polynomial([np.inf]))
+    fit = ParametricMechanism()
+    if fault == "none":
+        fit.fit(q, y, w)
+        np.testing.assert_allclose(fit.predict(q), y, atol=1e-10, rtol=0)
+        with pytest.raises(DataError, match="numerically unresolved"):
+            fit.predict([np.nan])
+    else:
+        with pytest.raises(DataError, match="numerically unresolved"):
+            fit.fit(q, y, w)
+        assert not hasattr(fit, "coef_")
+    assert len(calls) == (1 if fault == "mass" else 2)
+
+
+def test_polynomial_fractional_tail() -> None:
+    x = np.random.default_rng(0).normal(size=400)
+    with pytest.raises(DataError, match="numerically unresolved"):
+        ParametricMechanism().fit(expit(x), np.where(x > 0, 1 - 1e-14, 1e-14))

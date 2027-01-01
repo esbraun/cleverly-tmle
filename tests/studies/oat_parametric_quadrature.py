@@ -29,7 +29,12 @@ from scipy.special import expit, logit
 
 from cleverly.estimators._oat_stack import ArmDesign, StackProblem, corrected_curves
 from cleverly.learners import ParametricMechanism, ParametricOutcome
-from cleverly.learners.parametric import OutcomeFeatures
+from cleverly.learners.parametric import (
+    OutcomeFeatures,
+    _centered_basis,
+    _centered_derivative,
+    _ParametricLogistic,
+)
 from cleverly.utils.bounds import OutcomeFloor
 from tests.studies import oat_per_arm_laws as laws
 
@@ -215,6 +220,23 @@ def _solve_fluctuation(
     raise AssertionError("the population fluctuation did not converge")
 
 
+def _coordinates(
+    template: ParametricMechanism, fit: _ParametricLogistic
+) -> tuple[Callable[[np.ndarray], np.ndarray], Callable[[np.ndarray], np.ndarray], np.ndarray]:
+    """Freeze each arm's own basis for direct curve evaluations as well as the stack."""
+    retry = fit.diagnostics_.retry
+    if retry is None:
+        return template.design_matrix, template.derivative, fit.coef_
+
+    def basis(q: np.ndarray) -> np.ndarray:
+        return _centered_basis(template.design_matrix(q), retry)
+
+    def derivative(q: np.ndarray) -> np.ndarray:
+        return _centered_derivative(basis(q), template.derivative(q), retry[1])
+
+    return basis, derivative, np.asarray(retry[2])
+
+
 def population_fit(
     law: QuadratureLaw,
     *,
@@ -279,16 +301,17 @@ def population_fit(
         raw = expit(level + eps * clever)
         binding.append(float(mass @ ((raw <= edge) | (raw >= alpha))))
         targeted = np.clip(raw, edge, alpha)
+        basis, derivative, gamma = _coordinates(mechanism_template, mechanism)
         designs.append(
             ArmDesign(
                 features=x_arm,
                 indicator=indicator,
-                basis=mechanism_template.design_matrix,
-                basis_derivative=mechanism_template.derivative,
+                basis=basis,
+                basis_derivative=derivative,
                 bounds=bounds,
             )
         )
-        gammas.append(mechanism.coef_)
+        gammas.append(gamma)
         epsilons.append(eps)
         psis.append(float(mass @ targeted))
         clipped.append(float(mass @ ((g <= bounds[0]) | (g >= bounds[1]))))

@@ -1077,6 +1077,17 @@ V-fold stack. Parts (b) and (d) add three or more arms, known observation weight
 
 The module `cleverly.estimators._oat_stack` computes the curve.
 
+A [polynomial retry](nuisance-learners.md#parametric-learners-with-a-stacked-score) fixes the
+training center and scale separately for each recovered arm and fold. Both training scores and
+held-out predictions use those coordinates. Inside the basis clip the derivative of $u^j$
+with respect to the input logit is $j u^{j-1}/s$ for $j\ge1$. At and beyond either edge it is zero.
+
+Write $\theta=D\tilde\theta$, where $D$ expands recovered polynomials into raw powers and
+acts as the identity elsewhere. With estimating functions $U$ and Jacobian $A$, the transformed
+system has score $D^\top U$ and Jacobian $D^\top A D$. Its curve is
+$-D^{-1}A^{-1}U$, with the same mean rows, including the generated-design term. This identity
+holds for each realized training sample.
+
 **The stack.** Let $x(A, W)$ be the declared outcome feature row, $x_a(W) = x(a, W)$, and
 $\phi$ the declared mechanism basis. Write $q_a = \operatorname{expit}(x_a^\top \beta)$,
 $R_a = 1\{A = a\}$ and $G_a = \operatorname{expit}(\phi(q_a)^\top \gamma_a)$. The bounds $(lo, hi)$
@@ -1368,7 +1379,12 @@ curve, which omits the generated-design term.
 The fit emits a `DataWarning` that names the arm and the failed condition. The arm mean of a sound
 arm keeps `"influence_curve"`. Every contrast of a binary fit reads both arms, so `ate`, `rr` and
 `or` take the status. A learner that cannot converge, or that meets separation, raises `DataError`
-before the stack. That error is a refusal of the fit.
+before the stack. An unresolved polynomial retry also stops the fit. An invalid saved retry
+record fails the stack on every arm.
+
+A recovered candidate can enter a Super Learner that previously dropped it, changing the
+ensemble prediction. A recovered bootstrap draw can change a percentile interval even when
+the original point estimate stays fixed. The interval still uses the draws that succeeded.
 [Inference status](inference.md#inference-status) gives the reports that withhold the interval.
 
 **Evidence.** The table lists the instruments and what each cannot see.

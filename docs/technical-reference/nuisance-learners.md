@@ -245,7 +245,33 @@ stack with its own.
 | learner | model | used by |
 | --- | --- | --- |
 | `GLM` (`src/cleverly/learners/glm.py`) | unpenalized maximum likelihood with a canonical link, in the families of R `glm`: binomial (a fractional target is quasi-binomial), baseline-category multinomial, Gaussian. Main terms, with products up to `interactions`. A column aliased on the weighted fit rows takes a zero coefficient and leaves the score, as in R. A covariate holding NaN or infinity raises `DataError`, as it does in `screen_by_outcome`. Fits, predictions and score products read the design in blocks of at most 4,096 rows (or as many rows as columns, for a wider design), so a fit holds one block and square matrices of its columns beside the caller's data. A stacked curve reads the score through `score_residual`, `design_dot` and `design_tdot`, which never build the whole design | the stacked intervals of [sequential g-computation and IPW](sequential-baselines.md) and of the [parametric g-formula](parametric-gformula.md) |
-| `ParametricOutcome`, `ParametricMechanism` (`src/cleverly/learners/parametric.py`) | unpenalized logistic regression on a fixed vocabulary of feature maps, solved by Newton steps on equilibrated columns. Non-convergence or an ill-conditioned information matrix raises `DataError` | the stacked interval of the per-arm outcome-adaptive C-TMLE ([parametric per-arm intervals](collaborative-tmle.md#parametric-per-arm-intervals)) |
+| `ParametricOutcome`, `ParametricMechanism` (`src/cleverly/learners/parametric.py`) | unpenalized logistic regression on a fixed vocabulary of feature maps, solved by Newton steps on equilibrated columns. A numerical failure in the mechanism permits one retry, described below | the stacked interval of the per-arm outcome-adaptive C-TMLE ([parametric per-arm intervals](collaborative-tmle.md#parametric-per-arm-intervals)) |
+
+For `ParametricMechanism`, let $v$ be the logit of the clipped prediction. The fit checks
+distinct values of $v$ on positive-weight rows. A knot with both outcomes or any fractional
+response forces a root of a separating polynomial. Between consecutive pure knots, add a root
+if the intervening roots give the wrong parity for the change of sign. With at least one pure
+knot, a count at most the degree means complete or quasi-complete separation. This raises
+`DataError`, as does a design with too few distinct logits to identify all coefficients.
+
+The first solve uses the original powers. If Newton fails numerically, the exact class retries
+on powers of $u=(v-m)/s$, with the weighted training mean $m$ and standard deviation $s$.
+Only positive weights enter, divided by their maximum. The likelihood, clipping and degree stay
+fixed. The retry requires an equilibrated information reciprocal condition of at least $10^{-12}$
+and a full next Newton correction of at most $10^{-8}$ in absolute training log odds.
+
+For the fitted polynomial $P(u)$ and float64 machine precision $\epsilon$, set
+$\rho=\epsilon\max_i(|v_i|+1+\exp(v_i))$ on those rows. The retry requires $s>16\rho$ and
+$\rho\max_i|P'(u_i)|/s\le 10^{-8}$. This first-order rounding check holds the fit fixed.
+It gives no bound on refitting or extrapolation. Failure of either check, a failed solve or
+nonfinite expansion raises `DataError`.
+
+Use `predict` or `predict_proba` even on new rows. They use the saved `diagnostics_.retry`
+tuple of $m$, $s$ and centered coefficients when present. The expanded `coef_` and
+`diagnostics_.coef` can lose precision through cancellation when multiplied by the raw design.
+The score uses the original columns and stable predictions. Iterations and conditioning describe
+the successful solve. Choose and check your learners with the
+[nuisance quality report](validation-methods.md#nuisance-model-quality).
 
 ## Learners built from classifiers
 
@@ -448,7 +474,7 @@ its own; the continuous-time survival engine; a mediation fit; and `rank_exposur
 | the L1 path | agreement with a frozen copy of the coordinate-descent solver it replaced, with mutation controls on its branches | `tests/unit/test_l1_solver.py` |
 | the L1 path against `glmnet` | the solver meets its residual tolerance, reads R `glmnet`'s coefficients as near-optimal on the same objective, and matches its predictions within ten times `glmnet`'s own gap, weighted and unweighted | `tests/unit/test_ctmle_sequence_witness.py::TestTheSolver` |
 | `GLM` | equality with the unpenalized maximum-likelihood fits, the Jacobian and information against finite differences, aliasing and the refusals | `tests/unit/test_glm.py` |
-| the parametric C-TMLE learners | equality with unpenalized scikit-learn fits, invariance to column scale, the refusals, and parity with the study pipelines, which a mutated basis breaks | `tests/unit/test_parametric_learners.py` |
+| the parametric C-TMLE learners | equality with unpenalized scikit-learn fits, invariance to column scale, separation, weighted recovery of a planted polynomial, held-out predictions and parity with the study pipelines | `tests/unit/test_parametric_learners.py` |
 | the binned density | exact arithmetic invariants; the grid and the reading against closed forms with deliberate-mutation controls; a tail error that falls with $n$ under the default bin count | `tests/unit/test_density.py`, `tests/unit/test_density_reconstruction.py`, `tests/unit/test_density_bins_consistency.py` |
 | the classifier ratio | the folds split units on a vector treatment block | `tests/unit/test_density_ratio_vector.py` |
 | the table-free hazard learner | coefficients and hazards equal scikit-learn's `newton-cholesky` on the table to a relative $10^{-6}$, at three penalties, one-hot and index-only, weighted with zero weights; the density, a share refit and a screened fit against their table routes; point TMLE and longitudinal `LTMLE` estimates against the table learner; a traced fit within its memory count. Ten mutations fail the tests: the penalty, the intercept, the risk mask, the own-bin event, the weights, drop-first, the hazard read, the share, the screen and a built table | `tests/unit/test_pooled_hazard.py` |
