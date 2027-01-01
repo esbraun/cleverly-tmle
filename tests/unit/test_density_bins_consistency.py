@@ -247,10 +247,10 @@ def test_preview_and_fit_count_only_positive_hazard_records(monkeypatch):
     np.testing.assert_array_equal(fit().edges, edges)
 
 
-def _excluded_doses() -> tuple[pd.DataFrame, pd.DataFrame]:
+def _excluded_doses(extra: int = 40) -> tuple[pd.DataFrame, pd.DataFrame]:
     """A sample, and the same sample with rows of weight zero whose doses lie far outside it."""
     rng = np.random.default_rng(421_001)
-    n, extra = 400, 40
+    n = 400
     w = rng.normal(size=n)
     a = 2.5 + 0.5 * w + rng.normal(size=n)
     frame = pd.DataFrame(
@@ -264,6 +264,7 @@ def _excluded_doses() -> tuple[pd.DataFrame, pd.DataFrame]:
             "wt": 1.05 + 0.3 * (np.arange(n) % 3),
         }
     )
+    assert extra <= n
     padding = frame.iloc[:extra].assign(wt=0.0, Y=1 - frame.Y.iloc[:extra])
     for name in ("A", "B", "M"):
         padding[name] = rng.uniform(-9.0, 14.0, extra)
@@ -276,6 +277,7 @@ def test_excluded_doses_reach_no_decision_of_a_density_route(route: str) -> None
 
     from cleverly.data import CausalData
     from cleverly.estimators import TMLE
+    from cleverly.exceptions import PositivityWarning
     from cleverly.interventions import JointPolicy, Scale, Shift
     from cleverly.longitudinal import LTMLE, SDR
     from cleverly.msm import MSM
@@ -331,13 +333,16 @@ def test_excluded_doses_reach_no_decision_of_a_density_route(route: str) -> None
         return TMLE(**target, cross_fit=False, **shared).fit(data, **atoms).single()
 
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        alone, padded = (fit(frame) for frame in _excluded_doses())
-    n = 400
+        warnings.simplefilter("ignore", PositivityWarning)
+        frames = _excluded_doses()
+        alone, padded = (fit(frame) for frame in frames)
+    n, rows = (len(frame) for frame in frames)
+    assert alone.estimates and padded.estimates.keys() == alone.estimates.keys()
     for name, expected in alone.estimates.items():
         actual = padded.estimates[name]
         assert abs(actual.psi - expected.psi) < 1e-4 * expected.std_error
         curve = np.asarray(actual.influence_curve)
+        assert (curve.size, np.size(expected.influence_curve)) == (rows, n)
         np.testing.assert_array_equal(curve[n:], 0.0)
         np.testing.assert_allclose(
             curve[:n] * n / curve.size,
@@ -349,7 +354,7 @@ def test_excluded_doses_reach_no_decision_of_a_density_route(route: str) -> None
 
 
 @pytest.mark.parametrize("nominal", [None, 8])
-def test_the_panel_memory_bound_ignores_excluded_doses(nominal: int | None) -> None:
+def test_the_panel_bin_count_ignores_excluded_doses(nominal: int | None) -> None:
     from cleverly.longitudinal import LongitudinalData
     from cleverly.longitudinal._memory_guard import refined_bins
 
@@ -366,6 +371,7 @@ def test_the_panel_memory_bound_ignores_excluded_doses(nominal: int | None) -> N
             ),
             nominal,
         )
-        for frame in _excluded_doses()
+        # As many excluded rows as others, so the default count at every row would differ too.
+        for frame in _excluded_doses(extra=400)
     )
     assert padded == alone
