@@ -19,6 +19,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
 
 from .._inference_status import (
+    CONSTANT_ARM_CELL_STATUS,
     CONSTANT_NODE_STATUS,
     ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_THRESHOLD,
@@ -38,6 +39,7 @@ from .._support import (
     Kind,
     Support,
     TargetInterval,
+    _with_condition,
     before_target_check,
     combine_support,
     experimental_for,
@@ -1457,7 +1459,61 @@ def smooth_contrast(
         active=transform is not None or scale == "ratio",
     )
 
+    if (
+        estimate.inference == CONSTANT_ARM_CELL_STATUS
+        and estimate._inherited_flag == _DROPPED_REASON
+        and any(item._adaptive_checked and item._restored for item in inputs)
+    ):
+        # This remains a refusal. Retain the explanation when the median
+        # rebuilds its support from the draw's ordinary record.
+        estimate = replace(
+            estimate,
+            support=_with_condition(estimate.support, _DROPPED_REASON),
+        )
+
     def level_difference(result: ParameterEstimate) -> ParameterEstimate:
+        if (
+            result._adaptive_pair is not None
+            and result.inference == CONSTANT_ARM_CELL_STATUS
+            and cluster is None
+            and any(p._level_hits for p in inputs)
+            and all(
+                p.supplies_inference
+                or (p.inference == CONSTANT_ARM_CELL_STATUS and p._before_level is not None)
+                for p in inputs
+            )
+        ):
+            private = {}
+            for key, part in zip(chosen, inputs, strict=True):
+                before = part._before_level
+                private[key] = (
+                    part
+                    if before is None
+                    else replace(
+                        part, inference=before.inference, _before_level=None, _level_hits=()
+                    )
+                )
+            candidate = smooth_contrast(
+                private,
+                function,
+                chosen,
+                n=n,
+                alpha=alpha,
+                name=result.name,
+                scale=scale,
+                gradient=gradient,
+                own_target=own_target,
+                support_kind=support_kind,
+                reference_of=reference_of,
+            )
+            if candidate.supplies_inference and candidate._adaptive_pair == result._adaptive_pair:
+                return replace(
+                    candidate,
+                    _level_records=result._adaptive_pair,
+                    _level_loss=result.inference,
+                    _level_hits=tuple(h for p in inputs for h in p._level_hits),
+                )
+            return result
         if (
             result.components
             and any(p._before_level for p in inputs)
@@ -2649,7 +2705,41 @@ def ratio_contrast(
     ):
         reason = "Missing policy records prevent checking whether these means share rows."
         return replace(estimate, support=experimental_for(estimate.support, reason))
-    return policy_contrast(estimate, [top, bottom], slopes)
+    result = policy_contrast(estimate, [top, bottom], slopes)
+    if (
+        not complement
+        and cluster is None
+        and (top._level_hits or bottom._level_hits)
+        and result.inference in ("constant_node_plugin", "constant_arm_cell_plugin")
+        and all(not arm._level_hits or arm._before_level is not None for arm in (top, bottom))
+        and 0 < top.psi < 1
+        and 0 < bottom.psi < 1
+    ):
+        private = {
+            key: arm._before_level or arm for key, arm in ((numerator, top), (denominator, bottom))
+        }
+        if all(arm.supplies_inference and not arm._level_hits for arm in private.values()):
+            candidate = ratio_contrast(
+                private,
+                numerator,
+                denominator,
+                kind=kind,
+                n=n,
+                alpha=alpha,
+                name=name,
+                own_target=own_target,
+                arm_ratio=arm_ratio,
+            )
+            if candidate.supplies_inference and candidate._contrast is not None:
+                paid = replace(
+                    candidate,
+                    _ratio_pair=(top, bottom, kind),
+                    _level_loss=result.inference,
+                    _level_records=(top._record, bottom._record),
+                )
+                if paid.supplies_inference:
+                    return paid
+    return result
 
 
 # These cells scored the difference alone, even when a fit also reports arm means.

@@ -57,6 +57,11 @@ refuses a callable written inline in `regimens=`, such as `{"adaptive": (1, rule
 callable carries no declaration. A plan of labels alone, such as `{"never": 0}`, needs no
 declaration. Code cannot inspect a closure, so the fit accepts a false `"known"` declaration.
 
+For a comparison of two known plans, count events among followers still
+at risk at each visit. People who had an event earlier cannot tell you
+whether outcomes [vary within a treatment group](longitudinal-estimators.md#when-one-treatment-group-has-just-one-outcome-value)
+at the visit you report.
+
 To learn the rules from the data instead, at two or more decision nodes with a binary treatment at each, fit `LTMLE(regimens=LearnedRegimen())`. The fit
 splits the rows into folds. Each fold learns a rule for each node from the other folds' rows, and
 each row is scored under the rules its own fold learned. The result

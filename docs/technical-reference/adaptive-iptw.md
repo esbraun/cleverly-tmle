@@ -501,7 +501,7 @@ A binary regime difference stays `experimental` when the policies share observed
 followers. On independent rows with known treatment probabilities, complete
 outcomes and weights held fixed, the fit checks the variance of a difference between
 distinct policies. A cluster, replicate design, transform, separate reference or
-withheld interval precludes this calculation. With no observed policy gap the
+separate refusal precludes this calculation. With no observed policy gap the
 interval provides no evidence of equality. Disjoint policies keep their previous
 intervals and labels.
 
@@ -520,6 +520,17 @@ uses only relative tolerance. From the squared [reach](inference.md#small-sample
 divided by the squared normal critical value, subtract
 $\sum_i [w_i I_i(L_{1i}-L_{0i})]^2/W^2$ in the group, with observed loads
 $L=(T-R)/G$ and zero for unused keys. Add the positive parts across groups.
+
+If a level has a single outcome among a policy's scored followers, also
+check its [full group](inference.md#a-difference-with-a-constant-treatment-level).
+Weight each observed row by $w|p_1/G_1-p_0/G_0|$. Equal policy probabilities
+can leave a nonzero coefficient because the two targeted mechanisms can differ.
+Use the same cuts with no residual credit, even if the probability gap gave
+no group there.
+
+Keep the larger of this variance and the sum already assigned
+to the level. The affected policy mean keeps its refusal. Recompute the
+difference within each split, stratum and replay before combining repeats.
 
 At true indicator chance $g_0$ and conditional key mean $m$, the conditional
 remainder is $(g_0-G)(m-R)/G$. Targeting also requires a negligible empirical

@@ -12537,6 +12537,39 @@ class TMLE:
                     for code, entries in level_hits.items()
                     if arm_reads and not (arm_reads[code] & (cells or frozenset()))
                 }
+                if eligible_hits:
+                    from ..interventions import Rule, Static, Stochastic
+
+                    # Match policy_means before reading a randomized policy's column.
+                    design = context.submodel.observed
+                    if context.policy_mixing is not None:
+                        if context.policy_rows is not None:
+                            mask = context.policy_rows
+                            masses = np.array([context.weights[m].sum() for m in mask.T])
+                            design = design * mask * (context.weights.sum() / masses)
+                        design = design @ context.policy_mixing.T
+                    for j, code in enumerate(context.arms):
+                        rec = records.get(code)
+                        if rec is None or j >= design.shape[1]:
+                            continue
+                        route = ""
+                        if self.interventions and np.all(context.weights == 1):
+                            spec = self.interventions[j]
+                            if isinstance(spec, Static):
+                                route = "static"
+                            elif isinstance(spec, Rule) and spec.rule_kind == "known":
+                                route = "rule"
+                            elif isinstance(spec, Stochastic) and spec.density_kind == "known":
+                                route = "share"
+                        score = context.weights * design[:, j]
+                        records[code] = replace(
+                            rec,
+                            final_score=np.where(context.observed, score, 0.0),
+                            natural=bool(
+                                policies is not None and arm_reads and not arm_reads[code]
+                            ),
+                            ratio_route=route,
+                        )
             out = _with_arm_components(
                 out,
                 context,

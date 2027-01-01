@@ -7264,7 +7264,39 @@ def _estimates(
         public = reported.estimates
         for name, read in contributors.items():
             if len(read) == 1:
-                hits = read[0]._level_hits
+                from .sequential import boundary_coefficient, scored_rows
+
+                fit = read[0]
+                hits = fit._level_hits
+                rec = before[name]._record
+                if rec is not None and (fit.steps or fit.hazard_clever is not None):
+                    plan = next((p for p in plans if p.label == fit.regimen.label), None)
+                    route = ""
+                    if (
+                        plan is not None
+                        and not plan.has_policy
+                        and not plan.has_mtp
+                        and not plan.has_tilt
+                        and not plan.fold_average
+                        and fit.hazard_clever is None
+                        and fit.horizon in (1, 2)
+                        and np.all(data.weights == 1)
+                        and all(
+                            not node.held and node.bounded.shape[1] == 2
+                            for node in rec.population.nodes
+                        )
+                    ):
+                        route = "long"
+                    score = boundary_coefficient(fit, fit.horizon)
+                    if rec.fold_scale is not None:
+                        score = score * rec.fold_scale
+                    rec = replace(
+                        rec,
+                        final_score=np.where(scored_rows(data, fit), score, 0.0),
+                        natural=plan is None or _observed_course(data, plan, fit.horizon),
+                        ratio_route=route,
+                    )
+                    before[name] = replace(before[name], _record=rec)
                 public[name] = replace(
                     public[name],
                     _record=before[name]._record,
