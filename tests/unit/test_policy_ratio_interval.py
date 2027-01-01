@@ -1500,7 +1500,7 @@ def test_fraction_moves(t):
     u = np.array([0.0, 1.0, 0.3, 0.8])
     p = np.array([0.2, 0.3, 0.4, 0.5])
     group = np.array([0, 0, 1, 1])
-    moves = list(h._risk_moves(cuts, group, w, 1 - g, g, u, 1 - u, p, 1 - p, t))
+    moves = list(zip(*h._risk_moves(cuts, group, w, 1 - g, g, u, 1 - u, p, 1 - p, t), strict=True))
     assert [m[:2] for m in moves] == [(0, 0), (0, 1), (2, pytest.approx(1 - np.sqrt(0.05)))]
     for end, direction, *values in moves:
         target = direction
@@ -1515,6 +1515,20 @@ def test_fraction_moves(t):
             )
             expected = [sum((w * j * m)[(group == f) & (np.arange(4) <= end)]) for f in range(2)]
             np.testing.assert_allclose(actual, expected, atol=1e-10, rtol=1e-9)
+
+
+def test_fraction_running_totals():
+    """Long prefixes are correctly rounded, so the eight-step guard sees a true zero."""
+    from math import fsum
+
+    from cleverly.inference import _hidden as h
+
+    x = np.random.default_rng([424, 11]).random((20000, 2)) * [1.0, 1e-9]
+    run = h._running_totals(x)
+    for i in (0, 1, 777, 19999):
+        for k in range(2):
+            assert abs(run[i, k] - fsum(x[: i + 1, k])) <= np.spacing(run[i, k])
+    assert abs(np.cumsum(x[:, 0])[-1] - fsum(x[:, 0])) > 8 * np.spacing(run[-1, 0])
 
 
 def test_fraction_cancellation():
@@ -1540,6 +1554,19 @@ def test_fraction_unequal_folds():
     d = b[:2] / o[:2] - b[:2] / (o[:2] + g[:2] * (1 - np.sqrt(0.025) - u[:2]))
     r = h._ratio_reach(cuts, np.array([0, 1, 1]), w, 0 * w, g, 1 - u, u, w, w, 0.0, b, o, 0.05)
     assert r == pytest.approx(abs(sum(d)) / 3, abs=1e-10, rel=1e-9)
+
+
+def test_fraction_invalid_fold():
+    from cleverly.inference import _hidden as h
+
+    # Risk 0 leaves four rounding steps in the second fold, so only risk 1 counts.
+    one = np.ones(2)
+    cuts = h._qualifying_cuts(one, np.full(2, np.nan), 0.05, None)
+    b, o, share = np.array([0.2, 0.1]), np.array([0.25, 0.5]), np.array([0.1, 1.0])
+    d = o - [0.0, 4 * np.spacing(0.5)]
+    kept = b / o - b / (o + share * (1 - d))
+    reach = h._ratio_reach(cuts, np.arange(2), one, 0 * one, share, o, d, one, one, 0.0, b, o, 0.05)
+    assert reach == pytest.approx(kept.mean(), abs=1e-10, rel=1e-9)
 
 
 def test_fraction_exits():
