@@ -5,6 +5,29 @@ policies share observations and one group has few outcomes of one kind.
 Every check passes. The lower 99% confidence limit for coverage is at
 least 93.9% in each gated reading, against a floor of 92%.
 
+## What changed for the population attributable fraction
+
+The five PAF rows below describe the earlier interval. At zero tilt the binary
+PAF now [replaces the risk](inference.md) of a group with unanimous or absent
+responses in both fitted means. Single-fit limits can widen. That favors the
+coverage and tail checks here, which impose no PAF width ceiling. The points
+stay fixed. No evidence indicates a change of verdict for the repeated fits.
+
+In an exploratory example with very low response and five stacked folds, 481
+of 500 intervals covered the truth, compared with 298 before the change.
+Among the 213 samples with no response in the focal group, 196 covered
+(92%). In a separate example with unequal weights, 39 of 46 such samples
+covered. Treating a fixed risk change as a variance contribution can leave too
+little room for sampling error. These conditional counts give no coverage guarantee.
+
+A group with one success and one failure can still have poor coverage. With
+an additive outcome model that missed an interaction, only three of nine
+samples with mixed responses covered, including zero of six with exactly
+one response of each kind. The overlap caution in the review was
+`poor_overlap`. Check the event and response counts together and validate
+the interval with the learners and weights you use. The registered results
+below do not validate the revised interval on these examples.
+
 ## What the study compares
 
 The [study module](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/policy_ratio_interval.py)

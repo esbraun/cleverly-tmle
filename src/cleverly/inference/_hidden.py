@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from math import fsum, isfinite, ulp
 from typing import TYPE_CHECKING, overload
 
 import numpy as np
@@ -219,19 +220,129 @@ def _gap(a: FloatArray, b: FloatArray) -> FloatArray:
     return np.where(np.abs(a - b) <= 1e-12 * np.maximum(a, b), 0.0, a - b)
 
 
-def _reach(
+_RatioComponent = tuple[int, float, float, FloatArray, FloatArray]
+_Cuts = tuple[IntArray, IntArray, FloatArray, FloatArray]
+
+
+def _ratio_inputs(
+    arm: PolicyRecord, natural: PolicyRecord, ratio: tuple[_RatioComponent, ...], a: int
+) -> tuple[FloatArray, FloatArray, FloatArray, FloatArray, FloatArray, FloatArray, float]:
+    """Keep the two solves distinct. Only followers enter the natural mean."""
+    J = arm.chances[0][:, a]
+    K = (natural.population.nodes[0].taken == a).astype(float)
+    F = np.concatenate([r[3] for r in ratio])
+    D = np.concatenate([r[4] for r in ratio])
+    return J, K, F, D, np.ones_like(J), np.ones_like(K), 0.0
+
+
+def _risk_moves(
+    cuts: _Cuts,
+    group: IntArray,
+    u: FloatArray,
+    J: FloatArray,
+    K: FloatArray,
+    F: FloatArray,
+    D: FloatArray,
+    PB: FloatArray,
+    PO: FloatArray,
+    t: float,
+) -> Iterator[tuple[int, float, FloatArray, FloatArray, FloatArray, FloatArray]]:
+    """Yield inclusive end, replacement risk and amounts removed and added per fold."""
+    from scipy.special import expit, logit
+
+    idx, ends, values, qs = cuts
+    if not ends.size:
+        return
+    x, y = u * J, u * K
+    columns = np.column_stack((x, y, x * PB, y * PO, x * F, y * D))
+    totals = np.zeros((int(group.max()) + 1, 6))
+    correction = np.zeros_like(totals)
+    start = 0
+    for end, v, q in zip(ends, values, qs, strict=True):
+        # Neumaier compensation for each fold and each running total.
+        for i in idx[start : end + 1]:
+            f = group[i]
+            old = totals[f]
+            row = columns[i]
+            new = old + row
+            correction[f] += np.where(abs(old) >= abs(row), (old - new) + row, (row - new) + old)
+            totals[f] = new
+        start = end + 1
+        mb, mo, rb, ro, cb, co = (totals + correction).T
+        for target in (0.0, 1.0) if np.isnan(v) else (q if v == 0 else 1 - q,):
+            if t and 0 < target < 1:
+                missing = expit(logit(target) + t)
+                ab = target * rb + missing * (mb - rb)
+                ao = target * ro + missing * (mo - ro)
+            else:
+                ab, ao = target * mb, target * mo
+            yield int(end), target, cb, co, ab, ao
+
+
+def _moved_means(
+    B: FloatArray, O: FloatArray, C_B: FloatArray, C_O: FloatArray, A_B: FloatArray, A_O: FloatArray
+) -> tuple[FloatArray, FloatArray, BoolArray]:
+    """Project the reference risk and reject cancellation at the denominator."""
+    b = np.array([fsum((x, -c, a)) for x, c, a in zip(B, C_B, A_B, strict=True)])
+    o = np.array([fsum((x, -c, a)) for x, c, a in zip(O, C_O, A_O, strict=True)])
+    guard = np.array([8 * ulp(max(x, c, a)) for x, c, a in zip(O, C_O, A_O, strict=True)])
+    return np.clip(b, 0.0, 1.0), o, o > guard
+
+
+def _ratio_reach(
+    cuts: _Cuts,
+    group: IntArray,
+    u: FloatArray,
+    J: FloatArray,
+    K: FloatArray,
+    F: FloatArray,
+    D: FloatArray,
+    PB: FloatArray,
+    PO: FloatArray,
+    t: float,
+    B: FloatArray,
+    O: FloatArray,
+    alpha: float,
+) -> float:
+    """Average signed changes across all folds before taking the absolute value."""
+    z = reference_quantile(alpha)
+    best = 0.0
+    for _, _, cb, co, ab, ao in _risk_moves(cuts, group, u, J, K, F, D, PB, PO, t):
+        # The mask can exclude every row of the last folds.
+        n = len(cb)
+        touched = (cb != 0) | (co != 0) | (ab != 0) | (ao != 0)
+        b, o, valid = _moved_means(B[:n], O[:n], cb, co, ab, ao)
+        if not valid[touched].all():
+            continue
+        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+            change = B[:n][touched] / O[:n][touched] - b[touched] / o[touched]
+        if not np.isfinite(change).all():
+            continue
+        try:
+            reach = abs(fsum(change) / len(B))
+            if isfinite((reach / z) ** 2):
+                best = max(best, reach)
+        except OverflowError:
+            continue
+    return best
+
+
+def _qualifying_cuts(
     order: FloatArray,
-    mass: FloatArray,
     y: FloatArray,
     alpha: float,
-    value: int | None = None,
+    value: int | None,
     *,
+    count_at_end: IntArray | None = None,
     prediction_atol: float = 0.0,
-    exact: tuple[FloatArray, FloatArray, float] | None = None,
-) -> float:
-    """Maximize over whole ties. Missing outcomes count towards mass only."""
+) -> _Cuts:
+    """Return stable permutation, inclusive ends, common outcomes and opposite risks.
+
+    Optional counts follow all whole-tie ends in sorted order, before eligibility.
+    """
     if not order.size:
-        return 0.0
+        empty = np.empty(0, dtype=np.int64)
+        return empty, empty, y, y
     idx = np.argsort(-order, kind="stable")
     c = order[idx]
     y = y[idx]
@@ -247,11 +358,29 @@ def _reach(
     end = np.r_[distinct | (np.isfinite(c[1:]) != np.isfinite(c[:-1])), True]
     hidden = lo == hi if value is None else (lo == value) & (hi == value)
     keep = end & ((m == 0) | hidden)
-    if not keep.any():
-        return 0.0
-    counts = m[keep]
-    v = np.where(counts, lo[keep], 0.0)
+    counts = m[keep] if count_at_end is None else count_at_end[keep[end]]
+    v = np.where(counts, lo[keep], np.nan)
     q = np.fromiter((hazard_bound(int(i), alpha) if i else 1.0 for i in counts), float)
+    return idx, np.flatnonzero(keep), v, q
+
+
+def _reach(
+    order: FloatArray,
+    mass: FloatArray,
+    y: FloatArray,
+    alpha: float,
+    value: int | None = None,
+    *,
+    prediction_atol: float = 0.0,
+    exact: tuple[FloatArray, FloatArray, float] | None = None,
+) -> float:
+    """Maximize over whole ties. Missing outcomes count towards mass only."""
+    if not order.size:
+        return 0.0
+    idx, keep, v, q = _qualifying_cuts(order, y, alpha, value, prediction_atol=prediction_atol)
+    if not keep.size:
+        return 0.0
+    v = np.where(np.isnan(v), 0.0, v)
     if exact is not None:
         # Each cut has one q. Sum the observed and missing masses separately
         # so the exact calculation stays linear after the sort.
@@ -596,6 +725,8 @@ def observed_variance(
     natural: PolicyRecord,
     alpha: float,
     slopes: tuple[float | FloatArray, float | FloatArray],
+    *,
+    ratio: tuple[_RatioComponent, ...] | None = None,
 ) -> tuple[float, float]:
     """Slope and exact additions for a mean against the natural course."""
     p = arm.population
@@ -606,6 +737,14 @@ def observed_variance(
     prediction = arm.predictions[0]
     total = p.weights.sum()
     z = reference_quantile(alpha)
+    if ratio:
+        group = np.repeat(np.arange(len(ratio)), [r[0] for r in ratio])
+        B = np.array([r[1] for r in ratio])
+        O = np.array([r[2] for r in ratio])
+        sums = np.array(
+            [fsum(w) for w in np.split(p.weights, np.cumsum([r[0] for r in ratio[:-1]], dtype=int))]
+        )
+        unit = p.weights / sums[group]
     linear = exact = 0.0
     for a in range(g.shape[1]):
         on = slopes[0] * arm.chances[0][:, a]
@@ -623,6 +762,13 @@ def observed_variance(
         credit = np.sum(amount**2) / total**2
         with np.errstate(divide="ignore"):
             raw = mass / np.where(g[:, a] > 0, node.raw[:, a], 1.0)
+        reach = 0.0
+        if ratio:
+            J, K, F, D, PB, PO, t = _ratio_inputs(arm, natural, ratio, a)
+            # A stable sort by each order below preserves this order within exact ties.
+            keys = (group, p.weights, J, K, g[:, a], pi[:, a], prediction[:, a], F, D)
+            perm = np.lexsort((y, *(key[use] for key in reversed(keys))))
+            rows = np.flatnonzero(use)[perm]
         small = large = 0.0
         for order, value in (
             (abs(left + right), None),
@@ -631,6 +777,28 @@ def observed_variance(
             (prediction[:, a], 1),
         ):
             small = max(small, _reach(order[use], mass[use], y, alpha, value))
+            if ratio:
+                cuts = _qualifying_cuts(order[rows], y[perm], alpha, value)
+                idx, ends, v, q = cuts
+                binary = np.isnan(v) | (v == 0) | (v == 1)
+                reach = max(
+                    reach,
+                    _ratio_reach(
+                        (idx, ends[binary], v[binary], q[binary]),
+                        group[rows],
+                        unit[rows],
+                        J[rows],
+                        K[rows],
+                        F[rows],
+                        D[rows],
+                        PB[rows],
+                        PO[rows],
+                        t,
+                        B,
+                        O,
+                        alpha,
+                    ),
+                )
             if natural.tilt is not None:
                 large = max(
                     large,
@@ -643,6 +811,11 @@ def observed_variance(
                         exact=(base[use], pi[use, a], float(natural.tilt[a])),
                     ),
                 )
+        if ratio:
+            addition = max(0.0, (max(small / total, reach) / z) ** 2 - credit)
+            linear += addition
+            exact += addition
+            continue
         linear += max(0.0, (small / total / z) ** 2 - credit)
         exact += max(0.0, (max(small, large) / total / z) ** 2 - credit)
     return float(linear), float(exact)

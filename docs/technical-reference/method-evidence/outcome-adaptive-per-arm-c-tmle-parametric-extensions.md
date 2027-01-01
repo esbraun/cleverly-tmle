@@ -10,6 +10,9 @@ The run also predates the interval for attributable risk or fraction that accoun
 observations. This interval change leaves point estimates unchanged. Other changes also affected
 the refits. The verdicts recomputed from the refits agree with the recorded verdicts.
 
+The run predates the [binary PAF correction](../policy-ratio-interval.md) in X424.
+The point estimates stay fixed. No evidence suggests a shift as large as the acceptance margin.
+
 The run predates [polynomial recovery](../nuisance-learners.md#parametric-learners-with-a-stacked-score)
 (X379). Every primary cell reached its count and no property replicate failed. Each refusal
 would have cost a replicate. The study uses neither candidate selection nor a bootstrap,
