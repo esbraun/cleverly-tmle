@@ -54,9 +54,14 @@ def _torch_default(cleanup: ExitStack, module: Any) -> Callable[[], None]:
         return value
 
     worker = threading.Thread(target=serve, name="cleverly-torch-default", daemon=True)
+
+    def stop() -> None:
+        calls.put(None)
+        if worker.is_alive():
+            worker.join()
+
+    cleanup.callback(stop)  # before the start, which an interrupt can leave half done
     worker.start()
-    cleanup.callback(worker.join)
-    cleanup.callback(calls.put, None)
     default = ask(module.get_num_threads)
 
     def restore() -> None:
