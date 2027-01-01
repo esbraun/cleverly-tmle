@@ -1548,7 +1548,8 @@ class MediationTMLE:
                     record, name, estimates[name].plugin_std_error, error, binary, None
                 )
                 notes.append(
-                    "Only the exposure model was checked for overlap and limits. The mediator ratio was not checked."
+                    "Only the exposure model was checked for overlap and limits. "
+                    "The mediator ratio was not checked."
                 )
                 estimates[name] = annotate(estimates[name], marks, notes)
         for j, label in enumerate(labels):

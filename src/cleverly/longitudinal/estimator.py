@@ -18307,9 +18307,8 @@ def _retention_record(
     for k, node in enumerate(record.population.nodes):
         if node.continuous:
             return record
-        if (
-            fit.policy
-            and fit.policy[k] is not None
+        if not node.held and (
+            (fit.policy and fit.policy[k] is not None)
             or plan.is_policy_node(k + 1)
             or plan.is_mtp_node(k + 1)
         ):
@@ -18367,7 +18366,8 @@ def _level_findings(
                 return annotate(
                     estimate,
                     notes=(
-                        f"poor_overlap and limits_bind not checked for {where}. No retention by level.",
+                        f"poor_overlap and limits_bind not checked for {where}."
+                        " No retention by level.",
                     ),
                 )
     y = record.population.outcome

@@ -1223,9 +1223,9 @@ def fit_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> Ad
     from ..inference._readings import annotate
     from ..inference.thin_data import (
         half_weight_followers,
-        rarer_events,
-        one_follower_shift,
         limit_bias,
+        one_follower_shift,
+        rarer_events,
         unseen_error,
     )
 

@@ -267,11 +267,12 @@ def remeasure(
     ]
     se = current.plugin_std_error
     for reading in current._readings:
-        items.extend(
-            overlap_cautions(
-                reading.where, reading.followers, _divide(reading.shift, se), reading.share
+        if reading.followers is not None or reading.share is not None:
+            items.extend(
+                overlap_cautions(
+                    reading.where, reading.followers, _divide(reading.shift, se), reading.share
+                )
             )
-        )
         items.extend(limit_caution(reading.where, _divide(reading.bias, se)))
     return _marked(current, merge(items), current.assumptions)
 
@@ -294,7 +295,7 @@ def finish(
         if not places:
             continue
 
-        def measured(mark: Caution) -> bool:
+        def measured(mark: Caution, places: set[str] = places) -> bool:
             return mark.where in places and mark.code in ("poor_overlap", "limits_bind")
 
         kept = [mark for mark in item.cautions if not measured(mark)]

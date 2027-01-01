@@ -12890,7 +12890,7 @@ class TMLE:
             label = data.stratum_label(code)
 
             def embedded(
-                estimate: ParameterEstimate, name: str, index: IntArray = index
+                estimate: ParameterEstimate, name: str, index: IntArray = index, label: str = label
             ) -> ParameterEstimate:
                 curve = embed_stratum_curve(estimate.influence_curve, index, data.n)
                 whole = make_estimate(

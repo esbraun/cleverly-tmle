@@ -504,3 +504,27 @@ def test_the_label_reads_the_largest_odds_multiplier(
     ).fit(_data("no_z"))
     reasons = {estimate.support.reason for estimate in result.values()}
     assert all(("factor ratio of 3" in reason) is outside for reason in reasons)
+
+
+def test_exposure_cells_per_incremental_block(monkeypatch):
+    from cleverly.inference import thin_data
+
+    original = thin_data.one_follower_shift
+    cells = []
+
+    def capture(c, g, h, *args):
+        cells.append((c, g, h))
+        return original(c, g, h, *args)
+
+    monkeypatch.setattr(thin_data, "one_follower_shift", capture)
+    result = _fit("with_z")
+    raw = result.nuisance.oof.g
+    assert len(cells) == 1 + 2 * len(INTERVENTIONS)
+    for (c, g, h), (delta, _) in zip(
+        cells, _mediation_targeting.incremental_blocks(law_module.DELTAS), strict=True
+    ):
+        expected = raw * np.array([1.0, delta])
+        expected /= expected.sum(axis=1, keepdims=True)
+        np.testing.assert_allclose(g, raw.ravel())
+        np.testing.assert_allclose(h, expected.ravel(), atol=1e-10)
+        np.testing.assert_allclose(c, (expected / raw).ravel(), atol=1e-10)
