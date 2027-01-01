@@ -5629,9 +5629,9 @@ def interval_reference(
     difference. A skew-widened difference keeps the fitted flag and added variance
     at either end and at every level.
 
-    With no ``psi``, ``std_error`` or ``influence_curve`` the limits are the estimate's own
-    plug-in interval at ``level``. Otherwise the end point is the estimate with ``psi`` in
-    place of its point and ``std_error ** 2`` in place of its variance, under the default
+    With no ``psi``, ``std_error``, ``influence_curve`` or ``components`` the limits are the
+    estimate's own plug-in interval at ``level``. Otherwise the end point uses ``psi`` in
+    place of the estimate's point and ``std_error ** 2`` in place of its variance, under the default
     variance rule, since a ``"policy_weighted"`` record describes the estimate's own spread
     only. ``influence_curve``, when given, replaces the curve the skew-widened rule reads its
     degrees of freedom and acceleration from. Under correlated MOVER the end point needs the
@@ -5657,8 +5657,9 @@ def interval_reference(
     psi : float or None, default=None
         The end point, on the reported scale.
     std_error : float or None, default=None
-        The end point's standard error, on the inference scale. Required with
-        ``influence_curve``.
+        The end point's standard error on the inference scale. For one split, exclude
+        the variance the rule adds separately for hidden outcomes. For a median of repeats,
+        include the additions already pooled across splits. Required with ``influence_curve``.
     influence_curve : ndarray or None, default=None
         The end point's influence curve.
     components : tuple of ParameterEstimate or None, default=None
@@ -5677,7 +5678,8 @@ def interval_reference(
     ValueError
         When ``level`` lies outside ``(0, 1)`` (``(0.5, 1)`` one-sided), ``margin`` is
         negative, ``influence_curve`` comes without ``std_error``, or ``components`` do not
-        make the end point a difference of eligible bounded means.
+        make the end point a difference of eligible bounded means. Also raised when
+        ``components`` are supplied after pooling additions across splits.
 
     See Also
     --------
@@ -5720,6 +5722,11 @@ def interval_reference(
         raise ValueError(f"margin must be finite and nonnegative; got {margin!r}")
     if influence_curve is not None and std_error is None:
         raise ValueError("pass std_error with influence_curve")
+    if components is not None and estimate._split_added:
+        raise ValueError(
+            "The variance already includes additions pooled across splits. "
+            "Call interval_reference without components."
+        )
     own = psi is None and std_error is None and influence_curve is None and components is None
     point = float(estimate.psi) if psi is None else float(psi)
     rule = estimate.interval_scale
@@ -5746,6 +5753,7 @@ def interval_reference(
             )
             and (estimate._level_loss or not (estimate._contrast and estimate.skew_interval))
         ):
+            # The variance below already holds the addition, so drop the records it comes from.
             changes.update(
                 components=None,
                 _adaptive_pair=None,

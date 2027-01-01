@@ -7,6 +7,11 @@ rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run predates [polynomial recovery](../nuisance-learners.md#parametric-learners-with-a-stacked-score)
+(X379). Every primary cell reached its count and no property replicate failed. Each refusal
+would have cost a replicate. The study uses neither candidate selection nor a bootstrap,
+and successful solves keep their arithmetic.
+
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
 that targeting resolves from the outcome (X337). 922 committed draws were fitted at both versions:
 900 ordinary ones, 300 of each cell read, and 22 chosen because they may come near the floor. The
