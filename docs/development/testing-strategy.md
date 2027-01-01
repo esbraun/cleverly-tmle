@@ -18,6 +18,10 @@ every published verdict and negative control from committed study artifacts. In 
 run the suite. The fast tests do not refit committed study replications. The CI job
 `slow-tests` runs the slow tests on every pull request.
 
+The once tier exercises one property worker per registration on smoke seeds. Where the grid
+varies the fold or cluster count, it checks the minimum of each. A later cell can still refuse
+every draw. The deep stack runs separately in the torch job.
+
 Before every push, run the `static` tier. It takes about two minutes, and it works in a lean
 checkout except for two tests of the red-cell ledger that read one study's rows:
 

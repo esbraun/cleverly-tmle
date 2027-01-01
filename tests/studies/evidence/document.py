@@ -240,6 +240,54 @@ def _tested(
     return f"{tested}. {context}"
 
 
+_RULE_STUDIES = {"learned-rule-fold-covariance", "learned-rule-optimal-regret"}
+
+
+def _delivery(row: Any, shown: dict[str, float], lost: int) -> str:
+    """Both denominators, including on rows that pass."""
+
+    def number(x: float) -> str:
+        return render(float(x)) if math.isfinite(x) else "undefined"
+
+    m = int(row.replicates)
+    s = int(shown["shown_replicates"])
+    h = round(row.coverage * m)
+    w = int(shown["withheld_count"])
+    issued = f"{h}/{s} = {number(shown['shown_coverage'])}"
+    if s:
+        issued += " (" + _interval(shown["shown_ci_lower"], shown["shown_ci_upper"]) + ")"
+    text = (
+        f"withheld {w}/{m}, lost {lost}, delivered {h}/{m} = {number(row.coverage)} "
+        f"({_interval(row.coverage_ci_lower, row.coverage_ci_upper)}), shown {issued}, "
+        f"SE ratio all {number(row.se_ratio)}, shown {number(shown['shown_se_ratio'])}"
+    )
+    if lost:
+        n = m + lost
+        iv = clopper_pearson(
+            h,
+            n,
+            confidence_level=row.confidence_level if hasattr(row, "confidence_level") else 0.99,
+        )
+        text += f", per request {h}/{n} = {number(h / n)} ({_interval(iv.low, iv.high)})"
+    return text
+
+
+def _primary_delivery(record: StudyRecord, data: dict[str, pd.DataFrame], row: Any) -> str:
+    if record.slug not in _RULE_STUDIES or "withheld" not in data.get("harness", {}):
+        return render(float(row.coverage))
+    from tests.studies._learned_rule_fold_covariance_law import shown_statistics
+
+    keys = ["scenario", "replicate", "estimand"]
+    joined = data["replicates"].merge(
+        data["harness"][[*keys, "withheld"]], on=keys, how="left", validate="1:1"
+    )
+    group = joined.loc[(joined.scenario == row.scenario) & (joined.estimand == row.estimand)]
+    if len(group) != row.replicates or not group.withheld.isin([0, 1]).all():
+        raise ValueError("incomplete primary delivery harness")
+    lost = record.replicates_of(row.implementation, row.scenario) - len(group)
+    return _delivery(row, shown_statistics(group, record), lost)
+
+
 def accuracy_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[str]:
     """One row per implementation-estimand test against the law's known truth."""
     frame = data["performance"].sort_values(["scenario", "estimand", "implementation"])
@@ -250,7 +298,7 @@ def accuracy_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
             _tested(record, data, row),
             descriptions.implementation(str(row.implementation)),
             _interval(row.bias_ci_lower, row.bias_ci_upper),
-            render(float(row.coverage)),
+            _primary_delivery(record, data, row),
             render(float(row.se_ratio)),
             _accuracy_verdict(record, row),
         )
@@ -363,7 +411,13 @@ def property_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
                 (
                     _iwc_measured(row, record)
                     if record.slug in _IWC_SLUGS
-                    else measured(row) + _ladder_sides(row, data)
+                    else measured(row)
+                    + _ladder_sides(row, data)
+                    + (
+                        ", " + _delivery(row, row._asdict(), int(row.failed_replicates))
+                        if record.slug in _RULE_STUDIES and hasattr(row, "withheld_count")
+                        else ""
+                    )
                 ),
                 _property_verdict(row),
             )
