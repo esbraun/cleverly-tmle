@@ -254,6 +254,13 @@ def test_polynomial_knots(degree: int) -> None:
     if degree == 3:
         with pytest.raises(DataError, match="complete or quasi"):
             fit.fit(q, [0, 1, 0, 1, 0], [1, 1, 1, 1, 0])
+    # Two mixed knots between the pure ends force two roots, and the change of label a third.
+    ends, labels = np.r_[q[:4], q[1:3]], [0, 0, 0, 1, 1, 1]
+    if degree >= 3:
+        with pytest.raises(DataError, match="complete or quasi"):
+            fit.fit(ends, labels)
+    else:
+        fit.fit(ends, labels)
     fit.fit(q, np.full(5, 0.5))
     if degree >= 2:
         with pytest.raises(DataError, match="singular polynomial"):

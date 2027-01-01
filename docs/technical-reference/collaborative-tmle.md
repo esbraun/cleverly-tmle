@@ -1381,11 +1381,11 @@ arm keeps `"influence_curve"`. Every contrast of a binary fit reads both arms, s
 `or` take the status. A learner that cannot converge, or that meets separation, raises `DataError`
 before the stack. An unresolved polynomial retry also stops the fit. An invalid saved retry
 record fails the stack on every arm.
+[Inference status](inference.md#inference-status) gives the reports that withhold the interval.
 
 A recovered candidate can enter a Super Learner that previously dropped it, changing the
 ensemble prediction. A recovered bootstrap draw can change a percentile interval even when
 the original point estimate stays fixed. The interval still uses the draws that succeeded.
-[Inference status](inference.md#inference-status) gives the reports that withhold the interval.
 
 **Evidence.** The table lists the instruments and what each cannot see.
 
