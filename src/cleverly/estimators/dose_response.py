@@ -2301,8 +2301,7 @@ class DoseResponseTMLE:
                 from ..inference._readings import annotate, design
                 from ..inference._readings import rows as read_rows
 
-                # The dose window can concentrate variance even for a binary outcome.
-                measured = design(estimates[name], data.cluster, binary=False)
+                measured = design(estimates[name], data.cluster, data.family == "binomial")
                 measured = read_rows(measured, min(report.kish, report.rows), 60, name)
                 estimates[name] = annotate(
                     measured,

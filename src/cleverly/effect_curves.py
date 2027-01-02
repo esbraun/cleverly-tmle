@@ -2986,9 +2986,8 @@ def score_assessment(
         from .inference._readings import annotate, design, with_readings
 
         loading = loadings[index]
-        # The reference uses centred loadings against the reported slope SE.
-        back = np.linalg.inv(loading.jacobian)
-        back[0] = axes[index].back[0] @ back
+        # The derivative and the standard error are both on the score's own scale.
+        back = axes[index].back @ np.linalg.inv(loading.jacobian)
         derivatives = [loading.risk]
         for j in range(2):
             derivatives.append(

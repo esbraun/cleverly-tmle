@@ -1889,7 +1889,7 @@ def test_score_limit_readings(bounds: tuple[float, float]) -> None:
     report = score_assessment(fit, data, six_scores(frame, ("S", "SB")))
     assert " ".join(str(report.summary()).split()).count("poor_overlap not checked") == 1
     risk, _, slope, pair = report.estimates.values()
-    for e, expected in ((risk, [1.06, 1.29]), (pair, [1.39, 0.92]), (slope, [0.17, 0.18])):
+    for e, expected in ((risk, [1.06, 1.29]), (pair, [1.39, 0.92]), (slope, [1.0, 1.08])):
         actual = [r.bias / e.std_error for r in e._readings]
         print(bounds, e.name, actual)
         assert [round(v, 2) for v in actual] == (expected if bounds[0] == 0.3 else [0, 0])
@@ -1897,6 +1897,22 @@ def test_score_limit_readings(bounds: tuple[float, float]) -> None:
             assert actual == [0, 0]
         assert sum(c.code == "limits_bind" for c in e.cautions) == sum(v >= 0.65 for v in actual)
         assert any("poor_overlap not checked" in n for n in e.assumptions)
+
+
+def test_score_slope_caution_ignores_the_units_of_the_score() -> None:
+    from cleverly.effect_curves import score_assessment
+    from tests.unit.test_score_assessment_tmle import six, six_scores
+
+    fit, data, frame = six(g_bounds=(0.3, 0.7))
+    scores = six_scores(frame, ("S", "SB"))
+    read = {}
+    for factor in (0.1, 1.0, 10.0):
+        report = score_assessment(fit, data, {k: factor * v for k, v in scores.items()})
+        slope = report.estimates["calibration[S]"]
+        read[factor] = [r.bias / slope.std_error for r in slope._readings]
+        assert sum(c.code == "limits_bind" for c in slope.cautions) == 2
+    np.testing.assert_allclose(read[0.1], read[1.0], rtol=1e-6)
+    np.testing.assert_allclose(read[10.0], read[1.0], rtol=1e-6)
 
 
 def test_window_and_curve_df() -> None:

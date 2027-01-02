@@ -218,7 +218,8 @@ def test_shown_interval_has_reading(kind: str) -> None:
             code in text and "not checked" in text for text in e.assumptions
         ), (kind, e.name, raw)
         if kind == "dose_response":
-            assert any(c.code == "heavy_tail" for c in e.cautions)
+            # The outcome is yes/no, whose few events a tail count would misread.
+            assert not any(c.code == "heavy_tail" for c in e.cautions)
         if kind == "riesz:direct-ate":
             assert " ".join(str(result.summary()).split()).count("poor_overlap not checked") == 1
             assert sum("poor_overlap not checked" in text for text in e.assumptions) == 1
