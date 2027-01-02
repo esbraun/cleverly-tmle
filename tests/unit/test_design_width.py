@@ -1194,7 +1194,7 @@ class TestSurfaces:
         assert "This label extends" not in text
         estimates = summary.note("interval_assumptions").text
         assert "† Read the caution for this interval." in estimates
-        assert estimates.count("ate, ey1, ey0: see the warning about too many columns.") == 1
+        assert estimates.count("all intervals: see the warning about too many columns.") == 1
         assert "interval of ate, ey1 and ey0. Cross-fit" in summary.note("wide_design").text
         assert (
             "The cautions above apply to the band too." in summary.note("simultaneous_bands").text
