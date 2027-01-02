@@ -2243,6 +2243,7 @@ def median_derived(
     *,
     indexed: Callable[[int, Mapping[str, ParameterEstimate]], ParameterEstimate] | None = None,
     reported_inputs: Mapping[str, ParameterEstimate] | None = None,
+    counted: Mapping[str, ParameterEstimate] | None = None,
     transform: Transform | None = None,
     cluster: Any = None,
 ) -> ParameterEstimate:
@@ -2268,6 +2269,9 @@ def median_derived(
         returns an untransformed estimate when ``transform`` is given.
     reported_inputs : mapping of str to ParameterEstimate or None, default=None
         Input medians whose flags apply to the derived report.
+    counted : mapping of str to ParameterEstimate or None, default=None
+        Input medians whose findings read after pooling, such as the count of followers over
+        all splits, apply to the derived report. No split holds such a finding.
     indexed : callable or None, default=None
         ``function`` for a caller that also reads the draw's own record: it takes the draw's
         index, counted from 0, and then the draw's estimates.  Pass one of the two.
@@ -2337,6 +2341,14 @@ def median_derived(
     results = _with_fewest_rows_support(results)
     stamped = with_precedent_status([{name: result} for result in results])
     median = median_estimates(stamped)[name]
+    pooled = [
+        item
+        for key, estimate in (counted or {}).items()
+        for item in estimate.cautions
+        if not any(item in draw[key].cautions for draw in per_draw if key in draw)
+    ]
+    if pooled:
+        median = replace(median, cautions=annotations_for.merge((*median.cautions, *pooled)))
     if any(part._inherited_flag == _UNCHECKED for part in results):
         return replace(median, _inherited_flag=_UNCHECKED)
     inputs = reported_inputs or {}

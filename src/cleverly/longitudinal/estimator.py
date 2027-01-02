@@ -3126,6 +3126,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
                     self._draw_estimates(),
                     per_draw,
                     reported_inputs={key: self.estimates[key] for key in names},
+                    counted={key: self.estimates[key] for key in names},
                     transform=transform,
                     cluster=self.data.cluster,
                 ),
@@ -3315,7 +3316,12 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
                 )
 
             return with_target_check(
-                median_derived(self._draw_estimates(), per_draw, cluster=self.data.cluster),
+                median_derived(
+                    self._draw_estimates(),
+                    per_draw,
+                    counted={key: self.estimates[key] for key in (numerator, denominator)},
+                    cluster=self.data.cluster,
+                ),
                 target,
             )
         derived = ratio_contrast(
@@ -3767,6 +3773,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
             return median_derived(
                 self._draw_estimates(),
                 per_draw,
+                counted={key: self.estimates[key] for key in weights},
                 cluster=self.data.cluster,
             )
         derived = linear_functional(

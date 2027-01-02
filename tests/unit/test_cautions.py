@@ -2354,8 +2354,72 @@ def test_restored_ratio_keeps_both_arm_counts():
     )
     names = ("ey_regime[rule]", "ey_regime[always 0]")
     for kind in ("rr", "or"):
-        ratio = fit.ratio(*names, kind=kind)
-        assert ratio._restored
-        assert [m.where for m in ratio.cautions if m.code == "few_rows"] == [
-            f"{name} arm" for name in names
+        for order in (names, names[::-1]):
+            ratio = fit.ratio(*order, kind=kind)
+            assert ratio._restored
+            counts = [m for m in ratio.cautions if m.code == "few_rows"]
+            assert [m.where for m in counts] == [f"{name} arm" for name in order]
+            assert all(m in fit[name].cautions for m, name in zip(counts, order, strict=True))
+
+
+def test_longitudinal_contrasts_carry_the_findings_of_both_plans():
+    """A difference or ratio of two plans misses no kind of finding, in either order."""
+    from tests.unit import test_longitudinal_truncation_refit as panel
+
+    frame, _ = panel.make_longitudinal(n=140, seed=17)
+    for options in ({"n_folds": 1}, {"n_folds": 2, "repeats": 3}):
+        fit = panel.LTMLE({"always": 1, "never": 0}, **{**panel.SETTINGS, **options}).fit(
+            frame, **panel.COLUMNS
+        )
+        pair = ("ey_regimen[always]", "ey_regimen[never]")
+        # Several splits keep one reading of each kind, so places may differ there.
+        each = (lambda m: (m.code, m.where)) if options["n_folds"] == 1 else (lambda m: m.code)
+        expected = {each(m) for name in pair for m in fit[name].cautions}
+        assert "poor_overlap" in {m.code for name in pair for m in fit[name].cautions}
+        notes = {note for name in pair for note in fit[name].assumptions}
+        contrasts = [fit["ate_regimen[always vs never]"]] + [
+            fit.ratio(*order, kind=kind) for kind in ("rr", "or") for order in (pair, pair[::-1])
         ]
+        for contrast in contrasts:
+            assert {each(m) for m in contrast.cautions} == expected
+            assert notes <= set(contrast.assumptions)
+
+
+def test_a_contrast_over_several_splits_keeps_the_count_over_all_splits():
+    """The report counts an arm after pooling, and a contrast taken later reads that count."""
+    import pandas as pd
+
+    from cleverly.estimators import TMLE
+    from cleverly.learners._sklearn_logistic import logistic_regression
+
+    rng = np.random.default_rng(900)
+    w, a = rng.normal(size=160), rng.binomial(1, 0.09, 160)
+    frame = pd.DataFrame({"W": w, "A": a, "Y": rng.binomial(1, 0.4, 160)})
+    fit = (
+        TMLE(
+            outcome_learner=logistic_regression(),
+            treatment_learner=logistic_regression(),
+            n_folds=2,
+            repeats=3,
+            random_state=1,
+            simultaneous=False,
+            estimands=("ey0", "ey1", "ate", "rr"),
+        )
+        .fit(frame, outcome="Y", treatment="A", covariates=["W"])
+        .single()
+    )
+
+    def counts(estimate):
+        return [m.count for m in estimate.cautions if m.code == "few_rows"]
+
+    (count,) = counts(fit["ey1"])
+    assert not any(counts(draw.estimates["ey1"]) for draw in fit._repeats)
+    assert counts(fit["ey0"]) == []
+    pair = ("ey1", "ey0")
+    for item in (
+        fit["ate"],
+        fit["rr"],
+        fit.contrast(lambda x: x[0] - x[1], pair),
+        *(fit.ratio(*order, kind=kind) for order in (pair, pair[::-1]) for kind in ("rr", "or")),
+    ):
+        assert counts(item) == [count]
