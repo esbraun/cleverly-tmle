@@ -1233,7 +1233,12 @@ def resolve_plans(
 
 
 def _resolve_plan(
-    regimen: RegimenSpec, data: LongitudinalData, *, collapse: bool, allow_set_dose: bool = False
+    regimen: RegimenSpec,
+    data: LongitudinalData,
+    *,
+    collapse: bool,
+    allow_set_dose: bool = False,
+    owner: BoolArray | None = None,
 ) -> Plan:
     """One regimen's plan, with its policy densities evaluated and point masses collapsed."""
     refuse_continuous_assignments(regimen, data, allow_set_dose=allow_set_dose)
@@ -1302,7 +1307,7 @@ def _resolve_plan(
         else:
             policy.append(density)
     kept = tuple(policy) if any(entry is not None for entry in policy) else ()
-    return Plan(
+    plan = Plan(
         regimen,
         values,
         kept,
@@ -1312,6 +1317,30 @@ def _resolve_plan(
         mtp_assignments=tuple(assignments) if any(a is not None for a in assignments) else (),
         node_factors=tuple(factors) if any(f is not None for f in factors) else (),
     )
+    for time in mtp_nodes:
+        if data.node_kind(time) != "mixed":
+            continue
+        from ..interventions.policy import check_required_cells, joint_branches
+
+        node = regimen.plan[time - 1]
+        assert isinstance(node, JointPolicy)
+        assigned_values = targets[time - 1]
+        assert assigned_values is not None
+        reachable = data.uncensored_through(time - 1) & data.event_free_through(time - 1)
+        requests = plan.support(data)[:, : time - 1].all(axis=1)
+        if owner is not None:
+            requests &= owner
+        check_required_cells(
+            data.node_components(time),
+            data.node_values(time),
+            [(p, v) for (p, _), v in zip(joint_branches(node), assigned_values, strict=True)],
+            reachable,
+            data.weights,
+            node.name,
+            where=f" at time {time} of regimen {regimen.label!r}",
+            requests=requests,
+        )
+    return plan
 
 
 def counterfactual_policy_density(
@@ -1808,7 +1837,10 @@ def _resolve_tuned_plan(
         plan = tuple(resolved.get(time, node) for time, node in enumerate(regimen.plan, start=1))
         return replace(regimen, plan=plan)
 
-    fold_plans = tuple(_resolve_plan(at(nodes), data, collapse=True) for nodes in by_fold)
+    fold_plans = tuple(
+        _resolve_plan(at(nodes), data, collapse=True, owner=np.asarray(folds.assignment) == k)
+        for k, nodes in enumerate(by_fold)
+    )
     if target == "population":
         main = _resolve_plan(at(in_sample), data, collapse=True)
         return replace(

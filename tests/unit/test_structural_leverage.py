@@ -890,13 +890,12 @@ def test_a_weight_scale_and_the_fold_labels_change_nothing_and_a_zero_weight_is_
         n_folds=1,
         weights="w",
     )
-    n = len(frame)
     for name in BLIPS:
         assert scaled[name].std_error == pytest.approx(base[name].std_error, rel=1e-9)
         assert padded.psi(name) == pytest.approx(base.psi(name), rel=1e-7)
         assert np.all(padded[name].influence_curve[-3:] == 0.0)
-        ratio = padded[name].variance / base[name].variance
-        assert ratio == pytest.approx((n + 3) / (n + 2) * (n - 1) / n, rel=1e-6)
+        # The finite-sample factor counts rows of positive weight only.
+        assert padded[name].variance == pytest.approx(base[name].variance, rel=1e-9)
     folds = base.data.n, _fit(frame, n_folds=5).folds
     relabelled = cleverly.learners.crossfit.Folds((folds[1].assignment + 2) % 5, 5)
     first = _fit(frame, n_folds=5)

@@ -22,6 +22,10 @@ a [flexible reduced regression](nuisance-conditions.md#how-the-fit-counts-coeffi
 changes what the fit reports. With declared treatment probabilities the fit uses ordinary
 TMLE. With estimated probabilities it keeps the guarded calculation and marks it experimental.
 
+When the fit switches to ordinary TMLE, a request for `ey0` can use data in which
+all rows in arm 1 have zero weight. See [arm requirements](supported-estimands.md#complete-arm-requests)
+for the limits of this rule.
+
 For a complete binary outcome on independent rows, these are the default learner routes.
 The ATE rows assume an otherwise eligible influence-curve interval at 1,000 rows for two
 arms and 2,000 for three. Other checks can still restrict inference.

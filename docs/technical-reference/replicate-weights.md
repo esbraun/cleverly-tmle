@@ -196,6 +196,10 @@ their own rows in [scope and refusals](scope-and-refusals.md).
 | type `"other"` | the agency's construction | no claim beyond it; experimental |
 | the t reference on the design df | Kolenikov (2010), Section 3.3 ("the design degrees of freedom, $n-L$"); Karim (2026), Section 4; Fay (1989), p. 214 | convention, no theorem |
 
+Each refit counts rows with positive base and replicate weight for its own curve
+variance. The replicate covariance combines refitted estimates with the design's
+scales and center. It retains the full design without another row-count correction.
+
 ## Validation
 
 The registered study [`replicate-weight-tmle`](method-evidence/replicate-weight-tmle.md) measured

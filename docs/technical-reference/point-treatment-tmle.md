@@ -647,12 +647,22 @@ gives the stacked update and the whole-sample plug-in. The
 
 ### Weights, strata, and clusters
 
+A stratum estimate embedded in the full fit shares the fit's positive row count with
+other estimates, including rows outside the stratum. A separate subset fit counts its
+own rows. Each bootstrap refit counts positive-weight occurrences, including repeats.
+A saved estimate retains the count for [covariances and contrasts](inference.md#influence-curve-variance).
+
+Deleting zero-weight rows before fitting can change folds, penalty strength, tree sizes
+or internal cross-validation. For an analysis on the reduced data, remove those rows
+before generating splits. Check that the learners handle the weights as intended.
+
 For a discrete point treatment, an arm held only by rows of weight zero cannot identify
 its counterfactual mean. The fit raises `DataError` before fitting a learner. The check
 uses the original arm labels and covers references, requested strata, training sets in
 every repeat, and the selection and inner splits of collaborative TMLE. A single-arm
 mean or a known regime needs only the arms it uses. The natural-course mean alone
-does not request any counterfactual arm.
+does not request any counterfactual arm. Guarded DR-TMLE also needs training data
+for its [arm-specific reduced regressions](dr-tmle/supported-estimands.md#complete-arm-requests).
 
 A bootstrap or subset refutation discards a draw that loses the last positive weight
 on a required arm. A survey refit records a failed replicate and withholds the interval
@@ -3950,6 +3960,18 @@ has arms and every arm-indexed estimand runs. A level is a tuple, and
 `ey[(1, 2.0)]` is the mean when the intervention sets every component. The fit of every default
 estimand equals the fit of the same data with the tuples pre-combined into one column
 (`tests/unit/test_point_vector_treatment.py`, W12).
+
+For a vector with a dose, the fit raises `DataError` if a policy assigns a categorical
+combination with positive probability on a positive-weight row and no eligible
+positive-weight row holds it. Both ratio methods check this before nuisance fitting.
+With one categorical component the same condition applies to its requested levels.
+One observation suffices for this check. It covers only the categorical part and
+says nothing about support for the dose within a combination.
+
+The check pools eligible rows across histories, strata and training folds of one fit.
+It cannot establish conditional overlap. A separate subset or bootstrap refit has its
+own eligible rows. A resample that loses a required combination counts as a failed
+draw. See `tests/unit/test_required_cells.py`.
 
 **The policy.** `JointPolicy(name, components={column: policy}, policy_kind="known")` declares
 one policy for each component. A component that `components` leaves out keeps its natural value.

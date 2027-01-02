@@ -1121,6 +1121,11 @@ the level, and it passes there.
 
 ## Weights, bounds, and sensitivity
 
+Keep influence curves aligned with the stored rows and exactly zero on rows of zero
+observation weight. Carry the number of positive weights through estimates, saved
+results and transformations. The [centered covariance](technical-reference/inference.md#influence-curve-variance)
+uses this count even when some included rows have zero influence.
+
 Observation weights define the target population and must flow through nuisance loss, score
 equations, influence functions, covariance, and effective-sample-size calculations. Estimand or
 MSM weights answer a different question; do not merge the two.

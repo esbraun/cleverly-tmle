@@ -56,6 +56,32 @@ $$
 
 with the corresponding covariance matrix when a fit reports several parameters.
 
+With zero observation weights, let $n$ count stored rows and $m$ count those with positive
+weight. The curve helpers accept this count as `positive_count`. For two estimates write $u_i=D_i/n$ and $v_i=E_i/n$. The centered
+covariance is
+
+$$
+\frac{m}{m-1}\left(\sum_i u_i v_i-\frac{(\sum_i u_i)(\sum_i v_i)}{m}\right).
+$$
+
+Setting $v=u$ gives the variance. Both curves vanish on excluded rows, so both sums
+use the aligned arrays. A positive-weight row with a zero residual still counts. The
+factor corrects for estimating the mean from the same $m$ observations. It gives no
+finite-sample unbiasedness guarantee for estimated nuisance functions.
+
+This convention conditions on inclusion. A random survey domain asks a different question.
+[West, Berglund and Heeringa (2008)](https://ageconsearch.umn.edu/record/122618/files/sjart_st0153.pdf)
+describe retaining sampled clusters even when none of their members belong to the domain.
+The [Stata manual](https://www.stata.com/manuals/svysubpopulationestimation.pdf) uses the
+full sample for the correction and discusses an alternative for degrees of freedom.
+[R survey](https://stat.ethz.ch/CRAN/web/packages/survey/vignettes/domain.Rnw) keeps the
+design and gives observations outside the domain zero weight.
+
+For independent observations the conditional factor is at least as large as $n/(n-1)$.
+With unstratified clusters, omitting empty clusters increases the count correction and
+reduces the degrees of freedom. Within design strata, dropping clusters can shift the
+stratum centers. Use [replicate weights](replicate-weights.md) to retain the survey design.
+
 The curve is centered rather than assumed to be centered. Targeting drives $\bar D$ to
 approximately zero. Reading the mean off the sample, instead of substituting zero, is what makes
 the reported variance a statement about the curve that was actually computed.

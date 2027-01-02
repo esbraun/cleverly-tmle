@@ -671,6 +671,7 @@ def targeted_tilt_estimates(
         size = n if rows is None else rows.size
         y, d, a = scaled[at], observed[at], received[at]
         w = weights[at] / (1.0 if rows is None else float(np.mean(weights[at])))
+        positive_count = int(np.count_nonzero(w))
         cluster = None if data.cluster is None else np.asarray(data.cluster)[at]
         # A replicate design gives each tilted estimate its linearized replicate variance, as
         # the fit's own estimates carry (cleverly.inference.replicate).
@@ -764,6 +765,7 @@ def targeted_tilt_estimates(
                 # The tilted refit solves its own score to tolerance (``solve_tilt``).
                 rule_widened=False,
                 centring=mass(reported),
+                positive_count=positive_count,
                 # The fit's bounds and outcome family choose the shipped interval scale
                 # (range-logit, MOVER or skew-widened t), as on the reported estimate.
                 bounds=reported.bounds,
@@ -842,6 +844,7 @@ def targeted_tilt_estimates(
                     reference_df=reported.reference_df,
                     rule_widened=False,
                     centring=mass(reported),
+                    positive_count=positive_count,
                     bounds=(0.0, 1.0),
                     outcome_family=reported.outcome_family,
                     skew_interval=reported.skew_interval,

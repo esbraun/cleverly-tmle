@@ -91,7 +91,7 @@ def test_hazard_reads_levels_only_at_positive_weight(multinode: bool, cutoff: in
         assert estimate.inference == "constant_node_plugin"
     else:
         assert estimate.psi == pytest.approx(0.34494, abs=5e-6)
-        assert estimate.plugin_std_error == pytest.approx(0.03165, abs=5e-6)
+        assert estimate.plugin_std_error == pytest.approx(0.031658, abs=1e-6)
         assert estimate.inference == "influence_curve"
 
 

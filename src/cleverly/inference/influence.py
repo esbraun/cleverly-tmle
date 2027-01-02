@@ -2668,6 +2668,8 @@ class ParameterEstimate:
         The validation partition the ``"fold_evaluated"`` rule reads on a clustered fit or
         under the fold-centred form; ``None`` otherwise. One record is shared by a fit's
         estimates.
+    positive_count : int or None, default=None
+        Number of rows with positive observation weight. None counts every row.
     centring : ndarray or None
         On a clustered estimate, the ``(n,)`` centring mass its cluster-robust variance reads
         (:func:`~cleverly.inference.influence_variance`): the weights, or the treated weights
@@ -2898,6 +2900,7 @@ class ParameterEstimate:
     leverage: LeverageCorrection | None = None
     propensity_calibration: PropensityCalibration | None = None
     partition: FoldPartition | None = field(default=None, compare=False, repr=False)
+    positive_count: int | None = field(default=None, repr=False)
     centring: FloatArray | None = field(default=None, compare=False, repr=False)
     cluster_terms: ClusterTerms | None = field(default=None, compare=False, repr=False)
     score_offset: float = 0.0
@@ -5819,6 +5822,7 @@ def interval_reference(
 
 
 def _policy_record(
+    positive_count: int | None,
     ic: FloatArray,
     covariance_rule: str,
     cluster: IntArray | None,
@@ -5847,7 +5851,7 @@ def _policy_record(
     return PolicyVariance(
         covariance=policy,
         gradient=weights,
-        influence_variance=influence_variance(ic, None),
+        influence_variance=influence_variance(ic, None, positive_count=positive_count),
         policy_variance=policy.quadratic(weights),
     )
 
@@ -5887,6 +5891,7 @@ def omitted_ratio(
     omitted: FloatArray | None,
     cluster: IntArray | None = None,
     centring: FloatArray | None = None,
+    positive_count: int | None = None,
 ) -> float:
     r"""The standard error of an estimate over its error at the unclipped weights.
 
@@ -5908,6 +5913,8 @@ def omitted_ratio(
         ``(n,)`` cluster codes, whose sums the standard errors then read.
     centring : ndarray or None, default=None
         Row masses for centring both curves on a weighted clustered fit.
+    positive_count : int or None, default=None
+        Number of rows with positive observation weight.
 
     Returns
     -------
@@ -5919,11 +5926,13 @@ def omitted_ratio(
     left_out = np.asarray(omitted, dtype=float)
     if not bool(np.all(np.isfinite(left_out))):
         return 0.0
-    whole = influence_variance(np.asarray(curve, dtype=float) + left_out, cluster, centring)
+    whole = influence_variance(
+        np.asarray(curve, dtype=float) + left_out, cluster, centring, positive_count
+    )
     error = whole + float(np.mean(left_out)) ** 2
     if not error > 0.0:
         return 1.0
-    return float(np.sqrt(influence_variance(curve, cluster, centring) / error))
+    return float(np.sqrt(influence_variance(curve, cluster, centring, positive_count) / error))
 
 
 #: The reach (:func:`omission_reach`) from which a ratio below :data:`BOUND_RATIO_CUT`
@@ -5939,6 +5948,7 @@ def omission_reach(
     curve: FloatArray,
     cluster: IntArray | None = None,
     centring: FloatArray | None = None,
+    positive_count: int | None = None,
 ) -> float:
     """The error that a cumulative bound could hide, in standard errors of the estimate.
 
@@ -5953,6 +5963,8 @@ def omission_reach(
         ``(n,)`` cluster codes, whose sums the standard error then reads.
     centring : ndarray or None, default=None
         Row masses for centring the curve on a weighted clustered fit.
+    positive_count : int or None, default=None
+        Number of rows with positive observation weight.
 
     Returns
     -------
@@ -5961,7 +5973,7 @@ def omission_reach(
     """
     if not error > 0.0:
         return 0.0
-    spread = float(np.sqrt(influence_variance(curve, cluster, centring)))
+    spread = float(np.sqrt(influence_variance(curve, cluster, centring, positive_count)))
     return float(error) / spread if spread > 0.0 else float("inf")
 
 
@@ -6020,6 +6032,7 @@ def make_estimate(
     *,
     n: int,
     rule_widened: bool,
+    positive_count: int | None = None,
     cluster: IntArray | None = None,
     scale: Scale = "difference",
     alpha: float = 0.05,
@@ -6078,6 +6091,8 @@ def make_estimate(
         (:attr:`ParameterEstimate.rule_widened`). A fit passes whether it ran under a
         declared stopping rule. An estimate built from other estimates passes ``True``
         when any input is widened. It has no default, so every caller states it.
+    positive_count : int or None, default=None
+        Number of rows with positive observation weight. None counts every row.
     cluster : ndarray or None, default=None
         ``(n,)`` cluster codes, or ``None`` for independent rows.
     scale : {"level", "difference", "ratio", "fraction"}, default="difference"
@@ -6224,7 +6239,7 @@ def make_estimate(
     def curve_variance() -> float:
         if cluster_terms is not None:
             return terms_variance(cluster_terms.variance, ic.size)
-        return influence_variance(ic, cluster, centring)
+        return influence_variance(ic, cluster, centring, positive_count)
 
     record: PolicyVariance | None = None
     switched: SwitchedVariance | None = None
@@ -6303,7 +6318,7 @@ def make_estimate(
         supplement = NodeVariance(node, weights, curve_variance())
         variance = supplement.variance
     elif covariance_rule == "policy_weighted" or policy is not None or gradient is not None:
-        record = _policy_record(ic, covariance_rule, cluster, policy, gradient)
+        record = _policy_record(positive_count, ic, covariance_rule, cluster, policy, gradient)
         variance = record.variance
     elif covariance_rule == "second_moment":
         if cluster is not None:
@@ -6392,6 +6407,7 @@ def make_estimate(
         psi=float(psi),
         influence_curve=ic,
         variance=variance,
+        positive_count=positive_count,
         n=n,
         n_clusters=n_clusters,
         scale=scale,
@@ -6823,6 +6839,7 @@ def median_estimates(
             psi=psi,
             influence_curve=np.asarray(influence_curve, dtype=float),
             variance=variance,
+            positive_count=parts[0].positive_count,
             n=parts[0].n,
             n_clusters=parts[0].n_clusters,
             scale=scale,
@@ -8661,6 +8678,7 @@ def ratio_estimates(
             float(np.exp(log_psi)),
             ic,
             n=n,
+            positive_count=None if centring is None else int(np.count_nonzero(centring)),
             cluster=cluster,
             scale="ratio",
             alpha=alpha,
@@ -8677,6 +8695,7 @@ def ratio_estimates(
             float(np.exp(log_psi)),
             ic,
             n=n,
+            positive_count=None if centring is None else int(np.count_nonzero(centring)),
             cluster=cluster,
             scale="ratio",
             alpha=alpha,
