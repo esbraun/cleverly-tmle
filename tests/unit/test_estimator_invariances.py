@@ -75,9 +75,9 @@ ROUTES = (
     ),
     Route(
         "iptw",
-        "SWZUYA",
+        "SWZUA",
         "point",
-        "",
+        "targeted_origin",
         "engine:adaptive_iptw method:point/adaptive_iptw result:TMLEResult",
     ),
     Route(
@@ -305,6 +305,11 @@ PUBLIC = [
 ]
 # Codes omitted, and the reason for each omission.
 OMISSIONS = {
+    "targeted_origin": (
+        "Y",
+        "Adding a constant changes the single Q_r/g tilt direction. The score does not "
+        "normalize each arm's weights. See docs/technical-reference/adaptive-iptw.md#the-estimator",
+    ),
     "binary": ("Y", "binary outcome"),
     "regime": ("YA", "binary outcome or event and named node codes"),
     "mediator": ("YA", "binary outcome and numeric interventions"),
@@ -355,10 +360,6 @@ ENGINES = {
     "collaborative_tmle/greedy",
 }
 ISSUES = {
-    ("iptw", "Y"): "X422 outcome origin",
-    ("drtmle", "Z"): "X423 stopping",
-    ("direct_ate", "Zdefault"): "X423 empirical dictionary",
-    ("dose_response", "Z"): "X421 dose edges",
     (
         "node",
         "shuffle",
@@ -489,6 +490,8 @@ def build(name, ch, d, outer):
         return point.TMLE(**linear).fit(d, **xy).single()
     if name == "iptw":
         options = {"tol": 1e-12, "max_iter": 1000} if ch in ("Y", "scale") else {}
+        if ch == "Y":
+            options["form"] = "one_step"
         return (
             point.AdaptiveIPTW(**linear, missingness_learner=lr(), **options).fit(d, **xy).single()
         )
@@ -564,8 +567,9 @@ def build(name, ch, d, outer):
         else:
             del models["treatment_learner"]
             if zero or ch == "S":
-                # Match the effective penalty across 320 and 368 training rows.
-                level = 0.75 * np.sqrt(368 / 320) if len(d) == 460 else 0.75
+                # One penalty for both samples. Its rate counts rows with weight only, and the
+                # pair holds the same number of those, so neither side needs a factor.
+                level = 0.75
                 dictionary = Additive(*direct.COSINES.values()) if ch == "Z" else None
                 models.update(representer=DirectRiesz(penalty=level, dictionary=dictionary))
         return study.identify(c.ATE()).estimate(method="riesz_tmle", n_folds=5, **models)
@@ -825,7 +829,7 @@ def prepare(name, ch):
     return d
 
 
-def pair(name, ch):
+def pair(name, ch, factor=4):
     """Track subjects outside the fitted frame and verify every realized split after inversion."""
     base = prepare(name, ch)
     a, wa, va = fit(name, ch, base)
@@ -872,7 +876,7 @@ def pair(name, ch):
                 d[col] *= 8
     else:
         assert ch in ("Y", "scale")
-        d.Y = (7 if ch == "Y" else 0) + 4 * d.Y
+        d.Y = (7 if ch == "Y" else 0) + factor * d.Y
     np.testing.assert_array_equal(np.sort(order), np.arange(len(d)))
     if ch in ("S", "C"):
         assert (order != np.arange(k)).any()
@@ -1029,7 +1033,7 @@ def estimates(obj):
     return obj.estimates
 
 
-def compare(name, ch, a, b, inverse):
+def compare(name, ch, a, b, inverse, factor=4):
     compare_result(a, b, skip_status=(name, ch) == ("blip_projection", "U"))
     if hasattr(a, "in_sample"):
         x, y = np.asarray(a.in_sample), np.asarray(b.in_sample)
@@ -1072,7 +1076,7 @@ def compare(name, ch, a, b, inverse):
             if key.startswith("ey") and ch == "Y":
                 y[0] -= 7
                 y[2:] -= 7
-            y /= 4
+            y /= factor
         if ch == "T" and key.startswith(("rmst", "rmtl")):
             y /= 8
         if shifted and "A1:" not in key:
@@ -1088,52 +1092,19 @@ def finish(name, ch, checks):
         return
     issue = ISSUES.get((name, ch))
     assert issue, (name, ch, bad)
-    if name == "iptw":
-        # Adding a constant changes Q/g by a multiple of 1/g in the tilt.
-        assert {x.key for x in checks} == {"ate", "ey1", "ey0"}
-        for x in checks:
-            assert len(x.delta) == 1
-            sign = -1 if x.key == "ey0" else 1
-            assert (
-                1e-5
-                < sign * x.delta[0]
-                < {"ate": 0.000316, "ey1": 0.000029, "ey0": 0.000289}[x.key]
-            ), bad
-    elif name == "dose_response":
-        signs = {
-            "dose_response[h=0.75,a=1]": -1,
-            "dose_response[h=0.75,a=2.5]": -1,
-            "dose_response[h=0.75,a=4]": 1,
-        }
-        assert {x.key for x in checks} == signs.keys()
-        for x in checks:
-            se = x.allowance[0] * 1e6
-            assert 10 * x.allowance[0] < signs[x.key] * x.delta[0] < 0.07 * se, bad
-            assert abs(x.delta[1]) < 0.012 * x.expected[1], bad
-            assert max(abs(x.delta[2:])) < 0.2 * se, bad
-    elif name == "node":
+    if name == "node":
         for x in checks:
             if x.failures():
                 assert abs(x.delta[0]) <= x.allowance[0]
                 assert x.delta[1] < 0 and x.delta[2] > 0 and x.delta[3] < 0, bad
                 assert abs(x.actual[1] - 0.03142739) <= 1e-6
-    else:
-        (x,) = checks
-        assert x.key == "ate"
-        se = x.allowance[0] * 1e6
-        if name == "drtmle":
-            assert 10 * x.allowance[0] < x.delta[0] < 11e-6, bad
-            assert max(abs(x.delta[1:])) < 0.001 * se, bad
-        else:
-            assert name == "direct_ate"
-            assert 10 * x.allowance[0] < -x.delta[0] < 0.021 * se, bad
-            assert max(abs(x.delta[1:])) < 0.03 * se, bad
     raise KnownGap(issue, bad)
 
 
 @pytest.mark.parametrize(
     "name,ch",
     [case(r.name, ch, r.name, ch) for r in ROUTES for ch in r.cells]
+    + [pytest.param("iptw", "Y", id="iptw-one_step-Y")]
     + [
         case(n, ch, n, ch)
         for n, ch in [
@@ -1147,13 +1118,23 @@ def finish(name, ch, checks):
 )
 def test_invariance(name, ch):
     a, b, inverse = pair(name, ch)
+    check_pair(name, ch, a, b, inverse)
+
+
+@pytest.mark.parametrize("name", ["ordinary", "ctmle_ordered", "iptw", "atmle"])
+def test_small_units(name):
+    a, b, inverse = pair(name, "scale", factor=1e-4)
+    check_pair(name, "scale", a, b, inverse, factor=1e-4)
+
+
+def check_pair(name, ch, a, b, inverse, factor=4):
     if name not in ("multi_arm", "clustered"):
         tags = next(r.tags for r in ROUTES if r.name == name)
         for obj in (a, b):
             assert {
                 t for t in covered(obj) if t.startswith(("method:", "result:", "engine:"))
             } == set(tags.split())
-    finish(name, ch, compare(name, ch, a, b, inverse))
+    finish(name, ch, compare(name, ch, a, b, inverse, factor))
 
 
 def selected(call, key, scale=1.0):

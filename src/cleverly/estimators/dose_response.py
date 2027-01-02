@@ -38,6 +38,7 @@ from .._support import FLOOR_ALTERNATIVE, Support, combine_support, few_event_re
 from .._typing import FloatArray, IntArray, Learner
 from .._warnings import FitWarning, records_fit, warn
 from ..data import CausalData
+from ..data.weighting import positive_rows
 from ..dose_response import (
     BOUND,
     DEFAULT_SUPPORT_FLOOR,
@@ -192,9 +193,9 @@ class _CellRows:
     def of(
         cls, cell: _Cell, curve: DoseResponse, data: CausalData, codes: IntArray, g_obs: FloatArray
     ) -> _CellRows:
-        mask = (codes == cell.stratum).astype(float)
+        mask = positive_rows(data.weights, codes == cell.stratum).astype(float)
         row_weights = data.weights * mask
-        weight_obs = curve.weight(cell.h, cell.a0, data.treatment)
+        weight_obs = np.where(data.weights > 0, curve.weight(cell.h, cell.a0, data.treatment), 0.0)
         with np.errstate(divide="ignore"):  # a zero density at a weighted dose refuses after
             h_obs = _clever_observed(weight_obs, g_obs)
         omega = np.asarray(row_weights, dtype=float)
@@ -276,8 +277,8 @@ def _node_pass(
     for rows in _tiles(nodes, n, height):
         q_block = nodes.block(rows, offset, offset + k)
         g_block = density._density_on(rows, rule.nodes)
-        zero |= np.any(g_block <= 0.0, axis=0)
         tile_codes = codes[rows]
+        zero |= np.any(g_block[tile_codes < n_strata] <= 0.0, axis=0)
         for s in range(n_strata):
             chosen = tile_codes == s
             if chosen.all():
@@ -293,7 +294,7 @@ def _node_pass(
             node_weight = node_weights[pair]
             inverse[:, pair] += np.bincount(
                 tile_codes, weights=inverse_block @ (weights * node_weight), minlength=n_strata
-            )
+            )[:n_strata]
             for i in members:
                 if i in untargeted:
                     untargeted[i][rows] = q_block @ weights
@@ -394,7 +395,7 @@ class PairSupport:
     stratum : str or None
         The baseline stratum's label, or ``None`` on a fit without strata.
     rows : int
-        Rows whose observed dose gets a nonzero weight.
+        Positive-weight rows whose observed dose gets a nonzero kernel weight.
     kish : float
         The node Kish effective size of the clever covariate
         (:func:`~cleverly.dose_response.node_kish`), which the label reads.
@@ -1104,11 +1105,13 @@ def dose_response_preflight(data: CausalData, curve: DoseResponse) -> None:
     """
     _refuse_unsupported(data)
     lower, upper = curve.support
-    observed_low, observed_high = float(data.treatment.min()), float(data.treatment.max())
+    observed = _positive_doses(data)
+    qualifier = " among rows with positive weight" if observed.size < data.n else ""
+    observed_low, observed_high = float(observed.min()), float(observed.max())
     if lower < observed_low or upper > observed_high:
         raise DataError(
             f"the dose interval [{lower:g}, {upper:g}] must lie inside the observed dose "
-            f"range [{observed_low:g}, {observed_high:g}]: the fitted density is zero "
+            f"range{qualifier} [{observed_low:g}, {observed_high:g}]: the fitted density is zero "
             "outside it. Declare the interval with a margin inside the expected range."
         )
     from ..interventions.policy import refuse_unsupported_doses
@@ -1131,6 +1134,12 @@ def dose_response_preflight(data: CausalData, curve: DoseResponse) -> None:
     )
 
 
+def _positive_doses(data: CausalData) -> FloatArray:
+    rows = positive_rows(data.weights)
+    doses = np.asarray(data.treatment, dtype=float)
+    return doses if rows is None else doses[rows]
+
+
 def _refuse_unsupported(data: CausalData) -> None:
     if not data.is_continuous_treatment or data.treatment_kind == "vector":
         raise CapabilityError(
@@ -1138,10 +1147,13 @@ def _refuse_unsupported(data: CausalData) -> None:
             'treatment_kind="continuous"',
             reason=RefusalReason.INVALID_DECLARATION,
         )
-    distinct = np.unique(np.asarray(data.treatment, dtype=float)).size
+    observed = _positive_doses(data)
+    distinct = np.unique(observed).size
     if distinct < MIN_DISTINCT_DOSES:
+        qualifier = " among rows with positive weight" if observed.size < data.n else ""
         raise CapabilityError(
-            f"the dose takes only {distinct} distinct values: a smoothed curve integrates the "
+            f"the dose takes only {distinct} distinct values{qualifier}: a smoothed curve "
+            "integrates the "
             "outcome regression over every dose in the interval, and a discrete dose has no "
             "density between its values. Fit the levels as arms with TMLE instead.",
             reason=RefusalReason.INVALID_DECLARATION,
@@ -1769,7 +1781,9 @@ class DoseResponseTMLE:
         covariates : Sequence[str] or None
             The covariate columns, when ``data`` is a dataframe.
         weights : str or None
-            The observation-weight column.
+            The observation-weight column. Only positive-weight rows supply the 20
+            distinct doses, observed range, density grid and support readings.
+            All rows remain in the influence curve.
         id : str or None
             The cluster column.
         strata : Sequence[str] or None
@@ -1910,8 +1924,11 @@ class DoseResponseTMLE:
         self, data: CausalData
     ) -> tuple[int, FloatArray, QuadratureRule, QuadratureRule]:
         """The density bins, their edges and the two quadrature rules."""
-        n_bins = default_density_bins(data.n) if self.density_bins is None else self.density_bins
-        edges = bin_edges(data.treatment, n_bins, name=data.treatment_name)
+        doses = _positive_doses(data)
+        n_bins = (
+            default_density_bins(doses.size) if self.density_bins is None else self.density_bins
+        )
+        edges = bin_edges(doses, n_bins, name=data.treatment_name)
         # The density is log-linear between a bin edge and a bin centre, so both break the
         # rule and every piece integrates a smooth integrand.
         breaks = density_breaks(edges)
@@ -2127,6 +2144,7 @@ class DoseResponseTMLE:
             [folds],
             int(data.mechanism_covariates.shape[1]),
             n_bins=n_bins,
+            mask=positive_rows(data.weights),
             clustered=data.cluster is not None,
             name=data.treatment_name,
         )
@@ -2216,7 +2234,9 @@ class DoseResponseTMLE:
             cell.index = index
         for cell in cells:
             rows = _CellRows.of(cell, curve, data, codes, g_obs)
-            cell.observed_zero = bool(np.any((g_obs <= 0.0) & (rows.weight_obs != 0.0)))
+            cell.observed_zero = bool(
+                np.any((data.weights > 0) & (g_obs <= 0.0) & (rows.weight_obs != 0.0))
+            )
             if cell.observed_zero:
                 continue
             score_weight, cell.capped = cap_score_weight(rows.h_obs, rows.omega)
@@ -2239,7 +2259,7 @@ class DoseResponseTMLE:
                 rule,
                 offset,
                 cells,
-                codes,
+                np.where(data.weights > 0, codes, len(labels)),
                 len(labels),
                 floor=floor,
                 fluctuation=self.fluctuation,
@@ -2257,6 +2277,11 @@ class DoseResponseTMLE:
                 name = _pair_cell_name(h, a0, label)
                 weights = rule.weights[cell.pair]
                 if cell.observed_zero:
+                    if np.any(data.weights == 0):
+                        raise DataError(
+                            f"{name}: the fitted density is zero at an observed dose "
+                            "with positive observation weight and nonzero kernel weight"
+                        )
                     raise DataError(
                         f"{name}: the fitted density is zero at an observed dose with positive "
                         "weight"

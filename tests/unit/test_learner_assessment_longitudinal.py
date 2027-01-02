@@ -1310,7 +1310,7 @@ def weightless_cell(engine: str, cells: int, **settings: Any) -> Any:
 
 @pytest.mark.parametrize("engine", ["LTMLE", "SDR"])
 @pytest.mark.parametrize("cells", [2, 3])
-def test_mixed_ratios_keep_a_weightless_cell(engine: str, cells: int) -> None:
+def test_mixed_ratios_leave_out_a_weightless_cell(engine: str, cells: int) -> None:
     from cleverly.estimators.serialize import dumps, loads
 
     result = weightless_cell(engine, cells)
@@ -1320,9 +1320,10 @@ def test_mixed_ratios_keep_a_weightless_cell(engine: str, cells: int) -> None:
         column = data.node_values(2)[rows, 0].astype(int)
         assert set(column) == set(range(cells)) - {1}
         probabilities = fit.mechanism.treatment_observed[1]
-        assert probabilities.shape == (data.n, cells)
+        # Cell 1 has no row with weight, so the fit gives it no column.
+        assert probabilities.shape == (data.n, cells - 1)
         numerator = fit.mechanism.policy_numerators["dose up"][2]
-        expected = numerator[rows] / probabilities[rows, column]
+        expected = numerator[rows] / probabilities[rows, np.where(column > 1, column - 1, column)]
         assert np.max(np.abs(expected - 1)) > 0.1
         np.testing.assert_array_equal(ll.node_ratio(fit, "dose up", 2)[rows], expected)
         np.testing.assert_allclose(ll.node_ratio(fit, "natural", 2)[rows], 1.0)
@@ -1364,9 +1365,10 @@ def test_only_at_risk_tuples_define_mixed_columns(engine: str) -> None:
         settings={"censoring_learner": LogisticRegression(max_iter=1000)},
     )
     rows = (frame.C1 == 1) & (frame.weight > 0)
-    columns = np.where(frame.F2[rows] == 0, 0, 2)
+    # (1, 0) is held only by rows of weight 0, so the fit has the cells (0, 1) and (1, 1).
+    columns = np.where(frame.F2[rows] == 0, 0, 1)
     probabilities = fit.mechanism.treatment_observed[1]
-    assert probabilities.shape == (len(frame), 3)
+    assert probabilities.shape == (len(frame), 2)
     numerator = fit.mechanism.policy_numerators["dose up"][2]
     expected = numerator[rows] / probabilities[rows, columns]
     np.testing.assert_array_equal(ll.node_ratio(fit, "dose up", 2)[rows], expected)

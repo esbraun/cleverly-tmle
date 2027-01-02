@@ -1172,8 +1172,8 @@ def msm_rule(msm: MSM, data: CausalData, density_bins: int | None = None) -> MSM
     from .learners.density import bin_edges, default_density_bins
 
     doses = np.asarray(data.treatment, dtype=float)
-    if data.two_phase is not None:
-        # The density reads its edges from the phase-two rows it trains on.
+    if data.two_phase is not None or np.any(data.weights == 0):
+        # Match the pooled rows that supply the fitted density's grid.
         doses = doses[np.asarray(data.weights > 0.0)]
     n_bins = default_density_bins(doses.size) if density_bins is None else int(density_bins)
     edges = bin_edges(doses, n_bins, name=data.treatment_name)

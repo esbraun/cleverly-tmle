@@ -32,7 +32,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly.estimators import AdaptiveIPTW
 from cleverly.estimators import iptw as iptw_module
-from cleverly.exceptions import DataError, DataWarning
+from cleverly.exceptions import ConvergenceWarning, DataError, DataWarning
 from tests.unit import _adaptive_iptw_support as s
 
 TOL = 1e-10
@@ -215,6 +215,107 @@ class TestW1bFiniteSampleUnderAGLM:
 
 
 # --------------------------------------------------------------------------------------- W2
+
+
+@pytest.mark.parametrize("kind", ["tiny", "few", "pinned", "blocks"])
+def test_iptw_tilt(kind: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    n = 600
+    a = (np.arange(n) % 3 == 0).astype(float)
+    g = np.full(n, 0.45)
+    weights = np.ones(n)
+    h = np.ones((n, 1))
+    if kind == "tiny":
+        h *= 1e-100
+    elif kind == "few":
+        h[3:] = 1e-16
+    elif kind == "pinned":
+        a[:] = 1
+    else:
+        weights[:] = np.repeat([0.0, 2.0, 5.0], 200)
+        h = np.column_stack((10.0 * (weights == 0), 0.02 * (weights == 2), 7.0 * (weights == 5)))
+
+    solve = iptw_module.solve_bounded_mechanism
+    seen = []
+
+    def spy(j: Any, initial: Any, direction: Any, w: Any, **kw: Any) -> Any:
+        seen.append(direction.copy())
+        return solve(j, initial, direction, w, **kw)
+
+    monkeypatch.setattr(iptw_module, "solve_bounded_mechanism", spy)
+    bounds = (0.1, 0.9)
+    scale = np.mean(weights[:, None] * abs(h), axis=0)
+    moved, epsilon, failure = iptw_module._iptw_tilt(a, g, h, weights, scale, bounds=bounds)
+    (direction,) = seen
+    mass = np.average(abs(h), weights=weights, axis=0)
+    np.testing.assert_allclose(direction, h / np.where(mass > 0, mass, 1), rtol=1e-9, atol=1e-12)
+    replay = np.clip(expit(logit(g) + h @ epsilon), *bounds)
+    np.testing.assert_allclose(moved, replay, rtol=1e-9, atol=1e-12)
+    residual = np.mean((weights * (a - moved))[:, None] * h, axis=0)
+    if kind == "pinned":
+        assert failure == "bounds_pinned"
+        assert residual[0] == pytest.approx(0.1)
+    else:
+        if kind == "blocks":
+            assert failure == solve(a, g, h, weights, bounds=bounds).failure
+        else:
+            assert failure is None
+        assert np.max(abs(residual[mass > 0]) / scale[mass > 0]) < 1e-10
+        if kind == "tiny":
+            np.testing.assert_allclose(
+                epsilon, (logit(1 / 3) - logit(0.45)) / 1e-100, rtol=1e-9, atol=1e-12
+            )
+        elif kind == "blocks":
+            assert epsilon[0] == 0
+            assert np.all(epsilon[1:] != 0)
+
+
+@pytest.mark.parametrize("known", [True, False])
+@pytest.mark.parametrize("factor", [1e-4, 1e6, 1e-9, 1e13])
+def test_iptw_units(known: bool, factor: float) -> None:
+    from tests.unit._capability_sweep_support import _iptw
+
+    rng = np.random.default_rng([422937239, 71, 600, 1])
+    x, z = rng.normal(size=(600, 2)).T
+    p = expit(0.5 * (x - z / 2))
+    a = rng.binomial(1, p)
+    y = a + x + z * z + rng.normal(size=600)
+    options = {"treatment_probabilities": np.c_[1 - p, p]} if known else {}
+
+    def fit(unit: float) -> Any:
+        data = pd.DataFrame({"Y": y * unit, "A": a, "W1": x, "W2": z})
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", ConvergenceWarning)
+            result = (
+                _iptw(random_state=1, g_bounds=(1e-8, 1 - 1e-8))
+                .fit(data, treatment="A", outcome="Y", **options)
+                .single()
+            )
+        assert _record(result).stop == "tolerance"
+        return result
+
+    if factor == 1e-4:
+        data = pd.DataFrame({"Y": y * factor, "A": a, "W1": x, "W2": z})
+        with pytest.warns(ConvergenceWarning):
+            capped = (
+                _iptw(random_state=1, g_bounds=(1e-8, 1 - 1e-8), max_iter=1)
+                .fit(data, treatment="A", outcome="Y", **options)
+                .single()
+            )
+        assert _record(capped).stop == "cap"
+
+    ref, moved = fit(1), fit(factor)
+    assert ref.inference_status == moved.inference_status
+    left, right = ref.estimates["ate"], moved.estimates["ate"]
+    assert left.support.label == right.support.label
+    assert left.inference == right.inference
+    np.testing.assert_allclose(right.psi / factor, left.psi, atol=1e-8, rtol=0)
+    if known:
+        np.testing.assert_allclose(
+            np.array([right.std_error, *right.ci]) / factor,
+            [left.std_error, *left.ci],
+            atol=1e-8,
+            rtol=0,
+        )
 
 
 class TestW2ScoreSolved:

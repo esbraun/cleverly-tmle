@@ -423,7 +423,7 @@ The solver applies the options at each node of each regimen.
 
 | item | rule |
 | --- | --- |
-| units $n_u$ | the distinct clusters of the panel when `cluster=` is set, else the rows. The solver receives every row, and a unit that does not follow the regimen adds zero. So the span and $n_u$ are those of the panel |
+| units $n_u$ | the clusters with positive observation weight when `cluster=` is set, else the positive-weight rows. Nonfollowers contribute zero to the score but still count if their observation weight is positive. This applies to hazard walks too |
 | `msm=` | one stacked solve over the regimen cells. The unit codes are tiled, so a subject counts once across its cells. The steps, norms and rules of a node are read in the scale of its own design, so they do not depend on how the basis is coded ([columns the user codes](point-treatment-tmle.md#columns-the-user-codes)) |
 | cross-fitting | the pooled targeting pass applies the options once over every fold |
 | repeated outcomes | each horizon applies the options at its own nodes |
@@ -1309,7 +1309,13 @@ $$r_t = \frac{g^d_t(A_t \mid H_t)}{g_t(A_t \mid H_t)} \cdot \frac{1\{C_t = 1\}}{
 with the retention evaluated at the **observed** treatment. The policy ratio sits in the numerator
 of the cumulative product and the learned retention in the bounded denominator, so `g_bounds`
 reaches the retention and not the policy ratio. The classifier trains on the units uncensored
-through $t - 1$. The exact-law witnesses and their four mutation controls are in
+through $t - 1$.
+
+At a scalar dose without declared support, each fold learns the edges
+from its own training rows at risk with positive weight, excluding declared atoms.
+Each declared atom needs positive mass in each training set, including at a vector node.
+
+The exact-law witnesses and their four mutation controls are in
 `tests/unit/test_longitudinal_mtp_censored.py`. The
 [censored continuous-policy study](method-evidence/mtp-pricing-censored.md) supports `LTMLE` and
 `SDR` at three cross-fitted nodes on the classifier route (`G39.<engine>.tau3_cross_fitted_censored`).
@@ -1318,6 +1324,14 @@ Other censored continuous-policy keys stay experimental.
 **The grid of the density route.** The pooled-hazard fit gives each row a probability for each
 bin of a grid. The fit requests `density_bins` equal-mass bins and drops duplicate quantiles.
 The surviving bins form the core.
+
+At each visit, the grid uses the recorded doses of people still at risk just before that decision
+who have positive observation weight. Each continuous component excludes its own declared atoms.
+The number of these doses sets the default core count. They also determine which bins are empty
+and where the tails split or merge.
+
+Each fold and restricted fit retains the shared grid and its occupancy. Only eligible training rows supply hazard records. Predictions stay in
+the original row order.
 
 A core bin wider than $h$, the mean width of the interior core bins, is cut into pieces
 of width at most $h$. An empty
@@ -1495,7 +1509,7 @@ before calling its fitting function (R-G6).
 
 **Targeting options.** On the fold-average target a declared `stopping`, `step_bound`,
 `step_search` or `iterate` applies to each fold's fluctuation. Scores are means over all $n$
-rows and a fold's column is zero off its fold, so the `sample_size` threshold $1/n$ on the
+rows and a fold's column is zero off its fold. With positive weights and independent rows, the `sample_size` threshold $1/n$ on the
 all-rows score reads $|P_{n,v} S_v| \le 1/n_v$ on the fold. The interval adds the mean of the
 fold-average curve, the exact remaining score, to the half-width, as for any declared rule.
 
@@ -2158,8 +2172,12 @@ relative rule can take more steps or report an unsolved equation.
 | `step_bound=` | each iteration steps by a length in $(0, \delta]$ along $s / \lVert s \rVert_2$, with $s$ the score vector of the horizon. `step_search=True` takes the length that minimises the walk loss with $h$ held fixed (the root of its slope, to machine precision) | refused (R-c4, `api_redirection`): the walk takes its steps in `step_size` |
 
 A declared rule reads the threshold of [stopping rules](point-treatment-tmle.md#stopping-rules-step-bound-and-best-iterate).
-The units $n_u$ are the clusters of `id=` when the data declare it, and the rows otherwise. The
-span is one, because a hazard lies on $[0, 1]$. The contribution of a target is its influence
+For $n_u$, count each cluster with positive weight once when the data declare `id=` and each positive
+row otherwise. To check for unit weights and compute the initial metric of the one-step
+walk, use the positive rows with weights rescaled to mean one over those rows.
+This applies to both the diagonal second moments and the covariance for `msm=`.
+
+The span is one, because a hazard lies on $[0, 1]$. The contribution of a target is its influence
 curve with unit weights, and its score part with other weights, as the declared difference D4
 states. Under a declared rule the inner maximum-likelihood fit of a per-horizon step stops at
 `min(tol, 1e-12)`. The shipped bar is `tol * 1e-2`.
@@ -3394,7 +3412,7 @@ reaches the same option through a `CausalStudy`. `IPSI` refuses the option with
 | --- | --- | --- |
 | entry | $r_t(i) = \pi_t(A_t \mid H_t)\,1\{C_t = 1\} / \{g_t(A_t \mid H_t)\,c_t\}$ at the observed arm and history, from the unbounded mechanism | `density_ratios.R:55-61` |
 | zero pattern | an entry is zero when the unit is not at risk at node $t$, is censored at $t$, or has zero intervention density at $t$. Node $t$ alone decides it. A unit that leaves a static plan at node 1 and takes the plan's arm at node 2 has a positive entry at node 2 | `density_ratios.R:55-61` (`followed`) |
-| threshold | $Q_q$, the type-7 quantile of all $n \times T$ entries, zeros included. A cross-fitted fit trims the pooled out-of-fold matrix once | `utils.R:41-42`, `density_ratios.R:21` |
+| threshold | $Q_q$, the type-7 quantile of all $n \times T$ entries, zeros included. Rows of observation weight 0 are left out of the quantile and of the shares below. A cross-fitted fit trims the pooled out-of-fold matrix once | `utils.R:41-42`, `density_ratios.R:21` |
 | trimmed ratio | $\tilde R_t = \prod_{s \le t} \min(r_s, Q_q)$ | `eif.R:8-15` |
 | composition with `g_bounds` | the clever covariate is $\mathrm{num}_t / \mathrm{bound}(\mathrm{num}_t / \tilde R_t)$, with $\mathrm{num}_t$ the running product of $\pi_s$. On a row whose ratios the trim never moved, this is the untrimmed clever covariate for every bound pair. On a trimmed row of a plan with a policy node, only the lower limit applies: the policy density sits in the numerator there, so the implied mechanism exceeds one, and an upper limit would restore the untrimmed weight | not in `lmtp`, which has no bound |
 | SDR weight | $W_{t,s}$ is the product of $\min(r_k, Q_q)$ for $k = t..s$, through the same bound composition, with the same lower-limit-only rule on a trimmed row of a policy plan. Every cross-fitted fold trims its own mechanism's ratios at the pooled $Q_q$ | `eif.R` (`compute_weights`) |

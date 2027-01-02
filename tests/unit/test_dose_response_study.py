@@ -995,3 +995,17 @@ def test_the_node_refusal_names_n_jobs_where_the_workers_set_the_peak(
         with pytest.raises(DataError) as raised:
             estimator._planned_fits(_frame(), **COLUMNS)
         assert ("(n_jobs) reduce the node predictions" in str(raised.value)) == named
+
+
+def test_zero_weights_use_the_same_pooled_doses_in_preview_and_both_fits() -> None:
+    frame = _frame()
+    frame.loc[frame.index % 9 == 0, "wt"] = -0.0
+    curve = _curve()
+    design = {"weights": "wt", "strata": ("W2",)}
+    effect = _study(frame, **design).identify(DoseResponseCurve(curve))
+    assert effect.planned_fits(**_learners(), **_BASE).exact
+    routed = _route(frame, curve, design)
+    direct = _direct(frame, curve, {"weights": "wt", "strata": ["W2"]})
+    assert _facts(routed) == _facts(direct)
+    assert routed.diagnostics.support().pairs == routed.pair_support
+    assert all(np.all(x.influence_curve[frame.wt == 0] == 0) for x in routed.estimates.values())
