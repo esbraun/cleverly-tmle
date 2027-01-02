@@ -196,16 +196,43 @@ decide this study. In particular, it has no power or rate experiment.
 
 ## Limitations
 
-Among the `subset_pair` draws with a constant treatment level whose differences
+Under the earlier bound, among the `subset_pair` draws with a constant treatment level whose differences
 retain intervals, only **21 of 26** covered. In 25,000 fresh draws, 149 of 175
 such intervals covered (0.851). All 26 misses were on one side and accounted
 for 0.1% of all draws. Coverage over the whole law does not guarantee coverage
 conditional on observing a constant level.
 
 **Recorded before** the [constant-level check](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md).
-The check withholds the previously covering `policy_pair` interval on draw 1955.
-The positive remaining variance fell below the threshold for addition. Counting
-that interval as lost keeps every registered gate passing.
+The earlier check withheld the previously covering `policy_pair` interval on
+draw 1955 because the increase fell below the cutoff. The
+[full level calculation](../inference.md#a-difference-with-a-constant-treatment-level)
+removes that cutoff for affected pairs and gives this interval back.
+
+The 1,953 registered pairs that the change could reach were fitted again with the
+new calculation. None lost its interval and none got a shorter one. All 107
+checks hold with the new rows in place. In `half_hidden` the 828 affected intervals
+became 1.71 times as long at the median, because the plans already part at the
+first visit and both allowances are paid. The `policy_pair` interval that came back
+is 23% longer than the one in the recorded run, [0.0253, 0.0629] in place of
+[0.0287, 0.0591]. No other interval grew by more than 1%. The table above
+keeps the recorded run.
+
+A separate two-visit example shows what the earlier calculation missed. Among
+2,400 people, both plans give positive probability to the same eight
+followers with no events at the last treatment level. At the first visit the
+plans assign treatment with probabilities .999 and .001 in the relevant
+group. At the second they use 1 and .5. With balanced treatment assignments
+the shared prefix contributes .002 to the coefficient on each row. The
+difference actually uses 3.994 on four and −1.994 on four.
+
+The earlier groups contain both outcomes, so their cuts add nothing. The final group
+alone missed most of the variation these eight rows can hide. The full
+group now uses all eight absolute coefficients, counting the set once.
+
+A similar gap can arise for an [adaptive difference](../adaptive-iptw.md#validation)
+when the policy probabilities agree but the targeted mechanisms differ. This example
+is outside the registered cells. Check treatment histories even when the
+difference has an interval.
 
 These simulations do not establish calibration for weights, clustering,
 missing outcomes, cross-fitting or flexible nuisance learners.

@@ -83,8 +83,8 @@ existing withholding rules. Treat any displayed interval as experimental.
 ## Small-sample scale
 
 The property `reads_skew_t` identifies skew widening on any inference scale.
-The variance source `split_hidden_variance` means that each split included
-its own allowance for unobserved outcomes before taking the median.
+The variance source `split_hidden_variance` means that at least one split
+included an allowance for unseen outcomes. The median can stay unchanged.
 
 An unclustered estimate of a mean of a yes/no outcome, with `bounds` $(0, 1)$, the `"level"`
 scale and no `transform`, forms its interval and test on the logit scale. Let $q$ be the
@@ -137,9 +137,7 @@ arm-mean difference such as `ate` and a stratum effect, the longitudinal estimat
 contrast of two bounded levels, and `result.contrast()` for a difference of two bounded level
 means of one result. This rule reports `"mover"`. A
 difference without recorded components keeps the identity normal interval and says so with
-`interval_scale == "identity"`: an `att` or `atc`, a contrast that reads more than two arms, a
-difference formed as the median over repeated cross-fitting splits, which does not carry the
-splits' arms, and a risk difference of a survival fit (`ate_regimen` of `cleverly.survival`),
+`interval_scale == "identity"`: an `att` or `atc`, a contrast that reads more than two arms, and a risk difference of a survival fit (`ate_regimen` of `cleverly.survival`),
 whose builder records no components.
 
 When both means give positive weight to the same row at any node, or $r>0.3$, the
@@ -161,8 +159,8 @@ interval.
 
 A contrast of derived estimates, such as `paf` and `par`, has no further check
 for hidden outcomes. Neither does a ratio across times or populations, even when shared
-rows allow the skew correction. Separate static arms keep their log Wald interval.
-It can cover too rarely when a risk is close to one.
+rows allow the skew correction. For separate static arms see
+[the risk ratio rule](#risk-ratios-of-static-arms).
 
 Let $b_1,b_0$ be the signed derivatives on the inference scale. For a log risk ratio they
 are $1/\psi_1,-1/\psi_0$. For log odds replace each denominator by $\psi_j(1-\psi_j)$.
@@ -180,12 +178,10 @@ With only a handful of shared followers the linear approximation can
 understate uncertainty. For separable effects the signed derivatives multiply the two
 numerators for each hazard factor before grouping by sign.
 
-The same flag and its limits apply to ratios. For one decision the complete variance of
-each split enters the median rule. The median stores one variance. Transforming that
-median later can give a different interval from transforming each split first. With
-several decisions the median adds nothing and uses the median inflation factor for
-the warning. A cluster reference, replicate weights or an explicit $t$ reference
-keeps its own rule.
+The same flag and limits apply to ratios. At every decision count the median
+uses each split's own complete variance. Transform each split before pooling
+on the inference scale. A cluster reference, replicate weights or an explicit
+$t$ reference keeps its own rule.
 
 For `par` and `paf` the signed derivatives on the reference and observed means are
 $(-1,1)$ and $(-1/\psi_{obs},\psi_0/\psi_{obs}^2)$. The natural course uses the
@@ -227,7 +223,19 @@ The [correlated contrast study](method-evidence/correlated-contrast-interval.md)
 For a learned rule averaged over splits, compute the supplement on each
 split, average the square roots and square the average. A shared row in any
 split counts. The policies are indistinguishable only if they agree in every
-split. A median over splits has no component means and keeps its interval.
+split. A median has no component means.
+For eligible disjoint static arms and regimens, a correlation above .3 in
+every split gives the median a skew-widened $t$ interval. At or below .3
+a split uses MOVER and prevents that implicit widening of the median.
+A supported repeated `ate` can therefore have a wider interval and a different
+p-value at unchanged estimate, standard error and support. Shared followers
+can also trigger skew widening when the variance addition is zero.
+
+For [AdaptiveIPTW](adaptive-iptw.md#validation), subtract two fitted policy
+levels with `contrast()` to check their difference in each split. Subtracting
+two differences that use a common reference gives the same point per split
+but uses the delta curve and loses their allowances. The support reason
+reports this loss.
 
 For a policy averaged over $V$ folds, each person follows only the map
 fitted outside their fold. Let $W$ be the total observation weight for
@@ -285,7 +293,8 @@ variance where reported. Count treatment decisions through the outcome, includin
 ones where both plans agree. Visits that hold a baseline assignment add no decision.
 Separable effects have one baseline decision.
 
-With one decision, add $T$ without changing the support label. With several,
+Outside the [constant-level exception](#a-difference-with-a-constant-treatment-level),
+with one decision, add $T$ without changing the support label. With several,
 add $T$ and mark the contrast `experimental` only if $\sqrt{1+T/V}>1.3$
 with relative tolerance $10^{-9}$. A positive $T$ triggers the flag for $V\leq0$.
 Otherwise add zero.
@@ -295,11 +304,47 @@ Reading another confidence level or evaluating a sensitivity bound keeps the fit
 decision. A simultaneous band carries the flag if it contains a flagged member.
 
 For a mean over splits, check $(\operatorname{mean}_m\sqrt{T_m})^2$ once against the
-variance of the mean. **A median over repeated splits adds nothing at any number of
-decisions.** With several decisions, compare the median of the split multipliers to
-1.3, applying the tolerance once. A flagged median reports `experimental` and can
-have a much too short interval. Each split keeps its own flag. A split that withholds
-the interval takes precedence.
+variance of the mean. For a fixed number of repeated splits use
+$\operatorname{median}_j[V_j+T_j+(x_j-\operatorname{median}_k x_k)^2]$
+on the inference scale, with $T_j$ zero when the split declines the addition.
+Use the midpoint for even counts. The splits reuse observations, so there
+is no division by their count. The median of the pre-decision multipliers
+above 1.3 with the same tolerance marks a several-decision report
+`experimental`. This label never gates the variance again. Withholding
+takes precedence.
+
+For curve resampling, compute the same median without $T_j$. Leverage
+scales this base alone. A direct simultaneous band standardizes by the
+base after undoing leverage and uses the full SE for width. A repeated
+fit's band still combines split critical values.
+The joint covariance matrix multiplies the complete median by leverage, so
+its diagonal can differ from the reported variance.
+
+In 100 development draws per fault example, the median length ratio
+to the first split was 1.00 for both laws. The benchmark is 3.92 times the
+true first-order SE. Ratios give the median and range across draws.
+
+| Example | Relative to the first split | Relative to the benchmark | Relative to the old median |
+| --- | --- | --- | --- |
+| One decision, `hidden_side` | 1.00 (.67 to 1.45) | 1.64 (1.14 to 2.44) | 1.59 (1.18 to 5.16) |
+| Two decisions, `two_stochastic` | 1.00 (.53 to 1.85) | 4.31 (2.52 to 9.47) | 6.14 (1.86 to 298) |
+
+These examples measure the cost of guarding against unseen outcomes.
+A paired screen fitted 1,000 fresh draws of each law and read the old and the new
+interval from the same fit. The old one has neither the added variance nor the skew
+widening. This is a screen of these laws, not a registered study.
+The differences keep their `experimental` label. With few followers the new interval
+covers more than 95% because it is wide.
+
+| Laws | Comparisons | Coverage, new interval | Coverage, old interval |
+| --- | --- | --- | --- |
+| Few outcomes decide, such as the two above | 10 | .995 to 1.000 | .685 to .853 |
+| In between | 10 | .966 to .975 | .927 to .951 |
+| Policies with broad overlap | 10 | .952 to .971 | .941 to .966 |
+
+With broad overlap the mean standard error was .985 to 1.023 times the spread of the
+estimates. Four of those ten comparisons were unclear on the first 1,000 draws (1.027 to
+1.040), and the range gives their reading on 3,000 further draws.
 
 The checks below used simulated data. Coverage is the share of intervals that included
 the true difference when the analysis was repeated. A law specifies how to draw a new
@@ -327,34 +372,142 @@ sample, including the chances of treatment and of each outcome.
 
 ### A difference with a constant treatment level
 
-A constant outcome among the scored followers at one treatment level of a varying
-node withholds the mean. A direct difference can still use the skew-widened $t$
-when its own calculation accounts for all the missing variance. Equal policy
-coefficients on a shared level cancel. Unequal coefficients require the signed
-gap calculation above, even on a level both plans use.
+For binary outcomes a direct difference, risk ratio or odds ratio can have
+an interval even if a treatment level has just one outcome among the scored
+followers of a plan. The fit checks both means with just that refusal set
+aside. Other refusals still apply. The means keep their own statuses. A hazard risk can
+qualify separately when the [hazard supplement](longitudinal-tmle.md#a-node-with-no-event)
+covers every affected level.
 
-This applies to two binary means from the same pooled, single-split categorical
-`TMLE` or `LTMLE` fit, including a single event risk at one horizon under either
-survival engine. The plans can be fixed, rules or known stochastic assignments.
-A single-decision longitudinal fold average can qualify with all validation maps
-and their equal-fold weights. A point-treatment fold average stays withheld.
-The exception excludes clusters, replicate inference, repeated splits, learned
-rules, projections, competing causes and policy-weighted variance.
+For each constant level of either plan, take the rows with a nonzero final
+outcome coefficient under that plan and a nonzero net coefficient in the
+contrast. At an event horizon count only followers still at risk and observed
+then. Use the absolute net coefficients as weights for the same cuts at the
+fit's confidence level. Take no residual credit for this group. Equal sets of
+rows with the same value count once. Exact cancellation costs nothing.
 
-Both means and the difference must otherwise support inference. The difference
-must equal the subtraction in point and influence curve, with matching units
-and covariance rule. The policy records must agree on the endpoint and rows
-and differ on a group with positive mass. With $B$ the hidden variance at the
-fit's confidence level and $N$ the node variance already included, require the
-full $T=\max(0,B-N)$ exactly once. A computed zero qualifies. With several
-decisions, a positive $T$ below or at the flag threshold leaves the interval withheld.
+For risks $a,b$ the multipliers are $1,-1$ for subtraction, $1/a,-1/b$ for log
+risk ratios and $1/[a(1-a)],-1/[b(1-b)]$ for log odds ratios.
 
-The support reason warns about sparse events even at zero. See the
-[conditional results](method-evidence/correlated-contrast-interval.md#limitations).
-A later direct subtraction with the same evidence uses the same decision.
-MOVER, ratios and further functions of the difference inherit the refusal.
-The bound supplies no joint covariance. The difference stays out of automatic
-bands, an explicit band requiring it is refused, and bootstrap results are diagnostic.
+Assign each last-visit group or shared entry wholly inside a level to that
+level once. Use the smallest containing level, breaking ties by row order.
+Take the larger of the full level variance and the sum assigned after credit.
+Keep other groups and earlier visits. Compare complete shared views as above.
+
+When the plans first differ before the last visit, adding the visit standard
+deviations can count the same followers twice and make the interval wider
+than needed. In a separate screen of event risks, among pairs that regained
+an interval, the median ratio of the reported standard error to the one
+using only the larger allowance was 1.45.
+
+Taking only the larger allowance can leave out uncertainty. The same
+scored followers can represent different people at the two visits.
+In the eight-row example in `test_early_group_and_last_level_overlap`,
+one follower represents three people at each visit, with five distinct
+people in all. With no events in that one follower, the 95% calculation
+allows a common risk of 0.975. On the scale of eight times the risk
+difference, the larger allowance reaches only 2.925 of the possible 4.875.
+
+Add the entire excess over the node variance already included, even below
+the 1.3 cutoff. With several decisions a positive addition gives an
+`experimental` interval. A sparse level can still make it
+[too narrow](method-evidence/correlated-contrast-interval.md#limitations).
+
+For targeted means use one independent, single-split categorical `TMLE`
+or `LTMLE` fit with matching records, rows and horizon. Differences use the
+skew-widened t. They can include known stochastic plans, individual event
+risks under either engine and a single longitudinal decision with complete
+fold maps and equal-fold weights. Ratios use the log skew-widened t for
+interior means with shared paths and unit weights. They cover a known point
+rule against another rule, fixed assignment or known stochastic policy,
+and fixed or known deterministic plans with one or two binary longitudinal
+decisions and a final binary outcome or iterated event risk.
+
+Natural-course comparisons, unreadable records, MOVER, repeated splits,
+clusters, competing causes, projections, learned rules, replicate inference
+and policy-weighted variance stay outside this exception. A later direct
+comparison needs the same evidence. Further functions inherit the refusal.
+The adjustment supplies no joint covariance. Automatic bands omit the
+pair, explicit bands requiring it fail and bootstrap results are diagnostic.
+
+A direct [AdaptiveIPTW difference](adaptive-iptw.md#validation) has its own
+route for distinct policies sharing followers, with known probabilities,
+independent rows and complete outcomes. It uses the net outcome coefficient
+from the two fitted mechanisms. A repeated fit checks each split before
+forming the median. If any split needed the constant-level exception, the
+median keeps its interval but a subsequent transformation or ratio of that
+median has none. The affected means remain unavailable for inference.
+
+### Risk ratios of static arms
+
+For two distinct levels of a point treatment with a binary outcome, the registered
+risk ratio and `result.ratio()` use the log influence curve $D_1/p_1-D_0/p_0$.
+Let $s$ be its reported standard error after corrections. For the terms $u$ on the
+rows carrying the curve, with the variance rule's centering, set
+$a=\sum u^3/[6(\sum u^2)^{3/2}]$. A repeat median uses its central curve and
+its full variance including displacement on the log scale. A sensitivity endpoint
+with a different curve or spread makes its own comparison.
+
+For a positive finite estimate with finite log, supplied inference, finite $a$ and
+finite $s>0$, widen only if $2|a|>s$. Equality keeps the base interval. A declared
+cluster, even singleton IDs, replicate weights, a separate t reference or a transform
+excludes this rule. So do an odds ratio, a ratio of continuous means and a custom
+function, even when the function returns the same ratio.
+
+With $e=\log(\hat p_1/\hat p_0)$, $z$ the two-sided normal critical value,
+$K=2z^2+1$, $t$ the existing critical value (normal when degrees of freedom are
+absent) and $m$ the score or caller margin, exponentiate the two limits
+
+$$
+e-s[t+\max(0,-aK)]-m,\qquad e+s[t+\max(0,aK)]+m.
+$$
+
+For a variance union the comparison uses the reported spread but the formula uses
+the curve spread, retaining the entire base interval in the union. Final allowances
+stay on the reported scale. The test inverts the nested intervals at the log null.
+Reversing the arms negates $e$ and $a$ and exchanges the two sides. No variance
+for shared followers enters this calculation.
+
+Few rows of one arm without the outcome can skew the log risk ratio. At a fixed law
+with positive variance and consistent absolute third moments, $a$ tends to zero.
+The additional width is at most $|a|Ks$ on the log scale. This first-order argument
+does not give equal tails or a second-order repair. The rule omits the log curvature
+term $-z^2(s_1^2-s_0^2)/(2s)$, where the two variances are those of the relative
+arm errors.
+
+A single Bernoulli mean gives $6a/s=(1-2p)/(1-p)$ in population
+moments, motivating the cutoff above .8. That interpretation is approximate for two arms.
+
+In paired exploratory simulations with 8,000 rows, treatment probability .0125
+and risks .95 versus .99, coverage over 3,000 attempts including losses rose from
+.902 to .958. Shown log intervals were 16.7% longer on average. Across eight
+ordinary designs the increase averaged .76%. These comparisons informed selection
+of the rule.
+
+In conditional binomial sums with 25 versus 475 observations and
+risks .60 versus .99, the rule applied only .95% of the time and coverage stayed
+at .9282. Sparse strata can still give unreliable inference.
+
+The registered `static-arm-rr-interval` study fits four laws, 4,000 samples each, and
+every check passes. A sample without an interval counts as a miss. The base interval is
+read on the same fits.
+
+| law | coverage | lower 99% limit | base interval | added log length | samples without an interval |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 8,000 rows, 1.25% treated, risks .95 and .99 | 96.4% | 95.5% | 91.5% | 16.6% | 32 |
+| the same, three repeated splits | 96.0% | 95.1% | 90.3% | 16.7% | 28 |
+| 4,000 rows, 50 of them treated, risks .936 and .99, 15 folds | 96.4% | 95.6% | 84.4% | 20.0% | 138 |
+| 1,000 rows, 10% treated, risks .05 and .10 | 96.6% | 95.8% | 96.6% | 0 | 26 |
+
+The rule applied to all but five intervals of the first three laws and to none of the fourth.
+With 50 treated rows, 3,857 of the 3,862 intervals shown cover the ratio, and most misses
+are samples without an interval. The misses of the first two laws stay uneven. The interval lies above the
+ratio in 101 and 119 samples and below it in 13 and 14. A second set of 4,000 samples of
+each law holds the controls. The learners contain the truth in every law, so the study
+does not test the choice of learners. The
+[committed results](https://github.com/esbraun/cleverly-tmle/tree/main/tests/canonical/static_arm_rr_interval)
+hold every sample, and `tests/unit/test_static_arm_rr_interval_design.py` recomputes the
+verdicts.
 
 ### The skew-widened t interval
 
@@ -504,7 +657,7 @@ Three cases report no interval, no p-value and no standard error
   value in its stratum, among rows of positive weight. The arm's term of the curve is then close
   to zero although the true outcome variance there can be positive, so the plug-in standard error
   leaves that arm's variance out. No interval built on that standard error, on any scale, can
-  repair it. Apart from [a fully adjusted difference](#a-difference-with-a-constant-treatment-level),
+  repair it. Apart from [a fully adjusted pair](#a-difference-with-a-constant-treatment-level),
   a difference or ratio takes the status, `rr`, `or` and `paf` included. The fit then builds
   no simultaneous band.
 - `"separated_score_plugin"`: the estimate's own score column has no finite solution in the
@@ -2086,13 +2239,13 @@ status. A shown status returns the plug-in interval and the estimate carries the
 | `"few_cluster_estimand_plugin"` | an estimate of a measured fit family, on a fit that reads at least the family's floor but fewer than the estimate's own floor: the entry of its kind in `POINT_ESTIMAND_FLOORS` or `LONGITUDINAL_ESTIMAND_FLOORS`. A parameter status: the measured contrast of the same fit keeps the ordinary status. [Clusters](#clusters) gives the reason | shown: return the plug-in values on the Student t reference of [Clusters](#clusters), with at most $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"low_dose_support_plugin"` | a `DoseResponseTMLE` pair whose clever covariate has a node Kish effective size below the declaration's `support_floor` (default 60). The pair stays in the simultaneous band. [Support](dose-response.md#support) gives the reason | shown: return the influence-curve values under the experimental label | `std. error` | [X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) |
 | `"sparse_arm_plugin"` | an estimate of an unclustered or clustered cross-fitted `TMLE` arm mean or contrast whose arm-variance count $c_{\mathrm{lab}}$, the Kish count of the squared inverse-propensity weights of an arm it reads, is below `ARM_SUPPORT_FLOOR` (20), or below `ARM_SUPPORT_FLOOR_IN_SAMPLE` (160) for a fit without cross-fitting. The estimate keeps the leverage-corrected interval of [Arm leverage correction](#arm-leverage-correction). An estimate at or above the floor takes the label too when one row or cluster holds more than half an arm's variance share. An estimate that is not an arm mean or contrast takes the label below its fit's floor, where the value of a treatment rule on a cross-fitted fit counts all rows that follow the rule, and a longitudinal estimate below 20. Of these only the coefficients of a projection or a working model carry a correction. Such a coefficient also takes the label when fewer than 24 rows decide it on a cross-fitted fit, or a count that rounds below 40 on an in-sample one ([its count](#leverage-of-a-projection-coefficient)). So does an estimate of a `StructuralNestedMean` fit with a binary outcome or unequal weights, and one with 1% to 10% of its variance in cells whose outcome never varies ([rare events](structural-dynamic-effects.md#rare-events-and-constant-cells)). A fit without an arm propensity takes it with no count. The estimate stays in the simultaneous band, which then takes the label too | shown: return the reported values, leverage-corrected where the correction applies, under the experimental label | `std. error` | [F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
-| `"constant_node_plugin"` | a single outcome within a scored treatment level of a varying node, unresolved coefficient support, or a longitudinal parameter that reads a constant final outcome or whose recursion read a constant 0 or 1 on the fitted rows with positive observation weight, such as a horizon at a grid node with no event among the regimen's followers at risk, on a fit outside the reach of the boundary-node supplement (SDR, IPSI, the IPW and g-formula baselines, repeated fold draws, `variance="policy_weighted"` and the other kinds [A node with no event](longitudinal-tmle.md#a-node-with-no-event) lists), and every contrast or restricted mean that reads it except [a fully adjusted difference](#a-difference-with-a-constant-treatment-level). An `LTMLE` iterated-mean or hazard fit, or a `SurvivalDRTMLE(guard=())` fit, inside the reach keeps its status and adds a variance that bounds the error the node can hide. The simultaneous band leaves it out. The other parameters of the fit keep their status. Outside the supplement's reach this includes a hazard risk at a follower limit. | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F31](../roadmap.md#f31-inference-at-a-boundary-node-estimate) |
+| `"constant_node_plugin"` | a single outcome within a scored treatment level of a varying node without full zero-event path coverage, unresolved coefficient support, or a longitudinal parameter that reads a constant final outcome or whose recursion read a constant 0 or 1 on the fitted rows with positive observation weight, such as a horizon at a grid node with no event among the regimen's followers at risk, on a fit outside the reach of the boundary-node supplement (SDR, IPSI, the IPW and g-formula baselines, repeated fold draws, `variance="policy_weighted"` and the other kinds [A node with no event](longitudinal-tmle.md#a-node-with-no-event) lists), and every contrast or restricted mean that reads it except [a fully adjusted pair](#a-difference-with-a-constant-treatment-level). An `LTMLE` iterated-mean or hazard fit, or a `SurvivalDRTMLE(guard=())` fit, inside the reach keeps its status and adds a variance that bounds the error the node can hide. The simultaneous band leaves it out. The other parameters of the fit keep their status. Outside the supplement's reach this includes a hazard risk at a follower limit. | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F31](../roadmap.md#f31-inference-at-a-boundary-node-estimate) |
 | `"stack_failure_plugin"` | an estimate of an admitted per-arm `CTMLE` fit whose arm stack failed on the sample. The arm mean of a sound arm keeps its status. The fit emits a `DataWarning` that names the arm and the failed condition. [Parametric per-arm intervals](collaborative-tmle.md#parametric-per-arm-intervals) gives the three conditions | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [X58](../roadmap.md#x58-per-arm-outcome-adaptive-c-tmle-intervals-with-a-parametric-outcome) |
 | `"jackknife_refit_plugin"` | an estimate of a fit with `cluster_variance="jackknife"` whose leave-one-cluster-out refit raised or withheld that estimate's interval on at least one cluster. The fit emits a `DataWarning` that names each cluster and what happened, and the estimate's jackknife record lists them. The other estimates keep their status. [Cluster jackknife](#cluster-jackknife) gives the construction | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"replicate_refit_plugin"` | an estimate of a fit with `replicate_variance="refit"` whose refit under at least one replicate column raised or withheld that estimate's interval. No replicate is dropped, because dropping one breaks the balance of BRR and Fay and the one-deletion-per-PSU structure of a jackknife. The fit emits a `DataWarning` that names each column. [Replicate weights](#replicate-weights) gives the construction | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"replicate_refit_floor_plugin"` | an estimate of an in-sample `TMLE` fit with `replicate_variance="refit"` whose own design df, over the rows its curve reads, is below `REPLICATE_DF_FLOOR` (15). The data preflight refuses a design or baseline stratum below the floor, so this is the backstop for an estimate on fewer rows | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"concentrated_psu_plugin"` | an estimate of a replicate-weight fit (`replicates=`) whose PSUs, among the rows its curve reads, differ in weight mass and amount to fewer effective PSUs $\lfloor K+0.5\rfloor$ than the default interval floor of the fit's kind (10 point, 20 longitudinal). [Replicate weights](replicate-weights.md#conditions) gives the reason | shown: return the replicate values on the design degrees of freedom, under the experimental label | `std. error` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
-| `"constant_arm_cell_plugin"` | an estimate of any outcome from `TMLE`, `DRTMLE`, `CTMLE` or another point-treatment TMLE-family fit with a discrete treatment, an arm mean or a mean under a regime, learned rule, IPSI tilt, policy or risk-ratio tilt, that reads a treatment arm holding a single observed outcome value (among positive-weight rows with nonzero density or ratio for that code) in the stratum the estimate reads, and every contrast or ratio that reads it except [a fully adjusted difference](#a-difference-with-a-constant-treatment-level), `rr`, `or` and `paf` included. A working-model or projection coefficient of such a fit reads every arm and takes it too, and a coefficient of a model saturated over its arm-by-modifier cells also takes it when a cell it reads holds one outcome value. The fit builds no simultaneous band. The other estimates keep their status. [Small-sample scale](#small-sample-scale) gives the reason | raise `CapabilityError` with the reason of the status. `plugin_interval` is `(nan, nan)` and no p-value is computed | `plug-in SE (diagnostic)` | [F41](../roadmap.md#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
+| `"constant_arm_cell_plugin"` | an estimate of any outcome from `TMLE`, `DRTMLE`, `CTMLE` or another point-treatment TMLE-family fit with a discrete treatment, an arm mean or a mean under a regime, learned rule, IPSI tilt, policy or risk-ratio tilt, that reads a treatment arm holding a single observed outcome value (among positive-weight rows with nonzero density or ratio for that code) in the stratum the estimate reads, and every contrast or ratio that reads it except [a fully adjusted pair](#a-difference-with-a-constant-treatment-level), `rr`, `or` and `paf` included. A working-model or projection coefficient of such a fit reads every arm and takes it too, and a coefficient of a model saturated over its arm-by-modifier cells also takes it when a cell it reads holds one outcome value. The fit builds no simultaneous band. The other estimates keep their status. [Small-sample scale](#small-sample-scale) gives the reason | raise `CapabilityError` with the reason of the status. `plugin_interval` is `(nan, nan)` and no p-value is computed | `plug-in SE (diagnostic)` | [F41](../roadmap.md#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
 | `"separated_score_plugin"` | an estimate whose own score column has no finite solution in a logistic targeting step, and every contrast or ratio that reads it. The rows that a combination of arms, strata or design columns separates leave the coefficient of that column open. With fold-specific steps, one such fold is enough. An estimate whose column the other rows fix keeps its status, and the result reads experimental. The fit builds no simultaneous band. [Small-sample scale](#small-sample-scale) gives the reason. A declared hazard bound that excludes the follower limit also gives this status, unless a higher-priority status applies. | raise `CapabilityError` with the reason of the status. `plugin_interval` is `(nan, nan)` and no p-value is computed | `plug-in SE (diagnostic)` | [F41](../roadmap.md#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
 | `"out_of_range_plugin"` | an estimate of a mean or a difference of a yes/no outcome, clustered or not, whose value lies on or outside the range the parameter can take, `(0, 1)` or `(-1, 1)` in float arithmetic, and every contrast or ratio that reads it. A constant arm cell takes precedence. The estimate stays in a band with `band_scale="identity"`. [Small-sample scale](#small-sample-scale) gives the reason. This includes a hazard risk of zero or one at a follower limit within the supplement's reach. | raise `CapabilityError` with the reason of the status. `plugin_interval` is `(nan, nan)` and no p-value is computed | `plug-in SE (diagnostic)` | [F41](../roadmap.md#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
 | `"riesz_fixed_dictionary_plugin"` | a solved `RieszTMLEMethod` fit with a `fixed` dictionary at any `DirectRiesz` stage. This includes every user `Sieve`, since the basis limits cap even a growing schedule. The dictionary may fail to approximate the required weights, leaving a term linear in the outcome regression error. The point estimate remains available. Use `plugin_std_error` and `plugin_interval` only as diagnostics. See the [projection argument](riesz-tmle.md#remainder-and-the-support-condition) | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [R2](../roadmap.md#r2-evidence-gated-riesz-catalog-expansion) |
@@ -2237,7 +2390,7 @@ clustered point-treatment fit and checks its reports in this section. The file
 with 39 clusters.
 
 A contrast inherits its inputs' status except for a
-[direct difference with a complete variance bound](#a-difference-with-a-constant-treatment-level).
+[direct pair with a complete variance bound](#a-difference-with-a-constant-treatment-level).
 A call to `simultaneous_bands()` requiring that difference or a withheld mean raises
 `CapabilityError`. The automatic longitudinal band can still cover the remaining eligible
 estimates when at least two remain.
@@ -2254,7 +2407,7 @@ A selection that mixes statuses either takes the parameter status or raises `Val
 
 | function | selection | result |
 | --- | --- | --- |
-| `contrast()`, `ratio()`, `rmst()`, `rmtl()`, and `smooth_contrast` in `cleverly.inference.results` | a fit status and the parameter status, such as an inferential risk and a constant-node risk | apart from [a fully adjusted difference](#a-difference-with-a-constant-treatment-level), the derived estimate takes the status `precedent_status` picks. `"constant_node_plugin"` withholds its interval, so it wins over any fit status, and the derived estimate reports no interval |
+| `contrast()`, `ratio()`, `rmst()`, `rmtl()`, and `smooth_contrast` in `cleverly.inference.results` | a fit status and the parameter status, such as an inferential risk and a constant-node risk | apart from [a fully adjusted pair](#a-difference-with-a-constant-treatment-level), the derived estimate takes the status `precedent_status` picks. `"constant_node_plugin"` withholds its interval, so it wins over any fit status, and the derived estimate reports no interval |
 | the same functions | inputs that carry the node-variance supplement ([a node with no event](longitudinal-tmle.md#a-node-with-no-event)) | the derived estimate adds the supplement at its own gradient over the fit's shared loadings. Inputs whose loadings come from different fits raise `CapabilityError` |
 | the same functions | two different fit statuses | `ValueError`. An inferential status would give the refused input an interval. No fit produces this input, because the estimator stamps one fit status on every estimate |
 | `median_estimates` in `cleverly.inference.influence` | repeats whose estimates declare different statuses, of any kind | `ValueError`. The median would report one draw's refusal under the other draw's name |
@@ -3328,6 +3481,10 @@ inference scale. A bounded difference follows the [two rules](#small-sample-scal
 | `contrast(h, names, transform=f)` | $v=h(\hat\psi)$ | $f'(v)\,\nabla h^\top IC$ | the sorted pair $f^{-1}(f(v) \pm q\,se)$ |
 | `ratio(a, b)` | $v=\psi_a / \psi_b$ | $IC_a/\psi_a - IC_b/\psi_b$ | $\exp(\log v \pm q\,se)$ |
 
+These are the symmetric base intervals. For a ratio of two distinct static
+arms see [risk ratios of static arms](#risk-ratios-of-static-arms). A named ratio
+and a custom quotient can therefore give different limits and p-values.
+
 The transform row is `ci(contrast = list(f, f_inv, h, fh_grad))` of R `drtmle` 1.1.2
 (`R/confint.R`, lines 146 to 167). `drtmle` takes the gradient of $f \circ h$. This package takes
 $\nabla h$ and $f'$ and applies the chain rule. The limits are sorted after the inverse map, so a
@@ -3503,7 +3660,7 @@ scale and the logit band costs nothing beyond the identity band.
 | --- | --- |
 | a mean under an intervention, regimen, policy, regime, tilt or the observed law | $(0, 1)$ |
 | a difference of two such means, including `att`, `atc` and `par` | $(-1, 1)$ |
-| a ratio | no bounds, with a skew-widened $t$ on the log scale for overlapping policies |
+| a ratio | no bounds, with a skew-widened $t$ on the log scale for overlapping policies or [one-sided widening for static risks](#risk-ratios-of-static-arms) |
 | `paf` | no bounds, with a skew-widened $t$ on the identity scale |
 | `contrast(..., transform=)` | no bounds, with a skew-widened $t$ on the transformed scale for two overlapping policies |
 | a projection or MSM coefficient | no bounds on its own scale |
@@ -3717,15 +3874,15 @@ The pointwise interval of a band member is its own `ci`, and the band is symmetr
 with half-width $\hat c\,\widehat{se}$. The two share the centre and the standard error, so the band
 contains the pointwise interval exactly when $\hat c$ reaches the member's pointwise critical value
 on each side. That value is 1.96 for a member on the identity scale (the log scale for a ratio).
-A `"skew_t"` member (including a policy difference on this scale) reaches $t + |\hat a| K$ standard
-errors on its heavy side and $t$ on the other, where $t$ is its capped $t$ quantile and
+A `"log_skew_t"` member on the log scale or a `"skew_t"` member on the identity scale reaches $t + |\hat a| K$ standard
+errors on its heavy side and $t$ on the other, where $t$ is its existing critical value and
 $K = 2z^2 + 1$. A MOVER
 difference (`"mover"`) has two half-widths that differ:
 
 | target | default band | $t$ band |
 | --- | --- | --- |
 | an `"identity"` or `"log"` member: a ratio, or an unbounded target that takes neither the skew-widened $t$ nor MOVER, under either band scale | contains the pointwise interval when $\hat c \ge 1.96$ | contains it when $\hat c \ge 1.96$, since $c_j \ge \hat c$ |
-| a `"skew_t"` member (its band is on the identity scale) | contains it only when $\hat c \ge t + \lvert\hat a\rvert K$; otherwise not nested | the same, with $c_j$ |
+| a `"skew_t"` or `"log_skew_t"` member on its inference scale | contains it only when $\hat c \ge t + \lvert\hat a\rvert K$; otherwise not nested | the same, with $c_j$ |
 | a policy difference with a variance supplement on the identity scale | the critical value uses the curves alone. The half-width uses the total SE and contains the pointwise interval only if it reaches both sides | the same with $c_j$ |
 | a `"mover"` difference under `band_scale="identity"` | contains it only when $\hat c\,\widehat{se}$ reaches both MOVER half-widths; otherwise not nested | the same, with $c_j$ |
 | bounded binary-outcome mean or difference under `band_scale="logit"` | not nested: the band sits on the range-logit scale | not nested |
@@ -3860,7 +4017,7 @@ significance level, draw count, multiplier distribution, seed, and cluster struc
 longitudinal fit's studentized bootstrap band is rebuilt the same way, from the retained
 parameters' replicate estimates and replicate standard errors at the same level.
 
-A [difference with a constant treatment level](#a-difference-with-a-constant-treatment-level)
+A [pair with a constant treatment level](#a-difference-with-a-constant-treatment-level)
 stays out of both families. Below two retained parameters neither band exists.
 A narrowed band of either kind is `experimental` because no study measures a band over the subset.
 

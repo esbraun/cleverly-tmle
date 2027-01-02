@@ -283,7 +283,8 @@ risk curve, the study may have measured
 For a difference between policies, read the reason before interpreting the interval.
 The fit can [flag the difference](inference.md#when-a-policy-difference-gets-a-flag)
 when few people who matter most to the comparison show both outcomes.
-The interval for a median over repeated splits gets no extra width even when flagged.
+A median over repeated splits includes each split's own variance. A flag warns
+that few outcomes decide the comparison, even after the interval widens.
 
 The quickstart's `ate` reads `experimental` because the score has
 [no declared bounds](inference.md#when-rare-outcomes-are-missing).
@@ -414,6 +415,11 @@ that you build yourself with `result.contrast(...)` is experimental there. Reque
 name instead, with `ATE()`.
 
 ### Labels of ratios and other derived estimates
+
+For a risk ratio of two fixed treatment levels, few people without the outcome in
+one group can make one end of the interval too short. The summary says when the
+interval widens that end. The estimate, standard error and support label stay the
+same. A supported comparison can still miss the true ratio too often in small groups.
 
 In `interval_scale`, `log_skew_t` means the interval allows for skew on the log
 scale before returning to a ratio. A transform name followed by `_skew_t` means

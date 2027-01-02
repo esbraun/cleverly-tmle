@@ -277,6 +277,7 @@ def _primary(
             "estimate": item.estimate,
             "inference_estimate": item.estimate,
             "std_error": item.std_error,
+            "withheld": int(item.withheld),
             "ci_lower": item.low,
             "ci_upper": item.high,
             "inference_scale": "identity",

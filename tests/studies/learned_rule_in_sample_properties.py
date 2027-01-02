@@ -54,6 +54,7 @@ from tests.studies.evidence.properties import (
     REPLICATE_COLUMNS,
     cell_groups,
     control_row,
+    count_withheld,
     paired_displacement,
     payload_cell,
     payload_replicate,
@@ -466,7 +467,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     necessity_verdicts(summary, rows, TARGETING_NECESSITY)
     report_target_distinction(summary, rows)
     report_weak_limit(summary, rows)
-    base.count_withheld(summary, rows)
+    count_withheld(summary, rows)
     return finish(summary, rates)
 
 

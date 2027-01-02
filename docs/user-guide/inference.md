@@ -67,12 +67,28 @@ even though some untreated followers had costs. The data cannot tell you how muc
 vary among those treated followers. The [check](../technical-reference/longitudinal-tmle.md#a-node-with-no-event)
 can also remove intervals that would have covered the true value.
 
-For a yes/no outcome, you may still see an interval for the difference between two plans
+For a single event, a hazard fit can still show the risk interval. If a group has
+zero events, the fit checks that its extra variance covers every follower who
+contributes to that group's score at the visit. Check how many people still
+follow the plan. With few events, even the wider interval can be too narrow.
+
+For a yes/no outcome, you may still see an interval for a difference, risk ratio or odds ratio
 when one mean has none. For example, if the plans agree for some people, the
 uncertainty for those people can cancel when you subtract. Check the numbers of
 events and non-events among followers at that visit. With few events, even an interval
 that [accounts for the missing variation](../technical-reference/inference.md#a-difference-with-a-constant-treatment-level)
-can be too narrow. This exception does not cover costs or ratios.
+can be too narrow.
+
+If the plans first differ at an earlier visit, the interval can also be
+wider than needed. The fit can count the same followers twice because
+they can represent different people at the two visits. Keeping only the
+larger of the two allowances can miss some of that uncertainty.
+
+For a ratio, even shared followers can contribute uncertainty.
+The exception does not cover costs, comparisons with the observed course or later
+transformations of the reported pair. With `AdaptiveIPTW`, this check covers
+a direct difference between two policies with shared followers. The two fits
+can give the same person different weights even when the policies agree.
 
 If the value is fixed by design, treat it as known. Otherwise consider a plan or a longer
 follow-up with more variation. A later visit can still have no events. With many distinct
@@ -172,13 +188,41 @@ clustered resampling and the fits that refuse a bootstrap.
 
 ## Go deeper
 
+### Check the interval on data like yours
+
+For a yes/no outcome at one visit, you can see how often the usual interval would contain
+the true value in samples like yours. Start with a TMLE or DR-TMLE fit on independent rows.
+Run `result.check_interval()` for a single estimate. If the fit reports several, pick one by
+name, for example `print(result.check_interval("ate", random_state=7).summary())`.
+
+Read the **as fitted** row first. The check draws people from your data with replacement,
+then draws their treatment and outcome using the chances from your fit. That gives a population
+whose true effect you can calculate. The check repeats your analysis on 400 new samples and
+counts how often the intervals shown contain that effect.
+
+Look at **Failed** and **Withheld** too. When either count is positive, compare **Interval covers**
+with **Covers, of all draws**. The [second percentage](../technical-reference/validation-methods.md#interval-check)
+counts every requested draw in the denominator.
+
+The other rows ask what would happen if people least likely to get each treatment had a
+different risk under it. Compare **Interval covers** with the level you asked for. A low row
+points to a risk worth investigating, even when your original analysis is sound. Check whether
+that risk makes sense for those people. High rows can miss a difference your outcome model
+left out, especially if it predicted the same risk for everyone on a treatment.
+
+The [scenario rules](../technical-reference/validation-methods.md#interval-check) explain the
+ranges and blind spots. The check leaves your results unchanged and excludes bootstrap intervals
+and bands.
+
 ### Run a coverage study of your own setup
 
-A support label says whether a simulation study covers your kind of fit. It does not test your
-learners on data like yours. When the label reads `experimental`, when your sample size or kind of
-outcome differs from the studied ones, or when you want to see whether your learners are good enough
-on a law as hard as your data, you can run a small study of your own. A coverage study draws many
-data sets from a simulated process whose true effect you know, runs your analysis on each, and
+Run a coverage study if the interval label reads `experimental` or if your sample size or
+outcome differs from those studied. You can also use one if the
+[interval check cannot simulate your design](../technical-reference/scope-and-refusals.md#interval-check-refusals)
+or you want to try a risk pattern outside its scenarios.
+
+A coverage study draws many data sets from a simulated process whose true effect you know,
+runs your analysis on each, and
 counts how often the interval holds the truth (`CoverageStudy`). One fit cannot tell you this,
 because coverage describes repeated samples ([coverage
 studies](../technical-reference/validation-methods.md#coverage-studies)).
@@ -252,10 +296,6 @@ own loop of fits, build one `ReplicationRecord` (the estimate, standard error an
 fit) per fit and pass the records to `summarize_replications`, which returns the same numbers for
 one estimate.
 
-Without writing a simulator, the plasmode test of [refutation](refutation.md) reads the
-same three numbers on simulated data built from your fit: covariates resampled from your rows, a
-treatment drawn from a model fitted to them, and an outcome you declare.
-
 ### Which interval each estimate carries
 
 In a TMLE fit without clusters, the interval of the mean of a yes/no outcome is built on a scale
@@ -273,6 +313,17 @@ rules learned from the data are a little worse than the best rule, so the estima
 too low. On a cross-fitted fit with two treatment options, `cleverly` estimates that gap and adds it
 to the end of the interval on that side. A note under the table gives the amount, and
 `estimate.regret` holds it ([learned rules](learned-rules.md#learned-treatment-rules)).
+
+When almost everyone in one treatment group has the outcome, a few people without it
+can make the uncertainty in the risk ratio uneven. For two fixed treatment levels,
+`cleverly` can widen one end of the interval. The test then finds the confidence level
+at which the interval just includes the value being tested, usually 1. Read
+`log_skew_t` for this adjustment and `log` for the ordinary log interval.
+
+Use `result.ratio()` for this comparison. A function passed to `result.contrast()`
+can give the same estimate without identifying the comparison as two risks.
+A simultaneous band answers a different question and can end inside a widened
+interval. See [when the adjustment applies](../technical-reference/inference.md#risk-ratios-of-static-arms).
 
 Each estimate records which interval it carries in `estimate.interval_scale`: `"range_logit"` for a
 mean kept inside its range, `"mover"` for separate arms with low correlation or policies that agree on every row, `"skew_t"` for the
@@ -304,14 +355,16 @@ t interval, `cleverly` checks how much larger the standard error could be if ano
 outcome were possible. With one treatment decision it adds that variance without
 changing the label. A treatment chosen once and held throughout counts as one decision.
 
-With several decisions up to the outcome, the fit adds the variance only if it would
+When a treatment level has only one outcome, an eligible comparison takes
+the full allowance. Otherwise, with several decisions, the fit adds it only if it would
 multiply the standard error by **more than 1.3**. It then marks that difference
 `experimental`. The two means keep their own labels. Changing the confidence level
 after fitting leaves that decision in place.
 
-**A median over repeated splits can give a much too short interval.** The fit adds
-nothing to the median's variance, even with one decision. With several decisions it
-flags the median if the middle multiplier across splits exceeds 1.3. A fit that
+A median over repeated splits uses the variance from each split, including any
+increase that split took. With several decisions it flags the median if the middle
+multiplier across splits exceeds 1.3. Even one split can change the standard error
+without changing the label. A fit that
 averages the splits checks the average once, as described in the
 [interval calculation](../technical-reference/inference.md#the-flag-for-several-treatment-decisions).
 

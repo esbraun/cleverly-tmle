@@ -1053,6 +1053,15 @@ def _ratio_contrasts(
     influence: Callable[[float, FloatArray, float, FloatArray], tuple[float, FloatArray]],
 ) -> list[ParameterEstimate]:
     """Build a ratio family from its log-scale influence transformation."""
+    static_rr = (
+        stem == "rr"
+        and ctx.cluster is None
+        and ctx.regimes is None
+        and ctx.policies is None
+        and ctx.incremental is None
+        and ctx.msm_design is None
+        and ctx.effect_modification is None
+    )
     reference = ctx.means[ctx.reference]
     out: list[ParameterEstimate] = []
     for arm in ctx.contrast_arms:
@@ -1070,6 +1079,8 @@ def _ratio_contrasts(
                 reads=(arm, ctx.reference),
             )
         )
+        if static_rr:
+            out[-1] = replace(out[-1], _static_rr=True)
     return out
 
 

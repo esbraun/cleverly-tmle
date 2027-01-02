@@ -64,7 +64,7 @@ from tests.parallel import STUDY_JOBS
 from tests.studies import _learned_regimen_law as law
 from tests.studies.evidence import replication
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
-from tests.studies.evidence.schema import REPLICATE_COLUMNS, reported_inference
+from tests.studies.evidence.schema import REPLICATE_COLUMNS, STUDY_WITHHELD, study_inference
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_seed
 
 #: The primary replications of the ``declared`` fit: the smallest multiple of 400 of at least
@@ -288,7 +288,7 @@ def _primary(
     fold_seed = stream_seed(record, "fold_partition", "primary", scenario, replicate)
     fitted = law.measured(frame, "declared", fold_seed)
     estimate = fitted.estimate
-    std_error, low, high = reported_inference(estimate)
+    std_error, low, high = study_inference(estimate)
     truth = fitted.truth.truth
     return [
         {
@@ -301,6 +301,7 @@ def _primary(
             "estimate": float(estimate.psi),
             "inference_estimate": float(estimate.psi),
             "std_error": std_error,
+            "withheld": int(estimate.inference in STUDY_WITHHELD),
             "ci_lower": low,
             "ci_upper": high,
             "inference_scale": "identity",

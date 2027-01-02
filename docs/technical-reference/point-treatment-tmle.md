@@ -877,7 +877,8 @@ Other admitted fits outside these rows read `experimental`.
 
 Support for a case-control [post-fit risk ratio](inference.md#transformed-parameters) from
 `result.ratio()` requires supported arm means and a match to the measured comparison and
-pointwise 95% log Wald interval. Reversing the arms negates the log risk ratio and its influence curve, so the
+base pointwise 95% log Wald interval. The reported limits include any
+[static risk ratio widening](inference.md#risk-ratios-of-static-arms). Reversing the arms negates the log risk ratio and its influence curve, so the
 reciprocal interval has the same coverage and retains the same limitations. Neither design
 measured the odds ratio interval. The odds ratio in either direction and any custom function
 passed to `result.contrast()` remain `experimental`, regardless of the display name.
@@ -1587,6 +1588,12 @@ standard classifier such as `LogisticRegression` refuses such a target, and a le
 accepts it returns a value at or near the class. The targeting step starts a prediction of 0 or 1
 at its probability bound (`alpha`), as it does any prediction. This is the point-treatment form of
 the longitudinal rule in [a node with no event](longitudinal-tmle.md#a-node-with-no-event).
+
+The [interval check](inference.md#a-difference-with-a-constant-treatment-level)
+uses scored followers of each policy. If just one treatment level among
+them has no events, the mean can lose its interval even when training
+succeeded. A direct comparison checks the net contribution of those rows
+on its own scale.
 
 | regression | result |
 | --- | --- |

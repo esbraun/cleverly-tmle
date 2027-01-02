@@ -81,6 +81,7 @@ from tests.studies.evidence.properties import (
     REPLICATE_COLUMNS,
     cell_groups,
     control_row,
+    count_withheld,
     ratio_intervals,
     replicate_row,
 )
@@ -569,7 +570,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     calibration_verdicts(summary, margins=STUDY.margins, positive_suffix=POSITIVE)
     necessity_verdicts(summary, rows, TARGETING_NECESSITY)
     report_weak_margin(summary, rows)
-    base.count_withheld(summary, rows)
+    count_withheld(summary, rows)
     return finish(summary, rates)
 
 

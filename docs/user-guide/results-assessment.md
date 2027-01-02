@@ -3,7 +3,9 @@
 A fitted result (`CausalResult`) holds each estimate, any available interval, the models and settings that
 produced it, and what the checks need. This page reads it from code, and saves and loads it.
 [Read cleverly's output](reading-output.md) reads the printed summary, and
-[confidence intervals](inference.md) explains the intervals.
+[confidence intervals](inference.md) explains the intervals. After loading, use
+`result.ratio()` on two saved arm means to get the risk ratio with the same
+interval rule as a fit that requested it directly.
 
 ## Use a summary in code, and plot a result
 
@@ -41,7 +43,12 @@ result. See [intervals](inference.md).
 Check `estimate.supplies_inference` before reading its interval. For example, a
 [sum of competing risks](inference.md#when-every-patient-has-had-an-event)
 can lose its interval even if each risk has one. Saving and loading the result
-preserves the information needed to check a new sum.
+preserves the information needed to check a new sum. A [hazard risk](inference.md#when-one-treatment-group-has-just-one-outcome-value) can also keep its interval when a treatment group has zero events. Check each comparison separately.
+
+A saved fit can check a direct difference or ratio even when a mean has
+no interval. If the comparison has an interval only because it accounts
+for a constant level, transforming it later loses that interval. Check the transformed
+result's `supplies_inference` before reading limits.
 
 A result (`CausalResult`) is a read-only mapping from each row name of the summary, such as `ate` or
 `ey[1]`, to that row's estimate (`ParameterEstimate`). A dose-response curve, a conditional effect
@@ -159,7 +166,9 @@ saves and loads the same way.
 
 A saved policy difference keeps its [flag](inference.md#when-a-policy-difference-gets-a-flag)
 and the variance used for the interval. Reading a different confidence level keeps
-both. Repeating the analysis at a different treatment probability bound checks
+both. For a saved AdaptiveIPTW fit, subtract the two policy means directly
+to check for outcomes the observed followers may have missed. Subtracting
+two differences loses that check. Repeating the analysis at a different treatment probability bound checks
 the new weights, so the label and the width can change.
 
 The loader is `joblib.load`, which uses pickle. Loading can execute arbitrary code, so load only

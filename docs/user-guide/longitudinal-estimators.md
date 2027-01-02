@@ -70,12 +70,20 @@ even though some untreated followers had costs. The data cannot tell you how muc
 vary among those treated followers. The [check](../technical-reference/longitudinal-tmle.md#a-node-with-no-event)
 can also remove intervals that would have covered the true value.
 
-For a yes/no outcome, you may still see an interval for the difference between two plans
+For a single event, a hazard fit can still show the risk interval. If a group has
+zero events, the fit checks that its extra variance covers every follower who
+contributes to that group's score at the visit. Check how many people still
+follow the plan. With few events, even the wider interval can be too narrow.
+
+For a yes/no outcome, you may still see an interval for a difference or ratio
 when one mean has none. For example, if the plans agree for some people, the
 uncertainty for those people can cancel when you subtract. Check the numbers of
 events and non-events among followers at that visit. With few events, even an interval
 that [accounts for the missing variation](../technical-reference/inference.md#a-difference-with-a-constant-treatment-level)
-can be too narrow. This exception does not cover costs or ratios.
+can be too narrow.
+
+A risk ratio or odds ratio can use this check for a final yes/no outcome
+or an iterated risk. It does not cover ratios from a hazard fit or costs.
 
 If the value is fixed by design, treat it as known. Otherwise consider a plan or a longer
 follow-up with more variation. A later visit can still have no events. With many distinct

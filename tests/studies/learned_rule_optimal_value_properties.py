@@ -41,6 +41,7 @@ from tests.studies.evidence.properties import (
     REPLICATE_COLUMNS,
     cell_groups,
     control_row,
+    count_withheld,
     payload_cell,
     payload_replicate,
     replicate_row,
@@ -389,7 +390,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     calibration_verdicts(summary, margins=STUDY.margins, positive_suffix=POSITIVE)
     target_verdicts(summary, floor=STUDY.margins.calibration_coverage[0])
     report_optimal(summary, rows)
-    base.count_withheld(summary, rows)
+    count_withheld(summary, rows)
     return finish(summary, rates)
 
 

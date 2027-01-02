@@ -22,7 +22,12 @@ from cleverly.longitudinal import LTMLE, DynamicRegimen
 from tests.parallel import STUDY_JOBS
 from tests.studies.evidence import replication
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
-from tests.studies.evidence.schema import CONSTANT_LEVELS, REPLICATE_COLUMNS, reported_inference
+from tests.studies.evidence.schema import (
+    CONSTANT_LEVELS,
+    REPLICATE_COLUMNS,
+    reported_inference,
+    study_inference,
+)
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed
 from tests.studies.fractional_glm import QuasiBinomialGLM
 
@@ -295,6 +300,7 @@ def regimen_rows(
     replicate: int,
     *,
     n: int,
+    strict: bool = False,
 ) -> list[dict[str, Any]]:
     """One replication's rows for a longitudinal study that reports on the identity scale.
 
@@ -310,7 +316,7 @@ def regimen_rows(
     rows: list[dict[str, Any]] = []
     for name in estimands:
         estimate = result[name]
-        se, low, high = reported_inference(estimate)
+        se, low, high = study_inference(estimate) if strict else reported_inference(estimate)
         reference = float(truth[name])
         rows.append(
             {
@@ -330,7 +336,9 @@ def regimen_rows(
                 "initial_estimate": initials[name],
             }
         )
-        if estimate.inference in CONSTANT_LEVELS:
+        if strict:
+            rows[-1]["withheld"] = int(np.isnan(low))
+        elif estimate.inference in CONSTANT_LEVELS:
             rows[-1]["withheld"] = 1
     return rows
 

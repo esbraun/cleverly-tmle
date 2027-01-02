@@ -334,7 +334,7 @@ each term on its pooled and block-specific rows. Neither engine checks these lev
 a cluster deletion or replicate refit. Both retain the whole-arm or whole-node rule.
 
 For a [direct binary difference](technical-reference/inference.md#a-difference-with-a-constant-treatment-level),
-keep the public means withheld and check the private means with only the level hits
+decide each public mean separately and check the private means with only the level hits
 removed. `_resolve_level` requires the ordered records, curve identity, a positive-mass
 group and the complete net addition, even when it is zero. Keep the original status
 for any later function of that difference. Neither band includes the difference.
@@ -346,6 +346,11 @@ Training folds and replicate refits use their own positive observation weights.
 The solve checks both target and initial prediction on these rows, even when a clever
 weight vanishes. Only the pooled working-model refusal keeps all fitted rows, to preserve
 estimable coefficients in other cells.
+
+For an unpooled single-event hazard mean, `_covered_levels` checks the final
+score rows of every constant level against this horizon's zero-event cells
+with order and mass. Check the mean's own loadings at every nonzero coefficient.
+Read the ordinary estimate only after the unseen-history check.
 
 For a hazard fit, `constant_nodes` and `boundary_cells` count a cell as read only if the regimen
 assigns it positive probability for a unit with positive observation weight. With several

@@ -58,7 +58,9 @@ def test_rule(value, binary):
         assert (
             np.array([e.psi, e.variance]).tobytes() == np.array([old.psi, old.variance]).tobytes()
         )
-        if n not in held(after):
+        if e._restored:
+            assert e.std_error >= old.std_error
+        elif n not in held(after):
             assert e.ci == old.ci
 
 
@@ -356,7 +358,11 @@ def test_early_visit(method):
     result = engine({"r": rule}, random_state=0, n_folds=1, **opts).fit(
         d, outcome=["Y", "Z"], treatment=["A", "B"], baseline=["W"], time_varying=[[], []]
     )
-    assert held(result) == {"risk_regimen[r @ t=2]"}
+    if method == "hazard":
+        risk = result["risk_regimen[r @ t=2]"]
+        assert risk.supplies_inference and risk.node.node_variance > 0
+    else:
+        assert held(result) == {"risk_regimen[r @ t=2]"}
     assert result.rmst("r", 2).supplies_inference
 
 
@@ -1596,7 +1602,11 @@ def test_hazard_routes(mode, monkeypatch):
     if mode == "joint":
         monkeypatch.setattr(joint, "fit_networks", shipped_stub(result))
         result = LTMLE({"r": rule}, joint_learner=TDTransformer(), **opts).fit(frame, **columns)
-    assert held(result) == {f"risk_regimen[r @ t={h}]"}
+    if mode == "one":
+        risk = result["risk_regimen[r @ t=1]"]
+        assert risk.supplies_inference and risk.node.node_variance > 0
+    else:
+        assert held(result) == {f"risk_regimen[r @ t={h}]"}
 
 
 @pytest.mark.parametrize("model", ["iterated_mean", "hazard"])
@@ -1699,17 +1709,22 @@ def _level_pair():
     return result, next(e for e in result.estimates.values() if e.components)
 
 
-def _screen(e):
+def _screen(e, hits=(True, False)):
     from cleverly.inference.influence import _level_difference
 
     a, b = e.components
-    held_a = replace(
-        a,
-        inference="constant_node_plugin",
-        _before_level=a,
-        _level_hits=("visit 1, level 1, value 0 (2 units)",),
-    )
-    return _level_difference(e, (held_a, b), "constant_node_plugin")
+
+    def hold(a, hit):
+        if not hit:
+            return a
+        return replace(
+            a,
+            inference="constant_node_plugin",
+            _before_level=a,
+            _level_hits=("visit 1, level 1, value 0 (2 units)",),
+        )
+
+    return _level_difference(e, (hold(a, hits[0]), hold(b, hits[1])), "constant_node_plugin")
 
 
 @pytest.mark.parametrize("levels", [2, 3])
@@ -1733,14 +1748,17 @@ def test_level_pair_reach(levels):
         u = np.zeros_like(g)
         u[:, 0] = 1 - ch
         u[:, -1] = ch
-        return PolicyRecord(p, (u,), (q,), (y - q[j, a],))
+        return PolicyRecord(p, (u,), (q,), (y - q[j, a],), final_score=levels * u[j, a])
 
     left, right, e = _arms(1, n=len(j), share=1)
     for other, mass in [(rec(s * 0.0), 0.5), (rec(0.4 * s), 0.3), (rec(np.ones_like(y)), 0.0)]:
         expected = ((1 - 0.025**0.5) * mass / norm.isf(0.025)) ** 2
         for u, v in [(rec(s * 1.0), other), (other, rec(s * 1.0))]:
             ordinary = replace(e, components=(replace(left, _record=u), replace(right, _record=v)))
-            x = _screen(ordinary)
+            x = _screen(
+                ordinary,
+                tuple(not np.all(t.chances[0][:, -1] == t.chances[0][0, -1]) for t in (u, v)),
+            )
             assert x.supplies_inference and x._added == pytest.approx(expected, abs=1e-15)
             assert (x.std_error, x.ci, x.pvalue) == (
                 ordinary.std_error,
@@ -1787,13 +1805,19 @@ def test_level_pair_records():
 
 
 def test_level_pair_limit():
-    from tests.unit.test_hidden_flag import _two
+    from tests.unit.test_asymmetric_default import _arms
+    from tests.unit.test_level_bound import crossing
 
-    for shift, want in [(0, False), (5e-10, False), (2e-9, True)]:
-        e = _two(1.3 * (1 + shift))
-        x = _screen(e)
-        assert e.supplies_inference and bool(x.supplies_inference) == want
-        assert bool(x._flag) == want
+    x, y = crossing()
+    left, right, e = _arms(719058627, n=64, share=1)
+    e = replace(e, components=(replace(left, _record=x), replace(right, _record=y)))
+    amount = _screen(e, (True, True))._added
+    assert amount > 0
+    for shift in (0.0, 5e-10, 2e-9):
+        f = 1.3 * (1 + shift)
+        x = _screen(replace(e, variance=amount / (f * f - 1)), (True, True))
+        assert x.supplies_inference and x._added == amount and x._flag
+        assert x._hidden_factor == pytest.approx(f)
 
 
 def test_level_pair_veto():
@@ -1810,7 +1834,10 @@ def test_level_pair_veto():
         assert not separated.contrast(lambda p: p[0] - p[1], [a.name, b.name]).supplies_inference
     for arms in [(a, b), (b, a)]:
         for kind in ("rr", "or"):
-            assert not result.ratio(*(p.name for p in arms), kind=kind).supplies_inference
+            ratio = result.ratio(*(p.name for p in arms), kind=kind)
+            assert ratio._restored and ratio._hidden == ratio._added > 0
+            assert ratio.components is None
+            assert not separated.ratio(*(p.name for p in arms), kind=kind).supplies_inference
     for i in range(2):
         parts = list(_pair().components)
         parts[i] = replace(parts[i], inference="separated_score_plugin")
@@ -1883,7 +1910,8 @@ def test_level_pair_saved(monkeypatch, tmp_path):
     assert x.supplies_inference and x._added > 0
     assert x._restored and not x.components[0].supplies_inference
     expected = off[e.name]
-    assert (x.std_error, x.ci, x.pvalue) == (expected.std_error, expected.ci, expected.pvalue)
+    assert (x.std_error, x.ci, x.pvalue) == (e.std_error, e.ci, e.pvalue)
+    assert x.std_error > expected.std_error
     assert x.support == e.support and x.support.reason != expected.support.reason
     assert x.to_dict()["hidden_std_err"] == np.sqrt(x._added)
     assert (estimate_interval(x).lower, estimate_interval(x).upper) == x.ci
@@ -1901,15 +1929,13 @@ def test_level_pair_saved(monkeypatch, tmp_path):
     def replay(fitted):
         return _refit_bound(fitted, fitted.repeats[0], (0.15, 1.0)).estimates[x.name]
 
-    assert replay(saved).ci == replay(off).ci
+    assert replay(saved).ci == replay(r).ci and replay(saved).std_error >= replay(off).std_error
 
     means = {n: saved[n] for n in names}
     later = smooth_contrast(means, lambda p: p[0] - p[1], names, n=x.n)
     assert later.ci == pytest.approx(x.ci)
     # A new level is read again, and the stored difference is not built a second time.
-    ninety = smooth_contrast(
-        {n: off[n] for n in names}, lambda p: p[0] - p[1], names, n=x.n, alpha=0.1
-    )
+    ninety = smooth_contrast(means, lambda p: p[0] - p[1], names, n=x.n, alpha=0.1)
     with monkeypatch.context() as patch:
         patch.setattr("cleverly.inference.influence._level_difference", None)
         later = smooth_contrast(
@@ -1925,19 +1951,18 @@ def test_level_pair_family():
     from cleverly.inference.influence import bootstrap_is_diagnostic
     from cleverly.inference.multiplier import band_member, simultaneous_bands
     from cleverly.inference.node_variance import NodeLoadings, NodeVariance
-    from tests.unit.test_correlated_contrast_interval import _pair
 
-    e = _pair()
-    w = np.full((100, 1, 1), np.sqrt(200 * e._added))
+    _, paid = _level_pair()
+    n = paid.n
+    w = np.full((n, 1, 1), np.sqrt(2 * n * paid._added))
     node = NodeVariance(
-        NodeLoadings(("a",), w, (1,), False, 100, (), decision=w / 2), np.ones(1), e.variance
+        NodeLoadings(("a",), w, (1,), False, n, (), decision=w / 2), np.ones(1), paid.variance
     )
-    zero = _screen(replace(e, node=node, variance=node.variance))
+    zero = replace(paid, node=node, variance=node.variance)
     assert zero.supplies_inference and zero._added == 0
-    paid = _screen(e)
     assert replace(paid, components=paid.components)._added > 0
     for item in [zero, paid]:
-        neighbor = e.components[1]
+        neighbor = paid.components[1]
         assert [x.name for x in (item, neighbor) if band_member(x)] == [neighbor.name]
         assert bootstrap_is_diagnostic(item)
         with pytest.raises(CapabilityError):
@@ -1947,14 +1972,11 @@ def test_level_pair_family():
 def test_level_pair_reader():
     from tests.studies import x334_fits as f
 
-    spec = next(x for x in f.cells(f.c.STUDY.slug) if x.label == "policy_pair")
-    rows, details = f.correlated(spec, 1955, spec.seed(1955))
-    assert rows[0]["withheld"] and details[0]["lost"]
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(LTMLE, "_check_levels", False)
-        off, _ = f.c._fit_longitudinal(*f.c._sample(spec.label, spec.n, spec.seed(1955)))
-        assert off.supplies_inference and off._hidden > off._added == 0
-        assert off._hidden_factor == pytest.approx(1.234359, rel=1e-5)
+    # Registered keys belong to the separate replay. Exercise both reader paths here.
+    r, paid = _level_pair()
+    hidden = replace(paid, components=None)
+    assert not hidden.supplies_inference
+    assert f.c.measure("low_correlation", 1, (r.data.outcome,), hidden, 2.0)["withheld"]
     r, e = _level_pair()
     row = f.c.measure("low_correlation", 1, (r.data.outcome,), e, 2.0)
     assert not row["withheld"] and not row["covered"] and "mover_covered" in row
@@ -1983,3 +2005,437 @@ def test_level_pair_whole_family():
         pointwise_critical=1.96,
     )
     assert not band["covered"]
+
+
+def _event_paths(share=0.3, *, off=False, ones=False, outside=False, boot=0, repeats=1):
+    from cleverly.interventions import Stochastic
+
+    i = np.arange(2400)
+    a = i % 2
+    frame = pd.DataFrame({"W": i // 2 % 2, "wt": np.where(i == 1, 1e-9, 1.0 + i % 3)})
+    alive = np.ones(len(i), bool)
+    for k in (1, 2, 3):
+        b = np.where(i % 47 == k, 1 - a, a) if k > 1 else a
+        frame[f"A{k}"] = np.where(alive, b, np.nan)
+        c = (i % 43 != 3) if k == 2 else i >= 0
+        frame[f"C{k}"] = np.where(alive, c, np.nan)
+        alive &= c
+        y = (i % 17 == k + 4) & ((a == 0) | (k == 2))
+        if k == 3 and ones:
+            y = a == 0
+        if k == 3 and outside:
+            y |= (a == 1) & (i // 2 % 2 == 1)
+        frame[f"Y{k}"] = np.where(alive, y, np.nan)
+        alive &= ~y
+
+    def plan(name, p):
+        def coin(h):
+            x = np.where(np.asarray(h["W"]) == 1, 0 if outside else p, p)
+            return np.c_[1 - x, x]
+
+        def keep(h):
+            x = np.asarray(h["A1"])
+            return np.c_[1 - x, x]
+
+        return DynamicRegimen(
+            name,
+            tuple(
+                Stochastic(d, str(k), density_kind="known")
+                for k, d in enumerate([coin, keep, keep])
+            ),
+        )
+
+    est = LTMLE(
+        {"one": plan("one", share), "two": plan("two", 0.5)},
+        n_bootstrap=boot,
+        repeats=repeats,
+        n_folds=5 if repeats > 1 else 1,
+        random_state=721332,
+        simultaneous=False,
+        survival_model="hazard",
+        outcome_learner=LogisticRegression(),
+        treatment_learner=LogisticRegression(),
+        censoring_learner=LogisticRegression(),
+    )
+    est._check_levels = not off
+    return est.fit(
+        frame,
+        treatment=["A1", "A2", "A3"],
+        outcome=["Y1", "Y2", "Y3"],
+        censoring=["C1", "C2", "C3"],
+        baseline=["W"],
+        weights="wt",
+    )
+
+
+def test_hazard_paid_paths(tmp_path):
+    import cleverly
+    from cleverly.exceptions import CapabilityError
+    from cleverly.inference.influence import bootstrap_is_diagnostic
+    from cleverly.inference.multiplier import band_member, simultaneous_bands
+    from cleverly.longitudinal.estimator import _refit_bound
+
+    result = _event_paths(boot=10)
+    ordinary = _event_paths(off=True)
+    path = tmp_path / "risk.pkl"
+    result.save(path)
+    saved = cleverly.load(path)
+    names = ["risk_regimen[two @ t=3]", "risk_regimen[one @ t=3]"]
+    for name in names:
+        p, ref = saved[name], ordinary[name]
+        assert p._level_hits and p.supplies_inference
+        assert (p.std_error, p.ci, p.pvalue, p.support.label) == (
+            ref.std_error,
+            ref.ci,
+            ref.pvalue,
+            ref.support.label,
+        )
+        assert p.node.node_variance == ref.node.node_variance > 0
+        assert not band_member(p) and bootstrap_is_diagnostic(p)
+    with pytest.raises(CapabilityError):
+        simultaneous_bands([saved[n] for n in names])
+    replay = _refit_bound(saved, saved.repeats[0], (0.01, 1.0))
+    assert replay.estimates[names[0]].supplies_inference
+    scaled = saved.contrast(lambda p: p[0] * 2, names[:1])
+    assert scaled.std_error == pytest.approx(2 * saved[names[0]].std_error)
+    assert scaled.node.node_variance == pytest.approx(4 * saved[names[0]].node.node_variance)
+    product = saved.contrast(lambda p: p[0] * p[1], names)
+    assert product.ci == pytest.approx(ordinary.contrast(lambda p: p[0] * p[1], names).ci)
+    from cleverly.inference.delta import Transform
+
+    log = saved.contrast(lambda p: p[0], names[:1], scale="level", transform=Transform.log())
+    assert log.node.node_variance == pytest.approx(
+        saved[names[0]].node.node_variance / saved[names[0]].psi ** 2
+    )
+    diff = saved.contrast(lambda p: p[0] - p[1], names)
+    assert diff._restored and all(p.supplies_inference for p in diff.components)
+    d = "ate_regimen[two vs one @ t=3]"
+    assert diff.ci == pytest.approx(saved[d].ci)
+    from cleverly.inference.results import smooth_contrast
+
+    # Two paid means do not override a stored pair veto.
+    refused = replace(saved[d], inference="constant_node_plugin", _level_loss=None)
+    records = {**saved.estimates, d: refused}
+    for order in (names, names[::-1]):
+        later = smooth_contrast(records, lambda x: x[0] - x[1], order, n=saved.n)
+        assert not later.supplies_inference
+    assert not saved.contrast(lambda p: p[0] - p[1], [d, d.replace("=3", "=1")]).supplies_inference
+
+
+def test_hazard_coverage_by_row():
+    from cleverly.longitudinal.estimator import _covered_levels
+    from cleverly.longitudinal.sequential import boundary_coefficient, scored_rows
+
+    result = _event_paths(1e-7)
+    key = "one @ t=3"
+    fit = result.fits[key]
+    p = result[f"risk_regimen[{key}]"]
+    assert p.supplies_inference and len(fit._level_hits) == 3
+    assert not result["risk_regimen[one @ t=2]"]._level_hits
+    assert result["risk_regimen[one @ t=1]"].supplies_inference
+    (cell,) = [b for b in fit.hazard_boundary if b.time == 3]
+    coeff = boundary_coefficient(fit, 3)
+    assert 0 < coeff[1] < 1e-14 and scored_rows(result.data, fit)[1]
+    wrong = cell.rows.copy()
+    wrong[1], wrong[0] = False, True
+    assert wrong.sum() == cell.rows.sum()
+    for edit in [
+        {"rows": wrong},
+        {"order": None},
+        {"mass": None},
+        {"time": 2},
+        {"value": 1.0},
+    ]:
+        changed = replace(
+            fit,
+            hazard_boundary=tuple(
+                b._replace(**edit) if b is cell else b for b in fit.hazard_boundary
+            ),
+        )
+        assert not _covered_levels(result.data, changed, p)
+    loads = p.node.loadings
+    bad = loads.loadings.copy()
+    bad[1, loads.levels.index(p.name), loads.times.index(3)] = 0
+    other = replace(p, node=replace(p.node, loadings=replace(loads, loadings=bad)))
+    assert not _covered_levels(result.data, fit, other)
+
+
+@pytest.mark.parametrize("mode", ["ones", "outside"])
+def test_hazard_partial_payment(mode):
+    r = _event_paths(**{mode: True})
+    key = "risk_regimen[one @ t=3]"
+    p = r[key]
+    assert p._before_level.supplies_inference and p.node.node_variance > 0
+    assert not p.supplies_inference
+    assert not r.contrast(lambda x: x[0] * 2, [key]).supplies_inference
+    assert r["risk_regimen[one @ t=1]"].supplies_inference
+    if mode == "ones":
+        from cleverly.longitudinal.estimator import _covered_levels
+
+        # Even an erroneous zero tag on the full cell cannot clear an all-event level.
+        fit = r.fits["one @ t=3"]
+        cells = tuple(b._replace(value=0.0) for b in fit.hazard_boundary)
+        assert not _covered_levels(r.data, replace(fit, hazard_boundary=cells), p._before_level)
+
+
+def test_hazard_repeat_veto():
+    r = _event_paths(repeats=3)
+    key = "risk_regimen[one @ t=3]"
+    assert _event_paths()[key].supplies_inference
+    assert all(not draw.estimates[key].supplies_inference for draw in r.repeats)
+    assert not r[key].supplies_inference
+    assert not r.contrast(lambda p: p[0] * 2, [key]).supplies_inference
+
+
+@pytest.mark.parametrize("value,late", [(0, False), (1, False), (0, True)])
+def test_four_hazard_followers(value, late):
+    n = 2400
+    i = np.arange(n + n // 6 + 28)
+    small = i >= n + n // 6
+    frame = pd.DataFrame(
+        {"W": i // 7 % 100 == 1, "L": small.astype(int), "A": (i % 7 == 6).astype(int)}
+    )
+    frame = pd.concat([frame.assign(B=1), frame.assign(B=0)], ignore_index=True)
+    frame["C1"] = frame["C2"] = 1
+    frame.loc[len(frame) - 1, "C2"] = 0
+    frame["Y1"] = 0
+    frame["Y2"] = 0.0
+    frame.loc[(frame.B == 1) & (frame.L == 0) & (frame.A == 0) & (frame.index % 57 == 0), "Y2"] = (
+        1.0
+    )
+    frame.loc[(frame.B == 1) & (frame.L == 1) & (frame.A == 1), "Y2"] = value
+    frame.loc[len(frame) - 1, "Y2"] = np.nan
+    rule = DynamicRegimen("mix", (1, lambda h: h["L"]), rule_kind="known")
+    r = LTMLE(
+        {"mix": rule},
+        n_folds=1,
+        random_state=721336,
+        simultaneous=False,
+        survival_model="hazard",
+        targeting="one_step" if late else "iterative",
+        pseudo_learner=LinearRegression() if late else None,
+        outcome_learner=LogisticRegression(),
+        treatment_learner=LogisticRegression(),
+        censoring_learner=LogisticRegression(),
+    ).fit(
+        frame,
+        treatment=["B", "A"],
+        outcome=["Y1", "Y2"],
+        censoring=["C1", "C2"],
+        baseline=["W"] if late else ["W", "L"],
+        time_varying=[[], ["L"]] if late else None,
+    )
+    p = r["risk_regimen[mix @ t=2]"]
+    from cleverly.longitudinal.sequential import constant_levels
+
+    assert constant_levels(r.data, r.fits["mix @ t=2"]) == ((2, 1, value, 4),)
+    assert p.supplies_inference == (value == 0 and not late)
+
+
+def test_hazard_unseen_uses_binomial(monkeypatch):
+    from cleverly.longitudinal import estimator
+
+    p = _event_paths()["risk_regimen[one @ t=3]"]
+    narrow = p.node.influence_variance + p.node.decision_variance
+    assert narrow < p.variance
+    shift = (np.sqrt(narrow) + np.sqrt(p.variance)) / 4
+    original = estimator.UnseenShifts
+
+    def between(names, shifts, *args):
+        shifts[names.index(p.name)] = shift
+        return original(names, shifts, *args)
+
+    monkeypatch.setattr(estimator, "UnseenShifts", between)
+    checked = _event_paths()[p.name]
+    assert not checked.supplies_inference
+    assert not checked._before_level.supplies_inference
+
+
+def _transform_fit(route, hit=True, *, stratified=False):
+    from cleverly.estimators import TMLE
+    from cleverly.interventions import Rule, Static, Stochastic
+
+    i = np.arange(1200)
+    w, a = i % 2, (i // 2) % 2
+    y = ((i // 4 * 37 + w * 7 + a * 5) % 101 < 30 + 10 * w + 20 * a).astype(float)
+    y[(a == 1) & (w == 1)] = 0
+    if not hit:
+        y[3] = 1  # One event among followers leaves a positive variance addition.
+    d = pd.DataFrame({"W": w, "A": a, "V": (i // 4) % 7, "Y": y})
+    if route == "long":
+        return fit(d, binary=True, reference="never", simultaneous=False)
+
+    rule = (
+        Stochastic(lambda h: np.c_[1 - 0.5 * h["W"], 0.5 * h["W"]], "r", density_kind="known")
+        if route == "coin"
+        else Rule(lambda h: h["W"], "r", rule_kind="known")
+    )
+    if stratified:
+        d = pd.concat([d.assign(S=j) for j in (0, 1)], ignore_index=True)
+    return (
+        TMLE(
+            interventions=[Static(0), rule],
+            estimands=["ey_regime", "ate_regime"] if stratified else ["ey_regime"],
+            reference="always 0" if stratified else None,
+            cross_fit=False,
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(),
+            random_state=987643,
+            simultaneous=False,
+        )
+        .fit(
+            d,
+            outcome="Y",
+            treatment="A",
+            covariates=["W", "V", "S"] if stratified else ["W", "V"],
+            strata="S" if stratified else None,
+        )
+        .single()
+    )
+
+
+def _positive_pair(f):
+    return sorted(
+        (k for k, e in f.estimates.items() if e.scale == "level"), key=lambda k: -f[k].psi
+    )
+
+
+def _subtract(p):
+    return p[0] - p[1]
+
+
+def _slopes(p):
+    return [1.0, -1.0]
+
+
+@pytest.mark.parametrize("route", ["rule", "coin", "long"])
+@pytest.mark.parametrize("hit", [True, False])
+def test_level_pair_transform(route, hit):
+    from cleverly.inference import Transform
+    from cleverly.inference.results import transform_estimate
+
+    f = _transform_fit(route, hit)
+    names = _positive_pair(f)
+    d = f.contrast(_subtract, names, gradient=_slopes)
+    assert d.supplies_inference and d._added > 0
+    direct = f.contrast(_subtract, names, gradient=_slopes, transform=Transform.log())
+    later = transform_estimate(d, Transform.log())
+    assert later.inference == direct.inference
+    if hit:
+        assert not later.supplies_inference and later.inference == f[names[1]].inference
+    else:
+        assert direct._added > 0
+        assert later._added == pytest.approx(direct._added, rel=1e-12)
+        assert later.ci == pytest.approx(direct.ci, rel=1e-12)
+
+
+def test_level_pair_transform_separate():
+    from cleverly.inference import Transform
+    from cleverly.inference.results import transform_estimate
+
+    f = _transform_fit("rule")
+    d = f.contrast(_subtract, _positive_pair(f), gradient=_slopes)
+    assert d._restored
+    held = replace(d, inference="separated_score_plugin")
+    assert transform_estimate(held, Transform.log()).inference == held.inference
+
+
+def test_level_pair_contrast_separate():
+    from cleverly.inference.results import smooth_contrast
+
+    _, d = _level_pair()
+    assert d._restored
+    held = replace(d, inference="separated_score_plugin")
+    scaled = smooth_contrast({"d": held}, lambda p: 2 * p[0], ["d"], n=d.n)
+    assert scaled.inference == held.inference
+
+
+def test_level_pair_transform_saved(tmp_path):
+    import cleverly
+    from cleverly.inference import Transform
+    from cleverly.inference.results import transform_estimate
+
+    f = _transform_fit("long")
+    path = tmp_path / "fit.pkl"
+    f.save(path)
+    loaded = cleverly.load(path)
+    names = _positive_pair(loaded)
+    d = loaded.contrast(_subtract, names, gradient=_slopes)
+    assert d._restored
+    assert transform_estimate(d, Transform.log()).inference == "constant_node_plugin"
+
+
+def test_level_pair_transform_retarget():
+    from cleverly.inference import Transform
+    from cleverly.inference.results import smooth_contrast, transform_estimate
+
+    f = _transform_fit("rule")
+    items, _ = f.estimator.retarget(f.data, f.repeats[0].nuisance, estimands=["ey_regime"])
+    d = smooth_contrast(items, _subtract, _positive_pair(f), gradient=_slopes, n=f.n)
+    assert d._restored
+    assert transform_estimate(d, Transform.log()).inference == "constant_arm_cell_plugin"
+
+
+def test_level_pair_median():
+    from cleverly.inference import Transform, median_estimates
+    from cleverly.inference.results import transform_estimate
+
+    f = _transform_fit("coin")
+    d = f.contrast(_subtract, _positive_pair(f), gradient=_slopes)
+    assert d._restored
+    draws = [{"d": d}] * 3
+    median = median_estimates(draws)["d"]
+    assert median.inference == "constant_arm_cell_plugin"
+    assert transform_estimate(median, Transform.log()).inference == median.inference
+    assert d.supplies_inference
+
+
+def test_level_pair_transform_draws():
+    from cleverly.inference import Transform
+    from cleverly.inference.results import median_derived
+
+    f = _transform_fit("coin")
+    d = f.contrast(_subtract, _positive_pair(f), gradient=_slopes)
+    assert d._restored
+    mapped = median_derived([{"d": d}] * 3, lambda draw: draw["d"], transform=Transform.log())
+    assert mapped.inference == "constant_arm_cell_plugin"
+
+
+def test_level_pair_transform_band():
+    from cleverly.exceptions import CapabilityError
+    from cleverly.inference import Transform
+    from cleverly.inference.multiplier import band_member, simultaneous_bands
+    from cleverly.inference.results import transform_estimate
+
+    f = _transform_fit("long")
+    names = _positive_pair(f)
+    d = f.contrast(_subtract, names, gradient=_slopes)
+    mapped = transform_estimate(d, Transform.log())
+    assert not band_member(mapped)
+    with pytest.raises(CapabilityError):
+        simultaneous_bands([mapped, f[names[0]]], random_state=987643)
+
+
+def test_level_pair_embedded():
+    f = _transform_fit("rule", stratified=True)
+    pooled = f["ate_regime[r vs always 0]"]
+    assert pooled.supplies_inference and pooled._added > 0
+    for s in (0, 1):
+        key = f"ate_regime[r vs always 0][S={s}]"
+        names = [f"ey_regime[{arm}][S={s}]" for arm in ("r", "always 0")]
+        direct = f.contrast(_subtract, names, gradient=_slopes)
+        assert direct.inference == "constant_arm_cell_plugin"
+        assert f[key].inference == direct.inference
+        assert f.contrast(lambda p: 100 * p[0], [key]).inference == direct.inference
+
+
+def test_level_pair_split_mean():
+    from cleverly.interventions.learned import mean_over_splits
+
+    _, d = _level_pair()
+    assert d._restored
+    # Only the last split carries the level refusal. Copying the first status loses it.
+    plain = replace(d, components=None, _level_loss=None, _level_records=())
+    draws = [{"d": part} for part in (plain, plain, d)]
+    mean = mean_over_splits(draws, variance=lambda curve: curve.var() / len(curve))
+    assert mean["d"].inference == "constant_node_plugin"

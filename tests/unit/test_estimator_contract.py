@@ -467,6 +467,8 @@ BACKEND_ROUTES: dict[str, str] = {
     "CensoredPIT": "field",
     "RiskCalibration": "field",
     "LocalCalibration": "field",
+    # X412: the interval check carries the fit's backend name.
+    "IntervalCheck": "field",
 }
 
 

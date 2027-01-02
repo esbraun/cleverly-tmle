@@ -56,6 +56,7 @@ import numpy as np
 
 from .._assessment_cache import AssessmentCache, result_cache_token
 from .._cost_check import cost_checked, fit_threads, nested
+from .._interval import IntervalCheckMixin
 from .._planned_fits import PlanBuilder, PlannedFits, count_learner, point_shapes
 from .._summary import Detail, Summary, check_detail
 from .._summary._learners import learner_name
@@ -420,7 +421,7 @@ def mediation_support(
 
 
 @dataclass(frozen=True)
-class MediationResult(Mapping[str, ParameterEstimate]):
+class MediationResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
     """A fitted set of mediation building blocks and their effects.
 
     Parameters

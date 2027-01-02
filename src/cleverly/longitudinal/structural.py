@@ -58,6 +58,7 @@ from .._inference_status import (
     status_record,
     supplies_inference,
 )
+from .._interval import IntervalCheckMixin
 from .._summary import Detail, Summary, check_detail
 from .._support import (
     UNCLASSIFIED,
@@ -4747,7 +4748,7 @@ class StructuralModelCheck:
 
 
 @dataclass
-class StructuralNestedMeanResult:
+class StructuralNestedMeanResult(IntervalCheckMixin):
     """The fitted blips, the reference mean and the declared regimen values.
 
     Behaves as a mapping from parameter name to

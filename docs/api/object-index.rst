@@ -28,6 +28,9 @@ categorized API tables.
    cleverly.IdentifiedEffect
    cleverly.PlannedFits
    cleverly.CausalResult
+   cleverly.validation.interval_check.IntervalCheck
+   cleverly.validation.interval_check.IntervalCheckRow
+   cleverly.validation.interval_check.ThinGroup
    cleverly.estimators.TMLEResult
    cleverly.estimators.DoseResponseResult
    cleverly.estimators.MediationResult
@@ -334,6 +337,9 @@ categorized API tables.
    cleverly.validation.LearnerAssessment
    cleverly.validation.LearnerCheck
    cleverly.validation.CoverageStudy
+   cleverly.validation.interval_check.check_interval
+   cleverly.validation.interval_check.interval_check_refusal
+   cleverly.validation.interval_check.interval_check_call
    cleverly.validation.StudyResult
    cleverly.validation.ReplicationRecord
    cleverly.validation.ReplicationFailure

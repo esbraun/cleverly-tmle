@@ -1735,10 +1735,28 @@ an iterated-mean working-model coefficient that reads that regimen and horizon i
 When these outcomes vary, group the scored rows by the treatment received at each
 categorical visit through the horizon, even at a visit left natural by the plan. For an
 event, restrict to followers still at risk and use this cause's event at the horizon.
-One nonempty level with a single value suffices to withhold the mean's interval.
-This includes two levels constant at different values. A [direct risk difference](inference.md#a-difference-with-a-constant-treatment-level)
-can retain its pointwise interval if it accounts for the full remaining variance
-and passes the independent checks, including separation. It stays out of the band.
+One nonempty level with a single value normally withholds the mean's interval.
+This includes two levels constant at different values.
+
+An unpooled single-event hazard `LTMLE` can keep an individual risk interval
+within the supplement's reach. Every constant level must have value zero.
+For each such level at any visit, every scored row with nonzero coefficient
+must belong to a zero-event path at the reported horizon with order, mass
+and a loading for this risk. An earlier empty path alone cannot qualify.
+All ordinary checks still apply, including the unseen-history check with
+the binomial part alone. Functions carry the node loadings. The band still
+excludes supplemented estimates. This exception does not extend to repeated
+splits, cluster or replicate inference, or pooled hazards.
+
+A level with only events keeps the refusal on the mean. A
+[direct risk difference](inference.md#a-difference-with-a-constant-treatment-level)
+checks its own net coefficients among observed followers still at risk at
+the horizon. Earlier events cannot supply variation there. The fit keeps
+the full allowance and checks separation independently. The difference
+stays out of the band.
+
+The ratio exception covers eligible iterated risks and final binary outcomes
+under fixed or known deterministic plans. It excludes hazard fits.
 
 The check skips the observed course, a continuous or mixed node,
 separable effects and parametric simulation. A treatment set once counts at visit one.
@@ -2095,7 +2113,7 @@ $r$ and a horizon $t$, and each cause $j$ gets its own projection. The implement
 | influence curve | $D^*_\beta = M^{-1} \sum_c h\varphi\, w\,\bigl[D^{(1)}_{c,j} + \Psi_{c,j}(W) - m(c, V; \beta)\bigr]$, where $D^{(1)}_{c,j}$ is the hazard part of the cell's influence curve above, $w$ the observation weight, and $M = E[\sum_c h\,\tfrac{dm}{d\eta}\,\varphi\varphi^\top]$. The chain rule of Rosenblum and van der Laan (2010), (17), applied to the cell curves. It is the iterated-mean MSM curve with the cell residual replaced by $D^{(1)}_{c,j}$ |
 | targets | the $p$ coefficient scores of each cause, $P_n\, w \sum_c h\varphi\, D^{(1)}_{c,j}$, walked together over every cause. Each is a per-unit sum of the cell scores, so the walk's direction is the cell direction with per-unit coefficients $\sum_m \gamma_{jm} h\varphi_m$. Solving the cell scores instead solves these only when $h\varphi$ does not vary with $V$ |
 | projection | `cleverly.msm.solve_projection` of the targeted plug-ins $\Psi^*_{c,j}(W_i)$, the solver of the iterated-mean MSM. A hazard fit has no outcome scaler, so the plug-ins enter raw |
-| metric | the full empirical covariance of the targets' cell-centred curves at the initial fit, floored at $10^{-12}$ on its diagonal and fixed for the walk. The coefficient scores of an intercept, a dose and a trend share most of their cells, and a diagonal metric then walks thousands of steps. It is fixed at the initial fit, as Remark 2 of Rytgaard and van der Laan (2024) fixes its diagonal metric. A metric changes the direction of each step, not where the walk stops: the stopping rule reads the relative score and not the metric, and the norm of a positive definite metric is zero only at a zero score |
+| metric | the full empirical covariance of the targets' cell-centred curves at the initial fit, floored at $10^{-12}$ on its diagonal and fixed for the walk. The coefficient scores of an intercept, a dose and a trend share most of their cells, and a diagonal metric then walks thousands of steps. It is fixed at the initial fit, as Remark 2 of Rytgaard and van der Laan (2024) fixes its diagonal metric. The ridge on the coded columns can change the path and the estimate at a short stop |
 | remainder | each cell's hazard remainder, a sum over nodes of products of the hazard error and the error of $q/(gG)$ (Moore and van der Laan 2009, Section 4.1.2), plus the second-order term of the projection. No regression is fitted on an estimated index |
 | settings | competing causes, observation weights, clusters, cross-fitting, the declared `stopping=` rules and `iterate="best"` apply as on the cell walk. A declared rule reads every combination of the coefficient targets ([targeting rules on the hazard walk](#targeting-rules-on-the-hazard-walk)) |
 | refused | the per-horizon algorithm (H14) and `isotonic=True` (H5) ([hazard and isotonic refusals](scope-and-refusals.md#hazard-and-isotonic-survival-refusals)). `node_bounds=` beside `msm=` stays refused on either survival model (R-i3) |
@@ -2119,9 +2137,9 @@ weights, clusters or a flexible learner, matches no row and is labelled `experim
 
 #### Targeting rules on the hazard walk
 
-`stopping=`, `iterate=` and `step_bound=` act on the hazard targeting as follows. A default fit
-(`stopping="relative"`, `iterate="last"`, `step_bound=None`) is bit-identical to the fit before
-these settings existed.
+`stopping=`, `iterate=` and `step_bound=` act on the hazard targeting as follows. Without a working
+model the default settings leave the original fit bit-identical. With a working model the
+relative rule can take more steps or report an unsolved equation.
 
 | setting | per horizon, `targeting="iterative"` | one step, `targeting="one_step"` |
 | --- | --- | --- |
@@ -2146,12 +2164,27 @@ of every combination of them, as [for a point fit](point-treatment-tmle.md#colum
 | ridge of the metric | $10^{-12}\, t\, G$ with $t = \operatorname{tr}(G^+ \Sigma) / p$, in place of the $10^{-12}$ floor. It follows a recoding of the basis, so a walk that stops short of the root stops at the same hazards. With a cause that has very few events, $\Sigma$ is nearly singular and rounding is larger: with one event in 300 rows, a coefficient of that cause moved by $2.4\times10^{-3}$ standard errors between two codings, and as much when the rows were reordered |
 | solved | a relative score of at most `min(tol, 1e-10)` in every column of every coding also meets the rule. It is judged by the bound $L\sqrt{s^\top G^+ s}$ of a point fit, with $G$ and $L$ read at the current hazards |
 
-The default test and its metric are unchanged, and they read the columns as they are coded. The
-default test can therefore call an equation solved that is not: in a column such as $W + 1$ the other
-units enlarge the scale, which hides the unsolved score of a rare group. With 120
-units, eight of them in a group with no event and weight 0.001, and `alpha=0.9999995`, a thousand
-times closer to 1 than the default, the walk read converged at `W + 1` and unconverged at `W`. The
-estimates were 0.006 and 0.217. A declared rule reads the bound of the last row above and does not have this fault.
+With `msm=` and `stopping="relative"`, the largest coded relative score and the bound
+$B=L\sqrt{s^\top G^+s}$ must both be finite and at most `tol`. For the current coefficient
+score $s$, take a covariate row $x$ per person, node and residual cause, with mass $w_i/n$.
+Then $G=\sum (w_i/n)xx^\top$ and $L^2$ is the largest $x^\top G^+x$ over positive mass.
+In the retained singular directions, Cauchy–Schwarz bounds $|a^\top s|$ by
+$\sqrt{a^\top Ga}\sqrt{s^\top G^+s}$, and $\sqrt{a^\top Ga}$ is at most
+$L\sum (w_i/n)|a^\top x|$. The coded scale sums absolute contributions before cancellation,
+so the bound suffices for every such direction.
+
+`trace` and the individual score rows show the coded scores. The walk evaluates the bound
+only when the coded score passes. The record's `coding_bound` gives the bound at the reported
+hazards, infinity on numerical failure of that calculation, or `None` when skipped.
+The score rows share the walk's verdict. The default metric still depends on coding,
+so recoding can change the steps and estimates.
+
+A shift can hide a light group's score even at the default `alpha` and with events in both
+groups. In the test below, 20 of 300 people have relative weight 0.0001. Coding the groups
+as 2010 and 2011 lets the raw test accept a zero interaction at the start. The walk reaches
+$-0.16985$ and warns. With a far-off coding and relative weights of $10^{-4}$ or less,
+rounding can keep the bound above `tol` even at a solution. The rule makes no allowance
+for rounding.
 
 `tests/unit/test_projection_basis_longitudinal.py`
 compares both ratios with a hand computation, from the reported influence curves and from numerical

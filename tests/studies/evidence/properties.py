@@ -525,6 +525,28 @@ def mean_difference_interval(
     return once_per_input("mean difference", [differences], settings, interval)
 
 
+def count_withheld(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
+    """Leave previously recorded summaries intact when the draw record had no flag."""
+    if "withheld" in rows:
+        held = rows["withheld"]
+        if (
+            not held.isin((0, 1)).all()
+            or not rows.loc[held == 1, ["covered", "rejected"]].eq(0).all().all()
+        ):
+            raise ValueError("withheld draws must be recorded as misses and non-rejections")
+        counts = rows.groupby(["property", "cell"])["withheld"].sum()
+        summary["withheld_replicates"] = counts.reindex(
+            pd.MultiIndex.from_frame(summary[["property", "cell"]])
+        ).to_numpy(dtype=int)
+
+
+def shown_intervals(group: pd.DataFrame) -> np.ndarray:
+    """Before withholding was recorded every row had a shown interval."""
+    if "withheld" in group:
+        return group["withheld"].eq(0).to_numpy(dtype=bool)
+    return np.ones(len(group), dtype=bool)
+
+
 def replicate_row(
     *,
     property_name: str,
@@ -538,6 +560,7 @@ def replicate_row(
     alpha: float,
     diagnostic: bool = False,
     strict: bool = False,
+    withheld_statuses: tuple[str, ...] = CONSTANT_LEVELS,
 ) -> dict[str, Any]:
     """One :data:`REPLICATE_COLUMNS` row, off an estimate that carries its own interval.
 
@@ -552,11 +575,13 @@ def replicate_row(
     :func:`~tests.studies.evidence.schema.reported_pvalue`, so a row is written under any
     inference status and an inferential row keeps its numbers bit for bit.
     A diagnostic opts into the retained limits and test. Strict studies also
-    record the constant-level flag and stop on other unavailable inference.
+    record the withheld flag and stop on other unavailable inference.
     """
-    std_error, low, high = reported_inference(estimate, diagnostic=diagnostic, strict=strict)
-    pvalue = reported_pvalue(estimate, diagnostic=diagnostic)
-    held = strict and estimate.inference in CONSTANT_LEVELS
+    std_error, low, high = reported_inference(
+        estimate, diagnostic=diagnostic, strict=strict, withheld_statuses=withheld_statuses
+    )
+    held = strict and estimate.inference in withheld_statuses
+    pvalue = np.nan if held else reported_pvalue(estimate, diagnostic=diagnostic)
     if strict and not held and not np.isfinite(pvalue):
         raise RuntimeError("non-finite p-value")
     return {
@@ -659,6 +684,7 @@ def control_row(
     standard_error: float,
     critical: float,
     role: str = "control",
+    withheld: bool | None = None,
 ) -> dict[str, Any]:
     """Build a control row from an explicit point estimate and standard error.
 
@@ -692,8 +718,9 @@ def control_row(
         "truth": truth,
         "estimate": estimate,
         "std_error": standard_error,
-        "covered": int(estimate - half <= truth <= estimate + half),
-        "rejected": int(abs(estimate / standard_error) > critical),
+        "covered": int(not withheld and estimate - half <= truth <= estimate + half),
+        "rejected": int(not withheld and abs(estimate / standard_error) > critical),
+        **({"withheld": int(withheld)} if withheld is not None else {}),
     }
 
 

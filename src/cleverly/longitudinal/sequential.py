@@ -5308,6 +5308,16 @@ def constant_levels(
     data: LongitudinalData, fit: RegimenFit, *, support: BoolArray | None = None
 ) -> tuple[tuple[int, object, float, int], ...]:
     """Visit, received level, outcome and unit count on each flat part of a varying node."""
+    return tuple(
+        (time, label, value, int(mask.sum()))
+        for time, label, value, mask in _level_rows(data, fit, support)
+    )
+
+
+def _level_rows(
+    data: LongitudinalData, fit: RegimenFit, support: BoolArray | None = None
+) -> tuple[tuple[int, object, float, BoolArray], ...]:
+    """Keep the exact final score rows, including for levels received earlier."""
     from ..inference.influence import one_value
 
     if (
@@ -5331,10 +5341,11 @@ def constant_levels(
             continue
         codes = data.treatment[:, time - 1]
         for code in np.unique(codes[rows]):
-            values = outcome[rows & (codes == code)]
+            selected = rows & (codes == code)
+            values = outcome[selected]
             if one_value(values, scale):
                 label = data.treatment_levels[time - 1][int(code)]
-                hits.append((time, label, float(values[0]), len(values)))
+                hits.append((time, label, float(values[0]), selected))
     return tuple(hits)
 
 

@@ -210,6 +210,10 @@ $\hat\psi_r$ and $\hat\sigma^2_r$. The report is $\tilde\psi = \operatorname{med
 Chernozhukov et al. (2018), Definition 3.3 and equation (3.14), which `TMLE` and `DRTMLE` use for
 `repeats=`. A fit in sample refuses `repeats > 1`, because it has no split to redraw.
 
+For an eligible policy difference, $\hat\sigma^2_r$ includes the variance added in
+that split. Keep the displacement on the same scale. Correct only the base median
+for leverage and preserve the difference between the complete and base medians.
+
 The interval under H2 follows in three steps.
 
 1. *Each draw.* Under H2, Theorem 1 with S4 and S5 gives $\hat\psi_r - \psi_0 = (P_n - P_0) IC +
@@ -220,7 +224,7 @@ The interval under H2 follows in three steps.
    for any real $a$. With $R$ fixed, $\max_r \lvert \rho_r \rvert = o_P(n^{-1/2})$, so
    $\tilde\psi$ has the same expansion and the same curve. A ratio is a smooth transform within
    each draw, and its median is taken on the log scale.
-3. *The variance.* $\hat\sigma^2_r \to \operatorname{Var}(IC)$ for each $r$ under C2, and
+3. *The variance.* $n\hat\sigma^2_r \to \operatorname{Var}(IC)$ for each $r$ under C2, and
    $(\hat\psi_r - \tilde\psi)^2 \le 4 \max_s \rho_s^2 = o_P(n^{-1})$. So $n\tilde\sigma^2$ has
    the single-draw limit, and the Wald interval at $\tilde\sigma$ keeps the single-draw
    asymptotic coverage. In a finite sample the displacement term only adds width.
@@ -392,7 +396,8 @@ A fit with an estimated mechanism and estimated weights takes
 `estimated_mechanism_plugin`, because a withheld status outranks a shown one. A fit with a known
 mechanism, complete data and weights declared estimated takes `estimated_weight_plugin`. Its
 interval is shown under the `experimental` label. The reduced regression of the weighted law holds
-the weights fixed. `few_cluster_plugin` resolves through the shipped precedence rule.
+the weights fixed. The shared-follower check uses those same weights and adds no
+allowance for estimating them. `few_cluster_plugin` resolves through the shipped precedence rule.
 
 A user who wants the intervals of the known-mechanism keys fits those keys on their own. The
 fit passes `treatment_probabilities=` and reports nothing that reads an estimated mechanism.
@@ -492,12 +497,46 @@ and the spread of the five-draw report across fold seeds on one sample, which is
 of one draw. A sizing stage on fresh frames set the calibration count before the run. It has no
 comparator, because `drtmle` has no repeat aggregate, and every one of its cells passes.
 
-For a binary outcome, a regime difference reads `experimental` if both
-regimes give positive weight to the same observed row. AdaptiveIPTW does
-not check for variance hidden in the rows that decide the difference, so
-its interval can be too short. This applies to both targeted and one-step
-estimates, on one split and for a median over splits. The means and
-differences between disjoint regimes retain their labels.
+A binary regime difference stays `experimental` when the policies share observed
+followers. On independent rows with known treatment probabilities, complete
+outcomes and weights held fixed, the fit checks the variance of a difference between
+distinct policies. A cluster, replicate design, transform, separate reference or
+separate refusal precludes this calculation. With no observed policy gap the
+interval provides no evidence of equality. Disjoint policies keep their previous
+intervals and labels.
+
+Within a stratum or the whole sample, use positive weights $w$ with sum $W$.
+A deterministic key predicts $Y$ on its chosen arm. A stochastic key predicts
+$p_aY$ on arm $a$, even where the policy probability $p_a$ vanishes. For key
+outcome $T$, indicator $I$, mechanism $G$ and regression $R$, its uncentred
+curve term is $I(T-R)/G+R$. Subtract the two policies after summing their keys.
+Targeting uses the final iterate and the one-step form uses initial values.
+
+For each arm and sign of the probability gap, order the mass $w|p_1-p_0|$
+divided by the raw chance and by the excess policy's $G$. Also order by that
+policy's initial regression. Adjacent predictions tie within the larger of
+$10^{-10}$ and $10^{-9}$ times the larger absolute prediction. The weight order
+uses only relative tolerance. From the squared [reach](inference.md#small-sample-scale)
+divided by the squared normal critical value, subtract
+$\sum_i [w_i I_i(L_{1i}-L_{0i})]^2/W^2$ in the group, with observed loads
+$L=(T-R)/G$ and zero for unused keys. Add the positive parts across groups.
+
+If a level has a single outcome among a policy's scored followers, also
+check its [full group](inference.md#a-difference-with-a-constant-treatment-level).
+Weight each observed row by $w|p_1/G_1-p_0/G_0|$. Equal policy probabilities
+can leave a nonzero coefficient because the two targeted mechanisms can differ.
+Use the same cuts with no residual credit, even if the probability gap gave
+no group there.
+
+Keep the larger of this variance and the sum already assigned
+to the level. The affected policy mean keeps its refusal. Recompute the
+difference within each split, stratum and replay before combining repeats.
+
+At true indicator chance $g_0$ and conditional key mean $m$, the conditional
+remainder is $(g_0-G)(m-R)/G$. Targeting also requires a negligible empirical
+score and orthogonality along the fitted path within each score block. Validate
+your learner and refits against C1 through C5. Thin samples, binding limits and
+unstable paths can still give unreliable intervals.
 
 Otherwise a fit that a support row covers carries the `supported` label. Any other fit carries the
 `experimental` label, with the reason that no registered study covers its configuration. The

@@ -24,6 +24,7 @@ from tests.parallel import STUDY_JOBS
 from tests.studies import _learned_rule_law as law
 from tests.studies.evidence import replication
 from tests.studies.evidence.inference import Interval, clopper_pearson
+from tests.studies.evidence.performance import with_counts
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.seeds import draw_replicate
 
@@ -165,13 +166,13 @@ def reading(rows: pd.DataFrame) -> pd.DataFrame:
                 "scenario": scenario,
                 "replicates": replicates,
                 "confidence_level": level,
-                "coverage": float(group["covered"].mean()),
+                "coverage": int(group["covered"].sum()) / replicates,
                 "coverage_ci_lower": interval.low,
                 "coverage_ci_upper": interval.high,
                 "reading": text,
             }
         )
-    return pd.DataFrame.from_records(records)
+    return with_counts(rows, pd.DataFrame.from_records(records), ["scenario"])
 
 
 def extra_artifacts(rows: pd.DataFrame) -> dict[str, Any]:

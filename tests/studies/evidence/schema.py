@@ -13,7 +13,12 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from cleverly._inference_status import CONSTANT_ARM_CELL_STATUS, CONSTANT_NODE_STATUS
+from cleverly._inference_status import (
+    CONSTANT_ARM_CELL_STATUS,
+    CONSTANT_NODE_STATUS,
+    FEW_DECIDING_UNITS_STATUS,
+    SEPARATED_SCORE_STATUS,
+)
 from tests.studies.evidence.registry import StudyRecord
 
 REPLICATE_COLUMNS = (
@@ -55,17 +60,32 @@ TRUTH_TOLERANCE = 1e-9
 CONSTANT_LEVELS = (CONSTANT_NODE_STATUS, CONSTANT_ARM_CELL_STATUS)
 
 
+STUDY_WITHHELD = (*CONSTANT_LEVELS, FEW_DECIDING_UNITS_STATUS)
+FOLD_WITHHELD = (*STUDY_WITHHELD, SEPARATED_SCORE_STATUS)
+
+
+def study_inference(estimate: Any, *, separated: bool = False) -> tuple[float, float, float]:
+    """Read a strict study draw. Only the two fold studies also admit separation."""
+    return reported_inference(
+        estimate, strict=True, withheld_statuses=FOLD_WITHHELD if separated else STUDY_WITHHELD
+    )
+
+
 def reported_inference(
-    estimate: Any, *, diagnostic: bool = False, strict: bool = False
+    estimate: Any,
+    *,
+    diagnostic: bool = False,
+    strict: bool = False,
+    withheld_statuses: tuple[str, ...] = CONSTANT_LEVELS,
 ) -> tuple[float, float, float]:
     """Read the spread and limits recorded for a study draw.
 
     Constant levels retain their spread. Only an explicit diagnostic reads their
     plug-in limits. Other statuses keep their study's plug-in reading, including
     the working-mechanism diagnostic of a selector. Strict readers require shown,
-    finite inference outside the two constant statuses.
+    finite inference outside their declared withheld statuses.
     """
-    held = getattr(estimate, "inference", None) in CONSTANT_LEVELS
+    held = getattr(estimate, "inference", None) in withheld_statuses
     se = float(estimate.plugin_std_error)
     if (strict or held) and not np.isfinite([estimate.psi, se]).all():
         raise RuntimeError("non-finite estimate or standard error")

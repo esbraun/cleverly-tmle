@@ -5,7 +5,8 @@ calibrated variance propensity. A paired probe of one draw of both versions move
 errors by factors of 0.999 to 1.000, and no passing verdict turns red when the committed rows are
 rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
-identifies the recorded run.
+identifies the recorded run. It also predates the [static risk ratio adjustment](../inference.md#risk-ratios-of-static-arms)
+(X395). Four upper limits moved in the D-Qwrong and D-both cells. Coverage and rejection stayed the same.
 
 This study measures `RieszTMLE` (`method="riesz_tmle"`) on the two arm means, the ATE, the risk
 ratio and the odds ratio of a binary point treatment, with the analytic and the direct

@@ -40,6 +40,7 @@ BENEATH = {
 
 #: The steps that run before any width is read, and constants.
 BEFORE = {
+    "longitudinal/estimator.py": {"_estimates"},
     "_support.py": {"", "_configuration_support"},
     "inference/results.py": {"_finalize_bootstrap", "attach_bootstrap.summary"},
     "estimators/_arm_leverage.py": {"_sparse_support.noted"},

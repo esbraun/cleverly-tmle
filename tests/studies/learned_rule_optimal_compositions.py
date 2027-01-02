@@ -58,7 +58,7 @@ from tests.parallel import STUDY_JOBS
 from tests.studies import _learned_rule_optimal_compositions_law as law
 from tests.studies.evidence import replication
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
-from tests.studies.evidence.schema import REPLICATE_COLUMNS, reported_inference
+from tests.studies.evidence.schema import REPLICATE_COLUMNS, STUDY_WITHHELD, study_inference
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_seed
 
 base = law.base
@@ -346,7 +346,7 @@ def _primary(
     rows = []
     for label, name in law.PARAMETERS[scenario].items():
         estimate = fitted.estimate(label)
-        std_error, low, high = reported_inference(estimate)
+        std_error, low, high = study_inference(estimate)
         truth = law.truth(label)
         rows.append(
             {
@@ -359,6 +359,7 @@ def _primary(
                 "estimate": float(estimate.psi),
                 "inference_estimate": float(estimate.psi),
                 "std_error": std_error,
+                "withheld": int(estimate.inference in STUDY_WITHHELD),
                 "ci_lower": low,
                 "ci_upper": high,
                 "inference_scale": "identity",

@@ -21,6 +21,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 from .. import _cautions as annotations_for
 from .._cautions import Caution
 from .._inference_status import (
+    CONSTANT_ARM_CELL_STATUS,
     CONSTANT_NODE_STATUS,
     ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_THRESHOLD,
@@ -40,6 +41,7 @@ from .._support import (
     Kind,
     Support,
     TargetInterval,
+    _with_condition,
     before_target_check,
     combine_support,
     experimental_for,
@@ -288,7 +290,7 @@ def inference_status(
     takes it, through :func:`~cleverly._inference_status.precedent_status`, so a contrast of
     a constant-node risk and an ordinary one is a constant-node diagnostic.
     """
-    statuses = {estimates[name]._level_loss or estimates[name].inference for name in names}
+    statuses = {estimates[name]._derived_inference for name in names}
     fit_level = {status for status in statuses if status not in PARAMETER_STATUSES}
     if len(fit_level) > 1:
         raise ValueError(
@@ -891,8 +893,20 @@ def leverage_scaled(
     :attr:`~cleverly.inference.influence.LeverageCorrection.multiplier`. Scaling the row and the
     column of each such estimate by the square root of its multiplier carries the correction to
     the joint matrix: its diagonal is each stored variance, and its correlations are unchanged.
+    A median over splits that holds added variance is the exception: only its base takes the
+    multiplier, so with several names its diagonal need not equal the stored variance.
     A refit variance (``scales_variance`` false) is left as it is.
     """
+    if len(chosen) == 1:
+        item = estimates[chosen[0]]
+        if (
+            item._split_base is not None
+            and item.leverage is not None
+            and item.leverage.scales_variance
+        ):
+            # Only the base of a median takes leverage. The aggregate matrix
+            # cannot separate the two medians after norm ordering.
+            return np.array([[item.variance]], dtype=float)
     scale = np.ones(len(chosen))
     for index, name in enumerate(chosen):
         record = estimates[name].leverage
@@ -1110,13 +1124,17 @@ _UNCHECKED = "Hidden outcomes were not checked for this contrast of derived esti
 def _input_reason(inputs: Sequence[ParameterEstimate]) -> str:
     if len(inputs) == 2 and any(
         item.scale != "level"
+        and not item._adaptive_checked
         and (item._contrast is not None or item.components is not None or item._split_added)
         for item in inputs
     ):
         return _UNCHECKED
     if any(item._flag for item in inputs):
         return _DERIVED_REASON
-    if any(item._added or item._inherited_flag == _DROPPED_REASON for item in inputs):
+    if any(
+        item._added or item._split_added or item._inherited_flag == _DROPPED_REASON
+        for item in inputs
+    ):
         return _DROPPED_REASON
     return ""
 
@@ -1227,6 +1245,10 @@ def smooth_contrast(
     :func:`estimate_covariance` reads input inference scales and includes marginal
     corrections. Apply the chain rule to the uncorrected curves and correct the projected
     variance once using the contrast's own arm contributions.
+
+    Subtracting two AdaptiveIPTW levels of the same solve can check hidden
+    variance. Subtracting two derived differences uses the delta curve and loses
+    their individual allowances.
 
     A point-treatment callback has experimental support even when its local value and
     derivative agree with a registered target.
@@ -1447,6 +1469,48 @@ def smooth_contrast(
 
     def level_difference(result: ParameterEstimate) -> ParameterEstimate:
         if (
+            result._adaptive_pair is not None
+            and result.inference == CONSTANT_ARM_CELL_STATUS
+            and cluster is None
+            and any(p._level_hits for p in inputs)
+            and all(
+                p.supplies_inference
+                or (p.inference == CONSTANT_ARM_CELL_STATUS and p._before_level is not None)
+                for p in inputs
+            )
+        ):
+            private = {}
+            for key, part in zip(chosen, inputs, strict=True):
+                before = part._before_level
+                private[key] = (
+                    part
+                    if before is None
+                    else replace(
+                        part, inference=before.inference, _before_level=None, _level_hits=()
+                    )
+                )
+            candidate = smooth_contrast(
+                private,
+                function,
+                chosen,
+                n=n,
+                alpha=alpha,
+                name=result.name,
+                scale=scale,
+                gradient=gradient,
+                own_target=own_target,
+                support_kind=support_kind,
+                reference_of=reference_of,
+            )
+            if candidate.supplies_inference and candidate._adaptive_pair == result._adaptive_pair:
+                return replace(
+                    candidate,
+                    _level_records=result._adaptive_pair,
+                    _level_loss=result.inference,
+                    _level_hits=tuple(h for p in inputs for h in p._level_hits),
+                )
+            return result
+        if (
             result.components
             and any(p._before_level for p in inputs)
             and cluster is None
@@ -1457,6 +1521,12 @@ def smooth_contrast(
             a, b = inputs
             if not _matches_difference(result, a, b):
                 return result
+            # Hazard means can now both supply inference. The direct difference
+            # still needs its own decision, including when the stored pair failed.
+            if result.supplies_inference:
+                result = replace(
+                    result, inference=CONSTANT_NODE_STATUS, support=support_at(CONSTANT_NODE_STATUS)
+                )
             for stored in estimates.values():
                 if stored.components is None:
                     continue
@@ -1508,7 +1578,7 @@ def smooth_contrast(
     if transform is not None:
         estimate = replace(estimate, transform=transform)
     else:
-        estimate = level_difference(_difference_of_means(estimate, inputs))
+        estimate = level_difference(_difference_of_means(estimate, inputs, slopes))
     if any(item._incidence for item in inputs):
         leaves = _incidence.combine(inputs, slopes)
         estimate = replace(estimate, _incidence=leaves)
@@ -1640,7 +1710,9 @@ def _input_records(supports: Iterable[Support], own_target: bool) -> list[Suppor
 
 
 def _difference_of_means(
-    estimate: ParameterEstimate, inputs: Sequence[ParameterEstimate]
+    estimate: ParameterEstimate,
+    inputs: Sequence[ParameterEstimate],
+    slopes: Sequence[float] | FloatArray,
 ) -> ParameterEstimate:
     """A contrast that is the difference of two bounded means of one fit, with its components.
 
@@ -1655,8 +1727,29 @@ def _difference_of_means(
         or estimate.n_clusters < estimate.n
         or estimate.stamped_df is not None
         or len(inputs) != 2
-        or any(part.bounds != (0.0, 1.0) or part.scale != "level" for part in inputs)
+        or any(part.scale != "level" for part in inputs)
     ):
+        return estimate
+    for j in (0, 1):
+        left, right = inputs[j], inputs[1 - j]
+        if (
+            left._adaptive is not None
+            and right._adaptive is not None
+            and left._adaptive.population is right._adaptive.population
+            and abs(slopes[j] - 1) <= 1e-9
+            and abs(slopes[1 - j] + 1) <= 1e-9
+            and abs(estimate.psi - (left.psi - right.psi)) <= 1e-9
+        ):
+            a, b = left.influence_curve, right.influence_curve
+            curve = estimate.influence_curve
+            if (
+                curve.shape == a.shape == b.shape
+                and curve.size
+                and np.max(abs(curve - (a - b)))
+                <= 1e-9 * max(1.0, float(np.max(abs(a))), float(np.max(abs(b))))
+            ):
+                return replace(estimate, _adaptive_pair=(left._adaptive, right._adaptive))
+    if any(part.bounds != (0.0, 1.0) for part in inputs):
         return estimate
     bounded = replace(estimate, bounds=(-1.0, 1.0))
     first, second = inputs
@@ -1720,10 +1813,10 @@ def transform_estimate(
     The arithmetic of :func:`smooth_contrast` with ``transform=``: the curve is multiplied
     by the transform's slope at the value, and the variance is read off that curve under the
     estimate's covariance rule; a switched estimate's predictable variation is multiplied by
-    the slope squared, and the switch is read on the mapped curve.  So
-    ``transform_estimate(smooth_contrast(...), T)`` equals ``smooth_contrast(..., transform=T)``
-    bit for bit, support record included: a change of inference scale does not change where
-    the estimate came from.
+    the slope squared, and the switch is read on the mapped curve. A difference that
+    regained its interval by accounting for a constant treatment level loses that
+    exception under a transform, just as in ``smooth_contrast(..., transform=T)``.
+    The support record comes from the input estimate.
 
     Parameters
     ----------
@@ -1797,7 +1890,7 @@ def transform_estimate(
         cluster_terms=None
         if estimate.cluster_terms is None
         else estimate.cluster_terms.scaled(slope),
-        inference=estimate.inference,
+        inference=estimate._derived_inference,
         reference_df=estimate.reference_df,
         support=estimate.support._ordinary,
         outcome_family=estimate.outcome_family,
@@ -2008,8 +2101,14 @@ def median_derived(
     def supplemented(parts: Iterable[ParameterEstimate]) -> bool:
         return 2 * sum(bool(part._added and not part._flag) for part in parts) >= total
 
-    if any(supplemented(draw[key] for draw in per_draw) for key in inputs) or (
-        transform is not None and supplemented(unmapped) and not any(e._contrast for e in unmapped)
+    if (
+        any(item._split_adaptive and item._split_added for item in inputs.values())
+        or any(supplemented(draw[key] for draw in per_draw) for key in inputs)
+        or (
+            transform is not None
+            and supplemented(unmapped)
+            and not any(e._contrast for e in unmapped)
+        )
     ):
         return replace(median, _inherited_flag=_DROPPED_REASON)
     return median
@@ -2031,7 +2130,8 @@ def median_covariance(
     with the median operator norm, its largest eigenvalue, with ties to the lower draw
     index.  At an even draw count it is the mean of the two candidates with the central
     operator norms.  That mean is nonnegative definite, and its norm can be below both
-    candidates' norms.
+    candidates' norms. Each draw includes its own hidden variance on the diagonal
+    before ordering. A one-name median uses the complete split variances directly.
 
     The matrix is the rule for the **selected** vector.  The chosen draw depends on the
     selection, so an entry, the diagonal included, can differ between two selections that

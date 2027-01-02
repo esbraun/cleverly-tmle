@@ -29,6 +29,7 @@ from joblib import effective_n_jobs
 from .._assessment_cache import AssessmentCache, result_cache_token
 from .._cost_check import cost_checked, fit_threads
 from .._inference_status import STATUS_RECORDS
+from .._interval import IntervalCheckMixin
 from .._planned_fits import PlanBuilder, PlannedFits, point_shapes
 from .._summary import Detail, Summary, check_detail
 from .._summary._estimates import DF_SHOWN_BELOW
@@ -471,7 +472,7 @@ class DoseNuisanceRecord:
 
 
 @dataclass(frozen=True)
-class DoseResponseResult(Mapping[str, ParameterEstimate]):
+class DoseResponseResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
     """A fitted kernel-smoothed dose-response curve.
 
     Parameters

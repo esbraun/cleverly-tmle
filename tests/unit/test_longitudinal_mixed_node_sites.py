@@ -39,6 +39,7 @@ _DISPATCHING: dict[tuple[str, str], str] = {
     ("data/causal_data.py", "RowDesign.block"): "a counterfactual block, not a node slot",
     ("data/causal_data.py", "RowDesign.dtype"): "a counterfactual block's dtype, not a node slot",
     ("data/known_mechanism.py", "KnownNodeMechanisms.treatment_at"): "declared matrices",
+    ("estimators/iptw.py", "AdaptiveIPTW._assemble.regime_records"): "point CausalData",
     ("estimators/iptw.py", "AdaptiveIPTW._leveraged"): "point CausalData",
     (
         "estimators/targeting.py",
@@ -119,7 +120,7 @@ _DISPATCHING: dict[tuple[str, str], str] = {
     ("longitudinal/sequential.py", "_policy_block"): "mixed branch first",
     (
         "longitudinal/sequential.py",
-        "constant_levels",
+        "_level_rows",
     ): "categorical visits only, held copies skipped",
     ("longitudinal/sequential.py", "node_ratios"): "fitted factors",
     ("longitudinal/sequential.py", "_node_records"): (
@@ -328,7 +329,7 @@ _LEVEL_READERS: dict[tuple[str, str], str] = {
     ),
     (
         "longitudinal/sequential.py",
-        "constant_levels",
+        "_level_rows",
     ): "categorical visits only, held copies skipped",
     ("longitudinal/sequential.py", "_categorical_node"): "categorical node",
     ("longitudinal/sequential.py", "_check_policy_arm_support"): "categorical node guard",

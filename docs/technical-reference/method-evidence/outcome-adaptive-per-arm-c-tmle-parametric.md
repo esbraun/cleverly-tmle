@@ -8,6 +8,11 @@ by less than 0.01 percent, and changes the coverage of no interval, so the resul
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+The run predates [polynomial recovery](../nuisance-learners.md#parametric-learners-with-a-stacked-score)
+(X379). Every primary cell reached its count and no property replicate failed. Each refusal
+would have cost a replicate. The study uses neither candidate selection nor a bootstrap,
+and successful solves keep their arithmetic.
+
 This study measures the interval of `CTMLE(strategy="oat", oat_design="per_arm", cross_fit=False)`
 with `ParametricOutcome` and `ParametricMechanism`. The fit is a stacked Z-estimator. Its outcome
 GLM, each arm's mechanism, each arm's fluctuation and each arm's mean solve one system. The section

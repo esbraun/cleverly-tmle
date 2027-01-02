@@ -5,7 +5,10 @@ symmetric Wald intervals, while the estimator now forms them on the scale that f
 Recomputing the committed bounded level intervals on the range-logit scale turns no passing
 coverage-gated verdict red. A MOVER contrast interval is built from those level intervals and is
 asymptotically the Wald interval, and the skew-t interval uses a t quantile and a skew term of
-order 1/n, so the result stands. The [recorded-before
+order 1/n, so the result stands. The
+[check for a constant treatment level](../inference.md#a-difference-with-a-constant-treatment-level)
+(X385) came later too. It withholds no interval in 600 samples of the one setting whose
+calibration gate it could turn, and that gate was not read on all samples. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 

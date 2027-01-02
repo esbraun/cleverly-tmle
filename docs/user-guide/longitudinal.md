@@ -260,6 +260,8 @@ A difference between plans can depend on just a few people who followed one plan
 and had a recorded outcome. Check the [reason for a wide interval](inference.md#when-a-policy-difference-gets-a-flag)
 even if the study covered your design. With several treatment decisions, a large
 increase in the standard error also marks that difference `experimental`.
+When [one treatment group has a single outcome](longitudinal-estimators.md#when-one-treatment-group-has-just-one-outcome-value),
+even a small allowance for that group can widen the interval.
 
 ### Long horizons
 
@@ -302,7 +304,7 @@ so it can refuse a fit that would fit; the error says so, and `max_memory_bytes=
 
 ## Repeated outcomes
 
-Check the outcome range separately at each visit. A [single value within one treatment group](inference.md#when-one-treatment-group-has-just-one-outcome-value) can cost you the interval at that visit alone.
+Check the outcome range separately at each visit. A [single value within one treatment group](inference.md#when-one-treatment-group-has-just-one-outcome-value) can cost you the interval at that visit alone. For a single event, the hazard fit can keep it when the [extra variance covers the group](../technical-reference/longitudinal-tmle.md#a-node-with-no-event).
 
 Check each visit separately. If the costs of the followers contributing at one visit are all
 the same, that visit can lack an interval while the next visit has one.

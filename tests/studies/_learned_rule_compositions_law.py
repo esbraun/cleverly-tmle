@@ -39,6 +39,7 @@ from cleverly.estimators import TMLE
 from cleverly.estimators._nuisance import fit_on_rows
 from cleverly.interventions import LearnedRule
 from tests.studies import _learned_rule_law as base
+from tests.studies.evidence.schema import study_inference
 
 #: The outer folds of every fit, as in the RM30 studies.
 N_FOLDS = base.N_FOLDS
@@ -307,8 +308,7 @@ def measured(
         result = fit(frame, scenario, learner, fold_seed)
         truth = harness(result, learner, scenario)
     estimate = result.estimates[ESTIMAND]
-    if not (np.isfinite(estimate.psi) and np.isfinite(estimate.std_error)):
-        raise RuntimeError(f"a non-finite estimate or standard error (rule L4): {estimate}")
+    study_inference(estimate)
     return result, truth, count[0]
 
 

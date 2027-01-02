@@ -12610,6 +12610,39 @@ class TMLE:
                     for code, entries in level_hits.items()
                     if arm_reads and not (arm_reads[code] & (cells or frozenset()))
                 }
+                if eligible_hits:
+                    from ..interventions import Rule, Static, Stochastic
+
+                    # Match policy_means before reading a randomized policy's column.
+                    design = context.submodel.observed
+                    if context.policy_mixing is not None:
+                        if context.policy_rows is not None:
+                            mask = context.policy_rows
+                            masses = np.array([context.weights[m].sum() for m in mask.T])
+                            design = design * mask * (context.weights.sum() / masses)
+                        design = design @ context.policy_mixing.T
+                    for j, code in enumerate(context.arms):
+                        rec = records.get(code)
+                        if rec is None or j >= design.shape[1]:
+                            continue
+                        route = ""
+                        if self.interventions and np.all(context.weights == 1):
+                            spec = self.interventions[j]
+                            if isinstance(spec, Static):
+                                route = "static"
+                            elif isinstance(spec, Rule) and spec.rule_kind == "known":
+                                route = "rule"
+                            elif isinstance(spec, Stochastic) and spec.density_kind == "known":
+                                route = "share"
+                        score = context.weights * design[:, j]
+                        records[code] = replace(
+                            rec,
+                            final_score=np.where(context.observed, score, 0.0),
+                            natural=bool(
+                                policies is not None and arm_reads and not arm_reads[code]
+                            ),
+                            ratio_route=route,
+                        )
             out = _with_arm_components(
                 out,
                 context,
@@ -12919,7 +12952,7 @@ class TMLE:
                     alpha=estimate.alpha,
                     log_psi=estimate.log_psi,
                     covariance_rule=estimate.covariance_rule,
-                    inference=estimate.inference,
+                    inference=estimate._derived_inference,
                     bounds=estimate.bounds,
                     outcome_family=estimate.outcome_family,
                     skew_interval=estimate.skew_interval,
@@ -12941,6 +12974,7 @@ class TMLE:
                 # The embedding scales every unit's share alike and adds units that hold none.
                 return replace(
                     whole,
+                    _static_rr=data.cluster is None and estimate._static_rr,
                     deciding=estimate.deciding,
                     _record=estimate._record,
                     _contrast=estimate._contrast,
@@ -14096,6 +14130,9 @@ def _carry_cell_status(
             ),
             outcome_family=None if source is None else source.outcome_family,
             skew_interval=source is not None and source.skew_interval,
+            _static_rr=source is not None
+            and source._static_rr
+            and estimate.n_clusters == estimate.n,
         )
     return out
 
@@ -14272,6 +14309,7 @@ def _average_over_folds(
             bounds=parts[0].bounds,
             _record=fold_record([part._record for part in parts]),
             skew_interval=all(part.skew_interval for part in parts),
+            _static_rr=cluster is None and all(part._static_rr for part in parts),
             _contrast=_PolicyInterval.pooled(parts, alpha, variance),
             rule_widened=any(part.rule_widened for part in parts),
             # The aggregate curve's mean is the folds' equal average of their means, so the

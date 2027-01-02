@@ -85,13 +85,20 @@ def test_the_arms_are_read_off_the_shipped_fit(name: str) -> None:
     assert flagged > 0
 
 
-def test_constant_draws_keep_each_arms_width() -> None:
+def test_constant_draws_keep_each_arms_width(monkeypatch: pytest.MonkeyPatch) -> None:
     cell = study.CELLS["unequal"]
     records = []
     for index in (0, 1, 2):
         frame = study.draw(cell, np.random.default_rng(study.seed_of("design", cell.name, index)))
-        for row in study.key_records(cell, frame):
+        normal = study.key_records(cell, frame)
+        # Remove proof for a flat level while leaving the variance itself intact.
+        with monkeypatch.context() as patch:
+            patch.setattr(estimator_module, "_covered_levels", lambda *_: False)
+            hidden = study.key_records(cell, frame)
+        for row, paid in zip(hidden, normal, strict=True):
             if row["horizon"] == cell.horizon:
+                assert not paid["withheld"]
+                assert row["std_error"] == paid["std_error"]
                 if index != 1:
                     assert row["withheld"] and not row["covered"]
                 records.append(dict(row, replicate=index))
@@ -425,7 +432,10 @@ def test_a_loss_can_turn_a_gate_near_its_line() -> None:
 
 @pytest.mark.parametrize("replicate", [0, 1])
 def test_the_primary_row_is_the_shipped_interval_of_the_primary_cell(replicate: int) -> None:
-    frame, truth = declared.draw_scenario(declared.PRIMARY_SCENARIO, study.N, replicate)
+    frame, truth = declared.draw_from_seed(declared.PRIMARY_SCENARIO, study.N, 721337)
+    treated = (frame.A1 == 1) & (frame.A2 == 1) & (frame.A3 == 1) & (frame.C3 == 1)
+    assert treated.any()
+    frame.loc[treated, "Y3"] = 1 - replicate
     (row,) = declared.cleverly_rows(frame, truth, declared.PRIMARY_SCENARIO, replicate)
     assert row["truth"] == study.truth(study.PRIMARY, study.PRIMARY.horizon)
     estimate = study.fit(study.PRIMARY, frame).estimates[declared.PRIMARY_ESTIMAND]

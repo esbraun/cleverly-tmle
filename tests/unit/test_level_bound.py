@@ -1,0 +1,521 @@
+"""Final scored rows of two plans with a constant treatment level."""
+
+from dataclasses import replace
+from unittest.mock import patch
+
+import numpy as np
+import pytest
+
+from cleverly.inference import _hidden as h
+from cleverly.inference.delta import reference_quantile
+
+
+def crossing(delta=0.0, *, rng=None, reverse=False):
+    i = np.arange(64)
+    a, b, z, t = (i // 2**j % 2 for j in range(4))
+    w = np.ones(64)
+    outcome = (a * t).astype(float)
+    early = i < 0
+    g = np.full((64, 2), 0.5)
+    x = np.full(64, 0.5)
+    y = np.ones(64)
+    if rng is not None:
+        early = i % 13 == 0
+        w = rng.uniform(0.01, 4, 64)
+        w[4] = 0.0
+        outcome[i % 7 == 0] = np.nan
+        outcome[early] = 1
+        g *= rng.uniform(0.2, 1, (64, 1))
+        x, y = rng.uniform(0.1, 0.9, (2, 64))
+    if reverse:
+        a, b = b, a
+    active = ~early
+    nodes = (h.Node(a, g, g, w > 0), h.Node(np.where(active, b, -1), g, g, active))
+    pop = h.Population(i, w, outcome, (2, None), nodes)
+    q = np.full_like(g, 0.2)
+
+    def plan(u, v):
+        chance = tuple(np.column_stack((p, 1 - p)) for p in (u, v))
+        score = w * chance[0][i, a] * chance[1][i, b] / g[i, a] / g[i, b]
+        return h.PolicyRecord(
+            pop,
+            chance,
+            (q, q),
+            (np.zeros(64), np.nan_to_num(outcome - 0.2)),
+            final_score=np.where(active & np.isfinite(outcome), score, 0.0),
+        )
+
+    return plan(x, y), plan(np.where(z, x, x - delta), 1 - y)
+
+
+@pytest.mark.parametrize("delta", [0.0, 1e-7])
+def test_full_group(delta):
+    a, b = crossing(delta)
+    for x, y in ((a, b), (b, a)):
+        old = h.hidden_variance(x, y, 0.05)
+        rows = x.population.nodes[0].taken == 0
+        full = 0.0
+        for rec in (x, y):
+            m = abs(x.final_score - y.final_score)[rows & (rec.final_score != 0)]
+            ordered = np.sort(m)[::-1]
+            reach = max(np.cumsum(ordered) * (1 - 0.025 ** (1 / np.arange(1, len(m) + 1))))
+            full += (reach / 64 / reference_quantile(0.05)) ** 2
+        got = h.hidden_variance(x, y, 0.05, level_counts=(1, 1))
+        assert old < 1e-12 and got >= full - 1e-15
+        assert got == pytest.approx((np.sqrt(old) + np.sqrt(full)) ** 2, abs=1e-15)
+        assert np.isnan(
+            h.hidden_variance(x, replace(y, final_score=None), 0.05, level_counts=(1, 1))
+        )
+        assert np.isnan(h.hidden_variance(x, replace(y, natural=True), 0.05, level_counts=(1, 1)))
+
+
+def test_contained_once():
+    a, b, c = np.eye(3, dtype=bool)
+    levels = [(a | b, 0.2), (b | c, 0.9)]
+    assert h._replace_levels(levels, [(b, 0.4), (a, 0.1), (a | c, 0.3)]) == pytest.approx(1.7)
+    assert h._replace_levels([(a, 0.9)], [(a, 0.4)]) == 0.9
+
+
+def test_weights_and_crossing():
+    rng = np.random.default_rng(719058628)
+    for j in range(60):
+        a, b = crossing(rng.choice([0, 1e-13, 1e-6, 0.05]), rng=rng, reverse=bool(j % 2))
+        slopes = ((1.0, -1.0), (2.0, -2.1), (5.1, -4.9))[j % 3]
+        old = h.hidden_variance(a, b, 0.05, slopes)
+        got = h.hidden_variance(a, b, 0.05, slopes, level_counts=(1, 1))
+        reverse = h.hidden_variance(b, a, 0.05, (-slopes[1], -slopes[0]), level_counts=(1, 1))
+        assert got == pytest.approx(reverse, rel=1e-12)
+        mask = a.population.nodes[j % 2].taken == 0
+        net = abs(slopes[0] * a.final_score + slopes[1] * b.final_score)
+        m = net[mask & (net != 0)]
+        scale = a.population.weights.sum() * reference_quantile(0.05)
+        order = np.sort(m)[::-1]
+        reaches = (1 - 0.025 ** (1 / np.arange(1, len(m) + 1))) * np.cumsum(order)
+        full = (max(reaches) / scale) ** 2
+        assert got >= max(old, full) - 1e-14
+        with patch.object(
+            h, "_replace_levels", lambda groups, items: sum(v for _, v in groups + items)
+        ):
+            high = h.hidden_variance(a, b, 0.05, slopes, level_counts=(1, 1))
+        assert got <= high + 1e-14
+
+
+@pytest.mark.parametrize("route", ["rule", "long"])
+@pytest.mark.parametrize("kind", ["rr", "or"])
+def test_level_pair_ratio(route, kind, tmp_path):
+    import cleverly
+    from cleverly.inference import Transform
+    from cleverly.inference.influence import bootstrap_is_diagnostic, interval_reference
+    from cleverly.inference.multiplier import band_member
+    from cleverly.inference.results import smooth_contrast, transform_estimate
+    from tests.unit.test_constant_level import _positive_pair, _transform_fit
+
+    r = _transform_fit(route)
+    names = _positive_pair(r)
+    a, b = (r[n] for n in names)
+    assert a.supplies_inference != b.supplies_inference
+    e = r.ratio(*names, kind=kind)
+    assert e._restored and e._added > 0
+    assert not band_member(e) and bootstrap_is_diagnostic(e)
+    assert e.components is None and "0 events" in e.support.reason
+
+    def grad(v):
+        return 1 / v if kind == "rr" else 1 / (v * (1 - v))
+
+    slopes = grad(a.psi), -grad(b.psi)
+    np.testing.assert_allclose(
+        e.influence_curve, slopes[0] * a.influence_curve + slopes[1] * b.influence_curve
+    )
+    expected = h.hidden_variance(
+        a._record, b._record, e.alpha, slopes, level_counts=(len(a._level_hits), len(b._level_hits))
+    )
+    assert e.std_error**2 == pytest.approx(e.variance + expected)
+    path = tmp_path / "fit.pkl"
+    r.save(path)
+    saved = cleverly.load(path)
+    assert saved.ratio(*names, kind=kind).ci == e.ci
+    inverse = saved.ratio(*names[::-1], kind=kind)
+    assert inverse.ci == pytest.approx(tuple(1 / x for x in e.ci[::-1]))
+    assert inverse.pvalue == pytest.approx(e.pvalue)
+    assert inverse._added == pytest.approx(e._added)
+    assert not replace(e, psi=e.psi * 1.2).supplies_inference
+    assert not replace(e, _level_records=()).supplies_inference
+    assert not replace(e, influence_curve=-e.influence_curve).supplies_inference
+    assert not replace(e, _ratio_pair=(a, b, "other")).supplies_inference
+    assert not transform_estimate(e, Transform.log()).supplies_inference
+    assert not smooth_contrast({"r": e}, lambda p: 3 * p[0], ["r"], n=e.n).supplies_inference
+    # The same point and spread give the ratio's own interval on its own scale.
+    same = interval_reference(e, psi=e.psi, std_error=np.sqrt(e.variance))
+    assert same.interval_scale == e.interval_scale == "log_skew_t"
+    assert (same.lower, same.upper) == pytest.approx(e.ci)
+    for spread in [None, 0.04]:
+        ref = interval_reference(e, psi=1.1, std_error=spread)
+        assert ref.std_error**2 == pytest.approx(
+            (e.variance if spread is None else spread**2) + expected
+        )
+        assert 0 < ref.lower < 1.1 < ref.upper
+
+
+def test_level_pair_excluded():
+    from tests.unit.test_constant_level import _positive_pair, _transform_fit
+
+    r = _transform_fit("coin")
+    for kind in ("rr", "or"):
+        assert not r.ratio(*_positive_pair(r), kind=kind).supplies_inference
+
+
+def test_level_pair_event():
+    """A previous event at level one cannot make its final risk set vary."""
+    import pandas as pd
+    from sklearn.dummy import DummyClassifier, DummyRegressor
+
+    from cleverly.longitudinal import LTMLE, DynamicRegimen
+
+    i = np.arange(2400)
+    a, b, s = (i // 2**j % 2 for j in range(3))
+    earlier = i // 8 % 17 == 0
+    event = earlier | ((a == 0) & (i // 8 % 11 == 0))
+    d = pd.DataFrame(
+        {
+            "A": a,
+            "B": np.where(earlier, np.nan, b),
+            "S": s,
+            "E": earlier.astype(int),
+            "Y": event.astype(int),
+        }
+    )
+    mix = DynamicRegimen("mix", (lambda h: np.asarray(h["S"]), 1), rule_kind="known")
+    r = LTMLE(
+        {"mix": mix, "fixed": (0, 1)},
+        reference="fixed",
+        n_folds=1,
+        random_state=719058629,
+        treatment_learner=DummyClassifier(),
+        outcome_learner=DummyClassifier(),
+        pseudo_learner=DummyRegressor(),
+        simultaneous=False,
+    ).fit(d, treatment=["A", "B"], baseline=["S"], outcome=["E", "Y"])
+    names = [
+        next(n for n in reversed(list(r.estimates)) if n.startswith("risk_") and label in n)
+        for label in ("mix", "fixed")
+    ]
+    top, bottom = (r[n] for n in names)
+    assert top._level_hits and not bottom._level_hits
+    x, y = top._record, bottom._record
+    assert np.all(x.final_score[earlier] == 0)
+    mask = (a == 1) & (s == 1) & (b == 1) & ~earlier
+    assert (earlier & (a == 1) & (s == 1)).any()
+    for kind in ("rr", "or"):
+        e = r.ratio(*names, kind=kind)
+        assert e._restored
+
+        def slope(p, kind=kind):
+            return 1 / p if kind == "rr" else 1 / (p * (1 - p))
+
+        g = (slope(top.psi), -slope(bottom.psi))
+        [(rows, v)] = h._full_levels(x, y, e.alpha, g, (1, 0))
+        np.testing.assert_array_equal(rows, mask)
+        assert e._added >= v > 0
+        assert r.ratio(*names[::-1], kind=kind)._added == pytest.approx(e._added)
+
+
+def test_level_pair_overlap():
+    """Neither plan's scored set contains the other. The common prefix changes the weights."""
+    a, b = crossing()
+    i = a.population.rows
+    first, last = a.population.nodes
+
+    def arm(template, p, q, omit):
+        final = np.where(omit, last.taken, q)
+        chance = (np.tile([p, 1 - p], (len(i), 1)), np.column_stack((final, 1 - final)))
+        coef = 4 * chance[0][i, first.taken] * chance[1][i, last.taken]
+        return replace(template, chances=chance, final_score=coef)
+
+    x = arm(a, 0.5, 0.7, i % 3 == 0)
+    y = arm(b, 0.15, 0.4, i % 5 == 0)
+    g = (1.0, -1.0)
+    both = first.taken == 0
+    masks = [both & (i % j != 0) for j in (3, 5)]
+    net = x.final_score - y.final_score
+    assert np.min(net[both]) < 0 < np.max(net[both])
+    for one, zero in ((x, y), (y, x)):
+        groups = h._full_levels(one, zero, 0.05, g, (1, 1))
+        assert len(groups) == 2
+        for f in masks:
+            [v] = [v for rows, v in groups if np.array_equal(rows, f)]
+            m = np.abs(net[f])
+            reach = h._cuts(m, m, np.zeros_like(m), np.full_like(m, 0.2), 0.05)
+            assert v == pytest.approx((reach / len(i) / reference_quantile(0.05)) ** 2)
+        got = h.hidden_variance(one, zero, 0.05, g, level_counts=(1, 1))
+        assert got >= sum(v for _, v in groups)
+
+
+def _adaptive_records(rng=None):
+    # Both policies put positive mass on some, but not all, followers of arm zero.
+    # Their probabilities agree there while their targeted mechanisms differ.
+    i = np.arange(96)
+    a = i % 2
+    v = i // 2 % 2
+    w = np.ones(96) if rng is None else rng.uniform(0.01, 5, len(i))
+    p = h.AdaptivePopulation(i, w, a, v.astype(float), np.full((96, 2), 0.5))
+
+    def record(b):
+        if rng is None:
+            u = np.where(a, 0.2 + 0.3 * b, 0.6)
+            g = np.full((96, 2), 0.25 + 0.25 * b)
+        else:
+            u = rng.uniform(0.01, 0.99, len(i))
+            u[i % 7 == 0] = 0.5
+            u[i % (5 + b) == 0] = 0
+            g = rng.uniform(0.1, 0.95, (96, 2))
+        u[(a == 0) & (v == 1)] = 0
+        prob = np.column_stack((u, 1 - u))
+        prediction = np.full_like(g, 0.2)
+        load = np.where(a[:, None] == [0, 1], (prob * p.outcome[:, None] - prediction) / g, 0.0)
+        return h.AdaptiveRecord(p, prob, g, prediction, load)
+
+    return record(0), record(1)
+
+
+def test_adaptive_equal_chances():
+    x, y = _adaptive_records()
+    # 24 zero-outcome rows have net coefficient .6/.25 - .6/.5 = 1.2.
+    full = (24 * 1.2 * (1 - 0.025 ** (1 / 24)) / 96 / reference_quantile(0.05)) ** 2
+    old = h.adaptive_variance(x, y, 0.05)
+    for left, right in ((x, y), (y, x)):
+        got = h.adaptive_variance(left, right, 0.05, level_count=2)
+        assert got == pytest.approx(old + full, abs=1e-15)
+        assert h.adaptive_variance(left, right, 0.05, level_count=1) is None
+    missing = replace(y, effective=y.effective.copy())
+    missing.effective[0, 0] = np.nan
+    assert h.adaptive_variance(x, missing, 0.05, level_count=2) is None
+    same = replace(y, effective=x.effective)
+    assert h.adaptive_variance(x, same, 0.05, level_count=2) == h.adaptive_variance(x, same, 0.05)
+
+
+def test_adaptive_overlap():
+    rng = np.random.default_rng(719058636)
+    for _ in range(50):
+        x, y = _adaptive_records(rng)
+        w = x.population.weights
+        net = w * abs(x.chances[:, 0] / x.effective[:, 0] - y.chances[:, 0] / y.effective[:, 0])
+        full = 0.0
+        seen = set()
+        for r in (x, y):
+            mask = (x.population.taken == 0) & (r.chances[:, 0] > 0) & (net > 0)
+            if mask.tobytes() in seen:
+                continue
+            seen.add(mask.tobytes())
+            order = np.sort(net[mask])[::-1]
+            reach = max(np.cumsum(order) * (1 - 0.025 ** (1 / np.arange(1, len(order) + 1))))
+            full += (reach / w.sum() / reference_quantile(0.05)) ** 2
+        old = h.adaptive_variance(x, y, 0.05)
+        got = h.adaptive_variance(x, y, 0.05, level_count=2)
+        assert max(old, full) - 1e-14 <= got <= old + full + 1e-14
+        assert got == pytest.approx(h.adaptive_variance(y, x, 0.05, level_count=2), rel=1e-12)
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_adaptive_saved_level(missing):
+    import pandas as pd
+    from sklearn.dummy import DummyClassifier
+
+    from cleverly.estimators import AdaptiveIPTW
+    from cleverly.estimators.serialize import dumps, loads
+    from cleverly.inference.multiplier import band_member
+    from cleverly.interventions import Rule, Static
+
+    rng = np.random.default_rng(719058637)
+    n = 1200
+    s = rng.binomial(1, 0.12, n)
+    a = rng.binomial(1, 0.22, n)
+    y = np.where(s * a, 0, rng.binomial(1, 0.25, n)).astype(float)
+    data = pd.DataFrame(
+        {"A": a, "Y": y, "S": s, "Z": np.arange(n) % 2, "w": rng.uniform(0.1, 3, n)}
+    )
+    if missing:
+        data.loc[data.index % 17 == 0, "Y"] = np.nan
+        data["observed"] = data.Y.notna().astype(int)
+    est = AdaptiveIPTW(
+        interventions=[
+            Static(0, name="never"),
+            Rule(lambda w: np.asarray(w["S"]), name="mix", rule_kind="known"),
+        ],
+        cross_fit=True,
+        n_folds=3,
+        random_state=719058638,
+        simultaneous=False,
+        reduced_outcome_learner=DummyClassifier(),
+        **({"missingness_learner": DummyClassifier()} if missing else {}),
+    )
+    r = est.fit(
+        data,
+        delta="observed" if missing else None,
+        outcome="Y",
+        treatment="A",
+        covariates=["S", "Z"],
+        treatment_probabilities=np.tile([0.78, 0.22], (n, 1)),
+        strata=["Z"],
+        weights="w",
+        mechanism_law="target",
+    ).single()
+    saved = loads(dumps(r))
+    pairs = [e for k, e in saved.estimates.items() if k.startswith("ate")]
+    assert len(pairs) == 3
+    if missing:
+        assert all(not e.supplies_inference and not e._adaptive_pair for e in pairs)
+        return
+    for e in pairs:
+        assert e._restored and not band_member(e)
+        assert e.ci == r[e.name].ci
+        assert not replace(e, _adaptive_pair=None).supplies_inference
+        assert not replace(e, _level_records=()).supplies_inference
+        suffix = e.name.split("]", 1)[1]
+        names = ["ey_regime[" + arm + "]" + suffix for arm in ("mix", "never")]
+        assert not saved[names[0]].supplies_inference
+        later = saved.contrast(lambda v: v[0] - v[1], names)
+        assert later._restored and later._added == e._added
+        # The contrast path applies its own leverage factor to the curve variance.
+        assert later.variance == pytest.approx(e.variance * later.leverage.multiplier)
+        assert saved.contrast(lambda v: v[1] - v[0], names)._added == pytest.approx(e._added)
+        assert not saved.contrast(lambda v: 2 * (v[0] - v[1]), names).supplies_inference
+    again, _ = est.retarget(
+        saved.data, saved.nuisance, estimands=["ate_regime"], g_bounds=(0.3, 0.7)
+    )
+    for e in pairs:
+        v = again[e.name]
+        assert v._restored
+        assert v._added == h.adaptive_variance(*v._adaptive_pair, v.alpha, level_count=1)
+
+
+def test_eight_shared_followers():
+    i = np.arange(2400)
+    a, b = i % 2, (i < 8).astype(int)
+    y = ((i >= 8) & (i % 4 < 2)).astype(float)
+    g = np.full((i.size, 2), 0.5)
+    active = np.ones_like(i, dtype=bool)
+    nodes = (h.Node(a, g, g, active), h.Node(b, g, g, active))
+    pop = h.Population(i, np.ones_like(y), y, (2, None), nodes)
+    q = np.full_like(g, 0.2)
+
+    def plan(first, last):
+        u = np.where(b, np.where(a, first, 1 - first), 0.5)
+        v = np.where(b, last, 0.5)
+        chance = tuple(np.column_stack((1 - p, p)) for p in (u, v))
+        return h.PolicyRecord(
+            pop,
+            chance,
+            (q, q),
+            (np.zeros_like(y), y - 0.2),
+            final_score=4 * chance[0][i, a] * chance[1][i, b],
+        )
+
+    x = plan(np.where(i < 4, 0.999, 0.001), 1)
+    z = plan(np.where(i < 4, 0.001, 0.999), 0.5)
+    net = x.final_score - z.final_score
+    np.testing.assert_allclose(net[:8], [3.994] * 4 + [-1.994] * 4)
+    reach = max(4 * 3.994 * (1 - 0.025**0.25), 4 * (3.994 + 1.994) * (1 - 0.025**0.125))
+    full = (reach / i.size / reference_quantile(0.05)) ** 2
+    for left, right in ((x, z), (z, x)):
+        groups = h._full_levels(left, right, 0.05, (1.0, -1.0), (1, 1))
+        assert len(groups) == 1 and groups[0][1] == pytest.approx(full, abs=1e-15)
+        assert h.hidden_variance(left, right, 0.05, level_counts=(1, 1)) >= full - 1e-15
+
+
+def test_mixed_adaptive_median(tmp_path):
+    import pandas as pd
+    from sklearn.dummy import DummyClassifier
+
+    import cleverly
+    from cleverly.estimators import AdaptiveIPTW
+    from cleverly.inference import Transform, median_estimates
+    from cleverly.inference.results import smooth_contrast, transform_estimate
+    from cleverly.interventions import Rule, Static
+
+    i = np.arange(800)
+    a, s = i % 2, i // 2 % 4
+    data = pd.DataFrame(
+        {"A": a, "S": s, "Y": ((a == 1) & (s == 0) | (i // 8 % 4 == 0)).astype(int)}
+    )
+
+    def split(limit):
+        # Only the narrower rule has a constant treated level.
+        est = AdaptiveIPTW(
+            interventions=[
+                Static(0, name="never"),
+                Rule(
+                    lambda w: (np.asarray(w["S"]) < limit).astype(int),
+                    name="mix",
+                    rule_kind="known",
+                ),
+            ],
+            cross_fit=True,
+            n_folds=5,
+            random_state=81227090 + limit,
+            simultaneous=False,
+            reduced_outcome_learner=DummyClassifier(),
+        )
+        return est.fit(
+            data,
+            outcome="Y",
+            treatment="A",
+            covariates=["S"],
+            treatment_probabilities=np.full((len(i), 2), 0.5),
+        ).single()
+
+    ordinary, restored = split(2), split(1)
+    name = next(k for k in ordinary.estimates if k.startswith("ate"))
+    assert ordinary[name]._adaptive_checked and not ordinary[name]._restored
+    assert restored[name]._restored
+    # Pool the split records before fit-level support is attached. Use the
+    # stored median itself for later functions, without recomputing by split.
+    for first, second in ((ordinary, restored), (restored, ordinary)):
+        draws = (first.repeats[0], second.repeats[0])
+        pooled = median_estimates([draw.estimates for draw in draws])
+        result = replace(first, estimates=pooled, repeats=draws)
+        path = tmp_path / "median.pkl"
+        result.save(path)
+        for fit in (result, cleverly.load(path)):
+            e = fit[name]
+            assert e.supplies_inference and e.ci == pooled[name].ci
+            assert transform_estimate(e, Transform.log()).inference == restored[name]._level_loss
+            ratio = smooth_contrast(
+                fit.estimates,
+                lambda v: v[0] / v[1],
+                [name, "ey_regime[never]"],
+                n=e.n,
+                scale="ratio",
+            )
+            assert ratio.inference == restored[name]._level_loss
+            assert e._restored and e._level_hits == restored[name]._level_hits
+
+
+def test_early_group_and_last_level_overlap():
+    # X and Z choose these two-visit paths. Only row 0 follows X in
+    # both the early gap (rows 0-2) and the flat final level (0, 3, 4).
+    x = np.array([[1, 1], [1, 0], [1, 0], [0, 1], [0, 1], [0, 0], [0, 0], [1, 0]])
+    z = np.column_stack((np.arange(8) >= 3, np.zeros(8, dtype=int)))
+    a = np.array([1, 0, 0, 1, 1, 0, 0, 1])
+    b = np.array([1, 0, 0, 0, 0, 0, 0, 0])
+    y = np.array([0, 0, 1, 0, 1, 0, 1, 1], float)
+    i = np.arange(8)
+
+    def node(taken, prob):
+        g = np.tile([1 - prob, prob], (8, 1))
+        return h.Node(taken, g, g, i >= 0)
+
+    pop = h.Population(i, np.ones(8), y, (2, None), (node(a, 0.5), node(b, 2 / 3)))
+
+    def plan(path):
+        u, v = path.T
+        q = np.full((8, 2), 0.1)
+        score = np.where((a == u) & (b == v), np.where(b, 3.0, 6.0), 0.0)
+        return h.PolicyRecord(
+            pop, (np.eye(2)[u], np.eye(2)[v]), (q, q), (np.zeros(8), y - 0.1), final_score=score
+        )
+
+    left, right = plan(x), plan(z)
+    for one, zero, counts in ((left, right, (1, 0)), (right, left, (0, 1))):
+        amount = h.hidden_variance(one, zero, 0.05, level_counts=counts)
+        # One zero gives a .975 limit for a common risk on all five people.
+        assert 8 * reference_quantile(0.05) * np.sqrt(amount) >= 5 * 0.975
