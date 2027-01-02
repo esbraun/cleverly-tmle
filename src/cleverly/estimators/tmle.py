@@ -2172,8 +2172,9 @@ class TMLE:
         ``step_search=False`` takes the whole bound. See :class:`cleverly.Targeting`.
     iterate:
         ``"last"`` (default) reports the iterate at which the targeting walk stopped.
-        ``"best"`` reports the iterate of smallest raw score norm, as ``tmle3``'s
-        ``use_best`` does; see :class:`cleverly.Targeting`.
+        ``"best"`` reports the first minimum of the score norm on an iterative walk.
+        A bounded working model or conditional contrast keeps a passing step if one
+        exists and otherwise uses the minimum information norm. See :class:`cleverly.Targeting`.
     run_id:
         An identifier of your own -- an experiment id, a ticket number -- recorded on
         :attr:`TMLEResult.provenance`.  The library records no git commit of its own:
@@ -2429,6 +2430,8 @@ class TMLE:
     #: (:mod:`cleverly.estimators.two_phase`), so the pass runs the ordinary fit and does
     #: not dispatch to the design again.
     _design_pass: bool = False
+    #: Only the reported pass reports zero treatment probabilities.
+    _first_sampling_pass: bool = False
     #: Whether this engine reads its influence curve at the calibrated variance propensity
     #: (``calibrate_propensity``). An engine that targets or selects its own mechanism sets it
     #: off: none has a derivation for calibrating that mechanism after the fact (X151-F18).
@@ -5502,6 +5505,7 @@ class TMLE:
         self._warn_on_positivity(
             data, nuisances[0], config, intermediate_value, estimands=estimands
         )
+        self._warn_on_zero_arm_probability(data, nuisances)
         self._warn_on_estimated_weights(data)
         self._warn_on_in_sample_learned_rule(data)
 
@@ -9927,6 +9931,68 @@ class TMLE:
             (pair, () if pair in plain or pair == config.g_bounds else tuple(names))
             for pair, names in named.items()
         ]
+
+    def _warn_on_zero_arm_probability(
+        self, data: CausalData, nuisances: Sequence[NuisanceEstimates]
+    ) -> None:
+        """Report raw zero columns once, before targeting or any replay."""
+        if self._axis == "ipsi" or self._first_sampling_pass:
+            return
+        used = np.asarray(data.weights) > 0
+        if data.two_phase is not None:
+            used &= np.asarray(data.two_phase.phase_two, dtype=bool)
+        hits: list[tuple[float, int, str]] = []
+        counts: dict[float, int] = {}
+        cells = 0
+        for i, draw in enumerate(nuisances, 1):
+            if (
+                not draw.fits_treatment
+                or draw.treatment_mechanism == "known"
+                or draw.riesz is not None
+            ):
+                continue
+            split = not draw.folds.is_single and (self._updates_by_fold or self.cv_evaluation)
+            blocks = [test for _, test in draw.folds] if split else [np.arange(data.n)]
+            propensity = draw.propensity
+            for j, block in enumerate(blocks, 1):
+                selected = block[used[block]]
+                strata = data.strata
+                for code in range(data.n_strata if strata is not None else 1):
+                    rows = selected if strata is None else selected[strata[selected] == code]
+                    if not rows.size:
+                        continue
+                    cells += 1
+                    for k, arm in enumerate(propensity.arms):
+                        if not np.all(propensity.values[rows, k] == 0):
+                            continue
+                        place = f", repeat {i}" if len(nuisances) > 1 else ""
+                        if split:
+                            place += f", fold {j}"
+                        if strata is not None:
+                            place += f", stratum {data.stratum_label(code)}"
+                        hits.append((arm, rows.size, place))
+                        counts[arm] = counts.get(arm, 0) + 1
+
+        if not hits:
+            return
+        sentences = []
+        reported: set[float] = set()
+        for arm, n, place in hits:
+            if counts[arm] == cells:
+                if arm in reported:
+                    continue
+                reported.add(arm)
+                n, place = int(used.sum()), ""
+            sentences.append(
+                f"The fitted probability of arm {data.arm_label(arm)} is zero on all "
+                f"{n} positive-weight rows{place}."
+            )
+        sentences.append(
+            "For estimates that use this arm, truncation cannot recover how its probability "
+            "varies across people. The estimate can depend heavily on the outcome regression, "
+            "be biased and have an interval that misses. Check the treatment predictions and refit."
+        )
+        _warn(" ".join(sentences), PositivityWarning, stacklevel=3)
 
     def _warn_on_positivity(
         self,

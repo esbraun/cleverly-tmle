@@ -467,7 +467,9 @@ witness uses confident-wrong offsets. The shipped test takes 3 iterations there 
 1, and the estimates differ by more than $10^{-4}$. Three mutation controls fail the tests. They
 drop the cluster code, the span or the MSM tile. `tests/unit/test_step_bound.py` checks every node
 against a SciPy walk from the node's own pseudo-outcome. `tests/unit/test_best_iterate.py` covers
-the best iterate per node.
+the best iterate per node. With `step_bound=` and `iterate="best"`, each stacked iterated-mean
+MSM update keeps the step that meets the rule, or the first minimum of the information norm
+if none passes. `tests/unit/test_projection_basis.py` checks both nodes of a two-node MSM.
 
 ### Node bounds
 

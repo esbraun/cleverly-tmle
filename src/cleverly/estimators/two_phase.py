@@ -1815,6 +1815,7 @@ def fit_two_phase(estimator: TMLE, data: CausalData) -> TMLEResult:
     # The first pass's curves build the sampling tilt, and so the weights of the second pass and
     # its point estimate. They read the fitted propensity: the calibrated one is for a variance.
     first_engine = copy.copy(engine)
+    first_engine._first_sampling_pass = True
     first_engine._calibrates_variance = False
     lower = sampling_lower_bound(estimator, n)
     sampling_diagnostics: Any = None

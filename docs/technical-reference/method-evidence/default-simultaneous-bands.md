@@ -4,6 +4,11 @@
 calibrated variance propensity. A paired probe of one draw of both versions moves the standard
 errors by factors of 0.983 to 1.005, and no passing verdict turns red when the committed rows are
 rescaled by them, so the result stands.
+The [check for a constant treatment
+level](../inference.md#a-difference-with-a-constant-treatment-level) (X385) came later too: it
+withholds the interval of a member in 2 of 2,400 samples of the survival shape and in 1 of 2,400 of
+the competing-risks shape, the only two it can reach here. Every gate holds with these samples
+counted as misses or left out.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 

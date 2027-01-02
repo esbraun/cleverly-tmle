@@ -918,14 +918,16 @@ class Targeting:
         It needs ``step_bound``.
     iterate : {"last", "best"}, default="last"
         Which iterate of the targeting walk the fit reports. ``"last"`` reports the iterate
-        at which the walk stopped. ``"best"`` is ``use_best`` of ``tmle3``: it reports the
+        at which the walk stopped. ``"best"`` normally reports the
         iterate ``k >= 1`` whose raw score vector has the smallest 2-norm, the first of any
         tie. For a working model or a conditional contrast the norm is that of the score
-        whitened by the design's information. The initial fit is never reported while a step
-        exists. The walk still stops by the rule, ``n_iter`` and ``trace`` describe the whole
-        walk, and ``converged`` is judged at the reported iterate.
+        whitened by the design's information. With ``step_bound`` on either projection,
+        a step that meets the stopping rule takes precedence over the minimum. The initial
+        fit is reported only if the walk takes no step. The rule still stops the walk.
+        ``n_iter`` and ``trace`` describe the whole walk. The fit judges ``converged`` at the
+        reported iterate.
         ``Fluctuation.best_iterate`` records the index. The
-        best iterate differs from the last on a walk that oscillates, such as
+        best iterate can differ from the last on a walk that oscillates, such as
         ``step_search=False``. On ``algorithm="one_step"`` the norm never rises, so the best
         iterate is the last. It is refused beside ``fluctuation="linear"``, which has no
         iterates.

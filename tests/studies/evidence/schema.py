@@ -17,7 +17,6 @@ from cleverly._inference_status import (
     CONSTANT_ARM_CELL_STATUS,
     CONSTANT_NODE_STATUS,
     FEW_DECIDING_UNITS_STATUS,
-    SEPARATED_SCORE_STATUS,
 )
 from tests.studies.evidence.registry import StudyRecord
 
@@ -61,14 +60,11 @@ CONSTANT_LEVELS = (CONSTANT_NODE_STATUS, CONSTANT_ARM_CELL_STATUS)
 
 
 STUDY_WITHHELD = (*CONSTANT_LEVELS, FEW_DECIDING_UNITS_STATUS)
-FOLD_WITHHELD = (*STUDY_WITHHELD, SEPARATED_SCORE_STATUS)
 
 
-def study_inference(estimate: Any, *, separated: bool = False) -> tuple[float, float, float]:
-    """Read a strict study draw. Only the two fold studies also admit separation."""
-    return reported_inference(
-        estimate, strict=True, withheld_statuses=FOLD_WITHHELD if separated else STUDY_WITHHELD
-    )
+def study_inference(estimate: Any) -> tuple[float, float, float]:
+    """Read a strict study draw."""
+    return reported_inference(estimate, strict=True, withheld_statuses=STUDY_WITHHELD)
 
 
 def reported_inference(

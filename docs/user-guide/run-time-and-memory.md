@@ -269,6 +269,25 @@ set_thread_limit(None)  # back to each library's own count
 The environment variable `CLEVERLY_THREAD_LIMIT` sets the same default when `cleverly` is
 imported, and child processes inherit it.
 
+If your learner uses PyTorch, import `torch` before the first fit. If it imports torch inside
+`fit`, that first block can run without the limit. After the import, wrap the remaining torch
+work in `with thread_limit():` to apply the current limit immediately. The next limited block
+picks up torch even inside a fit. For other numerical libraries loaded late, call
+`cleverly.learners.refresh_thread_pools()`. New native pools join after all open blocks close.
+
+OpenMP keeps a count on each calling thread. A worker gets its previous count back when it
+finishes. Some libraries share one count across threads, so the latest active request wins.
+Use separate processes if concurrent fits need different counts.
+
+PyTorch sets a default that new threads read on first use. A thread outside the fit can pick
+up a temporary count before the library restores that default. Intel's math library (MKL)
+can follow OpenMP until PyTorch sets its count explicitly. Restoring the number can leave
+that setting explicit. Restart the process if restoration fails.
+
+For reproducible results, keep the data, seed, thread count, machine and library builds fixed.
+Changing a count can change rounding or the predictions of a learner that uses the count.
+Check your learners on your data.
+
 Each job holds its own copy of the rows it trains on, which with the default folds is most of the
 data, plus whatever the learner needs while it fits. So memory grows with `n_jobs`: four jobs hold
 four training copies and four learners at once. By default the jobs run as separate Python

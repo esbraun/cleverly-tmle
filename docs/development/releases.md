@@ -25,6 +25,10 @@ can now fit tightly grouped predictions by centering and scaling their logits. U
 or `predict_proba` to avoid cancellation in the expanded coefficients. A Super Learner may
 keep another candidate and a bootstrap may retain more draws, changing the interval.
 
+Point-treatment fits now warn when the treatment model assigns an arm zero probability
+for every row used in a group. The [warning names the arm](../technical-reference/point-treatment-tmle.md#conditional-population-effects)
+so you can check the predictions and refit. Estimates and intervals stay the same.
+
 Ratios of policies that share rows can now have wider, asymmetric intervals.
 Attributable risks and fractions, indirect mediation effects and incremental
 mediation effects also account for outcomes that few rows decide. A sensitivity

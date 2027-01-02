@@ -279,6 +279,7 @@ is not written. It is earned by registering a study.
 | generate the published tables | `python -m tests.studies.evidence.document` |
 | declare each refutation, validation and sensitivity operation for a new result family | `ASSESSMENT_CAPABILITIES` in `src/cleverly/assessment.py` |
 | add a kind of fit for each new result class, fitted method, engine, target family, registered estimand or support-key value, with the rows it must run | `KINDS` in `tests/unit/_capability_sweep_support.py` |
+| add a route for each new estimator, fitted method, result class and engine, with the changes of units, order and weights it must not react to, and a reason for each change left out | `ROUTES` and `OMISSIONS` in `tests/unit/test_estimator_invariances.py` |
 | add each new result class to the plot result matrix, and pin every plot's outcome on it | `FAMILIES` and `EXPECTED` in `tests/unit/test_plotting_result_matrix.py` |
 
 Decide plot and assessment support for every new estimator, target or option before you write

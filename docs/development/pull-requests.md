@@ -113,6 +113,9 @@ the reviewer which file to read first.
 For an evidence pull request, name the artifacts that moved and the artifacts that stayed
 byte-identical. A regeneration that changes nothing is a result, and it belongs in the body.
 
+For a change to a property runner, report which worker the smoke check reached. A successful
+first key leaves later cells unchecked. Give the affected cell its own regression test.
+
 For an implementation pull request, classify every registered study on the changed path as
 rerun, stands or unaffected
 ([choose affected studies](testing-strategy.md#choose-affected-studies)). Give the reason and the

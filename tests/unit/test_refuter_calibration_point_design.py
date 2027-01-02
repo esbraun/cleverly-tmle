@@ -223,3 +223,44 @@ def test_configuration_sets_have_a_stable_representation() -> None:
             assert encode(payload) == json.dumps(expected, sort_keys=True)
     with pytest.raises(TypeError):
         encode({"other": object()})
+
+
+def test_worker_configurations(monkeypatch: pytest.MonkeyPatch) -> None:
+    import pickle
+    from dataclasses import asdict, replace
+
+    from cleverly.validation._interpretation import FitConfiguration
+    from tests.studies import refuter_calibration_band_properties as band
+    from tests.studies import refuter_calibration_longitudinal_properties as longitudinal
+    from tests.studies import refuter_sampled_properties as sampled
+    from tests.studies.evidence import seeds
+    from tests.unit._refuter_configuration import check_trial
+
+    named = seeds.named_seed
+    monkeypatch.setattr(seeds, "named_seed", lambda root, *labels: named(870119, root, *labels))
+    config = FitConfiguration(
+        "TMLE",
+        "arm:ate",
+        "binary",
+        "discrete",
+        (),
+        "off",
+        "influence_curve",
+        False,
+        100,
+        0.02,
+        10,
+        None,
+        2,
+    )
+    for writer, cell, count in ((longitudinal, "L1", 5), (band, "PJ1", 2), (sampled, "I2-F", 17)):
+        check_trial(writer, cell)
+        args = (cell, 0, "smoke") if cell == "I2-F" else (cell, 0)
+        assert len(writer._cells_of(args)) == count
+        for names in ([], ["outcome", "treatment"]):
+            cfg = replace(config, uncounted_models=frozenset(names))
+            h = hash(cfg)
+            with pytest.raises(TypeError):
+                json.dumps(asdict(cfg))
+            assert json.loads(writer.configuration_json(asdict(cfg)))["uncounted_models"] == names
+            assert hash(cfg) == h and pickle.loads(pickle.dumps(cfg)) == cfg

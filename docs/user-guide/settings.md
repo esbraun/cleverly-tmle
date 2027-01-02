@@ -111,7 +111,7 @@ bias left, toward zero.
 | `stopping` | `stopping` | `'relative'` | point, over time | the rule that decides the correction is done: `"relative"`, or the `tmle3` rules `"scaled_var"` and `"sample_size"` |
 | `step_bound` | `step_bound` | `None` | point, over time | the longest step of one round. On a working model, also over time, and on a conditional contrast it is measured in [the design's own scale](../technical-reference/point-treatment-tmle.md#columns-the-user-codes). `None` takes the full step. A bound too short for the walk to finish within `max_iter` leaves the score unsolved, so check the remaining score |
 | `step_search` | `step_search` | `True` | point, over time | under `step_bound`, search for the best step length |
-| `iterate` | `iterate` | `'last'` | point, over time | report the last round (`"last"`) or the round with the smallest score (`"best"`) |
+| `iterate` | `iterate` | `'last'` | point, over time | report the last round (`"last"`) or the round with the smallest score (`"best"`). For a working model or a conditional contrast with `step_bound`, `"best"` keeps the round that meets the stopping rule if one does |
 | `conditional_form` | `conditional_form` | `'arm_mean'` | point | how the ATT and ATC average after the correction; `"known_score"` needs declared treatment chances |
 | `isotonic` | `isotonic` | `False` | over time | keep the risk curve and its band from going down over time |
 | `ratio_trim` | `ratio_trim` | `None` | over time | trim per-time density ratios at this quantile. A trim that moves a ratio removes the interval |
