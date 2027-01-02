@@ -715,6 +715,7 @@ _DECLARED_DIFFERENTLY = {
     "result.provenance": "digests the vector's components and counts F as a covariate",
     "result.nuisance": "the vector's shifted values are (n, C, d)",
     "result.nuisances": "the vector's shifted values are (n, C, d)",
+    "result.repeats": "each split holds its nuisances, whose shifted values are (n, C, d)",
     "result.fit_warnings": (
         "each reading records the warnings its own fit raised, and F is a treatment "
         "component on one and a covariate on the other"

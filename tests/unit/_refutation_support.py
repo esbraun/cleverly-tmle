@@ -62,7 +62,7 @@ class StubResult(SimpleNamespace):
             cv_evaluation=False,
             outcome_by_arm=False,
         )
-        super().__init__(**{"config": config, "repeats": (), **values})
+        super().__init__(**{"config": config, "_repeats": (), **values})
 
     def __getitem__(self, name: str) -> Any:
         return self.estimates[name]
