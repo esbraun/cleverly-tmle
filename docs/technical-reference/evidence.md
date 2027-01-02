@@ -80,6 +80,15 @@ follows from it.
 
 ## Where the repeated-sampling evidence lives
 
+For [binary risks with missing outcomes](inference.md#binary-risks-with-missing-outcomes),
+`tests/unit/test_policy_ratio_interval.py` enumerates risk replacements and
+checks the change in the gradients against the component curves.
+Two of the 16 groups in `tests/studies/mar_hidden.md` compare coverage of the
+risk difference with and without sampling noise beyond an empty group's
+endpoint. The study rows have yet to be added to this repository.
+[Exploratory checks](policy-ratio-interval.md#missing-outcomes-in-point-estimates)
+include a response model that hides a thin group.
+
 The [policy ratio study](policy-ratio-interval.md) predates the change to binary PAF
 intervals. A [second study](policy-ratio-interval.md#what-changed-for-the-population-attributable-fraction)
 covers the revised interval: coverage of 95.2% to 99.7% in five laws, and three controls

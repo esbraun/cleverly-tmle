@@ -12,6 +12,9 @@ The run also predates the interval for attributable risk or fraction that accoun
 This run also predates the [binary PAF correction](../policy-ratio-interval.md) in X424.
 This study measures points, which stay fixed.
 
+X426 can widen binary mean, difference and ratio intervals with missing outcomes.
+These reporting cells set no coverage floor.
+
 This study measures `CTMLE(strategy="oat")` with the default `oat_design="per_arm"` on fits
 with baseline strata (`strata=`), a missing outcome (`delta=`) or a missing treatment
 (`treatment_delta=`). For arm $a$ the design is the product of three factors, each fitted on the

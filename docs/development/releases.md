@@ -35,6 +35,10 @@ point estimate stays the same. Refit saved analyses to obtain them. A small grou
 both outcomes among very few responders gets no extra width, so its interval can be far too
 short.
 
+With binary outcomes and missing responses, TMLE now allows for sampling
+error beyond the possible change in a mean or difference when nobody in a
+group responds. Point estimates stay the same.
+
 For binary outcomes, [missingness tilts](../technical-reference/validation-methods.md#targeted-missingness-tilt)
 now give limits for attributable risk and fraction where the table used to say
 “Missing limits”. Points stay fixed. Existing intervals can widen by more than

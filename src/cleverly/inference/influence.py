@@ -113,6 +113,7 @@ from ..utils.bounds import OutcomeScaler, bound
 from ._hidden import (
     AdaptiveRecord,
     PolicyRecord,
+    _Mar,
     _RatioComponent,
     adaptive_variance,
     hidden_variance,
@@ -2865,6 +2866,8 @@ class ParameterEstimate:
     _split_implicit: bool = field(default=False, compare=False, repr=False, kw_only=True)
     _split_adaptive: bool = field(default=False, compare=False, repr=False, kw_only=True)
     _split_base: float | None = field(default=None, compare=False, repr=False, kw_only=True)
+    _mar: _Mar | None = field(default=None, compare=False, repr=False, kw_only=True)
+    _before_mar: float = field(init=False, default=0.0, repr=False)
     _record: PolicyRecord | None = field(default=None, compare=False, repr=False, kw_only=True)
     _before_level: ParameterEstimate | None = field(
         default=None, compare=False, repr=False, kw_only=True
@@ -3037,6 +3040,17 @@ class ParameterEstimate:
         return a._before_level or a, b._before_level or b
 
     def __post_init__(self) -> None:
+        self._legacy_interval()
+        object.__setattr__(self, "_before_mar", self._added)
+        if self._mar is not None and self.supplies_inference:
+            existing = 0.0 if self.node is None else self.node.node_variance
+            object.__setattr__(self, "_added", max(self._added, self._mar.gross - existing))
+
+    def _pre_mar_std_error(self) -> float:
+        """Standard error for overlap assessment before the missing-outcome supplement."""
+        return _root(self.variance + self._before_mar)
+
+    def _legacy_interval(self) -> None:
         # replace() passes the displayed support back. Rebuild from the ordinary
         # record even when the new components or status remove the flag.
         if self.support is not None:
@@ -3745,9 +3759,11 @@ class ParameterEstimate:
         low, high = mover_ci(
             float(minuend.psi), limits[0], float(subtrahend.psi), limits[1], correlation=correlation
         )
-        return self._policy_union(
-            self._unit * low - margin, self._unit * high + margin, alpha, margin
-        )
+        low, high = self._unit * low, self._unit * high
+        if self._added > self._before_mar:
+            half = float(reference_quantiles(alpha)) * self._plugin_std_error()
+            low, high = min(low, self.psi - half), max(high, self.psi + half)
+        return self._policy_union(low - margin, high + margin, alpha, margin)
 
     def _arm_variance(self, arm: ParameterEstimate) -> float:
         """A MOVER mean's variance, times this estimate's leverage multiplier when it has one.
@@ -3866,6 +3882,9 @@ class ParameterEstimate:
                 )
                 lower = down_1**2 + up_0**2 - 2.0 * r * down_1 * up_0
                 upper = up_1**2 + down_0**2 - 2.0 * r * up_1 * down_0
+                if self._added > self._before_mar:
+                    square = (z * self._plugin_std_error() / self._unit) ** 2
+                    lower, upper = np.maximum(lower, square), np.maximum(upper, square)
                 return self._policy_grid(
                     z,
                     self.inference_value - self._unit * np.sqrt(np.maximum(lower, 0.0)) - margin,
@@ -4109,7 +4128,13 @@ class ParameterEstimate:
         (:meth:`~cleverly.inference.policy.PolicyVariance.interval`).
         """
         if self.policy is not None:
-            return self.policy.interval(center, alpha, df, slope=slope, margin=margin)
+            limits = self.policy.interval(center, alpha, df, slope=slope, margin=margin)
+            if self._added <= self._before_mar:
+                return limits
+            low, high = wald_ci(
+                center, self._plugin_std_error() * slope, alpha, df=df, margin=margin
+            )
+            return min(low, limits[0]), max(high, limits[1])
         return wald_ci(center, self._plugin_std_error() * slope, alpha, df=df, margin=margin)
 
     def _null_inference_value(self, null: float | None) -> tuple[float, float]:
@@ -5752,6 +5777,7 @@ def interval_reference(
         ):
             # The variance below already holds the addition, so drop the records it comes from.
             changes.update(
+                _mar=None,
                 components=None,
                 _adaptive_pair=None,
                 skew_interval=True,
