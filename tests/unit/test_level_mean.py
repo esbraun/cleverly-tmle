@@ -366,7 +366,10 @@ def test_uncorrected_rule_mean():
     draw = result.repeats[0]
     replay, _ = result.estimator.retarget(result.data, draw.nuisance, estimands=["ey_regime"])
     raw, record = without_leverage(e)
-    for uncorrected in (draw.estimates[e.name], replay[e.name], raw):
+    # A direct retarget applies the correction once, as the fit does.
+    assert replay[e.name].leverage.multiplier == record.multiplier
+    assert replay[e.name].ci == pytest.approx(e.ci)
+    for uncorrected in (draw.estimates[e.name], raw):
         assert uncorrected.leverage is None
         assert uncorrected.variance == e._before_level.variance
         assert uncorrected.supplies_inference and uncorrected._added > 0
