@@ -1,10 +1,16 @@
-"""Check X433's decisions and omission control without drawing a study key."""
+"""Check X433's decisions, omission control and committed results without drawing a study key."""
+
+import hashlib
+import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.special import expit, logit
 
 from tests.studies import x433 as study
+from tests.studies.evidence.checkout import omitted
 
 
 @pytest.mark.parametrize("n,k", [(4800, 4465), (1765, 1653), (3776, 3517)])
@@ -165,3 +171,42 @@ def test_constant_reference_arm(monkeypatch, j):
         assert np.isnan(row[5:8]).all()
         assert "constant_arm_cell_plugin" in row[-1]
         assert ("diagnostic" in row[-1]) == (j == 2)
+
+
+def test_committed_results():
+    """Score the committed rows again, against truths enumerated here."""
+    folder = Path(__file__).resolve().parents[1] / "canonical" / "x433"
+    if omitted(folder):
+        pytest.skip("this checkout leaves out the study's files")
+    record = json.loads((folder / "manifest.json").read_text())
+    for name, recorded in record["artifacts"].items():
+        assert hashlib.sha256((folder / name).read_bytes()).hexdigest() == recorded
+    criteria = Path(study.__file__).with_suffix(".md").read_bytes()
+    assert hashlib.sha256(criteria).hexdigest() == record["criteria_sha256"]
+    assert record["cells"] == list(range(7)) and record["replicates"] == study.R
+
+    rows = pd.read_parquet(folder / "rows.parquet")
+    places = np.indices((7, study.R, 2)).reshape(3, -1)
+    assert np.array_equal(rows.j, places[0]) and np.array_equal(rows.i, places[1])
+    assert np.array_equal(rows.key, np.array(study.names)[places[2]])
+
+    def risk(seen, response, tilt):
+        """The mean when the unseen outcomes have their odds multiplied by exp(tilt)."""
+        return response * seen + (1 - response) * expit(logit(seen) + tilt)
+
+    def rare(share, tilt=0):
+        b = risk(0.05, 0.9, tilt)
+        return b, 0.5 * b + 0.5 * ((1 - share) * b + share * risk(0.9, 0.02, tilt))
+
+    extrap = ((0.01 + 0.30) / 2, ((0.01 + 0.30) / 2 + (0.05 + 0.01) / 2) / 2)
+    laws = [extrap, extrap, rare(0.012, -1), rare(0.012), extrap, rare(0.012), rare(0.008)]
+    for j, (b, o) in enumerate(laws):
+        found = rows.truth.to_numpy()[rows.j == j].reshape(-1, 2)
+        np.testing.assert_allclose(found, np.tile([o - b, 1 - b / o], (len(found), 1)), rtol=1e-12)
+
+    found = study.summary(rows)
+    gates = found[found.gate]
+    assert len(gates) == 18 and gates.ok.all()
+    committed = pd.read_csv(folder / "summary.csv")
+    found, committed = (frame.drop(columns="ok") for frame in (found, committed))
+    pd.testing.assert_frame_equal(found, committed, check_dtype=False)

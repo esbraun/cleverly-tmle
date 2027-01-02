@@ -91,9 +91,9 @@ coverage is 76.6% to 83.3%, apart from 95.8% for the untreated risk.
 
 The [policy ratio study](policy-ratio-interval.md) predates the change to binary PAF
 intervals. A [second study](policy-ratio-interval.md#what-changed-for-the-population-attributable-fraction)
-measured 95.2% to 99.7% coverage in five laws before X433. Its three
-controls failed the coverage condition on that version. These are averages. Among samples without any outcome in the
-small group coverage was 90.1% with five folds, and with exactly one success and one
+measured 95.2% to 99.7% coverage in five laws, before the allowance for empty groups below. Its three
+controls failed the coverage condition, as they should. These are averages. Among samples without any outcome in the
+small group coverage was 90.1% with five folds (100% with the allowance), and with exactly one success and one
 failure there nearly every interval missed. Direct enumeration in `tests/unit/test_policy_ratio_interval.py`
 checks both fitted risks.
 
@@ -111,9 +111,28 @@ only responder had the outcome.
 For independent rows, the [additional allowance](inference.md#independent-attributable-intervals)
 can widen binary PAR and PAF limits with no change in the fitted risks.
 `tests/unit/test_independent_attributable.py` checks the weighted derivatives,
-signed fold changes and paired sampling error. The proposed X433 study
-in `tests/studies/x433.md` separates coverage and widths with no focal
-response from those with observed or mixed outcomes. Results are pending.
+signed fold changes and paired sampling error. The
+[registered study](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x433.md)
+draws 4,800 samples of 2,000 rows for each setting. All 18 checks pass.
+
+In `small12` and `small8` the small group holds 1.2% and 0.8% of people, with a risk of .9.
+
+| Setting | PAR | PAR, nobody in the small group responds | PAF | PAF, nobody responds |
+| --- | ---: | ---: | ---: | ---: |
+| `extrap`, five stacked folds | 99.9% | 100.0% | 99.4% | 100.0% |
+| `extrap`, in sample | 99.4% | 100.0% | 99.3% | 100.0% |
+| `small12`, five stacked folds, tilt −1 | 97.2% | 96.8% | 95.9% | 95.7% |
+| `small12`, in sample | 95.2% | 95.6% | 94.4% | 94.4% |
+| `small8`, in sample, no check | 94.4% | 94.3% | 93.7% | 93.4% |
+
+Without the allowance, 91.4% of the `extrap` samples without a responder cover the PAF with stacked folds.
+With it all do, but the median PAF interval of such samples is 2.7 wide, too wide to tell benefit from harm.
+In `small12` in sample the coverage of such samples rises from 83.8% to 95.6% for the PAR and from 87.0% to 94.4% for
+the PAF, and the median PAF width from 0.41 to 0.49. Of all PAF misses in that setting, 235 of 269 lie
+below the truth.
+
+When the small group of `extrap` shows both outcomes the allowance rarely helps. The PAF covers 10 of 29 such samples
+with stacked folds and 5 of 28 in sample, and the PAR 29 of 29 and 11 of 28. The run did not record cautions.
 Averages can hide poor coverage among mixed responses. Validate both
 tails and subgroup widths for the learners and sample size you use.
 

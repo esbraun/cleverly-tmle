@@ -127,7 +127,10 @@ depends on what the small group shows. These counts are descriptive and have no 
 | both | 0 of 15 | 8 of 29 |
 | both, exactly one of each | 0 of 9 | 1 of 20 |
 
-With no outcome at all, a fixed risk change counted as variance leaves too little room for
+These counts predate the allowance for empty groups. With it, every one of 1,712 and 1,819 new samples without an
+outcome in the group is covered (see the [later study](evidence.md#where-the-repeated-sampling-evidence-lives)).
+
+Before, with no outcome at all, a fixed risk change counted as variance left too little room for
 sampling error. In `fold5` the mean width of these intervals is
 2.31, and all 147 misses lie above the truth. With the linear bound alone (control `extrap_slope`) 52 of 1,432 such
 samples covered.
