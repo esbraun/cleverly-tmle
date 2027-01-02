@@ -11884,11 +11884,12 @@ class TMLE:
         The unit of each row is its cluster (:attr:`~cleverly.data.CausalData.cluster`), else
         the row itself, and the span is the outcome range the solver's ``[0, 1]`` scale was
         mapped from.  Every solve that receives a subset of the rows takes
-        :meth:`~cleverly.fluctuation._score.StopContext.restrict` of this one.
+        :meth:`~cleverly.fluctuation._score.StopContext.restrict` of this one. Only units with
+        positive observation weight in that subset enter the threshold.
         """
         if self.stopping == "relative":
             return None
-        return StopContext(data.cluster, nuisance.scaler.range)
+        return StopContext(data.cluster, nuisance.scaler.range, positive_rows(data.weights))
 
     def _no_update(self, initial: InitialFit, submodel: Submodel) -> Fluctuation:
         """The record of a fold that holds no row of positive weight, which nothing moves."""

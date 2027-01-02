@@ -881,3 +881,74 @@ class TestMutationControls:
             [("axis=0, ddof=1)", "axis=0, ddof=0)")],
         )
         assert self._deviation() > 1e-3
+
+
+@pytest.mark.parametrize("rule", ["scaled_var", "sample_size"])
+def test_zero_mass_one_step(rule: Any) -> None:
+    import pandas as pd
+    from sklearn.linear_model import LogisticRegression
+
+    rng = np.random.default_rng([77, 0])
+    w = rng.normal(size=240)
+    a = rng.binomial(1, 1 / (1 + np.exp(-1.2 * w)))
+    y = rng.binomial(1, 1 / (1 + np.exp(-0.5 + a * 0.6 + w + 0.8 * a * w * w)))
+    data = pd.DataFrame({"Y": y, "A": a, "W": w, "wt": 1.0 + np.arange(240) % 3})
+    learner = LogisticRegression(C=np.inf, max_iter=5000, tol=1e-10)
+    left, right = [
+        TMLE(
+            outcome_learner=learner,
+            treatment_learner=learner,
+            cross_fit=False,
+            stopping=rule,
+            targeting="one_step",
+            random_state=1,
+            simultaneous=False,
+        )
+        .fit(frame, outcome="Y", treatment="A", covariates=["W"], weights="wt")
+        .single()
+        for frame in (data, pd.concat([data, data.iloc[:60].assign(wt=-0.0)], ignore_index=True))
+    ]
+    np.testing.assert_allclose(
+        left.fluctuations["mean"].thresholds, right.fluctuations["mean"].thresholds, rtol=1e-8
+    )
+    assert (
+        abs(left.estimates["ate"].psi - right.estimates["ate"].psi)
+        <= 1e-6 * left.estimates["ate"].std_error
+    )
+
+
+def test_zero_mass_cluster_and_arm_centering() -> None:
+    s = _setting()
+    keep = np.arange(s["n"]) < 200
+    w = keep * (len(keep) / keep.sum())
+    stop = StopContext(s["units"], SPAN, keep)
+    sub = mean_submodel(s["a"], s["g1"])
+    fit = solve_fluctuation(
+        s["y"],
+        s["initial"],
+        sub,
+        w,
+        None,
+        floor=OutcomeFloor.fixed(0.9995),
+        stopping="scaled_var",
+        stop=stop,
+    )
+    scores = (s["y"] - fit.targeted.observed)[:, None] * sub.observed
+    columns = scores[keep].copy()
+    for level, j in sub.arm_columns.items():
+        q = fit.targeted.arms[level][keep]
+        columns[:, j] += q - q.mean()
+    ic = SPAN * columns.reshape(50, 4, -1).mean(axis=1)
+    expected = ic.std(0, ddof=1) / (np.sqrt(50) * np.log(50))
+    np.testing.assert_allclose(fit.thresholds, expected, rtol=1e-12)
+    np.testing.assert_allclose(score_module.rule_thresholds(scores, stop, "sample_size"), 1 / 50)
+    score = np.array([0.1, 0.2])
+    for rule in ("sample_size", "scaled_var"):
+        ratio = score_module.joint_rule_ratio(score, scores * w[:, None], stop, rule)
+        expected_ratio = score_module.joint_rule_ratio(
+            score, scores[keep], StopContext(s["units"][keep], SPAN), rule
+        )
+        assert ratio == pytest.approx(expected_ratio)
+    rows = np.r_[0:4, 200:240]
+    with pytest.raises(ValueError, match="at least two units"):
+        score_module.rule_thresholds(scores[rows], stop.restrict(rows), "scaled_var")

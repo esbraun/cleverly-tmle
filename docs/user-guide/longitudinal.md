@@ -490,6 +490,10 @@ studies cover a weighted end-of-study fit
 [in sample](../technical-reference/method-evidence/ordinary-weighted-end-of-study-longitudinal-tmle.md)
 and
 [cross-fitted](../technical-reference/method-evidence/cross-fitted-weighted-end-of-study-longitudinal-tmle.md).
+A person with zero weight stays in the data and receives predictions. A clinic where every
+person has zero weight adds nothing to the count used by a
+[stopping rule](../technical-reference/longitudinal-tmle.md#targeting-options-at-each-node).
+
 When a model fitted to the same data produced the weights, such as a nonresponse model, also pass
 `weights_estimated=True`. `cleverly` never sees the weight model and treats the weights as fixed
 numbers, so the flag changes no number and the standard error still leaves out that model's error.

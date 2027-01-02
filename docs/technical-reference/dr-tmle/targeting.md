@@ -81,7 +81,18 @@ No argument here *proves* the iterates approach a common zero of the three equat
 carry covariates that vanish where their own nuisance is right. A score *relative to the
 covariate's own magnitude* is then a ratio of two small numbers. It cannot reach a tight bar
 however well the equation is solved. Each equation therefore counts as solved when it clears
-either the relative tolerance or an absolute bar of `1e-3 / n`.
+either the relative tolerance or an absolute bar of `1e-3 / k`.
+
+Here $k$ counts all rows with
+positive observation weight in the solve, across arms and strata, including missing outcomes.
+For the stall test, multiply both joint log likelihoods by $k/n$ before comparing them, where
+$n$ counts all rows. The trace retains the original values.
+
+A mechanism tilt switches to the bounded solve only if a positive-weight row would cross
+a bound. This check uses observation weights before restricting the loss to an arm.
+Otherwise the unconstrained tilt applies to every prediction carried into the next round.
+When the bounded solve runs, it clips the full arrays. The pinned fraction uses the positive
+rows of the scoring set.
 
 The loop's exit test always used both. Two verdicts read off the *result* did not, and the
 registered study is what surfaced it. Of 24 recorded solver failures, 9 had an absolute worst

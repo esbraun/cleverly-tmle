@@ -86,7 +86,7 @@ import numpy as np
 from scipy import optimize
 from scipy.special import expit, logit
 
-from .._typing import FloatArray
+from .._typing import BoolArray, FloatArray
 from ._score import relative_score, score_columns, score_scale
 from .iterative import (
     _LINE_SEARCH_SLACK,
@@ -648,6 +648,7 @@ def solve_bounded_mechanism(
     weights: FloatArray,
     *,
     bounds: tuple[float, float],
+    positive: BoolArray | None = None,
     max_iter: int = 50,
     tol: float = 1e-12,
     carry: Sequence[MechanismCarry] = (),
@@ -704,7 +705,9 @@ def solve_bounded_mechanism(
 
     Parameters
     ----------
-    bounds:
+    positive : ndarray or None
+        Positive observation weights before restricting the loss to an arm.
+    bounds : tuple of float
         The ``g_bounds`` truncation, the same pair
         :func:`~cleverly.fluctuation.reduced.reduced_mechanism_covariate` built ``covariate``'s
         denominator at and :func:`~cleverly.inference.influence.reduced_correction_parts`
@@ -729,7 +732,8 @@ def solve_bounded_mechanism(
 
     plain = solve_mechanism(a, propensity, h, w, max_iter=max_iter, tol=tol, carry=carry)
     raw = np.asarray(plain.propensity, dtype=float)
-    if not np.any((raw < lower) | (raw > upper)):
+    outside = (raw < lower) | (raw > upper)
+    if not np.any(outside if positive is None else outside[positive]):
         # The fast path returns the unconstrained solve untouched, so a carried array is
         # untruncated here too: the whole point of this branch is that the estimator *is*
         # the unconstrained one, and clipping only the carried arrays would make the two
@@ -789,7 +793,8 @@ def solve_bounded_mechanism(
         # since the clip is flat there and contributes nothing to the derivative.  A pinned
         # share is only a failure *given* an unsolved score -- under this convention rows sit
         # at the bound on ordinary fits whose equation is solved exactly.
-        pinned = float(np.mean((tilt <= lower) | (tilt >= upper)))
+        at_bound = (tilt <= lower) | (tilt >= upper)
+        pinned = float(np.mean(at_bound if positive is None else at_bound[positive]))
         failure = "bounds_pinned" if pinned > _PINNED_SHARE else "max_iter_reached"
     bases, covariates = split_mechanism_carry(carry, h)
     return MechanismFluctuation(
@@ -819,6 +824,7 @@ def solve_armwise_bounded_mechanism(
     arms: tuple[float, ...],
     *,
     bounds: tuple[float, float],
+    positive: BoolArray | None = None,
     max_iter: int = 50,
     tol: float = 1e-12,
     carry: Sequence[MechanismCarry] = (),
@@ -854,6 +860,7 @@ def solve_armwise_bounded_mechanism(
                 h[:, column : k * width : k],
                 weights,
                 bounds=bounds,
+                positive=positive,
                 max_iter=max_iter,
                 tol=tol,
                 carry=tuple(

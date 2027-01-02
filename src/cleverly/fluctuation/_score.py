@@ -641,10 +641,13 @@ class StopContext:
     span : float
         The outcome range, :attr:`cleverly.utils.bounds.OutcomeScaler.range`.  The solver
         works on the ``[0, 1]`` scale and a rule judges the score in the outcome's units.
+    positive : ndarray of bool or None
+        Rows with positive observation weight, or None when all rows contribute.
     """
 
     units: IntArray | None
     span: float
+    positive: BoolArray | None = None
 
     def __post_init__(self) -> None:
         if not (np.isfinite(self.span) and self.span > 0.0):
@@ -664,11 +667,31 @@ class StopContext:
         -------
         StopContext
             The same ``span``, with the unit codes of those rows.  The unit count of the
-            subset is the number of distinct codes it holds.
+            subset counts distinct codes on rows with positive weight.
         """
-        if self.units is None:
+        if self.units is None and self.positive is None:
             return self
-        return StopContext(np.asarray(self.units)[np.asarray(rows)], self.span)
+        units = None if self.units is None else np.asarray(self.units)[rows]
+        positive = None if self.positive is None else self.positive[rows]
+        return StopContext(units, self.span, positive)
+
+    def active(self, contributions: FloatArray) -> tuple[FloatArray, StopContext]:
+        """Undo full-sample normalization before aggregating contributing units.
+
+        Parameters
+        ----------
+        contributions : ndarray
+            Score contributions on all rows of this solve.
+
+        Returns
+        -------
+        tuple of ndarray and StopContext
+            Contributions and units on the positive rows, scaled to their own sample size."""
+        keep = self.positive
+        if keep is None:
+            return contributions, self
+        units = None if self.units is None else self.units[keep]
+        return contributions[keep] * (keep.sum() / len(keep)), StopContext(units, self.span)
 
 
 def unit_influence(contributions: FloatArray, units: IntArray | None) -> tuple[FloatArray, int]:
@@ -738,6 +761,7 @@ def rule_thresholds(contributions: FloatArray, stop: StopContext, stopping: str)
     """
     if stopping not in ("scaled_var", "sample_size"):
         raise ValueError(f"no threshold is defined for stopping={stopping!r}")
+    contributions, stop = stop.active(contributions)
     influence, n_units = unit_influence(contributions, stop.units)
     columns = influence.shape[1]
     if stopping == "sample_size":
@@ -819,6 +843,7 @@ def joint_rule_ratio(
     """
     if not np.any(score):
         return 0.0
+    contributions, stop = stop.active(contributions)
     influence, n_units = unit_influence(contributions, stop.units)
     if stopping == "sample_size":
         return float(n_units * np.linalg.norm(score))

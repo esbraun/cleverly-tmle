@@ -188,6 +188,7 @@ from ..data.known_mechanism import (
     tilted_treatment_at,
     unweighted_tilt_refusal,
 )
+from ..data.weighting import positive_rows
 from ..estimators import _arm_leverage
 from ..estimators._arm_leverage import (
     label_sparse_arms,
@@ -4950,7 +4951,11 @@ def _run_hazard(
             return apart, ()
     pairs = [mechanism.cumulative_with_unbounded(data, level, g_bounds) for level in levels]
     node_scale = hazard_bounds(node_bounds, data.n_times, data.cause_labels or (None,))
-    stop = None if stopping == "relative" else StopContext(data.cluster, 1.0)
+    stop = (
+        None
+        if stopping == "relative"
+        else StopContext(data.cluster, 1.0, positive_rows(data.weights))
+    )
     walked = [plan for plan in plans if plan.has_mtp]
     if walked:
         # Each modified treatment policy is targeted by its own weighted walk (X70 part

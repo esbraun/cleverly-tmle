@@ -31,6 +31,7 @@ from scipy.optimize import brentq
 
 from .._typing import BoolArray, FloatArray, FluctuationKind, IntArray
 from .._warnings import warn as _warn
+from ..data.weighting import positive_rows
 from ..exceptions import ConvergenceWarning, MethodConfigurationError
 from ..utils.bounds import OutcomeFloor, bound, combined_floor, expit, logit
 from ._basis import RULE_TOL, FreeBasis, WalkState, Whitening
@@ -836,7 +837,16 @@ def solve_fluctuation(
     failure = (
         None
         if converged
-        else _classify(epsilon, current, detail, floor, iterations, max_iter, mask, rooted)
+        else _classify(
+            epsilon,
+            current,
+            detail,
+            floor,
+            iterations,
+            max_iter,
+            positive_rows(w, mask) if submodel.group == "mean" else mask,
+            rooted,
+        )
     )
     if not converged and warn:
         message = (
@@ -886,16 +896,24 @@ def _rule_state(
     """Thresholds and the largest score over its threshold, at the fit ``current``.
 
     A column of the ``"mean"`` group that targets one arm, under unit weights, takes the full
-    arm curve as its contribution.  Every other column, and every weighted fit, takes the
+    arm curve centered over the positive rows. Other columns and unequal weights take the
     score column (declared difference D4 of the targeting-options plan).
     """
     arm_curves = None
-    if (
-        submodel.group == "mean"
-        and submodel.arm_columns
-        and np.allclose(weights, 1.0, rtol=0.0, atol=1e-12)
-    ):
-        arm_curves = {column: current.arms[level] for level, column in submodel.arm_columns.items()}
+    keep = stop.positive
+    arm_columns = submodel.arm_columns if submodel.group == "mean" else None
+    if keep is not None and arm_columns:
+        contributions = rule_contributions(
+            y, current.observed, submodel.observed, weights, mask, stop.span
+        )
+        contributions, stop = stop.active(contributions)
+        if np.allclose(weights[keep] * (keep.sum() / len(keep)), 1.0, rtol=0.0, atol=1e-12):
+            for level, column in arm_columns.items():
+                arm = current.arms[level][keep]
+                contributions[:, column] += stop.span * (arm - arm.mean())
+        return rule_ratio_at(score, contributions, stop, stopping)
+    if arm_columns and np.allclose(weights, 1.0, rtol=0.0, atol=1e-12):
+        arm_curves = {column: current.arms[level] for level, column in arm_columns.items()}
     contributions = rule_contributions(
         y, current.observed, submodel.observed, weights, mask, stop.span, arm_curves
     )
@@ -1070,7 +1088,14 @@ def _solve_fluctuation_ruled(
         None
         if converged
         else _classify(
-            _reach(epsilon, basis), current, detail, floor, iterations, max_iter, mask, rooted
+            _reach(epsilon, basis),
+            current,
+            detail,
+            floor,
+            iterations,
+            max_iter,
+            positive_rows(w, mask) if submodel.group == "mean" else mask,
+            rooted,
         )
     )
     if basis is not None:
@@ -1461,7 +1486,14 @@ def _solve_fluctuation_bounded(
         None
         if converged
         else _classify(
-            _reach(epsilon, basis), current, detail, floor, iterations, max_iter, mask, rooted
+            _reach(epsilon, basis),
+            current,
+            detail,
+            floor,
+            iterations,
+            max_iter,
+            positive_rows(w, mask) if submodel.group == "mean" else mask,
+            rooted,
         )
     )
     if not converged and warn:

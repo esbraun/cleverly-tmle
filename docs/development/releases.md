@@ -6,6 +6,13 @@ standards behind this process.
 
 ## Next release
 
+Rows with zero observation weight no longer count toward
+[declared stopping thresholds](../technical-reference/point-treatment-tmle.md#the-three-rules)
+in point and longitudinal TMLE. They also no longer determine when DR-TMLE stops or switches
+to a bounded tilt, or how [direct Riesz fits](../technical-reference/riesz-tmle.md#the-direct-representer)
+choose their dictionary and penalty. Estimates, intervals and diagnostics can change.
+A direct fit now reports which fold and stage lack positive training weight.
+
 [`ParametricMechanism`](../technical-reference/nuisance-learners.md#parametric-learners-with-a-stacked-score)
 can now fit tightly grouped predictions by centering and scaling their logits. Use `predict`
 or `predict_proba` to avoid cancellation in the expanded coefficients. A Super Learner may

@@ -522,3 +522,19 @@ def test_a_nan_relative_score_stops_the_default_rule_at_once(
             )
     assert fit.n_iter == 0
     assert not fit.converged
+
+
+def test_zero_mass_hazard_units() -> None:
+    frame = LAW.frame()
+    frame["wt"] = (np.arange(len(frame)) % 11 != 0).astype(float)
+    result = LTMLE(
+        REGIMENS,
+        n_folds=1,
+        survival_model="hazard",
+        stopping="sample_size",
+        outcome_learner=ArmOnly(),
+        treatment_learner=CellProbabilities(),
+        censoring_learner=CellMeans(),
+    ).fit(frame, weights="wt", **LAW.fit_columns())
+    for record in _records(result).values():
+        np.testing.assert_allclose(record.thresholds, 1 / frame.wt.sum())

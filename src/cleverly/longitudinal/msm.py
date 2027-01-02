@@ -98,6 +98,7 @@ import numpy as np
 from .._declarations import FunctionDeclaration, FunctionKind
 from .._summary import Detail, Summary, check_detail
 from .._typing import BoolArray, FloatArray, Learner
+from ..data.weighting import positive_rows
 from ..estimators._outcome_floor import design_levels
 from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
 from ..fluctuation._score import StopContext
@@ -787,7 +788,11 @@ def fit_regimens_msm(
                     stop=(
                         None
                         if stopping == "relative"
-                        else StopContext(np.tile(subject, len(live)), scaler.range)
+                        else StopContext(
+                            np.tile(subject, len(live)),
+                            scaler.range,
+                            positive_rows(np.tile(weights, len(live))),
+                        )
                     ),
                     step_bound=step_bound,
                     step_search=step_search,
