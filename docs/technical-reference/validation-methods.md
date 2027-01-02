@@ -4260,10 +4260,90 @@ regression multiplies the mass and both loads. On the same cuts, compare its rea
 with the exact change in the tilted mean from 0 to $q$ or from 1 to $1-q$, with
 $q=1-(\alpha/2)^{1/m}$ for $m$ followers. An empty cut allows a change of one.
 
-Let $A$ use the slope and $B$ the larger reach at each level. With $V$ the variance
-before the addition, `interval_status` is `few_responders` when
-$\sqrt{(V+B)/(V+A)}>1.1$. The point remains visible. Equality keeps the limits.
-Each tilt is judged separately and the original fit stays unchanged.
+For a binary outcome also move both reported means. Write
+$M_t(x,p)=px+(1-p)\operatorname{expit}(\operatorname{logit}(x)+t)$,
+with endpoints fixed. Let $F$ be the tilted risk in the reference solve and
+$D$ the tilted risk at received treatment in the natural solve. Each uses
+its own updated response probability, $P_B$ or $P_O$, so $B=\sum u F$
+and $O=\sum u D$ for normalized weights $u$.
+
+Use the [same orders and whole ties](inference.md#small-sample-scale) as at zero.
+For arm $a$, use its shift $t$, reference indicator $J$ and received-arm
+indicator $K$. Try $T=q$ after zeros, $1-q$ after ones and both endpoints
+separately if empty. On each qualifying prefix compute
+
+$$
+B'=\operatorname{clip}_{[0,1]}\left(B+\sum uJ[M_t(T,P_B)-F]\right),\qquad
+O'=O+\sum uK[M_t(T,P_O)-D].
+$$
+
+For PAR use $|(O'-B')-(O-B)|$, even at $O'=0$. For PAF use
+$|B/O-B'/O'|$. Skip just the fraction candidate if its denominator is at most
+eight floating-point steps at the largest original, removed or inserted natural
+risk, or its change or variance overflows. A positive denominator near zero
+can still give a very wide interval.
+After a large tilt, if the few responders all agree, a very wide interval gives no useful
+information about the change (in our examples the median width reached about five times
+the largest possible change).
+
+Take the largest of the three reaches per arm, divide by the reference quantile,
+square and subtract the joint outcome variance credit once. Keep positive additions.
+Repeated fits combine the adjusted split variances before applying the fit's leverage
+correction.
+
+This sensitivity calculation gives no simultaneous guarantee over selected
+prefixes. It restores limits previously hidden for few responders. Mixed
+prefixes, even one success and one failure, get no replacement. With weak
+overlap (`poor_overlap`), intervals can still miss. Check response counts and
+validate the regressions for the data at hand.
+
+A [study](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x399.md), declared
+before the registered run, measures the coverage of pointwise 95% intervals at $\gamma=2$ with
+2,000 rows per sample. In each law except `ordinary` one or two groups seldom respond. A restored
+interval is one that the earlier rule withheld.
+
+| law, samples | PAR, all | PAR, restored | PAF, all | PAF, restored |
+| --- | ---: | ---: | ---: | ---: |
+| `ordinary`: 65% of the group responds, 4,000 | 95.6% | none | 96.1% | none |
+| `few`: about two treated responders, 12,000 | 97.9% | 99.3% | 97.3% | 99.1% |
+| `ref_p2`: about two untreated responders, 12,000 | 99.8% | 99.8% | 99.9% | 100.0% |
+| `extrap`: about one responder, 12,000 | 98.9% | 98.9% | 98.9% | 99.0% |
+| `multi_logit`: two such groups, five folds, 4,000 | 91.9% | 91.0% of 500 | 95.3% | 92.4% of 489 |
+| `multi_tree`: the same with an outcome tree, 4,000 | 89.8% | 93.8% of 373 | 93.8% | 95.0% of 360 |
+
+These requirements were declared, and all hold:
+
+- In the first four laws, the lower end of the two-sided exact 99% binomial interval reaches 92%
+  for both targets, over all samples and, except in `ordinary`, over the restored ones.
+- In `multi_logit`, the restored intervals of both targets cover at least 90%.
+- Three controls that switch off a part of the rule miss the 92% line over all samples and over
+  the restored ones: one for the PAR and two for the PAF.
+
+The other numbers are descriptive: `multi_logit` over all samples, everything in `multi_tree`,
+and the groups of samples below. The study does not change what a user sees. Every PAF here, and
+18,700 of the 48,000 PAR estimates, has the status `targeted_descriptive`.
+
+The averages hide weak corners. The next table splits the samples by what the responders of the
+small groups showed. In the two `multi` laws it pools both small groups, so "both outcomes" can
+mean one outcome in each.
+
+| law | small groups showed | samples | PAR covers | PAF covers |
+| --- | --- | ---: | ---: | ---: |
+| `few` | both outcomes | 3,365 | 93.0% | 91.0% |
+| `extrap` | both outcomes | 89 | 8 samples | 0 samples |
+| `extrap` | one responder, with the outcome | 47 | 0 samples | 0 samples |
+| `multi_logit` | both outcomes | 2,253 | 85.6% | 91.6% |
+| `multi_tree` | both outcomes | 2,221 | 81.7% | 88.7% |
+
+In these rows every miss in `few` and `extrap` lies above the truth. In `extrap` the earlier rule withheld all 47
+intervals of the third row. The new rule shows them, and every one misses. In `multi_tree` the PAR
+misses lie above the truth in 313 samples and below it in 94.
+
+In 26 of the 4,000 `multi_tree` samples the tree puts the natural risk at about $10^{-9}$, while
+the risk under the reference arm is 0.057 to 0.088. The PAF divides by the natural risk. Its
+estimates there run from $-8.8\times10^7$ to $-5.7\times10^7$, with median limits of
+$-7.2\times10^{14}$ and $7.7\times10^{14}$ and a largest limit of $1.1\times10^{17}$. Such an
+interval covers, but gives no information.
 
 [`sensitivity/_tilt_targeting.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/sensitivity/_tilt_targeting.py)
 holds the estimator. For an arm mean

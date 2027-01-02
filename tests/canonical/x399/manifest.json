@@ -1,0 +1,37 @@
+{
+  "study": "x399",
+  "commit": "77aa2aa29407a04e97cf54a83d53ead0a3da228b",
+  "cells": [
+    "ordinary",
+    "few",
+    "ref_p2",
+    "slope",
+    "rev3",
+    "multi_tree",
+    "multi_logit",
+    "extrap",
+    "extrap_slope"
+  ],
+  "replicates": [
+    4000,
+    12000,
+    12000,
+    4000,
+    4000,
+    4000,
+    4000,
+    12000,
+    4000
+  ],
+  "stream": 39986271,
+  "study_module_sha256": {
+    "tests/studies/x399.py": "14ffd28e6e3e3f0aa8a74c845913c47b52d19b9ccd3347cf60e3d64cba055fd7"
+  },
+  "criteria_sha256": "839079b14c108b3b512b3b97fcefda06c11b3fa8835bf1e8fde03a49b0653224",
+  "artifacts": {
+    "rows.parquet": "426a04b83d5c1578bfdfaa5f1f98897573fda7689e734b75467403f19937df2b",
+    "agreement.csv": "68baad1c1c1ef27d766f9967f88f75c362faae0452dd41d826ff88a6e1b33215",
+    "states.csv": "200ee94d37dec0b2ffc8f58d892c8c91dc9fb89a48365942c8f6cfaaf833047a",
+    "verdicts.csv": "ffa65c37b175151d4e3ffc3c94a7cc1b74363eb39dac289b49b3dfeba78c2af5"
+  }
+}

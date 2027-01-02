@@ -229,13 +229,20 @@ _Cuts = tuple[IntArray, IntArray, FloatArray, FloatArray]
 
 
 def _ratio_inputs(
-    arm: PolicyRecord, natural: PolicyRecord, ratio: tuple[_RatioComponent, ...], a: int
+    arm: PolicyRecord,
+    natural: PolicyRecord,
+    ratio: tuple[_RatioComponent, ...],
+    a: int,
+    response_pair: tuple[FloatArray, FloatArray] | None = None,
 ) -> tuple[FloatArray, FloatArray, FloatArray, FloatArray, FloatArray, FloatArray, float]:
     """Keep the two solves distinct. Only followers enter the natural mean."""
     J = arm.chances[0][:, a]
     K = (natural.population.nodes[0].taken == a).astype(float)
     F = np.concatenate([r[3] for r in ratio])
     D = np.concatenate([r[4] for r in ratio])
+    if response_pair is not None:
+        assert natural.tilt is not None
+        return J, K, F, D, *response_pair, float(natural.tilt[a])
     return J, K, F, D, np.ones_like(J), np.ones_like(K), 0.0
 
 
@@ -926,9 +933,9 @@ def hidden_variance(
         )
     if one.compatible(zero):
         if zero.response is not None and one.response is None:
-            return observed_variance(one, zero, alpha, slopes)[0]
+            return observed_variance(one, zero, alpha, slopes)
         if one.response is not None and zero.response is None:
-            return observed_variance(zero, one, alpha, (slopes[1], slopes[0]))[0]
+            return observed_variance(zero, one, alpha, (slopes[1], slopes[0]))
     masks: list[BoolArray] = []
     groups = (
         _groups(one, zero, alpha, slopes, followers=masks)
@@ -993,8 +1000,14 @@ def observed_variance(
     slopes: tuple[float | FloatArray, float | FloatArray],
     *,
     ratio: tuple[_RatioComponent, ...] | None = None,
-) -> tuple[float, float]:
-    """Slope and exact additions for a mean against the natural course."""
+    response_pair: tuple[FloatArray, FloatArray] | None = None,
+    fraction: bool | None = None,
+) -> float:
+    """Largest applicable reach per arm, with the joint residual credit taken once."""
+    if fraction is None:
+        fraction = ratio is not None
+    if natural.tilt is not None and (not ratio or len(ratio) != 1 or response_pair is None):
+        raise ValueError("A tilted comparison needs one pair of solves")
     p = arm.population
     node = p.nodes[0]
     pi = natural.response
@@ -1011,7 +1024,7 @@ def observed_variance(
             [fsum(w) for w in np.split(p.weights, np.cumsum([r[0] for r in ratio[:-1]], dtype=int))]
         )
         unit = p.weights / sums[group]
-    linear = exact = 0.0
+    bound = 0.0
     for a in range(g.shape[1]):
         on = slopes[0] * arm.chances[0][:, a]
         base = p.weights * abs(on + slopes[1] * g[:, a])
@@ -1030,9 +1043,25 @@ def observed_variance(
             raw = mass / np.where(g[:, a] > 0, node.raw[:, a], 1.0)
         reach = 0.0
         if ratio:
-            J, K, F, D, PB, PO, t = _ratio_inputs(arm, natural, ratio, a)
+            J, K, F, D, PB, PO, t = (
+                _ratio_inputs(arm, natural, ratio, a)
+                if response_pair is None
+                else _ratio_inputs(arm, natural, ratio, a, response_pair)
+            )
             # A stable sort by each order below preserves this order within exact ties.
-            keys = (group, p.weights, J, K, g[:, a], pi[:, a], prediction[:, a], F, D)
+            keys: tuple[FloatArray | IntArray, ...] = (
+                group,
+                p.weights,
+                J,
+                K,
+                g[:, a],
+                pi[:, a],
+                prediction[:, a],
+                F,
+                D,
+            )
+            if response_pair is not None:
+                keys = (*keys, PB, PO)
             perm = np.lexsort((y, *(key[use] for key in reversed(keys))))
             rows = np.flatnonzero(use)[perm]
         small = large = 0.0
@@ -1047,24 +1076,30 @@ def observed_variance(
                 cuts = _qualifying_cuts(order[rows], y[perm], alpha, value)
                 idx, ends, v, q = cuts
                 binary = np.isnan(v) | (v == 0) | (v == 1)
-                reach = max(
-                    reach,
-                    _ratio_reach(
-                        (idx, ends[binary], v[binary], q[binary]),
-                        group[rows],
-                        unit[rows],
-                        J[rows],
-                        K[rows],
-                        F[rows],
-                        D[rows],
-                        PB[rows],
-                        PO[rows],
-                        t,
-                        B,
-                        O,
-                        alpha,
-                    ),
+                args = (
+                    (idx, ends[binary], v[binary], q[binary]),
+                    group[rows],
+                    unit[rows],
+                    J[rows],
+                    K[rows],
+                    F[rows],
+                    D[rows],
+                    PB[rows],
+                    PO[rows],
+                    t,
                 )
+                if fraction:
+                    reach = max(reach, _ratio_reach(*args, B, O, alpha))
+                else:
+                    # PAR remains defined even when the moved natural risk is zero.
+                    carry = np.zeros((len(B), 2, 6))
+                    for lo in range(0, len(args[0][1]), _CUT_BLOCK):
+                        block = slice(lo, lo + _CUT_BLOCK)
+                        _, _, cb, co, ab, ao = _risk_moves(*args, block, carry)
+                        moved_b, moved_o, _ = _moved_means(B, O, cb, co, ab, ao)
+                        change = (moved_o - moved_b) - (O - B)
+                        finite = abs(change[np.isfinite(change)])
+                        reach = max(reach, float(finite.max(initial=0.0)))
             if natural.tilt is not None:
                 large = max(
                     large,
@@ -1077,19 +1112,9 @@ def observed_variance(
                         exact=(base[use], pi[use, a], float(natural.tilt[a])),
                     ),
                 )
-        if ratio:
-            addition = max(0.0, (max(small / total, reach) / z) ** 2 - credit)
-            linear += addition
-            exact += addition
-            continue
-        linear += max(0.0, (small / total / z) ** 2 - credit)
-        exact += max(0.0, (max(small, large) / total / z) ** 2 - credit)
-    return float(linear), float(exact)
-
-
-def withhold_tilt(variance: float, linear: float, exact: float) -> bool:
-    """Compare standard errors, including a zero denominator."""
-    return bool(np.sqrt(variance + exact) > 1.1 * np.sqrt(variance + linear))
+        best = max(max(small, large) / total, reach)
+        bound += max(0.0, (best / z) ** 2 - credit)
+    return float(bound)
 
 
 def _level_shift(x: FloatArray, mass: float, alpha: float) -> tuple[float, float]:
