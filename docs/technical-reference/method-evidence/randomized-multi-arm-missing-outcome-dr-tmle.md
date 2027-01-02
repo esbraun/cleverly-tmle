@@ -8,6 +8,8 @@ identifies the recorded run.
 
 X426 can widen binary mean, difference and ratio intervals with missing outcomes.
 These reporting cells set no coverage floor.
+X441 can further widen an arm interval for a group without responses.
+The points stay fixed and wider limits preserve coverage floors.
 
 This study validates missing-outcome DR-TMLE at three arms. The law is L3 of
 `tests/studies/mar_arm_indexed_laws.py`: three arms named `low`, `mid` and `high`, a binary

@@ -24,10 +24,45 @@ With rare events and poor overlap the median treated-risk interval
 was nearly three times as wide. These exploratory fits used the
 review trial, which omitted the repair for linear means.
 
+### Risk of one arm with no responses in a group
+
+A risk interval can now widen when a group has no observed outcome in that arm.
+The calculation keeps the sampling noise from the rest of the sample. The
+[declared study](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x441.md)
+draws 16,000 samples of 2,000 rows in each of five settings. In `small12` and `small8` the covariate marks
+1.2% and 0.8% of people, respectively. Treatment is independent with probability .5. Among treated
+people with the mark, risk is .9 and response probability is .02. Everyone else has risk .05.
+The three response columns below refer only to treated people with the mark.
+All six checks pass: each setting needs 14,809 hits, and the previous
+interval must fail in the first. No interval is missing. The table gives percent coverage of the 95% treated-risk interval,
+with exact 99% limits. The last column gives hit counts.
+
+| Setting | Coverage | Nobody in the small group responds | All who respond have the same outcome | Both outcomes seen |
+| --- | ---: | ---: | ---: | ---: |
+| `small12`, in sample | 95.5 (95.0 to 95.9) | 96.0 of 12,653 | 93.3 of 3,269 | 76 of 78 |
+| the same, previous interval | 89.4 (88.7 to 90.0) | 88.3 of 12,653 | 93.3 of 3,269 | 76 of 78 |
+| `small8`, in sample | 95.4 (94.9 to 95.8) | 95.6 of 13,571 | 93.7 of 2,392 | 36 of 37 |
+| `small12`, rows grouped in fours | 94.0 (93.5 to 94.5) | 94.3 of 12,594 | 93.0 of 3,340 | 65 of 66 |
+| `small12`, five stacked folds | 96.9 (96.5 to 97.2) | 96.1 of 12,607 | 99.8 of 3,309 | 84 of 84 |
+| `small8`, five stacked folds | 96.3 (95.9 to 96.7) | 95.8 of 13,667 | 99.7 of 2,291 | 42 of 42 |
+
+Most misses still lie below the truth: 599 of 723 in `small12` in sample. Without a check, the lowest coverage
+of another output is 93.3%, for the ratio of the untreated to the natural risk with grouped rows. The run did not
+record cautions.
+
+For each sample we divided the revised 95% interval width by the previous width on the same fit.
+For treated risk in `small12` in sample the median ratio was 1.19. The table gives ratios for two
+smooth laws, each with 4,000 in-sample fits of 2,000 rows.
+
+| Overlap | Untreated risk, median and 95th percentile | Treated risk, median and 95th percentile |
+| --- | ---: | ---: |
+| moderate | 1.01, 1.12 | 1.02, 1.22 |
+| poor | 1.01, 1.21 | 1.00, 1.16 |
+
 ### Coverage study
 
 The [declared study](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/mar_hidden.md)
-draws 16,000 samples of 2,000 rows for each setting and compares the interval with the one
+predates the risk revision. It drew 16,000 samples of 2,000 rows per setting and compared the interval with the one
 before the allowance on the same samples. Every check passes. Coverage is in percent,
 with the earlier interval in brackets.
 
@@ -45,10 +80,10 @@ with the earlier interval in brackets.
 
 Three results need care:
 
-- **The risk of one arm can still be too narrow.** In `small12` the small group has a risk of .9
-  and everyone else .05. The interval of the treated risk covers 89.6%, and 88.4% when nobody in the
-  group responds. Nearly every miss lies below the truth. The study reports this output
-  without a check, and a separate study is investigating the shortfall. Look at
+- **The risk of one arm was too narrow.** In `small12` the small group has a risk of .9
+  and everyone else .05. The interval of the treated risk covered 89.6%, and 88.4% when nobody in the
+  group responded. Nearly every miss lay below the truth. The study reported this output
+  without a check. The [revised interval](#risk-of-one-arm-with-no-responses-in-a-group) covers 95.5% there. Still look at
   the response count of each group before you rely on the risk of one arm.
 - **A wrong response model still leaves intervals too narrow.** Without the interaction between
   treatment and the covariate, coverage is 76.6% to 83.3% for five outputs and 95.8% for the

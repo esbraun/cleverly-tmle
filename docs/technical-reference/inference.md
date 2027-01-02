@@ -515,7 +515,32 @@ and differences and $D^2+z^2\max(0,S'^2-S^2)$ for ratios.
 For each level divide the largest
 squared reach by $z^2$, subtract the sum of squared unit totals of the
 combined signed residual contributions of all followers, and keep the
-positive part. Sum over levels. Deduct any variance already assigned to
+positive part. Call this level's allowance $A$.
+
+For a fixed arm or regime mean, an empty prefix also gives a second candidate.
+Its original noise $S$ already counts observed followers outside the prefix.
+Subtracting their residual variance again can leave the interval too narrow.
+At each empty endpoint solve for the radius $r$ of a symmetric normal interval
+at absolute shift $D$ and noise $S'$:
+
+$$
+\Phi((D-r)/S') + \Phi((-D-r)/S') = \alpha.
+$$
+
+Use $r=D$ for zero noise and $r=zS'$ for zero shift. This is the critical
+value $cv_\alpha(D/S')$ times $S'$ from Armstrong and Kolesár (2018),
+“Optimal Inference in a Class of Regression Models”, *Econometrica*.
+Only the normal calculation carries over. The tail probability increases
+with absolute shift at fixed noise, so the endpoint covers all smaller
+shifts in that calculation.
+
+Keep the larger of $A$ and the largest $(r/z)^2-S^2$ over those endpoints
+at this level. Sum the allowances over levels. If two levels both lack
+responders, their shifts can add in the same direction. Adding squared
+allowances can then fall short. There is no conditional coverage guarantee
+for the selected groups.
+
+Deduct any variance already assigned to
 boundary nodes and keep the larger of this allowance and the existing one.
 The [constant-level check](#a-difference-with-a-constant-treatment-level)
 runs first. If it restores a difference or ratio, the missing-outcome
@@ -1354,12 +1379,15 @@ concentrated arm, read the draw with the largest factor. The other estimates of 
   curves before leverage correction, including the sample size divisor in the
   [covariance rule](#covariance-rules). For corrections that scale variance, let $m_i$
   be the marginal variance factors. Use $m_i=1$ for an uncorrected input.
-  `result.covariance()` reports
-  $C_{ij}=V_{ij}\sqrt{m_i m_j}$. To recover a smooth contrast's variance, divide each entry
-  by $\sqrt{m_i m_j}$, then compute $m\,\gamma^\top V\gamma$ with the contrast's own
-  factor $m$. Differentiate the contrast on its inference scale with respect to each
-  input on the scale of its stored curve to obtain $\gamma$. Projecting $C$ directly
-  generally gives a different answer.
+  Let $h_i$ be the variance added for hidden outcomes, zero where none applies.
+  Then `result.covariance()` reports $C_{ij}=V_{ij}\sqrt{m_i m_j}+\mathbf{1}_{i=j}h_i$.
+  Subtract $h_i$ from each diagonal before undoing the leverage scaling. A smooth
+  contrast has variance $m\,\gamma^\top V\gamma+h$ with its own factor $m$ and
+  addition $h$. Differentiate the contrast on its inference scale with respect to each
+  input on the scale of its stored curve to obtain $\gamma$.
+  Read a fitted difference's own standard error. A custom `result.contrast()` checks
+  for hidden outcomes only where supported, for example when subtracting two eligible
+  arm means. A difference of derived estimates gets no such check.
 - The [cluster jackknife](#cluster-jackknife) and [refitted replicate weights](#replicate-weights)
   use the covariance of the refits projected through the estimates' gradients. A leverage
   record with `scales_variance=False` leaves that covariance unchanged.
@@ -3815,6 +3843,19 @@ Matching a fitted value and gradient establishes local agreement only. For examp
 $(a-\hat a)^2$ to $a-b$ leaves both unchanged at the observed risks $(\hat a,\hat b)$.
 Even matching the [MOVER construction](#small-sample-scale) cannot verify a callback.
 Use the fitted ATE for the measured difference.
+
+With missing outcomes, discard zero slopes in the gradient of the reported contrast.
+For one remaining slope $c$, multiply that risk's allowance by $c^2$. For two
+opposite slopes $(c,-c)$, multiply the difference's own allowance by $c^2$.
+A constant shift contributes no variance. This is a first-order rule even for a
+nonlinear function because its linear approximation has the same influence curve.
+A multiple of one risk or of a difference, plus a constant, also takes the fitted
+interval, scaled and shifted. A nonlinear function gets a symmetric interval instead,
+because the range of a risk does not give the range of the function.
+
+For other gradients, such as the mean of two risks, there is no general rule.
+If an input with nonzero slope has extra variance and the contrast adds none,
+the support reason warns that the interval can be too short.
 
 Let $h$ be a smooth function of estimates $\hat\psi$ with joint influence curve $IC$, and
 $f$ a monotone transform with derivative $f'$. For ordinary Wald limits, $q$ is the

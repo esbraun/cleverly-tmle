@@ -1384,6 +1384,27 @@ def _mar_reach(
     return np.where(np.isfinite(reach), reach, 0.0)
 
 
+def _empty_radius(d: FloatArray, moved: FloatArray, z: float, alpha: float) -> FloatArray:
+    """Invert the two normal tails at the largest absolute shift."""
+    from scipy.special import ndtr
+
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        radius = d + z * moved
+        solve = (d > 0) & (moved > 0) & np.isfinite(radius)
+        if solve.any():
+            shift, noise = d[solve], moved[solve]
+            hi = radius[solve]
+            lo = np.zeros_like(hi)
+            for _ in range(56):
+                mid = lo + (hi - lo) / 2
+                tail = ndtr((shift - mid) / noise) + ndtr((-shift - mid) / noise)
+                raise_lower = tail > alpha
+                lo = np.where(raise_lower, mid, lo)
+                hi = np.where(raise_lower, hi, mid)
+            radius[solve] = hi
+        return radius
+
+
 def _mar_nonratio_reach(
     responder: FloatArray,
     empty: BoolArray,
@@ -1591,7 +1612,7 @@ def _mar_bound(
             mass, node.raw[:, j], out=np.full_like(mass, np.inf), where=node.raw[:, j] > 0
         )
         ones = np.ones_like(u)
-        best = 0.0
+        best = free = 0.0
         for order, value in ((abs(L + V), None), (raw, None), (-U, 0), (U, 1)):
             idx, end, v, q = _qualifying_cuts(
                 order[rows], observed[rows], alpha, value, units=units[rows]
@@ -1642,6 +1663,13 @@ def _mar_bound(
                                     after[valid] * (1 - after[valid])
                                 )
                         reach = _mar_nonratio_reach(responder, empty, d, z, baseline, moved)
+                        if kind == "level" and empty.any():
+                            # The baseline already includes the followers outside this cut.
+                            # Subtract it once, without a second residual credit.
+                            radius = _empty_radius(d[empty], moved[empty], z, alpha)
+                            with np.errstate(under="ignore"):
+                                extra = (radius / z) ** 2 - np.square(baseline)
+                            free = max(free, float(np.max(extra[np.isfinite(extra)], initial=0.0)))
                 best = max(best, float(np.max(reach, initial=0.0)))
-        total += max(0.0, best / z**2 - credit)
+        total += max(free, best / z**2 - credit)
     return total

@@ -5,6 +5,8 @@ intervals for binary means, differences and ratios. The [ordinary TMLE
 comparison](#the-ordinary-tmle-on-the-same-fit) also predates the retargeting correction.
 These reporting cells set no coverage floor.
 The [ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md) identifies the run.
+X441 can further widen an arm interval for a group without responses.
+The arm readings are descriptive.
 
 This study validates C-TMLE0, `CTMLE(strategy="derivative")`. One TMLE update adds, for
 each arm, the derivative of the clever covariate along the lasso penalty. The declared comparator

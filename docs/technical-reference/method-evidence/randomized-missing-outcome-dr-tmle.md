@@ -8,6 +8,8 @@ identifies the recorded run.
 
 X426 can widen binary mean, difference and ratio intervals with missing outcomes.
 The point and curve are unchanged. No evidence overturns the recorded verdict.
+X441 can further widen an arm interval for a group without responses.
+The points stay fixed and wider limits preserve coverage floors.
 
 This study validates randomized missing-outcome DR-TMLE on a binary trial with a response
 mechanism that depends on treatment and baseline covariates. It supplies the known treatment

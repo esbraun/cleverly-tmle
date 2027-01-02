@@ -8,6 +8,8 @@ identifies the recorded run.
 
 X426 can widen binary mean, difference and ratio intervals with missing outcomes.
 The exploratory width ratio of .984228 was below 1.07.
+X441 can further widen an arm interval for a group without responses.
+The missing-outcome arm intervals are diagnostic.
 
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
 that targeting resolves from the outcome (X337). 646 committed draws were fitted at both versions:

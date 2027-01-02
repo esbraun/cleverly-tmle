@@ -14,6 +14,8 @@ This study measures points, which stay fixed.
 
 X426 can widen binary mean, difference and ratio intervals with missing outcomes.
 These reporting cells set no coverage floor.
+X441 can further widen an arm interval for a group without responses.
+The points stay fixed and wider limits preserve coverage floors.
 
 This study measures `CTMLE(strategy="oat")` with the default `oat_design="per_arm"` on fits
 with baseline strata (`strata=`), a missing outcome (`delta=`) or a missing treatment

@@ -8,6 +8,8 @@ identifies the recorded run.
 
 X426 can widen binary mean, difference and ratio intervals with missing outcomes.
 These reporting cells set no coverage floor.
+X441 can further widen an arm interval for a group without responses.
+The points stay fixed and wider limits preserve coverage floors.
 
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
 that targeting resolves from the outcome (X337). 305 committed draws were fitted at both versions:

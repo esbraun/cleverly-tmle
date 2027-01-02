@@ -16,6 +16,8 @@ Only the PAF variance can affect these joint limits. No band failure is projecte
 
 X426 can widen binary mean, difference and ratio intervals with missing outcomes.
 These reporting cells set no coverage floor.
+X441 can further widen an arm interval for a group without responses.
+The points stay fixed and wider limits preserve coverage floors.
 
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
 that targeting resolves from the outcome (X337). A paired screen of the first five draws of each

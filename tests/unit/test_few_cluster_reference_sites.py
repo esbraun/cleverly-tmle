@@ -11,6 +11,10 @@ ROOT = Path(__file__).resolve().parents[2]
 #: The modules allowed to read a normal or t quantile directly, and why.
 ALLOWED = {
     "inference/delta.py": "the one home of the reference quantile",
+    "inference/_hidden.py": (
+        "two shifted normal tails for the empty-prefix allowance only. The interval still "
+        "uses the fitted reference, including its cluster degrees of freedom"
+    ),
     "inference/multiplier.py": "the pointwise critical value of a band, which refuses a t estimate",
     "validation/nuisance.py": "a Bonferroni calibration screen, not an interval",
     "survival/_pit.py": (
@@ -87,6 +91,10 @@ class TestNoSecondNormalQuantile:
         package = ROOT / "src" / "cleverly"
         for relative in ALLOWED:
             assert quantile_reads((package / relative).read_text(encoding="utf-8")), relative
+
+    def test_the_empty_prefix_uses_only_tail_probabilities(self) -> None:
+        source = (ROOT / "src/cleverly/inference/_hidden.py").read_text(encoding="utf-8")
+        assert set(quantile_reads(source)) == {"ndtr"}
 
     def test_a_stray_call_is_found(self) -> None:
         stray = "from scipy import stats\nz = stats.norm.ppf(0.975)\nw = 1.96\n"

@@ -95,9 +95,13 @@ For [binary risks with missing outcomes](inference.md#binary-risks-with-missing-
 checks the change in the gradients against the component curves.
 A [coverage study](policy-ratio-interval.md#coverage-study) with 16,000 samples in each of 16 settings
 passes every check. Ratios and differences cover 94.4% to 100% in the settings with a correct
-response model. The risk of one arm covers 89.6% in one setting, where a group of 0.6% has a
+response model. The risk of one arm covered 89.6% in one setting, where a group of 0.6% has a
 high risk and almost nobody in it responds. With a wrong response model
 coverage is 76.6% to 83.3%, apart from 95.8% for the untreated risk.
+Those figures predate the revised arm interval. A [second study](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x441.md)
+covers the treated risk in 94.0% to 96.9% of 16,000 samples in each of five settings, including grouped rows
+and stacked folds, and [its results](policy-ratio-interval.md#risk-of-one-arm-with-no-responses-in-a-group) give the
+price in width.
 
 The [policy ratio study](policy-ratio-interval.md) predates the change to binary PAF
 intervals. A [second study](policy-ratio-interval.md#what-changed-for-the-population-attributable-fraction)

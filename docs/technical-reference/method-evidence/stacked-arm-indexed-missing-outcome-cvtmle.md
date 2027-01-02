@@ -3,6 +3,8 @@
 **Recorded before** X426. The new allowance can widen binary mean, difference and ratio intervals with missing outcomes.
 These reporting cells set no coverage floor.
 The [ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md) identifies the run.
+X441 can further widen an arm interval for a group without responses.
+The arm readings are descriptive.
 
 This study validates the stacked CV-TMLE of arm-indexed means and contrasts under MAR.
 [Stacked CV-TMLE for arm-indexed targets](../point-treatment-tmle.md#stacked-cv-tmle-for-arm-indexed-targets)

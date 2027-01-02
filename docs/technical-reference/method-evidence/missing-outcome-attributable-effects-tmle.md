@@ -21,6 +21,8 @@ followers. Points and curves stay fixed, with no evidence of a change in verdict
 
 X426 can widen binary mean, difference and ratio intervals with missing outcomes.
 The point and curve are unchanged. No evidence overturns the recorded verdict.
+X441 can further widen an arm interval for a group without responses.
+The points stay fixed and wider limits preserve coverage floors.
 
 The clustered PAR and PAF results also predate X428. Here the table learners
 tie every row with the same covariate value within each arm. Both outcomes
