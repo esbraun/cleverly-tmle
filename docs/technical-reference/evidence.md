@@ -81,9 +81,10 @@ follows from it.
 ## Where the repeated-sampling evidence lives
 
 The [policy ratio study](policy-ratio-interval.md) predates the change to binary PAF
-intervals. Direct enumeration in `tests/unit/test_policy_ratio_interval.py` checks
-both fitted risks. Coverage in the five proposed production cells and discrimination
-in three controls remain to be measured.
+intervals. A [second study](policy-ratio-interval.md#what-changed-for-the-population-attributable-fraction)
+covers the revised interval: coverage of 95.2% to 99.7% in five laws, and three controls
+that fail as they should. Direct enumeration in `tests/unit/test_policy_ratio_interval.py`
+checks both fitted risks.
 
 The table above asks whether each parameter is implemented correctly. The registered studies ask
 the complementary question. Apply a complete estimator to samples from a known law, and does its
