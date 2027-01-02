@@ -644,6 +644,56 @@ def spaced():
     return unit, at
 
 
+@pytest.mark.parametrize("d", [1e-90, 1e-150])
+@np.errstate(invalid="ignore")  # Preliminary contrasts lack the level record.
+def test_tiny_spacing_preserves_the_level_interval(spaced, d):
+    from cleverly.estimators.serialize import dumps, loads
+    from cleverly.longitudinal.estimator import _refit_bound
+
+    unit, at = spaced
+    names = ["risk_regimen[mix @ t=1]", "risk_regimen[fixed @ t=1]"]
+    ref = unit["ate_regimen[mix vs fixed @ t=1]"]
+    assert ref._added == pytest.approx(5.9642242e-5, rel=1e-8)
+
+    def check(pair, sign, spacing):
+        assert pair._restored and pair._added > 0
+        np.testing.assert_allclose(
+            [
+                sign * pair.psi / spacing,
+                pair.std_error / spacing,
+                pair._added / spacing**2,
+                sign * pair.acceleration,
+                pair.small_sample_df,
+                *sorted(sign * x / spacing for x in pair.ci),
+            ],
+            [ref.psi, ref.std_error, ref._added, ref.acceleration, ref.small_sample_df, *ref.ci],
+            rtol=2e-12,
+            atol=1e-14,
+        )
+
+    fresh = at(d)
+    saved = loads(dumps(fresh))
+    for result in (fresh, saved):
+        check(result["rmst_regimen[mix vs fixed @ t=2]"], -1, d)
+        check(result["rmtl_regimen[mix vs fixed @ t=2]"], 1, d)
+        for sign, order in ((1, names), (-1, names[::-1])):
+            check(result.contrast(lambda x: x[0] - x[1], order), sign, 1.0)
+    replay = _refit_bound(saved, saved.repeats[0], (0.01, 1.0))
+    for estimates in (replay.estimates, dict(reversed(saved.estimates.items()))):
+        for sign in (1, -1):
+            check(_gain(estimates, names, sign * d), sign, d)
+
+
+def test_subnormal_level_variance_stays_withheld(spaced):
+    _, at = spaced
+    with np.errstate(invalid="ignore"):
+        result = at(1e-160)
+    for kind in ("rmst", "rmtl"):
+        pair = result[f"{kind}_regimen[mix vs fixed @ t=2]"]
+        assert 0 < pair.variance < np.finfo(float).tiny
+        assert not pair.supplies_inference
+
+
 @pytest.mark.parametrize("d", SPACINGS)
 def test_spacing_of_a_stored_pair(spaced, d):
     """Either order of the plans gives d times the interval at spacing 1."""
