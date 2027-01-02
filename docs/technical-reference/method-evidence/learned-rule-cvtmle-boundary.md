@@ -184,6 +184,13 @@ the committed results and checked at the precision printed.
 | The gated study's other limits apply | A binary treatment and outcome, equal folds, and no weights, clusters, missing outcomes, repeats, full-refit bootstrap or strata |
 | A red cell is not a defect | A red `exceptional` cell marks the boundary of condition C3. A red `weak_blip` cell is a finite-sample limit at n = 2,000 inside C3 |
 
+## Scope of the checks
+
+The limiting-rule condition C3 excludes the exceptional law. The weak-blip law satisfies C3 but
+still undercovers at n = 2,000. Coverage was 0.8938 and 0.8948 respectively, with SE ratios of
+0.8211 and 0.8314. See [conditions for learned
+rules](../../roadmap.md#f27-learned-policy-value-outside-the-published-conditions).
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/learned_rule_cvtmle_boundary/README.md)

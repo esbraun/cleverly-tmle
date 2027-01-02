@@ -206,6 +206,11 @@ bias interval is 0.000193 to 0.0097, which remains inside the declared 0.0159 ma
   baseline modifiers. That fit has its own study, [`projection-evidence`](projection-evidence.md)
   ([Conditional effects](../conditional-effects.md#controlled-direct-effects)).
 
+## Scope of the checks
+
+At z = 0 the [default band](default-simultaneous-bands.md) had joint coverage between 0.9119 and
+0.9397. The [t reference](band-t-reference.md) had a separate check.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/tmle_cde/README.md),

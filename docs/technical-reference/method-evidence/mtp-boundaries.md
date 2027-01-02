@@ -299,3 +299,21 @@ the committed results and checked at the precision printed.
 | the primary rows use main-terms learners | the primary phase matches the comparator's `SL.glm`. The property cells read the correct outcome model |
 | the atom covers one node | plan `p5` sends an interval to an atom at node 2 only. An atom with a near-zero mass is outside this evidence |
 | the atom scenarios are margin-read | `lmtp` fits a different node-2 design at the atom, so the atom rows show agreement within the margin and not exactness |
+
+## Scope of the checks
+
+The two-branch policy p4 produced heavy cumulative ratios under SDR. The calibration SE ratio
+interval was 0.9087 to 0.9764.
+
+At n = 4,000 the p4 SDR fit covered 0.9347 with an SE ratio of 0.9412.
+
+Ate_regimen[p5 vs natural] and the p5 calibration cell are below the tail-size rule at the
+committed n (n_kappa 3,120). The 6,400-row twins read coverage 0.951 and 0.949, SE ratio 0.983
+(truth twin) and 1.001 (0.973 to 1.030).
+
+The policy studied keeps the first dose and sends an interval of the second dose to its declared
+atom.
+
+Ate_regimen[p5 vs natural] and the p5_sdr calibration cell are below the tail-size rule at the
+committed n (n_kappa 3,120). The 6,400-row twins read coverage 0.957 and 0.944, SE ratio 1.043
+(truth twin) and 1.002 (0.974 to 1.032).

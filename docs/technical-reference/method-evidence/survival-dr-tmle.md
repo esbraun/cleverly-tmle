@@ -217,6 +217,24 @@ from the committed results and checked at the precision printed.
 | no comparator | no maintained implementation was located |
 | no weights, clusters or missing outcomes | each is a separate composition and reads experimental |
 
+## Scope of the checks
+
+Every nuisance estimated. The primary rows read coverage 0.942 to 0.953 over 6,000 draws per size,
+and the risk difference's calibration cell reads SE ratio 0.995 and coverage 0.946 over 3,600
+draws. The drift loop stops at max_iter in 10.7% of the fits at n = 1,000 and 2.8% at 16,000, with
+a warning. Those fits are kept in every row.
+
+Law L-S: two normal covariates, a binary baseline treatment, censoring and five grid times, the
+risk at t = 5. Per-node logistic models, ten outer folds, n = 1,000 to 16,000. Another law, a
+flexible learner or an in-sample fit rests on the theory alone (an in-sample gradient-boosting
+mechanism read a standardized bias near -4). One event type, baseline covariates only. No weights,
+clusters or comparator (none was located).
+
+The treatment and retention probabilities declared on a randomized law, with the hazard model
+wrong. The arm rows read coverage 0.946 to 0.955 over 6,000 draws per size. With every factor
+declared the correction subtracts nothing and the fit solves the score equation of hazard LTMLE,
+so a fit with guard=() gives the same result.
+
 ## Reproduction
 
 `tests/canonical/survival_dr_tmle/regenerate.py` regenerates the study and states the run form.

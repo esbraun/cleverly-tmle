@@ -452,6 +452,32 @@ from the committed results and checked at the precision printed.
 | support rows | the `G62` rows license the in-sample one-cause fits of the three-node and four-node laws under `targeting="iterative"`, with the band, and the working model under `targeting="one_step"`. A one-step regimen fit, a cross-fitted or competing-risk fit, and any other node count or treatment level count match no row and are labelled `experimental` |
 | no comparator | no external implementation targets these hazards over treatment paths |
 
+## Scope of the checks
+
+Three nodes, regimens always, never, a known rule of W, a known policy that reads the previous
+arm, and a draw at node 1 then kept. The primary rows read coverage 0.934 to 0.955 over 2,400
+draws, the calibration cells SE ratio 0.993 to 1.004 over 5,198, and the max-t band over every
+risk and contrast joint coverage 0.941.
+
+Finite laws with W1 binary and W2 on four levels, a binary treatment at every node logistic in W
+and the previous arm, dropout and a logistic event hazard in W and the last two arms, one cause.
+Correctly specified low-dimensional logistic learners at n = 2,000, one fold, g_bounds = 1e-3. A
+wrong hazard learner, a node-only hazard learner or wrong mechanisms only in the robustness cells.
+Cross-fitting, competing causes, more than two treatment levels, observation weights, clusters,
+node_bounds, a flexible learner and the one-step walk over regimen curves rest on
+tests/unit/test_hazard_multinode.py. The study left out a draw that holds a prefix cell, a
+treatment path where no one, or everyone, has the event. This check gives no evidence for the
+additional variance on a constant path. Working-model coefficients do not include that variance.
+
+Four nodes, regimens always, never and a known policy over 16 paths. The primary rows read
+coverage 0.940 to 0.961 over 2,400 draws, the calibration cells SE ratio 0.985 and 0.999 over
+5,200, and the max-t band over every risk and contrast joint coverage 0.948.
+
+The logit working model (1, d, t, d W1) over the eight static paths of the three-node law, with d
+the cumulative dose through t and uniform cell weights. The primary rows read coverage 0.947 to
+0.954 over 2,400 draws and the calibration cells SE ratio 0.985 and 0.997 over 5,200. No band is
+validated on this fit.
+
 ## Reproduction
 
 Run `python tests/canonical/hazard_multinode/regenerate.py --output DIR` with an empty scratch

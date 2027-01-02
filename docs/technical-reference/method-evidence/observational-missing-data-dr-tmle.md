@@ -300,6 +300,12 @@ later refit the study in full, so no separate rerun record remains.
   [the theorem](../dr-tmle/theorem.md#the-conditioning-terms-are-linear-in-one-error) are zero by construction. The cells measure the targeting, not one-wrong
   inference with an estimated nuisance.
 
+## Scope of the checks
+
+With three arms and both treatment and outcome missing, the high-arm mean failed the truth check
+with 741 of 800 intervals covering (0.92625). See the [randomized missing-outcome
+results](randomized-missing-outcome-dr-tmle.md) for a different design.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/drtmle_composite/README.md),

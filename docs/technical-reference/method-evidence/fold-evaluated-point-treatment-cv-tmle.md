@@ -187,6 +187,19 @@ the committed results and checked at the precision printed.
 | The continuous evidence needs a known outcome support | Every continuous cell here draws a proportion and declares `q_bounds` of 0 to 1. The row says nothing about a continuous outcome whose support the analyst does not know, because the package refuses that composition under cross-fitting |
 | The row is bounded to one unstratified ten-fold assignment per sample | It does not establish repeated or nested cross-fitting, a fold-specific targeting epsilon, simultaneous or bootstrap intervals, missing outcomes, weights, clusters, multi-valued treatment, ratio estimands, observed-risk functionals, or behaviour under severe practical-positivity violations. The [default-band study](default-simultaneous-bands.md) measures the default band of this study's subject fit. |
 
+## Scope of the checks
+
+The study used one split of 10 folds.
+
+In `binary`, `cleverly-fold-evaluated-cvtmle` was checked for `atc`, `ate`, `att`, `ey0`, `ey1`.
+
+In `continuous`, `cleverly-fold-evaluated-cvtmle` was checked for `atc`, `ate`, `att`, `ey0`,
+`ey1`.
+
+The separate [property
+checks](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/cvtmle_fold/properties.csv)
+concern the ATE. They do not establish simultaneous coverage.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/cvtmle_fold/README.md)

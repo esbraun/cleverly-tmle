@@ -214,6 +214,17 @@ from the committed results and checked at the precision printed.
 | complete, unweighted, independent data at ten folds | the study measures no missing data, weights, clusters, fold repeats or bands |
 | no comparator | no maintained implementation fits the foldwise construction |
 
+## Scope of the checks
+
+The smallest-stratum treated mean ey[1][V=2] (about 400 rows) covers 0.93975 (99% interval 0.9294
+to 0.9490) under the shipped logit interval, but its standard error is low: SE ratio 0.9106 (99%
+interval 0.8862 to 0.9373), and the normal-reference logit interval on the same estimates covers
+0.92775 (stratified-drtmle-foldwise).
+
+The treatment_correct bias is a finite-sample limit: the marginal ATE reads 0.40, 0.27 and 0.20 SD
+at n = 2,000, 4,000 and 8,000, and the marginal and v1 biases contract faster than n^-1/2,
+consistent with second order (stratified-drtmle-foldwise. X8-drtmle-one-sided-bias).
+
 ## Reproduction
 
 The [manifest](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/stratified_drtmle_foldwise/manifest.json)

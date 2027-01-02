@@ -428,6 +428,36 @@ the committed results and checked at the precision printed.
 | In-sample band below the exact coverage | The in-sample three-arm band covered 0.9402 at pilot step 2 and 0.9439 at step 4, against the exact 0.9505. Both lie inside the coverage band. The [Result](#result) section gives the declared-run value |
 | No comparator | The evidence is the exact truth of each law, the calibration bands and the negative controls. No R program reports the corrected curve |
 
+## Scope of the checks
+
+The study measures three arms only. Four arms were outside the study.
+
+The band covers the three arm means and the two contrasts against the reference arm (cell
+three_arm). A band over rr or or (family P2) or over a population target (family P4) was outside
+the study.
+
+The study measures the band over ey[0], ey[1], ey[2] and the two ate contrasts against the
+reference arm. A band over another set of arm means and ate contrasts rests on the same multiplier
+argument (plan 13.2).
+
+The study fits the reference arm 1 in sample. The arm curves of the law three_arm_active are
+nearly uncorrelated, and the law three_arm_shared (correlation 0.25 to 0.26) measures the
+cross-arm covariance.
+
+The study measures a known observation weight only. A fit with estimated weights was outside the
+study.
+
+The curve of ey_obs is the shipped weighted empirical curve. The cell weighted__ey_obs__corrected
+measures its interval.
+
+The study ctmle-oat-per-arm-parametric-extensions measures n_folds=5 only. A fit at another fold
+count inside the cap of 20 folds was outside the study.
+
+The study measures one cross-fitting draw. A fit with repeats and weights falls outside the study.
+
+The study measures one cross-fitting draw and the reference arm 0. A fit with repeats at three
+arms falls outside the study.
+
 ## Reproduction
 
 Run `python -m tests.canonical.ctmle_oat_per_arm_parametric_extensions.regenerate` to regenerate

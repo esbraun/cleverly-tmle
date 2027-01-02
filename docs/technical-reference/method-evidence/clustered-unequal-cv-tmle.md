@@ -172,6 +172,19 @@ beside the cluster sum.
 | main-terms outcome learner | the study does not establish flexible learners under clustering |
 | no comparator | no pinned implementation cross-fits with cluster sums at unequal sizes |
 
+## Scope of the checks
+
+For cluster averages, the study used at least 200 clusters. The largest cluster reached 2.00 times
+the mean by size and 1.00 times the mean by weight.
+
+Equal cluster sizes only: cv_evaluation=True refuses clusters whose size (or total weight, or
+treated count for att) differs.
+
+For fold evaluation, the study used at least 40 equal clusters with equal total weights.
+
+For DR-TMLE, the study used at least 200 clusters. The largest cluster reached 2.04 times the mean
+by size and 2.04 times the mean by weight.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/clustered_unequal_cvtmle/README.md)

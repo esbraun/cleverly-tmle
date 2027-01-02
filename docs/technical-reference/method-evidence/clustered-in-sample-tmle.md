@@ -293,6 +293,41 @@ controls cover 0.57 to 0.86.
 | in-sample fits only | cross-fitted clustered fits rest on their own rows |
 | no comparator | no pinned implementation reports this interval with these nuisances |
 
+## Scope of the checks
+
+Measured at 40, 60 and 100 clusters on equal clusters of 10, informative unequal sizes (2 to 18)
+and the same law cluster-randomized. Binary outcome, unweighted, an estimated parametric
+(Donsker-class) propensity, measured with `GLM(family="binomial")`.
+
+At 40 and 60 clusters the lowest normal-reference coverage of clustered-in-sample-tmle is 0.953 on
+equal clusters of 10, 0.959 on informative unequal sizes and 0.956 on the cluster-randomized law
+(each ey0 at 60 clusters).
+
+Observed cluster-level covariates: clustered-in-sample-tmle has none, only a hidden latent.
+In-sample-design-width-clusters has two, which affect neither the treatment nor the outcome.
+
+Cluster sizes: 10, or uniform on 2 to 18, in clustered-in-sample-tmle, and 20 or 200 rows in every
+cluster in in-sample-design-width-clusters. A dominant cluster or heavy-tailed sizes are not
+measured.
+
+Binary outcome, no weights, an estimated parametric (Donsker-class) propensity, measured with
+`GLM(family="binomial")`. A declared mechanism is not measured.
+
+Cluster-randomized assignment: treatment probability 1/2 with sizes 2 to 18
+(clustered-in-sample-tmle), and 40 of 80 or 41 of 110 clusters treated, 20 rows each
+(in-sample-design-width-clusters). Stratified or matched cluster-randomized designs are not
+measured.
+
+An outcome model holds at most 1 column per 50 clusters when treatment shares differ between
+clusters, or 3 columns on 40 or more clusters (in-sample-design-width-clusters: five designs of 40
+to 110 equal clusters with mean risks of 0.4 and 0.5, for the arm means, the ATE and both ratios).
+The 3 columns also cover 111 to 149 clusters and clusters of unequal size, at 40 or more effective
+clusters. No study measured either there, nor a rarer outcome. When the shares do not differ, it
+holds at most .20 columns per cluster, gated at 100 clusters only (in-sample-design-width).
+
+The study used at least 40 clusters. The largest cluster reached 2.61 times the mean by size and
+2.61 times the mean by weight.
+
 ## Reproduction
 
 The [regeneration script](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/clustered_in_sample_tmle/regenerate.py)

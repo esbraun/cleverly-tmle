@@ -216,6 +216,17 @@ row and is `experimental`.
 The causal interpretation requires consistency, conditional exchangeability given the covariates,
 and positivity.
 
+## Scope of the checks
+
+Drtmle 1.1.2 has no repeat aggregate, so the evidence is Python property evidence only.
+
+The report is the median of the draws with the within-plus-between variance, measured at
+repeats=5. A fit with a larger odd number of splits rests on the argument for any fixed number,
+and no cell measures it. A repeated fit with weights, clusters, strata or missing data falls
+outside the study.
+
+The study used the median of 5 splits of 10 folds.
+
 ## Reproduction
 
 [`regenerate.py`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/adaptive_iptw_repeats/regenerate.py)

@@ -216,6 +216,19 @@ from the committed results and checked at the precision printed.
 - **Two nodes, one size, in sample.** Every cell is at n = 2,000 without cross-fitting.
 - **No comparator.** `lmtp`'s projection is transcribed in the fast tier, not run here.
 
+## Scope of the checks
+
+On the isotonic-binding law (two nodes, a continuous baseline covariate, a strictly increasing
+risk) the projection moved the never regimen's horizon-1 level on 0.354 of draws, by at least 0.1
+SE on 0.193 and by at most 0.564 SE, and the interval at the projected level read coverage 0.942
+(SE ratio 0.98). The projected and unprojected intervals disagreed on 0.0064 of draws, so the
+projection changed coverage by at most that (difference +0.0008, 99% interval -0.0027 to +0.0040).
+On the larger-move law (treatment slope 2.0) the moves reached 0.994 SE and the coverage
+difference read -0.0033 (99% interval -0.0081 to +0.0021), but there the unprojected interval
+itself under-covers (coverage 0.938, SE ratio 0.95). The moves arise because the two horizons'
+node-1 regressions use different learner classes. A flat truth and other learner pairings are
+untested.
+
 ## Reproduction
 
 `tests/canonical/isotonic_binding/regenerate.py` regenerates the study and states the run form.

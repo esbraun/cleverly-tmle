@@ -180,6 +180,14 @@ owns it.
 | One unstratified split does the selecting | The selection folds read neither the treatment nor the outcome, and the fit asserts the realized partition. The row does not establish a stratified split, a grouped split, or a supplied plan, and it does not establish that a stranded arm is impossible at another size |
 | The parity claim is narrow | It is binary, two-arm, complete-outcome, GLM, non-cross-fitted, unpenalized ATE only. The row does not establish parity for the default penalty or nested cross-fitting, ratios or arm means, missing outcomes, weights, clusters, strata, multi-valued treatment, flexible learner libraries, simultaneous or bootstrap intervals, or severe practical-positivity behaviour |
 
+## Scope of the checks
+
+The selector plug-in interval is withheld.
+
+On a law where the outcome regression omits a confounder and the selected treatment model is
+misspecified given the selected set, the greedy point estimate keeps a bias (study
+option-patience, greedy whole path on LC3: 0.42 SD at n = 2,000).
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/ctmle_selector/README.md)

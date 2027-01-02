@@ -195,6 +195,20 @@ from the committed results and checked at the precision printed.
   more than two arms or weighted fits.
 - **No comparator.** No maintained implementation reports this interval.
 
+## Scope of the checks
+
+In sample, the study checks ATE calibration and both arm means in the primary run.
+
+The study option-outcome-by-arm measures the interval of a fit with one main-terms regression per
+arm. No study cell would read differently if outcome_by_arm=True were ignored, because under the
+study's correct treatment mechanism the pooled fit is also unbiased (cells pooled_outcome). The
+evidence that each arm's regression reads only its own arm is the exact-law witness in
+tests/unit/test_option_outcome_by_arm_witness.py.
+
+In sample, the study checks ATE calibration only. No outcome bounds were declared.
+
+With stacked predictions, the study checks ATE calibration only.
+
 ## Reproduction
 
 `tests/canonical/option_outcome_by_arm/regenerate.py` regenerates the study and states the run

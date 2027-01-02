@@ -250,6 +250,19 @@ from the committed results and checked at the precision printed.
 The causal interpretation requires consistency, conditional exchangeability given `W1` and `W2`,
 positivity, and censoring that is independent of the event given the arm and `W1` and `W2`.
 
+## Scope of the checks
+
+Calibrated in sample at n = 2,000 with valid bounds at 1.1 times the largest at-risk iterated
+mean, quasibinomial node regressions and logistic mechanisms. The study's survtmle comparator runs
+are pending, so the evidence is Python property evidence only.
+
+Calibrated in sample at n = 2,000 with valid bounds at 1.1 times the largest true hazard and one
+pooled logistic hazard. The study's survtmle comparator runs are pending, so the evidence is
+Python property evidence only.
+
+The bounds rarely bind (the estimate moved on 10% of draws), so the study reports the binding
+witness of this fit and does not gate it.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/survival_node_bounds/README.md)

@@ -312,6 +312,15 @@ the true increment is small against the noise of that gap. The registered study
 | the per-horizon algorithm has three cells only | `targeting="iterative"` appears in one calibration, one weighted and one clustered cell. It has no double-robustness or necessity cell here. The [hazard study](point-survival-hazard.md) holds those cells |
 | no cross-fitting | every fit uses one fold. The [cross-fitted study](point-survival-curve-crossfit.md) covers five folds |
 
+## Scope of the checks
+
+The rule studied gives arm 1 where a binary covariate is one and arm 0 elsewhere. The known policy
+studied draws among three arms with probabilities that depend on the same covariate.
+
+The default curve uses one step. Explicit per-horizon fits follow a different path. See the
+[iterative hazard fit](point-survival-hazard.md) and the [multinode study](hazard-multinode.md),
+where the one-step comparison was diagnostic.
+
 ## Reproduction
 
 The [manifest](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/point_survival_curve/manifest.json)

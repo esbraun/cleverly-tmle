@@ -333,3 +333,37 @@ the committed results and checked at the precision printed.
 | the cross-fold leak pair `classifier_split` is not registered | the pilot cannot discriminate. The fast tier shows the effect of the leak only |
 | a continuous outcome needs `Targeting(q_bounds=(lower, upper))` | the revenue cell declares `q_bounds=(0, 10)`. The fit never clips an outcome |
 | the comparison holds one set of node regressions | the study measures agreement only under the node regressions that "What was compared" names |
+
+## Scope of the checks
+
+With a learned density the price increase had SE ratio intervals of 0.9878 to 1.0786 at two nodes
+and 1.0000 to 1.0867 at three nodes.
+
+The primary cells of mtp-pricing used submodel_alpha=0.99999, the number of R lmtp. Its
+calibration cells used the default, and none of them measures price_down.
+
+The policies studied multiply a price by 1.12 or by 0.85 at every decision, inside its declared
+range.
+
+For LTMLE, the price_down rows are gated at n = 5,600, twice their tail size. The 5,600-row twin
+reads coverage 0.952 to 0.954 and SE ratio 1.021 to 1.023.
+
+For LTMLE, variance='policy_weighted' at three nodes has no gated check. The held-out learner
+screen read SE ratio 1.079 to 1.085 and coverage 0.965 to 0.968 on 400 draws, which is not a gate.
+
+For SDR, the price_down rows are gated at n = 5,600, twice their tail size. The 5,600-row twin
+reads coverage 0.942 to 0.947 and SE ratio 0.993 to 0.995.
+
+For SDR, variance='policy_weighted' at three nodes has no gated check. The held-out learner screen
+read SE ratio 1.081 to 1.087 and coverage 0.965 to 0.973 on 400 draws, which is not a gate.
+
+The policy studied multiplies a price by 1.12 at every decision, inside its declared range.
+
+The price_up rows are gated at n = 5,000 by a margin of at least 72 rows. The up_oracle_tau5
+calibration cell is read by its 4,000-row twin: coverage 0.943, SE ratio 0.990 (0.969 to 1.013).
+The up_learned_classifier_tau5 cell is a lower bound on its tail size. Its reporting twin reads
+coverage 0.940, SE ratio 0.977.
+
+At five nodes and n = 5,000 the price_down contrast covered 0.9200 for LTMLE and 0.9230 for SDR.
+The SE ratios were 0.9310 and 0.9339 respectively. These are truth checks. See the separate
+[policy-weighted variance study](mtp-policy-variance.md).

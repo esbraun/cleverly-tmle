@@ -249,6 +249,10 @@ The causal interpretation requires consistency, sequential exchangeability, long
 positivity, and conditionally independent censoring. Single-correct-nuisance cells establish
 consistency only. Calibrated inference uses the cells where both nuisance sequences are correct.
 
+## Scope of the checks
+
+The full-refit bootstrap reads an SE ratio of 1.17 to 1.33 here.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/lmtp_ltmle/README.md)

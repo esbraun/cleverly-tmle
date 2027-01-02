@@ -448,6 +448,53 @@ from the committed results and checked at the precision printed.
 | The calibration cells read plug-in intervals | A draw whose interval the fit withholds stays in the cell. Four of the 28,000 intervals were withheld ([the count](#the-interval-with-a-declared-mechanism)) |
 | Compositions outside the rows | Another guard, cross-fitting, repeats, the bootstrap, weights, clusters, three arms and the log ratio read experimental with either method. The log ratio, the bivariate reduction, `strata=`, missing data, an intermediate, `targeting="one_step"` and `evaluation=` refuse for DR-TMLE |
 
+## Scope of the checks
+
+The study measures the projection on Linear(['W1']) with a binary outcome, declared probabilities,
+a wrong logistic outcome regression and cubic reduced regressions, in sample, at 4,000 rows. The
+guards ('Q',) and ('Q', 'g') give the same fit.
+
+The declared probabilities must be correct for the target population. The outcome and reduced
+regressions may converge to imperfect limits. They must converge in mean square, including the
+weighted scores after cluster summation, with cross-fitting and stability under the shared update
+or a Donsker class such as fixed low-degree polynomials of the index.
+
+The study has no site or group missing an arm. Coverage can be too low there. Cross-fitting,
+repeats, bootstrap, weights, clusters, spline reductions and a pair from several arms are outside
+this design. The correction can widen the interval. With an estimated mechanism T49.drtmle covers
+the point alone.
+
+The study measures the projection on Linear(['V', 'W']) with a continuous outcome, declared
+probabilities, a wrong linear outcome regression and cubic reduced regressions, in sample, at
+4,000 rows. Coverage of the three coefficients was 0.948 to 0.951 (0.940 to 0.946 with the normal
+quantile on every draw), and one SE read about 4 percent small. A coefficient whose effective
+count of deciding rows rounds to less than 40 reads a Student t, outside this study, and below
+three its interval is withheld. The guards ('Q',) and ('Q', 'g') give the same fit.
+
+The study measures the bias of the point estimate of the projection on Linear(['W1']) fitted by
+DRTMLE with guard=('Q', 'g'), the univariate reduction and cubic reduced regressions, in sample,
+with correctly specified logistic outcome and treatment models.
+
+The interval is withheld (reduced_regression_plugin), so the study covers only the point. Under a
+wrong outcome regression the point is consistent only when the mechanism is. Under a slow
+mechanism the study measured a bias that grows with n (ladder dr_slow).
+
+Another guard, cross-fitting, repeats, bootstrap, weights, clusters and a pair from several arms
+were outside the study. A guarded projection requires the difference scale, complete outcomes,
+univariate reduction and no baseline strata.
+
+The study measures the bias of the point estimate of the projection on Linear(['W1']) fitted by
+the per-arm outcome-adaptive C-TMLE (strategy='oat', oat_design='per_arm') in sample, with a
+correctly specified logistic outcome regression and a logistic per-arm design.
+
+The interval is withheld (generated_design_plugin): condition (v) of Benkeser, Cai and van der
+Laan (2020) fails for an estimated outcome regression, and the projection's covariate reads
+phi(V), so the fluctuated regression is not a function of the outcome prediction alone. A correct
+treatment model alone does not make the point consistent.
+
+The comparison excludes log ratios. The projection refuses strata and missing outcomes or
+treatments.
+
 ## Reproduction
 
 The [manifest](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/projection_methods/manifest.json)

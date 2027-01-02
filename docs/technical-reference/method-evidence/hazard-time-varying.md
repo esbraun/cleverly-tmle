@@ -453,6 +453,42 @@ from the committed results and checked at the precision printed.
 | support rows | the support key's `later_covariates` option, set only on a hazard fit with a block at a node after the first, keeps these fits off `G31` and `G32`. The `G63.held` rows license the in-sample, competing, policy and cross-fitted fits, and the rows on `one_cause` and `competing` license the band. The cross-fitted row covers the visit-5 difference and always risk alone ([targets](../longitudinal-tmle.md#which-estimates-a-support-row-covers)) |
 | no comparator | no external implementation targets these hazards with covariates after baseline |
 
+## Scope of the checks
+
+One cause over five visits with dropout. The primary rows read coverage 0.935 to 0.953 over 2,400
+draws, the calibration cells SE ratio 0.988 and 1.007 over 4,800, and the max-t band over the
+curve joint coverage 0.944.
+
+Evidence covers one scalar binary covariate per node after baseline on Markov laws (each factor at
+node k reads L_k only). A continuous, multivariate or non-Markov L_k rests on
+tests/unit/test_hazard_time_varying.py.
+
+Evidence covers targeting='one_step' with correctly specified or misspecified logistic and
+cell-mean learners at n = 2,000, without observation weights, clusters or node_bounds. No
+maintained package targets discrete-time hazards with covariates after baseline by a backward
+pass.
+
+Regimens: static arms only. A rule or known policy on a held design rests on the unit tests.
+
+Two causes over four visits with dropout. The primary rows read coverage 0.938 to 0.953 over 2,400
+draws, the calibration cells SE ratio 0.989 and 1.002 over 4,800, and the max-t band over both
+causes' curves joint coverage 0.944.
+
+Regimens: static arms only, two causes.
+
+A three-level treatment over five visits moved up one level at node 1, against the natural course.
+The primary rows read coverage 0.936 to 0.958 over 2,400 draws and the calibration cells SE ratio
+0.991 and 1.005 over 4,800. No band is validated on this fit.
+
+Regimens: one modified treatment policy at node 1 on a three-level treatment, against the natural
+course.
+
+The one-cause law on five outer folds. The calibration cells read SE ratio 1.017 and 1.019 over
+4,800 draws. No band is validated on this fit.
+
+Regimens: static arms only. The cross-fitted stitch has the same limit as the in-sample one under
+parametric learners, so it rests on the unit tests.
+
 ## Reproduction
 
 Run `python tests/canonical/hazard_time_varying/regenerate.py --output DIR` with an empty

@@ -236,6 +236,38 @@ from the committed results and checked at the precision printed.
   skew-widened $t$ intervals add the residual on their own scale. The two audits above read the
   committed rows under them and move no verdict; a rerun would record them directly.
 
+## Scope of the checks
+
+Under a declared stopping rule the interval adds the remaining score to its half-width, psi +/- (z
+se + |r_n|). The plain interval of the same fit has no level guarantee: where the rule binds hard
+it covers 0.837 and the widened one 0.977 (study option-stopping-point, cells residual_necessity,
+every threshold times 8). The bootstrap is refused under a rule, and a step bound or
+iterate='best' under a rule is not covered.
+
+On the binary law, on the Newton walk the rule leaves a residual of at most 1e-10 SE, and no draw
+reaches 0.01 SE (cells residual_witness), so these cells measure an estimator indistinguishable
+from the default: their coverage and SE ratio equal the relative fit's on the same draws.
+
+Measured in sample at n = 2,000 on the canonical-tmle binary and continuous laws, for the ATE and
+the arm means.
+
+On the continuous law, on the Newton walk the rule leaves a residual of at most 0.0014 SE, and no
+draw reaches 0.01 SE (cells residual_witness), so these cells measure an estimator
+indistinguishable from the default: their coverage and SE ratio equal the relative fit's on the
+same draws.
+
+On the one-step walk the rule binds: the residual reaches 0.01 SE on a share 0.854 of draws (cell
+residual_witness/binary_sv_one_step__witness).
+
+On the one-step walk the rule binds: the residual reaches 0.01 SE on a share 0.999 of draws (cell
+residual_witness/continuous_sv_one_step__witness).
+
+On the one-step walk the rule binds: the residual reaches 0.01 SE on a share 0.303 of draws (cell
+residual_witness/binary_ss_one_step__witness).
+
+On the one-step walk the rule binds: the residual reaches 0.01 SE on a share 0.751 of draws (cell
+residual_witness/continuous_ss_one_step__witness).
+
 ## Reproduction
 
 `tests/canonical/option_stopping_point/regenerate.py` regenerates the study and states the run

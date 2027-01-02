@@ -295,6 +295,35 @@ Over the four `TMLE` and `DRTMLE` fits the reported interval covers 0.939 to 0.9
 | binary outcome and treatment, exact propensity | the study isolates targeting and inference |
 | one primary cluster count | the paired comparison runs at 20 clusters only |
 
+## Scope of the checks
+
+The fold-evaluated cells use equal cluster sizes only, because cv_evaluation=True refuses clusters
+whose size (or total weight, or treated count for att) differs.
+
+The in-sample cells draw clusters of 2 to 18 rows.
+
+An in-sample outcome model holds at most 1 column per 50 clusters when treatment shares differ
+between clusters, or 3 columns on 40 or more clusters (in-sample-design-width, whole_40: the ATE,
+clusters of 20 rows). When the shares do not differ, it holds at most .20 columns per cluster,
+gated at 100 clusters only, or 3 columns on 10 or more clusters.
+
+For in-sample and stacked TMLE and DR-TMLE, the study used at least 10 clusters. The largest
+cluster reached 3.34 times the mean by size and 3.34 times the mean by weight.
+
+The separate study few-cluster-adaptive-learners measured stacked TMLE with the default learner
+library at 10, 20 and 40 clusters on two laws: coverage 0.937 to 0.953, SE ratio 1.009 to 1.034,
+and every gated cell passed.
+
+For fold evaluation, the study used at least 10 equal clusters with equal total weights.
+
+For the fold-evaluated comparison, the study used one split of 5 folds.
+
+For the single-node longitudinal fit, the study used at least 20 clusters. The largest cluster
+reached 2.56 times the mean by size and 2.56 times the mean by weight.
+
+The DR ATE used five folds, foldwise reduction, two linear regressions, ColumnLogistic and
+probability bounds of 0.01 and 0.99.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/ltmle_few_cluster/README.md)

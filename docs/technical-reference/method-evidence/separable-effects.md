@@ -295,6 +295,24 @@ from the committed results and checked at the precision printed.
 | no comparator | no separable-effects TMLE implementation was located |
 | no weights, clusters or missing outcomes | each is a separate composition and reads experimental |
 
+## Scope of the checks
+
+Two static and two separable arms, 41 risks and contrasts. The primary rows read coverage 0.945 to
+0.954 over 8,400 draws. The separable direct effect's calibration cell reads SE ratio 0.998 and
+coverage 0.952 over 4,400 draws. The robustness cells measure the factor engine with the exact
+mechanism and one wrong hazard at a time.
+
+A binary baseline covariate, a three-level baseline treatment held over three nodes, censoring,
+and relapse and death listed in that order with death counted first. Horizons 1 to 3. A fit that
+counts the first-listed cause first is not covered. Every nuisance is a saturated cell mean, n =
+16,000, so a flexible learner, a continuous covariate and another n rest on the theory alone. Two
+causes, baseline covariates only. No weights, clusters or comparator (none was located).
+
+Two outer folds. The primary rows read coverage 0.948 to 0.955 over 8,400 draws, and the
+calibration cell reads SE ratio 0.990 and coverage 0.945 over 4,400 draws. In 2.0% of the fits the
+targeting stopped short of tol at a relative score near 1e-3 and warned. Those fits are kept in
+every row.
+
 ## Reproduction
 
 `tests/canonical/separable_effects/regenerate.py` regenerates the study. It runs no reference

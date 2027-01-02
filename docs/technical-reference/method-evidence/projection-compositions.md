@@ -244,6 +244,44 @@ from the committed results and checked at the precision printed.
 | Laws and sizes | n = 2,000 and 4,000 on smooth laws. The in-sample composite and the in-sample log ratio read SE ratios up to 2.4% below 1 at these sizes, closing with n (see the result above); smaller n reads a larger shortfall |
 | Compositions outside the rows | The EP learner (`method="ep"`) refuses a missing treatment and baseline strata. A missing treatment with cross-fitting, an intermediate variable and `model=None` refuse. The value of an EP rule reads experimental, as [every learned rule's value](../point-treatment-tmle.md#the-label-of-a-learned-rules-value) does |
 
+## Scope of the checks
+
+The study measures the pointwise intervals of the coefficients of the projection on Linear(['W1',
+'W3']), or Linear(['W1']) on the missing-treatment and strata laws, with continuous modifiers on
+[-1, 1], binary outcomes, default targeting and one outcome regression per arm
+(outcome_by_arm=True).
+
+Every calibration group fits learners consistent for its law. The in-sample composite and the
+in-sample log ratio read SE ratios up to 2.4% below 1 at n = 2,000 and 4,000 (lowest 0.9765, upper
+end 0.9895, on the composite intercept with missing outcomes). A diagnosis on fresh draws found
+the shortfall closes with n, to 0.993 at n = 16,000, and that the shipped composite ATE shares it.
+Smaller n reads a larger shortfall.
+
+On boot_stacked_2k the cross-fitted bootstrap covers 0.927 to 0.952 with SE ratios of 0.965 to
+1.014, published without a verdict. The plug-in learner (method='ep') refuses a missing treatment
+and strata=. No maintained package fits a projection TMLE of the CATE with these compositions.
+
+The study measures the in-sample Wald interval and the full-refit percentile bootstrap with 200
+replicates. A bootstrap interval shrunk by 0.70 about its median reads SE ratios near 0.70 (cell
+insample_2k, shrunken_se_control).
+
+The study measures a treatment recorded at random given the treatment and covariates, P = expit(1
++ 2 W3 - 0.5 A), fitted in sample through the composite indicator. With cross-fitting a missing
+treatment refuses. A wrong outcome regression was measured for bias only.
+
+The study measures a missing treatment and a missing outcome together, in sample, through the
+composite indicator.
+
+The study measures one binary stratum with probability 0.4, with the stratum coefficients reported
+beside the marginal ones.
+
+The study measures repeats=3 with the median rule at GLM nuisances, where the split displacement
+is under 1% of the SE, and an SE divided by sqrt(3) reads ratios near 0.58 (cell rep3_obs_4k,
+independent_splits_control). The heterogeneity test under repeats=3 was measured on a
+known-mechanism law (cells rep3_null_2k, rep3_power_4k).
+
+The study used the median of 3 splits of 10 folds.
+
 ## Reproduction
 
 The declared run is `python -m tests.canonical.projection_compositions.regenerate`, whose docstring

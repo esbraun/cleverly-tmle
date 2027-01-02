@@ -163,6 +163,25 @@ the committed results and checked at the precision printed.
 | One law family, two time points | The readings hold for the declared laws, the main-term logistic candidates and the grid $\{1, 2\}$ |
 | Light censoring | About 4.7% per interval, so the censoring selection is rarely exercised here. `tests/unit/test_survival_ctmle.py` holds its witness |
 
+## Scope of the checks
+
+Points only: the plug-in interval is withheld (F18). Six in-sample cells at OR 1, 10 and 15,
+scenario 2 and n = 2,000. The standardized bias of the risk of arm 1 and of the risk difference
+stays within 0.075 over 1,600 draws each, and the RMSE of the risk of arm 1 at OR 15 is 0.54 times
+that of hazard LTMLE with the full treatment model.
+
+The laws of Stitelman and van der Laan (2010), Sections 12 to 14: five clipped correlated normal
+covariates, a binary baseline treatment, light censoring (about 4.7% per interval), two grid times
+and the risk at t = 2. The outcome model is a correct main-term GLM with hazard_pooling='pooled'
+in every cell, and the candidates are the paper's main-term logistic models. A misspecified
+outcome model is reported only: in scenario 2 the risk difference then reads a standardized bias
+of -0.98 at OR 10. Another law, learner or n rests on the paper alone. No maintained package fits
+this construction.
+
+Points only: the plug-in interval is withheld (F18). Two outer folds for the initial outcome fit
+at OR 10. The standardized bias reads 0.047 for the risk of arm 1 and -0.010 for the risk
+difference over 1,600 draws.
+
 ## Reproduction
 
 The [regeneration script](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/survival_ctmle/regenerate.py)

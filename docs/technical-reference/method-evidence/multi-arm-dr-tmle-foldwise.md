@@ -150,6 +150,12 @@ from the committed results and checked at the precision printed.
 | complete, unweighted, independent data at five folds | the study measures no missing data, weights, clusters, fold repeats or bands |
 | no comparator | no maintained implementation fits the foldwise construction |
 
+## Scope of the checks
+
+The foldwise outcome_correct cell runs at n = 1,000 only (multi-arm-drtmle-foldwise). No foldwise
+multi-arm outcome_correct cell runs at n = 2,000, the size of the primary rows and of the
+treatment_correct cell (drtmle-foldwise).
+
 ## Reproduction
 
 The [manifest](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/multi_arm_drtmle_foldwise/manifest.json)

@@ -258,6 +258,12 @@ from the committed results and checked at the precision printed.
 | GLM and polynomial learners with constructed offsets | no off-the-shelf flexible learner is measured here. A probe with a gradient-boosting mechanism and a wrong outcome regression gave an ATE bias of −2.28 SD in sample and +2.01 SD cross-fitted at n = 4,000. [A data-adaptive mechanism](../dr-tmle/theorem.md#a-data-adaptive-mechanism) gives the cause and the numbers |
 | no strata, clusters, weights or more arms | those routes inherit the case table without a witness |
 
+## Scope of the checks
+
+With a slow response mechanism and a wrong outcome model the two bias controls covered 0.922 and
+0.926. The ATE was diagnostic. See the [randomized study](randomized-missing-outcome-dr-tmle.md)
+for randomized missing outcomes.
+
 ## Reproduction
 
 The [manifest](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/drtmle_one_wrong/manifest.json)

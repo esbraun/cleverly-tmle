@@ -301,6 +301,38 @@ module, which the design test recomputes.
 | No learner is certified | The fitted-route rows name no learner. The study measured a correct logistic $\pi$ and one regularized booster; the interval assumes a sampling fit that meets the rate condition, which the analyst checks for the learner chosen |
 | In-sample fits only | A cross-fitted two-phase fit is admitted and reads `experimental`, since the rows key in-sample fitting. Clustered rows and the other compositions of [X7](../../roadmap.md#x7-two-phase-and-outcome-dependent-sampling) refuse |
 
+## Scope of the checks
+
+The case-cohort ATE's interval on the fitted routes is conservative with the variance read at the
+calibrated propensity: coverage 0.9700 to 0.9725, SE ratio 1.0380 to 1.0394, with 99% upper ends
+to 1.0715, past the 1.07 bound.
+
+The case-cohort ATE's interval on the declared route is conservative with the variance read at the
+calibrated propensity: coverage 0.9700, SE ratio 1.0391, with a 99% upper end of 1.0722, past the
+1.07 bound.
+
+Measured at a cohort of n = 4,000 on one law (Hejazi et al. 2021's covariates, normal dose and
+logistic outcome. Cases oversampled, phase-two share 0.30, smallest sampling probability about
+0.04) for the mean under an additive shift of +0.5, with a logistic outcome model correct for the
+law, the known dose density on 320 bins, and a phase-one regression that is a degree-2
+least-squares pipeline (make_pipeline(PolynomialFeatures(2), LinearRegression())). A learned dose
+density is not covered.
+
+The sampling probability is declared (sampling_probability=).
+
+The sampling probability is fitted. The study measured two sampling learners on the phase-one
+variables and the outcome: an unpenalized LogisticRegression, correct for the design, and a
+regularized HistGradientBoostingClassifier (max_depth 2, learning rate 0.05, 200 iterations, l2
+1.0). The booster arm exercises the estimator with an adaptive learner and certifies no learner
+class or settings. The interval assumes a sampling fit that meets the rate condition, which the
+analyst checks for the learner chosen.
+
+Measured at a cohort of n = 4,000 on one case-cohort law (prevalence 0.15, every case sampled,
+controls sampled at a mean rate of 0.25 on a phase-one covariate, a confounder recorded on phase
+two only) for the ATE, with logistic outcome and treatment models correct for the law, and a
+phase-one regression that is a degree-2 least-squares pipeline
+(make_pipeline(PolynomialFeatures(2), LinearRegression())).
+
 ## Reproduction
 
 The [manifest](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/two_phase_tmle/manifest.json)

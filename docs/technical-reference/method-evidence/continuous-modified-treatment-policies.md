@@ -174,3 +174,11 @@ whether the law, dose scale and sample size suit the application.
 - A dose outside the observed range triggers `PositivityWarning` independently of the support label. The measured uncapped shift can trigger it.
 - It excludes missing outcomes, weights, clusters, simultaneous bands, and flexible learning. The [default-band study](default-simultaneous-bands.md) measures the default band of this study's subject fit.
 - It does not validate categorical, longitudinal, or multiple-time modified treatment policies.
+
+## Scope of the checks
+
+The study measured +0.25 uncapped and +0.5 with cap 3, each against the natural course. With known
+density in sample at n = 2,000, primary evidence requires 320 core bins. Python and R lmtp passed
+the checks for all three means and both differences over 800 draws. At 20 core bins only the +0.5
+shift with cap 3 versus natural course has Python property evidence over 4,000 draws with both
+nuisances correct. Both grids require intact core bins before tail refinement.

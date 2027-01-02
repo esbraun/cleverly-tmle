@@ -302,3 +302,17 @@ from the committed results and checked at the precision printed.
   argument, not by a measurement here.
 - **Fold-evaluated fits** are not measured.
 - **No comparator.** No other implementation claims this interval when a kind of cluster is rare.
+
+## Scope of the checks
+
+For in-sample fits, where a tenth of the clusters respond to treatment, the interval of the ATE
+and ey1 covers 0.9133 and 0.9032 at 26 equal clusters, 0.8853 and 0.8662 at 26 clusters of 30 to
+140 rows, and 0.9121 and 0.9005 at 52 such clusters. Not measured at 13 clusters.
+
+For stacked fits, where a tenth of the clusters respond to treatment, the interval of the ATE and
+ey1 at 26 clusters covers 0.9105 and 0.9033 at equal sizes, and 0.8947 and 0.8758 at 30 to 140
+rows a cluster. Not measured at 13 clusters.
+
+For the separate equal-size comparison, where a tenth of the clusters respond to treatment, the
+interval of the ATE and ey1 covers 0.9349 and 0.9234 at 52 equal clusters, and 0.9394 and 0.9347
+at 104.

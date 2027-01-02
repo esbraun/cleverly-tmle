@@ -252,3 +252,19 @@ The row covers one binary-outcome law, one fold count, pooled reduced cross-fitt
 reduction, ordinary GLM nuisance fits, and pointwise intervals. It excludes flexible learners,
 practical-positivity stress, missing outcomes, weights, clusters, fold repeats, simultaneous
 bands, and longitudinal treatment. The [default-band study](default-simultaneous-bands.md) measures the default band of this study's subject fit.
+
+## Scope of the checks
+
+With the outcome model correct at n = 4,000, the contraction check had a coverage interval of
+0.8988 to 0.9542 and bias of 0.000900.
+
+With pooled reductions and a correct treatment model the SE ratio was 1.0022.
+
+At three arms the calibration intervals were 0.9321 to 0.9614 for coverage and 0.9281 to 1.0148
+for the SE ratio.
+
+At n = 500 the SE ratio was 1.0021.
+
+The red treatment_correct cell fits the pooled reduced regressions. The foldwise default passes on
+its draws at n = 2,000 (drtmle-foldwise) and on the primary law and the outcome_correct cell
+(multi-arm-drtmle-foldwise).

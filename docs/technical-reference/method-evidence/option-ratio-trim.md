@@ -205,6 +205,16 @@ from the committed results and checked at the precision printed.
 - **Quantiles 0.95 and 0.99 only.** The gated cells trim at 0.95; the 0.99 rows are reported.
 - **No comparator.** No `lmtp` pairing has run.
 
+## Scope of the checks
+
+The trimmed point estimate is consistent when every iterated outcome regression is. The trim
+removes the double robustness on the trimmed share: with an outcome regression that ignores W the
+trimmed fit is biased by 1.90 SD for LTMLE and 2.43 SD for SDR, where the untrimmed fit is not
+(study option-ratio-trim, cells trim_necessity). Measured with LinearRegression outcome and
+pseudo-outcome regressions on a law where they are correct. No interval is given (F30): the
+plug-in standard error is a diagnostic, 0.55 to 0.58 of the spread of the trimmed estimate, with
+coverage 0.72 to 0.73.
+
 ## Reproduction
 
 `tests/canonical/option_ratio_trim/regenerate.py` regenerates the study and states the run form.

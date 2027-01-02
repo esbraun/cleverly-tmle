@@ -195,3 +195,7 @@ The row does not establish equivalence to an external package, simultaneous infe
 effects, or cross-fitted primary performance. It covers binary outcomes, ordinary GLM nuisance
 fits, and a pointwise working-mechanism plug-in diagnostic. It excludes missing outcomes, weights,
 clusters, fold repeats, simultaneous bands, and longitudinal treatment.
+
+## Scope of the checks
+
+At n = 500 the selector passed with coverage 0.9475. The calibration check failed.

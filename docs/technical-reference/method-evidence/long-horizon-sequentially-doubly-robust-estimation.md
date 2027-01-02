@@ -681,6 +681,22 @@ The causal interpretation requires consistency, sequential exchangeability, long
 conditionally independent censoring. The calibration, bias and rate families test the validity of the interval
 and the estimate under those conditions. They do not test the conditions.
 
+## Scope of the checks
+
+The Wald interval is validated only at n of at least twice the exact-law tail size of the
+quantity. At n = 72,000, below the tail size 134,244 of ey_regimen[switch], coverage is 0.9133.
+Bias -0.0015 to 0.0038, SE ratio 0.9624.
+
+For categorical SDR at horizon 5 the study checked Wald intervals only from twice the target’s
+tail size. The study gates it at n = 44,000 and 116,000. Where the Wald interval is not gated, the
+BCa interval at B = 199 is gated instead, at n = 44,000, 64,000, 72,000, 76,000, 96,000, 116,000
+and 124,000.
+
+The SDR bootstrap band had no acceptance criterion.
+
+At three and four categorical nodes the SDR study checked only Wald calibration in the property
+cells. It did not test BCa intervals.
+
 ## Reproduction
 
 The [regeneration script](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/long_horizon_sdr/regenerate.py)

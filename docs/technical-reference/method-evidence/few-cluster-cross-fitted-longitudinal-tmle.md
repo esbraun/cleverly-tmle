@@ -127,6 +127,15 @@ rule, because the harness reads the paired columns from the replication rows.
 | the scaled latent | the latent of this law is weaker than the one of the 100-cluster study, which a few-cluster fit needs to run on every draw |
 | no comparator | no pinned implementation fits this design |
 
+## Scope of the checks
+
+The separate study few-cluster-adaptive-learners measured cross-fitted LTMLE with the default
+learner library at 20 clusters: coverage 0.941, SE ratio 0.972, and every gated cell passed. Below
+40 clusters the label does not cover an adaptive learner.
+
+For cross-fitted longitudinal TMLE, the study used at least 20 clusters. The largest cluster
+reached 2.76 times the mean by size and 2.76 times the mean by weight.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/few_cluster_crossfit_ltmle/README.md)

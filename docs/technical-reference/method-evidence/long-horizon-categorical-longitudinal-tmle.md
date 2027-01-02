@@ -528,6 +528,31 @@ The causal interpretation requires consistency, sequential exchangeability, long
 conditionally independent censoring. The calibration, bias and rate families test the validity of the interval
 and the estimate under those conditions. They do not test the conditions.
 
+## Scope of the checks
+
+For categorical at horizon 3 the study checked Wald intervals only from twice the target’s tail
+size. The study gates it at n = 28,000. Where the Wald interval is not gated, the BCa interval at
+B = 199 is gated instead, at n = 28,000. The BCa checks excluded known stochastic nodes.
+
+The categorical design also used a rule based on baseline and current covariates. The known policy
+drew among three arms using the current covariate and previous arm. The comparison specified the
+second policy at fit time.
+
+For categorical at horizon 4 the study checked Wald intervals only from twice the target’s tail
+size. The study gates it at n = 128,000. Where the Wald interval is not gated, the BCa interval at
+B = 199 is gated instead, at n = 108,000, 124,000 and 128,000. The BCa checks excluded known
+stochastic nodes.
+
+For categorical at horizon 5 the study checked Wald intervals only from twice the target’s tail
+size. The study gates it at n = 116,000. Where the Wald interval is not gated, the BCa interval at
+B = 199 is gated instead, at n = 64,000, 72,000, 96,000, 116,000 and 124,000.
+
+The cross-fitted bootstrap interval is experimental: the full-refit bootstrap reads an SE ratio of
+1.17 to 1.33 here, and six of the Wald rows lose their gate below twice n_kappa.
+
+The cell is the control of a necessity family, which learns the mechanism of the third arm and is
+biased by design.
+
 ## Reproduction
 
 The [regeneration script](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/long_horizon_categorical_ltmle/regenerate.py)

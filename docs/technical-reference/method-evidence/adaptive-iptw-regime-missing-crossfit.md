@@ -161,6 +161,10 @@ A stochastic regime with a missing treatment has no cell, so its cross-fitted fi
 The causal interpretation requires consistency, conditional exchangeability given the covariates,
 positivity, and that the missingness is at random given the covariates and the treatment.
 
+## Scope of the checks
+
+Drtmle 1.1.2 has no regime key, so the evidence is Python property evidence only.
+
 ## Reproduction
 
 [`regenerate.py`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/adaptive_iptw_regime_missing_crossfit/regenerate.py)

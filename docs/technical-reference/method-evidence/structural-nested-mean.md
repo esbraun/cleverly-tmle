@@ -604,6 +604,47 @@ The causal interpretation requires consistency, sequential exchangeability and l
 positivity. The [model](../structural-dynamic-effects.md#the-model) section states the model
 assumption.
 
+## Scope of the checks
+
+The intervals are valid under the linear structural nested mean model with the declared blip
+features. The study laws satisfy that model. The study checked the blips and reference mean, which
+is also the mean under the all-zero plan. Other regimen means and differences each need their own
+study check. Check treatment overlap in your sample and validate your learners separately. Even a
+fit without a positivity warning can lack overlap.
+
+Measured with GLM outcome and treatment learners on laws where they are correct, and with one
+early-stopped booster on law N. The interval needs nuisance fits that meet the rate condition,
+which the analyst checks. A booster of fixed size kept a bias at n = 512,000 in an earlier draft
+of the study.
+
+Every cell of the study laws holds many rows. A fit whose least informed cell holds fewer than 10
+rows' worth of information raises a PositivityWarning that names the estimates resting on it. On
+independent, equally weighted rows with a Gaussian outcome and GLM learners, such estimates
+covered 0.957 to 0.960 on three two-node laws where six or more rows decide them (snmm-few-rows),
+given a fit that returned. With centred exponential noise and 12 rows they covered 0.934 and
+0.935, and with a cost that is 0 for nine rows in ten 0.906, both reported and not gated.
+
+The study reports 21 passing paired comparisons with EconML DynamicDML on laws S2, S3, K, C and M
+only. The Markov comparisons are descriptive.
+
+A single split of two to four folds is refused. In the few-fold study, single two-fold splits
+under-covered on thin cells.
+
+Study estimates were measured with one split of ten folds and of five folds at n = 2,000, on the
+same draws (structural-nested-mean-repeated).
+
+A feature that reads a time-varying covariate reports the blips and the reference mean only. A
+static level or contrast is refused.
+
+An estimate that few rows decide reads a Student t, and fewer than 24 deciding rows were outside
+the measured range (40 in an in-sample fit). On a two-node law with lognormal weights of log SD
+0.5 and 34 decisive rows, two such estimates covered 0.958 and 0.960, and with log SD 1 and 12
+rows 0.976 and 0.977 (snmm-few-rows), given a fit that shows them.
+
+The [thin-cluster study](snmm-clustered-thin.md) reports coverage of 0.933 and 0.935 with centred
+exponential noise. Where one cluster held about half of the rows that decide an estimate, the
+root-mean-square standard error was about 9% below the SD of the estimate, with coverage of 0.95.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/structural_nested_mean_study/README.md)

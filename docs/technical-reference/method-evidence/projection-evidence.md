@@ -217,6 +217,61 @@ from the committed results and checked at the precision printed.
 | Laws and sizes | n = 4,000 on smooth laws, with a basis in one or two modifiers. Smaller n and rougher laws rest on the theory |
 | Compositions outside the rows | Beside an intermediate, the EP learner (`method="ep"`), `strata=`, the held-out curve checks, the score assessment and the targeting curve refuse, and so do missing outcomes with cross-fitting and a missing treatment |
 
+## Scope of the checks
+
+The study measures the pointwise Wald intervals of the coefficients of the projection on
+Linear(['W1', 'W3']), with continuous modifiers on [-1, 1], binary outcomes, default targeting,
+stacked cross-fitting and one outcome regression per arm (outcome_by_arm=True. The pooled outcome
+regression has rows of its own, study projection-evidence).
+
+For a controlled direct effect the study used stacked cross-fitting with a separate outcome
+regression per arm and complete outcomes. Exact discrete-law checks also cover declared
+assignment, randomization and fold targeting.
+
+The simultaneous band of effect_curve(grid=) was measured with Rademacher multipliers, 1,000
+draws, the identity scale and the normal reference, over a nine-point grid of (W1, W3) (study
+projection-evidence, cell band_obs_4k__simultaneous_band). Another multiplier, scale, reference or
+fewer draws was outside the study.
+
+The simultaneous band of effect_curve(grid=) was measured with Rademacher multipliers, 1,000
+draws, the identity scale and the normal reference, over a nine-point grid of (W1, W3) (study
+projection-evidence, cell band_clustered_4k__simultaneous_band). Another multiplier, scale,
+reference or fewer draws was outside the study.
+
+The simultaneous band of effect_curve(grid=) was measured with Rademacher multipliers, 1,000
+draws, the identity scale and the normal reference, over a nine-point grid of (W1, W3) (study
+projection-evidence, cell band_crr_4k__simultaneous_band). Another multiplier, scale, reference or
+fewer draws was outside the study.
+
+The simultaneous band of effect_curve(grid=) was measured with Rademacher multipliers, 1,000
+draws, the identity scale and the normal reference, over a nine-point grid of (W1, W3) (study
+projection-evidence, cell band_rep3_4k__simultaneous_band). Another multiplier, scale, reference
+or fewer draws was outside the study.
+
+The study measures the pointwise Wald intervals of the coefficients of the projection of the
+controlled direct effect E[Y(t, z) - Y(r, z) | V] on Linear(['W1']), at z = 0 and z = 1 of a
+binary intermediate, with a continuous modifier on [-1, 1], binary outcomes, default targeting,
+stacked cross-fitting with five folds and one outcome regression per arm.
+
+The interval covers the coefficients of the least-squares projection of the controlled direct
+effect with Z held at z on the basis over the sample's modifier distribution, not the effect where
+it lies outside the span of the basis.
+
+The calibration groups fit a spline GLM per arm with the raw intermediate and logistic treatment
+and intermediate models. A declared wrong outcome regression with the true mechanisms was measured
+for bias only (cells cde_dr_4k_*). A misspecified intermediate or treatment model is not measured.
+
+The intermediate-variable checks exclude in-sample fits, pooled regression, weights, clusters,
+repeats, bootstrap and simultaneous bands.
+
+The study measures the pointwise Wald intervals of the coefficients of the projection on
+Linear(['W1', 'W3']) with one pooled outcome regression, a spline GLM in W with A and A x
+spline(W), with continuous modifiers on [-1, 1], binary outcomes, default targeting and stacked
+cross-fitting.
+
+The pooled regression checks exclude weights, clusters, missing outcomes, three arms, strata,
+repeats, in-sample estimation, bootstrap and simultaneous bands.
+
 ## Reproduction
 
 The declared run is `python -m tests.canonical.projection_evidence.regenerate`, whose docstring

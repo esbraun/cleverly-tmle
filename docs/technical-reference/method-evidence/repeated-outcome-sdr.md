@@ -422,6 +422,18 @@ the committed results and checked at the precision printed.
 The causal interpretation requires consistency, sequential exchangeability, longitudinal
 positivity, and conditionally independent censoring.
 
+## Scope of the checks
+
+Calibrated at n = 32,000 with cell-means regressions and quasi-binomial mechanisms. The paired
+lmtp comparison uses the known mechanisms and the cell-means regressions of the study.
+
+Calibrated at five folds and n = 8,000, with cell-means regressions and with a shallow regularized
+booster, at horizon 3. The paired lmtp comparison uses the known mechanisms and the cell-means
+regressions of the study.
+
+Calibrated at n = 32,000, at horizon 3, with q_bounds=(0, 1). The paired lmtp comparison uses the
+known mechanisms and the cell-means regressions of the study.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/sdr_repeated/README.md)

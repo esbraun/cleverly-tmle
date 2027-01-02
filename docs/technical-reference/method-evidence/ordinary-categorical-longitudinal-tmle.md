@@ -192,6 +192,16 @@ artifacts.
 The causal interpretation requires consistency, sequential exchangeability, and longitudinal
 positivity. Single-correct-nuisance cells establish consistency, not calibrated inference.
 
+## Scope of the checks
+
+The rule studied gives the standard arm, then the high arm if L2 is one and the low arm elsewhere.
+The known policy studied draws among three arms at each decision. At the second its probabilities
+depend on the covariates and the earlier arm.
+
+For the in-sample categorical fit the [default band](default-simultaneous-bands.md) had joint
+coverage between 0.9191 and 0.9458. See the separate t checks for [fixed](band-t-reference.md) and
+[stochastic plans](band-t-reference-stochastic.md).
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/categorical_ltmle/README.md)

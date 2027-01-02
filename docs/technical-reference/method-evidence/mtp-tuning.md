@@ -164,3 +164,11 @@ the committed results and checked at the precision printed.
 | the caps are two tuners | a dose quantile and a linear quantile regression. Other tuners are outside this evidence |
 | the kernel bandwidth follows a declared rule | undersmoothed for the dose quantile and Silverman for the regression, set by the relative bias of the kernel terms at n = 2,000 |
 | there is no external comparator | no other implementation fits a tuned cap |
+
+## Scope of the checks
+
+The tuned policies studied shift the dose by one at both decisions, with each cap a quantile of
+the dose or a linear quantile regression of the dose on the history.
+
+The tuned policy studied shifts the dose by one at both decisions, with each cap a quantile of the
+dose. A cap tuned by a quantile regression was outside the study.

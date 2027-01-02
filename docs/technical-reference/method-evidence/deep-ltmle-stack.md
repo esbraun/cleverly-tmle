@@ -269,6 +269,33 @@ the committed results and checked at the precision printed.
 | No theorem that the network meets the rate conditions | The interval rests on cross-fitting and the stated rate assumption. The study measures one network at one size and gives no rate |
 | Static regimens and one cause | The study fits always and never treat with one event and censoring. Competing risks and a visit process stay refused on the joint path |
 
+## Scope of the checks
+
+With the stacked initial fit the always-treated risk had SE ratio intervals of 1.0277 to 1.0903 at
+visit 3 and 1.0234 to 1.0858 at visit 5.
+
+The visit 5 ATE bias interval reached 0.0066 against a margin of 0.0063.
+
+The always versus never difference had bias intervals of 0.0026 to 0.0058 at visit 3 and 0.0036 to
+0.0079 at visit 5. The always-treated risk at visit 5 had a bias interval of 0.0015 to 0.0041.
+
+Measured on one censored five-node survival law at n = 2,000 with five outer folds, the
+always-treat and never-treat regimens at horizons 3 and 5, the network
+TDTransformer.full_path_ensemble() and a degree-2 quasibinomial recursion on the baseline and the
+node's own covariate. The network and the recursion are the analyst's, and the study validates the
+stacked construction, not either learner.
+
+The interval is conservative at the always-treat risks: its standard error is about 5 to 6% above
+the spread of the estimates (99% interval up to 9%), from the estimated mechanism. The same fits
+with the true mechanism declared are calibrated.
+
+The estimate carries a learner-remainder bias of about 0.15 to 0.22 empirical SDs on the
+always-treat risk by node 5 and on both risk differences at n = 2,000, from the network the stack
+selected, and the interval does not account for it. The fit with the true mechanism declared is
+unbiased on the same draws.
+
+The joint fit with only the network initial estimate falls outside this comparison.
+
 ## Reproduction
 
 The [manifest](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/deep_ltmle_stack/manifest.json)

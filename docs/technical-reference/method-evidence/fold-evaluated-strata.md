@@ -576,6 +576,47 @@ committed results and checked at the precision printed.
 | The unnormalised-curve control resolves a gross error only | It fails by construction. The fold-local share against the whole-sample share rests on the exact-law test |
 | The targeting control is stratum-blind | It shows that targeting repairs an initial fit that ignores the strata, not a subtle misspecification within a stratum |
 
+## Scope of the checks
+
+The study measures the arm means and the ATE on rows with pooled targeting, complete data, no id
+and repeats=1. The regime means and their contrasts, which the construction also reports, are not
+measured and fall outside the study.
+
+Measured at n = 1,000 with 5 folds and three strata whose smallest share is 0.2, so about 200 rows
+and about 17 treated rows per stratum-fold. With 10 folds at n = 500 the fit refuses about 14% of
+samples for an empty stratum-fold arm, and that refusal is an error, never a silent estimate. More
+folds or smaller strata leave fewer rows per fold plug-in and were not measured.
+
+Every learner of the study is a correctly specified parametric model. A flexible learner rests on
+the theory alone.
+
+The intervals are pointwise (simultaneous=False). The simultaneous band is not measured, so only
+pointwise intervals were checked.
+
+With repeats, the marginal estimate takes the median of the share mixtures. This study did not
+test that aggregation.
+
+The unnormalised-curve control shows that the instrument resolves a gross normalisation error. The
+fold-local stratum share, against the whole-sample share, rests on the unit witnesses of
+tests/unit/test_fold_evaluated_strata_exact.py.
+
+The targeting control's learner sees neither W1 nor the stratum. It shows that targeting repairs a
+stratum-blind initial fit, not a subtle misspecification within a stratum.
+
+On the binary outcome the smallest stratum-arm holds about 38 rows of the rarer outcome value at n
+= 1,000 (5th percentile about 30). With fewer, the Wald interval misses on the side of the rarer
+value: with about 6 such rows on average, ey[1] in the smallest stratum covered 0.909 and the
+stacked stratified fit 0.9155 on the same draws (sparse_event_diagnostic, no verdict).
+
+The share term of the marginal curve carries too little of the variance on a binary outcome to be
+resolved there. It is tested on the bounded outcome, and its formula does not read the outcome
+type.
+
+The bounded outcome is a beta law on (0, 1) with q_bounds=(0, 1). The share term of the marginal
+curve carries 27% of the marginal ATE variance there, and a fit without it fails its band.
+
+The study measures the known weight 1 + 1.5 W2, which varies inside every stratum.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/fold_evaluated_strata/README.md)

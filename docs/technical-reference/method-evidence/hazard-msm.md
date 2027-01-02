@@ -330,6 +330,23 @@ from the committed results and checked at the precision printed.
 | no comparator | no external implementation targets these coefficient scores |
 | no cross-fitting, observation weights or clusters | each is a separate composition and needs its own row |
 
+## Scope of the checks
+
+One event type over five visits. The primary rows read coverage 0.948 to 0.954 over 2,400 draws,
+the calibration cells SE ratio 0.988 to 1.014 over 5,200, and the max-t band over the four
+coefficients joint coverage 0.946.
+
+Finite laws with W1 binary and W2 on four levels, a logistic arm and visit dropout, and logistic
+pseudo-hazards with an a x W1 term. The logit working model (1, a, t, a W1) with uniform cell
+weights and V = W1, and one identity-link coefficient. Correctly specified low-dimensional
+logistic learners at n = 2,000, one fold. A wrong hazard learner or wrong mechanisms only in the
+robustness cells. A flexible learner, a weight that varies with V or the cell, cross-fitting,
+observation weights or clusters rest on the exact-law tests alone. No maintained package targets
+these coefficient scores.
+
+Relapse and death over four visits, each cause with its own projection. The primary rows read
+coverage 0.940 to 0.956 over 2,400 draws. No band is validated on this law.
+
 ## Reproduction
 
 Run `python tests/canonical/hazard_msm/regenerate.py --output DIR` with an empty scratch

@@ -253,6 +253,23 @@ from the committed results and checked at the precision printed.
 - **Quantiles 0.95 and 0.99 only.** The gated cells trim at 0.95; the 0.99 rows are reported.
 - **No comparator.** No package targets a trimmed hazard weight.
 
+## Scope of the checks
+
+The trimmed point estimate is consistent when every node's hazard regression is. The trim removes
+the double robustness on the trimmed share: with hazards that ignore W the always-treat fit
+trimmed at 0.95 is biased by 3.1 SD, on its exact limit, where the untrimmed fit is not (study
+option-ratio-trim-hazard, cells hazard_trim_necessity). Measured only with node-wise logistic
+hazard regressions on a law where they are correct. With any other hazard learner the claim holds
+only as far as that learner is consistent. No interval is given (F30): the plug-in standard error
+is a diagnostic, 0.38 to 0.43 of the spread of the trimmed estimate, with coverage 0.53 to 0.59.
+
+Measured at n = 2,000 on a three-node single-cause law with one baseline treatment, for the risk
+at node 3 under always-treat and a known policy that treats with probability 0.7. The trim binds
+at node 1 only on that law. The cap at a later node rests on the hand-construction unit tests of
+tests/unit/test_longitudinal_ratio_trim_hazard.py and their node-1-only mutation control. Rule
+regimens, competing risks, node_bounds=, pooled hazards, a modified treatment policy, covariates
+after baseline and msm= are not measured under a trim.
+
 ## Reproduction
 
 `tests/canonical/option_ratio_trim_hazard/regenerate.py` regenerates the study and states the run

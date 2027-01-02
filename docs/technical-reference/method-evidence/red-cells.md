@@ -23,7 +23,9 @@ a blank or any other value, because a blank would otherwise read as a pass. The 
 
 One red row of a `gated` study is not on the ledger, accepted by a named exception
 (`ACCEPTED_BY_EXCEPTION` in `tests/studies/evidence/red_cells.py`): the `s6_cv` truth row of
-[Adaptive TMLE under selective enrollment](adaptive-tmle-selective.md). The test fails if the
+[Adaptive TMLE under selective enrollment](adaptive-tmle-selective.md). The truth gate failed for
+`cleverly-adaptive-tmle-selective/s6_cv/psi`. Its bias interval was 0.0216 to 0.0366, coverage
+0.9437 and SE ratio 0.9521. This result was accepted by exception. The test fails if the
 cell turns green or its study is rerun, and it admits no other row.
 
 Other named exceptions keep red rows of `gated` studies on the ledger. These include four

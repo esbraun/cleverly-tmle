@@ -317,6 +317,16 @@ reads `experimental`.
 The causal interpretation requires sequential consistency, sequential exchangeability, positivity
 under each regimen, and censoring at random given the history.
 
+## Scope of the checks
+
+The [Riesz rate and product conditions](../riesz-tmle.md) still apply to the nuisance fits. Check
+them for the chosen learners.
+
+Measured on one censored two-node law with a binary outcome and treatment, one baseline and one
+binary time-varying covariate, at n = 1,000 to 4,000 with ten outer folds, for the static regimens
+(1, 1) and (0, 0), a known dynamic rule, and the contrast of the two static regimens: bias at
+every size, and calibration at n = 2,000 on (1, 1), the dynamic rule and the contrast.
+
 ## Reproduction
 
 [`regenerate.py`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/riesz_regimen/regenerate.py)

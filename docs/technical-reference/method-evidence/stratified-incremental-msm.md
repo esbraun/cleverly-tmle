@@ -535,6 +535,35 @@ refined density, which kept replicate 398 and read the cell green.
   them.
 - `targeting_scheme="fold"` and `cv_evaluation=True` refuse strata, so neither is measured.
 
+## Scope of the checks
+
+The doubled-sample stratum 0 ATE failed the worst-case check with one failure in 2,000 fits. The
+coverage interval was 0.9222 to 0.9506 and the SE ratio interval was 0.9316 to 1.0113.
+
+In the smallest stratum the binary logit slope missed SE calibration. Its SE ratio interval was
+0.7818 to 0.9387 and its coverage interval was 0.9289 to 0.9560.
+
+For the logit dose model, the interval is calibrated at n = 8,000: SE ratio 0.989 to 1.025,
+coverage 0.946 to 0.955 over the 8 MSM coefficients. At n = 2,000 (a reading, not gated) the SE
+ratio is 0.968 to 1.025 and the coverage 0.942 to 0.958, and every coefficient reads calibrated.
+
+For the logit dose model, the calibration cells fit the dose density with the interval-normal
+hazard. The outcome-correct robustness cells use the pooled logistic() hazard with 6 bins.
+
+For the logit dose model, with the treatment model right and the outcome model wrong (n = 2,000)
+the bias claim covers the MSM slopes: standardized bias -0.006 to 0.044, coverage 0.949 to 0.957.
+The intercepts are readings, with standardized bias -0.054 to 0.092. The v1 slope has no gated
+control, because the wrong outcome model is nearly right in that stratum.
+
+For the identity dose model, the interval is calibrated at n = 8,000: SE ratio 0.985 to 1.025,
+coverage 0.948 to 0.958 over the 8 MSM coefficients. At n = 2,000 (a reading, not gated) the SE
+ratio is 0.971 to 1.025 and the coverage 0.942 to 0.960, and every coefficient reads calibrated.
+
+For the identity dose model, with the treatment model right and the outcome model wrong (n =
+2,000) the bias claim covers the MSM slopes: standardized bias -0.019 to -0.006, coverage 0.961 to
+0.994, so the interval is conservative there. The intercepts are readings, with standardized bias
+-0.019 to 0.009.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/npcausal_stratified_incremental/README.md),

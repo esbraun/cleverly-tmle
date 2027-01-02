@@ -268,6 +268,28 @@ Everything else is measured from the committed results and checked at the precis
 | Compositions that were not measured | A rule learner with `intermediate=` refuses (X11 (j2)), and so do a non-binary intermediate (X63), strata under `cv_evaluation=True` (X28) and the placebo of a level in `refute`. The omitted-variable point bound runs and is not measured here. Weights, clusters, fold targeting, several splits, the stacked and in-sample reports, three or more arms and a known $g$ were not fitted |
 | Pointwise intervals | The study reads the pointwise interval of each level's value |
 
+## Scope of the checks
+
+The study measures one known rule, 1{W1 > 0}, and only its value, through the fold-evaluated
+controlled-direct-effect path at each level of the intermediate.
+
+The study measures one law at n = 2,000: a binary treatment, outcome and intermediate, ten equal
+folds, pooled targeting, repeats=1, iid rows, and no weights, clusters, strata, fold targeting,
+stacked report or contrasts. The outcome, treatment and intermediate models are correctly
+specified parametric logistic models, fitted in every cell.
+
+The calibration positive reads SE ratio 1.007 (99% interval 0.990 to 1.025) and coverage 0.952 at
+z = 0, and 0.997 (0.980 to 1.015) and 0.949 at z = 1 (10,000 draws). The control without the
+factor 1{Z = z} / q reads SE ratio 0.607 and 0.770.
+
+Positivity along the known rule: the smallest g0 q0 is 0.11 (z = 0) and 0.21 (z = 1).
+
+A rule learner with intermediate= refuses (X11 (j2)), and so do a non-binary intermediate (X63),
+strata under cv_evaluation=True (X28) and the placebo of a level in refute. Weights, clusters,
+fold targeting, repeats, the stacked and in-sample reports, three or more arms and a known g were
+outside the study. No maintained package fits a learned rule with an intermediate held fixed. No
+draw failed or raised a solver warning.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/learned_rule_intermediate/README.md)
