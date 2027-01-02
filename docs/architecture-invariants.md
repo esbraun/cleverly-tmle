@@ -1141,6 +1141,20 @@ bitwise invariant across `n_jobs` only at an integer setting
 (`tests/unit/test_threads_per_fit.py`). Do not copy the parent's pool sizes into workers:
 `n_jobs` processes each at the machine's count oversubscribe it many times over.
 
+`learners/_threads.py` pins native handles from first entry through last exit. Refresh
+and changes to the completed torch import trigger discovery at idle. Torch itself joins
+at the next limited entry. Under the controller lock then the state lock, read torch before
+writing native pools, even at equal nesting. A learner can change torch and leave MKL at
+a different count after OpenMP resets.
+
+Restore local counts on each worker before reuse
+and shared counts at global exit. Shared conflicts follow the latest active request.
+
+A fresh worker samples and repairs torch's first-use default. Unmanaged first calls between
+writes can inherit the temporary value. Numeric restoration assumes aligned initial counts,
+stable pool scopes and no external writers. An implicit MKL setting may become explicit.
+See `tests/unit/test_thread_limit.py` and `tests/unit/test_torch_core.py`.
+
 Adaptive TMLE also gives `n_jobs` to its working-model selections or, for one wide selection, to
 its inner fold paths, each path on one thread. It takes as many workers as its memory budget
 allows, counting each worker's own memory. It raises the first error and merges the warnings in

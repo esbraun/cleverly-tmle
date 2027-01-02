@@ -36,6 +36,7 @@ from cleverly.exceptions import CapabilityError, MethodConfigurationError, Refus
 from cleverly.inference import influence
 from cleverly.sensitivity.evalue import evalue, evalue_from_rr
 from cleverly.validation import refute
+from tests.conftest import uncorrected_variance
 from tests.studies import adaptive_iptw_laws as laws
 from tests.studies import canonical_adaptive_iptw as study
 from tests.unit import _adaptive_iptw_repeats_support as support
@@ -336,12 +337,13 @@ class TestTheMedianRule:
         for name in ("ey1", "ate", "rr"):
             parts = [draw[name] for draw in draws]
             point = [float(np.log(p.psi)) if name == "rr" else p.psi for p in parts]
-            within = [float(p.std_error) ** 2 for p in parts]
+            assert all(p.leverage is not None for p in parts)
+            within = [uncorrected_variance(p) for p in parts]
             centre = _median_by_hand(point)
             expected = _median_by_hand(
                 [w + (t - centre) ** 2 for w, t in zip(within, point, strict=True)]
             )
-            # The fit corrects the median for arm leverage (X151-F5); the draws are uncorrected.
+            # Compare the median and each public replay before their separate corrections.
             reported = result.estimates[name]
             multiplier = 1.0 if reported.leverage is None else reported.leverage.multiplier
             np.testing.assert_allclose(
@@ -353,8 +355,8 @@ class TestTheMedianRule:
         draws = _draw_estimates(even)
         for name in ("ey1", "ate", "rr"):
             parts = [draw[name] for draw in draws]
-            within = _median_by_hand([float(p.std_error) ** 2 for p in parts])
-            assert float(even.estimates[name].std_error) ** 2 - within > 1e-10, name
+            within = _median_by_hand([uncorrected_variance(p) for p in parts])
+            assert uncorrected_variance(even.estimates[name]) - within > 1e-10, name
 
     def test_the_coordinatewise_median_keeps_no_contrast_identity(self, odd: Any) -> None:
         gap = odd.estimates["ate"].psi - (odd.estimates["ey1"].psi - odd.estimates["ey0"].psi)

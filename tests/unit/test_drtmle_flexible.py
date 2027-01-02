@@ -729,7 +729,7 @@ def test_second_paths(kind, declared):
     )[0]["ate"]
     close(estimate.psi, r.estimates["ate"].psi)
     if d.has_missing_outcome:
-        # A raw retarget precedes the fit's leverage and score restamping.
+        # The replay uses the supplied conditions without repeating the fit's score check.
         original = s.retarget(
             d, r.nuisance, estimands=("ate",), conditions=r.config.support_conditions
         )[0]["ate"]

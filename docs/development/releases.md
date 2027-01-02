@@ -11,6 +11,10 @@ spread. Read the interval, test and evidence label from `result[name]`. A blip n
 two to four realized folds also gives points only. The four node plots still work.
 See [repeated splits](../user-guide/longitudinal-estimators.md#repeat-the-fold-draws).
 
+`TMLE.retarget` now applies the [arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)
+to one split. Its interval and support label can change. The point estimate stays the same.
+If you applied the correction yourself, remove that step.
+
 [`ParametricMechanism`](../technical-reference/nuisance-learners.md#parametric-learners-with-a-stacked-score)
 can now fit tightly grouped predictions by centering and scaling their logits. Use `predict`
 or `predict_proba` to avoid cancellation in the expanded coefficients. A Super Learner may

@@ -1202,3 +1202,310 @@ def test_a_contrast_of_corrected_means_does_not_take_the_multiplier_twice(
     assert difference.ci == pytest.approx((low - margin, high + margin), rel=1e-12, abs=1e-14)
     twice = interval(record.multiplier)
     assert not np.allclose(difference.ci, (twice[0] - margin, twice[1] + margin), rtol=1e-7)
+
+
+def _replay_fit(
+    *,
+    n: int = 300,
+    treated: float = 0.03,
+    clusters: int | None = None,
+    names: tuple[str, ...] = ("ate",),
+    **settings: Any,
+) -> Any:
+    rng = np.random.default_rng([427190731, 1, 51, 73])
+    x = rng.normal(size=n)
+    a = rng.binomial(1, treated, n)
+    y = rng.binomial(1, 1 / (1 + np.exp(-0.3 * x - 0.4 * a)))
+    frame = pd.DataFrame({"X": x, "A": a, "Y": y})
+    if clusters:
+        frame["C"] = np.arange(n) * clusters // n
+    return (
+        TMLE(
+            estimands=names,
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(),
+            random_state=1,
+            simultaneous=False,
+            **settings,
+        )
+        .fit(frame, outcome="Y", treatment="A", covariates=["X"], id="C" if clusters else None)
+        .single()
+    )
+
+
+def _replay(fit: Any, index: int = 0, **settings: Any) -> Any:
+    return fit.estimator.retarget(
+        fit.data,
+        fit.repeats[index].nuisance,
+        estimands=fit.config.estimands,
+        conditions=fit.config.support_conditions,
+        **settings,
+    )[0]
+
+
+def _same_report(actual: Any, expected: Any) -> None:
+    assert actual.psi == pytest.approx(expected.psi, abs=1e-10, rel=1e-10)
+    np.testing.assert_allclose(
+        actual.influence_curve, expected.influence_curve, atol=1e-10, rtol=1e-10
+    )
+    assert actual.inference == expected.inference
+    assert actual.support.label == expected.support.label
+    assert actual.leverage is not None
+    for name in ("factor_count", "label_count", "multiplier", "df"):
+        assert getattr(actual.leverage, name) == pytest.approx(
+            getattr(expected.leverage, name), rel=1e-10
+        )
+    assert actual.variance == pytest.approx(expected.variance, abs=1e-10, rel=1e-10)
+    assert actual.effective_df == pytest.approx(expected.effective_df, rel=1e-10)
+    assert actual.ci == pytest.approx(expected.ci, abs=1e-10, rel=1e-10)
+    assert actual.pvalue == pytest.approx(expected.pvalue, abs=1e-10, rel=1e-10)
+
+
+@pytest.mark.parametrize("known", [False, True])
+def test_retarget_recovers_the_two_arm_variance(known: bool) -> None:
+    frame = pd.DataFrame(
+        {
+            "A": np.repeat([1, 0], [12, 288]),
+            "Y": [0, 1] * 6 + [0, 0, 0, 1] * 72,
+            "X": [0, 0, 1, 1] * 3 + [0] * 144 + [1] * 144,
+        }
+    )
+    fit = (
+        TMLE(
+            g_bounds=(0.01, 0.99),
+            estimands=("ate",),
+            cross_fit=False,
+            simultaneous=False,
+            random_state=427190731,
+            outcome_learner=LogisticRegression(C=1e8, tol=1e-12),
+            treatment_learner=LogisticRegression(C=1e8, tol=1e-12),
+        )
+        .fit(
+            frame,
+            outcome="Y",
+            treatment="A",
+            covariates=["X"],
+            treatment_probabilities=np.tile([0.96, 0.04], (300, 1)) if known else None,
+        )
+        .single()
+    )
+    inputs = (fit.nuisance.propensity.values, fit.data.weights, fit["ate"].influence_curve)
+    before = [x.copy() for x in inputs]
+    e = _replay(fit)["ate"]
+    _same_report(e, fit["ate"])
+    assert e.psi == pytest.approx(0.25, abs=1e-7)
+    # Twelve treated and 288 controls, each arm contributes its own residual sum.
+    variance = (1875 * 13 / 11 + 58.59375 * 289 / 287) / (300 * 299)
+    assert e.variance == pytest.approx(variance, abs=1e-10)
+    with pytest.raises(ValueError, match="already carries"):
+        apply_leverage(e, e.leverage)
+    for original, current in zip(before, inputs, strict=True):
+        np.testing.assert_array_equal(original, current)
+
+
+@pytest.mark.parametrize(("lower", "endpoint"), [(0.01, -0.182371), (0.20, 0.183332)])
+def test_retarget_uses_the_requested_bounds(lower: float, endpoint: float) -> None:
+    from cleverly.estimators.serialize import dumps, loads
+
+    fit = loads(dumps(_replay_fit(cross_fit=False)))
+    bounds = (lower, 1 - lower)
+    e = _replay(fit, g_bounds=bounds)["ate"]
+    _same_report(e, _replay_fit(cross_fit=False, g_bounds=bounds)["ate"])
+    assert e.ci[0] == pytest.approx(endpoint, abs=1e-6)
+
+
+def test_retarget_conditional_bounds_leave_the_population_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    names = ("ate", "att", "atc")
+    fit = _replay_fit(cross_fit=False, names=names)
+    changed = _replay_fit(cross_fit=False, names=names, g_bounds=(0.2, 0.8))
+    leverage = TMLE._leveraged
+
+    def check_bounds(
+        self: Any, estimates: Any, data: Any, config: Any, *args: Any, **kwargs: Any
+    ) -> Any:
+        # The stored variance mechanism can hide a stale bound in the count configuration.
+        assert config.g_bounds == fit.config.g_bounds
+        assert config.g_bounds_conditional == (0.2, 0.8)
+        return leverage(self, estimates, data, config, *args, **kwargs)
+
+    monkeypatch.setattr(TMLE, "_leveraged", check_bounds)
+    out = _replay(fit, g_bounds_conditional=(0.2, 0.8))
+    _same_report(out["ate"], fit["ate"])
+    for name in ("att", "atc"):
+        _same_report(out[name], changed[name])
+        assert out[name].ci != fit[name].ci
+
+
+def test_retarget_counts_the_supplied_response_mechanism() -> None:
+    from tests.unit._capability_sweep_support import fit_missing
+
+    fit = fit_missing()
+    n = fit.nuisance
+    p = np.full_like(n.missingness, 0.9)
+    p[::6] = 0.12
+    original = p.copy()
+    options = {"nuisance_bound": 0.15, "alpha_sig": 0.1}
+    e = _replay(fit, missingness=p, **options)["ate"]
+    saved = replace(fit.repeats[0], nuisance=replace(n, missingness=p))
+    _same_report(e, _replay(replace(fit, _repeats=(saved,)), **options)["ate"])
+    np.testing.assert_array_equal(original, p)
+    assert e.ci == pytest.approx((0.593718, 1.410377), abs=1e-6)
+    assert e.leverage.label_count != _replay(fit, **options)["ate"].leverage.label_count
+
+
+@pytest.mark.parametrize(
+    ("cap", "steps", "failure", "label"),
+    [(6, 6, "max_iter_reached", "experimental"), (10, 9, None, "supported")],
+)
+def test_retarget_checks_its_own_iteration_limit(
+    cap: int, steps: int, failure: str | None, label: str
+) -> None:
+    fit = _replay_fit(
+        n=2000, treated=0.4, n_folds=5, step_bound=0.001, max_iter=cap, g_bounds=(0.49, 0.51)
+    )
+    assert fit.repeats[0].fluctuations["mean"].converged
+    out, fluctuations = fit.estimator.retarget(
+        fit.data,
+        fit.nuisance,
+        estimands=("ate",),
+        g_bounds=(0.01, 0.99),
+        conditions=fit.config.support_conditions,
+    )
+    walk = fluctuations["mean"]
+    assert (walk.n_iter, walk.failure, walk.converged) == (steps, failure, failure is None)
+    assert out["ate"].support.label == label
+    assert out["ate"].ci == pytest.approx((0.074717, 0.161404), abs=1e-6)
+
+
+@pytest.mark.parametrize("mode", ["weighted", "reversed", "units", "tail"])
+def test_retarget_reads_weighted_rows_on_the_outcome_scale(mode: str) -> None:
+    from sklearn.linear_model import LinearRegression
+
+    rng = np.random.default_rng([427190731, 82, 51, 73])
+    x = rng.normal(size=300)
+    frame = pd.DataFrame(
+        {
+            "X": x,
+            "A": rng.binomial(1, 0.14, 300),
+            "Y": x + rng.normal(size=300),
+            "W": np.arange(300) % 4,
+        }
+    )
+    if mode == "reversed":
+        frame = frame.iloc[::-1].reset_index(drop=True)
+    elif mode == "units":
+        frame.Y = 100 * frame.Y + 7
+    elif mode == "tail":
+        frame.loc[1, "Y"] = 1e5
+    fit = (
+        TMLE(
+            estimands=("ate",),
+            cross_fit=False,
+            simultaneous=False,
+            random_state=427190731,
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+        )
+        .fit(frame, outcome="Y", treatment="A", covariates=["X"], weights="W")
+        .single()
+    )
+    e = _replay(fit)["ate"]
+    _same_report(e, fit["ate"])
+    if mode != "tail":
+        assert e.psi == pytest.approx(-25.760618 if mode == "units" else -0.257606, abs=1e-6)
+    if mode == "weighted":
+        _same_report(e, fit.estimator.refit(fit.data)["ate"])
+
+
+def test_retarget_uses_only_the_saved_split() -> None:
+    from cleverly.estimators.serialize import dumps, loads
+    from cleverly.learners.crossfit import SplitPlan
+
+    fit = loads(dumps(_replay_fit(n_folds=5, repeats=3)))
+    second = _replay(fit, 1)["ate"]
+    assert second.psi == pytest.approx(0.309456, abs=1e-6)
+    assert fit["ate"].psi == pytest.approx(0.305929, abs=1e-6)
+    assert second.ci == pytest.approx((-0.238697, 0.517745), abs=1e-6)
+    settings = {"n_folds": 5, "treated": 0.4, "g_bounds": (0.01, 0.99)}
+    repeated = _replay_fit(repeats=3, **settings)
+    counts = []
+    for index, draw in enumerate(repeated.repeats):
+        plan = SplitPlan.from_folds([draw.nuisance.folds])
+        single = _replay_fit(split_plan=plan, **settings)
+        e = _replay(repeated, index)["ate"]
+        counts.append(e.leverage.label_count)
+        assert e.ci == pytest.approx(single["ate"].ci, abs=1e-10, rel=1e-10)
+        assert e.leverage.label_count == pytest.approx(single["ate"].leverage.label_count)
+    assert len(set(counts)) == 3
+
+
+def test_retarget_linearizes_a_replicate_refit() -> None:
+    from tests.unit._capability_sweep_support import fit_replicate_brr, fit_replicate_brr_refit
+
+    refit = fit_replicate_brr_refit()
+    e = _replay(refit)["ate"]
+    linear = fit_replicate_brr()["ate"]
+    assert e.psi == refit["ate"].psi
+    assert e.leverage is not None and not e.leverage.scales_variance
+    assert e.variance == linear.variance
+    assert e.ci == pytest.approx(linear.ci)
+    assert e.ci == pytest.approx((1.403178, 1.894568), abs=1e-6)
+    assert refit["ate"].ci == pytest.approx((1.398062, 1.899684), abs=1e-6)
+
+
+@pytest.mark.parametrize("kind", ["constant_arm_cell", "iptw", "ctmle_oat"])
+def test_retarget_keeps_withheld_inference(kind: str) -> None:
+    from cleverly.exceptions import CapabilityError
+    from tests.unit._capability_sweep_support import KINDS
+
+    fit = KINDS[kind].fit()
+    out = _replay(fit)
+    assert not fit["ate"].supplies_inference
+    for name, e in out.items():
+        expected = fit[name]
+        assert e.inference == expected.inference
+        assert e.psi == pytest.approx(expected.psi)
+        if expected.supplies_inference:
+            _same_report(e, expected)
+        else:
+            with pytest.raises(CapabilityError):
+                _ = e.ci
+
+
+def test_retarget_finishes_once_and_sweeps_finish_after_combining(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from cleverly.sensitivity._derived import _derived_risk_ratio
+
+    fit = _replay_fit(n=600, treated=0.4, clusters=100, repeats=3, n_folds=5)
+    sizes = []
+    records = []
+    leverage = TMLE._leveraged
+    record = TMLE_MODULE.record_fit
+
+    def count(
+        self: Any, estimates: Any, data: Any, config: Any, nuisances: Any, *args: Any, **kwargs: Any
+    ) -> Any:
+        sizes.append(len(nuisances))
+        return leverage(self, estimates, data, config, nuisances, *args, **kwargs)
+
+    def observe(*args: Any, **kwargs: Any) -> Any:
+        records.append(kwargs["estimates"]["ate"].leverage)
+        return record(*args, **kwargs)
+
+    with monkeypatch.context() as m:
+        m.setattr(TMLE_MODULE, "record_fit", observe)
+        m.setattr(TMLE, "_leveraged", count)
+        raw, _ = fit.estimator._retarget_draw(fit.data, fit.nuisance, estimands=("ate",))
+        assert raw["ate"].leverage is None and not sizes
+        report = _replay(fit)["ate"]
+        assert sizes == [1] and report.leverage is not None
+        assert records == [None, report.leverage]
+    monkeypatch.setattr(TMLE, "_leveraged", count)
+    fit.diagnostics.truncation_curve(bounds=[0.01, 0.2])
+    assert sizes == [1, 3, 3]
+    ratio = _derived_risk_ratio(fit, "ate")
+    assert ratio.leverage is not None
+    assert sizes == [1, 3, 3, 3]

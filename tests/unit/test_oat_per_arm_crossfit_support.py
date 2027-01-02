@@ -511,12 +511,11 @@ class TestRetarget:
             fit = estimator.fit(data).single()
             again, _ = estimator.retarget(data, fit.nuisance, estimands=("ate",))
         assert again["ate"].inference == "influence_curve"
-        # A retarget comes before the arm leverage correction (X151-F5) that the fit applies.
-        assert again["ate"].leverage is None
-        multiplier = fit["ate"].leverage.multiplier
-        assert again["ate"].std_error * np.sqrt(multiplier) == pytest.approx(
-            fit["ate"].std_error, rel=1e-12
+        assert again["ate"].leverage is not None
+        assert again["ate"].leverage.multiplier == pytest.approx(
+            fit["ate"].leverage.multiplier, rel=1e-12
         )
+        assert again["ate"].std_error == pytest.approx(fit["ate"].std_error, rel=1e-12)
 
     def test_a_retarget_without_the_record_fails_every_arm(self) -> None:
         from dataclasses import replace

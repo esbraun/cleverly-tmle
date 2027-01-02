@@ -10,7 +10,10 @@ from __future__ import annotations
 import functools
 import math
 import os
+import threading
 from collections.abc import Callable, Iterable
+from contextlib import ExitStack
+from queue import SimpleQueue
 from typing import Any, TypeVar
 
 from joblib import Parallel, delayed
@@ -23,6 +26,48 @@ from .random import note_parallel
 __all__ = ["available_cpus", "map_parallel", "resolve_n_jobs"]
 
 T = TypeVar("T")
+
+
+def _torch_default(cleanup: ExitStack, module: Any) -> Callable[[], None]:
+    """Sample and repair torch's first-use default on the same fresh thread.
+
+    Only the getter and setter cross this boundary. A learner task through
+    map_parallel would enter the very thread limit whose locks the caller holds.
+    An executor would not do: it takes no work once the main thread has ended, and a fit
+    on a thread that outlives a script's last line still has to finish.
+    """
+    calls: SimpleQueue[Callable[[], Any] | None] = SimpleQueue()
+    replies: SimpleQueue[tuple[Any, BaseException | None]] = SimpleQueue()
+
+    def serve() -> None:
+        while (call := calls.get()) is not None:
+            try:
+                replies.put((call(), None))
+            except BaseException as exc:
+                replies.put((None, exc))
+
+    def ask(call: Callable[[], Any]) -> Any:
+        calls.put(call)
+        value, error = replies.get()
+        if error is not None:
+            raise error
+        return value
+
+    worker = threading.Thread(target=serve, name="cleverly-torch-default", daemon=True)
+
+    def stop() -> None:
+        calls.put(None)
+        if worker.is_alive():
+            worker.join()
+
+    cleanup.callback(stop)  # before the start, which an interrupt can leave half done
+    worker.start()
+    default = ask(module.get_num_threads)
+
+    def restore() -> None:
+        ask(functools.partial(module.set_num_threads, default))
+
+    return restore
 
 
 #: This process's control groups and the mount of the control group file system.
