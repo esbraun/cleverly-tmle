@@ -495,7 +495,8 @@ def test_the_sensitivity_plots_draw_and_note_the_label(
         truncation, contour = _sensitivity_plots(result)
     text = " ".join(plotting.notes(truncation))
     expected = 5 if fixture == "in_sample" else 4
-    assert "ate: arm 0: about half of the uncertainty" in text
+    assert "ate: about half of the uncertainty" in text
+    assert "unlikely to get arm 0" in text
     assert f"only about {expected} of them are expected to get it" in text
     assert ("fitted and evaluated on the same rows" in text) == (fixture == "in_sample")
     assert "experimental" not in text

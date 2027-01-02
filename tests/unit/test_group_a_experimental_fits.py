@@ -554,7 +554,13 @@ def test_the_fit_runs_and_every_estimate_carries_the_label(site: Site) -> None:
         assert "No registered study covers" not in summary
         for e in result.estimates.values():
             for c in e.cautions:
-                assert "".join(c.advice().split()) in "".join(summary.split())
+                if site.id == "drtmle.weights" and c.code == "same_rows":
+                    warning = result.summary(detail=detail).note("wide_design").text
+                    assert "too many columns" in warning
+                    assert f"interval of {e.name}. Cross-fit" in warning
+                    assert c.advice() not in summary
+                else:
+                    assert "".join(c.advice().split()) in "".join(summary.split())
     if site.n_bootstrap:
         boots = [e.bootstrap for e in result.estimates.values() if e.bootstrap is not None]
         assert boots

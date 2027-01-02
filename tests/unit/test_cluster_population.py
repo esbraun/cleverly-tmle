@@ -505,7 +505,7 @@ def test_curve_and_band_notes_state_it_once(sites: Any) -> None:
     notes = _support_notes([replace(sites["ate"], support=record) for record in records], "curve")
     assert sum(t.count(CLUSTER) for t in notes) == 1
     assert all("Reason " not in t for t in notes)
-    assert sum(t.count(CLUSTER) for t in _band_note(sites["ate"], "band")) == 1
+    assert sum(t.count(CLUSTER) for t in _band_note(sites["ate"], "band", [])) == 1
 
 
 def test_a_truncation_curve_keeps_it(sites: Any) -> None:

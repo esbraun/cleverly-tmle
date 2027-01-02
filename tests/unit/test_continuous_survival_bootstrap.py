@@ -630,7 +630,17 @@ def test_the_summary_names_the_bootstrap_or_says_it_was_withheld() -> None:
     assert "continuous_bootstrap_withheld" not in ran.note_codes
     assert "40 of 40 refits" in ran.note("continuous_bootstrap").text
     text = ran.note("continuous_bootstrap").text
-    assert "bootstrap band," in text
+    assert "bootstrap band and 8 more" in text
+    competing = survival_continuous.two_causes()
+    joint = result_module.attach_bootstrap(
+        competing,
+        survival_continuous._replicates(competing, 0),
+        interval="percentile",
+        simultaneous=True,
+        alpha=0.05,
+        cross_fitted=True,
+    )
+    assert "bootstrap band and 16 more" in joint.summary().note("continuous_bootstrap").text
     gap = "the theory does not establish the error rate of this interval for the continuous-time bootstrap"
     assert gap in text
     assert " ".join(str(ran).split()).count(gap) == 1

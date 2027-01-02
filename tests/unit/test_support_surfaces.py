@@ -184,7 +184,7 @@ class TestAssessmentItem:
             (CLUSTER_POPULATION,),
             UNDECLARED_BOUNDS,
         )
-        assert _band_note(reading, "band") == ["Assumptions: " + UNSEEN]
+        assert _band_note(reading, "band", []) == ["Assumptions: " + UNSEEN]
 
     def test_the_replicate_plot_gives_that_reason_too(self) -> None:
         frame, _ = make_binary_outcome(n=300, seed=2)
@@ -291,7 +291,9 @@ class TestBootstrapAndBand:
         assert result.simultaneous.support.label == "experimental"
         summary = result.summary()
         bands = summary.note("simultaneous_bands").text
-        assert "estimated weights as known" in bands
+        assert "The cautions above apply to the band too." in bands
+        assert "estimated weights as known" in summary.note("interval_assumptions").text
+        assert "estimated weights as known" not in bands
         opening = (
             "No validation study covers this kind of fit. The nearest validated kind of fit "
             "differs in observation weights. The interval conditions on the weights, and no "
@@ -304,7 +306,10 @@ class TestBootstrapAndBand:
         expected = reason.removeprefix(f"{opening} ")
         first, separator, second = expected.removeprefix(f"{opening} ").partition(f" {opening} ")
         assert separator and first and second and first != second
-        assert "estimated weights as known" in summary.note("bootstrap_cautions").text
+        assert (
+            "The cautions above apply to the bootstrap too."
+            in summary.note("bootstrap_cautions").text
+        )
 
     def test_a_band_at_a_shown_status_is_experimental_and_marked(self) -> None:
         self.check(self.weighted())

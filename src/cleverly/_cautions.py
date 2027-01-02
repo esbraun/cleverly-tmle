@@ -691,6 +691,7 @@ def lines(
     previous = {c for e in shown for c in e.cautions}
     omit = (*omit, *notes(shown))
     shared = False
+    width_warnings: dict[str, list[str]] = {}
     groups: dict[tuple, dict[str, list[Caution]]] = {}
     assumptions: dict[str, list[str]] = {}
     for name, item in items.items():
@@ -705,7 +706,11 @@ def lines(
                 from ._design_width import states_unread_width, states_wide_design
 
                 reason = getattr(getattr(item, "support", None), "reason", "")
-                if states_wide_design(reason) or states_unread_width(reason):
+                if states_wide_design(reason):
+                    width_warnings.setdefault("too many columns", []).append(name)
+                    continue
+                if states_unread_width(reason):
+                    width_warnings.setdefault("columns that could not be counted", []).append(name)
                     continue
             key = _kind(c)
             groups.setdefault(key, {}).setdefault(name, []).append(c)
@@ -718,6 +723,8 @@ def lines(
                 )
                 assumptions.setdefault(message, []).append(name)
     output = [f"The cautions above apply to the {target} too."] if shared and target else []
+    for warning, owners in width_warnings.items():
+        output.append(f"{_names(list(dict.fromkeys(owners)))}: see the warning about {warning}.")
     call = ""
     for by_name in groups.values():
         rows = [(name, c) for name, records in by_name.items() for c in records]

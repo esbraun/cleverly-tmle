@@ -1318,8 +1318,12 @@ def test_the_short_summary_names_an_unlicensed_band(strata: bool) -> None:
     band = joint.support
     assert "The band is" not in text
     assert "95% joint coverage" in text
-    assert ("band: " in text) == bool(joint.cautions)
-    assert ("Assumptions:" in text) == bool(joint.assumptions)
+    assert joint.cautions and joint.assumptions
+    assert "The cautions above apply to the band too." in text
+    estimates = summary.note("interval_assumptions").text
+    assert "fewer than 1 effective rows" in estimates and "Try a wider window." in estimates
+    assert "Overlap could not be checked." in estimates
+    assert "effective rows" not in text and "Assumptions:" not in text
     if strata:
         assert band.label != "supported"
 

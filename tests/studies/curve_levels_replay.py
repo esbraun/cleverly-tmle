@@ -361,7 +361,7 @@ def _view(widths: Any, before: Any, after: Any, ratios: list[Record], target: An
         covered = bool(answered) or bool(scope and scope.answers(item, kind, interval))
         _require((item in pending) == (interval != "point" and not covered), "open set")
         decisions[str(i)] = {"open": item in pending, "answers": answered}
-    expected = with_width(before.support, wide, kind, interval, scope)
+    expected = with_width(before.support, wide, kind, interval, scope=scope)
     _require(
         expected == after.support
         and expected.width == after.support.width

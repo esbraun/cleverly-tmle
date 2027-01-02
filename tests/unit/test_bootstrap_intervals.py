@@ -597,8 +597,15 @@ class TestTheBootstrapBand:
         bands_note = summary.note("bootstrap_bands").text
         assert f"They come from {band.n_replicates} resamples." in bands_note
         assert "cleverly marks them experimental" not in bands_note
+        assert "The cautions above apply to the bootstrap band too." in bands_note
+        estimates_note = summary.note("interval_assumptions").text
+        assert "unlikely to follow plan high up to visit 3" in estimates_note
         for c in band.cautions:
-            assert "".join(c.advice().split()) in "".join(bands_note.split())
+            if c.code == "same_rows":
+                assert "Cross-fit" in summary.note("wide_design").text
+            else:
+                assert "".join(c.advice().split()) in "".join(estimates_note.split())
+            assert c.advice() not in bands_note
 
     def test_the_band_of_a_supported_fit_is_experimental(self) -> None:
         band = _canonical(n_bootstrap=3, simultaneous=True).bootstrap_band

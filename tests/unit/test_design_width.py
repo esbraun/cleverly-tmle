@@ -1192,25 +1192,43 @@ class TestSurfaces:
         text = flat(summary.as_text())
         assert text.count("The outcome model has too many columns") == 1
         assert "This label extends" not in text
-        for code in ("interval_assumptions", "simultaneous_bands", "bootstrap_cautions"):
-            assert summary.note(code).text.count("fitted and evaluated on the same rows") == 1
+        estimates = summary.note("interval_assumptions").text
+        assert "† Read the caution for this interval." in estimates
+        assert estimates.count("ate, ey1, ey0: see the warning about too many columns.") == 1
+        assert "interval of ate, ey1 and ey0. Cross-fit" in summary.note("wide_design").text
+        assert (
+            "The cautions above apply to the band too." in summary.note("simultaneous_bands").text
+        )
+        assert (
+            "The cautions above apply to the bootstrap too."
+            in summary.note("bootstrap_cautions").text
+        )
+        assert "Try cross-fitting." not in text
 
     def test_the_band_keeps_distinct_gaps_around_the_width(self, wide: Any) -> None:
+        from cleverly._cautions import Caution
+
         band = wide.simultaneous
+        own = Caution("thin_data", "few_clusters", 8, 40, "clusters")
         reason = f"Unmeasured family. {band.support.reason} Unmeasured level."
         gaps = ("The family is fixed in advance.", "The level is fixed in advance.")
         changed = replace(
             band,
             support=replace(band.support, reason=reason),
+            cautions=(*band.cautions, own),
             assumptions=(*band.assumptions, *gaps),
         )
         result = replace(wide, simultaneous=changed)
         for detail in ("short", "full"):
             text = result.summary(detail=detail).note("simultaneous_bands").text
             alone = changed.summary(detail=detail).note("interval_assumptions").text
+            assert "The cautions above apply to the band too." in text
+            assert "fitted and evaluated on the same rows" not in text
+            assert alone.count("fitted and evaluated on the same rows") == 1
             for shown in (text, alone):
                 assert all(shown.count(gap) == 1 for gap in gaps)
-                assert shown.count("fitted and evaluated on the same rows") == 1
+                assert shown.count("about 8 effective clusters") == 1
+                assert own.advice() in shown
                 assert OPENING not in shown and NARROW not in shown
                 assert "Unmeasured family" not in shown and "Unmeasured level" not in shown
         assert changed.support.reason == reason
@@ -1229,6 +1247,7 @@ class TestSurfaces:
         note = fit.summary().note("wide_design").text
         assert "could not count the columns" in note
         assert "too many columns" not in note
+        assert "see the warning about columns that could not be counted" in str(fit.summary())
 
     def test_exported_rows_and_the_plot_carry_it(self, wide: Any) -> None:
         exported = wide.to_frame()
