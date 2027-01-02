@@ -116,15 +116,18 @@ point estimate stays the same. Refit saved analyses to obtain them. A small grou
 both outcomes among very few responders gets no extra width, so its interval can be far too
 short.
 
-With `delta=`, TMLE now widens the interval of a binary risk, risk difference, risk ratio or odds
-ratio when a group has few or no observed outcomes. Point estimates stay the same. With about
-two responders in a group the old 95% interval covered 34% to 51% and the new one more than 99%.
-With poor overlap a typical interval of a risk difference is 1.5 times as wide. The interval of the risk of one arm
-can still be too narrow: in a setting where a small group had a high risk, the 95% interval of the
-treated risk covered only 89.6%, and 88.4% when nobody in that group responded. Most misses lay
-below the truth. A separate study is investigating this shortfall. A wrong response model can
-still leave any of these intervals far too narrow. See the
-[coverage study](../technical-reference/policy-ratio-interval.md#coverage-study).
+With `delta=`, TMLE can widen intervals for binary risks, risk differences, risk ratios and odds
+ratios when a group has no observed outcomes in an arm or all those observed agree. Point estimates
+and the rules for withholding intervals stay the same. In the first study's `few` setting, with about
+two treated responders in the group, 95% intervals for the treated risk, risk difference and risk ratio
+covered 34% to 51% before the change and over 99% after it. With poor overlap the median width ratio
+for the risk difference was 1.5.
+
+A further change keeps sampling noise from outside an empty group in the interval for a single arm
+or fixed regime. In five settings with a small high-risk group, the revised 95% interval covered the
+treated risk in 94.0% to 96.9% of samples. A wrong
+response model can still leave any of these intervals far too narrow. See the
+[coverage studies](../technical-reference/policy-ratio-interval.md#coverage-study).
 
 For binary outcomes, [missingness tilts](../technical-reference/validation-methods.md#targeted-missingness-tilt)
 now give limits for attributable risk and fraction where the table used to say

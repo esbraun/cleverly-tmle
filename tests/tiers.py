@@ -141,6 +141,7 @@ ONCE: frozenset[str] = frozenset(
         "x424_design",
         "x428_design",
         "x433_design",
+        "x441_design",
         "mar_hidden_design",
         "static_arm_rr_interval_design",
         "x334_design",

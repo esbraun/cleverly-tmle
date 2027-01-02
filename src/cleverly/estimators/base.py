@@ -1125,14 +1125,21 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         cluster-level covariance.
 
         Each estimate declares its ``covariance_rule``, and every selection size applies
-        that one rule, whose diagonal is each estimate's stored variance. The ordinary rule
-        is the sample covariance of the curves. A fold-evaluated CV-TMLE fit declares
+        that rule before corrections. The ordinary rule is the sample covariance of
+        the curves. A fold-evaluated CV-TMLE fit declares
         ``"fold_evaluated"``: the matrix its cross-validated variance is the diagonal of,
         which sums each validation fold's cluster-robust covariance on a clustered fit
         (:func:`~cleverly.inference.cluster.fold_evaluated_covariance`). The stacked
         cross-fitted natural-course mean declares the raw second moment. A selection that
         mixes rules, or a raw second-moment selection on a clustered result, raises
         ``ValueError``.
+
+        Within a draw, any extra variance for hidden outcomes is added only to the
+        diagonal after leverage scaling. For ordinary fixed targets with inference
+        this gives ``std_error**2``, which can exceed ``variance``. The addition can
+        affect which draw is selected below.
+        For a fitted difference read its own standard error. A custom :meth:`contrast`
+        checks for hidden outcomes only where supported.
 
         On a fit whose :attr:`inference_status` supplies no inference, the matrix is the
         plug-in covariance of the reported curves. It is a diagnostic and it licenses no
@@ -1287,6 +1294,13 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         differences discards their allowances. Take care with a custom function.
         Its name, value and local derivative cannot establish that a study measured
         the function and its interval. For a registered difference read the fitted ATE.
+
+        With missing outcomes, a multiple of one risk or of a risk difference keeps
+        its allowance for hidden outcomes. Adding a constant leaves the allowance
+        unchanged. The rule uses the local slopes, so for a nonlinear function it
+        applies only to the first-order approximation. If an input with nonzero
+        slope has extra variance and the contrast adds none, the support reason
+        warns that the interval can be too short.
 
         Pass ``gradient`` when the function's derivative is known in closed form.  The
         default is a central difference, which is accurate to about ``1e-10`` relative

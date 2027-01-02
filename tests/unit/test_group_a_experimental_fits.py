@@ -525,12 +525,12 @@ def sampling_error(result: Any, name: str) -> float:
     """The standard error without the allowance for hidden outcomes, to judge a departure by.
 
     Few high ``W1`` rows respond under treatment, so that allowance widens the interval of a
-    binary mean or difference by half or more, and a repeated fit keeps it in its variance.
+    binary mean or difference by half or more. A repeated fit keeps the variance before the
+    allowance, with its spread between splits, apart.
     """
-    draws = [draw.estimates for draw in result._repeats if draw.estimates]
-    if len(draws) > 1:
-        return float(np.median([np.sqrt(read(draw, name).variance) for draw in draws]))
-    return float(np.sqrt(read(result.estimates, name).variance))
+    estimate = read(result.estimates, name)
+    variance = estimate._split_base
+    return float(np.sqrt(estimate.variance if variance is None else variance))
 
 
 # --------------------------------------------------------------------------- the checks
@@ -592,6 +592,8 @@ def test_the_point_matches_the_truth_where_the_naive_answer_and_the_mutations_do
     errors = {}
     for name in site.targets:
         estimate = read(result.estimates, name)
+        assert estimate.std_error is not None
+        assert np.isfinite(estimate.std_error) and estimate.std_error > 0
         errors[name] = (estimate.psi - expected[name]) / sampling_error(result, name)
         assert abs(errors[name]) <= 3.0, (name, errors[name])
     primary = site.targets[0]

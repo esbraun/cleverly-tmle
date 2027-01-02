@@ -1160,7 +1160,7 @@ def _policy_input(item: ParameterEstimate) -> bool:
     )
 
 
-def _input_reason(inputs: Sequence[ParameterEstimate]) -> str:
+def _input_reason(inputs: Sequence[ParameterEstimate], *, mapped: bool = False) -> str:
     if len(inputs) == 2 and any(
         item.scale != "level"
         and not item._adaptive_checked
@@ -1171,7 +1171,9 @@ def _input_reason(inputs: Sequence[ParameterEstimate]) -> str:
     if any(item._flag for item in inputs):
         return _DERIVED_REASON
     if any(
-        item._before_mar or item._split_added or item._inherited_flag == _DROPPED_REASON
+        (item._before_mar if mapped else item._added)
+        or item._split_added
+        or item._inherited_flag == _DROPPED_REASON
         for item in inputs
     ):
         return _DROPPED_REASON
@@ -1572,8 +1574,8 @@ def smooth_contrast(
             **decided,
             _event_hits=_event_union(inputs),
             _unspecified_contrast=implicit,
-            _inherited_flag=_input_reason(inputs),
-            _missing_drop=not any(map(_policy_input, inputs)),
+            _inherited_flag=_input_reason([inputs[j] for j in active]),
+            _missing_drop=not any(_policy_input(inputs[j]) for j in active),
             sampled_clusters=fewest_sampled_clusters(inputs),
             score_offset=offset,
         ),
@@ -1777,8 +1779,19 @@ def smooth_contrast(
         estimate = replace(estimate, transform=transform)
     elif not estimate._event_hits:
         estimate = level_difference(
-            _difference_of_means(estimate, inputs, slopes, _pair_weight, _unit_variance)
+            _difference_of_means(
+                estimate,
+                inputs,
+                slopes,
+                _pair_weight,
+                _unit_variance,
+            )
         )
+        estimate = _missing_contrast(
+            estimate, [(inputs[j], float(slopes[j])) for j in active], numeric=gradient is None
+        )
+    if estimate._added and estimate._inherited_flag == _DROPPED_REASON:
+        estimate = replace(estimate, _inherited_flag="")
     if any(item._incidence for item in inputs):
         leaves = _incidence.combine(inputs, slopes)
         estimate = replace(estimate, _incidence=leaves)
@@ -1911,6 +1924,101 @@ def _input_records(supports: Iterable[Support], own_target: bool) -> list[Suppor
     return [before_target_check(item) if own_target else item for item in supports]
 
 
+def _clustered_attributable_difference(
+    estimate: ParameterEstimate, left: ParameterEstimate, right: ParameterEstimate
+) -> ParameterEstimate:
+    """Recover the joint residual credit for a natural mean and a static arm."""
+    arm, natural = left._record, right._record
+    if arm is None or natural is None:
+        return estimate
+    if arm.response is not None:
+        arm, natural = natural, arm
+    if (
+        arm.response is not None
+        or natural.response is None
+        or natural.tilt is not None
+        or arm.tilt is not None
+        or arm.splits
+        or natural.splits
+        or not arm.compatible(natural)
+    ):
+        return estimate
+    a, b = arm.surface, natural.surface
+    if a is None or b is None or len(a.sizes) != 1 or a.sizes != b.sizes:
+        return estimate
+    if b.fitted.shape[1] != 1 or not np.array_equal(a.units, b.units):
+        return estimate
+    # Match the fitted PAR's two solves and per-row contributions in _with_arm_components.
+    n = a.sizes[0]
+    reference = np.einsum("ij,ij->i", arm.chances[0], a.fitted)
+    return attributable(
+        estimate,
+        arm,
+        natural,
+        a.means[0],
+        b.means[0],
+        surfaces=(reference, b.fitted[:, 0]),
+        grouped=(a.units, (a.curve / n, b.curve / n)),
+    )
+
+
+def _missing_contrast(
+    estimate: ParameterEstimate, active: list[tuple[ParameterEstimate, float]], *, numeric: bool
+) -> ParameterEstimate:
+    """Carry the allowance of the local linear contrast, in its reported units."""
+    from ._hidden import _Mar
+
+    if estimate.scale not in ("level", "difference") or any(
+        item.scale != "level" for item, _ in active
+    ):
+        return estimate
+    if len(active) == 1:
+        level, c = active[0]
+        if level._mar is None or not level._mar.gross:
+            return estimate
+        scaled = replace(level._mar, gross=c**2 * level._mar.gross)
+        if level._range_scale() is not None and level.bounds is not None:
+            lo, hi = sorted(estimate.psi + c * (v - level.psi) for v in level.bounds)
+            return replace(estimate, _mar=scaled, bounds=(lo, hi), range_interval=True)
+        return replace(estimate, _mar=scaled)
+    if len(active) != 2:
+        return estimate
+    (left, c), (right, d) = sorted(active, key=lambda pair: -pair[1])
+    # A numeric gradient misses equal slopes by rounding. A supplied one is taken as given.
+    if abs(c + d) > (1e-9 * max(abs(c), abs(d)) if numeric else 0.0):
+        return estimate
+    # Keep the original unit difference bit for bit under numerical differentiation.
+    if numeric and abs(c - 1) <= 1e-9:
+        c = 1.0
+    mar = _Mar.make(left._record, right._record, "difference", estimate.alpha, pooled=True)
+    if mar is not None:
+        estimate = replace(estimate, _mar=replace(mar, gross=c**2 * mar.gross))
+    elif estimate.n_clusters < estimate.n:
+        grouped = _clustered_attributable_difference(estimate, left, right)
+        if grouped._contrast is not None and c != 1:
+            return replace(grouped, _contrast=grouped._contrast.mapped(c))
+        return grouped
+
+    # Translate the bounded difference as well, so MOVER uses the original risks.
+    if (
+        estimate.n_clusters == estimate.n
+        and estimate.stamped_df is None
+        and estimate.components is None
+        and left._record is not None
+        and left._record.surface is not None
+        and right._record is not None
+        and right._record.surface is not None
+        and left._before_level is None
+        and right._before_level is None
+    ):
+        shift = estimate.psi - c * (left.psi - right.psi)
+        bounded = replace(estimate, bounds=(shift - c, shift + c), _unit=c, _shift=shift)
+        recorded = with_components(bounded, left, right)
+        if recorded.components is not None:
+            return recorded
+    return estimate
+
+
 def _difference_of_means(
     estimate: ParameterEstimate,
     inputs: Sequence[ParameterEstimate],
@@ -1924,28 +2032,9 @@ def _difference_of_means(
     :attr:`~cleverly.inference.ParameterEstimate.components`, so the interval can use MOVER or the
     skew-widened t of the difference. :func:`~cleverly.inference.with_components` checks
     that the point and curve divided by ``d`` are the corresponding differences. Any other
-    contrast, and every clustered one, is returned unchanged.
+    contrast is returned unchanged. Clustered differences can carry an allowance without
+    recording components.
     """
-    from ._hidden import _Mar
-
-    if (
-        estimate.scale == "difference"
-        and len(inputs) == 2
-        and all(item.scale == "level" for item in inputs)
-    ):
-        for i in (0, 1):
-            left, right = inputs[i], inputs[1 - i]
-            if (
-                slopes[i] == 1
-                and slopes[1 - i] == -1
-                and abs(estimate.psi - (left.psi - right.psi)) <= 1e-9
-            ):
-                mar = _Mar.make(
-                    left._record, right._record, "difference", estimate.alpha, pooled=True
-                )
-                if mar is not None:
-                    estimate = replace(estimate, _mar=mar)
-                break
     if (
         estimate.scale != "difference"
         or estimate.n_clusters < estimate.n
@@ -2175,7 +2264,9 @@ def transform_estimate(
         _event_hits=estimate._event_hits,
         _event_df=estimate._event_df,
         _incidence=estimate._incidence,
-        _inherited_flag=_input_reason([estimate]) if estimate._contrast is None else "",
+        _inherited_flag=_input_reason([estimate], mapped=True)
+        if estimate._contrast is None
+        else "",
         _missing_drop=not _policy_input(estimate),
         _unspecified_contrast=estimate._unspecified_contrast and estimate.components is None,
         score_offset=slope * estimate.score_offset,
@@ -2359,6 +2450,8 @@ def median_derived(
     ]
     if pooled:
         median = replace(median, cautions=annotations_for.merge((*median.cautions, *pooled)))
+    if all(part.range_interval for part in results):
+        median = replace(median, range_interval=True)
     if any(part._inherited_flag == _UNCHECKED for part in results):
         return replace(median, _inherited_flag=_UNCHECKED)
     inputs = reported_inputs or {}
@@ -2370,18 +2463,25 @@ def median_derived(
 
     if (
         any(item._split_adaptive and item._split_added for item in inputs.values())
-        or any(supplemented(draw[key] for draw in per_draw) for key in inputs)
+        # Each draw knows which slopes were nonzero and whether it added variance.
+        or 2 * sum(part._inherited_flag == _DROPPED_REASON for part in unmapped) >= total
         or (
             transform is not None
             and supplemented(unmapped)
+            and not median._split_added
             and not any(e._contrast for e in unmapped)
         )
     ):
         # Preserve the support record, but only warn for a dropped policy addition.
-        policy = any(
-            2 * sum(_policy_input(draw[key]) and not draw[key]._flag for draw in per_draw) >= total
-            for key in inputs
-        ) or (transform is not None and 2 * sum(map(_policy_input, unmapped)) >= total)
+        # Each draw also knows which of the two its own nonzero slopes dropped.
+        dropped = [
+            part._inherited_flag == _DROPPED_REASON and not part._missing_drop for part in unmapped
+        ]
+        policy = (
+            any(item._split_adaptive and item._split_policy_added for item in inputs.values())
+            or 2 * sum(dropped) >= total
+            or (transform is not None and 2 * sum(map(_policy_input, unmapped)) >= total)
+        )
         return replace(median, _inherited_flag=_DROPPED_REASON, _missing_drop=not policy)
     return median
 

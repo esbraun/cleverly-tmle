@@ -563,8 +563,16 @@ def test_a_stratified_tilt_reaches_the_fits_curve_as_gamma_vanishes() -> None:
     near = _targeted_tilt(result, targets, 1e-9, direction)
     marginal = [name for name in ("ey1", "ey0", "ate", "att") if name in near]
     assert len(marginal) == 4
+    # The curve is continuous. The fitted risk's empty-prefix allowance applies
+    # at zero only, so check the full reported spread separately at zero.
+    zero = _targeted_tilt(result, targets, 0.0, direction)
     for name in marginal:
-        assert near[name].std_error == pytest.approx(result[name].std_error, rel=1e-8), name
+        np.testing.assert_allclose(
+            near[name].influence_curve, result[name].influence_curve, atol=1e-8, rtol=1e-8
+        )
+        assert near[name]._mar is None
+        assert near[name].std_error == pytest.approx(result[name]._pre_mar_std_error(), rel=1e-8)
+        assert zero[name].std_error == pytest.approx(result[name].std_error, rel=1e-8)
 
 
 class TestTheReadingNamesEveryComposition:

@@ -743,16 +743,32 @@ def _multiplier(estimate) -> float:
     return 1.0 if estimate.leverage is None else estimate.leverage.multiplier
 
 
+def _curve_covariance(result, names) -> np.ndarray:
+    """The covariance matrix without the arm leverage correction and the hidden-outcome term.
+
+    The leverage correction (X151-F5) scales each row and column by sqrt(m). The allowance for
+    hidden outcomes (X426, X441) adds to the variance of one estimate and to no covariance, so
+    only the diagonal drops it.
+    """
+    estimates = [result.estimates[name] for name in names]
+    covariance = result.covariance(names).copy()
+    np.testing.assert_allclose(
+        np.diag(covariance), [e.std_error**2 for e in estimates], rtol=1e-12, atol=0
+    )
+    assert any(e.std_error**2 > e.variance * (1 + 1e-10) for e in estimates)
+    np.fill_diagonal(covariance, [e.variance for e in estimates])
+    root = np.sqrt([_multiplier(e) for e in estimates])
+    return covariance / np.outer(root, root)
+
+
 class TestW10TheJointStack:
     def test_the_covariance_is_the_sample_covariance_of_the_curves(self, banded_fit) -> None:
         names = [f"ey[{label}]" for label in law.CODES]
         curves = np.column_stack([banded_fit.estimates[name].influence_curve for name in names])
         n = banded_fit.data.n
         centred = curves - curves.mean(axis=0)
-        # The arm leverage correction (X151-F5) scales each row and column by sqrt(m).
-        root = np.sqrt([_multiplier(banded_fit.estimates[name]) for name in names])
         np.testing.assert_allclose(
-            banded_fit.covariance(names) / np.outer(root, root),
+            _curve_covariance(banded_fit, names),
             centred.T @ centred / (n * (n - 1)),
             rtol=1e-10,
             atol=0,
@@ -763,8 +779,7 @@ class TestW10TheJointStack:
         """Zeroing the off-diagonal moves the ATE's standard error by more than 1%."""
         ate = banded_fit.estimates["ate[low vs high]"]
         names = ["ey[low]", "ey[high]"]
-        root = np.sqrt([_multiplier(banded_fit.estimates[name]) for name in names])
-        covariance = banded_fit.covariance(names) / np.outer(root, root)
+        covariance = _curve_covariance(banded_fit, names)
         joint = np.sqrt(covariance[0, 0] + covariance[1, 1] - 2.0 * covariance[0, 1])
         independent = np.sqrt(covariance[0, 0] + covariance[1, 1])
         assert ate.std_error == pytest.approx(joint * np.sqrt(_multiplier(ate)), rel=1e-10)
