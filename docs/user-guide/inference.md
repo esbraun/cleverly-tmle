@@ -72,6 +72,11 @@ even though some untreated followers had costs. The data cannot tell you how muc
 vary among those treated followers. The [check](../technical-reference/longitudinal-tmle.md#a-node-with-no-event)
 can also remove intervals that would have covered the true value.
 
+For a yes/no outcome, a rule with one or two treatment decisions can have a
+[wider interval for the mean](../technical-reference/inference.md#a-binary-rule-mean-with-a-constant-final-level)
+when only one group at the last visit has a single outcome value. Check how many people
+followed the rule in that group and how likely they were to receive that treatment.
+
 For a single event, a hazard fit can still show the risk interval. If a group has
 zero events, the fit checks that its extra variance covers every follower who
 contributes to that group's score at the visit. Check how many people still
@@ -116,6 +121,18 @@ Equal limits in a nonempty group deserve attention even when the fit shows an in
 In 60 samples of 600 people, an indicator for a group of 8 lost its interval 19 times.
 For groups of 12, 20 and 40 the counts were 15, 3 and 0. With effect coding the intercept
 also depends on that group and loses its interval too.
+
+### When a working model uses a visit with only one outcome
+
+In a survival model fitted with SDR or IPSI, check `event_free_visits` in the exported
+table. It names the plan and visit behind a missing interval. That includes a visit where
+everyone still following the plan had the event, or was predicted to have it later. Report the estimate alone. The limits under
+`plugin_interval_lower` and `plugin_interval_upper` describe the fitted spread.
+
+Other coefficients can keep their intervals. A contrast that selects the affected
+coefficient loses its interval even if its slope is zero. One affected split suffices.
+A bootstrap cannot restore the interval. Both kinds of simultaneous band leave that
+coefficient out and need at least two eligible estimates.
 
 ## When every patient has had an event
 

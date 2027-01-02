@@ -1830,6 +1830,7 @@ def estimate_interval(estimate: Any, name: str | None = None) -> Interval:
     codes = tuple(dict.fromkeys(c.code for c in estimate.cautions))
     if not estimate.supplies_inference:
         record = status_record(str(estimate.inference))
+        found.extend(f"{label}. {hit.sentence()}" for hit in estimate._event_hits)
         found.append(f"{label}: no interval is drawn. {record.plain_reason}")
         return Interval(float(estimate.psi), None, None, level, spread, tuple(found), ())
     low, high = estimate.ci

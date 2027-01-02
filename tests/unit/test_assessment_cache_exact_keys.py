@@ -150,6 +150,7 @@ class _Box:
         np.datetime64("2020-01-01"),
         np.timedelta64(3, "D"),
         np.complex128(1 + 2j),
+        b"packed",
         pd.Timestamp("2020-01-01", tz="UTC"),
         pd.Series([True, pd.NA], dtype="boolean"),
         pd.Series(pd.to_datetime(["2020-01-01"]).tz_localize("UTC")),
@@ -161,6 +162,11 @@ def test_common_arguments_key_exactly(value: Any) -> None:
     """Each keys, and its key serializes: none stops caching or escapes as a bare error."""
     json.dumps(exact_key(value))
     assert exact_key(value) == exact_key(value)
+
+
+def test_bytes_key_by_their_content() -> None:
+    assert exact_key(b"ab") != exact_key(b"ac")
+    assert exact_key(b"ab") != exact_key("ab")
 
 
 def test_a_polars_null_and_nan_key_apart() -> None:

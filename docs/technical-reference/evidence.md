@@ -38,6 +38,16 @@ mean is off by more than two standard deviations. With a binding limit and a wro
 model, coverage without a caution was 0.93 overall but 0.88 in a subgroup selected after
 the run with at most 12 affected followers. Try a smaller bound.
 
+```{toctree}
+:hidden:
+
+method-evidence/level-means
+```
+
+The gated [binary rule mean study](method-evidence/level-means.md) covers the mean in 0.985 to
+1.000 of the samples where one final treatment level shows one outcome. Independent checks in
+`tests/unit/test_level_mean.py` cover the score allowance, retention, plan mass and drift.
+
 ## The instruments
 
 | kind | what it is | what it cannot see |

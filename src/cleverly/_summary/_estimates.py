@@ -211,6 +211,14 @@ def plain_status_reason(estimate: ParameterEstimate) -> str:
     str
         The sentences.
     """
+    if (
+        estimate._level_hits
+        and estimate.scale == "level"
+        and estimate.inference in ("constant_node_plugin", "constant_arm_cell_plugin")
+    ):
+        from ..inference.influence import _LEVEL_REFUSAL
+
+        return _LEVEL_REFUSAL
     if estimate.inference == SPARSE_ARM_STATUS:
         if ARM_COUNT_UNAVAILABLE_REASON in estimate.support.reason:
             return vocabulary.SPARSE_ARM_UNCOUNTED
@@ -700,6 +708,9 @@ def estimates_table(
                         spreads=listed,
                     )
                 )
+        sentences.extend(
+            f"{name}. {hit.sentence()}" for name, item in items for hit in item._event_hits
+        )
         notes.append(note("no_inference", " ".join(sentences)))
 
     population = cluster_population_note(dict(items))

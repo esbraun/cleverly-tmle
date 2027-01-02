@@ -92,6 +92,7 @@ from .influence import (
     OutcomeFamily,
     ParameterEstimate,
     Scale,
+    _event_union,
     _median_adjusted_variance,
     _PolicyInterval,
     bound_hides,
@@ -349,7 +350,9 @@ def reported_status(estimates: Mapping[str, ParameterEstimate]) -> InferenceStat
     if not estimates:
         return "influence_curve"
     fitted = tuple(
-        name for name, estimate in estimates.items() if estimate.inference not in PARAMETER_STATUSES
+        name
+        for name, estimate in estimates.items()
+        if estimate._as_input().inference not in PARAMETER_STATUSES
     )
     return inference_status(estimates, fitted or tuple(estimates))
 
@@ -852,7 +855,8 @@ def estimate_covariance(
 ) -> FloatArray:
     """Joint covariance under the rule the selected estimates declare.
 
-    Hidden variance enters each diagonal after leverage scaling. No part of it
+    A contrast adds hidden variance to its diagonal after leverage scaling. A rule mean's
+    marginal allowance stays out of the joint covariance. No part of it
     is shared between contrasts in the off-diagonal entries.
 
     The ``"centered"`` rule is the sample covariance at the observation or declared cluster
@@ -880,7 +884,7 @@ def estimate_covariance(
         covariance = covariance + fold_covariance_matrix(records)
     covariance = leverage_scaled(covariance, estimates, chosen)
     for index, name in enumerate(chosen):
-        if estimates[name].supplies_inference:
+        if estimates[name].supplies_inference and estimates[name]._level_source is None:
             covariance[index, index] += estimates[name]._added
     return covariance
 
@@ -1083,6 +1087,28 @@ def _decided(
         return status, None, {}, support, ()
     lowered = [item.deciding_df for item in inputs if item.deciding_df is not None]
     fields: dict[str, Any] = {"deciding_df": min(lowered)} if lowered else {}
+    if any(item._event_hits for item in inputs):
+        # Recompute the diagnostic reference on the combination's own units.
+        # No gradient, including a zero one, clears a selected visit.
+        own = derived_deciding(inputs, slopes)
+        status = precedent_status((status, CONSTANT_NODE_STATUS))
+        if own is None:
+            dfs = [item._event_df or item.stamped_df for item in inputs]
+            return (
+                status,
+                None,
+                {"_event_df": min((d for d in dfs if d is not None), default=None)},
+                support,
+                (),
+            )
+        if own.withheld is not None:
+            status = precedent_status((status, own.withheld))
+        fields = {
+            **own.fields,
+            "_event_df": own.reference_df or own.fields.get("deciding_df"),
+            "deciding_df": None,
+        }
+        return status, None, fields, support, own.parts
     own = derived_deciding(inputs, slopes) if supplies_inference(status) else None
     if own is None:
         return status, minimum_reference_df(inputs), fields, support, ()
@@ -1109,7 +1135,10 @@ def _status_before_deciding(
     inputs = [estimates[key] for key in chosen]
     if status != FEW_DECIDING_UNITS_STATUS or not (own or all(item.deciding for item in inputs)):
         return status
-    return precedent_status(item.design_status or item.inference for item in inputs)
+    prior = precedent_status(item.design_status or item.inference for item in inputs)
+    if any(item._event_hits for item in inputs):
+        return precedent_status((prior, CONSTANT_NODE_STATUS))
+    return prior
 
 
 class _DefaultDifference(str):
@@ -1351,6 +1380,7 @@ def smooth_contrast(
     Pass ``cluster=result.data.cluster`` if a selected estimate records fewer
     clusters than rows.
     """
+    estimates = {k: v._as_input() for k, v in estimates.items()}
     implicit = scale is _DEFAULT_DIFFERENCE
     if implicit:
         scale = "difference"
@@ -1523,6 +1553,7 @@ def smooth_contrast(
             estimate,
             **floors,
             **decided,
+            _event_hits=_event_union(inputs),
             _unspecified_contrast=implicit,
             _inherited_flag=_input_reason(inputs),
             sampled_clusters=fewest_sampled_clusters(inputs),
@@ -1717,7 +1748,7 @@ def smooth_contrast(
 
     if transform is not None:
         estimate = replace(estimate, transform=transform)
-    else:
+    elif not estimate._event_hits:
         estimate = level_difference(
             _difference_of_means(estimate, inputs, slopes, _pair_weight, _unit_variance)
         )
@@ -2024,6 +2055,7 @@ def transform_estimate(
             "This estimate already has a transform, so call transform_estimate on the original "
             "untransformed estimate."
         )
+    estimate = estimate._as_input()
     if estimate.cluster_terms is not None and cluster is None:
         raise ValueError(
             f"{estimate.name} carries its variance by cluster, so transform_estimate needs the "
@@ -2113,6 +2145,8 @@ def transform_estimate(
         if estimate._mar is None
         else replace(estimate._mar, gross=estimate._mar.gross * slope**2),
         skew_interval=estimate._contrast is not None,
+        _event_hits=estimate._event_hits,
+        _event_df=estimate._event_df,
         _incidence=estimate._incidence,
         _inherited_flag=_input_reason([estimate]) if estimate._contrast is None else "",
         _unspecified_contrast=estimate._unspecified_contrast and estimate.components is None,
@@ -2149,6 +2183,8 @@ def as_reported(draw: ParameterEstimate, reported: ParameterEstimate) -> Paramet
     and :func:`median_derived` can combine them. Each draw keeps its own hidden-variance
     flag. The median's flag belongs to the report alone.
     """
+    if reported._event_hits:
+        draw = replace(draw, _event_hits=_event_union([reported, draw]))
     before = status_before(draw, reported.inference)
     if reported.inference == FEW_DECIDING_UNITS_STATUS and before and reported.design_status:
         # The sparse-arm label reaches the report after the median, and not the draws.
@@ -2776,6 +2812,7 @@ def ratio_contrast(
         covariance rules or statuses, when required cluster codes are missing, or when
         a level is outside the domain of the log.
     """
+    estimates = {k: v._as_input() for k, v in estimates.items()}
     chosen = select_estimates(estimates, (numerator, denominator))
     for key in chosen:
         if estimates[key].scale != "level":
@@ -2887,6 +2924,7 @@ def ratio_contrast(
             estimate,
             **floors,
             **decided,
+            _event_hits=_event_union([top, bottom]),
             score_offset=curve_slopes[0] * top.score_offset + curve_slopes[1] * bottom.score_offset,
             sampled_clusters=fewest_sampled_clusters([top, bottom]),
         ),
@@ -2941,7 +2979,8 @@ def ratio_contrast(
         estimate = replace(estimate, _mar=mar)
     result = policy_contrast(estimate, [top, bottom], slopes)
     if (
-        not complement
+        not result._event_hits
+        and not complement
         and cluster is None
         and (top._level_hits or bottom._level_hits)
         and result.inference in ("constant_node_plugin", "constant_arm_cell_plugin")
@@ -3677,7 +3716,7 @@ def attach_bootstrap(
 
     estimates = {
         name: (
-            estimate.with_bootstrap(summary(name, estimate))
+            estimate.with_bootstrap(summary(name, estimate._as_input()))
             if name in bootstrap.draws
             else estimate
         )

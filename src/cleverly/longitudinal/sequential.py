@@ -5447,15 +5447,21 @@ def constant_nodes(fit: RegimenFit) -> tuple[int, ...]:
         return fit.hazard_constant_nodes
     if fit.constant_terms is not None:
         return fit.constant_terms
-    return tuple(
-        step.time
-        for step in fit.steps
-        if constant_target(
+    return tuple(time for time, _ in _constant_endpoints(fit))
+
+
+def _constant_endpoints(fit: RegimenFit) -> tuple[tuple[int, float], ...]:
+    """Iterated regression nodes and the endpoint needed to explain each one."""
+    live = fit.obs_weights > 0.0
+    endpoints = []
+    for step in fit.steps:
+        value = constant_target(
             step.pseudo_outcome if step.regression_target is None else step.regression_target,
-            step.trained_on & (fit.obs_weights > 0.0),
+            step.trained_on & live,
         )
-        is not None
-    )
+        if value is not None:
+            endpoints.append((step.time, value))
+    return tuple(endpoints)
 
 
 def boundary_cells(fit: RegimenFit) -> tuple[BoundaryCell, ...]:
@@ -5635,7 +5641,10 @@ def boundary_loadings(
             decision[:, position, node] += binomial
             carried = coefficient > 0.0
             if cell.mass is None or not carried.any():
-                loadings[:, position, node] += binomial
+                capped = min(bound, 0.5)
+                loadings[:, position, node] += (
+                    abs(scale) * cell.terms * np.sqrt(capped * (1.0 - capped)) * per_unit
+                )
                 nodes.append(BoundaryNode(name, cell.time, cell.value, m, bound))
                 continue
             carriers = np.bincount(units[carried], minlength=n_units)

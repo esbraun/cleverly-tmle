@@ -382,7 +382,7 @@ def _description(c: Caution, place: str) -> str:
         value, units = c.level_outcome
         who = "Everybody" if value else "Nobody"
         group = {"visit 1, level 1": "treated", "visit 1, level 0": "untreated"}.get(
-            where, f"at {where}"
+            where, f"counted for {where}"
         )
         return (
             f"{who} among the {units} {group} had the outcome. The interval "

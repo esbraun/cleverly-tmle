@@ -2843,6 +2843,9 @@ p-value and the band, and a contrast or ratio that reads such a mean, `rr`, `or`
 included, inherits the status. A whole-arm loss applies under both MOVER and the skew-widened t.
 A loss confined to one treatment level in a varying node allows [a direct difference](technical-reference/inference.md#a-difference-with-a-constant-treatment-level)
 when its full additional variance is included.
+A [binary rule mean](technical-reference/inference.md#a-binary-rule-mean-with-a-constant-final-level)
+can also recover an interval at one final level with up to two decisions. The gap remains
+for a whole arm, a boundary estimate and an unsolved equation.
 
 The check reads the arm means, these regime-type means and the
 working-model and projection coefficients of a point-treatment TMLE-family fit; a coefficient reads
