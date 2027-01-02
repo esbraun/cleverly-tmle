@@ -60,6 +60,12 @@ now give limits for attributable risk and fraction where the table used to say
 “Missing limits”. Points stay fixed. Existing intervals can widen by more than
 10%. With weak overlap an interval can still miss even with both outcomes observed.
 
+For independent rows, intervals of binary attributable risks and fractions now also allow for
+sampling error when nobody in a group has an observed outcome. Point estimates stay the same. In one
+setting coverage of such samples rose from 84% to 96% for the risk and from 87% to 94% for the
+fraction, and the median fraction interval is 1.2 times as wide. See the
+[evidence](../technical-reference/evidence.md#where-the-repeated-sampling-evidence-lives).
+
 The fast longitudinal bootstrap now works when a panel has fewer than ten distinct
 rows, as can happen with a binary covariate, treatment and outcome. The panel still
 needs at least ten observations. With a continuous outcome it no longer drops a draw only
