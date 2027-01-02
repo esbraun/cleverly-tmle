@@ -13,22 +13,46 @@ responses in both fitted means. Single-fit limits can widen. That favors the
 coverage and tail checks here, which impose no PAF width ceiling. The points
 stay fixed. No evidence indicates a change of verdict for the repeated fits.
 
-In an exploratory example with very low response and five stacked folds, 481
-of 500 intervals covered the truth, compared with 298 before the change.
-Among the 213 samples with no response in the focal group, 196 covered
-(92%). In a separate example with unequal weights, 39 of 46 such samples
-covered. Treating a fixed risk change as a variance contribution can leave too
-little room for sampling error. These conditional counts give no coverage guarantee.
+A second study measures the revised interval. Its
+[declaration](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x424.md)
+fixes the laws and checks before any draw. Each cell has 4,000 samples of 2,000 rows
+with missing outcomes. In one group 0.2% to 1% of the outcomes are seen, except in
+`ordinary`. Three controls switch off a part of the rule on samples of their own.
 
-A group with one success and one failure can still have poor coverage. With
-an additive outcome model that missed an interaction, only three of nine
-samples with mixed responses covered, including zero of six with exactly
-one response of each kind. The overlap caution in the review was
-`poor_overlap`. Check the event and response counts together and validate
-the interval with the learners and weights you use. The registered results
-below do not validate the revised interval on these examples.
+| cell | fit | coverage | lower limit |
+| --- | --- | ---: | ---: |
+| `ordinary`: 65% of the group responds | in sample | 95.2% | 94.2% |
+| `few`: about two treated responders | in sample | 98.6% | 98.0% |
+| `reference`: about two untreated responders | in sample | 99.7% | 99.4% |
+| `extrap`: about one responder, and the group carries little of the risk | in sample | 97.0% | 96.2% |
+| `fold5`: the same | five stacked folds | 95.5% | 94.6% |
+| control `few_slope`: `few` with the linear bound alone | in sample | 92.2% | 91.1% |
+| control `extrap_slope`: `extrap` with the linear bound alone | in sample | 64.5% | 62.5% |
+| control `initial`: `fold5` with the predictions before targeting | five stacked folds | 87.1% | 85.7% |
 
-## What the study compares
+The lower limit is the 99% confidence limit for coverage. It must reach 92% in the first
+five rows and stay below 92% in the controls. All eight checks pass.
+
+The coverage is an average over samples that differ a lot. In the two `extrap` laws it
+depends on what the small group shows:
+
+| outcomes seen in the group | `extrap` | `fold5` |
+| --- | ---: | ---: |
+| only zeros | 2,538 of 2,538 | 2,478 of 2,478 |
+| none | 1,335 of 1,436 (93.0%) | 1,333 of 1,480 (90.1%) |
+| only ones | 6 of 11 | 3 of 13 |
+| both | 0 of 15 | 8 of 29 |
+
+- With no outcome at all, a fixed risk change counted as variance leaves too little room
+  for sampling error. Without the revision 52 of 1,432 such samples covered. In a separate
+  example with unequal weights 39 of 46 covered.
+- A group with one success and one failure gets no addition. With an additive outcome
+  model that missed an interaction, three of nine such samples covered.
+
+Read the event and response counts together, and look for the overlap caution
+`poor_overlap`. Validate the interval with the learners and weights you use.
+
+## What the first study compares
 
 The [study module](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/policy_ratio_interval.py)
 specifies 27 laws and 4,000 independent samples per law. It compares limits on
@@ -124,7 +148,9 @@ labels of the mediation and attributable-risk laws.
 
 The [committed results](https://github.com/esbraun/cleverly-tmle/tree/main/tests/canonical/policy_ratio_interval)
 hold every sample, the verdicts and the record of the run.
-`tests/unit/test_policy_ratio_interval_design.py` recomputes the verdicts.
+`tests/unit/test_policy_ratio_interval_design.py` recomputes the verdicts. The second
+study's [results](https://github.com/esbraun/cleverly-tmle/tree/main/tests/canonical/x424)
+are checked the same way in `tests/unit/test_x424_design.py`.
 
 ## How to read a result
 
