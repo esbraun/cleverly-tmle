@@ -771,7 +771,7 @@ def test_unpriced_longitudinal_examples(monkeypatch: pytest.MonkeyPatch) -> None
     assert 0 < partial.priced_fits < partial.total_candidate_fits
     assert partial.priced_fits + partial.unpriced_fits == partial.total_candidate_fits
     assert any(item.member == "random_forest" for item in partial.unpriced_members)
-    assert "priced fits alone" in " ".join(str(partial.summary()).split())
+    assert any("priced fits alone" in str(item) for item in partial.summary().header)
     for options in ({}, reduced):
         with monkeypatch.context() as patch:
             patch.setattr(_cost, "COSTS", {})
