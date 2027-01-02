@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.special import expit
+from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
 from sklearn.dummy import DummyClassifier
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
@@ -37,6 +38,7 @@ from cleverly.fluctuation.iterative import InitialFit, solve_fluctuation
 from cleverly.fluctuation.one_step import solve_one_step
 from cleverly.fluctuation.submodel import Submodel, restrict, stitch, stratify
 from cleverly.learners.crossfit import random_partition
+from cleverly.longitudinal import LTMLE
 from cleverly.msm import MSM
 from cleverly.utils.bounds import OutcomeFloor
 from cleverly.validation.score import score_check
@@ -1389,3 +1391,311 @@ def test_a_separated_direction_is_not_converged_at_any_coding(solver: str) -> No
         assert fit.separation is not None and not fit.converged
         assert fit.failure == "separation_suspected"
         np.testing.assert_array_equal(np.flatnonzero(fit.separation.rows), [7])
+
+
+class _CellPilot(ClassifierMixin, BaseEstimator):
+    """An external pilot underestimates the event risk in the third cell."""
+
+    def __init__(self, column=1, rare=0.004):
+        self.column = column
+        self.rare = rare
+
+    def fit(self, X, y, sample_weight=None):
+        self.classes_ = np.arange(2)
+        return self
+
+    def predict_proba(self, X):
+        p = np.where(np.asarray(X)[:, self.column] == 2, self.rare, 0.25)
+        return np.column_stack([1 - p, p])
+
+
+class _PseudoPilot(RegressorMixin, BaseEstimator):
+    def fit(self, X, y, sample_weight=None):
+        return self
+
+    def predict(self, X):
+        return np.where(np.asarray(X)[:, 0] == 2, 0.03, 0.4)
+
+
+def _cell_fit(mode, *, index=None, rule="scaled_var", cap=500, cluster=False, coding=None):
+    rng = np.random.default_rng(937409101 if index is None else 837409100 + index)
+    n = 400
+    v = rng.integers(0, 3, n)
+    risk = 0.3 if index is None else np.choose(v, [0.25, 0.35, 0.15])
+    data = pd.DataFrame(
+        {
+            "V": v,
+            "X": rng.normal(size=n),
+            "A": rng.binomial(1, 0.5, n),
+            "Y": rng.binomial(1, risk, n),
+            "C": np.arange(n) // 2,
+        }
+    )
+
+    def cells(a, w):
+        x = np.eye(3)[w.V.to_numpy().astype(int)]
+        h = a * x if index is None else np.column_stack([(1 - a) * x, a * x])
+        return h if coding is None else h @ coding
+
+    with warnings.catch_warnings(record=True) as notices:
+        warnings.simplefilter("always")
+        result = (
+            TMLE(
+                msm=MSM(
+                    design=cells,
+                    terms=tuple("abc" if index is None else "abcdef"),
+                    design_kind="known",
+                ),
+                outcome_learner=_CellPilot(rare=0.004 if index is None else 0.015),
+                treatment_learner=DummyClassifier(),
+                n_folds=5,
+                random_state=17,
+                simultaneous=False,
+                max_iter=cap,
+                step_bound=0.5,
+                iterate=mode,
+                stopping=rule,
+            )
+            .fit(
+                data, outcome="Y", treatment="A", covariates=["V", "X"], id="C" if cluster else None
+            )
+            .single()
+        )
+    return next(iter(result.fluctuations.values())), result, [w.category for w in notices]
+
+
+def _same_estimates(left, right):
+    assert left.estimates.keys() == right.estimates.keys()
+    for name, e in left.estimates.items():
+        other = right.estimates[name]
+        assert (e.psi, e.ci, e.support.label) == (other.psi, other.ci, other.support.label)
+        np.testing.assert_array_equal(e.influence_curve, other.influence_curve)
+
+
+def _same_walk(best, last):
+    assert best.best_iterate == last.n_iter and last.best_iterate is None
+    assert best.converged and last.converged
+    assert len(best.trace) == best.n_iter + 1
+    np.testing.assert_equal(
+        dataclasses.asdict(dataclasses.replace(best, best_iterate=None)), dataclasses.asdict(last)
+    )
+
+
+@pytest.mark.parametrize(
+    ("index", "rule", "cluster", "step"),
+    [
+        (None, "scaled_var", False, 2),
+        (2, "scaled_var", True, 4),
+        (2, "scaled_var", False, 4),
+        (2, "relative", False, 32),
+    ],
+)
+def test_keep_passing_projection(index, rule, cluster, step):
+    options = {"index": index, "rule": rule, "cluster": cluster}
+    last, ref, expected = _cell_fit("last", cap=step, **options)
+    best, result, seen = _cell_fit("best", **options)
+    assert seen == expected == []
+    _same_walk(best, last)
+    _same_estimates(result, ref)
+
+
+def test_distance_to_solved_projection():
+    first, early, _ = _cell_fit("last", cap=1)
+    best, result, _ = _cell_fit("best")
+    root, solved, _ = _cell_fit("last", rule="relative")
+    assert root.converged and first.rule_ratio > 1 >= best.rule_ratio
+
+    def distance(at):
+        return max(
+            abs(at.estimates[k].psi - e.psi) / e.std_error for k, e in solved.estimates.items()
+        )
+
+    assert distance(result) < distance(early)
+
+
+def test_two_node_projection_keeps_passing_updates():
+    rng = np.random.default_rng([11, 0])
+    n = 300
+    v = rng.integers(0, 3, n)
+    y1 = rng.binomial(1, np.choose(v, [0.2, 0.3, 0.15]))
+    y2 = np.where(y1 == 1, 1, rng.binomial(1, 0.2, n))
+    data = pd.DataFrame(
+        {"V": v, "A": rng.binomial(1, 0.5, n), "Y1": y1, "Y2": y2, "C1": 1, "C2": 1}
+    )
+
+    def cells(label, h, x):
+        c = np.eye(3)[np.asarray(x["V"]).astype(int)]
+        a = float(str(label) == "treat")
+        return np.column_stack([c * a, c * (1 - a)])
+
+    def run(mode):
+        return LTMLE(
+            {"treat": 1, "control": 0},
+            n_folds=1,
+            msm=MSM(design=cells, terms=tuple("abcdef"), design_kind="known", link="logit"),
+            outcome_learner=_CellPilot(0, 0.015),
+            pseudo_learner=_PseudoPilot(),
+            treatment_learner=DummyClassifier(),
+            censoring_learner=DummyClassifier(),
+            step_bound=0.5,
+            stopping="scaled_var",
+            iterate=mode,
+            max_iter=400,
+        ).fit(
+            data,
+            treatment="A",
+            outcome=["Y1", "Y2"],
+            baseline=["V"],
+            censoring=["C1", "C2"],
+            time_varying=[[], []],
+        )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", ConvergenceWarning)
+        _same_estimates(run("last"), run("best"))
+
+
+def test_passing_boundary_keeps_companion(monkeypatch):
+    """At equality the Gram statistic wins even when the information norm increased."""
+    captured = []
+    original = iterative._solve_fluctuation_bounded
+
+    def record(y, q, h, w, mask, **kwargs):
+        captured.append((y, q, h, w, mask, kwargs))
+        return original(y, q, h, w, mask, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(iterative, "_solve_fluctuation_bounded", record)
+        _cell_fit("last", index=2, rule="relative")
+    ((y, q, h, w, mask, options),) = captured
+    companion = InitialFit(np.full_like(y, 0.4), {a: np.full_like(y, 0.4) for a in h.arms})
+    options.update(carry=[companion], warn=False)
+    states = []
+    state = FreeBasis.state
+
+    def remember(self, fit):
+        current = state(self, fit)
+        states.append(current)
+        return current
+
+    with monkeypatch.context() as patch:
+        patch.setattr(FreeBasis, "state", remember)
+        last = original(y, q, h, w, mask, **options)
+    tol = states[-1].statistic
+    assert tol < min(s.statistic for s in states[:-1])
+    assert states[-1].norm > min(s.norm for s in states[1:-1])
+    options.update(tol=tol, iterate="best")
+    best = original(y, q, h, w, mask, **options)
+    assert np.any(last.carried[0].observed != companion.observed)
+    _same_walk(best, last)
+
+
+def test_exact_cell_projection_needs_no_step():
+    # Each arm in each cell has one event in four and propensity one half.
+    v = np.repeat([0, 1], 8)
+    a = np.tile(np.repeat([0, 1], 4), 2)
+    y = np.tile([1.0, 0.0, 0.0, 0.0], 4)
+    x = np.eye(2)[v]
+    q = np.full(16, 0.25)
+    h = Submodel(2 * x, {0.0: 2 * x, 1.0: 2 * x}, ("a", "b"), "msm", free_basis=True)
+    fit = solve_fluctuation(
+        y,
+        InitialFit(q, {0.0: q, 1.0: q}),
+        h,
+        np.ones_like(q),
+        step_bound=0.5,
+        iterate="best",
+        floor=FLOOR,
+    )
+    assert fit.converged and fit.best_iterate == fit.n_iter == 0
+    np.testing.assert_array_equal(fit.score, np.zeros(2))
+    for arm, p in fit.targeted.arms.items():
+        rows = a == arm
+        beta = np.linalg.solve(x[rows].T @ x[rows], x[rows].T @ p[rows])
+        np.testing.assert_array_equal(beta, [0.25, 0.25])
+
+
+def test_unsolved_projection_keeps_information_minimum():
+    best, result, seen = _cell_fit("best", index=65, cap=4)
+    third, ref, _ = _cell_fit("last", index=65, cap=3)
+    fourth, _, _ = _cell_fit("last", index=65, cap=4)
+    assert best.best_iterate == 3 and best.n_iter == 4
+    assert best.rule_ratio == third.rule_ratio > fourth.rule_ratio > 1
+    assert best.trace == fourth.trace and ConvergenceWarning in seen
+    _same_estimates(result, ref)
+
+
+def test_passing_score_cannot_clear_separation():
+    rng = np.random.default_rng([5, 0])
+    g = rng.integers(0, 3, 300)
+    y = rng.binomial(1, 0.3, 300).astype(float)
+    y[g == 2] = 0
+    h = 2 * np.eye(3)[g]
+    q = np.full_like(y, 0.25)
+    with pytest.warns(ConvergenceWarning):
+        fit = solve_fluctuation(
+            y,
+            InitialFit(q, {1.0: q}),
+            Submodel(h, {1.0: h}, tuple("abc"), "msm", free_basis=True),
+            np.ones_like(y),
+            step_bound=0.5,
+            max_iter=500,
+            tol=1e-3,
+            iterate="best",
+            floor=OutcomeFloor(1e-3, 1 - 1e-3),
+        )
+    assert fit.best_iterate == fit.n_iter < 500
+    assert not fit.converged and fit.separation is not None
+    assert fit.failure == "separation_suspected"
+
+
+def test_passing_projection_survives_recoding():
+    coding = 10 * np.array([[1.0, 1.0, 0.0], [0.0, 1.0, 1.0], [0.0, 0.0, 1.0]])
+    plain, ref, _ = _cell_fit("best")
+    mixed, result, _ = _cell_fit("best", coding=coding)
+    assert plain.best_iterate == mixed.best_iterate == 2
+    for attr in ("psi", "influence_curve"):
+
+        def values(r, attr=attr):
+            return np.array([getattr(e, attr) for e in r.estimates.values()])
+
+        np.testing.assert_allclose(coding @ values(result), values(ref), atol=1e-10)
+    np.testing.assert_allclose(mixed.targeted.observed, plain.targeted.observed)
+
+
+def test_masked_projection_preserves_row_alignment():
+    rng = np.random.default_rng(937409101)
+    n = 400
+    v = rng.integers(0, 3, n)
+    h = 2 * np.eye(3)[v]
+    q = np.where(v == 2, 0.004, 0.25)
+    y = rng.binomial(1, 0.3, n).astype(float)
+    mask = np.arange(n) % 13 != 0
+    y[~mask] = np.nan
+    w = (np.arange(n) % 11 != 0).astype(float)
+    folds = np.arange(n) % 5
+
+    def run(rows, mode):
+        x = h[rows]
+        p = q[rows]
+        return solve_fluctuation(
+            y[rows],
+            InitialFit(p, {1.0: p}),
+            Submodel(x, {1.0: x}, tuple("abc"), "msm", free_basis=True),
+            w[rows],
+            mask[rows],
+            step_bound=0.5,
+            stopping="scaled_var",
+            stop=StopContext(None, 1.0),
+            iterate=mode,
+            floor=FLOOR,
+            max_iter=500,
+        )
+
+    for fold in range(5):
+        rows = np.flatnonzero(folds == fold)
+        perm = rng.permutation(len(rows))
+        ref = run(rows, "last")
+        moved = run(rows[perm], "best")
+        assert ref.converged and moved.best_iterate == ref.n_iter
+        np.testing.assert_allclose(moved.targeted.observed, ref.targeted.observed[perm], atol=1e-10)
