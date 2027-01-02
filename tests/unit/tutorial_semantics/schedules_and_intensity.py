@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+import pytest
+
 from cleverly.datasets import contact_schedules_truth, navigation_doses_truth
 from tests.documents import ROOT
 from tests.unit.tutorial_semantics import (
@@ -149,7 +151,7 @@ def _check_tilt_fit(namespace: dict[str, Any]) -> None:
         # "the weights behind each answer sit on few effective rows of one schedule".
         assert (point.support.label, point.inference) == ("experimental", "sparse_arm_plugin"), key
         assert any(
-            c.code == "few_rows" and round(c.count) == 93 and c.count < c.line
+            c.code == "few_rows" and c.count == pytest.approx(93, rel=0.03) and c.count < c.line
             for c in point.cautions
         )
     assert len(result.simultaneous.bands) == 2

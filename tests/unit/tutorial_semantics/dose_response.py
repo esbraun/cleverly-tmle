@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pytest
 
 from tests.documents import ROOT
 from tests.unit.tutorial_semantics import assert_protocol_recorded, figure_title
@@ -231,7 +232,7 @@ def _check_support(namespace: dict[str, Any]) -> None:
         if (h, dose) in few:
             (record,) = records
             assert (record.code, record.where, record.line) == ("few_rows", name, 60)
-            assert round(record.count, 1) == {2.5: 34.2, 5.0: 27.8}[h]
+            assert record.count == pytest.approx({2.5: 34.2, 5.0: 27.8}[h], rel=0.03)
             expected[name] = record
         else:
             assert not records

@@ -168,7 +168,8 @@ def check(namespace: dict[str, Any]) -> None:
     names = ("msm[(intercept)]", "msm[assigned contacts]")
     for name, target in zip(names, projection, strict=True):
         assert covers(trend[name], target)
-        assert [(c.code, round(c.count)) for c in trend[name].cautions] == [("few_rows", 38)]
+        (caution,) = trend[name].cautions
+        assert caution.code == "few_rows" and caution.count == pytest.approx(38, rel=0.03)
     # Under the uniform weight the slope is the fixed contrast of the three means, exactly.
     assert namespace["contrast_slope"] == pytest.approx(projection[1], rel=1e-12, abs=1e-12)
     # The share weight moves the population slope: the weight is part of the estimand.

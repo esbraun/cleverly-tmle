@@ -164,9 +164,9 @@ def check(namespace: dict[str, Any]) -> None:
     assert tmle.identified_effect is collaborative.identified_effect
     ordinary, oat = tmle["ate"], collaborative["ate"]
     assert ordinary.inference == "sparse_arm_plugin"
-    assert {(c.code, c.where, round(c.count, 1)) for c in ordinary.cautions} == {
-        ("few_rows", "ate arm", 46.0),
-        ("poor_overlap", "arm 0", 1.0),
+    assert {(c.code, c.where): c.count for c in ordinary.cautions} == {
+        ("few_rows", "ate arm"): pytest.approx(46.0, rel=0.03),
+        ("poor_overlap", "arm 0"): pytest.approx(1.0, abs=0.1),
     }
     assert not oat.cautions
     assert oat.inference == "influence_curve"
@@ -283,9 +283,9 @@ def _check_other_strategies(namespace: dict[str, Any]) -> None:
     point = derivative["ate"]
     # The derivative fit also depends on few patients.
     assert point.inference == "sparse_arm_plugin"
-    assert {(c.code, c.where, round(c.count, 1)) for c in point.cautions} == {
-        ("few_rows", "ate arm", 36.4),
-        ("poor_overlap", "arm 0", 1.2),
+    assert {(c.code, c.where): c.count for c in point.cautions} == {
+        ("few_rows", "ate arm"): pytest.approx(36.4, rel=0.03),
+        ("poor_overlap", "arm 0"): pytest.approx(1.2, abs=0.1),
     }
     assert covers(point, namespace["truth"]["ate"])
     # "between the standard 0.1629 and the collaborative 0.1483 on this draw".

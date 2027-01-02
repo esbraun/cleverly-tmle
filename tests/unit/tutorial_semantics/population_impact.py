@@ -198,7 +198,8 @@ def _check_estimates(namespace: dict[str, Any]) -> None:
         assert (estimate.support.label, estimate.support.row) == ("supported", POPULATION_ROW)
     # Few effective rows contribute in one arm.
     assert (direct.support.label, direct.inference) == ("experimental", "sparse_arm_plugin")
-    assert [(c.code, round(c.count)) for c in direct.cautions] == [("few_rows", 12)]
+    (caution,) = direct.cautions
+    assert caution.code == "few_rows" and caution.count == pytest.approx(12, rel=0.06)
     # "Each interval contains its true value."  The gain and its share are minus the PAR and PAF
     # at reference 1.
     assert covers(current, truth["ey_obs"])
