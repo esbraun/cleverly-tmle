@@ -15,6 +15,7 @@ import pandas as pd
 from scipy.special import expit, logit
 from scipy.stats import binom
 
+from cleverly.exceptions import DataError
 from cleverly.inference import _hidden, results
 from cleverly.sensitivity.missingness import missingness_tilt
 from cleverly.utils.quantiles import beta_quantile
@@ -39,6 +40,7 @@ columns = [
     "omitted",
     "cautions",
     "warnings",
+    "reason",
 ]
 
 
@@ -113,12 +115,30 @@ def one(j, i, smoke):
         patch.object(results, "attributable", instrument),
     ):
         warnings.simplefilter("always")
-        f = fit(j, data)
-        if j == 2:
+        try:
+            f = fit(j, data)
+        except DataError as exc:
+            f = None
+            failure = f"DataError: {exc}"
+        if f is not None and j == 2:
             frame = (
                 missingness_tilt(f, [-1.0], estimands=list(names)).to_frame().set_index("estimand")
             )
+    notes = "|".join(sorted({w.category.__name__ for w in ws}))
     for key, truth in zip(names, (o - b, 1 - b / o), strict=True):
+        reason = ""
+        if f is None:
+            reason = failure
+        elif j == 2:
+            status = frame.loc[key, "interval_status"]
+            if status in ("diagnostic", "refused"):
+                reason = f"{status}: {f[key].inference}"
+        elif not f[key].supplies_inference:
+            reason = str(f[key].inference)
+        if reason:
+            row = [j, i, key, m, e, np.nan, np.nan, np.nan, truth, *counters[key]]
+            yield [*row, "unavailable", notes, reason]
+            continue
         if j == 2:
             x = frame.loc[key]
             psi, lower, upper = x.psi, x.ci_lower, x.ci_upper
@@ -143,7 +163,8 @@ def one(j, i, smoke):
             truth,
             *counters[key],
             caution,
-            "|".join(sorted({w.category.__name__ for w in ws})),
+            notes,
+            "",
         ]
 
 
@@ -174,11 +195,12 @@ def check_hooks(j, rows):
         raise ValueError("no active noise")
 
 
-def verdict(j, key, group, n, hits):
-    low = beta_quantile(0.005, hits, n - hits + 1) if hits else 0.0
+def verdict(j, key, group, n, hits, missing=0):
     gate = (j < 4 and group in ("all", "empty")) or (
         group == "empty" and (j, key) in ((4, "paf"), (5, "par"))
     )
+    score = hits + missing if gate and j in (4, 5) else hits
+    low = beta_quantile(0.005, score, n - score + 1) if score else 0.0
     return low, gate, n > 0 and ((low >= 0.92) == (j < 4)) if gate else None
 
 
@@ -195,7 +217,8 @@ def summary(d):
             for group, rows in ((tag, y), (tag + "_silent", y[y.cautions == "silent"])):
                 n = len(rows)
                 hits = int(rows.truth.between(rows.l, rows.u).sum())
-                low, gate, ok = verdict(j, key, group, n, hits)
+                missing = int((rows.reason != "").sum())
+                low, gate, ok = verdict(j, key, group, n, hits, missing)
                 w = rows.u - rows.l
                 out.append(
                     [
@@ -205,6 +228,7 @@ def summary(d):
                         n,
                         hits,
                         hits / n if n else np.nan,
+                        missing,
                         low,
                         sum(rows.u < rows.truth),
                         sum(rows.l > rows.truth),
@@ -224,6 +248,7 @@ def summary(d):
             "n",
             "hits",
             "coverage",
+            "missing",
             "low",
             "below",
             "above",
@@ -240,9 +265,16 @@ def read_blocks(o):
     paths = {o / str(b % 8 + 1) / f"{j}-{b}.csv": (j, b) for j in range(7) for b in range(R // 100)}
     if set(o.glob("*/*.csv")) != set(paths):
         raise ValueError("missing or unexpected block")
+    fields = ["psi", "l", "u"]
     parts = []
     for path, (j, b) in paths.items():
-        frame = pd.read_csv(path, header=None, keep_default_na=False, float_precision="round_trip")
+        frame = pd.read_csv(
+            path,
+            header=None,
+            keep_default_na=False,
+            na_values={columns.index(k): ["", "nan"] for k in fields},
+            float_precision="round_trip",
+        )
         frame.columns = columns
         if list(zip(frame.j, frame.i, frame.key, strict=True)) != [
             (j, i, k) for i in range(100 * b, 100 * b + 100) for k in names
@@ -250,9 +282,13 @@ def read_blocks(o):
             raise ValueError(path.name)
         parts.append(frame)
     d = pd.concat(parts, ignore_index=True)
+    valid = d.reason == ""
+    numeric = d.drop(columns=[*fields, "key", "cautions", "warnings", "reason"])
     if not (
-        np.isfinite(d.drop(columns=["key", "cautions", "warnings"])).all().all()
-        and (d.l < d.u).all()
+        d.loc[~valid, fields].isna().all().all()
+        and np.isfinite(d.loc[valid, fields]).all().all()
+        and np.isfinite(numeric).all().all()
+        and (d.l[valid] < d.u[valid]).all()
     ):
         raise ValueError("invalid readings")
     return d

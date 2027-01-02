@@ -1,5 +1,6 @@
 """Check X433's decisions and omission control without drawing a study key."""
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -62,6 +63,7 @@ def test_summary():
                         *counts,
                         "silent" if i == 0 else "unavailable",
                         "",
+                        "",
                     ]
                 )
     v = study.summary(pd.DataFrame(rows, columns=study.columns))
@@ -88,6 +90,10 @@ def test_reconstruction(tmp_path, monkeypatch):
                 writer = csv.writer(f)
                 for i in range(block * 100, block * 100 + 100):
                     for key in study.names:
+                        if i == 0:
+                            row = [j, i, key, 0, 0, np.nan, np.nan, np.nan, 0.0, *([0] * 5)]
+                            writer.writerow([*row, "unavailable", "", "withheld"])
+                            continue
                         writer.writerow(
                             [
                                 j,
@@ -102,12 +108,60 @@ def test_reconstruction(tmp_path, monkeypatch):
                                 *counts,
                                 "unavailable",
                                 "",
+                                "",
                             ]
                         )
     study.merge(tmp_path)
     assert json.loads((tmp_path / "manifest.json").read_text())["replicates"] == 200
     assert len(pd.read_parquet(tmp_path / "rows.parquet")) == 2800
+    report = pd.read_csv(tmp_path / "summary.csv")
+    empty = report[report.group == "empty"]
+    assert (empty.missing == 1).all() and (empty.n == 200).all()
+    assert (empty["mean"] == 2).all()
+    assert (empty.coverage == np.where(empty.j.isin([4, 5]), 0, 199 / 200)).all()
+    assert (empty.hits + empty.below + empty.above == 199).all()
+    assert empty.loc[empty.gate & (empty.j >= 4), "low"].gt(0).all()
     path = tmp_path / "2" / "1-1.csv"
     path.write_bytes((tmp_path / "1" / "1-0.csv").read_bytes())
     with pytest.raises(ValueError):
         study.read_blocks(tmp_path)
+
+
+def test_missing_does_not_help_either_empty_gate():
+    for j, key in [(2, "paf"), (4, "paf"), (5, "par")]:
+        low, gate, ok = study.verdict(j, key, "empty", 1765, 1652, missing=1)
+        assert gate and not ok
+        assert (low >= 0.92) == (j != 2)
+
+
+def test_refused_fit_preserves_denominator(monkeypatch):
+    def refuse(*args):
+        raise study.DataError("no respondents")
+
+    monkeypatch.setattr(study, "sample", lambda *_: (None, 0, 0, 0.05, 0.1))
+    monkeypatch.setattr(study, "fit", refuse)
+    rows = list(study.one(5, 0, True))
+    assert [r[2] for r in rows] == ["par", "paf"]
+    for row in rows:
+        assert row[-1] == "DataError: no respondents"
+        assert np.isnan(row[5:8]).all()
+        assert row[9:14] == [0] * 5
+
+
+@pytest.mark.parametrize("j", [2, 3])
+def test_constant_reference_arm(monkeypatch, j):
+    data = pd.DataFrame(
+        {
+            "W": [0, 1] * 120,
+            "A": ([0] * 4 + [1] * 4) * 30,
+            "R": [0] * 8 + [1] * 232,
+            "Y": [np.nan] * 8 + [0, 0, 0, 0, 1, 0, 1, 0] * 29,
+        }
+    )
+    monkeypatch.setattr(study, "sample", lambda *_: (data, 58, 0, 0.05, 0.1))
+    rows = list(study.one(j, 0, True))
+    assert [r[2:5] for r in rows] == [["par", 58, 0], ["paf", 58, 0]]
+    for row in rows:
+        assert np.isnan(row[5:8]).all()
+        assert "constant_arm_cell_plugin" in row[-1]
+        assert ("diagnostic" in row[-1]) == (j == 2)
