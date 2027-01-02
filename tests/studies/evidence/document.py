@@ -240,6 +240,13 @@ def _tested(
     return f"{tested}. {context}"
 
 
+def _withheld_count(row: Any) -> str:
+    count = getattr(row, "withheld_replicates", None)
+    if count is None or pd.isna(count):
+        return ""
+    return f" ({int(count)} of {int(row.replicates)} withheld)"
+
+
 _RULE_STUDIES = {"learned-rule-fold-covariance", "learned-rule-optimal-regret"}
 
 
@@ -274,7 +281,7 @@ def _delivery(row: Any, shown: dict[str, float], lost: int) -> str:
 
 def _primary_delivery(record: StudyRecord, data: dict[str, pd.DataFrame], row: Any) -> str:
     if record.slug not in _RULE_STUDIES or "withheld" not in data.get("harness", {}):
-        return render(float(row.coverage))
+        return render(float(row.coverage)) + _withheld_count(row)
     from tests.studies._learned_rule_fold_covariance_law import shown_statistics
 
     keys = ["scenario", "replicate", "estimand"]
@@ -416,6 +423,8 @@ def property_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
                     + (
                         ", " + _delivery(row, row._asdict(), int(row.failed_replicates))
                         if record.slug in _RULE_STUDIES and hasattr(row, "withheld_count")
+                        else _withheld_count(row)
+                        if row.property != "shared_target"
                         else ""
                     )
                 ),

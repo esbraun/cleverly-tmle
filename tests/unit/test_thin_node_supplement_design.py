@@ -85,6 +85,49 @@ def test_the_arms_are_read_off_the_shipped_fit(name: str) -> None:
     assert flagged > 0
 
 
+def test_constant_draws_keep_each_arms_width(monkeypatch: pytest.MonkeyPatch) -> None:
+    cell = study.CELLS["unequal"]
+    records = []
+    for index in (0, 1, 2):
+        frame = study.draw(cell, np.random.default_rng(study.seed_of("design", cell.name, index)))
+        normal = study.key_records(cell, frame)
+        # Remove proof for a flat level while leaving the variance itself intact.
+        with monkeypatch.context() as patch:
+            patch.setattr(estimator_module, "_covered_levels", lambda *_: False)
+            hidden = study.key_records(cell, frame)
+        for row, paid in zip(hidden, normal, strict=True):
+            if row["horizon"] == cell.horizon:
+                assert not paid["withheld"]
+                assert row["std_error"] == paid["std_error"]
+                if index != 1:
+                    assert row["withheld"] and not row["covered"]
+                records.append(dict(row, replicate=index))
+    rows = pd.DataFrame(records)
+    widths = {arm: study.read_gate(cell, "width", arm, rows) for arm in rows["arm"].unique()}
+    assert all(gate.draws == 3 for gate in widths.values())
+    pilot_rows = pilot.table(rows, draws=3)
+    assert pilot_rows["constant"].eq(2).all()
+    assert pilot_rows["lost"].eq(0).all() and pilot_rows["shown"].eq(1).all()
+    assert 0 < widths["binomial"].observed < widths["oracle"].observed < widths["rule"].observed
+    held = rows.loc[rows["withheld"] == 1].pivot(
+        index="replicate", columns="arm", values="std_error"
+    )
+    np.testing.assert_allclose(held["one_cut"], held["binomial"])
+    assert (held["binomial"] < held["oracle"]).all()
+    assert (held["oracle"] < held["rule"]).all()
+
+
+def test_constant_primary_draws_miss_without_spending_the_failure_bound() -> None:
+    line = pilot.lines(pd.read_csv(pilot.TABLE), study.PRIMARY.name)["rule"].copy()
+    line["constant"] = 0.02 * line["draws"]
+    line["shown"] = line["draws"] - line["constant"]
+    line["covered"] = 0.95 * line["draws"]
+    chance = pilot.primary_probability(
+        line, declared.PRIMARY_REPLICATES, declared.STUDY.margins, 0.01, studies=1000
+    )
+    assert chance > 0.9
+
+
 def test_a_key_writes_every_arm_and_the_gates_read_them_back() -> None:
     key = next(key for key in properties.payloads(budget=1) if key[0] == "swapped")
     frame = properties._draw(key)
@@ -387,11 +430,24 @@ def test_a_loss_can_turn_a_gate_near_its_line() -> None:
     assert not study.read_gate(cell, "control", "binomial", rows, lost=12).passed
 
 
-def test_the_primary_row_is_the_shipped_interval_of_the_primary_cell() -> None:
-    frame, truth = declared.draw_scenario(declared.PRIMARY_SCENARIO, study.N, 0)
-    (row,) = declared.cleverly_rows(frame, truth, declared.PRIMARY_SCENARIO, 0)
+@pytest.mark.parametrize("replicate", [0, 1])
+def test_the_primary_row_is_the_shipped_interval_of_the_primary_cell(replicate: int) -> None:
+    frame, truth = declared.draw_from_seed(declared.PRIMARY_SCENARIO, study.N, 721337)
+    treated = (frame.A1 == 1) & (frame.A2 == 1) & (frame.A3 == 1) & (frame.C3 == 1)
+    assert treated.any()
+    frame.loc[treated, "Y3"] = 1 - replicate
+    (row,) = declared.cleverly_rows(frame, truth, declared.PRIMARY_SCENARIO, replicate)
     assert row["truth"] == study.truth(study.PRIMARY, study.PRIMARY.horizon)
-    assert row["ci_lower"] < row["estimate"] < row["ci_upper"]
+    estimate = study.fit(study.PRIMARY, frame).estimates[declared.PRIMARY_ESTIMAND]
+    assert row["estimate"] == estimate.psi
+    assert row["std_error"] == estimate.plugin_std_error
+    if replicate == 0:
+        assert estimate.inference == "constant_node_plugin"
+        assert np.isnan(row["ci_lower"]) and np.isnan(row["ci_upper"])
+        assert row["covered"] == 0 and row["withheld"] == 1
+    else:
+        assert (row["ci_lower"], row["ci_upper"]) == estimate.ci
+        assert row["ci_lower"] < row["estimate"] < row["ci_upper"]
     assert abs(row["estimate"] - row["truth"]) < 5.0 * row["std_error"]
     assert row["initial_estimate"] != row["estimate"]
 

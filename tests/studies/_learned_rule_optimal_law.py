@@ -53,6 +53,7 @@ from sklearn.preprocessing import FunctionTransformer, PolynomialFeatures
 from cleverly.estimators import TMLE
 from cleverly.interventions import LearnedRule
 from tests.studies import _learned_rule_law as base
+from tests.studies.evidence.schema import reported_inference
 
 #: The reported parameter of every fit.
 ESTIMAND = "ey_optimal_rule[learned rule]"
@@ -462,8 +463,7 @@ def measured(
     if known != known_g:
         raise base.HarnessMismatch(f"a fit with known_g={known_g} keys known_mechanism={known}")
     estimate = result.estimates[ESTIMAND]
-    if not (np.isfinite(estimate.psi) and np.isfinite(estimate.std_error)):
-        raise RuntimeError(f"a non-finite estimate or SE (rule L4): {estimate}")
+    reported_inference(estimate, strict=True)
     return Measured(result=result, refit=refit, solver_warnings=count[0])
 
 

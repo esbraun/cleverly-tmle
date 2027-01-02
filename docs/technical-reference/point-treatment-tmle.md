@@ -6,6 +6,8 @@ ordinary outcome update then serves the projection and its held-out predictions.
 
 ## What this solves
 
+A rule, policy or tilt can lose its interval when outcomes are constant on the [rows it uses within one arm](inference.md#small-sample-scale), even if the arm varies overall.
+
 You have one exposure, measured once, and an outcome measured after it. You want the effect of that
 exposure on that outcome, and the exposure was not randomized. Adjusting for confounders by putting
 them in a regression gives you a coefficient whose meaning depends on the model. Weighting by the
@@ -1612,6 +1614,12 @@ standard classifier such as `LogisticRegression` refuses such a target, and a le
 accepts it returns a value at or near the class. The targeting step starts a prediction of 0 or 1
 at its probability bound (`alpha`), as it does any prediction. This is the point-treatment form of
 the longitudinal rule in [a node with no event](longitudinal-tmle.md#a-node-with-no-event).
+
+The [interval check](inference.md#a-difference-with-a-constant-treatment-level)
+uses scored followers of each policy. If just one treatment level among
+them has no events, the mean can lose its interval even when training
+succeeded. A direct comparison checks the net contribution of those rows
+on its own scale.
 
 | regression | result |
 | --- | --- |

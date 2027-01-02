@@ -227,17 +227,41 @@ def test_a_draw_whose_rule_treats_few_rows_passes_the_support_check(
     frame = properties._draw(key)
     study.check_support(scenario, law.measured(scenario, frame, key[0][6]))
 
-    def names_few_rows() -> bool:
-        fits = law.fit(scenario, frame, key[0][6])
-        results = [fits[0.0], fits[1.0]] if scenario == "S5" else [fits]
-        reasons = [result[name].support.reason for result in results for name in result.estimates]
-        return any("sit on few effective rows" in reason for reason in reasons)
+    module = sys.modules[TMLE.__module__]
+    label = module.label_sparse_arms
+    below: set[str] = set()
 
-    assert not names_few_rows()
+    def observe(
+        estimates: Any, names: list[str], count: float, floor: float, *args: Any, **kwargs: Any
+    ) -> Any:
+        if count < floor:
+            below.update(names)
+        return label(estimates, names, count, floor, *args, **kwargs)
+
+    # In S4 the constant stratum takes precedence over the sparse-arm message.
+    # Observe the count that would trigger the message before status precedence.
     with pytest.MonkeyPatch.context() as patch:
-        module = sys.modules[TMLE.__module__]
+        patch.setattr(module, "label_sparse_arms", observe)
+        fits = law.fit(scenario, frame, key[0][6])
+        assert not below
+        results = [fits[0.0], fits[1.0]] if scenario == "S5" else [fits]
+        assert all(
+            "sit on few effective rows" not in e.support.reason
+            for result in results
+            for e in result.estimates.values()
+        )
         patch.setattr(module, "_own_regime", lambda *args, **kwargs: None)
-        assert names_few_rows()
+        mutated = law.fit(scenario, frame, key[0][6])
+        assert below
+        if scenario == "S4":
+            assert below == {strata.parameter("s2")}
+            assert mutated[strata.parameter("s2")].inference == "constant_arm_cell_plugin"
+        else:
+            assert any(
+                "sit on few effective rows" in e.support.reason
+                for level in (0.0, 1.0)
+                for e in mutated[level].estimates.values()
+            )
 
 
 def test_a_one_sided_rule_carries_the_caution() -> None:
@@ -1404,6 +1428,7 @@ def _synthetic_rows(
                 refusal="",
             )
             reading = SimpleNamespace(
+                constant_level=False,
                 min_fold_t=row["min_fold_t"],
                 refusal="fold_norm_precision"
                 if cell.startswith("S5") and replicate < refused * size // replicates
@@ -1665,3 +1690,17 @@ def test_the_newcombe_interval_matches_its_published_example() -> None:
     assert difference == pytest.approx(0.2)
     assert low == pytest.approx(0.0524, abs=5e-4)
     assert high == pytest.approx(0.3339, abs=5e-4)
+
+
+def test_withheld_ends_remain_in_the_coverage_denominator() -> None:
+    key = next(
+        key for key in properties._payloads(study.STUDY, None) if key[0][1:3] == ("S4", 1010)
+    )
+    rows = pd.DataFrame(properties._replication(key, properties._draw(key)))
+    assert invalid_rows(rows) is None
+    held = rows.loc[rows["withheld"].eq(1)]
+    assert not held.empty and held["cell"].str.startswith("S4_s2_").all()
+    assert held["one_sided_limit"].isna().all()
+    assert np.isfinite(held[["estimate", "std_error"]]).all().all()
+    assert held[["covered", "limit_covers", "failed_replicates"]].eq(0).all().all()
+    pd.testing.assert_frame_equal(properties.reported_rows(rows), rows)

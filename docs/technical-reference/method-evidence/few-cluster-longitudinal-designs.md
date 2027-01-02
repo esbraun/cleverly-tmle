@@ -16,7 +16,7 @@ The run also predates the reach of [a node with no event](../longitudinal-tmle.m
 (X353), which widens an interval whose fit has a visit without an event. In 40 replayed draws of each of
 six designs with 7 to 40 clusters, 2% to 14% of the estimates have one, and their standard error grows
 by a factor of 1.1 to 1.4 in the median and at most 3.8. No estimate moves and no interval narrows. A
-cell that passed can now fail the second control clause, which bounds the SE ratio from above. So 358 of
+cell that passed can now fail the second control clause, which bounds the SE ratio from above. After the new level check, 360 of
 the 364 entries below 40 ship at 40, [not verified for this
 version](#entries-not-verified-for-this-version). The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
@@ -29,7 +29,7 @@ floors that shipped then, 14 percent of 180,528 estimates move, by at most 1.11 
 change whether they cover, no interval is newly withheld, and the mean standard error of an entry
 moves by at most 0.15 percent. Below the floors the moves are larger: one estimate moves by 11.8
 standard errors. The reading gives no floor that a rerun would raise. Ten draws cannot settle a count
-that passed close to its limit, so this is a second reason why the 358 entries are not verified.
+that passed close to its limit, so this is a second reason why those earlier 358 entries are not verified.
 
 This study sets the clustered interval floor of the estimates that a longitudinal `LTMLE` fit reports,
 on each of 30 panel designs. A floor is the smallest cluster count from which an estimate's interval
@@ -55,6 +55,23 @@ this page is comparator-backed. The publication policy is `reporting`. The floor
 | primary | cross-fitted `LTMLE` with the declared mechanism at 10 clusters of 40 rows on `k2_l2_censored_end`, 8,000 replications: the known rule against never | the [accuracy table](#accuracy-against-known-truth) |
 | property family `few_cluster_reference` | 448 keys (fit family, design, kind), read at 1,000 to 8,000 draws per configuration: each estimate's shipped interval and its IID control | the [key table](#theory-properties); the cells are in `properties.csv` |
 | comparator runs | none | pending |
+
+## Floors awaiting verification
+
+An interval withheld because a treatment level has a constant outcome counts
+as a miss in this study. Until a complete eligible run replaces each affected
+entry, the package uses 40 clusters and records “floor not verified for this
+version”. This changes the support label below the floor. It does not change
+the estimate or shorten an interval. A measured failure at 40 has no such mark.
+
+For these entries the table gives the floor the package uses. The `floor` column in
+`tests/canonical/few_cluster_longitudinal_designs/point-floors.csv` keeps the values
+the run measured.
+
+The planned runs reuse earlier draws. Earlier results and stopping times
+influenced the queue. The fits, pilot decisions and stopping times may change.
+Freezing the queue limits discretion. It gives no independent confirmation
+and the original error rates do not carry over.
 
 ## The floors
 
@@ -116,7 +133,7 @@ these fits have none.
 | `k1_l3_none_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
 | `k1_l3_censored_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
 | `k2_l2_none_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
-| `k2_l2_censored_end` | 5 | 5 | 40 | 40 | 5 | 5 | 40 | 40 |
+| `k2_l2_censored_end` | 5 | 5 | 40 | 40 | 40 | 40 | 40 | 40 |
 | `k2_l3_none_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
 | `k2_l3_censored_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
 | `k3_l2_none_end` | 40 | 40 | 40 | 40 | 40 | 40 | 40 | 40 |
@@ -161,25 +178,23 @@ mechanisms declared, where almost nothing is withheld, because its standard erro
 
 ### Entries not verified for this version
 
-The run measured 364 entries below 40, on an earlier version. Two later changes move these intervals:
+The run measured 364 entries below 40, on an earlier version. Three later changes affect these intervals:
 
+- A constant outcome within a scored treatment level can withhold the interval.
 - Targeting now takes its outcome limits from the sample. This moves an estimate where a predicted risk
   is small.
 - The variance now includes a bound on the error that [a node with no
   event](../longitudinal-tmle.md#a-node-with-no-event) can hide. This widens the interval, and the second
   control clause can then fail at a count that passed.
 
-Six entries can give an estimate a supported label below 40 clusters: always against never and its two
-means on `k1_l2_none_end` in sample, and always against never, its two means and the two rule kinds on
-`k2_l2_censored_end` cross-fitted. They were measured again with both changes in place, on the run's
-draws and under its rule. All 912 gated cells passed, from each entry up to 39 clusters, and the highest
-upper bound of the SE ratio was 1.188 against 1.20. So these six keep their entries. The other 358 ship
-at 40, on end-of-study outcomes and on curves. The tables above show 40 for them, and `point-floors.csv` keeps
-what the run measured.
+The earlier check of six entries passed all 912 gated cells. Four static
+entries keep their measurements. These are the always-versus-never contrast
+and the arm means on `k1_l2_none_end` in sample and `k2_l2_censored_end`
+cross-fitted. The two cross-fitted rule entries now need a new run.
 
-An estimate below 40 clusters whose entry is one of the 358 takes `"unmeasured_estimand_plugin"`, with
-the reason `"floor not verified for this version"`. The estimate and its interval are the same as with
-the measured entry. The 40 is no measurement: a run on the shipped code can replace it with a lower number.
+All 187 rule and stochastic entries and 173 other entries carry the unverified
+floor. Below it the estimate takes `unmeasured_estimand_plugin`. The nine
+queued mean designs also cover 44 unverified static entries.
 
 ### Entries raised after the run
 

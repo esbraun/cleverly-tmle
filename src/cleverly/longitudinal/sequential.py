@@ -1342,6 +1342,8 @@ class RegimenFit:
     #: On a hazard fit :attr:`cumulative` and :attr:`cumulative_unbounded` hold
     #: :math:`g(A) G_k(A)` at the observed level, which is the mechanism the fit divides by.
     hazard_clever: FloatArray | None = None
+    _stacked_rows: BoolArray | None = None
+    _level_hits: tuple[str, ...] = ()
     #: The one-based nodes up to the horizon at which a hazard fit holds a cell constant:
     #: the rows at risk with a level the regimen reads hold no event of a cause there, or
     #: all hold an event.  :func:`constant_nodes` reports them.  Empty on an iterated-mean
@@ -5288,6 +5290,65 @@ def _pseudo_outcome(
     return carried
 
 
+def scored_rows(data: LongitudinalData, fit: RegimenFit) -> BoolArray:
+    """Rows contributing a nonzero final outcome score at this horizon."""
+    h = fit.horizon
+    rows = data.uncensored_through(h) & (data.weights > 0)
+    if data.is_survival:
+        rows &= data.event_free_through(h - 1)
+    if fit._stacked_rows is not None:
+        return rows & fit._stacked_rows
+    if fit.hazard_clever is not None:
+        return rows & (fit.hazard_clever[:, h - 1] != 0)
+    step = next(step for step in fit.steps if step.time == h)
+    return rows & step.trained_on & (step.clever != 0)
+
+
+def constant_levels(
+    data: LongitudinalData, fit: RegimenFit, *, support: BoolArray | None = None
+) -> tuple[tuple[int, object, float, int], ...]:
+    """Visit, received level, outcome and unit count on each flat part of a varying node."""
+    return tuple(
+        (time, label, value, int(mask.sum()))
+        for time, label, value, mask in _level_rows(data, fit, support)
+    )
+
+
+def _level_rows(
+    data: LongitudinalData, fit: RegimenFit, support: BoolArray | None = None
+) -> tuple[tuple[int, object, float, BoolArray], ...]:
+    """Keep the exact final score rows, including for levels received earlier."""
+    from ..inference.influence import one_value
+
+    if (
+        fit.at_risk_levels is not None
+        or fit.simulation is not None
+        or (not fit.steps and fit.hazard_clever is None)
+    ):
+        return ()
+    h = fit.horizon
+    outcome = data.event_by(h, fit.cause) if data.is_survival else data.outcome_at(h)
+    rows = scored_rows(data, fit) & np.isfinite(outcome)
+    scale = float(np.max(np.abs(outcome[rows]), initial=0.0))
+    if one_value(outcome[rows], scale):
+        return ()
+    if support is not None:
+        rows &= support
+        scale = float(np.max(np.abs(outcome[rows]), initial=0.0))
+    hits = []
+    for time in range(1, h + 1):
+        if data.is_held_node(time) or data.node_kind(time) != "categorical":
+            continue
+        codes = data.treatment[:, time - 1]
+        for code in np.unique(codes[rows]):
+            selected = rows & (codes == code)
+            values = outcome[selected]
+            if one_value(values, scale):
+                label = data.treatment_levels[time - 1][int(code)]
+                hits.append((time, label, float(values[0]), selected))
+    return tuple(hits)
+
+
 def constant_last_outcome(data: LongitudinalData, fit: RegimenFit) -> bool:
     """Check the observed outcome at this horizon, never a carried prediction.
 
@@ -5301,13 +5362,12 @@ def constant_last_outcome(data: LongitudinalData, fit: RegimenFit) -> bool:
         or fit.hazard_clever is not None
     ):
         return False
-    from ..inference.influence import one_value
+    from ..inference.influence import one_value, scored_outcome_scale
 
-    step = next(step for step in fit.steps if step.time == fit.horizon)
-    observed = data.uncensored_through(fit.horizon) & (data.weights > 0)
+    # Rounding is judged against every observed outcome, not the scored ones alone.
     outcome = data.outcome_at(fit.horizon)
-    scored = observed & step.trained_on & (step.clever != 0)
-    return one_value(outcome[scored], float(np.max(np.abs(outcome[observed]), initial=0.0)))
+    scale = scored_outcome_scale(outcome, data.uncensored_through(fit.horizon), data.weights)
+    return one_value(outcome[scored_rows(data, fit)], scale)
 
 
 def constant_nodes(fit: RegimenFit) -> tuple[int, ...]:

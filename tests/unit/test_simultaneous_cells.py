@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -14,6 +16,7 @@ from scipy.stats import t as student_t
 
 from cleverly.inference import simultaneous_bands
 from cleverly.inference.influence import make_estimate
+from tests.studies.evidence import simultaneous
 from tests.studies.evidence.property_verdicts import simultaneous_coverage_verdicts
 from tests.studies.evidence.registry import Margins
 from tests.studies.evidence.simultaneous import (
@@ -328,3 +331,69 @@ def test_a_t_reference_statistic_is_read_on_the_normal_scale(scale: str) -> None
 )
 def test_a_normal_or_inverted_statistic_passes_unchanged(estimate: _TReference, scale: str) -> None:
     assert _normal_equivalent(estimate, 2.1, scale) == 2.1
+
+
+@pytest.mark.parametrize("remaining", [0, 1, 2])
+def test_constant_nodes_cost_only_the_band(remaining: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    rng = np.random.default_rng(19)
+    family = {
+        str(i): make_estimate(str(i), 0.1, rng.normal(size=N), n=N, rule_widened=False)
+        for i in range(4)
+    }
+    truth = {key: value.psi + value.std_error for key, value in family.items()}
+    options = {
+        "random_state": 13,
+        "n_replicates": 1000,
+        "kind": "rademacher",
+        "band_scale": "identity",
+    }
+    full = simultaneous_bands(family, **options)
+    result: Any = _Result(family, full)
+    result.estimator = SimpleNamespace(
+        random_state=13, n_multiplier=1000, multiplier_kind="rademacher"
+    )
+
+    def read() -> list[dict[str, Any]]:
+        return joint_coverage_rows(
+            result,
+            truth,
+            tuple(family),
+            label="nodes",
+            replicate=1,
+            n=N,
+            requested=10,
+            pointwise_critical=POINTWISE,
+        )
+
+    original, control = read()
+    assert original["covered"] == control["covered"] == 1
+    kept = dict(list(family.items())[:remaining])
+    for key in family.keys() - kept.keys():
+        family[key] = replace(family[key], inference="constant_node_plugin")
+    result.simultaneous = simultaneous_bands(kept, **options) if remaining >= 2 else None
+    observations: list[dict[str, Any]] = []
+    monkeypatch.setattr(simultaneous, "BAND_OBSERVER", observations)
+    band, point = read()
+    assert point == control
+    assert band["covered"] == 0 and band["rejected"] == 1
+    assert band["std_error"] == full.critical_value
+    assert band["estimate"] == full.critical_value + REFUSED_MARGIN
+    assert observations[0]["incomplete"]
+    assert observations[0]["subset_covered"] is (True if remaining >= 2 else None)
+    if remaining >= 2:
+        result.simultaneous = None
+        with pytest.raises(AssertionError, match="no simultaneous band"):
+            read()
+    if remaining == 0:
+        family["3"] = replace(family["3"], psi=math.nan)
+        with pytest.raises(AssertionError, match="non-finite"):
+            read()
+    if remaining == 1:
+        family["3"] = replace(family["3"], inference="out_of_range_plugin")
+        with pytest.raises(AssertionError, match="no simultaneous band"):
+            read()
+    if remaining == 2:
+        family["3"] = replace(family["3"], inference="influence_curve")
+        result.simultaneous = simultaneous_bands(kept, **options)
+        with pytest.raises(AssertionError, match="band covers"):
+            read()

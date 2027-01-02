@@ -40,6 +40,13 @@ Under a modified treatment policy, a trimmed ratio, or a treatment drawn at an i
 :math:`\omega_i` is not known for a row that does not follow. There :math:`|C_i|` orders the rows,
 and a row that carries no weight comes last.
 
+A common risk across units is needed to interpret a binomial upper limit as
+a limit on each row's risk. With unlike risks, weights or cluster sizes can
+concentrate the variance on a few high-risk rows. The uncapped binomial part
+uses :math:`\hat h(1-\hat h)`. This is the largest variance up to that limit
+only when :math:`\hat h \le 1/2` (at least six units at 95% confidence).
+Above it the maximum is one quarter. The reach calculation uses the cap below.
+
 **The supplement.** For each flagged cell of level fit :math:`r` at node :math:`t` and each
 independent unit :math:`u` (a row, or a cluster) the loading is
 :math:`\ell_{r,t,u} = \kappa\,s_t \sum_{i\in R_{r,t}\cap u}|C_{r,t,i}|`, with

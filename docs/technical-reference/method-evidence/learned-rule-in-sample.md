@@ -5,7 +5,13 @@ symmetric Wald intervals, while the estimator now forms them on the scale that f
 Recomputing the committed bounded level intervals on the range-logit scale turns no passing
 coverage-gated verdict red. A MOVER contrast interval is built from those level intervals and is
 asymptotically the Wald interval, and the skew-t interval uses a t quantile and a skew term of
-order 1/n, so the result stands. The [recorded-before
+order 1/n, so the result stands.
+The [check for a constant treatment
+level](../inference.md#a-difference-with-a-constant-treatment-level) (X385) came later too: in
+`non_exceptional` it withholds the interval of the interpolating tree, a control that must fail, in
+7,162 of 7,200 samples. The interval of the studied fit is shown in all 7,200, so its gate reads
+what it read. Every sample of the cell was refitted with the check.
+The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
@@ -119,6 +125,8 @@ biases of 0.156 (`non_exceptional`) and 0.211 (`misspecified_limit`), coverage o
 and coverage of 0.9510 and 0.9465, and every interval lies inside its band. Each control fails
 as declared, the interpolating tree by far: an SE ratio of 0.391, coverage of 0, and a
 standardized bias of 7.93 against its own rule's value.
+The package now shows no interval for this control in any fit examined, so the control tests
+whether the gate detects an underestimated spread, not how well the package's intervals cover.
 
 | reading | value | source |
 | --- | --- | --- |

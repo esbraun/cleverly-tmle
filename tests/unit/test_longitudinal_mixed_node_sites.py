@@ -118,6 +118,10 @@ _DISPATCHING: dict[tuple[str, str], str] = {
         "fitted factors, after the Riesz regimen row refuses a continuous or mixed node"
     ),
     ("longitudinal/sequential.py", "_policy_block"): "mixed branch first",
+    (
+        "longitudinal/sequential.py",
+        "_level_rows",
+    ): "categorical visits only, held copies skipped",
     ("longitudinal/sequential.py", "node_ratios"): "fitted factors",
     ("longitudinal/sequential.py", "_node_records"): (
         "fitted factors at a categorical node only: _skips_positivity skips every node whose "
@@ -323,6 +327,10 @@ _LEVEL_READERS: dict[tuple[str, str], str] = {
     ("longitudinal/sequential.py", "_arm_designs"): (
         "reads levels only after node_kind(time) != 'categorical' returns early"
     ),
+    (
+        "longitudinal/sequential.py",
+        "_level_rows",
+    ): "categorical visits only, held copies skipped",
     ("longitudinal/sequential.py", "_categorical_node"): "categorical node",
     ("longitudinal/sequential.py", "_check_policy_arm_support"): "categorical node guard",
     ("longitudinal/_node_widths.py", "WidthLog._level_arms"): "categorical nodes only",

@@ -6,8 +6,8 @@ row of a key reads its one fit.  The rows are a function of the key alone, so a 
 checkpoints and a shard fits what the whole run fits.  A smoke passes a ``budget``, which caps every
 cell and reads the smoke stream, so it never draws a declared key.
 
-Estimates, truths and standard errors are on the logit scale.  A withheld estimate has no standard
-error and ``covered`` 0, and no gate reads it.  A cell at its gated horizon is ``positive`` for the
+Estimates, truths and standard errors are on the logit scale.  A constant level retains its diagnostic
+spread and counts as a miss.  A cell at its gated horizon is ``positive`` for the
 rule and ``control`` for an arm that must fall short, and passes when each of its gates passes.  The
 other cells are ``diagnostic``.
 """
@@ -208,8 +208,7 @@ def cell_verdicts(rows: pd.DataFrame) -> dict[str, bool]:
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     """Each cell's verdict: its declared gates, or a recorded reading.
 
-    A withheld row has no standard error, so the mean standard error and its ratio are those of the
-    shown rows, over the spread of the same rows.
+    Read the spread and mean standard error over the same draws, including constant levels.
     """
     summary, rates = apply_shared_verdicts(
         rows.loc[:, list(REPLICATE_COLUMNS)], STUDY, rate_labels=()
@@ -221,6 +220,8 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     summary["passed"] = True
     for cell, passed in cell_verdicts(rows).items():
         summary.loc[summary["cell"] == cell, "passed"] = passed
+    if (rows["withheld"].eq(1) & rows["std_error"].notna()).any():
+        summary["withheld_replicates"] = summary["cell"].map(rows.groupby("cell")["withheld"].sum())
     return finish(summary, rates)
 
 

@@ -28,6 +28,7 @@ __all__ = [
     "POLICY_KINDS",
     "SHIFT_BOUNDS",
     "UNMEASURED_ENTRIES",
+    "UNMEASURED_MODEL_ENTRIES",
 ]
 
 Design = tuple[
@@ -251,13 +252,12 @@ MEASURED_KINDS: Final[dict[tuple[str, Design], tuple[str, ...]]] = {
     ("ltmle_cross_fitted", (2, 2, "censored", "end")): (
         "contrast_always_never",
         "arm_mean_always_never",
-        "rule_contrast",
-        "rule_mean",
     ),
 }
 
 #: Every other mean and contrast entry below 40, as ``(family, design, kind)``. They ship at 40.
-#: The run is older than two changes of the interval: the outcome limits of targeting that follow
+#: Rule entries also await verification under the check for a constant treatment level.
+#: The run predates two interval changes: the outcome limits of targeting that follow
 #: the sample, and the bound on the error that an event-free node can hide. The bound widens
 #: intervals, and the study's test of the upper end of the SE ratio can then fail at a count that
 #: passed. A run on the shipped code replaces these entries.
@@ -345,3 +345,70 @@ MODEL_SHIFT_BOUNDS: Final[dict[Design, float]] = {
     (1, "continuous", "none", "end"): 0.4782671054091784,
     (2, "continuous", "censored", "end"): 0.4787776025391269,
 }
+
+
+#: Direct working-model marks, separate from those inherited from the plan entries.
+UNMEASURED_MODEL_ENTRIES: Final[frozenset[tuple[str, Design, str]]] = frozenset(
+    {
+        ("ltmle_cross_fitted", (1, 2, "censored", "end"), "msm_log"),
+        ("ltmle_cross_fitted", (1, 2, "censored", "end"), "msm_logit"),
+        ("ltmle_cross_fitted", (1, 3, "censored", "end"), "msm_log"),
+        ("ltmle_cross_fitted", (1, 3, "censored", "end"), "msm_logit"),
+        ("ltmle_cross_fitted", (1, 3, "none", "end"), "msm_log"),
+        ("ltmle_cross_fitted", (1, 3, "none", "end"), "msm_logit"),
+        ("ltmle_cross_fitted", (2, 2, "censored", "competing"), "msm_log"),
+        ("ltmle_cross_fitted", (2, 2, "censored", "competing"), "msm_logit"),
+        ("ltmle_cross_fitted", (2, 2, "censored", "end"), "msm_log"),
+        ("ltmle_cross_fitted", (2, 2, "censored", "end"), "msm_logit"),
+        ("ltmle_cross_fitted", (2, 2, "censored", "survival"), "msm_log"),
+        ("ltmle_cross_fitted", (2, 2, "censored", "survival"), "msm_logit"),
+        ("ltmle_cross_fitted", (2, 2, "none", "competing"), "msm_log"),
+        ("ltmle_cross_fitted", (2, 2, "none", "competing"), "msm_logit"),
+        ("ltmle_cross_fitted", (2, 2, "none", "end"), "msm_log"),
+        ("ltmle_cross_fitted", (2, 2, "none", "end"), "msm_logit"),
+        ("ltmle_cross_fitted", (2, 2, "none", "survival"), "msm_log"),
+        ("ltmle_cross_fitted", (2, 2, "none", "survival"), "msm_logit"),
+        ("ltmle_cross_fitted", (2, 3, "censored", "survival"), "msm_log"),
+        ("ltmle_cross_fitted", (2, 3, "censored", "survival"), "msm_logit"),
+        ("ltmle_cross_fitted", (2, 3, "none", "survival"), "msm_log"),
+        ("ltmle_cross_fitted", (2, 3, "none", "survival"), "msm_logit"),
+        ("ltmle_cross_fitted", (3, 2, "censored", "end"), "msm_logit"),
+        ("ltmle_cross_fitted", (3, 2, "censored", "survival"), "msm_log"),
+        ("ltmle_cross_fitted", (3, 2, "censored", "survival"), "msm_logit"),
+        ("ltmle_cross_fitted", (3, 2, "none", "survival"), "msm_log"),
+        ("ltmle_cross_fitted", (3, 2, "none", "survival"), "msm_logit"),
+        ("ltmle_in_sample", (1, 2, "censored", "end"), "msm_log"),
+        ("ltmle_in_sample", (1, 2, "censored", "end"), "msm_logit"),
+        ("ltmle_in_sample", (1, 2, "none", "end"), "msm_log"),
+        ("ltmle_in_sample", (1, 2, "none", "end"), "msm_logit"),
+        ("ltmle_in_sample", (1, 3, "censored", "end"), "msm_log"),
+        ("ltmle_in_sample", (1, 3, "censored", "end"), "msm_logit"),
+        ("ltmle_in_sample", (1, 3, "none", "end"), "msm_log"),
+        ("ltmle_in_sample", (1, 3, "none", "end"), "msm_logit"),
+        ("ltmle_in_sample", (2, 2, "censored", "competing"), "msm_log"),
+        ("ltmle_in_sample", (2, 2, "censored", "competing"), "msm_logit"),
+        ("ltmle_in_sample", (2, 2, "censored", "end"), "msm_log"),
+        ("ltmle_in_sample", (2, 2, "censored", "end"), "msm_logit"),
+        ("ltmle_in_sample", (2, 2, "censored", "survival"), "msm_log"),
+        ("ltmle_in_sample", (2, 2, "censored", "survival"), "msm_logit"),
+        ("ltmle_in_sample", (2, 2, "none", "competing"), "msm_log"),
+        ("ltmle_in_sample", (2, 2, "none", "competing"), "msm_logit"),
+        ("ltmle_in_sample", (2, 2, "none", "end"), "msm_log"),
+        ("ltmle_in_sample", (2, 2, "none", "end"), "msm_logit"),
+        ("ltmle_in_sample", (2, 2, "none", "survival"), "msm_log"),
+        ("ltmle_in_sample", (2, 2, "none", "survival"), "msm_logit"),
+        ("ltmle_in_sample", (2, 3, "censored", "end"), "msm_log"),
+        ("ltmle_in_sample", (2, 3, "censored", "survival"), "msm_log"),
+        ("ltmle_in_sample", (2, 3, "censored", "survival"), "msm_logit"),
+        ("ltmle_in_sample", (2, 3, "none", "survival"), "msm_log"),
+        ("ltmle_in_sample", (2, 3, "none", "survival"), "msm_logit"),
+        ("ltmle_in_sample", (3, 2, "censored", "end"), "msm_log"),
+        ("ltmle_in_sample", (3, 2, "censored", "end"), "msm_logit"),
+        ("ltmle_in_sample", (3, 2, "censored", "survival"), "msm_log"),
+        ("ltmle_in_sample", (3, 2, "censored", "survival"), "msm_logit"),
+        ("ltmle_in_sample", (3, 2, "none", "end"), "msm_log"),
+        ("ltmle_in_sample", (3, 2, "none", "end"), "msm_logit"),
+        ("ltmle_in_sample", (3, 2, "none", "survival"), "msm_log"),
+        ("ltmle_in_sample", (3, 2, "none", "survival"), "msm_logit"),
+    }
+)

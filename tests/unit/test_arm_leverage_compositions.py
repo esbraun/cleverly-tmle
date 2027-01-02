@@ -105,9 +105,13 @@ def test_a_dynamic_regime_reads_its_own_followers(plain: Any, regimes: Any) -> N
     assert skipped.estimates["ey_regime[dyn]"].leverage is None
 
 
-def test_two_dynamic_regimes_that_share_rows_give_a_labelled_contrast() -> None:
+def test_two_dynamic_regimes_that_share_rows_give_a_labelled_contrast(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A sparse treated arm (P(A = 1) about 0.08) and two rules that treat nearly everyone: the
     followers share most rows, so the contrast has no derived factor and is labelled."""
+    # The check for a level with one outcome value comes first (test_constant_level.py).
+    monkeypatch.setattr(TMLE, "_check_levels", False)
     fitted = _fit(
         _frame(300, -2.8, seed=2),
         interventions=[_dynamic(-2.5, "most"), _dynamic(-2.0, "nearly")],
@@ -842,8 +846,12 @@ def test_one_block_reads_the_intermediate_density() -> None:
         assert not np.isclose(call["value"], arm_variance_share((1 / g)[rows]), rtol=1e-6)
 
 
-def test_a_retarget_at_the_fits_bounds_keeps_the_rules_label() -> None:
+def test_a_retarget_at_the_fits_bounds_keeps_the_rules_label(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The sweep's label step reads the same block, so it leaves a passing value unlabelled."""
+    # The check for a level with one outcome value comes first (test_constant_level.py).
+    monkeypatch.setattr(TMLE, "_check_levels", False)
     fitted = _level_fit(_treating(1))
     engine = TMLE(**FAST_KWARGS, interventions=[_treating(1)])
     again = engine._retarget_leverage(fitted, fitted.estimates)
@@ -854,9 +862,13 @@ def test_a_retarget_at_the_fits_bounds_keeps_the_rules_label() -> None:
     assert moved["ey_regime[rule]"].inference == SPARSE_ARM_STATUS
 
 
-def test_a_rule_that_treats_a_row_or_two_reads_as_one_that_treats_none() -> None:
+def test_a_rule_that_treats_a_row_or_two_reads_as_one_that_treats_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The count does not jump as the rule gains its first treated row. By arm, a rule with no
     treated follower passes and one with a single treated follower is labelled."""
+    # The check for a level with one outcome value comes first (test_constant_level.py).
+    monkeypatch.setattr(TMLE, "_check_levels", False)
     name = "ey_regime[rule]"
     for treated in (0, 1, 2):
         assert _level_fit(_treating(treated))[name].inference != SPARSE_ARM_STATUS, treated
@@ -873,10 +885,14 @@ def test_a_declared_rule_carries_no_selection_caution() -> None:
     assert RULE_SELECTION not in _level_fit(_treating(1))["ey_regime[rule]"].support.reason
 
 
-def test_a_rule_few_rows_follow_is_labelled_on_its_own_followers() -> None:
+def test_a_rule_few_rows_follow_is_labelled_on_its_own_followers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Twelve rows follow the rule ``few`` at Z = 0 and none follows ``none``. Each is labelled
     beside ``Static(0)``, whose followers fill its own arm, and ``Static(0)`` is not. The rows
     that follow any rule of the fit would pass ``none``'s value unlabelled."""
+    # The check for a level with one outcome value comes first (test_constant_level.py).
+    monkeypatch.setattr(TMLE, "_check_levels", False)
     from cleverly._summary import vocabulary
 
     fit = _level_fit(_following(12), _following(0, "none"), Static(0, name="ctrl"))

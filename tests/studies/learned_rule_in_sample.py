@@ -39,7 +39,7 @@ from tests.parallel import STUDY_JOBS
 from tests.studies import _learned_rule_in_sample_law as law
 from tests.studies.evidence import replication
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
-from tests.studies.evidence.schema import REPLICATE_COLUMNS, reported_inference
+from tests.studies.evidence.schema import CONSTANT_LEVELS, REPLICATE_COLUMNS, reported_inference
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_seed
 
 #: The primary replications of each law. The primary gate reads the bias leg (the 99% interval
@@ -251,7 +251,7 @@ def _primary(
     fit_seed = stream_seed(record, "fit_seed", "primary", scenario, replicate)
     result, truth, counts = law.measured(frame, scenario, "declared", fit_seed)
     estimate = result.estimates[law.ESTIMAND]
-    std_error, low, high = reported_inference(estimate)
+    std_error, low, high = reported_inference(estimate, strict=True)
     return [
         {
             "implementation": record.implementation,
@@ -263,6 +263,7 @@ def _primary(
             "estimate": float(estimate.psi),
             "inference_estimate": float(estimate.psi),
             "std_error": std_error,
+            "withheld": int(estimate.inference in CONSTANT_LEVELS),
             "ci_lower": low,
             "ci_upper": high,
             "inference_scale": "identity",

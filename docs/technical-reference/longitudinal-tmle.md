@@ -536,6 +536,8 @@ its `survtmle` comparator runs are pending.
 
 ### Survival and competing risks
 
+At the horizon the level check uses the event of the reported cause among followers still at risk.
+
 [Readmission when death can come first](../examples/longitudinal-survival.ipynb) works this section applied.
 
 An outcome sequence represents an absorbing event process. **Which population each node's
@@ -1732,8 +1734,61 @@ and nonzero clever covariate are checked in their original units. A single value
 the range, gives `constant_node_plugin` outside the supplement's reach. A contrast or
 an iterated-mean working-model coefficient that reads that regimen and horizon inherits it.
 
-When these pooled outcomes vary, this check misses a constant treatment level among
-them, even when each level is constant at a different value. The interval can be too narrow.
+When these outcomes vary, group the scored rows by the treatment received at each
+categorical visit through the horizon, even at a visit left natural by the plan. For an
+event, restrict to followers still at risk and use this cause's event at the horizon.
+One nonempty level with a single value normally withholds the mean's interval.
+This includes two levels constant at different values.
+
+An unpooled single-event hazard `LTMLE` can keep an individual risk interval
+within the supplement's reach. Every constant level must have value zero.
+For each such level at any visit, every scored row with nonzero coefficient
+must belong to a zero-event path at the reported horizon with order, mass
+and a loading for this risk. An earlier empty path alone cannot qualify.
+All ordinary checks still apply, including the unseen-history check with
+the binomial part alone. Functions carry the node loadings. The band still
+excludes supplemented estimates. This exception does not extend to repeated
+splits, cluster or replicate inference, or pooled hazards.
+
+A level with only events keeps the refusal on the mean. A
+[direct risk difference](inference.md#a-difference-with-a-constant-treatment-level)
+checks its own net coefficients among observed followers still at risk at
+the horizon. Earlier events cannot supply variation there. The fit keeps
+the full allowance and checks separation independently. The difference
+stays out of the band.
+
+The ratio exception covers eligible iterated risks and final binary outcomes
+under fixed or known deterministic plans. It excludes hazard fits.
+
+The check skips the observed course, a continuous or mixed node,
+separable effects and parametric simulation. A treatment set once counts at visit one.
+
+A policy leaves a categorical visit unchanged only if every branch of positive probability
+preserves every input level at each positive-weight history still at risk, including those
+missing a later outcome. A joint policy must also leave its doses unchanged. Equal tilt
+factors preserve a visit. A declared rule or stochastic assignment still counts if it
+happens to match the observed law. Each split and each bound replay uses its own scores.
+A pooled isotonic value reads all horizons in its block, including a middle value that
+did not move. The band omits withheld members.
+
+A working model checks each coefficient on the rows it loads on within regimen, cause
+and horizon, together and within each independent predictor block. See
+[the longitudinal projection](msm-projections.md#the-longitudinal-projection).
+
+Separate fitted lines for two groups are checked separately. With columns 1, V and Z,
+the groups share the Z slope. A constant outcome within V = 1 at one treatment level can
+then go undetected. In a cost example the interval for V covered the true value in 0 of
+29 such samples. Count followers with observed outcomes at the horizon and list the
+smallest and largest outcome by V and treatment received at each visit. For events,
+include only followers still at risk and use the event of interest at that horizon.
+Equal limits in a nonempty group deserve attention even when the fit shows an interval.
+
+In 60 samples of 600 people, an indicator for a group of 8 lost its interval 19 times.
+For groups of 12, 20 and 40 the counts were 15, 3 and 0. With effect coding the intercept
+also depends on that group and loses its interval too.
+
+The check uses outcomes at the horizon. An earlier visit without an event can go
+undetected by an iterated mean when later events enter the carried response (X386).
 An earlier prediction carried back from a regression can be constant inside the range
 without this defect.
 
@@ -1753,7 +1808,7 @@ finite-sample variance correction.
 
 | case | result |
 | --- | --- |
-| no follower had the event at every node through the horizon | risk zero, on the bound of the parameter's range, so the parameter takes `out_of_range_plugin` and reports no interval or p-value. A contrast against it takes that status too |
+| fitted risk of 0 or 1, including zero risk when no positive-weight follower had the event through the horizon | no interval or p-value. The risk takes `out_of_range_plugin` unless an earlier status already withholds inference. A contrast against it also loses its interval |
 | a node of the recursion read a constant, at a horizon with events at other nodes, inside the supplement's reach | the point estimate stands, and the variance adds the node-variance supplement below |
 | the same, outside the reach | the point estimate stands. The node's term of the influence curve is zero, so the parameter takes the `constant_node_plugin` status |
 | the followers of one outer training fold all hold 0, or all hold 1 | that fold's regression is the value. The pooled fluctuation then bounds its predictions as it does any prediction |
@@ -1777,7 +1832,12 @@ supplement adds a variance that reaches this error. It works cell by cell. A cel
 level or path, and the units at risk there (rows, or clusters on a fit with `id=`).
 
 With no event among $m$ independent units, the exact one-sided $1 - \alpha/2$ upper limit of the
-hazard is $\hat h(m) = 1 - (\alpha/2)^{1/m}$. A cluster holds no event with probability at most
+hazard is $\hat h(m) = 1 - (\alpha/2)^{1/m}$. A common risk is needed
+to apply that limit to every row. With unlike risks, large weights or clusters can
+concentrate variance on high-risk rows. The uncapped binomial term uses $\hat h(1-\hat h)$,
+the largest variance up to the limit only if $\hat h\le 1/2$ (at least six units at 95%).
+Otherwise the maximum is $1/4$, as used in the reach calculation.
+A cluster holds no event with probability at most
 $1 - h$ whatever the dependence inside it, so the clustered limit needs no dependence model. All ones
 is the mirror image. Three quantities of row $i$ turn the limit into a limit of the error:
 
@@ -2271,10 +2331,10 @@ The full-cell module has a mutation of the same name, and it clips the full cell
 Each parameter whose regimen reads a flagged cell at a node up to its horizon adds the
 node-variance supplement, or outside its reach takes the `constant_node_plugin` status, as
 [a node with no event](#a-node-with-no-event) states. A regimen reads a level when it puts mass on
-that level for some unit, and on a policy of a continuous dose the cell is the key of each unit's
-observed slot. `RegimenFit.hazard_constant_nodes` lists the flagged nodes, `constant_nodes(fit)`
-reports them, and `RegimenFit.hazard_boundary` holds each flagged cell's rows and dropped
-residuals.
+that level for at least one unit with positive observation weight. For a continuous dose policy,
+the cell key comes from the unit's observed slot. `RegimenFit.hazard_constant_nodes` lists the flagged
+nodes, `constant_nodes(fit)` reports them, and `RegimenFit.hazard_boundary` holds each flagged
+cell's rows and dropped residuals.
 
 The empty-cell witness is
 `make_point_survival(n=400, seed=36, layout="wide", hazard_scale={3: 0.05})`. Arm 1 has followers at
@@ -2823,6 +2883,8 @@ three nodes beside an estimated consent model.
 
 ### Learned regimens
 
+Each learned regimen is checked on its own scored followers in each draw.
+
 `LTMLE(regimens=LearnedRegimen())` estimates the value of a sequence of treatment rules learned
 from the data, one rule at each of $K \ge 2$ decision nodes. It needs a binary treatment at each
 node, an end-of-study outcome and at least five folds. The target is the stacked value of
@@ -3165,8 +3227,9 @@ difference. RMST subtracts the first risk from the second, and cause-specific RM
 the second from the first. When the pair qualifies for an
 [asymmetric interval](inference.md#small-sample-scale), the unscaled risks and their
 difference determine the rule. The influence curve, standard error and limits scale by $h$,
-and the variance by $h^2$. Converting weeks to days multiplies both limits by seven and leaves
-the test unchanged when the null is converted too.
+and the variance by $h^2$, including the variance added for a [constant treatment
+level](inference.md#a-difference-with-a-constant-treatment-level). Converting weeks to days
+multiplies both limits by seven and leaves the test unchanged when the null is converted too.
 
 Three study rows support computed and stored restricted means for one event type on the
 iterated-mean `LTMLE` fit. Each requires a unit grid starting at 1 with restriction 5, and input
@@ -4189,6 +4252,8 @@ the conditions and the refusals.
 
 ## The sequentially doubly robust estimator
 
+SDR checks treatment levels using the final outcome residual weight at the reported horizon.
+
 `SDR` estimates the same parameters as `LTMLE` with the sequentially doubly robust estimator of
 Díaz, Williams, Hoffman and Schenck (2023), Section 5.3. It fits no fluctuation. Each node's
 regression fits a transformed outcome, and the estimate is the mean of the first transform. The
@@ -4739,6 +4804,8 @@ mutation controls in `tests/unit/test_repeated_outcome_ipsi_mutations.py` stand 
 estimate and the curve.
 
 ### The IPSI contract
+
+IPSI checks treatment levels with its own residual weights unless all tilts through that horizon preserve the observed course.
 
 | item | contract |
 | --- | --- |

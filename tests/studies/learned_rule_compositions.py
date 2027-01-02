@@ -31,7 +31,7 @@ from tests.studies import _learned_rule_compositions_law as law
 from tests.studies import _learned_rule_law as base
 from tests.studies.evidence import replication
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
-from tests.studies.evidence.schema import REPLICATE_COLUMNS, reported_inference
+from tests.studies.evidence.schema import REPLICATE_COLUMNS, STUDY_WITHHELD, study_inference
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_seed
 
 PRIMARY_REPLICATES = 4_000
@@ -158,7 +158,7 @@ def _primary(
         frame, scenario, base.outcome_learner(), fold_seed
     )
     estimate = result.estimates[law.ESTIMAND]
-    std_error, low, high = reported_inference(estimate)
+    std_error, low, high = study_inference(estimate)
     return [
         {
             "implementation": record.implementation,
@@ -170,6 +170,7 @@ def _primary(
             "estimate": float(estimate.psi),
             "inference_estimate": float(estimate.psi),
             "std_error": std_error,
+            "withheld": int(estimate.inference in STUDY_WITHHELD),
             "ci_lower": low,
             "ci_upper": high,
             "inference_scale": "identity",
