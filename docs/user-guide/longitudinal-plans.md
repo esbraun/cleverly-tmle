@@ -653,7 +653,8 @@ In clustered data it counts each cluster with positive weight once.
 The coefficient also has no interval when too few of those people have an event to show how uncertain the
 coefficient is. In a survival fit one visit without an event in the group can be enough. You can use
 fewer visits or longer time intervals, join the group with a similar one, or report the estimate
-without an interval.
+without an interval. In an SDR or IPSI survival projection, `event_free_visits` identifies
+the affected plan and visit when the regression used only zeros or only ones.
 
 ```python
 import numpy as np
