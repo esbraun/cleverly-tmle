@@ -96,6 +96,17 @@ small group coverage was 90.1% with five folds, and with exactly one success and
 failure there nearly every interval missed. Direct enumeration in `tests/unit/test_policy_ratio_interval.py`
 checks both fitted risks.
 
+For [tilted PAR and PAF](validation-methods.md#targeted-missingness-tilt),
+`tests/unit/test_tilted_attributable.py` enumerates whole prefixes with odds
+arithmetic and checks both fitted means. A
+[coverage study](validation-methods.md#targeted-missingness-tilt) at tilt 2 separates
+restored intervals from those already shown. In four laws both cover at least 95.6%
+on average, and the declared requirements hold. With two small groups and five folds
+the PAR covers 91.9% with logistic regression and 89.8% with an outcome tree, which
+the study reports without a requirement. Coverage is lower when the few responders
+show both outcomes, and an interval that is shown again can miss every time when the
+only responder had the outcome.
+
 The table above asks whether each parameter is implemented correctly. The registered studies ask
 the complementary question. Apply a complete estimator to samples from a known law, and does its
 bias and uncertainty behave as its source theory predicts?

@@ -48,7 +48,7 @@ def _derived_risk_ratio(
     def compute() -> ParameterEstimate:
         reports = []
         draws = []
-        for repeat in result.repeats:
+        for repeat in result._repeats:
             estimates, fluctuations = result.estimator._retarget_draw(
                 result.data,
                 repeat.nuisance,
@@ -169,6 +169,6 @@ def _risk_ratio_refusal(
 
     if not replayability(result).retarget_cached_nuisances or result.estimator is None:
         return _invalid("derived risk ratios require the fitted estimator's retarget path.")
-    if not result.repeats:
+    if not result._repeats:
         return _invalid("derived risk ratios require cached repeat nuisances.")
     return None

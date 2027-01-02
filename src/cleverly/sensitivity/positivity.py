@@ -1537,7 +1537,7 @@ def _checked_truncation(result: TMLEResult, mechanism: bool | None) -> Refusal |
             )
     if isinstance(result.estimator, DRTMLE):
         fitted = result.extra.get("drtmle")
-        for draw in result.repeats:
+        for draw in result._repeats:
             result.estimator._check_arm_cache(result.data, draw.nuisance, result.config.estimands)
             if draw.nuisance.arm_decision != getattr(fitted, "arm_decision", None):
                 raise DataError("The cached DR-TMLE construction differs. Fit again.")
@@ -1789,7 +1789,7 @@ def truncation_curve(
                 nuisance_bound=lower if mechanism else None,
                 conditions=result.config.support_conditions,
             )
-            for repeat in result.repeats
+            for repeat in result._repeats
         ]
         estimates = median_estimates([draw[0] for draw in retargeted])
         # The fit's arm leverage correction, at the counts this bound gives (X151-F5), so the

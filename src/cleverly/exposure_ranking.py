@@ -496,7 +496,7 @@ def _map_designs(fit: TMLEResult, convert: Callable[[CausalData, int], CausalDat
 
     data = data_of(fit.data)
     repeats = []
-    for repeat in fit.repeats:
+    for repeat in fit._repeats:
         nuisance = repeat.nuisance
         companion = companion_of(nuisance.companion)
         if companion is not nuisance.companion:
@@ -515,10 +515,10 @@ def _map_designs(fit: TMLEResult, convert: Callable[[CausalData, int], CausalDat
         if nuisance is not repeat.nuisance or moved_any:
             repeat = replace(repeat, nuisance=nuisance, fluctuations=fluctuations)
         repeats.append(repeat)
-    if data is fit.data and all(new is old for new, old in zip(repeats, fit.repeats, strict=True)):
+    if data is fit.data and all(new is old for new, old in zip(repeats, fit._repeats, strict=True)):
         return fit
     # ``replace`` drops the fit's memos, each of which would hold the full fit.
-    moved_fit = replace(fit, data=data, repeats=tuple(repeats))
+    moved_fit = replace(fit, data=data, _repeats=tuple(repeats))
     # The same cache object, so that an answer filed on one rebuilt fit serves the next.
     object.__setattr__(moved_fit, "assessment_cache", fit.assessment_cache)
     return moved_fit

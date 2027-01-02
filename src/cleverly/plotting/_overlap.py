@@ -326,9 +326,10 @@ def overlap(
     """
     from ..riesz.assessment import refuse_propensity
     from ..sensitivity.positivity import _refuse_unreportable
-    from ._core import refuse_blip_projection
+    from ._core import _plot_fit, refuse_blip_projection
     from ._overlap_time import over_time
 
+    result = _plot_fit(result)
     refuse_blip_projection(result, "overlap")
     refuse_propensity(result)
     drawn = over_time(
@@ -353,7 +354,7 @@ def overlap(
                 "a mediation fit gives its treatment once"
             )
         return _mediation_overlap(result, treatment_label=treatment_label, title=title)
-    if not hasattr(result, "repeats") or not hasattr(result, "nuisance"):
+    if not hasattr(result, "_repeats") or not hasattr(result, "nuisance"):
         from .._refusal import RefusalReason
         from ..exceptions import CapabilityError
 
@@ -372,7 +373,7 @@ def overlap(
     _refuse_unreportable(result)
     data = result.data
     name = treatment_label or str(data.treatment_name)
-    propensity = result.repeats[0].nuisance.propensity
+    propensity = result._repeats[0].nuisance.propensity
     raw_all = np.asarray(propensity.values, dtype=float)
     treatment = np.asarray(data.treatment, dtype=float)
     weights_all = np.asarray(data.weights, dtype=float)
@@ -448,9 +449,10 @@ def overlap(
         + ("; bars weighted by the data's weights" if weighted else ""),
     )
     found = []
-    if len(result.repeats) > 1:
+    if len(result._repeats) > 1:
         found.append(
-            f"The fit has {len(result.repeats)} cross-fitting repeats; this figure shows the first."
+            f"The fit has {len(result._repeats)} cross-fitting repeats; this "
+            "figure shows the first."
         )
     if bounds:
         found.append(

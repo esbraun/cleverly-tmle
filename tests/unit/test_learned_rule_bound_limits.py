@@ -755,7 +755,7 @@ class TestTheSplitMeanLimitScale:
         original = ov._fold_norm_limit
 
         def refuse_later(result: Any, repeat: Any, parameter: Any) -> Any:
-            if repeat is not result.repeats[0]:
+            if repeat is not result._repeats[0]:
                 return None, None, ov._FOLD_NORM_LIMIT_REFUSAL
             return original(result, repeat, parameter)
 

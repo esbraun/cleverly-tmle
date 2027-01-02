@@ -244,7 +244,9 @@ def weights(
     'Weights over time'
     >>> plt.close(fig)
     """
-    from ._core import refuse_blip_projection
+    from ._core import _plot_fit, refuse_blip_projection
+
+    result = _plot_fit(result)
 
     refuse_blip_projection(result, "weights")
     from .._refusal import RefusalReason
@@ -285,7 +287,7 @@ def weights(
             title=title or None,
         )
     if not isinstance(result, LongitudinalResult):
-        point_fit = hasattr(result, "nuisance") and hasattr(result, "repeats")
+        point_fit = hasattr(result, "nuisance") and hasattr(result, "_repeats")
         raise CapabilityError(
             "weights() draws the cumulative inverse-probability weights of a longitudinal fit "
             f"at each time point; this {type(result).__name__} "
@@ -302,7 +304,7 @@ def weights(
             "counterfactual= draws a continuous-time survival fit's weights under the arm "
             "each unit did not receive; a longitudinal fit's weights follow each regimen"
         )
-    repeats = result.repeats
+    repeats = result._repeats
     if isinstance(repeat, bool) or not isinstance(repeat, int) or not 1 <= repeat <= len(repeats):
         raise DataError(f"repeat must be an integer from 1 to {len(repeats)}; got {repeat!r}")
     fits = repeats[repeat - 1].fits

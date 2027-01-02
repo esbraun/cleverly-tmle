@@ -3276,6 +3276,19 @@ default="greedy"
             empty: list[str] = []
             for repeat, (_, seed) in enumerate(draws):
                 selection = self._selection_partition(data, seed)
+                if data.has_arms and np.any(data.weights == 0):
+                    self._check_arm_weights(
+                        data, estimands, folds=(selection,), split=f"repeat {repeat}, selection"
+                    )
+                    for fold, (train, _) in enumerate(selection):
+                        subset = data.subset(train)
+                        nested = self._nested_partition(subset, seed)
+                        self._check_arm_weights(
+                            subset,
+                            estimands,
+                            folds=(nested,),
+                            split=f"repeat {repeat}, selection fold {fold}, inner",
+                        )
                 empty.extend(
                     weightless_folds(
                         data.weights,

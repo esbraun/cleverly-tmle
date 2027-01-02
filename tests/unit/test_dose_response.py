@@ -1342,3 +1342,37 @@ def test_density_reading_advice(monkeypatch: pytest.MonkeyPatch) -> None:
     message = str(error.value)
     assert "knot reading" in message and "bins" in message
     assert "pairs" not in message and "nodes_per_piece" not in message
+
+
+def test_positive_dose_window_and_range():
+    rng = np.random.default_rng(4)
+    w = rng.normal(size=500)
+    a = rng.normal(2.5 + 0.6 * w, 1.2)
+    y = rng.binomial(1, expit(-1 + 0.5 * a - 0.08 * a * a + 0.4 * w))
+    frame = pd.DataFrame({"W": w, "A": a, "Y": y, "wt": 1.0})
+    lr = LogisticRegression(C=np.inf, max_iter=5000, tol=1e-10)
+    estimator = DoseResponseTMLE(
+        DoseResponse.spanning((1.0, 4.0), 3, fractions=(0.25,)),
+        outcome_learner=lr,
+        treatment_learner=lr,
+        cross_fit=False,
+        random_state=172942119,
+    )
+
+    def fit(d):
+        return estimator.fit(d, outcome="Y", treatment="A", covariates=["W"], weights="wt")
+
+    extra = frame[frame.A.between(1.0, 4.0)].iloc[:60].assign(wt=-0.0)
+    padded = pd.concat([frame, extra], ignore_index=True)
+    reference, result = fit(frame), fit(padded)
+    assert [p.rows for p in result.pair_support] == [p.rows for p in reference.pair_support]
+    for p, q in zip(result.pair_support, reference.pair_support, strict=True):
+        assert p.kish == pytest.approx(q.kish, abs=0.004)
+    for key, x in reference.estimates.items():
+        z = result.estimates[key]
+        assert abs(z.psi - x.psi) < 2e-5 * x.std_error
+        np.testing.assert_array_equal(z.influence_curve[500:], 0)
+    with pytest.raises(DataError, match="among rows with positive weight"):
+        fit(frame.assign(wt=(frame.A > 1).astype(float)))
+    with pytest.raises(CapabilityError, match="among rows with positive weight"):
+        fit(frame.assign(wt=(frame.index < 19).astype(float)))

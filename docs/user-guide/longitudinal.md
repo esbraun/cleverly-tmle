@@ -98,7 +98,7 @@ These arguments take a value instead of a column name.
 | --- | --- |
 | `continuous_treatment=` | `True` when the treatment column holds a dose at every time point. The band goes in `treatment_support=`, where the wide example in [Shift a continuous dose over time](longitudinal-plans.md#shift-a-continuous-dose-over-time) maps each dose column to its band |
 | `treatment_support=` | the band each dose lies in, as a `Support` |
-| `dose_atoms=` | doses that many rows share exactly, such as a price of 0 |
+| `dose_atoms=` | doses that many rows share exactly, such as a price of 0. Each needs at least one person still at risk with positive weight in each training set |
 | `weights_estimated=` | Set to `True` if a model fitted on these rows produced `weights=`. The numbers stay the same. Check whether the interval treats the weights as known. |
 | `outcome_family=` | the outcome's type: `"gaussian"` for a measured outcome or `"binomial"` for a yes-or-no one. The default `"auto"` reads it from the data |
 | `eliminate=` | the competing events to prevent, with the mapping form of `event=`, as in [Ask what the risk would be had the other event been prevented](survival-competing-events.md#ask-what-the-risk-would-be-had-the-other-event-been-prevented) |
@@ -490,6 +490,10 @@ studies cover a weighted end-of-study fit
 [in sample](../technical-reference/method-evidence/ordinary-weighted-end-of-study-longitudinal-tmle.md)
 and
 [cross-fitted](../technical-reference/method-evidence/cross-fitted-weighted-end-of-study-longitudinal-tmle.md).
+A person with zero weight stays in the data and receives predictions. A clinic where every
+person has zero weight adds nothing to the count used by a
+[stopping rule](../technical-reference/longitudinal-tmle.md#targeting-options-at-each-node).
+
 When a model fitted to the same data produced the weights, such as a nonresponse model, also pass
 `weights_estimated=True`. `cleverly` never sees the weight model and treats the weights as fixed
 numbers, so the flag changes no number and the standard error still leaves out that model's error.

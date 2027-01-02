@@ -418,11 +418,11 @@ class MissingnessTilt(_Rows):
     status names and one ``gamma[<level>]`` column per arm. The last column,
     ``interval_status``, reads ``original`` for the fit's interval at zero,
     ``targeted`` for a re-targeted interval covered by the evidence,
-    ``targeted_descriptive`` for one outside that evidence, ``few_responders``
-    for an attributable estimate whose tilted limits are withheld because too few
-    responders show both outcome values, and ``diagnostic`` for a plug-in spread
+    ``targeted_descriptive`` for one outside that evidence, and ``diagnostic`` for a plug-in spread
     without a confidence interval. :attr:`descriptive`
-    lists the ``targeted_descriptive`` pairs.
+    lists the ``targeted_descriptive`` pairs. A targeted attributable interval
+    can be very wide when few people respond. Its status describes the evidence
+    for the setting, without assessing the fitted regressions.
 
     Parameters
     ----------
@@ -495,7 +495,6 @@ class MissingnessTilt(_Rows):
         scales: tuple[tuple[str, str], ...] = (),
         readings: tuple[tuple[str, float, Resolution], ...] = (),
         studied: tuple[tuple[str, StudiedTilts], ...] = (),
-        withheld: tuple[bool, ...] = (),
         cautions: tuple[ca.Caution, ...] = (),
         assumptions: tuple[str, ...] = (),
     ) -> MissingnessTilt:
@@ -527,8 +526,6 @@ class MissingnessTilt(_Rows):
             The registry's reading of each targeted interval off ``gamma = 0``.
         studied : tuple of tuple
             What the study of each covered estimand measured.
-        withheld : tuple of bool
-            Whether too few responders show both outcome values, in row order.
         cautions : tuple of Caution
             What may make the reported intervals misleading.
         assumptions : tuple of str
@@ -547,12 +544,8 @@ class MissingnessTilt(_Rows):
         interval_status = [
             ("original" if supplies_inference(original[name]) else "diagnostic")
             if gamma == 0.0
-            else "few_responders"
-            if withheld and withheld[i]
             else targeted.get((name, gamma), "diagnostic")
-            for i, (name, gamma) in enumerate(
-                zip(payload["estimand"], payload["gamma"], strict=True)
-            )
+            for name, gamma in zip(payload["estimand"], payload["gamma"], strict=True)
         ]
         return cls(
             _columns({**payload, "interval_status": interval_status}),

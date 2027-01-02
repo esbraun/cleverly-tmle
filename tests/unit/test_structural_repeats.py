@@ -186,7 +186,7 @@ def test_the_reported_variance_is_the_median_rule_by_hand(
 ) -> None:
     for name in repeated:
         points = np.array([repeat.estimates[name].psi for repeat in repeated.repeats])
-        errors = np.array([repeat.estimates[name].std_error for repeat in repeated.repeats])
+        errors = np.array([repeat.estimates[name].std_error for repeat in repeated._repeats])
         spread = (points - np.median(points)) ** 2
         expected = float(np.median(errors**2 + spread))
         assert repeated[name].psi == pytest.approx(float(np.median(points)), abs=1e-15)
@@ -240,7 +240,9 @@ def test_the_spread_is_a_diagnostic_and_the_label_names_the_splits(
     spread = repeated.repeat_spread()
     points = [repeat.estimates[CONTRAST].psi for repeat in repeated.repeats]
     assert spread[CONTRAST] == pytest.approx(float(np.std(points, ddof=1)), rel=1e-12)
-    assert "of 11 splits" in str(repeated.summary())
+    summary = repeated.summary()
+    assert ("Out-of-fold predictions", "2 folds, median of 11 splits") in summary.header
+    assert "of 11 splits" in summary.as_text(width=160)
 
 
 def test_a_repeated_fit_below_the_rows_units_is_experimental(

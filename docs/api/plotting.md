@@ -146,8 +146,8 @@ time point, or whose rows come from a trial and an external source.
 - A structural nested mean fit draws, in `overlap`, each time point's chance of each treatment
   level, with the margin from 0 and 1 that its positivity summary counts.
 - A blip projection fits one model at each treatment time, so `overlap`, `weights`, `learners`
-  and `calibration` refuse it and name `result.node_fit(t)`, the fit at time `t`, on which each
-  draws.
+  and `calibration` refuse it and name `result.node_fit(t)`. All four plots accept the
+  diagnostic view returned at two to four folds.
 - An adaptive fit with external data draws, in `overlap`, each trial patient's chance of
   treatment and each row's chance of being a trial row, with the floor its positivity warning
   checks. Its nuisance report keeps learner names only, so `learners` and `calibration` refuse.

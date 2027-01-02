@@ -705,7 +705,7 @@ def _frozen_options(result: Any) -> dict[str, Any]:
         return families.blip_frozen_options(result)
     if families.is_augmented_trial(result):
         return {}
-    repeats = getattr(result, "repeats", None) or ()
+    repeats = getattr(result, "_repeats", None) or ()
     if not repeats:
         return {}
     return {
@@ -797,7 +797,7 @@ def _predictions(refitted: Any) -> dict[str, np.ndarray]:
     if families.is_blip(refitted):
         return {
             f"node {node.time}: {name}": values
-            for node, fit in zip(refitted.config.nodes, refitted.node_fits, strict=True)
+            for node, fit in zip(refitted.config.nodes, refitted._node_fits, strict=True)
             for name, values in longitudinal.predictions(fit).items()
         }
     nuisance = refitted.nuisance
@@ -984,7 +984,7 @@ def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck
         tested = tuple(tested_list)
         evaluation = (
             "in_sample"
-            if all(longitudinal.in_sample(fit) for fit in result.node_fits.slim)
+            if all(longitudinal.in_sample(fit) for fit in result._node_fits.slim)
             else "out_of_fold"
         )
         # The node fits' members and the pre-node retention's join the slopes in one family
@@ -1131,7 +1131,7 @@ def _fit_risks(result: Any) -> dict[str, float]:
 
         return {
             f"node {node.time}: {name}": value
-            for node, fit in zip(result.config.nodes, result.node_fits, strict=True)
+            for node, fit in zip(result.config.nodes, result._node_fits, strict=True)
             for name, value in longitudinal.risks(fit).items()
         }
     return _risk(_nuisance_report(result))
@@ -1179,7 +1179,7 @@ def _longitudinal_gap_check(result: Any, estimand: str, seed: int, plan_only: bo
             refits=1,
             values={"refit_folds": float(estimator.n_folds)},
         )
-    repeats = getattr(result, "repeats", None) or ()
+    repeats = getattr(result, "_repeats", None) or ()
     options = {"frozen_seeds": [repeats[0].seed]} if repeats and repeats[0].seed is not None else {}
     fit_seed = _fit_seed(result)
     refitted = _refit(
@@ -1276,7 +1276,7 @@ def _point_gap_estimator(result: Any) -> tuple[Any, str, dict[str, Any]]:
             # one in-sample fit against the fit's repeat aggregate.
             estimator.repeats = 1
         other = "in-sample"
-    repeats = getattr(result, "repeats", None) or ()
+    repeats = getattr(result, "_repeats", None) or ()
     options = {"frozen_seeds": [repeats[0].seed]} if repeats and repeats[0].seed is not None else {}
     return estimator, other, options
 
@@ -2391,7 +2391,7 @@ def _density_check(
             "regresses on every adjustment covariate, so a rejection can also mean that the "
             "declared restriction fails."
         )
-    repeats = getattr(result, "repeats", None) or ()
+    repeats = getattr(result, "_repeats", None) or ()
     if len(repeats) > 1:
         detail.append("A repeated fit is read on its first draw.")
     return LearnerCheck(

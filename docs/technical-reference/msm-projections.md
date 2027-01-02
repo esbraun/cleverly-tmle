@@ -133,8 +133,9 @@ density errors $o_P(n^{-1/2})$.
 reimplementation, solves the efficient score with a control that drops the $1/g$ weights, and
 compares the node shift with the old covariate's on a toy with small node densities.
 
-The integral asks more of the data than the grid did. The density must be positive on all of
-$[d_1, d_K]$ wherever $h > 0$, so a range past the observed doses, or one that crosses an empty
+Rows with positive observation weight determine the density grid and the quadrature breaks.
+The fit uses these same breaks for the projection in every stratum. The density must be positive on all of
+$[d_1, d_K]$ wherever $h > 0$, so a range past these observed doses, or one that crosses an empty
 bin, refuses with a `DataError` that names the dose range. $1/g$ at the range's ends is larger.
 
 The rule converges at its order when the outcome regression is smooth in the dose on each piece;
@@ -270,13 +271,28 @@ means rather than a second estimator.
 
 ### The longitudinal projection
 
-With positive observation and projection weights, the scaled design determines which
-predictors can vary independently. Pivoted QR selects a row basis. Coordinates sharing
-a basis direction connect rows into blocks. Within each block the first-order score
-derivative at the fitted link determines which rows load on each coefficient. A constant
-treatment level among those rows, or an unresolved loading, withholds inference for
-that coefficient. Rounding near the relative tolerance can join or split a block.
-[The level check](longitudinal-tmle.md#a-node-with-no-event) also applies across blocks.
+Pivoted QR selects a row basis after scaling the columns of the design on rows
+with positive observation and projection weights and a nonzero predictor vector.
+The cutoff for solving for coefficient loadings is
+$\tau=\max(10^{-9},100\epsilon\kappa)$, where $\epsilon$ is double-precision
+machine epsilon and $\kappa$ is the condition number of the scaled design.
+Coordinates above $\tau$ times their row maximum in absolute value connect rows
+through shared basis directions. Within each connected block the first-order score
+derivative at the fitted link determines which rows the coefficient reads.
+An unresolved loading withholds the interval.
+
+For [the level check](longitudinal-tmle.md#a-node-with-no-event), connect rows
+using $\max(10^{-6},\tau)$ instead. This keeps small loadings in the estimate's
+check while allowing for single-precision rounding in the design. Check the rows
+a coefficient reads together and in each separate part. At a given regimen and
+horizon, use the largest absolute outcome among all those scored rows to set the
+rounding tolerance for every part. A constant outcome at one treatment level
+withholds the coefficient's interval.
+
+Form interaction columns inside `design`, or store them in double precision.
+A stored product that was rounded can join two groups' lines, and a constant
+outcome in one group can then go unnoticed. Near either cutoff, changing the
+order of rows or terms or the units of a column can change the interval decision.
 
 Separate fitted lines for two groups are checked separately. With columns 1, V and Z,
 the groups share the Z slope. A constant outcome within V = 1 at one treatment level can
@@ -309,6 +325,11 @@ which makes a per-regimen design rank one and collapses its score equations into
 therefore solves a **single** fluctuation over the regimens stacked, with one shared coefficient.
 The backward recursion is lockstep: outer over the nodes, inner over the regimens, one update,
 all carried forward together.
+
+For a [declared stopping rule](longitudinal-tmle.md#targeting-options-at-each-node), each
+copy of a person has the same observation weight and unit code. Only units with positive
+observation weight count, once across the stack. The working model's cell weights still
+enter the score.
 
 **A saturated working model reproduces the per-regimen report**, and not bit for bit on the
 estimate. One indicator per regimen makes the stacked design exactly block diagonal, and each block

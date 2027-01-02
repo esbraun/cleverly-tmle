@@ -777,7 +777,7 @@ class TestLaterReaders:
         result = _fit("G44.law_s")
         assert result.n_repeats > 1
         assert _supported(result) == _risk("always", 3)
-        for repeat in result.repeats:
+        for repeat in result._repeats:
             labels = {n for n, e in repeat.estimates.items() if e.support.label == "supported"}
             assert labels == _risk("always", 3)
 
@@ -1238,8 +1238,8 @@ def without_labels(result: Any) -> Any:
     def stripped(items: Any) -> dict[str, Any]:
         return {name: bare(item) for name, item in items.items()}
 
-    draws = tuple(replace(r, estimates=stripped(r.estimates)) for r in result.repeats)
-    return replace(result, estimates=stripped(result.estimates), repeats=draws)
+    draws = tuple(replace(r, estimates=stripped(r.estimates)) for r in result._repeats)
+    return replace(result, estimates=stripped(result.estimates), _repeats=draws)
 
 
 class TestTheLabelOfFewEventsBelongsToAnEstimate:

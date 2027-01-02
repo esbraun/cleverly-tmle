@@ -49,6 +49,7 @@ import numpy as np
 from .._inference_status import precedent_status
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
+from ..data.weighting import positive_rows
 from ..exceptions import CapabilityError, ConvergenceWarning
 from ..fluctuation.iterative import Fluctuation, InitialFit
 from ..fluctuation.submodel import Submodel
@@ -102,6 +103,7 @@ from .direct import (
     PointHistory,
     _bind_dictionaries,
     _evaluate,
+    _moment_trains,
     _plan_solves,
     stage_source,
 )
@@ -268,13 +270,15 @@ def _stage_dictionaries(
     metadata_only: bool = False,
 ) -> tuple[StageDictionary, ...]:
     """Each outer fold's dictionary on its training moment rows, refusing an oversized one."""
-    trains = [np.isin(np.arange(len(moment_rows)), train) & moment_rows for train, _ in folds]
-    n_max = max(int(rows.sum()) for rows in trains)
+    trains = _moment_trains(folds, moment_rows, stage.stage)
+    n_max = max(int(train.size) for train in trains)
     continuous = history_kinds(
         history.observed, moment_rows, continuous=history.declared_continuous
     )
     dictionaries = []
-    for rows in trains:
+    for train in trains:
+        rows = np.zeros(len(moment_rows), dtype=bool)
+        rows[train] = True
         fitted = fit_dictionary(
             strategy.dictionary,
             history.observed,
@@ -314,7 +318,7 @@ def _fit_stage(
     c3 = 0.1 if strategy.c3 is None else float(strategy.c3)
     max_iter = 10 if strategy.max_iter is None else int(strategy.max_iter)
     fits: list[DirectFit] = []
-    trains = [np.asarray(train[moment_rows[train]], dtype=np.int64) for train, _ in folds]
+    trains = _moment_trains(folds, moment_rows, stage.stage)
     dictionaries = _bind_dictionaries(dictionaries, history, trains)
 
     def solve_fold(fold: int, indices: IntArray) -> None:
@@ -425,7 +429,7 @@ def plan_regimen_dictionaries(
             history,
             _stage_dictionaries(
                 history,
-                masks.at_risk(time),
+                positive_rows(data.weights, masks.at_risk(time)),
                 folds,
                 strategy,
                 stage,
@@ -479,7 +483,14 @@ def direct_regimen_representer(
         history, dictionaries = planned[time]
         at_risk = masks.at_risk(time)
         representer = _fit_stage(
-            data, history, at_risk, folds, strategy, dictionaries, stage=stage, seed=seed
+            data,
+            history,
+            positive_rows(data.weights, at_risk),
+            folds,
+            strategy,
+            dictionaries,
+            stage=stage,
+            seed=seed,
         )
         fitted[time] = representer
         (member,) = representer.members
@@ -771,7 +782,12 @@ def _record(
         score=float(np.mean(w * np.where(residual_rows, observed, 0.0) * residual)),
         tails=tails(observed, residual_rows, w),
         clipping=clipping(
-            targeted_observed, targeted_plugin, node.pseudo_outcome, residual_rows, floor
+            targeted_observed,
+            targeted_plugin,
+            node.pseudo_outcome,
+            residual_rows,
+            floor,
+            positive=positive_rows(w),
         ),
         direct=None if direct is None else direct_diagnostics(direct, 1.0, w),
     )
@@ -1027,7 +1043,9 @@ class RieszLTMLE(LTMLE):
         for time in range(1, data.n_times + 1):
             names = tuple(data.history_names(time))
             observed = np.asarray(data.covariate_history(time), dtype=float)
-            continuous = history_kinds(observed, np.ones(len(observed), dtype=bool))
+            continuous = history_kinds(
+                observed, positive_rows(data.weights, np.ones(len(observed), dtype=bool))
+            )
             kinds.add(
                 strategy.support_dictionary(dictionary_kind(strategy.dictionary, names, continuous))
             )
@@ -1321,7 +1339,7 @@ class RieszLTMLE(LTMLE):
             result = super()._fit_preflighted(state)
         regimen_fits = [
             fit
-            for repeat in result.repeats
+            for repeat in result._repeats
             for fit in repeat.fits.values()
             if isinstance(fit, RieszRegimenFit)
         ]
@@ -1333,7 +1351,7 @@ class RieszLTMLE(LTMLE):
                     if isinstance(fit, RieszRegimenFit)
                     for stage in fit.stages
                 ]
-                for repeat in result.repeats
+                for repeat in result._repeats
             ],
             stacklevel=3,
         )

@@ -874,7 +874,7 @@ def test_a_repeated_point_ate_reports_the_median_rule(strategy: str) -> None:
     assert len(set(seeds)) == 3
     estimate = result.estimates["ate"]
     points = [repeat.psi["ate"] for repeat in result.repeats]
-    variances = [repeat.inference["ate"].se ** 2 for repeat in result.repeats]
+    variances = [repeat.inference["ate"].se ** 2 for repeat in result._repeats]
     # The contrast is the median of the draws' contrasts (``points``), each formed in its draw.
     _assert_median(estimate, points, variances)
     # The joint matrix is the rule of equation 3.14 over the draws, whose one-name selection is
@@ -902,7 +902,7 @@ def test_a_repeated_regimen_contrast_reports_the_median_rule(strategy: str) -> N
         assert all(isinstance(fit, RieszRegimenFit) for fit in repeat.fits.values())
     for name, estimate in result.estimates.items():
         points = [repeat.estimates[name].psi for repeat in result.repeats]
-        variances = [repeat.estimates[name].std_error ** 2 for repeat in result.repeats]
+        variances = [repeat.estimates[name].std_error ** 2 for repeat in result._repeats]
         _assert_median(estimate, points, variances)
     # The shipped longitudinal result reports the matrix median rule over draws rather than
     # refusing; a Riesz regimen fit keeps that rule, one name at a time equal to the variance.
@@ -1136,3 +1136,34 @@ def test_a_regimen_no_unit_follows_names_no_in_sample_fit() -> None:
     assert "n_folds=1" not in texts["riesz_tmle"]
     assert "cross-fitted (R-L1), so choose a supported regimen" in texts["riesz_tmle"]
     assert "n_folds=1" in texts["tmle"]
+
+
+def test_zero_mass_at_risk_training() -> None:
+    frame, _ = make_longitudinal(n=600, seed=4)
+    frame["wt"] = (np.arange(len(frame)) % 5 != 0).astype(float)
+    study = CausalStudy(
+        frame,
+        design=LongitudinalTreatment(
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=["W1", "W2"],
+            time_varying=[[], ["L2"]],
+            censoring=["C1", "C2"],
+            weights="wt",
+        ),
+    )
+    result = _quiet(
+        study.identify(CONTRAST).estimate,
+        "riesz_tmle",
+        n_folds=2,
+        random_state=5,
+        simultaneous=False,
+        **PANEL_LEARNERS,
+    )
+    for fit in result.repeats[0].fits.values():
+        for record in fit.stages:
+            rep = record.direct
+            assert np.any(record.moment_rows & (frame.wt.to_numpy() == 0))
+            for i, train in enumerate(rep.train_rows):
+                eligible = record.moment_rows & (frame.wt.to_numpy() > 0) & (rep.folds != i)
+                np.testing.assert_array_equal(train, np.flatnonzero(eligible))

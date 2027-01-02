@@ -4479,7 +4479,7 @@ def _narrow_bands(
         return None
     if getattr(result, "n_repeats", 1) > 1:
         narrowed = median_bands(
-            [{name: draw.estimates[name] for name in family} for draw in result.repeats],
+            [{name: draw.estimates[name] for name in family} for draw in result._repeats],
             family,
             alpha=bands.alpha,
             n_replicates=bands.n_replicates,
@@ -8155,6 +8155,15 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             contrast = _unwrapped_contrast(self.estimand)
             assert isinstance(contrast, ConditionalContrast)
             support = _log_ratio_support_refusal(data, contrast.scale)
+        if isinstance(data, CausalData) and data.has_arms and np.any(data.weights == 0):
+            try:
+                engine = self._point_engine(TMLEMethod())
+                engine._check_arm_weights(data, (self.functional.target,))
+            except DataError as error:
+                support = Refusal(RefusalReason.INVALID_DECLARATION, str(error))
+            except CapabilityError:
+                # An unavailable default configuration does not rule out other methods.
+                pass
         fixed = gformula_refusal = None
         if isinstance(data, LongitudinalData) and not declares_separable(
             self.functional.interventions
@@ -9984,7 +9993,7 @@ DoseResponseResult, MediationResult or ContinuousSurvivalResult
                     if name in estimates
                 },
             )
-            for draw in raw.repeats
+            for draw in raw._repeats
         )
         raw = replace(
             raw,
@@ -9993,7 +10002,7 @@ DoseResponseResult, MediationResult or ContinuousSurvivalResult
             simultaneous=_narrow_bands(raw, banded, method),
             bootstrap=_narrow_bootstrap(raw.bootstrap, estimates),
             bootstrap_band=_narrow_bootstrap_band(raw, banded),
-            repeats=repeats,
+            _repeats=repeats,
             restricted_index=restricted_index,
             restricted_weights={name: raw.restricted_weights[name] for name in restricted_index},
         )

@@ -114,6 +114,7 @@ from ..exceptions import (
     DataError,
     Refusal,
     RefusalReason,
+    _WeightlessArmError,
 )
 from ..inference.bootstrap import Resampling, _bootstrap_design
 from ..inference.influence import _INVERSION_GRID, spread_name
@@ -4452,7 +4453,7 @@ def _bootstrap_stability_test(
     )
     draw_by_replicate = {draw.replicate: draw for draw in design.draws}
     folds = _CopyFolds(result, data, design, draw_by_replicate)
-    repeats = getattr(result, "repeats", None)
+    repeats = getattr(result, "_repeats", None)
     folds.frozen_seeds = [item.seed for item in repeats] if repeats else None
     if is_structural(result):
         folds.frozen_seeds = structural_fit_seeds(result)
@@ -6317,7 +6318,7 @@ def _sliced_folds(result: Any, index: np.ndarray) -> tuple[Any, ...] | None:
 
     if is_structural(result):
         return structural_frozen_folds(result, index)
-    repeats = getattr(result, "repeats", None)
+    repeats = getattr(result, "_repeats", None)
     if not repeats:
         return None
     sliced: list[Folds] = []
@@ -6537,7 +6538,7 @@ def _fit_repeat_seeds(result: Any) -> Any:
     """The seeds a refit reuses: a structural fit's fit seeds, else the repeats' seeds."""
     if is_structural(result):
         return structural_fit_seeds(result)
-    repeats = getattr(result, "repeats", None)
+    repeats = getattr(result, "_repeats", None)
     return [item.seed for item in repeats] if repeats else None
 
 
@@ -7503,7 +7504,7 @@ def _refute_fit(
             )
 
         elif name == "random_common_cause":
-            repeats = getattr(result, "repeats", None)
+            repeats = getattr(result, "_repeats", None)
             fit_seed = repeats[0].seed if repeats and not structural else seed
             repeat_seeds = [item.seed for item in repeats] if repeats else None
             # A structural fit records each split and its fit seed. Each noise refit reuses
@@ -7608,15 +7609,20 @@ def _refute_fit(
                             raise CapabilityError.from_refusal(thin)
                         del index
                     else:
-                        fits.append(
-                            stored_fit(
-                                name,
-                                rung * replicate_count + draw,
-                                total_draws,
-                                subset_fit,
-                                partial(_subset_rows, data, rng, fraction),
+                        # A subset may lose the last weighted row of an arm.
+                        # Consume the draw, as in the bootstrap, without replacing it.
+                        try:
+                            fits.append(
+                                stored_fit(
+                                    name,
+                                    rung * replicate_count + draw,
+                                    total_draws,
+                                    subset_fit,
+                                    partial(_subset_rows, data, rng, fraction),
+                                )
                             )
-                        )
+                        except _WeightlessArmError:
+                            continue
                 for draw, state in enumerate(subset_states):
                     fits.append(
                         stored_fit(

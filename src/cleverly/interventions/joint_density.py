@@ -1619,8 +1619,10 @@ def evaluate_joint_density(
     JointDensityParts
         The fitted factors at every value.
     """
+    from ..data.weighting import positive_rows
     from ..estimators._nuisance import cross_fit_predictions
 
+    layout = replace(layout, rows=positive_rows(weights, layout.rows))
     inputs = joint_density_inputs(layout, branches, evaluations, n_bins=n_bins, fit_rows=fit_rows)
     n = inputs.n
     doses = inputs.doses
@@ -1646,7 +1648,10 @@ def evaluate_joint_density(
             [(fit_designs[k].shape[1], natural_doses[:, k]) for k in fitted_doses],
             folds,
             n_bins=n_bins,
-            fit_mask=rows,
+            component_masks=[
+                (rows & (natural_atoms[k] < 0), train & (natural_atoms[k] < 0))
+                for k in fitted_doses
+            ],
             n_jobs=n_jobs,
             names=[names[doses[k]] for k in fitted_doses],
             predictions=[
@@ -1755,6 +1760,9 @@ def evaluate_joint_density(
         for term in terms:
             induced[:, e, b, term.cell] += term.weight * product(term.factors)
     observed = np.column_stack([product(factors) for factors in observed_factors])
+    if np.any(weights == 0):
+        observed[weights == 0] = 1.0
+        induced[weights == 0] = 0.0
     return JointDensityParts(
         cells=cells,
         cell_probabilities=cell_probabilities,
@@ -1955,7 +1963,13 @@ def plan_joint_density(
             [(inputs.fit_designs[k].shape[1], inputs.natural_doses[:, k]) for k in fitted_doses],
             folds,
             n_bins=n_bins,
-            fit_mask=inputs.rows,
+            component_masks=[
+                (
+                    inputs.rows & (inputs.natural_atoms[k] < 0),
+                    inputs.train & (inputs.natural_atoms[k] < 0),
+                )
+                for k in fitted_doses
+            ],
             n_jobs=n_jobs,
             names=[inputs.names[inputs.doses[k]] for k in fitted_doses],
             predictions=[
@@ -2004,6 +2018,7 @@ def plan_joint_density(
                         folds,
                         n_bins=n_bins,
                         edges=edges,
+                        occupied=inputs.dose_occupied[position],
                         groups=groups,
                         fit_mask=inputs.train & (natural_atom < 0) if atoms else inputs.train,
                         seed_fixed=seed_fixed,

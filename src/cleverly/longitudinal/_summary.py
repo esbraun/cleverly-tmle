@@ -121,7 +121,7 @@ def _riesz_strategy(result: LongitudinalResult) -> str:
     """``"direct"`` when a Riesz fit learned its weights, else ``"analytic"``."""
     strategies = {
         getattr(fit, "strategy", "analytic")
-        for repeat in result.repeats
+        for repeat in result._repeats
         for fit in repeat.fits.values()
     }
     return "direct" if "direct" in strategies else "analytic"
@@ -844,7 +844,7 @@ def max_truncated(result: LongitudinalResult) -> list[tuple[str, float, int]]:
     from .estimator import LongitudinalResult as _Result
 
     best: dict[str, tuple[float, int]] = {}
-    for repeat in result.repeats:
+    for repeat in result._repeats:
         fits = repeat.fits
         deepest = max(fit.horizon for fit in fits.values())
         for fit in fits.values():
@@ -895,7 +895,7 @@ def _rule_misses(result: LongitudinalResult) -> list[str]:
     """Each update that stopped above its declared threshold, in plain words."""
     seen: set[int] = set()
     missed: list[str] = []
-    draws = [repeat.fits for repeat in result.repeats] if result.repeats else [result.fits]
+    draws = [repeat.fits for repeat in result._repeats] if result._repeats else [result.fits]
     fits = [(key, fit) for draw in draws for key, fit in draw.items()]
     for key, fit in fits:
         record = fit.hazard
@@ -975,7 +975,7 @@ def _isotonic_note(result: LongitudinalResult) -> Note | None:
     moves = list(
         dict.fromkeys(
             (regimen, cause, horizon)
-            for repeat in result.repeats
+            for repeat in result._repeats
             for regimen, cause, horizon, _, _ in repeat.isotonic_moves
         )
     )

@@ -231,6 +231,11 @@ can give a very low lower limit. The interval offers no protection at a pole.
 The [coverage study and exploratory examples](policy-ratio-interval.md)
 describe what remains uncertain.
 
+At nonzero [missingness tilts](validation-methods.md#targeted-missingness-tilt)
+both PAR and PAF use separate targeted response probabilities when replacing
+risks. PAR remains defined at zero natural risk. A missing or unanimous group
+can widen an interval that was previously shown or restore a missing interval.
+
 At each decision, split each treatment level by the sign of the difference in
 policy probabilities. Weight each absolute gap by the observation weight and
 the common probability of the preceding path divided by its bounded mechanism.

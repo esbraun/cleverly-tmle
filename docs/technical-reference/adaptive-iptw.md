@@ -90,7 +90,11 @@ in this order.
    nuisances.
 3. Tilt the mechanism by $\operatorname{logit} g^* = \operatorname{logit} g + \epsilon H$. Solve
    $\epsilon$ by weighted logistic maximum likelihood on $I$. The solver clips $g^*$ to `g_bounds`
-   at every step.
+   at every step. In each round the solver divides each column of $H$ by its
+   weighted mean absolute value $d_j = P_n[w |H_j|] / P_n[w]$, using 1 for a zero
+   mean. It divides the fitted coefficient by the same $d_j$ to record $\epsilon_j$
+   and apply it to each fold's original column. This preserves the linear predictor
+   and keeps the inner stopping tests independent of the units of the direction.
 4. Refit $Q_r$ on $g^*$. Repeat steps 3 and 4 until the relative score $P_n[w D_{g^*}]$ meets
    `tol`, or `max_iter` rounds pass.
 5. Report $P_n[w I T / g^*] / P_n[w]$ with the influence curve at the refitted $Q_r$ and $g^*$.
@@ -98,6 +102,29 @@ in this order.
 `form="targeted"` reports the value of step 5. `form="one_step"` reports the value of step 2.
 A fit computes both forms. `result.extra["adaptive_iptw"]` records the other form, the untargeted
 Horvitz-Thompson value, the tilt steps, the rounds and the stop reason.
+
+**Changing units.** Multiplying a continuous outcome by a positive constant
+scales the tilt direction by that factor if the reduced learner scales its
+predictions accordingly. The internal rescaling removes that factor from the
+solve. The refitted score in the original units still decides convergence.
+
+**Changing the zero of a continuous outcome.** Adding a constant to every outcome
+leaves the causal ATE unchanged but can move the targeted estimate and its interval.
+Even if each arm's reduced prediction increases by 7 when you add 7, the tilt
+direction changes from $Q_r/g$ to $Q_r/g + 7/g$. Solving that score does not
+force each arm's inverse weights to sum to the same total.
+
+In one simulated sample of 600 people with declared treatment probabilities and a
+true ATE of 1, adding 7 moved the estimate from 1.1533 (95% interval 0.8333 to
+1.4718) to 1.1434 (0.8170 to 1.4663). Both fits converged. In simulations with
+declared probabilities, the change was typically about 0.05 standard errors and
+reached about a third of a standard error in small samples. The estimate can also
+move with fitted treatment probabilities.
+
+Choose and report the outcome origin before fitting and keep it fixed when
+comparing results. If the ATE estimate must stay the same when you add a constant,
+use `form="one_step"`. This works provided each arm's reduced regression shifts
+its predictions by the same constant.
 
 Contrasts, ratios, `ey_obs`, `par` and `paf` come from the shipped target machinery over the arm
 means. A Horvitz-Thompson mean is not a substitution estimator. A binary-outcome mean can leave
@@ -110,6 +137,10 @@ not resolve that mean closer to 1 than the margin. The default report and `estim
 that target instead, and the fit warns with `DataWarning`.
 
 ## Contract
+
+Before fitting the propensity or reduced regression, both forms check the
+[observation weights](point-treatment-tmle.md#weights-strata-and-clusters) of each
+requested arm. A group with only zero weights raises `DataError` before averaging.
 
 | item | contract |
 | --- | --- |
@@ -250,7 +281,7 @@ mechanism builds no band and runs.
 The treatment and missingness learners take each draw's seed, so their inner folds and any
 random fit vary with the draw. The reduced regression takes the estimator's `random_state`, as
 in `DRTMLE`, so that `retarget` and a refit reproduce each draw. `result.repeats` keeps each
-draw's result. `result.extra["adaptive_iptw"]` describes draw 0, and its `describe()` names the
+draw's points and descriptive spreads on repeated fits. `result.extra["adaptive_iptw"]` describes draw 0, and its `describe()` names the
 number of draws. `tests/unit/test_adaptive_iptw_repeats.py` pins each draw against its
 single-draw fit at the draw's seed, the median rule with nonzero displacement, the ratio scale,
 the refusals and the seeds. The [repeated-splits study](method-evidence/adaptive-iptw-repeats.md)

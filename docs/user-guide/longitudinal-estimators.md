@@ -24,7 +24,10 @@ sample size. The fit stores the fold assignments in `result.folds`.
 gives the steps and the published result they follow.
 
 In the pooled case, each node's fluctuation solves its score over every follower.
-`res.diagnostics.score_equations()` reports one `solver` row per node.
+`res.diagnostics.score_equations()` reports one `solver` row per node. If you choose
+[`stopping="sample_size"`](../technical-reference/longitudinal-tmle.md#targeting-options-at-each-node),
+the threshold counts people with positive weight even if they no longer follow the plan.
+With clusters it counts each cluster with positive weight once.
 
 The default learners are expensive over time. Every node fits an outcome, a treatment and a
 censoring ensemble on each fold, and the history each model reads grows with the node. At 100,000
@@ -93,6 +96,10 @@ A shown interval does not rule out a problem. The check can miss a treatment his
 or a group defined by other variables, a level with one or two exceptions, or an earlier
 visit with no events. It skips continuous doses, treatments that mix categories and
 continuous doses at one visit, and plans that leave the observed course unchanged.
+
+Form interaction columns inside `design`, or store them in double precision.
+A stored product that was rounded can join two groups' lines, and a constant
+outcome in one group can then go unnoticed.
 
 Separate fitted lines for two groups are checked separately. With columns 1, V and Z,
 the groups share the Z slope. A constant outcome within V = 1 at one treatment level can
@@ -379,9 +386,8 @@ with its own seed. Each estimate is the median of the R draws, and its variance 
 that median to the draw's own variance, as `LTMLE` does. A regimen contrast and a `contrast()` are
 computed in every draw and then combined, so the reported contrast is the median of the draws'
 contrasts, not the difference of the median levels. `result.repeats[r]` holds draw r's folds, seed
-and estimates, and `result.repeat_spread()` shows how much the split moves each estimate. Report the
-combined estimate, not a draw's: a draw's interval reads one split and leaves out how far the
-estimate moves with another.
+and points. Its spread describes just that split. Use `result.repeat_spread()` to see how much
+the points vary across splits and the combined result for intervals.
 
 ```python
 repeated = StructuralNestedMean(
@@ -526,8 +532,8 @@ through its node and the earlier treatments, and the intercept is always one. `w
 known function `weights(node, frame)` of the history at the node, declared with
 `weights_kind="known"`; without it every unit weighs the same. The coefficients of every node
 share one covariance, so `result.contrast` and the simultaneous bands read them together.
-`result.node_fit(t)` is the working-model fit of node $t$, on which the overlap, weight and
-learner views draw.
+Pass `result.node_fit(t)` to the overlap, weight, calibration and learner plots. At two to
+four folds it gives points and descriptive spreads. Otherwise it gives the full node fit.
 
 | | `StructuralNestedMean` | `BlipProjection` |
 | --- | --- | --- |
@@ -608,6 +614,12 @@ coded 0/1, before any learner. Declare it in `covariate_types=` as `"binary"`, `
 `"normal"`; on a study, pass `method=ParametricGFormulaMethod(covariate_types=...)`. A text column with three or more levels measured after the first decision is refused
 too: recode it as integer codes and declare it `"categorical"`
 ([text and category columns](longitudinal.md#text-and-category-columns)).
+
+You can combine two ways of assigning treatment in one `DynamicRegimen`. For example, give
+everyone a 50% chance of treatment at the first visit and double the odds of treatment at the
+second with `Incremental(2.0)`. You can also reverse the order. At the visit where you double
+the odds, the treatment must have two levels. The fit uses the treatment probabilities you
+supply or estimates them from the history up to that visit.
 
 The interval includes the simulation error. `result.simulation.summary()` lists the models the
 simulation draws from and the share of each variance that the simulation contributes, and the fit
@@ -696,7 +708,7 @@ rule and lists its limits.
 For a working model or a blip, check each coefficient separately. Read
 `result.config.g_bounds`, then `result[name].cautions`, `result[name].bound_ratio` and
 `result[name].omission_reach`. For a blip, inspect `result.node_fit(2)` for the second
-visit. Its coefficients answer a different question and have their own intervals.
+visit. Its coefficients answer a different question. Only a full node fit can show intervals.
 A withheld coefficient keeps its point. Its `plugin_interval` is a diagnostic. A
 [second study](../technical-reference/method-evidence/msm-cumulative-bound.md) checks the rule for these
 coefficients. An interval that is shown can still miss often when few people followed the plan, or when `bound_ratio` is just
@@ -781,9 +793,15 @@ import cleverly.plotting
 fig = cleverly.plotting.repeats(repeated)
 ```
 
+For a separate interval with `LTMLE`, `SDR` or `IPSI`, fit the same estimator again with
+`repeats=1` and `random_state=repeated.repeats[r].seed` on a draw with at least five
+realized folds. The two-fold example above cannot supply that interval. A separate fit
+has its own checks. Supply matching folds too if they were supplied or frozen.
+Redraws or choices that depend on the seed can change the fit.
+
 | task | how |
 | --- | --- |
-| read one draw | `repeated.repeats[r]` holds its folds, seed, fits and estimates. Check its cautions separately |
+| read one draw | `repeated.repeats[r]` holds its folds, seed, fits and points marked `one split`, without an interval, test or caution. Read the cautions on the combined result |
 | see how much the split moves each estimate | `repeated.repeat_spread()`, the standard deviation of the draws |
 | contrast or ratio the levels | `contrast()` and `ratio()` run in every draw and report the median |
 | set it on a method | `CrossFitting(repeats=3)` |

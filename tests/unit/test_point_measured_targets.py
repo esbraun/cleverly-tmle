@@ -496,7 +496,7 @@ class TestOtherReports:
         ratio = MeasuredTarget("risk_ratio", ("1", "0"), None)
         _with_targets(monkeypatch, row, [ATE, ratio])
         result = _ordinary(**options)
-        for report in (result.estimates, *(draw.estimates for draw in result.repeats)):
+        for report in (result.estimates, *(draw.estimates for draw in result._repeats)):
             assert _supported(report) == {"ate"}
         # The ratio is corrected once over its draws, as the fitted one is, so its interval is the
         # one the study scored. An unmeasured target has none.

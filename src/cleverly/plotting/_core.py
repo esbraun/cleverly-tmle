@@ -2020,6 +2020,13 @@ _NODE_PLOTS: Final = {
 }
 
 
+def _plot_fit(result: Any) -> Any:
+    """Read a low-fold node only for a diagnostic plot."""
+    from ..longitudinal.blip import NodeSplit
+
+    return result._fit if isinstance(result, NodeSplit) else result
+
+
 def refuse_blip_projection(result: Any, plot: str) -> None:
     """Redirect a per-node plot of a blip projection to the node fits it holds.
 
@@ -2046,9 +2053,7 @@ def refuse_blip_projection(result: Any, plot: str) -> None:
         f"{plot}() draws {_NODE_PLOTS[plot]} of one fit, and a blip projection holds one "
         "working-model fit per declared node.",
         reason=RefusalReason.API_REDIRECTION,
-        alternative=(
-            f"Call cleverly.plotting.{plot}(result.node_fit(t)) for node t, a LongitudinalResult."
-        ),
+        alternative=(f"Call cleverly.plotting.{plot}(result.node_fit(t)) for node t."),
     )
 
 

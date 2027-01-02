@@ -422,7 +422,7 @@ def _resolve(
     from ..riesz.assessment import refuse_propensity
 
     refuse_propensity(result)
-    repeats = result.repeats
+    repeats = result._repeats
     if isinstance(repeat, bool) or not isinstance(repeat, int) or not 1 <= repeat <= len(repeats):
         raise DataError(f"repeat must be an integer from 1 to {len(repeats)}; got {repeat!r}")
     fit = _select(repeats[repeat - 1].fits, regimen, horizon, cause)

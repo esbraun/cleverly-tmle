@@ -104,13 +104,25 @@ D = w * ( P*_{J-1} + sum_j omega_observed[j] * 1(R_j) * (Z*_j - Q*_j) - psi* )
 
 has empirical mean zero up to the solver's tolerance, and the reported standard error reads it
 (D5). A residual is set to zero off $R_j$ before it is multiplied. Before each solve the engine
-raises `CleverlyError` (D8) when a column of $\omega$ is non-finite or zero on $R_j$, or when the
+raises `CleverlyError` (D8) when a column of $\omega$ has a non-finite value or is identically zero on the positive-weight rows of $R_j$, or when the
 logistic score has no root. The solve and this check read one [outcome floor](point-treatment-tmle.md#the-outcome-floor),
 resolved per stage. The groups are the arms on a point fit, the followers on a regimen fit, and on a
 nested functional the residual rows with a positive and with a negative representer. A solve that stops at its iteration limit warns as a shipped
 TMLE does and withholds the interval under `riesz_score_unsolved` (D19).
 
 ## The direct representer
+
+Only rows with positive observation weight contribute to training. At a point treatment,
+these include rows with missing outcomes. At a regimen node, they include everyone still at
+risk with positive weight, even those who depart from the regimen at this node. The outer
+split and the stored moment and residual indicators retain every row.
+
+The fit classifies history columns on these eligible rows across folds, respecting declared
+continuous columns. Within each outer training set, eligible rows determine levels, ranks
+(including all ties at the value), dictionary size and any declared schedule. An empty
+eligible training set raises `DataError` before fitting. Inner folds split the eligible units
+and reuse the outer dictionary. For either tuning method, $n$ in the penalty is the number
+of eligible rows in that particular training set, including each inner training complement.
 
 For stage $j$ and dictionary $b_j$ with $p$ columns, on the moment rows of the outer training
 fold, with weights $w$, the learner solves CNS (3.7):
@@ -381,6 +393,11 @@ constructs one. `plotting.weights` draws $|\omega|$ stage by stage, and `covaria
 direct point fit weights each unit by its own arm's learned representer. Its table carries no
 [null band](validation-methods.md#covariate-balance-and-its-null-bands), because no treatment
 mechanism exists to draw treatments from; `band_note` redirects to `representer_frame()`.
+
+Tail summaries use positive-weight residual rows with a nonzero representer. The observed
+prediction and outcome clipping shares use positive-weight residual rows, while the plug-in
+share uses all positive-weight rows. A validation fold with no positive weight contributes
+nothing to the maximum imbalance. The score remains a mean over the full sample.
 
 A direct fit has no propensity to truncate, so the shipped `PositivityWarning` never runs. Instead,
 when a direct stage's learned weights meet the `extreme` flag (Kish share below 0.1, or one row

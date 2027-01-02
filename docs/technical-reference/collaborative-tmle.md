@@ -369,6 +369,10 @@ stop context and the $W_g$ design.
 
 ## Candidate sequences
 
+For a weighted point treatment, the selection split and each inner split must retain
+[positive weight on the required arms](point-treatment-tmle.md#weights-strata-and-clusters)
+in training. The fit checks all repeats before fitting the first candidate.
+
 The `lasso` and `learners` strategies index a declared sequence of treatment mechanisms. They do
 not search over covariate sets. The table gives the base result and the locator of each part.
 
@@ -1244,9 +1248,10 @@ estimate.
 | 1 | the V-fold stack of one draw |
 | above 1 | the median over draws, with the split-adjusted variance of `median_estimates` (Chernozhukov et al., 2018, equation 3.14) |
 
-`result.repeats[r].inference` keeps the status, standard error and curve of draw $r$ for each
-estimand. It also keeps `shipped_se`, the standard error of the draw's uncorrected
-adaptive-propensity curve. When the stack of one arm fails on one draw, the median takes
+On a repeated fit, `result.repeats[r].diagnostics` gives each estimand's `source_status`,
+`spread`, `curve` and `uncorrected_spread` before combination. The last spread describes the
+uncorrected adaptive-propensity curve. Read both raw spreads on `spread_scale`. The status
+grants no interval. When the stack of one arm fails on one draw, the median takes
 `"stack_failure_plugin"` on the estimates that read that arm. Draws with different fit statuses
 make the median raise `ValueError`.
 

@@ -191,6 +191,10 @@ Implementation:
 and
 [`learners/_fitting.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/learners/_fitting.py).
 
+For a continuous treatment, every outer training set needs a row with positive weight
+at each declared atom. This applies separately to each dose in a vector. The classifier
+also uses only training rows with positive weight when it infers an edge of the dose range.
+
 ## Variations
 
 | option | what it changes | is it a different estimator? |
@@ -253,7 +257,8 @@ and `covariance()`, the heterogeneity test, the effect curve and its band combin
 ([repeated splits](conditional-effects.md#repeated-splits)).
 
 **Repeated fits combine each derived quantity per draw.** `TMLE`, `LTMLE`, `SDR` and `IPSI`
-accept `repeats`. Each draw is the complete single-draw fit at its own split and seed. The fit
+accept `repeats`. With several draws, `result.repeats[r]` gives descriptive points only,
+even at five or more folds. Each draw is a complete fit at its own split and seed. The fit
 forms each derived quantity inside every draw and then applies the median rule to it. So it does
 not need an identity among medians. The table compares the two engines.
 
@@ -802,8 +807,7 @@ The `fold_evaluated` diagnostic of
 average and takes $t_{J-V}$; that fit's headline is the pooled value.
 
 `result.cv_targeting` holds two estimators. Its `headline` field names the one whose
-points appear in the result. The estimates in that report
-and the draws in `result.repeats` lack the
+points appear in the result. The estimates in that report lack the
 [arm leverage correction](inference.md#arm-leverage-correction), so their intervals can be narrower than
 the interval of the result. Compare the two reports in `cv_targeting.to_frame()`.
 

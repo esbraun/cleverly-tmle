@@ -153,7 +153,7 @@ def _header(result: BlipProjectionResult) -> tuple[list[tuple[str, str]], int]:
     data = result.data
     left: list[tuple[str, str]] = [
         (vocabulary.QUESTION, vocabulary.BLIP_PROJECTION_QUESTION.format(Y=_outcome(result))),
-        (vocabulary.OUTCOME, _outcome_fact(result.node_fits[0])),
+        (vocabulary.OUTCOME, _outcome_fact(result._node_fits[0])),
         (vocabulary.TREATMENT, ", ".join(data.treatment_names)),
     ]
     covariates = _covariates(result)  # type: ignore[arg-type]

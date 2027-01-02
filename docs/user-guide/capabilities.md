@@ -147,7 +147,10 @@ treatment policy effect, with the outcome recorded on every row or missing at ra
 fits the mean of a fixed or rule-based treatment plan over several time points, and the contrast
 of two plans, with cross-fitting on. `representer=AnalyticRepresenter()` builds the weights from
 the fitted treatment model. The default, `representer=DirectRiesz()`, learns the weights on the
-same effects without a treatment or censoring model.
+same effects without a treatment or censoring model. Each training group needs at least
+one person with positive weight. For a treatment plan, check this
+[at each visit](../technical-reference/riesz-tmle.md#the-direct-representer) among the people
+still at risk.
 
 With the default direct representer and a binary outcome, both arm means, the ATE,
 the risk ratio and the odds ratio need care, whether outcomes are complete or missing at random.

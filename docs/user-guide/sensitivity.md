@@ -437,9 +437,14 @@ treatment.
 
 ## Go deeper
 
-At a given tilt, few responders can leave the interval for attributable
-risk or fraction unreliable. The table keeps the estimate and explains
-why the limits are missing. Check each tilt separately.
+When few people respond, the interval for attributable risk or fraction can be
+very wide. The table now gives limits where you used to see “Missing limits”.
+The estimate stays the same. An interval can still be too narrow if some groups
+have little chance of receiving a treatment or responding.
+
+Even one success and one failure can hide this problem. Check how many people
+responded in each group and how well your regressions predict on held-out data.
+See [how the limits are calculated](../technical-reference/validation-methods.md#targeted-missingness-tilt).
 
 ### The weight term of the bound
 

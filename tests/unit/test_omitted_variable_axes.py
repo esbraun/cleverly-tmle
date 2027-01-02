@@ -792,11 +792,11 @@ class TestTheProjectionAxis:
     def test_the_target_moved_branch(self, projections: dict[str, Any]) -> None:
         result = projections["response"]
         assert not ov._axis_target_moved(result, result)
-        nuisance = result.repeats[0].nuisance
+        nuisance = result._repeats[0].nuisance
         spec = nuisance.effect_modification
         moved_spec = replace(spec, design=spec.design * 2.0)
         moved_repeat = replace(
-            result.repeats[0], nuisance=replace(nuisance, effect_modification=moved_spec)
+            result._repeats[0], nuisance=replace(nuisance, effect_modification=moved_spec)
         )
-        moved = replace(result, repeats=(moved_repeat, *result.repeats[1:]))
+        moved = replace(result, _repeats=(moved_repeat, *result._repeats[1:]))
         assert ov._axis_target_moved(result, moved)

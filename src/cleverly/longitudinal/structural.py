@@ -137,6 +137,7 @@ from ..inference.results import (
     DerivedReference,
     DerivedStamp,
     RepeatSpread,
+    SplitPoint,
     check_transform_scale,
     estimate_covariance,
     estimate_curves,
@@ -147,6 +148,7 @@ from ..inference.results import (
     select_estimates,
     smooth_contrast,
     sole_estimate,
+    split_points,
 )
 from ..learners._fitting import only_classifies, refuse_classifier_outcome
 from ..learners._keeping import check_keep_learners, keeps_learners, kept_as
@@ -1645,7 +1647,10 @@ class StructuralDiagnostics:
 class StructuralRepeat:
     """One draw of the cross-fitting split of a structural fit, and what it produced.
 
-    A fit with ``repeats=R`` holds ``R`` of these in :attr:`StructuralNestedMeanResult.repeats`.
+    A fit of one split holds it in :attr:`StructuralNestedMeanResult.repeats`. A fit with
+    ``repeats=R`` above 1 keeps ``R`` of these for its own calculations, and the attribute gives
+    each split's points and diagnostics without an interval, test or caution.
+    Read the cautions on the combined estimates.
     Each is the complete one-split fit at its own fold assignment and seed, so draw ``r``
     equals a fit with ``repeats=1`` at ``random_state=seed``.
 
@@ -1698,6 +1703,24 @@ class StructuralRepeat:
     def redraws(self) -> int:
         """Every drawn split this draw replaced: ``fold_redraws + learner_redraws``."""
         return self.fold_redraws + self.learner_redraws
+
+
+@dataclass(frozen=True, slots=True)
+class StructuralSplit:
+    """Descriptive results and fitted objects from one split."""
+
+    folds: Folds
+    seed: int
+    estimates: dict[str, SplitPoint]
+    coefficients: tuple[FloatArray, ...]
+    psi_curve: FloatArray
+    pure_curves: dict[str, FloatArray]
+    structural_diagnostics: StructuralDiagnostics
+    fold_redraws: int = 0
+    learner_redraws: int = 0
+    fitted_learners: FittedLearners | None = field(default=None, repr=False, compare=False)
+    redraws: int = field(kw_only=True)
+    context: str = field(default="one split", init=False)
 
 
 class _FitSplits(tuple[Folds, ...]):
@@ -2448,7 +2471,7 @@ class StructuralNestedMean:
             psi_curve=psi_curve,
             data=prepared,
             config=config,
-            repeats=tuple(parts),
+            _repeats=tuple(parts),
             provenance=self._provenance(prepared, [part.folds for part in parts]),
             simultaneous=self._bands(
                 estimates,
@@ -4779,7 +4802,7 @@ class StructuralNestedMeanResult(IntervalCheckMixin):
         The prepared data.
     config : StructuralConfig
         The settings of the fit.
-    repeats : tuple of StructuralRepeat
+    _repeats : tuple of StructuralRepeat
         One record per split the fit combined: its folds, its seed, its own estimates and
         coefficients, its diagnostics and how many drawn splits it replaced.  One entry on a
         fit with ``repeats=1``.
@@ -4819,7 +4842,7 @@ class StructuralNestedMeanResult(IntervalCheckMixin):
     psi_curve: FloatArray
     data: LongitudinalData
     config: StructuralConfig
-    repeats: tuple[StructuralRepeat, ...]
+    _repeats: tuple[StructuralRepeat, ...] = field(repr=False)
     provenance: Provenance
     structural_diagnostics: StructuralDiagnostics
     static_regimens: tuple[_StaticRegimen, ...]
@@ -4847,9 +4870,31 @@ class StructuralNestedMeanResult(IntervalCheckMixin):
     # ------------------------------------------------------------------ repeats
 
     @property
+    def repeats(self) -> tuple[StructuralRepeat, ...] | tuple[StructuralSplit, ...]:
+        """One raw draw for a solo fit, otherwise diagnostics without split intervals."""
+        if len(self._repeats) < 2:
+            return self._repeats
+        return tuple(
+            StructuralSplit(
+                folds=draw.folds,
+                seed=draw.seed,
+                estimates=split_points(draw.estimates),
+                coefficients=draw.coefficients,
+                psi_curve=draw.psi_curve,
+                pure_curves=draw.pure_curves,
+                structural_diagnostics=draw.structural_diagnostics,
+                fold_redraws=draw.fold_redraws,
+                learner_redraws=draw.learner_redraws,
+                fitted_learners=draw.fitted_learners,
+                redraws=draw.redraws,
+            )
+            for draw in self._repeats
+        )
+
+    @property
     def n_repeats(self) -> int:
         """How many splits into folds the fit combined."""
-        return len(self.repeats)
+        return len(self._repeats)
 
     @property
     def folds(self) -> Folds:
@@ -4871,7 +4916,7 @@ class StructuralNestedMeanResult(IntervalCheckMixin):
             reason=RefusalReason.INVALID_DECLARATION,
             alternative="Read result.repeats[r].folds for the split of draw r.",
         )
-        return self.repeats[0].folds
+        return self._repeats[0].folds
 
     @property
     def fitted_learners(self) -> FittedLearners | None:
@@ -4895,7 +4940,7 @@ class StructuralNestedMeanResult(IntervalCheckMixin):
             reason=RefusalReason.INVALID_DECLARATION,
             alternative="Read result.repeats[r].fitted_learners for the learners of draw r.",
         )
-        return self.repeats[0].fitted_learners
+        return self._repeats[0].fitted_learners
 
     def repeat_spread(self) -> RepeatSpread:
         """Split spread of each estimate across the splits of a repeated fit.
@@ -4918,7 +4963,7 @@ class StructuralNestedMeanResult(IntervalCheckMixin):
             self.estimates,
             [
                 {name: estimate.psi for name, estimate in repeat.estimates.items()}
-                for repeat in self.repeats
+                for repeat in self._repeats
             ],
         )
 
@@ -4929,7 +4974,7 @@ class StructuralNestedMeanResult(IntervalCheckMixin):
         derived estimate reads it for itself (:meth:`contrast`).
         """
         return with_precedent_status(
-            [{name: repeat.estimates[name] for name in self} for repeat in self.repeats]
+            [{name: repeat.estimates[name] for name in self} for repeat in self._repeats]
         )
 
     # ------------------------------------------------------------- mapping API
@@ -5123,7 +5168,7 @@ class StructuralNestedMeanResult(IntervalCheckMixin):
         estimate does.  What decides it is added to ``records``, for its label.  ``None`` keeps
         the rule of the inputs: a split with no :attr:`StructuralRepeat.reference_design`.
         """
-        design = self.repeats[index].reference_design
+        design = self._repeats[index].reference_design
         if design is None:
             return None
         clusters = _cluster_reference(self.data)
@@ -5288,14 +5333,14 @@ class StructuralNestedMeanResult(IntervalCheckMixin):
                     reason=RefusalReason.INFERENCE_GAP,
                     alternative=record.alternative or "Cross-fit the structural fit.",
                 )
-        own = self.repeats[0].folds
+        own = self._repeats[0].folds
         if data.family != "binomial" and not own.is_single and q_bounds is None:
             raise _invalid(
                 "a cross-fitted nonparametric fit of a continuous outcome needs the known "
                 "outcome support",
                 alternative="Pass q_bounds=(lower, upper) to check_model.",
             )
-        splits = [repeat.folds for repeat in self.repeats]
+        splits = [repeat.folds for repeat in self._repeats]
         if self.n_repeats == 1 and not own.is_single:
             splits += [
                 random_partition(data.n, own.n_folds, cluster=data.cluster, seed=seed)
@@ -5309,7 +5354,9 @@ class StructuralNestedMeanResult(IntervalCheckMixin):
         for index, folds in enumerate(splits):
             try:
                 structural_fit = (
-                    self.repeats[index] if index < self.n_repeats else self._refit(folds).repeats[0]
+                    self._repeats[index]
+                    if index < self.n_repeats
+                    else self._refit(folds)._repeats[0]
                 )
                 fit = self._nonparametric(folds, q_bounds)
             except DataError as error:
@@ -5373,7 +5420,7 @@ class StructuralNestedMeanResult(IntervalCheckMixin):
             float(
                 np.linalg.eigvalsh(
                     influence_covariance(
-                        np.column_stack([self.repeats[0].pure_curves[n] for n in names]),
+                        np.column_stack([self._repeats[0].pure_curves[n] for n in names]),
                         cluster,
                         centring=centring,
                     )

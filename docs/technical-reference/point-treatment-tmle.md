@@ -647,6 +647,17 @@ gives the stacked update and the whole-sample plug-in. The
 
 ### Weights, strata, and clusters
 
+For a discrete point treatment, an arm held only by rows of weight zero cannot identify
+its counterfactual mean. The fit raises `DataError` before fitting a learner. The check
+uses the original arm labels and covers references, requested strata, training sets in
+every repeat, and the selection and inner splits of collaborative TMLE. A single-arm
+mean or a known regime needs only the arms it uses. The natural-course mean alone
+does not request any counterfactual arm.
+
+A bootstrap or subset refutation discards a draw that loses the last positive weight
+on a required arm. A survey refit records a failed replicate and withholds the interval
+under the [replicate-weight rules](replicate-weights.md).
+
 Fixed observation weights define the tilted target law $dP_w=w\,dP/E_P(w)$. They are used in the
 nuisance losses, in targeting, in the plug-in average, and in the influence-curve covariance.
 The registered [weighted point-treatment study](method-evidence/weighted-point-treatment-tmle.md)
@@ -1107,7 +1118,7 @@ The refits of a cluster jackknife or of `replicate_variance="refit"` take these 
 #### The three rules
 
 A rule compares the score of each fluctuation column with a threshold. Let $n_u$ be the number of
-distinct units among the rows the solver receives. A unit is a cluster when `id=` is set, and a
+distinct units with positive observation weight among the rows the solver receives. A unit is a cluster when `id=` is set, and a
 row otherwise. Let "span" be the range of the outcome.
 
 | rule | statistic of column $j$ | threshold |
@@ -1121,6 +1132,22 @@ The fit meets a declared rule when the largest ratio of statistic to threshold i
 Both are `None` under `relative`. The columns of a working model or a conditional contrast take a
 rule over every combination of them ([columns the user codes](#columns-the-user-codes)).
 
+For a solve on $n$ rows with $k$ positive observation weights, the declared rules use those
+$k$ rows, including rows with missing outcomes. Let $p$ be the share of rows with positive
+weight in the full sample. Multiplying the observation weights by $p$ gives mean one over
+the positive rows of the full sample. Within a fold their mean can differ from one.
+In the per-unit curve, use $k$ for $n$ and take the arm mean over the $k$ positive rows
+of the solve. The unit-weight case applies when each rescaled positive weight is one.
+
+The reported score keeps its original normalization. To compare it with the threshold
+computed on the positive rows, divide that threshold by $p n/k$. For a joint walk,
+the information matrix scales by the same factor, so divide the unit direction by
+$\sqrt{p n/k}$. In a pooled solve $p n/k = 1$.
+
+This restriction also applies to joint rules and to collaborative TMLE candidates. The outer split,
+predictions and stored influence curves keep all rows. Reported uncertainty uses the original
+sampling design. Deleting rows can change the split or a learner's regularization.
+
 The standard deviation $\mathrm{sd}_j$ is the sample standard deviation, with `ddof=1`, of the
 per-unit curve $IC_{uj} = (n_u / n)\sum_{i \in u} c_{ij}$. The contribution $c_{ij}$ depends on the
 column.
@@ -1128,7 +1155,7 @@ column.
 | column | contribution $c_{ij}$ |
 | --- | --- |
 | one arm mean of the `mean` group, with unit weights | the full arm curve $\text{span}\,\{w h (Y - Q^*) + Q^*_a(W) - P_n Q^*_a\}$, as `tmle3` uses |
-| every other column, and every weighted fit | the score column $\text{span}\, w h (Y - Q^*)$ |
+| every other column, and every fit with unequal positive weights | the score column $\text{span}\, w h (Y - Q^*)$ |
 
 The second row is a declared difference from `tmle3` (D4). The score column has no
 $Q^*_a(W)$ term, so the threshold of such a column is about the one an arm column would have.
@@ -3669,7 +3696,8 @@ the estimate and reflecting the interval about zero with the same standard error
 Neither study measured a difference between two active shifts or the zero difference between
 two identities. One unmeasured policy or comparison takes the request outside the study
 (`tests/unit/test_policy_map_label.py`). Independently, `PositivityWarning` flags doses
-assigned outside the observed range. A studied shift can trigger it, and a shift outside
+assigned outside the observed range. The range and the fraction outside it use recorded
+rows with positive observation weight. A studied shift can trigger it, and a shift outside
 the study can stay within that range.
 
 When retargeting, both rows check the original density, splitting scheme and actual folds
@@ -3739,13 +3767,16 @@ classifier cannot place those jumps from $a$ alone, so they are appended as colu
 with `policy_steps = "omit"` gets none).
 
 $[L, U]$ is the declared support. Without one, each fold
-reads a side of its fitted training rows' observed range, off the declared atoms and at risk at a
-longitudinal node, only when some training row's image $b_k(a)$ passes it, and reads the other
-side as infinite. The heuristic keeps the step one shift inside a bounded dose's edge, which the
+uses training rows with positive observation weight, off the declared atoms and at risk at a
+longitudinal node. Each side of their observed range stands in for the support only if
+some such row's image $b_k(a)$ passes it. Otherwise that side is infinite.
+
+The heuristic keeps the step one shift inside a bounded dose's edge, which the
 sample's extreme approaches, and leaves a held-out row beyond a side no training row reaches
-without a spurious zero; the columns are features, so the estimand does not change. A column
-constant on a fold's training rows, or equal there to an atom indicator, is dropped. A vector
-dose takes no step columns. Witnesses W11a to W11e are in `tests/unit/test_classifier_policy_steps.py`.
+without a spurious zero. The columns are features, so the estimand does not change. A column
+constant on the stacked training rows with positive observation weight, or equal there to an
+atom indicator, is dropped. A vector dose takes no step columns.
+Witnesses W11a to W11e are in `tests/unit/test_classifier_policy_steps.py`.
 
 The study that will gate this default, `mtp-density-tails`, is declared and has not run yet. It
 gates the classifier route's interval calibration on two laws: G, a Gaussian dose with an
@@ -3769,6 +3800,12 @@ frequency polygon whose segments break at empty bins, at bins of probability at 
 and at a declared support. The default `density_bins=None` grows the core count with the sample,
 `max(20, ceil(2 n^(1/3)))`, and the hazard learner must also be consistent. An explicit
 `density_bins=` sets the requested core count. The memory paragraph there applies here too.
+
+For each dose, $n$ in this bin rule counts recorded rows with positive observation weight
+outside the declared atoms. A continuous working model uses the same pooled bin edges and
+centres for integration, including in checks within strata. Excluded rows remain in the
+data, fold assignments and influence curves. Adding such rows can change the splits,
+so deleting them before fitting can give a different answer.
 
 `treatment_support=Support(lower, upper)` declares the support of the dose given the covariates.
 Besides the refusals of a dose or a policy outside it, it drives the reading: each row's bins are

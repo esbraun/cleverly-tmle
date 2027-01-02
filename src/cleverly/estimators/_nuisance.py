@@ -34,12 +34,13 @@ import numpy as np
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from ..data.causal_data import _GATHER_BYTES, CausalData, RowDesign
 from ..data.known_mechanism import divides_by_declaration
-from ..data.weighting import effective_sample_size
+from ..data.weighting import effective_sample_size, positive_rows
 from ..exceptions import CapabilityError, DataError, RefusalReason
 from ..fluctuation.iterative import Fluctuation, InitialFit
 from ..fluctuation.node_arms import NodeArms
 from ..inference.fold_covariance import pair_errors
 from ..inference.regret import FoldSpread, fold_spread
+from ..inference.results import SplitPoint, split_points
 from ..interventions import Incremental, IPSISet, Policy, PolicySet, RegimeSet
 from ..interventions.policy import (
     JointComponent,
@@ -1265,6 +1266,7 @@ class DrawInference:
 class RepeatFit:
     """One draw of the cross-fitting split, with everything that draw produced.
 
+    The result keeps this record private when it combines draws.
     A fit with ``repeats=R`` runs the whole construction ``R`` times over independent
     fold draws and reports the median of the estimates (see
     :func:`~cleverly.inference.median_estimates`). The four things a draw produces --
@@ -1332,6 +1334,50 @@ class RepeatFit:
     def folds(self) -> Folds:
         """The split this draw realised."""
         return self.nuisance.folds
+
+
+@dataclass(frozen=True, slots=True)
+class SplitDiagnostic:
+    """Raw curve diagnostics before combining splits."""
+
+    source_status: str
+    spread: float
+    curve: FloatArray | None
+    uncorrected_spread: float | None
+    spread_scale: str
+    context: str = field(default="one split", init=False)
+
+
+@dataclass(frozen=True, slots=True)
+class PointSplit:
+    """The predictions, targeting steps and descriptive results of one split."""
+
+    nuisance: NuisanceEstimates
+    fluctuations: dict[str, Fluctuation]
+    folds: Folds
+    seed: int | None
+    psi: dict[str, float]
+    estimates: dict[str, SplitPoint] | None
+    diagnostics: dict[str, SplitDiagnostic]
+    context: str = field(default="one split", init=False)
+
+
+def point_split(draw: RepeatFit) -> PointSplit:
+    """Detach mutable point and diagnostic maps from the calculation."""
+    points = None if draw.estimates is None else split_points(draw.estimates)
+    diagnostics = {
+        name: SplitDiagnostic(
+            item.status,
+            item.se,
+            item.curve,
+            item.shipped_se,
+            points[name].spread_scale if points and name in points else "unknown",
+        )
+        for name, item in draw.inference.items()
+    }
+    return PointSplit(
+        draw.nuisance, draw.fluctuations, draw.folds, draw.seed, dict(draw.psi), points, diagnostics
+    )
 
 
 def cross_fit_predictions(
@@ -2997,6 +3043,8 @@ def fit_mixed_density(
 
     a = np.asarray(treatment, dtype=float).reshape(-1)
     declared = tuple(float(atom) for atom in atoms)
+    fit_mask = positive_rows(weights, fit_mask)
+    edge_rows = positive_rows(weights, edge_rows) if edge_rows is not None else None
     eligible = np.ones(a.size, dtype=bool) if fit_mask is None else np.asarray(fit_mask, bool)
     index = _atom_index(a, declared)
     none = eligible & (index < 0)
@@ -3316,7 +3364,7 @@ def fit_nuisances(
                 JointComponent(name, levels)
                 for name, levels in zip(data.component_names, data.component_levels, strict=True)
             ),
-            rows_all,
+            positive_rows(data.weights, rows_all),
             data.component_atoms,
             folds,
             ratio=policy_ratio,
@@ -3350,7 +3398,7 @@ def fit_nuisances(
         if data.dose_atoms and not vector:
             check_declared_atoms(
                 data.treatment,
-                rows_all,
+                positive_rows(data.weights, rows_all),
                 data.dose_atoms,
                 folds,
                 node=data.treatment_name,
@@ -3376,7 +3424,7 @@ def fit_nuisances(
         if data.dose_atoms:
             check_declared_atoms(
                 data.treatment,
-                rows_all,
+                positive_rows(data.weights, rows_all),
                 data.dose_atoms,
                 folds,
                 node=data.treatment_name,
@@ -4163,7 +4211,7 @@ def plan_nuisances(
                 JointComponent(name, levels)
                 for name, levels in zip(data.component_names, data.component_levels, strict=True)
             ),
-            np.ones(data.n, dtype=bool),
+            data.weights > 0,
             data.component_atoms,
             folds,
             ratio=policy_ratio,
@@ -4196,7 +4244,7 @@ def plan_nuisances(
         if data.dose_atoms and folds is not None and not vector:
             check_declared_atoms(
                 data.treatment,
-                np.ones(data.n, dtype=bool),
+                data.weights > 0,
                 data.dose_atoms,
                 folds,
                 node=data.treatment_name,
@@ -4229,7 +4277,7 @@ def plan_nuisances(
             if folds is not None:
                 check_declared_atoms(
                     data.treatment,
-                    np.ones(data.n, dtype=bool),
+                    data.weights > 0,
                     data.dose_atoms,
                     folds,
                     node=data.treatment_name,
@@ -4416,7 +4464,7 @@ def plan_mixed_density(
 
     a = np.asarray(data.treatment, dtype=float).reshape(-1)
     index = _atom_index(a, tuple(float(atom) for atom in data.dose_atoms))
-    none = index < 0
+    none = positive_rows(data.weights, index < 0)
     label = np.where(index >= 0, index + 1, 0).astype(float)
     if nominal_folds is not None:
         classifier = count_nominal(learner, label, nominal_folds, task="classification")
@@ -4428,6 +4476,7 @@ def plan_mixed_density(
             folds,
             task="classification",
             weights=np.asarray(data.weights, dtype=float),
+            fit_mask=positive_rows(data.weights),
             groups=data.cluster,
             seed_fixed=seed_fixed,
         )
@@ -5126,7 +5175,7 @@ def plan_vector_treatment(
     layout = NodeLayout(
         components,
         np.asarray(data.treatment_components, dtype=float),
-        np.ones(data.n, dtype=bool),
+        data.weights > 0,
         lambda extra: None,
         np.asarray(data.mechanism_covariates, dtype=float),
         f"treatment {data.treatment_name!r}",

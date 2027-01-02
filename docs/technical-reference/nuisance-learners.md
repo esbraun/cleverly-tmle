@@ -286,6 +286,11 @@ the density as a corrected log frequency polygon, its own construction.
 the reading and their conditions, and [the density route](longitudinal-tmle.md#the-density-route)
 gives its memory cost over time.
 
+The binned fit uses positive observation weights to select rows for the grid, then takes
+ordinary quantiles of their doses. Weight magnitudes enter the loss. An explicit grid keeps
+the occupancy supplied with it. Without that information, the fit measures occupancy on
+the eligible rows before splitting. Each refit uses its own observation weights.
+
 The classifier density ratio (`src/cleverly/learners/density_ratio.py`) stacks the observed rows
 and the rows the policy assigns. A classifier of the copy label then gives the ratio as the odds
 $\hat u / (1 - \hat u)$ (Díaz, Williams, Hoffman and Schenck 2023, Section 5.4). Two of its
@@ -294,6 +299,10 @@ prevents a division by zero and caps the ratio near $10^{12}$, far above any rat
 passes the positivity checks reports. Second, the outer folds split
 units, never stacked rows, and the Super Learner's inner folds are grouped by unit, because a
 unit's two copies share its covariates.
+
+For a single dose, the classifier uses the positive-weight training rows to decide which
+step columns vary and which duplicate a declared atom indicator. Without a declared support,
+the doses on those rows outside the declared atoms also determine the observed range.
 
 ### The table-free hazard learner
 

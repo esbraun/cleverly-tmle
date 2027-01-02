@@ -1061,8 +1061,8 @@ class TestOverTime:
         result = isotonic()
         treated_only = tuple(move for move in result.isotonic_moves if move[0] == "treated")
         assert treated_only
-        repeat = replace(result.repeats[0], isotonic_moves=treated_only)
-        moved = replace(result, repeats=(repeat, *result.repeats[1:]))
+        repeat = replace(result._repeats[0], isotonic_moves=treated_only)
+        moved = replace(result, _repeats=(repeat, *result._repeats[1:]))
         quiet = curve(moved, regimens=["control"])
         assert not lines(quiet.axes[0], "cleverly-raw")
         assert "Hollow markers" not in _core.note_text(quiet)
@@ -1073,7 +1073,7 @@ class TestOverTime:
 
     def test_a_fit_of_several_repeats_marks_no_raw_values_and_says_why(self) -> None:
         single = isotonic()
-        combined = replace(single, repeats=(single.repeats[0], single.repeats[0]))
+        combined = replace(single, _repeats=(single._repeats[0], single._repeats[0]))
         assert combined.n_repeats == 2 and combined.isotonic_moves
         fig = curve(combined)
         assert not lines(fig.axes[0], "cleverly-raw")
@@ -1981,7 +1981,7 @@ def test_plot_of_a_fit_of_several_repeats_draws_its_reported_curve() -> None:
     """The repeat witness for ``LongitudinalResult.plot``: a fit of two repeats draws the
     curve it reports, the median over its draws, and says the raw values are from one draw."""
     single = isotonic()
-    combined = replace(single, repeats=(single.repeats[0], single.repeats[0]))
+    combined = replace(single, _repeats=(single._repeats[0], single._repeats[0]))
     assert combined.n_repeats == 2
     fig = combined.plot()
     top = fig.axes[0]

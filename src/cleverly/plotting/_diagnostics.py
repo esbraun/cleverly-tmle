@@ -513,7 +513,9 @@ def calibration(
     'Calibration of predicted probabilities'
     >>> plt.close(fig)
     """
-    from ._core import refuse_blip_projection
+    from ._core import _plot_fit, refuse_blip_projection
+
+    source = _plot_fit(source)
 
     refuse_blip_projection(source, "calibration")
     if hasattr(source, "bins") and hasattr(source, "slope") and hasattr(source, "intercept"):
@@ -960,7 +962,9 @@ def learners(
     'Learner risks and weights'
     >>> plt.close(fig)
     """
-    from ._core import refuse_blip_projection
+    from ._core import _plot_fit, refuse_blip_projection
+
+    source = _plot_fit(source)
 
     refuse_blip_projection(source, "learners")
     role = None
@@ -1150,7 +1154,7 @@ def repeats(
     A fit run with ``repeats=R`` draws ``R`` independent fold splits and reports their
     combined estimate. Use the plot to see whether the answer depends on how the data were
     split: each repeat is a point, the reported estimate is a line and its confidence
-    interval is a shaded span. The repeats are descriptive points; none carries an
+    interval is a shaded span. Each repeat is descriptive and has no
     interval of its own. When the fit withholds the interval, no span is drawn and the
     subtitle names the plug-in spread as the summary does, not as a standard error.
 
@@ -2099,7 +2103,7 @@ def influence(
             f"length; the ranking, the top share and the Kish count use every {unit}."
         )
     if result is not None:
-        draws = len(getattr(result, "repeats", ()))
+        draws = len(getattr(result, "_repeats", ()))
         if draws > 1:
             learned = getattr(result.config, "parameter_axis", None) == "learned_rule"
             whose = (

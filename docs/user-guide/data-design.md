@@ -654,6 +654,16 @@ Sampling weights change the population represented by the empirical distribution
 weights change the definition of the projection. Clever covariates weight observations inside an
 estimating equation. These three roles are deliberately separate.
 
+For a point treatment, check that each treatment group you want to compare has at least
+one row with positive weight. Include the reference group. If you request separate results
+by stratum, check each stratum too. For example, if every patient who received treatment B
+has weight zero, the data cannot tell you the mean outcome under B. Give those rows positive
+weights if they belong in the population, or remove them and revise the comparison.
+
+A training set can also lose the last row with positive weight in a group. The fit names
+the affected group and fold before training starts. See the
+[conditions for weighted estimates](../technical-reference/point-treatment-tmle.md#weights-strata-and-clusters).
+
 Sampling weights that rest the sample on a few rows cost precision. The Kish effective sample size
 $(\sum w)^2 / \sum w^2$ counts the unweighted rows carrying the same information, and
 `data.weight_report()` prints it. Below a quarter of the rows the data warn with

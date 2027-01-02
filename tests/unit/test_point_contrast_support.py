@@ -376,7 +376,7 @@ def _repeated_ratios(means: Any, full: Any, row: str) -> None:
         registered = full[kind]
         assert (registered.support.label, registered.support.row) == ("supported", row)
         logs, variances = [], []
-        for source, target in zip(means.repeats, full.repeats, strict=True):
+        for source, target in zip(means._repeats, full._repeats, strict=True):
             ratio = ratio_contrast(source.estimates, *PAIR, name=kind, kind=kind, n=means.n)
             _same_ratio(ratio, target.estimates[kind])
             logs.append(ratio.log_psi)
@@ -403,7 +403,7 @@ def test_repeated_ratios_require_the_registered_split_and_median() -> None:
     _experimental(fit.contrast(lambda p: p[0] - p[1], PAIR), "T05.binary")
     # Isolate the split check before the separate median check can reject it.
     for result, key in ((fit, "rr"), (means, "ey1")):
-        report = result.repeats[0].estimates
+        report = result._repeats[0].estimates
         changed = {**report, key: replace(report[key], reference_df=9)}
         for draw, label in ((report, "supported"), (changed, "experimental")):
             ratio = ratio_contrast(draw, *PAIR, name="rr", n=result.n)

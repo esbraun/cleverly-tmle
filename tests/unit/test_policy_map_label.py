@@ -1050,9 +1050,9 @@ def test_t21_rebuilt_band_keeps_the_grid_reason_once(k: int, reason: str) -> Non
     rebuilt = r._projection_band_support(sorted(_ALL), band, ())
     for s in (combined, rebuilt):
         assert s.label == "experimental" and s.reason.count(reason) == 1
-    first = r.repeats[0]
+    first = r._repeats[0]
     missing = replace(first, nuisance=replace(first.nuisance, diagnostics={}))
-    repeated = replace(r, repeats=(first, missing))
+    repeated = replace(r, _repeats=(first, missing))
     actual = repeated._projection_band_support(sorted(_ALL), band, repeated.repeats)
     assert actual.label == "experimental"
     assert actual.reason.count("The fitted density core grid is unknown.") == 1
@@ -1135,9 +1135,9 @@ def test_t21_stacked_learned_grid_and_map_are_separate(k: int | None, cap: float
             assert support.label == "experimental" and support.evidence == ()
             assert support.reason.count("explicit 40-bin setting") == 1
 
-        first = r.repeats[0]
+        first = r._repeats[0]
         missing = replace(first, nuisance=replace(n, diagnostics={}))
-        repeated = replace(r, repeats=(first, missing))
+        repeated = replace(r, _repeats=(first, missing))
         band = SimpleNamespace(kind="mammen", n_replicates=10000)
         rebuilt = repeated._projection_band_support(sorted(_ALL), band, repeated.repeats)
         assert rebuilt.label == "experimental"

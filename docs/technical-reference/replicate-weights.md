@@ -94,6 +94,11 @@ learners whose model may be wrong. An outcome model past the
 units, can underestimate uncertainty under either variance. Keep the default for cross-fitted or data-adaptive
 learners, which the refit refuses, since no argument covers a refit of them.
 
+A continuous-treatment density fit still refuses `replicate_variance="refit"`.
+Linearized replication uses the fitted curve without rebuilding the density grid.
+If you fit a BRR column separately as observation weights, only its positive rows determine
+the grid, so even the default bin count can change.
+
 The point-TMLE cluster jackknife is refused because `few-cluster-floor-tmle` found it not
 non-inferior to the influence-curve interval over the counts its declared rule compares, from five
 clusters. With clusters of ten rows, the 99% lower end of the paired coverage difference is $-0.16$ to

@@ -341,14 +341,14 @@ the method refusals that [the study route](dose-response.md#study-route) lists. 
 | refused | class and code | where |
 | --- | --- | --- |
 | a dose interval that is not finite with lower below upper, a dose outside it, doses that are not strictly increasing, bandwidths that are not positive and distinct, more than 200 pairs, two pairs whose names collide, an unknown kernel | `DataError` | fix the declaration |
-| a binary, categorical or vector treatment, or a dose with fewer than 20 distinct values | `CapabilityError`, `invalid_declaration` | fit the levels as arms with `TMLE` |
+| a binary, categorical or vector treatment, or a dose with fewer than 20 distinct values among rows with positive weight | `CapabilityError`, `invalid_declaration` | fit the levels as arms with `TMLE` |
 | clustered rows (`id=`) | `CapabilityError`, `implementation_gap` | [X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) part (b) |
 | a cross-fitted continuous outcome with no `q_bounds=` | `CapabilityError`, the shared [outcome-scale refusal](cv-tmle.md#fold-and-outcome-scale-rules) | declare the outcome's range |
 | a missing outcome, a missing treatment or an intermediate variable, declared on a prepared `CausalData` | `CapabilityError`, `implementation_gap` | [X10](../roadmap.md#x10-continuous-dose-msm-with-a-second-mechanism). The second mechanism would have to be evaluated at every node |
 | a treatment with declared dose atoms; a declared known treatment mechanism | `CapabilityError`, `implementation_gap`. The known mechanism is refused when the data are built, since a continuous treatment has a density, not arm probabilities | dose atoms: [X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) part (c); a known density: [X63](../roadmap.md#x63-missing-data-intermediates-and-designs) |
-| a dose interval that leaves the observed dose range | `DataError` | the binned density is zero outside that range. Declare the interval with a margin inside it |
+| a dose interval that leaves the observed dose range among rows with positive weight | `DataError` | the binned density is zero outside that range. Declare the interval with a margin inside it |
 | an observed dose outside its row's declared support (`treatment_support=`) | `DataError` | the declaration contradicts the data |
-| a declared support that excludes, on some row, a dose inside a pair's kernel | `CapabilityError`, `invalid_declaration` | positivity fails by declaration. Narrow the bandwidths or move the doses |
+| a declared support that excludes, on a positive-weight row, a dose inside a pair's kernel | `CapabilityError`, `invalid_declaration` | positivity fails by declaration. Narrow the bandwidths or move the doses |
 | `DoseResponseCurve` on a design other than `PointTreatment`, and a method other than `tmle` or a `TMLEMethod` field the curve does not read | `CapabilityError` or `MethodConfigurationError` | [the study route](dose-response.md#study-route) gives each code |
 | either memory phase predicted above `max_memory_bytes=`, or above the memory available when it is `None` (where the platform reports none, nothing is checked): the density's fit, 1.35 (`MARGIN`, the point guard's) times `max(k M, reading + 2 kept)` from `density_fit_memory` (the largest fold's hazard table, its vectors and the output bin probabilities `M` once per fold fitted at the same time `k`, the knot reading after the fold loop, and what the fitted density keeps), or the node pass, `kept` plus `node_memory` (the held per-fold predictions plus 1.25 times the largest of the outcome stage with its parallel workers, one row tile with the cells' per-row arrays, and the band with them). The message names every phase over budget and ends with the point guard's sentence that a learner's own working memory is not counted | `DataError`, after the fold draw and before any learner is fitted | for either phase, fewer density bins change the fitted model, and fewer parallel folds (`n_jobs`) help where the parallel copies set the peak. For the node pass, fewer pairs change the request and fewer `nodes_per_piece` can lower accuracy. Free RAM or raise an explicit budget only with enough RAM |
 | a fitted density of zero at an observed dose or a node where a weight is nonzero | `DataError`, raised after the nuisance fit | narrow the dose interval |
@@ -1179,6 +1179,11 @@ is built, and any other cell raises `implementation_gap` naming
 [R2](../roadmap.md#r2-evidence-gated-riesz-catalog-expansion). The records live in
 `src/cleverly/riesz/_refusals.py`, and `tests/unit/test_riesz_refusals.py` pins each one.
 
+A [direct representer](riesz-tmle.md#the-direct-representer) needs positive weight in the
+training rows of every stage and outer fold. If none remains, `DataError` names the fold
+and stored stage, both numbered from zero. Check the weights and, for a regimen, which
+people were still at risk before that visit.
+
 On a direct call to `RieszLTMLE`, the checks inherited from `LTMLE` run first. For example,
 `LTMLE` refuses an odds tilt with an estimated treatment mechanism. With declared treatment
 probabilities, the tilt reaches R-X1. Both representers also refuse `msm=` (R-G4), a learned
@@ -1376,6 +1381,10 @@ check draws new rows. The estimator's refit configuration must also be usable. F
 design the check cannot draw, [run a coverage study](../user-guide/inference.md#run-a-coverage-study-of-your-own-setup).
 
 ## Which methods accept a multi-valued treatment?
+
+For a weighted point treatment, `DataError` names a requested arm held only by rows
+of weight zero, including a reference arm. See
+[weights, strata, and clusters](point-treatment-tmle.md#weights-strata-and-clusters).
 
 A multinomial treatment mechanism is the default construction here rather than a variant of a
 binary one. `CausalData` carries `treatment_levels`, `Propensity` holds an `(n, K)` simplex, and

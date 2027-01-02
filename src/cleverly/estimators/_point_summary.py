@@ -703,7 +703,7 @@ def _clipping(result: TMLEResult) -> _Clipping:
             if group == "ipsi":
                 continue
             most = 0
-            for repeat in result.repeats:
+            for repeat in result._repeats:
                 clipping = group_clipping(result, group, repeat.nuisance)
                 if clipping.omission is not None:
                     not_retained.append(group)
@@ -979,7 +979,7 @@ def _copied_comparator_notes(result: TMLEResult) -> list[Note]:
         if code == NATURAL_COURSE_CODE or copies_with_no_allowance(result.estimates[name]):
             continue
         differs = np.zeros(data.n, dtype=bool)
-        for repeat in result.repeats:
+        for repeat in result._repeats:
             regimes = repeat.nuisance.regimes
             assert regimes is not None
             other = regimes.values[:, :, list(regimes.codes).index(code)]
@@ -1348,7 +1348,7 @@ def _band_settings(result: TMLEResult) -> list[str]:
         return [NO_SIMULTANEOUS_BANDS]
     estimator = result.estimator
     if (
-        len(result.repeats) > 1
+        len(result._repeats) > 1
         and getattr(estimator, "simultaneous", None) is None
         and getattr(estimator, "learned_rule", None) is None
         and getattr(estimator, "effect_modification", None) is None

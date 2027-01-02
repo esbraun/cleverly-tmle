@@ -1765,7 +1765,7 @@ def _longitudinal(
         dropped=tuple(dropped),
         threshold=float(threshold),
         n=int(data.n),
-        n_repeats=len(result.repeats),
+        n_repeats=len(result._repeats),
         cross_fitted=cross_fitted,
         limits=(float(config.g_bounds[0]), float(config.g_bounds[1])),
         bounded_share=bounded_share,

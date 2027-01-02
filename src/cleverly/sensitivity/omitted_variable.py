@@ -530,7 +530,7 @@ def _refuse_learned_rule_bound(result: Any) -> Refusal | None:
     off the realized one.  The value of the optimal rule (X11 (f3)) reads the learned-rule
     bound on its lower side, so it shares the refusal.
     """
-    if getattr(result.repeats[0].nuisance.regimes, "fold_rules", None) is None:
+    if getattr(result._repeats[0].nuisance.regimes, "fold_rules", None) is None:
         return Refusal(
             RefusalReason.INVALID_DECLARATION,
             "the omitted-variable bound of a learned-rule value reads every fold's rule at "
@@ -562,7 +562,7 @@ def _refuse_axis_configuration(result: Any, axis: str) -> Refusal | None:
     and a randomized, fold-tuned or joint policy, change that covariate or the functional
     in a way that no derivation here covers.
     """
-    nuisance = result.repeats[0].nuisance
+    nuisance = result._repeats[0].nuisance
     if axis == "effect_modification":
         return _refuse_projection_configuration(result)
     if axis == "msm":
@@ -620,7 +620,7 @@ def _refuse_projection_configuration(result: Any) -> Refusal | None:
     not linear in it (R-ovb-ratio), and a stratified projection's coefficients read other
     representers (R-ovb-strata).
     """
-    spec = result.repeats[0].nuisance.effect_modification
+    spec = result._repeats[0].nuisance.effect_modification
     if spec is not None and str(spec.scale) != "difference":
         return _axis_gap(
             "projection coefficient",
@@ -673,7 +673,7 @@ def axis_parameters(result: TMLEResult) -> dict[str, ArmParameter]:
     if getattr(result, "assessment_family", None) != "point":
         return {}
     if axis == "learned_rule":
-        regimes = result.repeats[0].nuisance.regimes
+        regimes = result._repeats[0].nuisance.regimes
         if regimes is None:
             return {}
         # The learned-rule value, or the value of the optimal rule (X11 (f3)), then the value
@@ -709,7 +709,7 @@ def axis_parameters(result: TMLEResult) -> dict[str, ArmParameter]:
     if axis not in _AXIS_GROUPS:
         return {}
     group = _AXIS_GROUPS[axis][0]
-    nuisance = result.repeats[0].nuisance
+    nuisance = result._repeats[0].nuisance
     estimates = result.estimates
     out: dict[str, ArmParameter] = {}
     if axis == "msm":
@@ -1088,7 +1088,7 @@ def sensitivity_elements(
     parameter = resolve_parameter(result, estimand)
     if draw is None:
         return _split_mean_elements(result, parameter, nu2_estimator)
-    return _elements_for(result, result.repeats[draw], parameter, nu2_estimator)
+    return _elements_for(result, result._repeats[draw], parameter, nu2_estimator)
 
 
 def repeat_required_refusal(n_repeats: int) -> Refusal:
@@ -1139,12 +1139,12 @@ def _split_mean_elements(
     averaged.  The median of the split bounds would bound the median of the split estimates,
     which estimates no defined parameter.
     """
-    nuisances = [repeat.nuisance for repeat in result.repeats]
+    nuisances = [repeat.nuisance for repeat in result._repeats]
     weights = [fold_weights(result, index) for index in range(len(nuisances))]
     regimes = split_mean_regimes(nuisances, weights)
     per_split = [
         _elements_for(result, repeat, parameter, nu2_estimator, rule_regimes=regimes)
-        for repeat in result.repeats
+        for repeat in result._repeats
     ]
     first = per_split[0]
     sigma2 = float(np.mean([item.sigma2 for item in per_split]))
@@ -1476,7 +1476,7 @@ def _consistent_draws(
     parameter = resolve_parameter(result, estimand)
     limits = _consistent_mechanism_limits(str(method))
     draws = []
-    for repeat in result.repeats:
+    for repeat in result._repeats:
         if method == "collaborative_tmle":
             refitted = replace(
                 repeat.nuisance,
@@ -1525,11 +1525,11 @@ def _bound_draws(
         elements = (
             _split_mean_elements(result, parameter, nu2_estimator)
             if _split_mean_fit(result)
-            else _elements_for(result, result.repeats[0], parameter, nu2_estimator)
+            else _elements_for(result, result._repeats[0], parameter, nu2_estimator)
         )
         return (
             _estimate_draw(
-                result, result.repeats[0], parameter, estimate, float(estimate.psi), elements
+                result, result._repeats[0], parameter, estimate, float(estimate.psi), elements
             ),
         )
     estimator = result.estimator
@@ -1543,7 +1543,7 @@ def _bound_draws(
     key = keys.get(estimand) if keys else None
     target = key.estimand if key is not None else parameter_stem(estimand)
     draws = []
-    for index, repeat in enumerate(result.repeats):
+    for index, repeat in enumerate(result._repeats):
         estimates, _ = estimator._retarget_draw(
             result.data,
             repeat.nuisance,
@@ -1587,7 +1587,7 @@ def _median_elements(result: TMLEResult, estimand: str, nu2_estimator: str) -> S
     if _split_mean_fit(result):
         return _split_mean_elements(result, parameter, nu2_estimator)
     per_draw = [
-        _elements_for(result, repeat, parameter, nu2_estimator) for repeat in result.repeats
+        _elements_for(result, repeat, parameter, nu2_estimator) for repeat in result._repeats
     ]
     if len(per_draw) == 1:
         return per_draw[0]
@@ -2016,7 +2016,7 @@ def _bound_rows(
         # The fold rules held fixed are one stochastic regime, so the regime representer
         # and m(O, alpha) below read its density in place of the realized one-hot rule.
         if rule_regimes is None:
-            split = next((index for index, item in enumerate(result.repeats) if item is repeat), 0)
+            split = next((index for index, item in enumerate(result._repeats) if item is repeat), 0)
             rule_regimes = combined_rule_regimes(nuisance, fold_weights(result, split))
         nuisance = replace(nuisance, regimes=rule_regimes)
     group = parameter.group
@@ -2509,7 +2509,7 @@ def _fold_norm_limit(
     rules = fold_rules(nuisance)
     assert rules is not None
     n_folds = rules.shape[1]
-    split = next((index for index, item in enumerate(result.repeats) if item is repeat), 0)
+    split = next((index for index, item in enumerate(result._repeats) if item is repeat), 0)
     scores, informative, rows = [], [], None
     for fold in range(n_folds):
         unit = tuple(1.0 if other == fold else 0.0 for other in range(n_folds))
@@ -2614,7 +2614,7 @@ def _estimated_mechanism(result: TMLEResult) -> bool:
     """
     if declares_intermediate(result):
         return True
-    return any(repeat.nuisance.treatment_mechanism != "known" for repeat in result.repeats)
+    return any(repeat.nuisance.treatment_mechanism != "known" for repeat in result._repeats)
 
 
 def _in_sample_learned_rule(result: Any) -> bool:
@@ -4421,7 +4421,7 @@ class BenchmarkResult:
 
 def _projection_modifiers(result: Any) -> frozenset[str]:
     """The modifier columns a conditional contrast's projection reads, as covariate names."""
-    spec = getattr(result.repeats[0].nuisance.effect_modification, "spec", None)
+    spec = getattr(result._repeats[0].nuisance.effect_modification, "spec", None)
     if spec is None:
         return frozenset()
     columns = set(spec.modifiers.columns)
@@ -4666,7 +4666,7 @@ def _axis_benchmark_refusal(axis: str, names: tuple[str, ...]) -> Refusal:
 
 def _axis_target_moved(result: TMLEResult, short: TMLEResult) -> bool:
     """Whether the short refit evaluated the declared intervention to other values."""
-    long, other = result.repeats[0].nuisance, short.repeats[0].nuisance
+    long, other = result._repeats[0].nuisance, short._repeats[0].nuisance
     axis = result.config.parameter_axis
     if axis == "regime" and long.regimes is not None and other.regimes is not None:
         return not np.array_equal(long.regimes.values, other.regimes.values)
@@ -4912,7 +4912,7 @@ def _learned_rule_refit(
     estimator = result.estimator
     known = tuple(getattr(estimator, "interventions", None) or ())
     if known:
-        regimes = result.repeats[0].nuisance.regimes
+        regimes = result._repeats[0].nuisance.regimes
         assert regimes is not None  # a fit with known regimes stores their densities
         stored = np.asarray(regimes.values, dtype=float)[:, :, 1:]
         try:
@@ -4931,9 +4931,9 @@ def _learned_rule_refit(
         short_data,
         intermediate_value=level,
         random_state=seed,
-        frozen_folds=_FitSplits(repeat.nuisance.folds for repeat in result.repeats),
+        frozen_folds=_FitSplits(repeat.nuisance.folds for repeat in result._repeats),
     )
-    pairs = zip(result.repeats, short.repeats, strict=True)
+    pairs = zip(result._repeats, short._repeats, strict=True)
     matrices = [(fold_rules(long.nuisance), fold_rules(other.nuisance)) for long, other in pairs]
     if any(
         stored is None or refitted is None or not np.array_equal(stored, refitted)
@@ -4979,7 +4979,7 @@ def _sup_moments(result: TMLEResult, parameter: ArmParameter) -> tuple[_SupScale
     The moments are unmasked: a stratum's rows and share apply afterwards.
     """
     scales = []
-    for repeat in result.repeats:
+    for repeat in result._repeats:
         data, nuisance, bounds = _bound_inputs(result, repeat, parameter.group)
         scales.append(
             _sup_rule_nu2(
@@ -5024,7 +5024,7 @@ def _uniform_benchmark(
     weights = np.asarray(result.data.weights, dtype=float)
     learner = result.estimator._resolve_learner(nu_regressor, task="regression", seed=seed)
     design = np.asarray(data.covariates, dtype=float)
-    folds = result.repeats[0].nuisance.folds
+    folds = result._repeats[0].nuisance.folds
     regressed = np.column_stack(
         [
             np.asarray(

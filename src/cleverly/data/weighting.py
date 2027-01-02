@@ -315,15 +315,36 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Final, Literal, TypedDict, cast
+from typing import Any, Final, Literal, TypedDict, cast, overload
 
 import numpy as np
 
 from .._summary import Detail, Summary, check_detail
-from .._typing import FloatArray
+from .._typing import BoolArray, FloatArray
 from .._warnings import warn as _warn
 from ..exceptions import DataError, WeightingWarning
 from .validate import check_weights
+
+
+@overload
+def positive_rows(weights: FloatArray, rows: BoolArray) -> BoolArray: ...
+
+
+@overload
+def positive_rows(weights: FloatArray, rows: None = None) -> BoolArray | None: ...
+
+
+def positive_rows(weights: FloatArray, rows: BoolArray | None = None) -> BoolArray | None:
+    """Restrict a decision to positive analysis weights without changing row alignment.
+
+    The weights have already been validated. Preserve the original selection (including
+    None for all rows) when every row contributes.
+    """
+    if not np.any(weights == 0.0):
+        return rows
+    positive = weights > 0.0
+    return positive if rows is None else rows & positive
+
 
 __all__ = [
     "CONCENTRATED_DESIGN_EFFECT",
