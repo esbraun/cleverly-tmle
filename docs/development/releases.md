@@ -6,6 +6,10 @@ standards behind this process.
 
 ## Next release
 
+`cleverly.inference.results.transform_estimate` now raises `ValueError` for a pooled median of
+repeated splits and for an estimate that already has a transform. Either one could give a wrong
+interval. Pass the transform to `result.contrast()` on the original fit.
+
 `TMLE.retarget` now applies the [arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)
 to one split. Its interval and support label can change. The point estimate stays the same.
 If you applied the correction yourself, remove that step.
