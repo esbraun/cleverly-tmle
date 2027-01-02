@@ -285,7 +285,18 @@ def _openmp_threads(cores: int) -> int:
 #: Packages whose learners a plan may read: it asks for their parameters and fits none of them.
 #: The warning itself names them as cheaper choices, so one of them in one slot must not
 #: silence the check of a slot left on the default library.
-_BOOSTING_PACKAGES = frozenset({"catboost", "lightgbm", "xgboost"})
+_BOOSTERS = {
+    "catboost.core": ("CatBoost", "CatBoostClassifier", "CatBoostRegressor", "CatBoostRanker"),
+    "lightgbm.sklearn": ("LGBMModel", "LGBMClassifier", "LGBMRegressor", "LGBMRanker"),
+    "xgboost.sklearn": (
+        "XGBClassifier",
+        "XGBRegressor",
+        "XGBRanker",
+        "XGBRFClassifier",
+        "XGBRFRegressor",
+        "XGBModel",
+    ),
+}
 
 
 def _safe_inputs(*inputs: Any) -> bool:
@@ -313,8 +324,25 @@ def _safe_inputs(*inputs: Any) -> bool:
         package = module.partition(".")[0]
         if package in ("pandas", "polars", "pyarrow") or module == "numpy":
             return True
-        if package in _BOOSTING_PACKAGES:
-            return True
+        if module in _BOOSTERS:
+            source = sys.modules.get(module)
+            if source is None or not any(vars(source).get(n) is kind for n in _BOOSTERS[module]):
+                return False
+            # CatBoost stores a native handle alongside its Python parameters.
+            native = sys.modules.get("catboost._catboost")
+            return all(
+                safe(k)
+                and (
+                    (
+                        module == "catboost.core"
+                        and k == "_object"
+                        and native is not None
+                        and type(v) is vars(native).get("_CatBoost")
+                    )
+                    or safe(v)
+                )
+                for k, v in vars(value).items()
+            )
         if not module.startswith(("cleverly.", "sklearn.")):
             return False
         # DefaultLibrary is a list subclass. Its entries may include user learners.

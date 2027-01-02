@@ -363,9 +363,9 @@ class _Engine:
 
 
 @pytest.mark.usefixtures("expensive")
-@pytest.mark.parametrize(("package", "warns"), [("catboost.core", True), ("my_models", False)])
-def test_a_boosting_package_in_one_slot_keeps_the_check(package: str, warns: bool) -> None:
-    """The other slot still uses the default library, whose cost is the one to state."""
+@pytest.mark.parametrize("package", ["catboost.core", "xgboost", "lightgbm_custom"])
+def test_a_module_name_cannot_enable_the_check(package: str) -> None:
+    """The screen must refuse a user class even under a package name."""
     from cleverly.estimators import TMLE
 
     learner = type("Booster", (LogisticRegression,), {"__module__": package})()
@@ -375,9 +375,23 @@ def test_a_boosting_package_in_one_slot_keeps_the_check(package: str, warns: boo
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         _cost_check.check(engine, lambda: engine._planned_fits(_point_frame(), **kwargs))
-    assert any(item.category is cleverly.CostWarning for item in caught) is warns
+    assert not any(item.category is cleverly.CostWarning for item in caught)
 
 
+@pytest.mark.parametrize(
+    ("package", "name"),
+    [("catboost", "CatBoostRegressor"), ("lightgbm", "LGBMRegressor"), ("xgboost", "XGBRegressor")],
+)
+def test_booster_storage(package: str, name: str) -> None:
+    cls = getattr(pytest.importorskip(package), name)
+    assert _cost_check._safe_inputs(cls())
+    assert not _cost_check._safe_inputs(cls(random_state=np.random.default_rng(1)))
+    learner = cls()
+    learner.hook = lambda: None
+    assert not _cost_check._safe_inputs(learner)
+
+
+@pytest.mark.usefixtures("expensive")
 def test_a_plan_step_refusal_leaves_the_fit_to_raise() -> None:
     def refused() -> Any:
         raise cleverly.DataError("plan only")
