@@ -393,7 +393,9 @@ fit's confidence level. Take no residual credit for this group. Equal sets of
 rows with the same value count once. Exact cancellation costs nothing.
 
 For risks $a,b$ the multipliers are $1,-1$ for subtraction, $1/a,-1/b$ for log
-risk ratios and $1/[a(1-a)],-1/[b(1-b)]$ for log odds ratios.
+risk ratios and $1/[a(1-a)],-1/[b(1-b)]$ for log odds ratios. A restricted mean difference
+that equals one grid spacing $h$ times a risk difference uses $1,-1$ on the risks. Its added
+variance is then $h^2$ times that of the risk difference.
 
 Assign each last-visit group or shared entry wholly inside a level to that
 level once. Use the smallest containing level, breaking ties by row order.

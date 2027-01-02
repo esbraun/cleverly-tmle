@@ -3227,8 +3227,9 @@ difference. RMST subtracts the first risk from the second, and cause-specific RM
 the second from the first. When the pair qualifies for an
 [asymmetric interval](inference.md#small-sample-scale), the unscaled risks and their
 difference determine the rule. The influence curve, standard error and limits scale by $h$,
-and the variance by $h^2$. Converting weeks to days multiplies both limits by seven and leaves
-the test unchanged when the null is converted too.
+and the variance by $h^2$, including the variance added for a [constant treatment
+level](inference.md#a-difference-with-a-constant-treatment-level). Converting weeks to days
+multiplies both limits by seven and leaves the test unchanged when the null is converted too.
 
 Three study rows support computed and stored restricted means for one event type on the
 iterated-mean `LTMLE` fit. Each requires a unit grid starting at 1 with restriction 5, and input
