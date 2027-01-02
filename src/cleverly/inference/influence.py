@@ -2414,7 +2414,12 @@ class _PolicyInterval:
     on_stamp: float | None = None
     fold: (
         tuple[
-            PolicyRecord, PolicyRecord, tuple[float, float], _RatioComponent | None, _Grouped | None
+            PolicyRecord,
+            PolicyRecord,
+            tuple[float, float],
+            _RatioComponent | None,
+            _Grouped | None,
+            tuple[FloatArray, FloatArray] | None,
         ]
         | None
     ) = None
@@ -2434,9 +2439,16 @@ class _PolicyInterval:
         natural = fold_record([b for _, b, *_ in folds])
         assert arm is not None and natural is not None
         gradients = np.vstack([np.tile(s, (len(a.population.rows), 1)) for a, _, s, *_ in folds])
-        ratio = tuple(r for *_, r, _ in folds if r is not None)
+        fraction = parts[0].scale == "fraction"
+        payloads = [g for *_, g, _ in folds if g is not None]
+        local = [pair for *_, pair in folds if pair is not None]
+        iid = None
+        if not payloads and len(local) == len(folds):
+            iid = (np.concatenate([x for x, _ in local]), np.concatenate([y for _, y in local]))
+        ratio = tuple(r for *_, r, _, _ in folds if r is not None)
+        if not payloads and iid is None and not fraction and natural.tilt is None:
+            ratio = ()
         assert not ratio or len(ratio) == len(folds)
-        payloads = [g for *_, g in folds if g is not None]
         grouped = None
         if payloads:
             assert len(payloads) == len(folds)
@@ -2455,7 +2467,8 @@ class _PolicyInterval:
             (gradients[:, 0], gradients[:, 1]),
             ratio=ratio or None,
             grouped=grouped,
-            fraction=parts[0].scale == "fraction",
+            fraction=fraction,
+            iid=iid,
         )
         return cls(bound, 1, variance, grouped=grouped is not None)
 

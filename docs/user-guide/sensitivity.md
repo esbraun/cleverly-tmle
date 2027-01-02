@@ -440,6 +440,9 @@ treatment.
 
 When few people respond, the interval for attributable risk or fraction can be
 very wide. The table now gives limits where you used to see “Missing limits”.
+With independent observations, the limits also allow for sampling error
+when nobody in a group responds. At a nonzero shift, clustered data and
+replicate weights receive no such allowance.
 The estimate stays the same. An interval can still be too narrow if some groups
 have little chance of receiving a treatment or responding.
 

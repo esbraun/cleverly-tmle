@@ -349,6 +349,7 @@ AREAS: tuple[Area, ...] = (
             "tests/studies/*_interval.py",
             "tests/studies/x424.*",
             "tests/studies/x428.*",
+            "tests/studies/x433.*",
             "tests/studies/mar_hidden.*",
             S + "estimators/_arm_leverage.py",
             S + "estimators/_propensity_calibration.py",

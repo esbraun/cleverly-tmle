@@ -15,6 +15,10 @@ the refits. The verdicts recomputed from the refits agree with the recorded verd
 This run also predates the [binary PAF correction](../policy-ratio-interval.md) in X424.
 The change leaves bias fixed. No evidence suggests a shift as large as the acceptance margin.
 
+This run predates X433. The [independent interval](../inference.md#independent-attributable-intervals)
+can widen for binary attributable effects when a group has no observed
+followers. Points and curves stay fixed, with no evidence of a change in verdict.
+
 X426 can widen binary mean, difference and ratio intervals with missing outcomes.
 The point and curve are unchanged. No evidence overturns the recorded verdict.
 

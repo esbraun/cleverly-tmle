@@ -233,6 +233,43 @@ both PAR and PAF use separate targeted response probabilities when replacing
 risks. PAR remains defined at zero natural risk. A missing or unanimous group
 can widen an interval that was previously shown or restore a missing interval.
 
+### Independent attributable intervals
+
+An empty prefix can shift both fitted risks while sampling error acts
+in the same direction. For independent binary PAR and PAF with two
+targeted fits, use the following allowance when the weighted surfaces
+recover the fitted means. An empty prefix has no observed follower with
+positive mass. An observed zero counts. A larger group with both outcomes
+can contain an empty prefix.
+
+Try a common endpoint of zero or one across folds. At either endpoint the
+tilted risk equals the endpoint. For PAR use the signed change
+$(O'-B')-(O-B)$, including when $O'=0$. For PAF use the fraction change
+and denominator check above. Let $d$ be the absolute average signed
+change across $k$ folds. Use $k=1$ in sample and for stacked fitting.
+
+Let $I_i,N_i$ be the weighted reference and natural influence curves
+divided by the size of the local fit. For a row in fold $f$, use
+$(N_i-I_i)/k$ for PAR and $(-I_i/O_f+B_f N_i/O_f^2)/k$ for PAF.
+The norm $S$ of these coefficients uses every row, preserving covariance
+within each person. Compute $S'$ with the same curves and the moved means.
+For PAR, $S'=S$.
+
+With normal quantile $z$, include the larger of $d^2$ and
+$(d+zS')^2-(zS)^2$ in the candidates for squared reach. Ignore a
+nonfinite extra term. Keep the linear and tilted endpoint bounds and the
+existing calculation for groups with responses. Take the largest reach
+per arm, divide by $z$, square and subtract the signed residual variance
+credit once. Sum positive deficits and take the node credit once.
+
+For fixed arms and folds, bounded weights and slopes, fold mass of order
+$n$, empty mass uniformly $O_p(\log n)$ and curve norms $O_p(n^{-1/2})$,
+the added squared reach is $o_p(1/n)$ away from zero natural risk.
+This sensitivity allowance gives no coverage guarantee for a selected
+prefix. Check widths and both tails under plausible response patterns
+and your own fitted models. Groups with disagreeing outcomes can still
+give narrow intervals.
+
 ### Clustered attributable intervals
 
 For binary point TMLE with both substitution estimates, the population is

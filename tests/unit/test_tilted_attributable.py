@@ -4,6 +4,7 @@ import warnings
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from cleverly.estimators import TMLE
 from cleverly.sensitivity.missingness import missingness_tilt
@@ -61,7 +62,7 @@ def _risk(q, p, t):
     return p * q + (1 - p) * q * odds / (1 - q + q * odds)
 
 
-def _enumerate(arm, natural, alpha, slopes, F, D, PB, PO, fraction):
+def _enumerate(arm, natural, alpha, slopes, F, D, PB, PO, fraction, iid=None):
     """Recompute each whole prefix from scratch using odds and received rows."""
     from scipy.stats import norm
 
@@ -111,14 +112,35 @@ def _enumerate(arm, natural, alpha, slopes, F, D, PB, PO, fraction):
                         if new_o > 8 * np.spacing(
                             max(O, w[obs] @ D[obs], w[obs] @ _risk(target, PO[obs], t))
                         ):
-                            best = max(best, abs(B / O - new_b / new_o))
+                            delta = abs(B / O - new_b / new_o)
+                        else:
+                            continue
                     else:
-                        best = max(best, abs((new_o - new_b) - (O - B)))
+                        delta = abs((new_o - new_b) - (O - B))
+                    best = max(best, delta)
+                    if not len(values) and iid is not None:
+                        i0, n0 = iid
+
+                        def radius(x, v, i0=i0, n0=n0):
+                            amounts = -i0 / v + x * n0 / v**2 if fraction else n0 - i0
+                            return norm.isf(alpha / 2) * np.linalg.norm(amounts)
+
+                        best = max(
+                            best,
+                            np.sqrt(
+                                max(0, (delta + radius(new_b, new_o)) ** 2 - radius(B, O) ** 2)
+                            ),
+                        )
         result += max(0.0, (best / norm.isf(alpha / 2)) ** 2 - credit)
     return result
 
 
 def test_whole_prefixes():
+    for noise in (False, True):
+        _whole_prefixes(noise)
+
+
+def _whole_prefixes(noise):
     from cleverly.inference._hidden import Node, PolicyRecord, Population, observed_variance
 
     rng = np.random.default_rng(730491)
@@ -159,8 +181,9 @@ def test_whole_prefixes():
             B, O = np.average([F, D], axis=1, weights=w)
             for fraction, slopes in ((False, (-1.0, 1.0)), (True, (-1 / O, B / O**2))):
                 alpha = 0.1 if case % 2 else 0.05
+                iid = (res[0, ix] / size, res[1, ix] / size) if noise else None
                 expected = _enumerate(
-                    arm, nat, alpha, slopes, F[ix], D[ix], pb[ix], po[ix], fraction
+                    arm, nat, alpha, slopes, F[ix], D[ix], pb[ix], po[ix], fraction, iid
                 )
                 actual = observed_variance(
                     arm,
@@ -170,6 +193,7 @@ def test_whole_prefixes():
                     ratio=((size, B, O, F[ix], D[ix]),),
                     response_pair=(pb[ix], po[ix]),
                     fraction=fraction,
+                    iid=iid,
                 )
                 np.testing.assert_allclose(
                     actual,
@@ -210,7 +234,18 @@ def test_conditional_oracle():
     assert (table.ci_upper > [o - b, 1 - b / o]).all()
 
 
-def test_review_examples():
+@pytest.mark.parametrize("noise", [True, False])
+def test_review_examples(noise, monkeypatch):
+    from cleverly.inference import results
+
+    original = results.attributable
+
+    def omit(*args, **kw):
+        kw["iid"] = None
+        return original(*args, **kw)
+
+    if not noise:
+        monkeypatch.setattr(results, "attributable", omit)
     for ref, i in ((True, 5), (False, 76)):
         rng = np.random.default_rng([399, 77001, 8 if ref else 6, i])
         w = rng.choice(2, 2000, p=[0.75, 0.25] if ref else [0.5, 0.5])
@@ -240,7 +275,7 @@ def test_review_examples():
         if ref:
             np.testing.assert_allclose(
                 table.loc["paf", ["ci_lower", "ci_upper"]].astype(float),
-                [-1.354200, 0.325700],
+                [-1.558394, 0.533738] if noise else [-1.354200, 0.325700],
                 rtol=0,
                 atol=5e-7,
             )
