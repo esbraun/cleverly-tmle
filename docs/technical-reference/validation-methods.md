@@ -4297,28 +4297,53 @@ prefixes, even one success and one failure, get no replacement. With weak
 overlap (`poor_overlap`), intervals can still miss. Check response counts and
 validate the regressions for the data at hand.
 
-A [study](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x399.md) declared before
-any draw measures coverage at $\gamma=2$ with 2,000 rows per sample. In each law one group seldom
-responds, except in `ordinary`, where 65% of it does. A restored interval is one that the earlier
-rule withheld.
+A [study](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x399.md), declared
+before the registered run, measures the coverage of pointwise 95% intervals at $\gamma=2$ with
+2,000 rows per sample. In each law except `ordinary` one or two groups seldom respond. A restored
+interval is one that the earlier rule withheld.
 
 | law, samples | PAR, all | PAR, restored | PAF, all | PAF, restored |
 | --- | ---: | ---: | ---: | ---: |
-| `ordinary`, 4,000 | 95.6% | none | 96.1% | none |
+| `ordinary`: 65% of the group responds, 4,000 | 95.6% | none | 96.1% | none |
 | `few`: about two treated responders, 12,000 | 97.9% | 99.3% | 97.3% | 99.1% |
 | `ref_p2`: about two untreated responders, 12,000 | 99.8% | 99.8% | 99.9% | 100.0% |
 | `extrap`: about one responder, 12,000 | 98.9% | 98.9% | 98.9% | 99.0% |
 | `multi_logit`: two such groups, five folds, 4,000 | 91.9% | 91.0% of 500 | 95.3% | 92.4% of 489 |
-| `multi_tree`: the same with a tree, 4,000 | 89.8% | 93.8% of 373 | 93.8% | 95.0% of 360 |
+| `multi_tree`: the same with an outcome tree, 4,000 | 89.8% | 93.8% of 373 | 93.8% | 95.0% of 360 |
 
-The 99% lower limit had to reach 92% in the first four laws, and it did. In `multi_logit` the
-restored intervals had to cover 90%. Three controls that switch off a part of the rule fail as
-they should. `multi_tree` carried no criterion, since it measures the tree as much as the interval.
+These requirements were declared, and all hold:
 
-These averages hide the groups that show both outcomes. In `few` the PAR covers 93.0% of those
-samples, in `multi_logit` 85.6% and in `multi_tree` 81.7%. In `extrap` it covers 8 of 89, and the PAF none.
-In 26 of the 4,000 `multi_tree` samples every fitted risk is almost zero, and the PAF and
-its limits are numbers without meaning, near $-7\times10^7$ and $10^{15}$.
+- In the first four laws, the lower end of the two-sided exact 99% binomial interval reaches 92%
+  for both targets, over all samples and, except in `ordinary`, over the restored ones.
+- In `multi_logit`, the restored intervals of both targets cover at least 90%.
+- Three controls that switch off a part of the rule miss the 92% line over all samples and over
+  the restored ones: one for the PAR and two for the PAF.
+
+The other numbers are descriptive: `multi_logit` over all samples, everything in `multi_tree`,
+and the groups of samples below. The study does not change what a user sees. Every PAF here, and
+18,700 of the 48,000 PAR estimates, has the status `targeted_descriptive`.
+
+The averages hide weak corners. The next table splits the samples by what the responders of the
+small groups showed. In the two `multi` laws it pools both small groups, so "both outcomes" can
+mean one outcome in each.
+
+| law | small groups showed | samples | PAR covers | PAF covers |
+| --- | --- | ---: | ---: | ---: |
+| `few` | both outcomes | 3,365 | 93.0% | 91.0% |
+| `extrap` | both outcomes | 89 | 8 samples | 0 samples |
+| `extrap` | one responder, with the outcome | 47 | 0 samples | 0 samples |
+| `multi_logit` | both outcomes | 2,253 | 85.6% | 91.6% |
+| `multi_tree` | both outcomes | 2,221 | 81.7% | 88.7% |
+
+In these rows every miss in `few` and `extrap` lies above the truth. In `extrap` the earlier rule withheld all 47
+intervals of the third row. The new rule shows them, and every one misses. In `multi_tree` the PAR
+misses lie above the truth in 313 samples and below it in 94.
+
+In 26 of the 4,000 `multi_tree` samples the tree puts the natural risk at about $10^{-9}$, while
+the risk under the reference arm is 0.057 to 0.088. The PAF divides by the natural risk. Its
+estimates there run from $-8.8\times10^7$ to $-5.7\times10^7$, with median limits of
+$-7.2\times10^{14}$ and $7.7\times10^{14}$ and a largest limit of $1.1\times10^{17}$. Such an
+interval covers, but gives no information.
 
 [`sensitivity/_tilt_targeting.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/sensitivity/_tilt_targeting.py)
 holds the estimator. For an arm mean

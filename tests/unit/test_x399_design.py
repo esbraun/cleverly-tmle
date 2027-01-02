@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import binom
 
 from tests.studies import x399
 
@@ -96,3 +97,34 @@ def test_committed_results(tmp_path):
         pd.testing.assert_frame_equal(
             pd.read_csv(tmp_path / name), pd.read_csv(folder / name), rtol=1e-9
         )
+
+    # The registered criteria, written out apart from the study module.
+    sizes = [4000, 12000, 12000, 4000, 4000, 4000, 4000, 12000, 4000]
+    assert rows.groupby("j").i.nunique().tolist() == sizes
+    # No half width is below the normal quantile times the standard error.
+    assert ((rows.hi - rows.lo) / 2 >= 1.9599 * rows.se).all()
+    table = pd.read_csv(folder / "verdicts.csv")
+    names = ["ordinary", "few", "ref_p2", "slope", "rev3"]
+    names += ["multi_tree", "multi_logit", "extrap", "extrap_slope"]
+    required = {}
+    for cell in ("ordinary", "few", "ref_p2", "extrap"):
+        for target in ("par", "paf"):
+            required[cell, target, "all"] = "pass"
+            if cell != "ordinary":
+                required[cell, target, "restored"] = "pass"
+    for cell, target in (("slope", "par"), ("rev3", "paf"), ("extrap_slope", "paf")):
+        required[cell, target, "all"] = required[cell, target, "restored"] = "fail"
+    required |= {("multi_logit", target, "restored"): "review" for target in ("par", "paf")}
+    gates = table.set_index(["cell", "target", "part"]).gate
+    assert gates[gates != "report"].to_dict() == required
+    for (cell, target, part), gate in required.items():
+        found = rows[(rows.j == names.index(cell)) & (rows.target == target)]
+        if part == "restored":
+            found = found[found.hide == 1]
+        n, hits = len(found), int(((found.lo <= found.truth) & (found.truth <= found.hi)).sum())
+        if gate == "review":
+            assert hits >= 0.90 * n > 0
+        else:
+            # A two-sided 99% exact interval starts at or above .92 exactly when this tail is small.
+            reaches = binom.sf(hits - 1, n, 0.92) <= 0.005
+            assert reaches == (gate == "pass"), (cell, target, part)
