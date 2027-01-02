@@ -82,6 +82,10 @@ Changing a time grid from weeks to days now scales both limits of a
 by seven even when only one risk per plan enters the difference. Previously the change
 of units could switch the interval method.
 
+`cleverly.inference.results.transform_estimate` now raises `ValueError` for a pooled median of
+repeated splits and for an estimate that already has a transform. Either one could give a wrong
+interval. Pass the transform to `result.contrast()` on the original fit.
+
 Point-treatment fits now warn when the treatment model assigns an arm zero probability
 for every row used in a group. The [warning names the arm](../technical-reference/point-treatment-tmle.md#conditional-population-effects)
 so you can check the predictions and refit. Estimates and intervals stay the same.
