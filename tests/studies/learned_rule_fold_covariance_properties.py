@@ -25,13 +25,7 @@ from tests.studies import _learned_rule_fold_covariance_law as law
 from tests.studies import learned_rule_fold_covariance as study
 from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence import property_verdicts
-from tests.studies.evidence.properties import (
-    REPLICATE_COLUMNS,
-    cell_groups,
-    control_row,
-    count_withheld,
-    shown_intervals,
-)
+from tests.studies.evidence.properties import REPLICATE_COLUMNS, cell_groups, control_row
 from tests.studies.evidence.property_verdicts import (
     DIAGNOSTIC_ROLE,
     apply_shared_verdicts,
@@ -142,7 +136,6 @@ def draw_rows(setting: str, fitted: law.Measured, where: tuple[int, int]) -> lis
         family: str, name: str, role: str, item: law.Reading, std_error: float, covered: Any = None
     ) -> dict[str, Any]:
         out = control_row(
-            withheld=item.withheld,
             property_name=family,
             cell=name,
             replicate=replicate,
@@ -156,6 +149,8 @@ def draw_rows(setting: str, fitted: law.Measured, where: tuple[int, int]) -> lis
         )
         if covered is not None:
             out["covered"] = int(covered)
+        if item.withheld:
+            out.update(covered=0, rejected=0)
         value = name.split("__")[1].startswith("value")
         return (
             out
@@ -216,6 +211,10 @@ FAILURE_BOUND = 0.01
 PROPERTY_WITNESS = property_verdicts.SAMPLE_WITNESS
 
 
+def _validate(rows: pd.DataFrame) -> str | None:
+    return law.invalid_delivery(rows, ROW_COLUMNS)
+
+
 def _fit(keys: list[Key], n_jobs: int) -> pd.DataFrame:
     outcomes = fit_properties(
         keys,
@@ -226,9 +225,12 @@ def _fit(keys: list[Key], n_jobs: int) -> pd.DataFrame:
         n_jobs=n_jobs,
         draw=_draw,
         seed_of=lambda key: key[3],
+        extra=_validate,
     )
+    for batch in outcomes:
+        law.require_delivery(batch, ROW_COLUMNS)
     rows = pd.DataFrame([row for records in outcomes for row in records])
-    return rows.loc[:, [*REPLICATE_COLUMNS, "withheld", *ROW_COLUMNS]]
+    return rows.loc[:, [*REPLICATE_COLUMNS, *ROW_COLUMNS]]
 
 
 def generate_property_rows(
@@ -264,10 +266,10 @@ def row_passes(family: str, cell: str, row: pd.Series) -> bool:
     if family == study.NECESSITY:
         if study.reads_se_ratio(family, cell):
             return bool(row["se_ratio_ci_lower"] > high)
-        return bool(row["coverage_ci_upper"] < floor)
+        return bool(law.coverage_upper(row) < floor)
     passed = row["coverage_ci_lower"] >= floor
     if family == study.SETTLED:
-        passed = passed and row["coverage_ci_upper"] <= ceiling
+        passed = passed and law.coverage_upper(row) <= ceiling
     if study.reads_se_ratio(family, cell):
         passed = passed and low <= row["se_ratio_ci_lower"] and row["se_ratio_ci_upper"] <= high
     return bool(passed)
@@ -280,21 +282,27 @@ def describe(group: pd.DataFrame) -> dict[str, float]:
     half = base.CRITICAL * group["curve_std_error"].to_numpy(dtype=float)
     kept = group.loc[~copied]
     spread = float(np.std(error[~copied], ddof=1)) if len(kept) > 1 else np.nan
-    return {
+    return law.shown_statistics(group, STUDY) | {
         "curve_coverage": float(
-            np.mean(shown_intervals(group) & (np.abs(error) <= half + law.COPIED_TOLERANCE))
+            np.mean(
+                (np.abs(error) <= half + law.COPIED_TOLERANCE) & (group.get("withheld", 0) == 0)
+            )
         ),
         "copied_share": float(np.mean(copied)),
-        "se_ratio_not_copied": float(kept["std_error"].mean()) / spread,
+        "se_ratio_not_copied": float(kept["std_error"].mean()) / spread if spread else np.nan,
         "joint_coverage": float(group["jointly_covered"].mean()),
     }
 
 
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     """The verdict of each gated cell, and the reading of each reported one."""
-    summary, rates = apply_shared_verdicts(
-        rows, STUDY, extra_columns=SUMMARY_COLUMNS, rate_labels=()
-    )
+    columns = SUMMARY_COLUMNS
+    if "withheld" in rows:
+        error = _validate(rows)
+        if error:
+            raise ValueError(error)
+        columns = (*columns, *law.SHOWN_COLUMNS)
+    summary, rates = apply_shared_verdicts(rows, STUDY, extra_columns=columns, rate_labels=())
     for family in study.PROPERTY_CELLS:
         for cell, group in cell_groups(rows, family).items():
             ratio_columns(summary, group, STUDY, family, cell, None)
@@ -304,15 +312,13 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
             if family not in study.REPORTED:
                 summary.loc[mask, "passed"] = row_passes(family, cell, summary.loc[mask].iloc[0])
     diagnostic_rows_state_no_verdict(summary)
-    count_withheld(summary, rows)
     return finish(summary, rates)
 
 
 def losing_contrasts(summary: pd.DataFrame) -> tuple[str, ...]:
     """The composition contrasts whose coverage interval lies wholly below the floor.
 
-    The family gates nothing, but its composition loses its support row for one of these (the
-    record's docstring).
+    This diagnostic uses delivered coverage and sets no support label.
     """
     mask = summary["property"] == study.COMPOSITION_CONTRASTS
     below = summary["coverage_ci_upper"] < coverage_floor()
@@ -358,7 +364,7 @@ PROPERTY_RULES = (
         families=frozenset({study.SETTLED}),
         shared="row_passes",
         clauses=(
-            pf.proportion_clause(
+            law.delivery_clause(
                 "coverage in calibration band",
                 statistic="S2",
                 judge=pf.band_judge(lambda ctx: ctx.margins.calibration_coverage),
@@ -376,7 +382,7 @@ PROPERTY_RULES = (
         families=frozenset({study.NECESSITY}),
         shared="row_passes",
         clauses=(
-            pf.proportion_clause(
+            law.delivery_clause(
                 "curve-alone coverage below the floor",
                 statistic="S2",
                 judge=pf.below_judge(lambda ctx: ctx.margins.calibration_coverage[0]),

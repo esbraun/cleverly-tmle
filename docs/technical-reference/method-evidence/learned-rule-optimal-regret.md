@@ -5,7 +5,12 @@ resolves from the outcome (X337). The change withholds the interval as `separate
 of 328 committed draws of the `small_constant_effect` cells, and in none of 570 draws of its other
 settings. Those cells are diagnostics with no verdict, and no label rests on the study. Its reader now counts a
 withheld interval as a miss, where the reader of the recorded run would have stopped, so the result
-stands. The [recorded-before
+stands.
+The [check for a constant treatment
+level](../inference.md#a-difference-with-a-constant-treatment-level) (X385) came later too: it flags
+12 draws of the screens, 400 of each setting, all in settings with no gate. The older check already
+withheld 8 of them.
+The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 

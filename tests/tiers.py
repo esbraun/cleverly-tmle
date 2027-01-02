@@ -79,6 +79,7 @@ STATIC: frozenset[str] = frozenset(
 #: interpreter: their subject is a committed artifact, a study declaration or a document.
 ONCE: frozenset[str] = frozenset(
     {
+        "property_runner_smoke",
         "adaptive_iptw_composite_l3_reading",
         "adaptive_iptw_pairing_design",
         "adaptive_iptw_regime_missing_crossfit_design",

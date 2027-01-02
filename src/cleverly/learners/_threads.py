@@ -18,8 +18,7 @@ gets the same share from :func:`cleverly.utils.parallel.map_parallel`, which kee
 fits from oversubscribing the machine. An estimator's ``threads_per_fit`` opens a block for an
 integer (:func:`carries_threads`) and inherits for ``None``. An integer caps every fit at that
 many threads, in this process, in its threads and in the worker processes ``n_jobs`` starts.
-Fits at an integer limit give the same numbers at any ``n_jobs``; with ``None`` a library whose
-reductions depend on its thread count can differ in the last digits between ``n_jobs`` values.
+A fixed count removes one source of rounding differences across ``n_jobs`` values.
 
 The setting resolves as the innermost open :func:`thread_limit` block (a ``ContextVar``), else
 the process default that :func:`set_thread_limit` writes, which starts from the
@@ -34,80 +33,30 @@ of OpenMP threads spin against each other: two processes of four OpenMP threads 
 cores ran a gradient-boosting loop more than 80 times slower than at one thread each, which is
 why no task ever inherits the parent's pool sizes.
 
-The controller is built once, and that is a performance fix
------------------------------------------------------------
+Discovery and restoration
+-------------------------
 
-:func:`threadpoolctl.threadpool_limits` constructs a fresh ``ThreadpoolController`` on
-every call, and constructing one walks **every shared object the process has loaded**
-(``dl_iterate_phdr``, then a prefix match against each library's path).  That is a fixed
-cost paid per entry, and this context manager is entered once per fit *and* once per
-predict -- thousands of times in a DR-TMLE ``retarget``, which measured **57%** of its
-runtime inside ``threadpoolctl`` before this change, against 40% of an LTMLE fit.
+A controller walk inspects every loaded shared object. Cache its ordered handles until
+refresh or a change of completed torch module, and defer both until idle. The controller
+lock precedes the state lock. Neither spans user code. The first block snapshots each
+pool before any setter runs, including handles that alias one another. A shared pool
+follows the newest surviving request across threads. Local pools follow the newest
+request on the calling thread. Each scope restores its own first count at its last exit,
+so a reused worker keeps its baseline even if another worker is still fitting.
 
-Reusing one controller makes the walk a once-per-process cost.  Measured on the
-four-core container this repository's cloud sessions run in, with OpenBLAS and OpenMP
-loaded: **0.688 ms per entry building a controller each time, 0.013 ms reusing one**
--- 53x, and the gap widens with the number of loaded libraries (1.44 ms per entry was
-measured in a process that had also imported LightGBM).
+OpenMP is local for libgomp, libomp and libiomp. With threadpoolctl 3.8 the MKL setter
+and OpenMP OpenBLAS on Linux and macOS also act locally. Treat unknown providers as
+shared. Use separate processes for conflicting limits. Close a suspended generator in
+its original context on its original thread. Fork resets bookkeeping only and leaves
+the applied counts as the child's baseline.
 
-What that trades away is the ability to see a pool loaded *after* the cached controller was
-built. Cleverly itself no longer imports an optional learner backend lazily; callers who load a
-native third-party estimator after the first fit can call :func:`refresh_thread_pools` explicitly.
-
-Overlapping blocks: every one applies, and only the last one out restores
--------------------------------------------------------------------------
-
-A ``threadpoolctl`` limiter snapshots whatever is in force when it is built and writes that
-back when it is released.  That is exactly right for one thread nesting blocks, and wrong
-the moment two blocks overlap::
-
-    A enters limit(1)          snapshots 4, applies 1
-    B enters limit(1)          snapshots 1, applies 1
-    A exits                    writes back 4   <- B is still inside, and is no longer limited
-    B exits                    writes back 1   <- the process is limited for good
-
-Both halves are wrong: B silently loses the limit it asked for, and the setting the process
-started with never comes back.  This is **not** something the controller cache introduced --
-a fresh ``threadpool_limits`` per call has the identical save/restore race, and did.  Most
-:func:`cleverly.utils.parallel.map_parallel` calls leave ``prefer=None``, so joblib
-dispatches to loky *processes* and each worker has pools of its own, but the continuous-time
-walk runs its blocks on threads (``require="sharedmem"``), :func:`thread_limit` is public
-API, and an ambient ``joblib.parallel_backend("threading")`` or a caller's own threads reach
-it in one step.
-
-So the *snapshots* are refcounted rather than the applies.  ``_STACK`` is the limits
-currently in force, innermost last; exactly one limiter is kept -- ``_ROOT``, built by the
-outermost block, whose snapshot is the process's own setting -- and it is what the last
-block out restores.  An inner exit re-*applies* the limit that is now outermost rather than
-restoring its own snapshot, because under overlap a snapshot is some other block's setting
-rather than the enclosing one's.
-
-**Every block applies, including one asking for a limit already in force**, and that is the
-part it is tempting to optimise away.  It cannot be, because the limits are not uniformly
-process-global -- which is the half of "threadpoolctl is process-global" that is false, and
-the half that decides this design.  Measured here with numpy, scikit-learn and their pools
-loaded, applying ``limits=1`` in the main thread and reading the pools from another::
-
-    openblas   1     <- process-global: the other thread sees the limit
-    openblas   1
-    openmp     4     <- thread-local: it does not
-
-OpenMP's thread count is an ICV that ``omp_set_num_threads`` sets for the *calling* thread,
-so a second thread that took a reference on the first thread's block instead of applying
-would run its OpenMP regions unlimited -- silently, and only for the backends that use
-OpenMP, which here is scikit-learn's histogram gradient boosting.  It is also
-why "apply one outer limit from the coordinating thread" is not the fix it sounds like: the
-coordinating thread's ICV is not the workers'.  Re-applying is cheap in any case -- the
-walk is what the cache removed, and setting the counts on already-discovered libraries is
-the 0.013 ms half.
-
-What none of this does is make two *different* simultaneous limits both hold.  There is one
-set of pools, so the alternatives were to raise (which would break the single-thread nesting
-that is a legitimate pattern) or to quietly take the minimum (so a caller asking for four
-gets one and is never told).  A later block's limit wins while it holds it, the enclosing
-one comes back when it leaves, and the process's own setting comes back when the last block
-does -- in whatever order the exits arrive.  If you need two different limits at once, you
-need two processes.
+Torch can initialize OpenMP on its first read. Read before native snapshots, and
+check again on every nested entry before writing native counts. A native write can
+hide a change to torch while MKL retains an explicit count. A fresh worker samples
+and restores the process default that new threads consume on first use. An unmanaged
+thread can take the temporary default between those writes. Restoration recovers
+numbers only, assuming aligned counts and no competing writes. Restart the process
+if recovery fails.
 
 threadpoolctl 3.8 hands a shared OpenBLAS pool to one Python thread
 ----------------------------------------------------------------------
@@ -128,6 +77,7 @@ import contextlib
 import functools
 import numbers
 import os
+import sys
 import threading
 from collections.abc import Callable, Iterator
 from contextvars import ContextVar
@@ -182,37 +132,60 @@ try:  # pragma: no cover - threadpoolctl ships with scikit-learn
 except ImportError:  # pragma: no cover - defensive
     _OpenBLASController = None
 
-#: The process-wide controller, built on first use.  ``_CONTROLLER_LOCK`` guards its
-#: *construction* and nothing else: two threads racing to build one would each pay the
-#: walk, which is harmless but is precisely the cost this cache exists to avoid.  What
-#: makes overlapping :func:`thread_limit` blocks correct is the single kept snapshot
-#: below, not this lock -- see the module docstring for why the two are different problems.
-_CONTROLLER: Any = None
 _CONTROLLER_LOCK = threading.Lock()
+_STATE_LOCK = threading.Lock()
+_CONTROLLER: Any = None
+_HANDLES: tuple[Any, ...] = ()
+_LOCAL: tuple[bool, ...] = ()
+_STAMP: Any = None
+_DIRTY = False
 
 
 @dataclass(eq=False)
 class _Entry:
-    """One open block, and the limit it put in force.
-
-    ``eq=False`` so that :meth:`list.remove` takes out the block that is actually leaving:
-    two blocks at the same limit would otherwise compare equal and the wrong one would go.
-    """
-
     limit: int
+    owner: threading.Thread
+    torch: Any
 
 
-#: The open blocks, innermost last.  Guarded by ``_STATE_LOCK``, which is held across the
-#: bookkeeping *and* the apply -- deciding whether this is the outermost block and taking
-#: its snapshot has to be atomic -- and never across the ``yield``.  Holding it for the
-#: duration of a limited block would serialise every nuisance fit in the process, which is
-#: the whole thing this module exists to avoid; do not "simplify" it into a lock around
-#: the context manager.
+_Key = tuple[int, threading.Thread | None]
 _STACK: list[_Entry] = []
-#: The one limiter kept, built by the outermost block.  Its snapshot is the process's own
-#: setting, so it -- and nothing else -- is what the last block out restores.
-_ROOT: Any = None
-_STATE_LOCK = threading.Lock()
+_ROOT: dict[_Key, int | None] | None = None
+_TORCH_ROOTS: dict[threading.Thread, int] = {}
+
+
+def _ready() -> Any:
+    module = sys.modules.get("torch")
+    return None if getattr(getattr(module, "__spec__", None), "_initializing", False) else module
+
+
+def _local(pool: Any) -> bool:
+    api = getattr(pool, "internal_api", None)
+    if api == "openmp":
+        return getattr(pool, "prefix", None) in ("libgomp", "libomp", "libiomp")
+    return api == "mkl" or (
+        api == "openblas"
+        and sys.platform in ("linux", "darwin")
+        and getattr(pool, "threading_layer", None) == "openmp"
+    )
+
+
+def _select(module: Any) -> Any:
+    """Publish one complete discovery, pinned until the last exit. Both locks held."""
+    global _CONTROLLER, _HANDLES, _LOCAL, _STAMP, _DIRTY
+    if not _STACK and (_DIRTY or _CONTROLLER is None or module is not _STAMP):
+        _DIRTY = True
+        controller = _ThreadpoolController()
+        handles = tuple(controller.lib_controllers)
+        scopes = tuple(map(_local, handles))
+        _CONTROLLER, _HANDLES, _LOCAL, _STAMP = controller, handles, scopes, module
+        _DIRTY = False
+    return _CONTROLLER
+
+
+def _clear() -> None:
+    global _CONTROLLER, _HANDLES, _LOCAL, _STAMP
+    _CONTROLLER, _HANDLES, _LOCAL, _STAMP = None, (), (), None
 
 
 def set_thread_limit(limit: int | None) -> None:
@@ -244,34 +217,22 @@ def get_thread_limit() -> int | None:
 
 
 def refresh_thread_pools() -> None:
-    """Discard the cached controller, so the next limit re-scans the loaded libraries.
+    """Rescan native pools at the next limited entry with no blocks open.
 
-    Call this after loading a native library whose thread pool should be limited --
-    importing a learner backend, or ``dlopen``-ing something directly.  The package calls it
-    itself only in a forked child.  It is cheap: the cost is one deferred walk, on
-    the next :func:`thread_limit` entry rather than on this call.
-
-    It deliberately leaves ``_STACK`` and ``_ROOT`` alone.  Blocks that are already open
-    still have to unwind, and the root limiter holds the process's own setting on its own
-    reference rather than through the cache.  What a refresh cannot do is retroactively
-    limit a pool discovered part-way through an open block -- which is what "the cost is
-    one deferred walk, on the next entry" means.
+    Call after loading another native backend. A completed torch import triggers
+    discovery automatically. Active blocks keep the same handles through restoration.
     """
-    global _CONTROLLER
-    with _CONTROLLER_LOCK:
-        _CONTROLLER = None
+    global _DIRTY
+    with _CONTROLLER_LOCK, _STATE_LOCK:
+        _DIRTY = True
+        if not _STACK:
+            _clear()
 
 
 def _controller() -> Any:
-    """The process-wide controller, built on first use.  ``None`` without threadpoolctl."""
-    global _CONTROLLER
-    if _ThreadpoolController is None:  # pragma: no cover - defensive
-        return None
-    if _CONTROLLER is None:
-        with _CONTROLLER_LOCK:
-            if _CONTROLLER is None:
-                _CONTROLLER = _ThreadpoolController()
-    return _CONTROLLER
+    """Return the current controller without applying a limit."""
+    with _CONTROLLER_LOCK, _STATE_LOCK:
+        return None if _ThreadpoolController is None else _select(_ready())
 
 
 def _before_fork() -> None:
@@ -293,11 +254,13 @@ def _after_fork_in_child() -> None:
     parent's stack across instead would record blocks no frame in the child will ever
     exit, and the limit would never be restored.
     """
-    global _STACK, _ROOT
+    global _STACK, _ROOT, _DIRTY
+    _clear()
+    _DIRTY = False
+    _TORCH_ROOTS.clear()
     _STACK, _ROOT = [], None
     _STATE_LOCK.release()
     _CONTROLLER_LOCK.release()
-    refresh_thread_pools()
 
 
 # A forked child inherits the parent's mappings, so the cached controller's handles stay
@@ -334,44 +297,158 @@ def _claimed() -> Iterator[None]:
         clear(force=True)
 
 
-def _acquire(controller: Any, resolved: int) -> _Entry:
-    """Put ``resolved`` in force from *this* thread, and record the open block."""
-    global _ROOT
-    with _STATE_LOCK:
-        # `controller.limit(...)` applies on construction rather than on `__enter__`, so
-        # this is the apply -- and it happens for every block, since OpenMP's count is
-        # thread-local and a block that skipped it would run unlimited.  The returned
-        # limiter is kept only for the outermost one: every other snapshot records some
-        # inner state rather than the process's own, and restoring from one of those is
-        # the bug the module docstring opens with.
+def _last(entries: list[_Entry], owner: threading.Thread, *, torch: bool = False) -> int | None:
+    for item in reversed(entries):
+        if item.owner is owner and (not torch or item.torch is not None):
+            return item.limit
+    return None
+
+
+def _raise_errors(errors: list[BaseException]) -> None:
+    if errors:
+        for other in errors[1:]:
+            errors[0].add_note(f"Additional thread restoration failure: {other!r}")
+        raise errors[0]
+
+
+def _helper(cleanup: contextlib.ExitStack, module: Any) -> Callable[[], None]:
+    # parallel imports the public limit functions to wrap learner tasks.
+    from ..utils.parallel import _torch_default
+
+    return _torch_default(cleanup, module)
+
+
+def _put(module: Any, target: int, helper: Callable[[], None], errors: list[BaseException]) -> None:
+    try:
+        module.set_num_threads(target)
+    except BaseException as exc:
+        errors.append(exc)
+    finally:
+        try:
+            helper()
+        except BaseException as exc:
+            errors.append(exc)
+
+
+def _restore_torch(
+    module: Any, target: int, helper: Callable[[], None], errors: list[BaseException]
+) -> None:
+    before = len(errors)
+    _put(module, target, helper, errors)
+    if len(errors) != before:
+        _put(module, target, helper, errors)
+
+
+def _restore_native(targets: list[tuple[Any, int]], errors: list[BaseException]) -> None:
+    retry = []
+    for pool, n in targets:
+        try:
+            pool.set_num_threads(n)
+        except BaseException as exc:
+            errors.append(exc)
+            retry.append((pool, n))
+    for pool, n in retry:
+        try:
+            pool.set_num_threads(n)
+        except BaseException as exc:
+            errors.append(exc)
+
+
+def _acquire(resolved: int) -> _Entry:
+    global _ROOT, _STACK
+    with _CONTROLLER_LOCK, _STATE_LOCK, contextlib.ExitStack() as cleanup:
+        module = _ready()
+        if _TORCH_ROOTS and any(e.torch is not None and e.torch is not module for e in _STACK):
+            raise RuntimeError("torch changed during an active thread limit")
+        _select(module)
+        owner = threading.current_thread()
+        entry = _Entry(resolved, owner, module)
+        future = [*_STACK, entry]
+        roots = _ROOT.copy() if _ROOT else {}
+        helper = None
+        errors: list[BaseException] = []
+        if module is not None:
+            current = module.get_num_threads()
+            previous = _last(_STACK, owner, torch=True)
+            rollback = previous if previous is not None else current
+            if previous != resolved or current != resolved:
+                helper = _helper(cleanup, module)
         with _claimed():
-            limiter = controller.limit(limits=resolved)
-        if not _STACK:
-            _ROOT = limiter
-        entry = _Entry(resolved)
-        _STACK.append(entry)
+            saved: list[tuple[Any, int]] = []
+            for i, pool in enumerate(_HANDLES):
+                key = (i, owner if _LOCAL[i] else None)
+                n = pool.num_threads
+                valid = isinstance(n, int) and not isinstance(n, bool) and n > 0
+                if roots.setdefault(key, n if valid else None) is not None and valid:
+                    saved.append((pool, n))
+            try:
+                for pool, _ in saved:
+                    pool.set_num_threads(resolved)
+            except BaseException as exc:
+                errors.append(exc)
+            else:
+                if helper is not None:
+                    _put(module, resolved, helper, errors)
+                    if errors:
+                        _restore_torch(module, rollback, helper, errors)
+            if errors:
+                _restore_native(saved, errors)
+                _raise_errors(errors)
+        if module is not None:
+            _TORCH_ROOTS.setdefault(owner, current)
+        _STACK, _ROOT = future, roots
         return entry
 
 
-def _release(controller: Any, entry: _Entry) -> None:
-    """Close the block, and put back whatever it was covering."""
-    global _ROOT
-    with _STATE_LOCK:
+def _release(entry: _Entry) -> None:
+    global _ROOT, _STACK
+    with _CONTROLLER_LOCK, _STATE_LOCK, contextlib.ExitStack() as cleanup:
         if entry not in _STACK:
-            # The stack was reset under this frame, which is what a forked child looks
-            # like: it inherits the frame but not the blocks, and the reset already left
-            # its view of the limits at what it inherited.  Nothing to put back.
             return
-        _STACK.remove(entry)
-        if _STACK:
-            # Re-*apply* the limit that is now innermost rather than restore this block's
-            # snapshot: with overlapping blocks that snapshot is another one's setting.
+        owner, module = entry.owner, entry.torch
+        future = [e for e in _STACK if e is not entry]
+        local = _last(future, owner)
+        shared = future[-1].limit if future else None
+        assert _ROOT is not None
+        roots = _ROOT.copy()
+        targets = []
+        for i, pool in enumerate(_HANDLES):
+            key = (i, owner if _LOCAL[i] else None)
+            target = local if _LOCAL[i] else shared
+            root = roots[key]
+            if target is None:
+                target = roots.pop(key)
+            if root is not None and target is not None:
+                targets.append((pool, target))
+        errors: list[BaseException] = []
+        remaining = _last(future, owner, torch=True)
+        try:
+            if module is not None:
+                previous = _last(_STACK, owner, torch=True)
+                desired = remaining if remaining is not None else _TORCH_ROOTS[owner]
+                change = previous != remaining
+                if remaining is not None:
+                    try:
+                        change = module.get_num_threads() != desired or change
+                    except BaseException as exc:
+                        errors.append(exc)
+                        change = True
+                if change:
+                    for _ in range(2):
+                        try:
+                            helper = _helper(cleanup, module)
+                        except BaseException as exc:
+                            errors.append(exc)
+                        else:
+                            _restore_torch(module, desired, helper, errors)
+                            break
             with _claimed():
-                controller.limit(limits=_STACK[-1].limit)
-        elif _ROOT is not None:
-            with _claimed():
-                _ROOT.restore_original_limits()
-            _ROOT = None
+                _restore_native(targets, errors)
+        finally:
+            if remaining is None:
+                _TORCH_ROOTS.pop(owner, None)
+            _STACK, _ROOT = future, roots if future else None
+        _raise_errors(errors)
 
 
 @contextlib.contextmanager
@@ -389,13 +466,20 @@ def thread_limit(limit: Any = _IN_FORCE) -> Iterator[None]:
     None
         The block runs with the setting in force; the previous one returns on exit.
 
+    Raises
+    ------
+    ValueError
+        If the requested count is invalid.
+    RuntimeError
+        If a participating torch module disappears or changes before a nested entry.
+
     Notes
     -----
     An explicit ``limit`` becomes the setting of every fit inside the block, including
     the fits :func:`~cleverly.utils.parallel.map_parallel` runs in other threads or
-    processes.  The controller doing the limiting is process-wide and built once.  See the
-    module docstring for why, for what refcounting the blocks buys when two of them overlap,
-    and :func:`refresh_thread_pools` for when the cache has to be discarded.
+    processes. Torch joins at the next limited block after its import finishes. Use
+    :func:`refresh_thread_pools` after other late native imports. The latest request wins
+    for shared pools. Leave on the entering thread and in the same context.
     """
     explicit = limit is not _IN_FORCE
     if explicit:
@@ -403,15 +487,14 @@ def thread_limit(limit: Any = _IN_FORCE) -> Iterator[None]:
     token = _CURRENT.set(limit) if explicit else None
     try:
         resolved = get_thread_limit()
-        controller = _controller()
-        if resolved is None or controller is None:
+        if resolved is None or _ThreadpoolController is None:
             yield
             return
-        entry = _acquire(controller, resolved)
+        entry = _acquire(resolved)
         try:
             yield
         finally:
-            _release(controller, entry)
+            _release(entry)
     finally:
         if token is not None:
             _CURRENT.reset(token)

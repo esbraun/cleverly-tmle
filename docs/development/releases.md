@@ -12,10 +12,18 @@ A binary rule mean can now have a wider interval when followers at one final tre
 level all had the same outcome. Check [the assumptions](../technical-reference/inference.md#a-binary-rule-mean-with-a-constant-final-level).
 The interval is withheld if a saved or edited point estimate loses its arm correction.
 
+`TMLE.retarget` now applies the [arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)
+to one split. Its interval and support label can change. The point estimate stays the same.
+If you applied the correction yourself, remove that step.
+
 [`ParametricMechanism`](../technical-reference/nuisance-learners.md#parametric-learners-with-a-stacked-score)
 can now fit tightly grouped predictions by centering and scaling their logits. Use `predict`
 or `predict_proba` to avoid cancellation in the expanded coefficients. A Super Learner may
 keep another candidate and a bootstrap may retain more draws, changing the interval.
+
+Point-treatment fits now warn when the treatment model assigns an arm zero probability
+for every row used in a group. The [warning names the arm](../technical-reference/point-treatment-tmle.md#conditional-population-effects)
+so you can check the predictions and refit. Estimates and intervals stay the same.
 
 Ratios of policies that share rows can now have wider, asymmetric intervals.
 Attributable risks and fractions, indirect mediation effects and incremental

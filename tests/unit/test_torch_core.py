@@ -784,3 +784,120 @@ class TestPickling:
         twin = copy.copy(model)
         assert twin.module is rowwise
         assert np.array_equal(twin.predict(x), model.predict(x))
+
+
+def test_native_limits(monkeypatch, tmp_path):
+    import re
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    import joblib
+
+    from cleverly.learners import _threads as u
+    from cleverly.learners.torch._core import fit_threads
+    from tests.unit import test_threads_per_fit as t
+
+    def train():
+        g = torch.Generator().manual_seed(0)
+        x = torch.randn(4000, 64, generator=g)
+        y = x[:, :1] * 0.5 + torch.randn(4000, 1, generator=g)
+        w = [torch.randn(64, 128, generator=g) / 8, torch.randn(128, 1, generator=g) / 8]
+        [v.requires_grad_() for v in w]
+        for _ in range(50):
+            l = ((torch.tanh(x @ w[0]) @ w[1] - y) ** 2).mean()
+            l.backward()
+            with torch.no_grad():
+                for v in w:
+                    v -= 0.05 * v.grad
+                    v.grad = None
+        return (torch.tanh(x @ w[0]) @ w[1]).detach()
+
+    def pair():
+        n = torch.get_num_threads()
+        match = re.search(r"mkl_get_max_threads\(\)\s*:\s*(\d+)", torch.__config__.parallel_info())
+        if not match:
+            assert not torch.backends.mkl.is_available(), "unrecognized MKL report"
+        return n, int(match[1]) if match else None
+
+    def check(k):
+        n, hidden = pair()
+        assert n == k and hidden in (None, k), (n, hidden, k)
+
+    def fresh():
+        with ThreadPoolExecutor(1) as ex:
+            ex.submit(check, 4).result(30)
+
+    def overlap(reverse):
+        a, b, c = [threading.Event() for _ in range(3)]
+
+        def worker(i):
+            if i:
+                assert a.wait(30)
+            with u.thread_limit(i + 2), fit_threads(torch):
+                check(i + 2)
+                (b if i else a).set()
+                assert b.wait(30)
+                if i != reverse:
+                    assert c.wait(30)
+                check(i + 2)
+            check(4)
+            c.set()
+
+        with ThreadPoolExecutor(2) as ex:
+            list(ex.map(worker, (0, 1)))
+        check(4)
+        fresh()
+
+    def oracle():
+        seen = set()
+
+        def note(_, step):
+            check(1)
+            seen.add(step)
+
+        def run(jobs, seed):
+            seen.clear()
+            monkeypatch.setattr(t._Logged, "_note", note)
+            monkeypatch.setattr(t, "_openmp", torch.get_num_threads if jobs == 2 else lambda: 1)
+            est = t._tmle(tmp_path / "log", 0.04, threads_per_fit=1, n_jobs=jobs)
+            est.n_folds = 5
+            with joblib.parallel_backend("threading"):
+                r = est.fit(
+                    t._frame(seed=seed), outcome="Y", treatment="A", covariates=["W1", "W2"]
+                ).single()
+            assert seen == {"fit", "predict"}
+            e = r.estimates["ate"]
+            return np.r_[e.psi, e.variance, e.ci, e.influence_curve]
+
+        for seed in range(5):
+            ref = run(1, seed)
+            np.testing.assert_allclose(run(2, seed), ref, rtol=1e-10, atol=1e-12)
+            check(4)
+            fresh()
+
+    saved = torch.get_num_threads()
+    try:
+        torch.set_num_threads(4)
+        with u.thread_limit(1):
+            check(1)
+            with u.thread_limit(2):
+                check(2)
+                with u.thread_limit(3):
+                    check(3)
+                check(2)
+            check(1)
+        check(4)
+        fresh()
+        for order in (0, 1):
+            overlap(order)
+        oracle()
+        torch.set_num_threads(1)
+        ref = train()
+        torch.set_num_threads(4)
+        with u.thread_limit(1), fit_threads(torch):
+            check(1)
+            assert torch.equal(train(), ref)
+        check(4)
+        fresh()
+    finally:
+        torch.set_num_threads(saved)

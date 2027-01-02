@@ -461,6 +461,16 @@ people in all. With no events in that one follower, the 95% calculation
 allows a common risk of 0.975. On the scale of eight times the risk
 difference, the larger allowance reaches only 2.925 of the possible 4.875.
 
+The allowance for a level uses the absolute net coefficients of its eligible followers.
+If fewer people follow a plan than expected, their weights can add up to less than the
+number of people they represent. The allowance can then be smaller than an error that
+the sample does not rule out. This is a statement about one assignment of treatment.
+In 18 simulated settings with two independent treatment decisions, each with known
+probability ½, 4,201 of 10,800 pairs regained an interval. Of these, 4,169 covered.
+The lowest observed coverage was 117 of 121 (96.7%, exact 95% interval 91.8–99.1%).
+With very unequal groups, check how few people followed each plan. These results do
+not guarantee adequate coverage.
+
 Add the entire excess over the node variance already included, even below
 the 1.3 cutoff. With several decisions a positive addition gives an
 `experimental` interval. A sparse level can still make it
@@ -799,6 +809,16 @@ not new mechanisms. On the symmetric law C3 the skew-widened interval is 2.7% an
 the t interval, the price of the widening where no skew is present.
 
 ## Arm leverage correction
+
+`TMLE.retarget` corrects the interval and checks for sparse arms on the split you supply.
+It counts rows at the bounds used for that call, including any replacement probabilities
+of observing the outcome. Use `g_bounds_conditional` for ATT and ATC and `g_bounds` for
+population means. A sweep such as `truncation_curve()` applies the correction once,
+after combining the splits.
+
+For replicate weights, the call uses the linearized variance even if the original fit
+refitted each replicate. The correction can cap the degrees of freedom but leaves that
+variance unchanged. Retargeting does not repeat a bootstrap.
 
 A point-treatment `TMLE` estimate that divides by a propensity, an arm mean $E[Y(a)]$, a
 difference, risk ratio or odds ratio of two arms, an ATT or an ATC, corrects its influence-curve
