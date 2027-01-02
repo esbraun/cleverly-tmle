@@ -1,9 +1,14 @@
-"""Conditional design boundaries, with invented readings only."""
+"""Conditional design boundaries on invented readings, and the committed results."""
 
+import hashlib
+import json
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
+from scipy.stats import norm
 
 from tests.canonical.level_means import study
 from tests.canonical.level_means.study import N, passes, worst
@@ -68,6 +73,45 @@ def test_withheld_limit():
     assert passes(1, x)
     x[6, [2, 8]] = 0
     assert not passes(1, x)
+
+
+def verdicts(rows):
+    """The counts, mean lengths and gate of each cell."""
+    out = []
+    for cell, x in rows.groupby("cell"):
+        assert x["index"].tolist() == list(range(N[cell]))
+        out.append(
+            {
+                "cell": cell,
+                "draws": len(x),
+                **{k: x[k].sum() for k in ("covered", "ordinary_covered", "score_covered")},
+                **{k: x[k].mean() for k in ("length", "ordinary_length", "score_length")},
+                "withheld": (x.followers == 0).sum(),
+                "passed": passes(cell, x.to_numpy(float)),
+            }
+        )
+    return pd.DataFrame(out)
+
+
+def test_committed_verdicts():
+    """The committed rows give the committed verdicts, and every gate passes."""
+    folder = Path(study.__file__).parent
+    run = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+    archive = folder / "rows.parquet"
+    assert hashlib.sha256(archive.read_bytes()).hexdigest() == run["rows_sha256"]
+    assert run["replicates"] == N and run["seed_root"] == study.REGISTERED
+    rows = pd.read_parquet(archive)
+    shown = rows[rows.followers > 0]
+    assert (shown.length > shown.ordinary_length).all()
+    assert (shown.covered >= shown.ordinary_covered).all()
+    gap = (shown.se - shown.ordinary_se) * norm.isf(0.025)
+    np.testing.assert_allclose(gap, shown.allowance, rtol=1e-9)
+    limit = shown.mass * (1 - 0.025 ** (1 / shown.followers))
+    np.testing.assert_allclose(shown.allowance, np.maximum(shown.score_allowance, limit), rtol=1e-9)
+    found = verdicts(rows)
+    assert found.passed.all()
+    committed = pd.read_csv(folder / "verdicts.csv")
+    pd.testing.assert_frame_equal(committed, found, check_dtype=False, rtol=1e-9, atol=0)
 
 
 def test_oracle():

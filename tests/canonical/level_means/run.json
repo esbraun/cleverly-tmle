@@ -1,0 +1,31 @@
+{
+  "study": "level_means",
+  "commit": "5a5e1d2122bdcfb9a37b8c12446b9defa7f61392",
+  "parent": "3433b5da7c470b6b4ce4ec959a94ca4052edcc85",
+  "seed_root": 38762013,
+  "replicates": [
+    32,
+    2000,
+    2000,
+    4000,
+    2000,
+    2000,
+    2000,
+    1000,
+    1000
+  ],
+  "shards": "eight processes on one machine",
+  "interruption": "a first run stopped at cell 1, index 1331. Its 14,198 finished rows came back byte for byte",
+  "cpu_hours": 0.25,
+  "rows_sha256": "d183148d1ffbb9605854f6afc6f859780b4a58bd4f74a4b5954b594a7f7dbce7",
+  "cell_0": {
+    "rows": 32,
+    "equal_to_parent": true,
+    "sha256": "e2993ef7cf96d3c116a642f2131aa7801fc12e25048bd15f6f5e6ef747fed90e"
+  },
+  "merge": "python tests/canonical/level_means/study.py merge <rows>, exit code 0",
+  "files": {
+    "rows.parquet": "every draw of cells 1 to 8",
+    "verdicts.csv": "the counts, mean lengths and gates of cells 1 to 8"
+  }
+}

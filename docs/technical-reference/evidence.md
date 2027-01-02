@@ -36,7 +36,8 @@ A support label gives no guarantee of predictive accuracy.
 method-evidence/level-means
 ```
 
-The [binary rule mean study](method-evidence/level-means.md) is pending. Independent checks in
+The gated [binary rule mean study](method-evidence/level-means.md) covers the mean in 0.985 to
+1.000 of the samples where one final treatment level shows one outcome. Independent checks in
 `tests/unit/test_level_mean.py` cover the score allowance, retention, plan mass and drift.
 
 ## The instruments

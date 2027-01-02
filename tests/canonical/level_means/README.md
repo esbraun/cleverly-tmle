@@ -1,6 +1,6 @@
 # Conditional interval study for rule means
 
-Declaration pending build review. No results yet. The study asks whether widening a
+The study asks whether widening a
 binary mean interval after one constant final treatment level covers the original
 population mean on the selected samples. A study pass gives no general conditional
 coverage or standard error calibration claim. No external implementation matches the
@@ -47,7 +47,12 @@ assuming .95 coverage, the cell 1 rate above, expected width excess over 2.5 tim
 .04 rescue probability, .63 ordinary coverage in cell 8 and successful fits.
 Stop on any other failure and retain all rows for diagnosis. Run only after review.
 
-The first run stopped at cell 1, index 1331, a withheld interval that the driver did not
-expect. No gate was read. The rule for withheld samples was added then. The laws, seeds,
-gates and counts are the same, and the next run must return the 14,198 finished rows
-unchanged.
+The first run stopped at cell 1, index 1331, on a withheld interval that the driver did not
+expect. No gate was read. The rule for separated samples was added then, with the same laws,
+seeds and gates. The second run drew all rows again and returned the 14,198 finished rows byte
+for byte.
+
+## Results
+
+Every gate passes. `verdicts.csv` holds the counts and mean lengths, `rows.parquet` every draw
+of cells 1 to 8 and `run.json` the commit of the run. Cell 0 equals the parent in all 32 rows.
