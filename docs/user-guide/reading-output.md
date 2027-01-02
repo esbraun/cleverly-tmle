@@ -324,6 +324,9 @@ A ratio, contrast, band or bootstrap carries the cautions of the estimates it us
 For a band, bootstrap or adjusted p-value, the summary refers back to shared
 cautions and spells out any additional concerns.
 A median over repeated splits reports a reason when it occurs in at least half the splits with intervals.
+One check is stricter: an estimate reports `few_events` as soon as one split had fewer than 10
+events or non-events when its predictions were adjusted. A contrast you take from it later follows
+the rule of half the splits, so it can lack that caution.
 
 If the summary suggests `result.check_interval()`, use it to
 [check the interval on data like yours](inference.md#check-the-interval-on-data-like-yours).
