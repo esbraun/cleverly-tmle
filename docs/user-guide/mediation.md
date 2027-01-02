@@ -177,23 +177,19 @@ incremental effects. It does not check for rare mediator events.
 If every control has the same cost, a mean that uses control outcomes has no interval.
 An indirect effect can still have one if both means use treated outcomes.
 
-Each estimate carries a `supported` or `experimental` label. A fit with two treatment levels and
-out-of-fold predictions from at least 10 folds, the default and the number the studies ran, reads `supported` for the interventional, natural and incremental effects of
-a yes/no outcome, as differences. When you declare a confounder, so do the interventional effects of
+Studies used two treatment levels and out-of-fold predictions from 10 folds,
+the default. They checked differences for a yes/no outcome. With a confounder,
+they also checked the interventional effects of
 a yes/no outcome as risk ratios, and those of a bounded continuous outcome as differences. For a
-bounded continuous outcome the study checked the interval with correct models only. The label does
-not look at your models: the registered study validates the interval with correct models, so the
-claim holds only when yours are close enough.
+bounded continuous outcome the study checked the interval with correct models only.
 
 An in-sample fit, a fit with fewer folds, a treatment with three or more levels, the natural and incremental effects of a
-continuous outcome and the natural effects as ratios (`nde_rr` and its siblings) read
-`experimental`. Without a confounder, so do the interventional effects as ratios (`ide_rr` and its
+continuous outcome and the natural effects as ratios (`nde_rr` and its siblings) go beyond the study. So do interventional ratios without a confounder (`ide_rr` and its
 siblings) or of a continuous outcome, because no study measured them in that design. A fixed
-`g_bounds` above the `"auto"` value reads `experimental` too, because it truncates the treatment
+`g_bounds` above the `"auto"` value truncates the treatment
 probabilities inside their range.
 
-A quantity you derive from the estimates with `result.contrast()` reads `experimental`, and so
-does a `result.ratio()` unless it equals a ratio a study calibrated. When many rows have a fitted
+Check both inputs to `result.contrast()` or `result.ratio()`. When many rows have a fitted
 probability below the truncation bound, the fit warns `PositivityWarning`: the interval may then
 miss the effect. The [technical reference](../technical-reference/mediation.md) gives the reasons.
 
@@ -209,13 +205,12 @@ interval covered 73% to 81% of the time (as little as 68% with a second model al
 
 The [incremental study](../technical-reference/method-evidence/incremental-mediation-effects.md)
 found the interval of the incremental effects calibrated on both of its laws, at odds multipliers
-of 0.5 and 2 with 2,000 rows. The label reads `supported` for multipliers from 0.5 to 2 at any
-number of rows, and `experimental` for a multiplier outside that range. Fewer rows were not
+of 0.5 and 2 with 2,000 rows. Fewer rows were not
 checked: at 500 rows a pilot found the standard error of the direct and indirect effects 6% to 10%
 short of their real spread. On the law with the confounder, the reported standard error of the direct and indirect
 effects was a few percent smaller than their real spread at 2,000 rows, and close to it at 8,000.
 
-## What is not supported yet
+## Which fits are unavailable?
 
 `MediatedTreatment` refuses observation weights, clusters, declared missing values, strata and a
 confounder with more than two values, before any model is fitted. Incremental effects need a
@@ -236,3 +231,5 @@ confounding.
 - [The evidence manifest](../technical-reference/evidence.md) lists the exact checks of the
   formulas.
 - [Settings reference](settings.md) gives every setting a mediation fit reads.
+
+Before reporting an interval, read the [cautions](reading-output.md#cautions) for your fit.

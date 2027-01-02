@@ -4,8 +4,7 @@ A risk can [lose its interval](inference.md#when-one-treatment-group-has-just-on
 
 The default fit of a time-to-event question estimates each risk with longitudinal TMLE on a grid of
 check times. This page covers the estimation options that change how it gets there: a fit that
-keeps the risk curve from dipping, a treatment and censoring model chosen by the data, an interval
-that holds when one set of models is wrong, and other estimators to check the risk curve against.
+keeps the risk curve from dipping, treatment and censoring models chosen by the data, and other estimators to check the risk curve against.
 None of them changes the question, which [risks at set check times](survival.md) declares.
 
 That fit trains an ensemble at every check time and fold, so the default learners grow costly on
@@ -79,7 +78,7 @@ print(hazard_curve.curve()[["estimand", "psi", "ci_lower", "ci_upper"]])
 Without cross-fitting, as here, each hazard model also needs enough events: 12.5 for every column it
 fits, among everyone still at risk at its time point, on any plan
 ([how each model counts](../technical-reference/inference.md#width-of-a-longitudinal-regression)). An estimate that reads
-a wider model is `experimental`. For a rare event, cross-fit.
+a wider model can give too narrow an interval. For a rare event, cross-fit.
 
 The risks of each arm do not decrease over the four grid times. The Settings block of
 `summary(detail="full")` says whether the correction step converged; if it did not, the estimate
@@ -177,11 +176,9 @@ sequences that nobody followed.
 The
 [multi-node hazard study](../technical-reference/method-evidence/hazard-multinode.md)
 measures this fit with a yes-or-no treatment at three and at four time points, one event type and
-no cross-fitting, under the default `targeting="iterative"`. Those fits can read `supported`.
-At each visit, check the label of the difference itself. A [flag for sparse outcomes](inference.md#when-a-policy-difference-gets-a-flag)
-can make it `experimental` even when both risks read `supported`.
-Fits outside that, including the same regimens with `targeting="one_step"`, are labelled
-`experimental`.
+no cross-fitting, under the default `targeting="iterative"`. A
+[flag for sparse outcomes](inference.md#when-a-policy-difference-gets-a-flag)
+can apply to the difference even if neither risk has a caution.
 [A treatment at several nodes on the hazard path](../technical-reference/longitudinal-tmle.md#a-treatment-at-several-nodes-on-the-hazard-path)
 gives the exact estimand and its checks.
 
@@ -270,14 +267,12 @@ need in `horizons=`. `LTMLE` on the same design fits one treatment and censoring
 intervals, and `method=DRTMLEMethod()` gives doubly robust intervals; both cost only their learner
 fits.
 
-## Keep the interval when one set of models is wrong
+## When can you use the DR-TMLE interval?
 
-The ordinary hazard fit gives a valid confidence interval when the event model and the treatment
-and censoring models are all close to the truth. `method=DRTMLEMethod()` adds a correction, from Díaz (2019), that
-keeps the interval valid when only one side is right: the event model, or the treatment and
-censoring models together. It fits a `TimeToEvent` design with a two-level treatment and one
-event type. The side that is wrong still has to keep the ordering of people by
-risk, or by chance of treatment, that its truth gives, and no fit can check that. When you know
+`method=DRTMLEMethod()` adds a correction from Díaz (2019) for a `TimeToEvent`
+design with a two-level treatment and one event type. If you estimate treatment
+or censoring probabilities, both those models and the event model need to be close
+to right. When you know
 the treatment and dropout probabilities, as in a randomized trial, give them to `TimeToEvent`
 (`treatment_probabilities=` and `censoring_probabilities=`): the interval
 then holds for any event model, as long as no one's chance of treatment or of staying in the
@@ -325,7 +320,7 @@ for method, models in models_by_method.items():
         round(check_estimate.psi, 3),
         round(lower, 3),
         round(upper, 3),
-        check_estimate.support.label,
+        check_estimate.cautions,
     )
 print("truth", round(check_truth["ate_regimen[arm1 vs arm0 @ t=4]"], 3))
 ```
@@ -338,8 +333,7 @@ not record. The `tmle` and `sdr` fits read the same models here, so the informat
 dropout models. Here the true drop, -0.127, sits inside every interval and about 0.02 from each
 estimate.
 
-The last column is the [support label](reading-output.md#read-the-support-label).
-Of these four fits only the default reads `supported`.
+The last column gives the [cautions](reading-output.md#cautions) for each fit.
 
 The sequential g-computation and weighting fits get generalized linear models such as logistic
 regression (`GLM`), because they report an interval only when every model they read is a `GLM`,
@@ -360,7 +354,7 @@ None takes `survival_model="hazard"` or `isotonic=True`, which are settings of t
 ([hazard and isotonic survival refusals](../technical-reference/scope-and-refusals.md#hazard-and-isotonic-survival-refusals)).
 A simulation study covers the parametric g-formula's competing-event risks on the wide layout,
 with a treatment at each time point
-([support label](../technical-reference/parametric-gformula.md#support-label)).
+([study settings](../technical-reference/parametric-gformula.md)).
 [Fit the sequentially doubly robust estimator](longitudinal-estimators.md#fit-the-sequentially-doubly-robust-estimator)
 and [Simulate the parametric g-formula](longitudinal-estimators.md#simulate-the-parametric-g-formula) cover
 the other two.

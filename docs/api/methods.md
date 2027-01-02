@@ -163,3 +163,5 @@ the restrictions and what is refused.
    cleverly.survival.ContinuousLongitudinalResult
    cleverly.survival.ContinuousLongitudinalRecord
 ```
+
+Check `available_methods()` for gaps in theory and read the [cautions](../user-guide/reading-output.md#cautions) after fitting.

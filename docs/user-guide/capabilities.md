@@ -12,9 +12,7 @@ Each row names the design (the data you describe, such as `PointTreatment`) and 
 quantity you ask for, such as `ATE`). Most answers are causal only if the data record every common
 cause of the treatment and the outcome (and of dropout), and every kind of person had a real chance
 of each option compared. Some questions, such as changing the odds of treatment, relax the second
-condition; each row's guide page states what its answer needs. `cleverly` marks a result
-experimental when no validation study covers its setup, and some setups report no interval; each
-row's links say which.
+condition. Check each guide for when a fit withholds the interval. Read the [cautions](reading-output.md#cautions) when it reports one.
 
 The first two headings sort the questions by the shape of your data, as the
 [examples](../examples/index.md) do. Fitting choices and figures that apply to any design come
@@ -99,7 +97,7 @@ times, with covariates measured between them.
 | The outcome is measured at every time, not only at the end | a design with repeated outcomes; the default method | [repeated outcomes](longitudinal.md#repeated-outcomes); [theory](../technical-reference/longitudinal-tmle.md#repeated-outcomes) |
 | The same, with the sequentially doubly robust estimator | repeated outcomes with `SDRMethod` | [repeated outcomes](longitudinal.md#repeated-outcomes); [theory](../technical-reference/longitudinal-tmle.md#sdr-on-a-repeated-outcome) |
 | The same, under a change in the odds of treatment | repeated outcomes with `IncrementalMean` and `IPSIMethod` | [repeated outcomes](longitudinal.md#repeated-outcomes); [theory](../technical-reference/longitudinal-tmle.md#ipsi-on-a-repeated-outcome) |
-| How far does the evidence for analyses over time reach, in number of treatment times? | studies cover three to five times for a plan that sets the treatment, when you give the chances of treatment and of staying in the data; some other analyses have their own studies at three or more times; a fit no study covers is marked experimental | [long horizons](longitudinal.md#long-horizons); [theory](../technical-reference/longitudinal-tmle.md) |
+| How far does the evidence for analyses over time reach, in number of treatment times? | studies cover three to five times for a plan that sets the treatment, when you give the chances of treatment and of staying in the data; some other analyses have their own studies at three or more times | [long horizons](longitudinal.md#long-horizons); [theory](../technical-reference/longitudinal-tmle.md) |
 
 ### Time to an event
 
@@ -115,7 +113,7 @@ readmission, prevents it.
 | What would the risk be had the competing event been prevented, or how much of the effect runs through the competing event? | `eliminate=` on the design; a `Separable` plan, which splits the treatment's effect on the two events | [ask what the risk would be had the other event been prevented](survival-competing-events.md#ask-what-the-risk-would-be-had-the-other-event-been-prevented), [separate a treatment's effect on two events](survival-competing-events.md#separate-a-treatments-effect-on-two-events); [theory](../technical-reference/longitudinal-tmle.md#survival-and-competing-risks) |
 | Can the risk curve never dip, with one correction step for every check time at once? | `survival_model="hazard"` with `targeting="one_step"` | [keep the risk curve from dipping](survival-fitting.md#keep-the-risk-curve-from-dipping); [theory](../technical-reference/longitudinal-tmle.md#hazard-based-survival-targeting) |
 | Can the data choose the treatment and censoring models? | `CollaborativeTMLEMethod` on a `TimeToEvent` design, which reports point estimates only | [let the data choose the treatment and censoring models](survival-fitting.md#let-the-data-choose-the-treatment-and-censoring-models); [theory](../technical-reference/collaborative-tmle.md#time-to-event-outcomes) |
-| Can the risk interval stay valid when the event model, or the treatment and censoring models, are wrong? | `DRTMLEMethod` on a `TimeToEvent` design | [keep the interval when one set of models is wrong](survival-fitting.md#keep-the-interval-when-one-set-of-models-is-wrong); [theory](../technical-reference/dr-tmle/theorem.md#time-to-event-outcomes) |
+| Can the risk interval stay valid when the event model, or the treatment and censoring models, are wrong? | `DRTMLEMethod` with known treatment and censoring probabilities | [conditions for the risk interval](survival-fitting.md#when-can-you-use-the-dr-tmle-interval); [theory](../technical-reference/dr-tmle/theorem.md#time-to-event-outcomes) |
 | Can I use the exact event times instead of a grid? | `TimeToEvent(grid="continuous")`, which takes the default method only | [exact event times, without a grid](survival-exact-times.md); [theory](../technical-reference/continuous-time-survival.md) |
 | What if the treatment changes at visits that fall at different times for each person? | `ContinuousLongitudinalTMLE`, fitted directly to one row per stretch between visits, with each plan giving the treatment at the start and at every later visit | [treatments that change at irregular visits](survival.md#treatments-that-change-at-irregular-visits); [theory](../technical-reference/continuous-time-longitudinal.md) |
 
@@ -132,7 +130,7 @@ readmission, prevents it.
 | question you ask | what to ask for | where to read |
 | --- | --- | --- |
 | Can the data choose which covariates the treatment model uses? | `CollaborativeTMLEMethod`, for one treatment decided once; a risk curve has its own row under [time to an event](#time-to-an-event) | [collaborative TMLE](methods-learners.md#collaborative-tmle); [theory](../technical-reference/collaborative-tmle.md) |
-| The default interval needs both models close to right. Can it hold when one is wrong? | `DRTMLEMethod`, for one treatment decided once; a risk curve has its own row under [time to an event](#time-to-an-event) | [DR-TMLE](methods-learners.md#dr-tmle); [theory](../technical-reference/dr-tmle/index.md) |
+| The default interval needs both models close to right. Can it hold when one is wrong? | `DRTMLEMethod` with all mechanisms known; a risk curve has its own row under [time to an event](#time-to-an-event) | [DR-TMLE](methods-learners.md#dr-tmle); [theory](../technical-reference/dr-tmle/index.md) |
 | Can I learn the weights of the correction directly, without a treatment model? | `RieszTMLEMethod`, for one treatment decided once or a treatment plan over time | [weights learned without a treatment model](#weights-learned-without-a-treatment-model); [theory](../technical-reference/riesz-tmle.md) |
 | Can I estimate with treatment weights alone (IPTW), with no outcome model? | `AdaptiveIPTWMethod`, for one treatment decided once | [adaptive-propensity IPTW](methods-learners.md#adaptive-propensity-iptw); [theory](../technical-reference/adaptive-iptw.md) |
 | How do I use my own scikit-learn models? | `outcome_learner=`, `treatment_learner=` and other `ModelSpec` settings | [learner choices](methods-learners.md#learner-choices); [theory](../technical-reference/nuisance-learners.md) |
@@ -152,8 +150,7 @@ the fitted treatment model. The default, `representer=DirectRiesz()`, learns the
 same effects without a treatment or censoring model.
 
 With the default direct representer and a binary outcome, both arm means, the ATE,
-the risk ratio and the odds ratio read
-`experimental`, whether outcomes are complete or missing at random.
+the risk ratio and the odds ratio need care, whether outcomes are complete or missing at random.
 Without treatment probabilities, the fit cannot [check the effective number of rows in each arm](inference.md#treatment-groups-with-few-effective-rows).
 If the fit converges and qualifies for inference, it reports intervals without adjusting
 for the influence of individual rows.
@@ -161,16 +158,15 @@ for the influence of individual rows.
 With one round of cross-fitting, no sampling weights or clusters and the default direct weights,
 [study row RZ01](../technical-reference/riesz-tmle.md#catalog-refusals-and-evidence) covers all
 four types of effect with complete outcomes. RZ02 covers the arm means and ATE with outcomes
-missing at random. A smooth policy matching RZ03 reads `supported` (`influence_curve`).
+missing at random. A smooth policy matching RZ03 reports `influence_curve`.
 That study used a continuous outcome with declared bounds and a policy defined in one piece
 over the declared treatment range.
 
 The [study of treatment plans](../technical-reference/method-evidence/riesz-regimen.md)
 covered two time points and a binary outcome with dropout. With one round of cross-fitting
-and no sampling weights or clusters, the plan means and their contrast read supported at
-the defaults for either kind of correction weight. Other settings over time read experimental
-with one exception. A fit with `AnalyticRepresenter()` and `submodel="weighted"` matches
-`LTMLE` exactly and takes its label.
+and no sampling weights or clusters, the study checked the plan means and their contrast
+at the defaults for either kind of correction weight. A fit with `AnalyticRepresenter()`
+and `submodel="weighted"` matches `LTMLE` exactly.
 
 `effect.available_methods()` gives the reason `riesz_tmle` refuses every other effect, and
 [scope and refusals](../technical-reference/scope-and-refusals.md#riesz-representer-tmle) lists
@@ -178,8 +174,7 @@ them. When the
 learned weights would need more than 4,096 basis columns at one time point, with the default
 basis or your own, the fit stops before any model and suggests a shorter history, a smaller
 basis or the analytic weights. Learned weights with `penalty`, `c2` or `inner_folds` changed
-from their defaults, or with your own `Sieve` basis, read experimental, because no study ran
-those settings.
+from their defaults, or with your own `Sieve` basis, go beyond the settings studied.
 
 With your own `Sieve`, choose a fixed size or a size rule. The fit refuses the
 default `size="cv"`. An accepted fit gives a point estimate. Even if your size rule keeps growing,
@@ -200,8 +195,7 @@ A cross-fitted modified treatment policy effect with a missing outcome has no `m
 numbers to match: `method="tmle"` refuses it, and roadmap
 [X53](../roadmap.md#x53-missing-outcome-cv-tmle-variants) records it as open for want of a
 study. `riesz_tmle` fits it with either representer, because the theory of the missing-outcome
-representer covers it with the policy in place of the arm. No registered study covers that fit,
-so its estimates read experimental.
+representer covers it with the policy in place of the arm. No registered study covers that fit.
 
 ### Plotting a result
 

@@ -9,12 +9,12 @@ and give an interval for the trial's own effect that is often narrower than the 
 The interval answers a narrower question than the usual one. It is valid for the effect inside a
 simple model of how the external patients differ, which the fit chooses from your data. It is also valid
 for the trial's effect itself when that model is rich enough to describe the difference and how the
-effect varies, and the data cannot confirm that. The fit labels every result experimental.
+effect varies, and the data cannot confirm that. The interval carries the [experimental caution](reading-output.md#cautions).
 
 A [simulation
 study](../technical-reference/method-evidence/adaptive-tmle-trial.md) checks how often the 95%
 interval covers its target, including a stress setting where the outside patients differ in a way
-the fit's model cannot describe. The study page holds the numbers. The label stays because of the
+the fit's model cannot describe. The study page holds the numbers. The caution remains because of the
 condition above, which no data check confirms, whatever models and sample size a fit uses.
 
 ## What the data must look like

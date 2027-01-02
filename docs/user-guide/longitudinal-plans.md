@@ -88,7 +88,7 @@ learned = LTMLE(
     censoring=["C1", "C2"],
 )
 learned_value = learned["ey_regimen[learned regimen]"]
-print(learned_value.psi, learned_value.inference, learned_value.support.label)
+print(learned_value.psi, learned_value.cautions)
 print(learned.learned_regimen.describe())
 ```
 
@@ -99,7 +99,8 @@ following them at the first time point and 94% to 100% at the second. Across fol
 disagree on 3% of rows at the first time point and 14% at the second. Rules that treat almost
 everyone should be worth about as much as treating always, and `truth` gives 0.780 for that plan.
 
-Every learned plan reads `experimental`. When the treatments make little difference, small
+The value of a learned plan carries the [experimental caution](reading-output.md#cautions).
+When the treatments make little difference, small
 changes in the training rows can change the rules for many people at once. The interval can
 then miss the value of the learned rules too often, especially if few people took one of the
 treatments at both decisions. The fit cannot tell you whether the effects are small.
@@ -120,7 +121,7 @@ measures the interval with the allowance, also where the treatments make no diff
 The fit needs a yes-or-no treatment at each time point. With three or more time points it learns
 one rule for each combination of earlier treatments, so each fold needs rows that took every
 combination; it refuses before fitting, naming the empty combination, when one has none. Such a
-fit is marked experimental until a study measures it.
+fit has yet to be studied.
 
 The fit refuses the default library, or any learner that picks among models by an internal cross-validation, for the models below the last
 time point (`pseudo_learner`, or `outcome_learner` when `pseudo_learner` is not passed),
@@ -373,7 +374,7 @@ price_fit = CausalStudy(prices, design=price_design).estimate(
 )
 rise_effect = price_fit["ate_regimen[rise 10% vs current]"]
 low, high = rise_effect.ci
-print(round(rise_effect.psi, 3), round(low, 3), round(high, 3), rise_effect.support.label)
+print(round(rise_effect.psi, 3), round(low, 3), round(high, 3), rise_effect.cautions)
 ```
 
 The rise plan multiplies each month's price by 1.1, but a customer whose raised price would pass 8
@@ -383,15 +384,13 @@ comparison by the name the fit gives it, and `.psi` is the estimate and `.ci` th
 `Shift(0.0, cap=None)` adds nothing to any price, so the `"current"` plan is the prices customers
 actually got.
 
-The label `supported` means a simulation study checked fits like this one: three monthly prices, a
+A simulation study checked fits like this one: three monthly prices, a
 yes-or-no outcome, and the default way of learning the weights described below. The example fits
 and checks its models on the same rows (`cross_fit=False`). The study covers that fit, and also
 the fit with out-of-fold predictions from five folds or more, where models fitted on other rows
 predict each row. The
 policy-weighted interval of [When few customers carry the interval](#when-few-customers-carry-the-interval)
-needs `cross_fit=False`. The label is read for each estimate: with out-of-fold predictions the study
-measured the average outcome under new prices, and not its difference from the current ones, which
-reads `experimental`.
+needs `cross_fit=False`. With out-of-fold predictions the study measured only the average outcome under new prices.
 
 ### Keep the new doses inside the band
 
@@ -460,12 +459,11 @@ the shared frame, so do not write into it.
 
 ### What the studies cover
 
-The label (`supported` or `experimental`) checks the method, the number of time points, whether
+Compare the method and number of time points in the study with yours. Check whether
 the fit uses out-of-fold predictions, whether customers drop out, the outcome type, how the ratio
-is learned and whether the cap comes from the data. It does not check your classifier or your
-band. It checks your plan in some cases. For example, the studies of a cap that comes from the
+is learned and whether the cap comes from the data. The studies of a cap that comes from the
 data moved prices by adding a fixed amount, so such a plan that multiplies prices or changes them
-piece by piece reads `experimental`
+piece by piece goes beyond that study
 ([limits of the continuous-policy evidence](../technical-reference/longitudinal-tmle.md#limits-of-the-continuous-policy-evidence)).
 The price study learned the ratio with a logistic classifier on squares and products, like the
 example's.
@@ -473,9 +471,9 @@ example's.
 With the default way of learning the ratio, the
 [price study](../technical-reference/method-evidence/mtp-pricing.md) covers two and three time
 points, out-of-fold predictions at three, and revenue at three. The last two measured the average
-under the new prices only, so the difference from current prices reads `experimental` there. At five time points, on a price
+under the new prices only. At five time points, on a price
 cut, its default interval covered the truth about 92% of the time instead of 95%. So a five-period
-fit reads `experimental` unless it takes the policy-weighted interval below. Customers who drop
+fit may need the policy-weighted interval below. Customers who drop
 out between prices are covered only at three time points with out-of-fold predictions
 ([censored price study](../technical-reference/method-evidence/mtp-pricing-censored.md)).
 
@@ -508,8 +506,7 @@ longer runs too narrow when a sample happens to miss the rare rows with extreme 
 can be wider than it needs to be.
 
 In large samples its coverage is close to 95% when either the density ratio is known exactly or
-the outcome model is right. The option reads `supported` on the price plans at two and five time
-points and `experimental` at three. At three time points, as in the example, the study covers the
+the outcome model is right. Studies checked that option at two and five time points. At three time points, as in the example, the study covers the
 default interval, so report that one. When the warning fires there, add the policy-weighted
 interval beside it to show how much the rare heavy rows could widen it.
 [The interval under heavy cumulative density ratios](../technical-reference/longitudinal-tmle.md#the-interval-under-heavy-cumulative-density-ratios)
@@ -536,13 +533,12 @@ model over time usually has more, because it also adjusts for what was recorded 
 If the model of an earlier time point has more columns than the last one, check it too. A hazard
 model counts everyone still at risk, on any plan.
 
-An estimate past either count reads `experimental`. Its reason names the plan, the time point and
-both numbers:
+Check both counts for each plan and time point.
 
 > At visit 2 the outcome model of plan "always" fits 21 columns to 1,000 effective rows that follow
 > the plan and are still observed (0.021 per row) and is evaluated on the same rows.
 
-Estimates at earlier time points can stay `supported`, because more people still follow the plan
+Estimates at earlier time points may have enough rows, because more people still follow the plan
 there. The fix is to cross-fit, with `n_folds` of five or more, or to adjust for fewer covariates that
 you choose before you look at the outcomes. A few people whose outcome is uncertain, among many whose
 outcome is almost settled, can narrow the interval even inside both counts. Cross-fit then too.
@@ -612,22 +608,19 @@ values. The fit then warns with `ParameterSpaceWarning`. A risk curve can also b
 across horizons. A mean of a non-absorbing outcome $Y_t$ is the end-of-study estimand on the panel
 truncated after node $t$. Earlier $Y_s$ are covariates there (Kim et al. 2021, Theorem 3.1).
 
-A fit with a node of three or more levels carries the label of the registered study
+Compare a fit with a node of three or more levels with the study of
 [categorical incremental policies](../technical-reference/method-evidence/categorical-incremental.md)
-when it matches that study's rows. Any other such fit is labelled `experimental`. The studies
-also bound the size of a tilt and [the number of folds](reading-output.md#read-the-support-label). Divide its largest factor by its smallest, counting 1 for a level
+for the same number of levels. The studies
+also bound the size of a tilt and the number of folds. Divide its largest factor by its smallest, counting 1 for a level
 it leaves alone: the studies reach 2 on two-level nodes and 4 on three-level nodes, and a wider
-tilt is labelled `experimental` with a reason that gives both numbers. The label checks each factor
-too. On a yes-or-no treatment the studies checked no change and the factors 0.5 and 2, so an
-estimate under another factor reads `experimental`.
+tilt goes beyond the study. On a yes-or-no treatment the studies checked no change and the factors 0.5 and 2.
 
 `IPSI` fits Kennedy's odds tilt. The `ipsi` function of R's `lmtp` package fits a different plan,
 `RiskRatioTilt(delta)` from `cleverly.interventions`. With `delta` below 1, each treated person
 keeps their treatment with chance `delta` at each time point, and with `delta` above 1, each
 untreated person stays untreated with chance `1 / delta`. Declare it as a node, as in
 `DynamicRegimen("rr 0.5", (RiskRatioTilt(0.5),) * 2)`, and fit it with the default method. Its
-study fitted `delta` 0.25, so an estimate reads `supported` at that `delta` and `experimental` at
-any other, apart from 1, which changes nothing.
+study fitted `delta` 0.25. Other settings differ, apart from 1, which changes nothing.
 [Incremental interventions over time](../technical-reference/longitudinal-tmle.md#incremental-interventions-over-time)
 states the contract.
 
@@ -712,7 +705,7 @@ without that row.
 states the construction, and two simulation studies check it,
 [in sample](../technical-reference/method-evidence/ordinary-longitudinal-msm-projection.md) and
 [cross-fitted](../technical-reference/method-evidence/cross-fitted-longitudinal-msm-projection.md),
-so both coefficients here carry the `supported` label.
+so compare both coefficients here with that study.
 [Marginal structural models](estimands.md#marginal-structural-models) shows the same summary for
 one treatment, and [a trend across three contact schedules](../examples/msm-projections.ipynb)
 works a full example.

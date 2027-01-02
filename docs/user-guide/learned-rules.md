@@ -67,7 +67,7 @@ The extra fits take time: 45 more fits of the outcome model with ten folds, 10 w
 `LearnedRule(fold_covariance=False)` skips them and leaves that part out. A fit with two folds has no such part either,
 because no rows are left outside a pair. With few rows, few
 events or few treated people, the rows outside some pair can be too few to learn from. The fit then
-leaves the part out too and warns. In each case the reason beside the `experimental` label says so.
+leaves the part out too and warns. Read the reason below the table.
 
 When the rule gives every row in the data the same treatment as the plan you compare it with, their
 difference is 0 with an interval of 0 to 0, and a note says so. That is a fact about this fit, not evidence that the
@@ -81,8 +81,10 @@ calculate this increase.
 
 ## Why the result reads experimental
 
-Every value of a learned rule, and every comparison with it, reads `experimental`, however you set up
-the fit. Where the treatment effect was clear, the studies on this page found intervals that covered about as they
+The [experimental caution](reading-output.md#cautions) applies to a learned rule's value
+and every comparison with it. The [theory](../technical-reference/point-treatment-tmle.md#learned-rules)
+leaves a gap when the effect can be small.
+Where the effect was clear, the studies on this page found intervals that covered about as they
 should. When the effect is small, the interval can cover less than it says, even with
 the part above added. It depends on the
 outcome model. In the study above, with 2,000 rows, two covariates and small effects, a 95% interval
@@ -101,11 +103,11 @@ It can cover less when few comparable people got one of the options. The package
 with no effect, read 89% and 88%.
 
 Your output cannot tell you that you are in one of these cases. A small effect looks like a larger one
-in some samples, and those are the samples where the interval misses most. So the label does not change with the
+in some samples, and those are the samples where the interval misses most. So the caution does not change with the
 estimate or with how much the folds agree. Use outcome models with treatment-by-covariate products,
 prefer the cross-fitted fit to the in-sample one below, and read the interval as approximate unless you know from
 elsewhere that the effect is not small.
-[The label of a learned rule's value](../technical-reference/point-treatment-tmle.md#the-label-of-a-learned-rules-value)
+[The value of a learned rule](../technical-reference/point-treatment-tmle.md#the-label-of-a-learned-rules-value)
 gives the reasons.
 
 ## More than two options
@@ -281,7 +283,7 @@ data. The table gives the share of samples in which the interval holds the best 
 | 30 | 0.964 | 0.840 |
 
 `cleverly` always marks the value of the best rule experimental
-([its label](../technical-reference/point-treatment-tmle.md#the-value-of-the-optimal-rule)), because the
+([the theory](../technical-reference/point-treatment-tmle.md#the-value-of-the-optimal-rule)), because the
 interval does not always do this well. In the same study with small effects and two covariates, a 95%
 interval held:
 
@@ -375,9 +377,8 @@ estimand such as `ate` refuses beside a learned rule, and its message names thes
 `OptimalRuleContrast(against=(Static(1),))` compares the best rule's value with the fixed policy
 instead, reported as `ate_optimal_rule[learned rule vs always 1]`.
 
-Each row carries a support label, and every row of a `LearnedRuleContrast` reads `experimental`
-([why](#why-the-result-reads-experimental)). The
-best-rule comparison, `OptimalRuleContrast`, always reads experimental too
+Comparisons in `LearnedRuleContrast` and `OptimalRuleContrast` carry the
+[same caution](#why-the-result-reads-experimental) as the values they compare
 ([the value of the optimal rule](../technical-reference/point-treatment-tmle.md#learned-rules)).
 Comparisons with a random plan and with current practice have their own
 [study](../technical-reference/method-evidence/learned-rule-contrast-comparators.md).
@@ -428,7 +429,7 @@ from. Simulation studies measured them at the default `level=0.95` and at 0.975
 ([learned-rule omitted-variable bound limits](../technical-reference/method-evidence/learned-rule-ovb-limits.md),
 [limits at the default level](../technical-reference/method-evidence/ovb-limit-default-level.md)).
 The output prints them as descriptive, because a limit cannot be trusted further than the estimate it
-starts from, and that estimate reads `experimental`.
+starts from, and that estimate has a gap in theory.
 
 A benchmark refits without a covariate you did measure and reports how much its absence moves
 the fit, as a yardstick for how strong a left-out cause would have to be. `benchmark()` keeps every

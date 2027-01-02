@@ -25,3 +25,5 @@ Conditional effects </user-guide/conditional-effects>
 Rank candidate exposures </user-guide/rank-exposures>
 Direct and indirect effects </user-guide/mediation>
 ```
+
+For a contrast, read the [cautions](../reading-output.md#cautions) from both inputs.

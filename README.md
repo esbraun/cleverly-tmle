@@ -99,9 +99,9 @@ print(result["ate"].ci, "population ATE:", truth["ate"])
 print(result.assess().summary())
 ```
 
-The estimate is 1.513. Its 95% interval contains the true effect of 1.5. It reads
-`experimental` because the score has no declared bounds. `OutcomeTailWarning` reminds you that
-a sample can miss rare extreme outcomes.
+The estimate is 1.513. Its 95% interval contains the true effect of 1.5.
+The score has no declared bounds. The sample can miss rare extreme outcomes.
+Read the [cautions and assumptions](docs/user-guide/reading-output.md#cautions) before reporting it.
 
 ```text
                             Effect estimate (TMLE)
@@ -165,8 +165,7 @@ More than 100 registered simulation studies check the shipped methods on data wi
 whether estimates center on the truth and 95% intervals cover it as often as they should. Where
 an established package computes the same quantity (R `tmle`, `tmle3`, `ltmle`, `lmtp`, `drtmle`,
 `ctmle`, `survtmle`; Python zEpid and EconML), the study compares answers too. Some comparisons
-have not run yet, and those pages say so. A result is marked experimental when no study covers its
-setup or a condition for using the study is unmet. The
+have not run yet, and those pages say so. The
 [validation grid](https://esbraun.github.io/cleverly-tmle/technical-reference/method-evidence/validation-grid.html)
 lists every study.
 

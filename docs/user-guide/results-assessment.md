@@ -74,23 +74,39 @@ A longitudinal coefficient with `truncated_cumulative_plugin` keeps its point. L
 interval blank when you export it. The range in `plugin_interval` is a diagnostic. A
 difference that names that coefficient also loses its interval.
 
-Keep `support_reason` with the interval when exporting the table. It can record a population
-assumption even for a supported estimate, about the [outcome](inference.md#when-rare-outcomes-are-missing)
-or, with clusters, about the
-[clusters you sampled](inference.md#kinds-of-clusters-the-sample-can-miss). If you keep `simultaneous_lower` and
-`simultaneous_upper`, the limits of the band over all the rows, keep `simultaneous_support` too:
-the band has its own label. After loading a saved fit, read the same condition
-in `point.support.reason` ([read the support label](reading-output.md#read-the-support-label)).
+Keep `cautions`, `caution_counts` and `assumptions` with the interval. Where the
+table reports an inference status, `influence_curve` means it shows an interval.
+Read the [cautions](reading-output.md#cautions) and check assumptions about the
+[outcome](inference.md#when-rare-outcomes-are-missing) and the
+[clusters you sampled](inference.md#kinds-of-clusters-the-sample-can-miss).
+
+How do you find all the intervals with the same caution? Filter the `cautions`
+column in `result.to_frame()`. To match a single code exactly, split each string
+on a comma followed by a space and check whether the code is in that list.
+
+| Field | Estimate's `to_dict()` | `result.to_frame()` |
+| --- | --- | --- |
+| `cautions` | List of reason codes | One string in a fixed order, with codes separated by a comma and a space. An empty string means no caution. |
+| `caution_counts` | List of records with `code`, `count`, `line`, `where` and `share` | JSON string containing the records. An empty list is stored as `"[]"`. |
+| `assumptions` | List of sentences | JSON string containing the sentences |
+
+Use `json.loads` on the last two columns to get the lists back. On the estimate
+itself, `point.cautions` is a tuple of caution objects and `point.assumptions` is
+a tuple of sentences.
+
+Keep the matching fields with each set of limits. For example, `simultaneous_lower`
+and `simultaneous_upper` go with `simultaneous_cautions`, `simultaneous_caution_counts`
+and `simultaneous_assumptions`. A row outside the band has null band fields. A
+standalone band uses the plain names. Look for `bootstrap_`, `band_`, `adjusted_`,
+`fold_evaluated_` and `pooled_` on tables that compare those results.
 
 After loading a result, `result.bootstrap.interval(name)` still tells you whether the range
 is for diagnosis only or the fit withheld the interval. A pair of numbers can have either
 warning.
 
-When you export percentile bootstrap limits, keep `bootstrap_support` and
-`bootstrap_support_reason` with each row. In the same fit, the percentile interval for the
-average treatment effect can be supported while the intervals for the two arm means are
-experimental. The limits are missing when more than half of the resamples could not estimate a model
-of how the effect varies, and `bootstrap_support_reason` then says so.
+Read the notes for each bootstrap interval separately. For a model of how the
+effect varies, limits are missing when more than half the resamples could not
+estimate the model.
 
 A fit that withholds its interval, such as a collaborative fit with the default `"greedy"` strategy,
 keeps its point estimate and refuses `std_error`, `ci` and `pvalue` with `CapabilityError`. The
@@ -169,7 +185,7 @@ and the variance used for the interval. Reading a different confidence level kee
 both. For a saved AdaptiveIPTW fit, subtract the two policy means directly
 to check for outcomes the observed followers may have missed. Subtracting
 two differences loses that check. Repeating the analysis at a different treatment probability bound checks
-the new weights, so the label and the width can change.
+the new weights, so both the cautions and the interval width can change.
 
 The loader is `joblib.load`, which uses pickle. Loading can execute arbitrary code, so load only
 trusted files. Use an environment with the same Python minor version and compatible sklearn and
@@ -177,7 +193,7 @@ third-party estimator versions.
 
 `result.save()` records the `cleverly` version that wrote the file. When another version saved it,
 `cleverly.load()` warns with `VersionMismatchWarning` and loads the file as saved, with no
-migration. Its support labels, check reports and saved check answers can differ from what this
+migration. Its cautions, check reports and saved check answers can differ from what this
 version computes, so fit the analysis again with this version. Development snapshots between two
 releases share one version string, so the check does not see a change between them.
 

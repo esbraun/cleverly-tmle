@@ -45,8 +45,8 @@ ranking.to_frame()  # one row per candidate here: estimate, interval, p-values
 In this simulation exercise raises the chance of recovery, diet raises it a little and smoking
 does nothing. Exercise comes first: it raises the chance of recovery by about 0.16 (95% interval
 0.09 to 0.23), with an adjusted p-value far below 0.05. Diet's small effect is not detected at this
-sample size (adjusted p-value 0.23), and smoking's estimate sits near zero. The summary marks the
-adjustment's claim experimental because this example has 1,000 rows, fewer than the study
+sample size (adjusted p-value 0.23), and smoking's estimate sits near zero. This
+example has 1,000 rows, fewer than the study
 measured ([the adjusted p-values](#the-adjusted-p-values)).
 
 The [discharge practices example](../examples/ranking-exposures.ipynb) runs a full ranking, with
@@ -128,22 +128,18 @@ list of candidates fixed, when each candidate's own test is correct. Because the
 a simulation, they carry a small random error, about 0.002 near 0.05 with 10,000 draws, and
 another `multiplier_seed` can move them by that much.
 
-`ranking.adjustment_support` labels that claim. A simulation study measured the family-wise
+A simulation study measured the family-wise
 error rate on six designs of eleven candidates (twelve rows of results) with 4,000 rows each. It
 stayed close to its level, at most 0.055 at a 5% level, and inside the study's allowance of 1.5
 times the level in every design
 ([the study](../technical-reference/method-evidence/variable-importance.md)).
 
-The label reads *supported* only for runs like the study's own, which the
-[method reference](../technical-reference/validation-methods.md#exposure-ranking) lists. It
-also needs every candidate's own estimate to read *supported*. A cross-fitted run meets both
-only with five folds (`n_folds=5`), the number the study used. One
-of the conditions matters for this example: a run with fewer than 4,000 rows reads
-*experimental*, because at 2,000 rows the per-candidate tests rejected a little too often in the
-study's design probe. The summary states the reason.
+Compare your fit with the [method reference](../technical-reference/validation-methods.md#exposure-ranking).
+The cross-fitted study used five folds (`n_folds=5`). Below 4,000 rows, take care
+when reporting the chance of at least one false positive. Max-T family-wise error was 0.08 at 2,000 rows.
 
 `adjustment="bh"` applies the Benjamini-Hochberg adjustment instead, which aims at the false
-discovery rate. Its claim always reads experimental: its proof needs tests that are independent or
+discovery rate. The dagger (†) marks the adjusted p-values as exploratory. The proof needs tests that are independent or
 that depend on each other in a particular positive way. Two-sided tests of related estimates have
 that property only for special patterns of correlation, and nothing guarantees one here, so no
 proof covers a run like this. With some patterns the false discovery rate exceeds the level you
@@ -158,12 +154,8 @@ The [method reference](../technical-reference/validation-methods.md#exposure-ran
 every refusal. The intervals and the unadjusted p-values are each candidate's own and are not
 adjusted.
 
-`cleverly` marks an estimate *experimental* when no simulation study covers a fit like it, so its
-interval has no checked coverage. Each candidate's estimate takes the mark of its own fit. A
-`support` column appears in `to_frame()` only when some candidate's estimate is experimental, and
-[read the support label](reading-output.md#read-the-support-label) explains the labels. That
-column describes each candidate's estimate, not the adjustment's claim, which
-`ranking.adjustment_support` describes.
+Read the [cautions](reading-output.md#cautions) for each candidate's estimate.
+A caution on the adjustment concerns the adjusted p-values alone.
 
 ## What the data must look like
 

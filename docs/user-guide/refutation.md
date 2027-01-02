@@ -681,3 +681,5 @@ run resumes.
 | [Flexible models and shared teams](../examples/cross-fitting.ipynb) | random common cause and subset with varied fold seeds, and a known answer on clustered data |
 | [Missing survey answers](../examples/survey-nonresponse.ipynb), [A trend across three contact schedules](../examples/msm-projections.ipynb) | the default checks and the generated-outcome checks |
 | [Readmission by day 30, 60 and 90](../examples/discharge-to-readmission.ipynb), [Readmission when death can come first](../examples/longitudinal-survival.ipynb) | the default checks and generated outcomes on survival fits; the second also checks stability on bootstrap samples |
+
+Before reporting an interval, read the [cautions](reading-output.md#cautions) for your fit.

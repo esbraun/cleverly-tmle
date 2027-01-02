@@ -62,8 +62,8 @@ treatment model.
 
 `cleverly` supports two scalar TMLE configurations for this target. An ordinary fit uses
 `CrossFitting(enabled=False)`. It accepts a binary outcome or a continuous outcome with fixed
-`q_bounds`. A stacked CV-TMLE fit is supported for a binary outcome, and runs a continuous outcome
-under the experimental label. It uses this cross-fitting declaration:
+`q_bounds`. A stacked CV-TMLE fit accepts binary and continuous outcomes.
+It uses this cross-fitting declaration:
 
 ```python
 stacked_mar = TMLEMethod(
@@ -82,11 +82,9 @@ stacked_mar = TMLEMethod(
 ```
 
 Pass `stacked_mar` when you estimate `NaturalCourseMean()` from a study with `missingness=`. The
-fit generates one near-balanced outer partition. Both configurations are supported with iterative
-unweighted logistic targeting; other targeting settings run under the experimental label. The
-treatment can have two or more arms. The ordinary fit also accepts fixed weights and clusters. The
-stacked fit is supported on unweighted iid rows, and runs weights or clusters under the
-experimental label.
+fit generates one near-balanced outer partition. The studies used iterative
+unweighted logistic targeting. The treatment can have two or more arms.
+Both fits accept fixed weights and clusters. The stacked study used unweighted iid rows.
 
 `PopulationAttributableRisk` and `PopulationAttributableFraction` accept `missingness=` too. The
 fit stacks the natural-course mean and the reference-arm mean on the same rows, so it also uses a
@@ -127,8 +125,8 @@ lists every refused composition for both configurations. See the
 `ATE`, `CounterfactualMean`, `RiskRatio`, and `OddsRatio` also accept `missingness=`. Under
 cross-fitting with missing outcomes, `TMLEMethod` fits these targets with an interval.
 `CollaborativeTMLEMethod` fits them only with `strategy="oat"` and the default `oat_design="per_arm"`, and reports a
-point estimate only. Its other strategies and `DRTMLEMethod` are refused. `ATT` and `ATC` run under
-the experimental label under cross-fitting with missing outcomes. Two further requirements are not special to this surface.
+point estimate only. Its other strategies and `DRTMLEMethod` are refused. `ATT` and `ATC` run
+with cross-fitting with missing outcomes. Two further requirements are not special to this surface.
 Every cross-fitted fit draws `CrossFitting(stratify_by="none")` folds, which is the default, and
 every cross-fitted continuous outcome needs `Targeting(q_bounds=(lower, upper))` equal to its known
 support.
@@ -314,3 +312,5 @@ assume.
 
 See the [technical implementation matrix](../technical-reference/index.md) for assumptions and
 citations for every family.
+
+For a contrast, read the [cautions](reading-output.md#cautions) from both inputs.

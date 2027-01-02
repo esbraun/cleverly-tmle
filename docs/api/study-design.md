@@ -76,3 +76,5 @@ target-trial protocol or a claim of ICH estimand compliance.
 
 A fit without `protocol=` says in its full summary that no study protocol was recorded, and its
 `Provenance.protocol_fingerprint` is `None`.
+
+Check the [cautions](../user-guide/reading-output.md#cautions) for design features such as clusters or estimated weights.

@@ -45,12 +45,11 @@ variance for other laws, weights, clusters, survival outcomes, or sample sizes.
 
 `LTMLE(joint_learner=TDTransformer(...))` replaces the backward regressions with one transformer
 network per fold ([the Deep LTMLE joint learner](../technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)).
-It needs the optional extra `cleverly[torch]`. A fit with the network alone is marked
-experimental.
+It needs the optional extra `cleverly[torch]`. Check the interval carefully with the network alone.
 
 With `joint_initial="stack"`, the fit blends the network with a chain of regressions.
 On a survival panel with five time points and censoring, cross-fitting with at least five
-folds can give `supported` for the risks of always and never treating and their difference
+folds was studied for the risks of always and never treating and their difference
 at times 3 to 5. The study found a slightly wide Wald interval and a small bias.
 
 The fit can still
@@ -317,20 +316,17 @@ mean model with the declared blip features. Every row of the summary and of `to_
 that label. A blip that depends on an undeclared earlier treatment or covariate makes the
 coefficients answer a different question.
 
-The summary's `support` column describes each estimate separately. For the blip coefficients
-and `ey_reference`, `supported` means your fit matches a
-[support row](../technical-reference/structural-dynamic-effects.md#support-label).
-For a plan mean or a built-in difference, the study must also have checked that mean or
-difference for those plans. For example, with three binary decisions the gain from always
-treating versus never treating can read `supported` while the mean under always treating reads
-`experimental`. The mean under never treating is `ey_reference` itself, so the two share a label.
+Read the [cautions](reading-output.md#cautions) for each coefficient and plan.
+Check the [study](../technical-reference/structural-dynamic-effects.md) for the comparison
+you need. The gain from always treating versus never treating can behave differently
+from either mean. The mean under never treating is `ey_reference`.
 The rows need ten folds, or five for fits with two binary time points, no weights and no
-clusters. Fits outside the rows, including fits in sample, read `experimental`.
+clusters. They did not include fits in sample.
 
 Check whether people with similar histories received different treatments in your data.
 You also choose and
 [validate the learners](../technical-reference/nuisance-learners.md#checks-of-one-fits-learners).
-The label certifies neither treatment overlap nor your learners.
+Check treatment overlap and your learners separately.
 
 A small group can decide an answer. Suppose almost everyone who was treated at the first visit was
 treated at the second, and 7 people were not. The effect of the first treatment then rests on
@@ -406,11 +402,10 @@ print(repeated.repeat_spread())
 ```
 
 Two splits give the same partition if they hold out the same groups of rows, even when the
-fold numbers differ. When the fit combines more than one partition, `supported` requires an
+fold numbers differ. When the fit combines more than one partition, the study used an
 odd number of at least 11 drawn two-fold splits on at least 500 independent, unweighted rows.
-The fit and estimate must also match a
-[support row](../technical-reference/structural-dynamic-effects.md#support-label).
-For example, theory extends support for a measured difference to 13 splits on 600 rows
+Compare the fit and estimate with the [study](../technical-reference/structural-dynamic-effects.md).
+For a difference the study measured, the theory also covers 13 splits on 600 rows
 when the other conditions hold.
 
 The [repeated two-fold study](../technical-reference/method-evidence/structural-nested-mean-repeated.md)
@@ -429,14 +424,12 @@ With clustered data a split moves whole clusters, so 11 distinct two-fold splits
 at least seven clusters. The refusal message gives the cluster count.
 
 With multiple partitions, 12 splits, three folds or folds supplied through
-`refit(frozen_folds=...)` each make the estimates `experimental`. The reason names what
-differs from the nearest [support row](../technical-reference/structural-dynamic-effects.md#support-label).
+`refit(frozen_folds=...)` differ from the [study](../technical-reference/structural-dynamic-effects.md).
 
 At five folds or more, one split can stand alone. If you supply 11 copies of one valid
-five-fold split, the method checks each estimate against the single-split support row.
+five-fold split, compare it with the single-split study.
 A learner that uses randomness can still make different predictions across copies. With
-two binary decisions, always versus never can read `supported` while treating only at the
-second decision versus never reads `experimental`.
+two binary decisions, always versus never differs from treating only at the second decision versus never.
 
 When a fold's training rows cannot identify a blip, or a model fitted inside the estimate (such
 as a logistic regression at separation) fails on a fold's training rows, the fit draws that split
@@ -552,12 +545,12 @@ reads it. Censoring before a declared node is handled by a second targeting stag
 regressions of the projection's terms.
 
 A cross-fitted fit of a yes/no outcome at the end of study, with censoring after or before the
-node, or of a survival outcome, reads `supported` when it matches a setting the validation study
+node, or of a survival outcome, can match a setting the validation study
 checked, which for most settings means ten folds or more; the example uses two to run fast.
 With three nodes and drop-out before the node, or with a survival outcome, the study
 needed 16,000 rows for the intervals to reach their nominal coverage.
 An in-sample fit, a competing-risk or repeated outcome, `eliminate=`, clusters and observation
-weights read `experimental`. [Status](../technical-reference/blip-projections.md#status) lists the
+weights go beyond that study. [Status](../technical-reference/blip-projections.md#status) lists the
 settings.
 A coefficient whose feature few people share gets a wider interval, or none when fewer than 3 people
 or clusters decide it, or when those people show too little variation in the outcome, such as a small
@@ -701,7 +694,7 @@ a dozen or fewer people or clusters carry the affected weight. A
 rule and lists its limits.
 
 For a working model or a blip, check each coefficient separately. Read
-`result.config.g_bounds`, then `result[name].support`, `result[name].bound_ratio` and
+`result.config.g_bounds`, then `result[name].cautions`, `result[name].bound_ratio` and
 `result[name].omission_reach`. For a blip, inspect `result.node_fit(2)` for the second
 visit. Its coefficients answer a different question and have their own intervals.
 A withheld coefficient keeps its point. Its `plugin_interval` is a diagnostic. A
@@ -733,7 +726,7 @@ The [survival node-bounds study](../technical-reference/method-evidence/survival
 fits node bounds and pooled censoring in repeated samples. The
 [ratio-trim study](../technical-reference/method-evidence/option-ratio-trim.md) checks the capped
 point estimate of the mean under always treating, and only when every outcome model is a
-`LinearRegression`. Any other capped estimate prints `experimental`. The
+`LinearRegression`. The
 [Markov-order study](../technical-reference/method-evidence/option-markov-order.md) checks the
 estimate and interval of a windowed `LTMLE` fit on four treatment nodes. Exact-law tests check
 both settings, and [Ratio trimming](../technical-reference/longitudinal-tmle.md#ratio-trimming),
@@ -790,7 +783,7 @@ fig = cleverly.plotting.repeats(repeated)
 
 | task | how |
 | --- | --- |
-| read one draw | `repeated.repeats[r]` holds its folds, seed, fits and estimates. An estimate that the report marks `experimental` is never marked `supported` in a draw |
+| read one draw | `repeated.repeats[r]` holds its folds, seed, fits and estimates. Check its cautions separately |
 | see how much the split moves each estimate | `repeated.repeat_spread()`, the standard deviation of the draws |
 | contrast or ratio the levels | `contrast()` and `ratio()` run in every draw and report the median |
 | set it on a method | `CrossFitting(repeats=3)` |
@@ -798,7 +791,7 @@ fig = cleverly.plotting.repeats(repeated)
 The fit refuses `repeats` above 1 with `n_folds=1`, because one fold has no split to draw again. It
 also refuses `repeats` above 1 with `n_bootstrap` above 0. `SequentialGComputation` and
 `SequentialIPW` refuse `repeats` above 1, because they fit in sample. A fit with `repeats` above 1
-carries the `experimental` label until a registered study covers its configuration. With
+needs separate checks for each draw. With
 `isotonic=True` each draw projects its levels and the fit builds no simultaneous band.
 
 The rows of the support and nuisance reports describe draw 1. The support warning of `validate()` grades every draw and names the draw.

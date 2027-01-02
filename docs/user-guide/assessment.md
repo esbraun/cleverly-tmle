@@ -214,7 +214,7 @@ Look first at the header. `Need attention` counts the checks that failed or warn
 first under `Checks`; any count above 0 is the thing to read before you report. The finding of such
 a row and the notes under the report say what to look at next; in the printed text, `report` stands
 for your report object, here `battery`. For a manager, the header is the summary: 8 checks ran and
-none needs attention. The quickstart interval still reads experimental. Good overlap and
+none needs attention. Still read the [cautions](reading-output.md#cautions) and assumptions. Good overlap and
 accurate predictions cannot rule out [unseen outcomes](inference.md#when-rare-outcomes-are-missing).
 
 `Results` gives one line for each analysis that has no pass or fail rule. The `overlap` row reads
@@ -676,7 +676,7 @@ never reported is such a refusal. The combined run then continues with the other
 direct call still raises the precise refusal. `not_applicable` and `unavailable` rows also appear in
 `omissions`.
 
-Known omissions carry the reason the check gives. Examples include an E-value without a supported
+Known omissions carry the reason the check gives. Examples include an E-value without an eligible
 contrast and a missingness analysis without missing outcomes. Such a row records no arguments,
 because the fit refuses it before the report considers your request. A row that your request refuses
 is different. It records your arguments with the signature defaults filled in, and its reason names
@@ -694,7 +694,7 @@ covariate, and an unknown covariate are malformed. A direct call raises the same
 
 ### Checks of a mediation fit
 
-`result.validate()` on a [mediation fit](mediation.md) runs three checks: the support label, the
+`result.validate()` on a [mediation fit](mediation.md) runs checks on the
 score equations of every correction step, and the out-of-fold models of the treatment, the
 confounder and the outcome, and of the treatment and the confounder given the mediators. It does
 not check the `pseudo_learner` regressions. `covariate_balance` refuses the fit, because its rows
@@ -1017,7 +1017,7 @@ fit's own convergence check stricter.
 For a logistic correction the table also shows the limits that its starting predictions were held
 to, on a scale from 0 to 1 (`outcome_lower`, `outcome_upper`), the share of predictions that the
 limits moved (`share_floored`), and the fewest events behind any reported mean (`effective_events`).
-Fewer than about ten events with predictions near a limit make the result experimental. For
+Fewer than about ten events with predictions near a limit can make the check unreliable. For
 treatments over time, they do so only for the estimates that use those predictions.
 
 ### The checks in the tutorials

@@ -73,8 +73,7 @@ data check can test the first. The question also needs a world where the event c
 prevented, which may not exist for death, and on a coarse grid the answer depends on the order of
 the two events within a step.
 
-The fit above prints `experimental`, which means no simulation study has yet checked its
-intervals on that kind of fit.
+No simulation study has checked the intervals for the fit above.
 
 :::{dropdown} Details: where eliminate= works, and its study
 With one cause left, `ratio()` and `rmst()` work on the fit.
@@ -90,12 +89,12 @@ A [learned plan](../technical-reference/longitudinal-tmle.md#learned-regimens) a
 The [registered study](../technical-reference/method-evidence/eliminated-competing-events.md)
 covers iterated-mean longitudinal TMLE (`LTMLE`) on two binary treatment decisions and hazard
 `LTMLE` on a three-level baseline treatment, both at n = 16,000 with saturated models. Those fits
-can print `supported` for the plans that the study checked, in sample and with at least five folds.
+were studied in sample and with at least five folds.
 The study used two folds, which these estimators now
 [refuse](../technical-reference/cv-tmle.md#one-split-of-two-folds).
-A difference after two decisions can still [read experimental](inference.md#when-a-policy-difference-gets-a-flag)
+A difference after two decisions can still [carry a caution](inference.md#when-a-policy-difference-gets-a-flag)
 when few people who matter most to the difference show both outcomes.
-Every other fit with `eliminate=` prints `experimental`.
+Other fits with `eliminate=` go beyond that study.
 [Eliminated competing events](../technical-reference/longitudinal-tmle.md#eliminated-competing-events)
 gives the exact quantity from Young et al. (2020) and each check.
 :::
@@ -148,3 +147,5 @@ estimand and what a separable fit refuses. The
 [separable effects tutorial](../examples/separable-effects.ipynb) works a full analysis: a
 simulated water pill whose fluid-clearing part keeps heart-failure patients out of hospital while
 its potassium-lowering part raises the risk of death.
+
+Before reporting an interval, read the [cautions](reading-output.md#cautions) for your fit.

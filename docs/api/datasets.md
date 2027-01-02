@@ -236,3 +236,5 @@ day 30.
    cleverly.datasets.recovery_offer_count
    cleverly.datasets.recovery_score_protocol
 ```
+
+Even when you know the truth, check the [cautions](../user-guide/reading-output.md#cautions) for the sample you drew.

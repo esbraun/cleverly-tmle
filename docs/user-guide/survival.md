@@ -66,7 +66,7 @@ Simple models keep this example fast. On your data, keep the default `cross_fit=
 prediction comes from a model fitted on other rows.
 
 You choose the models and validate their predictions on your data, even if you use the defaults.
-The `supported` label gives no guarantee of prediction quality. With `cross_fit=True`, use
+With `cross_fit=True`, use
 [`curve.diagnostics.learners(checks=("calibration",))`](../technical-reference/nuisance-learners.md#checks-of-one-fits-learners)
 to check whether the models exaggerate or understate differences in risk between people.
 
@@ -152,7 +152,7 @@ gain = CausalStudy(frame, design=design).estimate(
     cross_fit=False,
 )
 rmst = gain.rmst("arm1", 4, versus="arm0")
-print(rmst.name, rmst.ci, rmst.support.label)
+print(rmst.name, rmst.ci, rmst.cautions)
 ```
 
 `rmst_regimen[arm1 vs arm0 @ t=4]` is the event-free time that treating everyone adds, on
@@ -170,12 +170,10 @@ times, counting from time 0. The name keeps the cut-off's position on the grid, 
 and the `time` column of `to_frame()` gives `tau` itself. Its interval is the plain symmetric
 interval of a sum of risks, unlike the exact-time one below, which stays inside 0 to `tau`.
 
-The interval for the difference up to visit 4 reads `experimental`. The cut-off matters even
+For the difference up to visit 4, the cut-off matters even
 when you fit the same data once. In the [point-treatment survival study](../technical-reference/method-evidence/point-treatment-survival.md),
 the grid had five visits one time unit apart. The study compared treating everyone at baseline
-with treating no one. On that fit the difference up to visit 5 reads `supported`, but stopping
-at visit 4 drops the contribution of the last time unit. That shorter sum still
-[reads `experimental`](reading-output.md#read-the-support-label).
+with treating no one. Stopping at visit 4 drops the contribution of the last time unit.
 
 A fit with every grid time in `horizons=` also gives ratios, and computes the RMST of any cut-off
 from its risks without declaring it. Neither call refits anything.
@@ -217,8 +215,7 @@ cleverly.plotting.curve(risks)
 The top panel shows each plan's risk at every grid time with its 95% interval, held flat until
 the next grid time, and the rows below count, for each plan, the people who received it and are
 still followed. The paler band around each interval, drawn as brackets at the last time, is the
-simultaneous band, which covers every risk at once; no study has measured it yet, so it reads
-`experimental`. On a `RegimeContrast` fit, which keeps no single plan's risk, the figure draws
+simultaneous band, which covers every risk at once. No study has measured it yet. On a `RegimeContrast` fit, which keeps no single plan’s risk, the figure draws
 only the differences.
 
 :::{dropdown} Details: what `rmst` needs and its units
@@ -269,9 +266,7 @@ work the same way.
 When the treatment and the covariates change at visits that fall at any time, rather than at
 shared time points, `ContinuousLongitudinalTMLE` estimates each regime's risk with no time grid.
 A simulation study with known answers checked its intervals for the default models, with at
-least 1,000 people and two competing kinds of event. An estimate reads `supported` only inside
-the setting that study checked, and `experimental` otherwise, with the reason. The example below
-fits 300 people with models of its own, so its estimates read `experimental`.
+least 1,000 people and two competing kinds of event. The example below fits 300 people with models of its own.
 
 Give it one row per stretch of time between visits. A person's first row starts at 0 and each
 later row starts at a visit, where the covariate `l` is measured and the treatment `a` decided;
@@ -328,7 +323,7 @@ declares that the rule was fixed before you saw the data; a bare function is ref
 person's history only through the last visit's covariates and treatment, the one before it, and
 the visit's time and count. The [technical reference](../technical-reference/continuous-time-longitudinal.md)
 states this assumption, the cap on the number of visits modelled, what the fit refuses, and every
-condition of the `supported` label.
+condition the study checked.
 
 The cost grows with the number of distinct visit and event times. With many people and times
 recorded to the minute, the fit warns before it starts when it would take more than an hour, and
@@ -388,8 +383,7 @@ The design function receives each plan's name, the check time and the covariates
 column per term, here a constant, the treated plan, the time, and their product. A
 [simulation study](../technical-reference/method-evidence/hazard-msm.md) measured this setup: the
 hazard model with `targeting="one_step"`, no cross-fitting, one kind of event, five check times
-and a treatment given at the start. So these coefficients carry the `supported` label, and the
-same fit on any other number of check times, or with cross-fitting, reads `experimental`. Pass `link="logit"` to `MSM` to fit the line
+and a treatment given at the start. Other numbers of check times and cross-fitting differ from the study. Pass `link="logit"` to `MSM` to fit the line
 on the log-odds scale, and `coefficients(scale="ratio")` then reports odds ratios. With competing
 events each cause gets its own coefficients, as the subsection "A working model over the hazard
 curve" of
@@ -404,3 +398,5 @@ that changes each person's dose, and on a design with a covariate measured after
 a trend line on every design, including those two; pass it a regression as `pseudo_learner=`.
 [The hazard refusals](../technical-reference/scope-and-refusals.md#hazard-and-isotonic-survival-refusals)
 give each message (H5, H14, H19 and H29).
+
+Before reporting an interval, read the [cautions](reading-output.md#cautions) for your fit.

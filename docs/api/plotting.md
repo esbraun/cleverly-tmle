@@ -16,15 +16,14 @@ fit may need, such as why an interval is missing or which quantities are descrip
 whose interval is withheld draws as a hollow point, and so does a level of a working model that too
 few rows decide.
 
-The notes also say whether the estimate or its band is
-[experimental](../user-guide/reading-output.md#labels-warnings-and-notes), so that its interval
-has no coverage claim. For point TMLE arm estimates, check the notes for
+Read the [cautions](../user-guide/reading-output.md#cautions) in the legend or caption
+for hollow markers. For point TMLE arm estimates, check the notes for
 [assumptions about possible outcomes](../user-guide/inference.md#when-rare-outcomes-are-missing)
-even when the interval is supported. With clusters, the notes also say that the interval describes
+even with no caution. With clusters, the notes also say that the interval describes
 [a population of clusters](../user-guide/inference.md#kinds-of-clusters-the-sample-can-miss).
 
 Before you publish a figure, read `cleverly.plotting.notes(fig)`. When a targeting plot draws
-brackets for the TOC band, the notes give the band label and reason for the selected score.
+brackets for the TOC band, the notes give the band cautions for the selected score.
 The band note in `TargetingCurve.summary()` describes only the primary score.
 
 Every plot takes the same formatting keywords. `title=` and `subtitle=` replace the short default
