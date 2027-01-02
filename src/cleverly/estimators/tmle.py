@@ -12702,6 +12702,7 @@ class TMLE:
                 any(
                     e.bounds in ((0.0, 1.0), (-1.0, 1.0))
                     or parameter_stem(e.name) in ("par", "paf")
+                    or (data.has_missing_outcome and parameter_stem(e.name) in ("rr", "or"))
                     for e in out.values()
                 )
                 and nuisance.fits_outcome
@@ -12778,6 +12779,33 @@ class TMLE:
                             ),
                             ratio_route=route,
                         )
+            if (
+                records
+                and data.has_missing_outcome
+                and data.treatment_kind == "discrete"
+                and self.learned_rule is None
+                and incremental is None
+                and policies is None
+                and nuisance.riesz is None
+                and msm is None
+                and contrast is None
+                and group in ("mean", "natural_course", "regime")
+            ):
+                units = data.cluster
+                if data.replicates is not None and data.replicates.groups is not None:
+                    units = data.replicates.groups
+                _mar_surfaces(
+                    context,
+                    records,
+                    tuple(nuisance.propensity.arms),
+                    None if units is None else np.asarray(units),
+                )
+            ids = data.cluster
+            if data.replicates is not None and data.replicates.groups is not None:
+                ids = data.replicates.groups
+            grouped = data.replicates is not None or (
+                ids is not None and np.unique(ids).size < len(ids)
+            )
             out = _with_arm_components(
                 out,
                 context,
@@ -12786,6 +12814,8 @@ class TMLE:
                 eligible_hits,
                 before_level,
                 fold=not checks_cells,
+                units=None if ids is None else np.asarray(ids),
+                grouped=grouped,
             )
         sink = READS_SINK.get()
         if sink is not None:
@@ -13063,6 +13093,7 @@ class TMLE:
                     _static_rr=data.cluster is None and estimate._static_rr,
                     deciding=estimate.deciding,
                     _record=estimate._record,
+                    _mar=estimate._mar,
                     _contrast=estimate._contrast,
                 )
 
@@ -13737,6 +13768,48 @@ def _unsolved_codes(
     return frozenset(codes) if np.any(columns) else frozenset()
 
 
+def _mar_surfaces(
+    context: TargetContext,
+    records: dict[float | None, Any],
+    levels: tuple[float, ...],
+    units: IntArray | None,
+) -> None:
+    """Retain each solve's substitution, including missing rows, before embedding."""
+    from ..inference._hidden import _Surface
+
+    if not levels:
+        return
+    matrix = None
+    for code, record in records.items():
+        rows = record.population.rows
+        if code is None:
+            mean = context.observed_mean
+            observed = context.scaled if np.all(context.observed) else mean.surface
+            if observed is None:
+                continue
+            fitted = observed[:, None].copy()
+            plug = observed
+        else:
+            if context.submodel.group == "natural_course" or code not in context.means:
+                continue
+            mean = context.means[code]
+            if matrix is None:
+                matrix = np.column_stack(
+                    [context.targeted.arms.get(a, context.targeted.observed) for a in levels]
+                )
+            fitted = matrix
+            plug = np.einsum("ij,ij->i", record.chances[0], fitted)
+        if not np.isclose(np.average(plug, weights=context.weights), mean.psi, atol=1e-12, rtol=0):
+            continue
+        curve = mean.influence_curve.copy()
+        ids = rows.copy() if units is None else units[rows]
+        for array in (fitted, curve, ids):
+            array.setflags(write=False)
+        records[code] = replace(
+            record, surface=_Surface(fitted, curve, ids, (len(rows),), (mean.psi,))
+        )
+
+
 def _with_arm_components(
     estimates: dict[str, ParameterEstimate],
     context: TargetContext,
@@ -13746,6 +13819,8 @@ def _with_arm_components(
     before: dict[str, ParameterEstimate],
     *,
     fold: bool = False,
+    units: IntArray | None = None,
+    grouped: bool = False,
 ) -> dict[str, ParameterEstimate]:
     """Record each bounded difference's two arm means, so its interval reads them.
 
@@ -13759,21 +13834,58 @@ def _with_arm_components(
     covariance between its folds, as the difference does. A withheld difference keeps its
     status. A screened pair keeps the level refusal on its public arms.
     """
+    from ..inference._hidden import _Mar
+
     out = dict(estimates)
     means: dict[float, ArmMean] | None = None
     natural = records.get(None)
     for name, estimate in estimates.items():
         read = context.reads.get(name)
+        stem = parameter_stem(name)
+        if stem in ("rr", "or") and read and len(read) == 2 and context.reference in read:
+            code = next(c for c in read if c != context.reference)
+            mar = _Mar.make(records.get(code), records.get(context.reference), stem, estimate.alpha)
+            if mar is not None:
+                out[name] = replace(estimate, _mar=mar)
         if natural is not None and parameter_stem(name) == "ey_obs":
             out[name] = replace(estimate, _record=natural)
         if natural is not None and parameter_stem(name) in ("par", "paf"):
             from ..inference.results import attributable
 
-            surfaces = None
-            if estimate.scale == "fraction":
-                own = context.scaled if np.all(context.observed) else context.observed_mean.surface
+            design = (
+                grouped
+                or units is not None
+                or estimate.stamped_df is not None
+                or estimate.curve_t_reference
+                or estimate.replicate is not None
+            )
+            delayed = units is not None and not grouped and not fold
+            rows = natural.population.rows
+            ref = context.means[context.reference]
+            obs = context.observed_mean
+            reference_surface = context.targeted.arms[context.reference]
+            own = context.scaled if np.all(context.observed) else obs.surface
+            surfaces = payload = iid = None
+            if own is not None and np.allclose(
+                np.average(
+                    np.stack((reference_surface, own)), axis=1, weights=natural.population.weights
+                ),
+                [ref.psi, obs.psi],
+                atol=1e-12,
+                rtol=0,
+            ):
+                surfaces = (reference_surface, own)
+                curves = (ref.influence_curve / len(rows), obs.influence_curve / len(rows))
+                if design:
+                    ids = rows if units is None else units[rows]
+                    payload = (ids, curves)
+                if not design or delayed:
+                    iid = curves
+            elif design:
+                continue
+            elif estimate.scale == "fraction":
                 assert own is not None
-                surfaces = (context.targeted.arms[context.reference], own)
+                surfaces = (reference_surface, own)
             out[name] = attributable(
                 estimate,
                 records[context.reference],
@@ -13782,15 +13894,26 @@ def _with_arm_components(
                 context.observed_mean.psi,
                 fold=fold,
                 surfaces=surfaces,
+                grouped=payload,
+                delayed=delayed,
+                iid=iid,
             )
         if estimate.bounds == (0.0, 1.0) and read and len(read) == 1:
             code = next(iter(read))
-            mean = replace(estimate, _record=records.get(code))
+            record = records.get(code)
+            mar = _Mar.make(
+                record,
+                None,
+                "level",
+                estimate.alpha,
+                range_logit=estimate._range_scale() is not None,
+            )
+            mean = replace(estimate, _record=record, _mar=mar)
             if code in hits and mean.inference == CONSTANT_ARM_CELL_STATUS and name in before:
                 mean = replace(
                     mean,
                     _level_hits=hits[code],
-                    _before_level=replace(before[name], _record=mean._record),
+                    _before_level=replace(before[name], _record=mean._record, _mar=mar),
                 )
             out[name] = replace(mean, _level_records=(mean._record,)) if hits else mean
         if estimate.bounds != (-1.0, 1.0) or read is None or len(read) != 2:
@@ -13823,7 +13946,10 @@ def _with_arm_components(
         for minuend, subtrahend in ((first, second), (second, first)):
             recorded = with_components(estimate, arms[minuend], arms[subtrahend])
             if recorded.components is not None:
-                out[name] = recorded
+                mar = _Mar.make(
+                    records.get(minuend), records.get(subtrahend), "difference", estimate.alpha
+                )
+                out[name] = replace(recorded, _mar=mar) if mar is not None else recorded
                 if (
                     recorded.inference == CONSTANT_ARM_CELL_STATUS
                     and any(c in hits for c in read)
@@ -13851,7 +13977,7 @@ def _with_arm_components(
                         p._record is not None and p._record.fold_scale is not None for p in public
                     )
                     out[name] = _level_difference(
-                        before[name],
+                        replace(before[name], _mar=mar),
                         public,
                         CONSTANT_ARM_CELL_STATUS,
                         diagnostic=diagnostic,
@@ -14336,7 +14462,7 @@ def _average_over_folds(
         else FoldPartition(tuple(indices), np.asarray(cluster), form="second_moment")
     )
 
-    from ..inference._hidden import fold_record
+    from ..inference._hidden import _Mar, fold_record
     from ..inference.influence import _PolicyInterval
 
     for name in supported:
@@ -14391,6 +14517,7 @@ def _average_over_folds(
             else fold_cluster_terms(influence_curve, indices, np.asarray(cluster), mass),
             bounds=parts[0].bounds,
             _record=fold_record([part._record for part in parts]),
+            _mar=_Mar.folds([part._mar for part in parts], alpha, cluster is None),
             skew_interval=all(part.skew_interval for part in parts),
             _static_rr=cluster is None and all(part._static_rr for part in parts),
             _contrast=_PolicyInterval.pooled(parts, alpha, variance),

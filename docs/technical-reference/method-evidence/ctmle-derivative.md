@@ -1,5 +1,11 @@
 # C-TMLE0 derivative covariate
 
+**Recorded before** X426 and X427. The missing-outcome allowance can widen
+intervals for binary means, differences and ratios. The [ordinary TMLE
+comparison](#the-ordinary-tmle-on-the-same-fit) also predates the retargeting correction.
+These reporting cells set no coverage floor.
+The [ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md) identifies the run.
+
 This study validates C-TMLE0, `CTMLE(strategy="derivative")`. One TMLE update adds, for
 each arm, the derivative of the clever covariate along the lasso penalty. The declared comparator
 is R [`ctmle`](https://github.com/jucheng1992/ctmle) 0.1.2 at pinned commit
@@ -155,7 +161,7 @@ model with a correct treatment law.
 
 ## The ordinary TMLE on the same fit
 
-**Recorded before** X427. The ordinary TMLE comparison used `TMLE.retarget` before it
+The ordinary TMLE comparison used `TMLE.retarget` before X427, when it had not yet
 applied the arm leverage correction. Its standard errors, coverage and pilot scale can
 change. The point estimates and their paired differences stay the same. No verdict uses
 the ordinary TMLE intervals. See the [ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md).

@@ -14,7 +14,8 @@ drawn as a dollar sign; matplotlib's math text in words you pass yourself, such 
 The figure itself carries no notes. `cleverly.plotting.notes(fig)` returns what a reader of that
 fit may need, such as why an interval is missing or which quantities are descriptive. An estimate
 whose interval is withheld draws as a hollow point, and so does a level of a working model that too
-few rows decide.
+few rows decide. For an SDR or IPSI survival projection, the forest notes name each
+plan and visit where a constant regression target cost a coefficient its interval.
 
 The notes also say whether the estimate or its band is
 [experimental](../user-guide/reading-output.md#labels-warnings-and-notes), so that its interval

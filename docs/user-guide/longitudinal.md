@@ -486,7 +486,9 @@ a working model (`msm=`) rests on the people who share its modifier values, and 
 when they are few ([how they are
 counted](../technical-reference/inference.md#leverage-of-a-projection-coefficient)). A bound on the
 probability of following a plan can also [cost a coefficient its interval](longitudinal-estimators.md)
-even when the point stays the same. It has no interval when
+even when the point stays the same. With SDR or IPSI, also check
+[which visits the coefficient uses](longitudinal-estimators.md#when-one-visit-costs-a-coefficient-its-interval).
+It has no interval when
 those people [show too little variation in the
 outcome](../technical-reference/inference.md#rows-of-one-outcome-value), such as a small group without an event. Without
 cross-fitting, the outcome model also needs

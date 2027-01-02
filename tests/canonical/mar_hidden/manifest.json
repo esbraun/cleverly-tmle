@@ -1,0 +1,100 @@
+{
+  "study": "mar_hidden",
+  "commit": "5c391905f006c9b32ab710b8ed0866f695aa2fd7",
+  "stream": 42682139,
+  "replicates": 16000,
+  "cells": [
+    [
+      0,
+      0
+    ],
+    [
+      1,
+      0
+    ],
+    [
+      2,
+      0
+    ],
+    [
+      3,
+      0
+    ],
+    [
+      2,
+      1
+    ],
+    [
+      1,
+      0
+    ],
+    [
+      2,
+      0
+    ],
+    [
+      2,
+      1
+    ],
+    [
+      2,
+      0
+    ],
+    [
+      4,
+      0
+    ],
+    [
+      5,
+      0
+    ],
+    [
+      2,
+      0
+    ],
+    [
+      1,
+      1
+    ],
+    [
+      1,
+      0
+    ],
+    [
+      6,
+      0
+    ],
+    [
+      6,
+      0
+    ]
+  ],
+  "keys": [
+    "rr",
+    "natural",
+    "or",
+    "ey0",
+    "ey1",
+    "ate"
+  ],
+  "gate": [
+    14886,
+    14809
+  ],
+  "study_module_sha256": {
+    "tests/studies/mar_hidden.py": "b0a7408d61cef065d85f0b599209317383768271f7c69fbe5efed174feeb0503"
+  },
+  "criteria_sha256": "5dd97b93843b1b84f7e3637dfb2a8e311775944f0df5b90eb20ff1c3b5506d73",
+  "artifacts": {
+    "width.csv": "575eed32e3a336ba3a1c2a66a82d716f29f199ecbbd59c398d289d1b410fb9d3",
+    "response.csv": "5458256f18e67d2ccb9be57e671ca479490fbd447305f55b54f35fdcd8cc9a82",
+    "cautions.csv": "c6cc28f78c4ad75bbafbecd798ff74364558779f25303c3c9b8b3a4c27909369",
+    "status.csv": "6aa3a60f5c24e3e56a1a48d74f07dfac5e5604c639bb6d0e59047fb124bf9bab",
+    "rows.part-001.parquet": "1e17781c5a572ec996da3bdeb7769a366c947c3bfadc49a89b8abbe6e6cefd91",
+    "rows.part-002.parquet": "c263b0091d33ee680a94d3f6b902c1d734d0f6c1fc556e2438368bb17d16baeb",
+    "hits.csv": "d893b0c26a6f037c7851dbcf7cabb9509d3a468496be573278034413d60e9c21"
+  },
+  "whole_row_file_sha256": {
+    "rows.parquet": "db754536d42c352743eec98cd152238aee2394acbaea504857ba6c8326267a4f"
+  }
+}
