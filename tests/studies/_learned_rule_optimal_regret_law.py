@@ -248,6 +248,7 @@ class Reading:
     allowance: float
     unsettled: float
     curve_std_error: float
+    withheld: bool = False
 
 
 def _holds(estimate: Any, truth: float) -> bool:
@@ -267,23 +268,22 @@ def reading(estimate: Any, truth: float, learned_truth: float) -> Reading:
     regret = estimate.regret
     if regret is None or estimate.folds is None:
         raise RuntimeError(f"{estimate} carries no allowance or no covariance between folds")
-    std_error, low, high = reported_inference(estimate)
-    point = float(estimate.psi)
-    if not np.isfinite([point, std_error, low, high]).all():
-        raise RuntimeError(f"a non-finite estimate or standard error (rule L4): {estimate}")
+    point, std_error, low, high, held = shared._reported(estimate, truth, learned_truth)
     swapped = RegretAllowance(regret.above, regret.below, regret.unsettled)
-    without = replace(estimate, regret=None)
+    without = None if held else replace(estimate, regret=None)
     return Reading(
         truth=truth,
         learned_truth=learned_truth,
         estimate=point,
         std_error=max(std_error, shared.COPIED_SE),
+        withheld=held,
         low=low,
         high=high,
-        covered=_holds(estimate, truth),
-        covered_without=_holds(without, truth),
-        learned_covered=_holds(without, learned_truth),
-        covered_wrong_side=_holds(replace(estimate, regret=swapped), truth),
+        covered=not held
+        and bool(low - shared.COPIED_TOLERANCE <= truth <= high + shared.COPIED_TOLERANCE),
+        covered_without=not held and _holds(without, truth),
+        learned_covered=not held and _holds(without, learned_truth),
+        covered_wrong_side=not held and _holds(replace(estimate, regret=swapped), truth),
         allowance=regret.total,
         unsettled=regret.unsettled,
         curve_std_error=max(float(np.sqrt(estimate.folds.influence_variance)), shared.COPIED_SE),

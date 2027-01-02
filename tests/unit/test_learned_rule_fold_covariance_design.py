@@ -408,3 +408,119 @@ def test_the_shards_split_every_setting() -> None:
     assert sorted(split) == sorted(every)
     for index in range(1, 5):
         assert {key[0] for key in properties.shard_payloads((index, 4), 12)} == set(law.CELLS)
+
+
+def test_withheld_reader(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from cleverly._inference_status import SEPARATED_SCORE_STATUS
+
+    est = SimpleNamespace(
+        psi=0.5,
+        inference=SEPARATED_SCORE_STATUS,
+        folds=SimpleNamespace(dropped=True, influence_variance=0.01),
+    )
+    monkeypatch.setattr(law, "reported_inference", lambda _: (0.01, np.nan, np.nan))
+    item = law.reading(est, 0.5)
+    assert item.withheld and not item.covered and item.std_error == 0.01
+    for est.inference in ("influence_curve", "constant_arm_cell_plugin", "out_of_range_plugin"):
+        with pytest.raises(RuntimeError, match="L4"):
+            law.reading(est, 0.5)
+
+
+@pytest.mark.parametrize(
+    ("status", "lo", "hi", "point", "se", "truth"),
+    [
+        ("separated_score_plugin", np.nan, 1, 0.5, 0.1, 0.5),
+        ("separated_score_plugin", 0, np.nan, 0.5, 0.1, 0.5),
+        ("separated_score_plugin", 0, 1, 0.5, 0.1, 0.5),
+        ("influence_curve", 0, np.inf, 0.5, 0.1, 0.5),
+        ("influence_curve", 1, 0, 0.5, 0.1, 0.5),
+        ("influence_curve", 0, 1, np.inf, 0.1, 0.5),
+        ("influence_curve", 0, 1, 0.5, -1, 0.5),
+        ("influence_curve", 0, 1, 0.5, np.nan, 0.5),
+        ("influence_curve", 0, 1, 0.5, 0.1, np.nan),
+    ],
+)
+def test_malformed_reading(
+    status: str, lo: float, hi: float, point: float, se: float, truth: float
+) -> None:
+    from types import SimpleNamespace
+
+    est = SimpleNamespace(
+        psi=point, plugin_std_error=se, plugin_interval=(lo, hi), inference=status
+    )
+    with pytest.raises(RuntimeError, match="L4"):
+        law._reported(est, truth)
+
+
+def test_withheld_joint_and_controls(no_effect_draw: law.Measured) -> None:
+    original = no_effect_draw.readings["value"]
+    shown = replace(original, truth=0.5, estimate=0.5, covered=True)
+    held = replace(shown, withheld=True, low=np.nan, high=np.nan, covered=False, copied=True)
+    fit = replace(no_effect_draw, readings={"value": shown, "none": held, "all": shown})
+    assert fit.jointly_covered(2)
+    fit = replace(fit, readings={"value": held, "none": shown, "all": shown})
+    assert not fit.jointly_covered(2)
+    frame = pd.DataFrame(properties.draw_rows("no_effect", fit, (0, 1)))
+    masked = frame.loc[frame.withheld == 1]
+    assert len(masked) == 3 and not masked[["covered", "rejected"]].any().any()
+    assert not properties.describe(masked)["curve_coverage"]
+    assert properties._validate(frame) is None
+    for changed in (
+        frame.drop(columns="withheld"),
+        frame.assign(withheld=0.5),
+        frame.assign(covered=1),
+    ):
+        assert properties._validate(changed)
+    assert np.isnan(
+        law.shown_statistics(frame.assign(estimate=0.5, truth=0.5), study.STUDY)["shown_se_ratio"]
+    )
+
+
+def test_copied_endpoint() -> None:
+    from types import SimpleNamespace
+
+    est = SimpleNamespace(
+        psi=0.0,
+        plugin_std_error=0.0,
+        plugin_interval=(0.0, 0.0),
+        inference="influence_curve",
+        folds=SimpleNamespace(dropped=True, influence_variance=0.0),
+    )
+    exact = law.reading(est, 0.0)
+    assert exact.covered and exact.copied and exact.std_error == 1e-12
+    assert not law.reading(est, 2e-9).covered
+
+
+@pytest.mark.parametrize(
+    ("name", "part"),
+    [
+        ("strata", "w2_0"),
+        ("levels", "z0"),
+        ("fold_targeting", ""),
+        ("no_effect_500_rows", ""),
+        ("weights", "value"),
+        ("clusters_200", "value"),
+        ("five_splits", "value"),
+        ("constant_effect", ""),
+    ],
+)
+def test_parameter_issuance(name: str, part: str) -> None:
+    shown = law.Reading(0.5, 0.5, 0.01, 0.4, 0.6, True, 0.01, 0.02, False)
+    held = replace(shown, withheld=True, covered=False, low=np.nan, high=np.nan)
+    readings = {
+        tag: held if tag.endswith(part) else shown for tag in law.reading_tags(law.CELLS[name])
+    }
+    calls = {"none": shown, "all": held}
+    fitted = law.Measured(readings, calls, 2000, 1, 0.5)
+    rows = properties.draw_rows(name, fitted, (0, 1))
+    assert {row["property"] + "/" + row["cell"] for row in rows} == set(properties.cells_of(name))
+    for row in rows:
+        tag = row["cell"].split("__")[1]
+        expected = tag == "all" if row["property"] == study.CALLS else tag.endswith(part)
+        assert row["withheld"] == expected and row["covered"] != expected
+        if name in ("strata", "levels") and tag.startswith("value"):
+            assert row["jointly_covered"] == 0
+        else:
+            assert np.isnan(row["jointly_covered"])
