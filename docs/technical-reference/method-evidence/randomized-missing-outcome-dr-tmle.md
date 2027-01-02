@@ -6,6 +6,9 @@ verdict turns red when the committed rows are rescaled by them, so the result st
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+X426 can widen binary mean, difference and ratio intervals with missing outcomes.
+The point and curve are unchanged. No evidence overturns the recorded verdict.
+
 This study validates randomized missing-outcome DR-TMLE on a binary trial with a response
 mechanism that depends on treatment and baseline covariates. It supplies the known treatment
 probability and compares the both-correct limit with R `drtmle` 1.1.2 at pinned commit

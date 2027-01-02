@@ -522,6 +522,18 @@ def read(estimates: Mapping[str, Any], name: str) -> Any:
     return estimates[name[2:] if name.startswith("w_") else name]
 
 
+def sampling_error(result: Any, name: str) -> float:
+    """The standard error without the allowance for hidden outcomes, to judge a departure by.
+
+    Few high ``W1`` rows respond under treatment, so that allowance widens the interval of a
+    binary mean or difference by half or more, and a repeated fit keeps it in its variance.
+    """
+    draws = [draw.estimates for draw in result._repeats if draw.estimates]
+    if len(draws) > 1:
+        return float(np.median([np.sqrt(read(draw, name).variance) for draw in draws]))
+    return float(np.sqrt(read(result.estimates, name).variance))
+
+
 # --------------------------------------------------------------------------- the checks
 
 IDS = [site.id for site in SITES]
@@ -573,10 +585,10 @@ def test_the_point_matches_the_truth_where_the_naive_answer_and_the_mutations_do
     errors = {}
     for name in site.targets:
         estimate = read(result.estimates, name)
-        errors[name] = (estimate.psi - expected[name]) / estimate.std_error
+        errors[name] = (estimate.psi - expected[name]) / sampling_error(result, name)
         assert abs(errors[name]) <= 3.0, (name, errors[name])
     primary = site.targets[0]
-    se = read(result.estimates, primary).std_error
+    se = sampling_error(result, primary)
     naive = complete_case(frame, primary, weighted=site.weights)
     assert abs(naive - expected[primary]) >= 3.0 * se, (naive, expected[primary], se)
 
@@ -585,7 +597,7 @@ def test_the_point_matches_the_truth_where_the_naive_answer_and_the_mutations_do
             abs(read(estimates, name).psi - expected[name]) / se_of[name] for name in site.targets
         )
 
-    se_of = {name: read(result.estimates, name).std_error for name in site.targets}
+    se_of = {name: sampling_error(result, name) for name in site.targets}
     with mutated("delta"):
         assert departure(fit(site, frame, **extra).estimates) >= 3.0
     if "att" in site.mutations:

@@ -930,7 +930,8 @@ def test_attributable_second_paths(role, missing):
             continue
         assert e.bootstrap is not None
         assert e.reads_skew_t == (role != "cluster")
-        assert (e._contrast is not None) == (role != "cluster")
+        assert e._contrast is not None
+        assert e._contrast.grouped == (role == "cluster")
         for q in (saved[k], replay[k]):
             assert q.interval_scale == e.interval_scale
             assert q._added == pytest.approx(e._added)
@@ -1119,7 +1120,7 @@ def test_multi_decision_median():
         assert m.reads_skew_t
 
 
-def test_attributable_scale_and_direction():
+def test_attributable_scale_and_direction(independent_noise):
     from unittest.mock import patch
 
     from cleverly.inference import results
@@ -1130,9 +1131,13 @@ def test_attributable_scale_and_direction():
     ratio = fit.ratio("ey0", "ey_obs")
     fraction = fit["paf"]
     assert ratio.acceleration == pytest.approx(-fraction.acceleration)
-    _check_fraction(calls, fraction)
+    _check_fraction(calls, fraction, independent_noise)
     assert ratio.ci == pytest.approx((0.725323592892592, 1.003614095599405))
-    assert fraction.ci == pytest.approx((0.00816993861030546, 0.2854366482555612))
+    assert fraction.ci == pytest.approx(
+        (0.006581237561576497, 0.2870391981002469)
+        if independent_noise
+        else (0.00816993861030546, 0.2854366482555612)
+    )
     for e in (fraction, fit["par"]):
         assert e.ci == pytest.approx(
             skew_widened_ci(
@@ -1339,14 +1344,18 @@ def _sparse_fraction(law, **options):
         ("reference", 1 - 0.0925 / 0.0955),
     ],
 )
-def test_sparse_fraction(law, truth):
+def test_sparse_fraction(law, truth, independent_noise):
     e = _sparse_fraction(law)["paf"]
     assert e.ci[0] <= truth <= e.ci[1]
     if law == "extrap5":
-        assert e.ci[1] - e.ci[0] == pytest.approx(2.229943, abs=5e-7)
+        assert e.ci[1] - e.ci[0] == pytest.approx(
+            2.607433 if independent_noise else 2.229943, abs=5e-7
+        )
     if law == "empty":
         assert e.psi == pytest.approx(0.271734, abs=5e-7)
-        assert e.ci == pytest.approx((-0.797267, 1.303413), abs=5e-7)
+        assert e.ci == pytest.approx(
+            (-0.947274, 1.448183) if independent_noise else (-0.797267, 1.303413), abs=5e-7
+        )
 
 
 def test_fraction_opposing_folds():
@@ -1376,7 +1385,7 @@ def test_fraction_opposing_folds():
     ) == pytest.approx(abs(d.mean()), abs=1e-10, rel=1e-9)
 
 
-def _enumerated_fraction(arm, natural, B, O, alpha, F, D):
+def _enumerated_fraction(arm, natural, B, O, alpha, F, D, iid=None):
     """Enumerate whole prefixes from scratch. No production cut or movement code."""
     from math import fsum, ulp
 
@@ -1419,19 +1428,36 @@ def _enumerated_fraction(arm, natural, B, O, alpha, F, D):
                     den = fsum([O, *(-v * K[cut] * D[cut]), *(v * K[cut] * target)])
                     if den > 8 * ulp(max(O, v @ (K[cut] * D[cut]), v @ K[cut] * target)):
                         num = np.clip(B + v @ (H[cut] * (target - F[cut])), 0, 1)
-                        reach = max(reach, abs(B / O - num / den))
+                        delta = abs(B / O - num / den)
+                        reach = max(reach, delta)
+                        if not len(y) and iid is not None:
+                            i0, n0 = iid
+
+                            def radius(x, v, i0=i0, n0=n0):
+                                return norm.isf(alpha / 2) * np.sqrt(
+                                    np.sum((-i0 / v + x * n0 / v**2) ** 2)
+                                )
+
+                            reach = max(
+                                reach,
+                                np.sqrt(
+                                    max(0, (delta + radius(num, den)) ** 2 - radius(B, O) ** 2)
+                                ),
+                            )
         variance += max(0, (reach / norm.isf(alpha / 2)) ** 2 - credit)
     return variance
 
 
-def _check_fraction(calls, e):
+def _check_fraction(calls, e, noise=True):
     call = next(c for c in reversed(calls.call_args_list) if c.args[0].scale == "fraction")
     _, arm, natural, B, O = call.args
     F, D = call.kwargs["surfaces"]
     np.testing.assert_allclose(
         np.average([F, D], axis=1, weights=arm.population.weights), [B, O], atol=1e-10, rtol=1e-9
     )
-    bound = _enumerated_fraction(arm, natural, B, O, e.alpha, F, D)
+    bound = _enumerated_fraction(
+        arm, natural, B, O, e.alpha, F, D, call.kwargs["iid"] if noise else None
+    )
     assert e._contrast.bound == pytest.approx(bound, abs=1e-10, rel=1e-9)
 
 
@@ -1941,3 +1967,450 @@ def test_fraction_oracle(law, size, truth, limit):
     assert set(seen) == {size}
     assert e.ci[0] <= truth <= e.ci[1]
     assert e.ci[int(law == "reference")] == pytest.approx(limit, abs=5e-7)
+
+
+def _mar_data(i=4):
+    rng = np.random.default_rng([426870119, 71, 3, i, 81])
+    w = rng.choice(2, 2000, p=[0.5, 0.5])
+    a = rng.binomial(1, np.full(2000, 0.5))
+    r = rng.binomial(1, np.where((a == 1) & (w == 1), 0.002, 0.9))
+    y = rng.binomial(1, np.array([[0.01, 0.30], [0.05, 0.01]])[a, w])
+    return pd.DataFrame({"A": a, "R": r, "Y": np.where(r, y, np.nan), "W": w})
+
+
+def _mar_fit(d, names=("ey0", "ey1", "ey_obs", "ate", "rr", "or"), *, repeats=1, **kw):
+    return (
+        TMLE(
+            outcome_learner=_ix(),
+            treatment_learner=_lr(),
+            missingness_learner=_ix(),
+            cross_fit=repeats > 1,
+            n_folds=5,
+            repeats=repeats,
+            simultaneous=False,
+            random_state=1,
+            estimands=names,
+        )
+        .fit(d, delta="R", outcome="Y", treatment="A", covariates=["W"], **kw)
+        .single()
+    )
+
+
+def _direct_mar(f, kind, ids):
+    """Enumerate whole prefixes and rebuild the changed link and unit sums directly."""
+    from scipy.special import logit
+
+    x, y = (f["ey0"], f["ey_obs"]) if kind == "nat" else (f["ey1"], f["ey0"])
+    a, b = x._record, y._record
+    p = a.population
+    node = p.nodes[0]
+    w = p.weights / p.weights.sum()
+    z = norm.isf(0.025)
+
+    def evaluate(u, v):
+        if kind == "ate":
+            return u - v, 1.0, -1.0
+        if kind == "ey1":
+            return u, 1.0, 0.0
+        if kind == "or":
+            return logit(u) - logit(v), 1 / (u * (1 - u)), -1 / (v * (1 - v))
+        return np.log(u / v), 1 / u, -1 / v
+
+    def noise(s, t):
+        amounts = (s * x.influence_curve + t * y.influence_curve) / len(w)
+        return np.linalg.norm(np.bincount(ids, amounts))
+
+    base, s, t = evaluate(x.psi, y.psi)
+    total = 0.0
+    for j, h in enumerate(a.chances[0].T):
+        g = b.chances[0][:, j]
+        mass = w * abs(s * h + t * g)
+        own = node.taken == j
+        seen = own & np.isfinite(p.outcome) & (w > 0)
+        l = w * s * h / node.bounded[:, j]
+        r = w * t * (g / node.bounded[:, j] if kind != "nat" else 1 / b.response[:, j])
+        credit = np.bincount(ids, np.where(seen, l * a.residuals[0] + r * b.residuals[0], 0.0))
+        pred = a.predictions[0][:, j]
+        best = 0.0
+        for order, value in [
+            (abs(l + r), None),
+            (mass / node.raw[:, j], None),
+            (-pred, 0),
+            (pred, 1),
+        ]:
+            idx = np.flatnonzero(mass > 0)
+            idx = idx[np.argsort(-order[idx])]
+            for end in range(1, len(idx) + 1):
+                if end < len(idx) and np.isclose(
+                    order[idx[end]], order[idx[end - 1]], rtol=1e-9, atol=0
+                ):
+                    continue
+                cut = idx[:end]
+                followers = cut[seen[cut]]
+                responses = np.unique(p.outcome[followers])
+                if len(responses) > 1 or (
+                    len(responses) and value is not None and responses[0] != value
+                ):
+                    break
+                m = len(np.unique(ids[followers]))
+                q = 1 - 0.025 ** (1 / m) if m else 1.0
+                for target in [q if responses[0] == 0 else 1 - q] if m else [0.0, 1.0]:
+                    arms = f.fluctuations["mean"].targeted.arms
+                    sx = arms[int(kind != "nat")]
+                    sy = (
+                        f.fluctuations["natural_course"].targeted.observed
+                        if kind == "nat"
+                        else arms[0]
+                    )
+                    u = x.psi + sum((w * h * (target - sx))[cut])
+                    v = y.psi + sum((w * (own if kind == "nat" else g) * (target - sy))[cut])
+                    if kind not in ("ate", "ey1") and (
+                        min(u, v) <= 8 * np.spacing(max(x.psi, y.psi))
+                        or (kind == "or" and max(u, v) >= 1 - 8 * np.spacing(1.0))
+                    ):
+                        continue
+                    moved, i, k = evaluate(u, v)
+                    d = abs(moved - base)
+                    if kind in ("ate", "ey1"):
+                        original = moved_noise = noise(s, t)
+                        removed = sum((w * h * sx)[cut])
+                        added = target * sum((w * h)[cut])
+                        if (
+                            kind == "ey1"
+                            and x._range_scale() is not None
+                            and 0 < x.psi < 1
+                            and u > 8 * np.spacing(max(x.psi, removed, added))
+                            and 1 - u > 8 * np.spacing(1.0)
+                        ):
+                            scale = x.psi * (1 - x.psi)
+                            delta = abs(logit(u) - logit(x.psi)) * scale
+                            d = max(d, delta) if m else delta
+                            moved_noise *= scale / (u * (1 - u))
+                        reach = d**2 if m else (d + z * moved_noise) ** 2 - (z * original) ** 2
+                        reach = max(reach, (q * sum(mass[cut])) ** 2)
+                    elif m:
+                        reach = d * d + z * z * max(0, noise(i, k) ** 2 - noise(s, t) ** 2)
+                    else:
+                        reach = (d + z * noise(i, k)) ** 2 - (z * noise(s, t)) ** 2
+                    best = max(best, reach)
+        total += max(0, best / z**2 - credit @ credit)
+    return total
+
+
+@pytest.mark.parametrize("grouped", [False, True])
+@pytest.mark.parametrize("kind", ["rr", "or", "nat", "ey1", "ate"])
+def test_mar_direct(kind, grouped):
+    d = _mar_data()
+    ids = np.arange(len(d)) // (4 if grouped else 1)
+    f = _mar_fit(d.assign(Z=ids), **({"id": "Z"} if grouped else {}))
+    e = f.ratio("ey0", "ey_obs", kind="rr") if kind == "nat" else f[kind]
+    gross = _direct_mar(f, kind, ids)
+    node = 0 if e.node is None else e.node.node_variance
+    assert gross > node
+    assert e._added == pytest.approx(gross - node, abs=1e-11, rel=1e-11)
+    if kind in ("rr", "or"):
+        for other in (
+            _mar_fit(d.assign(Z=ids), (kind,), **({"id": "Z"} if grouped else {}))[kind],
+            f.ratio("ey1", "ey0", kind=kind),
+            f.ratio("ey0", "ey1", kind=kind),
+        ):
+            assert other._added == pytest.approx(e._added, abs=1e-11, rel=1e-11)
+
+
+def test_mar_arithmetic():
+    from cleverly.inference import _hidden as h
+
+    assert h._mar_reach(0.3, 2, 0.1, 0.2, True) == pytest.approx(0.45)
+    assert h._mar_reach(0.3, 2, 0.1, 0.2, False) == pytest.approx(0.21)
+    assert h._mar_reach(0.3, 2, 0.1, 0.05, False) == pytest.approx(0.09)
+    assert h._mar_reach(1e180, 2, 0.1, 0.2, True) == 0
+    amount = np.array([0.03, -0.02])
+    assert h._cluster_credit(amount, np.zeros(2, int)) == pytest.approx(0.0001)
+    assert h._cluster_credit(amount, np.arange(2)) == pytest.approx(0.0013)
+    assert h._cluster_credit(np.array([0.03, -0.03]), np.zeros(2, int)) == 0
+    x = np.array([0.25])
+    for n in (0, 4, 8, 16):
+        a = np.array([n * np.spacing(0.25)])
+        moved, _, _ = h._moved_means(x, x, x, x, a, a)
+        assert h._mar_guard(x, x, a, moved, "rr") == (n > 8)
+    assert not h._mar_guard(x, x, x, np.array([1 - 8 * np.spacing(1.0)]), "or")
+    tiny = np.array([1e-150])
+    assert h._mar_guard(tiny, tiny, tiny, tiny, "rr")
+    assert not h._mar_guard(
+        np.repeat(x, 2), np.repeat(x, 2), np.repeat(x, 2), np.array([0.2, 0.0]), "rr"
+    )
+
+
+def test_mar_prefixes():
+    from cleverly.inference import _hidden as h
+
+    order = np.array([np.inf, 1.0, 1.0 - 5e-10, 0.5, 0.25])
+    for v in (0.0, 1.0):
+        y = np.array([np.nan, v, v, v, 1 - v])
+        idx, end, values, q = h._qualifying_cuts(
+            order, y, 0.05, None, units=np.array([0, 1, 1, 2, 2])
+        )
+        assert end.tolist() == [0, 2, 3]
+        assert np.isnan(values[0]) and list(values[1:]) == [v, v]
+        np.testing.assert_allclose(q, [1, 0.975, 1 - np.sqrt(0.025)])
+        a = np.ones(5)
+        moves = list(
+            zip(
+                *h._risk_moves((idx, end, values, q), np.zeros(5, int), a, a, a, a, a, a, a, 0),
+                strict=True,
+            )
+        )
+        assert [r[1] for r in moves[:2]] == [0.0, 1.0]
+        assert moves[2][1] == pytest.approx(0.025 if v else 0.975)
+        assert h._qualifying_cuts(order, y, 0.05, int(1 - v))[1].tolist() == [0]
+    assert not h._qualifying_cuts(
+        np.ones(2), np.array([0.0, 1.0]), 0.05, None, units=np.zeros(2, int)
+    )[1].size
+
+
+def test_mar_signed_folds():
+    from cleverly.inference import _hidden as h
+
+    first = []
+    second = []
+    for block, (p, q) in enumerate(((0.2, 0.5), (0.6, 0.5))):
+        # A common policy mass in the first two rows. Both outcomes occur
+        # among the remaining followers at once, ending every scan.
+        a = np.array([1, 1, 1, 1, 0, 0])
+        y = np.array([np.nan, np.nan, 0.0, 1.0, 0.0, 1.0])
+        ids = np.arange(6) + 6 * block
+        raw = np.full((6, 2), 0.5)
+        raw[:2, 1] = 0.0
+        for target, arm, risk in ((first, 1, p), (second, 0, q)):
+            rec = _record(a, y, float(arm), raw=raw, rows=ids)
+            surface = h._Surface(np.full((6, 2), risk), np.zeros(6), ids, (6,), (risk,))
+            target.append(replace(rec, surface=surface, orders=((raw, raw, False),)))
+    one, zero = h.fold_record(first), h.fold_record(second)
+    z = norm.isf(0.025)
+    for pooled in (False, True):
+        expected = []
+        for t in (0.0, 1.0):
+            risks = np.array([0.2, 0.6])
+            new = (2 * risks + t) / 3
+            if pooled:
+                expected.append(abs(np.log(new.mean() / risks.mean())))
+            else:
+                expected.append(abs(np.log(new / risks).mean()))
+        bound = h._mar_bound(one, zero, "rr", 0.05, pooled, False)
+        assert z * np.sqrt(bound) == pytest.approx(max(expected), abs=1e-11)
+    np.testing.assert_allclose(h._mar_pool(np.array([0.3, -0.1]), True), [0.1])
+
+
+def test_mar_readers():
+    from cleverly.inference import influence
+
+    f = _mar_fit(_mar_data())
+    e = f["ate"]
+    assert e.interval_scale == "mover"
+    original = replace(e, _mar=None)
+    assert e._pre_mar_std_error() == original.std_error
+    assert e._added > 0
+    for alpha in (0.05, 0.2):
+        half = norm.isf(alpha / 2) * e._plugin_std_error() + 0.002
+        lo, hi = original._interval_limits(alpha, 0.002)
+        assert e._interval_limits(alpha, 0.002) == pytest.approx(
+            (min(lo, e.psi - half), max(hi, e.psi + half))
+        )
+    lows, highs = e._grid_limits(0)
+    for i in (10, 50, -5):
+        assert (lows[i], highs[i]) == pytest.approx(
+            e._interval_limits(influence._INVERSION_GRID[i], 0)
+        )
+    assert e.wald_test(e.ci[0]).pvalue == pytest.approx(0.05, abs=1e-8)
+    scale = Transform("times_ten", lambda x: 10 * x, lambda x: x / 10, lambda x: 10.0)
+    assert transform_estimate(e, scale)._added == pytest.approx(100 * e._added)
+    assert replace(e, inference="separated_score_plugin")._added == 0
+
+
+def test_mar_node_credit():
+    from types import SimpleNamespace
+
+    e = _mar_fit(_mar_data())["rr"]
+    contrast = replace(_ratio()._contrast, bound=0.03)
+    both = replace(
+        e,
+        node=SimpleNamespace(
+            node_variance=0.01,
+            gradient=np.ones(1),
+            loadings=SimpleNamespace(bound=lambda gradient: 0.01 * gradient[0] ** 2),
+        ),
+        _mar=replace(e._mar, gross=0.04),
+        _contrast=contrast,
+        skew_interval=True,
+    )
+    assert both._before_mar == pytest.approx(0.02)
+    assert both._added == pytest.approx(0.03)
+
+
+@pytest.mark.parametrize("law", ["few", "ref_p2", "extrap"])
+def test_mar_symmetries(law):
+    extra = law == "extrap"
+    ref = law == "ref_p2"
+    rng = np.random.default_rng([426, 9001, sum(map(ord, law)), 0])
+    w = rng.choice(2, 2000, p=[0.5, 0.5] if extra else [0.75, 0.25])
+    a = rng.binomial(1, np.full(2000, 0.5 if extra else 0.4))
+    r = rng.binomial(
+        1, np.where((w == 1) & (a != int(ref)), 0.002 if extra else 0.007 if ref else 0.01, 0.9)
+    )
+    risks = (
+        [[0.01, 0.30], [0.05, 0.01]]
+        if extra
+        else [[0.05, 0.22], [0.1, 0.1]]
+        if ref
+        else [[0.05, 0.05], [0.05, 0.22]]
+    )
+    y = rng.binomial(1, np.array(risks)[a, w])
+    d = pd.DataFrame({"W": w, "A": a, "R": r, "Y": np.where(r, y, np.nan)})
+    f = _mar_fit(d)
+    for k in ("rr", "or", "nat", "ate", "ey1"):
+        e = f.ratio("ey0", "ey_obs") if k == "nat" else f[k]
+        assert e._mar.gross == pytest.approx(
+            _direct_mar(f, k, np.arange(len(w))), abs=1e-11, rel=1e-11
+        )
+    rev = f.ratio("ey_obs", "ey0")
+    assert rev._added == pytest.approx(f.ratio("ey0", "ey_obs")._added)
+    assert f.ratio("ey0", "ey1", kind="or")._added == pytest.approx(f["or"]._added)
+    flipped = ratio_contrast(
+        f.estimates, "ey0", "ey1", kind="or", name="reverse", n=len(w), complement=True
+    )
+    assert flipped._added == pytest.approx(f["or"]._added)
+
+
+def test_mar_replays():
+    from cleverly.estimators.serialize import dumps, loads
+    from tests.unit.test_missingness_tilt_targeted import _tilt_targets, targeted_tilt_estimates
+
+    d = _mar_data()
+    d["weight"] = np.where(np.arange(len(d)) % 13, 1.0, 0.0)
+    f = _mar_fit(d, weights="weight")
+    saved = loads(dumps(f))
+    other = _mar_fit(
+        d.iloc[::-1].assign(weight=d.weight * 37).reset_index(drop=True), weights="weight"
+    )
+    replay, _ = f.estimator.retarget(f.data, f.nuisance, estimands=f.config.estimands)
+    tilted, _ = targeted_tilt_estimates(
+        f, f._repeats[0], list(_tilt_targets(f).values()), 0.0, dict.fromkeys(f.data.arm_codes, 1.0)
+    )
+    for name in ("ey1", "ate", "rr", "or"):
+        e = f[name]
+        for copy in (saved[name], replay[name], tilted[name]):
+            assert copy._added == pytest.approx(e._added, abs=1e-11, rel=1e-11)
+        assert other[name]._added == pytest.approx(e._added, rel=1e-7)
+    assert saved.ratio("ey0", "ey_obs").ci == f.ratio("ey0", "ey_obs").ci
+
+
+def test_mar_splits():
+    f = _mar_fit(_mar_data(), repeats=3)
+    for k in ("rr", "or", "ey1", "ate"):
+        e = f[k]
+        pieces = [part.estimates[k] for part in f._repeats]
+        assert any(x._added > 0 for x in pieces)
+        assert e._mar is None and e._added == 0
+        assert e.variance >= np.median([x.variance + x._added for x in pieces]) - 1e-12
+    for k in ("rr", "or"):
+        assert f.ratio("ey1", "ey0", kind=k).variance == pytest.approx(f[k].variance)
+
+
+def test_blocked_mar_links(monkeypatch):
+    """Cut blocks keep both empty directions and each earlier fold's totals."""
+    from cleverly.inference import _hidden as h
+
+    assert h._mar_average(np.array([[2.0**54, 0.75, -(2.0**54), 0.0]])).item() == 0.1875
+    x = np.full(2, 0.25)
+    c = np.broadcast_to(x, (3, 2))
+    a = np.array([[16, 16], [16, 8], [8, 16]]) * np.spacing(0.25)
+    moved, _, _ = h._moved_means(x, x, c, c, a, a)
+    np.testing.assert_array_equal(h._mar_guard(x, c, a, moved, "rr"), [True, False, False])
+    f = _mar_fit(_mar_data())
+    left, right = f["ey1"]._record, f["ey0"]._record
+    original = h._risk_moves
+    sizes = []
+
+    def checked(*args):
+        result = original(*args)
+        sizes.append(len(result[0]))
+        return result
+
+    monkeypatch.setattr(h, "_CUT_BLOCK", 1)
+    monkeypatch.setattr(h, "_risk_moves", checked)
+    for kind, key in (("level", "ey1"), ("difference", "ate"), ("rr", "rr"), ("or", "or")):
+        other = left if kind == "level" else right
+        gross = h._mar_bound(left, other, kind, 0.05, False, kind == "level")
+        assert gross == pytest.approx(f[key]._mar.gross, abs=1e-11, rel=1e-11)
+    # Split the raw ordering into an empty first block and a responding second.
+    pop = left.population
+    node = pop.nodes[0]
+    raw = node.raw.copy()
+    missing = np.flatnonzero(~np.isfinite(pop.outcome))[0]
+    seen = np.flatnonzero((node.taken == 1) & np.isfinite(pop.outcome))[0]
+    raw[missing, 1], raw[seen, 1] = 0.0, 1e-12
+    arm = replace(left, population=replace(pop, nodes=(replace(node, raw=raw),)))
+    with monkeypatch.context() as control:
+        control.setattr(h, "_CUT_BLOCK", 8192)
+        control.setattr(h, "_risk_moves", original)
+        expected = h._mar_bound(arm, arm, "level", 0.05, False, True)
+    assert h._mar_bound(arm, arm, "level", 0.05, False, True) == expected
+    assert set(sizes) == {1, 2}
+
+
+@pytest.mark.parametrize("kind,logit", [("level", False), ("level", True), ("difference", False)])
+def test_empty_linear_reach(kind, logit):
+    """Removing all fitted risk hits the pole. The opposite move is zero."""
+    from cleverly.inference import _hidden as h
+
+    ids = np.arange(8)
+    raw = np.full((8, 2), 0.5)
+    raw[:4, 1] = 0.0
+    y = np.array([np.nan] * 4 + [0.0, 1.0] * 2)
+    rec = _record(np.array([1] * 6 + [0, 0]), y, 1.0, raw=raw)
+    fitted = np.repeat([[1.0], [0.0]], 4, axis=0).repeat(2, axis=1)
+    curve = np.repeat([0.5, -0.5], 4)
+    surface = h._Surface(fitted, curve, ids, (8,), (0.5,))
+    first = replace(rec, surface=surface)
+    other = replace(first, chances=(1 - first.chances[0],), surface=replace(surface, curve=-curve))
+    z = norm.isf(0.025)
+    noise = (0.5 if kind == "level" else 1.0) / np.sqrt(8)
+    gross = h._mar_bound(first, other, kind, 0.05, False, logit)
+    assert gross == pytest.approx((0.25 + z * noise) / z**2, abs=1e-11, rel=1e-11)
+
+
+def test_empty_interior_logit_reach():
+    """Toward the middle both the inverse-scaled move and the noise shrink."""
+    from cleverly.inference import _hidden as h
+
+    raw = np.full((10, 2), 0.5)
+    raw[0, 1] = 0.0
+    y = np.array([np.nan, 1.0, 1.0] + [0.0] * 7)
+    rec = _record(np.ones(10, int), y, 1.0, raw=raw)
+    fitted = np.column_stack([np.nan_to_num(y)] * 2)
+    surface = h._Surface(fitted, fitted[:, 1] - 0.2, np.arange(10), (10,), (0.2,))
+    arm = replace(rec, surface=surface)
+    z = norm.isf(0.025)
+    s = np.sqrt(0.16 / 10)
+    delta = 0.16 * np.log(12 / 7)
+    expected = (delta + z * s * 0.16 / 0.21) ** 2 - (z * s) ** 2
+    assert expected > 0.1**2
+    assert h._mar_bound(arm, arm, "level", 0.05, False, True) == pytest.approx(
+        expected / z**2, abs=1e-11, rel=1e-11
+    )
+
+
+@pytest.fixture(params=[False, True])
+def independent_noise(request, monkeypatch):
+    """Retain the original numerical witnesses with row noise omitted."""
+    from cleverly.inference import results
+
+    original = results.attributable
+
+    def omit(*args, **kw):
+        kw["iid"] = None
+        return original(*args, **kw)
+
+    if not request.param:
+        monkeypatch.setattr(results, "attributable", omit)
+    return request.param
