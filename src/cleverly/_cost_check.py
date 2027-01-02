@@ -282,6 +282,12 @@ def _openmp_threads(cores: int) -> int:
         return cores
 
 
+#: Packages whose learners a plan may read: it asks for their parameters and fits none of them.
+#: The warning itself names them as cheaper choices, so one of them in one slot must not
+#: silence the check of a slot left on the default library.
+_BOOSTING_PACKAGES = frozenset({"catboost", "lightgbm", "xgboost"})
+
+
 def _safe_inputs(*inputs: Any) -> bool:
     """Can an extra preview read these settings without entering user code?
 
@@ -304,7 +310,10 @@ def _safe_inputs(*inputs: Any) -> bool:
         if kind in (dict, MappingProxyType):
             return all(safe(k) and safe(v) for k, v in value.items())
         module = kind.__module__
-        if module.partition(".")[0] in ("pandas", "polars", "pyarrow") or module == "numpy":
+        package = module.partition(".")[0]
+        if package in ("pandas", "polars", "pyarrow") or module == "numpy":
+            return True
+        if package in _BOOSTING_PACKAGES:
             return True
         if not module.startswith(("cleverly.", "sklearn.")):
             return False

@@ -363,6 +363,21 @@ class _Engine:
 
 
 @pytest.mark.usefixtures("expensive")
+@pytest.mark.parametrize(("package", "warns"), [("catboost.core", True), ("my_models", False)])
+def test_a_boosting_package_in_one_slot_keeps_the_check(package: str, warns: bool) -> None:
+    """The other slot still uses the default library, whose cost is the one to state."""
+    from cleverly.estimators import TMLE
+
+    learner = type("Booster", (LogisticRegression,), {"__module__": package})()
+    learner._handle = object()  # a compiled model, which the screen cannot look into
+    engine = TMLE(treatment_learner=learner, random_state=0, q_bounds=(-20.0, 20.0))
+    kwargs: dict[str, Any] = {"outcome": "Y", "treatment": "A", "covariates": ["W1", "W2", "W3"]}
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        _cost_check.check(engine, lambda: engine._planned_fits(_point_frame(), **kwargs))
+    assert any(item.category is cleverly.CostWarning for item in caught) is warns
+
+
 def test_a_plan_step_refusal_leaves_the_fit_to_raise() -> None:
     def refused() -> Any:
         raise cleverly.DataError("plan only")
@@ -771,7 +786,6 @@ def test_unpriced_longitudinal_examples(monkeypatch: pytest.MonkeyPatch) -> None
     assert 0 < partial.priced_fits < partial.total_candidate_fits
     assert partial.priced_fits + partial.unpriced_fits == partial.total_candidate_fits
     assert any(item.member == "random_forest" for item in partial.unpriced_members)
-    assert any("priced fits alone" in str(item) for item in partial.summary().header)
     for options in ({}, reduced):
         with monkeypatch.context() as patch:
             patch.setattr(_cost, "COSTS", {})

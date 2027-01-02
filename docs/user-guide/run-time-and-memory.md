@@ -113,8 +113,9 @@ fit on your machine with the same thread settings before you budget the run.
 If you supply a function, the fit skips the extra cost check so it can call your function
 in the usual order. This includes treatment rules, densities, weights, model designs and
 functions for later visits. You can also miss the warning with a custom learner or splitter,
-even inside a pipeline, or another object the check cannot inspect safely. This applies
-to the whole fit, including a ranking of exposures or a trial with external data.
+even inside a pipeline, or another object the check cannot inspect safely. Learners from
+scikit-learn, CatBoost, LightGBM and XGBoost do not stop the check. The skip applies to the
+whole fit, including a ranking of exposures or a trial with external data.
 
 Call `planned_fits()` yourself if you need the count. It can run your functions, so use
 a fresh instance for the fit if their answers depend on earlier calls. Collaborative TMLE
