@@ -1562,7 +1562,10 @@ def smooth_contrast(
                 if stored.components is None:
                     continue
                 if stored._level_loss is None:
-                    if {p.name for p in stored.components} == set(chosen):
+                    # The components of a stored pair can have other names than its risks.
+                    if {p.name for p in stored.components} == set(chosen) or {
+                        id(p._record) for p in stored.components
+                    } == {id(a._record), id(b._record)}:
                         if not stored.supplies_inference and stored.inference not in constant:
                             return result
                         refused = True
@@ -1571,7 +1574,17 @@ def smooth_contrast(
                     if all(
                         p._record is q._record for p, q in zip(pair, stored.components, strict=True)
                     ):
-                        if not stored._restored or not _matches_difference(stored, *pair):
+                        if (
+                            not stored._restored
+                            or not _matches_difference(stored, *pair)
+                            or any(
+                                p.folds is not q.folds
+                                or p.regret != q.regret
+                                or p.rule_widened != q.rule_widened
+                                or p.score_offset != q.score_offset
+                                for p, q in zip(pair, stored.components, strict=True)
+                            )
+                        ):
                             return result
                         same = pair[0] is a and stored._unit == result._unit
                         found.append((same, stored))

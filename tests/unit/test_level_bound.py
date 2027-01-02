@@ -665,6 +665,10 @@ def test_a_stored_pair_refused_for_its_own_reason_withholds(spaced, change):
             for d in (1.0, 2.0):
                 assert _gain({**pair, "good": good}, order, d).supplies_inference
                 assert not _gain({**pair, **estimates}, order, d).supplies_inference
+                # The same risks under other names.
+                alias = {"a": pair[order[0]], "b": pair[order[1]]}
+                assert _gain({**alias, "good": good}, ["a", "b"], d).supplies_inference
+                assert not _gain({**alias, **estimates}, ["a", "b"], d).supplies_inference
 
 
 def test_a_stored_pair_of_older_risks_is_not_read(spaced):
@@ -682,6 +686,16 @@ def test_a_stored_pair_of_older_risks_is_not_read(spaced):
     for d in (1.0, 2.0):
         for order in (names, names[::-1]):
             assert not _gain({**risks, "old": stored}, order, d).supplies_inference
+    # The curve is the same, but the risk now carries a regret allowance or a score offset.
+    from cleverly.inference.regret import RegretAllowance
+
+    for change in (
+        {"regret": RegretAllowance(0.01, 0.03, 0.4), "rule_widened": True},
+        {"score_offset": 0.01},
+    ):
+        risks[names[1]] = replace(old, **change)
+        for d in (1.0, 2.0):
+            assert not _gain({**risks, "old": stored}, names, d).supplies_inference
 
 
 def test_stored_pairs_that_disagree_withhold_in_either_order():
