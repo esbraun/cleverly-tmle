@@ -5583,7 +5583,10 @@ def boundary_loadings(
             decision[:, position, node] += binomial
             carried = coefficient > 0.0
             if cell.mass is None or not carried.any():
-                loadings[:, position, node] += binomial
+                capped = min(bound, 0.5)
+                loadings[:, position, node] += (
+                    abs(scale) * cell.terms * np.sqrt(capped * (1.0 - capped)) * per_unit
+                )
                 nodes.append(BoundaryNode(name, cell.time, cell.value, m, bound))
                 continue
             carriers = np.bincount(units[carried], minlength=n_units)

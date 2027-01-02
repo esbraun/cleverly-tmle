@@ -6,6 +6,8 @@ standards behind this process.
 
 ## Next release
 
+Corrected the whole-node diagnostic spread for very few independent units.
+
 [`ParametricMechanism`](../technical-reference/nuisance-learners.md#parametric-learners-with-a-stacked-score)
 can now fit tightly grouped predictions by centering and scaling their logits. Use `predict`
 or `predict_proba` to avoid cancellation in the expanded coefficients. A Super Learner may
