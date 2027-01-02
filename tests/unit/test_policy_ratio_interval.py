@@ -2229,6 +2229,54 @@ def test_missing_nonlinear_function_has_no_range(missing_fit, function, names, k
     assert e.psi - low == pytest.approx(high - e.psi)
 
 
+def test_missing_probe_domain_and_clipping():
+    import warnings
+
+    from cleverly.inference.results import _is_linear
+
+    def limited(p):
+        if p[0] < 0.3:
+            raise RuntimeError
+        return p[0]
+
+    with warnings.catch_warnings(action="error"):
+        for fn in (limited, lambda p: np.log(p[0] - 0.3), lambda p: min(p[0], 0.8)):
+            assert not _is_linear(fn, [0.4], [1.0])
+    assert not _is_linear(lambda p: p[0] + max(0, p[0] - 0.5) * (1 - p[0]), [0.4], [1.0])
+    assert not _is_linear(lambda p: p[0] + (p[1] - 0.4) ** 2, [0.3, 0.4], [1.0, 0.0])
+
+
+def test_missing_local_difference():
+    f = _mar_fit(_mar_data(), ("ey1", "ey0", "ey_obs", "par"))
+    a, b = f["ey1"].psi, f["ey0"].psi
+    e = f.contrast(lambda p: p[0] - p[1] + (p[0] - a) * (p[1] - b), ["ey1", "ey0"])
+    assert e.components is None and e.bounds is None and e._added > 0
+    shifted = f.contrast(lambda p: 1 + 0.01 * p[0] - 0.01 * p[1], ["ey1", "ey0"])
+    assert shifted.std_error == pytest.approx(0.01 * e.std_error, rel=1e-9)
+    e = f.contrast(lambda p: (p[0] - p[1]) ** 2, ["ey_obs", "ey0"])
+    assert e.std_error == pytest.approx(2 * f["par"].psi * f["par"].std_error)
+    assert e.ci[0] + e.ci[1] == pytest.approx(2 * e.psi)
+
+
+def test_missing_mixed_range():
+    f = _mar_fit(_mar_data(), ("ey1",), repeats=3)
+    e = f.contrast(
+        lambda p: p[0] + max(0, p[0] - 0.68) * (1 - p[0]),
+        ["ey1"],
+        gradient=lambda p: np.ones(1),
+        scale="level",
+    )
+    assert e._split_added and e.bounds is None
+    assert sum(e.ci) == pytest.approx(2 * e.psi)
+
+
+def test_missing_weighted_par():
+    d = _mar_data()
+    f = _mar_fit(d.assign(w=1 + 0.3 * d.W), ("ey_obs", "ey0", "par"), weights="w")
+    e = f.contrast(lambda p: p[0] - p[1], ["ey_obs", "ey0"])
+    assert e.ci == pytest.approx(f["par"].ci, rel=1e-9)
+
+
 def test_linear_probe():
     from cleverly.inference.results import _is_linear
 

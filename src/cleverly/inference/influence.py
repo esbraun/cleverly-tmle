@@ -2427,6 +2427,7 @@ class _PolicyInterval:
     grouped: bool = False
     net: bool = False
     on_stamp: float | None = None
+    symmetric: bool = field(default=False, kw_only=True)
     fold: (
         tuple[
             PolicyRecord,
@@ -3195,7 +3196,7 @@ class ParameterEstimate:
         elif self._contrast is not None and self._contrast.grouped:
             if self.supplies_inference:
                 self._apply_bound(self._contrast.bound / self._unit**2, net=self._contrast.net)
-        elif self._contrast is not None and self.skew_interval:
+        elif self._contrast is not None and (self.skew_interval or self._contrast.symmetric):
             self._resolve_contrast(self._contrast)
         else:
             self._resolve_adaptive()
@@ -5609,6 +5610,14 @@ def _contrast_arms(
     merged: dict[tuple[Any, ...], ArmLeverage] = {}
     for index, (estimate, slope) in enumerate(zip(estimates, gradient, strict=True)):
         record = estimate.leverage
+        # A natural mean has no inverse-treatment arm. Keep the other arm as in fitted PAR.
+        if (
+            record is None
+            and estimate._record is not None
+            and estimate._record.surface is not None
+            and estimate._record.response is not None
+        ):
+            continue
         if record is None or not record.arms or not math.isfinite(slope):
             return ()
         for position, arm in enumerate(record.arms):
