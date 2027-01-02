@@ -757,6 +757,16 @@ the t interval, the price of the widening where no skew is present.
 
 ## Arm leverage correction
 
+`TMLE.retarget` corrects the interval and checks for sparse arms on the split you supply.
+It counts rows at the bounds used for that call, including any replacement probabilities
+of observing the outcome. Use `g_bounds_conditional` for ATT and ATC and `g_bounds` for
+population means. A sweep such as `truncation_curve()` applies the correction once,
+after combining the splits.
+
+For replicate weights, the call uses the linearized variance even if the original fit
+refitted each replicate. The correction can cap the degrees of freedom but leaves that
+variance unchanged. Retargeting does not repeat a bootstrap.
+
 A point-treatment `TMLE` estimate that divides by a propensity, an arm mean $E[Y(a)]$, a
 difference, risk ratio or odds ratio of two arms, an ATT or an ATC, corrects its influence-curve
 variance for the leverage of the rows that carry the arm. For an arm mean with weights $w_i$ and

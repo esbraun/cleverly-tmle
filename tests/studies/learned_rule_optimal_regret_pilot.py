@@ -40,7 +40,6 @@ from cleverly.utils.quantiles import beta_quantile
 from tests.studies import _learned_rule_optimal_regret_law as law
 from tests.studies import learned_rule_optimal_regret as study
 from tests.studies import learned_rule_optimal_regret_properties as properties
-from tests.studies.evidence.properties import shown_intervals
 from tests.studies.evidence.registry import ROOT
 from tests.studies.evidence.seeds import stream_seed
 
@@ -71,7 +70,6 @@ KEPT = [
     "estimate",
     "std_error",
     "covered",
-    "withheld",
     *properties.ROW_COLUMNS,
     "setting",
     "seconds",
@@ -167,7 +165,6 @@ def read_cell(group: pd.DataFrame) -> dict[str, float]:
     return {
         "draws": len(group),
         "failed": failed,
-        "withheld_replicates": int((~shown_intervals(group)).sum()),
         "covered": int(group["covered"].sum()),
         "coverage": float(group["covered"].mean()),
         "standardized_bias": float(error.mean() / np.std(error, ddof=1)),
@@ -190,7 +187,10 @@ def summarize(directory: Path) -> pd.DataFrame:
     missing = [part for part in parts() if not part_path(directory, *part).exists()]
     if missing:
         raise FileNotFoundError(f"{len(missing)} parts are missing, the first {missing[0]}")
-    rows = pd.concat([pd.read_parquet(part_path(directory, *part)) for part in parts()])
+    batches = [pd.read_parquet(part_path(directory, *part)) for part in parts()]
+    if len({"withheld" in batch for batch in batches}) > 1:
+        raise ValueError("mixed pilot schemas")
+    rows = pd.concat(batches)
     if rows["code"].nunique() != 1:
         raise ValueError(f"the parts ran different code: {sorted(rows['code'].unique())}")
     return pd.DataFrame(

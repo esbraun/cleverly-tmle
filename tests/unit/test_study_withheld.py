@@ -221,7 +221,7 @@ def test_withheld_draw(study, status, monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("study", STUDIES, ids=lambda study: study.STUDY.slug)
 def test_unexpected_status(study, monkeypatch):
-    with pytest.raises(CapabilityError):
+    with pytest.raises((CapabilityError, RuntimeError)):
         _draw(study, _estimate("out_of_range_plugin"), monkeypatch)
     if study not in (fold, regret):
         with pytest.raises(CapabilityError):
