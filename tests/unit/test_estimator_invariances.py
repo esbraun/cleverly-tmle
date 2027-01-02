@@ -831,7 +831,7 @@ def prepare(name, ch):
     return d
 
 
-def pair(name, ch):
+def pair(name, ch, factor=4):
     """Track subjects outside the fitted frame and verify every realized split after inversion."""
     base = prepare(name, ch)
     a, wa, va = fit(name, ch, base)
@@ -878,7 +878,7 @@ def pair(name, ch):
                 d[col] *= 8
     else:
         assert ch in ("Y", "scale")
-        d.Y = (7 if ch == "Y" else 0) + 4 * d.Y
+        d.Y = (7 if ch == "Y" else 0) + factor * d.Y
     np.testing.assert_array_equal(np.sort(order), np.arange(len(d)))
     if ch in ("S", "C"):
         assert (order != np.arange(k)).any()
@@ -1035,7 +1035,7 @@ def estimates(obj):
     return obj.estimates
 
 
-def compare(name, ch, a, b, inverse):
+def compare(name, ch, a, b, inverse, factor=4):
     compare_result(a, b, skip_status=(name, ch) == ("blip_projection", "U"))
     if hasattr(a, "in_sample"):
         x, y = np.asarray(a.in_sample), np.asarray(b.in_sample)
@@ -1078,7 +1078,7 @@ def compare(name, ch, a, b, inverse):
             if key.startswith("ey") and ch == "Y":
                 y[0] -= 7
                 y[2:] -= 7
-            y /= 4
+            y /= factor
         if ch == "T" and key.startswith(("rmst", "rmtl")):
             y /= 8
         if shifted and "A1:" not in key:
@@ -1143,13 +1143,23 @@ def finish(name, ch, checks):
 )
 def test_invariance(name, ch):
     a, b, inverse = pair(name, ch)
+    check_pair(name, ch, a, b, inverse)
+
+
+@pytest.mark.parametrize("name", ["ordinary", "ctmle_ordered", "iptw", "atmle"])
+def test_small_units(name):
+    a, b, inverse = pair(name, "scale", factor=1e-4)
+    check_pair(name, "scale", a, b, inverse, factor=1e-4)
+
+
+def check_pair(name, ch, a, b, inverse, factor=4):
     if name not in ("multi_arm", "clustered"):
         tags = next(r.tags for r in ROUTES if r.name == name)
         for obj in (a, b):
             assert {
                 t for t in covered(obj) if t.startswith(("method:", "result:", "engine:"))
             } == set(tags.split())
-    finish(name, ch, compare(name, ch, a, b, inverse))
+    finish(name, ch, compare(name, ch, a, b, inverse, factor))
 
 
 def selected(call, key, scale=1.0):

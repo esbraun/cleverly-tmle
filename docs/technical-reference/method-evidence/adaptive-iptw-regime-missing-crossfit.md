@@ -1,5 +1,10 @@
 # Cross-fitted adaptive-propensity IPTW regimes with missing data
 
+**Recorded before.** The [run](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md) predates X429.
+X429 rescales each tilt column before fitting. This preserves the score roots
+but can change the stopping round and targeted estimates. The recorded result stands
+because the roots and clipping stay the same and no evidence points to a failed verdict.
+
 This study measures the point estimates of `AdaptiveIPTW` for a known regime with missing data
 and `cross_fit=True`. The key is the composite indicator $\Delta_A \Delta 1\{A = d(W)\}$ for the
 rule, and one composite arm key per arm with the target $g^*(a \mid W) Y$ for the stochastic

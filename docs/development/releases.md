@@ -24,6 +24,11 @@ can now lose its interval even if each cause has one. The estimate and diagnosti
 stay available. In a mixed `incidence_total()` table, each row that supplies inference
 keeps its standard error.
 
+AdaptiveIPTW now rescales the direction of each propensity update internally.
+Small outcome units could cause a spurious convergence warning. At very small
+or large scales the targeted estimate itself could change after conversion
+back to the original units, sometimes without a warning.
+
 The [AdaptiveIPTW guide](../technical-reference/adaptive-iptw.md#the-estimator)
 now explains why adding a constant to a continuous outcome can move the targeted
 ATE estimate. With `form="one_step"`, the estimate stays the same if each arm's

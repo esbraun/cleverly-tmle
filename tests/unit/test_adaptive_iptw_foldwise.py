@@ -247,20 +247,20 @@ def _replayed_run(
 
     Returns the grid values of every fitted reduced function and the epsilon of every step.
     """
-    solve = mechanism_module.solve_bounded_mechanism
+    solve = iptw_module._iptw_tilt
     steps: list[np.ndarray] = []
 
-    def replayed(indicator: Any, g: Any, h: Any, weights: Any, *, bounds: Any) -> Any:
-        solved = solve(indicator, g, h, weights, bounds=bounds)
+    def replayed(indicator: Any, g: Any, h: Any, weights: Any, scale: Any, *, bounds: Any) -> Any:
+        solved = solve(indicator, g, h, weights, scale, bounds=bounds)
         if replay is None:
-            steps.append(np.asarray(solved.epsilon, dtype=float))
+            steps.append(solved[1])
             return solved
         epsilon = replay[len(steps)]
         steps.append(epsilon)
         moved = mechanism_module.apply_mechanism_tilt(g, h, epsilon, bounds=bounds)
-        return dataclasses.replace(solved, epsilon=epsilon, propensity=moved)
+        return moved, epsilon, solved[2]
 
-    monkeypatch.setattr(iptw_module, "solve_bounded_mechanism", replayed)
+    monkeypatch.setattr(iptw_module, "_iptw_tilt", replayed)
     GridRecorder.log = []
     estimator = AdaptiveIPTW(
         treatment_learner=s.CellClassifier(),
