@@ -14230,9 +14230,10 @@ class LTMLE(_SequentialEstimator):
     iterate : {"last", "best"}
         Which iterate of a node's targeting walk is reported.  ``"last"`` reports the iterate at
         which the walk stopped.  ``"best"`` reports the iterate ``k >= 1`` whose score has the
-        smallest 2-norm, the first of any tie, and judges the node's ``converged`` there.  A
-        bounded step without a search can oscillate around the root, which is where the two
-        differ.  The one-step hazard walk ranks its steps by the norm it walks on and takes the
+        smallest 2-norm, the first of any tie, and judges the node's ``converged`` there.
+        For an iterated-mean MSM the norm uses the design's information. With ``step_bound``,
+        each such node keeps the step that meets the stopping rule if one does.
+        The one-step hazard walk ranks its steps by the norm it walks on and takes the
         last of any tie, so ``"best"`` there reports the last accepted step.
     random_state : int or None
         The seed of the outer split.  Every learner ``random_state`` that is ``None``,
