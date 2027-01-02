@@ -1680,3 +1680,72 @@ def test_the_checks_skip_only_frames_outside_the_fitted_bin_range(
     assert seen and all(list(item) == expected for item in seen)
     natural = np.asarray(data.treatment_components, dtype=float)
     assert expected[0][0] < natural[:, 1].min()
+
+
+def test_zero_weight_copies_preserve_joint_policy_law() -> None:
+    frame = point_law.mixed_frame()
+    padded = pd.concat([frame.assign(wt=1.0), frame.iloc[:10].assign(wt=0.0)], ignore_index=True)
+    result = fit_point(data=point_tests.vector_data(padded, weights="wt"))
+    rows = point_law.mixed_first_row_of()
+    for label, oracle in POINT_TRUTH.items():
+        estimate = result.estimates[f"ey_policy[{label}]"]
+        assert abs(estimate.psi - point_law.mixed_truth(oracle)) < EXACT
+        curve = estimate.influence_curve
+        np.testing.assert_array_equal(curve[len(frame) :], 0)
+        np.testing.assert_allclose(
+            curve[rows] * len(frame) / len(padded), point_law.mixed_eif(oracle), rtol=0, atol=EXACT
+        )
+
+
+@pytest.mark.parametrize("engine", [LTMLE, SDR])
+def test_zero_weight_copies_preserve_mixed_recursion(engine: Any) -> None:
+    labels = tuple(LONG_TRUTH)
+    frame = long_law.mixed_frame("censored")
+    padded = pd.concat([frame.assign(wt=1.0), frame.iloc[:10].assign(wt=0.0)], ignore_index=True)
+    with mtp.exact_bins(), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = engine(
+            long_regimens(labels), reference=labels[0], **long_tests.settings(ratio="density")
+        ).fit(padded, weights="wt", censoring=["C1", "C2"], **long_tests.COLUMNS)
+    rows = long_law.mixed_first_row_of("censored")
+    for name, label, horizon in long_tests.names(labels, "censored"):
+        oracle = LONG_TRUTH[label]
+        assert abs(result.psi(name) - long_law.mixed_truth(oracle, "censored", horizon)) < EXACT
+        curve = result.influence_curves[name]
+        np.testing.assert_array_equal(curve[len(frame) :], 0)
+        np.testing.assert_allclose(
+            curve[rows] * len(frame) / len(padded),
+            long_law.mixed_eif(oracle, "censored", horizon),
+            atol=EXACT,
+            rtol=0,
+        )
+
+
+def test_restricted_joint_density_keeps_the_positive_population_grid():
+    from sklearn.linear_model import LogisticRegression
+
+    from cleverly.interventions import joint_density as jd
+    from cleverly.learners import Folds
+    from cleverly.learners.density import bin_edges, bin_occupancy
+
+    layout, branches, evaluations = _design_heavy_node(n=300)
+    weights = np.ones(layout.n)
+    weights[-1] = 0
+    train = np.arange(layout.n) < 200
+    parts = jd.evaluate_joint_density(
+        layout,
+        branches,
+        evaluations,
+        learner=LogisticRegression(max_iter=500),
+        weights=weights,
+        folds=Folds.single(layout.n),
+        n_bins=6,
+        fit_rows=train,
+    )
+    for j, name in enumerate(("D1", "D2"), 2):
+        dose = layout.natural[:-1, j]
+        edges = bin_edges(dose, 6)
+        density = parts.densities[name]
+        np.testing.assert_array_equal(density.edges, edges)
+        np.testing.assert_array_equal(density.occupied, bin_occupancy(dose, edges))
+    np.testing.assert_array_equal(parts.ratio()[-1], 0)

@@ -1136,3 +1136,34 @@ def test_a_regimen_no_unit_follows_names_no_in_sample_fit() -> None:
     assert "n_folds=1" not in texts["riesz_tmle"]
     assert "cross-fitted (R-L1), so choose a supported regimen" in texts["riesz_tmle"]
     assert "n_folds=1" in texts["tmle"]
+
+
+def test_zero_mass_at_risk_training() -> None:
+    frame, _ = make_longitudinal(n=600, seed=4)
+    frame["wt"] = (np.arange(len(frame)) % 5 != 0).astype(float)
+    study = CausalStudy(
+        frame,
+        design=LongitudinalTreatment(
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=["W1", "W2"],
+            time_varying=[[], ["L2"]],
+            censoring=["C1", "C2"],
+            weights="wt",
+        ),
+    )
+    result = _quiet(
+        study.identify(CONTRAST).estimate,
+        "riesz_tmle",
+        n_folds=2,
+        random_state=5,
+        simultaneous=False,
+        **PANEL_LEARNERS,
+    )
+    for fit in result.repeats[0].fits.values():
+        for record in fit.stages:
+            rep = record.direct
+            assert np.any(record.moment_rows & (frame.wt.to_numpy() == 0))
+            for i, train in enumerate(rep.train_rows):
+                eligible = record.moment_rows & (frame.wt.to_numpy() > 0) & (rep.folds != i)
+                np.testing.assert_array_equal(train, np.flatnonzero(eligible))

@@ -827,6 +827,23 @@ def _owner_values(
     return out
 
 
+def _iptw_tilt(
+    indicator: FloatArray,
+    g: FloatArray,
+    h: FloatArray,
+    weights: FloatArray,
+    scale: FloatArray,
+    *,
+    bounds: tuple[float, float],
+) -> tuple[FloatArray, FloatArray, str | None]:
+    """Solve in units of weighted mean absolute direction, then undo the change for replay."""
+    d = scale / np.mean(weights)
+    d = np.where(d > 0, d, 1.0)
+    fluctuation = solve_bounded_mechanism(indicator, g, h / d, weights, bounds=bounds)
+    epsilon = np.asarray(fluctuation.epsilon, dtype=float) / d
+    return fluctuation.propensity, epsilon, fluctuation.failure
+
+
 def _tilt_fold_slab(
     slab: FloatArray,
     covariates: FloatArray,
@@ -1665,9 +1682,8 @@ class AdaptiveIPTW(TMLE):
         failure: str | None = None
         rounds = 0
         while relative_score(score, scale) > self.tol and rounds < self.max_iter:
-            fluctuation = solve_bounded_mechanism(indicator, g, h, weights, bounds=(lower, upper))
-            g = np.asarray(fluctuation.propensity, dtype=float)
-            steps.append(np.asarray(fluctuation.epsilon, dtype=float))
+            g, epsilon, failure = _iptw_tilt(indicator, g, h, weights, scale, bounds=(lower, upper))
+            steps.append(epsilon)
             if slab is not None:
                 assert slab_regression is not None and own is not None
                 slab = _tilt_fold_slab(
@@ -1678,12 +1694,11 @@ class AdaptiveIPTW(TMLE):
                             for fold_g, fold_q in zip(slab, slab_regression, strict=True)
                         ]
                     ),
-                    np.asarray(fluctuation.epsilon, dtype=float),
+                    epsilon,
                     bounds=(lower, upper),
                     assignment=own,
                     production=g,
                 )
-            failure = fluctuation.failure
             regression = fit(g)
             h = covariate(regression, g)
             score = score_columns(indicator, g, h, weights, everywhere)
@@ -1734,6 +1749,7 @@ class AdaptiveIPTW(TMLE):
         """
         del g_bounds_conditional, intermediate_value, fold_report, repeat
         self._refuse_undeclared_functions()
+        self._check_arm_weights(data, estimands)
         requested = tuple(estimands)
         off_axis = [
             name

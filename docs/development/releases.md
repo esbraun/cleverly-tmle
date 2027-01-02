@@ -6,9 +6,36 @@ standards behind this process.
 
 ## Next release
 
-`cleverly.inference.results.transform_estimate` now raises `ValueError` for a pooled median of
-repeated splits and for an estimate that already has a transform. Either one could give a wrong
-interval. Pass the transform to `result.contrast()` on the original fit.
+A weighted point-treatment fit now stops before training if a requested treatment group
+has only rows of weight zero. Previously it could report a mean and interval based on
+extrapolation alone. The error names the group and, where relevant, its stratum or training
+fold. [Check your sampling weights](../user-guide/data-design.md#observation-weights-are-not-estimand-weights)
+before fitting again.
+
+For a [shift policy](../user-guide/policies.md), the default classifier now learns the
+dose range from training rows with positive observation weight. This can change estimates
+and intervals when a row with weight zero extends the range. The point fit also uses
+positive weights for its warning about doses outside the range. A declared point mass
+now needs a row with positive weight in every training set, including for vector treatments.
+The `ratio_trim` threshold and its reported shares leave out rows with weight zero.
+
+The comparison used four samples of 600 with logistic learners and no cross-fitting.
+The lowest and highest 2% of first doses received zero weight.
+The fix moved estimates by up to 0.115 standard errors for
+`TMLE`, 0.204 for `LTMLE` and 0.207 for `SDR`. Adding 70 rows with zero weight and doses
+between −9 and 14 moved them by up to 0.118, 0.052 and 0.053 standard errors, respectively.
+These comparisons use the standard error after deleting the excluded rows. With all
+weights positive, the estimates, intervals and influence curves matched the previous
+fits bit for bit, both in sample and with five folds.
+
+Rows with zero observation weight no longer count toward
+[declared stopping thresholds](../technical-reference/point-treatment-tmle.md#the-three-rules)
+in point and longitudinal TMLE. Under those rules they no longer change the step length
+of a joint update within a fold or the initial metric of a one-step hazard fit. They also
+no longer determine when DR-TMLE stops or switches to a bounded tilt, or how
+[direct Riesz fits](../technical-reference/riesz-tmle.md#the-direct-representer) choose
+their dictionary and penalty. Estimates, intervals and diagnostics can change.
+A direct fit now reports which fold and stage lack positive training weight.
 
 On a repeated fit, `result.repeats[r].estimates[name]` now gives a point and a descriptive
 spread. Read the interval, test and evidence label from `result[name]`. A blip node with
@@ -29,10 +56,19 @@ can now fit tightly grouped predictions by centering and scaling their logits. U
 or `predict_proba` to avoid cancellation in the expanded coefficients. A Super Learner may
 keep another candidate and a bootstrap may retain more draws, changing the interval.
 
+Rows with zero observation weight no longer affect treatment density bins, their training
+records or dose support counts. Weighted estimates, intervals and warnings can change.
+A [dose-response curve](../technical-reference/dose-response.md#the-estimator) now requires
+at least 20 distinct doses and an interval inside the range among rows with positive weight.
+
 Changing a time grid from weeks to days now scales both limits of a
 [restricted mean difference](../technical-reference/longitudinal-tmle.md#restricted-means-declared-on-the-estimand)
 by seven even when only one risk per plan enters the difference. Previously the change
 of units could switch the interval method.
+
+`cleverly.inference.results.transform_estimate` now raises `ValueError` for a pooled median of
+repeated splits and for an estimate that already has a transform. Either one could give a wrong
+interval. Pass the transform to `result.contrast()` on the original fit.
 
 Point-treatment fits now warn when the treatment model assigns an arm zero probability
 for every row used in a group. The [warning names the arm](../technical-reference/point-treatment-tmle.md#conditional-population-effects)
@@ -40,9 +76,19 @@ so you can check the predictions and refit. Estimates and intervals stay the sam
 
 Ratios of policies that share rows can now have wider, asymmetric intervals.
 Attributable risks and fractions, indirect mediation effects and incremental
-mediation effects also account for outcomes that few rows decide. A sensitivity
-analysis can keep a tilted point but withhold its limits at a shift where too few
-responders show both outcomes. See [inference](../technical-reference/inference.md#small-sample-scale).
+mediation effects also account for outcomes that few rows decide.
+
+The interval of a binary population attributable fraction now widens for independent rows
+when nobody in a [group has an observed outcome](../technical-reference/policy-ratio-interval.md#what-changed-for-the-population-attributable-fraction),
+or when all its observed outcomes agree. Limits can become several times wider, and the
+point estimate stays the same. Refit saved analyses to obtain them. A small group that shows
+both outcomes among very few responders gets no extra width, so its interval can be far too
+short.
+
+For binary outcomes, [missingness tilts](../technical-reference/validation-methods.md#targeted-missingness-tilt)
+now give limits for attributable risk and fraction where the table used to say
+“Missing limits”. Points stay fixed. Existing intervals can widen by more than
+10%. With weak overlap an interval can still miss even with both outcomes observed.
 
 The fast longitudinal bootstrap now works when a panel has fewer than ten distinct
 rows, as can happen with a binary covariate, treatment and outcome. The panel still
@@ -61,6 +107,16 @@ When every follower still at risk has an event, a
 can now lose its interval even if each cause has one. The estimate and diagnostic spread
 stay available. In a mixed `incidence_total()` table, each row that supplies inference
 keeps its standard error.
+
+AdaptiveIPTW now rescales the direction of each propensity update internally.
+Small outcome units could cause a spurious convergence warning. At very small
+or large scales the targeted estimate itself could change after conversion
+back to the original units, sometimes without a warning.
+
+The [AdaptiveIPTW guide](../technical-reference/adaptive-iptw.md#the-estimator)
+now explains why adding a constant to a continuous outcome can move the targeted
+ATE estimate. With `form="one_step"`, the estimate stays the same if each arm's
+reduced predictions shift by that constant.
 
 ## Release history
 
