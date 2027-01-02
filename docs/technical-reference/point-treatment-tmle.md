@@ -2303,6 +2303,30 @@ holds with refitted nuisances and the kept regression misses it by a known amoun
 stored matrices by hand.
 `tests/unit/test_learned_rule_fold_pairs.py` checks that no pair's rule reads either fold.
 
+#### When a fit withholds the interval
+
+The [fold covariance study](method-evidence/learned-rule-fold-covariance.md) and the
+[regret study](method-evidence/learned-rule-optimal-regret.md) report the intervals from
+their runs on 2026-12-28. A fit can now return a point and a diagnostic standard error
+but withhold its interval because the score separates. Each value and contrast counts
+separately, including contrasts built after fitting.
+
+A coverage floor asks how often a fit delivers an interval that covers. A withheld
+interval counts as a miss. A ceiling or a control meant to detect undercoverage reads
+only the intervals shown and fails if none were shown. Both readings use exact 99%
+binomial limits. Bias and standard error calibration keep all successful fits. For lost
+fits the study also checks each possible count of hits, restoring the losses to both
+denominators.
+
+The original pilots no longer assure a 0.90 chance of passing all gates together.
+In the fold covariance screen, 33 of 563 hits in 600 draws of `fold_targeting` were
+among 36 withheld intervals. That leaves 530/600 delivered and 530/564 shown.
+Projecting the lost hit shares to the registered sizes gives lower limits below 0.92
+for `fold_targeting` (0.8794) and for `strata` at W2 = 0 (0.9166) and W2 = 1 (0.9197).
+This calculation holds hits on shown intervals fixed and ignores uncertainty in the
+withheld shares. The earlier regret screen found 4 of 328 draws withheld in the
+diagnostic setting `small_constant_effect`. Neither screen changes a verdict or label.
+
 #### The label of a learned rule's value
 
 Every fit that targets the learned rule's own value or its contrast with a known regime reads `experimental`, whichever

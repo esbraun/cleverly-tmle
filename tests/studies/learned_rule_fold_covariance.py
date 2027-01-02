@@ -27,6 +27,13 @@ except ``estimated_mechanism``. No comparator computes this variance.
 No cell sets a support label. Every fit of the learned rule's own value is experimental whatever
 this study reads (:data:`cleverly._support.LEARNED_RULE_REASON`).
 
+The 2026-12-28 results use the earlier intervals. On a future run, separation counts
+as a miss for a floor and leaves the denominator for a ceiling or a test of undercoverage.
+Keep every point and diagnostic standard error. Test losses separately at every split.
+The pilot's joint probability of passing no longer assures 0.90. Holding shown hits fixed, the projected lower
+ends are below 0.92 for fold_targeting (0.8794) and strata at W2 = 0 (0.9166) and W2 = 1
+(0.9197). These scenarios do not change the recorded verdicts.
+
 Red cells, read as declared before the run. A coverage leg is red when its interval does not meet
 the gate, so a cell whose estimate is above 0.92 and whose lower end is below it is red.
 
@@ -221,7 +228,7 @@ PROPERTY_CELLS = _property_cells()
 #: the term. ``copied`` is 1 when the reported standard error is 0, because the rule gave every row
 #: the comparator's arm. ``rule_rows_checked`` counts the validation rows whose refit rule is the
 #: fit's, and ``solver_warnings`` the solver warnings of the fit and its refits.
-HARNESS_COLUMNS = ("curve_std_error", "copied", "rule_rows_checked", "solver_warnings")
+HARNESS_COLUMNS = ("withheld", "curve_std_error", "copied", "rule_rows_checked", "solver_warnings")
 
 HARNESS_ARTIFACT = "harness.csv.gz"
 
@@ -274,6 +281,11 @@ STUDY = StudyRecord(
 )
 
 CONFIGURATION = {
+    "interval_delivery": (
+        "Count separation as a miss for floors. Read ceilings and undercoverage only among "
+        "shown intervals. An upper test needs at least one shown interval. Retain every fit "
+        "for bias and SE calibration. Restore each loss to both denominators at every split."
+    ),
     "fit": (
         "TMLE(learned_rule=<rule>, interventions=[Static(1), Static(0)] where the setting reads "
         "contrasts, n_folds=<folds>, cv_evaluation=True, targeting_scheme='pooled', "
@@ -319,6 +331,7 @@ def harness_columns(fitted: law.Measured, item: law.Reading) -> dict[str, Any]:
         "copied": int(item.copied),
         "rule_rows_checked": fitted.rows_checked,
         "solver_warnings": fitted.solver_warnings,
+        "withheld": int(item.withheld),
     }
 
 
@@ -329,7 +342,7 @@ def _primary(
     fold_seed = stream_seed(record, "fold_partition", "primary", scenario, replicate)
     fitted = law.measured(law.CELLS[PRIMARY_CELL], frame, fold_seed)
     item = fitted.readings["value"]
-    return [
+    rows = [
         {
             "implementation": record.implementation,
             "scenario": scenario,
@@ -343,11 +356,17 @@ def _primary(
             "ci_lower": item.low,
             "ci_upper": item.high,
             "inference_scale": "identity",
-            "covered": int(item.low <= item.truth <= item.high),
+            "covered": int(not item.withheld and item.low <= item.truth <= item.high),
             "initial_estimate": fitted.untargeted,
             **harness_columns(fitted, item),
         }
     ]
+    _validate_primary(rows)
+    return rows
+
+
+def _validate_primary(rows: list[dict[str, Any]]) -> None:
+    law.require_delivery(rows, (*HARNESS_COLUMNS, "ci_lower", "ci_upper"))
 
 
 def _sample(record: StudyRecord, key: tuple[str, int, int]) -> pd.DataFrame:
@@ -372,6 +391,8 @@ def draw_and_fit(
         implementation=record.implementation,
         seed_of=lambda key: replicate_seed(record, key[0], key[1]),
     )
+    for batch in outcomes.kept:
+        _validate_primary(batch)
     rows = pd.DataFrame([row for fitted in outcomes.kept for row in fitted])
     return replication.result(outcomes, rows.loc[:, [*REPLICATE_COLUMNS, *HARNESS_COLUMNS]])
 
