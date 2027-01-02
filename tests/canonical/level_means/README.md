@@ -11,11 +11,13 @@ terms, including nonzero drift and deliberate faults.
 Use one independent generator per row with key [root, cell, index, 1, 9] and a zero-based
 index. Reserve 38762012 for timing and 38762013 for the registered run. Shard s of eight
 takes indices s−1 modulo eight. Reject samples before fitting only. Never replace a failed
-fit. In cells 1 through 6 a sample whose interval the library withholds stays in the
-cell and counts as a miss. Its length counts as 1 and its ordinary length as 0. In cell 1
-the targeting step has no finite solution when every untreated person above the cutoff has
-the outcome that no treated follower has, about 7 samples in 10,000. The merge prints the
-count of withheld samples. For all other samples of cells 1 through 8 require a nonempty constant set of treated followers at the
+fit. In cell 1 the targeting step has no finite solution when every untreated
+person above the cutoff has the outcome that no treated follower has. The library then
+withholds the interval. Such a sample stays in the cell and counts as a miss, with length
+1 and ordinary length 0. In 100,000 samples on another seed root the rate was .00071. The
+merge prints the count, and more than six turn the cell red. The targeting step of cells
+2 through 6 has one column, so it fails only if all followers share one outcome, which
+has probability below 1e-9. Any other withheld interval stops the run. For all other samples of cells 1 through 8 require a nonempty constant set of treated followers at the
 final visit. Require the public interval to contain the ordinary interval and match
 the independent calculation at relative tolerance 1e-10 and absolute tolerance 1e-13.
 Record coverage and length for the public, ordinary and score-only intervals, follower
@@ -41,7 +43,7 @@ and .4 elsewhere.
 The coverage gates invert two-sided exact 99% intervals against .92. Cell 8 uses
 the upper endpoint, cells 1 through 6 use the lower. Cell 7 has one-sided sign
 probability at most 1/256. The size command reports joint power by a union bound,
-assuming .95 coverage, expected width excess over 2.5 times ordinary at most −.06,
+assuming .95 coverage, the cell 1 rate above, expected width excess over 2.5 times ordinary at most −.06,
 .04 rescue probability, .63 ordinary coverage in cell 8 and successful fits.
 Stop on any other failure and retain all rows for diagnosis. Run only after review.
 

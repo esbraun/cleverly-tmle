@@ -167,6 +167,8 @@ def two(g, censor=False):
 
 
 N = [32, 2000, 2000, 4000, 2000, 2000, 2000, 1000, 1000]
+# Cell 1 samples without a finite targeting solution: the rate, and the most that may occur.
+SEPARATED, MOST = 0.00071, 6
 
 
 def draw(j, i, root):
@@ -174,13 +176,13 @@ def draw(j, i, root):
     if j in (4, 7):
         while (row := two(g)) is None:
             pass
-        return *row, 0.415
+        return *row, 0.415, False
     if j in (6, 8):
         e = hard(g.integers(2), g.binomial(2376, 0.0175), g.binomial(24, 0.0175))
         r = e._before_level._record
         n = r.population.nodes[0]
         # First retention is one and the rule starts at one.
-        return e, (n.taken == 1) / n.bounded[:, 1], 54 / 2424
+        return e, (n.taken == 1) / n.bounded[:, 1], 54 / 2424, False
     q = 0.5 if j in (0, 3) else 0.02
     kw = {}
     while True:
@@ -200,14 +202,17 @@ def draw(j, i, root):
     if j == 1 or (j == 0 and i % 2):
         if j == 0:
             f.W = 0.98 + (f.W - 0.5) * 0.03
-        e = point(f).single().estimates["ey_regime[rule]"]
+        result = point(f).single()
+        e = result.estimates["ey_regime[rule]"]
+        separated = result.fluctuations["regime"].separation is not None
     else:
         e = fit(f, q, 5 if j == 2 else 1, **kw).estimates["ey_regimen[rule]"]
-    return e, 1.0, t
+        separated = False
+    return e, 1.0, t, separated
 
 
 def one(j, i, root):
-    e, r, t = draw(j, i, root)
+    e, r, t, separated = draw(j, i, root)
     if not j:
         assert not e._level_hits and e.supplies_inference
         return [
@@ -220,7 +225,13 @@ def one(j, i, root):
             .tobytes()
             .hex(),
         ]
-    if j < 7 and root != TIMING and not e.supplies_inference:
+    if (
+        j == 1
+        and separated
+        and e.inference == "constant_arm_cell_plugin"
+        and not e._level_hits
+        and e._before_level is None
+    ):
         # A withheld interval is a miss at the full length, and adds no ordinary length.
         return [j, i, 0, 1.0, 0, 0.0, 0, 1.0, 0, 0.0, 0.0, 0.0, t, e.psi, 0.0, 0.0]
     assert len(e._level_hits) == 1
@@ -259,7 +270,9 @@ def size():
     fail = 0.0
     for j, n in enumerate(N[1:7], 1):
         k = int(binom.isf(0.005, n, 0.92)) + 1
-        loss = binom.cdf(k - 1, n, 0.95)
+        loss = binom.cdf(k - 1, n, 0.95 * (1 - SEPARATED * (j == 1)))
+        if j == 1:
+            loss += binom.sf(MOST, n, SEPARATED)
         if j == 3:
             loss += np.exp(-2 * n * 0.06**2 / 2.5**2)
         print(j, k, 1 - loss)
@@ -283,6 +296,8 @@ def passes(j, x):
         ok = binom.cdf(x[:, 4].sum(), n, 0.92) < 0.005
     else:
         ok = binom.sf(k - 1, n, 0.92) < 0.005
+    if j == 1:
+        ok = ok and (x[:, 8] == 0).sum() <= MOST
     if j == 3:
         ok = ok and x[:, 3].mean() <= 2.5 * x[:, 5].mean()
     return bool(ok)
