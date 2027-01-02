@@ -270,8 +270,15 @@ Everything else is measured from the committed results and checked at the precis
 | The SE ratio of the learned levels | Each learned level's SE ratio is quoted with its interval: 0.998 (0.985 to 1.010) at $z = 0$ and 0.983 (0.971 to 0.996) at $z = 1$. Plug-in learned rules read slightly below 1 at n = 2,000 |
 | One known rule, and its value only | Row `T48` was measured at the rule $\mathbb 1\{W_1 > 0\}$ and for its value. Its key also covers static regimes, contrasts between known regimes and any deterministic rule with a binary intermediate on the fold-evaluated path, and none of those was measured. T30, in sample with missing outcomes, is a different configuration |
 | A gross necessity misspecification | The necessity learner's limit rules treat everyone at $z = 0$ and nobody at $z = 1$, so the pair shows that targeting removes a large confounding bias, not a subtle one |
-| Compositions that were not measured | A rule learner with `intermediate=` refuses (X11 (j2)), and so do a non-binary intermediate (X63), strata under `cv_evaluation=True` (X28) and the placebo of a level in `refute`. The omitted-variable point bound runs and is not measured here. Weights, clusters, fold targeting, several splits, the stacked and in-sample reports, three or more arms and a known $g$ were not fitted |
+| Compositions that were not measured | The plug-in rule uses the outcome regression at each level. The separate rule learner ignores the intermediate in its pseudo-outcome and would target a different treatment effect. The fold-evaluated fit requires a binary intermediate and no baseline strata. `refute` cannot run a placebo for a level. The omitted-variable point bound runs and is not measured here. Weights, clusters, fold targeting, several splits, the stacked and in-sample reports, three or more arms and a known $g$ were not fitted |
 | Pointwise intervals | The study reads the pointwise interval of each level's value |
+
+For the known rule the calibration check reads SE ratio 1.007 (99% interval 0.990 to 1.025) and
+coverage 0.952 at z = 0, and 0.997 (0.980 to 1.015) and 0.9485 at z = 1 (10,000 draws). The
+control without the factor 1{Z = z} / q reads SE ratio 0.607 and 0.770.
+
+Along the known rule the minimum joint probability of treatment and intermediate was 0.11 at z
+= 0 and 0.21 at z = 1.
 
 ## Reproduction
 

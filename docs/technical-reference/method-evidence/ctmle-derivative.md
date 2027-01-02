@@ -268,6 +268,12 @@ The [red-cell ledger](red-cells.md) lists no red cell of this study.
 | The interval is measured under a correct outcome regression | The primary law has a correct GLM outcome and a consistent lasso mechanism. The wrong-outcome cells have a correct treatment law. The study does not test the collaborative claim, an interval under an inconsistent outcome regression. [F18](../../roadmap.md#f18-selector-path-c-tmle-inference) holds that claim. The sources report low coverage there |
 | The comparison with the ordinary TMLE is descriptive | The paired TMLE rows read no verdict. They show how far the derivative columns move the estimate and the interval. They do not show an advantage of the derivative covariate |
 
+For binary outcomes the study checked only the ATE of encoded arm 1 versus 0 and its corrected
+95% pointwise interval.
+
+For the binary ATE the `binary_declared_pair` derivative comparison passed with coverage
+0.92875.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/ctmle_derivative/README.md)

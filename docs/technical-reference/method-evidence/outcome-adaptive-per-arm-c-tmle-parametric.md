@@ -337,6 +337,16 @@ the committed results and checked at the precision printed.
 | The covariance is reported, not gated | [The covariance](#the-covariance) explains why. Only the ATE row and the cross-term control test it |
 | Intervals only | The bootstrap of an `oat` fit stays a diagnostic. This study does not measure it |
 
+The arm-0 mean's interval on the U-shaped law with the cubic basis is conservative where the
+leverage factor is held at 3: coverage 0.9607, SE ratio 1.0715 (99% interval 1.0572 to 1.0862),
+past the 1.07 bound.
+
+The `binary_population` band covered `ey0`, `ey1`, `ate`, `ey_obs`, `par` and `paf`. Other
+subsets rely on the multiplier argument. No band covered the risk or odds ratio.
+
+The curve of `ey_obs` is the shipped empirical curve. The cell
+`binary_population__ey_obs__corrected` measures its interval.
+
 ## Reproduction
 
 Run `python -m tests.canonical.ctmle_oat_per_arm_parametric.regenerate` to regenerate the

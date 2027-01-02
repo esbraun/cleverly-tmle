@@ -191,3 +191,6 @@ the committed results and checked at the precision printed.
 | the paired rows are not an exactness check | the two fluctuations differ by construction, so the pairs read under the default margins |
 | a policy must be known and fixed | a policy learned from the sample, or one that depends on the law, is outside this evidence |
 | no cell for a categorical treatment, a risk-ratio tilt or a randomized policy | these compositions have the exact-law and end-to-end evidence of the [point-treatment section](../point-treatment-tmle.md#modified-treatment-policies) only |
+
+For the halving policy the SE ratio interval reached 1.0886, with coverage between 0.9485 and
+0.9713.

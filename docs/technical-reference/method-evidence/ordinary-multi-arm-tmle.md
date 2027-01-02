@@ -147,3 +147,7 @@ longitudinal treatment. Each of those is a separate row, not an implied one.
 R `tmle3` receives numeric arm codes because the pinned adapter mishandles a factor column in
 counterfactual prediction. The law is linear in that code. `cleverly` still receives the original
 labels and a saturated arm design, so the label-to-column mapping stays under test.
+
+The interval of the medium against high contrasts and of the low against high risk ratio is
+conservative with the variance read at the calibrated propensity: coverage 0.9662 to 0.9712, SE
+ratio 1.1190 to 1.1261, with 99% upper ends to 1.2031, past the 1.2 bound.

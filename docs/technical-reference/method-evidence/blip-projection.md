@@ -249,6 +249,20 @@ the committed results and checked at the precision printed.
 The causal interpretation requires consistency, sequential exchangeability and positivity. The
 [identification](../blip-projections.md#identification) section states them.
 
+The fixed-learner cells fit the saturated cell-means outcome and the exact main-terms GLM
+mechanisms. The cross-fitted interval needs nuisance fits that meet the rate condition, which the
+analyst checks. N-sl measured one Super Learner with a CatBoost member on law N at n = 4,000,
+which passed.
+
+At n = 4,000 law Q retained about 80% of units at node 1. On law V about 1,700 units remained
+at risk at node 3 across 64 saturated history cells. Large inverse weights amplify the sampling
+variation in those small cells.
+
+Before the standard error change, the first blip intercept at n = 500 covered 0.920 and 0.919 at
+five and ten folds. Some longitudinal intervals were wide, including ten-fold always-treat means
+with coverage 0.967 and 0.968. The [fold comparison](../../roadmap.md) separates these from the
+incremental policy fold effect.
+
 ## Reproduction
 
 `tests/canonical/blip_projection/regenerate.py` is the declared run; `--shard i/3` and `--merge`

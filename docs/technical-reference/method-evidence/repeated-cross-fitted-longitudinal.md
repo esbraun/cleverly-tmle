@@ -336,6 +336,10 @@ known-mechanism rows, so it names none.
 | Every calibration and primary fit uses `random_state = 0` | All replications share one set of three fold partitions. The folds do not depend on the data, so each replication stays valid |
 | `SDR` equals `LTMLE` under saturated cell means | The pilot SE ratios of the two estimators correlate at 1.000. The `SDR` cells exercise the code path of `SDR`, not independent statistical evidence |
 
+The rule studied treats at the second decision only, if L2 is one.
+
+Law I is measured at n = 80,000, where its second-order bias is small.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/longitudinal_repeated_crossfit/README.md)

@@ -249,6 +249,10 @@ The causal interpretation requires consistency, sequential exchangeability, long
 positivity, and conditionally independent censoring. Single-correct-nuisance cells establish
 consistency only. Calibrated inference uses the cells where both nuisance sequences are correct.
 
+In the [full-refit bootstrap study](full-refit-bootstrap-and-derived-contrasts.md), five-fold
+LTMLE at n = 1,000 gave SE ratio intervals of 1.1663 to 1.3066 for the always-treat mean and
+1.2019 to 1.3336 for always minus never. Both percentile intervals covered too often.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/lmtp_ltmle/README.md)

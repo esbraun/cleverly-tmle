@@ -326,6 +326,27 @@ the committed results and checked at the precision printed.
 | one calibration cell is red under `reporting` | the `weighted_t5` SE-ratio interval reaches past its band. The reported standard error equals the efficiency bound. The `X13-finite-sample` owner holds it |
 | `survtmle`'s `bounds=` | paired in the [node-bounds study](survival-node-bounds.md), whose comparison with R `survtmle` 1.1.1 passes |
 
+Only the weighted five-visit calibration missed the SE ratio criterion (0.9807 to 1.0762). The
+ordinary fit passed. The in-sample three-arm calibration checked only the visit 3 difference of
+arm 2 minus arm 0. Weighted, continuous-time and end-of-study differences give no separate
+arm-risk evidence.
+
+For the visit-3 Wald risk difference between arms 2 and 0 in either direction (third and first
+treatment levels in data order), each separate terminal outcome regression may use up to 31
+columns with at least 348 effective plan rows and 41 effective events or non-events, whichever is
+fewer. The regressions at visits 1 and 2 keep their tighter limits.
+
+The three-arm study measured 2 minus 0 on simulated samples of 2,000 people. Every fit in the
+study had 31 columns at visit 3. No smaller width was tested, and no fit was at both limits at
+once. Both limits come from arm 2. Arm 0 never had fewer than 443 plan rows or 63 events. The
+opposite direction is the same number with its sign changed, and was not studied separately.
+
+Eight of the 1,600 fits fell outside these limits. The exception concerns the contrast alone and
+used an earlier interval calculation.
+
+For the clustered survival fits, the study used at least 25 equal clusters with equal total
+weights.
+
 ## Reproduction
 
 The [manifest](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/point_survival/manifest.json)

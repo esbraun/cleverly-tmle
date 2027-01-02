@@ -355,6 +355,13 @@ from the committed results and checked at the precision printed.
   outcomes that are not binary have no cell here.
 - **No comparator** for the means and the ratios.
 
+With a wrong treatment mechanism, most of the study's fits that compare arm codes 1 and 2 had an
+arm below the sparse-arm floor. This is a robustness check.
+
+The two-arm and three-arm designs each used one binary-outcome law with a three-level covariate
+at n = 3,000. The nuisance fits used exact tables, saturated regressions or a constant outcome
+regression. Neither design tested a flexible learner.
+
 ## Reproduction
 
 `tests/canonical/composite_tmle_targets/regenerate.py` regenerates the study and states the run

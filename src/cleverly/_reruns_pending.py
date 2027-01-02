@@ -16,7 +16,6 @@ from types import MappingProxyType
 from typing import Final
 
 __all__ = [
-    "DECIDING_UNITS",
     "RERUNS_PENDING",
     "WINDOW_FIT",
     "pending_limits",
@@ -27,18 +26,8 @@ WINDOW_FIT: Final[str] = (
     "the change that fits every continuous-time hazard only up to the last target time"
 )
 
-#: X319's leverage correction and its count of the units that decide a coefficient, as a clause.
-DECIDING_UNITS: Final[str] = (
-    "the leverage correction of working-model coefficients, which hides an interval that fewer "
-    "than three clusters decide"
-)
-
 #: Each registered study whose rerun is pending, and the change its committed run predates.
-RERUNS_PENDING: Final[Mapping[str, str]] = MappingProxyType(
-    {
-        "few-cluster-longitudinal-msm": DECIDING_UNITS,
-    }
-)
+RERUNS_PENDING: Final[Mapping[str, str]] = MappingProxyType({})
 
 
 def pending_limits(studies: Iterable[str]) -> tuple[str, ...]:

@@ -193,6 +193,15 @@ from the committed results and checked at the precision printed.
 - **No band.** The simultaneous band under a rule is not measured, and the bootstrap is refused.
 - **No comparator.** No package widens a Wald interval by its remaining score.
 
+Measured in sample at n = 2,000 on the canonical-ltmle censored two-node law, for the ATE of the
+always and never regimens.
+
+On the one-step hazard walk a residual of at least 0.01 SE occurred on 81.6% of draws with
+`scaled_var` and 24.8% with `sample_size`. The separate stress test checked the arm-1 risk.
+
+Measured at n = 2,000 on the point-survival-curve five-visit law, for the risk difference at visit
+5. The simultaneous band under a rule is not measured.
+
 ## Reproduction
 
 `tests/canonical/option_stopping_ltmle/regenerate.py` regenerates the study and states the run

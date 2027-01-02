@@ -199,6 +199,14 @@ from the committed results and checked at the precision printed.
   experimental, although the fast-tier exact-law tests cover the curve with weights, missing
   outcomes and strata.
 
+Measured with the treatment mechanism declared by column and equal to the law's. A declared
+mechanism that is wrong biases the estimate whatever the outcome regression (study
+known-score-att, cell `s_att__declared_constant`: bias -0.66, about 11 SD). Interval
+calibration and the efficiency gain over the arm-mean form were measured on a two-arm
+continuous outcome with a correct outcome regression. The binary and three-arm cells measured
+bias and coverage with a misspecified outcome regression only, where the gain is about 1% of
+the variance.
+
 ## Reproduction
 
 `tests/canonical/known_score_att/regenerate.py` regenerates the study and states the run form. It

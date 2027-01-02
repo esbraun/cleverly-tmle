@@ -232,8 +232,8 @@ rows sit below it ($n_\kappa$ = 52,158), and so do the `ate_regimen[p5 vs natura
 
 At 104,400 rows the `p4` truth twins cover 0.947 to 0.952 with SE ratios of 0.987 to 0.993. The `p4` and `p4_sdr`
 calibration twins have SE ratios of 1.007 and 1.016 with coverage of 0.955 and 0.954.
-At 6,400 rows the `p5` contrast twins cover 0.951 and 0.957 with SE ratios of 0.983 and 1.043.
-The `p5` and `p5_sdr` calibration twins have SE ratios of 1.001 and 1.002 with coverage of
+At 6,400 rows the LTMLE and SDR `p5` contrast twins cover 0.951 and 0.957 with SE ratios of 0.983 and 1.043.
+The LTMLE (`p5`) and SDR (`p5_sdr`) calibration twins have SE ratios of 1.001 and 1.002 with coverage of
 0.949 and 0.944. Every twin passes.
 
 In this study's primary configuration the `p4` Wald RMS ratio intervals include 1,
@@ -299,3 +299,13 @@ the committed results and checked at the precision printed.
 | the primary rows use main-terms learners | the primary phase matches the comparator's `SL.glm`. The property cells read the correct outcome model |
 | the atom covers one node | plan `p5` sends an interval to an atom at node 2 only. An atom with a near-zero mass is outside this evidence |
 | the atom scenarios are margin-read | `lmtp` fits a different node-2 design at the atom, so the atom rows show agreement within the margin and not exactness |
+
+For SDR the two-branch policy `p4` produced heavy cumulative ratios. At n = 4,000 the `p4_sdr`
+calibration contrast against the natural course covered 0.9347 with an SE ratio of 0.9412
+(interval 0.9087 to 0.9764).
+
+For `ate_regimen[p5 vs natural]`, the original LTMLE and SDR contrasts and calibration cells
+fell below twice the tail size of 3,120. At 6,400 rows the LTMLE calibration SE ratio interval
+was 0.973 to 1.030 and the SDR interval was 0.974 to 1.032.
+
+Policy `p5` keeps the first dose and sends an interval of the second dose to its declared atom.

@@ -206,6 +206,18 @@ from the committed results and checked at the precision printed.
 - **No weights, clusters, strata or missing outcomes.** Each is a separate composition and
   reads experimental.
 
+In sample, the study checks ATE calibration. The primary run reports coverage for both arm means.
+
+The interval holds under the declared restriction that treatment depends on the adjustment
+covariates only through the subset. A regression of the treatment on the left-out covariates
+can check it, for the dependence that regression represents. When treatment also depends on a
+left-out covariate, the estimate keeps the term the restriction hides: with an outcome
+regression that converges slower than root-n its standardized bias grows in magnitude, reaching
+-1.875 SD at n = 16,000 (study option-treatment-adjustment, cell `instrument_slow_outcome`),
+and with a correct parametric outcome regression the interval under-covers (cell
+`instrument_parametric`: SE ratio 0.91, coverage 0.926). Measured on a binary outcome with
+logistic regressions.
+
 ## Reproduction
 
 `tests/canonical/option_treatment_adjustment/regenerate.py` regenerates the study and states

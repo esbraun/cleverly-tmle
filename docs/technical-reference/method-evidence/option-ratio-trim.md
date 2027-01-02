@@ -31,7 +31,7 @@ $\tilde R_t$ is the trimmed and $R_t$ the true cumulative ratio. That term vanis
 iterated outcome regression is correct, and it stays on the trimmed share when one is wrong.
 So the trimmed point estimate is consistent when the outcome regressions are, and the trim
 removes double robustness on the trimmed share. A trimmed fit withholds its standard error
-(`trimmed_ratio_plugin`, roadmap F30): the study reads the point estimate only.
+(`trimmed_ratio_plugin`): the study reads the point estimate only.
 
 No canonical implementation is compared. An `lmtp` pairing of the trimmed fits is possible later and
 blocks nothing. The study rests on exact limits.
@@ -198,12 +198,21 @@ from the committed results and checked at the precision printed.
 - **Measured with a linear outcome regression that is correct.** The `G56` rows pin
   `LinearRegression` for the outcome and pseudo-outcome regressions, so another learner reads
   experimental. Pinning the class does not make a linear regression correct on other data.
-- **No interval.** The trimmed fit withholds its standard error (F30), and its plug-in
+- **No interval.** The trimmed fit withholds its standard error because trimming removes the score correction on the trimmed share, and its plug-in
   diagnostic understates the spread.
 - **One two-node law with censoring and one regimen.** Other node counts, regimens, survival
   outcomes, the hazard path, weights and clusters with the option read experimental.
 - **Quantiles 0.95 and 0.99 only.** The gated cells trim at 0.95; the 0.99 rows are reported.
 - **No comparator.** No `lmtp` pairing has run.
+
+The trimmed point estimate is consistent when every iterated outcome regression is. The trim
+removes the double robustness on the trimmed share: with an outcome regression that ignores W
+the trimmed fit is biased by 1.90 SD for LTMLE and 2.43 SD for SDR, where the untrimmed fit is
+not (study option-ratio-trim, cells `trim_necessity`). Measured with `LinearRegression` outcome
+and pseudo-outcome regressions on a law where they are correct. Trimming leaves first-order
+error from the outcome regressions, so the interval is withheld and the plug-in standard error
+is a diagnostic, 0.55 to 0.58 of the spread of the trimmed estimate, with coverage 0.72 to
+0.73.
 
 ## Reproduction
 

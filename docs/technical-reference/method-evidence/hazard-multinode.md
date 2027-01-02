@@ -452,6 +452,30 @@ from the committed results and checked at the precision printed.
 | support rows | the `G62` rows license the in-sample one-cause fits of the three-node and four-node laws under `targeting="iterative"`, with the band, and the working model under `targeting="one_step"`. A one-step regimen fit, a cross-fitted or competing-risk fit, and any other node count or treatment level count match no row and are labelled `experimental` |
 | no comparator | no external implementation targets these hazards over treatment paths |
 
+Three nodes, regimens always, never, a known rule of W, a known policy that reads the previous
+arm, and a draw at node 1 then kept. The primary rows read coverage 0.934 to 0.955 over 2,400
+draws, the calibration cells SE ratio 0.993 to 1.004 over 5,198, and the max-t band over every
+risk and contrast joint coverage 0.941.
+
+The one-cause study used binary W1, four levels of W2, logistic treatment given W and the
+previous arm, dropout and a logistic hazard given W and the last two arms. The main fits used
+correctly specified logistic models, one fold, n = 2,000 and `g_bounds=1e-3`. Only robustness
+checks used a wrong or node-only hazard or wrong mechanisms. Cross-fitting, competing causes,
+more than two treatment levels, observation weights, clusters, `node_bounds`, flexible learners
+and one-step regimen curves rely on `tests/unit/test_hazard_multinode.py`. The analysis
+excluded draws with a treatment prefix on which everyone or nobody had the event. It therefore
+gives no evidence for the additional constant-path variance, which working-model coefficients
+omit.
+
+Four nodes, regimens always, never and a known policy over 16 paths. The primary rows read
+coverage 0.940 to 0.961 over 2,400 draws, the calibration cells SE ratio 0.985 and 0.999 over
+5,200, and the max-t band over every risk and contrast joint coverage 0.948.
+
+The logit working model (1, d, t, d W1) over the eight static paths of the three-node law, with d
+the cumulative dose through t and uniform cell weights. The primary rows read coverage 0.947 to
+0.954 over 2,400 draws and the calibration cells SE ratio 0.985 and 0.997 over 5,200. No band is
+validated on this fit.
+
 ## Reproduction
 
 Run `python tests/canonical/hazard_multinode/regenerate.py --output DIR` with an empty scratch

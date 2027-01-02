@@ -293,6 +293,37 @@ controls cover 0.57 to 0.86.
 | in-sample fits only | cross-fitted clustered fits rest on their own rows |
 | no comparator | no pinned implementation reports this interval with these nuisances |
 
+Measured at 40, 60 and 100 clusters on equal clusters of 10, informative unequal sizes (2 to
+18) and the same law cluster-randomized. Binary outcome, unweighted, an estimated parametric
+(Donsker-class) propensity, measured with `GLM(family="binomial")`. The study did not check a
+declared mechanism.
+
+At 40 and 60 clusters the lowest normal-reference coverage of clustered-in-sample-tmle is 0.953
+on equal clusters of 10, 0.959 on informative unequal sizes and 0.956 on the cluster-randomized
+law (each `ey0` at 60 clusters).
+
+The clustered in-sample study used a latent cluster effect and no observed cluster covariates.
+The design-width study included two cluster covariates unrelated to treatment or outcome.
+
+Cluster sizes: 10, or uniform on 2 to 18, in clustered-in-sample-tmle, and 20 or 200 rows in every
+cluster in in-sample-design-width-clusters. A dominant cluster or heavy-tailed sizes are not
+measured.
+
+Cluster-randomized assignment: treatment probability 1/2 with sizes 2 to 18
+(clustered-in-sample-tmle), and 40 of 80 or 41 of 110 clusters treated, 20 rows each
+(in-sample-design-width-clusters). Stratified or matched cluster-randomized designs are not
+measured.
+
+The [study of cluster designs](in-sample-design-width-clusters.md) fitted an outcome model of 3
+columns where treatment shares differ between clusters. Its five designs had 40 to 110 clusters of
+equal size and mean risks of 0.4 and 0.5, and it scored the arm means, the ATE and both ratios. Three
+columns were not measured at 111 to 149 clusters, with clusters of unequal size or with a rarer
+outcome. Where the shares do not differ, the [width study](in-sample-design-width.md) fitted up to
+.20 columns per cluster at 100 clusters.
+
+The study used at least 40 clusters. The largest cluster reached 2.61 times the mean by size and
+2.61 times the mean by weight.
+
 ## Reproduction
 
 The [regeneration script](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/clustered_in_sample_tmle/regenerate.py)

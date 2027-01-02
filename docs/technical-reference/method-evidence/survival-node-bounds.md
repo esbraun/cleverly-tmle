@@ -250,6 +250,11 @@ from the committed results and checked at the precision printed.
 The causal interpretation requires consistency, conditional exchangeability given `W1` and `W2`,
 positivity, and censoring that is independent of the event given the arm and `W1` and `W2`.
 
+The in-sample mean and hazard fits at n = 2,000 used upper bounds of 1.1 times the largest true
+at-risk iterated mean and hazard respectively. The mean fit used quasibinomial node regressions
+and logistic mechanisms. The hazard fit used a pooled logistic model. R `survtmle` agreed in
+all 12 paired comparisons.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/survival_node_bounds/README.md)

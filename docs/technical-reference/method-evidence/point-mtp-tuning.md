@@ -180,3 +180,11 @@ the committed results and checked at the precision printed.
 | the cap is a dose quantile | other tuners at a point treatment are outside this evidence |
 | the fitted policy is one shift rule | a `FittedPolicy` that fits another rule is outside this evidence |
 | there is no external comparator | no other implementation fits these targets |
+
+Measured at n = 2,000 on one point law with a Beta outcome, the oracle density and a
+`DoseQuantile` cap on the population target. The study checked additive shifts only. Scaling,
+piecewise maps, other tuners, a learned density and two settings together are not covered.
+
+Measured at n = 2,000 on one point law with a Beta outcome, the oracle density on 320 bins and
+five cross-fitted folds, for a `FittedPolicy` that chooses one capped additive shift on each
+fold. Other fitted rules are not covered.

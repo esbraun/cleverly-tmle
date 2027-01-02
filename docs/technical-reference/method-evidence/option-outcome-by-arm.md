@@ -195,6 +195,10 @@ from the committed results and checked at the precision printed.
   more than two arms or weighted fits.
 - **No comparator.** No maintained implementation reports this interval.
 
+On the binary law the primary in-sample TMLE run checked both arm means and the ATE. The
+separate calibration check concerned the ATE. For unbounded continuous outcomes in sample and
+for stacked predictions the calibration checks concerned only the ATE.
+
 ## Reproduction
 
 `tests/canonical/option_outcome_by_arm/regenerate.py` regenerates the study and states the run

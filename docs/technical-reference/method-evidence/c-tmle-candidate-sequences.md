@@ -220,6 +220,8 @@ The [red-cell ledger](red-cells.md) records the owner of each failure.
 | The lasso final step returns to the unpenalized end on most fits | On these laws the lasso estimate and plain TMLE are close in distribution. The replay gates, not the truth gates, show that the sequence is built as R builds it. The `binary_learners` path accepted one candidate on 200 of 200 replicates of an emulation before the run, and the terminal on 151. Its replay checks the first round of fluctuations, and one round after one update on the other 49. The `binary_lasso` replay checks the longer update chain: 78 of 160 emulated replicates accepted two or more candidates |
 | The parity claim is narrow | It covers binary, two-arm, complete-outcome, GLM-outcome, non-cross-fitted ATE estimation only |
 
+The C-TMLE plug-in interval is withheld.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/ctmle_sequences/README.md)

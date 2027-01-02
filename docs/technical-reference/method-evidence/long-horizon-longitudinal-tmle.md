@@ -441,6 +441,19 @@ The causal interpretation requires consistency, sequential exchangeability, long
 conditionally independent censoring. The calibration, bias and rate families test the validity of the interval
 and the estimate under those conditions. They do not test the conditions.
 
+For the binary designs with three, four and five decisions, the sample sizes were 4,000, 16,000
+and 76,000 respectively. The study judged Wald intervals at or above twice each target’s tail
+size and 199-refit BCa intervals below it. Only the five-decision binary design included the
+stochastic plans `coin` and `coinlast`.
+
+In the binary design a rule used a baseline covariate and then the current covariate. The known
+policy assigned treatment with probability 0.5 to 0.75. The comparison specified the second policy
+as the reference at fit time.
+
+Both duration-model coefficients passed the sample-size requirement at n = 96,000. Twice the
+exact-law tail size was 94,226 for the intercept and 50,908 for duration. The MSM fit used no
+bootstrap.
+
 ## Reproduction
 
 The [regeneration script](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/long_horizon_ltmle/regenerate.py)

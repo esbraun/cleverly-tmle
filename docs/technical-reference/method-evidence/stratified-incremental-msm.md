@@ -535,6 +535,23 @@ refined density, which kept replicate 398 and read the cell green.
   them.
 - `targeting_scheme="fold"` and `cv_evaluation=True` refuse strata, so neither is measured.
 
+The doubled-sample stratum 0 ATE failed the worst-case check with one failure in 2,000 fits. The
+coverage interval was 0.9222 to 0.9506 and the SE ratio interval was 0.9316 to 1.0113.
+
+At n = 2,000 the eight dose coefficients had SE ratios of 0.968 to 1.025 and coverage of 0.942
+to 0.958 with the logit link. With the identity link these ranges were 0.971 to 1.025 and 0.942
+to 0.960. Only n = 8,000 counted toward calibration.
+
+For the logit dose model, with the treatment model right and the outcome model wrong (n = 2,000)
+the bias claim covers the MSM slopes: standardized bias -0.006 to 0.044, coverage 0.949 to 0.957.
+The intercepts are readings, with standardized bias -0.054 to 0.092. The v1 slope has no gated
+control, because the wrong outcome model is nearly right in that stratum.
+
+For the identity dose model, with the treatment model right and the outcome model wrong (n =
+2,000) the bias claim covers the MSM slopes: standardized bias -0.019 to -0.006, coverage 0.961 to
+0.994, so the interval is conservative there. The intercepts are readings, with standardized bias
+-0.019 to 0.009.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/npcausal_stratified_incremental/README.md),

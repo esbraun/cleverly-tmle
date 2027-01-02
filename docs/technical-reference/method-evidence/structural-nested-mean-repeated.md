@@ -774,6 +774,26 @@ The causal interpretation requires consistency, sequential exchangeability and l
 positivity. The [model](../structural-dynamic-effects.md#the-model) section states the model
 assumption.
 
+The median of 11 two-fold splits was measured on independent, unweighted observations with
+correctly specified GLMs. All study estimates were checked at n = 2,000. Laws S2, H and L also
+ran at 500 and 8,000. Evidence for other sample sizes, including larger ones, and larger odd
+split counts rests on theory.
+
+An even number of splits, splits supplied as frozen folds, and repeated fits of three folds or
+more were not measured.
+
+On these laws a single two-fold split also calibrates: the study's cells cannot tell 11 splits
+from one two-fold split. The need for 11 splits rests on the few-fold decision study
+(`snmm_few_folds`), where one two-fold split under-covered on thin cells and two folds with 11
+splits did not, and on theory.
+
+The interval needs nuisance fits that meet the rate condition, which the analyst checks. Each
+nuisance is trained on half the sample, so the condition is harder to meet than at ten folds. Two
+folds with 11 splits were measured with an adaptive learner only on the few-fold study's thin
+cells.
+
+Fits below 500 units are not covered: the two-fold defect is larger there (few-fold study scope).
+
 ## Reproduction
 
 The

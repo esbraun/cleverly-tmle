@@ -16,7 +16,7 @@ from scipy.stats import binom
 
 from cleverly import _inference_status as status
 from cleverly import _longitudinal_floors as longitudinal_floors
-from cleverly._reruns_pending import RERUNS_PENDING
+from tests.canonical.recorded_before import is_dated
 from tests.studies import clustered_panel_laws as law
 from tests.studies import few_cluster_longitudinal_designs as designs
 from tests.studies import few_cluster_longitudinal_looks as looks
@@ -263,9 +263,8 @@ def test_the_working_model_entries_are_the_recorded_floors() -> None:
         assert entries[(family, design, "msm_identity")] >= entry
 
 
-def test_the_raises_after_the_run_last_until_its_rerun() -> None:
-    """Every raise lifts its entry above the recorded floor, and the raises stand exactly while the
-    study's rerun is pending. The rerun's registration removes both."""
+def test_the_raises_are_later_than_the_recorded_run() -> None:
+    """The refits raised the recorded floors without changing the original run."""
     recorded = _floors(msm.STUDY)
     raises = {
         (family, status.PanelDesign(*design), kind): entry
@@ -274,7 +273,9 @@ def test_the_raises_after_the_run_last_until_its_rerun() -> None:
         if entry is not None
     }
     assert all(recorded[key] < entry for key, entry in raises.items())
-    assert bool(raises) == (msm.STUDY.slug in RERUNS_PENDING)
+    assert is_dated(msm.STUDY.artifacts.name)
+    assert raises
+    assert all(status.LONGITUDINAL_ESTIMAND_FLOORS[key] >= entry for key, entry in raises.items())
 
 
 def test_the_working_model_bounds_are_the_pilots() -> None:
@@ -497,6 +498,12 @@ def test_the_page_tables_are_the_package_tables(study: StudyRecord) -> None:
                     if entry != "none"
                 }
     assert printed == _entries(model=study is msm.STUDY)
+    historical = {
+        (family, law.DESIGNS_BY_NAME[name].package, kind): entry
+        for (family, name, kind), entry in record.historical_floors().items()
+        if _is_model(kind) == (study is msm.STUDY)
+    }
+    assert historical == printed
 
 
 def test_unverified_longitudinal_entries() -> None:

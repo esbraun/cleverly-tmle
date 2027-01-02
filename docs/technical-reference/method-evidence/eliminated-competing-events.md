@@ -275,6 +275,27 @@ from the committed results and checked at the precision printed.
 | one paired scenario, with inert fluctuations | R `lmtp` pairs only the one-fold time-varying scenario. With saturated nuisances its fluctuation is zero, so the pairing checks the recursion and influence curve, not the targeting step |
 | no weights, clusters or missing outcomes | each is a separate composition and reads experimental |
 
+For in-sample LTMLE the time-varying design used two binary treatment nodes with a time-varying
+covariate, two static plans and a dynamic one, horizons 1 and 2. The primary rows read coverage
+0.945 to 0.951 over 2,800 draws. The calibration cell reads SE ratio 0.990 and coverage 0.947
+over 4,800 draws.
+
+Every nuisance in the study is a saturated cell mean on a discrete law, n = 16,000, so a
+flexible learner, a continuous covariate and another n rest on the theory alone. One prevented
+cause and one remaining cause. The fits used neither weights nor clusters. The paired R `lmtp`
+comparison covered only the in-sample time-varying design, with the prevented cause included in
+censoring.
+
+Two outer folds, with the prevented-cause factor fitted by the censoring learner's clone. The same
+law and estimands as the in-sample fit, coverage 0.945 to 0.956 over 2,800 draws. No property cell
+reads the cross-fitted fit. At n = 16,000 its spread sits up to 1.32 times the efficient one while
+its reported SE tracks it (SE ratio 0.949 to 1.033).
+
+A three-level baseline treatment held over three nodes, horizons 1 to 3. At t = 3 the influence
+curve rests on Kish sizes near 30 to 60 and the fit warns `SparseInfluenceWarning`. The primary
+rows read coverage 0.938 to 0.953 over 2,800 draws, and the calibration cell at t = 3 reads SE
+ratio 0.992 and coverage 0.945 over 4,800 draws.
+
 ## Reproduction
 
 `tests/canonical/eliminated_competing_events/regenerate.py` regenerates the study, R `lmtp`

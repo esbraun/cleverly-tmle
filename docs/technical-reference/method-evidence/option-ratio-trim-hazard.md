@@ -26,7 +26,7 @@ at-risk indicator and $\bar\kappa_l$ the bracket of cause $l$. The term vanishes
 node's hazard regression is correct, because each martingale increment has mean zero for any
 weight, and it stays on the trimmed share when one is wrong. So the trimmed point estimate is
 consistent when the hazard regressions are, and the trim removes double robustness on the
-trimmed share. A trimmed fit withholds its standard error (`trimmed_ratio_plugin`, roadmap F30):
+trimmed share. A trimmed fit withholds its standard error (`trimmed_ratio_plugin`):
 the study reads the point estimate only. Under a binding trim each regimen is targeted by its
 own walk, so a regimen's limit does not depend on the other regimens of the fit.
 
@@ -244,7 +244,7 @@ from the committed results and checked at the precision printed.
 - **The two plans' risks at the last visit.** The gated cells scored no earlier visit and no
   difference, so those point estimates read experimental
   ([targets](../longitudinal-tmle.md#which-estimates-a-support-row-covers)).
-- **No interval.** The trimmed fit withholds its standard error (F30), and its plug-in
+- **No interval.** The trimmed fit withholds its standard error because trimming removes the score correction on the trimmed share, and its plug-in
   diagnostic understates the spread.
 - **One three-node single-cause law with a baseline treatment.** The trim binds at node 1 only;
   the cap at later nodes rests on the unit tests. Rule regimens, competing risks, `node_bounds=`,
@@ -252,6 +252,22 @@ from the committed results and checked at the precision printed.
   clusters with the option read experimental. Separable regimens with the option are refused.
 - **Quantiles 0.95 and 0.99 only.** The gated cells trim at 0.95; the 0.99 rows are reported.
 - **No comparator.** No package targets a trimmed hazard weight.
+
+The trimmed point estimate is consistent when every node's hazard regression is. The trim
+removes the double robustness on the trimmed share: with hazards that ignore W the always-treat
+fit trimmed at 0.95 is biased by 3.1 SD, on its exact limit, where the untrimmed fit is not
+(study option-ratio-trim-hazard, cells `hazard_trim_necessity`). Measured only with node-wise
+logistic hazard regressions on a law where they are correct. With any other hazard learner the
+claim holds only as far as that learner is consistent. Trimming leaves first-order error from
+the hazard regressions, so the interval is withheld and the plug-in standard error is a
+diagnostic, 0.38 to 0.43 of the spread of the trimmed estimate, with coverage 0.53 to 0.59.
+
+Measured at n = 2,000 on a three-node single-cause law with one baseline treatment, for the
+risk at node 3 under always-treat and a known policy that treats with probability 0.7. The trim
+binds at node 1 only on that law. The cap at a later node rests on the hand-construction unit
+tests of `tests/unit/test_longitudinal_ratio_trim_hazard.py` and their node-1-only mutation
+control. Rule regimens, competing risks, `node_bounds=`, pooled hazards, a modified treatment
+policy, covariates after baseline and `msm=` are not measured under a trim.
 
 ## Reproduction
 

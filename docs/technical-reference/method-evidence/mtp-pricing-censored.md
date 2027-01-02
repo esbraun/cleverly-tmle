@@ -217,6 +217,17 @@ the committed results and checked at the precision printed.
 | per-node retention of at least 0.58, about 14% censored by the third node | heavier dropout raises the tail size of the weights, and the study does not measure it |
 | the `lmtp` comparison reads `cleverly`'s own joint ratio | the paired rows check the recursion given the ratio, not the retention model |
 
+Validated with a correctly specified main-terms logistic censoring model. A misspecified censoring
+model biases the weights and is not measured.
+
+Validated with per-node retention of at least 0.58 and cumulative retention above 0.20 at three
+nodes, about 14% censored by the last node.
+
+Validated on one plan only, a 12% multiplicative increase in the treatment that binds at the upper
+end of the declared support.
+
+Censoring must be at random given the history and the current treatment. The data cannot check it.
+
 ## Reproduction
 
 `tests/canonical/mtp_pricing_censored/regenerate.py` regenerates the study. With

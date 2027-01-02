@@ -213,6 +213,11 @@ positivity, and conditionally independent censoring. Single-correct-nuisance cel
 consistency only. Calibrated influence-curve inference is claimed where both nuisance sequences are
 correct.
 
+The rule studied treats at the first decision, then continues if L2 is positive.
+
+The [study of longitudinal widths](in-sample-design-width-longitudinal.md) measured how many columns
+the outcome models of an in-sample fit may hold.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/ltmle/README.md)

@@ -225,6 +225,27 @@ from the committed results and checked at the precision printed.
 | The assessment of a score | `assess_score` was measured here for one external score on the difference scale, as the TMLE that replaced the one-step. Both estimate the same risk and calibration line, and at n = 2,000 the three cells read coverage and SE ratios within about 0.001 of the one-step run, so they cannot tell the two estimators apart. [`score-assessment`](score-assessment.md) measures the log-ratio scale and the paired comparison `compare=`, and lists which configurations read `supported`. The held-out curve checks of `curve.diagnostics` are descriptive and carry no interval |
 | Compositions outside the row | The EP learner (`method="ep"`) is another estimator, measured by [`ep-cate`](ep-cate.md) and [`ep-crr`](ep-crr.md). `model=None` with the default method and missing treatment values with cross-fitting refuse before fitting. The projection of a controlled direct effect carries the intermediate on the missing-data axis and is measured by [`projection-evidence`](projection-evidence.md), which also measures the pooled outcome regression and the band; see [conditional effects](../conditional-effects.md). The in-sample fit, missing treatment values in sample, `strata=`, repeated out-of-fold fits and the in-sample bootstrap are measured by [`projection-compositions`](projection-compositions.md); the bootstrap of a cross-fitted fit reads experimental |
 
+Every calibration group fits consistent learners: a spline GLM per arm for the outcome and
+logistic GLMs for the treatment and observation mechanisms, and the ensemble for the weighted
+group. The bias ladder (both nuisances off by 5 n^(-1/3)) and two laws with a declared wrong
+outcome regression measure bias, not coverage. A misspecified treatment model is not measured.
+
+The study did not assess held-out curve diagnostics. See
+[compositions](projection-compositions.md) for missing treatments, strata, repeats and the
+in-sample bootstrap, and [other methods](projection-methods.md) for DR-TMLE and per-arm C-TMLE.
+
+The trial groups declare P(A = 1) = 0.5 through `treatment_probabilities=`.
+
+The study measures three arms and the contrast of arm 2 with arm 0.
+
+The study measures one weight, 0.25 + 1.75 expit(6 W3), which moves the intercept by about half an
+SD, with the ensemble learner and five outer folds.
+
+The study measures 800 equal clusters of 5 rows with W1 and the treatment at cluster level. The
+row-level SE reads ratios of 0.78 against it.
+
+The study measures outcomes missing at random with an observation probability in [0.60, 0.93].
+
 ## Reproduction
 
 The declared run is `python -m tests.canonical.conditional_projection.regenerate`, whose docstring

@@ -276,6 +276,9 @@ The causal interpretation requires consistency, sequential exchangeability, long
 positivity, conditionally independent censoring, and a selection model that identifies the
 target population.
 
+For static plans with fixed weights the empirical efficiency ratio interval reached 1.1006. The
+coverage interval was 0.9278 to 0.9529.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/weighted_lmtp_ltmle/README.md)

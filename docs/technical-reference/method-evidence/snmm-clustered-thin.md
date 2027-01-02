@@ -354,6 +354,13 @@ the committed results and checked at the precision printed.
 | learners | the `GLM` of each node is correct for its law. No other learner is measured |
 | one split of five folds, two nodes | other fold counts, repeated splits, and longer histories are not measured here |
 
+With fewer than 40 deciding clusters the fit uses a Student t reference. The three gated laws
+used 200 or 250 clusters. Among fits that returned, the smallest deciding count was 3.15 and
+fewer than 0.4% per gated cell fell below 3.8. In the diagnostic `mid` design about 21 clusters
+decided the first blip and modifier, with coverage of 0.9517 and 0.9499 respectively. The gated
+reference mean used the normal interval, so its Student t interval relies on evidence for the
+other estimates.
+
 ## Reproduction
 
 `tests/canonical/snmm_clustered_thin/regenerate.py` is the run. The

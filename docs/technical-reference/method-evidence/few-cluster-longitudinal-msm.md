@@ -1,12 +1,13 @@
 # The clustered interval floors of the longitudinal working models
 
-**Rerun pending.** The run predates a change to these coefficients' intervals (X319), and the [rerun
-ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md) names
-it. That change moves no estimate. An interval that [fewer than three clusters
+**Recorded before** the leverage correction (X319) and the outcome floor (X337).
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the run. The leverage correction changes standard errors and degrees of freedom.
+That change moves no estimate. An interval that [fewer than three clusters
 decide](../inference.md#leverage-of-a-projection-coefficient) is now withheld, which this study
 counts as a miss, so some low counts no longer pass. 65 entries are therefore [raised above their
 measured floor](#entries-raised-after-the-run). Those raises come from refits on the shipped code,
-not from the declared run, and stand until the affected counts are read again in full. Every other
+separately from the declared run. The verdicts describe the original calculation. Every other
 figure here is the declared run's.
 
 The run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that

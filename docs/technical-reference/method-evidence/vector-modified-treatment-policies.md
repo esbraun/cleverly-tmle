@@ -278,3 +278,10 @@ the committed results and checked at the precision printed.
 | the density of $D_2$ and the map of $D_2$ may read the shifted $D_1$ without a failing cell | those defects move the outcome-wrong positives by 0.42 and -0.19 SD only. The fast-tier mutation witnesses in `tests/unit/test_vector_density_mutations.py` carry them |
 | the point pairs compare two constructions | `TMLE` targets with the covariate submodel over the observed and the policy values, and `lmtp` with a ratio-weighted intercept. The pairs read under the default margins and are not exactness checks |
 | a policy must be known and fixed | a policy learned from the sample, or one that depends on the law, is outside this evidence |
+
+For a flag and one dose the density-based fit checked a capped dose shift and a plan that sets
+the flag to one and scales the dose. The classifier checked only the latter plan.
+
+With two doses the density-based fit set the flag from the first dose, scaled that dose and
+shifted the second. The classifier checked the same policy and one that left the flag
+unchanged.

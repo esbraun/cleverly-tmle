@@ -572,6 +572,16 @@ the committed results and checked at the precision printed.
 | learners | each outcome regression is correct for its law. No other learner is measured |
 | one split of five folds | other fold counts and repeated splits are not measured here |
 
+Hazard and competing-risk working models require their own thin-cell checks, separate from
+point-treatment projections.
+
+A coefficient that fewer than 40 rows decide reads a Student t. The study projection-thin-cells
+measures one at five folds on a feature that is 1 on 30 of 2,000 rows, with P(A = 1) = 0.4, where
+a median of 26 rows decide it. Its interval covered 0.951, and 0.961 where 24 or more rows decide
+it, over the fits that return an interval. Those counts ran from 24 to about 28, so counts of 30
+to 40 rest on the theory. Below 24 it covered 0.79. A contrast or a curve point that reads this t
+rests on the same cell, and curve points were measured on a continuous outcome only.
+
 ## Reproduction
 
 `tests/canonical/projection_thin_cells/regenerate.py` is the run, in four shards. The

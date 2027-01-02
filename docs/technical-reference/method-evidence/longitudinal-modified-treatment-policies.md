@@ -323,3 +323,19 @@ the committed results and checked at the precision printed.
 | three property cells are red under `reporting` | a finite-sample categorical calibration cell with sparse cells, which the `mtp-longitudinal-limits` owner holds, and the two cells of the overfitting pair, whose in-sample control no longer fails. The `X337-overfitting-control` owner holds the pair |
 | the tilt pairing copies each unit four times | the pairing needs every branch weight on a grid of one quarter |
 | a policy must be known and fixed | a policy learned from the sample, or one that depends on the law, is outside this evidence |
+
+For a six-level treatment the minus-one policy contrast
+(`categorical_mtp__correctly_specified`) missed both efficiency checks. The empirical ratio
+interval was 1.0746 to 1.1643 and the reported ratio interval was 1.0948 to 1.1006.
+
+The cross-fitted fit passed the overfitting check. The family failed because the SE ratio of
+`in_sample_control` did not fall below the prespecified ceiling.
+
+The policies studied shift the dose by 0.5 under a cap at both decisions, keep the first dose
+and scale the second by 1.25 under a cap, or shift the first dose and then the second by an
+amount that depends on the first. The study checked these policies in sample and with
+cross-fitting. In sample it also checked scaling both doses by 0.9, applying one smooth curved
+map to both and piecewise maps that bind at the support or send two doses to one.
+
+The policies studied lower a six-level treatment by one level and keep its two lowest levels, at
+both decisions or, where L2 is one, at the second only.

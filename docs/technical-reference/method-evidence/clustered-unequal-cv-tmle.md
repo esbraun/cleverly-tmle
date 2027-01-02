@@ -172,6 +172,15 @@ beside the cluster sum.
 | main-terms outcome learner | the study does not establish flexible learners under clustering |
 | no comparator | no pinned implementation cross-fits with cluster sums at unequal sizes |
 
+The cluster-average and DR-TMLE designs used at least 200 clusters. For cluster averages the
+largest cluster had twice the mean size and the mean total weight. For DR-TMLE the largest size
+and weight were both 2.04 times the mean.
+
+Fold evaluation requires equal cluster sizes and total weights. For the ATT it also requires
+equal treated counts.
+
+For fold evaluation, the study used at least 40 equal clusters with equal total weights.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/clustered_unequal_cvtmle/README.md)

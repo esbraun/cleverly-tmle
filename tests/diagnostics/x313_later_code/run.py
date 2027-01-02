@@ -10,7 +10,7 @@ The committed run predates six changes:
   a ``TMLE`` fit by about 0.0001 standard errors on average.
 - X343 withholds the interval of a coefficient where the rows that decide it show one outcome value.
 
-The script screens each cell at a count from the package's entry up for a reason to believe that its
+The script screens each cell at a count from the supplied entry up for a reason to believe that its
 recorded pass is false on the later code. This is the bar of ``tests/canonical/recorded-before.md``.
 It does not replace the study's gates.
 
@@ -33,7 +33,7 @@ judges each cell from its refitted draws and writes ``reading.csv``:
 - The IID control's paired ratio stays below the first clause's limit where the record did. This
   counts only on a law that licenses the clause for the estimate, as in the study.
 
-``tasks`` prints one ``refit`` line for each of these fits from the package's entry up. ``read`` stops
+``tasks`` prints one ``refit`` line for each of these fits from the supplied entry up. ``read`` stops
 when a fit, a cell or a draw is missing, and exits with an error when a cell does not stand. A fit
 whose cell fails is refitted with more draws, up to 8,000. Start an empty ``DIR`` for each version of
 the code, because ``refit`` resumes from the blocks it finds there. ``DIR/before`` may hold refits of
@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import sys
 import warnings
+from collections.abc import Mapping
 from pathlib import Path
 
 import numpy as np
@@ -55,7 +56,6 @@ import pandas as pd
 from joblib import Parallel, delayed
 from scipy import stats
 
-from cleverly._inference_status import CLUSTER_INTERVAL_FLOORS, POINT_ESTIMAND_FLOORS
 from tests.studies import few_cluster_floor as floor
 from tests.studies import few_cluster_point_estimands as study
 from tests.studies import few_cluster_point_estimands_pilot as pilot
@@ -72,8 +72,8 @@ CONTROL = f"__{properties.CONTROL_ARM}"
 Z99 = stats.norm.ppf(0.995)
 
 
-def _judged() -> dict[str, tuple[str, str, str, int]]:
-    """Each coefficient, learned-rule or ``DRTMLE`` cell from the package's entry up, with its fit."""
+def _judged(entries: Mapping[tuple[str, str], int]) -> dict[str, tuple[str, str, str, int]]:
+    """Each coefficient, learned-rule or ``DRTMLE`` cell from the supplied entry up, with its fit."""
     found = {}
     for cell in study.declared_cells().itertuples():
         fit, law, option, clusters = (
@@ -83,11 +83,7 @@ def _judged() -> dict[str, tuple[str, str, str, int]]:
             int(cell.clusters),
         )
         family = study.PACKAGE_FAMILIES[study.family_of(fit)]
-        entry = (
-            CLUSTER_INTERVAL_FLOORS[family]
-            if cell.kind == "ate"
-            else POINT_ESTIMAND_FLOORS.get((family, str(cell.kind)), 40)
-        )
+        entry = entries.get((family, str(cell.kind)), 40)
         moved = option in OPTIONS or cell.kind in LEARNED or fit == DRTMLE
         if moved and clusters >= entry:
             name = study.cell_name(
@@ -99,7 +95,7 @@ def _judged() -> dict[str, tuple[str, str, str, int]]:
 
 def tasks() -> list[tuple[str, str, str, int]]:
     """The fits of the cells to judge."""
-    return sorted(set(_judged().values()), key=lambda t: (t[3], *t[:3]))
+    return sorted(set(_judged(study.measured_floors()).values()), key=lambda t: (t[3], *t[:3]))
 
 
 def refit(folder: Path, fit: str, law: str, option: str, clusters: int, draws: int) -> None:
@@ -212,7 +208,7 @@ def _read_fit(
     draws = int(path.name.split(".")[-2])
     rows = pd.read_parquet(path)
     rows = rows[rows["cell"].str.endswith((POSITIVE, CONTROL))].assign(requested_replicates=draws)
-    judged = _judged()
+    judged = _judged(study.measured_floors())
     here = {cell for cell, task in judged.items() if "__".join(map(str, task)) == _name(path)}
     keys = [cell.removesuffix(POSITIVE) for cell in here]
     _checked(
@@ -287,7 +283,7 @@ def read(folder: Path) -> pd.DataFrame:
         name, draws = path.name.removesuffix(".parquet").rsplit(".", 1)
         if name not in most or int(draws) > int(most[name].name.split(".")[-2]):
             most[name] = path
-    judged = _judged()
+    judged = _judged(study.measured_floors())
     wanted = {"__".join(map(str, fit)) for fit in judged.values()}
     if wanted - set(most):
         raise SystemExit(

@@ -224,6 +224,9 @@ The causal interpretation requires consistency, sequential exchangeability, long
 positivity, conditionally independent censoring, and a selection model that identifies the
 target population.
 
+For static plans the SE ratio interval extended down to 0.9263 and the coverage interval ran from
+0.9241 to 0.9499.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/weighted_ltmle/README.md)

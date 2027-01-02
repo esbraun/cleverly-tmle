@@ -414,6 +414,18 @@ The causal interpretation requires consistency, conditional exchangeability give
 and positivity. The missing-data cells also require that the missingness is at random given the
 covariates and the treatment.
 
+The fixed-basis interval stacks the reduced regression score. The study used correctly specified
+parametric mechanisms. With an estimated mechanism the remainder is linear in its error. On law P
+a cross-fitted boosting model gave standardized biases of −0.73, 0.81 and 1.17.
+
+Under cross-fitting, the interval argument needs the epsilon-path condition of S5 in [adaptive
+IPTW](../adaptive-iptw.md). That condition stays open.
+
+The one-step form has no simultaneous-band cell.
+
+At 200 or more clusters the largest cluster reached 2.08 times the mean with a known mechanism
+and 2.06 with an estimated mechanism, by both size and total weight.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/adaptive_iptw/README.md)

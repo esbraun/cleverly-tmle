@@ -347,6 +347,8 @@ the committed results and checked at the precision printed.
 The causal interpretation requires consistency, sequential exchangeability, longitudinal
 positivity, and conditionally independent censoring.
 
+The rule studied treats at the first visit, then treats after a positive outcome.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/ltmle_repeated/README.md)

@@ -435,6 +435,26 @@ the committed results and checked at the precision printed.
 | In-sample band below the exact coverage | The in-sample three-arm band covered 0.9402 at pilot step 2 and 0.9439 at step 4, against the exact 0.9505. Both lie inside the coverage band. The [Result](#result) section gives the declared-run value |
 | No comparator | The evidence is the exact truth of each law, the calibration bands and the negative controls. No R program reports the corrected curve |
 
+The `three_arm` band covered `ey[0]`, `ey[1]`, `ey[2]` and both ATEs against the reference.
+Other subsets rely on the multiplier argument. The study excluded bands for ratios and
+population targets.
+
+The study fits the reference arm 1 in sample. The arm curves of the law `three_arm_active` are
+nearly uncorrelated, and the law `three_arm_shared` (correlation 0.25 to 0.26) measures the
+cross-arm covariance.
+
+The study measures a known observation weight only. A fit with estimated weights was outside the
+study.
+
+The curve of `ey_obs` is the shipped weighted empirical curve. The cell
+`weighted__ey_obs__corrected` measures its interval.
+
+The study ctmle-oat-per-arm-parametric-extensions measures `n_folds=5` only. A fit at another
+fold count inside the cap of 20 folds was outside the study.
+
+The weighted and three-arm cross-fitted designs used a single split. The three-arm cross-fitted
+fit used reference arm 0. Neither design measured repeats.
+
 ## Reproduction
 
 Run `python -m tests.canonical.ctmle_oat_per_arm_parametric_extensions.regenerate` to regenerate

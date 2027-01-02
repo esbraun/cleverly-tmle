@@ -225,6 +225,10 @@ cases.
 - The study uses ordinary pointwise Wald intervals and excludes weights, clusters, missing
   treatment, multinomial treatment, MNAR outcomes, sensitivity analysis, and longitudinal data.
 
+Cells of mar-attributable-tmle and mar-natural-course-tmle used `submodel_alpha=0.9995`, the
+setting in R `tmle`. In a check of 84 draws of the missing-outcome studies, a refit at the
+default gave the same estimates.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/tmle_mar_natural_course/README.md),

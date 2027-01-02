@@ -221,6 +221,18 @@ from the committed results and checked at the precision printed.
 | static regimens | the study fits never and always. A dynamic rule is not measured by these cells |
 | node units | RMST is measured in node units on an equal grid |
 
+Clustered and cross-fitted bootstrap checks concern separate designs from the in-sample
+independent bootstrap.
+
+For in-sample clustered LTMLE, only the full-refit bootstrap checked the always-treat mean
+(`boot_ey_clustered`).
+
+For in-sample longitudinal TMLE, the study used at least 60 equal clusters with equal total
+weights.
+
+For survival LTMLE a wide regression at an earlier visit contributes to the interval for the
+later risk. That interval does not measure coverage of the earlier risk itself.
+
 ## Reproduction
 
 ```powershell

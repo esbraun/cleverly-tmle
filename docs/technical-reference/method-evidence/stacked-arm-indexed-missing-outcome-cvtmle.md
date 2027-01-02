@@ -435,6 +435,10 @@ bootstrap draws are therefore correlated across the pairs.
   `att` and `atc`, continuous `rr` and `or`, weights, clusters, baseline strata, bootstrap
   intervals, intermediates, missing treatment, MNAR outcomes, and C-TMLE or DR-TMLE fits.
 
+Cells of stacked-mar-arm-indexed-cvtmle, stacked-mar-natural-course-cvtmle and
+mar-attributable-tmle used `submodel_alpha=0.9995`, the setting in R `tmle`. In a check of 84
+draws of the missing-outcome studies, a refit at the default gave the same estimates.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/tmle_mar_arm_indexed_cvtmle/README.md),

@@ -177,6 +177,13 @@ a valid estimator of another population from an arbitrary failure.
   ATC, missing outcomes, multiple treatment levels, clusters, strata, and simultaneous bands. The [default-band study](default-simultaneous-bands.md) measures the default band of this study's subject fit.
 - This point-treatment row does not establish weighted longitudinal targeting or covariance.
 
+In `binary_biased_sample`, `cleverly-weighted-tmle` and `tmle-r-weighted` checked `ate`, `ey0`,
+`ey1`, `or` and `rr`.
+
+The separate [property
+checks](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/tmle_weighted/properties.csv)
+concern the ATE. They do not establish simultaneous coverage.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/tmle_weighted/README.md),

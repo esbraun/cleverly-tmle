@@ -220,6 +220,10 @@ row and is `experimental`.
 The causal interpretation requires consistency, conditional exchangeability given the covariates,
 and positivity.
 
+The report takes the median of five ten-fold splits and uses the within-plus-between variance.
+Larger odd split counts rest on theory. The study excluded weights, clusters, strata and
+missing data.
+
 ## Reproduction
 
 [`regenerate.py`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/adaptive_iptw_repeats/regenerate.py)

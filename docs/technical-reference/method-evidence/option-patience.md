@@ -195,6 +195,11 @@ from the committed results and checked at the precision printed.
   outcomes and family P1.
 - **No comparator.** The R `ctmle` counter is transcribed in the fast tier, not run here.
 
+Measured at patience 1 on LC1 and patience 2 on LC3. The counter stopped the greedy path early
+on 85% of LC1 draws, with the point estimate unbiased (cells `patience_witness` and
+`patience_bias`), and on LC3 the patient estimate equals the whole path's on 98% of draws (cell
+`greedy_late_confounder`).
+
 ## Reproduction
 
 `tests/canonical/option_patience/regenerate.py` regenerates the study and states the run form.

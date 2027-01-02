@@ -392,3 +392,23 @@ the committed results and checked at the precision printed.
 | below twice its tail size a Wald interval reports | the coverage of the exact-ratio pair at n = 2,000 and the Wald clauses of the weighted cell at n = 2,000 are not gated. The `both_correct` cell at n = 2,000 covers 0.911 and stays published red under `X39-below-tail-size`; its twin at n = 4,800 is the gated claim |
 | clusters, weights and an MSM are calibration cells only | the `clustered_calibration`, `weighted_calibration` and `msm_*` cells have no `lmtp` pairing |
 | no multiply robust interval | page 854 of the source states that neither SDR nor TMLE gives one |
+
+The Wald interval is validated only at n of at least twice the exact-law tail size of the
+quantity. At n = 2,000, below the tail size 2,326 of `ate_regimen[always vs never]`, coverage
+is 0.913. Bias 0.000011 to 0.0112, SE ratio 0.9459.
+
+For SDR the [boundary study](mtp-boundaries.md) measured the contrast of `p4` with the natural
+course below its tail size at n = 4,000. In the [policy variance study](mtp-policy-variance.md)
+the separate `p4_sdr__wald` cell covered 0.939 with an SE ratio of 0.952 (0.924 to 0.983). At
+104,400 rows the calibration check gave 1.016 (0.987 to 1.047) and coverage of 0.954. At 5,000
+rows the RMS ratio intervals included 1. With the default `SuperLearner` pseudo-outcome
+regression at 4,000 rows the Wald interval covered 0.940 (0.920 to 0.956), with an SE ratio of
+0.959 (0.912 to 1.011).
+
+The policy studied shifts the dose by 0.5 under a cap at both decisions.
+
+The known policy studied draws among three arms at each decision. At the second its probabilities
+depend on the covariates and the earlier arm.
+
+For the always-minus-never contrast with a known ratio, SDR used grouped folds, equal total
+weights and either 200 clusters of 10 rows or 20 clusters of 100 rows.

@@ -335,6 +335,13 @@ from the committed results and checked at the precision printed.
 | ATT, ATC and PAR have no comparator | They are measured against the exact truth only |
 | The stratum-targeting control reads the outer strata | The middle stratum's control could not fail. The exact-law test checks that stratum's score block |
 
+The default band over the 24 parameters covers 0.9350 jointly (99% interval 0.9209 to 0.9473)
+at n = 2,000 (canonical-stratified-tmle, strata), inside [0.92, 0.98] but below 0.95. On the
+same configuration over 5,600 draws it covers 0.9470 at n = 2,000 and 0.9491 at n = 8,000
+(band-t-reference, normal-reference controls). `band_reference='t'` covers 0.9555 and 0.9516.
+
+The cross-fitted stratum ATE calibration used one split of ten folds.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/tmle3_stratified/README.md)

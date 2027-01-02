@@ -161,6 +161,10 @@ the committed results and checked at the precision printed.
 | one calibration cell is red under `reporting` | the three-arm cell pays a finite-sample cost of cross-fitting at n = 2,000. The interval stays calibrated. The `X13-finite-sample` owner holds it |
 | five folds | the fold count is fixed. The probe shows the cost falls with larger training folds |
 
+With three arms, cross-fitting missed the empirical efficiency criterion (1.0101 to 1.1085). Two
+arms passed. At visits 1 and 3 the three-arm truth comparisons checked risks for arms 0 and 2 and
+both differences against 0. They did not check the arm 1 risk.
+
 ## Reproduction
 
 The [manifest](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/point_survival_crossfit/manifest.json)
