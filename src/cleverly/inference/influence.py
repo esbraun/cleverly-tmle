@@ -2455,21 +2455,19 @@ class _EventHit(NamedTuple):
     visit: int
     unresolved: bool
     all_events: bool
-    ipsi: bool
 
     def sentence(self) -> str:
         cause = "" if self.cause is None else f" of cause {self.cause!r}"
         where = f"Plan {self.plan!r}, horizon {self.horizon}, visit {self.visit}"
+        # At an incremental visit every treatment follows the plan, so one wording fits
+        # SDR and IPSI.
+        who = "with positive weight, still observed and following the plan"
         if self.all_events:
-            who = "all people at risk" if self.ipsi else "every follower"
             # An earlier target of one carries a later certainty back. It counts no events there.
             had = "had" if self.visit == self.horizon else "was predicted to have"
-            if self.ipsi and self.visit != self.horizon:
-                had = "were predicted to have"
-            fact = f"{where}, {who} with positive weight {had} the event{cause}."
+            fact = f"{where}: everyone {who}, {had} the event{cause}."
         else:
-            group = "people at risk" if self.ipsi else "followers"
-            fact = f"{where} had no events{cause} among {group} with positive weight."
+            fact = f"{where} had no events{cause} among people {who}."
         if self.unresolved:
             fact += " Could not determine which rows this coefficient reads."
         return (

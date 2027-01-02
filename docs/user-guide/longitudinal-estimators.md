@@ -111,8 +111,8 @@ also depends on that group and loses its interval too.
 
 For a survival working model fitted with SDR or IPSI, read the estimate alone if the
 note names a visit. At that visit the values used to fit the regression were all zero
-or all one among people with positive weight. Check the plan's followers for SDR
-and people at risk for IPSI. Consider combining visits if that still answers your question.
+or all one among people with positive weight, still observed and following the plan. At a
+visit where IPSI shifts the odds of treatment, either treatment follows the plan. Consider combining visits if that still answers your question.
 
 In one example with 600 people, 60 of the 303 people following plan a had the event
 at the first visit. None of the remaining 243 had it at the second. The SDR estimate

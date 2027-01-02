@@ -2287,7 +2287,8 @@ before any change of inference scale.
 For an SDR or IPSI [survival projection](longitudinal-tmle.md#a-node-with-no-event),
 a coefficient that uses a regression fixed at either endpoint takes `constant_node_plugin`
 unless another withholding reason takes precedence. The optional `event_free_visits`
-column records both endpoints, including visits where everyone had the event.
+column records both endpoints. A target of one before the horizon can come from a later
+visit at which everyone still following the plan had the event.
 The estimate keeps its variance and diagnostic reference. Read `plugin_std_err`,
 `plugin_interval_lower` and `plugin_interval_upper` as diagnostics only. The exception
 for an adjusted pair of means cannot restore a coefficient interval.

@@ -223,7 +223,7 @@ def test_cluster_units():
     assert not fit(d, SDR, options={"id": "g"}).estimates[A]._event_hits
 
 
-def test_weights_design():
+def test_weights_design(monkeypatch):
     from cleverly import ReplicateDesign
 
     d = sample(6)
@@ -236,10 +236,22 @@ def test_weights_design():
     r = fit(d, SDR, options=options)
     assert r.estimates[A]._event_hits and r.estimates[I].replicate is not None
     # The replicate variance comes after the coefficients, so each route withholds again.
-    from cleverly.longitudinal.estimator import _refit_bound
+    from cleverly.longitudinal import estimator
 
-    for item in (r, r.repeats[0], _refit_bound(r, r.repeats[0], (0.1, 0.9))):
-        assert not item.estimates[A].supplies_inference
+    def routes(result):
+        return (
+            result,
+            result.repeats[0],
+            estimator._refit_bound(result, result.repeats[0], (0.1, 0.9)),
+        )
+
+    items = routes(r)
+    monkeypatch.setattr(estimator, "_msm_event_hits", lambda *args: [])
+    for item, old in zip(items, routes(fit(d, SDR, options=options)), strict=True):
+        a, before = item.estimates[A], old.estimates[A]
+        assert before.supplies_inference and a.inference == "constant_node_plugin"
+        assert [h[:4] for h in a._event_hits] == [("a", None, 2, 2)]
+        assert a.variance == before.variance and a.plugin_interval == before.ci
         assert item.estimates[I].supplies_inference
 
 

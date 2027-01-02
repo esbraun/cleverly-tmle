@@ -4486,7 +4486,8 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
             One row per reported parameter, in the backend the data arrived in.  A fit with
             a time grid adds a ``time`` column, the grid time of each parameter's horizon.
             The optional ``event_free_visits`` column explains which visits withhold
-            an SDR or IPSI coefficient interval, including all-event visits.
+            an SDR or IPSI coefficient interval, including visits where the regression
+            used only ones.
             A fit with a simultaneous band adds ``simultaneous_lower``, ``simultaneous_upper``
             and the label of the band as a whole (``simultaneous_support`` and its ``_reason``,
             ``_evidence`` and ``_limits``), null on a row the band leaves out.
@@ -8470,9 +8471,7 @@ def _msm_event_hits(
     return [
         (
             k,
-            _EventHit(
-                f.regimen.label, model.cause, f.horizon, t, False, value == 1, engine == "ipsi"
-            ),
+            _EventHit(f.regimen.label, model.cause, f.horizon, t, False, value == 1),
         )
         for k, f in enumerate(model.fits)
         for t, value in sorted(_constant_endpoints(f))

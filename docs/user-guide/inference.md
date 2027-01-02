@@ -115,8 +115,8 @@ also depends on that group and loses its interval too.
 ### When a working model uses a visit with only one outcome
 
 In a survival model fitted with SDR or IPSI, check `event_free_visits` in the exported
-table. It names the plan and visit behind a missing interval, including the case where
-everyone had the event. Report the estimate alone. The limits under
+table. It names the plan and visit behind a missing interval. That includes a visit where
+everyone still following the plan had the event, or was predicted to have it later. Report the estimate alone. The limits under
 `plugin_interval_lower` and `plugin_interval_upper` describe the fitted spread.
 
 Other coefficients can keep their intervals. A contrast that selects the affected
