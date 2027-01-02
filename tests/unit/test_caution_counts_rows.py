@@ -66,6 +66,7 @@ def test_committed_verdicts() -> None:
     assert hashlib.sha256(archive.read_bytes()).hexdigest() == run["rows_sha256"]
     rows = pd.read_parquet(archive)
     assert rows.groupby("law", observed=True).i.nunique().to_dict() == run["samples"]
+    assert sum(run["samples"].values()) == run["samples_total"]
     # The flag the gates read is the caution the estimate carried.
     assert np.array_equal(rows.fire, rows.codes.astype(str).str.contains("poor_overlap"))
     found, passed = verdicts(rows)

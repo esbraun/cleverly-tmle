@@ -1295,7 +1295,9 @@ def test_hidden_variance_compatibility_and_median() -> None:
     for item, action in (
         (high, "added"),
         (_median(high, high), "added"),
-        (_median(low, high), "added"),
+        (_median(low, high), ""),
+        (_median(low, high, low), ""),
+        (_median(high, low, high), "added"),
         (_median(single, single), "added"),
     ):
         assert [note for note in item.assumptions if "Variance for unseen outcomes" in note] == (
@@ -2273,8 +2275,8 @@ def test_allowance_for_missing_outcomes_is_no_caution_by_itself():
             PolynomialFeatures(2, interaction_only=True), logistic_regression(C=1e6)
         )
 
-    for repeats in (1, 3):
-        fit = (
+    def fit_for(repeats, names):
+        return (
             TMLE(
                 outcome_learner=learner(),
                 treatment_learner=logistic_regression(C=1e6),
@@ -2284,11 +2286,15 @@ def test_allowance_for_missing_outcomes_is_no_caution_by_itself():
                 repeats=repeats,
                 random_state=1,
                 simultaneous=False,
-                estimands=("ey0", "ey1", "ate", "rr", "par", "paf"),
+                estimands=names,
             )
             .fit(frame, outcome="Y", treatment="A", delta="R", covariates=["W"])
             .single()
         )
+
+    names = ("ate", "rr", "or", "par", "paf")
+    for repeats in (1, 3):
+        fit = fit_for(repeats, ("ey0", "ey1", "ey_obs", *names))
         wide = fit["ey1"]
         assert wide.std_error > 1.2 * wide._overlap_se
         for name in ("ey1", "ate", "rr"):
@@ -2302,3 +2308,54 @@ def test_allowance_for_missing_outcomes_is_no_caution_by_itself():
             (reading,) = wide._readings
             assert reading.bias / wide._overlap_se > 0.65 > reading.bias / wide.std_error
             assert "limits_bind" not in {c.code for c in wide.cautions}
+
+        difference = fit.contrast(lambda x: x[0] - x[1], ["ey_obs", "ey0"])
+        assert difference.std_error == pytest.approx(fit["par"].std_error)
+        for item in (
+            difference,
+            fit.contrast(lambda x: x[0] - x[1], ["ey_obs", "ey1"]),
+            fit.ratio("ey_obs", "ey0"),
+            fit.ratio("ey0", "ey_obs", kind="or"),
+        ):
+            assert not any(c.where == "hidden variance" for c in item.cautions)
+            assert not any("unseen outcomes" in note for note in item.assumptions)
+
+        only = fit_for(repeats, names)
+        for name in names:
+            assert set(only[name].cautions) == set(fit[name].cautions)
+            assert only[name].assumptions == fit[name].assumptions
+
+
+def test_restored_ratio_keeps_both_arm_counts():
+    from cleverly.estimators import TMLE
+    from cleverly.interventions import Rule, Static
+    from cleverly.learners._sklearn_logistic import logistic_regression
+    from tests.unit.test_level_mean import data
+
+    fit = (
+        TMLE(
+            interventions=[
+                Rule(lambda d: (d["W"] > 0.7).astype(int), "rule", rule_kind="known"),
+                Static(0),
+            ],
+            outcome_learner=logistic_regression(),
+            treatment_learner=logistic_regression(),
+            cross_fit=False,
+            simultaneous=False,
+            random_state=918267,
+        )
+        .fit(
+            data(np.random.default_rng(43), 100, 0.3, 0),
+            outcome="Y",
+            treatment="A",
+            covariates=["W"],
+        )
+        .single()
+    )
+    names = ("ey_regime[rule]", "ey_regime[always 0]")
+    for kind in ("rr", "or"):
+        ratio = fit.ratio(*names, kind=kind)
+        assert ratio._restored
+        assert [m.where for m in ratio.cautions if m.code == "few_rows"] == [
+            f"{name} arm" for name in names
+        ]

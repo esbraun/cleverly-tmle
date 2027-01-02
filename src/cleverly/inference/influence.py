@@ -3042,6 +3042,13 @@ class ParameterEstimate:
     _added: float = field(init=False, default=0.0, repr=False)
     _hidden: float = field(init=False, default=0.0, repr=False)
     _inherited_flag: str = field(default="", kw_only=True, repr=False)
+    _missing_drop: bool = field(
+        metadata={"interval_annotation": True},
+        default=False,
+        compare=False,
+        repr=False,
+        kw_only=True,
+    )
     range_interval: bool = False
     switched: SwitchedVariance | None = None
     floor_family: str | None = None
@@ -3369,7 +3376,14 @@ class ParameterEstimate:
                             level_outcome=(int(value), int(units.split()[0])),
                         )
                     )
-            elif self._policy_added or self._split_policy_added or self._inherited_flag:
+            elif (
+                self._policy_added
+                or self._split_policy_added
+                or (
+                    self._inherited_flag
+                    and not (self._missing_drop and self._inherited_flag == _DROPPED_REASON)
+                )
+            ):
                 items.append(Caution("thin_data", "few_events", 0, 10, "hidden variance"))
                 notes.append(
                     "Variance for unseen outcomes was added."
@@ -4765,8 +4779,8 @@ class ParameterEstimate:
         return {
             field_.name: getattr(self, field_.name)
             for field_ in fields(self)
-            if field_.name
-            not in {"deciding", "_unspecified_contrast", "cautions", "assumptions", "_readings"}
+            if field_.name not in {"deciding", "_unspecified_contrast"}
+            and not field_.metadata.get("interval_annotation")
         }
 
     @property
@@ -7280,6 +7294,13 @@ def median_estimates(
             _median_adjusted_variance(points, [part.variance for part in parts]) if added else None
         )
         checked = all(part._checked_difference for part in parts)
+        flagged = (
+            parts[0].supplies_inference
+            and any(part._hidden for part in parts)
+            and _over_limit(float(np.median([part._hidden_factor for part in parts])))
+        )
+        # An addition enters its split's variance even when the median stays quiet.
+        policy = sum(part._policy_added for part in parts)
         # A restored split licenses only the original difference, even
         # when another split needed no allowance.
         restored = [part for part in parts if part._restored]
@@ -7329,7 +7350,9 @@ def median_estimates(
             # vanish. It still uses the skew correction on its inference scale.
             _split_added=added if added or checked or any(p._contrast for p in parts) else None,
             _split_base=base,
-            _split_policy_added=any(part._policy_added for part in parts),
+            _split_policy_added=(
+                flagged if any(p._several_decisions for p in parts) else 2 * policy >= len(parts)
+            ),
             _split_implicit=checked and not any(p._contrast for p in parts),
             _split_adaptive=all(p._adaptive_checked for p in parts),
             _event_hits=_event_union(parts),
@@ -7338,11 +7361,7 @@ def median_estimates(
             ),
             _level_hits=tuple(hit for part in restored for hit in part._level_hits),
             _level_loss=restored[0]._level_loss if restored else None,
-            _inherited_flag=_MEDIAN_REASON
-            if parts[0].supplies_inference
-            and any(part._hidden for part in parts)
-            and _over_limit(float(np.median([part._hidden_factor for part in parts])))
-            else "",
+            _inherited_flag=_MEDIAN_REASON if flagged else "",
             bounds=parts[0].bounds,
             outcome_family=parts[0].outcome_family,
             curve_t_reference=all(part.curve_t_reference for part in parts),

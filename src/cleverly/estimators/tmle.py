@@ -12907,6 +12907,51 @@ class TMLE:
                         DataWarning,
                         stacklevel=4,
                     )
+        # Read unreported parents on the variance mechanism before switching
+        # to the targeting mechanism for the overlap and bias measurements.
+        private: dict[float, ParameterEstimate] = {}
+        if not REFIT.get() and group == "mean" and data.has_missing_outcome:
+            from ..inference._hidden import _Mar
+
+            shown = {
+                code
+                for name, item in out.items()
+                if item.scale == "level"
+                for code in context.reads.get(name, ())
+            }
+            needed = {
+                code
+                for name in out
+                if parameter_stem(name) in ("ate", "rr", "or", "par", "paf")
+                for code in context.reads.get(name, ())
+            }
+            for code in needed - shown:
+                record = records.get(code)
+                if record is None or record.surface is None:
+                    continue
+                mean = context.means[code]
+                key = parameter_name("ey", arm=data.arm_label(code))
+                level = context.finish(key, mean.psi, mean.influence_curve, "level")
+                mar = _Mar.make(record, None, "level", alpha_sig, range_logit=level.n_clusters == n)
+                private[code] = replace(level, _mar=mar)
+            if private and index is None and self.repeats == 1:
+                from ._arm_leverage import with_draw_leverage
+
+                config = self._config(data, tuple(requested), scaler, nuisance.folds)
+                counts = arm_counts(
+                    nuisance,
+                    data,
+                    config,
+                    reference,
+                    variance=fluctuation.variance_mechanism,
+                    targeted=targeted,
+                )
+                if counts:
+                    parents = {item.name: item for item in private.values()}
+                    corrected = with_draw_leverage(
+                        parents, counts, self._leverage_reference(data, parents)
+                    )
+                    private = {code: corrected[item.name] for code, item in private.items()}
         if (
             not REFIT.get()
             # The stored record follows the variance mechanism for hidden variance.
@@ -12950,6 +12995,7 @@ class TMLE:
             _align_groups(_targeting_folds(fluctuation), index, n),
             self.nuisance_bound,
             data,
+            private,
         )
         sink = READS_SINK.get()
         if sink is not None:
@@ -14803,6 +14849,7 @@ def _point_findings(
     folds: Sequence[IntArray] | None,
     lower: float,
     data: CausalData,
+    private: dict[float, ParameterEstimate],
 ) -> dict[str, ParameterEstimate]:
     """Read each arm once per target population, including unreported component means."""
     from .._cautions import Caution, arm_name
@@ -14823,6 +14870,7 @@ def _point_findings(
         for name, read in ctx.reads.items()
         if read and len(read) == 1 and name in estimates and estimates[name].scale == "level"
     }
+    levels.update(private)
     if not nuisance.fits_treatment and nuisance.missingness is not None:
         idx = np.arange(ctx.n) if index is None else index
         raw = np.asarray(nuisance.missingness[idx]).reshape(ctx.n, -1)
@@ -14961,6 +15009,11 @@ def _point_findings(
                         se = float(
                             np.sqrt(influence_variance(curve, ctx.cluster, centring=ctx.weights))
                         )
+                    elif code is None and parameter_stem(name) in ("par", "paf"):
+                        mean = ctx.observed_mean
+                        se = ctx.finish(
+                            "ey_obs", mean.psi, mean.influence_curve, "level"
+                        ).plugin_std_error
                     elif estimate.scale == "level":
                         se = estimate.plugin_std_error
                         overlap_se = estimate._overlap_se
