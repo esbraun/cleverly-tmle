@@ -1756,6 +1756,10 @@ def smooth_contrast(
             estimate,
             [(inputs[j], float(slopes[j])) for j in active],
             numeric=gradient is None,
+            # A central difference with step 1e-6 carries the rounding of the value.
+            noise=0.0
+            if verified or gradient is not None
+            else 2e6 * np.finfo(float).eps * abs(value),
             linear=lambda: verified or _is_linear(function, [item.psi for item in inputs], slopes),
         )
     if estimate._added and estimate._inherited_flag == _DROPPED_REASON:
@@ -1973,12 +1977,14 @@ def _missing_contrast(
     active: list[tuple[ParameterEstimate, float]],
     *,
     numeric: bool,
+    noise: float,
     linear: Callable[[], bool],
 ) -> ParameterEstimate:
     """Carry the allowance of the local linear contrast, in its reported units.
 
-    A function that is not ``linear`` takes the allowance to first order, in a symmetric
-    interval. The range and the components of its inputs say nothing about its own range.
+    The slopes alone decide the allowance. ``linear`` decides only the form of the interval:
+    a function that fails it takes a symmetric one, since the range and the components of its
+    inputs say nothing about its own range. ``noise`` is the rounding of numeric slopes.
     """
     from ._hidden import _Mar
 
@@ -1999,7 +2005,7 @@ def _missing_contrast(
         return estimate
     (left, c), (right, d) = sorted(active, key=lambda pair: -pair[1])
     # A numeric gradient misses equal slopes by rounding. A supplied one is taken as given.
-    if abs(c + d) > (1e-9 * max(abs(c), abs(d)) if numeric else 0.0):
+    if abs(c + d) > (max(1e-9 * max(abs(c), abs(d)), noise) if numeric else 0.0):
         return estimate
     # Keep the original unit difference bit for bit under numerical differentiation.
     if numeric and abs(c - 1) <= 1e-9:
