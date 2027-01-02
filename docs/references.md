@@ -1,5 +1,7 @@
 # References
 
+For the assumptions behind a reported interval, see [cautions](user-guide/reading-output.md#cautions).
+
 Every paper the package's derivations are read off, in one place, with enough of a locator to
 find the passage a docstring or a document is pointing at.
 
@@ -493,15 +495,15 @@ previous reader had is not a citation; a page number is.
 
   | composition | source verdict | reason |
   | --- | --- | --- |
-  | binary outcome; `ey`, `ey0`, `ey1`, `ate` | source-supported | the five links |
-  | binary outcome; `rr` and `or` on the log scale | source-supported | the five links and Appendix A, page 34 |
-  | bounded continuous outcome with a fixed `q_bounds`; `ey`, `ey0`, `ey1`, `ate` | source-supported | Zheng and van der Laan, Theorem 2 with the `(W, T_a, U)` reduction; their Theorem 4 and Gruber and van der Laan (2010), Section 2 and Lemma 1, for the transform |
+  | binary outcome; `ey`, `ey0`, `ey1`, `ate` | derived in the source | the five links |
+  | binary outcome; `rr` and `or` on the log scale | derived in the source | the five links and Appendix A, page 34 |
+  | bounded continuous outcome with a fixed `q_bounds`; `ey`, `ey0`, `ey1`, `ate` | derived in the source | Zheng and van der Laan, Theorem 2 with the `(W, T_a, U)` reduction; their Theorem 4 and Gruber and van der Laan (2010), Section 2 and Lemma 1, for the transform |
   | continuous outcome with `q_bounds=None` | no reviewed interval result | the scale depends on held-out outcomes, as the next paragraph states; the [fold and outcome-scale rules](technical-reference/cv-tmle.md#fold-and-outcome-scale-rules) require prespecified bounds |
-  | three or more arms, with a binary outcome or a bounded continuous outcome with a fixed `q_bounds`; `ey`, and `ate` against the reference arm; `rr` and `or` against the reference arm for a binary outcome | source-supported | the three-arm table above, with the contrast curve as a standard consequence; the planned R comparator runs the population-mean path once for each arm |
-  | simultaneous bands over the reported estimands, with the centered rule | source-supported via the vector expansion | Zheng and van der Laan, Theorem 2, give a joint expansion of the vector with curve `D`, so the estimates are jointly asymptotically normal; the default multiplier band then follows from a conditional multiplier central limit theorem for a fixed number of estimands, a standard consequence that the paper does not state |
+  | three or more arms, with a binary outcome or a bounded continuous outcome with a fixed `q_bounds`; `ey`, and `ate` against the reference arm; `rr` and `or` against the reference arm for a binary outcome | derived in the source | the three-arm table above, with the contrast curve as a standard consequence; the planned R comparator runs the population-mean path once for each arm |
+  | simultaneous bands over the reported estimands, with the centered rule | derived in the source via the vector expansion | Zheng and van der Laan, Theorem 2, give a joint expansion of the vector with curve `D`, so the estimates are jointly asymptotically normal; the default multiplier band then follows from a conditional multiplier central limit theorem for a fixed number of estimands, a standard consequence that the paper does not state |
   | ATT or ATC | no source read | the clever covariate carries an empirical arm share, so the Levy overlap statement does not cover it |
   | more than one repeat, or fold-specific targeting | no source read | no direct interval result |
-  | fold-evaluated construction | source-supported, separate estimator | Zheng and van der Laan, Sections 2 and 2.1 |
+  | fold-evaluated construction | derived in the source, separate estimator | Zheng and van der Laan, Sections 2 and 2.1 |
   | supplied split plan | no source read | the balance and weighting requirements are unaudited |
   | folds stratified on treatment or outcome | no reviewed result for this fit | the [fold and outcome-scale rules](technical-reference/cv-tmle.md#fold-and-outcome-scale-rules) require generated unstratified folds for every cross-fitted fit |
   | one fold with cross-fitting | not cross-fitting | one fold trains and evaluates on the same rows |
@@ -858,7 +860,7 @@ The table records adjacent sources checked for the RM13, RM27, and RM28 function
 Each source supports its own estimator. None supplies inference for every function admitted by
 the public `Intervention`, `Rule`, `DynamicRegimen`, or `MSM` callables.
 
-| source | supported construction | limit for these declarations |
+| source | construction in the source | limit for these declarations |
 | --- | --- | --- |
 | R Journal [CIMTx](https://journal.r-project.org/articles/RJ-2022-058/), TMLE subsection | multi-arm treatment effects, with `tmle` calls and bootstrap intervals | no learned rule, user-written intervention density, or learned MSM design |
 | R Journal [PSweight](https://journal.r-project.org/articles/RJ-2022-011/), Section 2.6 | a sandwich variance that includes fitted parametric propensity and outcome scores for weighted potential-outcome means | a different target and score. The article says its variance omits nuisance-estimation uncertainty when flexible models or external fits supply them |
@@ -1033,7 +1035,7 @@ article as the copy this project read.
   correlated units*](https://arxiv.org/abs/2601.10899v3), arXiv:2601.10899v3. The paper shows
   that splitting correlated units across folds can still remove a key empirical-process term
   under its conditions. It gives no variance result for this package's longitudinal TMLE. Whole
-  clusters remain the package's supported fold design, not a universal cross-fitting requirement.
+  clusters remain the package's fold design, not a universal cross-fitting requirement.
 - Zeileis, Köll & Graham (2020), [*Various Versatile Variances: An Object-Oriented Implementation
   of Clustered Covariances in R*](https://www.jstatsoft.org/article/view/v095i01), *Journal of
   Statistical Software* 95(1). The paper treats clustered sandwich estimators and small-sample
@@ -2647,7 +2649,7 @@ sizes only the cluster sum is the delta-method variance of the row mean
   under Dependency*](https://doi.org/10.1214/aos/1013699998), DOI 10.1214/aos/1013699998.
   Theorem 1.2 needs positive regression dependence (PRDS). Two-sided tests of correlated
   estimates are PRDS only under special structures, such as $|Z|$ MTP2, so no theorem covers an
-  arbitrary correlation; the reason `adjustment="bh"` of `rank_exposures` reads experimental.
+  arbitrary correlation; the adjusted p-values from `rank_exposures` with `adjustment="bh"` are experimental.
 - van der Laan, Dudoit & Pollard (2004), [*Multiple Testing. Part II. Step-Down Procedures for
   Control of the Family-Wise Error Rate*](https://doi.org/10.2202/1544-6115.1041),
   DOI 10.2202/1544-6115.1041 (read as Berkeley working paper 139). Theorems 1, 3 and 6:

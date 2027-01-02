@@ -1,5 +1,7 @@
 # Marginal structural model projections
 
+Read the [cautions](../user-guide/reading-output.md#cautions) for each coefficient before interpreting its interval.
+
 ## What this solves
 
 You have four arms, or six regimens, or a dose you want to read as a trend. Reporting every
@@ -94,8 +96,7 @@ fold's own held-out prediction under `targeting_scheme="fold"`, started inside t
 as the fluctuation starts it. A group of that floor is an arm, or an arm within each
 level of a design column that takes at most 20 values. When the columns of the model separate the outcomes of some
 rows, the fluctuation has no finite solution. A coefficient that the other rows do not fix then withholds its
-interval under `separated_score_plugin`. The other coefficients keep theirs, and the result reads
-experimental.
+interval under `separated_score_plugin`. The other coefficients keep theirs.
 
 The targeted residuals $Y-\bar Q^*$ are fitted values of a regression whose weights
 $1/g$ concentrate on a few rows, so they run low exactly where those rows decide the variance.
@@ -143,9 +144,9 @@ shrink with $n$. Every fit therefore also projects on the doubled rule, whose no
 arms that follow the same fluctuation with no weight in the projection. When a coefficient moves
 by more than 0.05 standard errors between the two rules (`QUADRATURE_SHIFT_LIMIT`), the fit
 raises a `DataWarning`, records the shift in `result.extra["msm_quadrature"]`, and every
-coefficient's interval reads `experimental`; raise `nodes_per_piece` to fix it. The shift is a
-condition of the fit, saved in `result.config.support_conditions`, so a retarget and
-`truncation_curve` keep the label.
+coefficient carries `not_solved`. Raise `nodes_per_piece` to fix it. The shift is a
+condition of the fit. Check it again after retargeting or changing the limit in
+`truncation_curve`.
 
 Put every kink or jump of $h$ or of the design among `doses=` so the rule breaks there. A declared conditional support (`treatment_support=`) is refused on
 this fit ([Variations](#variations)), so no per-row support bound can put a kink inside a piece.
@@ -401,7 +402,7 @@ pattern.
 | `MSM.linear` | a model linear in the arm. **Refused on non-numeric labels**, because it would read the sort order as a dose scale nobody chose. The tuple levels of an all-categorical vector treatment are not numbers either, so `CausalStudy.identify` refuses `MSMProjection(MSM.linear(...))` on such a design with `CapabilityError` (`invalid_declaration`) before any learner (`tests/unit/test_vector_treatment_refusals.py`) |
 | longitudinal `msm=` | the same projection over regimen, horizon, and cause cells, with rank checked on the actual realized design. Above one fold, the fold recursions stay untargeted and one stacked fluctuation per node pools the update |
 | `targeting_scheme="fold"` | each fold solves its own fluctuation along the same covariate, under every link. The pooled score is exactly zero because each fold's is zero. Each fold needs its own [rows that identify the update](#rows-that-identify-a-point-treatment-model), and a fold without a rare feature [reports no coefficients](#a-validation-fold-without-the-feature). This is a package extension and not the common-update CV-TMLE of Zheng and van der Laan |
-| point-treatment `"fold"` against longitudinal `n_folds` | point-treatment fold targeting is supported. A longitudinal fit never targets inside a fold: above one fold it pools the update over every follower |
+| point-treatment `"fold"` against longitudinal `n_folds` | point-treatment fold targeting is available. A longitudinal fit never targets inside a fold: above one fold it pools the update over every follower |
 
 ### Baseline strata
 
@@ -714,7 +715,7 @@ not depend on the coding, one split, and no separated cells of a binary outcome.
 `tests/unit/test_projection_fold_rank.py` compares codings of both scales and of `msm=` links, alone
 and beside a continuous modifier. Under `repeats=` the median is taken coefficient by coefficient, so
 an intercept that a shift of the modifier mixes with a slope can move. No registered study covers a
-fold-targeted projection, so its estimates read `experimental`.
+fold-targeted projection.
 
 ### Fold targeting with few rows for each term
 

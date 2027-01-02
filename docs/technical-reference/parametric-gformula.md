@@ -1,5 +1,7 @@
 # Parametric g-formula
 
+For estimated weights, read the [caution](../user-guide/reading-output.md#cautions) on the fixed-weight calculation.
+
 ## What this solves
 
 `ParametricGFormula` estimates the regimen levels and contrasts that [`LTMLE`](longitudinal-tmle.md)
@@ -203,7 +205,7 @@ the registered study `parametric-gformula`, which includes cells at `n_draws = 1
 | every model that the estimate reads is a `GLM`, or a covariate, hazard or treatment node with one observed class | `influence_curve` | the stacked curve, with an interval |
 | a pooled outcome model with one observed outcome value | `constant_node_plugin` | the point estimate. `std_error`, `ci` and `pvalue` raise `CapabilityError`. The plug-in standard error, zero, stays under `plugin_std_error` as a diagnostic |
 | a model that the estimate reads uses another learner | `adaptive_baseline_plugin` | the point estimate. `std_error`, `ci` and `pvalue` raise `CapabilityError`. A diagnostic curve stays under `plugin_std_error`, and it drops each non-`GLM` block |
-| `weights_estimated=True` | `estimated_weight_plugin` | the stacked curve as an interval under the `experimental` label. The interval conditions on the weights |
+| `weights_estimated=True` | `influence_curve` | the stacked interval conditions on the weights (`fixed_weights`) |
 
 A constant cost counts across all scored rows of the pooled model. Constancy among the
 followers of one regimen alone does not remove its interval.
@@ -223,21 +225,20 @@ not read leaves the status unchanged. No result gives the asymptotic linearity o
 form with data-adaptive learners.
 
 The full-refit bootstrap runs, as for the other baselines. Under `influence_curve` it reports a
-percentile interval and a sup-t band under the `experimental` label, and under
+percentile interval and a sup-t band, and under
 `adaptive_baseline_plugin` the bootstrap SD and percentile range as diagnostics only.
 `bootstrap_interval="bca"` is refused.
 
 With `id=`, a cluster is the unit of the curve, and the default longitudinal floor of 20 effective clusters applies; only `LTMLE` without repeated splits has lower measured floors ([few clusters](inference.md#few-clusters)). No study measures that floor
-for this estimator, and no support row lists a clustered fit.
+for this estimator, and no study row lists a clustered fit.
 
 ### Support label
 
-Each estimate carries a `support` label. A fit is `supported` for a point estimate or a Wald
-interval only when one row of the table below covers its configuration. Any other fit runs and
-reports the label `experimental` with the reason. A fit that passes a learner other than `GLM`
+The old label identified study designs. The studies measured point estimates and Wald intervals for the following configurations.
+A fit that passes a learner other than `GLM`
 for the outcome, the treatment or the censoring model leaves every row.
 
-| row | configuration | licensed |
+| row | configuration | what the study measured |
 | --- | --- | --- |
 | `G29.g1` | end-of-study binary outcome with censoring, two arms at three nodes, static, rule and odds-tilt regimens (tilt ratio up to 2) | point, Wald, for the mean of each regimen studied and the difference always against never ([targets](longitudinal-tmle.md#which-estimates-a-support-row-covers)), with a stated limit: the treat-all calibration cell reads an SE ratio of 0.9259 to 1.0000 against a lower bound of 0.93 (owner `X45-finite-sample`) |
 | `G29.g2_g5` | end-of-study Gaussian outcome with complete data, two arms at three nodes, static, rule, known stochastic and odds-tilt regimens (tilt ratio up to 2) | point, Wald, for the mean of each regimen studied and the difference always against never ([targets](longitudinal-tmle.md#which-estimates-a-support-row-covers)) |
@@ -249,20 +250,18 @@ simulated covariates, so each covariate model reaches the estimate through the t
 assigns, and no fixed-plan cell measures that path. A row covers a rule only when its cells
 include one: `G29.g1` (a rule on a binary covariate), `G29.g4` (a rule that sets a dose) and
 `G29.g2_g5` (a threshold of a Gaussian covariate on `G2`, and a categorical covariate on `G5`).
-`G29.g3` measures fixed plans only, so a rule on the competing-risk law reads `experimental`. The
-label is per fit: every estimate of a fit that adds such a rule to fixed plans reads
-`experimental`. Estimators that follow a rule on observed histories, such as `LTMLE`, key a known
+`G29.g3` measures fixed plans only. Adding a rule on the competing-risk law changes the
+design. Estimators that follow a rule on observed histories, such as `LTMLE`, key a known
 rule with the static plans.
 
 The policies of `G29.g4` are the additive shifts `Shift(0.0)` and `Shift(0.5)`. The fit simulates
 a policy node through the branch code of its map, so a fit there with a `Scale`, `Piecewise` or
-declared `ModifiedPolicy` keeps its row and reads `experimental`, while a `Shift` with any cap
-keeps the label.
+declared `ModifiedPolicy` uses a different map. A `Shift` can also have a cap.
 
-A row's label also needs each model whose score enters the curve to be narrow for the rows that
+The interval also needs each model whose score enters the curve to be narrow for the rows that
 fitted it, and for a binary or categorical response for its rarest class
 ([width of a longitudinal regression](inference.md#width-of-a-longitudinal-regression)). A rare
-covariate can therefore move the label of a common outcome.
+covariate can therefore affect uncertainty about a common outcome.
 
 The study fits no survival outcome, no cluster, no weight, no declared mechanism and no
 `n_draws` above `10` for these rows. The rows are in `cleverly._support_rows`, and each has a case
@@ -300,8 +299,8 @@ raises `DataError`.
 | item | content |
 | --- | --- |
 | `result.simulation.model_reliance` | always set when a plan holds a fixed or rule-set dose. It says that the estimate and interval hold inside the fitted laws, which the fit extrapolates to the dose at every node |
-| support rows | for each fixed or rule-set dose and node, the weighted share of simulated histories whose fitted mean dose lies more than 2 fitted standard deviations from the dose, and the weighted share of observed doses within 2 fitted standard deviations of the dose |
-| support row of a rule | `dose` is `None`. The dose of each simulated history is the rule on that history. The window around each observed dose is centred on the rule on the observed history |
+| study rows | for each fixed or rule-set dose and node, the weighted share of simulated histories whose fitted mean dose lies more than 2 fitted standard deviations from the dose, and the weighted share of observed doses within 2 fitted standard deviations of the dose |
+| study row of a rule | `dose` is `None`. The dose of each simulated history is the rule on that history. The window around each observed dose is centred on the rule on the observed history |
 | the dose models | fitted for the diagnostic only. They are not in the stack |
 | mechanism diagnostics | not available for any regimen of a fit with a fixed or rule-set dose. A dose has no density ratio |
 
@@ -462,7 +461,7 @@ No committed test reruns them. The named witness killed each mutation in the tab
 | a declared mechanism ignored | `TestDeclaredNaturalTreatment` |
 | a support window read in variance units | W10, `TestFixedDose` |
 | a rule-set dose read on the observed history in place of the simulated history | W3b and W10, `TestRuleSetDose` |
-| a rule-set support window centred at zero, or no support row for a rule | W10, `TestRuleSetDose` |
+| a rule-set support window centred at zero, or no study row for a rule | W10, `TestRuleSetDose` |
 
 No mutation simulates censoring. The estimator has no code path that does, because the plan
 intervenes on censoring.

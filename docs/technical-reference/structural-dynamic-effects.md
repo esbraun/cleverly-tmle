@@ -368,14 +368,14 @@ Take a binary outcome and a cell of 12 rows with no event. The blip fits the mea
 residuals there nearly vanish, and the variance leaves the cell out. The estimate is near the truth less
 often than its interval says: in simulations with a true risk of 0.05 to 0.14 in the cell, such intervals almost
 never covered. No correction of the variance can repair this, because the data hold no sign of the size of the
-error. So the estimate is withheld under two rules, and takes a label under a third. Let $v_i$ be the
+error. So the estimate is withheld under two rules, and flags few rows under a third. Let $v_i$ be the
 share of row $i$ in the estimate's working variance above, with $\sum_i v_i = 1$.
 
 | rule | statistic | consequence |
 | --- | --- | --- |
 | too few events | $e = \min_y \sum_{Y_i \ne y} v_i \big/ \sum_i v_i^2$, below 1/2 | no interval: `few_deciding_units_plugin` |
 | constant cells | the share $s$ of the working variance in *silent* rows, above 0.10 | the same |
-| constant cells | $s$ above 0.01 and at most 0.10 | `sparse_arm_plugin`: the interval is shown and experimental |
+| constant cells | $s$ above 0.01 and at most 0.10 | the interval stays visible. Check for rare events |
 
 $1 / \sum_i v_i^2$ is the number of equal rows that would carry the same variance. One row of another outcome
 value among $K$ equal deciding rows therefore gives $e = 1$ at every $K$. Under unequal weights several events
@@ -417,7 +417,7 @@ Three inputs are known to pass both rules although their interval is too short, 
 - **An earlier node where the outcome varies but not after the later blips are removed**, such as $Y = A_2$ wherever
   $A_1 = 1$. The later blip is withheld or labelled, and the earlier one can be shown.
 
-**The label for few rows.** With a binary outcome or unequal weights an estimate also takes `sparse_arm_plugin` when
+**Few rows.** With a binary outcome or unequal weights an estimate also takes the internal status `sparse_arm_plugin` when
 fewer than 24 rows decide it, or 40 in an in-sample fit. These are the floors of the
 [projection coefficients](inference.md#leverage-of-a-projection-coefficient). A continuous outcome with equal weights is exempt, because the studies measure
 it down to 6 rows.
@@ -429,9 +429,9 @@ it down to 6 rows.
 | cross-fitted (`n_folds > 1`) | `influence_curve` | the curve and the intervals |
 | `n_folds=1` and every learner a `GLM` | `influence_curve` | the curve and the intervals |
 | `n_folds=1` and another learner | `adaptive_baseline_plugin` | the point estimate, and a diagnostic curve under `plugin_std_error` |
-| `weights_estimated=True` | `estimated_weight_plugin` | the plug-in interval with the weights held fixed, under the experimental label |
-| 3 to 19 clusters | `few_cluster_plugin` | the plug-in interval on a Student t reference with $\max(K_{df} - 2, 1)$ degrees of freedom ($J - 2$ at equal cluster masses), under the experimental label, as for `LTMLE` |
-| few rows decide one estimate of a binary or weighted fit, or 1% to 10% of its variance lies in cells whose outcome never varies | `sparse_arm_plugin`, on that estimate | the same interval, under the experimental label |
+| `weights_estimated=True` | `influence_curve` | the plug-in interval with the weights held fixed (`fixed_weights`) |
+| 3 to 19 clusters | `influence_curve` | the plug-in interval on a Student t reference with $\max(K_{df} - 2, 1)$ degrees of freedom ($J - 2$ at equal cluster masses), as for `LTMLE`. Check `few_clusters` |
+| few rows decide one estimate of a binary or weighted fit, or 1% to 10% of its variance lies in cells whose outcome never varies | `influence_curve`, on that estimate | the same interval |
 | fewer than 3 clusters | `no_cluster_variance_plugin` | the point estimate, and a diagnostic curve under `plugin_std_error` |
 | fewer than 3 clusters or rows decide one estimate, or their outcomes cannot show its variance ([rare events](#rare-events-and-constant-cells)) | `few_deciding_units_plugin`, on that estimate | its point estimate, and a diagnostic curve under `plugin_std_error`. The other estimates keep their intervals |
 
@@ -506,8 +506,8 @@ $G = 4$, 10 for $G = 6$, 35 for $G = 7$ and 8, and 126 for $G = 10$. So:
   own fold, so its eleven splits are one partition; eleven frozen copies of one five-fold split
   are one partition too. The [support key](#support-label) treats each case as a single split.
   In the deterministic `GLM` test on `G42.two_nodes`, the eleven copies reproduce each
-  estimate, standard error and label. Always versus never reads `supported` while the plan
-  `01` versus never reads `experimental`. Freezing the outer folds still allows different learner
+  estimate and standard error. The study measured always versus never but did not measure
+  `01` versus never. Freezing the outer folds still allows different learner
   seeds across draws, so randomized learners can give different predictions, estimates and
   standard errors.
 
@@ -516,7 +516,7 @@ $G = 4$, 10 for $G = 6$, 35 for $G = 7$ and 8, and 126 for $G = 10$. So:
 `refit(frozen_folds=, frozen_seeds=)` takes one entry per split and reproduces the fit. The
 refuters and the planned refits pass every split and seed, and `check_model()` reads the
 recorded splits and refits no structural estimator, so it refuses an `n_splits` other than
-$R$. The [support label](#support-label) depends on how the fit drew and combined the splits.
+$R$. The [study comparison](#support-label) depends on how the fit drew and combined the splits.
 
 The few-fold study (`tests/studies/snmm_few_folds.py`, results in
 `tests/canonical/snmm_few_folds/`) measured both routes around the five-fold floor:
@@ -540,7 +540,7 @@ The few-fold study (`tests/studies/snmm_few_folds.py`, results in
 
 The study measured one estimate per law, the node-2 blip of the least-informed cell, and it is
 a decision study: it tested the refusal constants `_MIN_SINGLE_SPLIT_FOLDS` and `_MIN_REPEATS`,
-and no support row cites it.
+and no study row cites it.
 
 The [repeated two-fold study](method-evidence/structural-nested-mean-repeated.md) measured every
 estimate of laws `S2`, `H`, `P`, `M` and `L` at two folds with 11 splits: the calibration cells at
@@ -558,12 +558,11 @@ With `id=`, the default longitudinal floor of 20 effective clusters applies; onl
 
 ### Support label
 
-Every estimate carries `.support`, as the estimates of the other estimators do. The label is
-`supported` only when a support row of `src/cleverly/_support_rows.py` covers the key of the fit.
+The old label indexed study designs. Compare the fit with the configurations in `src/cleverly/_support_rows.py`.
 `structural_key` reads the key before the first nuisance fit. The engine is `("snmm",)`, and the
 family holds `end_of_study`, `blips` and, with a declared regimen, `regimens` and `static`.
 
-For the blip coefficients and `ey_reference`, the label depends on which `G42` row matches the
+For the blip coefficients and `ey_reference`, check which `G42` row matches the
 fit. For a static mean or a built-in difference, the study for that row must also have scored
 that statistic for the requested plans. Checking each coefficient separately leaves the
 covariances in a sum of blips unchecked. A difference also cancels the reference mean that
@@ -571,7 +570,7 @@ each static mean includes.
 
 Every row requires cross-fitting, a Gaussian outcome and no declared bounds. Each covers point
 estimates and Wald intervals. `G42.clustered` also covers the Student $t$ interval when few
-clusters decide an estimate. A simultaneous band reads `experimental` because the studies
+clusters decide an estimate. A simultaneous band has no calibration here because the studies
 checked no bands. A match cannot establish treatment overlap in the sample or validate the
 analyst's learners.
 
@@ -589,7 +588,7 @@ analyst's learners.
 
 A single-split key also holds the realized fold count as `single_split_folds`, and a row covers its
 own count and every larger one
-([the fold count in the support label](cv-tmle.md#the-fold-count-in-the-support-label)).
+([the fold count](cv-tmle.md#the-fold-count-in-the-support-label)).
 `G42.two_nodes` and `G42.covariate_feature` cover five folds or more, because the repeated study
 refits their estimates at five folds. The other single-split rows cover ten folds or more. The
 study of few deciding clusters ran five folds, but it gates only the Student *t* intervals there, and
@@ -607,14 +606,14 @@ at every decision, in either direction. Plan names do not affect the match.
 | `G42.dose` | `(0.5, 0.25)`, `(0, 0)` | `(0.5, 0.25)`, `(1, -0.5)` |
 | `G42.weighted`, `G42.clustered` | `11`, `00` | `11` |
 
-An unlisted mean or difference keeps its estimate and inference and reads `experimental`.
+An unlisted mean or difference keeps its estimate and inference.
 For example, the three-node study checked always versus never but not the mean under always.
 The mean under the all-zero plan is `ey_reference`: the coding of level or dose zero is the zero
 vector, so every blip term of the level and of its curve vanishes on any fit. The checks of
 `ey_reference` therefore score it. On `G42.clustered` those checks read the normal interval, and
 the Student $t$ of this mean rests on the thin cells of the other estimates. Both covariate-feature rows omit regimens altogether.
 
-A fit outside these rows reads `experimental`. Examples are an in-sample fit, estimated weights,
+Examples outside these rows include an in-sample fit, estimated weights,
 fewer than 200 clusters and a repeated fit on any other key or shape. The splitting of a fit of
 more than one distinct split reads `("cross_fitted", "repeated")`.
 
@@ -623,7 +622,7 @@ them on their own data ([checks of one fit's learners](nuisance-learners.md#chec
 laws where they are correct, and its law `N` one early-stopped booster, which passed. The row's
 limits say so, and that the interval needs nuisance fits that meet the rate condition. An earlier
 draft of the study found that a booster of fixed size kept a bias of 1.8 standard errors at $n$ =
-512,000, so a fit with such a learner can read `supported` and still miss.
+512,000, so a fit with such a learner can match the study and still miss.
 
 The repeated two-fold study used 11 drawn splits. It measured every estimate at
 $n=2{,}000$ on all five laws and at $n=500$ and $8{,}000$ on S2, H and L.
@@ -650,18 +649,14 @@ splits were supplied as frozen folds; the rows cover splits the fit draws."
 
 For a fit outside the rows, the reason names the nearest row and the axes that differ.
 For an unmeasured mean or difference on a matching row, it lists the targets the study scored.
-The summary prints a
-`support` column, one `experimental:` note for each distinct reason, and the marker
-`[experimental]` after the band. The frame carries `support` and `support_reason`, and the band's own label in
-`simultaneous_support` and its reason. The label
-survives `save()` and `load()`, and so does the key in `config.support_key`.
+Look for † beside an interval, then read the [caution](../user-guide/reading-output.md#cautions)
+for that estimate. In a frame, filter `cautions` by code. Read the JSON arrays in
+`caution_counts` for exact counts and `assumptions` for the conditions. The prefix
+`simultaneous_` identifies the corresponding fields for the band. Both sets
+survive `save()` and `load()`. A withheld interval raises on `ci`.
 
-The label is separate from the status. A status that shows its interval adds its own reason to the
-label. A status that withholds its interval raises on `ci`, as for the other estimators.
-`tests/unit/test_structural_support.py` checks the labels of individual estimates
-on matching fits and of fits that miss a row on one axis. Its class `TestTheRepeatedRowsComparisonsBite`
-replaces each of the four comparisons against `G42.repeated` with a wrong one and shows that a
-fit the comparison keeps `experimental` then reads `supported`.
+`TestTheRepeatedRowsComparisonsBite` in `tests/unit/test_structural_support.py` changes
+each of four comparisons against `G42.repeated` and checks that each affects the match.
 
 ## The model check
 
@@ -746,12 +741,12 @@ freedom the check has little power, and `reference_df` reports how few.
 | feature that reads a covariate | refused with `api_redirection` |
 | rank | when the smallest eigenvalue of the difference covariance is below `rank_floor` times the largest eigenvalue of the two contrast covariances, the check reports no test and names the reason |
 | degrees of freedom | when `reference_df` is at most the number of contrasts less one, the check reports no test and names the reason |
-| label | the check carries `.support`, the combination of the support of the two sets of contrasts it compares. The check is `supported` only when every contrast is supported on one row. No row covers the `LTMLE` side of a check on a Gaussian outcome with complete data, so such a check reads `experimental`. A fit with a shown status, such as `few_cluster_plugin`, runs the check under the experimental label |
+| inputs | check both sets of contrasts. No study row covers the `LTMLE` side for a Gaussian outcome with complete data |
 | reading | a rejection says the model fails for these contrasts. A non-rejection does not confirm the model |
 
 ## Refusals
 
-The rule for the [experimental label](scope-and-refusals.md#experimental-compositions) is that a composition which the code computes and no study covers runs and reads `experimental`.
+See [combinations that run](scope-and-refusals.md#combinations-that-run).
 A refusal stays for an invalid declaration, a different estimand, a gap with no code, and a case
 that returns a misleading number. The last column classifies each refusal of this estimator.
 
@@ -781,7 +776,7 @@ that returns a misleading number. The last column classifies each refusal of thi
 | a binomial or multinomial `GLM` regressing a target outside $[0, 1]$ (a non-binary outcome, a dose, or a product with a dose or a continuous feature) | `invalid_declaration` | a regressor as `regression_learner=` | invalid declaration. The family fits a mean on $[0, 1]$ only |
 | `repeats` above 1 with `n_folds=1` | `invalid_declaration` (`ValueError`) | `n_folds > 1`, or `repeats=1` | invalid declaration. An in-sample fit has no split to draw again |
 | `result.folds` or `result.fitted_learners` on a fit of more than one split | `invalid_declaration` (`CapabilityError`) | `result.repeats[r].folds` and `result.repeats[r].fitted_learners` | invalid declaration. No one split is the fit's |
-| `check_model` on a status that withholds its interval | `inference_gap` | cross-fit | no interval to compare. A shown status runs the check under the experimental label |
+| `check_model` on a status that withholds its interval | `inference_gap` | cross-fit | no interval to compare. A shown status runs the check |
 | a cross-fitted split that realizes two to four folds, whether requested or capped by the row or cluster count (`n_folds=10` over three clusters realizes three), in a fit of fewer than 11 splits (`repeats`) | `invalid_declaration` (`MethodConfigurationError`) | `n_folds >= 5` with at least five clusters, `repeats >= 11`, or `n_folds=1` | misleading. One split with few folds adds variance that the influence-curve standard error and the Satterthwaite degrees of freedom do not see. In the few-fold study (`tests/studies/snmm_few_folds.py`) an unrepeated two-fold fit read paired coverage differences against ten folds of -0.0064 with `GLM` and -0.0142 with a spline learner at n = 500, outside the margin of -0.005, and Chernozhukov et al. (2018, Remark 3.1) find that few folds do worse than a moderate number. The library sets its floor for one split at five folds, the module constant `_MIN_SINGLE_SPLIT_FOLDS`, and the few-fold study measured that floor: on the same laws, five-fold cells covered as ten-fold cells did ([repeated splits](#repeated-splits)). At `_MIN_REPEATS` (11) splits the median rule carries the split spread into the variance ([repeated splits](#repeated-splits)), so the check passes. The check reads every realized split, in a fit and in a refit with frozen folds. A refuter's subset or clustered-resample refit is exempt: it keeps each drawn unit's fold, so a split of a valid fit can lose a fold, and the refit measures that fit rather than reporting an interval of its own. An in-sample fit runs |
 | a repeated fit at two to four realized folds whose splits are not all distinct partitions: clusters (or rows) that admit fewer distinct partitions than the fit combines (two clusters admit one two-fold partition, four admit three), a pool of replacement draws spent before enough distinct splits, or `frozen_folds` of which two hold out the same groups of rows; and, at any fold count, `frozen_seeds` that repeat a seed without `frozen_folds` | `invalid_declaration` (`MethodConfigurationError`) | `n_folds >= 5` with at least five clusters, `n_folds=1`, or distinct frozen splits or seeds | misleading. Copies of one partition give no information about variation across partitions, even when the learners vary across draws ([repeated splits](#repeated-splits)). For data that cannot supply the splits the message names the cluster count and the distinct partitions it admits. A drawn split that repeats an earlier partition is drawn again, so the fit can also fail if it uses up the replacement draws before finding enough distinct partitions. The check runs before any learner, in a fit, a refit and the refit's preview. A refuter's slice of the fit's own splits is exempt |
 
@@ -823,7 +818,7 @@ With equal weights, three untreated rows in the example therefore give less than
 effective rows however many treated rows there are. This calculation determines refusal.
 It cannot tell how often an interval covers across samples.
 
-The fixed floor of 5 is the smallest candidate supported by the calibration study
+The fixed floor of 5 is the smallest candidate that passed the calibration study
 (`tests/studies/snmm_cell_floor.py`, results in `tests/canonical/snmm_cell_floor/`).
 On six laws at $n=500$ and $2{,}000$, the study used a GLM in sample or with ten folds
 and a spline learner with ten folds. Every cell in the bands $[5,10)$ and $[10,20)$ passed
@@ -858,7 +853,7 @@ lognormal weights 0.958 to 0.977.
 **After fitting.** For each coefficient, `result.structural_diagnostics.identification_ratio`
 divides the weighted mean square of its treatment residual by the feature's second moment
 times the marginal variance of the treatment coding. A finite ratio below `positivity_margin`
-(0.01 by default) triggers a `PositivityWarning` without changing the support label.
+(0.01 by default) triggers a `PositivityWarning`.
 Shrinkage by the treatment learner affects this ratio. Each column can have a large ratio
 even when a combination of columns has little variation. A continuous history variable can
 also determine treatment within a cell. Neither passing the checks nor seeing no warning
@@ -881,8 +876,7 @@ reverse. The threshold changes no number.
 No refusal of this estimator is a composition that the code computes and no study covers, so the
 classification of a fit collects no condition. The `Preflight` of the other estimators has no
 counterpart here. Known weights, clusters, an in-sample fit, a dose node and a declared
-regimen all run. A fit that no `G42` row covers reads `experimental`, and the
-[support label](#support-label) says so.
+regimen all run. Compare them with the [`G42` study settings](#support-label).
 
 `tests/unit/test_structural_nested_mean.py` (W7) pins the code of each refusal.
 
@@ -1028,10 +1022,10 @@ clusters do, and the tests below give the exact-law evidence.
 | W8 | each standard error and the simultaneous bands sum the curve within a cluster. The data share a cluster effect, so a variance that ignores the clusters differs from the hand calculation | `test_w8_the_variance_sums_the_curve_within_a_cluster`, `test_w8_the_bands_and_the_joint_covariance_read_the_clusters`. A control that drops `cluster=` fails both: `test_w8_dropping_the_cluster_from_the_variance_fails_the_witness` |
 | W9 | `check_model` reports the closed-form gap between the structural and the nonparametric contrasts on law L, and its covariance, degrees of freedom and p-value follow from the curves, at the cluster level | `test_check_model_statistic_on_exact_law_l`, `test_check_model_covariance_degrees_of_freedom_and_clusters` |
 | W10 | the share of rows with an extreme class probability equals the mass of the extreme cell | `test_the_extreme_share_is_the_mass_of_the_cells_near_zero_or_one` |
-| W11 | on `G42.two_nodes`, measured means and differences read `supported`. Other means and differences and the band read `experimental`. A fit that no row covers and the model check read `experimental`. The key covers a fit when a row names it, and the shown and withheld statuses keep their intervals | `tests/unit/test_structural_support.py` |
-| W12 | with multiple partitions the key adds `split_source`, `outer_folds`, `repeats` and `units`. On `G42.repeated` the measured targets in drawn two-fold fits with 11 or 13 splits at n = 500 read `supported`. The difference of `01` from never, which no study scored, stays `experimental`. The row excludes 12 splits, 499 units, 3, 4, 5 and 10 folds, frozen folds, three levels, weights and clusters. A cluster-capped fit with one partition keys a single split | `TestARepeatedFitKeysItsSplits` and `TestTheSplitOptionsCompare` in `tests/unit/test_structural_support.py` |
+| W11 | `G42.two_nodes` distinguishes measured means and differences from other targets and bands. Check shown and withheld intervals separately | `tests/unit/test_structural_support.py` |
+| W12 | with multiple partitions the key adds `split_source`, `outer_folds`, `repeats` and `units`. On `G42.repeated` the measured targets in drawn two-fold fits with 11 or 13 splits at n = 500 match. The difference of `01` from never, which no study scored, falls outside it. The row excludes 12 splits, 499 units, 3, 4, 5 and 10 folds, frozen folds, three levels, weights and clusters. A cluster-capped fit with one partition keys a single split | `TestARepeatedFitKeysItsSplits` and `TestTheSplitOptionsCompare` in `tests/unit/test_structural_support.py` |
 | W12 | at two to four folds each split needs a distinct partition. Swapping fold labels keeps the same partition. Seven clusters allow 11 distinct two-fold splits after redraws counted in `fold_redraws`. The tests cover two and four clusters, a spent pool, frozen copies, swapped labels, distinct seeds giving one partition and learner redraws. Repeated frozen seeds alone fail even at five folds | the distinct-split tests of `tests/unit/test_structural_repeats.py` |
-| W12 | eleven frozen copies of one five-fold partition keep its `G42.two_nodes` key. In this deterministic `GLM` test, the copies reproduce each estimate, standard error and label. In particular, the difference of `01` from never stays `experimental` | `test_frozen_copies_of_one_five_fold_split_are_that_split` in `tests/unit/test_structural_support.py` |
+| W12 | eleven frozen copies of one five-fold partition keep its `G42.two_nodes` key. In this deterministic `GLM` test, the copies reproduce each estimate and standard error, including the difference of `01` from never | `test_frozen_copies_of_one_five_fold_split_are_that_split` in `tests/unit/test_structural_support.py` |
 | W13 | the leverage correction equals its definition with an independent matrix root. In the working model the expected variance equals the true one to rounding, at unequal weights, for one to three nodes with correlated residuals, by row and by cluster, and equals HC2 for one binary node. The algebraic zeros of a curve stay 0 with a calendar year as a feature. The controls drop the later node, the weights or the covariance between nodes, and each fails | `tests/unit/test_structural_leverage.py` |
 | W14 | the closed form of $d$ equals the two moments of the quadratic form, from explicit matrices. The count of every estimate equals a loop over the rows. The controls drop the cross-node covariance, the own term, the weights or the clusters, and each moves the count. A thin and a dense estimate of one fit read a $t$ and the unchanged normal interval, and `contrast()` equals the regimen contrast | `tests/unit/test_structural_deciding_clusters.py` |
 | W15 | the statuses of few rows and rare events: silent cells at the reference, the treated, one of three levels and dose 0, the events of heavy rows, the shares that show, label and withhold, derived estimates, repeated splits, loaded results and the three known misses. Controls that drop either rule or the features from the design fail | `tests/unit/test_structural_few_rows.py` |
@@ -1043,7 +1037,7 @@ clusters do, and the tests below give the exact-law evidence.
 | M6 | dropping the $E_n[Z_t]$ derivative fails the level curve on law H | `test_m6_dropping_the_mean_of_z_derivative_fails_the_level_curve_only` |
 | M7 | using the treatment mean in place of the product nuisance fails W1 on law P | `test_m7_the_treatment_mean_in_place_of_the_product_nuisance_fails_on_law_p` |
 | M8 | without the duplicate redraw, seven clusters are refused by the check after the draws, and without that check too they keep a repeated partition; comparing raw labels instead of partitions accepts a label-swapped frozen copy; without the duplicate test a learner redraw keeps a copy | `test_without_the_redraw_seven_clusters_keep_a_repeated_partition`, `test_raw_labels_would_count_a_swapped_copy_twice`, `test_a_replacement_never_repeats_a_kept_partition` |
-| M9 | a units comparison that always covers reads a 499-unit fit `supported`, and one read as an equality leaves a 600-unit fit `experimental`; an `outer_folds` comparison that always covers reads a three-fold repeated fit `supported`; a `repeats` comparison without the parity clause reads `2 x 12` `supported`, and one read as an equality leaves `2 x 13` `experimental`; a `split_source` comparison that always covers reads a frozen-fold fit `supported` | `TestTheRepeatedRowsComparisonsBite` in `tests/unit/test_structural_support.py` |
+| M9 | changing the units check admits 499 or excludes 600 units. The fold check admits three folds, the parity and equality mutations admit `2 x 12` or exclude `2 x 13`, and ignoring `split_source` admits frozen folds | `TestTheRepeatedRowsComparisonsBite` in `tests/unit/test_structural_support.py` |
 
 The exact-law tests give each saturated `GLM` the exact probabilities as weights. A saturated
 learner then returns the population conditional means, so the fit returns the population solution.
@@ -1055,7 +1049,7 @@ cells pass. The model check has size cells on `S2`, `H` and `SP` and power cells
 
 The paired tests cover laws
 `S2`, `S3`, `K`, `C` and `M` only. The Markov comparisons are descriptive. Repeated fits
-have no EconML comparator. The [support rows](#support-label) distinguish single and repeated splits.
+have no EconML comparator. The [study rows](#support-label) distinguish single and repeated splits.
 
 The structural nested mean study's law `N` fits its nuisances with a gradient booster. The booster stops early on a validation
 split. No general proof gives its rate. The claim that the rate suffices rests on a probe of this law.

@@ -1,5 +1,7 @@
 # Collaborative TMLE
 
+When comparing paths, read the [cautions](../user-guide/reading-output.md#cautions) for the selected fit.
+
 ## What this solves
 
 You have many measured covariates and you do not know which ones matter. Some are confounders. Some
@@ -104,7 +106,7 @@ The interval's shape follows the estimate: [small-sample scale](inference.md#sma
 explains when shared rows or correlation above 0.3 lead to the skew-widened
 $t$, and the `interval_scale` column of `to_frame()` names the one each estimate used.
 At a single decision the fit can add [variance for hidden outcomes](inference.md#the-flag-for-several-treatment-decisions)
-without changing the support label.
+when policies share followers.
 
 Theory: van der Laan and Gruber (2010), Gruber and van der Laan (2010), and Ju et al. (2019); see
 [collaborative TMLE](../references.md#collaborative-tmle). Implementation:
@@ -281,10 +283,10 @@ A candidate with no bias to remove, an instrument or a precision variable, moves
 order $1/n$, up or down with comparable probability. What the counter can skip therefore depends
 on how the path is ordered.
 
-| path | what an early stop can skip | label of a fit with `patience=` |
+| path | what an early stop can skip | evidence for a fit with `patience=` |
 | --- | --- | --- |
-| `"ordered"`, `"discrete"`, `"lasso"`, `"learners"` | the order is fixed before any risk is read. With `p` noise candidates before a needed one, the probability of stopping before it tends to a positive constant, so the estimate is inconsistent with non-vanishing probability. No check on the data excludes such an order | experimental, permanently. The condition names no roadmap item |
-| `"greedy"` | each step adds the candidate that lowers the training risk most, so a candidate that removes bias on its own enters before the counter can stop. This is a heuristic, not a theorem: when only two candidates together remove the confounding, no single step lowers the risk at order one and the counter can stop before the pair. No source read here states a consistency property of an early-stopped path | supported on the row `C12.greedy` of the [patience study](method-evidence/option-patience.md); experimental outside it |
+| `"ordered"`, `"discrete"`, `"lasso"`, `"learners"` | the order is fixed before any risk is read. With `p` noise candidates before a needed one, the probability of stopping before it tends to a positive constant, so the estimate is inconsistent with non-vanishing probability. No check on the data excludes such an order | outside the study. The condition names no roadmap item |
+| `"greedy"` | each step adds the candidate that lowers the training risk most, so a candidate that removes bias on its own enters before the counter can stop. This is a heuristic, not a theorem: when only two candidates together remove the confounding, no single step lowers the risk at order one and the counter can stop before the pair. No source read here states a consistency property of an early-stopped path | measured on the row `C12.greedy` of the [patience study](method-evidence/option-patience.md) |
 
 The registered study [`option-patience`](method-evidence/option-patience.md) measures both rows
 at $n = 2{,}000$. On the selector law the counter stops the greedy path early on 85% of draws,
@@ -514,8 +516,8 @@ $P_n \frac{d}{dh} D^* = 0$ resolves each discrepancy.
 | D5 | Algorithm 2 prints $H$ as a sum of the two arm terms, not the ATE covariate | the per-arm split contains both combined forms |
 
 **The interval rests on the ordinary TMLE result.** C-TMLE0 selects nothing collaboratively, so
-the F18 boundary does not apply. The status is the TMLE status: `influence_curve`, or
-`few_cluster_plugin` as for `TMLE`. The curve reads the mechanism the sequence selected, and
+the F18 boundary does not apply. The displayed status is `influence_curve`.
+The curve reads the mechanism the sequence selected, and
 `calibrate_propensity=` has no effect on any C-TMLE fit ([calibrated variance
 propensity](inference.md#calibrated-variance-propensity)).
 
@@ -555,10 +557,9 @@ column, and a $2K$ solve that does not converge. An array entry refuses cross-fi
 bootstrap, and every refit, because it describes one fit on the original rows and columns.
 
 **Evidence.** The registered study [C-TMLE0 derivative covariate](method-evidence/ctmle-derivative.md)
-measures the default `submodel_alpha="auto"` in its property cells, which the support rows (C10)
+measures the default `submodel_alpha="auto"` in its property cells, which the study rows (C10)
 cite. Its comparison with R sets 0.995, the number of R `ctmle`, so it is not evidence for the
-default. A logistic fit that sets a number is experimental. A linear update ignores the setting
-and is experimental because the study used logistic updates.
+default. A linear update ignores the setting. The study used logistic updates.
 The Python lasso and learner sequences (C09) used 0.9995 for their point estimates.
 Their R comparator and fixed replay used 0.995, which gives no support for a Python sequence
 fit at that bound.
@@ -572,13 +573,10 @@ In the [property results](method-evidence/ctmle-derivative.md#theory-properties)
 The `multi_arm_treatment_correct` row checks bias and the standard error ratio for the same
 difference without testing coverage. The R comparison covers only binary scenarios.
 
-Adding arm risks, risk ratios or odds ratios to a report leaves the eligible difference's
-support unchanged. Those estimates and every other arm comparison remain `experimental`.
-Interval support requires the usual 95% pointwise interval after the
-[arm leverage correction](inference.md#arm-leverage-correction) on the main result or an
-equivalent `truncation_curve` point. Intervals from individual draws and direct `retarget`
-calls remain `experimental`. A low effective count in either arm (F44) can independently
-make the interval experimental, even for the measured difference.
+The study measured the 95% pointwise interval for the difference after the
+[arm leverage correction](inference.md#arm-leverage-correction). Adding risks or ratios
+does not change it. Individual draws and direct `retarget` calls fall outside this comparison.
+Check the effective count in each arm (F44).
 
 The recorded coverage predates changes to the standard errors and interval limits.
 All six truth tests pass. On `binary_declared_pair`, the Python interval covered the truth in
@@ -776,9 +774,9 @@ set `horizons=` before it.
 [collaborative TMLE of a risk curve](method-evidence/survival-ctmle.md) reads the points at the
 paper's laws with a correct outcome model, in sample and with two outer folds for the initial fit.
 Every gated bias passes, and at OR 15 the RMSE of the risk of arm 1 is 0.54 times that of hazard
-`LTMLE` with the full treatment model. The support rows G50 cover the treated risk and the
-difference at visit 2 of those fits, points only, with `hazard_pooling="pooled"`; another
-configuration reads experimental. The study declares no property cell, so the validation grid does
+`LTMLE` with the full treatment model. The study rows G50 cover the treated risk and the
+difference at visit 2 of those fits, points only, with `hazard_pooling="pooled"`.
+The study declares no property cell, so the validation grid does
 not list it.
 
 ## Validation issues special to this method
@@ -949,7 +947,7 @@ the [stacked curve](#parametric-per-arm-intervals) instead.
 | (b) every arm | an indicator reduction to $1\{A = a\}$ for each arm, as the Remark on p. 10 states: "repeating the entire procedure but switching the labeling of the treatment". Then a fixed-dimension stack of the $K$ curves on the same rows. The joint covariance comes from the stacked curves |
 | (c) contrasts | linearity for `ate` and `par`. The delta method for `rr`, `or` and `paf`, with `rr` and `or` on the log scale. `ey_obs` has the curve $Y - E[Y]$. The default band is the multiplier band of the stack |
 | (d) cross-fitted | Appendix D, "Cross-validated CTMLE" (p. 26): fold-trained $\bar Q_{n,v}$ and $G_{n,v}(\cdot \mid \bar Q_{n,v})$, and one coefficient pooled over the validation rows. Sample splitting replaces the Donsker part of condition (iv). The fit pools one coefficient per arm and has no fold-local update. The plug-in is the stacked whole-sample mean, not the mean of fold means. Near-equal folds make the difference $O(V/n)$ |
-| (e) fixed weights | Theorem 1 under the weight-tilted law. The weighted projection gives the same identity, and the weight is a known bounded factor. Weights declared estimated take the `"estimated_weight_plugin"` status. The argument that an interval conditions on the weights concerns the efficient curve, and this curve is Theorem 1's. No cell of the registered study measures estimated weights |
+| (e) fixed weights | Theorem 1 under the weight-tilted law. The weighted projection gives the same identity, and the weight is a known bounded factor. Weights declared estimated trigger `fixed_weights`. The argument that an interval conditions on the weights concerns the efficient curve, and this curve is Theorem 1's. No cell of the registered study measures estimated weights |
 | (f) repeated splits | each draw is asymptotically linear with the same split-free curve, so the median estimate is the estimator of Chernozhukov et al. (2018), equation (3.14). A default band beside `repeats > 1` is refused, as for `TMLE` |
 | variance | in sample, the empirical variance of the reported curve. Cross-fitted, the variance of the stacked out-of-fold curve |
 | conditions | (i) the curve equation is solved to $o_P(n^{-1/2})$. (ii) $\bar Q_n$ and $Q^*_n$ converge at $o_P(n^{-1/4})$ in $L_2(P_0)$. (iii) the treatment learner is consistent for $P(A = a \mid \bar Q_n(a, W))$ at $o_P(n^{-1/4})$. A misspecified learner makes $R_{23}$ first order whenever $Q^*_n - \bar Q_0 = O_P(n^{-1/2})$, which includes every correctly specified parametric outcome model. (iv) the curve converges in $L_2$, and in sample its class is Donsker. (v) $G_0(\cdot \mid \bar Q_n, \bar Q_0)$ is differentiable in $\bar Q_0$ with a bounded derivative. This condition fails for a root-$n$ outcome regression on a continuous $W$, as the next section states. (vi) the term from fitting $G$ on the initial $\bar Q_n$ is negligible. Positivity: the projection $P(A = a \mid \bar Q_0(a, W))$ lies inside `g_bounds`. Also iid rows, or fixed known weights, and a consistent outcome regression. A correct $g$ alone does not give consistency |
@@ -1266,7 +1264,7 @@ without a new construction. The table states what changes.
 | $K$ arms | the outcome features carry $K - 1$ arm indicators and the covariates. One outcome GLM is shared. Each arm has its own mechanism, fluctuation and mean. The shared coefficients $\beta$ couple the arm curves, so the cross-arm covariance comes from the stacked curves | `ParametricOutcome(arm_columns=K - 1)`. A fit with another width raises `MethodConfigurationError` with the code `invalid_declaration`, for `TMLE` and for `CTMLE` |
 | `reference` | a contrast reads its arm and the reference arm. `par` and `paf` read the reference arm | the label of the reference arm |
 | fixed weights $w_i$ | every equation carries the mass $w_i / \sum_j w_j$. The curve of a row is $w_i$ times the stacked row of $-A_n^{-1} U_i$, and the mean $\psi_a$ is the weighted mean. The interval conditions on the weights | `weights=` with `target_weights=False` |
-| estimated weights | the same curve as the fixed-weight fit. The status is `"estimated_weight_plugin"` and the label is `"experimental"` | `weights_estimated=True` |
+| estimated weights | the same curve as the fixed-weight fit. The interval treats the weights as fixed | `weights_estimated=True` |
 | `ey_obs` | the weighted mean of $Y$, with the curve $w_i (Y_i - \bar Y_w)$. It reads no arm | none |
 | `par` | $\bar Y_w - \psi_{\mathrm{ref}}$. The curve is the `ey_obs` curve minus the stacked curve of the reference arm | the reference arm |
 | `paf` | $1 - \psi_{\mathrm{ref}} / \bar Y_w$, by the delta method on the same two curves | the reference arm |
@@ -1286,40 +1284,34 @@ joint statement over the others, and the summary names the estimate left out. Be
 estimates the fit builds no band. The band of a fit with `repeats` above 1 is refused, as
 the paragraph on `repeats` states.
 
-The label of the band comes from the `band` kind of the support rows. A band over a set that no
-row measures reports the `"experimental"` label.
-
-**The support labels of the stack.** Three registered studies cover the rows in the table. The
+**What the studies measured.** Three registered studies cover the rows in the table. The
 study `ctmle-oat-per-arm-parametric` measures the in-sample binary fit. The study
 `ctmle-oat-per-arm-parametric-crossfit` fits `binary_active` with `n_folds=5`, at `repeats=1` and
 `repeats=3`, and its [evidence page](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric-crossfit.md)
 reports the declared run. The study `ctmle-oat-per-arm-parametric-extensions` measures the other
-rows. Every gated cell of the three studies passes. Another admitted fit reports its interval with
-the `"experimental"` label.
+rows. Every gated cell of the three studies passes.
 
-| fit | support row | label |
+| fit | study row | scope |
 | --- | --- | --- |
-| in sample, binary treatment, no weights, a subset of `ey0`, `ey1`, `ate`, `rr`, `or` | `C11.binary` | `"supported"` |
-| the same fit with `ey_obs`, `par` or `paf`, and the band over `ey0`, `ey1`, `ate`, `ey_obs`, `par` and `paf` | `C11.binary` | `"supported"` |
-| in sample, three arms, no weights, with `ey`, `ate`, `rr`, `or`, `ey_obs`, `par` and `paf` | `C11.k_arms` | `"supported"`. The band covers `ey` and `ate` |
-| in sample, binary treatment, fixed weights | `C11.weighted` | `"supported"` |
-| cross-fitted, `n_folds=5`, `repeats=1`, binary treatment, a subset of `ey0`, `ey1`, `ate`, `rr` and `or` | `C11.stacked` | `"supported"` |
-| cross-fitted, `n_folds=5`, `repeats=3`, binary treatment, a subset of `ey0`, `ey1` and `ate` | `C11.repeated` | `"supported"` |
-| cross-fitted, `n_folds=5`, binary treatment, fixed weights, `ey0`, `ey1` and `ate` | `C11.weighted_stacked` | `"supported"` |
-| cross-fitted, `n_folds=5`, three arms, no weights, `ey`, `ate` and the band | `C11.stacked_k_arms` | `"supported"` |
-| cross-fitted, `n_folds=5`, three arms, fixed weights, `ey` and `ate` | `C11.stacked_k_arms_weighted` | `"supported"` |
-| fewer folds than 5, or an even `repeats` | none | `"experimental"`, interval shown |
-| one split of more than 5 folds inside the cap, or an odd `repeats` above 3 at 5 folds | the row of the fit | `"experimental"`, interval shown |
-| four or more arms, a weighted in-sample three-arm fit, repeats with weights, or estimated weights | none | `"experimental"`, interval shown |
-| a band over `rr` or `or`, or over a set that no row measures | none | `"experimental"`, interval shown |
-| cross-fitted, `repeats=3`, with `rr` or `or` | none | `"experimental"`, interval shown |
-| cross-fitted, a continuous outcome with declared `q_bounds` | none | `"experimental"`, interval shown |
+| in sample, binary treatment, no weights, a subset of `ey0`, `ey1`, `ate`, `rr`, `or` | `C11.binary` | measured |
+| the same fit with `ey_obs`, `par` or `paf`, and the band over `ey0`, `ey1`, `ate`, `ey_obs`, `par` and `paf` | `C11.binary` | measured |
+| in sample, three arms, no weights, with `ey`, `ate`, `rr`, `or`, `ey_obs`, `par` and `paf` | `C11.k_arms` | measured. The band covers `ey` and `ate` |
+| in sample, binary treatment, fixed weights | `C11.weighted` | measured |
+| cross-fitted, `n_folds=5`, `repeats=1`, binary treatment, a subset of `ey0`, `ey1`, `ate`, `rr` and `or` | `C11.stacked` | measured |
+| cross-fitted, `n_folds=5`, `repeats=3`, binary treatment, a subset of `ey0`, `ey1` and `ate` | `C11.repeated` | measured |
+| cross-fitted, `n_folds=5`, binary treatment, fixed weights, `ey0`, `ey1` and `ate` | `C11.weighted_stacked` | measured |
+| cross-fitted, `n_folds=5`, three arms, no weights, `ey`, `ate` and the band | `C11.stacked_k_arms` | measured |
+| cross-fitted, `n_folds=5`, three arms, fixed weights, `ey` and `ate` | `C11.stacked_k_arms_weighted` | measured |
+| fewer folds than 5, or an even `repeats` | none | interval shown outside the measured setting |
+| one split of more than 5 folds inside the cap, or an odd `repeats` above 3 at 5 folds | the row of the fit | interval shown outside the measured setting |
+| four or more arms, a weighted in-sample three-arm fit, repeats with weights, or estimated weights | none | interval shown outside the measured setting |
+| a band over `rr` or `or`, or over a set that no row measures | none | interval shown outside the measured setting |
+| cross-fitted, `repeats=3`, with `rr` or `or` | none | interval shown outside the measured setting |
+| cross-fitted, a continuous outcome with declared `q_bounds` | none | interval shown outside the measured setting |
 
-The support key holds [the fold count and the repeat count](cv-tmle.md#the-fold-count-in-the-support-label),
-and a row covers a larger fold count because the nuisances then train on more units. That argument
-does not reach the stacked variance, which solves its equations inside each held-out fold. So the
-`CTMLE` preflight adds a condition for a fold count other than 5 and for a repeat count other than 1
-or 3. The condition makes the fit experimental, and its reason names the measured value. Its evidence is
+More [folds](cv-tmle.md#the-fold-count-in-the-support-label) give the learners more training rows.
+The stacked variance solves its equations inside each held-out fold, which then gets smaller.
+The study used 5 folds and 1 or 3 repeats. See
 [X58](../roadmap.md#x58-per-arm-outcome-adaptive-c-tmle-intervals-with-a-parametric-outcome).
 `tests/unit/test_oat_per_arm_crossfit_support.py` and `tests/unit/test_oat_per_arm_k_arm_support.py`
 check each line of the table.

@@ -1,5 +1,7 @@
 # Point-treatment TMLE
 
+Check the [cautions](../user-guide/reading-output.md#cautions) for each arm and for the contrast you report.
+
 For a [DR-TMLE difference projection](conditional-effects.md#the-dr-tmle-projection), the
 target context sets `corrects_point` when the draw stores a point correction. The same
 ordinary outcome update then serves the projection and its held-out predictions.
@@ -16,7 +18,6 @@ inverse propensity gives you an estimate whose variance depends on the worst-beh
 Point-treatment TMLE gives you a plug-in estimate of a parameter you named before you fitted
 anything. You [choose and validate the learners](../user-guide/methods-learners.md#choosing-and-checking-learners)
 for the outcome regression and the treatment mechanism. Use `result.assess()` for diagnostics.
-A supported interval does not certify either learner.
 
 | your situation | what this method buys | what it costs |
 | --- | --- | --- |
@@ -347,9 +348,8 @@ does not carry to another. An error common to two arms cancels in their differen
 each mean and in both ratios. Two calibrated means do not calibrate their difference, whose
 variance reads their covariance.
 
-So each support row of the table below lists the functionals of the arms that its studies scored, by
-arm code. Any other estimate of such a fit reads `experimental`, with a reason that names the
-measured ones. The number, the standard error and the interval do not change.
+Each row lists the functionals the studies scored, by arm code. A study of a difference
+need not have tested either mean separately.
 
 The `D10` rows cover in-sample fits of static arms with a binary outcome: a `TMLE` or `DRTMLE` with
 both the treatment and the outcome missing for some rows, and a two-arm `DRTMLE` with only the
@@ -375,17 +375,17 @@ A code is the position of an arm in the sorted treatment labels. A comparison al
 is reversed, because the reversal only changes the sign of the estimate, or of the log ratio, and of
 its curve.
 
-`ratio()` is read as the ratio of its two means, whatever `name=` it is given. It can read
-`supported` only at the 95% level, the one level the studies scored. One of the two arms must also
+`ratio()` divides two means whatever its `name=`. To match the studies, use the 95%
+level. One of the two arms must also
 be the fit's reference, because the interval must match
 [a ratio of the fit](inference.md#transformed-parameters).
 
-A `contrast()` is an arbitrary function that no study scored, so it is experimental on these rows. So
-is a direct call of a function in `cleverly.inference.results`, such as `smooth_contrast` or
+No study scored an arbitrary `contrast()` or a direct call of a function in
+`cleverly.inference.results`, such as `smooth_contrast` or
 `linear_functional`, which sees the estimates and not the fit.
-Request the difference as `ate` to read its own label.
+Request `ate` directly for the difference.
 `tests/unit/test_measured_target_inventory.py` compares the list with the studies' committed
-artifacts, and `tests/unit/test_point_measured_targets.py` pins the label of every reported name.
+artifacts, and `tests/unit/test_point_measured_targets.py` checks the study match for every reported name.
 
 ### PAR and PAF with missing outcomes
 
@@ -452,9 +452,9 @@ fluctuation, so it is a named request. The refusals keep their reasons:
 | composition | reason |
 | --- | --- |
 | `DRTMLE`, `CTMLE` other than the per-arm `oat` design | no DR-TMLE natural-course mean ships, and no selector-based or shared-design collaborative one. The per-arm `oat` design reports a point estimate. Its observation factor is `P(Delta = 1 \| A, Qbar(A, W))`, read at the realised arm ([collaborative TMLE](collaborative-tmle.md#baseline-strata-and-missing-data-in-the-per-arm-design)). `DRTMLE(guard=())` is the ordinary TMLE, and the message says to use `TMLE`. [X50](../roadmap.md#x50-further-dr-tmle-compositions) part (c) tracks the DR-TMLE natural-course mean, and [X51](../roadmap.md#x51-c-tmle-point-estimates-for-further-targets) part (a) the C-TMLE point estimates |
-| stacked PAR, PAF, or `ey_obs` beside arm targets, with baseline strata | the arm-indexed stacked contract runs baseline strata under the experimental label. The finite-partition step qualifies, and it needs a witness and a registered cell ([X53](../roadmap.md#x53-missing-outcome-cv-tmle-variants) part (e)) |
-| `n_bootstrap > 0` | the fit runs and carries the experimental label. [X55](../roadmap.md#x55-bootstrap-extensions) part (a) holds the in-sample fit, and [F2](../roadmap.md#f2-targeted-bootstrap-inference) the stacked fit |
-| stacked `weights=` or `id=`, stacked continuous outcome, fold evaluation, repeats | the fit runs and carries the experimental label. The stacked contracts cover unweighted iid rows and a binary outcome ([X53](../roadmap.md#x53-missing-outcome-cv-tmle-variants) parts (a), (b) and (e)). Fold targeting stays refused |
+| stacked PAR, PAF, or `ey_obs` beside arm targets, with baseline strata | the arm-indexed stacked contract runs baseline strata. The finite-partition step qualifies, and it needs a witness and a registered cell ([X53](../roadmap.md#x53-missing-outcome-cv-tmle-variants) part (e)) |
+| `n_bootstrap > 0` | the fit runs. [X55](../roadmap.md#x55-bootstrap-extensions) part (a) holds the in-sample fit, and [F2](../roadmap.md#f2-targeted-bootstrap-inference) the stacked fit |
+| stacked `weights=` or `id=`, stacked continuous outcome, fold evaluation, repeats | the fit runs. The stacked contracts cover unweighted iid rows and a binary outcome ([X53](../roadmap.md#x53-missing-outcome-cv-tmle-variants) parts (a), (b) and (e)). Fold targeting stays refused |
 
 The registered
 [missing-outcome attributable-effect TMLE study](method-evidence/missing-outcome-attributable-effects-tmle.md)
@@ -492,7 +492,7 @@ lists each refusal and its order.
 | folds | package-generated, `stratify_by="none"`, `n_folds` of at least 5, `repeats=1`, and `split_plan=None` |
 | targeting | `Targeting(fluctuation="logistic", algorithm="iterative", target_weights=False)`, with `targeting_scheme="pooled"` and `fold_evaluation=False` |
 | rows | unweighted iid rows, with no clusters and no baseline strata |
-| inference | pointwise influence-curve Wald intervals with the [arm leverage correction](inference.md#arm-leverage-correction), and `n_bootstrap=0`. The simultaneous band is on by default. It admits every `multiplier_kind`, both band scales, both band references and a custom `n_multiplier`. The registered study measures only the default band (Mammen multiplier, logit scale, normal reference, 10,000 draws), so a band with another kind, scale or reference, or fewer draws, reads `experimental` while the pointwise intervals keep their label |
+| inference | pointwise influence-curve Wald intervals with the [arm leverage correction](inference.md#arm-leverage-correction), and `n_bootstrap=0`. The simultaneous band is on by default. It admits every `multiplier_kind`, both band scales, both band references and a custom `n_multiplier`. The registered study measures only the default band (Mammen multiplier, logit scale, normal reference, 10,000 draws). A change of multiplier leaves the pointwise intervals unchanged |
 
 `CrossFitting` defaults to `stratify_by="none"`, so this contract's fold policy needs no setting.
 The default estimand list of a two-arm fit includes `att` and `atc`, so a two-arm fit must name its
@@ -554,7 +554,7 @@ fits. The band takes the max-t quantile of those draws, scaled by the pointwise 
 and by default builds the limits of a probability on its logit scale
 ([the band scale](inference.md#the-band-scale)). `band_reference="t"` reads each estimate's
 slice on its own Student $t$ reference; [the t reference](inference.md#the-t-reference) lists
-the rows a registered study licenses it on.
+the designs in which a registered study measured its coverage.
 
 The band rests on two results. The first is the joint expansion of Zheng and van der Laan
 (2011), Theorem 2. The second is a conditional multiplier central limit theorem for a fixed number
@@ -699,9 +699,9 @@ keeps the identity.
 
 `tests/unit/test_fold_evaluated_strata_exact.py` checks the construction on an exact law. The
 [stratified fold-evaluated study](method-evidence/fold-evaluated-strata.md) calibrates the arm
-means and the ATE at n = 1,000 with five folds and three strata, so that fit reads supported with
-exactly five folds, `repeats=1` and pointwise intervals. The regime means, `repeats` above 1 and the simultaneous band
-read experimental ([X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata)). The
+means and the ATE at n = 1,000 with five folds, three strata, `repeats=1` and pointwise
+intervals. Regime means, `repeats` above 1 and the simultaneous band
+fall outside that comparison ([X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata)). The
 learned-rule value within strata has its own study
 ([baseline strata of a learned rule](#learned-rules)).
 
@@ -865,27 +865,26 @@ under `mechanism_law="target"`, and a two-phase design admits user `weights=`, w
 are $w/\pi$. The support key records `weighting="two_phase"` or `"case_control"`, and a two-phase
 key records whether $\pi$ was declared or fitted and whether its user weights vary over the
 phase-two rows. No two-phase cell passed `weights=`, so a fit with non-constant user weights
-matches no row and reads experimental; constant weights rescale to the unweighted fit. Such a
+matches no row; constant weights rescale to the unweighted fit. Such a
 fit is not the fit of rows duplicated by their weights: the sampling model, the phase-one
 regression and the tilt are fitted unweighted. It records no learner.
 
-**Support.** The support rows
+**Evidence.** The study rows
 `T-two-phase-tmle` cover an in-sample fit of a binary outcome for the arm means and their
 contrasts of a binary treatment, and for a shift of a continuous dose on the density route with
 a known density, each with $\pi$ declared or fitted. For a binary treatment, the case-control rows
 `T-case-control.design-i` and `T-case-control.design-ii` cover only the arm means, ATE and
 risk ratio fitted in sample with an exact prevalence (`prevalence_se = 0`). A design-I fit
-with an estimated prevalence reads `experimental`. The
+with an estimated prevalence falls outside that study. The
 [matched-set limits](method-evidence/case-control-known-prevalence.md#limitations) still apply.
-Other admitted fits outside these rows read `experimental`.
 
-Support for a case-control [post-fit risk ratio](inference.md#transformed-parameters) from
-`result.ratio()` requires supported arm means and a match to the measured comparison and
+Evidence for a case-control [post-fit risk ratio](inference.md#transformed-parameters) from
+`result.ratio()` requires measured arm means and a match to the measured comparison and
 base pointwise 95% log Wald interval. The reported limits include any
 [static risk ratio widening](inference.md#risk-ratios-of-static-arms). Reversing the arms negates the log risk ratio and its influence curve, so the
 reciprocal interval has the same coverage and retains the same limitations. Neither design
 measured the odds ratio interval. The odds ratio in either direction and any custom function
-passed to `result.contrast()` remain `experimental`, regardless of the display name.
+passed to `result.contrast()` were not studied, regardless of the display name.
 
 **Refusals.** Each composition below raises `CapabilityError` before any learner, with the text of
 `two_phase.DESIGN_REFUSALS`. An `implementation_gap` names
@@ -944,8 +943,8 @@ reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
 | `fluctuation="logistic"` or `"linear"` | the submodel the outcome regression is fluctuated along | no. Both solve the same score |
 | `algorithm="iterative"` or `"one_step"` | Newton iteration, or the universal least-favorable submodel of van der Laan and Gruber (2016) | no. The two are pinned to agree by an exact identity |
 | `target_weights=` | whether the fluctuation carries the covariate as a weight or as a regressor | no. The weighted and clever-covariate forms solve the same equation. A continuous-dose MSM always fits the weighted form, so the option leaves it unchanged ([MSM projections](msm-projections.md#the-algorithm-as-implemented)) |
-| `g_bounds=` | the treatment-mechanism truncation. `"auto"` is target-aware | it changes the finite-sample procedure. Report it with the support diagnostics. A fixed bound narrower than the one the fit's studies ran, and than `"auto"` at the fit's sample size, makes the fit experimental: a bound inside the range of the true propensity leaves a first-order remainder that the interval does not include, and the estimate is no longer doubly robust |
-| `nuisance_bound=` | the lower bound on the fitted outcome-missingness, treatment-missingness and intermediate mechanisms | it changes the finite-sample procedure. Every study ran 0.01. A higher floor on a fit with one of these mechanisms makes the fit experimental: a floor inside the range of the true probability leaves a first-order remainder that the interval does not include |
+| `g_bounds=` | the treatment-mechanism truncation. `"auto"` is target-aware | it changes the finite-sample procedure. Report it with the support diagnostics. A fixed bound narrower than the one the fit's studies ran, and than `"auto"` at the fit's sample size, can leave bias. A bound inside the range of the true propensity leaves a first-order remainder that the interval does not include, and the estimate is no longer doubly robust |
+| `nuisance_bound=` | the lower bound on the fitted outcome-missingness, treatment-missingness and intermediate mechanisms | it changes the finite-sample procedure. Every study ran 0.01. A higher floor on a fit with one of these mechanisms can leave bias. A floor inside the range of the true probability leaves a first-order remainder that the interval does not include |
 | `q_bounds=` | the outcome scaling | no. A cross-fitted fit of a continuous outcome refuses `q_bounds=None` |
 | `submodel_alpha=` | the interval that holds the starting predictions of a logistic update on the unit scale. `"auto"` resolves it from the outcomes. See [the outcome floor](#the-outcome-floor) | no at `"auto"`, whose clip of the start shrinks faster than the standard error until it reaches $10^{-12}$ of the range. A fixed number leaves a bias where a mean lies below it. The linear update ignores this bound |
 | `screen_treatment=`, `min_retain=` | keeps the treatment-mechanism covariates that predict the outcome with the treatment held fixed. See [covariate screening](#covariate-screening) | no. It changes the treatment-mechanism estimator |
@@ -956,7 +955,7 @@ reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
 | `conditional_form=` | the ATT and ATC plug-in: the mean over the conditioning arm (`"arm_mean"`), or the declared-score weighted mean (`"known_score"`) | **yes.** The second is the TMLE of the model with a known mechanism and needs one. See [known treatment mechanism](#known-treatment-mechanism) |
 | `treatment_adjustment=` | the adjustment columns the treatment mechanism reads | **yes.** It restricts the statistical model. See [treatment-mechanism covariates](#treatment-mechanism-covariates) |
 | `cross_fit=`, `n_folds=`, `repeats=` | sample splitting for the nuisances | **yes.** See [CV-TMLE](cv-tmle.md). `cross_fit=True` with fewer than two folds is refused at construction |
-| `cluster_variance=` | `"jackknife"` replaces the cluster influence-curve variance with the delete-one-cluster jackknife. `TMLE` takes it on a stacked cross-fitted fit from 10 positive-mass clusters, under the experimental label, and refuses it before any learner in sample and below 10 ([cluster jackknife](inference.md#cluster-jackknife)) | no. It changes the variance estimator only |
+| `cluster_variance=` | `"jackknife"` replaces the cluster influence-curve variance with the delete-one-cluster jackknife. `TMLE` takes it on a stacked cross-fitted fit from 10 positive-mass clusters, and refuses it before any learner in sample and below 10 ([cluster jackknife](inference.md#cluster-jackknife)) | no. It changes the variance estimator only |
 
 The method's `alpha` sets the interval's significance level, independently of `submodel_alpha`.
 
@@ -1026,36 +1025,34 @@ one fold whose rows leave the column open is enough.
 
 An estimate whose column the other rows fix keeps its
 interval. That interval leaves out the variance of the separated rows it averages, such as a stratum without
-events in a mean over the whole sample, so every estimate of the fit reads experimental. The exception applies
+events in a mean over the whole sample. The exception applies
 when the separated rows all lie in arms with one outcome value. No estimate that averages those
-rows keeps an interval, so the other arms keep their label. A Riesz stage raises a `CleverlyError` instead.
+rows keeps an interval. A Riesz stage raises a `CleverlyError` instead.
 
-**Few events.** The rate argument needs events. A fit reads experimental when a group has an initial
+**Few events.** The rate argument needs events. Check for rare events when a group has an initial
 prediction within 0.0005 of an end of the range and fewer than ten effective events at that end, or
 fewer than ten effective residuals. An arm with one outcome value does not count, because
-its status already withholds. A small score does not lift this label.
+its status already withholds. A small score does not supply more events.
 
-A point-treatment fit takes one label for all estimates. A fit over time without a working model labels
+For a fit over time without a working model, check
 [each estimate by the solves it reads](longitudinal-tmle.md#the-outcome-floor-over-time).
 
-A registered study can cover a configuration whose smaller samples read experimental, because the label
-depends on the sample.
+Even in a design a study measured, smaller samples can have few events.
 
 The registered [study of the floor](method-evidence/outcome-floor-targeting.md) measures the rule on wide
 bounds, rare events and learners that memorize. It shows two limits:
 
 - **Above ten events an interval can still be too narrow.** The 95% interval of a risk with about 20
-  events covered 0.928, and 0.951 at four times the rows. The floor is not the cause. The label counts events under the
+  events covered 0.928, and 0.951 at four times the rows. The floor is not the cause. The study counted events under the
   observation weights alone, and unequal inverse probability weights cut these 20 to about 13. So a passing
   `effective_events` does not clear the interval of a rare risk in an arm with unequal weights. A
   `SparseInfluenceWarning` reads those weights too.
 - **Two visits with risks near both ends keep a bias.** With risks of 0.0002 and 0.9998, a wrong treatment model and
   20,000 rows, the difference of the regimens had a bias of 0.38 standard deviations, and its interval covered
-  0.801. Every one of these fits reads experimental.
+  0.801.
 
 **A number.** `submodel_alpha=0.9995` gives the fixed pair of R `tmle`, for a comparison with it. The
-registered comparisons with R passed that number and cover it alone. Every number
-makes the result experimental.
+registered comparisons with R passed that number and cover it alone.
 
 `diagnostics.score_equations()` shows the resolved pair as `outcome_lower` and `outcome_upper`, the
 smallest `effective_events` of a group, and `share_floored`, the share of scored predictions that the
@@ -1241,9 +1238,8 @@ draws. With every threshold eight times larger, so that the rule binds hard, the
 of the mean under treatment covers 0.837 and the widened one 0.977.
 
 The `T52` rows record these measurements. The binary rows can support intervals for genuinely
-binary outcomes. The continuous rows lack declared bounds, so their intervals read
-[experimental](inference.md#rare-outcomes-in-point-tmle). A rule with `step_bound=` or `iterate="best"` reads
-`experimental`.
+binary outcomes. For continuous outcomes without declared bounds, [unseen extremes](inference.md#rare-outcomes-in-point-tmle)
+can make the interval miss. The study did not test `step_bound=` or `iterate="best"`.
 
 The committed rows record the identity interval. Read under the logit interval
 of a binary mean, they move no verdict (`tests/canonical/interval-audit-screen.csv`). A refit of
@@ -1262,7 +1258,7 @@ the committed draws under MOVER and the skew-widened $t$ moves none either
 | `score_check()`, `DRTMLE` correction rows | under a declared rule, a `D*_Q` or `D*_Y` row is a `"diagnostic"`, because it restates the outcome columns that the `(reduced)` row judges. A `D*_g`, `D*_A` or `D*_M` row and every identity row keep their bars |
 | `score_check()`, estimand rows | kind `"diagnostic"`. They cannot fail. They carry `residual_se` and, under `scaled_var`, `rule_bound_se`. A single-column row (an arm mean, `att` or `atc`) of an unstratified fit that met `scaled_var` also carries `coverage_floor`, the floor of the plain interval at its cap. Every other row carries `nan` there, a stratum's row included, because a stratum block's bound depends on the data |
 | `score_check().to_frame()` | the columns `stopping`, `residual_se`, `coverage_floor` and `rule_bound_se`, only under a declared rule |
-| `score_check()` and the support label | a fit whose check fails reads experimental and keeps its row, and the reason names the unsolved equations. Identity rows are software checks, not equations, and leave the label alone. The label ignores a withheld estimate's influence curve and the columns of a globally constant arm. Each other column keeps its own threshold in each fold. A joint equation counts if any member remains, and mechanism scores always count |
+| `score_check()` and `not_solved` | inspect the equations that remain open. Identity rows check software. The check ignores a withheld estimate's influence curve and the columns of a globally constant arm. Each other column keeps its own threshold in each fold. A joint equation counts if any member remains, and mechanism scores always count |
 
 The residual in standard errors is $\lvert P_n IC\rvert / \mathrm{se}$ on the scale of the
 estimate. The bound before the fit is read is
@@ -1554,7 +1550,7 @@ few rows to learn from.
 **Evidence.** The [per-arm study](method-evidence/option-outcome-by-arm.md) checked ATE
 interval calibration in four settings. Its primary accuracy checks also measured coverage for
 both arm means on the binary law in sample. For independent observations and two treatment
-arms, these are the Wald intervals that can read `supported` under the usual conditions.
+arms, these are the Wald intervals that the study measured under the usual conditions.
 
 | fit | outcome | eligible estimates on the T53 rows |
 | --- | --- | --- |
@@ -1562,15 +1558,9 @@ arms, these are the Wald intervals that can read `supported` under the usual con
 | in sample | continuous without declared bounds | none, even for the ATE |
 | stacked | binary or bounded | ATE only |
 
-Request `ate` directly, alone or with either or both arm means. On a stacked fit the means
-read `experimental` even when the ATE reads `supported`. Asking for a risk ratio (`rr`) or an
-odds ratio (`or`) takes the whole request outside T53, so every interval in that fit reads
-`experimental`, including the ATE. The study did not check either ratio, the ATT or the ATC.
-
-After fitting, `ratio()` and `contrast()` give experimental intervals on these rows, even
-for the difference of two supported means. The original estimates keep their labels. A stacked
-mean whose interval is withheld is experimental too: an error common to both arms cancels in
-the ATE and stays in the mean.
+Request `ate` directly. On a stacked fit an error common to both arms can cancel in the
+ATE and stay in each mean. T53 did not check the stacked means, a request that adds
+`rr` or `or`, the ATT, the ATC or a post-fit `ratio()` or `contrast()`.
 
 No study cell can show that the option was honoured: with the correct mechanism the pooled fit
 is also unbiased in the exact-law limit, with an SE ratio of 1.0001 (binary) and 1.0010
@@ -1751,9 +1741,8 @@ sample and stacked. Each fit requests both arm means, but only the in-sample pri
 reports their coverage. With the ATE and both means together, `T54.in_sample` supports all
 three intervals and `T54.stacked` supports only the ATE interval.
 
-A request that includes a risk ratio or an odds ratio makes every estimate in that fit
-`experimental`. The same label applies to the ATT, ATC and post-fit ratios and contrasts,
-even a difference of supported means. Request `ate` directly for that difference
+The study did not test requests with risk or odds ratios, the ATT, ATC or post-fit
+ratios and contrasts. For a difference of arm means request `ate` directly
 ([scope and refusals](scope-and-refusals.md#targeting-and-fitting-option-refusals)).
 
 The study also checks double robustness with the mechanism on $W_g$. It examines case B
@@ -1958,7 +1947,7 @@ first-order error of $g_n$, which the curve omits. `tests/unit/test_known_score_
 curve against the numerical Gateaux derivative of the fixed-$g_0$ functional on the binary,
 weighted, three-arm, missing-outcome and controlled-direct-effect laws, and the variance gain
 exactly. In the [known-score ATT study](method-evidence/known-score-att.md), the continuous
-in-sample row (`T55.in_sample`) lacks declared bounds. Its intervals read experimental even
+in-sample row (`T55.in_sample`) lacks declared bounds. Unseen extremes can matter even
 with the correct assignment probabilities. The binary and stacked bounded rows retain their
 [population outcome conditions](inference.md#rare-outcomes-in-point-tmle).
 
@@ -2030,7 +2019,7 @@ The registered study
 measures the `"sample"` fit on a binary law whose weight reads $A$ and $W_1$, cross-fitted on five
 folds with parametric learners. The interval is calibrated at n = 1,000, 4,000 and 16,000 when both
 nuisances are correct, the estimate stays unbiased with either the outcome regression or the tilt
-classifier wrong, and the `"target"` reading of the same declaration is biased. Its support row
+classifier wrong, and the `"target"` reading of the same declaration is biased. Its study row
 `T56` requires the support-key qualifier `tilted_mechanism`, so it covers this route and not an
 ordinary weighted fit with an estimated mechanism.
 
@@ -2294,8 +2283,8 @@ constant, and its spread is about as large as its mean.
 | a joint covariance, a band or a MOVER interval | see [covariance rules](inference.md#covariance-rules) |
 | a rule replayed from `freeze_learned_rule(result)` | the frozen rule carries the pairs' rules, and a replay on the fit's own data and folds has the fit's term. A replay on a changed outcome or treatment has none, because the frozen rules did not read the new values |
 
-The fit has no term, its key carries the qualifier `no_fold_covariance` and its `support.reason` says
-so, in four cases: `LearnedRule(fold_covariance=False)`; 2 folds, where nothing is left to learn from without
+The fit omits the term (`no_fold_covariance`) in four cases. These are
+`LearnedRule(fold_covariance=False)`, 2 folds, where nothing is left to learn from without
 both; a frozen rule replayed on other folds; and a pair whose remaining rows cannot teach a rule. Those
 rows may lack an arm or an outcome class, or hold too few rows, clusters or cases for a learner,
 which then raises a `ValueError`. In the last case the whole result keeps the curve's variance, and a
@@ -2311,7 +2300,7 @@ stored matrices by hand.
 
 #### The label of a learned rule's value
 
-Every fit that targets the learned rule's own value or its contrast with a known regime reads `experimental`, whichever
+The interval for the learned rule's value or its contrast with a known regime is experimental, whichever
 composition below it uses. Where the rules settle, the studies
 cited below found intervals that cover well. At small effects the interval covers less, even with the
 covariance between the folds.
@@ -2338,11 +2327,8 @@ that miss is not the rule's.
 
 No number of a fit shows which case it is. A label read from the estimated effect or from the
 agreement of the fold rules would be read from the sample whose interval it judges, and it would be
-granted most often where the interval misses. So no support row covers the value, and each estimate's
-`support.reason` says so. A known regime or the natural course beside the rule has a fixed rule, but its
-fit is no fit that a study licenses, and it reads `experimental` too, with a reason of its own. In a fit of its own it gets its own label.
-`tests/unit/test_learned_rule_fold_covariance_readers.py` checks the label of each name, and a control that puts
-one withdrawn row back shows that the row alone decides it.
+granted most often where the interval misses. The theory gap applies to the learned
+value and contrasts that use it. A known regime or the natural course alone has a fixed rule.
 
 #### Fold targeting, weights and clusters
 
@@ -2574,7 +2560,7 @@ The key carries `rule_learner_ep`. The registered, gated
 [EP rule-learner study](method-evidence/learned-rule-ep.md) measures the default sieve with
 least squares, on unweighted rows with pooled targeting, `repeats=1` and no `id=`, at both RM30
 laws. It also measures the value of the optimal rule with the treatment mechanism supplied
-(`treatment_probabilities=`). Every fit of either target reads experimental
+(`treatment_probabilities=`). Intervals for both targets are experimental
 ([the value of the optimal rule](#the-value-of-the-optimal-rule)).
 
 The registered, gated [declared-curve study](method-evidence/learned-rule-ep-declared.md) measures a
@@ -2813,8 +2799,7 @@ in-sample TMLE does, so C1's declared `q_bounds` is needed only under cross-fitt
 The non-exceptional law is not assumed: $d_n$ need only converge to some $d_1$. At an exceptional
 law the blip is 0 on a set of positive probability, and the rule of a consistent outcome learner
 need not converge there, so C3a can fail. A misspecified outcome model whose limiting blip is
-nonzero almost everywhere can restore it. No data check confirms C5a, so the support label
-carries it.
+nonzero almost everywhere can restore it. No data check confirms C5a.
 
 Under the in-sample scheme only, the support key reads the family of each learner the fit uses
 (`outcome_learner_family`, `treatment_learner_family`, which is `known` under
@@ -2828,7 +2813,7 @@ An EP sieve of fixed size is a fixed-dimension class and reads `donsker`. A size
 the fit is a non-random sieve that meets C5a when its dimension $k_n$ grows slowly enough (roughly
 $\delta_n \sqrt{k_n \log n} \to 0$, with $\delta_n$ the fit's $L^2$ rate), and reads `donsker`
 too. A size chosen by cross-validation is selected from the outcome and reads `adaptive`. An
-adaptive in-sample fit reads experimental with a condition that names its adaptive learners, and
+adaptive in-sample fit carries `same_rows`, and
 it warns (`InSampleLearnerWarning`) that the interval needs a Donsker class and that
 cross-fitting removes that condition. Cross-fitted learned-rule keys hold no family.
 
@@ -3182,10 +3167,12 @@ share of rows on which a fold's rule could go either way
   comparison from the values themselves in one `result.contrast()` call, where the optimal value
   drops out.
 
-**The label.** Every fit of the optimal value reads experimental, its contrasts, compositions and the
-in-sample fit included. Where the effects are small, the interval can
+**Uncertainty about the optimum.** The interval for the optimal value is experimental.
+This includes contrasts, combinations and in-sample fits. Where the effects are small, the interval can
 miss more often than its level allows, because $\hat R$ is itself an estimate. It can run low on average,
-and where it does not, it can still be too small in the samples whose regret is large. The
+and where it does not, it can still be too small in the samples whose regret is large.
+
+The
 [study of the allowance](method-evidence/learned-rule-optimal-regret.md) measures 0.939 to 0.956 for
 the value and 0.911 to 0.976 for its contrasts, at four small effects with a correct model. A
 learner that selects variables, or that gives every row the
@@ -3533,7 +3520,7 @@ every arm, and at a level of an intermediate the representer divides by the leve
 A contrast with a known regime or the natural course reads the difference of the two
 representers.
 
-The [learned-rule omitted-variable bound limits](method-evidence/learned-rule-ovb-limits.md) study measured the limits. They print as descriptive, because a limit cannot read better than its estimate, which reads experimental. A `FrozenLearnedRule` replay refuses, because it holds no fold rule.
+The [learned-rule omitted-variable bound limits](method-evidence/learned-rule-ovb-limits.md) study measured the limits. They print as descriptive, because the underlying interval for the learned value is experimental. A `FrozenLearnedRule` replay refuses, because it holds no fold rule.
 
 A fit of the value of the optimal rule gets an asymmetric bound in the same settings: one side is
 the learned-rule bound above, and the side the rule's value pushes adds the bound over every rule,
@@ -3605,7 +3592,7 @@ On the in-sample known-density row [T21](method-evidence/continuous-modified-tre
 eligibility depends on the [fitted core grid](nuisance-learners.md#what-the-checks-do-not-establish) and the individual estimate.
 The two studied counts give no basis for interpolating between them or extrapolating to finer grids.
 T21 is an in-sample fit, so an outcome model past its
-[width limit](inference.md#width-of-an-in-sample-outcome-model) makes every estimate experimental
+[width limit](inference.md#width-of-an-in-sample-outcome-model) can underestimate uncertainty
 at either count.
 
 | density and design | eligible means | eligible differences against natural course, either direction |
@@ -3616,7 +3603,7 @@ at either count.
 | [T-point-shift-learned-density](method-evidence/point-shift-learned-density.md#result), learned density with stacked cross-fitting and explicit `density_bins=40` | natural course, +0.5 and +1 uncapped and +0.5 with cap 5 | all three shifts |
 
 At 20 core bins the evidence comes solely from a Python interval calibration check.
-The capped difference can qualify alongside experimental means and an experimental +0.25
+The study measured the capped difference separately from the means and the +0.25
 difference. The separate learned-density study calibrated all three of its differences.
 The analyst must [validate the learners](nuisance-learners.md#checks-of-one-fits-learners)
 and assess the product-rate condition for the outcome regression and density ratio.
@@ -3634,11 +3621,9 @@ Each difference then reverses a measured comparison, negating
 the estimate and reflecting the interval about zero with the same standard error and coverage.
 
 Neither study measured a difference between two active shifts or the zero difference between
-two identities. One unmeasured policy or comparison makes every estimate in the fit
-`experimental`, including otherwise eligible means. The fit keeps its row and explains the
-gap without changing estimates, intervals, inference status or diagnostics
+two identities. One unmeasured policy or comparison takes the request outside the study
 (`tests/unit/test_policy_map_label.py`). Independently, `PositivityWarning` flags doses
-assigned outside the observed range. A supported shift can trigger it, and a shift outside
+assigned outside the observed range. A studied shift can trigger it, and a shift outside
 the study can stay within that range.
 
 When retargeting, both rows check the original density, splitting scheme and actual folds
@@ -3650,12 +3635,12 @@ The learned row requires explicit `density_bins=40` on both estimators.
 Both rows verify the saved policy names, order and fixed maps against the request.
 The saved reference determines every requested difference, even if the receiving
 estimator names another reference. Requesting only means drops the comparison check.
-Missing or inconsistent records leave the fit experimental.
+Missing or inconsistent records prevent this comparison.
 
-The two support rows above, the six `T-point-mtp-tuning` rows and the two
+The two study rows above, the six `T-point-mtp-tuning` rows and the two
 `T-two-phase-tmle.shift` rows all lack evidence for nonidentity `Scale`, `Piecewise` and declared `ModifiedPolicy` maps.
 Additive shifts have unit Jacobian and do not exercise the code that assigns doses to declared
-pieces. A fit with such a nonidentity map keeps its row and reads `experimental`. On
+pieces. On
 `T-point-mtp-tuning.fitted`, the check examines the maps a `FittedPolicy` returned on each
 fold. Row `T22` measured all three kinds of map.
 
@@ -3799,8 +3784,8 @@ with coverage 0.9583. The in-sample exact-density SE ratio was 0.9570.
 
 The study used three folds and a correctly specified
 outcome regression. The learned row requires stacked cross-fitting and explicit `density_bins=40`, while
-the fold count and learner settings can differ. An in-sample learned density reads
-`experimental`. Even the default booster in the probe can match the learned row despite its
+the fold count and learner settings can differ. An in-sample learned density lies
+outside this study. Even the default booster in the probe can match the learned row despite its
 SE ratio of 3.91. The analyst chooses and [checks the learners](nuisance-learners.md#checks-of-one-fits-learners)
 for the data at hand.
 
@@ -3935,9 +3920,9 @@ the same data read as a scalar dose, where that reading exists
 
 | composition | status | evidence |
 | --- | --- | --- |
-| weights, clusters with `id=`, cross-fitting | supported. Integer weights equal the expanded sample, a cluster stays whole, and the classifier folds split units, not stacked rows | `tests/unit/test_point_vector_treatment.py`, on the classifier route |
-| `delta=`, `strata=`, `intermediate=` | supported. The component columns enter the missingness, intermediate and outcome designs | `tests/unit/test_point_vector_coarsened.py`, on both routes |
-| `dumps`, `loads`, `subset`, `retarget` | supported | `tests/unit/test_point_vector_treatment.py` |
+| weights, clusters with `id=`, cross-fitting | available. Integer weights equal the expanded sample, a cluster stays whole, and the classifier folds split units, not stacked rows | `tests/unit/test_point_vector_treatment.py`, on the classifier route |
+| `delta=`, `strata=`, `intermediate=` | available. The component columns enter the missingness, intermediate and outcome designs | `tests/unit/test_point_vector_coarsened.py`, on both routes |
+| `dumps`, `loads`, `subset`, `retarget` | available | `tests/unit/test_point_vector_treatment.py` |
 | assessment and sensitivity rows | the capability table of a vector fit equals that of a scalar dose fit. A truncation row equals the refit at its bound. The simulated common-cause surface takes one strength axis for each component. The placebo permutes whole component rows | `tests/unit/test_point_vector_assessment.py`, `tests/unit/test_vector_simulated_confounding.py` |
 | `CausalStudy` | `PointTreatment(treatment=[...], continuous_treatment=[...])` with `ModifiedTreatmentPolicy`. `ModelSpec(ratio=...)` selects the route, and `density_bins` reaches the density route | `tests/unit/test_vector_study_spine.py` |
 
@@ -3976,13 +3961,13 @@ $$
 The denominator keeps the clever covariate bounded even when the observed propensity approaches
 zero, so this parameter does not need conventional treatment positivity.
 
-**Support label and the size of the tilt.** The bound on the clever covariate is the ratio of the
+**Size of the tilt.** The bound on the clever covariate is the ratio of the
 largest level factor to the smallest, counting 1 for a level the declaration leaves alone
 ($\max(\delta, 1/\delta)$ for a scalar $\delta$). The support key of a fit holds the largest
 such ratio over its tilts as `tilt_ratio`, and each incremental row holds the ratio its study
 measured: 2 for `T15`, `T23` and `T31.incremental` (factors 0.5 and 2), 4 for `T35` (the tilts
-`T_a` and `T_b`). A fit whose ratio exceeds its row's reads `experimental`, every estimate of the
-fit included, and the reason states both ratios (`option_covered` in `src/cleverly/_support.py`,
+`T_a` and `T_b`). Compare the largest and smallest factors with that range
+(`option_covered` in `src/cleverly/_support.py`,
 `tests/unit/test_incremental_tilt_range_support.py`). Finite-sample behaviour at larger ratios is
 not measured: at weak overlap and $\delta = 1000$ an audit smoke run read coverage 0.875
 (X157-F3).
@@ -4061,7 +4046,7 @@ surface rule in [the architecture invariants](../architecture-invariants.md).
 **Evidence class.** The estimator is validated by Python property evidence: exact-law checks of
 the estimate, the curve and the remainder, deliberate-mutation controls, and the registered study
 [categorical incremental policies](method-evidence/categorical-incremental.md). The rows `T35` match a three-level treatment with a continuous outcome, complete data, no weights and independent units, in sample or cross-fitted, and cross-fitted with a declared mechanism or with `strata=` (`_categorical_point_rows` in `src/cleverly/_support_families/_tmle.py`). The study fitted saturated learners, in sample and at five folds, and the rows match any learner, and a cross-fitted fit on [five folds or more](cv-tmle.md#the-fold-count-in-the-support-label), for tilts whose largest level factor is at most 4 times the smallest. A categorical fit outside
-those rows has the support label `experimental`. No external comparator exists for the categorical
+those rows was not measured. No external comparator exists for the categorical
 tilt. The [more contacts and more service time example](../examples/schedules-and-intensity.ipynb)
 fits two tilts of a three-level schedule with parametric learners, in sample.
 

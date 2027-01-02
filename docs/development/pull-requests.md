@@ -157,7 +157,7 @@ re-run the check right before you merge, and do not merge while it is red.
 The fast tier runs in three tiers (`tests/tiers.py`). The `static` tier is the `preflight` job. The
 `tests` job runs the other two. The `every` tier checks the
 library's behavior, which can differ between Python versions. A pull request runs it on 3.11, the
-oldest supported version, and the `full` profile on each supported version.
+oldest version in CI, and the `full` profile on each version in CI.
 
 The `once` tier checks what does not depend on the interpreter: committed study
 artifacts and their recomputed verdicts, study declarations, and notebooks. It runs on 3.13, the

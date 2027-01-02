@@ -6,8 +6,18 @@ standards behind this process.
 
 ## Next release
 
+Intervals marked † now have [cautions](../user-guide/reading-output.md#cautions).
+Exports replace `support`, `support_reason`, `support_evidence` and `support_limits` with
+`cautions`, `caution_counts` and `assumptions`, including their prefixed forms.
+In `to_dict()`, these lists contain codes, records and sentences, respectively.
+In `to_frame()`, `cautions` joins the codes with a comma and a space. The other two fields
+contain JSON arrays. Shown intervals export `influence_curve`.
+
+`OutcomeTailWarning` has been removed. Without declared bounds on a continuous outcome,
+the assumptions explain that unseen extreme values can make the interval miss.
+
 `TMLE.retarget` now applies the [arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)
-to one split. Its interval and support label can change. The point estimate stays the same.
+to one split. Its interval can change. The point estimate stays the same.
 If you applied the correction yourself, remove that step.
 
 [`ParametricMechanism`](../technical-reference/nuisance-learners.md#parametric-learners-with-a-stacked-score)

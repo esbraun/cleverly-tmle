@@ -74,7 +74,7 @@ target page and fails a navigation-column cell that carries no link.
 ## Facts a reader page borrows
 
 A data-scientist page often says what a fit refuses, which estimates show an interval, which
-label a result carries, or whether a study has run. Each of those facts has an owning page that
+cautions apply, or whether a study has run. Each of those facts has an owning page that
 a test ties to the code, and the reader page borrows it. When code or a study moves, the owning
 page fails a test and gets fixed; a reader page that restated the fact by hand does not, and it
 goes on saying the old thing. That is how the results guide came to say every collaborative
@@ -85,15 +85,15 @@ gained one.
 | --- | --- | --- |
 | whether an estimate shows an interval, and why not | the inference status table in [inference](../technical-reference/inference.md) | `tests/unit/test_inference_status_registry.py` reads the table against `STATUS_RECORDS` |
 | what a fit refuses, and with which error | [scope and refusals](../technical-reference/scope-and-refusals.md) and each method's own refusal section | each row quotes the message the code raises |
-| when a result reads `supported` or `experimental` | the row in its estimator family's module of `src/cleverly/_support_families/`, and the method's study page under [method evidence](../technical-reference/method-evidence/validation-grid.md) | the fast suite recomputes each verdict from the committed artifacts |
-| whether a study has run, and what it found | the study's page under method evidence, and the validation grid | the same recomputation; a study that has not run has no verdict |
+| when a fit raises a [caution](../user-guide/reading-output.md#cautions) | [counts and limits](../technical-reference/validation-methods.md#what-can-make-an-interval-miss) | `tests/unit/test_cautions.py` checks the readings against the fit |
+| whether a study has run, and what it found | the study's page under method evidence, and the [validation grid](../technical-reference/method-evidence/validation-grid.md) | the fast suite recomputes verdicts from committed artifacts. A study that has not run has no verdict |
 | an argument default | the docstring signature on the API page, and for the five setting groups and the method options the [settings reference](../user-guide/settings.md) | the signature is the code; `tests/unit/test_documentation_settings.py` reads the settings reference against the dataclasses and the method translations |
 
 Before you write one of these facts on a reader page, read it off the owning page and the code it
 cites, not off another reader page. State the case the page needs in plain words, and link the
 owning page in the same paragraph for the rest; do not copy a full list of cases, which is the
 part that drifts. Run the check again when you change a method: search the reader pages for the
-method's name and the words "refuse", "interval", "experimental" and "has not run".
+method's name and the words "refuse", "interval", "caution" and "has not run".
 
 `python -m tests.prose` reports an `unlinked-claim` row for a sentence on a reader page that says
 a study has not run, or that the package refuses, withholds or labels something for every, all,
@@ -114,7 +114,7 @@ column says the same thing accurately in plain words. The API name may follow in
 | targeting, fluctuation, clever covariate | "a correction step that uses the treatment model to remove the bias that the outcome model leaves" |
 | influence curve | avoid it. If it is needed: "the standard error comes from how much each row moves the estimate" |
 | positivity, overlap | "overlap". In general: "the data hold people like each patient under the option that the question asks about". For treat-all against treat-none: "every kind of patient had a real chance of either option". For a rule: "every patient had a real chance of the option that the rule assigns". For an odds change (an incremental intervention): it needs no overlap condition, so say so. For a dose shift: "the raised dose falls where similar patients actually received doses". Over time: "at each step, and for staying in follow-up" |
-| support report | "the overlap check". Never write "support" alone, because it collides with the support labels below |
+| support report | "the overlap check". Never write "support" alone, because readers may mistake it for evidence |
 | double robustness | "the point estimate stays on target in large samples if either the outcome model or the treatment model is right. The interval needs both to be reasonably accurate" |
 | cross-fitting, CV-TMLE, folds | "each row's predictions come from models trained without that row, like out-of-fold predictions in cross-validation" |
 | truncation, `q_bounds` | "a cap on extreme weights"; "the known range of the outcome (0 to 1 here)" |
@@ -124,7 +124,7 @@ column says the same thing accurately in plain words. The API name may follow in
 | benchmark | for the omitted-variable bound: "a confounder as strong as `discharge_risk` could move the estimate at most this far, under the bound's assumptions". For a refit that drops a covariate: "dropping this variable moves the estimate this far; that is a comparison, not a bound" |
 | E-value | "how strongly a missing confounder would need to be linked to both the treatment and the outcome, if the two links were equally strong, to explain the effect away" |
 | registered study, review probe, method evidence | "a simulation study that checks this method"; "a simulation we ran for this page (script ...)" |
-| support label (`supported`, `experimental`) | "`cleverly` marks a result experimental when no validation study covers its setup" |
+| caution | Start with the estimate name and a colon. Put all affected arms or visits on one line for that caution. Say what happened, how it affects the interval and what to try. Give each number a subject and a unit. Keep codes in the export. |
 | ATE, ATT, ATC | "the average effect if everyone got the offer compared with no one" (ATE); "the effect among those who actually got it" (ATT). Keep the acronym after the first definition |
 | MSM, LTMLE, C-TMLE, OAT, MTP, IPSI | spell each out once in plain words, such as "a trend line across the three schedules" or "a method for treatments that repeat over time". Keep the acronym only where the API name needs it |
 
@@ -275,7 +275,7 @@ cell id, the quoted text, what is wrong, and the evidence.
 | mechanical report | every gated measure passes |
 | blocking flags | none open |
 | tells | none open. A retained instance needs a one-line reason in the pull request body |
-| quiz | Q1 to Q7 correct, and each supported by the cells the persona cited |
+| quiz | Q1 to Q7 correct, and each backed by the cells the persona cited |
 | At a glance | the persona found the answer there |
 | accuracy review | no finding open |
 | claim ledger | every claim has a fate, and every dropped claim has a reason |

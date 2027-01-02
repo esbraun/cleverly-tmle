@@ -1,4 +1,6 @@
-# Supported estimands
+# Estimands and refusals
+
+When weights are estimated, check the [caution](../../user-guide/reading-output.md#cautions) about treating them as fixed.
 
 
 This page covers the point-treatment `DRTMLE`. The survival variant, `SurvivalDRTMLE`, has its
@@ -93,19 +95,19 @@ projections, missing data, survival and longitudinal fits on their existing path
 A bare two-arm request includes ATT and ATC and is refused. For example,
 `DRTMLE(estimands=("ate",), cross_fit=False)` with default learners uses ordinary
 targeting with a declaration and guarded targeting with estimated probabilities.
-Both intervals are experimental. The setting `randomized=True` alone supplies no probabilities.
+The setting `randomized=True` alone supplies no probabilities.
 
-## Supported, with conditions
+## Conditions for fitting
 
 | keyword | status |
 | --- | --- |
 | a declared known mechanism | complete data at every `guard` and reduction, in sample and with `cross_fit=True`, under both `reduced_crossfit` settings and with `n_bootstrap=`. With an effective guard it is Theorem 1 at `g_n ≡ g_0`. See [a known treatment mechanism](theorem.md#a-known-treatment-mechanism). Beside non-constant weights this needs `mechanism_law="target"`. Under `"sample"` a non-empty `guard` and an `evaluation=` companion refuse before any learner, and `guard=()` fits the ordinary TMLE on the estimated tilt ([weights](../point-treatment-tmle.md#known-treatment-mechanism)) |
 | `delta=`, randomized | `randomized=True`, or data that declares a known mechanism, selects Díaz & van der Laan (2017)'s missing-outcome construction, at any number of arms. Above two arms, the fit applies the construction to each arm indicator and stacks the arm estimators. The conditions are below. |
 | `delta=`, observational | without `randomized=` or a declared mechanism, a non-empty `guard` selects the [composite indicator](theorem.md#observational-missing-data-the-composite-indicator), at any number of arms |
-| `treatment_delta=` | a declared missing treatment, with or without `delta=`, selects the composite indicator at every `guard`. `guard=()` is the composite TMLE. The arm means and their contrasts (`ey`, `ate`, `rr`, `or`) at every `guard`, and regime means and arm-indexed `msm=` coefficients on `TMLE`; the table below gives the compositions. An interval reads `supported` only for the functionals [a study scored](../point-treatment-tmle.md#which-estimates-a-study-scored) |
+| `treatment_delta=` | a declared missing treatment, with or without `delta=`, selects the composite indicator at every `guard`. `guard=()` is the composite TMLE. The arm means and their contrasts (`ey`, `ate`, `rr`, `or`) at every `guard`, and regime means and arm-indexed `msm=` coefficients on `TMLE`; the table below gives the compositions. See [which functionals a study scored](../point-treatment-tmle.md#which-estimates-a-study-scored) |
 | `weights=` | **fixed analysis weights only.** The estimand is the parameter of the tilted law `dP_w = w dP / E[w]`. The transport argument is below. |
-| `repeats=` | supported; varies exactly one thing, the **primary split**. Each draw fits its own reductions and runs its own alternation; the report uses the median point and split-adjusted median variance. `result.extra["drtmle"]` describes **draw 0 only**. |
-| `reduction="bivariate"` | supported for complete outcomes and discrete treatment. It fits one reduced probability on the two-column `(Qbar-hat(a,W), g-hat(a|W))` design and uses van der Laan's distinct `D_Y`, once per arm as the pinned R implementation does; univariate remains the default because its reduced regressions can converge faster. The cited theorem is binary, so the multi-arm case is an implementation-backed armwise extension rather than a claim about that theorem's literal scope. |
+| `repeats=` | varies exactly one thing, the **primary split**. Each draw fits its own reductions and runs its own alternation; the report uses the median point and split-adjusted median variance. `result.extra["drtmle"]` describes **draw 0 only**. |
+| `reduction="bivariate"` | for complete outcomes and discrete treatment. It fits one reduced probability on the two-column `(Qbar-hat(a,W), g-hat(a|W))` design and uses van der Laan's distinct `D_Y`, once per arm as the pinned R implementation does; univariate remains the default because its reduced regressions can converge faster. The cited theorem is binary, so the multi-arm case is an implementation-backed armwise extension rather than a claim about that theorem's literal scope. |
 | a random-forest reduction learner | computes, but steps **outside** the cross-fitting argument of [reduced-regression cross-fitting](targeting.md#reduced-regression-cross-fitting), because its fitted class grows with `n`. Not refused; scoped. |
 | `g_bounds=` a fixed value | permitted, and it puts the fit outside the asymptotic half of the [bound-inactive scope](targeting.md#the-bound-inactive-scope): the argument needs a bound *sequence* going to zero, which `"auto"` supplies and a fixed bound above `ess inf g_0` does not. |
 | `q_bounds=` | **required** with `cross_fit=True` on a continuous outcome, and equal to the outcome's known support. Refused on a binary outcome, which already sits on the unit interval. |
@@ -119,7 +121,7 @@ that both of its parents take. Each row has evidence in `tests/unit/test_composi
 | --- | --- | --- |
 | `guard=` | `()` | `("Q", "g")`, `("Q",)`, `("g",)` |
 | `reduction=` | not applicable | `"univariate"`, `"bivariate"` |
-| `weights=` (fixed) | yes | yes; `weights_estimated=True` reports `"estimated_weight_plugin"`, as on complete data |
+| `weights=` (fixed) | yes | yes; `weights_estimated=True` holds the weights fixed, as on complete data |
 | `id=` | yes | yes |
 | `strata=` | yes, in one pooled outcome step | yes; see [baseline strata](#baseline-strata) |
 | `n_bootstrap=` | yes; a replicate resamples rows with their `Delta_A` | yes |
@@ -210,16 +212,14 @@ and its message names `treatment_delta=`. Every refusal of a declared missing tr
 one gate before any learner, and `tests/unit/test_refusals_before_the_nuisance_fit.py` pins each
 one.
 
-The `weights_estimated=` row does not raise. The fit runs and reports its point estimate under the
-`"estimated_weight_plugin"` status when its weights vary. Constant weights fit the unweighted
-estimator, so a constant column declared estimated keeps its interval. Its `ci`, `pvalue`, and
-`std_error` raise `CapabilityError`, and `plugin_std_error` and `plugin_interval` report the
-retained diagnostic.
+The `weights_estimated=` row does not raise. With a non-empty guard and varying
+estimated weights, the interval conditions on those weights (`fixed_weights`).
+Constant weights give the unweighted fit.
 
 | refused | why |
 | --- | --- |
 | continuous treatment | the reductions and corrections are indexed by treatment mass at a discrete arm; a continuous dose requires density-based equations. See [F5](../../roadmap.md#f5-other-refused-c-tmle-and-dr-tmle-compositions) |
-| `reduction="bivariate"` with `delta=` | the supported missing-outcome estimator is Díaz & van der Laan's distinct five-reduction construction, not the complete-outcome one- versus two-dimensional choice. `reduction="univariate"` selects that published missing-data cycle; a bivariate analogue of its five reductions and three correction blocks has not been derived here. |
+| `reduction="bivariate"` with `delta=` | the missing-outcome estimator is Díaz & van der Laan's distinct five-reduction construction, not the complete-outcome one- versus two-dimensional choice. `reduction="univariate"` selects that published missing-data cycle; a bivariate analogue of its five reductions and three correction blocks has not been derived here. |
 | `att` / `atc` | a different score equation with no reduced-dimension derivation |
 | `conditional_form="known_score"` | `api_redirection`: the known-score ATT and ATC are a point `TMLE` report. See [known-score ATT and ATC](../scope-and-refusals.md#known-score-att-and-atc) |
 | `interventions=`, `policies=`, `incremental=`, `msm=` | as above. [X50](../../roadmap.md#x50-further-dr-tmle-compositions) holds `interventions=` and `msm=` over discrete arms. [F5](../../roadmap.md#f5-other-refused-c-tmle-and-dr-tmle-compositions) keeps `policies=` and `incremental=` |
@@ -236,7 +236,7 @@ retained diagnostic.
 | `targeting_scheme="fold"` | each fold would need its own reduced regressions and alternation. See [F5](../../roadmap.md#f5-other-refused-c-tmle-and-dr-tmle-compositions) |
 | `cv_evaluation=True` | the common-update construction would need the corrected parameter and influence curve derived under fold-wise evaluation. See [F5](../../roadmap.md#f5-other-refused-c-tmle-and-dr-tmle-compositions) |
 | composition with `CTMLE` | a reduced regression conditions on `ĝ` *as a covariate*, and C-TMLE's `ĝ` is deliberately not an estimate of `g_0`. C-TMLE also scores its path by the loss of the targeted `Q̄`, so the criterion choosing `ĝ` presupposes that `Q̄` is informative. That is precisely the case this variant insures against. See [F5](../../roadmap.md#f5-other-refused-c-tmle-and-dr-tmle-compositions) |
-| estimated weights (`weights_estimated=`) with a non-empty effective guard | **fits, and reports the `"estimated_weight_plugin"` status.** The ordinary answer is that the interval conditions on the weights. That answer is an argument about `D*`, and not about `Q_r`, `g_{r,1}` and `g_{r,2}`. `guard=()` fits the ordinary TMLE and keeps its interval. [X50](../../roadmap.md#x50-further-dr-tmle-compositions) part (f) holds the result that would reopen it. `simulated_confounding` refuses the composition before it draws. Constant weights declared estimated fit the unweighted estimator, keep the interval, and `simulated_confounding` answers on them. `CausalData.declares_estimated_weights` is the one reading of the declaration |
+| estimated weights (`weights_estimated=`) with a non-empty effective guard | **fits, and holds the weights fixed.** The ordinary answer is that the interval conditions on the weights. That answer is an argument about `D*`, and not about `Q_r`, `g_{r,1}` and `g_{r,2}`. `guard=()` fits the ordinary TMLE and keeps its interval. [X50](../../roadmap.md#x50-further-dr-tmle-compositions) part (f) holds the result that would reopen it. `simulated_confounding` refuses the composition before it draws. Constant weights declared estimated fit the unweighted estimator, keep the interval, and `simulated_confounding` answers on them. `CausalData.declares_estimated_weights` is the one reading of the declaration |
 | `evaluation=` with `repeats>1`, `targeting="one_step"`, or `target_weights=True` | each by name; the middle one on cost, up to 20,000 adaptive steps |
 | `targeting="one_step"` with `reduced_crossfit="foldwise"`, cross-fitted, at a non-empty `guard` | on cost, as the `evaluation=` row. The slabs move by each of up to 20,000 adaptive steps. The fit refuses before any learner, also on an estimator whose settings change after construction. The refusal names `targeting="iterative"` and `reduced_crossfit="pooled"` |
 | `reduced_crossfit="foldwise"` with `n_folds < 3` | the construction leaves two folds out at a time. The refusal is a `CapabilityError` (`INVALID_DECLARATION`) and names `reduced_crossfit="pooled"`. The fit asks again before any learner, so an `n_folds` that changes after construction meets the same refusal. `cross_fit=True` with fewer than two folds is refused earlier, when the declaration is constructed |

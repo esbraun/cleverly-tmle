@@ -17,6 +17,129 @@ A layer does not replace the layer above it.
 | [Refutation and simulation you run](#refutation-and-simulation-you-run) | does the fitted workflow behave as it must under a known answer? | anything the law you simulated does not contain |
 | [How the library certifies itself](#how-the-library-certifies-itself) | is the derivation this library implements the correct one? | how your own data behaves |
 
+## What can make an interval miss?
+
+A narrow interval can hide a group that hardly ever receives treatment. If nobody in that
+group receives it, the sample can show little variation just where the outcome model
+matters most. Read the [cautions](../user-guide/reading-output.md#cautions) before
+interpreting the limits. The checks describe this sample. They do not adjust its interval.
+
+### How much of the target can a few followers decide?
+
+For one mean, count each row at each treatment level the policy can assign. Let $h$ be its
+contribution to the target before dividing by $n$. With unit weights this is 1 for a
+static mean, $g_1/P(A=1)$ for the control mean among the treated, or the policy probability
+for that level.
+
+Include observation weights once. Let $g$ be the chance of following and
+being observed at the requested level, before limits. Use the probabilities that targeting
+read, before any calibration for the variance. With limited probability $g_b$, a follower
+receives weight $c=h/g_b$. For treatment assigned by cluster, combine contributions by
+cluster and level, sum the weights and average the chances with weights $h$.
+
+Either of two readings triggers `poor_overlap`.
+
+1. A follower contributes $c^2$ to the sum of squared weights with probability $g$.
+   Sort by $c^2g$ from largest to smallest. Among the rows holding half the sum of
+   $c^2g$, count the expected followers $\sum g$. Fewer than 12 triggers the caution.
+2. Sort by $c$ from largest to smallest. Take rows until $\sum g=1$, or all rows if
+   the sum never reaches one. Their target share is $s=\sum h/n$. If the outcome model
+   misses by $E$ in this group, the mean can move by $sE$.
+
+   Flag $sE/\mathrm{SE}>1$.
+   Use $E=1$ for a binary outcome. Otherwise use twice the outcome standard deviation,
+   capped at the declared range if smaller. This is a sensitivity calculation.
+
+For either ordering, adjacent keys within one part in $10^9$ enter together. Use only the
+fraction of the final block needed to reach the cutoff, applying that fraction to every sum.
+This keeps a permutation of tied rows from changing the reading.
+
+At each visit, use the rows still following and the weight through that visit. Keep the
+smallest first count and largest second reading. For the second count replace $g$ by
+$g\rho_t$, since a follower who leaves later cannot supply the final outcome.
+Start at $\rho_T=1$ and work backwards with
+$\rho_t=\rho_{t+1}\sum c'/\sum(c'/g')$. Here $c'$ is the weight entering the next
+visit and $g'$ sums the chances of its eligible levels. Count each person once per visit.
+
+Use the standard error of each mean before the variance addition for unseen outcomes.
+That addition can mask the problem the count looks for. A contrast inherits the findings
+of both means. A missing reading, for example when there is no discrete follower count,
+is a check the fit could not perform. It gives no reassurance.
+
+### Where the overlap checks can miss
+
+In a simulation with a group that neither model recognized, coverage was 0.01 and the
+checks never fired. They also cannot detect clusters too rare to enter a sample
+(coverage 0.87 to 0.89 with 26 unequal clusters) or rule out an error above two standard
+deviations in an unseen group's continuous mean.
+
+A lower limit can raise the chance of a few followers whose predicted outcomes are wrong
+without reaching 0.65 standard errors of bias. Across 3,000 draws, intervals without a
+caution covered 0.93 overall and 0.88 when at most 12 followers were affected. That split
+was chosen after the run. Try a smaller bound. The original comparison found 0.887 in
+that subgroup and 0.957 without a bound.
+
+### Which rows carry the interval?
+
+| Reading | Where to count | When to investigate |
+| --- | --- | --- |
+| `few_rows` | effective rows in an arm or level | below 20 with cross-fitting, 24 for ATT or ATC, 160 in sample |
+| `few_rows` | rows deciding a coefficient or policy difference | below 24 |
+| `few_rows` | dose window or continuous-time followers | below 60 in a window or 49 followers |
+| `few_events` | events and non-events in the deciding rows | fewer than 10 of the rarer outcome, or the [hidden variance flag](inference.md#the-flag-for-several-treatment-decisions). A restored constant level contributes zero |
+| `few_clusters` | independent groups or design degrees of freedom | below 20 effective clusters for point fits. Longitudinal estimates use their [own floors](inference.md#few-clusters) from 5 to 40, or 40 without a measured floor. Check below 15 design degrees of freedom on point fits and longitudinal replicate designs |
+| `heavy_tail` | independent units carrying the variance of a nonbinary outcome | below 10 effective units. For centered influence values $u_i$, use $(\sum u_i^2)^2/\sum u_i^4$ after summing within clusters |
+
+Check both tails of a binary outcome. With 100 treated people and a risk of 0.92,
+the expected number without the event is only eight. For a continuous outcome an extreme
+value absent from the sample contributes nothing to the measured variance. Without
+declared bounds, unseen extreme values can make the interval miss.
+
+### What changes inside a fold?
+
+Centering $m$ equally weighted observations retains $1-1/m$ of their variance.
+A separate update costs one residual degree of freedom per arm. At ten rows the loss
+is about a tenth. Check `few_rows` below 10 effective observations in any arm or
+centering group in a fold. Exclude zero weights and sum weights within clusters before
+computing $(\sum w)^2/\sum w^2$.
+
+For unequal weights the bias bound in standard errors is $\sqrt{cA}$, where $c$ is the
+squared coefficient of variation of positive weights and $A=\sum_v 1/m_v$ over fold
+sizes in the group. A value of at least 0.65 triggers the same caution.
+
+For separate fold
+updates let $k_v$ of $n_v$ positive-weight units be in the arm and let $g$ be the mean
+of $k_v/n_v$. The split also triggers it when
+$\sum_v(k_v-1)/n_v^2 < 0.8649 g^2\sum_v 1/k_v$.
+In ten folds of 100 rows, alternating 10 and 90 treated gave coverage 0.76. Alternating
+20 and 80 gave 0.88. Both triggered the check. Counts of 40 and 60 gave 0.94 without it.
+
+### How much bias can limits leave?
+
+For `limits_bind`, write $w=h(1-g/g_b)$ and let $w^+$ and $w^-$ be its positive and
+negative parts, both nonnegative. With binary prediction $q$, compare the two extreme
+assignments of the true risk. Take the larger of the averages of
+$w^+(1-q)+w^-q$ and $w^+q+w^-(1-q)$. Summing signed weights could cancel errors in
+opposite directions. For other outcomes use $E\sum |w|/n$.
+
+Divide by the displayed standard error. At 0.65 standard errors a nominal 95% normal
+interval covers about 90% under a fixed bias. The check starts at 0.65. Use the reported
+scale for score slopes.
+
+For cumulative limits add the clipped mass across visits times
+$E$ and compare the result with the [omission reach](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) for the limits over follow-up. Keep the larger.
+Working-model and blip coefficients use their own reach. If the reach is unavailable,
+read the [withholding rule](inference.md#inference-status) separately.
+
+### Which assumptions depend on the fit?
+
+For `same_rows`, check in-sample learners outside the Donsker classes, more than one
+column per 50 rows or 12.5 events, mediation without cross-fitting and DR-TMLE reduced
+regressions with more than four coefficients. Try cross-fitting. With `fixed_weights`,
+the interval omits the uncertainty of estimating weights. A coverage study can repeat
+that estimation step. For `not_solved`, check the affected equation, numerical integration
+or failed refits before using the interval.
+
 ## Diagnostics on the fit you have
 
 These read the artifacts a completed fit already holds. They are cheap, and they run without
@@ -540,8 +663,7 @@ The frame carries the point-treatment columns, so `plotting.sensitivity` draws i
 `truncated_fraction` is the point definition: the share of units with any cell of
 $\hat\pi \hat S_c(u^-)$ on the time grid, in either arm, below $b$. `bounded_share` (the
 received-arm cells while followed) and `last_time_floor_share` are their own columns, with
-`frozen_share`, `converged` and `steps`. A row at another floor reads `experimental`, as a fit with
-that `g_bounds` does, and the fitted row keeps the fit's support.
+`frozen_share`, `converged` and `steps`. Check each floor against the fit at that `g_bounds`.
 
 `tests/unit/test_continuous_survival_refute.py` checks the exact facts the construction gives. Two
 floors below the smallest cell give bit-identical estimates and `truncated_fraction = 0`. Both
@@ -1239,8 +1361,8 @@ The `finding` of a row that ran is the first sentence of the `reading` of the re
 when the summary prints. A row that retained no report, and a row that did not run, print the
 first clause of their `detail`, without roadmap ids. `summary("full")` adds a `Rows in full`
 section with each row's whole reading or reason. The notes give the distinct next steps and name
-`to_frame()`, `next_steps()` and `report(name)`. A retained nuisance report whose fit carries a
-labelled inference status adds that status's plain reason as a note. `ValidationReport.summary()`
+`to_frame()`, `next_steps()` and `report(name)`. A retained nuisance report that carries a
+caution explains the concern in a note. `ValidationReport.summary()`
 and `DiagnosticReport.summary()` print one `check`, `result`, `finding` table in row order.
 
 `_SUMMARY_CHECK_ORDER` and `_SUMMARY_OMISSION_ORDER` in `src/cleverly/assessment.py` pin the two
@@ -1352,7 +1474,7 @@ movement, which is additive for a difference and logarithmic for a ratio.
 | omitted-variable bounds | no unmeasured confounding | the largest bias an unmeasured confounder of declared strength can produce | the confounder acts through the outcome regression and the Riesz representer. `cf_y` is its share of the residual outcome variation, and `cf_d` is its share of the representer's second moment |
 | robustness value | no unmeasured confounding | the single strength at which the conclusion flips | that the two strengths are equal |
 | benchmark | no unmeasured confounding | the strength of a confounder "as strong as" a named observed covariate | that dropping the covariate and refitting calibrates the scale |
-| simulated common cause | no unmeasured confounding | estimate displacement across a declared strength grid, on the additive scale or the log scale | a supported latent perturbation family and plausible declared strengths |
+| simulated common cause | no unmeasured confounding | estimate displacement across a declared strength grid, on the additive scale or the log scale | an available latent perturbation family and plausible declared strengths |
 | E-value | no unmeasured confounding | the equal-strength threshold for treatment and outcome confounder associations that explains away the effect | a risk-ratio scale |
 | marginal sensitivity model bounds | no unmeasured confounding | bounds on the arm means, their differences and ratios, ATT and ATC when `U` moves the odds of treatment by at most $\Gamma$ | Tan's model on the treatment odds |
 | missingness tilt | outcomes missing at random | how the estimate moves as the unobserved outcomes are tilted away from the observed ones | the tilt is a constant on the logit scale |
@@ -1636,7 +1758,7 @@ $1\{A = d_{v(i)}(W_i)\} / g$, which belongs to no functional of $\bar Q$ alone.
 | $\nu^2$ | the mean of $2 m(O, \alpha) - \alpha^2$, or of $\alpha^2$ under `nu2_estimator="plugin"`, with $\alpha = g^\star / g$ |
 | feature | `learned_rule`, with `stacked_report` under the stacked report and `split_mean` in place of `repeats` at `repeats` above 1 |
 | limits, the confidence-limit robustness value | $\hat\psi \mp S\hat\sigma\hat{\bar\nu} \mp z\,\widehat{\rm se}$, with the fold-norm scale below in place of $\hat\nu$. `SensitivityElements.nu_limit` and `max_bias_limit` hold $\hat{\bar\nu}$ and $\hat\sigma\hat{\bar\nu}$, `psi_nu_limit` and `psi_max_bias_limit` their curves, and `limit_scale` reads `fold_norm_mean`. The in-sample fit reads the point scale, and its `limit_scale` is `None` |
-| `limit_reading` | the registry's reading for the fit's features, withdrawn when the estimate's own label is not `supported`, as below |
+| `limit_reading` | the registry's reading for the fit's features, withdrawn when the estimate falls outside the validated range, as below |
 | `benchmark()` | refits without the named covariates with every fold rule held fixed, and refuses with `invalid_declaration` when a rule reads one of them ([benchmarks of learned-rule values](#omitted-variable-bounds-robustness-value-benchmark-and-contours)) |
 | `weights=`, `id=`, `targeting_scheme="fold"` | admitted. The regime bound admits each of them, and none changes the functional or its representer. $\sigma^2$ and $\nu^2$ take the observation-weighted mean over every row, so the bound is of the fixed rules' value in the weighted population |
 | `repeats` above 1 | the mean over $R$ splits is linear in $\bar Q$, with representer $\bar g^\star / g$, $\bar g^\star = R^{-1}\sum_r g^\star_r$. The bound reads it as one draw: $\hat\sigma^2$, $\hat\nu^2$ and the representer are the means over splits of each split's, each split read at its own nuisances, and the bound is centred at the reported mean, not at a median of split bounds |
@@ -1740,7 +1862,7 @@ distinguishes stacked and fold-evaluated reports.
 The summaries print a note that the bound keeps the rules the fit learned fixed, that each limit
 adds the sampling uncertainty of the estimate and of the bias, and, under cross-fitting, that the
 bias the limits read scores each fold's rule on its held-out rows. A limit's printed reading never exceeds the
-estimate it adjusts: when the bounded estimate's support label is not `supported`, the reading is
+estimate it adjusts: when the estimate falls outside the validated range, the reading is
 unlicensed, and its sentence says that a limit cannot read better than the estimate it adjusts. The
 registry licenses these limits only on the fits that
 [learned-rule omitted-variable bound limits](method-evidence/learned-rule-ovb-limits.md) measured,
@@ -1826,7 +1948,7 @@ estimator.
   target by exactly its remainder. Without the positive part a comparator above one half breaks
   it. On a fit, $\hat M$ equals the score rebuilt by hand from the bounded mechanism.
 - Each limit lies outside its point bound on a grid of strengths.
-- A limit whose estimate reads experimental prints unlicensed, a supported one keeps the
+- A limit outside the validated range prints unlicensed. Otherwise it keeps the
   registry's reading, and readings of other features pass through unchanged.
 
 #### The bound of the value of the optimal rule
@@ -1863,7 +1985,7 @@ $\hat\psi$ for $\theta_s$, which the fit's own conditions make negligible.
 | robustness value | the equal strength at which the side facing the null reaches it: the lower side's scale when the null lies below $\hat\psi$, the upper side's when it lies above. Its `side`, `max_bias` and `nu2_estimator` keys name that side, so it draws on the contour of the same `bound` |
 | contour | `bound="lower"` reads the lower scale and `bound="upper"` the upper one, and the contour's `max_bias` and `nu2` name that side |
 | limits, the confidence-limit robustness value | the learned-rule side reads the learned-rule limits of the setting, with the fold-norm scale. The side `sup_side` reads a scale with a curve in place of $\hat\nu^2_{\sup}$, whose maximum is not differentiable at ties of $g$. With every mechanism the representer reads known, that is the exact $\nu^2_{\sup} = P_n h$, $h(W)$ the row's vertex moment, with curve $h - P_n h$ and no nuisance remainder (`limit_scale` ends in `exact_known`). With an estimated mechanism, an intermediate included, it is the doubly robust majorant $M_K = E[\sum_a \kappa_a c_a] - E[k_0] \ge \nu^2_{\sup}$, with $\kappa_a = K(a)^2 + (1 - 2K(a))^+$ and $k_0 = \sum_b x_b^+ - \max_b x_b^+$, $x_b = 1 - 2K(b)$, plus 1 for the natural course (`majorant`). Each $E[\kappa_a c_a]$ is the $\nu^2$ of a known regime, so $\hat M_K$ is a sum of Lemma 3 scores with curve the centred score and remainder $-\sum_a E[\kappa_a g_0(1/\hat g(a) - 1/g_0(a))^2] \le 0$. At a balanced binary design $M = 3$ against $\nu^2_{\sup} = 2$. A stratum adds its share's term. `nu2_upper_limit` and `max_bias_upper_limit` hold the scale, `psi_nu2_upper_limit` and `psi_max_bias_upper_limit` its curves. $M_K \ge \nu^2_{\sup}$ holds in the population, and an estimate of $M_K$ can fall below the plug-in, so the limit on that side is clamped at the end of the point bound, which reads $\hat\sigma\hat\nu_{\sup}$. The point bound keeps the plug-in $\hat\nu^2_{\sup}$ |
-| `limit_reading` | withdrawn when the estimate's own label is not `supported`, as for the learned-rule value |
+| `limit_reading` | withdrawn when the estimate falls outside the validated range, as for the learned-rule value |
 | `benchmark()` | uniform gains over every regime of the remaining covariates, with `rho = 1`, under an estimated mechanism; a known mechanism keeps the known-treatment refusal ([benchmarks of learned-rule values](#omitted-variable-bounds-robustness-value-benchmark-and-contours)) |
 | strata, the stacked report, more than two arms, `repeats` above 1, an intermediate | one side is the learned-rule bound of that setting, and the side the rule's value pushes (`sup_side`) reads the setting's vertex scale above |
 | known regimes beside the rule | each known value reads its regime bound. The contrast `ate_optimal_rule[rule vs K]` reads the learned-rule contrast's bound on its lower side and the known-regime vertex scale on its upper side. The reversed contrast `ate_optimal_rule[K vs rule]`, which a fit with `reference=` set to the rule reports, is $\Psi_K - \theta$, so the vertex scale bounds its lower side and the learned-rule scale its upper side. `sup_side` records which side reads the vertex scale |
@@ -2046,7 +2168,7 @@ Every row also requires a binary outcome, unweighted rows, the default settings 
 saturated logistic nuisances of the study. The bias multiplier $|\rho|\sqrt{c_y c_d/(1 - c_d)}$ may
 not exceed 0.274, the cells' value at $c_y = 0.3$, $c_d = 0.2$ and $\rho = 1$. The study also passed
 the CDE at $z = 1$. The `intermediate` row does not cite those cells, because the arm-count floor
-that came after the run marks the interval of that estimate experimental on nearly every draw of the
+introduced after the run finds few rows on nearly every draw of the
 study's law. The row does not key the level of `Z`, so it also licenses the limits at $z = 1$ of a
 fit whose arms clear the floor. [On the study's law such draws are rare, and under the
 stronger confounder their limits cover too little](method-evidence/ovb-limit-default-level.md#held-level-one-of-the-cde).
@@ -2089,9 +2211,9 @@ $|\rho|\,\mathrm{RV}_a/\sqrt{1 - \mathrm{RV}_a}$, on the bound and in `robustnes
 `SensitivityBounds.rva_reading` holds that resolution, `rva_descriptive` is true when it is
 unlicensed, and `to_dict()` adds `rva_limit_licensed` and `rva_limit_sentence`.
 
-A limit whose estimate is not `supported` stays unlicensed under every row. The learned rule's own
-value ([its label](point-treatment-tmle.md#the-label-of-a-learned-rules-value)) and the value of the
-optimal rule ([its label](point-treatment-tmle.md#the-value-of-the-optimal-rule)) read `experimental`
+A limit whose estimate falls outside the validated range stays unlicensed under every row. The learned rule's own
+value ([theory gap](point-treatment-tmle.md#the-label-of-a-learned-rules-value)) and the value of the
+optimal rule ([theory gap](point-treatment-tmle.md#the-value-of-the-optimal-rule)) have experimental intervals
 at every fit, so today none of the eight rows licenses a limit. They keep what the study measured,
 and the descriptive reading names the estimate as the cause. The `learned_rule+optimal_rule` row
 covers a known treatment mechanism only, and the `learned_rule+split_mean` row
@@ -2144,9 +2266,8 @@ is covered under the rate condition of the bound.
 [Learners with no column count](#learners-with-no-column-count) gives the reason and what was measured.
 
 The event floor is the smallest count of events, or of non-events, in either arm.
-At zero strength the limits are the estimate's own interval, so a limit whose estimate is not
-`supported` stays unlicensed under these rows too. An in-sample fit of a continuous outcome has no
-row for that reason.
+At zero strength the limits are the estimate's own interval. The same eligibility check
+applies here. An in-sample fit of a continuous outcome has no row for that reason.
 `tests/unit/test_ovb_limit_plain_registry.py` and `tests/unit/test_ovb_limit_plugin_registry.py`
 check each row against fits of its cells, with a control for each keyed axis.
 
@@ -3110,7 +3231,7 @@ Kennedy (2019), equation (1) and Corollaries 1–2, supplies the parameter and i
 The [source audit](../references.md#sensitivity-analysis) separates that result from the qualitative perturbation.
 
 A multiplier-one mean equals the natural-course mean and is refused before a random draw.
-A contrast against that reference remains supported. Means and contrasts report additive movement.
+A contrast against that reference remains available. Means and contrasts report additive movement.
 The operation validates every stored repeat against its own initial, untruncated propensity predictions.
 It checks intervention names, multipliers, densities, clever weights, derivatives, and the reference.
 
@@ -3277,7 +3398,7 @@ The tests in `tests/unit/test_simulated_confounding_attributable.py` check the c
 | the pandas and polars backends report equal cells, and a sole PAR or PAF alias reaches the surface with no named estimand | `test_attributable_backend_parity_and_sole_alias_facade` |
 | C-TMLE and DR-TMLE refuse a PAR or PAF fit, and the surface withholds and refuses a forged result of either kind | `test_unevidenced_attributable_fit_refuses_upstream`, `test_unreplayable_attributable_estimators_are_withheld` |
 | the surface refuses the natural-course mean, and no suggested alias offers it | `test_natural_course_refuses_and_is_absent_from_suggestions` |
-| every registered point target is supported or refused for a stated reason | `test_registered_point_targets_have_an_explicit_surface_disposition` |
+| every registered point target runs or refused for a stated reason | `test_registered_point_targets_have_an_explicit_surface_disposition` |
 | inconsistent result, identity, or registry metadata fails before randomness | `test_attributable_metadata_refuses_before_randomness`, `test_attributable_identity_and_registry_metadata_refuse_before_draws` |
 | PAF refuses a Gaussian outcome before the first draw | `test_fraction_family_refuses_before_draws` |
 
@@ -3459,7 +3580,7 @@ of the roadmap also has a part that waits on published theory, as the
 | PAR or PAF under C-TMLE or DR-TMLE | `implementation_gap` | the method catalog lacks a score or correction for these observed-law contrasts. See [X66](../roadmap.md#x66-simulated-confounding-beyond-x82-part-f) part (h), which depends on [X50](../roadmap.md#x50-further-dr-tmle-compositions), [X51](../roadmap.md#x51-c-tmle-point-estimates-for-further-targets) and [X62](../roadmap.md#x62-other-dr-tmle-and-c-tmle-compositions) |
 | `NaturalCourseMean`, reported as `ey_obs` | `invalid_declaration` | $E[Y]$ has no counterfactual treatment term. Outcome perturbation alone cannot make it a confounding diagnostic |
 | the policy mean of a zero-delta shift | `invalid_declaration` | $d_0(a, w) = a$ on both branches, so the policy is the natural course. Its mean is $E[Y]$, and no counterfactual treatment dependence remains for a common cause to move. The `ate_policy[...]` contrast that uses this policy as its reference is still accepted |
-| an incremental mean at multiplier one | `invalid_declaration` | its mean is $E[Y]$. Contrasts with this reference remain supported |
+| an incremental mean at multiplier one | `invalid_declaration` | its mean is $E[Y]$. Contrasts with this reference remain available |
 | a row-level or mixed latent that moves a treatment constant within every cluster | `invalid_declaration` | the latent varies within a cluster, so it would move single rows of a cluster-level assignment. `latent_level="cluster"` and an outcome-only grid run |
 | a generated indicator of a categorical covariate as a benchmark | `invalid_declaration` | one indicator does not define a covariate's strength. The message names the logical covariate, which calibrates as a block |
 
@@ -3735,7 +3856,7 @@ The selected path depends on the reported contrast and retained artifacts.
 | a contrast within a baseline stratum, from `strata=` | apply the path of the marginal contrast to the stratum's rows. The derived risk ratio and the standardizing `sd(Y)` read the stratum |
 | two reported risks at one horizon of a `TimeToEvent` fit, `estimand=(numerator, denominator)` | read their risk ratio from `result.ratio(numerator, denominator, kind="rr")` and mark the result exact. Both regimens must be static |
 | binomial ATT or ATC | refuse because the conditional baseline risk and conditional ratio target are absent |
-| level or non-arm parameter | report `not_applicable` because no supported two-arm contrast exists |
+| level or non-arm parameter | report `not_applicable` because no eligible two-arm contrast exists |
 | two-arm contrast on a fit whose status withholds its interval, such as a selector-path or generated-design collaborative fit, or a clustered fit under `"no_cluster_variance_plugin"` ([inference status](inference.md#inference-status)) | report `unavailable`. Each branch reads the estimate's interval or the reference arm's standard error, and this fit supplies neither. The reason of the status follows |
 | any request on a learned-rule fit | report `unavailable` before the estimand is resolved. No E-value of a regime contrast ships, and a learned-rule contrast is not a contrast of two exposure levels. See [F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions) |
 | any request on a controlled-direct-effect fit with a discrete treatment, which is such a fit with `intermediate=` | take the path of the same request without the intermediate variable, then invert the per-arm product below. A result that names only the column or only the level reports `unavailable` |
@@ -4206,7 +4327,7 @@ The interval search returns the crossing nearest 0 on either side. A returned $g
 claims that no limit crosses nearer 0, so it speaks for every $\gamma$ of the search between
 $-|g|$ and $|g|$, and `None` speaks for the whole search. The value is licensed only when
 [each interval in that span](#targeted-missingness-tilt) is: a fit the study covers, 95% limits,
-a span inside $[-1, 2]$ and an estimate that reads `supported`. The default search runs from $-8$
+a span inside $[-1, 2]$ and an eligible starting estimate. The default search runs from $-8$
 to 8, so a result of `None` there is descriptive, and a crossing at 1.5 is descriptive unless
 `search=` starts at $-1$ or above. A returned 0 reads the fit's own interval alone and carries no
 qualification. The function returns a number, so the combined report's row gives the reading.
@@ -4359,10 +4480,10 @@ On a fit that a row covers, each interval has its own reading, by its $\gamma$ a
 
 | interval | reading |
 | --- | --- |
-| $\gamma = 0$ | none. The row is the fit's own estimate, and its support label applies |
+| $\gamma = 0$ | none. The row is the fit's own estimate, and its own conditions apply |
 | $\gamma \in \{-1, 1, 2\}$ at 95% | licensed by the study's own cells |
-| another nonzero $\gamma$ in $(-1, 2)$ at 95%, on an estimate that reads `supported` | licensed by interpolation between the cells |
-| the same $\gamma$, on an estimate that does not read `supported` | descriptive |
+| another nonzero $\gamma$ in $(-1, 2)$ at 95%, on an eligible estimate | licensed by interpolation between the cells |
+| the same $\gamma$, on an ineligible estimate | descriptive |
 | $\gamma < -1$ or $\gamma > 2$, so $-2$ and $-1.5$ of the default grid | descriptive |
 | any nonzero $\gamma$ at another level | descriptive |
 | any nonzero $\gamma$, $-1$, 1 and 2 included, on an in-sample fit whose outcome model is past the [width limit](inference.md#width-of-an-in-sample-outcome-model) or could not be checked against it, except the studied design below | descriptive |
@@ -4395,22 +4516,19 @@ against 0.585) and `par` (0.582 against 0.571).
 without simulation. That is a property
 of one law, and it does not measure coverage.
 
-*Why the estimate must be supported.* As $\gamma$ tends to 0 the tilted interval tends to the
-fit's own, and the study has no cell there. That interval's evidence is the estimate's support
-label, so a tilt at 0.05 must not read better than the row at 0 beside it. No cell says how far
-from 0 the label stops mattering, so the rule covers every unmeasured value in the range. A
-measured $\gamma$ rests on its own cells, so of everything the label can say only the outcome
-model's width reaches it.
+*Why the starting estimate matters.* As $\gamma$ tends to 0 the tilted interval tends to
+the fit's own. The study has no cell there. A tilt at 0.05 cannot claim stronger evidence
+than the row at 0. The same restriction applies to every unmeasured value in the range.
+A measured $\gamma$ rests on its own cells but still needs the width check.
 
 *Why the width reaches every $\gamma$.* An in-sample outcome model with too many columns shrinks
 its training residuals, and the tilted influence curve reads those residuals at every $\gamma$, as
-the curve of the estimate itself does. The rule reads the estimate's support label, where
-[the width](inference.md#width-of-an-in-sample-outcome-model) is stated.
+the curve of the estimate itself does. See the [width check](inference.md#width-of-an-in-sample-outcome-model).
 
 *The studied design past the limit.* The study's own fits have 3 columns within an arm. On 1.5% of
 its 8,400 unweighted draws of 1,000 rows the arm with the fewest events holds fewer than the 37.5
 that the limit asks for, and its cells passed with those draws in them. So a measured $\gamma$ keeps
-its license with at most 3 columns within an arm and at least 34 effective events, as the label
+its license with at most 3 columns within an arm and at least 34 effective events as the fit
 prints them. More than 99.5% of those draws hold as many. A weighted fit takes the same floor. A fit
 with a second count past its limit, such as the columns of the whole model per event, does not keep
 the license, because no draw of the study had one.
@@ -4438,7 +4556,7 @@ a `ContinuousSurvivalTMLE` fit, and the
 [simulated common-cause surface](#simulated-common-cause-stress-surface) under its time-fixed
 latent. The omitted-variable bound, the marginal sensitivity model bounds and the missingness tilt
 report `unavailable` with the reason the fit's capability row declares, and the E-value of any
-other longitudinal fit does the same. Stagewise support, scores, and nuisance loss are supported
+other longitudinal fit does the same. Stagewise support, scores, and nuisance loss are available
 longitudinally, because each has its own derivation.
 
 Tan (2025) derives population sensitivity bounds for binary, static longitudinal strategies, but
@@ -6463,8 +6581,9 @@ DR-TMLE law. See [interval check refusals](scope-and-refusals.md#interval-check-
 **Why.** Coverage, bias, and standard-error calibration are claims about repeated sampling. One fit
 contains no information about any of them.
 
-Read each replicate's `support_reason` with its `support` label. For ordinary binary-treatment
-point TMLE, even a supported arm estimate can depend on a [population outcome assumption](inference.md#rare-outcomes-in-point-tmle), and every
+For each replicate, check the codes in `cautions`, the records in `caution_counts` and the
+sentences in `assumptions`. For ordinary binary-treatment
+point TMLE, an arm estimate can depend on a [population outcome assumption](inference.md#rare-outcomes-in-point-tmle), and every
 clustered interval depends on its [population of clusters](inference.md#a-population-of-clusters).
 The study measures coverage on the specified law. Its result does not change that assumption.
 
@@ -6555,7 +6674,7 @@ decide](inference.md#leverage-of-a-projection-coefficient).
 An estimator whose status withholds its interval is refused with `CapabilityError` before the
 first fit. That includes a selector-path or generated-design collaborative estimator, and a
 clustered `TMLE` or `DRTMLE` under `"no_cluster_variance_plugin"`. A status that shows its
-interval, such as `"few_cluster_plugin"` or `"estimated_weight_plugin"`, runs under
+interval, including one with a cluster or fixed-weight caution, runs under
 `adjustment="bh"`. Either adjustment reads one p-value per row, and a withheld status reports no
 p-value. The check prepares each candidate's data
 and asks the estimator's own `_inference_status()`, which is the status its estimates carry.
@@ -6609,24 +6728,23 @@ $|Z|$ multivariate totally positive of order 2, and nothing in the fits guarante
 theorem covers Benjamini-Hochberg at the arbitrary correlation `rank_exposures` faces.
 Correlated two-sided Gaussian tests can exceed its rate (Dobriban 2026).
 
-**The adjustment's support label.** `result.adjustment_support` returns a `Support` from
-`exposure_ranking_support`, which reads the run's `result.adjustment_key`, an `AdjustmentKey`
-of the engine, the estimand, the adjustment set, clustering, weights, missingness, $n$, the folds,
-`logistic_learners` (both learners `LogisticRegression`) and `binary_outcome`. `ADJUSTMENTS`
-lists the accepted `adjustment=` values, and `result.error_rate` is `"fwer"` under `"max_t"` and
-`"fdr"` under `"bh"`. It reads `experimental` under `"bh"`. Under `"max_t"` it reads
-`supported`, citing the `variable-importance` study (its registered id, from the function's earlier name), only when the run is a `TMLE` of the ATE on a
+**How to read the adjustment.** `result.error_rate` is `"fwer"` for `"max_t"` and
+`"fdr"` for `"bh"`. The Benjamini-Hochberg adjusted p-value carries †. Below 4,000 rows
+the Max-T note says “Max-T family-wise error was 0.08 at 2,000 rows.”
+Read `adjusted_cautions`, `adjusted_caution_counts` and `adjusted_assumptions` separately
+from the estimate.
+
+The study used `TMLE` for the ATE on a
 binary outcome with `adjust_for_other_candidates=True`, no clusters, weights or missingness
 indicator, `LogisticRegression` for both learners, in sample or cross-fitted with 5 folds,
 $n \ge$ `MEASURED_N = 4,000`, at most `MEASURED_ROWS = 12` rows, and every row's own estimate
-supported by a measured per-estimate row (`T01.binary` or `T08` in sample, `T02.binary`
+matching a measured per-estimate row (`T01.binary` or `T08` in sample, `T02.binary`
 cross-fitted). `T02.binary` covers
 [five folds or more](cv-tmle.md#the-fold-count-in-the-support-label), and the ranking study ran
-five, so a cross-fitted run reads `supported` only at five folds. The [`variable-importance` study](method-evidence/variable-importance.md) measures
+five. The [`variable-importance` study](method-evidence/variable-importance.md) measures
 those configurations on six laws of twelve rows at $n = 4{,}000$: the complete-null FWER inside
 $[\alpha/2, 1.5\alpha]$, the FWER with signals present at or below $1.5\alpha$, and the power of
-the strong rows, with controls that fail as they must. Each row's own `support` label is separate
-and describes that row's estimate.
+the strong rows, with controls that fail as they must.
 
 By default the result keeps every candidate's fit, each without its covariate design. The run
 stores one read-only copy of each covariate column that a candidate's prepared data holds,
