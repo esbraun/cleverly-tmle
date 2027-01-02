@@ -17,6 +17,9 @@ fig.savefig("effect.png", bbox_inches="tight")
 plt.close(fig)  # in a script or loop, close each figure once it is saved
 ```
 
+For a survival coefficient without an interval, check `notes(fig)`. With SDR or IPSI
+the note can identify a visit where the regression used only zeros or only ones.
+
 When you pass a custom function to `contrast()` and omit `scale`, the forest labels the
 axis `Contrast` unless the estimate records the two means it subtracts. A line at 0 then
 reads `Zero`, because 0 means no effect only for a difference. If your function is a

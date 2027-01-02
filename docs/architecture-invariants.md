@@ -330,7 +330,12 @@ at the reported horizon in their original units. It leaves the separation check 
 `scored_rows` reads the final score, including the stacked multiplier after fit weights.
 `_with_levels` records each hit before projection, and `_project_fits` propagates the union
 through each pooled block. `_msm_estimates` uses `_row_support` once per cause and tests
-each term on its pooled and block-specific rows. Neither engine checks these levels in
+each term on its pooled and block-specific rows. For SDR and IPSI survival
+projections, `_msm_event_hits` shares the endpoint check with `constant_nodes` and
+uses that same support, including unresolved terms. Apply `_withhold_visits` after
+the cluster or linearized replicate calculation so the diagnostic variance and
+critical value survive. Keep visit records separate from restorable level records.
+Neither engine checks these levels in
 a cluster deletion or replicate refit. Both retain the whole-arm or whole-node rule.
 
 For a [direct binary difference](technical-reference/inference.md#a-difference-with-a-constant-treatment-level),
@@ -391,7 +396,7 @@ inherit them through `inference_status`.
 | `smooth_contrast` | the status of its inputs, through `inference_status`. A mix of two fit statuses raises `ValueError`. A mix of a fit status and a parameter status takes the earlier one in `STATUS_RECORDS` |
 | `median_estimates` | the status of its repeats. Any mix raises `ValueError`, a parameter status included, because a median would report one draw's refusal under another draw's name |
 | `rank_exposures` | none. Under either `keep_fits` setting, and in `rank_exposures_plan`, which shares its checks, it raises the fold-policy refusal first. On each candidate's prepared data it raises the outcome-scale refusal, then asks the hook. Under `adjustment="max_t"` it then refuses `weights_estimated=True`, then fewer than 40 clusters. It refuses before the first fit. A cross-fitted run of a continuous outcome with no `q_bounds` meets the scale refusal first in two cases. With `delta=`, its fit would raise the arm-indexed refusal first. With a `CTMLE` template, the hook would give its collaborative status |
-| a longitudinal estimator | `cluster_inference_status` on the prepared cluster labels and weights. The fit and the truncation-curve replay pass it through `_estimates` and `_msm_estimates` to each `make_estimate` call. The replay computes the status again from the data and folds of each draw, so the replay of each draw at the fitted bound equals that draw in every field that `_fitted_replay_matches` compares |
+| a longitudinal estimator | `cluster_inference_status` on the prepared cluster labels and weights. The fit and the truncation-curve replay pass it through `_estimates` and `_msm_estimates` to each `make_estimate` call. The replay rebuilds the visit records at each bound and computes the status again from the data and folds of each draw, so the replay of each draw at the fitted bound equals that draw in every field that `_fitted_replay_matches` compares |
 | a longitudinal parameter | `_parameter_status` in `_estimates`: `constant_node_plugin` when `constant_nodes` of its fit, or of its reference fit for a contrast, is not empty and the fit's `boundary_reach` names a kind outside the supplement's reach. Inside the reach the estimate keeps the fit status and carries `node` (`boundary_loadings`). For continuous outcomes `_msm_estimates` also checks which coefficients read a constant final outcome, including terms outside the measured set |
 | a longitudinal parameter, or a point-treatment projection coefficient, under `repeats` above 1 | `with_precedent_status` over the draws, then `median_estimates`. Each draw's estimate of a name takes `precedent_status` of that name's draws, so a `constant_node_plugin` in one draw reaches the report. `median_derived`, `median_covariance` and `median_bands` apply the same stamp before they combine draws. The median takes the smallest count of deciding units over the draws, and the support record of the draw that has it. `result.repeats[r].estimates` keep their own statuses |
 | `incidence_total()` | each total's own status after the [derived incidence check](technical-reference/longitudinal-tmle.md#the-observed-range-of-a-combination). A mixed table uses `supplies_inference` on each row |

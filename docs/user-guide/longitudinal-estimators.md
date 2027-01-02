@@ -107,6 +107,28 @@ In 60 samples of 600 people, an indicator for a group of 8 lost its interval 19 
 For groups of 12, 20 and 40 the counts were 15, 3 and 0. With effect coding the intercept
 also depends on that group and loses its interval too.
 
+### When one visit costs a coefficient its interval
+
+For a survival working model fitted with SDR or IPSI, read the estimate alone if the
+note names a visit. At that visit the values used to fit the regression were all zero
+or all one among people with positive weight. Check the plan's followers for SDR
+and people at risk for IPSI. Consider combining visits if that still answers your question.
+
+In one example with 600 people, 60 of the 303 people following plan a had the event
+at the first visit. None of the remaining 243 had it at the second. The SDR estimate
+for a minus b was −0.193. Only the intercept, the risk under b, kept its interval.
+The [visit check](../technical-reference/longitudinal-tmle.md#a-node-with-no-event)
+can remove intervals that would have covered the true difference.
+
+:::{dropdown} Details
+
+In 200 two-visit examples, 17 SDR and 16 IPSI intervals for the difference disappeared.
+All had covered. With five visits, hazards of 1% and 3% and a model for plan and time,
+92 of 400 samples (23%) had such a visit. In the first 60 of those samples, 151 of 180
+coefficient intervals disappeared. Of these, 145 had covered. These counts describe
+the examples, not the chance of losing an interval in another study.
+:::
+
 ### Check the total across causes
 
 When you add risks such as readmission and death, check the
