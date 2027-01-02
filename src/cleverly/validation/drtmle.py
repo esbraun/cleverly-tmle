@@ -678,7 +678,7 @@ def correction_check(
     reference = _reference_se(result) if std_error is None else float(std_error)
 
     rows: list[CorrectionRow] = []
-    for draw, repeat in enumerate(result.repeats):
+    for draw, repeat in enumerate(result._repeats):
         data, nuisance = targeting_inputs(result, repeat.nuisance)
         scaler = nuisance.scaler
         scaled = scaler.scale(data.outcome)
@@ -882,7 +882,7 @@ def correction_check(
         std_error=reference,
         scale=float(result.nuisance.scaler.range),
         backend=result.data.backend,
-        cross_fitted=any(repeat.nuisance.folds.n_folds > 1 for repeat in result.repeats),
+        cross_fitted=any(repeat.nuisance.folds.n_folds > 1 for repeat in result._repeats),
     )
 
 

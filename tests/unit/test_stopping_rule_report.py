@@ -140,10 +140,10 @@ def rule_note(result: Any) -> str:
 
 def with_fluctuation(result: Any, group: str, **changes: Any) -> Any:
     """``result`` with one fluctuation changed, without refitting."""
-    repeat = result.repeats[0]
+    repeat = result._repeats[0]
     changed = replace(repeat.fluctuations[group], **changes)
     fluctuations = {**repeat.fluctuations, group: changed}
-    return replace(result, repeats=(replace(repeat, fluctuations=fluctuations),))
+    return replace(result, _repeats=(replace(repeat, fluctuations=fluctuations),))
 
 
 # ------------------------------------------------------------------------------ the text

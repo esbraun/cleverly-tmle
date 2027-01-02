@@ -1076,7 +1076,7 @@ FAMILY_REFUSALS = {
         SimpleNamespace(
             assessment_family="blip",
             data=None,
-            node_fits=[
+            _node_fits=[
                 SimpleNamespace(data=SimpleNamespace(**_NO_DESIGN)),
                 SimpleNamespace(data=SimpleNamespace(**{**_NO_DESIGN, "replicates": object()})),
             ],

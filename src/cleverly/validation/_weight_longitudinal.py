@@ -1296,7 +1296,7 @@ def blip_members(
     """
     parts = [
         _collect(fit, floor=floor, prefix=f"node {declared.time}: ")
-        for declared, fit in zip(result.config.nodes, result.node_fits, strict=True)
+        for declared, fit in zip(result.config.nodes, result._node_fits, strict=True)
     ]
     retention = _retention_collect(result, floor=floor)
     if retention is not None:

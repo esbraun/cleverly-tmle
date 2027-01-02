@@ -553,7 +553,7 @@ def former_curve(result: Any, name: str, z_res: Mapping[tuple[int, int], np.ndar
     It took the variance that a fit takes from a row as the row's pull, which holds at one node with
     equal weights. ``z_res`` are the residual designs of the fit (:func:`residual_designs`).
     """
-    record = result.repeats[0].reference_design
+    record = result._repeats[0].reference_design
     parts, own = record._curve_parts({name: 1.0})
     corrected = own.copy()
     corrected[:, :2] = former_residuals(pulls(record, z_res), own[:, :2])

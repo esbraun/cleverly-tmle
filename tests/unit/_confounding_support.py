@@ -215,11 +215,11 @@ def with_estimator(result: Any, **changes: Any) -> Any:
 
 
 def with_last_nuisance(result: Any, **changes: Any) -> Any:
-    draw = result.repeats[-1]
+    draw = result._repeats[-1]
     return replace(
         result,
-        repeats=(
-            *result.repeats[:-1],
+        _repeats=(
+            *result._repeats[:-1],
             replace(draw, nuisance=replace(draw.nuisance, **changes)),
         ),
     )

@@ -75,6 +75,10 @@ A direct `TMLE(...).fit(...)` returns a `TMLEResultSet`, one `TMLEResult` for ea
 intermediate variable. The set has no `save()`: save each level's result, or take the only one
 with `single()`.
 
+When a fit combines splits, `result.repeats[r].estimates[name]` describes one split.
+Read `psi` in the units of `scale` and `plugin_spread` in the units of `spread_scale`.
+Use `result[name]` for inference. This applies to Riesz fits too.
+
 Every result has `fitted_learners`: under `keep_learners=True` a
 `cleverly.learners.kept.FittedLearners` of the reported draw's fold learners, and `None`
 otherwise or on a result that keeps none. A `LongitudinalResult` holds its first draw's there,

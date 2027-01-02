@@ -1349,7 +1349,7 @@ def test_retarget_counts_the_supplied_response_mechanism() -> None:
     options = {"nuisance_bound": 0.15, "alpha_sig": 0.1}
     e = _replay(fit, missingness=p, **options)["ate"]
     saved = replace(fit.repeats[0], nuisance=replace(n, missingness=p))
-    _same_report(e, _replay(replace(fit, repeats=(saved,)), **options)["ate"])
+    _same_report(e, _replay(replace(fit, _repeats=(saved,)), **options)["ate"])
     np.testing.assert_array_equal(original, p)
     assert e.ci == pytest.approx((0.593718, 1.410377), abs=1e-6)
     assert e.leverage.label_count != _replay(fit, **options)["ate"].leverage.label_count

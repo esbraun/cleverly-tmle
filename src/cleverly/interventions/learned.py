@@ -889,14 +889,14 @@ def freeze_learned_rule(result: Any, *, fold_rules: bool = False) -> FrozenLearn
     from ..provenance import data_fingerprint
 
     rule = frozen_rules_in_place(result, fold_rules=fold_rules)
-    pairs = [_stored_pair_rules(repeat.nuisance) for repeat in result.repeats]
+    pairs = [_stored_pair_rules(repeat.nuisance) for repeat in result._repeats]
     held = tuple(matrix for matrix in pairs if matrix is not None)
     whole = len(held) == len(pairs)
     return replace(
         rule,
         source_fingerprint=data_fingerprint(result.data),
         pair_rules=held if whole else None,
-        pair_folds=tuple(repeat.nuisance.folds for repeat in result.repeats) if whole else (),
+        pair_folds=tuple(repeat.nuisance.folds for repeat in result._repeats) if whole else (),
     )
 
 
@@ -964,7 +964,7 @@ def frozen_rules_in_place(result: Any, *, fold_rules: bool = False) -> FrozenLea
     matrices: tuple[np.ndarray, ...] | None = None
     folds: tuple[Folds, ...] = ()
     if fold_rules:
-        stored = [_stored_fold_rules(repeat.nuisance) for repeat in result.repeats]
+        stored = [_stored_fold_rules(repeat.nuisance) for repeat in result._repeats]
         if any(matrix is None for matrix in stored):
             raise CapabilityError(
                 "freeze_learned_rule(fold_rules=True) reads every fold's rule at every row, "
@@ -973,12 +973,12 @@ def frozen_rules_in_place(result: Any, *, fold_rules: bool = False) -> FrozenLea
                 reason=RefusalReason.INVALID_DECLARATION,
             )
         matrices = tuple(np.asarray(matrix, dtype=np.int8) for matrix in stored)
-        folds = tuple(repeat.nuisance.folds for repeat in result.repeats)
+        folds = tuple(repeat.nuisance.folds for repeat in result._repeats)
     else:
         refusal = learned_rule_splits_refusal("freeze_learned_rule", result.n_repeats)
         if refusal is not None:
             raise CapabilityError.from_refusal(refusal)
-    values = realized_arms(result.repeats[0].nuisance.regimes)
+    values = realized_arms(result._repeats[0].nuisance.regimes)
     rule = result.estimator.learned_rule
     level = getattr(result, "intermediate_value", None)
     return FrozenLearnedRule(

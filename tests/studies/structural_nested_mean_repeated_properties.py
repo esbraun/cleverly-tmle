@@ -270,7 +270,7 @@ def witness_readings(result: Any, name: str) -> dict[str, tuple[float, float, fl
     shipped = result[name]
     psi, se = float(shipped.psi), float(shipped.std_error)
     low, high = (float(value) for value in shipped.ci)
-    parts = [repeat.estimates[name] for repeat in result.repeats]
+    parts = [repeat.estimates[name] for repeat in result._repeats]
     within = float(np.median([float(part.std_error) ** 2 for part in parts]))
     out: dict[str, tuple[float, float, float, float]] = {}
     for kind, variance in (("indep", within / len(parts)), ("nospread", within)):
