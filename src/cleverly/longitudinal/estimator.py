@@ -3511,6 +3511,8 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
             wide layout or a unit grid, a grid time from the second to the last otherwise.
         versus : str or None, default=None
             A second regimen. The result is then the difference of the two RMSTs.
+            With one risk per regimen, an eligible difference uses the risk interval
+            for the second risk minus the first, scaled by the grid spacing.
         name : str or None, default=None
             The name of the derived estimate. ``None`` gives
             ``rmst_regimen[a @ t=tau]`` or ``rmst_regimen[a vs b @ t=tau]``.
@@ -3802,6 +3804,8 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         with the curve :math:`\sum_{t=1}^{\tau-1} IC_{F_j(t)}`. On a one-event fit it
         is :math:`\tau - \mathrm{RMST}(\tau)`. The unit is the node index, or the time
         of a grid. A stored restricted mean is returned as :meth:`rmst` returns one.
+        With one spacing, an eligible difference uses the interval for the first
+        cause-specific risk minus the second, multiplied by that spacing.
 
         Parameters
         ----------

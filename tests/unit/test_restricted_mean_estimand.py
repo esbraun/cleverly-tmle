@@ -29,6 +29,8 @@ import cleverly
 from cleverly import CausalStudy, PointTreatment, RegimeContrast, RegimeMean, TimeToEvent
 from cleverly.datasets import make_linear_ate, make_longitudinal, make_longitudinal_competing
 from cleverly.exceptions import CapabilityError, CleverlyError, DataError, MethodConfigurationError
+from cleverly.inference import make_estimate
+from cleverly.inference.results import linear_functional
 from cleverly.longitudinal import LTMLE, SDR, SurvivalDRTMLE
 from cleverly.longitudinal import estimator as estimator_module
 from cleverly.longitudinal.estimator import LongitudinalResult, _SequentialEstimator
@@ -1534,3 +1536,143 @@ def test_restricted_bootstrap_marks(four_nodes: Any, tmp_path: Any, mixed: bool)
             assert reread.std_error == raw_interval.std_error
             assert summary.ci == stored.estimates[name].bootstrap.ci
             assert summary.std_error == stored.estimates[name].bootstrap.std_error
+
+
+def _same_units(unit: Any, scaled: Any, d: float) -> None:
+    assert scaled.interval_scale == unit.interval_scale
+    assert scaled.inference == unit.inference
+    assert scaled.support.label == unit.support.label
+
+    def readings(x: Any, spacing: float) -> np.ndarray:
+        return np.array(
+            [
+                x.psi / spacing,
+                x._plugin_std_error() / spacing,
+                *(np.asarray(x.plugin_interval) / spacing),
+                x._plugin_wald_test(0.1 * spacing).pvalue,
+                x._added / spacing**2,
+            ]
+        )
+
+    np.testing.assert_allclose(readings(scaled, d), readings(unit, 1), rtol=2e-11, atol=2e-13)
+    np.testing.assert_allclose(
+        scaled.influence_curve / d, unit.influence_curve, rtol=2e-11, atol=2e-13
+    )
+
+
+def _risk_pair(first: np.ndarray, second: np.ndarray, p: float, q: float, d: float) -> Any:
+    arms = {
+        key: make_estimate(
+            key, risk, curve, n=40, scale="level", rule_widened=False, bounds=(0.0, 1.0)
+        )
+        for key, risk, curve in (("a", p, first), ("b", q, second))
+    }
+    return linear_functional(
+        arms,
+        {"b": -d, "a": d},
+        n=40,
+        name="gain",
+        scale="difference",
+        support_kind="restricted_mean_difference",
+        own_target=True,
+    )
+
+
+def test_spacing_exact_randomized_halves() -> None:
+    # Twenty followers per arm and randomization probability one half.
+    a = np.r_[np.ones(10), -np.ones(10), np.zeros(20)]
+    b = np.r_[np.zeros(20), np.full(5, 1.5), np.full(15, -0.5)]
+    unit = _risk_pair(a, b, 0.5, 0.25, 1.0)
+    assert unit.psi == 0.25 and unit.interval_scale == "mover"
+    np.testing.assert_array_equal(unit.influence_curve, a - b)
+    for d in (7.0, 1 / 7, 365.25, 1e-17, 1e17):
+        _same_units(unit, _risk_pair(a, b, 0.5, 0.25, d), d)
+
+
+@pytest.mark.parametrize("rho", [0.29, 0.3, 0.31])
+def test_spacing_at_correlation_cutoff(rho: float) -> None:
+    u = np.tile([1.0, -1.0, 1.0, -1.0], 10)
+    v = np.tile([1.0, 1.0, -1.0, -1.0], 10)
+    other = rho * u + np.sqrt(1 - rho * rho) * v
+    unit = _risk_pair(u, other, 0.4, 0.2, 1.0)
+    for d in (5.0, 7.0, 1 / 7, 365.25, 1e-17, 1e17):
+        _same_units(unit, _risk_pair(u, other, 0.4, 0.2, d), d)
+
+
+def test_spacing_copy_reads_the_new_variance() -> None:
+    u = np.tile([1.0, -1.0, 1.0, -1.0], 10)
+    v = np.tile([1.0, 1.0, -1.0, -1.0], 10)
+    unit, days = (_risk_pair(u, v, 0.4, 0.2, d) for d in (1.0, 7.0))
+    for factor, method in ((0.5, "skew_t"), (1.2, "mover")):
+        changed = replace(unit, variance=unit.variance * factor)
+        assert changed.interval_scale == method
+        _same_units(changed, replace(days, variance=days.variance * factor), 7.0)
+
+
+@pytest.mark.parametrize("repeats", [1, 3])
+def test_spacing_stored_computed_and_replayed(repeats: int, tmp_path: Any) -> None:
+    from cleverly.datasets import make_longitudinal_survival
+    from tests.unit.test_longitudinal_parameter_names import COLS, OPTS
+
+    options = dict(OPTS, n_folds=5, random_state=40491987, repeats=repeats)
+    frame = make_longitudinal_survival(n=140, seed=40491988)[0]
+    plans = {"never": 0, "always": 1}
+    unit = _quiet(lambda: LTMLE(plans, restricted_horizons=(2,), **options).fit(frame, **COLS))
+    days = _quiet(
+        lambda: LTMLE(plans, restricted_horizons=(14,), **options).fit(
+            replace(unit.data, time_grid=(7.0, 14.0))
+        )
+    )
+    days = cleverly.load(days.save(tmp_path / "days"))
+    key = "rmst_regimen[always vs never @ t=2]"
+    _same_units(unit.estimates[key], days.estimates[key], 7.0)
+    for first, second in (("always", "never"), ("never", "always")):
+        for method in ("rmst", "rmtl"):
+            _same_units(
+                getattr(unit, method)(first, 2, versus=second),
+                getattr(days, method)(first, 14, versus=second),
+                7.0,
+            )
+    for left, right in zip(unit._repeats, days._repeats, strict=True):
+        _same_units(left.estimates[key], right.estimates[key], 7.0)
+        for bounds in (unit.config.g_bounds, (0.3, 0.7)):
+            a = estimator_module._refit_bound(unit, left, bounds)
+            b = estimator_module._refit_bound(days, right, bounds)
+            if bounds == unit.config.g_bounds:
+                assert estimator_module._fitted_replay_matches(days, right, b)
+            _same_units(a.estimates[key], b.estimates[key], 7.0)
+
+
+def test_spacing_equal_first_decisions_cancel_exactly() -> None:
+    from cleverly.datasets import make_longitudinal_survival
+    from tests.unit.test_longitudinal_parameter_names import COLS, OPTS
+
+    plans = {"early": (1, 0), "always": (1, 1)}
+    options = dict(OPTS, n_folds=5, random_state=40491987)
+    frame = make_longitudinal_survival(n=140, seed=40491988)[0]
+    result = _quiet(lambda: LTMLE(plans, **options).fit(frame, **COLS))
+    days = _quiet(lambda: LTMLE(plans, **options).fit(replace(result.data, time_grid=(7.0, 14.0))))
+    difference = days.rmst("always", 14, versus="early")
+    assert not np.any(difference.influence_curve)
+    assert difference._plugin_std_error() == 0.0
+    _same_units(result.rmst("always", 2, versus="early"), difference, 7.0)
+
+
+def test_spacing_cause_specific_loss_and_two_unequal_spacings() -> None:
+    def fit(d: float) -> Any:
+        return _estimate(
+            RegimeMean(PLANS, reference="zero", restricted_horizons=(2 * d, 5 * d)),
+            grid=(d, 2 * d, 5 * d),
+            n_causes=2,
+            causes={1: "first", 2: "second"},
+        )
+
+    unit, days = fit(1.0), fit(7.0)
+    for cause in ("first", "second"):
+        for tau in (2, 5):
+            _same_units(
+                unit.rmtl("one", tau, cause, versus="zero"),
+                days.rmtl("one", 7 * tau, cause, versus="zero"),
+                7.0,
+            )
+    _same_units(unit.rmst("one", 5, versus="zero"), days.rmst("one", 35, versus="zero"), 7.0)

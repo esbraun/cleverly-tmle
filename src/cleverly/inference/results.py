@@ -1227,6 +1227,8 @@ def smooth_contrast(
     support_kind: Kind = "derived",
     own_target: bool | None = None,
     reference_of: DerivedReference | None = None,
+    _pair_weight: float | None = None,
+    _unit_variance: float | None = None,
 ) -> ParameterEstimate:
     """Apply the delta method to a smooth function of jointly estimated parameters.
 
@@ -1321,12 +1323,17 @@ def smooth_contrast(
             _reported_stack(estimates[key], policy, node, jackknife, refit, own)
             for key, own in zip(chosen, terms, strict=True)
         ]
-    value, curve = delta_method(
-        function,
-        [estimates[key].psi for key in chosen],
-        curves,
-        gradient=gradient,
-    )
+    if _pair_weight is None or abs(_pair_weight) == 1.0:
+        value, curve = delta_method(
+            function,
+            [estimates[key].psi for key in chosen],
+            curves,
+            gradient=gradient,
+        )
+    else:
+        # Cancel equal rows exactly, including every gradient in the stack.
+        value = function(np.array([estimates[key].psi for key in chosen]))
+        curve = _pair_weight * (curves[0] - curves[1])
     inputs = [estimates[key] for key in chosen]
     slopes = _delta_gradient(function, [item.psi for item in inputs], gradient=gradient)
     if reference_of is not None and not stacked:
@@ -1458,7 +1465,7 @@ def smooth_contrast(
     if transform is not None:
         estimate = replace(estimate, transform=transform)
     else:
-        estimate = _difference_of_means(estimate, inputs, slopes)
+        estimate = _difference_of_means(estimate, inputs, slopes, _pair_weight, _unit_variance)
     if any(item._incidence for item in inputs):
         leaves = _incidence.combine(inputs, slopes)
         estimate = replace(estimate, _incidence=leaves)
@@ -1593,13 +1600,15 @@ def _difference_of_means(
     estimate: ParameterEstimate,
     inputs: Sequence[ParameterEstimate],
     slopes: Sequence[float] | FloatArray,
+    pair_weight: float | None,
+    unit_variance: float | None,
 ) -> ParameterEstimate:
     """A contrast that is the difference of two bounded means of one fit, with its components.
 
-    Such a contrast lies in ``(-1, 1)`` and gets those bounds and the two means as
+    For spacing ``d`` (ordinarily 1) the contrast gets bounds ``(-d, d)`` and unscaled risks as
     :attr:`~cleverly.inference.ParameterEstimate.components`, so the interval can use MOVER or the
     skew-widened t of the difference. :func:`~cleverly.inference.with_components` checks
-    that the contrast is the difference of the two in its estimate and its curve. Any other
+    that the point and curve divided by ``d`` are the corresponding differences. Any other
     contrast, and every clustered one, is returned unchanged.
     """
     if (
@@ -1631,6 +1640,12 @@ def _difference_of_means(
                 return replace(estimate, _adaptive_pair=(left._adaptive, right._adaptive))
     if any(part.bounds != (0.0, 1.0) for part in inputs):
         return estimate
+    if pair_weight is not None:
+        unit = abs(pair_weight)
+        first, second = inputs if pair_weight > 0 else reversed(inputs)
+        bounded = replace(estimate, bounds=(-unit, unit), _unit=unit, _unit_variance=unit_variance)
+        recorded = with_components(bounded, first, second)
+        return recorded if recorded.components is not None else estimate
     bounded = replace(estimate, bounds=(-1.0, 1.0))
     first, second = inputs
     for minuend, subtrahend in ((first, second), (second, first)):
@@ -2946,13 +2961,25 @@ def ratio_function(kind: RatioKind, complement: bool) -> Callable[[FloatArray], 
     return value
 
 
+def _pair_weight(vector: FloatArray, constant: float) -> float | None:
+    """Signed first weight of an exact nonzero multiple of a difference."""
+    if vector.size == 2 and constant == 0.0:
+        first, second = vector
+        if np.isfinite(first) and first == -second != 0.0:
+            return float(first)
+    return None
+
+
 def linear_function(
     weights: Sequence[float], constant: float = 0.0
 ) -> Callable[[FloatArray], float]:
     """``constant + weights . values``, for replicate draws."""
     vector = np.asarray(weights, dtype=float)
+    pair = _pair_weight(vector, constant)
 
     def value(values: FloatArray) -> float:
+        if pair is not None and abs(pair) != 1.0:
+            return float(pair * (values[0] - values[1]))
         return float(constant + vector @ np.asarray(values, dtype=float))
 
     return value
@@ -3013,7 +3040,26 @@ def linear_functional(
     chosen = tuple(weights)
     vector = np.array([float(weights[key]) for key in chosen], dtype=float)
 
+    pair = _pair_weight(vector, constant) if scale == "difference" else None
+    unit_variance = None
+    if pair is not None and abs(pair) != 1.0:
+        # Use the same covariance and leverage rules at unit spacing. At one the
+        # calculation stops here without building another contrast.
+        unit_variance = linear_functional(
+            estimates,
+            {key: float(np.sign(weights[key])) for key in chosen},
+            n=n,
+            cluster=cluster,
+            alpha=alpha,
+            name=name,
+            scale=scale,
+            support_kind=support_kind,
+            own_target=own_target,
+        )._default_variance()
+
     def value(psi: FloatArray) -> float:
+        if pair is not None and abs(pair) != 1.0:
+            return float(pair * (psi[0] - psi[1]))
         return float(constant + vector @ np.asarray(psi, dtype=float))
 
     def gradient(psi: FloatArray) -> FloatArray:
@@ -3028,6 +3074,8 @@ def linear_functional(
         alpha=alpha,
         name=name,
         scale=scale,
+        _pair_weight=pair,
+        _unit_variance=unit_variance,
         gradient=gradient,
         support_kind=support_kind,
         own_target=own_target,
