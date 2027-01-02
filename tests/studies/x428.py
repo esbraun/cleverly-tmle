@@ -141,6 +141,9 @@ def logistic(d, keys):
 R, K = 4000, 3724
 laws = ["ordinary", "few", "ref_p2", "shared", "mixed", "jk", "extrap"]
 cells = laws + laws[1:] + ["extrap", "cost", "small12", "small12"]
+# Cell 15 sits near .937 for the PAF, so it needs more fits than the others.
+SIZES = [12000 if j == 15 else R for j in range(len(cells))]
+K15 = 11117
 
 
 def interval(hits, n):
@@ -155,23 +158,33 @@ def interval(hits, n):
 
 def design():
     assert beta_quantile(0.005, K, R - K + 1) >= 0.92 > beta_quantile(0.005, K - 1, R - K + 2)
+    large = SIZES[15]
+    assert beta_quantile(0.005, K15, large - K15 + 1) >= 0.92
+    assert beta_quantile(0.005, K15 - 1, large - K15 + 2) < 0.92
     p = binom.sf(K - 1, R, 0.95)
+    # Screened rate of the PAF in cell 15, and of PAF fits without a responder in 13.
+    q = binom.sf(K15 - 1, large, 0.937)
     c = binom.cdf(K - 1, R, 0.90)
-    m = binom.cdf(K - 1, R, 0.92)
+    e = round(R * 0.9995**2000)
+    e0 = int(binom.ppf(0.995, e, 0.92)) + 1
+    m = binom.cdf(e0 - 1, e, 0.85)
     # Illustrate power conditional on the screening frequency, never gate on this size.
     n = round(R * 1011 / 1360)
     k = int(binom.ppf(0.995, n, 0.92)) + 1
     assert interval(k, n)[0] >= 0.92 > interval(k - 1, n)[0]
     family = (
         1
-        - 14 * (1 - p)
+        - 10 * (1 - p)
+        - 2 * (1 - binom.sf(K - 1, R, 0.946))
+        - 2 * (1 - q)
         - 11 * (1 - c)
         - (1 - m)
+        - (1 - binom.sf(e0 - 1, e, 0.98))
         - 2 * binom.cdf(k - 1, n, 0.95)
         - 2 * binom.sf(k - 1, n, 0.90)
     )
     print("conditional mixed example", n, k)
-    print(p, c, m, family)
+    print(p, q, c, m, family)
     assert family >= 0.95
 
 
@@ -265,7 +278,7 @@ def run(o, s):
     o = declared(o)
     assert 1 <= s <= 8 and hasattr(H, "_cluster_bound") and hasattr(H, "_empty_squared")
     for j in range(len(cells)):
-        for b in range(s - 1, R // 100, 8):
+        for b in range(s - 1, SIZES[j] // 100, 8):
             p = o / f"{j}-{b}.csv"
             if p.exists():
                 continue
@@ -277,16 +290,27 @@ def run(o, s):
             print(j, b, flush=True)
 
 
+def line(j, key):
+    """The count a cell must reach, or none where a subset or nothing decides."""
+    if j in (4, 10, 14) or (j, key) in ((13, "par"), (13, "paf"), (16, "paf")):
+        return None
+    return K15 if j == 15 else K
+
+
 def verdict(j, key, group):
-    """Apply the mixed subset only to its own pair of cells."""
+    """Apply the mixed subset to its own pair of cells, and the empty one to the PAF of 13."""
     gated = group
+    subset = j in (4, 10) or (j == 13 and key == "paf")
+    if j == 13 and key == "paf":
+        gated = group[group.clusters == 0]
+        assert len(gated) > 0
     if j in (4, 10):
         gated = group[(group.clusters == 0) | (group.outcomes <= 1)]
         assert len(gated) > 0
     hits = int(gated.hit.sum())
     lower, upper = interval(hits, len(gated))
     reporting = j == 14 or (j == 13 and key == "par") or (j == 16 and key == "paf")
-    meets = lower >= 0.92 if j in (4, 10) else hits >= K
+    meets = lower >= 0.92 if subset else hits >= (line(j, key) or K)
     return {
         "j": j,
         "target": key,
@@ -303,7 +327,7 @@ def merge(o):
     o = declared(o)
     design()
     files = list(o.glob("*/*.csv"))
-    assert len(files) == len(cells) * (R // 100)
+    assert len(files) == sum(SIZES) // 100
     d = pd.concat(
         [
             pd.read_csv(p, header=None, keep_default_na=False, float_precision="round_trip")
@@ -330,10 +354,10 @@ def merge(o):
         "hook",
     ]
     d = d.sort_values(["j", "i", "target"]).reset_index(drop=True)
-    assert len(d) == 2 * len(cells) * R
-    assert np.array_equal(d.j, np.repeat(np.arange(len(cells)), R * 2))
-    assert np.array_equal(d.i, np.tile(np.repeat(np.arange(R), 2), len(cells)))
-    assert np.array_equal(d.target, np.tile(["paf", "par"], len(cells) * R))
+    assert len(d) == 2 * sum(SIZES)
+    assert np.array_equal(d.j, np.repeat(np.arange(len(cells)), 2 * np.array(SIZES)))
+    assert np.array_equal(d.i, np.concatenate([np.repeat(np.arange(n), 2) for n in SIZES]))
+    assert np.array_equal(d.target, np.tile(["paf", "par"], sum(SIZES)))
     assert np.isfinite(d.drop(columns=["target", "cautions", "warnings"])).all().all()
     assert (d.se > 0).all() and (d.lo <= d.hi).all()
     assert (d.loc[d.j.between(7, 12), "added"] == 0).all()
@@ -353,6 +377,10 @@ def merge(o):
     decisions = []
     for (j, key), g in d.groupby(["j", "target"]):
         decisions.append(verdict(j, key, g))
+        if (j, key) == (6, "paf"):
+            # The shipped rule on the fits where the control in cell 13 is read.
+            empty = verdict(13, "paf", g)
+            decisions.append({**empty, "j": 6, "clear": not empty["clear"]})
         for label, v in (
             ("all", g),
             ("none", g[g.outcomes == 0]),
@@ -397,10 +425,12 @@ def merge(o):
             ["git", "-C", str(source.parent), "rev-parse", "HEAD"], text=True
         ).strip(),
         "cells": list(cells),
-        "replicates": R,
+        "replicates": SIZES,
         "stream": 42881923,
-        "gate": K,
+        "gate": {k: [line(j, k) for j in range(len(cells))] for k in ("par", "paf")},
         "mixed": "cells 4 and 10, 99% lower bound 0.92 on empty or agreeing",
+        "empty": "cell 13 PAF, 99% lower bound 0.92 on fits without a focal responder, "
+        "which must pass in cell 6 and fail in cell 13",
         "study_module_sha256": {"tests/studies/x428.py": digest(source)},
         "criteria_sha256": digest(source.with_suffix(".md")),
         "artifacts": {
