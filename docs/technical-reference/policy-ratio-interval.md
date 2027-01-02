@@ -47,7 +47,7 @@ with the earlier interval in brackets.
 | `extrap`: about one responder | 99.4 (62.2) | 99.5 (62.3) | 99.2 (62.0) |
 | `extrap` in clusters of four | 100.0 (62.8) | 100.0 (62.8) | 100.0 (62.8) |
 | `extrap` with five stacked folds | 99.8 (63.1) | 99.9 (63.2) | 99.7 (63.0) |
-| `small12`: 1.2% of people, 2% of them respond | 94.4 (87.4) | **89.6** (80.6) | 95.9 (86.2) |
+| `small12`: 0.6% of people, 2% of them respond | 94.4 (87.4) | **89.6** (80.6) | 95.9 (86.2) |
 | smooth covariates, moderate overlap | 95.9 (95.5) | 95.5 (95.2) | 96.1 (95.4) |
 | smooth covariates, poor overlap | 98.8 (95.5) | 99.3 (95.6) | 99.5 (95.6) |
 | `few`, response model without the interaction | 81.7 (20.2) | 76.6 (6.4) | 78.6 (9.9) |
@@ -136,7 +136,10 @@ depends on what the small group shows. These counts are descriptive and have no 
 | both | 0 of 15 | 8 of 29 |
 | both, exactly one of each | 0 of 9 | 1 of 20 |
 
-With no outcome at all, a fixed risk change counted as variance leaves too little room for
+These counts predate the allowance for empty groups. With it, every one of 1,712 and 1,819 new samples without an
+outcome in the group is covered (see the [later study](evidence.md#where-the-repeated-sampling-evidence-lives)).
+
+Before, with no outcome at all, a fixed risk change counted as variance left too little room for
 sampling error. In `fold5` the mean width of these intervals is
 2.31, and all 147 misses lie above the truth. With the linear bound alone (control `extrap_slope`) 52 of 1,432 such
 samples covered.

@@ -83,6 +83,10 @@ long as one fit on a large one.
   is a reason to look further
   ([refutation operations](../technical-reference/validation-methods.md#refutation-operations)).
 
+  For a weighted point treatment, a subset can leave a required treatment group with
+  only zero-weight rows. The test skips that subset without drawing a replacement.
+  Its spread then describes the subsets that kept enough data for the comparison.
+
   On a [learned treatment rule](learned-rules.md) each refit keeps the rules the full fit learned, so
   the test checks the standard error of those fixed rules. It leaves out
   [what learning the rule adds](learned-rules.md#what-the-interval-allows-for).

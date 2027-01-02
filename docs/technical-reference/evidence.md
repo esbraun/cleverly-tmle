@@ -85,7 +85,7 @@ For [binary risks with missing outcomes](inference.md#binary-risks-with-missing-
 checks the change in the gradients against the component curves.
 A [coverage study](policy-ratio-interval.md#coverage-study) with 16,000 samples in each of 16 settings
 passes every check. Ratios and differences cover 94.4% to 100% in the settings with a correct
-response model. The risk of one arm covers 89.6% in one setting, where a group of 1.2% has a
+response model. The risk of one arm covers 89.6% in one setting, where a group of 0.6% has a
 high risk and almost nobody in it responds. With a wrong response model
 coverage is 76.6% to 83.3%, apart from 95.8% for the untreated risk.
 Those figures predate the revised arm interval. The [confirmation design](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x441.md)
@@ -93,9 +93,9 @@ tests treated risk in five settings, including clustered and stacked fits. Resul
 
 The [policy ratio study](policy-ratio-interval.md) predates the change to binary PAF
 intervals. A [second study](policy-ratio-interval.md#what-changed-for-the-population-attributable-fraction)
-measured 95.2% to 99.7% coverage in five laws before X433. Its three
-controls failed the coverage condition on that version. These are averages. Among samples without any outcome in the
-small group coverage was 90.1% with five folds, and with exactly one success and one
+measured 95.2% to 99.7% coverage in five laws, before the allowance for empty groups below. Its three
+controls failed the coverage condition, as they should. These are averages. Among samples without any outcome in the
+small group coverage was 90.1% with five folds (100% with the allowance), and with exactly one success and one
 failure there nearly every interval missed. Direct enumeration in `tests/unit/test_policy_ratio_interval.py`
 checks both fitted risks.
 
@@ -113,9 +113,29 @@ only responder had the outcome.
 For independent rows, the [additional allowance](inference.md#independent-attributable-intervals)
 can widen binary PAR and PAF limits with no change in the fitted risks.
 `tests/unit/test_independent_attributable.py` checks the weighted derivatives,
-signed fold changes and paired sampling error. The proposed X433 study
-in `tests/studies/x433.md` separates coverage and widths with no focal
-response from those with observed or mixed outcomes. Results are pending.
+signed fold changes and paired sampling error. The
+[registered study](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x433.md)
+draws 4,800 samples of 2,000 rows for each setting. All 18 checks pass.
+
+In `small12` and `small8` the covariate marks 1.2% and 0.8% of people. Only the treated half of them,
+0.6% and 0.4%, has a risk of .9, and 2% of that half respond.
+
+| Setting | PAR | PAR, nobody in the small group responds | PAF | PAF, nobody responds |
+| --- | ---: | ---: | ---: | ---: |
+| `extrap`, five stacked folds | 99.9% | 100.0% | 99.4% | 100.0% |
+| `extrap`, in sample | 99.4% | 100.0% | 99.3% | 100.0% |
+| `small12`, five stacked folds, tilt −1 | 97.2% | 96.8% | 95.9% | 95.7% |
+| `small12`, in sample | 95.2% | 95.6% | 94.4% | 94.4% |
+| `small8`, in sample, no check | 94.4% | 94.3% | 93.7% | 93.4% |
+
+Without the allowance, 91.4% of the `extrap` samples without a responder cover the PAF with stacked folds.
+With it all do, but the median PAF interval of such samples is 2.7 wide, too wide to tell benefit from harm.
+In `small12` in sample the coverage of such samples rises from 83.8% to 95.6% for the PAR and from 87.0% to 94.4% for
+the PAF, and the median PAF width from 0.41 to 0.49. Of all PAF misses in that setting, 235 of 269 lie
+below the truth.
+
+When the small group of `extrap` shows both outcomes the allowance rarely helps. The PAF covers 10 of 29 such samples
+with stacked folds and 5 of 28 in sample, and the PAR 29 of 29 and 11 of 28. The run did not record cautions.
 Averages can hide poor coverage among mixed responses. Validate both
 tails and subgroup widths for the learners and sample size you use.
 
@@ -123,19 +143,47 @@ tails and subgroup widths for the learners and sample size you use.
 
 When responding clusters show both outcomes, a small group can still cause a
 miss even though no cut triggers the extra variance. Check `poor_overlap` even
-if `few_events` is absent. Neither caution guarantees detection. In versions
-without these cautions check response counts by treatment and covariate group.
+if `few_events` is absent. Neither caution guarantees detection, so also check
+response counts by treatment and covariate group.
 
-In a preliminary screen of 1,360 samples with shared treatment, covariates
-and response within fours, the revised PAR covered 1,274 times and PAF
-1,270 times. When the small group showed both outcomes, the counts were
-263 and 259 of 349. The revised intervals covered all 1,011 remaining samples.
+The [registered study](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x428.md) draws
+4,000 samples of 2,000 rows for each setting. The one exception is `small12`, with 12,000 for the
+interval itself and 4,000 for its comparison without sampling noise. All 31 checks pass. Rows come in
+clusters of four, except under the jackknife, which has 40 groups of 50, and with poor overlap,
+which has 200 clusters of ten.
 
-The [cluster study declaration](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x428.md)
-requires reporting both targets in the mixed cell and its omission control.
-For each cell, coverage with a 99% exact interval over all 4,000 fits and
-coverage in the both-outcome subset await the registered run. Only the empty
-or agreeing subset determines acceptance in these two cells.
+| Setting | PAR | PAF |
+| --- | ---: | ---: |
+| `ordinary`: 65% of the small group responds | 94.6% | 94.4% |
+| `few`: about two treated responders | 99.2% | 96.6% |
+| `reference`: about two untreated responders | 100.0% | 99.6% |
+| `few`, four identical rows in a cluster | 99.9% | 99.4% |
+| `few`, jackknife variance | 99.0% | 97.0% |
+| `extrap`, five stacked folds | 99.6% | 99.1% |
+| `small12`: 0.6% of people, 2% of them respond | 95.2% | 93.7% |
+
+Without the allowance the same settings cover 28% to 81%, apart from `ordinary` and `small12`.
+
+One more setting shares treatment, covariate and response within each cluster, but not the outcome. Over all
+4,000 samples the PAR covers 91.4% (99% interval 90.2% to 92.5%) and the PAF 91.5% (90.3% to 92.6%).
+Without the allowance they cover 21.5% (19.8% to 23.2%) and 28.4% (26.6% to 30.2%). The average hides
+two cases:
+
+| Outcomes seen in the small group | Samples | PAR | PAF |
+| --- | ---: | ---: | ---: |
+| none, or all the same | 2,939 | 100.0% | 100.0% |
+| both | 1,061 | 67.7% (63.9% to 71.3%) | 68.0% (64.2% to 71.7%) |
+
+Only the first line decides the check. A small group that shows both outcomes almost never gets extra width.
+Without the allowance 71.0% (67.3% to 74.4%) and 70.2% (66.6% to 73.7%) of 1,112 such samples are covered.
+The PAF also covers 89.8% of such samples in `few`. In `extrap` the PAR covers 17 of 24 and the PAF 4.
+
+The PAF in `small12` is the closest to its line: 11,245 of 12,000 samples, with a 99% interval of 93.1% to
+94.3%. Of its misses 666 lie below the truth and 89 above. The run did not record cautions, so it
+cannot say how often a miss carries one.
+
+With poor overlap in 200 clusters of ten, 89% of the PAR and 84% of the PAF intervals widen. Their
+median width is 1.35 and 1.32 times the earlier one.
 
 ### Implementation studies
 

@@ -505,3 +505,74 @@ class TestTheDispatchPredicate:
         # reported one would be reporting a parameter nothing has derived.
         assert not needs_reduction(carrying, "att")
         assert not needs_reduction(carrying, "msm")
+
+
+@pytest.mark.parametrize("order", ["benkeser", "drtmle", "projection"])
+def test_zero_mass_reduction_counts(monkeypatch: pytest.MonkeyPatch, order: str) -> None:
+    from cleverly.estimators import DRTMLE, targeting
+    from tests.conftest import linear_drtmle
+    from tests.unit.test_drtmle_projection_once import build, sample
+
+    data = sample(n=300)
+    data["wt"] = (np.arange(300) < 240).astype(float)
+    data["site"] = np.arange(300) % 2
+    counts = []
+    bar = targeting._negligible_bar
+
+    def record(n: int) -> float:
+        counts.append(n)
+        return bar(n)
+
+    monkeypatch.setattr(targeting, "_negligible_bar", record)
+    if order == "projection":
+        build(data, known=False, inputs={"weights": "wt"})
+    else:
+        DRTMLE(**linear_drtmle(cross_fit=False, update_order=order, estimands=("ate",))).fit(
+            data,
+            outcome="Y",
+            treatment="A",
+            covariates=["V", "W", "site"],
+            weights="wt",
+            strata=["site"],
+        )
+        assert len(counts) >= 2
+    assert counts and all(targeting._solved(0.5, 4e-6, 1e-6, bar(n)) for n in counts)
+    assert set(counts) == {240}
+
+
+def test_zero_mass_mechanism_carry() -> None:
+    from cleverly.fluctuation.mechanism import solve_bounded_mechanism
+
+    w = np.array([1.0, 1.0, -0.0])
+    for value, clipped in ((0.5, False), (0.75, False), (0.76, True)):
+        fit = solve_bounded_mechanism(
+            np.array([0.0, 1.0, 0.0]),
+            np.array([0.5, value, 0.99]),
+            np.zeros((3, 1)),
+            w,
+            bounds=(0.25, 0.75),
+            positive=w > 0,
+            carry=(np.full(3, 0.95),),
+        )
+        np.testing.assert_allclose(fit.carried[0], 0.75 if clipped else 0.95)
+
+
+def test_zero_mass_stall_scale() -> None:
+    from cleverly.estimators.targeting import _climbing
+
+    assert _climbing(-1.0, -1.0000021, 1e-6, 300, 300)
+    assert not _climbing(-1.0, -1.0000021, 1e-6, 240, 300)
+    assert _climbing(-1.0, -1.0000023, 1e-6, 240, 300)
+
+
+def test_zero_mass_pinned_share() -> None:
+    from cleverly.fluctuation.mechanism import solve_bounded_mechanism
+
+    # One positive row pinned out of 101. The zero-weight copies would make it a majority.
+    w = np.r_[np.ones(101), np.zeros(200)]
+    g = np.full(len(w), 0.5)
+    g[100:] = 0.99
+    h = np.zeros((len(w), 1))
+    h[100] = 1.0
+    fit = solve_bounded_mechanism(np.ones(len(w)), g, h, w, bounds=(0.1, 0.9), positive=w > 0)
+    assert not fit.converged and fit.failure == "max_iter_reached"

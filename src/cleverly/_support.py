@@ -7177,7 +7177,10 @@ def classify(
 
         core = getattr(estimator, "density_bins", None)
         if core is None:
-            core = default_density_bins(data.n)
+            size = data.n
+            if _resolved_ratio(estimator, data) == "density" and np.any(data.weights == 0):
+                size = int(np.sum((data.weights > 0) & ~np.isin(data.treatment, data.dose_atoms)))
+            core = default_density_bins(size)
         else:
             core = int(core) if isinstance(core, (int, np.integer)) and core >= 2 else None
         return _shift_support(

@@ -75,7 +75,7 @@ from ._trial_family import (
     score_tolerance_refusal,
 )
 from ._typing import CumulativeGBounds
-from .data.weighting import REPORTED_DRAW, format_score_load
+from .data.weighting import REPORTED_DRAW, format_score_load, positive_rows
 from .exceptions import (
     NO_ALTERNATIVE,
     CapabilityError,
@@ -4293,6 +4293,9 @@ class DiagnosticsFacade(_CapabilityFacade):
                     )
                     if values is not None
                 ]
+                rows = _recorded_rows(self._result.data)
+                if nuisance.density is not None or nuisance.policies.joint is not None:
+                    rows = positive_rows(self._result.data.weights, rows)
                 return check_policy_support(
                     nuisance.policies,
                     nuisance.density,
@@ -4301,7 +4304,7 @@ class DiagnosticsFacade(_CapabilityFacade):
                     mechanisms=mechanisms,
                     folds=nuisance.folds,
                     declared_support=declared_support_bounds(self._result.data),
-                    rows=_recorded_rows(self._result.data),
+                    rows=rows,
                     **score_arguments("mtp"),
                 )
             if nuisance.incremental is not None:
