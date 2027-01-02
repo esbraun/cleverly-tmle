@@ -232,7 +232,7 @@ def test_hazard_records():
         )
         recipe = replace(draw.replay_recipe, node_bounds=bounds)
         copied = replace(draw, fits=fits, replay_recipe=recipe)
-        return module._bound_refit_witness(replace(result, repeats=(copied,)))
+        return module._bound_refit_witness(replace(result, _repeats=(copied,)))
 
     good = replace(early.hazard, converged=True)
     bad = replace(late.hazard, converged=False)
@@ -259,7 +259,7 @@ def test_hazard_records():
 def test_many_hazard_bounds():
     est, prepared = hazard(cluster_variance="influence_curve")
     result = est.fit(prepared)
-    (draw,) = result.repeats
+    (draw,) = result._repeats
     (fit,) = draw.fits.values()
     (bound,) = draw.replay_recipe.node_bounds[None].values()
     fits = dict.fromkeys(draw.fits, replace(fit, hazard=replace(fit.hazard, converged=False)))
@@ -268,7 +268,7 @@ def test_many_hazard_bounds():
     copied = replace(
         result,
         data=replace(result.data, time_grid=(4.5, 7.0)),
-        repeats=(replace(draw, fits=fits, replay_recipe=recipe),),
+        _repeats=(replace(draw, fits=fits, replay_recipe=recipe),),
     )
     detail = module._bound_refit_witness(copied)
     assert detail.count("grid time") == module._WARNED_NAMES

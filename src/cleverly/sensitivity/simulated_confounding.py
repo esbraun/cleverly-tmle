@@ -1270,7 +1270,7 @@ def _fit_repeat_seeds(result: Any, root_seed: int) -> list[int] | None:
     An unseeded fit records the seeds its repeats drew, so its replay reuses them.  An
     explicit seed other than the fit's own redraws them, and so does a fit that recorded none.
     """
-    seeds = [repeat.seed for repeat in result.repeats]
+    seeds = [repeat.seed for repeat in result._repeats]
     if not seeds or any(seed is None for seed in seeds):
         return None
     own = result.estimator.random_state

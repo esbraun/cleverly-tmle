@@ -12,9 +12,19 @@ A binary rule mean can now have a wider interval when followers at one final tre
 level all had the same outcome. Check [the assumptions](../technical-reference/inference.md#a-binary-rule-mean-with-a-constant-final-level).
 The interval is withheld if a saved or edited point estimate loses its arm correction.
 
+On a repeated fit, `result.repeats[r].estimates[name]` now gives a point and a descriptive
+spread. Read the interval, test and evidence label from `result[name]`. A blip node with
+two to four realized folds also gives points only. The four node plots still work.
+See [repeated splits](../user-guide/longitudinal-estimators.md#repeat-the-fold-draws).
+
 `TMLE.retarget` now applies the [arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)
 to one split. Its interval and support label can change. The point estimate stays the same.
 If you applied the correction yourself, remove that step.
+
+A [longitudinal working model](../technical-reference/msm-projections.md#the-longitudinal-projection)
+can now withhold an interval when a rounded interaction hid a constant outcome in one
+group. Each group uses the same rounding tolerance for outcomes the coefficient reads
+under that regimen at that horizon. The estimate and its diagnostic variance stay the same.
 
 [`ParametricMechanism`](../technical-reference/nuisance-learners.md#parametric-learners-with-a-stacked-score)
 can now fit tightly grouped predictions by centering and scaling their logits. Use `predict`

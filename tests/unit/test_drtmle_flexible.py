@@ -775,9 +775,9 @@ def test_every_draw_is_checked_before_a_sweep():
         .fit(data())
         .single()
     )
-    first, second = r.repeats
+    first, second = r._repeats
     broken = replace(second, nuisance=replace(second.nuisance, arm_decision=None))
-    changed = replace(r, repeats=(first, broken))
+    changed = replace(r, _repeats=(first, broken))
     assert not changed.diagnostics.capability("truncation_curve").available
     with pytest.raises(DataError, match="cached DR-TMLE"):
         truncation_curve(changed, bounds=[(0.01, 0.99)])

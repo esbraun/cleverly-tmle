@@ -482,7 +482,7 @@ def point_settings(result: Any) -> list[str]:
     is_drtmle = isinstance(estimator, DRTMLE)
     # ``result.fluctuations`` holds the first split only.
     converged = all(
-        step.converged for draw in result.repeats for step in draw.fluctuations.values()
+        step.converged for draw in result._repeats for step in draw.fluctuations.values()
     )
     if looser_than(spec, default, converged=converged) or (
         # A fit that leaves at the cap of the outer loop still reads as converged.

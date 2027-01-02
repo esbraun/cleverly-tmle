@@ -684,7 +684,7 @@ def score_check(result: TMLEResult, *, tolerance: float = DEFAULT_TOLERANCE) -> 
     # name carries the draw index only when there is more than one, so an ordinary fit's
     # report is unchanged.
     rule = _declared_rule(result)
-    for index, repeat in enumerate(result.repeats):
+    for index, repeat in enumerate(result._repeats):
         span = repeat.nuisance.scaler.range
         for group, fluctuation in repeat.fluctuations.items():
             # The solver's score is on the outcome rescaled to [0, 1] by the span, and the
@@ -850,7 +850,7 @@ def score_check(result: TMLEResult, *, tolerance: float = DEFAULT_TOLERANCE) -> 
         # is right, since it is a plain TMLE in every other respect too.
         corrected=any(
             fluctuation.reduction is not None
-            for repeat in result.repeats
+            for repeat in result._repeats
             for fluctuation in repeat.fluctuations.values()
         ),
         corrections=corrections,
@@ -895,7 +895,7 @@ def _sampling_tilt_rows(result: TMLEResult, reference_se: float) -> list[ScoreCh
 
 def _declared_rule(result: TMLEResult) -> str:
     """The stopping rule the fit declared, ``"relative"`` when it declared none."""
-    for repeat in result.repeats:
+    for repeat in result._repeats:
         for fluctuation in repeat.fluctuations.values():
             if fluctuation.stopping != "relative":
                 return fluctuation.stopping
@@ -913,7 +913,7 @@ def _ruled_reduction(result: TMLEResult) -> bool:
         fluctuation.stopping != "relative"
         and fluctuation.reduction is not None
         and fluctuation.reduction.rule_ratio is not None
-        for repeat in result.repeats
+        for repeat in result._repeats
         for fluctuation in repeat.fluctuations.values()
     )
 
@@ -995,11 +995,11 @@ def _rule_floor(result: TMLEResult, name: str, bound: float) -> float:
     error reads the stratum alone, so the realized bound is not ``c``.  It does bound the
     residual on every draw, but it is chosen by the data, so no floor is printed.
     """
-    mapped = _column_weights(result, name) if len(result.repeats) == 1 else None
+    mapped = _column_weights(result, name) if len(result._repeats) == 1 else None
     if mapped is None or not np.isfinite(bound):
         return float("nan")
     group, weights = mapped
-    fluctuation = result.repeats[0].fluctuations.get(group)
+    fluctuation = result._repeats[0].fluctuations.get(group)
     if (
         fluctuation is None
         or len(weights) != 1
@@ -1046,7 +1046,7 @@ def _column_weights(result: TMLEResult, name: str) -> tuple[str, dict[int, float
                     parameter, stratum = candidate, code
     if parameter is None:
         return None
-    fluctuation = result.repeats[0].fluctuations.get(parameter.group)
+    fluctuation = result._repeats[0].fluctuations.get(parameter.group)
     if fluctuation is None:
         return None
     if parameter.group == "mean":
@@ -1115,12 +1115,12 @@ def _rule_bound_se(result: TMLEResult, name: str, estimate: ParameterEstimate) -
     * a fit with several draws, whose reported curve averages several fluctuations;
     * a doubly-robust fit, whose corrected curve carries terms the outcome columns do not.
     """
-    mapped = _column_weights(result, name) if len(result.repeats) == 1 else None
+    mapped = _column_weights(result, name) if len(result._repeats) == 1 else None
     error = estimate.curve_std_error
     if mapped is None or not (np.isfinite(error) and error > 0.0):
         return float("nan")
     group, weights = mapped
-    fluctuation = result.repeats[0].fluctuations.get(group)
+    fluctuation = result._repeats[0].fluctuations.get(group)
     if (
         fluctuation is None
         or (fluctuation.reduction is not None and fluctuation.reduction.point_correction is None)

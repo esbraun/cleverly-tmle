@@ -738,7 +738,7 @@ def test_a_band_over_splits_takes_it_too() -> None:
     band = median_bands(
         [
             {f"v{k}": replace(repeat.estimates[name], name=f"v{k}") for k, name in enumerate(names)}
-            for repeat in result.repeats
+            for repeat in result._repeats
         ],
         {f"v{k}": replace(result[name], name=f"v{k}") for k, name in enumerate(names)},
         n_replicates=1000,

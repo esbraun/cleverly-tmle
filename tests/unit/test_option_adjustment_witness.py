@@ -418,7 +418,7 @@ class TestIntervalEvidence:
     def test_other_splitting_keys(self, options: dict[str, Any]) -> None:
         result = _regular_fit("stacked", laws.ESTIMANDS, **options)
         _check_report(result, laws.ESTIMANDS)
-        reports = [result.estimates, *(r.estimates for r in result.repeats)]
+        reports = [result.estimates, *(r.estimates for r in result._repeats)]
         if "cv_evaluation" in options:
             cv = result.extra["cv_tmle"]
             reports.extend([cv.pooled, cv.fold_evaluated])

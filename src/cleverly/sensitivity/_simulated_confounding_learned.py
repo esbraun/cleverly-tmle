@@ -174,7 +174,7 @@ def _checked_fit(
     known_names = tuple(str(item.name) for item in known)
     natural_name = None if natural is None else str(natural.name)
     comparators = (*known_names, *(() if natural_name is None else (natural_name,)))
-    repeats = tuple(result.repeats)
+    repeats = tuple(result._repeats)
     level = result.intermediate_value
     if (
         not declared
@@ -234,7 +234,7 @@ def _freeze_comparators(result: Any, error: str) -> Any:
     data = result.data
     try:
         expected = _checked_regimes(RegimeSet.evaluate(known, data), data)
-        for repeat in result.repeats:
+        for repeat in result._repeats:
             stored = np.asarray(repeat.nuisance.regimes.values, dtype=float)[:, :, 1:]
             if not np.array_equal(stored, expected.values):
                 raise DataError(
@@ -335,4 +335,4 @@ def validate_optimal_rule_replay(
     error = "simulated_confounding found inconsistent optimal-rule parameter metadata"
     _checked_fit(result, estimand, key, OPTIMAL_FAMILY, error)
     replay = _freeze_comparators(result, error)
-    return replay, tuple(repeat.nuisance.folds for repeat in result.repeats), "relearned"
+    return replay, tuple(repeat.nuisance.folds for repeat in result._repeats), "relearned"

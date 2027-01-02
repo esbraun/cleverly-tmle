@@ -128,7 +128,7 @@ class TestPassedBack:
             estimands=("ate", "ey1", "ey0"),
         )
         assert _counts(result) == {1}
-        for repeat in result.repeats:
+        for repeat in result._repeats:
             assert repeat.estimates is not None
             for estimate in repeat.estimates.values():
                 assert estimate.support.reason.count(SCORE_OPENING) == 1

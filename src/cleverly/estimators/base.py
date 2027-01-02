@@ -113,7 +113,7 @@ from ..targets import TARGETS, all_names, resolve_estimands
 from ..targets.base import arm_alias, parameter_name
 from ..utils.frames import columns_of, emit_frame
 from ..utils.memos import without_memos
-from ._nuisance import NuisanceEstimates, RepeatFit
+from ._nuisance import NuisanceEstimates, PointSplit, RepeatFit, point_split
 from .targeting import TargetingSpec
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -727,7 +727,7 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
     ----------
     estimates : dict of str to ParameterEstimate
         Estimates keyed by stable parameter alias.
-    repeats : tuple of RepeatFit
+    _repeats : tuple of RepeatFit
         One :class:`~cleverly.estimators._nuisance.RepeatFit` per draw of the
         cross-fitting split -- a one-element tuple for an ordinary fit, ``R`` of them
         under ``repeats=R``.  This is where the nuisances and the fluctuations actually
@@ -825,7 +825,7 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
     """
 
     estimates: dict[str, ParameterEstimate]
-    repeats: tuple[RepeatFit, ...]
+    _repeats: tuple[RepeatFit, ...] = field(repr=False)
     data: CausalData
     config: TMLEConfig
     estimator: Any = None
@@ -865,6 +865,13 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
     #: it, because two names for one value drift.
     assessment_family: ClassVar[str] = "point"
 
+    @property
+    def repeats(self) -> tuple[RepeatFit, ...] | tuple[PointSplit, ...]:
+        """One raw draw for a solo fit, otherwise diagnostics without split intervals."""
+        if len(self._repeats) < 2:
+            return self._repeats
+        return tuple(point_split(draw) for draw in self._repeats)
+
     # --------------------------------------------------------------- repeats
 
     @property
@@ -877,7 +884,7 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         else*: it is the right thing to describe a fitted mechanism with, and the wrong
         thing to compute a reported number from.  Use :attr:`repeats` for the latter.
         """
-        return self.repeats[0].nuisance
+        return self._repeats[0].nuisance
 
     @property
     def fitted_learners(self) -> FittedLearners | None:
@@ -886,7 +893,7 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         Each draw's are on :attr:`repeats` (``result.repeats[r].nuisance.fitted_learners``);
         see :mod:`cleverly.learners.kept`.
         """
-        return self.repeats[0].nuisance.fitted_learners
+        return self._repeats[0].nuisance.fitted_learners
 
     @property
     def fluctuations(self) -> dict[str, Fluctuation]:
@@ -896,12 +903,12 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         the same warning: on a repeated fit this is one draw's ``epsilon`` and one draw's
         targeted ``Qbar``.
         """
-        return self.repeats[0].fluctuations
+        return self._repeats[0].fluctuations
 
     @property
     def nuisances(self) -> tuple[NuisanceEstimates, ...]:
         """Every draw's nuisance predictions, in fit order."""
-        return tuple(repeat.nuisance for repeat in self.repeats)
+        return tuple(repeat.nuisance for repeat in self._repeats)
 
     @property
     def estimand_floors(self) -> dict[str, int]:
@@ -924,7 +931,7 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
     @property
     def n_repeats(self) -> int:
         """How many draws of the cross-fitting split this fit combined."""
-        return len(self.repeats)
+        return len(self._repeats)
 
     @property
     def _median_draws(self) -> int:
@@ -957,7 +964,7 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         ran, and no fit accepts it back.
         """
         return SplitPlan.from_folds(
-            (repeat.folds for repeat in self.repeats),
+            (repeat.folds for repeat in self._repeats),
             source_fingerprint=(
                 None if self.provenance is None else self.provenance.data_fingerprint
             ),
@@ -1006,7 +1013,7 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         """
         return shared_repeat_spread(
             self.estimates,
-            [repeat.psi for repeat in self.repeats],
+            [repeat.psi for repeat in self._repeats],
             aggregate="mean" if self.config.parameter_axis == "learned_rule" else "median",
         )
 
@@ -1177,7 +1184,7 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         draws carry one record and the median can combine them. A fit whose draws do not
         hold every name, such as a draw built by hand, refuses ``operation``.
         """
-        draws = [repeat.estimates for repeat in self.repeats]
+        draws = [repeat.estimates for repeat in self._repeats]
         if any(draw is None or any(name not in draw for name in names) for draw in draws):
             refuse_after_repeats(
                 self._median_draws,
@@ -1187,7 +1194,12 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
                     "median rule over draws reads."
                 ),
                 reason=RefusalReason.INFERENCE_GAP,
-                alternative="Fit one split or inspect each entry in result.repeats.",
+                alternative=(
+                    "For inference on a drawn split with at least five realized folds, fit "
+                    "separately with repeats=1 and random_state=result.repeats[r].seed, "
+                    "subject to the fit's own checks. Supply matching folds for supplied "
+                    "or frozen splits."
+                ),
             )
         return [
             {name: as_reported(draw[name], self.estimates[name]) for name in names}  # type: ignore[index]
@@ -1221,7 +1233,7 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         """Each draw's projection estimates, or ``()`` on a fit that is not a projection."""
         if self.config.parameter_axis != "effect_modification":
             return ()
-        draws = tuple(repeat.estimates for repeat in self.repeats)
+        draws = tuple(repeat.estimates for repeat in self._repeats)
         if not draws or any(draw is None for draw in draws):
             return ()
         return draws  # type: ignore[return-value]
@@ -1540,7 +1552,7 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
 
                 # Keep a common provisional record for median_estimates. A failed check
                 # in any split rules out a claim even when the median is unchanged.
-                report = self.repeats[len(verified)].estimates
+                report = self._repeats[len(verified)].estimates
                 checked = self._point_ratio(draw, numerator, denominator, kind, report=report)
                 verified.append(checked.support.label == "supported")
                 return draw
@@ -1615,7 +1627,7 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
             or config.cv_evaluation
             or config.crossfit.aggregate != "median"
             or config.crossfit.repeats != self._median_draws
-            or any(draw.folds.n_folds != config.n_folds for draw in self.repeats)
+            or any(draw.folds.n_folds != config.n_folds for draw in self._repeats)
             or not ratio.supplies_inference
             or ratio.covariance_rule != "centered"
             or ratio.transform is not None
@@ -1705,7 +1717,7 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         project = log_ratio_influence if kind == "rr" else log_odds_ratio_influence
         draws = []
         reports: list[Mapping[str, ParameterEstimate] | None] = (
-            [report] if report is not None else [draw.estimates for draw in self.repeats]
+            [report] if report is not None else [draw.estimates for draw in self._repeats]
         )
         for estimates in reports:
             if estimates is None or any(key not in estimates for key in forward):
@@ -1737,7 +1749,7 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         combined = median_estimates(draws)
         if (
             self.intermediate_value is not None
-            or self.repeats[0].nuisance.treatment_observation is not None
+            or self._repeats[0].nuisance.treatment_observation is not None
         ):
             # The composition routes carry a common sparse-arm label, without a
             # variance correction. The parents have already passed that check.
@@ -1751,7 +1763,7 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
                 variance=_stored_variance(draw.fluctuations),
                 targeted=_targeted_outcome(draw.fluctuations),
             )
-            for draw in self.repeats
+            for draw in self._repeats
         ]
         corrected = with_arm_leverage(
             combined,

@@ -111,7 +111,7 @@ def _keeps_learners(result: Any) -> bool:
         return bool(getattr(result, "fitted_learners", None))
     except CapabilityError:
         return any(
-            getattr(repeat, "fitted_learners", None) for repeat in getattr(result, "repeats", ())
+            getattr(repeat, "fitted_learners", None) for repeat in getattr(result, "_repeats", ())
         )
 
 

@@ -498,9 +498,9 @@ def test_mixed_adaptive_median(tmp_path):
     # Pool the split records before fit-level support is attached. Use the
     # stored median itself for later functions, without recomputing by split.
     for first, second in ((ordinary, restored), (restored, ordinary)):
-        draws = (first.repeats[0], second.repeats[0])
+        draws = (first._repeats[0], second._repeats[0])
         pooled = median_estimates([draw.estimates for draw in draws])
-        result = replace(first, estimates=pooled, repeats=draws)
+        result = replace(first, estimates=pooled, _repeats=draws)
         path = tmp_path / "median.pkl"
         result.save(path)
         for fit in (result, cleverly.load(path)):

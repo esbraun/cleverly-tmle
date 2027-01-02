@@ -676,7 +676,7 @@ def nuisance_errors(result: Any, frame: pd.DataFrame) -> dict[str, float]:
     law_n = laws.LAW_N
     w1, w2, a1 = (frame[c].to_numpy(float) for c in ("W1", "W2", "A1"))
     l2, c1 = frame["L2"].to_numpy(float), frame["C1"].to_numpy(float)
-    first, second = (fit.repeats[0] for fit in result.node_fits)
+    first, second = (fit._repeats[0] for fit in result._node_fits)
     kept = c1 == 1.0
 
     outcome = []
@@ -689,7 +689,7 @@ def nuisance_errors(result: Any, frame: pd.DataFrame) -> dict[str, float]:
 
     # Node 2's sub-panel holds the units retained at node 1, in frame order, with baseline
     # columns (W1, W2, L2, A1).
-    data = result.node_fits[1].data
+    data = result._node_fits[1].data
     sub = dict(zip(data.baseline_names, np.asarray(data.baseline, dtype=float).T, strict=True))
     arms = {}
     for fit in second.fits.values():

@@ -201,11 +201,11 @@ def _first(fit: Any, change: Callable[[RieszStageFit], RieszStageFit]) -> tuple[
 
 
 def _with_fit(result: Any, change: Callable[[Any], Any]) -> Any:
-    repeat = result.repeats[0]
+    repeat = result._repeats[0]
     regimen, fit = next(iter(repeat.fits.items()))
     fits = {**repeat.fits, regimen: change(fit)}
-    repeats = (dataclasses.replace(repeat, fits=fits), *result.repeats[1:])
-    return dataclasses.replace(result, repeats=repeats)
+    repeats = (dataclasses.replace(repeat, fits=fits), *result._repeats[1:])
+    return dataclasses.replace(result, _repeats=repeats)
 
 
 def _refused(result: Any, match: str) -> None:
@@ -287,10 +287,10 @@ def _with_estimate(result: Any, name: str, **changes: Any) -> Any:
 
 
 def _with_draw_psi(result: Any, name: str, shift: float) -> Any:
-    repeat = result.repeats[0]
+    repeat = result._repeats[0]
     psi = {**repeat.psi, name: repeat.psi[name] + shift}
     return dataclasses.replace(
-        result, repeats=(dataclasses.replace(repeat, psi=psi), *result.repeats[1:])
+        result, _repeats=(dataclasses.replace(repeat, psi=psi), *result._repeats[1:])
     )
 
 
@@ -710,3 +710,11 @@ def test_eager_training_support_reproduces_the_complete_fit(
         np.testing.assert_array_equal(x.influence_curve, y.influence_curve)
         if x.inference == "influence_curve":
             assert x.ci == y.ci
+
+
+def test_split_riesz() -> None:
+    from tests.unit.test_few_folds import _check_split
+
+    result = _point("repeats")
+    for view, raw in zip(result.repeats, result._repeats, strict=True):
+        _check_split(view, raw)

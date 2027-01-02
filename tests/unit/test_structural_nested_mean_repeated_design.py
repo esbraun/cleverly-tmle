@@ -170,7 +170,7 @@ def test_the_witness_readings_are_the_declared_variances(repeated_fit: Any) -> N
     strict = 0
     for name in names:
         readings = properties.witness_readings(result, name)
-        parts = [repeat.estimates[name] for repeat in result.repeats]
+        parts = [repeat.estimates[name] for repeat in result._repeats]
         within = float(np.median([part.std_error**2 for part in parts]))
         shipped = result[name]
         assert readings["nospread"][1] ** 2 == pytest.approx(within, rel=1e-12)

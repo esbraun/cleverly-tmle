@@ -388,7 +388,7 @@ def test_refusals(monkeypatch):
     nu = multi.nuisance
     prop = replace(nu.propensity, values=nu.propensity.values * 0.8)
     broken = replace(
-        multi, repeats=(replace(multi.repeats[0], nuisance=replace(nu, propensity=prop)),)
+        multi, _repeats=(replace(multi._repeats[0], nuisance=replace(nu, propensity=prop)),)
     )
     settings = {
         "cross_fit": False,

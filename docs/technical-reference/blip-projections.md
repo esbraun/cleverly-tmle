@@ -125,8 +125,8 @@ One outer split is drawn on the full panel and shared by every node. For each de
    $1, \dots, K - t + 1$; declared mechanisms are renumbered with them.
 2. **The working-model fit.** The shipped pooled MSM pass (`LTMLE(cells, msm=MSM(...))`) runs on the
    sub-panel with the cells and design above, the weight $w_t$ in both blocks, and the outer split
-   restricted to the sub-panel rows. Its observation weights are the fit's own. The fit is kept as
-   `result.node_fit(t)`, and `result.node_fits` holds them all in node order. The sub-panel's
+   restricted to the sub-panel rows. Its observation weights are the fit's own. Read the node
+   with `result.node_fit(t)` or iterate over `result.node_fits` in node order. The sub-panel's
    baseline is a full-history design, so the fit keeps one node's sub-panel alive at a time and the
    result keeps none: reading a node fit rebuilds its sub-panel from the parent panel, bit for bit
    the one it was fitted on. The fit is not slower for it (about 110 s against 270 s at 100,000
@@ -387,8 +387,10 @@ fit with linear and logistic learners took about 87 s, with a peak resident set 
 | `refute()` | refused, `implementation_gap` (X82): no refutation reference is derived for the projection |
 | every sensitivity analysis | refused: the E-value as `different_estimand`, the rest as `implementation_gap` (X82) |
 
-The overlap, weight, learner and calibration plots redirect to `result.node_fit(t)`, a
-`LongitudinalResult` on which each draws. The forest and influence plots draw the coefficients.
+The overlap, weight, learner and calibration plots accept `result.node_fit(t)`. At two to
+four realized folds it returns a `NodeSplit` with points and descriptive spreads. Otherwise
+it returns a full fit. Use `result.node_fit(t).diagnostics.refute(...)` only on a full fit.
+The forest and influence plots draw the coefficients.
 
 `result.diagnostics.learners()` reads each node panel's learners as on a longitudinal fit, plus
 the pre-node retention and stage-B regressions; its share refits keep whole panel units across
@@ -428,7 +430,7 @@ weights and other outcome types have exact-law evidence only and read `experimen
 
 Each coefficient has its own [cumulative clipping decision](msm-projections.md#cumulative-clipping).
 The projection keeps the status of the node fits before their new decisions. A refusal on
-`node_fit(t)` alone therefore leaves the outer projections alone. The generic warning above
+the internal node fit alone therefore leaves the outer projections alone. The generic warning above
 5% of scored rows is independent of this decision.
 
 For each slot and level, use the full panel and write $T$ for the rows at risk, $u$ for
