@@ -9,6 +9,9 @@ from typing import Any
 #: The functions allowed to read ``.treatment[...]`` or call ``is_continuous_node``, each
 #: because it dispatches on the node kind first or reads another object's ``treatment``.
 _DISPATCHING: dict[tuple[str, str], str] = {
+    ("interventions/policy.py", "discrete_policy_reads"): (
+        "reads the treatment vector of a point CausalData, which has no nodes"
+    ),
     ("longitudinal/_baseline_memory.py", "_density_bytes"): (
         "continues past every node whose kind is not continuous before it reads the dose"
     ),
