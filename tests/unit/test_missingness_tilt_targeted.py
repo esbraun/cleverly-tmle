@@ -657,6 +657,8 @@ class TestTheReadingNamesEveryComposition:
 
 
 WIDE, STUDIED, UPPER = (-8.0, 8.0), (-1.0, 2.0), (0.0, 8.0)
+# Unit-test seed above the study streams, with the row number in the low bits.
+TILT_TEST_SEED = 2**96 + 435
 
 
 @cache
@@ -664,7 +666,7 @@ def _study_fit(estimands: tuple[str, ...], level: float = 0.95) -> Any:
     """The tilt study's in-sample fit; one estimand reads supported, several experimental."""
     from tests.studies import missingness_tilt_inference as study
 
-    frame, _ = study.draw_scenario(study.IN_SAMPLE, 1000, 0)
+    frame, _ = study.draw_from_seed(study.IN_SAMPLE, 1000, TILT_TEST_SEED)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         result = study.fit(frame, study.IN_SAMPLE, estimands=estimands, alpha_sig=1.0 - level)
@@ -769,7 +771,7 @@ def test_a_wide_outcome_model_qualifies_every_tipping_value() -> None:
     from cleverly.assessment import INTERPRETERS
     from tests.studies import missingness_tilt_inference as study
 
-    frame, _ = study.draw_scenario(study.IN_SAMPLE, 1000, 0)
+    frame, _ = study.draw_from_seed(study.IN_SAMPLE, 1000, TILT_TEST_SEED)
     learner = make_pipeline(
         PolynomialFeatures(6, include_bias=False),
         StandardScaler(),
