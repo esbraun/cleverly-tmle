@@ -2268,7 +2268,8 @@ def test_missing_failed_probe_keeps_the_allowance(missing_fit, key, top, shift, 
         # Every draw's estimate lies inside this window, and every point of the check outside.
         if any(abs(x - y) > 1e-3 for x, y in zip(p, here[0], strict=True)):
             raise RuntimeError("no value here")
-        return shift + c * (p[0] - p[1] if len(p) > 1 else p[0])
+        # Written term by term, the two slopes round apart.
+        return shift + c * p[0] - (c * p[1] if len(p) > 1 else 0.0)
 
     draws = [r.estimates for r in missing_fit._repeats] or [missing_fit.estimates]
     for estimates in draws:
