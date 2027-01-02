@@ -18,6 +18,13 @@ The change leaves bias fixed. No evidence suggests a shift as large as the accep
 X426 can widen binary mean, difference and ratio intervals with missing outcomes.
 The point and curve are unchanged. No evidence overturns the recorded verdict.
 
+The clustered PAR and PAF results also predate X428. Here the table learners
+tie every row with the same covariate value within each arm. Both outcomes
+among responders in each such group rule out every qualifying cut. A union
+bound on a missing outcome value is below .00582 over the 800 samples, so
+the recorded verdict stands. See [clustered attributable effects](../evidence.md#clustered-attributable-effects)
+for the remaining risk with few responses.
+
 This study tests PAR and PAF when outcomes are missing at random. The
 [contract](../point-treatment-tmle.md#par-and-paf-with-missing-outcomes) gives the stack and its
 conditions. The fit solves the shipped natural-course fluctuation and the shipped arm-mean

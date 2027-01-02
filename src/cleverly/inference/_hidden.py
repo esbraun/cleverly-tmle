@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from math import fsum, ulp
 from typing import TYPE_CHECKING, overload
@@ -376,6 +376,36 @@ def _moved_means(
 _CUT_BLOCK = 8192
 
 
+_Grouped = tuple[IntArray, tuple[FloatArray, FloatArray] | None]
+_Noise = Callable[[FloatArray, FloatArray], FloatArray]
+
+
+def _cluster_noise(
+    group: IntArray, units: IntArray, i: FloatArray, n: FloatArray, k: int, z: float
+) -> _Noise:
+    """Cache the inner products of the two normalized curves per fold."""
+    amounts = np.zeros((2 * k, int(units.max()) + 1))
+    np.add.at(amounts, (group, units), i)
+    np.add.at(amounts, (group + k, units), n)
+    gram = amounts @ amounts.T
+
+    def noise(b: FloatArray, o: FloatArray) -> FloatArray:
+        slopes = np.concatenate((-1 / o, b / o**2), axis=-1)
+        return (z / k) * np.sqrt(np.maximum(0.0, np.sum((slopes @ gram) * slopes, axis=-1)))
+
+    return noise
+
+
+def _cluster_bound(bound: float) -> float:
+    """Gross allowance before node credit, isolated for the omission control."""
+    return bound
+
+
+def _empty_squared(d: FloatArray, s: FloatArray | np.float64, moved: FloatArray) -> FloatArray:
+    """Additional squared reach needed for displacement plus moved noise."""
+    return (d + moved) ** 2 - s**2
+
+
 def _ratio_reach(
     cuts: _Cuts,
     group: IntArray,
@@ -390,10 +420,15 @@ def _ratio_reach(
     B: FloatArray,
     O: FloatArray,
     alpha: float,
+    *,
+    noise: _Noise | None = None,
 ) -> float:
     """Average signed changes across all folds before taking the absolute value."""
     carry = np.zeros((int(group.max(initial=-1)) + 1, 2, 6))
     # The mask can exclude every row of the last folds.
+    if noise is not None:
+        carry = np.zeros((len(B), 2, 6))
+        original = noise(B, O) if np.isnan(cuts[2]).any() else np.array(0.0)
     B0, O0 = B[: len(carry)], O[: len(carry)]
     best = 0.0
     z = reference_quantile(alpha)
@@ -408,6 +443,14 @@ def _ratio_reach(
             change[~finite] = 0.0
             reach = abs(_running_totals(change.T)[-1]) / len(B)
             keep = ((valid | ~touched) & finite).all(axis=1) & np.isfinite((reach / z) ** 2)
+            if noise is not None:
+                empty = np.isnan(cuts[2][block])
+                take = keep & np.repeat(empty, 1 + empty.astype(int))
+                if take.any():
+                    extra = _empty_squared(reach[take], original, noise(b[take], o[take]))
+                    reach[take] = np.maximum(
+                        reach[take], np.sqrt(np.where(np.isfinite(extra) & (extra > 0), extra, 0.0))
+                    )
         best = max(best, float(reach[keep].max(initial=0.0)))
     return best
 
@@ -1038,6 +1081,7 @@ def observed_variance(
     slopes: tuple[float | FloatArray, float | FloatArray],
     *,
     ratio: tuple[_RatioComponent, ...] | None = None,
+    grouped: _Grouped | None = None,
     response_pair: tuple[FloatArray, FloatArray] | None = None,
     fraction: bool | None = None,
 ) -> float:
@@ -1062,6 +1106,20 @@ def observed_variance(
             [fsum(w) for w in np.split(p.weights, np.cumsum([r[0] for r in ratio[:-1]], dtype=int))]
         )
         unit = p.weights / sums[group]
+    units = None
+    noise: _Noise | None = None
+    par_noise = None
+    if grouped is not None:
+        ids, curves = grouped
+        units = np.unique(ids, return_inverse=True)[1]
+        if ratio and fraction:
+            assert curves is not None
+            noise = _cluster_noise(group, units, *curves, len(B), z)
+        elif ratio and curves is not None:
+            # The difference has constant slopes. Combine all folds of each unit
+            # before squaring, including rows outside the candidate cut.
+            i, n = curves
+            par_noise = z * np.sqrt(_cluster_credit((n - i) / len(B), units))
     bound = 0.0
     for a in range(g.shape[1]):
         on = slopes[0] * arm.chances[0][:, a]
@@ -1076,7 +1134,11 @@ def observed_variance(
         f = (node.taken == a) & np.isfinite(p.outcome)
         y = np.where(f, p.outcome, np.nan)[use]
         amount = np.where(f, left * arm.residuals[0] + right * natural.residuals[0], 0.0)
-        credit = np.sum(amount**2) / total**2
+        credit = (
+            np.sum(amount**2) / total**2
+            if units is None
+            else _cluster_credit(amount / total, units)
+        )
         with np.errstate(divide="ignore"):
             raw = mass / np.where(g[:, a] > 0, node.raw[:, a], 1.0)
         reach = 0.0
@@ -1102,6 +1164,19 @@ def observed_variance(
                 keys = (*keys, PB, PO)
             perm = np.lexsort((y, *(key[use] for key in reversed(keys))))
             rows = np.flatnonzero(use)[perm]
+        elif units is not None:
+            perm = np.lexsort(
+                (
+                    y,
+                    prediction[use, a],
+                    pi[use, a],
+                    g[use, a],
+                    node.taken[use] == a,
+                    on[use],
+                    p.weights[use],
+                )
+            )
+            rows = np.flatnonzero(use)[perm]
         small = large = 0.0
         for order, value in (
             (abs(left + right), None),
@@ -1109,11 +1184,24 @@ def observed_variance(
             (-prediction[:, a], 0),
             (prediction[:, a], 1),
         ):
-            small = max(small, _reach(order[use], mass[use], y, alpha, value))
+            if units is None:
+                small = max(small, _reach(order[use], mass[use], y, alpha, value))
+            else:
+                cuts = _qualifying_cuts(order[rows], y[perm], alpha, value, units=units[rows])
+                idx, ends, _, q = cuts
+                if ends.size:
+                    totals = _running_totals(mass[rows[idx], None])[:, 0]
+                    small = max(small, float(np.max(q * totals[ends])))
             if ratio:
-                cuts = _qualifying_cuts(order[rows], y[perm], alpha, value)
+                if units is None:
+                    cuts = _qualifying_cuts(order[rows], y[perm], alpha, value)
                 idx, ends, v, q = cuts
                 binary = np.isnan(v) | (v == 0) | (v == 1)
+                if par_noise is not None:
+                    # Agreement with any responders retains only the slope floor.
+                    binary = np.isnan(v)
+                    if not binary.any():
+                        continue
                 args = (
                     (idx, ends[binary], v[binary], q[binary]),
                     group[rows],
@@ -1127,7 +1215,12 @@ def observed_variance(
                     t,
                 )
                 if fraction:
-                    reach = max(reach, _ratio_reach(*args, B, O, alpha))
+                    candidate = (
+                        _ratio_reach(*args, B, O, alpha)
+                        if noise is None
+                        else _ratio_reach(*args, B, O, alpha, noise=noise)
+                    )
+                    reach = max(reach, candidate)
                 else:
                     # PAR remains defined even when the moved natural risk is zero.
                     carry = np.zeros((len(B), 2, 6))
@@ -1136,7 +1229,13 @@ def observed_variance(
                         _, _, cb, co, ab, ao = _risk_moves(*args, block, carry)
                         moved_b, moved_o, _ = _moved_means(B, O, cb, co, ab, ao)
                         change = (moved_o - moved_b) - (O - B)
-                        finite = abs(change[np.isfinite(change)])
+                        distance = abs(_mar_average(change))
+                        if par_noise is not None:
+                            squared = _empty_squared(
+                                distance, par_noise, np.full_like(distance, par_noise)
+                            )
+                            distance = np.sqrt(np.maximum(0.0, squared))
+                        finite = distance[np.isfinite(distance)]
                         reach = max(reach, float(finite.max(initial=0.0)))
             if natural.tilt is not None:
                 large = max(
@@ -1152,7 +1251,7 @@ def observed_variance(
                 )
         best = max(max(small, large) / total, reach)
         bound += max(0.0, (best / z) ** 2 - credit)
-    return float(bound)
+    return _cluster_bound(float(bound)) if grouped is not None else float(bound)
 
 
 def _cluster_credit(amount: FloatArray, units: IntArray) -> float:
@@ -1186,7 +1285,7 @@ def _mar_reach(
         noise = z * np.asarray(moved)
         old = z * np.float64(s)
         reach = np.where(
-            empty, (change + noise) ** 2 - old**2, change**2 + np.maximum(0, noise**2 - old**2)
+            empty, _empty_squared(change, old, noise), change**2 + np.maximum(0, noise**2 - old**2)
         )
     return np.where(np.isfinite(reach), reach, 0.0)
 

@@ -50,6 +50,12 @@ needs at least ten observations. With a continuous outcome it no longer drops a 
 because the draw has fewer than ten distinct rows, which could change the bootstrap
 interval of a small panel.
 
+[Clustered attributable intervals](../technical-reference/inference.md#clustered-attributable-intervals)
+can widen severalfold when few clusters respond. Refit saved analyses for
+the new limits. Check response counts by treatment and covariate group even
+when the interval is marked supported. A group with both outcomes can still
+lead to a narrow interval.
+
 Estimates that use a treatment arm with a single observed outcome now lose their interval
 for costs as well as yes/no outcomes. This includes a constant final outcome among a
 regimen's followers. The estimates stay the same. With three or more treatment arms,

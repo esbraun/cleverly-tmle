@@ -1146,12 +1146,14 @@ def attributable(
     *,
     fold: bool = False,
     surfaces: tuple[FloatArray, FloatArray] | None = None,
+    grouped: tuple[IntArray, tuple[FloatArray, FloatArray] | None] | None = None,
+    delayed: bool = False,
     response_pair: tuple[FloatArray, FloatArray] | None = None,
 ) -> ParameterEstimate:
     """Read both solves at the reported means, including a tilt when present."""
     from ._hidden import observed_variance
 
-    if (
+    if grouped is None and (
         estimate.n_clusters < estimate.n
         or estimate.stamped_df is not None
         or estimate.curve_t_reference
@@ -1167,16 +1169,20 @@ def attributable(
         if surfaces is None or response_pair is None:
             raise RuntimeError("A tilted comparison needs both fitted risks and response chances")
         component = (len(surfaces[0]), reference, observed, *surfaces)
-    elif fraction:
+    elif fraction or grouped is not None:
         if surfaces is None:
-            raise RuntimeError("An untilted fraction needs both fitted surfaces")
+            raise RuntimeError("An attributable movement needs both fitted surfaces")
         component = (len(surfaces[0]), reference, observed, *surfaces)
     if fold:
         return replace(
             estimate,
-            skew_interval=True,
+            skew_interval=estimate.skew_interval if grouped is not None else True,
             _contrast=_PolicyInterval(
-                0.0, 1, estimate.variance, fold=(arm, natural, slopes, component)
+                0.0,
+                1,
+                estimate.variance,
+                fold=(arm, natural, slopes, component, grouped),
+                grouped=grouped is not None,
             ),
         )
     bound = observed_variance(
@@ -1185,13 +1191,33 @@ def attributable(
         estimate.alpha,
         slopes,
         ratio=(component,) if component else None,
+        grouped=grouped,
         response_pair=response_pair,
         fraction=fraction,
     )
+    # A design with singleton IDs can receive a t reference only after this
+    # solve. Keep X424 until the design actually supplies that reference.
+    on_stamp = None
+    if delayed:
+        on_stamp = bound
+        grouped = None
+        bound = observed_variance(
+            arm,
+            natural,
+            estimate.alpha,
+            slopes,
+            ratio=(component,) if fraction and component else None,
+        )
     return replace(
         estimate,
-        skew_interval=True,
-        _contrast=_PolicyInterval(bound, 1, estimate.variance),
+        skew_interval=estimate.skew_interval if grouped is not None else True,
+        _contrast=_PolicyInterval(
+            bound,
+            1,
+            estimate.variance,
+            on_stamp=on_stamp,
+            grouped=grouped is not None,
+        ),
     )
 
 

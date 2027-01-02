@@ -39,6 +39,21 @@ responses in both fitted means. Single-fit limits can widen. That favors the
 coverage and tail checks here, which impose no PAF width ceiling. The points
 stay fixed. No evidence indicates a change of verdict for the repeated fits.
 
+For clustered binary PAR and PAF, count responding clusters in each
+treatment and covariate group. When nobody in a group responds,
+both intervals allow for sampling error beyond the change in fitted risk.
+PAF intervals can widen severalfold because moving the risks can also
+increase the sampling error. The [cluster calculation](inference.md#clustered-attributable-intervals)
+uses the same two fitted risks. The [evidence](evidence.md#clustered-attributable-effects)
+separates samples with both outcomes from those with missing or unanimous responses.
+
+In the independent review's exploratory fits with 500 clusters of four,
+the median PAR interval was 1.31 times as wide as before the clustered
+allowance on `small12` (300 fits), 1.70 times on `small20` (250 fits)
+and 1.14 times on `small8` (300 fits). With 200 clusters of ten and 5%
+reference risk, the median ratio was 1.00 under good overlap and 1.30
+under poor overlap (100 fits each).
+
 A second study measures the revised interval. Its
 [declaration](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x424.md)
 fixes the laws and checks before any draw. Each cell has 4,000 samples of 2,000 rows
@@ -98,6 +113,7 @@ The laws vary the frequency of events and the chance of following a policy.
 They include an empty shared level, an event before policies diverge,
 stochastic interventions, a separable effect, mediation and attributable
 fractions with missing outcomes. Repeated splits use the same observations.
+
 The separate `tilt_few` case measured an earlier withholding rule. Its shown-only
 coverage and paired control are historical. Both now use the same set of fits.
 The [current tilt](validation-methods.md#targeted-missingness-tilt) can widen

@@ -12706,6 +12706,12 @@ class TMLE:
                     tuple(nuisance.propensity.arms),
                     None if units is None else np.asarray(units),
                 )
+            ids = data.cluster
+            if data.replicates is not None and data.replicates.groups is not None:
+                ids = data.replicates.groups
+            grouped = data.replicates is not None or (
+                ids is not None and np.unique(ids).size < len(ids)
+            )
             out = _with_arm_components(
                 out,
                 context,
@@ -12714,6 +12720,8 @@ class TMLE:
                 eligible_hits,
                 before_level,
                 fold=not checks_cells,
+                units=None if ids is None else np.asarray(ids),
+                grouped=grouped,
             )
         sink = READS_SINK.get()
         if sink is not None:
@@ -13716,6 +13724,8 @@ def _with_arm_components(
     before: dict[str, ParameterEstimate],
     *,
     fold: bool = False,
+    units: IntArray | None = None,
+    grouped: bool = False,
 ) -> dict[str, ParameterEstimate]:
     """Record each bounded difference's two arm means, so its interval reads them.
 
@@ -13752,6 +13762,34 @@ def _with_arm_components(
                 own = context.scaled if np.all(context.observed) else context.observed_mean.surface
                 assert own is not None
                 surfaces = (context.targeted.arms[context.reference], own)
+            payload = None
+            if (
+                grouped
+                or units is not None
+                or estimate.stamped_df is not None
+                or estimate.curve_t_reference
+                or estimate.replicate is not None
+            ):
+                rows = natural.population.rows
+                ids = rows if units is None else units[rows]
+                ref = context.means[context.reference]
+                obs = context.observed_mean
+                pair = (
+                    context.targeted.arms[context.reference],
+                    context.scaled if np.all(context.observed) else obs.surface,
+                )
+                if pair[1] is None or not np.allclose(
+                    np.average(
+                        np.stack((pair[0], pair[1])), axis=1, weights=natural.population.weights
+                    ),
+                    [ref.psi, obs.psi],
+                    atol=1e-12,
+                    rtol=0,
+                ):
+                    continue
+                surfaces = (pair[0], pair[1])
+                curves = (ref.influence_curve / len(rows), obs.influence_curve / len(rows))
+                payload = (ids, curves)
             out[name] = attributable(
                 estimate,
                 records[context.reference],
@@ -13760,6 +13798,8 @@ def _with_arm_components(
                 context.observed_mean.psi,
                 fold=fold,
                 surfaces=surfaces,
+                grouped=payload,
+                delayed=units is not None and not grouped and not fold,
             )
         if estimate.bounds == (0.0, 1.0) and read and len(read) == 1:
             code = next(iter(read))
