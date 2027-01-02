@@ -193,10 +193,161 @@ def test_bridge(extra, scale, factor):
         if extra:
             x = np.pad(x, ((0, 2), (0, 2)))
             x[-2:, -2:] = [[1, 1], [1, 1.00001]]
-        delta = factor * max(1e-9, 100 * np.finfo(float).eps * np.linalg.cond(x / abs(x).max(0)))
+        delta = factor * max(1e-6, 100 * np.finfo(float).eps * np.linalg.cond(x / abs(x).max(0)))
     g, _, bad = parts(x)
     assert not bad.any()
     assert (g[0, 0] == g[1, 0]) == (factor > 1)
+
+
+def test_small_loading():
+    # Within the solve block the bridge's second loading is just above 1e-9.
+    g, read, bad = parts([[1, 0], [0, 1], [0.5, 1.3e-9]])
+    assert not bad.any()
+    assert g[0, 0] != g[1, 0]
+    assert read[2, 0, 1]
+
+
+@pytest.mark.parametrize(
+    "order, spread", [(i, s) for i in range(13) for s in (0.0, 1e-15, 1e-12)] + [(0, 0.01)]
+)
+def test_part_scale(order, spread):
+    # Group 1 supplies the scale but no treated followers. Group 2 keeps the
+    # pooled level varying. A weak link used to join groups 0 and 1.
+    rng = np.random.default_rng(741791 + order)
+    g, w, a, index = np.indices((3, 2, 2, 50)).reshape(4, -1)
+    w[g == 1] = 0
+    y = rng.uniform(1, 10, len(g))
+    y[g == 0] *= 0.001
+    tiny = (g == 0) & (w == 1)
+    y[tiny] = (index[tiny] % 2) * spread
+    if spread == 0.01:
+        y[np.flatnonzero((g == 1) & (a == 0))[0]] = 2_000_000
+    z = (g == 0) * (index % 2) * 1e-7
+    d = pd.DataFrame({"G": g, "W": w, "A": a, "Y": y, "Z": z})
+    units = np.ones(4)
+    weights = np.ones(len(d))
+    if order:
+        d = d.iloc[rng.permutation(len(d))].reset_index(drop=True)
+        units = rng.choice([-1, 1], 4) * 10.0 ** rng.uniform(-2, 2, 4)
+        weights = rng.uniform(0.5, 2, len(d))
+
+    d["weight"] = weights
+
+    def design(label, time, h):
+        r = float(label == "r")
+        g = h["G"].to_numpy(int)
+        z = h["Z"].to_numpy(float)
+        return (
+            np.c_[
+                np.full(len(g), r),
+                r * (np.choose(g, [-1, 1, 0]) + 2 * z),
+                r * (np.choose(g, [-1, 0, 1]) + z),
+                np.full(len(g), 1 - r),
+            ]
+            * units
+        )
+
+    model = MSM(
+        design=design,
+        terms=("mean", "u", "v", "other"),
+        design_kind="known",
+        link="identity",
+    )
+    plans = {
+        "r": DynamicRegimen("r", (lambda h: np.asarray(h["W"]),), rule_kind="known"),
+        "never": 0,
+    }
+    result = LTMLE(
+        plans,
+        n_folds=1,
+        random_state=0,
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+        q_bounds=(-1.0, 2_000_010.0 if spread == 0.01 else 12.0),
+        msm=model,
+    ).fit(
+        d,
+        treatment=["A"],
+        baseline=["G", "W", "Z"],
+        outcome="Y",
+        weights="weight" if order else None,
+    )
+    e = result.estimates["msm_regimen[mean]"]
+
+    assert e.inference == ("constant_node_plugin" if spread <= 1e-15 else "influence_curve")
+    assert e.supplies_inference == (spread > 1e-15)
+
+
+@pytest.mark.parametrize("claims", [0, 1, 2])
+def test_rare_claims(claims):
+    from sklearn.tree import DecisionTreeRegressor
+
+    p = 1 / 2_000_000
+    g = np.repeat([0, 1], [2000, 40])
+    a = np.arange(len(g)) % 2
+    y = 5 + (np.arange(len(g)) // 2 % 10) * 0.1
+    rare = (g == 1) & (a == 1)
+    y[rare] = 5.0
+    y[np.flatnonzero(rare)[:claims]] += 2_000_000
+    v = np.r_[np.linspace(-1, 1, 1000), np.linspace(-1, 1, 20)].repeat(2)
+    data = pd.DataFrame({"A": a, "G": g, "Y": y, "V": v})
+
+    def design(label, time, h):
+        t = np.full(len(h), float(label == "always"))
+        z = h.G.to_numpy(float) - p
+        x = h.V.to_numpy(float)
+        return np.c_[np.ones(len(h)), t, z, t * z, x, t * x, z * x, t * z * x]
+
+    result = LTMLE(
+        {"always": 1, "never": 0},
+        n_folds=1,
+        random_state=0,
+        outcome_learner=DecisionTreeRegressor(max_depth=2, random_state=0),
+        treatment_learner=LogisticRegression(),
+        q_bounds=(-1.0, 2_000_010.0),
+        msm=MSM(
+            design=design,
+            terms=("b", "a", "g", "ag", "v", "av", "gv", "agv"),
+            design_kind="known",
+            link="identity",
+        ),
+    ).fit(data, treatment=["A"], baseline=["G", "V"], outcome="Y")
+    e = result.estimates["msm_regimen[a]"]
+    assert e.inference == ("influence_curve" if claims else "constant_node_plugin")
+    assert e.supplies_inference == bool(claims)
+
+
+def test_single_precision_lines():
+    rng = np.random.default_rng(0)
+    a = rng.integers(2, size=600)
+    w = rng.random(600) < 0.3
+    v = rng.normal(50, 10, 600)
+    y = np.clip(rng.normal(5, 1, 600) + 0.02 * (v - 50), 0, 10)
+    y[(a == 1) & w] = 5.0
+    g, x = w.astype("f"), v.astype("f")
+    g, x = (g - g.mean()) / g.std(), (x - x.mean()) / x.std()
+    data = pd.DataFrame({"A": a, "G": g, "X": x, "GX": g * x, "Y": y})
+
+    def design(label, time, h):
+        t = np.full(len(h), float(label == "always"))
+        g, x, gx = (h[c].to_numpy(float) for c in ("G", "X", "GX"))
+        return np.c_[np.ones(len(h)), t, g, x, gx, t * g, t * x, t * gx]
+
+    result = LTMLE(
+        {"always": 1, "never": 0},
+        n_folds=1,
+        random_state=0,
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+        q_bounds=(-1.0, 12.0),
+        msm=MSM(
+            design=design,
+            terms=("b", "a", "g", "x", "gx", "ag", "ax", "agx"),
+            design_kind="known",
+            link="identity",
+        ),
+    ).fit(data, treatment=["A"], baseline=["G", "X", "GX"], outcome="Y")
+    assert held(result) == {f"msm_regimen[{term}]" for term in ("a", "ag", "ax", "agx")}
 
 
 @pytest.mark.parametrize("bad", [0.0, np.nan])
@@ -376,7 +527,7 @@ def test_derived(tmp_path):
     other = next(n for n in result.estimates if "never" in n and " vs " not in n)
     assert not result.contrast(lambda x: 100 * x[0], [name]).supplies_inference
     assert not result.ratio(name, other).supplies_inference
-    for repeat in result.repeats:
+    for repeat in result._repeats:
         assert held(_refit_bound(result, repeat, (0.05, 1.0))) == held(result)
     path = tmp_path / "result.pkl"
     result.save(path)
@@ -1286,7 +1437,7 @@ def test_retarget(calibrated):
         .fit(d, outcome="Y", treatment="A", covariates=["W", "V"], weights="wt")
         .single()
     )
-    for draw in r.repeats:
+    for draw in r._repeats:
         retargeted, _ = r.estimator.retarget(r.data, draw.nuisance, estimands=["ey_regime"])
         for estimates in (draw.estimates, retargeted, r.estimates):
             assert estimates["ey_regime[r]"].inference == "constant_arm_cell_plugin"
@@ -2194,7 +2345,7 @@ def test_hazard_repeat_veto():
     r = _event_paths(repeats=3)
     key = "risk_regimen[one @ t=3]"
     assert _event_paths()[key].supplies_inference
-    assert all(not draw.estimates[key].supplies_inference for draw in r.repeats)
+    assert all(not draw.estimates[key].supplies_inference for draw in r._repeats)
     assert not r[key].supplies_inference
     assert not r.contrast(lambda p: p[0] * 2, [key]).supplies_inference
 

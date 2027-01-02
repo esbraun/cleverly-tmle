@@ -678,7 +678,7 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
                 _plan_level_reference(result, request.estimand, test)
         elif name == "random_common_cause":
             test = _Test(name, draws, 2 if seed_spread else 1)
-            repeats = getattr(result, "repeats", None)
+            repeats = getattr(result, "_repeats", None)
             fit_seed = repeats[0].seed if repeats else seed
             repeat_seeds = [item.seed for item in repeats] if repeats else None
             options = dict(intermediate)

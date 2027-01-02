@@ -83,11 +83,11 @@ follows from it.
 For [binary risks with missing outcomes](inference.md#binary-risks-with-missing-outcomes),
 `tests/unit/test_policy_ratio_interval.py` enumerates risk replacements and
 checks the change in the gradients against the component curves.
-Two of the 16 groups in `tests/studies/mar_hidden.md` compare coverage of the
-risk difference with and without sampling noise beyond an empty group's
-endpoint. The study rows have yet to be added to this repository.
-[Exploratory checks](policy-ratio-interval.md#missing-outcomes-in-point-estimates)
-include a response model that hides a thin group.
+A [coverage study](policy-ratio-interval.md#coverage-study) with 16,000 samples in each of 16 settings
+passes every check. Ratios and differences cover 94.4% to 100% in the settings with a correct
+response model. The risk of one arm covers 89.6% in one setting, where a group of 1.2% has a
+high risk and almost nobody in it responds. With a wrong response model
+coverage is 76.6% to 83.3%, apart from 95.8% for the untreated risk.
 
 The [policy ratio study](policy-ratio-interval.md) predates the change to binary PAF
 intervals. A [second study](policy-ratio-interval.md#what-changed-for-the-population-attributable-fraction)

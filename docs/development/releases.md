@@ -6,9 +6,19 @@ standards behind this process.
 
 ## Next release
 
+On a repeated fit, `result.repeats[r].estimates[name]` now gives a point and a descriptive
+spread. Read the interval, test and evidence label from `result[name]`. A blip node with
+two to four realized folds also gives points only. The four node plots still work.
+See [repeated splits](../user-guide/longitudinal-estimators.md#repeat-the-fold-draws).
+
 `TMLE.retarget` now applies the [arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)
 to one split. Its interval and support label can change. The point estimate stays the same.
 If you applied the correction yourself, remove that step.
+
+A [longitudinal working model](../technical-reference/msm-projections.md#the-longitudinal-projection)
+can now withhold an interval when a rounded interaction hid a constant outcome in one
+group. Each group uses the same rounding tolerance for outcomes the coefficient reads
+under that regimen at that horizon. The estimate and its diagnostic variance stay the same.
 
 [`ParametricMechanism`](../technical-reference/nuisance-learners.md#parametric-learners-with-a-stacked-score)
 can now fit tightly grouped predictions by centering and scaling their logits. Use `predict`
@@ -35,9 +45,15 @@ point estimate stays the same. Refit saved analyses to obtain them. A small grou
 both outcomes among very few responders gets no extra width, so its interval can be far too
 short.
 
-With binary outcomes and missing responses, TMLE now allows for sampling
-error beyond the possible change in a mean or difference when nobody in a
-group responds. Point estimates stay the same.
+With `delta=`, TMLE now widens the interval of a binary risk, risk difference, risk ratio or odds
+ratio when a group has few or no observed outcomes. Point estimates stay the same. With about
+two responders in a group the old 95% interval covered 34% to 51% and the new one more than 99%.
+With poor overlap a typical interval of a risk difference is 1.5 times as wide. The interval of the risk of one arm
+can still be too narrow: in a setting where a small group had a high risk, the 95% interval of the
+treated risk covered only 89.6%, and 88.4% when nobody in that group responded. Most misses lay
+below the truth. A separate study is investigating this shortfall. A wrong response model can
+still leave any of these intervals far too narrow. See the
+[coverage study](../technical-reference/policy-ratio-interval.md#coverage-study).
 
 For binary outcomes, [missingness tilts](../technical-reference/validation-methods.md#targeted-missingness-tilt)
 now give limits for attributable risk and fraction where the table used to say

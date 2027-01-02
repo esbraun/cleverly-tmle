@@ -186,7 +186,7 @@ def test_the_reported_variance_is_the_median_rule_by_hand(
 ) -> None:
     for name in repeated:
         points = np.array([repeat.estimates[name].psi for repeat in repeated.repeats])
-        errors = np.array([repeat.estimates[name].std_error for repeat in repeated.repeats])
+        errors = np.array([repeat.estimates[name].std_error for repeat in repeated._repeats])
         spread = (points - np.median(points)) ** 2
         expected = float(np.median(errors**2 + spread))
         assert repeated[name].psi == pytest.approx(float(np.median(points)), abs=1e-15)

@@ -636,9 +636,9 @@ def _verify_blip(f):
     raw = f.retention.factors[:, 0]
     b = f.retention.cumulative[:, 0]
     r = b[rows] / raw[rows]
-    inner = f.node_fit(2)
+    inner = f._node_fits[f._node(2)]
     _verify(inner, r)
-    _verify(f.node_fit(1))
+    _verify(f._node_fits[f._node(1)])
     m = inner.msm_fits[0]
     stage = f.prefix_fits[1]
     gram = stage.means[[2, 3, 3, 4]].reshape(2, 2)
@@ -746,7 +746,7 @@ def _one(key, frame, bound, split, learner):
     if key in law.BLIP:
         _verify_blip(f)
         models = []
-        for j, node in enumerate(f.node_fits):
+        for j, node in enumerate(f._node_fits):
             values.update(
                 {
                     f"node{j + 1}:" + name: _reading(e, stages[2 * j][name])

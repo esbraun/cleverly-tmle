@@ -479,7 +479,7 @@ def kept_fit(cell: Cell, rngs: Any) -> Kept:
         readings = {
             (short, arm): _reading(arms[arm](ESTIMATES[short])) for short, arm in readings_of(cell)
         }
-        record = result.repeats[0].reference_design
+        record = result._repeats[0].reference_design
         return Kept(
             readings=readings,
             deciding={

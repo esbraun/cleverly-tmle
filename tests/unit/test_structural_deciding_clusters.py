@@ -292,7 +292,7 @@ def mixed_repeated() -> StructuralNestedMeanResult:
 
 
 def _record(result: StructuralNestedMeanResult) -> Any:
-    record = result.repeats[0].reference_design
+    record = result._repeats[0].reference_design
     assert record is not None
     return record
 
@@ -560,7 +560,7 @@ def test_clusters_of_one_row_keep_the_reference_of_the_unclustered_fit() -> None
     result = _fit(frame)
     (cell,) = [w.message for w in result.fit_warnings if "worth of information" in w.message]
     assert "small-sample correction" in cell and "sized by the rows that decide them" in cell
-    assert result.repeats[0].reference_design.cluster is None
+    assert result._repeats[0].reference_design.cluster is None
     assert all(estimate.reference_df is None for estimate in result.values())
     plain = _fit(frame, clustered=False)
     assert {name: e.deciding_df for name, e in result.items()} == {
@@ -602,7 +602,7 @@ def test_a_repeated_fit_reads_the_smallest_count_of_its_splits_and_survives_a_sa
     tmp_path: Any,
 ) -> None:
     result = _fit(_panel(EQUAL, 12), n_folds=2, repeats=11)
-    counts = [part.estimates[FIRST].reference_df for part in result.repeats]
+    counts = [part.estimates[FIRST].reference_df for part in result._repeats]
     assert len(set(counts)) > 1
     assert result[FIRST].reference_df == min(counts)
     loaded = cleverly.load(result.save(tmp_path / "fit"))
@@ -706,7 +706,7 @@ def test_a_repeated_contrast_reads_each_split_at_its_own_record() -> None:
     result = _fit(_panel(EQUAL, 12), n_folds=2, repeats=11)
     derived = result.contrast(_difference, [FIRST, SECOND])
     counts = [
-        part.reference_design.deciding_df({FIRST: 1.0, SECOND: -1.0}) for part in result.repeats
+        part.reference_design.deciding_df({FIRST: 1.0, SECOND: -1.0}) for part in result._repeats
     ]
     assert len(set(counts)) > 1
     assert derived.reference_df == pytest.approx(min(counts), rel=1e-6)
@@ -820,7 +820,7 @@ def test_three_uneven_clusters_can_count_as_fewer_than_three() -> None:
 def test_a_fit_withheld_as_a_whole_keeps_its_own_status() -> None:
     result = _fit(_panel((1_300, *(14,) * 50)))
     assert result.inference_status == "no_cluster_variance_plugin"
-    assert result.repeats[0].reference_design is None
+    assert result._repeats[0].reference_design is None
     derived = result.contrast(_difference, [ALWAYS, NEVER])
     assert derived.inference == "no_cluster_variance_plugin"
     with pytest.raises(CapabilityError, match="the fit takes the 'no_cluster_variance_plugin'"):

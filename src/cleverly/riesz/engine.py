@@ -741,7 +741,7 @@ class RieszTMLE(TMLE):
     def _fit_single(self, data: CausalData, **kwargs: Any) -> TMLEResult:
         result = super()._fit_single(data, **kwargs)
         stacks = [
-            self._stage_fits(result.data, result, index) for index in range(len(result.repeats))
+            self._stage_fits(result.data, result, index) for index in range(len(result._repeats))
         ]
         warn_extreme_tails(stacks, stacklevel=3)
         return RieszResult.from_fit(
@@ -756,7 +756,7 @@ class RieszTMLE(TMLE):
         The submodel is rebuilt by the call :meth:`_retarget_detailed` made, at the fit's
         bounds and reference, so the stored representer is the one each group was solved on.
         """
-        repeat = result.repeats[index]
+        repeat = result._repeats[index]
         nuisance = repeat.nuisance
         config = result.config
         reference = self._reference_arm(data, nuisance.regimes, nuisance.policies)

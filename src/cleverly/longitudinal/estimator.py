@@ -314,6 +314,7 @@ from ..inference.replicate import POLICY_WEIGHTED_REFUSAL as REPLICATE_POLICY_WE
 from ..inference.results import (
     _DEFAULT_DIFFERENCE,
     RatioKind,
+    SplitPoint,
     _named_draw,
     as_reported,
     attach_bootstrap,
@@ -334,6 +335,7 @@ from ..inference.results import (
     select_estimates,
     smooth_contrast,
     sole_estimate,
+    split_points,
     with_derived_bootstrap,
 )
 from ..inference.sparse import (
@@ -486,7 +488,7 @@ from .hazard_backward import (
     plan_time_varying,
     target_time_varying,
 )
-from .ipsi import IPSICell, fit_cells_ipsi
+from .ipsi import IPSICell, fit_cells_ipsi, tilted_plans
 from .joint import (
     JointFit,
     StackSpec,
@@ -563,6 +565,7 @@ from .sequential import (
     SuppliedFactors,
     _filled_matrix,
     _level_rows,
+    _level_scale,
     at_risk_lower,
     at_risk_positivity,
     at_risk_threshold,
@@ -2258,7 +2261,9 @@ class LongitudinalConfig:
 class LongitudinalRepeat:
     """One draw of the cross-fitting split of a longitudinal fit, and what it produced.
 
-    A fit with ``repeats=R`` holds ``R`` of these in :attr:`LongitudinalResult.repeats`.
+    A fit of one split holds it in :attr:`LongitudinalResult.repeats`. A fit with ``repeats=R``
+    above 1 keeps ``R`` of these for its own calculations, and the attribute gives each split's
+    points and fitted objects without an interval, test or evidence label.
     Each is the complete single-draw fit at its own fold assignment and seed, so draw ``r``
     equals the single split that ``repeats=1`` draws at ``random_state=seed`` in every number and
     status, also at two to four folds, where a fit of one split is refused. On a refit with
@@ -2333,6 +2338,26 @@ class LongitudinalRepeat:
     at_risk_mechanism: Mechanism | None = None
     replaced_support: dict[str, Support] = field(default_factory=dict)
     replaced_components: dict[tuple[str, int], Support] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class LongitudinalSplit:
+    """Descriptive results and fitted objects from one split."""
+
+    folds: Folds
+    seed: int | None
+    fits: dict[str, RegimenFit]
+    mechanism: Mechanism
+    estimates: dict[str, SplitPoint]
+    msm_fits: tuple[MSMRegimenFit, ...] = ()
+    fold_mechanisms: tuple[FoldMechanism, ...] = ()
+    isotonic_moves: tuple[tuple[str, str | None, int, float, float], ...] = ()
+    initial_hazards: InitialHazards | None = None
+    learned_regimen: LearnedRegimenRecord | None = None
+    joint: JointFit | None = None
+    fitted_learners: FittedLearners | None = field(default=None, repr=False, compare=False)
+    at_risk_mechanism: Mechanism | None = None
+    context: str = field(default="one split", init=False)
 
 
 def _component_support(
@@ -2574,7 +2599,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         Method identity stamped by the estimator.
     bootstrap : BootstrapResult or None
         The full-refit bootstrap draws, when ``n_bootstrap > 0`` was requested.
-    repeats : tuple of LongitudinalRepeat
+    _repeats : tuple of LongitudinalRepeat
         One complete fit per draw of the cross-fitting split, in fit order.  One draw on
         an ordinary fit.  With two or more, :attr:`estimates` holds their median, and
         :meth:`contrast`, :meth:`ratio`, :meth:`rmst`, :meth:`rmtl`,
@@ -2731,7 +2756,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
     _node_inference: InferenceStatus | None = field(
         default=None, init=False, repr=False, compare=False
     )
-    repeats: tuple[LongitudinalRepeat, ...] = field(kw_only=True)
+    _repeats: tuple[LongitudinalRepeat, ...] = field(kw_only=True, repr=False)
     #: The studentized bootstrap sup-t band over the estimates that supply inference, when
     #: ``n_bootstrap > 0`` and ``simultaneous=True`` and two or more estimates supply it.
     #: Its ``support`` says whether a registered row lists the ``bootstrap_band`` kind.
@@ -2742,6 +2767,30 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
     assessment_family: ClassVar[str] = "longitudinal"
 
     # --------------------------------------------------------------- repeats
+
+    @property
+    def repeats(self) -> tuple[LongitudinalRepeat, ...] | tuple[LongitudinalSplit, ...]:
+        """One raw draw for a solo fit, otherwise diagnostics without split intervals."""
+        if len(self._repeats) < 2:
+            return self._repeats
+        return tuple(
+            LongitudinalSplit(
+                folds=draw.folds,
+                seed=draw.seed,
+                fits=draw.fits,
+                mechanism=draw.mechanism,
+                estimates=split_points(draw.estimates),
+                msm_fits=draw.msm_fits,
+                fold_mechanisms=draw.fold_mechanisms,
+                isotonic_moves=draw.isotonic_moves,
+                initial_hazards=draw.initial_hazards,
+                learned_regimen=draw.learned_regimen,
+                joint=draw.joint,
+                fitted_learners=draw.fitted_learners,
+                at_risk_mechanism=draw.at_risk_mechanism,
+            )
+            for draw in self._repeats
+        )
 
     @property
     def estimand_floors(self) -> dict[str, int]:
@@ -2768,7 +2817,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         Each draw's are on :attr:`repeats` (``result.repeats[r].fitted_learners``); see
         :mod:`cleverly.learners.kept`.
         """
-        return self.repeats[0].fitted_learners
+        return self._repeats[0].fitted_learners
 
     @property
     def fits(self) -> dict[str, RegimenFit]:
@@ -2778,52 +2827,52 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         recursion, and no reported number is computed from it alone.  :attr:`repeats`
         holds every draw.
         """
-        return self.repeats[0].fits
+        return self._repeats[0].fits
 
     @property
     def mechanism(self) -> Mechanism:
         """The first draw's fitted treatment and observation mechanisms."""
-        return self.repeats[0].mechanism
+        return self._repeats[0].mechanism
 
     @property
     def folds(self) -> Folds:
         """The first draw's realized outer-fold assignment."""
-        return self.repeats[0].folds
+        return self._repeats[0].folds
 
     @property
     def msm_fits(self) -> tuple[MSMRegimenFit, ...]:
         """The first draw's projection fits by cause, empty without a working model."""
-        return self.repeats[0].msm_fits
+        return self._repeats[0].msm_fits
 
     @property
     def fold_mechanisms(self) -> tuple[FoldMechanism, ...]:
         """The first draw's per-fold mechanisms on a cross-fitted SDR or IPSI fit."""
-        return self.repeats[0].fold_mechanisms
+        return self._repeats[0].fold_mechanisms
 
     @property
     def replay_recipe(self) -> _LongitudinalReplayRecipe:
         """The first draw's unfitted templates and resolved plans."""
-        return self.repeats[0].replay_recipe
+        return self._repeats[0].replay_recipe
 
     @property
     def isotonic_moves(self) -> tuple[tuple[str, str | None, int, float, float], ...]:
         """The levels the isotonic projection moved, empty when it moved none."""
-        return self.repeats[0].isotonic_moves
+        return self._repeats[0].isotonic_moves
 
     @property
     def initial_hazards(self) -> InitialHazards | None:
         """The initial hazards of a ``survival_model="hazard"`` fit, else ``None``."""
-        return self.repeats[0].initial_hazards
+        return self._repeats[0].initial_hazards
 
     @property
     def learned_regimen(self) -> LearnedRegimenRecord | None:
         """The fold rules of a :class:`~cleverly.longitudinal.LearnedRegimen` fit, or ``None``."""
-        return self.repeats[0].learned_regimen
+        return self._repeats[0].learned_regimen
 
     @property
     def n_repeats(self) -> int:
         """How many draws of the cross-fitting split this fit combined."""
-        return len(self.repeats)
+        return len(self._repeats)
 
     @property
     def split_plan(self) -> SplitPlan:
@@ -2834,7 +2883,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         none back.
         """
         return SplitPlan.from_folds(
-            (repeat.folds for repeat in self.repeats),
+            (repeat.folds for repeat in self._repeats),
             source_fingerprint=self.provenance.data_fingerprint,
         )
 
@@ -2860,7 +2909,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
             self.estimates,
             [
                 {name: estimate.psi for name, estimate in repeat.estimates.items()}
-                for repeat in self.repeats
+                for repeat in self._repeats
             ],
         )
 
@@ -2873,7 +2922,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         """
         return [
             {name: as_reported(repeat.estimates[name], self.estimates[name]) for name in self}
-            for repeat in self.repeats
+            for repeat in self._repeats
         ]
 
     # ------------------------------------------------------------- mapping API
@@ -3230,7 +3279,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         if self.config.estimator in _RANGE_CAUSE:
             # Each draw's level on a repeated fit, because the ratio is formed per draw:
             # a positive median says nothing about the draw whose level is not.
-            for index, repeat in enumerate(self.repeats, start=1):
+            for index, repeat in enumerate(self._repeats, start=1):
                 for level in (numerator, denominator):
                     value = (self if self.n_repeats == 1 else repeat.estimates)[level].psi
                     refuse_sdr_scale(
@@ -3297,7 +3346,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
             declares_targets(estimate.support._ordinary) for estimate in self.estimates.values()
         ):
             return {}
-        plans = self.repeats[0].replay_recipe.plans
+        plans = self._repeats[0].replay_recipe.plans
         return reported_targets(self.estimates, self.parameter_index, plans, self.config, self.data)
 
     def _ratio_target(
@@ -3852,7 +3901,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
     @property
     def converged(self) -> bool:
         """Whether every node's targeting step reached its tolerance, in every draw."""
-        return all(fit.converged for repeat in self.repeats for fit in repeat.fits.values())
+        return all(fit.converged for repeat in self._repeats for fit in repeat.fits.values())
 
     @property
     def diagnostics(self) -> Any:
@@ -5323,6 +5372,13 @@ def _run_gformula(
     The models are fitted once and every plan reads the same uniforms, so a contrast is the
     difference of two cells that share their simulation error.
     """
+    # A policy makes the diagnostics read every node's observed density, including
+    # any tilt. Keep its factors for draws on simulated histories. Tilt-only plans
+    # have no policy numerator and need no attachment.
+    plans = tuple(
+        tilted_plans(data, (plan,), mechanism)[0] if plan.has_policy and plan.has_tilt else plan
+        for plan in plans
+    )
     fits, _ = run_gformula(
         data,
         plans,
@@ -7963,12 +8019,15 @@ def _observed_course(data: LongitudinalData, plan: Plan, horizon: int) -> bool:
 
 
 def _level_details(
-    data: LongitudinalData, fit: RegimenFit, support: BoolArray | None = None
+    data: LongitudinalData,
+    fit: RegimenFit,
+    support: BoolArray | None = None,
+    scale: float | None = None,
 ) -> tuple[str, ...]:
     return tuple(
         f"{fit.regimen.label} at horizon {fit.horizon}, visit {visit}, level {level}, "
         f"value {value:g} ({units} units)"
-        for visit, level, value, units in constant_levels(data, fit, support=support)
+        for visit, level, value, units in constant_levels(data, fit, support=support, scale=scale)
     )
 
 
@@ -8110,7 +8169,7 @@ def _longitudinal_centring_warning(result: LongitudinalResult) -> str | None:
     levels = result._levels()
     gradients: dict[str, Mapping[int, float]] = {}
     thresholds: list[float] = []
-    for fit in result.repeats[0].fits.values():
+    for fit in result._repeats[0].fits.values():
         steps = fit.steps
         if (
             fit.hazard is not None
@@ -8629,10 +8688,11 @@ def _msm_estimates(
                 else:
                     for cell, fit in checked:
                         rows = loaded[:, cell, column]
+                        scale = _level_scale(data, fit, rows)
                         blocks = groups[:, cell]
                         for block in [None, *np.unique(blocks[rows])]:
                             mask = rows if block is None else rows & (blocks == block)
-                            hits = _level_details(data, fit, mask)
+                            hits = _level_details(data, fit, mask, scale)
                             if hits:
                                 group = (
                                     "pooled" if block is None else "one separate part of the model"
@@ -8746,7 +8806,7 @@ def _bound_refit_witness(result: LongitudinalResult) -> str | None:
         """The horizon as ``horizons=`` declares it, a grid time on a fit with a grid."""
         return node if grid is None else float(grid[node - 1])
 
-    for draw in result.repeats:
+    for draw in result._repeats:
         bounds = draw.replay_recipe.node_bounds
         if not bounds:
             continue
@@ -10784,7 +10844,7 @@ class _SequentialEstimator:
             parameter_index=parameter_index,
             msm=model,
             fitted_method=self._estimator,
-            repeats=repeats,
+            _repeats=repeats,
             estimator=self._frozen_template(bounds),
         )
         if self._prefix_pair is not None:
@@ -10793,7 +10853,7 @@ class _SequentialEstimator:
             incoming = _node_status(result)
             estimates = _finish_inner(estimates, prepared)
             updated = replace(repeats[0], estimates=_finish_inner(repeats[0].estimates, prepared))
-            result = replace(result, estimates=estimates, repeats=(updated,))
+            result = replace(result, estimates=estimates, _repeats=(updated,))
             object.__setattr__(result, "_node_inference", incoming)
             if not self._defer_inner_warning:
                 _warn_parameter_statuses(
@@ -13265,7 +13325,7 @@ class _SequentialEstimator:
                 replaced_components=components,
             )
 
-        repeats = tuple(with_restricted(draw) for draw in result.repeats)
+        repeats = tuple(with_restricted(draw) for draw in result._repeats)
         bootstrap = result.bootstrap
         if bootstrap is not None:
             draws = dict(bootstrap.draws)
@@ -13277,7 +13337,7 @@ class _SequentialEstimator:
             bootstrap = replace(bootstrap, draws=draws)._with_marks(
                 {name: estimate.bootstrap for name, estimate in built.items()}
             )
-        return replace(stored, estimates=estimates, repeats=repeats, bootstrap=bootstrap)
+        return replace(stored, estimates=estimates, _repeats=repeats, bootstrap=bootstrap)
 
     def _refit_template(self) -> _SequentialEstimator:
         """The configuration a result keeps, so that a refutation can refit it.
@@ -17319,7 +17379,7 @@ def _refit_bound(
     )
     if result.n_repeats == 1:
         labelled = _replayed_history_labels(estimates, [contributors], recipe.estimator)
-        if bounds == result.config.g_bounds and any(draw is kept for kept in result.repeats):
+        if bounds == result.config.g_bounds and any(draw is kept for kept in result._repeats):
             # The fit wrote its label's reason from its classification, which the result does
             # not keep, so the fitted bound takes the fit's text. ``_fitted_replay_matches``
             # compares the status and the counts behind it.
@@ -17404,7 +17464,7 @@ def _curve_estimates(
     return _replayed_history_labels(
         median_estimates(with_precedent_status([replay.estimates for replay in replays])),
         [replay.contributors for replay in replays],
-        result.repeats[0].replay_recipe.estimator,
+        result._repeats[0].replay_recipe.estimator,
     )
 
 
@@ -17704,7 +17764,7 @@ def hazard_replay(result: LongitudinalResult) -> Refusal | None:
         draw's design has covariates after baseline; otherwise the record of the first
         modified treatment policy regimen of a hazard draw; ``None`` when neither holds.
     """
-    for draw in result.repeats:
+    for draw in result._repeats:
         refusal = _hazard_replay_check(draw.replay_recipe, result.data)
         if refusal is not None:
             return refusal
@@ -17713,7 +17773,7 @@ def hazard_replay(result: LongitudinalResult) -> Refusal | None:
 
 def _fitted_ratio_trim(result: LongitudinalResult) -> float | None:
     """The ``ratio_trim=`` quantile a fit used, or ``None`` when it trimmed nothing."""
-    for trim in result.repeats[0].mechanism.ratio_trims.values():
+    for trim in result._repeats[0].mechanism.ratio_trims.values():
         return float(trim.quantile)
     return None
 
@@ -17758,7 +17818,7 @@ def _ratio_trim_curve(
     if estimator == "ipsi":
         raise CapabilityError.from_refusal(IPSI_RATIO_TRIM_REFUSAL)
     omissions = tuple(
-        dict.fromkeys(item for draw in result.repeats for item in draw.replay_recipe.omissions)
+        dict.fromkeys(item for draw in result._repeats for item in draw.replay_recipe.omissions)
     )
     if omissions:
         _refuse_replay(*omissions, reason=RefusalReason.INVALID_DECLARATION)
@@ -17792,7 +17852,7 @@ def _ratio_trim_curve(
     fitted_quantile = _fitted_ratio_trim(result)
     fitted_bounds = result.config.g_bounds
     fitted_replays = []
-    for draw in result.repeats:
+    for draw in result._repeats:
         replay = _refit_bound(result, draw, fitted_bounds)
         if not _fitted_replay_matches(result, draw, replay):
             _refuse_replay(
@@ -17803,11 +17863,11 @@ def _ratio_trim_curve(
     rows: list[dict[str, Any]] = []
     for quantile in quantiles:
         if quantile == fitted_quantile:
-            draws = list(result.repeats)
+            draws = list(result._repeats)
             replays = fitted_replays
         else:
             draws = []
-            for draw in result.repeats:
+            for draw in result._repeats:
                 untrimmed = replace(draw.mechanism, ratio_trims={})
                 trims = (
                     {} if quantile is None else _quantile_trims(result, draw, untrimmed, quantile)
@@ -17923,13 +17983,13 @@ def longitudinal_truncation_curve(
         # After the method's own refusal, as the capability row reads them (H31, H25).
         raise CapabilityError.from_refusal(refusal)
     if any(
-        plan.has_mtp for draw in result.repeats for plan in draw.replay_recipe.plans
+        plan.has_mtp for draw in result._repeats for plan in draw.replay_recipe.plans
     ) and not _bound_reaches_a_factor(result):
         # A cumulative bound acts on no continuous node's ratio, so a curve of a modified
         # treatment policy sweeps the one ratio truncation the engines have, ratio_trim=.
         return _ratio_trim_curve(result, bounds, estimands)
     omissions = tuple(
-        dict.fromkeys(item for draw in result.repeats for item in draw.replay_recipe.omissions)
+        dict.fromkeys(item for draw in result._repeats for item in draw.replay_recipe.omissions)
     )
     if omissions:
         _refuse_replay(*omissions, reason=RefusalReason.INVALID_DECLARATION)
@@ -17978,7 +18038,7 @@ def longitudinal_truncation_curve(
     # Such a pair truncates a known product, so its row would report a movement that no
     # admitted fit can show and that reflects no variance trade.
     for pair in grid:
-        refusal = known_product_refusal(result.data, result.repeats[0].replay_recipe.plans, pair)
+        refusal = known_product_refusal(result.data, result._repeats[0].replay_recipe.plans, pair)
         if refusal is not None:
             raise CapabilityError.from_refusal(
                 replace(
@@ -18012,7 +18072,7 @@ def longitudinal_truncation_curve(
     # bound, including grids that deliberately omit the fitted pair.  On a repeated fit
     # every draw is replayed and checked, and each bound reports the median of the draws.
     fitted_replays = []
-    for draw in result.repeats:
+    for draw in result._repeats:
         replay = _refit_bound(result, draw, fitted_bounds)
         if not _fitted_replay_matches(result, draw, replay):
             _refuse_replay(
@@ -18025,11 +18085,11 @@ def longitudinal_truncation_curve(
         replays = (
             fitted_replays
             if (lower, upper) == fitted_bounds
-            else [_refit_bound(result, draw, (lower, upper)) for draw in result.repeats]
+            else [_refit_bound(result, draw, (lower, upper)) for draw in result._repeats]
         )
         estimates = _curve_estimates(result, replays)
         counts: dict[str, tuple[int, int]] = dict.fromkeys(reported, (0, 0))
-        for draw, replay in zip(result.repeats, replays, strict=True):
+        for draw, replay in zip(result._repeats, replays, strict=True):
             # Once per bound and draw rather than once per estimand: the masks are a
             # property of the draw's mechanism and the bound, and every estimand at this
             # bound reads the same ones.

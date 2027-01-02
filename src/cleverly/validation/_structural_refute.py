@@ -154,7 +154,7 @@ def structural_frozen_folds(result: Any, index: np.ndarray | None = None) -> tup
     from ..learners.crossfit import Folds
     from ..longitudinal.structural import _FitSplits
 
-    splits = tuple(repeat.folds for repeat in result.repeats)
+    splits = tuple(repeat.folds for repeat in result._repeats)
     source = result.config.split_source
     if index is None:
         return _FitSplits(splits, source)
@@ -187,7 +187,7 @@ def structural_fit_seeds(result: Any) -> tuple[int, ...] | None:
     tuple of int or None
         One seed per split, or ``None`` on a result that records none.
     """
-    repeats = getattr(result, "repeats", None)
+    repeats = getattr(result, "_repeats", None)
     if not repeats:
         return None
     return tuple(int(repeat.seed) for repeat in repeats)

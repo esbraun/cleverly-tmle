@@ -148,7 +148,7 @@ def test_the_truncation_curve_at_the_fit_bound_reproduces_the_fit(
     # The other bound reaches every node's refit, and on this panel it binds at node 1.
     tighter = [refit for refit in refits if refit.config.g_bounds[0] == 0.05]
     assert len(tighter) == 1
-    assert all(fit.config.g_bounds == (0.05, 1.0) for fit in tighter[0].node_fits)
+    assert all(fit.config.g_bounds == (0.05, 1.0) for fit in tighter[0]._node_fits)
     moved = curve.loc[~curve["is_fitted_bound"], "delta_from_fitted"].abs()
     assert float(moved.max()) > 1e-4
     with pytest.raises(CapabilityError):

@@ -344,8 +344,8 @@ def _reported_tilt_targets(result: Any) -> dict[str, _TiltTarget]:
         for name, parameter in reported_arm_parameters(result).items()
     }
     data = result.data
-    nuisance = result.repeats[0].nuisance
-    groups = result.repeats[0].fluctuations
+    nuisance = result._repeats[0].nuisance
+    groups = result._repeats[0].fluctuations
 
     if nuisance.regimes is not None and "regime" in groups:
         regimes = nuisance.regimes
@@ -756,7 +756,7 @@ def _tilt_evidence(result: TMLEResult, target: _TiltTarget, *, directed: bool) -
         features.append("multi_arm")
     if config.cross_fit:
         features.append("cv_evaluation" if config.cv_evaluation else "cross_fit")
-    if len(result.repeats) > 1:
+    if len(result._repeats) > 1:
         features.append("repeats")
     # Constant weights fit the unweighted estimator.
     if data.is_weighted:
@@ -880,7 +880,7 @@ def _tilt_payload(
                 np.median(
                     [
                         _tilted_value(result, repeat, target, value, direction)
-                        for repeat in result.repeats
+                        for repeat in result._repeats
                     ]
                 )
             )
@@ -950,12 +950,12 @@ def _targeted_tilt(
     """
     if not targets:
         return {}
-    if point_only and len(result.repeats) != 1:  # pragma: no cover - the caller checks
+    if point_only and len(result._repeats) != 1:  # pragma: no cover - the caller checks
         raise ValueError("the point-only tilt reads a fit of one draw")
     per_repeat = []
     converged = True
     shared = {} if inputs is None else inputs
-    for index, repeat in enumerate(result.repeats):
+    for index, repeat in enumerate(result._repeats):
         if index not in shared:
             shared[index] = TiltInputs(result, repeat)
         estimates, solved = targeted_tilt_estimates(
@@ -1513,7 +1513,7 @@ def _target_null(target: _TiltTarget, result: Any) -> float | None:
     if target.kind == "regime":
         return 0.0 if target.versus is not None else None
     if target.kind == "msm":
-        msm = result.repeats[0].nuisance.msm
+        msm = result._repeats[0].nuisance.msm
         term = dict(msm.labels)[target.code]
         linear = bool(getattr(msm, "linear", False))
         return 0.0 if linear and (term == "a" or term.startswith("a:")) else None
@@ -1646,7 +1646,7 @@ def _tilt_points(
     """
     import narwhals as nw
 
-    if len(result.repeats) != 1 or not _interval_targets(result, [target]):
+    if len(result._repeats) != 1 or not _interval_targets(result, [target]):
         frame = nw.from_native(
             _tilt_frame(
                 result, tuple(values), estimands=[target.name], arm_gamma=arm_gamma, inputs=inputs
@@ -1692,10 +1692,10 @@ def _curvature_bound(
     contrast, a fit of several draws or of fold-evaluated estimates, and a target without a
     targeted tilt get no floor.
     """
-    if len(result.repeats) != 1 or not _interval_targets(result, [target]):
+    if len(result._repeats) != 1 or not _interval_targets(result, [target]):
         return None
     if 0 not in inputs:
-        inputs[0] = TiltInputs(result, result.repeats[0])
+        inputs[0] = TiltInputs(result, result._repeats[0])
     shared = inputs[0]
     if shared.folds is not None:
         return None
@@ -1711,7 +1711,7 @@ def _curvature_bound(
         * _EXPIT_CURVATURE
         * (weights @ (unobserved[rows, shared.received] * multiplier[shared.received] ** 2))
     )
-    scale = float(result.repeats[0].nuisance.scaler.range)
+    scale = float(result._repeats[0].nuisance.scaler.range)
     column = shared.column
 
     def linear(point: TiltPoint) -> float:

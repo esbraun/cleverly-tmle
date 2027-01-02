@@ -249,7 +249,7 @@ class TestTheMeasuredDifference:
         assert _supported(_fit(repeats=3, **FOLD).estimates) == set()
         _patch_row(monkeypatch, "T04", ("fold_targeted_evaluated", "repeated"))
         result = _fit(repeats=3, **FOLD)
-        draws = [repeat.estimates for repeat in result.repeats]
+        draws = [repeat.estimates for repeat in result._repeats]
         assert len(draws) == 3
         for report in (result.estimates, *draws, result.cv_targeting.fold_evaluated):
             assert _supported(report) == {"ate"}
@@ -357,7 +357,7 @@ class TestCopiesOfAnExperimentalEstimate:
         for treated in (20, 400):
             result = _fit(_frame(treated=treated, seed=seed), **options)
             assert {item.support.row for item in result.estimates.values()} == {row}
-            copies = [repeat.estimates for repeat in result.repeats]
+            copies = [repeat.estimates for repeat in result._repeats]
             assert len(copies) == options.get("repeats", 1)
             if result.cv_targeting is not None:
                 copies.append(result.cv_targeting.fold_evaluated)
@@ -420,17 +420,17 @@ def test_a_longitudinal_draw_follows_the_sparse_history_label(
 
     plain = fit()
     assert {item.support.row for item in plain.estimates.values()} == {"G01"}
-    assert _supported(plain.estimates) == _supported(plain.repeats[0].estimates) != set()
+    assert _supported(plain.estimates) == _supported(plain._repeats[0].estimates) != set()
     # A floor above every count makes each history sparse and changes no number.
     monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 1e6)
     sparse = fit()
-    draw = sparse.repeats[0].estimates
+    draw = sparse._repeats[0].estimates
     for name, estimate in sparse.estimates.items():
         assert estimate.inference == SPARSE_ARM_STATUS
         assert draw[name].support == estimate.support
         assert draw[name].support.label == "experimental"
-        assert draw[name].inference == plain.repeats[0].estimates[name].inference
-        assert draw[name].psi == plain.repeats[0].estimates[name].psi
+        assert draw[name].inference == plain._repeats[0].estimates[name].inference
+        assert draw[name].psi == plain._repeats[0].estimates[name].psi
 
 
 @pytest.mark.parametrize("treated", [20, 400])
@@ -443,7 +443,7 @@ def test_no_number_moves(scheme: str, treated: int, monkeypatch: pytest.MonkeyPa
             "result": result.estimates,
             "pooled": result.cv_targeting.pooled,
             "fold_evaluated": result.cv_targeting.fold_evaluated,
-            **{f"draw {i}": draw.estimates for i, draw in enumerate(result.repeats)},
+            **{f"draw {i}": draw.estimates for i, draw in enumerate(result._repeats)},
         }
         return {
             f"{label}[{name}]": (

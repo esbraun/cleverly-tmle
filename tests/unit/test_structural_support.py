@@ -91,7 +91,7 @@ def uncovered() -> Any:
 
 def _assert_zero_plan_is_the_reference(result: Any, plan: str) -> None:
     """The rows declare the all-zero level on the checks of ``ey_reference``: the same statistic."""
-    for estimates in [result.estimates, *(part.estimates for part in result.repeats)]:
+    for estimates in [result.estimates, *(part.estimates for part in result._repeats)]:
         level, reference = estimates[f"ey_regimen[{plan}]"], estimates["ey_reference"]
         assert np.array_equal(level.influence_curve, reference.influence_curve)
         for field in ("psi", "inference", "reference_df", "support"):
@@ -103,7 +103,7 @@ def _assert_zero_plan_is_the_reference(result: Any, plan: str) -> None:
 def _assert_labels(result: Any, row: str, missed: set[str]) -> None:
     """Check the final report and every split of a covered configuration."""
     assert missed < set(result.estimates)
-    for estimates in [result.estimates, *(part.estimates for part in result.repeats)]:
+    for estimates in [result.estimates, *(part.estimates for part in result._repeats)]:
         for name, estimate in estimates.items():
             record = estimate.support
             assert record.row == row, name

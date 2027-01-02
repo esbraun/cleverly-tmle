@@ -177,8 +177,10 @@ def bound_of(result: Any, estimand: str = "ate") -> Any:
 
 def with_nuisance(result: Any, **changes: Any) -> Any:
     """``result`` with fields of its first repeat's nuisance replaced."""
-    repeat = result.repeats[0]
-    return replace(result, repeats=(replace(repeat, nuisance=replace(repeat.nuisance, **changes)),))
+    repeat = result._repeats[0]
+    return replace(
+        result, _repeats=(replace(repeat, nuisance=replace(repeat.nuisance, **changes)),)
+    )
 
 
 #: The plain note each refusal key prints; a key not listed prints the fit-level text.
