@@ -402,7 +402,7 @@ def statement(
         }
     )
     return (
-        f"{lead} The priced fits give an {cpu}, a wall time of {wall} on {cores} "
+        f"{lead} The priced fits alone are estimated at {cpu}, a wall time of {wall} on {cores} "
         f"core{'s' if cores != 1 else ''}. {notes}"
     ), values
 

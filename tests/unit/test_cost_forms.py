@@ -289,7 +289,7 @@ def test_calibrated_boosting(task, rows, shape, one, cpu, wall) -> None:
         (cpu, wall, False), rel=1e-12
     )
     assert fit_seconds(member, task, rows, shape, threads=4) == pytest.approx(
-        (2 * cpu, wall, True), rel=1e-12
+        (cpu, wall, True), rel=1e-12
     )
 
 
@@ -299,7 +299,7 @@ def test_calibrated_lasso() -> None:
 
     # 0.8 * 1000 * 0.05 / 10 is exactly four events per column.
     assert price(1000) == pytest.approx((0.096326946, 0.096326946, False), rel=1e-12)
-    assert price(1000, 4) == pytest.approx((0.385307784, 0.096326946, True), rel=1e-12)
+    assert price(1000, 4) == pytest.approx((0.096326946, 0.096326946, True), rel=1e-12)
     refused = price(999)
     assert isinstance(refused, NotPriced)
     assert _cost.BELOW_V0 in refused.reason and refused.ceiling is None

@@ -1440,6 +1440,8 @@ def planned_fits_summary(plan: PlannedFits, detail: Detail) -> Summary:
         from ..learners._cost import cost_lines
 
         cpu, _, cost_notes = cost_lines(plan, None)
+        if plan.default_core_hours is not None and plan.unpriced_fits:
+            cpu += ", priced fits alone"
         header.append((vocabulary.PLANNED_COST, cpu))
     elif total:
         cost_notes = (

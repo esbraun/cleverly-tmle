@@ -35,8 +35,8 @@ people, 100 covariates and 5 time points, a fit with the default learners on one
 finished after 5 hours. With CatBoost it took 22 minutes. These timings describe that run alone.
 
 Use `planned_fits` to count candidate fits before you start. When none has a price,
-`plan.default_core_hours` returns `None`. Otherwise, treat the figure as an estimated lower
-bound. It leaves out the random forest, which can take most of the time, and the lasso for
+`plan.default_core_hours` returns `None`. Otherwise, the figure covers the priced fits
+alone. It leaves out the random forest, which can take most of the time, and the lasso for
 regression. Read `plan.unpriced_members` for the missing work at each task. Time a smaller
 run even if you see no warning, or try a smaller library without the forest.
 [Know what the default learners cost](run-time-and-memory.md#know-what-the-default-learners-cost)

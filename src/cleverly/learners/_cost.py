@@ -545,8 +545,9 @@ class MemberCost:
         """The CPU and wall seconds of one fit at any thread count.
 
         Between modelled counts the log seconds are interpolated in ``log k``; above the
-        largest, CPU grows as ``k`` (an upper bound for threads that spin) and wall stays at
-        the largest's, and the price is flagged.
+        largest, CPU and wall both stay at the largest's and the price is flagged.  Further
+        threads add CPU time, by far less than in proportion on the long fits, so the held CPU
+        is low and a CPU scaled by ``k`` would be several times too high.
 
         Parameters
         ----------
@@ -571,8 +572,7 @@ class MemberCost:
             return (*self.seconds(rows, shape, k, prevalence), False)
         top = counts[-1]
         if k > top:
-            cpu, wall = self.seconds(rows, shape, top, prevalence)
-            return cpu * k / top, wall, True
+            return (*self.seconds(rows, shape, top, prevalence), True)
         lo = max(c for c in counts if c < k)
         hi = min(c for c in counts if c > k)
         t = (math.log(k) - math.log(lo)) / (math.log(hi) - math.log(lo))
@@ -886,10 +886,9 @@ def extrapolation_notes(plan: Any) -> tuple[str, ...]:
         )
     if plan.beyond_threads:
         notes.append(
-            "Above two threads for boosting or one for the lasso, CPU time scales with the "
-            "thread count and wall time stays at the last priced count. At four threads this "
-            "doubles the two-thread CPU estimate for boosting and quadruples the one-thread "
-            "estimate for the lasso."
+            "Some fits run on more threads than the cost model was measured at: two for "
+            "boosting, one for the lasso. Their times are held at that count. More threads use "
+            "more CPU time in all, so the CPU estimate can be too low there."
         )
     if plan.shape_unknown:
         notes.append(
@@ -936,13 +935,7 @@ def cost_lines(
         cpu = "not stated: no default-library fit is priced"
     else:
         point, low, high = hours
-        figure = core_hours_text(point, low, high)
-        if plan.beyond_threads:
-            figure = (
-                f"about {_figure(point)} at the planned thread counts "
-                f"(low {_figure(low)} there, high {_figure(high)} on one thread)"
-            )
-        cpu = f"estimated lower bound of {figure}"
+        cpu = core_hours_text(point, low, high)
         # The wall time spans the CPU range: its low end on every usable core, its high end
         # on one.
         shortest = best
@@ -1086,7 +1079,7 @@ def warning_text(
             both += f" Together the fit takes at least {duration_text(together)}."
     return (
         f"The default learner library's {plan.priced_fits:,} priced candidate fits "
-        f"give an {cpu}{extrapolated}, a wall time of "
+        f"alone are estimated at {cpu}{extrapolated}, a wall time of "
         f"{wall} (from the CPU range's low end with every core its thread settings let each "
         f"learner use busy, out of {cores}, to its high end on one thread).{lead}{unpriced}"
         f"{both} {options}"

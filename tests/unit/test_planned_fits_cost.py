@@ -216,7 +216,7 @@ def test_threads_beyond_the_measured_counts_scale_cpu_and_hold_wall(
     model = MemberCost(cpu=one, cpu_offset={4: 1.0}, wall_offset={4: -0.5})
     assert model.price(1000, (1.0, 0.0, 0.0, 0.0), threads=4) == pytest.approx((2.0, 0.5, False))
     cpu, wall, beyond = model.price(1000, (1.0, 0.0, 0.0, 0.0), threads=8)
-    assert (cpu, wall, beyond) == pytest.approx((4.0, 0.5, True))
+    assert (cpu, wall, beyond) == pytest.approx((2.0, 0.5, True))
     # Between modelled counts the log seconds interpolate in log threads.
     cpu, wall, beyond = model.price(1000, (1.0, 0.0, 0.0, 0.0), threads=2)
     assert cpu == pytest.approx(np.sqrt(2.0)) and wall == pytest.approx(np.sqrt(0.5))
