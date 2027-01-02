@@ -534,9 +534,10 @@ def missingness_tilt(
     carries the fit's standard error and interval.  At ``gamma != 0`` the arm means, their
     contrasts, ``rr``, ``or``, ``ey_obs``, ``par`` and ``paf`` of an ordinary ``TMLE`` fit are
     targeted again, and the row carries that estimate's own ``std_err``, ``ci_lower`` and
-    ``ci_upper``. For ``par`` and ``paf`` the limits and standard error are missing
-    when too few responders show both outcome values and the exact change raises
-    the standard error by more than 10% over the linear approximation.
+    ``ci_upper``. For binary ``par`` and ``paf``, a group with no responses or only one
+    outcome value can widen the limits substantially. The former Missing limits
+    notice no longer applies. A group with one success and one failure can still
+    give overly narrow limits. Check overlap and validate the fitted regressions.
     A regime mean, an MSM coefficient and every parameter of a fit the
     targeted tilt excludes report ``plugin_std_err``, ``plugin_interval_lower`` and
     ``plugin_interval_upper`` there instead: the reported standard error on the estimate's
@@ -590,13 +591,12 @@ def missingness_tilt(
         ``gamma[<level>]`` column per arm giving the tilt that arm received, and whose
         ``summary()`` prints one table per estimand. The last column,
         ``interval_status``, distinguishes the original interval, a targeted interval
-        within or outside the evidence, a withheld interval and a diagnostic spread. See
+        within or outside the evidence and a diagnostic spread. See
         :class:`~cleverly.sensitivity.MissingnessTilt` for the values.
     """
     refuse_augmented_trial(result, "missingness_tilt", "bound")
     refuse_continuous_survival(result, "missingness_tilt")
-    withheld: list[bool] = []
-    payload = _tilt_payload(result, gamma, estimands, arm_gamma, withheld=withheld)
+    payload = _tilt_payload(result, gamma, estimands, arm_gamma)
     data = result.data
     names = tuple(dict.fromkeys(payload["estimand"]))
     targets = _tilt_targets(result)
@@ -612,8 +612,8 @@ def missingness_tilt(
     # One reading per interval off zero, in row order; a repeated gamma keeps one.
     reading_keys = {
         (name, float(value)): None
-        for value, name, hide in zip(payload["gamma"], payload["estimand"], withheld, strict=True)
-        if name in evidence and value != 0.0 and not hide
+        for value, name in zip(payload["gamma"], payload["estimand"], strict=True)
+        if name in evidence and value != 0.0
     }
     readings = tuple(
         (name, value, evidence[name].reading(value, level)) for name, value in reading_keys
@@ -642,7 +642,6 @@ def missingness_tilt(
             if name in names and target.kind == "ratio"
         ),
         readings=readings,
-        withheld=tuple(withheld),
         studied=tuple(
             (name, found)
             for name, item in evidence.items()
@@ -799,8 +798,6 @@ def _tilt_payload(
     estimands: Sequence[str] | None,
     arm_gamma: Mapping[Any, float] | None,
     inputs: dict[int, TiltInputs] | None = None,
-    *,
-    withheld: list[bool] | None = None,
 ) -> dict[str, list[Any]]:
     """The columns of :func:`missingness_tilt`, after its refusals.
 
@@ -858,7 +855,6 @@ def _tilt_payload(
             estimate = result[name]
             if name in targeted:
                 tilted = targeted[name]
-                hide = tilted._withheld_tilt
                 rows.append(
                     _row(
                         data,
@@ -866,10 +862,9 @@ def _tilt_payload(
                         name,
                         tilted.psi,
                         {
-                            "_withheld": hide,
-                            "std_err": float("nan") if hide else tilted.std_error,
-                            "ci_lower": float("nan") if hide else tilted.ci[0],
-                            "ci_upper": float("nan") if hide else tilted.ci[1],
+                            "std_err": tilted.std_error,
+                            "ci_lower": tilted.ci[0],
+                            "ci_upper": tilted.ci[1],
                         },
                         direction,
                     )
@@ -904,9 +899,6 @@ def _tilt_payload(
     # so a frame that sweeps both has both sets of columns.
     columns: dict[str, None] = {}
     for row in rows:
-        hide = row.pop("_withheld", False)
-        if withheld is not None:
-            withheld.append(bool(hide))
         columns.update(dict.fromkeys(row))
     nan = float("nan")
     return {key: [row.get(key, nan) for row in rows] for key in columns}

@@ -1,5 +1,10 @@
 # Adaptive-propensity IPTW against drtmle
 
+X429 rescales each tilt column before fitting. This preserves the score roots
+but can change the stopping round and targeted estimates. The smallest margin
+among 57 passing targeted agreement checks was 0.0000978. An ordinary-scale
+probe found only rounding differences in the ATE, with no evidence of a reversal.
+
 **Recorded before.** The run predates the interval for attributable risk or fraction that accounts for shared observations. Point estimates stand. Wider limits preserve coverage floors on the same fits. Other interval checks describe the recorded run. See the [ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md).
 The PD primary comparisons of d and s against never in both forms predate
 the shared-follower check. On the first 150 pairs per form, the curve

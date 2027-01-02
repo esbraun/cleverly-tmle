@@ -4453,6 +4453,13 @@ def _newton(
     return epsilon
 
 
+def _unit_weights(weights: FloatArray, stop: StopContext) -> bool:
+    """Check for unit weights on the scale of the positive sample."""
+    if stop.positive is not None and stop.share is not None:
+        weights = weights[stop.positive] * stop.share
+    return bool(np.allclose(weights, 1.0, rtol=0.0, atol=1e-12))
+
+
 def _rule_state(
     state: HazardState,
     inputs: HazardInputs,
@@ -4467,7 +4474,7 @@ def _rule_state(
     part under other weights, as declared difference D4 of the targeting options reads a
     point fit (finding M4 of the bounded-hazard design).
     """
-    if np.allclose(inputs.weights, 1.0, rtol=0.0, atol=1e-12):
+    if _unit_weights(inputs.weights, stop):
         _, curves = influence(state, inputs, horizons)
     else:
         terms, _ = _score_terms(state, inputs, horizons)
@@ -5088,8 +5095,9 @@ class _TermRule:
         self._stopping = stopping
         self._solved = min(tol, RULE_TOL)
         self.gram, _ = self._whitened(state, inputs, horizons)
-        flat = self.gram.transform.T @ curves.reshape(-1, inputs.n)
-        spread = flat @ flat.T / inputs.n
+        count = curves.shape[-1]
+        flat = self.gram.transform.T @ curves.reshape(-1, count)
+        spread = flat @ flat.T / count
         ridge = SIGMA_FLOOR * float(np.trace(spread)) / (curves.shape[0] * curves.shape[1])
         self._spread = spread + (ridge or 1.0) * np.eye(spread.shape[0])
 
@@ -5126,7 +5134,7 @@ class _TermRule:
         """
         terms, _ = _score_terms(state, inputs, horizons)
         weights = np.asarray(inputs.weights, dtype=float)
-        if np.allclose(weights, 1.0, rtol=0.0, atol=1e-12):
+        if _unit_weights(weights, self._stop):
             contributions = np.hstack(
                 [
                     self._combination.reported_contributions(
@@ -5274,6 +5282,10 @@ def walk_curve(
                 for j in range(inputs.n_causes)
             ]
         )
+    if declared and stop is not None and stop.positive is not None and stop.share is not None:
+        # The initial metric uses second moments. Undo the full-row weight
+        # normalization before squaring, also for the coefficient covariance.
+        curves = curves[..., stop.positive] * stop.share
     sigma = np.maximum(np.mean(curves**2, axis=-1), SIGMA_FLOOR)
     metric: FloatArray | _TermRule | None = None
     if combination is not None:

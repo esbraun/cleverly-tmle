@@ -2409,7 +2409,6 @@ class _PolicyInterval:
     decisions: int
     largest: float
     reason: str = ""
-    exact: float = 0.0
     fold: tuple[PolicyRecord, PolicyRecord, tuple[float, float], _RatioComponent | None] | None = (
         None
     )
@@ -2431,7 +2430,7 @@ class _PolicyInterval:
         gradients = np.vstack([np.tile(s, (len(a.population.rows), 1)) for a, _, s, _ in folds])
         ratio = tuple(r for *_, r in folds if r is not None)
         assert not ratio or len(ratio) == len(folds)
-        bound, _ = observed_variance(
+        bound = observed_variance(
             arm, natural, alpha, (gradients[:, 0], gradients[:, 1]), ratio=ratio or None
         )
         return cls(bound, 1, variance)
@@ -2444,17 +2443,13 @@ class _PolicyInterval:
         if not any(p._contrast for p in parts):
             return None
         bound = sum(w * w * p._hidden for w, p in zip(weights, parts, strict=True))
-        exact = sum(
-            w * w * p._contrast.exact for w, p in zip(weights, parts, strict=True) if p._contrast
-        )
-        return cls(bound, 1, max(p.variance for p in parts), exact=exact)
+        return cls(bound, 1, max(p.variance for p in parts))
 
     def mapped(self, slope: float) -> _PolicyInterval:
         return replace(
             self,
             bound=self.bound * slope**2,
             largest=self.largest * slope**2,
-            exact=self.exact * slope**2,
         )
 
 
@@ -2926,7 +2921,6 @@ class ParameterEstimate:
         default=(), compare=False, repr=False, kw_only=True
     )
     _fold_diagnostic: bool = field(default=False, repr=False, kw_only=True)
-    _split_withheld: bool = field(default=False, repr=False, kw_only=True)
     _split_added: bool | None = field(default=None, repr=False, kw_only=True)
     _contrast: _PolicyInterval | None = field(default=None, repr=False, kw_only=True)
     _added: float = field(init=False, default=0.0, repr=False)
@@ -3045,26 +3039,6 @@ class ParameterEstimate:
             return False
         record = self.components[0]._record
         return record is not None and record.decisions > 1
-
-    @property
-    def _tilt_factor(self) -> float:
-        if self._contrast is None:
-            return 1.0
-        denominator = self.variance + self._added
-        numerator = self.variance + self._contrast.exact
-        if denominator == 0:
-            return np.inf if numerator else 1.0
-        return float(np.sqrt(numerator / denominator))
-
-    @property
-    def _withheld_tilt(self) -> bool:
-        from ._hidden import withhold_tilt
-
-        if self._split_withheld:
-            return True
-        return self._contrast is not None and withhold_tilt(
-            self.variance, self._added, self._contrast.exact
-        )
 
     @property
     def _split_variance(self) -> float:
@@ -6934,8 +6908,6 @@ def median_estimates(
             ),
             _level_hits=tuple(hit for part in restored for hit in part._level_hits),
             _level_loss=restored[0]._level_loss if restored else None,
-            _split_withheld=any(p._contrast and p._contrast.exact for p in parts)
-            and bool(np.median([p._tilt_factor for p in parts]) > 1.1),
             _inherited_flag=_MEDIAN_REASON
             if parts[0].supplies_inference
             and any(part._hidden for part in parts)

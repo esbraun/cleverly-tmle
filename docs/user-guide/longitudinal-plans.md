@@ -252,9 +252,9 @@ average with your settings and whether each validation fold has positive weight.
 The preview can also report a problem such as missing outcome bounds before it checks
 the names. The fit checks the names before it calls your policy.
 
-If a visit combines a dose with categories, the density model keeps a column for each
-combination seen among people still at risk. Only people with positive weight contribute
-to the balance check.
+If a visit combines a dose with categories, the density model has a column for each
+combination seen among people still at risk who have positive weight. Only those people
+contribute to the balance check.
 [Data-tuned caps and fitted policies](../technical-reference/longitudinal-tmle.md#data-tuned-caps-and-fitted-policies)
 gives the conditions for an interval.
 
@@ -418,6 +418,10 @@ than the price the customer got, given their history. This number is the density
 summary calls the policy ratio. By default the fit learns it with a classifier: the treatment
 learner learns to tell the plan's prices from the observed ones, and the summary's `Policy ratio`
 line names this route.
+
+When you leave the price range unspecified, the classifier estimates its edges separately
+at each visit. It uses training customers still under observation with positive weight and
+leaves out prices listed in `dose_atoms=`.
 
 The classifier must follow how the plan changes prices. A 10% rise held at 8 moves high and low
 prices by different amounts, so the example gives the classifier squares and products of the
@@ -642,7 +646,11 @@ trait that few people have, that coefficient's interval widens to match, and wit
 people it has none ([the rows behind a
 coefficient](conditional-effects.md#a-modifier-value-that-few-rows-have)).
 
-It also has no interval when too few of those people have an event to show how uncertain the
+When you choose a [stopping rule](../technical-reference/longitudinal-tmle.md#targeting-options-at-each-node)
+based on sample size, the fit counts each person with positive weight once across plans.
+In clustered data it counts each cluster with positive weight once.
+
+The coefficient also has no interval when too few of those people have an event to show how uncertain the
 coefficient is. In a survival fit one visit without an event in the group can be enough. You can use
 fewer visits or longer time intervals, join the group with a similar one, or report the estimate
 without an interval. In an SDR or IPSI survival projection, `event_free_visits` identifies

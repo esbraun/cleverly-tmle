@@ -12,8 +12,13 @@ from the whole range rather than the interior core bins.
 
 from __future__ import annotations
 
+import warnings
+from typing import Any
+
 import numpy as np
+import pandas as pd
 import pytest
+from scipy.special import expit
 from scipy.stats import norm
 
 from cleverly.exceptions import MethodConfigurationError
@@ -181,3 +186,192 @@ def test_the_size_estimate_matches_the_design_the_fit_builds() -> None:
         10_000, default_density_bins(10_000), 2
     )
     assert ratio == pytest.approx(8.0 ** (5.0 / 3.0), rel=0.15)
+
+
+@pytest.mark.parametrize("edges", [None, [-3.0, -0.5, 0.5, 3.0]])
+def test_zero_mass_gap_does_not_join_the_tails(edges):
+    from sklearn.linear_model import LogisticRegression
+
+    from cleverly.learners.crossfit import Folds
+
+    a = np.r_[np.linspace(-2, -1, 500), np.linspace(1, 2, 500), 0.0]
+    weights = np.ones(a.size)
+    weights[-1] = -0.0
+
+    def density(n):
+        return density_module.fit_conditional_density(
+            LogisticRegression(max_iter=500),
+            a[:n, None] ** 2,
+            a[:n],
+            weights[:n],
+            Folds(assignment=np.arange(n) % 5, n_folds=5),
+            edges=edges,
+        )[0]
+
+    expected, actual = density(1000), density(1001)
+    np.testing.assert_array_equal(actual.edges, expected.edges)
+    np.testing.assert_array_equal(actual.occupied, expected.occupied)
+    np.testing.assert_allclose(
+        actual.bin_probabilities[:-1], expected.bin_probabilities, atol=1e-12, rtol=0
+    )
+
+
+def test_preview_and_fit_count_only_positive_hazard_records(monkeypatch):
+    from sklearn.linear_model import LogisticRegression
+
+    from cleverly.learners.crossfit import Folds
+
+    a = np.r_[np.linspace(-2.0, 2.0, 1000), 7.0]
+    w = np.ones(a.size)
+    w[0] = 1e-100
+    w[-1] = 0
+    x = a[:, None] ** 2
+    folds = Folds.single(a.size)
+    learner = LogisticRegression(max_iter=500)
+    edges = density_module.bin_edges(a[:-1], 20)
+    bins = np.clip(np.digitize(a[:-1], edges) - 1, 0, len(edges) - 2)
+    design, _, _ = density_module._long_expansion(x[:-1], bins, len(edges) - 2)
+
+    def preview():
+        return density_module.plan_conditional_density(learner, a, w, folds, n_covariates=1)
+
+    def fit():
+        return density_module.fit_conditional_density(learner, x, a, w, folds)[0]
+
+    monkeypatch.setattr(density_module, "available_memory", lambda: design.nbytes - 1)
+    for call in (preview, fit):
+        with pytest.raises(MethodConfigurationError, match="Pass density_bins="):
+            call()
+    monkeypatch.setattr(density_module, "available_memory", lambda: design.nbytes + 1)
+    preview()
+    np.testing.assert_array_equal(fit().edges, edges)
+
+
+def _excluded_doses(extra: int = 40) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """A sample, and the same sample with rows of weight zero whose doses lie far outside it."""
+    rng = np.random.default_rng(421_001)
+    n = 400
+    w = rng.normal(size=n)
+    a = 2.5 + 0.5 * w + rng.normal(size=n)
+    frame = pd.DataFrame(
+        {
+            "W": w,
+            "A": a,
+            "B": 2.0 + 0.3 * a + rng.normal(size=n),
+            "M": np.where(rng.random(n) < 0.3, 0.0, a),
+            "F": rng.integers(0, 2, n).astype(float),
+            "Y": rng.binomial(1, expit(-0.8 + 0.3 * a + 0.3 * w)),
+            "wt": 1.05 + 0.3 * (np.arange(n) % 3),
+        }
+    )
+    assert extra <= n
+    padding = frame.iloc[:extra].assign(wt=0.0, Y=1 - frame.Y.iloc[:extra])
+    for name in ("A", "B", "M"):
+        padding[name] = rng.uniform(-9.0, 14.0, extra)
+    return frame, pd.concat([frame, padding], ignore_index=True)
+
+
+@pytest.mark.parametrize("route", ["policy", "msm", "atoms", "joint", "LTMLE", "SDR", "panel"])
+def test_excluded_doses_reach_no_decision_of_a_density_route(route: str) -> None:
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+
+    from cleverly.data import CausalData
+    from cleverly.estimators import TMLE
+    from cleverly.exceptions import PositivityWarning
+    from cleverly.interventions import JointPolicy, Scale, Shift
+    from cleverly.longitudinal import LTMLE, SDR
+    from cleverly.msm import MSM
+
+    learner = LogisticRegression(C=np.inf, max_iter=5000, tol=1e-10)
+    shared = {
+        "outcome_learner": learner,
+        "treatment_learner": learner,
+        "random_state": 421,
+        "simultaneous": False,
+    }
+    natural, up = Shift(0.0, cap=None), Shift(0.2, cap=None)
+    joint = JointPolicy("up", components={"A": up}, policy_kind="known")
+
+    def fit(frame: pd.DataFrame) -> Any:
+        if route in ("LTMLE", "SDR", "panel"):
+            first: Any = (["F", "A"]) if route == "panel" else "A"
+            same: Any = JointPolicy("same", components={}, policy_kind="known")
+            plans = (
+                {"same": [same, natural], "up": [joint, up]}
+                if route == "panel"
+                else {"same": natural, "up": up}
+            )
+            return (SDR if route == "SDR" else LTMLE)(
+                plans,
+                reference="same",
+                pseudo_learner=LinearRegression(),
+                n_folds=1,
+                ratio="density",
+                **shared,
+            ).fit(
+                frame,
+                outcome="Y",
+                treatment=[first, "B"],
+                baseline=["W"],
+                time_varying=[[], []],
+                continuous_treatment=["A", "B"],
+                weights="wt",
+            )
+        declared: dict[str, Any] = {"treatment": "M" if route == "atoms" else "A"}
+        if route == "joint":
+            declared = {"treatment": ["F", "A"], "continuous_treatment": ["A"]}
+        else:
+            declared["treatment_kind"] = "continuous"
+        policies = {"atoms": [Scale(1.1, cap=None)], "joint": [joint]}.get(route, [up])
+        target: dict[str, Any] = (
+            {"msm": MSM.linear(doses=(1.5, 2.5, 3.5))}
+            if route == "msm"
+            else {"policies": policies, "ratio": "density"}
+        )
+        data = CausalData.from_frame(frame, outcome="Y", covariates=["W"], weights="wt", **declared)
+        atoms = {"dose_atoms": [0.0]} if route == "atoms" else {}
+        return TMLE(**target, cross_fit=False, **shared).fit(data, **atoms).single()
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", PositivityWarning)
+        frames = _excluded_doses()
+        alone, padded = (fit(frame) for frame in frames)
+    n, rows = (len(frame) for frame in frames)
+    assert alone.estimates and padded.estimates.keys() == alone.estimates.keys()
+    for name, expected in alone.estimates.items():
+        actual = padded.estimates[name]
+        assert abs(actual.psi - expected.psi) < 1e-4 * expected.std_error
+        curve = np.asarray(actual.influence_curve)
+        assert (curve.size, np.size(expected.influence_curve)) == (rows, n)
+        np.testing.assert_array_equal(curve[n:], 0.0)
+        np.testing.assert_allclose(
+            curve[:n] * n / curve.size,
+            expected.influence_curve,
+            rtol=0,
+            atol=1e-3 * np.std(expected.influence_curve),
+        )
+        assert actual.inference == expected.inference
+
+
+@pytest.mark.parametrize("nominal", [None, 8])
+def test_the_panel_bin_count_ignores_excluded_doses(nominal: int | None) -> None:
+    from cleverly.longitudinal import LongitudinalData
+    from cleverly.longitudinal._memory_guard import refined_bins
+
+    alone, padded = (
+        refined_bins(
+            LongitudinalData.from_frame(
+                frame,
+                outcome="Y",
+                treatment=["A", "B"],
+                baseline=["W"],
+                time_varying=[[], []],
+                continuous_treatment=["A", "B"],
+                weights="wt",
+            ),
+            nominal,
+        )
+        # As many excluded rows as others, so the default count at every row would differ too.
+        for frame in _excluded_doses(extra=400)
+    )
+    assert padded == alone

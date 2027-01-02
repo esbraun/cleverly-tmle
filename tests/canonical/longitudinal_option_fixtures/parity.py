@@ -37,6 +37,7 @@ Three conventions are compared as declared, not as equal:
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
@@ -210,8 +211,9 @@ class _Plan:
 
 def _trim(entries: np.ndarray, quantile: float) -> ratio_trim_module.RatioTrim:
     """``trim_ratios`` on a given per-node ratio matrix, the shipped code end to end."""
+    data = SimpleNamespace(weights=np.ones(len(entries)))
     with mock.patch.object(ratio_trim_module, "node_ratio_entries", return_value=entries):
-        trims = ratio_trim_module.trim_ratios(None, (_Plan(),), None, quantile)  # type: ignore[arg-type]
+        trims = ratio_trim_module.trim_ratios(data, (_Plan(),), None, quantile)  # type: ignore[arg-type]
     return trims[_Plan.label]
 
 
