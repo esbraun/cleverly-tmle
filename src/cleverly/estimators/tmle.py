@@ -1553,7 +1553,9 @@ def _score_equations(result: TMLEResult, check: Any) -> Any:
     """Keep the equations that judge reported parameters outside constant cells."""
     data = result.data
     withheld = {
-        name for name, e in result.estimates.items() if e.inference == CONSTANT_ARM_CELL_STATUS
+        name
+        for name, e in result.estimates.items()
+        if e._as_input().inference == CONSTANT_ARM_CELL_STATUS
     }
     if not withheld:
         return check
@@ -2437,6 +2439,7 @@ class TMLE:
     _exempt_fold_floor: bool = False
 
     _check_levels = True
+    _repeat_retarget = False
 
     def __init__(
         self,
@@ -10238,6 +10241,7 @@ class TMLE:
             self._refuse_few_folds(data, (nuisance.folds,))
             estimator = copy.copy(self)
             estimator.repeats = 1
+            estimator._repeat_retarget = True
             if self.split_plan is not None:
                 # The label of a fit on supplied splits says so, for one of them too.
                 estimator.split_plan = SplitPlan.from_folds((nuisance.folds,))
@@ -12817,6 +12821,32 @@ class TMLE:
                 units=None if ids is None else np.asarray(ids),
                 grouped=grouped,
             )
+        if checks_cells and level_hits:
+            if (
+                eligible_hits
+                and self.interventions
+                and not self._repeat_retarget
+                and not data.declares_estimated_weights
+            ):
+                from ..interventions import Rule
+
+                known = {
+                    code
+                    for code, spec in zip(context.arms, self.interventions, strict=False)
+                    if isinstance(spec, Rule) and spec.rule_kind == "known"
+                }
+                for name, item in out.items():
+                    if item._before_level is not None and context.reads.get(name, set()) & known:
+                        out[name] = item._restore_mean()
+            from ..inference.influence import _LEVEL_WARNING
+
+            for name, item in out.items():
+                if item._level_source is not None:
+                    _warn(
+                        f"{name}, {item._level_hits[0]}. " + _LEVEL_WARNING,
+                        DataWarning,
+                        stacklevel=4,
+                    )
         sink = READS_SINK.get()
         if sink is not None:
             sink.update(context.reads)
@@ -14318,7 +14348,7 @@ def _carry_cell_status(
     out: dict[str, ParameterEstimate] = {}
     for name, estimate in estimates.items():
         source = pooled.get(name)
-        constant = source is not None and source.inference == CONSTANT_ARM_CELL_STATUS
+        constant = source is not None and source._as_input().inference == CONSTANT_ARM_CELL_STATUS
         separated = source is not None and source.inference == SEPARATED_SCORE_STATUS
         # A whole-sample contrast or ratio that inherited the range status from a mean it
         # reads, rather than taking it from its own value, passes it on.

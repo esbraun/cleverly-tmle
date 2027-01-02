@@ -2007,6 +2007,12 @@ keeps the ordinary interval at a node with one or two events. The study publishe
 whose exact lower end falls below 0.90 at n = 100 and 200, as F31's rare-event limit and not as a
 failure of the supplement (`tests/canonical/boundary_node_ltmle/regenerate.py`).
 
+A [binary rule mean](inference.md#a-binary-rule-mean-with-a-constant-final-level) can instead
+lose variation at just one final treatment level. Its separate allowance uses the preceding
+treatment and retention probabilities. For a whole node without cell mass the diagnostic
+spread uses the largest Bernoulli variance up to the hazard bound, capped at one quarter.
+The unseen-history decision still uses the variance at the bound.
+
 The supplement covers an `LTMLE` iterated-mean or hazard fit of a binary outcome or event, with
 one fold draw, the default variance, and no isotonic projection, fold average, learned rule or
 separable intervention. A hazard fit with covariates measured after baseline is outside it: its

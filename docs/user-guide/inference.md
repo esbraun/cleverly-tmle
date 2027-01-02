@@ -67,6 +67,11 @@ even though some untreated followers had costs. The data cannot tell you how muc
 vary among those treated followers. The [check](../technical-reference/longitudinal-tmle.md#a-node-with-no-event)
 can also remove intervals that would have covered the true value.
 
+For a yes/no outcome, a rule with one or two treatment decisions can have a
+[wider interval for the mean](../technical-reference/inference.md#a-binary-rule-mean-with-a-constant-final-level)
+when only one group at the last visit has a single outcome value. Check how many people
+followed the rule in that group and how likely they were to receive that treatment.
+
 For a single event, a hazard fit can still show the risk interval. If a group has
 zero events, the fit checks that its extra variance covers every follower who
 contributes to that group's score at the visit. Check how many people still
