@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
+from .. import _cautions as ca
 from . import _core
 from ._strips import fit_height, strip_figure
 
@@ -207,9 +208,7 @@ def weights(
 
     Notes
     -----
-    The figure carries no note text. It draws the fit's models or weights, not an estimate,
-    so it shows no support label: whether an estimate is experimental, with no checked
-    coverage, is in the result's ``summary()``. Read :func:`~cleverly.plotting.notes` on
+    For the model or weight diagnostics, read :func:`~cleverly.plotting.notes` on
     the figure before you publish it. For this plot the notes say which horizon and repeat
     are drawn, where no limit line applies and why, and how many units carry a weight of
     zero. For a continuous-time survival fit they say which units each box holds and how the
@@ -517,6 +516,7 @@ def weights(
     if not all(item.unit_weights for item in series):
         found.append("The data's weights multiply the limit, so no limit line is drawn.")
     found.append("Descriptive: the weights are read from the fit, with no interval.")
+    found.extend(ca.lines(getattr(result, "estimates", {})))
     _core.add_notes(bottom, found)
     _end_labels(bottom, float(times[-1]), ends)
     return fig
@@ -825,9 +825,7 @@ def balance(
 
     Notes
     -----
-    The figure carries no note text. It draws the fit's models or weights, not an estimate,
-    so it shows no support label: whether an estimate is experimental, with no checked
-    coverage, is in the result's ``summary()``. Read :func:`~cleverly.plotting.notes` on
+    For the model or weight diagnostics, read :func:`~cleverly.plotting.notes` on
     the figure before you publish it. For this plot the notes give the standardized
     difference and the weights used, and name the covariates not drawn or the page drawn.
 
@@ -1073,6 +1071,7 @@ def balance(
     )
     if undefined:
         found.append(f"No difference is drawn for {', '.join(undefined)}, which does not vary.")
+    found.extend(ca.lines(getattr(source, "estimates", {})))
     _core.add_notes(fig, found)
     fit_height(fig, axes, columns, panel_height)
     return fig

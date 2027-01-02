@@ -809,7 +809,7 @@ class TestTheClusteredCrossFitBootstrapIsADiagnostic:
         result, seen = self.bootstrapped()
         summary = result.summary()
         assert "percentile 95% CI" in _bootstrap_table(summary).columns
-        assert "bootstrap_experimental" in summary.note_codes, "missing bootstrap_experimental"
+        assert "experimental" in summary.note("bootstrap_cautions").text
         for estimate in result.estimates.values():
             assert estimate.bootstrap.support.label == "experimental"
             assert {"bootstrap_ci_lower", "bootstrap_ci_upper"} <= set(estimate.to_dict())

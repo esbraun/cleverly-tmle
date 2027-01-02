@@ -11,13 +11,12 @@ import numpy as np
 import pytest
 from sklearn.linear_model import LinearRegression
 
-from cleverly import OutcomeTailWarning
 from cleverly import _support as s
 from cleverly.datasets import make_linear_ate
 from cleverly.estimators import TMLE
 from tests.conftest import linear_in_sample
 from tests.unit.test_known_score_att import _sampled_fit, _sampled_frame
-from tests.unit.test_outcome_tail import BINARY, BOUNDED, UNBOUNDED
+from tests.unit.test_outcome_tail import BINARY, BOUNDED, UNBOUNDED, UNSEEN
 from tests.unit.test_replicate_weights import _brr_frame, _data
 
 ROWS = {row.id: row for row in s.registered_rows()}
@@ -224,8 +223,7 @@ def test_fixed_and_replicate_weights(name: str) -> None:
 def test_arm_means_derived_difference_band_bootstrap_and_retarget() -> None:
     frame = make_linear_ate(n=2000, seed=1)[0]
     estimator = TMLE(**linear_in_sample(estimands=("ey1", "ey0"), simultaneous=True, n_bootstrap=3))
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always", OutcomeTailWarning)
+    with warnings.catch_warnings():
         result = estimator.fit(frame, outcome="Y", treatment="A").single()
         _check_fit(result, "T01.continuous")
         assert result["ey1"].psi != result["ey0"].psi
@@ -240,11 +238,10 @@ def test_arm_means_derived_difference_band_bootstrap_and_retarget() -> None:
             assert record.support.label == "experimental"
             assert record.support.reason.count(UNBOUNDED) == 1
             assert f"licenses no {kind}" in record.support.reason
-        assert [str(w.message) for w in caught if w.category is OutcomeTailWarning] == [UNBOUNDED]
-        caught.clear()
+        assert contrast.to_dict()["assumptions"].count(UNSEEN) == 1
         estimates, _ = result.estimator.retarget(result.data, result.nuisance, estimands=("ate",))
         assert estimates["ate"].support == result["ey1"].support
-        assert [str(w.message) for w in caught if w.category is OutcomeTailWarning] == [UNBOUNDED]
+        assert estimates["ate"].to_dict()["assumptions"].count(UNSEEN) == 1
 
 
 @pytest.mark.parametrize("condition", [UNBOUNDED, BINARY, BOUNDED])
@@ -272,33 +269,20 @@ def test_assessment_evalue_and_interval_plots_keep_the_condition(condition: str)
         result = _workflow(frame, seed)
     experimental = condition == UNBOUNDED
     with warnings.catch_warnings():
-        warnings.simplefilter("error", OutcomeTailWarning)
         curve = result.diagnostics.truncation_curve([0.001, 0.002])
         rows = curve.to_frame()
-        assert len(rows) == 2 and all(condition in reason for reason in rows["support_reason"])
-        if experimental:
-            assert set(rows["support"]) == {"experimental"}
-        else:
-            assert "support" not in rows
+        expected = UNSEEN if experimental else condition
+        count = int(condition != BINARY)
+        assert len(rows) == 2 and all(s.count(expected) == count for s in rows["assumptions"])
         value = result.sensitivity.evalue()
         assert value.support.label == result["ate"].support.label
-        assert value.to_dict()["support_reason"] == value.support.reason
-        code = "experimental" if experimental else "outcome_assumption"
-        assert value.summary().note(code).text.count(condition) == 1
-        full = " ".join(value.summary(detail="full").as_text().split())
-        assert full.count(condition) == 1
-        if experimental:
-            assert "Why experimental:" not in full
-            other = replace(
-                value, support=replace(value.support, reason="Other cause. " + condition)
-            )
-            text = " ".join(other.summary(detail="full").as_text().split())
-            assert text.count(condition) == 1
-            assert "Why experimental: Other cause." in text
+        assert value.to_dict()["assumptions"].count(expected) == count
+        for detail in ("short", "full"):
+            text = " ".join(value.summary(detail=detail).as_text().split())
+            assert text.count(expected) == count
         assessment = result.assess(random_state=1)
         item = next(i for i in assessment.diagnostics.items if i.name == "nuisance_models")
-        assert item.detail.count(condition) == 1
-        assert ("experimental:" in item.detail) == experimental
+        assert item.detail.count(expected) == count
         for draw, source in [
             (plotting.forest, result),
             (plotting.sensitivity, curve),
@@ -306,7 +290,7 @@ def test_assessment_evalue_and_interval_plots_keep_the_condition(condition: str)
         ]:
             figure = draw(source)
             try:
-                assert " ".join(plotting.notes(figure)).count(condition) == 1
+                assert " ".join(plotting.notes(figure)).count(expected) == count
             finally:
                 plt.close(figure)
 
@@ -314,7 +298,7 @@ def test_assessment_evalue_and_interval_plots_keep_the_condition(condition: str)
 def test_retargeting_each_draw_warns_only_on_the_outer_fit() -> None:
     from sklearn.linear_model import LogisticRegression
 
-    from tests.unit.test_outcome_tail import _binary_twins, _tail_messages
+    from tests.unit.test_outcome_tail import _binary_twins
 
     options = linear_in_sample(
         estimands=("ate",),
@@ -323,13 +307,12 @@ def test_retargeting_each_draw_warns_only_on_the_outer_fit() -> None:
         n_folds=3,
         repeats=3,
     )
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always", OutcomeTailWarning)
+    with warnings.catch_warnings():
         result = TMLE(**options).fit(_binary_twins()[0], outcome="Y", treatment="A").single()
-        assert result.n_repeats == 3 and _tail_messages(caught) == [BINARY]
+        assert result.n_repeats == 3 and UNSEEN not in result["ate"].to_dict()["assumptions"]
         assert BINARY in result.sensitivity.evalue().support.reason
         result.sensitivity.omitted_confounding(cf_y=0.05, cf_d=0.05)
-        assert _tail_messages(caught) == [BINARY]
+        assert UNSEEN not in result["ate"].to_dict()["assumptions"]
 
 
 @pytest.mark.parametrize("condition", [BINARY, UNBOUNDED])
@@ -345,7 +328,6 @@ def test_bootstrap_notes_keep_the_outcome_once(condition: str, requested: int) -
 
     frame = _binary_twins()[0] if condition == BINARY else _continuous(10, 0)[0]
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", OutcomeTailWarning)
         result = (
             TMLE(**linear_in_sample(estimands=("ate",), n_bootstrap=requested, n_jobs=1))
             .fit(frame, outcome="Y", treatment="A")
@@ -359,9 +341,8 @@ def test_bootstrap_notes_keep_the_outcome_once(condition: str, requested: int) -
         fig = plotting.bootstrap(result)
         try:
             notes = " ".join(plotting.notes(fig))
-            assert notes.count(condition) == 1
-            assert ("experimental" in notes) == experimental
-            if requested == 5 and condition == BINARY:
-                assert "5 usable" in notes and "200" in notes and "95%" in notes
+            assert notes.count(UNSEEN) == int(condition == UNBOUNDED)
+            for item in summary.cautions:
+                assert item.advice() in notes
         finally:
             plt.close(fig)

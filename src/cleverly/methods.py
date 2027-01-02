@@ -365,6 +365,22 @@ class MethodAvailability:
     available: bool
     refusal: Refusal | None = None
     only: str | None = None
+    _rule_value: bool = field(default=False, repr=False, compare=False)
+
+    @property
+    def interval_note(self) -> str | None:
+        """The interval condition or theory gap determined by this method."""
+        from ._cautions import DR_ESTIMATED, DR_KNOWN
+
+        if not self.available:
+            return None
+        if self._rule_value:
+            return "The interval for a learned rule value or contrast is experimental."
+        if self.name in {"drtmle", "survival_drtmle"}:
+            return f"{DR_ESTIMATED} {DR_KNOWN}"
+        if self.name == "atmle":
+            return "The working-model interval with external data is experimental."
+        return None
 
     @property
     def reason(self) -> str | None:
@@ -461,7 +477,8 @@ class MethodAvailabilities(tuple[MethodAvailability, ...]):
         Returns
         -------
         dataframe
-            Columns ``method``, ``available``, ``only``, ``reason_code`` and ``reason``.
+            Columns ``method``, ``available``, ``only``, ``interval_note``,
+            ``reason_code`` and ``reason``.
         """
         from .utils.frames import frame_from_dict
 
@@ -470,6 +487,7 @@ class MethodAvailabilities(tuple[MethodAvailability, ...]):
                 "method": [record.name for record in self],
                 "available": [record.available for record in self],
                 "only": [record.only for record in self],
+                "interval_note": [record.interval_note for record in self],
                 "reason_code": [
                     None
                     if record.refusal is None
@@ -850,8 +868,8 @@ class Targeting:
         resolves one interval per solve from the outcome: at most 0.0005 from either end of
         the outcome range, and closer when events are rare or outcomes fill a small part of
         ``q_bounds``. A number in (0.5, 1) gives the fixed interval
-        ``[1 - submodel_alpha, submodel_alpha]``, applied after every step. No study covers a
-        number, so such a fit reads experimental. Linear updates ignore the setting.
+        ``[1 - submodel_alpha, submodel_alpha]``, applied after every step.
+        Linear updates ignore the setting.
         ``g_bounds`` limits treatment probabilities separately. ``Inference.alpha``
         sets the significance level.
     target_weights : bool, default=False
@@ -1562,14 +1580,14 @@ BASELINE_BCA_REFUSAL = Refusal(
     RefusalReason.API_REDIRECTION,
     "bootstrap_interval='bca' asks for the bias-corrected and accelerated bootstrap interval. "
     "The sequential g-computation, IPW and parametric g-formula baselines report the "
-    "percentile bootstrap interval only, under the experimental label.",
+    "percentile bootstrap interval only.",
     alternative="Fit LTMLE or SDR (method='tmle' or method='sdr') for the BCa interval.",
 )
 
 #: Why the sequential baselines refuse ``cluster_variance="jackknife"``.
 _BASELINE_JACKKNIFE = Refusal(
     RefusalReason.INFERENCE_GAP,
-    "cluster_variance='jackknife' ships for LTMLE (experimental). The sequential "
+    "cluster_variance='jackknife' is available for LTMLE. The sequential "
     "g-computation, IPW and parametric g-formula baselines report the cluster-robust "
     "influence-curve variance only.",
     alternative="Use cluster_variance='influence_curve', or fit method='tmle'.",
@@ -1612,8 +1630,7 @@ ENGINE_ONLY: Mapping[str, Refusal] = {
     "joint_learner": Refusal(
         RefusalReason.API_REDIRECTION,
         "joint_learner= replaces every sequential regression and unset mechanism of an LTMLE "
-        "fit with one Deep LTMLE network per fold. No method object carries it. A fit with "
-        'joint_initial="stack" has a support row; a fit of the network alone reads experimental.',
+        "fit with one Deep LTMLE network per fold. No method object carries it.",
         alternative=(
             "Fit the estimator: LTMLE(regimens, joint_learner=TDTransformer()).fit(frame, ...), "
             "with TDTransformer from cleverly.learners.torch."
@@ -3403,9 +3420,8 @@ class SDRMethod(TMLEMethod):
     inference : Inference
         Interval and resampling settings.  The bootstrap publishes a percentile or BCa
         interval (``bootstrap_interval``) and a sup-t band beside the fit's own interval.
-        The registered long-horizon SDR rows (``G46.sdr``) license the BCa interval of an
-        in-sample fit in their settings at the gated size; every other bootstrap interval,
-        and every bootstrap band, carries the label ``experimental``.
+        A cross-fitted bootstrap interval is experimental. Read the cautions on
+        the bootstrap separately from those on the original estimate.
     runtime : Runtime
         Seed, run identifier, and parallelism.
     name : str
@@ -3848,9 +3864,8 @@ class IPSIMethod(TMLEMethod):
     inference : Inference
         Interval and resampling settings.  The bootstrap publishes a percentile or BCa
         interval (``bootstrap_interval``) and a sup-t band beside the fit's own interval.
-        The registered long-horizon SDR rows (``G46.sdr``) license the BCa interval of an
-        in-sample fit in their settings at the gated size; every other bootstrap interval,
-        and every bootstrap band, carries the label ``experimental``.
+        A cross-fitted bootstrap interval is experimental. Read the cautions on
+        the bootstrap separately from those on the original estimate.
     runtime : Runtime
         Seed, run identifier, and parallelism.
     name : str

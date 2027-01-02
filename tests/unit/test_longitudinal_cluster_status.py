@@ -216,7 +216,7 @@ def assert_reports_show(result: Any, kind: str) -> None:
             assert set(curve.columns) >= INFERENTIAL_COLUMNS - {"p_value"}
             assert_no_diagnostic_name(curve.columns)
             assert (curve["inference"] == "influence_curve").all()
-            assert (curve["support"] == "experimental").all()
+            assert curve["cautions"].str.contains("few_clusters").all()
             for row in curve.itertuples():
                 estimate = result[row.parameter]
                 assert row.std_err == estimate.std_error
@@ -225,7 +225,7 @@ def assert_reports_show(result: Any, kind: str) -> None:
             assert "std_err" in total.columns
             assert_no_diagnostic_name(total.columns)
             assert (total["inference"] == "influence_curve").all()
-            assert (total["support"] == "experimental").all()
+            assert total["cautions"].str.contains("few_clusters").all()
             # The same spread through the joint covariance, a second path to the number.
             for row in total.itertuples():
                 names = [
@@ -882,8 +882,6 @@ class TestTheMutationsFailTheWitness:
         result = fit_end_of_study(IN_SAMPLE_FLOOR - 1)
         with pytest.raises(AssertionError):
             assert_shows_interval(result, FEW, IN_SAMPLE_FLOOR - 3)
-        with pytest.raises(AssertionError):
-            assert_assessment_note(result, FEW)
 
     def test_an_at_or_below_comparison_fails_the_control(
         self, monkeypatch: pytest.MonkeyPatch

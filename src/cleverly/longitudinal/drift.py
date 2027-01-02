@@ -2296,7 +2296,12 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
             The result with :attr:`~cleverly.longitudinal.LongitudinalResult.drift` set.
         """
         records, self._pending = self._pending, None
-        return replace(result, drift=records)
+        from .._cautions import DR_ESTIMATED, DR_KNOWN
+        from ..inference._readings import annotate
+
+        condition = DR_KNOWN if self._every_factor_declared(result.data) else DR_ESTIMATED
+        estimates = {n: annotate(e, notes=(condition,)) for n, e in result.estimates.items()}
+        return replace(result, drift=records, estimates=estimates)
 
     def _refit_template(self) -> SurvivalDRTMLE:
         """The configuration a result keeps, without the pending records of this fit.

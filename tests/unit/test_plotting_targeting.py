@@ -263,9 +263,12 @@ def test_band_support_follows_the_drawn_score(
         else:
             assert _band_marks(fig.axes[0])
             member = fit.rows("toc", name)[0]
-            assert member["band_support"] == ("supported" if name == "risk" else "experimental")
-            assert f"The band for {name} is {member['band_support']}." in text
-            assert member["band_support_reason"] in text
+            assert member["band_caution_counts"] is not None
+            assert f"The band for {name}" in text
+            for record in member["band_caution_counts"]:
+                from cleverly._cautions import CODES, Caution
+
+                assert Caution(CODES[record["code"]][0], **record).advice() in text
             assert "grid points only" in text
     for view in ("difference", "gain"):
         fig = targeting(fit, view=view)

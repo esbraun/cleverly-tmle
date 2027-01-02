@@ -411,7 +411,7 @@ def _score_notes(check: ScoreCheck) -> list[Note]:
         notes.append(
             note("equations_only", vocabulary.NOTE_TEXTS["equations_only"].format(reason=reason))
         )
-    elif check.corrected:
+    elif check.corrected and check.inference == "influence_curve":
         notes.append(note("dr_curve", vocabulary.NOTE_TEXTS["dr_curve"]))
     if any(_is_correction(row) for row in check.rows):
         notes.append(note("correction_rows", vocabulary.NOTE_TEXTS["correction_rows"]))

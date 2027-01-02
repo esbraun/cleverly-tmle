@@ -56,6 +56,24 @@ def fit(cls: type = LTMLE, **settings: Any) -> Any:
 BCA_ONLY = "ey_regimen[high]"
 
 
+def private_records(result: Any) -> Any:
+    """Check the public findings separately from the score classifier."""
+    import json
+
+    import pandas as pd
+
+    table = result.to_frame()
+    assert "support" not in table and "support_reason" not in table
+    records = []
+    for name, cell in zip(table["estimand"], table["caution_counts"], strict=True):
+        item = result.estimates[name]
+        assert json.loads(cell) == item.to_dict()["caution_counts"]
+        records.append(
+            {"estimand": name, "support": item.support.label, "support_reason": item.support.reason}
+        )
+    return pd.DataFrame(records)
+
+
 def wald_labels(frame: Any) -> set[str]:
     """The labels of the estimates whose Wald interval the row's study measured."""
     assert BCA_ONLY in set(frame["estimand"])
@@ -73,7 +91,7 @@ def bounded() -> Any:
 
 
 def test_a_converged_fit_keeps_its_label(default: Any) -> None:
-    frame = default.to_frame()
+    frame = private_records(default)
     assert default.diagnostics.score_equations().passed
     assert wald_labels(frame) == {"supported"}
     reasons = frame.get("support_reason")
@@ -85,7 +103,7 @@ def test_a_walk_held_short_by_its_step_bound_reads_experimental(default: Any, bo
     assert not bounded.diagnostics.score_equations().passed
     moved = (bounded.to_frame()["psi"] - default.to_frame()["psi"]).abs().max()
     assert moved > 0.01
-    frame = bounded.to_frame()
+    frame = private_records(bounded)
     assert (frame["support"] == "experimental").all()
     reasons = frame["support_reason"]
     assert reasons.str.startswith(SCORE_OPENING).all()
@@ -106,12 +124,12 @@ def test_the_verdict_is_what_labels_the_fit(monkeypatch: pytest.MonkeyPatch) -> 
     # Deliberate mutation: a verdict that never finds an unsolved node restores the old label,
     # so the condition, not the key, is what reads the walk.
     monkeypatch.setattr(estimator_module, "longitudinal_score_reason", lambda check: None)
-    frame = fit(step_bound=BOUND).to_frame()
+    frame = private_records(fit(step_bound=BOUND))
     assert wald_labels(frame) == {"supported"}
 
 
 def test_the_bootstrap_reads_the_same_label() -> None:
-    frame = fit(step_bound=BOUND, n_bootstrap=19).to_frame()
+    frame = private_records(fit(step_bound=BOUND, n_bootstrap=19))
     assert (frame["support"] == "experimental").all()
     reason = frame["support_reason"].iloc[0]
     assert reason.count(SCORE_OPENING) == 1
@@ -121,16 +139,18 @@ def test_a_saved_fit_keeps_the_label(bounded: Any, tmp_path: Path) -> None:
     path = tmp_path / "bounded.cleverly"
     bounded.save(path)
     loaded = cleverly.load(path)
-    assert loaded.to_frame()["support"].tolist() == bounded.to_frame()["support"].tolist()
     assert (
-        loaded.to_frame()["support_reason"].tolist()
-        == bounded.to_frame()["support_reason"].tolist()
+        private_records(loaded)["support"].tolist() == private_records(bounded)["support"].tolist()
+    )
+    assert (
+        private_records(loaded)["support_reason"].tolist()
+        == private_records(bounded)["support_reason"].tolist()
     )
 
 
 def test_a_method_without_targeting_steps_is_left_alone() -> None:
     # SDR fluctuates nothing, so a walk's step bound cannot leave it a score to solve.
-    frame = fit(SDR).to_frame()
+    frame = private_records(fit(SDR))
     assert len(frame) > 0
     reasons = frame.get("support_reason")
     assert reasons is None or not reasons.fillna("").str.contains(SCORE_OPENING).any()
@@ -156,13 +176,13 @@ def test_the_verdict_reads_every_draw(monkeypatch: pytest.MonkeyPatch) -> None:
             )
 
     def unlabelled(result: Any) -> bool:
-        reasons = result.to_frame().get("support_reason")
+        reasons = private_records(result).get("support_reason")
         return reasons is None or not reasons.fillna("").str.contains(SCORE_OPENING).any()
 
     result = repeated()
     report = result.diagnostics.score_equations()
     assert {row.draw for row in report.rows if row.relative_score > report.tolerance} == {2}
-    frame = result.to_frame()
+    frame = private_records(result)
     assert (frame["support"] == "experimental").all()
     assert frame["support_reason"].str.contains(SCORE_OPENING).all()
     assert frame["support_reason"].str.contains("split 2").all()
@@ -226,7 +246,7 @@ def test_a_fit_that_met_its_declared_rule_keeps_its_label(
     # because no cell measured them, whatever the score.
     measured = ["risk_regimen[arm1 @ t=5]", "ate_regimen[arm1 vs arm0 @ t=5]"]
     assert all(result[name].support.label == "supported" for name in measured)
-    assert not result.to_frame()["support_reason"].str.startswith(SCORE_OPENING).any()
+    assert not private_records(result)["support_reason"].str.startswith(SCORE_OPENING).any()
 
     relative_only = _support._unsolved_row
 
@@ -236,7 +256,7 @@ def test_a_fit_that_met_its_declared_rule_keeps_its_label(
     monkeypatch.setattr(_support, "_unsolved_row", mutated)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        flipped = laws.fit_l4(frame, stopping="scaled_var").to_frame()
+        flipped = private_records(laws.fit_l4(frame, stopping="scaled_var"))
     assert (flipped["support"] == "experimental").all()
     assert flipped["support_reason"].str.startswith(SCORE_OPENING).all()
 
@@ -248,9 +268,9 @@ def test_a_bounded_working_model_fit_reads_experimental() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         solved, short = fit_dose(), fit_dose(step_bound=BOUND)
-    assert (solved.to_frame()["support"] == "supported").all()
+    assert (private_records(solved)["support"] == "supported").all()
     assert not short.diagnostics.score_equations().passed
-    frame = short.to_frame()
+    frame = private_records(short)
     assert (frame["support"] == "experimental").all()
     assert frame["support_reason"].str.contains("working-model term").all()
 
@@ -259,9 +279,11 @@ def test_a_bounded_policy_weighted_fit_reads_experimental() -> None:
     # Restamped with ``policy=True``, so the label reads the ``wald_policy`` kind of its row.
     from tests.unit.test_policy_variance import _fit as pricing_fit
 
-    assert (pricing_fit(variance="policy_weighted").to_frame()["support"] == "supported").all()
+    assert (
+        private_records(pricing_fit(variance="policy_weighted"))["support"] == "supported"
+    ).all()
     short = pricing_fit(variance="policy_weighted", step_bound=BOUND)
     assert not short.diagnostics.score_equations().passed
-    frame = short.to_frame()
+    frame = private_records(short)
     assert (frame["support"] == "experimental").all()
     assert frame["support_reason"].str.startswith(SCORE_OPENING).all()

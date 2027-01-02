@@ -34,10 +34,8 @@ Gateaux derivative of the functional), ``tests/unit/test_remainder_mediation.py`
 second-order remainder and the robustness table), and ``tests/unit/test_mediation_exact.py``,
 ``test_mediation_targeting.py`` and ``test_mediation_crossfit.py`` (the engine on the finite law,
 the solved scores and the fold rule).  The registered ``mediation-static`` and
-``mediation-incremental`` studies measure the configurations of :data:`MEDIATION_MEASURED`, which
-read ``supported`` when cross-fitted on at least :data:`MEDIATION_MEASURED_FOLDS` folds with two
-arms (:func:`mediation_support`).  Every other configuration reads ``experimental``.  Without ``Z``
-that includes the static effects on the ratio scale, and every effect of a continuous outcome.
+``mediation-incremental`` studies measure the configurations of :data:`MEDIATION_MEASURED`
+with two arms and at least :data:`MEDIATION_MEASURED_FOLDS` cross-fitting folds.
 
 Robustness (plan X5 2.4, pinned on the finite law): the estimate is consistent when any one of
 ``g``, ``q``, ``h``, ``r``, ``b`` and the pseudo-regressions is wrong, and under the pairs
@@ -266,16 +264,14 @@ def mediation_support(
 ) -> Support:
     """The support of a mediation fit's intervals.
 
-    A fit reads ``supported`` when a registered study measures its configuration
+    A fit matches a registered study when the study measures its configuration
     (:data:`MEDIATION_MEASURED`) on its effect scale, it is cross-fitted on at least
     :data:`MEDIATION_MEASURED_FOLDS` folds and it has two arms.
-    Otherwise it reads ``experimental``, with every reason that applies.  The blocks are measured
+    The blocks are measured
     on the difference scale, so a fit reads the blocks' support with ``scale="difference"`` and
     its effects' support with its own scale.
 
-    The label does not read the learners: a cross-fitted fit of a measured configuration reads
-    ``supported`` whatever learners fill its slots, the default Super Learner included.  The
-    claim is conditional on them.  The study validates the interval with correctly specified
+    The study validates the interval with correctly specified
     nuisances, and the interval holds under rate conditions you check for your own learners:
     those of Theorem 3 of Díaz et al. (2021) for the static functionals, and for
     ``"incremental"`` those of Theorem 4.1 of Hejazi et al. (2023), including its condition C4
@@ -293,19 +289,19 @@ def mediation_support(
         The outcome type.
     n_folds : int
         The realized folds of the fit's split, ``1`` for an in-sample fit. Below
-        :data:`MEDIATION_MEASURED_FOLDS` a cross-fitted fit reads ``experimental``.
+        :data:`MEDIATION_MEASURED_FOLDS` a cross-fitted fit differs from the study.
     arms : int
         The treatment levels.
     scale : {"difference", "ratio"}
         The scale of the estimates the support describes.
     tilt_ratio : float or None, default None
         For ``"incremental"``, the largest ``max(delta, 1 / delta)`` over the fit's
-        interventions. Above :data:`MEDIATION_MEASURED_TILT_RATIO` the fit reads
-        ``experimental``. Read only for ``"incremental"``.
+        interventions. The largest ratio the study measured is
+        :data:`MEDIATION_MEASURED_TILT_RATIO`. Read only for ``"incremental"``.
     bound : float or None, default None
         The lower bound of the treatment probabilities the fit divides by, or ``None`` for
         ``g_bounds="auto"``. The studies ran ``"auto"``, so a bound above ``"auto"`` at ``n``
-        makes the fit experimental: a bound inside the range of the true propensity leaves a
+        exceeds the studied setting. A bound inside the true propensity range leaves a
         first-order remainder the interval does not include.
     n : float or None, default None
         The sample size ``"auto"`` resolves at. Needed with ``bound``.
@@ -323,22 +319,11 @@ def mediation_support(
     Examples
     --------
     >>> from cleverly.estimators.mediation import mediation_support
-    >>> mediation_support(
-    ...     functional="interventional",
-    ...     confounder=True,
-    ...     outcome="binary",
-    ...     n_folds=10,
-    ...     arms=2,
-    ... ).label
-    'supported'
-    >>> mediation_support(
-    ...     functional="interventional",
-    ...     confounder=True,
-    ...     outcome="binary",
-    ...     n_folds=5,
-    ...     arms=2,
-    ... ).label
-    'experimental'
+    >>> settings = dict(functional="interventional", confounder=True, outcome="binary", arms=2)
+    >>> bool(mediation_support(n_folds=10, **settings).evidence)
+    True
+    >>> bool(mediation_support(n_folds=5, **settings).evidence)
+    True
     """
     theorem = (
         "Theorem 4.1 of Hejazi et al. (2023)"
@@ -637,11 +622,8 @@ class MediationResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         fit has no separate reference. For two static arms the log Wald interval
         can cover too rarely when risk is close to one.
 
-        An odds ratio reads experimental: no study measures it.  A risk ratio reads the
-        support of the fit's effects on the ratio scale.  A study measures those for the
-        interventional effects of a binary outcome with a mediator-outcome confounder only, so
-        every other risk ratio is experimental, an interventional one without the confounder
-        included (X162-F1, X224).
+        The study measured interventional risk ratios for a binary outcome
+        with a mediator-outcome confounder.
 
         Parameters
         ----------
@@ -819,9 +801,8 @@ class MediationResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         -------
         DataFrame
             The columns of :meth:`ParameterEstimate.to_dict
-            <cleverly.ParameterEstimate.to_dict>`: ``estimand``, ``psi``, ``support``,
-            ``std_err``, ``ci_lower``, ``ci_upper`` and ``p_value`` on an estimate with
-            inference, and the support reason columns on an experimental one.
+            <cleverly.ParameterEstimate.to_dict>` include ``estimand``, ``psi``, ``cautions``,
+            ``assumptions`` and ``std_err``, ``ci_lower``, ``ci_upper`` and ``p_value``.
         """
         rows = [estimate.to_dict() for estimate in self.estimates.values()]
         keys = list(dict.fromkeys(key for row in rows for key in row))
@@ -957,7 +938,8 @@ class MediationTMLE:
     pseudo_learner : estimator or None
         The pseudo-regressions ``u`` and ``v`` on ``(A, W)``, a regression.
     cross_fit : bool
-        Fit the nuisances out of fold.  An in-sample fit reads experimental.
+        Fit the nuisances out of fold. An in-sample fit uses the same rows for learning
+        and estimation.
     n_folds : int
         The cross-fitting folds.
     learner_folds : int
@@ -1676,7 +1658,16 @@ class MediationTMLE:
             if data.family == "binomial" and np.any(mask):
                 count = rarer_events(data.outcome[mask])
                 if count < 10:
-                    items.append(Caution("thin_data", "few_events", count, 10, f"exposure {arm}"))
+                    items.append(
+                        Caution(
+                            "thin_data",
+                            "few_events",
+                            count,
+                            10,
+                            f"exposure {arm}",
+                            non_events=bool(data.outcome[mask].mean() > 0.5),
+                        )
+                    )
         unavailable = (
             ("poor_overlap not checked for the mediator ratio.",)
             if isinstance(targeting, IncrementalTargeting)
@@ -1694,7 +1685,7 @@ class MediationTMLE:
                 else "Theorem 3 of Díaz et al. (2021)"
             )
             notes.append(
-                f"experimental: an in-sample fit; {theorem} needs cross-fitting or a Donsker class"
+                f"This fit used the same rows. {theorem} needs cross-fitting or a Donsker class"
             )
         provenance = record(
             data, folds, random_state=self.random_state, run_id=self.run_id, learners=(self,)

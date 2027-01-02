@@ -376,7 +376,7 @@ def test_the_estimate_cap_leaves_the_shipped_intermediate_row_licensed(
     from cleverly.validation import _interpretation as interpretation
 
     # What the capped reading of a learned rule says, on the shipped rows' instrument.
-    said = "the estimate that these limits adjust is experimental"
+    said = "the study does not cover the estimate that these limits adjust"
     (row,) = [
         item for item in _rows() if item.instrument == "ovb_limit" and item.rule == "intermediate"
     ]

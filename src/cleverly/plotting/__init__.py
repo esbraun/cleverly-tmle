@@ -3,8 +3,8 @@
 Each function draws numbers the object already holds, labels them in words, and never draws
 an interval or band the fit did not compute. A result whose inference is withheld draws its
 points with no interval. The figure carries no notes: :func:`notes` returns what a reader of
-one fit may need, such as why an interval is missing or that the fit or its band is
-experimental (its interval has no checked coverage), and ``summary()`` prints the same
+one fit may need, such as why an interval is missing or what affects joint coverage.
+``summary()`` prints the same
 statements for the result. Check one of them before you publish a figure.
 
 matplotlib is an optional dependency (``pip install "cleverly[plot]"``). Importing

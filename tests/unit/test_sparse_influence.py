@@ -135,7 +135,7 @@ class TestTheWarning:
             warn_sparse_influence(self._report(20), cross_fitted=False)
         text = str(record[0].message)
         assert "n_bootstrap=199" in text and "399" not in text
-        assert "BCa interval is experimental" in text
+        assert "experimental" not in text and "bootstrap_interval='bca'" in text
 
     def test_a_percentile_bootstrap_is_told_to_use_bca(self) -> None:
         with pytest.warns(SparseInfluenceWarning) as record:
@@ -143,7 +143,7 @@ class TestTheWarning:
         text = str(record[0].message)
         assert "percentile bootstrap interval keeps the skew" in text
         assert "bootstrap_interval='bca'" in text and "n_bootstrap" not in text
-        assert "experimental" in text
+        assert "experimental" not in text
 
     def test_a_flagged_row_shows_why_it_is_flagged(self) -> None:
         report = self._report(20)

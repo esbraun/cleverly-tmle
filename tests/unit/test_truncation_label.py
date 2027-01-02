@@ -205,14 +205,19 @@ class TestPassedBack:
     def test_the_positivity_sweep_labels_each_bound_by_its_own(self) -> None:
         fitted = _fit()
         lower = float(fitted.config.g_bounds[0])
-        frame = fitted.diagnostics.truncation_curve([0.2, lower]).to_frame()
-        support = frame.get("support", pd.Series([None] * len(frame)))
-        reasons = frame.get("support_reason", pd.Series([None] * len(frame)))
-        for lower, label, reason in zip(frame["bound"], support, reasons, strict=True):
-            if np.isclose(lower, 0.2):
-                assert label == "experimental" and TRUNCATION_OPENING in reason
-            else:
-                assert label is None or (isinstance(label, float) and np.isnan(label))
+        frame = fitted.diagnostics.truncation_curve([0.2, lower, 0.025]).to_frame()
+        assert "support" not in frame
+        assert set(frame["bound"]) == {0.2, lower, 0.025}
+        assert set(frame.loc[frame["is_fitted_bound"], "estimand"]) == set(fitted.estimates)
+        for _, row in frame.iterrows():
+            import json
+
+            assert isinstance(json.loads(row["caution_counts"]), list)
+            if row["is_fitted_bound"]:
+                assert (
+                    json.loads(row["caution_counts"])
+                    == fitted[row["estimand"]].to_dict()["caution_counts"]
+                )
 
 
 def _riesz(representer: Any, g_bounds: Any) -> Any:
@@ -524,15 +529,16 @@ class TestNuisanceFloor:
         for fitted_floor in (0.01, 0.3):
             fitted = _missing_fit(fitted_floor)
             frame = fitted.diagnostics.truncation_curve([0.3, 0.01], mechanism=True).to_frame()
-            for bound, label, reason in zip(
-                frame["bound"], frame["support"], frame["support_reason"], strict=True
-            ):
-                if np.isclose(bound, 0.3):
-                    assert label == "experimental"
-                    assert NUISANCE_FLOOR_OPENING + "outcome" in reason
-                else:
-                    # The frame leaves the label of a supported row empty.
-                    assert isinstance(label, float) and np.isnan(label), reason
+            assert set(frame["bound"]) == {0.3, 0.01}
+            for _, row in frame.iterrows():
+                import json
+
+                assert isinstance(json.loads(row["caution_counts"]), list)
+                if np.isclose(row["bound"], fitted_floor):
+                    assert (
+                        json.loads(row["caution_counts"])
+                        == fitted[row["estimand"]].to_dict()["caution_counts"]
+                    )
 
     def test_drtmle_and_a_missing_treatment_read_the_floor(self) -> None:
         from cleverly.estimators import DRTMLE

@@ -10,9 +10,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .. import _cautions as ca
 from .._summary import Detail, Summary, SummarySection, count_text, note, vocabulary
-from .._summary._estimates import estimates_table, plain_support_reason
+from .._summary._estimates import estimates_table
 from .._summary._setup import _protocol_section
+from ..dose_response import DEFAULT_SUPPORT_FLOOR
 from ._point_summary import _warning_notes
 
 if TYPE_CHECKING:
@@ -69,24 +71,6 @@ def _settings(result: DoseResponseResult) -> SummarySection:
             kernel=curve.kernel,
         )
     ]
-    band = result.band.support
-    if band is not None:
-        lines.append(vocabulary.DOSE_SETTINGS_BAND.format(label=band.label))
-        if band.label == vocabulary.EXPERIMENTAL and band.reason:
-            lines.append(
-                vocabulary.DOSE_SETTINGS_BAND_REASON.format(
-                    reason=plain_support_reason(band.reason)
-                )
-            )
-    reasons = dict.fromkeys(
-        estimate.support.reason
-        for estimate in result.estimates.values()
-        if estimate.support.label == vocabulary.EXPERIMENTAL and estimate.support.reason
-    )
-    for reason in reasons:
-        lines.append(
-            vocabulary.DOSE_SETTINGS_ROWS_REASON.format(reason=plain_support_reason(reason))
-        )
     return SummarySection(vocabulary.SECTION_SETTINGS, tuple(lines))
 
 
@@ -111,18 +95,15 @@ def dose_response_summary(result: DoseResponseResult, detail: Detail) -> Summary
         result.estimates, level=level, skew_cause=vocabulary.DOSE_SKEW_CAUSE
     )
     if result.few_rows_pairs:
-        text = vocabulary.NOTE_TEXTS["dose_few_rows"].format(names=", ".join(result.few_rows_pairs))
+        text = vocabulary.NOTE_TEXTS["dose_few_rows"].format(
+            names=", ".join(result.few_rows_pairs), floor=f"{DEFAULT_SUPPORT_FLOOR:g}"
+        )
         notes.append(note("dose_few_rows", text))
     if len(result.estimates) > 1:
         text = vocabulary.NOTE_TEXTS["simultaneous_bands"].format(
             count=count_text(len(result.estimates)), level=f"{level:.0%}"
         )
-        support = result.band.support
-        if support.label != "supported":
-            # The short summary is what most readers see; an unlicensed band says so here and
-            # not only under full=True (X158-F4).
-            reason = support.reason.split(". ")[0].rstrip(".")
-            text += f" The band is {support.label}: {reason}."
+        text += " " + "\n".join(ca.lines({"band": result.band}))
         notes.append(note("simultaneous_bands", text))
         if result.band_shortfalls:
             text = vocabulary.NOTE_TEXTS["dose_past_band"].format(

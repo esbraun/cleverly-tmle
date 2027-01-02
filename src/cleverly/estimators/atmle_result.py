@@ -1273,7 +1273,16 @@ def fit_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> Ad
         if family == "binomial" and np.any(mask):
             count = rarer_events(checked.y[mask])
             if count < 10:
-                items.append(Caution("thin_data", "few_events", count, 10, f"trial arm {arm}"))
+                items.append(
+                    Caution(
+                        "thin_data",
+                        "few_events",
+                        count,
+                        10,
+                        f"trial arm {arm}",
+                        non_events=bool(checked.y[mask].mean() > 0.5),
+                    )
+                )
     estimate = annotate(estimate, items, notes)
     levels = tuple(data.treatment_levels)
     provenance = record(

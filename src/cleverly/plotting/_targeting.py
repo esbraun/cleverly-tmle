@@ -18,6 +18,7 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
+from .. import _cautions as ca
 from . import _core
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -74,18 +75,6 @@ def _points(
             gid=_core.GID_POINT,
             zorder=3,
         )
-
-
-def _experimental_reasons(rows: Sequence[dict[str, Any]]) -> list[str]:
-    """The reasons the drawn rows read experimental, without the withheld-interval reasons."""
-    reasons: dict[str, None] = {}
-    for row in rows:
-        if row["status"] != "experimental":
-            continue
-        for part in str(row["status_reason"]).split("; "):
-            if part and not part.startswith("no interval: "):
-                reasons[part] = None
-    return list(reasons)
 
 
 def _gain_interval(
@@ -209,13 +198,9 @@ def targeting(
 
     Notes
     -----
-    The figure carries no note text. It does not mark an experimental fit or band, one whose
-    interval has no checked coverage because no registered study covers it or a stated
-    condition applies, such as too few clusters: read :func:`~cleverly.plotting.notes` on
-    the figure before you publish it. For this plot the notes mark the experimental top
-    fractions and describe intervals for the gap to the random line. When the plot shows
-    brackets, the notes give the selected score's ``band_support`` and
-    ``band_support_reason`` for joint coverage at the grid points only.
+    Hollow points mark withheld intervals and cautions. Read
+    :func:`~cleverly.plotting.notes` for the selected score's counts,
+    assumptions and joint coverage at the grid points only.
 
     Examples
     --------
@@ -277,7 +262,7 @@ def targeting(
     toc = [float(row["estimate"]) for row in rows]
     lower = [float(row["lower"]) for row in rows]
     upper = [float(row["upper"]) for row in rows]
-    hollow = [_withheld(row) for row in rows]
+    hollow = [_withheld(row) or bool(row["cautions"]) for row in rows]
     fig, axis = _core.figure_for(ax)
     lines: list[str] = []
     if view == "gain":
@@ -323,29 +308,23 @@ def targeting(
                     label=_core.band_label(level),
                     band=True,
                 )
-                member = next(row for row in rows if row["band_support"] is not None)
-                lines.append(
-                    f"The band for {said} is {member['band_support']}. "
-                    f"{member['band_support_reason']} "
-                    "The band targets joint coverage at the grid points only."
-                )
+                lines.append(f"The band for {name} targets joint coverage at the grid points only.")
             axis.set_ylabel(f"{effect} in the top fraction minus the average")
         else:
             axis.set_ylabel(f"TOC by {first} minus TOC by {second}")
             lines.append("Pointwise intervals only; no band is computed for the difference.")
     axis.set_xlim(0.0, 1.03)
     axis.set_xlabel("Fraction treated, highest scores first")
-    reasons = [
-        str(row["status_reason"]).split("no interval: ", 1)[1].split(";")[0]
-        for row in rows
-        if _withheld(row) and "no interval: " in str(row["status_reason"])
-    ]
-    if any(hollow):
-        why = "; ".join(dict.fromkeys(reasons)) or "the interval is withheld"
-        lines.append(f"Hollow points have no interval: {why}.")
-    reasons = _experimental_reasons(rows + curve.rows("autoc", name) + curve.rows("qini", name))
-    if reasons:
-        lines.append(f"Experimental: {'; '.join(reasons)}.")
+    if any(_withheld(row) for row in rows):
+        lines.append("A hollow point without a bar has no interval.")
+    from types import SimpleNamespace
+
+    prefix = name + ", top "
+    selected = SimpleNamespace(
+        cautions=tuple(c for c in curve.cautions if c.where.startswith(prefix)),
+        assumptions=tuple(t for t in curve.assumptions if t.startswith(prefix)),
+    )
+    lines.extend(ca.lines({name: selected}))
     _core.legend(axis)
     question = (
         f"Ranking by {first} against {second}"

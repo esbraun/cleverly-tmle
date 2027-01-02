@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
 import numpy as np
 
+from .. import _cautions as ca
 from .._inference_status import (
     STATUS_RECORDS,
     InferenceStatus,
@@ -50,7 +51,6 @@ from .._inference_status import (
 )
 from .._saved_version import warn_on_version_mismatch
 from .._summary import Detail, Summary
-from .._support import support_conditions
 from .._typing import FloatArray
 from .._version import __version__
 from .._warnings import suppressed as _suppressed
@@ -118,11 +118,10 @@ class ReplicationRecord:
         ``"influence_curve"`` says the estimator's own reported inference. Any other
         status says the estimator supplies none, and the study measured its retained
         plug-in diagnostic instead.
-    support : {"supported", "experimental"}
-        The support label of the replicate's estimate.
-    support_reason : str
-        The reason for experimental support. For a supported estimate, the outcome
-        conditions on its interval, or an empty string if none apply.
+    cautions : tuple of Caution
+        Findings on this replicate.
+    assumptions : tuple of str
+        Conditions on its interval.
     """
 
     replicate: int
@@ -138,8 +137,8 @@ class ReplicationRecord:
     inference_estimate: float
     alpha: float
     inference: InferenceStatus = "influence_curve"
-    support: str = "experimental"
-    support_reason: str = ""
+    cautions: tuple[ca.Caution, ...] = field(default=(), kw_only=True, compare=False, repr=False)
+    assumptions: tuple[str, ...] = field(default=(), kw_only=True, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -364,8 +363,8 @@ class EstimandSummary:
     #: status depends on the draw, such as a clustered fit whose cluster count straddles
     #: the few-cluster floor, gives a mix.
     status_counts: tuple[tuple[str, int], ...] = ()
-    #: ``"experimental"`` when any replicate's estimate was, else ``"supported"``.
-    support: str = "experimental"
+    cautions: tuple[ca.Caution, ...] = field(default=(), kw_only=True, compare=False, repr=False)
+    assumptions: tuple[str, ...] = field(default=(), kw_only=True, compare=False, repr=False)
 
     @property
     def mixed_statuses(self) -> str:
@@ -477,8 +476,7 @@ class EstimandSummary:
             row["inference"] = display_status(self.inference)
         if self.status_counts:
             row["mixed_statuses"] = self.mixed_statuses
-        if self.support == "experimental":
-            row["support"] = self.support
+        row.update(ca.export(self))
         return {
             **row,
             "truth": self.truth,
@@ -548,11 +546,8 @@ def summarize_replications(
         rejected=np.asarray([record.rejected for record in selected], dtype=float),
         inference_estimates=None if np.array_equal(inference, estimates) else inference,
         inference=status,
-        support=(
-            "experimental"
-            if any(record.support == "experimental" for record in selected)
-            else "supported"
-        ),
+        cautions=ca.findings(selected),
+        assumptions=ca.notes(selected),
         status_counts=(
             tuple((name, counts[name]) for name in order if name in counts)
             if len(counts) > 1
@@ -1000,12 +995,8 @@ class CoverageStudy:
                         inference_estimate=estimate.inference_value,
                         alpha=float(estimate.alpha),
                         inference=estimate.inference,
-                        support=estimate.support.label,
-                        support_reason=(
-                            str(estimate.support.reason)
-                            if estimate.support.label == "experimental"
-                            else " ".join(support_conditions(estimate.support.reason))
-                        ),
+                        cautions=estimate.cautions,
+                        assumptions=estimate.assumptions,
                     )
                 )
             return tuple(out)

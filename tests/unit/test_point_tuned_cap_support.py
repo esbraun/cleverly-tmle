@@ -73,11 +73,15 @@ def fits() -> dict[str, tuple[Any, list[Any]]]:
 
 def test_a_declared_cap_reads_supported(fits: dict[str, Any]) -> None:
     assert {e.support.row for e in fits["declared"][0].single().estimates.values()} == {"T21"}
-    assert set(fits["declared"][0].to_frame()["support"]) == {"supported"}
+    assert {e.support.label for e in fits["declared"][0].single().estimates.values()} == {
+        "supported"
+    }
 
 
 def test_a_tuned_cap_reads_experimental(fits: dict[str, Any]) -> None:
-    assert set(fits["tuned"][0].to_frame()["support"]) == {"experimental"}
+    assert {e.support.label for e in fits["tuned"][0].single().estimates.values()} == {
+        "experimental"
+    }
 
 
 def test_the_keys_differ_only_by_the_tuned_cap_option(fits: dict[str, Any]) -> None:

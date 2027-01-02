@@ -1026,9 +1026,7 @@ def per_arm_parametric_support(estimator: Any, data: CausalData) -> SupportVerdi
     ``q_bounds``. The treatment can have any number of arms, and the outcome features then
     carry ``K - 1`` arm indicators. Observation weights are admitted with
     ``target_weights=False``: every equation carries the weight, and the interval conditions
-    on it. The predicate states what the stacked theory covers. The support label states what
-    a registered study measures, and a fit outside every support row reports its interval
-    labelled ``"experimental"``.
+    on it. The predicate states what the stacked theory covers.
 
     Parameters
     ----------

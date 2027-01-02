@@ -16,6 +16,7 @@ import matplotlib.pyplot as plt
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import plotting
+from cleverly._cautions import Caution
 from cleverly._support import Support
 from cleverly.datasets import nonlinear_dgp
 from cleverly.estimators import TMLE
@@ -26,7 +27,14 @@ from cleverly.plotting._strips import strip_figure
 from cleverly.validation import CoverageStudy
 from tests.conftest import linear_in_sample
 from tests.unit._plotting_checks import assert_style, assert_text_inside
-from tests.unit.test_outcome_tail import BINARY, BOUNDED, UNBOUNDED, _binary_twins, _continuous
+from tests.unit.test_outcome_tail import (
+    BINARY,
+    BOUNDED,
+    UNBOUNDED,
+    UNSEEN,
+    _binary_twins,
+    _continuous,
+)
 
 N_ROWS = 40
 
@@ -144,7 +152,7 @@ class TestIntervalLimitsOnTheRecords:
             half = stats.norm.ppf(1 - record.alpha / 2) * record.std_error
             assert record.lower <= record.estimate - half
             assert record.upper >= record.estimate + half
-            assert record.support == "experimental" and record.support_reason == UNBOUNDED
+            assert UNBOUNDED in record.assumptions
         # Every replicate is refitted from its seed: containment alone would also pass a
         # percentile interval wider than the Wald body.
         for record in real.replications:
@@ -154,8 +162,7 @@ class TestIntervalLimitsOnTheRecords:
             assert (record.lower, record.upper) == pytest.approx(estimate.ci, rel=1e-10)
         fig = plotting.zipper(real)
         assert fig.axes[1].get_xlabel().splitlines()[0] == "Average effect"
-        assert "ate: experimental estimates." in _core.note_text(fig)
-        assert _core.note_text(fig).count(UNBOUNDED) == 1
+        assert _core.note_text(fig).count(UNSEEN) == 1
         _close(fig)
 
 
@@ -175,27 +182,28 @@ def test_outcome_notes_on_supported_and_mixed_records(condition: str) -> None:
         seed=1,
     ).run()
     for record in study.replications:
-        assert record.support == "supported"
-        assert record.support_reason == condition
+        assert (condition in record.assumptions) == (condition == BOUNDED)
     fig = plotting.zipper(study)
     assert "experimental" not in _core.note_text(fig)
-    assert _core.note_text(fig).count(condition) == 1
+    assert _core.note_text(fig).count(condition) == int(condition == BOUNDED)
     _close(fig)
     first, *rest = study.replications
     mixed = dataclasses.replace(
         study,
         replications=(
-            dataclasses.replace(
-                first, support="experimental", support_reason="Other cause. " + UNBOUNDED
-            ),
+            dataclasses.replace(first, assumptions=(UNBOUNDED,)),
             *rest,
         ),
-        summaries={"ate": dataclasses.replace(study.summaries["ate"], support="experimental")},
+        summaries={
+            "ate": dataclasses.replace(
+                study.summaries["ate"], assumptions=(*study.summaries["ate"].assumptions, UNBOUNDED)
+            )
+        },
     )
     fig = plotting.zipper(mixed)
     notes = _core.note_text(fig)
-    assert "ate: experimental estimates. Other cause." in notes
-    assert notes.count(condition) == notes.count(UNBOUNDED) == 1
+    assert notes.count(UNSEEN) == 1
+    assert notes.count(condition) == int(condition == BOUNDED)
     _close(fig)
 
 
@@ -353,13 +361,19 @@ class TestTheHonestyRules:
         _close(fig)
 
     def test_the_experimental_note_names_the_estimands_and_the_reason(self, study: Any) -> None:
-        fig = plotting.zipper(study, estimand=["rd", "rr"])
-        assert study.summaries["rd"].support == "experimental"
+        record = Caution("thin_data", "few_rows", 3, 10, "arm 1")
+        changed = dataclasses.replace(
+            study,
+            summaries={
+                name: dataclasses.replace(item, cautions=(record,))
+                for name, item in study.summaries.items()
+            },
+        )
+        fig = plotting.zipper(changed, estimand=["rd", "rr"])
         notes = _core.note_text(fig)
-        assert (
-            "rd, rr: experimental estimates. This estimate was built outside a classified fit. "
-            "The study measures how often their intervals cover the true value."
-        ) in notes
+        assert notes.count("arm 1 has about 3 effective rows (this note appears below 10).") == 1
+        assert notes.count(record.advice()) == 1
+        assert "rd, rr:" in notes and "effective rows" in notes
         _close(fig)
 
     def test_a_supported_study_has_no_experimental_note(self) -> None:
@@ -383,8 +397,8 @@ class TestTheHonestyRules:
             estimands=("rd",),
             seed=2,
         ).run()
-        assert study.summaries["rd"].support == "supported"
-        assert all(not record.support_reason for record in study.replications)
+        assert not study.summaries["rd"].cautions
+        assert all(not record.cautions for record in study.replications)
         fig = plotting.zipper(study)
         assert "experimental" not in _core.note_text(fig)
         _close(fig)

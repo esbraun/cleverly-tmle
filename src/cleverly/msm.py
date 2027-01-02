@@ -821,7 +821,7 @@ class MSM:
         Gauss-Legendre nodes on each piece of a continuous projection's quadrature
         (:class:`MSMRule`), default :data:`DEFAULT_NODES_PER_PIECE`.  A setting of the
         computation, not of the estimand: the fit also projects on a rule with twice the
-        nodes, warns and labels the coefficients experimental when the two differ by more
+        nodes and warns when the two projections differ by more
         than :data:`QUADRATURE_SHIFT_LIMIT` standard errors.  The fit holds two ``(n, K)``
         arrays at the ``K`` nodes of both rules, so a larger value costs memory:
         the fit refuses, before any learner, a prediction

@@ -2287,8 +2287,8 @@ def unmeasured_estimand_status(
     as ``floor`` with the status ``below`` it. When the fit's status is ``"influence_curve"`` and
     ``floor(K + 0.5)`` of the estimate's effective cluster count (:func:`effective_clusters`)
     is below that floor, or its dominance condition fails, such an estimate takes ``below``, a
-    parameter status that shows its interval under the experimental label. Any other fit
-    status stands: a labelled or withheld fit status already says more. An estimate whose own
+    parameter status that shows its interval with a caution. Any other fit
+    status stands. An estimate whose own
     count is below three, where the fit's is not (a longitudinal estimate whose regimens'
     follow indicators vary by cluster), takes the withheld
     :func:`cluster_inference_status`. At or above the floor this returns ``status`` unchanged.

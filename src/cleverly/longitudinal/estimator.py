@@ -88,6 +88,7 @@ from typing import (
 import numpy as np
 from sklearn.base import clone
 
+from .. import _cautions as ca
 from .._assessment_cache import AssessmentCache, result_cache_token
 from .._cautions import REFIT, _Reading, variance_refit
 from .._cost_check import cost_checked, fit_threads, in_fit, nested
@@ -2264,8 +2265,7 @@ class LongitudinalRepeat:
     Each is the complete single-draw fit at its own fold assignment and seed, so draw ``r``
     equals the single split that ``repeats=1`` draws at ``random_state=seed`` in every number and
     status, also at two to four folds, where a fit of one split is refused. On a refit with
-    ``frozen_folds`` the seed does not draw the split, which :attr:`folds` holds. Its
-    evidence label is never ``supported`` where the report's is experimental.
+    ``frozen_folds`` the seed does not draw the split, which :attr:`folds` holds.
 
     Parameters
     ----------
@@ -2314,9 +2314,9 @@ class LongitudinalRepeat:
         Original support of each contrast component changed to follow its draw's level,
         keyed by contrast name and position.
     replaced_support : dict of str to Support
-        The draw's own support record of each estimate that took the report's experimental one
+        The draw's original record for an estimate updated by the report
         (:func:`~cleverly.inference.influence.carry_support`). A truncation replay starts from
-        it, because each bound decides the sparse-history label from its own row counts.
+        it, because each bound has its own sparse-history counts.
     """
 
     folds: Folds
@@ -3955,8 +3955,9 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         -------
         dataframe
             One row per regimen and horizon, with the incidences summed over causes. The
-            ``support`` column holds the label of the combined incidences, and a fit with a
-            labelled status adds the ``inference`` column.
+            ``cautions``,
+            ``caution_counts`` and ``assumptions`` columns describe the combined incidences.
+            A fit with an inference status adds the ``inference`` column.
         """
         if not self.data.is_competing:
             if self.data.is_repeated:
@@ -3980,7 +3981,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         # that reads a constant-node incidence is a diagnostic, as ``rmst()`` of one is.
         status = self.inference_status
         column = spread_name("std_err", status)
-        totals: list[tuple[str, float, float, float, InferenceStatus, str]] = []
+        totals: list[tuple[str, float, float, float, InferenceStatus, ParameterEstimate]] = []
         for regimen in (*self.config.regimens, *self.config.separable):
             for horizon in self.config.horizons:
                 names = [
@@ -4003,7 +4004,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
                         combined.psi,
                         combined.plugin_std_error,
                         combined.inference,
-                        combined.support.label,
+                        combined,
                     )
                 )
         flagged = [row[4] for row in totals if not supplies_inference(row[4])]
@@ -4015,7 +4016,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
             "regimen": [row[0] for row in totals],
             "time": [row[1] for row in totals],
             "total": [row[2] for row in totals],
-            "support": [row[5] for row in totals],
+            **ca.columns(row[5] for row in totals),
             **(
                 {"inference": [display_status(row[4]) for row in totals]}
                 if mixed or any(is_labelled(row[4]) for row in totals)
@@ -4135,9 +4136,8 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
             ``time``
                 The horizon, as an integer node index, or as the grid time :math:`g_k` on a
                 fit with a time grid.
-            ``support``
-                ``"supported"`` or ``"experimental"``, the label of the estimate the row
-                reads. :attr:`~cleverly.inference.ParameterEstimate.support` gives its reason.
+            ``cautions``, ``assumptions``
+                Findings for the estimate on this row.
             ``inference``
                 The inference status of each row, on a fit with a labelled status, shown or
                 withheld, or with a parameter that carries one.
@@ -4156,10 +4156,8 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
             ``band_lower``, ``band_upper``
                 The simultaneous band under the requested view, on a fit that holds one. Null
                 on a row the band leaves out.
-            ``band_support``
-                The label of the band as a whole, which can differ from the row's ``support``.
-                ``band_support_reason``, ``band_support_evidence`` and ``band_support_limits``
-                give its reason, evidence and limits.
+            ``band_cautions``, ``band_assumptions``
+                The findings for the band as a whole. Both are null for a nonmember.
         """
         repeated = self.data.is_repeated
         if scale is None:
@@ -4241,7 +4239,9 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
             **({"cause": []} if competing else {}),
             "time": [],
             "psi": [],
-            "support": [],
+            "cautions": [],
+            "caution_counts": [],
+            "assumptions": [],
             **({"inference": []} if diagnostic else {}),
             std_name: [],
             low_name: [],
@@ -4288,7 +4288,8 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
                 rows["cause"].append(cause)
             rows["time"].append(self._time_of(int(horizon)))
             rows["psi"].append(float(psi))
-            rows["support"].append(estimate.support.label)
+            for key, value in ca.export(estimate).items():
+                rows[key].append(value)
             if diagnostic:
                 rows["inference"].append(display_status(estimate.inference))
             withheld = mixed and not estimate.supplies_inference
@@ -4484,8 +4485,9 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
             One row per reported parameter, in the backend the data arrived in.  A fit with
             a time grid adds a ``time`` column, the grid time of each parameter's horizon.
             A fit with a simultaneous band adds ``simultaneous_lower``, ``simultaneous_upper``
-            and the label of the band as a whole (``simultaneous_support`` and its ``_reason``,
-            ``_evidence`` and ``_limits``), null on a row the band leaves out.
+            and the band's ``simultaneous_cautions``,
+            ``simultaneous_caution_counts`` and ``simultaneous_assumptions``.
+            These are null on a row the band leaves out.
             ``result.bootstrap_band`` holds the bootstrap band, which these columns do not show.
         """
         rows = [estimate.to_dict() for estimate in self.estimates.values()]
@@ -5772,7 +5774,7 @@ def policy_tie_labels(
 
 
 def with_target_check(estimate: ParameterEstimate, target: Target | None) -> ParameterEstimate:
-    """``estimate`` with its records experimental where its row did not measure ``target``.
+    """Record whether the study measured ``target`` for this estimate.
 
     The Wald record, the bootstrap record and nothing else are read
     (:func:`~cleverly._support.qualify_target`). A withheld interval leaves the point estimate,
@@ -10342,9 +10344,8 @@ class _SequentialEstimator:
         with fewer clusters with positive weight mass than its interval floor
         (:data:`~cleverly._inference_status.CLUSTER_INTERVAL_FLOORS` for ``LTMLE`` in sample
         and cross-fitted, else
-        :data:`~cleverly._inference_status.DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS`) shows an
-        experimental interval: every estimate takes the ``"few_cluster_plugin"`` status, as a
-        point-treatment fit does.  From that count up to
+        :data:`~cleverly._inference_status.DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS`) shows
+        an interval with a caution about the cluster count. From that count up to
         :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` it reports Student t
         intervals with ``J - 2`` degrees of freedom, in sample and cross-fitted.
         The point estimate stands.  The inference reference, section *Clusters*, gives
@@ -14635,10 +14636,9 @@ class LTMLE(_SequentialEstimator):
         backward regression and fluctuation, and the working-model projection.  A failed
         replicate is dropped and counted, never redrawn.  The bootstrap stream is spawned
         from ``random_state`` and draws nothing the fit itself uses, so the fit's own
-        numbers do not move.  A truncation-curve replay does not rerun it.  The percentile
-        interval needs a registered row that licenses ``bootstrap`` for this fit, 95%
-        confidence and 200 requested refits that all succeed with finite estimates for
-        this target to read ``supported``. Otherwise it reads ``experimental``.
+        numbers do not move. A truncation-curve replay does not rerun it. The study
+        measured the percentile interval at 95% confidence with 200 requested refits
+        that all returned finite estimates for the target.
         A fit that withholds its interval, or that has fewer clusters than the
         floor, prints ``bootstrap sd`` and a percentile range.  The registered study measures
         it with correctly specified cell-mean nuisances on finite binary laws, at
@@ -14664,8 +14664,7 @@ class LTMLE(_SequentialEstimator):
         The pointwise bootstrap interval.  ``"bca"`` is the bias-corrected and accelerated
         interval, with the acceleration from each estimate's own influence curve (summed within
         clusters when clusters are resampled).  It needs ``n_bootstrap``; 199 replicates is
-        the X39 study setting.  It carries the label ``experimental`` until a registered row
-        lists the ``bootstrap_bca`` kind for the fit.
+        the X39 study setting.
     survival_model : {"iterated_mean", "hazard"}
         How a survival curve is modelled.  ``"iterated_mean"`` runs one backward
         recursion per horizon, and its curve can decrease.  ``"hazard"`` fits the
@@ -14762,8 +14761,7 @@ class LTMLE(_SequentialEstimator):
         separable-effects regimen.  Any other setting or design raises
         :class:`~cleverly.exceptions.CapabilityError` before any learner.  Its coverage claim
         needs an exact or known ratio, or, with a learned ratio, a consistent outcome model.
-        The registered study ``mtp-policy-variance`` measures it, and an estimate reads
-        ``supported`` only where a support row licenses the option.
+        The registered study ``mtp-policy-variance`` measures this variance.
     cluster_variance : {"influence_curve", "jackknife"}
         The variance of a clustered fit's estimates. ``"influence_curve"`` (default) is the
         cluster-robust variance of the influence curve. ``"jackknife"`` refits the whole
@@ -14779,8 +14777,7 @@ class LTMLE(_SequentialEstimator):
         continuous node, and, when cross-fitted, a split whose every fold holds two clusters
         after the fold count is reduced to the cluster count. Anything else raises
         :class:`~cleverly.exceptions.CapabilityError` before any learner. The fit costs one
-        refit per cluster and builds no simultaneous band. The option is experimental until
-        its validation study is registered.
+        refit per cluster and builds no simultaneous band.
     replicate_variance : {"linearized", "refit"}, default="linearized"
         The variance on data with a replicate design (``replicates=`` on the container,
         :mod:`cleverly.data.replicates`). ``"linearized"`` replicates each estimate's influence
@@ -15104,14 +15101,11 @@ class SDR(_SequentialEstimator):
         Keeping changes no reported number.
     n_bootstrap : int
         Full-refit bootstrap replicates, ``0`` for none, computed as for :class:`LTMLE`.
-        The registered long-horizon SDR rows (``G46.sdr``) license the BCa interval of an
-        in-sample fit in their settings at the gated size; every other bootstrap interval,
-        and every bootstrap band, carries the label ``experimental``.
+        A cross-fitted bootstrap interval is experimental.
     bootstrap_resampling : {"auto", "iid", "cluster"}
         ``"auto"`` resamples clusters when ``id=`` is declared, and rows otherwise.
     bootstrap_interval : {"percentile", "bca"}, default="percentile"
-        The pointwise bootstrap interval, as for :class:`LTMLE`.  ``"bca"`` reads supported
-        where a ``G46.sdr`` row licenses it, as ``n_bootstrap`` says.
+        The pointwise bootstrap interval, as for :class:`LTMLE`.
     density_bins : int or None
         The bin count of a continuous node's conditional density, as for :class:`LTMLE`.
     ratio : {"density", "classifier"} or None
@@ -15451,8 +15445,7 @@ class IPSI(_SequentialEstimator):
     n_bootstrap : int
         Full-refit bootstrap replicates, ``0`` for none.  The bootstrap publishes the
         interval that ``bootstrap_interval`` names and a sup-t band beside the fit's own
-        interval.  No registered row lists a bootstrap kind for an ``IPSI`` fit, so they carry
-        the label ``experimental``.
+        interval.
     bootstrap_resampling : {"auto", "iid", "cluster"}
         ``"auto"`` resamples clusters when ``id=`` is declared, and rows otherwise.
     bootstrap_interval : {"percentile", "bca"}
@@ -16054,8 +16047,7 @@ class SequentialGComputation(_Baseline):  # numpydoc ignore=PR01,PR02
     n_bootstrap : int
         Full-refit bootstrap replicates, ``0`` for none.  When the fit publishes its interval
         (every model a :class:`~cleverly.learners.GLM`), the bootstrap publishes a
-        percentile interval and a sup-t band, with the label ``experimental``: no registered
-        row lists a bootstrap kind for this estimator.  When the fit withholds its interval
+        percentile interval and a sup-t band. When the fit withholds its interval
         (``"adaptive_baseline_plugin"``), the bootstrap sd and percentile range are reported
         as diagnostics only.
     bootstrap_resampling : {"auto", "iid", "cluster"}
@@ -16308,8 +16300,7 @@ class SequentialIPW(_Baseline):  # numpydoc ignore=PR01,PR02
     n_bootstrap : int
         Full-refit bootstrap replicates, ``0`` for none.  When the fit publishes its interval
         (every model a :class:`~cleverly.learners.GLM`), the bootstrap publishes a
-        percentile interval and a sup-t band, with the label ``experimental``: no registered
-        row lists a bootstrap kind for this estimator.  When the fit withholds its interval
+        percentile interval and a sup-t band. When the fit withholds its interval
         (``"adaptive_baseline_plugin"``), the bootstrap sd and percentile range are reported
         as diagnostics only.
     bootstrap_resampling : {"auto", "iid", "cluster"}
@@ -16590,7 +16581,7 @@ class ParametricGFormula(_Baseline):
         ``ratio``.
         ``n_folds`` must be ``1``.  ``msm``, ``alpha``, ``max_iter`` and ``tol`` are refused.
         The bootstrap behaves as for :class:`SequentialGComputation`: a percentile interval
-        and a sup-t band, labelled ``experimental``, when the fit publishes its
+        and a sup-t band when the fit publishes its
         interval, and diagnostics only when it withholds it.
 
     See Also

@@ -1356,12 +1356,44 @@ def test_retarget_counts_the_supplied_response_mechanism() -> None:
 
 
 @pytest.mark.parametrize(
-    ("cap", "steps", "failure", "label"),
-    [(6, 6, "max_iter_reached", "experimental"), (10, 9, None, "supported")],
+    ("cross", "treated", "rows"), [(False, 0.03, 8), (True, 0.03, 8), (False, 0.5, 142.771)]
 )
-def test_retarget_checks_its_own_iteration_limit(
-    cap: int, steps: int, failure: str | None, label: str
+def test_public_retarget_carries_each_reading_once(
+    cross: bool, treated: float, rows: float, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    fit = _replay_fit(treated=treated, cross_fit=cross, n_folds=5)
+    finish = TMLE._leveraged
+    calls = []
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        return finish(*args, **kwargs)
+
+    monkeypatch.setattr(TMLE, "_leveraged", counted)
+    replay = fit.estimator.retarget(
+        fit.data, fit.nuisance, estimands=("ate",), conditions=fit.config.support_conditions
+    )[0]["ate"]
+    assert calls == [1]
+    assert replay.variance == fit["ate"].variance
+    assert replay.cautions == fit["ate"].cautions
+    readings = {(c.code, c.where): c for c in replay.cautions}
+    assert len(readings) == len(replay.cautions)
+    row = readings["few_rows", "ate arm"]
+    assert row.name == "thin_data" and round(row.count, 3) == rows
+    if treated == 0.03:
+        assert readings["few_events", "arm 1"].count == 2
+        assert readings["poor_overlap", "arm 1"].count == pytest.approx(
+            4.041895189057677 if cross else 4.01031585220197
+        )
+    else:
+        assert set(readings) == {("few_rows", "ate arm")}
+
+
+@pytest.mark.parametrize(
+    ("cap", "steps", "failure"),
+    [(6, 6, "max_iter_reached"), (10, 9, None)],
+)
+def test_retarget_checks_its_own_iteration_limit(cap: int, steps: int, failure: str | None) -> None:
     fit = _replay_fit(
         n=2000, treated=0.4, n_folds=5, step_bound=0.001, max_iter=cap, g_bounds=(0.49, 0.51)
     )
@@ -1375,7 +1407,12 @@ def test_retarget_checks_its_own_iteration_limit(
     )
     walk = fluctuations["mean"]
     assert (walk.n_iter, walk.failure, walk.converged) == (steps, failure, failure is None)
-    assert out["ate"].support.label == label
+    assert [(c.where, c.count) for c in out["ate"].cautions if c.code == "not_solved"] == (
+        [("mean", 6)] if failure else []
+    )
+    assert ("targeting step did not finish" in " ".join(str(out["ate"].summary()).split())) == bool(
+        failure
+    )
     assert out["ate"].ci == pytest.approx((0.074717, 0.161404), abs=1e-6)
 
 

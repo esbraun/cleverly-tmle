@@ -125,7 +125,6 @@ from .._ratio_route import (
 )
 from .._summary._learners import learner_name
 from .._support import (
-    BOUNDS_ASSUMPTION,
     RULE_ONE_TREATMENT,
     RULE_SELECTION,
     Classification,
@@ -136,7 +135,6 @@ from .._support import (
     density_learner_kind,
     experimental_for,
     floor_reason,
-    outcome_conditions,
     point_fit_floor_family,
     point_interval_floor,
     point_splitting,
@@ -201,7 +199,6 @@ from ..exceptions import (
     DataWarning,
     InSampleLearnerWarning,
     MethodConfigurationError,
-    OutcomeTailWarning,
     PositivityWarning,
     Refusal,
     RefusalReason,
@@ -1024,16 +1021,6 @@ def _reads_natural_course(data: CausalData, estimands: tuple[str, ...]) -> bool:
     return _is_natural_course(data, estimands) or _is_joint_natural_course(data, estimands)
 
 
-def _warn_outcome_tail(estimates: Iterable[ParameterEstimate], stacklevel: int = 3) -> None:
-    """Warn once on the final report, outside individual fits and bootstrap refits."""
-    for estimate in estimates:
-        if estimate.supplies_inference:
-            for text in outcome_conditions(estimate.support.reason):
-                if text != BOUNDS_ASSUMPTION:
-                    _warn(text, OutcomeTailWarning, stacklevel=stacklevel)
-                    return
-
-
 def _is_arm_indexed_missing_crossfit(
     data: CausalData,
     estimands: tuple[str, ...],
@@ -1417,8 +1404,7 @@ def fold_evaluated_cluster_refusal(
     A learned-rule fit is exempt. Pooling would weight its different rules by fold
     mass and could change the target, which weights the rules equally. The known-regime
     value (``ey_known_regime``) is reported on the same folds so that the contrast
-    (``ate_learned_rule``) differences two estimates of one fold set. All three stay
-    experimental at unequal sizes (the ``unequal_clusters`` support qualifier), and a regime
+    (``ate_learned_rule``) differences two estimates of one fold set. A regime
     fit without ``learned_rule=`` and with ``cv_evaluation=False`` estimates the known-regime
     value using a pooled ratio. An unclustered fit keeps the equal average.
 
@@ -1637,7 +1623,7 @@ def score_verdict_support(
 ) -> tuple[TMLEResult, Classification | None]:
     """``result`` and ``classification`` with the score condition of the fit's own check.
 
-    A fit whose ``score_check()`` fails at the default tolerance reads experimental and names
+    A fit whose ``score_check()`` fails at the default tolerance names
     the unsolved equations (X150-F6). So does a fit whose predictions near an end of the
     outcome range rest on few events (:func:`~cleverly._support.floor_reason`), and a fit
     whose targeting has no finite solution on rows outside a constant arm. Equations
@@ -1993,10 +1979,7 @@ class TMLE:
         population), ``strata=`` (each stratum's optimal value), ``cross_fit=False``,
         ``intermediate=`` (the optimum at each level) and known regimes beside it, whose
         contrasts it reports as ``ate_optimal_rule`` (X11 (f3)); ``ey_learned_rule`` or
-        ``ate_learned_rule`` beside it refuses.  With known ``treatment_probabilities=``, the
-        fold-evaluated report on rows reads supported, alone or under one of these
-        compositions (the in-sample fit with a parametric outcome learner); every other fit
-        reads experimental.
+        ``ate_learned_rule`` beside it refuses.
     effect_modification:
         A :class:`~cleverly.effect_modification.EffectModification`: the projection of a
         conditional contrast of two arms onto a declared basis of the modifiers, reported
@@ -2109,7 +2092,7 @@ class TMLE:
         Finite population bounds fixed independently of the sample (R's ``Qbounds``).
         With ``None``, widening the sample range by 10% only sets the numerical scale.
         This reads held-out rows, so cross-fitting requires declared bounds. For binary
-        treatment arm targets, continuous intervals without bounds are experimental.
+        treatment arm targets, unseen extreme values can make the interval miss.
         Even within true bounds the sample can miss rare costs. Neither low skew nor
         resampling rules them out. A Gaussian family setting does not establish normality.
     alpha:
@@ -2154,9 +2137,8 @@ class TMLE:
         Significance level for confidence intervals.
     n_bootstrap, bootstrap_resampling:
         Run a full-refit bootstrap with this many replicates (R's ``B``): each replicate
-        refits the nuisances and the targeting step on a resample. A supported
-        two-sided percentile interval requires an eligible fit, 95% confidence and
-        200 requested refits that all succeed with finite estimates for this target.
+        refits the nuisances and the targeting step on a resample. The study used
+        two-sided 95% percentile intervals with 200 finite refits per target.
     simultaneous, n_multiplier, multiplier_kind:
         Simultaneous confidence bands across estimands via the multiplier bootstrap, with
         ``n_multiplier`` draws (default 10,000).  ``simultaneous=None`` (default) builds a
@@ -2209,7 +2191,7 @@ class TMLE:
         simultaneous band. ``TMLE`` refuses ``"jackknife"`` on an in-sample fit, before any
         learner, because the in-sample family failed its floor study (roadmap F28). A stacked
         cross-fitted fit takes it from 10 positive-mass clusters, the count from which its floor
-        study admits it, and refuses fewer. Its intervals stay experimental. ``LTMLE`` offers
+        study admits it, and refuses fewer. Check the cluster counts. ``LTMLE`` offers
         the option too.
     replicate_variance:
         The variance of a fit on data with ``replicates=`` (:mod:`cleverly.data.replicates`).
@@ -3334,7 +3316,6 @@ class TMLE:
         """
         with point_memory.outer_check():
             results = self._fit_prepared_levels(prepared, levels)
-        _warn_outcome_tail(e for result in results.values() for e in result.estimates.values())
         return results
 
     def _fit_prepared_levels(self, prepared: CausalData, levels: Sequence[float]) -> TMLEResultSet:
@@ -6221,7 +6202,7 @@ class TMLE:
         (:meth:`cleverly.msm.MSMSet.evaluate`).  The largest coefficient change over its
         standard error, on the first draw, is the fit's ``quadrature_shift``.  Above
         :data:`~cleverly.msm.QUADRATURE_SHIFT_LIMIT` the fit warns and every coefficient
-        reads ``experimental``: the influence curve does not cover quadrature error.
+        carries a caution because the curve omits quadrature error.
 
         The record, ``result.extra["msm_quadrature"]``, holds the shift, the limit and the
         doubled rule's coefficient for every coefficient checked; ``None`` without a doubled
@@ -10093,10 +10074,8 @@ class TMLE:
 
         Pass ``result.config.support_conditions`` as ``conditions`` to retain the
         fit's preflight findings. By default the classification assumes none.
-        A replay that reaches the iteration limit before convergence reads
-        ``experimental`` and can be more cautious than the fit's score check.
-        Other solver failures appear in the returned fluctuations without
-        changing the label.
+        Check the returned fluctuations for solver failures, including a replay that
+        reaches the iteration limit before convergence.
 
         ``nuisance`` must come from this estimator's own fit, which supplies the design
         used for classification. A fold count this estimator cannot realize on ``data`` raises
@@ -10218,15 +10197,21 @@ class TMLE:
                 fluctuations=[fluctuations],
                 draw_reports=[estimates],
             )
-            if any(step.failure == "max_iter_reached" for step in fluctuations.values()):
-                reason = "Retargeting reached the iteration limit before convergence."
-                for name, estimate in estimates.items():
-                    if estimate.support is not None and estimate.support.label == "supported":
-                        estimates[name] = replace(
-                            estimate, support=experimental_for(estimate.support, reason)
-                        )
+            # A replay can hit the cap even when the original fit converged.
+            from .._cautions import Caution
+            from ..inference._readings import annotate
+
+            stopped = [
+                Caution("not_solved", "not_solved", self.max_iter, None, key)
+                for key, step in fluctuations.items()
+                if step.failure == "max_iter_reached"
+                or any(not fold.converged and fold.n_iter >= self.max_iter for fold in step.folds)
+            ]
+            if stopped:
+                estimates = {
+                    name: annotate(estimate, stopped) for name, estimate in estimates.items()
+                }
         record_fit(classification, estimates=estimates, source="TMLE.retarget")
-        _warn_outcome_tail(estimates.values(), stacklevel=4)
         return estimates, fluctuations
 
     def _retarget_classification(
@@ -10499,6 +10484,7 @@ class TMLE:
                         per_fold,
                         tuple(pooled),
                         indices,
+                        binary=data.family == "binomial",
                         n=data.n,
                         cluster=data.cluster,
                         alpha=level,
@@ -10918,6 +10904,7 @@ class TMLE:
                     per_fold,
                     tuple(pooled),
                     indices,
+                    binary=data.family == "binomial",
                     n=data.n,
                     cluster=data.cluster,
                     alpha=level,
@@ -13131,6 +13118,7 @@ class TMLE:
             per_fold,
             tuple(names),
             indices,
+            binary=data.family == "binomial",
             outcome=data.outcome,
             n=data.n,
             cluster=None,
@@ -14257,6 +14245,7 @@ def _average_over_folds(
     folds: Mapping[str, FoldTransfer] | None = None,
     left_out: Sequence[str] = (),
     outcome: FloatArray | None = None,
+    binary: bool = False,
 ) -> dict[str, ParameterEstimate]:
     """Assemble the original fold-evaluated CV-TMLE from its fold-wise pieces.
 
@@ -14369,7 +14358,7 @@ def _average_over_folds(
         if not REFIT.get():
             from ..inference._readings import fold_average
 
-            out[name] = fold_average(out[name], parts, cluster, outcome)
+            out[name] = fold_average(out[name], parts, cluster, outcome, binary=binary)
 
     if out and not REFIT.get():
         from .._cautions import findings, notes

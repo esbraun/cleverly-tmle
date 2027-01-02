@@ -18,8 +18,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from .. import _cautions as ca
 from .._design_width import (
-    design_width_passage,
     in_sample_advice,
     states_unread_width,
     states_wide_design,
@@ -55,7 +55,6 @@ from .._summary import (
     vocabulary,
 )
 from .._summary._estimates import (
-    additional_support_reason,
     band_coverage_note,
     copies_with_no_allowance,
     estimates_table,
@@ -518,35 +517,17 @@ def _bands(
             Cell(name, name),
             Cell(
                 (float(low), float(high)),
-                f"[{number_text(low, decimals)}, {number_text(high, decimals)}]",
+                f"[{number_text(low, decimals)}, {number_text(high, decimals)}]"
+                + ("†" if bands.cautions else ""),
             ),
         )
         for name, (low, high) in bands.bands.items()
     )
     table = SummaryTable(("", vocabulary.BAND), rows, title=f"Simultaneous {level} bands")
-    if point_notes is not None:
-        support = bands.support
-        if support.label == vocabulary.EXPERIMENTAL and any(
-            item.code == "wide_design" for item in point_notes
-        ):
-            # The fit note gives the advice and full settings give the numbers.
-            # Remove only the exact member passage, keeping joint and other member gaps.
-            reason = support.reason
-            for name in bands.bands:
-                member = result.estimates[name]
-                if member.supplies_inference and (
-                    passage := design_width_passage(member.support.reason)
-                ):
-                    reason = reason.replace(passage, "")
-            support = replace(support, reason=reason.strip())
-        sentences = [band_coverage_note(support, len(bands.bands), level).rstrip()]
-    else:
-        # Longitudinal reports use this table too and keep their own coverage note.
-        sentences = [
-            vocabulary.NOTE_TEXTS["simultaneous_bands"].format(count=len(bands.bands), level=level)
-        ]
-        if bands.support.label == vocabulary.EXPERIMENTAL:
-            sentences.append(vocabulary.NOTE_TEXTS["bands_experimental"])
+    sentences = [
+        band_coverage_note(bands.support, len(bands.bands), level),
+        *ca.lines({"band": bands}, omit=ca.notes(result.estimates.values())),
+    ]
     outside = [name for name in result.estimates if name not in bands.bands]
     # An estimate with the boundary-node supplement has an interval, and the band leaves it
     # out for another reason (X54 part (i)).
@@ -574,7 +555,9 @@ def _bands(
         )
     if supplemented:
         sentences.append(BOUNDARY_NODE_BAND_NOTE.format(names=", ".join(supplemented)))
-    return table, note("simultaneous_bands", " ".join(sentences))
+    if bands.cautions:
+        sentences.insert(0, "† Read the caution for this interval.")
+    return table, note("simultaneous_bands", "\n".join(sentences))
 
 
 def _bootstrap(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTable, list[Note]]:
@@ -583,7 +566,6 @@ def _bootstrap(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTa
     rows: list[tuple[Cell, ...]] = []
     diagnostic: dict[str, list[str]] = {}
     floor = DEFAULT_POINT_INTERVAL_CLUSTERS
-    experimental: dict[str, list[str]] = {}
     counts: list[int] = []
     interval_name = ""
     for name, estimate in result.estimates.items():
@@ -598,9 +580,6 @@ def _bootstrap(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTa
             if reason == "below_floor":
                 floor = summary.cluster_floor or floor
             diagnostic.setdefault(reason, []).append(name)
-        if summary.support.label == vocabulary.EXPERIMENTAL:
-            reason = additional_support_reason(summary.support.reason, estimate.support.reason)
-            experimental.setdefault(reason, []).append(name)
         counts.append(summary.n_replicates)
         rows.append(
             (
@@ -608,7 +587,8 @@ def _bootstrap(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTa
                 Cell(float(summary.std_error), number_text(summary.std_error, decimals)),
                 Cell(
                     (float(low), float(high)),
-                    f"[{number_text(low, decimals)}, {number_text(high, decimals)}]",
+                    f"[{number_text(low, decimals)}, {number_text(high, decimals)}]"
+                    + ("†" if summary.cautions and not flagged else ""),
                 ),
             )
         )
@@ -650,18 +630,23 @@ def _bootstrap(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTa
                 ),
             )
         )
-    if experimental:
-        notes.append(
-            note(
-                "bootstrap_experimental",
-                " ".join(
-                    vocabulary.NOTE_TEXTS["bootstrap_experimental"].format(names=", ".join(names))
-                    + " "
-                    + reason
-                    for reason, names in experimental.items()
-                ),
-            )
+    from .._support import CLUSTER_POPULATION
+
+    attached = {
+        n + " bootstrap": e.bootstrap
+        for n, e in result.estimates.items()
+        if e.bootstrap is not None
+    }
+    notes.extend(
+        ca.display_notes(
+            attached,
+            code="bootstrap_cautions",
+            omit=(CLUSTER_POPULATION,),
+            mark=any(
+                b.cautions and not b.diagnostic and not b.below_floor for b in attached.values()
+            ),
         )
+    )
     return table, notes
 
 
@@ -922,14 +907,7 @@ def _fit_notes(
     # The positivity warning counts at the mean bounds, so only a note that prints that
     # pair states it.
     mean_pair = any("mean" in groups for _, _, groups in clipping.pairs)
-    # The estimates table already quotes the outcome qualification, even on a
-    # supported fit. Keep a captured warning only if the report no longer states it.
-    kept = [
-        warning
-        for warning in result.fit_warnings
-        if warning.category != "OutcomeTailWarning"
-        or not any(warning.message in e.support.reason for e in result.estimates.values())
-    ]
+    kept = list(result.fit_warnings)
     for index, item in enumerate(notes):
         phrases = [
             phrase.format(**context)
@@ -1280,16 +1258,6 @@ def _settings(result: TMLEResult, clipping: _Clipping) -> SummarySection:
                 f"{_listed(missing)} {'has' if len(missing) == 1 else 'have'} no spread on "
                 "that scale: a split gave a value the scale cannot take."
             )
-    reasons: dict[str, list[str]] = {}
-    for name, estimate in estimates.items():
-        if estimate.support.label == vocabulary.EXPERIMENTAL and (
-            reason := additional_support_reason(estimate.support.reason)
-        ):
-            reasons.setdefault(reason, []).append(name)
-    for reason, names in reasons.items():
-        lines.append(
-            f"Why {', '.join(names)} {'is' if len(names) == 1 else 'are'} experimental: {reason}"
-        )
     return SummarySection(vocabulary.SECTION_SETTINGS, tuple(lines))
 
 
@@ -1438,6 +1406,7 @@ def point_summary(result: TMLEResult, facts: SummaryFacts, detail: Detail) -> Su
     header, split = _header(result, facts, clipping)
     table, notes = estimates_table(
         result.estimates,
+        result=result,
         level=level_value,
         without_split_spread=getattr(result, "se_without_displacement", None),
     )
@@ -1514,8 +1483,8 @@ def point_repr(result: TMLEResult) -> str:
             facts.append(("", f"+{len(items) - 1} more"))
     facts.append(("n", result.data.n))
     facts.append(("method", vocabulary.method_short_name(result.fitted_method)))
-    if any(e.support.label == vocabulary.EXPERIMENTAL for _, e in items):
-        facts.append(("", vocabulary.EXPERIMENTAL))
+    if any(e.cautions for _, e in items):
+        facts.append(("", "†"))
     return short_repr(type(result).__name__, facts)
 
 

@@ -1251,8 +1251,7 @@ def smooth_contrast(
     variance. Subtracting two derived differences uses the delta curve and loses
     their individual allowances.
 
-    A point-treatment callback has experimental support even when its local value and
-    derivative agree with a registered target.
+    A callback's local value and derivative cannot establish that a study measured its target.
 
     The identity holds before the arm leverage correction. A derived estimate takes one
     leverage multiplier of its own, read from the arms of all its inputs, while
@@ -1283,7 +1282,7 @@ def smooth_contrast(
     (:func:`~cleverly._support.combine_support`): ``"derived"`` for a ratio or a contrast,
     and a restricted-mean kind for a restricted mean of a binned survival curve.
     ``own_target`` says who checks what the derived estimate estimates. By default nobody does,
-    so on a row that declares the targets its studies measured the result is experimental
+    so the target is recorded as unchecked
     (:func:`~cleverly._support.unchecked_derived`). ``False`` says that the caller checks it next
     and that each input must be measured too. ``True`` says that the caller checks it next as a
     target with cells of its own, so the records of the inputs before their target check are
@@ -2554,7 +2553,7 @@ def ratio_contrast(
         The name of the derived estimate.
     own_target : bool or None, default=None
         Who checks the ratio's own target, as for :func:`smooth_contrast`. By default nobody
-        does, and a ratio on a row that declares its targets is experimental.
+        does.
     arm_ratio : {"rr", "or"} or None, default None
         The ratio kind for two selected arm means, including the reciprocal comparison.
 
@@ -2841,6 +2840,7 @@ def _finalize_bootstrap(
         reasons.append(provisional.reason)
     if withheld is not None:
         reasons.append(withheld)
+    first_detail = len(reasons)
     if not complete or incomplete is not None:
         failed = bootstrap.n_failed
         failures = "was 1 failed refit" if failed == 1 else f"were {failed} failed refits"
@@ -2865,7 +2865,13 @@ def _finalize_bootstrap(
         reason=" ".join(reasons),
         evidence=provisional.evidence if provisional.label == "experimental" else (),
     )
-    return replace(drawn, support=support, _measured=setting)
+    facts = (reasons[0], *reasons[first_detail:])
+    return replace(
+        drawn,
+        support=support,
+        _measured=setting,
+        assumptions=tuple(dict.fromkeys((*drawn.assumptions, *facts))),
+    )
 
 
 def derived_bootstrap(
@@ -2888,11 +2894,8 @@ def derived_bootstrap(
     the replicate value of the derived estimate, so its interval is the one the full refit
     implies. A replicate with a missing input gives a missing value. Domain-invalid ratios
     also give missing values. The failure count includes every requested replicate without
-    a finite derived value. User callable exceptions propagate. The summary is supported
-    only when every input's summary is and each row of the inputs lists the ``derived``
-    kind. A point-treatment contrast also needs a study of its own bootstrap
-    interval. Percentile support requires a finite transformation on every
-    requested refit at the registered count and confidence level.
+    a finite derived value. User callable exceptions propagate. Read the failure
+    count and the cautions for the inputs alongside the derived interval.
 
     The derived summary takes the interval of its inputs. A BCa interval reads its
     acceleration from the derived estimate's influence curve on the scale of its draws
@@ -2919,8 +2922,7 @@ def derived_bootstrap(
         clusters when the bootstrap resampled clusters.
     own_target : bool or None, default=None
         Who checks the derived estimate's own target, as for :func:`smooth_contrast`. By
-        default nobody does, and a summary on a row that declares its targets is
-        experimental.
+        default nobody does.
     support_kind : str, default="derived"
         The :data:`~cleverly._support.Kind` that the width of the inputs' regressions is read for
         (:func:`~cleverly._support.with_width`). The rows are checked for ``"derived"``.
@@ -3050,7 +3052,19 @@ def derived_bootstrap(
                 *(derived.cautions if derived else ()),
             )
         ),
-        assumptions=annotations_for.notes(kept),
+        assumptions=tuple(
+            dict.fromkeys(
+                (
+                    *summary.assumptions,
+                    *annotations_for.notes(kept),
+                    *(
+                        _percentile_counts(name, item)
+                        for name, item in zip(names, kept, strict=True)
+                        if interval == "percentile" and item.n_replicates != item.n_requested
+                    ),
+                )
+            )
+        ),
         hidden_variance=hidden,
         n_failed_refits=bootstrap.n_failed,
         # An input's own withheld interval does not decide that of a given derived estimate, but
@@ -3177,7 +3191,7 @@ def linear_functional(
         ``"restricted_mean_difference"``.
     own_target : bool or None, default=None
         Who checks the target of the sum, as for :func:`smooth_contrast`. By default nobody
-        does, and a sum on a row that declares its targets is experimental.
+        does.
 
     Returns
     -------
@@ -3290,11 +3304,8 @@ def attach_bootstrap(
         own influence curve (:func:`~cleverly.inference.bootstrap.bca_acceleration`), summed within
         clusters when the bootstrap resamples clusters.
     experimental_reason : str or None, default=None
-        The sentence a summary whose support reads experimental gives as its reason, in place
-        of the generic one.  When the estimate itself reads experimental, the summary keeps
-        the generic reason, which names why, and adds this sentence after it.  The
-        point-treatment TMLE passes the reason of a cross-fitted bootstrap (roadmap F2);
-        ``None`` keeps the generic reason.
+        Additional reason stored with a bootstrap replicate summary. The point-treatment
+        TMLE records the cross-fitting condition here.
 
     Returns
     -------
@@ -3403,7 +3414,7 @@ def attach_bootstrap(
         return replace(
             finalized,
             cautions=annotations_for.merge((*estimate.cautions, *finalized.cautions, *gap)),
-            assumptions=estimate.assumptions,
+            assumptions=annotations_for.notes((estimate, finalized)),
             diagnostic=diagnostic or estimate.node is not None or unavailable,
             withheld=not estimate.supplies_inference,
             boundary_node=estimate.node is not None,

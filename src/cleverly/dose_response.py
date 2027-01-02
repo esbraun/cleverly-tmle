@@ -278,15 +278,12 @@ class DoseResponse:
         The dose interval :math:`D = (a_\mathrm{lo}, a_\mathrm{hi})`.  It must lie inside the
         observed dose range, with a margin, because the fitted density is zero outside it.
     kernel : {"epanechnikov", "triweight", "uniform"}
-        The kernel.  The registered study measures the Epanechnikov kernel only, so a fit with
-        another kernel reads experimental.
+        The registered study measured the Epanechnikov kernel.
     nodes_per_piece : int
         Gauss-Legendre nodes on each piece of the quadrature partition.
     support_floor : float
         The node Kish effective size (:func:`node_kish`), and the window row count, below which
-        a pair's interval carries the ``"low_dose_support_plugin"`` label.  A floor below the
-        default 60 makes every pair and the band read experimental, because the registered
-        study measured the ``supported`` label at the default floor only.
+        a pair's interval carries a caution. The study used the default floor of 60.
 
     Examples
     --------

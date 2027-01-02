@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal
 
 import numpy as np
 
+from .. import _cautions as ca
 from .._assessment_cache import AssessmentCache, result_cache_token
 from .._continuous_survival_family import CONTINUOUS_SURVIVAL_FAMILY
 from .._interval import IntervalCheckMixin
@@ -266,7 +267,7 @@ def _causes_reasons(causes: int, functionals: bool, n: int) -> list[str]:
 
 
 def jump_bound_reason(pairs: int) -> str:
-    """Why a fit whose initial hazards the engine bounded reads experimental.
+    """Explain the effect of bounding initial hazards.
 
     Parameters
     ----------
@@ -349,17 +350,17 @@ def continuous_survival_support(
 ) -> Support:
     """The support of one continuous-time estimate.
 
-    A risk or a risk difference of a fit without ``restricted_horizons=`` reads ``supported``
-    when the registered ``continuous-time-survival`` study measures its configuration: two
+    For a risk or risk difference without ``restricted_horizons=``, the record checks
+    whether the ``continuous-time-survival`` study measures the configuration: two
     causes, at a time by which between 40% and 85% of the observed events have happened
     (:data:`MEASURED_EVENT_SHARE`), from a cross-fitted fit with the default libraries and the
     settings of :data:`MEASURED_DEFAULTS`, with at least :data:`MEASURED_N` units and its
     influence curve's relative SD at most :data:`MEASURED_REL_SD`, the two floors the registered
     ``continuous-survival-variance`` study measures, so its evidence names both studies.  A fit
-    with one cause or three (:data:`MEASURED_CAUSES`) reads ``supported`` under the same
+    with one cause or three (:data:`MEASURED_CAUSES`) was studied under the same
     conditions with at least :data:`CAUSES_N` units, the size the registered
     ``continuous-survival-causes`` study measures, and names that study in place of
-    ``continuous-time-survival``; more than :data:`CAUSES_CAP` causes always reads experimental.
+    ``continuous-time-survival``. The study stops at :data:`CAUSES_CAP` causes.
     A fit with one restricted horizon, at or before its last target time, is measured by the
     registered ``continuous-survival-functionals`` study under the same conditions but with two
     causes and at least :data:`FUNCTIONALS_N` units: its risks, risk differences and risk
@@ -368,13 +369,12 @@ def continuous_survival_support(
     Its risks and differences keep the relative-SD floor and name the variance study too.
     An in-sample fit (``cross_fitted=False``) is measured by the registered
     ``continuous-survival-variance`` study's in-sample cell only: its risks and risk differences
-    read ``supported`` under the conditions above with two causes, no restricted horizon and at
+    were studied under the conditions above with two causes, no restricted horizon and at
     least :data:`IN_SAMPLE_N` units, and name that study alone.  An in-sample fit also needs
     hazard and censoring libraries of Donsker classes (``donsker_nuisances``): fitted and
     predicted on the same rows, its remainder vanishes only there.
-    A fit whose initial hazards the engine bounded (``jump_bound_pairs``) reads experimental:
-    no registered study gates a fit in which the bound acted.  Otherwise the estimate reads
-    ``experimental`` with every reason that applies.
+    No registered study gates a fit in which the initial hazard bound acted
+    (``jump_bound_pairs``).
 
     Parameters
     ----------
@@ -385,7 +385,7 @@ def continuous_survival_support(
     n : int
         The number of units.
     causes : int
-        The number of event types.  More than :data:`CAUSES_CAP` always reads experimental.
+        The number of event types. The study stops at :data:`CAUSES_CAP`.
     cross_fitted : bool
         Whether the nuisances are fitted out of fold.  An in-sample fit needs two causes, no
         restricted horizon and :data:`IN_SAMPLE_N` units.
@@ -401,9 +401,9 @@ def continuous_survival_support(
     variance_rel_sd : float or None
         The relative standard deviation of the estimate's influence-curve variance,
         :math:`\\sqrt{(\\hat\\kappa - 1)/n}`.  A risk or risk difference above
-        :data:`MEASURED_REL_SD` reads experimental (above :data:`MEASURED_REL_SD_EARLY` at an
-        event share below :data:`SHARE_FLOOR_DEFAULT`).  Ratios and restricted means keep their
-        own labels: the floor's study measures risks and risk differences only.
+        :data:`MEASURED_REL_SD` exceeds the study limit (above :data:`MEASURED_REL_SD_EARLY`
+        at an event share below :data:`SHARE_FLOOR_DEFAULT`). The study measured only
+        risks and risk differences.
     past_last_time : bool
         Whether a restriction time lies past the fit's last target time, which extends the
         walk's grid beyond it.  The functionals study restricts at the last target time.
@@ -413,8 +413,7 @@ def continuous_survival_support(
         (:attr:`~cleverly.survival.ContinuousSurvivalRecord.jump_bound_share`).
     donsker_nuisances : bool
         Whether every hazard and censoring learner is in a Donsker class
-        (:func:`cleverly._support.donsker`).  An in-sample fit with a learner outside one reads
-        experimental; a cross-fitted fit does not read it.
+        (:func:`cleverly._support.donsker`). Only in-sample fits use this check.
 
     Returns
     -------
@@ -428,13 +427,13 @@ def continuous_survival_support(
     ...     scale="level", event_share=0.6, n=1_000, causes=2, cross_fitted=True,
     ...     settings=MEASURED_DEFAULTS,
     ... )
-    >>> support.label
-    'supported'
-    >>> continuous_survival_support(
+    >>> bool(support.evidence)
+    True
+    >>> bool(continuous_survival_support(
     ...     scale="ratio", event_share=0.6, n=1_000, causes=2, cross_fitted=True,
     ...     settings=MEASURED_DEFAULTS,
-    ... ).label
-    'experimental'
+    ... ).evidence)
+    True
     >>> continuous_survival_support(
     ...     scale="level", event_share=0.75, n=1_000, causes=2, cross_fitted=True,
     ...     settings=MEASURED_DEFAULTS, restricted=True,
@@ -618,11 +617,11 @@ def continuous_bootstrap_support(
 ) -> Support:
     """The support of a bootstrap interval or band of a continuous-time fit.
 
-    No bootstrap interval of this engine reads ``supported``.  An in-sample fit's percentile
+    The in-sample fit's percentile
     and BCa intervals wait on a first-hand reading of the bootstrap delta method's conditions
     (:data:`IN_SAMPLE_BOOTSTRAP_REASON`), and a cross-fitted fit's on a theorem that covers them
     (:data:`CROSS_FITTED_BOOTSTRAP_REASON`); the ``continuous-survival-bootstrap`` study measures
-    both and sets neither label.  The studentized band adds that no study measures it.
+    both. No study measures the studentized band.
 
     Parameters
     ----------
@@ -639,14 +638,14 @@ def continuous_bootstrap_support(
     Returns
     -------
     Support
-        An experimental label with its reason, tagged with roadmap X6.
+        The reason for the experimental caution on the bootstrap interval.
 
     Examples
     --------
     >>> from cleverly.survival.result import continuous_bootstrap_support
     >>> support = continuous_bootstrap_support(kind="bootstrap", cross_fitted=False)
-    >>> support.label, support.reason.split(".")[0]
-    ('experimental', 'The bootstrap delta-method conditions are not yet read first-hand')
+    >>> support.reason.split(".")[0]
+    'The bootstrap delta-method conditions are not yet read first-hand'
     """
     if kind not in ("bootstrap", "bootstrap_bca", "bootstrap_band"):
         raise ValueError(f"unknown bootstrap kind {kind!r}")
@@ -1539,7 +1538,7 @@ class _TargetedRisks:
             out.update(
                 scale="level" if level else "difference",
                 view=scale,
-                support=estimate.support.label,
+                **ca.export(estimate),
             )
             return out
 
@@ -1739,17 +1738,14 @@ def _band_dict(band: Any) -> dict[str, Any]:
     Returns
     -------
     dict of str to Any
-        ``critical_value``, ``n_replicates``, ``bands``, and the band's ``support``,
-        ``support_reason``, ``support_evidence`` and ``support_limits``.
+        ``critical_value``, ``n_replicates``, ``bands``, ``cautions``,
+        ``caution_counts`` and ``assumptions``.
     """
     return {
         "critical_value": float(band.critical_value),
         "n_replicates": int(band.n_replicates),
         "bands": {name: [float(v) for v in limits] for name, limits in band.bands.items()},
-        "support": band.support.label,
-        "support_reason": band.support.reason,
-        "support_evidence": list(band.support.evidence),
-        "support_limits": list(band.support.limits),
+        **ca.export(band),
     }
 
 
@@ -1967,8 +1963,8 @@ class ContinuousSurvivalResult(IntervalCheckMixin, _TargetedRisks, Mapping[str, 
             ``time``, ``psi``, ``std_err``, ``ci_lower``, ``ci_upper``, ``band_lower`` and
             ``band_upper`` (the simultaneous band, when the fit has one), ``scale``
             (``"level"`` or ``"difference"``), ``view`` and ``support``. A fit with the band
-            also has ``band_support``, ``band_support_reason``, ``band_support_evidence`` and
-            ``band_support_limits``, the label of the band as a whole.
+            also has ``band_cautions``,
+            ``band_caution_counts`` and ``band_assumptions`` for the whole band.
 
         Raises
         ------
@@ -2034,7 +2030,7 @@ class ContinuousSurvivalResult(IntervalCheckMixin, _TargetedRisks, Mapping[str, 
         the variance is :math:`h^\\top \\hat\\Sigma_{pv} h` with :math:`h` the function's gradient
         over the targeted levels, raised over the influence-curve variance as for a stored
         estimate, with the switch read on the derived curve.  No registered study measures such
-        a function, so the result reads ``experimental``.  The interval reads the t of its
+        a function. The interval reads the t of its
         inputs' curves (:attr:`~cleverly.inference.ParameterEstimate.curve_t_reference`) when
         every input reads it, whatever function it computes, a transformed contrast on its
         transformed scale; ``scale="ratio"`` keeps the normal reference unless
@@ -2088,10 +2084,8 @@ class ContinuousSurvivalResult(IntervalCheckMixin, _TargetedRisks, Mapping[str, 
         type only.  Under ``variance="switched"`` the log-scale variance is
         :math:`h^\\top \\hat\\Sigma_{pv} h` with :math:`h` the gradient of the log ratio over the
         targeted levels, raised over the influence-curve variance as for a stored estimate, with
-        the switch read on the ratio's own curve.  A risk ratio on the risk view carries the
-        label of the fit's own ``rr_regimen`` estimate, which the registered
-        continuous-survival-functionals study supports only in a fit with one restricted
-        horizon; an odds ratio and a survival-view ratio read ``experimental``.
+        the switch read on the ratio's own curve. The continuous-survival-functionals
+        study measured a risk ratio on the risk view with one restricted horizon.
 
         Parameters
         ----------
@@ -2500,8 +2494,9 @@ class ContinuousSurvivalResult(IntervalCheckMixin, _TargetedRisks, Mapping[str, 
         dataframe
             The estimates with their standard errors and intervals.
             A fit with a simultaneous band adds ``simultaneous_lower``, ``simultaneous_upper``
-            and the label of the band as a whole (``simultaneous_support`` and its ``_reason``,
-            ``_evidence`` and ``_limits``), null on a row the band leaves out.
+            and the band's ``simultaneous_cautions``,
+            ``simultaneous_caution_counts`` and ``simultaneous_assumptions``.
+            These are null on a row the band leaves out.
         """
         return self._frame()
 

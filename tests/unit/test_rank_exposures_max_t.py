@@ -586,7 +586,13 @@ class TestTheSummary:
         )
         text = summary.note("multiple_testing").text
         assert text.startswith(vocabulary.NOTE_TEXTS["multiple_testing"].format(count="4"))
-        assert ranked.adjustment_support.reason in text
+        assert ranked.adjustment_support.reason not in text
+        if ranked.facts.n < 4000:
+            assert (
+                "2,000 rows, these adjusted p-values gave a family-wise error of 0.08 in place of 0.05."
+                in summary.note("adjusted_cautions").text
+            )
+            assert all(row[-1].text.endswith("†") for row in summary.table("estimates").rows)
 
     def test_bh_names_its_experimental_claim(self) -> None:
         summary = _run(adjustment="bh").summary()
@@ -594,7 +600,12 @@ class TestTheSummary:
             "Benjamini-Hochberg, 4 tests (false discovery rate)"
         )
         text = summary.note("multiple_testing_bh").text
-        assert "experimental" in text and "family-wise" in text
+        assert (
+            "The theory does not establish the false discovery rate of these adjusted p-values. Treat them as exploratory."
+            in summary.note("adjusted_cautions").text
+            and "family-wise" in text
+        )
+        assert all(row[-1].text.endswith("†") for row in summary.table("estimates").rows)
 
 
 class TestTheResultChecksItsRecord:

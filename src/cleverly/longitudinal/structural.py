@@ -2109,9 +2109,9 @@ class StructuralNestedMean:
     interval reads a Student t at that count less one, or at a smaller reference of the fit or
     the curve.  It reports no interval (``few_deciding_units_plugin``) in three cases: under 3
     units decide it, less than half an event lies behind it, or cells whose outcome never varies
-    hold more than 10% of its working variance.  Its interval is experimental
+    hold more than 10% of its working variance.  Its interval needs caution
     (``sparse_arm_plugin``) when such cells hold 1% to 10%.  With a binary outcome or unequal
-    weights it is also experimental when fewer than 24 rows decide it, or 40 with ``n_folds=1``.
+    weights it also needs caution when fewer than 24 rows decide it, or 40 with ``n_folds=1``.
 
     Examples
     --------
@@ -4692,11 +4692,6 @@ class StructuralModelCheck:
         contrasts.  The p-value reads the Hotelling-type law
         ``F(df, reference_df - df + 1)`` of the scaled statistic, and ``inf`` reads
         chi-squared.  ``nan`` when no statistic is reported.
-    support : Support, default=UNCLASSIFIED
-        What the package states about the evidence behind the statistic: the combination of
-        the support of the structural contrasts and of the nonparametric contrasts that the
-        statistic compares.  The check is ``supported`` only when every one of them is
-        supported on one row.
     """
 
     names: tuple[str, ...]
@@ -4710,7 +4705,7 @@ class StructuralModelCheck:
     ltmle: Any
     n_splits: int
     reference_df: float = float("nan")
-    support: Support = UNCLASSIFIED
+    support: Support = field(default=UNCLASSIFIED, repr=False)
 
     @property
     def difference(self) -> FloatArray:
@@ -5584,8 +5579,9 @@ class StructuralNestedMeanResult(IntervalCheckMixin):
             ``level`` or ``contrast``) and ``model``, the structural condition under which the
             interval is valid.
             A fit with a simultaneous band adds ``simultaneous_lower``, ``simultaneous_upper``
-            and the label of the band as a whole (``simultaneous_support`` and its ``_reason``,
-            ``_evidence`` and ``_limits``), null on a row the band leaves out.
+            and the band's ``simultaneous_cautions``,
+            ``simultaneous_caution_counts`` and ``simultaneous_assumptions``.
+            These are null on a row the band leaves out.
         """
         rows = [estimate.to_dict() for estimate in self.estimates.values()]
         keys = list(dict.fromkeys(key for row in rows for key in row))

@@ -27,8 +27,19 @@ def test_identity_and_repeated_crossings() -> None:
     assert _exact_replay_equal(a._cache_token(), b._cache_token()) and _exact_replay_equal(a, b)
     assert "cautions" not in b._cache_token() and "assumptions" not in b._cache_token()
     assert not _exact_replay_equal(a, replace(b, variance=np.nextafter(b.variance, 1)))
-    assert repr(a) == repr(b) and str(a.summary()) == str(b.summary())
-    np.testing.assert_equal(a.to_dict(), b.to_dict())
+    assert repr(a) != repr(b) and "†" in repr(b) and "few_events" not in repr(b)
+    assert str(a.summary()) != str(b.summary()) and "†" in str(b.summary())
+    assert b.to_dict()["caution_counts"][0]["count"] == 9
+    assert b.to_dict()["assumptions"] == ["rate"]
+
+    def numbers(item: ParameterEstimate) -> dict:
+        return {
+            k: v
+            for k, v in item.to_dict().items()
+            if k not in {"cautions", "caution_counts", "assumptions"}
+        }
+
+    np.testing.assert_equal(numbers(a), numbers(b))
 
     def median(*parts: ParameterEstimate) -> ParameterEstimate:
         return median_estimates([{"one": part} for part in parts])["one"]
@@ -91,7 +102,11 @@ def test_event_ratio_routes(missing: int) -> None:
         covariates=["X"],
         treatment_probabilities=np.full(len(x), 0.5),
     ).single()
-    expected = (Caution("thin_data", "few_events", 9, 10, "arm 1"),) if missing == 9 else ()
+    expected = (
+        (Caution("thin_data", "few_events", 9, 10, "arm 1", non_events=True),)
+        if missing == 9
+        else ()
+    )
     for result in (
         fit["ey1"],
         fit["ate"],
@@ -317,7 +332,7 @@ def test_retarget_persistence_and_refit(tmp_path: Path, monkeypatch: pytest.Monk
     fit = model.fit(
         frame, outcome="Y", treatment="A", covariates=["X"], treatment_probabilities=np.full(n, 0.5)
     ).single()
-    mark = Caution("thin_data", "few_events", 9, 10, "arm 1")
+    mark = Caution("thin_data", "few_events", 9, 10, "arm 1", non_events=True)
     saved = cleverly.load(fit.save(tmp_path / "fit.joblib"))
     assert mark in saved.estimates["ey1"].cautions
     assert mark not in saved.estimates["ey0"].cautions
@@ -400,7 +415,7 @@ def test_observed_arm_counts_across_designs(option: str) -> None:
                 for v in est.cautions
                 if v.code == "few_events" and v.where == f"arm {k - 1}"
             }
-            mark = Caution("thin_data", "few_events", 9, 10, f"arm {k - 1}")
+            mark = Caution("thin_data", "few_events", 9, 10, f"arm {k - 1}", non_events=True)
             assert (mark in events) == (failures == 9)
 
 
@@ -1054,7 +1069,10 @@ def test_continuous_bootstrap_gap(cross: bool) -> None:
     for name, e in result.estimates.items():
         assert gap not in e.cautions and gap in e.bootstrap.cautions
         assert gap in result.bootstrap.interval(name, e.alpha).cautions
-        assert not ({"cautions", "assumptions"} & result.bootstrap._marks.get(name, {}).keys())
+        assert not (
+            {"cautions", "caution_counts", "assumptions"}
+            & result.bootstrap._marks.get(name, {}).keys()
+        )
     assert gap in result.bootstrap_band.cautions
 
 
@@ -1887,7 +1905,12 @@ def test_score_limit_readings(bounds: tuple[float, float]) -> None:
 
     fit, data, frame = six(g_bounds=bounds)
     report = score_assessment(fit, data, six_scores(frame, ("S", "SB")))
-    assert " ".join(str(report.summary()).split()).count("poor_overlap not checked") == 1
+    assert (
+        " ".join(str(report.summary()).split()).count(
+            "overlap between treatment groups could not be checked"
+        )
+        == 1
+    )
     risk, _, slope, pair = report.estimates.values()
     for e, expected in ((risk, [1.06, 1.29]), (pair, [1.39, 0.92]), (slope, [1.0, 1.08])):
         actual = [r.bias / e.std_error for r in e._readings]
@@ -1975,3 +1998,234 @@ def test_overlap_divisor_excludes_unseen_variance():
     marks, _ = reading.evaluate(0.1, e._overlap_se)
     assert [(m.code, m.count) for m in marks] == [("poor_overlap", 1.5)]
     assert not replace(e, variance=0.01).cautions
+
+
+@pytest.mark.parametrize("backend", ["pandas", "polars", "pyarrow"])
+def test_two_places_share_one_line_and_keep_both_readings(backend: str) -> None:
+    import json
+
+    from cleverly._summary._estimates import estimates_table
+    from cleverly.utils.frames import as_frame
+
+    a = Caution("fit_setting", "limits_bind", 1.08, 1, "stored omission reach")
+    b = replace(a, where="arm 1", count=1.12)
+    estimate = replace(level(), cautions=(b,), omission_reach=1.08)
+    table, notes = estimates_table({"one": estimate, "two": level("two")}, level=0.95)
+    assert ["†" in row[3].text for row in table.rows] == [True, False]
+    text = next(n.text for n in notes if n.code == "interval_assumptions")
+    assert text.count("one:") == 1
+    assert (
+        "limits over follow-up could shift this estimate by up to about 1.1 standard errors" in text
+    )
+    assert (
+        "treatment chances for arm 1 could shift this estimate by up to about 1.1 standard errors"
+        in text
+        and "stored omission" not in text
+    )
+    assert estimate.to_dict()["cautions"] == ["limits_bind"]
+    records = estimate.to_dict()["caution_counts"]
+    assert {(r["where"], r["count"]) for r in records} == {
+        ("limits over follow-up", 1.08),
+        ("arm 1", 1.12),
+    }
+    row = next(as_frame(estimate.to_frame(backend=backend)).iter_rows(named=True))
+    assert row["cautions"] == "limits_bind"
+    assert json.loads(row["caution_counts"]) == records
+    assert not set(row).intersection(
+        {"support", "support_reason", "support_evidence", "support_limits"}
+    )
+    assert "treatment chances for arm 1" not in str(replace(estimate, cautions=(a,)).summary())
+    assert "†" not in str(replace(estimate, cautions=(), omission_reach=None).summary())
+
+
+@pytest.mark.parametrize(
+    "code,count,line,place,words",
+    [
+        ("few_rows", 152.27, 200, "one", "152 effective rows"),
+        ("few_events", 9, 10, "arm 1", "arm 1 has 9 events"),
+        ("poor_overlap", 6, 12, "arm 0", "about 6 of them"),
+        ("few_clusters", 10, 20, "one", "10 effective clusters"),
+        ("heavy_tail", 1.8, 10, "one", "carry most of the variance"),
+        ("same_rows", None, None, "in-sample learner", "evaluated on the same rows"),
+        ("limits_bind", 1.08, 0.65, "arm 1", "1.1 standard errors"),
+        ("fixed_weights", None, None, "estimated weights", "estimated weights as known"),
+        ("not_solved", None, None, "targeting", "targeting step did not finish"),
+        ("experimental", None, None, "learned rule", "value of a learned rule"),
+    ],
+)
+def test_caution_in_print(code, count, line, place, words):
+    import re
+
+    from cleverly._cautions import CODES
+
+    mark = Caution(CODES[code][0], code, count, line, place)
+    item = (
+        replace(level(), inference="estimated_weight_plugin")
+        if code == "fixed_weights"
+        else replace(level(), cautions=(mark,))
+    )
+    text = " ".join(str(item.summary()).split())
+    assert words in text and "one:" in text
+    assert not any(key in text for key in (*CODES, mark.name, "measured"))
+    caution = text.split("one: ", 1)[1].split("Assumptions:")[0]
+    assert not re.search(
+        r"(?<!arm )(?<!below )\b\d+(?:\.\d+)?\b(?! effective| events| of them| standard|\.\d)",
+        caution,
+    )
+    if code in {"few_clusters", "few_rows", "few_events"}:
+        assert f"below {line})" in text
+
+
+def test_eight_estimates_one_sentence():
+    from cleverly._summary._estimates import estimates_table
+
+    estimates = {
+        name: replace(
+            level(name), cautions=(Caution("thin_data", "few_rows", 16.25 - i, 20, name),)
+        )
+        for i, name in enumerate("abcdefgh")
+    }
+    _, notes = estimates_table(estimates, level=0.95)
+    text = next(n.text for n in notes if n.code == "interval_assumptions")
+    assert text.count("effective rows") == 1
+    assert "and 5 more:" in text and "9 effective rows" in text
+    assert [x.to_dict()["caution_counts"][0]["count"] for x in estimates.values()] == [
+        16.25 - i for i in range(8)
+    ]
+
+
+def test_dose_note_uses_the_default_count_line() -> None:
+    from cleverly.dose_response import DEFAULT_SUPPORT_FLOOR
+    from tests.unit.test_dose_response import FIT_CURVE, _fit, _sample
+
+    result = _fit(_sample(1500, 0), FIT_CURVE)
+    # A caller can declare a different plug-in floor. It is not the caution line.
+    changed = replace(result, curve=replace(result.curve, support_floor=0))
+    for fit in (result, changed):
+        assert fit.few_rows_pairs
+        note = fit.summary().note("dose_few_rows").text
+        assert f"Fewer than {DEFAULT_SUPPORT_FLOOR:g} effective rows" in note
+        for name in fit.few_rows_pairs:
+            assert any(
+                c.code == "few_rows" and c.line == DEFAULT_SUPPORT_FLOOR for c in fit[name].cautions
+            )
+
+
+def test_binary_custom_half_ate_uses_resolved_fold_family(monkeypatch):
+    import pandas as pd
+    from sklearn.dummy import DummyClassifier
+
+    from cleverly.estimators import TMLE
+    from cleverly.inference import thin_data
+    from cleverly.targets import TARGETS, Target
+    from cleverly.targets.builtin import BUILTIN_TARGETS
+
+    def half(ctx):
+        one, zero = ctx.means[1.0], ctx.means[0.0]
+        return [
+            ctx.finish(
+                "half_ate",
+                (one.psi - zero.psi) / 2,
+                (one.influence_curve - zero.influence_curve) / 2,
+                "difference",
+            )
+        ]
+
+    ate = next(t for t in BUILTIN_TARGETS if t.name == "ate")
+    monkeypatch.setitem(
+        TARGETS,
+        "half_ate",
+        Target(
+            name="half_ate",
+            group="mean",
+            scale="difference",
+            build=half,
+            identification=ate.identification,
+        ),
+    )
+    i = np.arange(400)
+    frame = pd.DataFrame({"W": i % 7, "A": i % 2, "Y": (i < 6).astype(int)})
+    fit = (
+        TMLE(
+            estimands=["ate", "half_ate"],
+            outcome_learner=DummyClassifier(),
+            treatment_learner=DummyClassifier(),
+            targeting_scheme="fold",
+            cv_evaluation=True,
+            n_folds=2,
+            random_state=0,
+            simultaneous=False,
+        )
+        .fit(frame, outcome="Y", treatment="A", covariates=["W"])
+        .single()
+    )
+    for report in (fit.estimates, fit.cv_targeting.fold_evaluated):
+        custom = report["half_ate"]
+        assert custom.psi == pytest.approx(report["ate"].psi / 2)
+        assert thin_data.tail_rows(custom.influence_curve, None) < 10
+        for name in ("ate", "half_ate"):
+            assert not any(c.code == "heavy_tail" for c in report[name].cautions)
+
+
+def test_actual_fit_summaries_cover_the_vocabulary():
+    """Read the public text of real fits, including a continuous extreme outcome."""
+    import re
+
+    import pandas as pd
+    from sklearn.dummy import DummyRegressor
+
+    from cleverly._cautions import CODES
+    from cleverly.estimators import TMLE
+    from tests.unit._capability_sweep_support import KINDS
+    from tests.unit.test_arm_leverage import _replay_fit
+    from tests.unit.test_mediation_exact import _cached
+    from tests.unit.test_support_review_fixes import drtmle_estimated_weights
+    from tests.unit.test_truncation_label import _fit
+
+    i = np.arange(400)
+    frame = pd.DataFrame({"A": i % 2, "W": i % 5, "Y": np.where(i == 0, 100.0, (i % 7) / 10)})
+    extreme = (
+        TMLE(
+            cross_fit=False,
+            estimands=("ate",),
+            outcome_learner=DummyRegressor(),
+            simultaneous=False,
+            random_state=0,
+        )
+        .fit(
+            frame,
+            outcome="Y",
+            treatment="A",
+            covariates=["W"],
+            treatment_probabilities=np.full(len(i), 0.5),
+        )
+        .single()
+    )
+    seen = set()
+    for fit in (
+        _replay_fit(cross_fit=False),
+        drtmle_estimated_weights(12),
+        _cached("with_z"),
+        _fit(max_iter=0),
+        KINDS["atmle"].fit(),
+        extreme,
+    ):
+        text = " ".join(str(fit.summary()).split())
+        for key in (*CODES, "thin_data", "fit_setting", "measured"):
+            assert not re.search(r"\b" + key + r"\b", text)
+        for item in fit.estimates.values():
+            for c in item.cautions:
+                seen.add(c.code)
+                assert c.advice() in text
+        note = fit.summary().note("interval_assumptions").text
+        for sentence in note.splitlines():
+            if ":" not in sentence or sentence.startswith("Assumptions:"):
+                continue
+            detail = sentence.split(": ", 1)[-1].split("result.check_interval")[0]
+            assert not re.search(
+                r"(?<!arm )(?<!below )(?<!level )(?<!visit )\b\d+(?:\.\d+)?\b"
+                r"(?!\.\d|%| effective| events?| non-events?| of them| standard|"
+                r" treated| untreated| people| degrees)",
+                detail,
+            ), detail
+    assert seen == set(CODES)

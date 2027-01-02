@@ -1129,13 +1129,13 @@ class TestSurfaces:
         self, wide: LongitudinalResult
     ) -> None:
         exported = wide.to_frame()
-        assert exported["support_reason"].astype(str).str.count(SENTENCE).sum() == 3
+        assert exported["cautions"].str.contains("same_rows").sum() == 3
         report = wide.assess()
         items = [*report.validation.items, *report.diagnostics.items, *report.sensitivity.items]
-        assert sum(SENTENCE in item.detail for item in items) >= 1
+        assert sum("same_rows" in item.detail for item in items) >= 1
         curve = wide.curve()
-        assert set(curve.loc[curve["time"] == 2, "support"]) == {"experimental"}
-        assert set(curve.loc[curve["time"] == 1, "support"]) == {"supported"}
+        assert curve.loc[curve["time"] == 2, "cautions"].str.contains("same_rows").all()
+        assert not curve.loc[curve["time"] == 1, "cautions"].str.contains("same_rows").any()
 
     def test_a_loaded_result_answers_as_the_fit(
         self, wide: LongitudinalResult, tmp_path: Any

@@ -67,6 +67,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
+from .. import _cautions as ca
 from .._cautions import Caution, findings, notes
 from .._continuous_longitudinal_family import refuse_continuous_longitudinal
 from .._inference_status import status_record
@@ -76,7 +77,6 @@ from .._support import (
     Support,
     combine_support,
     record_refusal_site,
-    support_conditions,
 )
 from .._trial_family import refuse_augmented_trial
 from ..assessment import AssessmentStatus
@@ -303,9 +303,6 @@ class EValue:
         What may make :attr:`risk_ratio_ci` misleading, and with it :attr:`limit`.
     assumptions : tuple of str
         What :attr:`risk_ratio_ci` assumes.
-    support : Support
-        The support of the source estimate, combined with the derived ratio's when the
-        row derives one. An E-value built outside a classified fit is experimental.
     bias_factor : {"single", "per_arm_product"}
         ``"single"`` inverts one bounding factor. ``"per_arm_product"`` is the controlled
         direct effect, whose bias is a product of one bounding factor per arm, so the
@@ -340,7 +337,7 @@ class EValue:
     assumptions: tuple[str, ...] = field(
         metadata={"interval_annotation": True}, default=(), repr=False, compare=False, kw_only=True
     )
-    support: Support = UNCLASSIFIED
+    support: Support = field(default=UNCLASSIFIED, repr=False)
     bias_factor: Literal["single", "per_arm_product"] = "single"
     limit_reading: Resolution | None = None
     level: float = 0.95
@@ -359,7 +356,7 @@ class EValue:
         """
         return self.limit_reading is not None and not self.limit_reading.licensed
 
-    def to_dict(self) -> dict[str, float | str | bool | None]:
+    def to_dict(self) -> dict[str, Any]:
         """Return a JSON-compatible representation.
 
         ``truncated_bound`` carries the untruncated lower bound, so a caller who reads
@@ -383,12 +380,7 @@ class EValue:
             "note": self.note,
             "source_estimand": self.source_estimand,
             "truncated_bound": self.truncated_bound,
-            "support": self.support.label,
-            **(
-                {"support_reason": self.support.reason}
-                if support_conditions(self.support.reason)
-                else {}
-            ),
+            **ca.export(self),
             "bias_factor": self.bias_factor,
             "limit_rung": None if self.limit_reading is None else self.limit_reading.rung,
             "limit_licensed": None if self.limit_reading is None else self.limit_reading.licensed,
@@ -552,7 +544,7 @@ def _default_estimand(result: TMLEResult, keys: dict[str, Any]) -> str:
             return candidates[0]
     raise _EValueRefusal(
         AssessmentStatus.NOT_APPLICABLE,
-        "an E-value needs a supported two-arm contrast; this fit reports no such parameter",
+        "an E-value needs a eligible two-arm contrast; this fit reports no such parameter",
         reason=RefusalReason.INVALID_DECLARATION,
     )
 
@@ -1029,7 +1021,7 @@ def _select_branch(result: TMLEResult, estimand: str | None) -> _EValueSelection
     if key.estimand not in {"ate", "or"}:
         raise _EValueRefusal(
             AssessmentStatus.NOT_APPLICABLE,
-            f"an E-value has no supported two-arm contrast for target {key.estimand!r}",
+            f"an E-value has no eligible two-arm contrast for target {key.estimand!r}",
             reason=RefusalReason.INVALID_DECLARATION,
         )
     refusal = _risk_ratio_refusal(result, source, keys)

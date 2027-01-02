@@ -109,7 +109,9 @@ def _check_fidelity(result: Any, text: str) -> None:
             if shown == vocabulary.MISSING:
                 continue
             if isinstance(column, tuple):
-                low, high = (part.strip() for part in shown.strip("[]").split(","))
+                low, high = (
+                    part.strip() for part in shown.removesuffix("†").strip("[]").split(",")
+                )
                 assert _close(low, float(record[column[0]])), (name, label, shown)
                 assert _close(high, float(record[column[1]])), (name, label, shown)
             elif column == "p_value" and shown.startswith("<"):
@@ -443,7 +445,7 @@ def test_the_full_summary_holds_every_short_fact(key: str) -> None:
 #: migrate, and each of those threads adds the fixtures that fire them.
 PILOT_CODES = {
     "no_inference",
-    "experimental",
+    "interval_assumptions",
     "in_sample_flexible",
     "weights_capped",
     "weighted_population",
@@ -452,7 +454,7 @@ PILOT_CODES = {
     "repeated_splits",
     "simultaneous_bands",
     "bootstrap_diagnostic",
-    "bootstrap_experimental",
+    "bootstrap_cautions",
     "score_unsolved",
     "stopping_rule",
     "folds_reduced",

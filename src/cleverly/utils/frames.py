@@ -126,8 +126,27 @@ def frame_from_dict(
     backend: Backend | str | None = None,
 ) -> Any:
     """Build a native dataframe from columns, in ``backend`` or the default one."""
+    import json
+
     namespace = __import__(resolve_backend(backend))
-    return nw.from_dict(dict(data), backend=namespace).to_native()
+    values = dict(data)
+    for key, column in data.items():
+        if (
+            isinstance(key, str)
+            and key.endswith(("cautions", "caution_counts", "assumptions"))
+            and isinstance(column, list)
+        ):
+            values[key] = [
+                (
+                    ", ".join(dict.fromkeys(v))
+                    if key.endswith("cautions")
+                    else json.dumps(v, ensure_ascii=False)
+                )
+                if isinstance(v, list)
+                else v
+                for v in column
+            ]
+    return nw.from_dict(values, backend=namespace).to_native()
 
 
 def columns_of(rows: Sequence[Mapping[str, Any]]) -> dict[str, list[Any]]:

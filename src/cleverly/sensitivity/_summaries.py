@@ -22,6 +22,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
+from .. import _cautions as ca
 from .._inference_status import status_record, supplies_inference
 from .._summary import (
     Cell,
@@ -39,8 +40,8 @@ from .._summary import (
     vocabulary,
 )
 from .._summary._cells import number_cell
-from .._summary._estimates import additional_support_reason, plain_support_reason, without_roadmap
-from .._support import CLUSTER_POPULATION, RULE_CONDITIONS, outcome_conditions
+from .._summary._estimates import without_roadmap
+from .._support import RULE_CONDITIONS
 from ..inference._summaries import _df_text
 from ..inference.influence import spread_name
 
@@ -583,6 +584,7 @@ def bounds_summary(bounds: SensitivityBounds, detail: Detail) -> Summary:
             SummarySection(V.SECTION_SETTINGS, tuple(settings)),
             _definitions_bounds(),
         ]
+    notes.extend(ca.display_notes({bounds.estimand: bounds}))
     return Summary.build(
         title="Bounds under omitted confounding",
         header=header,
@@ -793,6 +795,7 @@ def elements_summary(elements: SensitivityElements, detail: Detail) -> Summary:
             SummarySection(V.SECTION_SETTINGS, tuple(settings)),
             _definitions_bounds(),
         ]
+    notes.extend(ca.display_notes({elements.estimand: elements}))
     return Summary.build(
         title="Inputs to the omitted-confounding bounds",
         header=header,
@@ -1103,13 +1106,7 @@ def evalue_summary(value: EValue, detail: Detail) -> Summary:
                 ].format(value=f"{value.truncated_bound:.3g}"),
             )
         )
-    if value.support.label == "experimental":
-        notes.append(note("experimental", plain_support_reason(value.support.reason)))
-    else:
-        if conditions := outcome_conditions(value.support.reason):
-            notes.append(note("outcome_assumption", " ".join(conditions)))
-        if CLUSTER_POPULATION in value.support.reason:
-            notes.append(note("cluster_population", CLUSTER_POPULATION))
+    notes.extend(ca.display_notes({value.estimand: value}))
     if value.limit_reading is not None and value.limit_descriptive:
         notes += _limit_notes(
             "E-value of the limit", value.limit_reading.causes, "evalue_limit", value.level
@@ -1129,10 +1126,6 @@ def evalue_summary(value: EValue, detail: Detail) -> Summary:
                 )
         if value.limit_reading is not None:
             settings.append(f"Evidence for the limit: {_formal(value.limit_reading.sentence)}")
-        if value.support.label == "experimental" and (
-            reason := additional_support_reason(value.support.reason)
-        ):
-            settings.append(f"Why experimental: {reason}")
         formal = tuple(text for kind, text in value.note_parts if kind != "derived")
         sections = [
             SummarySection(
@@ -1177,8 +1170,8 @@ def evalue_repr(value: EValue) -> str:
         ("point", number_text(value.point, 2)),
         ("limit", number_text(value.limit, 2)),
     ]
-    if value.support.label == "experimental":
-        facts.append(("", "experimental"))
+    if value.cautions:
+        facts.append(("", "†"))
     return short_repr("EValue", facts)
 
 
@@ -1371,6 +1364,7 @@ def marginal_summary(bounds: MarginalSensitivityBounds, detail: Detail) -> Summa
                 V.SECTION_SETTINGS, tuple(settings) or ("No settings beyond the grid.",)
             ),
         ]
+    notes.extend(ca.display_notes({bounds.estimand: bounds}))
     return Summary.build(
         title="Bounds under the marginal sensitivity model",
         header=header,
@@ -1677,6 +1671,7 @@ def tilt_summary(tilt: MissingnessTilt, detail: Detail) -> Summary:
             ),
             SummarySection(V.SECTION_SETTINGS, tuple(settings)),
         ]
+    notes.extend(ca.display_notes({", ".join(tilt.estimands): tilt}))
     return Summary.build(
         title="Sensitivity to outcomes missing not at random",
         header=header,

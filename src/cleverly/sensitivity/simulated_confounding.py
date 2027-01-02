@@ -2130,7 +2130,7 @@ def simulated_confounding(
     Complete refits rebuild intervention densities from the refitted treatment mechanism
     and retain its targeting contribution. Movement includes this intervention change.
     A multiplier-one mean is the natural course and is refused before a draw; contrasts
-    against that reference remain supported. A multi-arm incremental target swaps the
+    against that reference remain available. A multi-arm incremental target swaps the
     declared ``arm_pair``. All these extensions use exact ordinary TMLE only, and each
     accepts a baseline stratum.
 

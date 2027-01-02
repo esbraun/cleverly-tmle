@@ -1772,7 +1772,7 @@ def _validated_parameter(
             "common cause to move.",
             reason=RefusalReason.INVALID_DECLARATION,
             alternative=(
-                "Fit a supported PAR or PAF contrast to compare the observed mean with a "
+                "Fit a PAR or PAF contrast to compare the observed mean with a "
                 "reference intervention."
             ),
         )

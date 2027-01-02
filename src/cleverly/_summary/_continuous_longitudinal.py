@@ -6,7 +6,7 @@ from typing import Any
 
 from ..estimators._point_summary import _warning_notes
 from . import Summary, SummarySection, check_detail, note, vocabulary
-from ._continuous_survival import _experimental_lines, _model, _times
+from ._continuous_survival import _model, _times
 from ._estimates import estimates_table
 from ._render import count_text, share_text
 
@@ -128,7 +128,6 @@ def continuous_longitudinal_summary(result: Any, *, detail: str = "short") -> Su
                     ),
                     lines[4].format(window=record.history_restriction),
                     *([vocabulary.CONTINUOUS_FIRST_FOLD] if record.cross_fitted else []),
-                    *_experimental_lines(result.estimates),
                 ),
             ),
         ]

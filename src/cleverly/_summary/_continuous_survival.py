@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from .. import _cautions as ca
 from .._survival_time import time_token
 from ..estimators._point_summary import _warning_notes
 from ..survival.engine import OFF_GRID_TIMES
 from ..survival.result import BOOTSTRAP_FAILURE_SHARE
 from . import Summary, SummarySection, check_detail, note, vocabulary
-from ._estimates import estimates_table, plain_support_reason
+from ._estimates import estimates_table
 from ._render import count_text, share_text
 
 __all__ = ["continuous_survival_summary"]
@@ -22,20 +23,6 @@ def _times(horizons: tuple[float, ...]) -> str:
 def _model(selection: Any) -> str:
     """The selected hazard model in words."""
     return str(getattr(selection.model, "label", selection.chosen_name))
-
-
-def _experimental_lines(estimates: Any) -> list[str]:
-    reasons: dict[str, list[str]] = {}
-    for name, estimate in estimates.items():
-        if estimate.support.label == vocabulary.EXPERIMENTAL and estimate.support.reason:
-            reasons.setdefault(plain_support_reason(estimate.support.reason), []).append(name)
-    lines = []
-    for reason, names in reasons.items():
-        every = len(names) == len(estimates)
-        who = vocabulary.EVERY_ROW if every else ", ".join(names)
-        verb = "is" if every or len(names) == 1 else "are"
-        lines.append(f"Why {who} {verb} experimental: {reason}")
-    return lines
 
 
 def _bootstrapped(result: Any) -> list[Any]:
@@ -71,25 +58,19 @@ def _bootstrap_notes(result: Any) -> list[Any]:
         kept=count_text(requested - failed),
         requested=count_text(requested),
         band=band,
-        label=vocabulary.CONTINUOUS_BOOTSTRAP_EXPERIMENTAL if _bootstrap_lines(result) else "",
+        label=" ".join(_bootstrap_lines(result)),
     )
     return [note("continuous_bootstrap", text)]
 
 
 def _bootstrap_lines(result: Any) -> list[str]:
-    """The full summary's reasons the bootstrap intervals are experimental."""
-    supports = [b.support for b in _bootstrapped(result)]
-    reasons = dict.fromkeys(
-        plain_support_reason(s.reason)
-        for s in supports
-        if s.label == vocabulary.EXPERIMENTAL and s.reason
+    return ca.lines(
+        {
+            n + " bootstrap": e.bootstrap
+            for n, e in result.estimates.items()
+            if e.bootstrap is not None
+        }
     )
-    lines = [vocabulary.CONTINUOUS_BOOTSTRAP_WHY.format(reason=reason) for reason in reasons]
-    band = getattr(result, "bootstrap_band", None)
-    if band is not None and band.support.label == vocabulary.EXPERIMENTAL and band.support.reason:
-        reason = plain_support_reason(band.support.reason)
-        lines.append(vocabulary.CONTINUOUS_BOOTSTRAP_BAND_WHY.format(reason=reason))
-    return lines
 
 
 def continuous_survival_summary(result: Any, *, detail: str = "short") -> Summary:
@@ -195,7 +176,6 @@ def continuous_survival_summary(result: Any, *, detail: str = "short") -> Summar
                         draws=OFF_GRID_TIMES, off_grid=share_text(record.off_grid_share)
                     ),
                     *([vocabulary.CONTINUOUS_FIRST_FOLD] if record.cross_fitted else []),
-                    *_experimental_lines(result.estimates),
                     *_bootstrap_lines(result),
                 ),
             ),

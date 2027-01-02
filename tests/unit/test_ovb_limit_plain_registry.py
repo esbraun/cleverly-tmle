@@ -21,7 +21,6 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import PolynomialFeatures
 
 from cleverly.estimators import TMLE
-from cleverly.exceptions import OutcomeTailWarning
 from cleverly.sensitivity.omitted_variable import (
     benchmark,
     omitted_variable_bounds,
@@ -232,7 +231,6 @@ def test_products_of_the_covariates_count_as_columns() -> None:
         random_state=0,
     )
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", OutcomeTailWarning)
         fit = estimator.fit(frame, outcome="Y", treatment="A").single()
     bound = omitted_variable_bounds(fit, "ate")
     assert bound.limit_descriptive

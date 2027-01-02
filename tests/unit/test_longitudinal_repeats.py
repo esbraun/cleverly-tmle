@@ -533,7 +533,8 @@ def test_transformed_contrast_keeps_the_support_record(transform: Transform) -> 
     assert plain.support != UNCLASSIFIED
     mapped = result.contrast(_mean_of_two, names, scale="level", transform=transform)
     assert mapped.support == plain.support
-    assert mapped.to_dict()["support_reason"] == plain.support.reason
+    assert mapped.support.reason == plain.support.reason
+    assert mapped.to_dict()["cautions"] == plain.to_dict()["cautions"]
     if transform is IDENTITY:
         assert (mapped.psi, mapped.variance, mapped.ci) == (plain.psi, plain.variance, plain.ci)
 

@@ -1224,16 +1224,16 @@ class TestSurfaces:
 
     def test_exported_rows_and_the_plot_carry_it(self, wide: Any) -> None:
         exported = wide.to_frame()
-        assert set(exported["support"]) == {"experimental"}
-        assert exported["support_reason"].map(lambda text: text.count(OPENING)).eq(1).all()
+        assert "support" not in exported
+        assert exported["cautions"].str.contains("same_rows").all()
         notes = " ".join(estimate_interval(wide["ate"]).notes)
-        assert notes.count(OPENING) == 1
+        assert "evaluated on the same rows" in notes
 
     def test_the_assessment_carries_it(self, wide: Any) -> None:
         report = wide.assess()
         items = [*report.validation.items, *report.diagnostics.items, *report.sensitivity.items]
         item = next(item for item in items if item.name == "nuisance_models")
-        assert item.detail.count(OPENING) == 1
+        assert "same_rows" in item.detail
 
     def test_a_contrast_and_a_loaded_result_carry_it(self, wide: Any, tmp_path: Any) -> None:
         loaded = cleverly_load(wide.save(tmp_path / "fit.cleverly"))

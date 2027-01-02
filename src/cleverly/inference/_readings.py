@@ -196,7 +196,16 @@ def read_record(
         if y.size:
             count = counts.rarer_events(y)
             if count < 10:
-                items.append(Caution("thin_data", "few_events", count, 10, where))
+                items.append(
+                    Caution(
+                        "thin_data",
+                        "few_events",
+                        count,
+                        10,
+                        where,
+                        non_events=bool(y.sum() > y.size / 2),
+                    )
+                )
         else:
             notes.append(f"few_events not checked for {where}.")
     return items, notes
@@ -245,9 +254,10 @@ def fold_average(
     parts: Sequence[ParameterEstimate],
     cluster: IntArray | None,
     outcome: FloatArray | None,
+    *,
+    binary: bool,
 ) -> ParameterEstimate:
     """Read equal-fold weights and the aggregate curve independently of the stacked fit."""
-    binary = parts[0].outcome_family == "binomial"
     result = design(estimate, cluster, binary)
     result = annotate(result, (v for v in parts[0].cautions if v.code == "experimental"))
     record = estimate._record

@@ -343,7 +343,13 @@ def assert_shows_interval(
     frame = result.to_frame()
     assert set(frame.columns) >= INFERENTIAL_COLUMNS
     assert set(frame["inference"]) == {"influence_curve"}
-    assert set(frame["support"]) == {"experimental"}
+    import json
+
+    for _, row in frame.iterrows():
+        item = result[row["estimand"]]
+        assert row["cautions"] == ", ".join(item.to_dict()["cautions"])
+        assert json.loads(row["caution_counts"]) == item.to_dict()["caution_counts"]
+        assert json.loads(row["assumptions"]) == item.to_dict()["assumptions"]
 
 
 def assert_fold_report_withholds(result: Any, status: str) -> None:

@@ -29,7 +29,7 @@ from cleverly.estimators import TMLE
 from cleverly.estimators.dose_response import DOSE_RESPONSE_BAND_DRAWS
 from cleverly.inference import simultaneous_bands
 
-PARTS = ("support", "support_reason", "support_evidence", "support_limits")
+PARTS = ("cautions", "caution_counts", "assumptions")
 
 
 def _columns(prefix: str) -> set[str]:
@@ -75,10 +75,14 @@ def _check(frame: Any, band: Any, prefix: str, *, key: str = "estimand") -> tupl
             continue
         covered += 1
         assert limits == pytest.approx(band.bands[row[key]], rel=1e-14), row[key]
-        label, reason, evidence, stated = shown
-        assert (label, reason) == (band.support.label, band.support.reason)
-        assert ("" if pd.isna(evidence) else evidence) == ";".join(band.support.evidence)
-        assert ("" if pd.isna(stated) else stated) == ";".join(band.support.limits)
+        cautions, assumptions = map(json.loads, shown[1:])
+        assert set(("" if pd.isna(shown[0]) else shown[0]).split(", ")) - {""} == {
+            c.code for c in band.cautions
+        }
+        assert [(c["code"], c["count"], c["line"], c["share"]) for c in cautions] == [
+            (c.code, c.count, c.line, c.share) for c in band.cautions
+        ]
+        assert len(assumptions) == len(band.assumptions)
     return covered, left_out
 
 
@@ -135,7 +139,9 @@ def test_the_point_frame_carries_the_label_of_its_band(
     )
     for frame in frames:
         assert _check(frame, band, "simultaneous") == (len(result.estimates), 0)
-    assert set(result.to_frame()["support"]) == rows
+    assert list(map(json.loads, result.to_frame()["caution_counts"])) == [
+        e.to_dict()["caution_counts"] for e in result.estimates.values()
+    ]
 
 
 #: The band's own table names its columns without a prefix.
@@ -159,7 +165,7 @@ def test_the_point_frame_leaves_out_what_the_band_leaves_out() -> None:
     for frame in (partial.to_frame(), _detached(partial.to_frame())):
         assert _check(frame, band, "simultaneous") == (len(kept), 1)
     # The row keeps its own label.
-    assert partial.to_frame()["support"].notna().all()
+    assert partial.to_frame()["caution_counts"].notna().all()
 
 
 @pytest.mark.parametrize("backend", ["pandas", "polars"])
@@ -233,7 +239,7 @@ def test_the_survival_view_mirrors_the_band_as_it_mirrors_the_interval() -> None
         expected = (1 - high, 1 - low) if row["scale"] == "level" else (-high, -low)
         assert (row["band_lower"], row["band_upper"]) == pytest.approx(expected, rel=1e-14)
         assert row["band_lower"] < row["psi"] < row["band_upper"]
-        assert row["band_support"] == result.simultaneous.support.label
+        assert len(json.loads(row["band_caution_counts"])) == len(result.simultaneous.cautions)
         seen.add(row["scale"])
     # Each branch of the map is exercised.
     assert seen == {"level", "difference"}
@@ -283,15 +289,14 @@ def test_the_dose_frame_carries_the_label_of_its_band(
     result.save(path)
     for frame in (result.to_frame(), cleverly.load(path).to_frame(), _detached(result.to_frame())):
         assert _check(frame, result.band, "band") == (len(result.estimates), 0)
-        assert set(_pandas(frame)["support"]) == {rows}
-    # No limit holds the separator, so a reader splits the cell back into the limits.
-    cell = _detached(result.to_frame())["band_support_limits"].iloc[0]
-    assert tuple(cell.split(";")) == result.band.support.limits
+        assert list(map(json.loads, _pandas(frame)["caution_counts"])) == [
+            e.to_dict()["caution_counts"] for e in result.estimates.values()
+        ]
     if "n_replicates" in settings:
-        reason = _detached(result.to_frame())["band_support_reason"].iloc[0]
+        reason = result.band.support.reason
         assert f"{DOSE_RESPONSE_BAND_DRAWS:,}" in reason and "1,000" in reason
-    said = "The band is experimental" in str(result.summary())
-    assert said == (band_label == "experimental")
+    for c in result.band.cautions:
+        assert "".join(c.advice().split()) in "".join(str(result.summary()).split())
 
 
 # ----------------------------------------------------------------- every result that bands
@@ -383,19 +388,16 @@ def test_the_continuous_time_records_carry_the_band(name: str) -> None:
     result = _with_band(_quiet(BANDED[name][0]))
     band = result.simultaneous
     frame = _pandas(result.curve())
-    assert set(frame["band_support"].dropna()) == {band.support.label}
-    assert set(frame["band_support_reason"].dropna()) == {band.support.reason}
-    assert set(frame["band_support_limits"].dropna()) == {";".join(band.support.limits)}
+    for cell in frame["band_caution_counts"].dropna():
+        assert [c["code"] for c in json.loads(cell)] == [c.code for c in band.cautions]
     record = json.loads(json.dumps(result.to_dict(), allow_nan=False))
     records = [(record["simultaneous"], band)]
     if getattr(result, "bootstrap_band", None) is not None:
         records.append((record["bootstrap"]["band"], result.bootstrap_band))
     for shown, held in records:
         assert shown["bands"] == {name: list(limits) for name, limits in held.bands.items()}
-        assert shown["support"] == held.support.label
-        assert shown["support_reason"] == held.support.reason
-        assert tuple(shown["support_evidence"]) == held.support.evidence
-        assert tuple(shown["support_limits"]) == held.support.limits
+        assert [c["code"] for c in shown["caution_counts"]] == [c.code for c in held.cautions]
+        assert len(shown["assumptions"]) == len(held.assumptions)
     plain = dataclasses.replace(result, simultaneous=None)
     assert plain.to_dict()["simultaneous"] is None
     assert not any(column.startswith("band_") for column in plain.curve().columns)

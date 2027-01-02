@@ -98,7 +98,7 @@ class DirectRiesz:
         training fold. A positive number fixes it.
     tuning : {"theorem", "appendix"}, default "theorem"
         ``"theorem"`` is the one scalar penalty the rate theorems analyse. ``"appendix"`` adds
-        the data-driven loadings of the paper's Appendix A, which is experimental.
+        the data-driven loadings of the paper's Appendix A.
     c2 : float, default 0.1
         The level in the penalty's normal quantile, inside ``(0, 1)``.
     inner_folds : int, default 5
@@ -272,7 +272,7 @@ class ProvidedRepresenter:
     """Use representer arrays the caller computed, one pair per stage.
 
     The arrays must come from fits that never saw the row they predict, on the folds of the
-    fit's own split plan. The label is experimental.
+    fit's own split plan.
 
     Parameters
     ----------

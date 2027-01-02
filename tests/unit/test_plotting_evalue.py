@@ -257,16 +257,19 @@ class TestNotes:
         assert recorded[0] == module.PER_ARM_CURVE_NOTE
         assert "cell ratio" in recorded[0]
         codes = {note.code for note in per_arm.summary().notes}
-        assert {"experimental", "limits_descriptive", "per_arm_conditions"} <= codes
+        assert {"limits_descriptive", "per_arm_conditions"} <= codes
+        assert "experimental" not in codes
         assert all(note.text in recorded for note in per_arm.summary().notes)
         assert per_arm.limit_reading is not None
         assert per_arm.limit_reading.sentence in recorded
 
     def test_an_experimental_estimate_says_so(self, above: EValue, per_arm: EValue) -> None:
-        """Mutation control: the support of an experimental fit brings its note."""
-        flagged = replace(above, support=per_arm.support)
-        text = next(n.text for n in flagged.summary().notes if n.code == "experimental")
-        assert text in notes(confounding(flagged))
+        from cleverly._cautions import Caution
+
+        mark = Caution("thin_data", "few_events", 9, 10, "arm 1")
+        flagged = replace(above, support=per_arm.support, cautions=(mark,))
+        text = flagged.summary().note("interval_assumptions").text
+        assert "arm 1 has 9 events" in text and text in notes(confounding(flagged))
 
 
 def quickstart_fit() -> Any:

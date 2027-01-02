@@ -136,8 +136,8 @@ class TestPassedBack:
         assert ratio.support.reason.count(SCORE_OPENING) == 1
         lower = float(result.config.g_bounds[0])
         frame = result.diagnostics.truncation_curve([0.05, lower]).to_frame()
-        for reason in frame["support_reason"]:
-            assert isinstance(reason, str) and reason.count(SCORE_OPENING) == 1
+        assert "support_reason" not in frame
+        assert frame["cautions"].str.contains("not_solved").all()
 
     def test_a_solved_fit_derives_with_no_sentence(self) -> None:
         result = _fit(

@@ -595,7 +595,7 @@ def test_few_followers_and_past_cap_warn() -> None:
             [10.0, 20.0], regimens=REGIMES, cross_fit=False, random_state=0, **COX
         ).fit(frame, **CT_COLUMNS)
     texts = [str(w.message) for w in caught]
-    assert any("fewer than 30" in t and "experimental" in t for t in texts)
+    assert any("fewer than 30" in t and "experimental" not in t for t in texts)
     assert any("visit more than K*" in t for t in texts)
 
 

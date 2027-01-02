@@ -24,6 +24,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final, TypeVar
 
+from .. import _cautions as ca
 from .._summary._render import decimals_for, number_text
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -843,7 +844,7 @@ def add_notes(target: Any, lines: Sequence[str]) -> None:
     """Record note lines for the figure that holds ``target``, without drawing them.
 
     Each line is one statement a reader may need: what an interval is, why one is missing,
-    that a quantity is descriptive or the fit experimental. The figure itself stays free of
+    that a quantity is descriptive or a fit needs caution. The figure itself stays free of
     such text; :func:`notes` returns the lines, and the plot's docstring describes them.
 
     Parameters
@@ -865,10 +866,10 @@ def notes(fig: Figure) -> tuple[str, ...]:
     """Return the notes a plot recorded for a figure.
 
     A figure from :mod:`cleverly.plotting` carries no note text. What a reader may need to
-    know about one fit lives here instead: why an interval is missing, that the fit or its
-    band is experimental (its interval has no checked coverage), that a quantity is
+    know about one fit lives here instead: why an interval is missing, which cautions apply,
+    that a quantity is
     descriptive, or which repeat, horizon or estimand the figure shows. A fitted result's
-    ``summary()`` prints the same support and inference statements.
+    ``summary()`` prints the same interval notes.
 
     Parameters
     ----------
@@ -1782,9 +1783,9 @@ class Interval:
         The spread that sets the printed decimals; the plug-in spread when no interval is
         drawn.
     notes : tuple of str
-        Why no interval is drawn, or the experimental label.
-    experimental : bool
-        Whether the estimate carries the experimental label.
+        The reasons for withholding an interval, cautions and assumptions.
+    caution_codes : tuple of str
+        The codes for the cautions on this estimate.
     """
 
     psi: float
@@ -1793,7 +1794,7 @@ class Interval:
     level: float
     std_error: float
     notes: tuple[str, ...] = field(default=())
-    experimental: bool = False
+    caution_codes: tuple[str, ...] = ()
 
     @property
     def drawn(self) -> bool:
@@ -1805,8 +1806,8 @@ def estimate_interval(estimate: Any, name: str | None = None) -> Interval:
     """Read what a :class:`~cleverly.inference.ParameterEstimate` lets a plot draw.
 
     An estimate whose inference status supplies no inference gives its point only, and the
-    note carries the status's plain reason (honesty rule 1). An experimental estimate
-    carries its label and the plain support reason (rule 3).
+    note carries the status's plain reason (honesty rule 1). A shown interval
+    carries the estimate’s cautions and assumptions.
 
     Parameters
     ----------
@@ -1821,24 +1822,19 @@ def estimate_interval(estimate: Any, name: str | None = None) -> Interval:
         The point, the interval or ``None``, and the notes.
     """
     from .._inference_status import status_record
-    from .._summary._estimates import plain_support_reason
-    from .._support import stated_support
 
     label = name or str(estimate.name)
     level = 1.0 - float(estimate.alpha)
     spread = float(estimate.plugin_std_error)
-    conditions, reason = stated_support(estimate.support)
-    found = [f"{label}: {text}" for text in conditions]
-    experimental = estimate.support.label == "experimental"
-    if experimental:
-        found.append(f"{label}: experimental. {plain_support_reason(reason)}")
+    found = ca.lines({label: estimate})
+    codes = tuple(dict.fromkeys(c.code for c in estimate.cautions))
     if not estimate.supplies_inference:
         record = status_record(str(estimate.inference))
         found.append(f"{label}: no interval is drawn. {record.plain_reason}")
-        return Interval(float(estimate.psi), None, None, level, spread, tuple(found), experimental)
+        return Interval(float(estimate.psi), None, None, level, spread, tuple(found), codes)
     low, high = estimate.ci
     return Interval(
-        float(estimate.psi), float(low), float(high), level, spread, tuple(found), experimental
+        float(estimate.psi), float(low), float(high), level, spread, tuple(found), codes
     )
 
 

@@ -78,18 +78,23 @@ def limits(result):
 
 def check_exports(result):
     band = result.simultaneous
-    record = band.support
+    import json
+
+    from cleverly import _cautions as ca
+
     frame = result.to_frame().set_index("estimand")
-    assert set(frame["support"]) == {"supported"}
+    assert all(e.support.label == "supported" for e in result.estimates.values())
     for table, prefix in (
         (frame, "simultaneous_"),
         (band.to_frame("pandas").set_index("estimand"), ""),
     ):
         assert set(table.index) == set(band.bands)
-        assert set(table[prefix + "support"]) == {record.label}
-        assert set(table[prefix + "support_reason"]) == {record.reason}
-        assert set(table[prefix + "support_limits"]) == {";".join(record.limits)}
-        assert set(table[prefix + "support_evidence"]) == {";".join(record.evidence)}
+        assert prefix + "support" not in table
+        for key, values in ca.export(band, prefix).items():
+            if key.endswith("cautions"):
+                assert all(v == ", ".join(values) for v in table[key])
+            else:
+                assert all(json.loads(v) == values for v in table[key])
         for name, pair in band.bands.items():
             assert tuple(table.loc[name, [prefix + "lower", prefix + "upper"]]) == pair
 
@@ -122,37 +127,33 @@ def test_joint_limits_change_on_the_same_folds(anchor, added):
         for view in (result, band):
             note = view.summary(detail=detail).note("simultaneous_bands").text
             assert "target 95% joint coverage" in note and "cover all" not in note
-            assert all(name in note for name in added)
+            assert all(name in str(view.summary(detail=detail)) for name in added)
+            assert f"across {len(band.bands)} rows" in note
 
 
 def test_band_note_keeps_member_details_once_without_changing_the_record(anchor):
-    opening = 'No study covers this fit. The arm is "A. A.". Its effective count is 38.5.'
+    # The internal record remains intact and each distinct condition occurs once.
+    first = 'The arm is "A. A.". Its effective count is 38.5.'
+    second = first.replace("38.5", "38.6")
     detail = "The interval has no leverage correction."
-    other = opening.replace("38.5", "38.6")
-    # The schedules and intensity report has its own band gap before the
-    # repeated sparse-arm explanation and the member-specific count.
-    gap = "The validation study licenses no simultaneous band for this estimate."
-    sparse = (
-        "The inverse-propensity weights of an arm this estimate reads sit on few "
-        "effective rows, or mostly on one row or cluster, where no validation study "
-        "supports the interval."
-    )
-    count = "The smallest count is about 93 (floor 160)."
-    for reason, expected in (
-        (f"{gap} {sparse} {sparse} {count}", f"{gap} {sparse} {count}"),
-        (f"{gap} {opening} {opening} {detail}", f"{gap} {opening} {detail}"),
-        ('Arm "X. A. A. Y".', 'Arm "X. A. A. Y".'),
-        (f"{opening} {opening} {detail}", f"{opening} {detail}"),
-        (f"{opening} {other} {detail}", f"{opening} {other} {detail}"),
-        ("The count is 38. The count is 38.5.", "The count is 38. The count is 38.5."),
+    for sentences in (
+        (first, first, detail),
+        (first, second, detail),
+        ('Arm "X. A. A. Y".',) * 2,
+        ("The count is 38.", "The count is 38.5."),
     ):
+        reason = " ".join(sentences)
         record = Support("experimental", reason)
-        band = replace(anchor.simultaneous, support=record)
+        band = replace(anchor.simultaneous, support=record, assumptions=sentences)
         result = replace(anchor, simultaneous=band)
         for view in (result, band):
-            note = view.summary().note("simultaneous_bands").text
-            assert note.partition("rows. ")[2] == expected
+            summary = view.summary()
+            text = " ".join(n.text for n in summary.notes)
+            assert "Assumptions: " + " ".join(dict.fromkeys(sentences)) in text
+            assert text.count(first) == int(first in sentences)
+            assert "experimental" not in text
         assert band.support.reason == reason
+        assert band.assumptions == sentences
 
 
 def test_pair_checks_detect_a_shift_and_a_deletion(anchor):
@@ -209,7 +210,8 @@ def test_other_requirements_still_apply(settings, reason):
     if "alpha_sig" in settings:
         for detail in ("short", "full"):
             note = result.summary(detail=detail).note("simultaneous_bands").text
-            assert "target 90% joint coverage" in note and "95%" in note
+            assert "target 90% joint coverage" in note and "95%" not in note
+            assert "95%" in record.reason
 
 
 def test_draw_threshold_and_combined_reasons():

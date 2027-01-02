@@ -425,7 +425,7 @@ def test_a_curve_that_few_rows_decide_keeps_the_reason_of_its_fit() -> None:
     curve = fit(draw((3,), rows=36), ("X",), cross_fit=False).effect_curve()
     assert coefficients_by_count(curve.model) == (["(intercept)", "X"], [])
     printed = curve.summary()
-    assert "No validation study covers" in printed.note("curve_experimental").text
+    assert "curve_experimental" not in printed.note_codes
     assert "holds more" not in printed.note("curve_few_units").text
 
 

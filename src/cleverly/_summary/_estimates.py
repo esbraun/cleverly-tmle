@@ -15,6 +15,7 @@ import re
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, cast
 
+from .. import _cautions as ca
 from .._inference_status import display_status
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -29,17 +30,12 @@ from .._inference_status import (
     FEW_CLUSTER_THRESHOLD,
     SPARSE_ARM_STATUS,
     SPARSE_ROWS_REASON,
-    is_labelled,
     status_record,
 )
 from .._support import (
     CLUSTER_POPULATION,
-    POLICY_TIE,
-    RULE_CONDITIONS,
     UNCLASSIFIED,
-    UNDECLARED_BOUNDS,
     Support,
-    outcome_conditions,
     support_conditions,
 )
 from ..inference.cluster import SampledClusters, absent_cluster_share
@@ -392,10 +388,6 @@ def band_coverage_note(support: Support, count: int, level: str) -> str:
     str
         The opening text of the simultaneous bands note.
     """
-    if support.label == vocabulary.EXPERIMENTAL:
-        return vocabulary.NOTE_TEXTS["experimental_joint_coverage"].format(
-            count=count, level=level, reason=_band_reason(support.reason)
-        )
     return vocabulary.NOTE_TEXTS["simultaneous_bands"].format(count=count, level=level)
 
 
@@ -529,32 +521,6 @@ def _regret_note(estimates: Mapping[str, Any]) -> Note:
     )
 
 
-def experimental_reason_lines(estimates: Mapping[str, Any]) -> list[str]:
-    """One line for each reason that estimates of a report are experimental.
-
-    Parameters
-    ----------
-    estimates : mapping of str to ParameterEstimate
-        The report.
-
-    Returns
-    -------
-    list of str
-        The lines. A line names its estimates unless its reason holds for all of them.
-    """
-    reasons: dict[str, list[str]] = {}
-    for name, estimate in estimates.items():
-        if estimate.support.label == vocabulary.EXPERIMENTAL and estimate.support.reason:
-            reasons.setdefault(estimate.support.reason, []).append(name)
-    lines = []
-    for reason, names in reasons.items():
-        subject = "the rows are"
-        if len(names) < len(estimates):
-            subject = f"{', '.join(names)} {'is' if len(names) == 1 else 'are'}"
-        lines.append(f"Why {subject} experimental: {additional_support_reason(reason)}")
-    return lines
-
-
 def _reads_clusters(estimate: ParameterEstimate) -> bool:
     """Whether the clusters, and not the rows, set the degrees of freedom of a leverage record."""
     return estimate.leverage is not None and estimate.leverage.cluster_df is not None
@@ -564,6 +530,7 @@ def estimates_table(
     estimates: Mapping[str, Any],
     *,
     level: float,
+    result: Any = None,
     without_split_spread: Mapping[str, float] | None = None,
     skew_cause: str = "a skewed outcome",
 ) -> tuple[SummaryTable, list[Note]]:
@@ -624,9 +591,6 @@ def estimates_table(
     df_column = t_reference or any(
         float(items_by_name[name].effective_df) < DF_SHOWN_BELOW for name in (*skewed, *curve_t)
     )
-    experimental = [
-        name for name, estimate in items if estimate.support.label == vocabulary.EXPERIMENTAL
-    ]
     spreads = [
         estimate.std_error if inferential[name] else estimate.plugin_std_error
         for name, estimate in items
@@ -654,15 +618,6 @@ def estimates_table(
             vocabulary.P_VALUE,
             *([vocabulary.DF] if df_column else []),
         ]
-        # A mixed reference table needs room for both "normal" and the
-        # support label. Keep every decimal of both interval endpoints.
-        compact = (
-            df_column
-            and experimental
-            and any(
-                inferential[name] and df_cell(estimate).value is None for name, estimate in items
-            )
-        )
         extra = dict(without_split_spread or {})
         if extra:
             columns.insert(3, vocabulary.SPREAD_LABELS["se_without_displacement"])
@@ -683,8 +638,6 @@ def estimates_table(
                 continue
             low, high = estimate.ci
             interval = f"[{number_text(low, decimals)}, {number_text(high, decimals)}]"
-            if compact:
-                interval = re.sub(r"\b0\.", ".", interval.replace(", ", ","))
             rows.append(
                 (
                     Cell(name, name),
@@ -695,27 +648,13 @@ def estimates_table(
                         if extra
                         else []
                     ),
-                    Cell((float(low), float(high)), interval),
+                    Cell((float(low), float(high)), interval + ("†" if estimate.cautions else "")),
                     # A transformed estimate whose default null has no value on its
                     # scale has no default test, and prints none.
                     Cell(float(pvalue := estimate._reported_pvalue()), pvalue_text(pvalue)),
                     *([df_cell(estimate)] if df_column else []),
                 )
             )
-    if experimental:
-        columns.append(vocabulary.SUPPORT)
-        rows = [
-            (
-                *row,
-                Cell(
-                    estimate.support.label,
-                    vocabulary.EXPERIMENTAL
-                    if estimate.support.label == vocabulary.EXPERIMENTAL
-                    else "",
-                ),
-            )
-            for row, (_, estimate) in zip(rows, items, strict=True)
-        ]
     table = SummaryTable(tuple(columns), tuple(rows), kind="estimates")
 
     notes: list[Note] = []
@@ -753,89 +692,18 @@ def estimates_table(
                     )
                 )
         notes.append(note("no_inference", " ".join(sentences)))
-    overlap_note = "poor_overlap not checked. No expected count exists."
-    if any(overlap_note in getattr(e, "assumptions", ()) for _, e in items):
-        notes.append(note("interval_assumptions", overlap_note))
-    qualifications: dict[str, list[str]] = {}
-    for name, estimate in items:
-        for text in outcome_conditions(estimate.support.reason):
-            qualifications.setdefault(text, []).append(name)
-    tail = qualifications.pop(UNDECLARED_BOUNDS, [])
-    if experimental:
-        sentences = []
-        shown: dict[tuple[str, str], list[str]] = {}
-        generic: list[str] = []
-        flags: dict[str, list[str]] = {}
-        for name in experimental:
-            item = estimates[name]
-            level_texts = [
-                m.sentence() for m in getattr(item, "cautions", ()) if m.level_outcome is not None
-            ]
-            if level_texts:
-                flags.setdefault(" ".join(level_texts), []).append(name)
-                continue
-            if flag := getattr(item, "_flag", ""):
-                flags.setdefault(flag, []).append(name)
-                if item.support._ordinary.label != vocabulary.EXPERIMENTAL:
-                    continue
-            status = item.inference
-            if is_labelled(status) and inferential[name]:
-                shown.setdefault((status, plain_status_reason(estimates[name])), []).append(name)
-            else:
-                generic.append(name)
-        for (status, plain), names in shown.items():
-            if status not in ESTIMAND_FLOOR_STATUSES:
-                counts = (
-                    _cluster_counts(names, estimates) if status in _CLUSTER_COUNT_STATUSES else ""
-                )
-                sentences.append(f"{_names(names)}: {plain}{counts}")
-                continue
-            # Each estimate's own floor and, when no study sets it, the reason (X54 (l)).
-            floors: dict[tuple[int | None, str | None], list[str]] = {}
-            for name in names:
-                key = (estimates[name].estimand_floor, estimates[name].floor_reason)
-                floors.setdefault(key, []).append(name)
-            for (floor, why), group in floors.items():
-                detail = "" if floor is None else f" (floor {floor} clusters"
-                if detail:
-                    detail += f"; {why})" if why else ")"
-                sentences.append(f"{_names(group)}: {plain}{detail}")
-        for flag, names in flags.items():
-            sentences.append(f"{_names(names)}: {flag}")
-        by_kind: dict[str, list[str]] = {}
-        for name in generic:
-            by_kind.setdefault(reason_kind(estimates[name].support._ordinary.reason), []).append(
-                name
-            )
-        for kind, names in by_kind.items():
-            # A long list that names every row says less than "every row".
-            listed = vocabulary.EVERY_ROW if len(names) == len(items) > 3 else _names(names)
-            sentences.append(vocabulary.EXPERIMENTAL_REASONS[kind].format(names=listed))
-        if any("submodel_alpha" in estimates[name].support.reason for name in experimental):
-            sentences.append(vocabulary.SUBMODEL_ALPHA_NOTE)
-        if tail:
-            sentences.append(f"{_names(tail)}: {UNDECLARED_BOUNDS}")
-        with_interval = any(inferential[name] for name in experimental)
-        sentences.append(
-            vocabulary.NOTE_TEXTS["experimental"].format(
-                what="the interval" if with_interval else "them"
-            )
-        )
-        notes.append(note("experimental", " ".join(sentences)))
-    if qualifications:
-        text = " ".join(f"{_names(names)}: {body}" for body, names in qualifications.items())
-        notes.append(note("outcome_assumption", text))
+
     population = cluster_population_note(dict(items))
-    if population is not None:
+    if population:
         notes.append(population)
-    for text, code in {POLICY_TIE: "policy_tie", **RULE_CONDITIONS}.items():
-        ruled = [
-            name
-            for name, estimate in items
-            if inferential[name] and text in estimate.support.reason
-        ]
-        if ruled:
-            notes.append(note(code, f"{_names(ruled)}: {text}"))
+    notes.extend(
+        ca.display_notes(
+            dict(items),
+            result,
+            omit=(CLUSTER_POPULATION,) if population else (),
+            mark=any(inferential[n] and e.cautions for n, e in items),
+        )
+    )
     ratio = [
         name for name, estimate in items if estimate.scale == "ratio" and estimate.transform is None
     ]

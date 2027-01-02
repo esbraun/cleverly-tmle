@@ -677,10 +677,6 @@ class BootstrapBand:
         Joint significance level.
     n_replicates : int
         Replicates whose every estimate and standard error was finite and positive.
-    support : Support, default=UNCLASSIFIED
-        Whether a registered row measures the band for the fit. A row that lists the
-        ``bootstrap_band`` kind, with every banded estimate supported on it, makes it
-        ``supported``. Every other band is ``experimental``.
     """
 
     critical_value: float
@@ -693,7 +689,7 @@ class BootstrapBand:
     assumptions: tuple[str, ...] = field(
         metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
     )
-    support: Support = UNCLASSIFIED
+    support: Support = field(default=UNCLASSIFIED, repr=False)
 
 
 def studentized_critical_value(
@@ -760,9 +756,6 @@ def bootstrap_band(
         The full-sample standard error of each alias.
     alpha : float
         Joint significance level.
-    support : Support, default=UNCLASSIFIED
-        The band's support, from :func:`~cleverly._support.band_support` with the
-        ``bootstrap_band`` kind.
 
     Returns
     -------

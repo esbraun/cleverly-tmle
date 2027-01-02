@@ -142,12 +142,13 @@ from __future__ import annotations
 import copy
 import functools
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ParamSpec, cast
 
 import numpy as np
 from scipy import optimize
 
+from .. import _cautions as ca
 from .._continuous_survival_family import refuse_continuous_survival
 from .._inference_status import (
     UNREPORTED_INTERVAL_STATUSES,
@@ -159,7 +160,6 @@ from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
 from .._support import record_refusal_site, rule_conditions
 from .._trial_family import refuse_augmented_trial
 from .._typing import FloatArray, IntArray
-from .._warnings import suppressed
 from ..assessment import SENSITIVITY_ROUTES
 from ..data.known_mechanism import known_score_fit, known_score_reader_refusal
 from ..estimators.base import conditional_mass
@@ -173,7 +173,7 @@ from ..estimators.ctmle import (
 from ..estimators.direct_effect import declares_intermediate, targeted_rows
 from ..estimators.iptw import OPERATION_REFUSALS
 from ..estimators.targeting import build_submodel
-from ..exceptions import CapabilityError, DataError, OutcomeTailWarning, refuse_inference
+from ..exceptions import CapabilityError, DataError, refuse_inference
 from ..inference.cluster import cross_validated_variance
 from ..inference.cluster_jackknife import jackknife_fit
 from ..inference.delta import one_sided_quantile
@@ -984,6 +984,8 @@ class SensitivityElements:
     sup_side: float = 1.0
     nu2_upper_estimator: str = "plugin"
     natural_course: bool = False
+    cautions: tuple[ca.Caution, ...] = field(default=(), kw_only=True, compare=False, repr=False)
+    assumptions: tuple[str, ...] = field(default=(), kw_only=True, compare=False, repr=False)
 
     def summary(self, *, detail: Detail = "short") -> Summary:
         """Return the printed summary.
@@ -1485,7 +1487,6 @@ def _consistent_draws(
 
 
 # The parent fit already warned. Retargeting each draw or grid point is internal.
-@suppressed(OutcomeTailWarning)
 def _bound_draws(
     result: TMLEResult,
     estimand: str,
@@ -2314,6 +2315,8 @@ def _elements_for(
         psi_nu2_upper_limit if optimal and limit_refusal is None else None,
     )
     return SensitivityElements(
+        cautions=getattr(result.estimates.get(parameter.name), "cautions", ()),
+        assumptions=getattr(result.estimates.get(parameter.name), "assumptions", ()),
         estimand=parameter.name,
         sigma2=sigma2,
         nu2=nu2,
@@ -3286,6 +3289,8 @@ class SensitivityBounds:
     natural_course: bool = False
     rva_reading: Resolution | None = None
     rule_conditions: tuple[str, ...] = ()
+    cautions: tuple[ca.Caution, ...] = field(default=(), kw_only=True, compare=False, repr=False)
+    assumptions: tuple[str, ...] = field(default=(), kw_only=True, compare=False, repr=False)
 
     @_accepts_stored_limit_names
     def __init__(
@@ -3322,9 +3327,13 @@ class SensitivityBounds:
         natural_course: bool = False,
         rva_reading: Resolution | None = None,
         rule_conditions: tuple[str, ...] = (),
+        cautions: tuple[ca.Caution, ...] = (),
+        assumptions: tuple[str, ...] = (),
     ) -> None:
         # Preserve the public constructor while guarding its inferential values.
         for name, value in (
+            ("cautions", cautions),
+            ("assumptions", assumptions),
             ("estimand", estimand),
             ("psi", psi),
             ("cf_y", cf_y),
@@ -3554,6 +3563,7 @@ class SensitivityBounds:
                 "rva_limit_licensed": self.rva_reading.licensed,
                 "rva_limit_sentence": self.rva_reading.sentence,
             }
+        row.update(ca.export(self))
         return row
 
     def summary(self, *, detail: Detail = "short") -> Summary:
@@ -3830,6 +3840,8 @@ def omitted_variable_bounds(
             level,
         )
     return SensitivityBounds(
+        cautions=estimate.cautions,
+        assumptions=estimate.assumptions,
         estimand=estimand,
         psi=estimate.psi,
         cf_y=cf_y,

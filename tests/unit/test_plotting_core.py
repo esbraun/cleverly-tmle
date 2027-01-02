@@ -442,12 +442,14 @@ def test_a_withheld_interval_status_draws_no_bar(binary_fit: Any, status: str) -
 
 
 def test_an_experimental_estimate_says_so(binary_fit: Any) -> None:
-    support = Support("experimental", "No registered study covers this configuration.")
-    experimental = dataclasses.replace(binary_fit["ate"], support=support)
-    assert "experimental" in _core.note_text(forest(experimental))
-    # Control: the supported estimate carries no such note.
-    supported = dataclasses.replace(binary_fit["ate"], support=Support("supported", "Studied."))
-    assert "experimental" not in _core.note_text(forest(supported))
+    from cleverly._cautions import Caution
+
+    mark = Caution("thin_data", "few_events", 9, 10, "arm 1")
+    flagged = dataclasses.replace(binary_fit["ate"], cautions=(mark,))
+    assert "arm 1 has 9 events" in _core.note_text(forest(flagged))
+    assert "arm 1 has 9 events" not in _core.note_text(
+        forest(dataclasses.replace(flagged, cautions=()))
+    )
 
 
 # ----------------------------------------------------------------------- sensitivity (V12)
@@ -516,13 +518,18 @@ def test_truncation_plot_of_an_experimental_fit_says_so(binary_fit: Any) -> None
     from tests.unit._capability_sweep_support import fit_ctmle_oat_shared
 
     curve = fit_ctmle_oat_shared().diagnostics.truncation_curve()
-    assert "ate: experimental." in _core.note_text(curve.plot())
-    # Control: a supported fit's curve at bounds its study covers carries no such note. The
-    # default sweep also runs bounds narrower than the study's, which read experimental for
-    # their truncation (X182-F5).
+    import json
+
+    text = _core.note_text(curve.plot())
+    assert "experimental" not in text
+    for cell in curve.to_frame()["caution_counts"]:
+        for c in json.loads(cell):
+            from cleverly._cautions import CODES, Caution
+
+            assert Caution(CODES[c["code"]][0], **c).advice() in text
     covered = binary_fit.diagnostics.truncation_curve([0.005, 0.01])
     assert "experimental" not in _core.note_text(covered.plot())
-    assert "g_bounds=" in _core.note_text(binary_fit.diagnostics.truncation_curve().plot())
+    assert "experimental" not in _core.note_text(binary_fit.diagnostics.truncation_curve().plot())
 
 
 def test_truncation_curve_from_the_combined_report_plots(binary_fit: Any) -> None:
@@ -921,9 +928,12 @@ def test_forest_refuses_mixed_levels_in_one_panel(binary_fit: Any) -> None:
 def test_forest_names_shared_notes_once() -> None:
     from tests.unit._capability_sweep_support import fit_weighted
 
-    text = _core.note_text(forest(fit_weighted()))
-    assert text.count("experimental") == 1
-    assert "ate, att, atc" in text
+    fit = fit_weighted()
+    text = _core.note_text(forest(fit))
+    assert "experimental" not in text
+    for _name, e in fit.estimates.items():
+        for c in e.cautions:
+            assert c.advice() in text and c.code not in text
 
 
 def test_forest_numbers_share_the_summarys_decimals_in_every_panel(binary_fit: Any) -> None:

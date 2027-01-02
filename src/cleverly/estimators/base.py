@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import numpy as np
 
+from .. import _cautions as ca
 from .._assessment_cache import AssessmentCache, result_cache_token
 from .._inference_status import (
     FEW_DECIDING_UNITS_STATUS,
@@ -487,11 +488,9 @@ class CVTargeting:
     equal fold sizes.  Under ``targeting_scheme="fold"`` it is the stitched report of the
     fold-targeted predictions.
 
-    The evidence label belongs to the construction the result reports, which :attr:`headline`
-    names. The estimates of the other report therefore read ``experimental`` on every fit,
-    whatever label the result carries. The estimates of the named report have the points of the
-    result, without its correction for few rows in an arm, and none of them reads ``supported``
-    where the result's estimate is experimental.
+    :attr:`headline` names the construction reported in the result. This side report
+    gives its point estimates before the correction for few rows in an arm.
+    Each construction has its own cautions and assumptions.
 
     Under ``repeats=R`` the fields divide by what they are.  The three that are
     *estimates* -- :attr:`pooled`, :attr:`fold_evaluated` and :attr:`variance` -- follow every
@@ -613,9 +612,8 @@ class CVTargeting:
         """This report with both fold-level reports declaring ``status``.
 
         The one stamp for the fold-level reports. ``TMLE._retarget_detailed`` applies it
-        when it builds the report, and the fit's score check applies it again. The
-        classification describes the result, so only the report that :attr:`headline` names
-        takes its label. A supported estimate of the other report becomes experimental.
+        when it builds the report, and the fit's score check applies it again.
+        :attr:`headline` identifies the construction that the result uses.
 
         Parameters
         ----------
@@ -634,7 +632,7 @@ class CVTargeting:
         CVTargeting
             A copy whose :attr:`pooled` and :attr:`fold_evaluated` estimates are stamped by
             :func:`~cleverly.inference.influence.stamp_inference`, with every number
-            unchanged and no supported estimate in the report that is not the result's.
+            unchanged and the findings of the result carried into the report.
         """
         fold_reference = (
             None
@@ -662,8 +660,8 @@ class CVTargeting:
         :func:`~cleverly.inference.influence.spread_name`. At a labelled status the frame
         also carries an ``inference`` column naming it. At a status that withholds its
         interval the columns read ``cv_plugin_std_err`` and ``pooled_plugin_std_err``.
-        ``fold_evaluated_support`` and ``pooled_support`` hold the evidence label of each
-        report's estimate.
+        ``fold_evaluated_cautions`` and ``pooled_cautions`` hold comma-separated codes.
+        Each report has matching ``_caution_counts`` and ``_assumptions`` JSON arrays.
         """
         names = list(self.variance)
         errors = self.plugin_std_error
@@ -684,8 +682,8 @@ class CVTargeting:
                 else float("nan")
                 for name in names
             ],
-            "fold_evaluated_support": [self.fold_evaluated[name].support.label for name in names],
-            "pooled_support": [self.pooled[name].support.label for name in names],
+            **ca.columns((self.fold_evaluated[n] for n in names), "fold_evaluated_"),
+            **ca.columns((self.pooled[n] for n in names), "pooled_"),
         }
         return emit_frame(payload, data, backend=self.backend)
 
@@ -1274,7 +1272,7 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         ``result.contrast(lambda p: p[0] - p[1], ["ey1", "ey0"])`` compares two
         means already stored on ``result``. For AdaptiveIPTW subtract the two regime
         levels directly to retain the shared-follower check. Subtracting derived
-        differences discards their allowances. A custom function has experimental support.
+        differences discards their allowances. Take care with a custom function.
         Its name, value and local derivative cannot establish that a study measured
         the function and its interval. For a registered difference read the fitted ATE.
 
@@ -2083,11 +2081,11 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         (:attr:`se_without_displacement`).
 
         A fit with a simultaneous band adds ``simultaneous_lower`` and ``simultaneous_upper``,
-        and the label of the band as a whole in ``simultaneous_support``,
-        ``simultaneous_support_reason``, ``simultaneous_support_evidence`` and
-        ``simultaneous_support_limits``. That label can be ``experimental`` where the row's own
-        ``support`` is ``supported``. The columns are null on a row the band leaves out, and
-        absent on a fit with no band.
+        with ``simultaneous_cautions``,
+        ``simultaneous_caution_counts`` and ``simultaneous_assumptions`` for the whole band.
+        These columns are null outside the band and absent when there is no band.
+        Read ``cautions`` as comma-separated codes. The ``caution_counts`` and
+        ``assumptions`` cells are JSON arrays of exact readings and sentences.
 
         Returns
         -------

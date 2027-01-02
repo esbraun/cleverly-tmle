@@ -398,7 +398,7 @@ def _covering(rule: str) -> VerdictEvidence:
 
 
 #: What a limit capped by its estimate's label says.
-CAPPED = "the estimate that these limits adjust is experimental"
+CAPPED = "the study does not cover the estimate that these limits adjust"
 
 
 class TestTheEstimateCap:

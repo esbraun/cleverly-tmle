@@ -736,19 +736,23 @@ def test_the_curve_notes_state_the_band_and_the_points_apart(
             text = list(read_notes(fig))
             plt.close(fig)
             joined = " ".join(text)
-            assert any(n.startswith("The estimate is experimental.") for n in text) == points
-            labelled = [n for n in text if n.startswith("The simultaneous band is experimental.")]
+            assert any(e.support.label == "experimental" for e in held.estimates.values()) == points
+            assert "experimental" not in joined
+            for e in held.estimates.values():
+                for c in e.cautions:
+                    assert "".join(c.advice().split()) in "".join(joined.split())
+            labelled = [n for n in text if n.startswith("simultaneous band (")]
             assert "band holds" not in joined
             if choice == "none":
                 assert not labelled and "built to cover" not in joined
                 assert "No simultaneous band is drawn" in joined
-                assert ("which is experimental" in joined) == band
+                assert "which is experimental" not in joined
             else:
                 assert "No simultaneous band is drawn" not in joined
                 assert "built to cover every declared pair at once" in joined
-                assert bool(labelled) == band
+                assert bool(labelled) == bool(held.band.cautions)
                 if "n_replicates" in settings:
-                    assert "10,000 multiplier draws" in labelled[0]
+                    assert "10,000 multiplier draws" in held.band.support.reason
 
 
 # ------------------------------------------------- the estimator's own targeting, exactly

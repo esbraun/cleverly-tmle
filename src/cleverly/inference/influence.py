@@ -659,11 +659,7 @@ def bootstrap_line(estimate: ParameterEstimate) -> str:
     label = bootstrap_column("bootstrap se", estimate.inference, bootstrap_is_diagnostic(estimate))
     spread = f"{label} {summary.std_error:.4g}  "
     interval = BOOTSTRAP_INTERVAL_LABELS[summary.interval]
-    from .._summary._estimates import plain_support_reason
-
-    marker = ""
-    if summary.support.label == "experimental":
-        marker = f" [experimental] {plain_support_reason(summary.support.reason)}"
+    marker = "†" if summary.cautions else ""
     if label == "bootstrap se":
         return f"{spread}{interval} CI [{low:.5g}, {high:.5g}]{marker}"
     # A bootstrap interval is a confidence interval, and this estimate reports none. The
@@ -1558,7 +1554,6 @@ def stamp_inference(
         NO_FOLD_COVARIANCE_REASON,
         RATE_CONDITION_SENTENCE,
         STRUCTURAL_RATE_CONDITION_SENTENCE,
-        support_conditions,
     )
     from ._readings import annotate
 
@@ -1568,6 +1563,10 @@ def stamp_inference(
         )
         items = []
         notes = [note for note in support_conditions(support.reason) if note != BINARY_ASSUMPTION]
+        key = classification.key
+        if key.engine and key.engine[0] == "drtmle" and key.kind == "point":
+            known = "known_mechanism" in key.qualifiers and key.missing == ("complete",)
+            notes.append(annotations_for.DR_KNOWN if known else annotations_for.DR_ESTIMATED)
         if RATE_CONDITION_SENTENCE in support.reason:
             notes.append(RATE_CONDITION_SENTENCE)
         if STRUCTURAL_RATE_CONDITION_SENTENCE in support.reason:
@@ -1595,12 +1594,11 @@ def stamp_inference(
 def carry_support(
     copies: Mapping[str, ParameterEstimate], reported: Mapping[str, ParameterEstimate]
 ) -> dict[str, ParameterEstimate]:
-    """``copies`` with none supported where the result's own estimate is experimental.
+    """Propagate later findings from the reported estimates to their copies.
 
-    A result can label an estimate after its draws and side reports were stamped, as the
-    sparse-arm rule does. A copy that read supported then takes the support record of the
-    result's estimate. A copy that is experimental keeps its own reason. Every copy takes the
-    conditions on a one-sided learned rule that the result's estimate carries
+    A sparse-arm finding can arrive after draws or side reports have been recorded.
+    Keep any earlier reason on each copy. Every copy takes the conditions on a
+    one-sided learned rule that the reported estimate carries
     (:data:`~cleverly._support.RULE_CONDITIONS`).
 
     Parameters
@@ -2535,7 +2533,7 @@ class ParameterEstimate:
         and its reason.
         ``"influence_curve"`` is the ordinary case, and :attr:`std_error`, :attr:`ci`
         and :attr:`pvalue` answer. A status whose record shows its interval answers the
-        same three accessors, and the estimate carries the experimental label. At any
+        same three accessors. Read the cautions below the table. At any
         other status those three accessors raise with the status's reason, and
         :attr:`plugin_std_error` and :attr:`plugin_interval` report the retained
         diagnostic.
@@ -2550,12 +2548,6 @@ class ParameterEstimate:
         count minus the number of validation folds, at every cluster count. A replicate
         fit sets it to the estimate's design df at every df, which the bootstrap makes
         fractional.
-    support : Support
-        What the package states about the evidence behind this estimate: the label
-        ``"supported"`` or ``"experimental"``, the reason, the evidence and the support row.
-        A fit sets it from its classification. An estimate built outside a classified fit
-        is experimental. ``repr`` and ``summary()`` print the word ``experimental`` for an
-        experimental estimate.
     bounds : tuple of float or None
         The open interval the parameter lies in, when the fit knows it: ``(0, 1)`` for a mean
         of a binary outcome and ``(-1, 1)`` for a difference of two such means. A
@@ -2593,7 +2585,7 @@ class ParameterEstimate:
         With several treatment decisions and no constant level, the difference adds variance for
         hidden outcomes only when it raises the reported standard error by a factor above
         1.3. A qualifying pair with a constant level takes the full amount. A raised
-        multi-decision interval reads ``experimental``. With one decision the variance
+        multi-decision interval reports this addition. With one decision the variance
         enters without a flag, including for a held treatment or separable effects.
     range_interval : bool
         Whether a ``"level"`` estimate with finite :attr:`bounds` other than ``(0, 1)`` forms
@@ -2886,7 +2878,7 @@ class ParameterEstimate:
     inference: InferenceStatus = "influence_curve"
     transform: Transform | None = None
     reference_df: float | None = None
-    support: Support = UNCLASSIFIED
+    support: Support = field(default=UNCLASSIFIED, repr=False)
     bounds: tuple[float, float] | None = None
     policy: PolicyVariance | None = None
     node: NodeVariance | None = None
@@ -4718,10 +4710,8 @@ class ParameterEstimate:
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-compatible representation.
 
-        ``support`` is always present, and is ``"supported"`` or ``"experimental"``. An
-        experimental estimate adds ``support_reason`` and ``support_evidence``, the evidence
-        joined by ``;``. A supported estimate conditional on the population outcome also
-        includes ``support_reason``. An estimate with stated limits adds ``support_limits``.
+        ``cautions`` lists distinct codes. ``caution_counts`` keeps the exact readings.
+        ``assumptions`` lists the conditions as sentences.
         ``inference`` is present for every status except ``"influence_curve"``, and names it.
         An estimate the package supplies inference for, either at ``"influence_curve"`` or at a
         status that shows its interval, emits ``std_err``, ``ci_lower``, ``ci_upper`` and
@@ -4731,8 +4721,9 @@ class ParameterEstimate:
         ``bootstrap_range_lower`` and ``bootstrap_range_upper`` rather than
         ``bootstrap_std_err``, ``bootstrap_ci_lower`` and ``bootstrap_ci_upper``. The bootstrap
         columns take the same diagnostic names when :func:`bootstrap_is_diagnostic` is
-        ``True``. A fit with a bootstrap adds ``bootstrap_support``, the label of the bootstrap
-        summary. Percentile rows add ``bootstrap_support_reason``, ``bootstrap_n_requested``,
+        ``True``. A bootstrap adds ``bootstrap_cautions``,
+        ``bootstrap_caution_counts`` and ``bootstrap_assumptions``.
+        Percentile rows add ``bootstrap_n_requested``,
         ``bootstrap_n_usable``, ``bootstrap_n_failed`` (refits that raised) and
         ``bootstrap_level`` (a fraction). A transformed estimate adds
         ``transform`` and ``transform_psi``, the estimate
@@ -4777,13 +4768,7 @@ class ParameterEstimate:
             A JSON-compatible mapping of every reported field.
         """
         row: dict[str, Any] = {"estimand": self.name, "psi": self.psi}
-        row["support"] = self.support.label
-        if self.support.label == "experimental" or support_conditions(self.support.reason):
-            row["support_reason"] = self.support.reason
-        if self.support.label == "experimental":
-            row["support_evidence"] = ";".join(self.support.evidence)
-        if self.support.limits:
-            row["support_limits"] = ";".join(self.support.limits)
+        row.update(annotations_for.export(self))
         if is_labelled(self.inference):
             row["inference"] = display_status(self.inference)
         row.update(self.spread_columns())
@@ -4863,10 +4848,9 @@ class ParameterEstimate:
                 ("bootstrap_ci_upper", self.bootstrap.ci[1]),
             ):
                 row[bootstrap_column(key, self.inference, diagnostic)] = value
-            row["bootstrap_support"] = self.bootstrap.support.label
+            row.update(annotations_for.export(self.bootstrap, "bootstrap_"))
             row["bootstrap_interval"] = self.bootstrap.interval
             if self.bootstrap.interval == "percentile":
-                row["bootstrap_support_reason"] = self.bootstrap.support.reason
                 row["bootstrap_n_requested"] = self.bootstrap.n_requested
                 row["bootstrap_n_usable"] = self.bootstrap.n_replicates
                 row["bootstrap_n_failed"] = self.bootstrap.n_failed_refits
@@ -4902,8 +4886,7 @@ class ParameterEstimate:
         Parameters
         ----------
         detail : {"short", "full"}, default "short"
-            ``"full"`` adds the level, the bootstrap interval when there is one, and why an
-            experimental estimate is marked.
+            ``"full"`` adds the level and the bootstrap interval when there is one.
 
         Returns
         -------
@@ -4952,10 +4935,7 @@ cast(Any, ParameterEstimate).__signature__ = _estimate_signature.replace(
 
 
 def support_column(estimates: Mapping[str, ParameterEstimate]) -> list[str] | None:
-    """The ``support`` cell of each estimate, or ``None`` when every estimate is supported.
-
-    A summary adds the column only when an estimate is experimental, so a fully supported
-    report prints the table it always printed.
+    """Read the private classifications in report order.
 
     Parameters
     ----------
@@ -4965,14 +4945,14 @@ def support_column(estimates: Mapping[str, ParameterEstimate]) -> list[str] | No
     Returns
     -------
     list of str or None
-        ``"supported"`` or ``"experimental"`` per estimate, in report order, or ``None``.
+        The classifications or None for a uniform positive decision.
     """
     labels: list[str] = [estimate.support.label for estimate in estimates.values()]
     return labels if "experimental" in labels else None
 
 
 def support_notes(estimates: Mapping[str, ParameterEstimate]) -> list[str]:
-    """One ``experimental:`` note per distinct reason among the experimental estimates.
+    """Read the cautions and assumptions of the estimates.
 
     Parameters
     ----------
@@ -4983,18 +4963,9 @@ def support_notes(estimates: Mapping[str, ParameterEstimate]) -> list[str]:
     -------
     list of str
         The notes in first-seen order. A reason that covers only some estimates names them.
-        The list is empty when every estimate is supported.
+        Empty when no findings or assumptions apply.
     """
-    reasons: dict[str, list[str]] = {}
-    for name, estimate in estimates.items():
-        if estimate.support.label == "experimental":
-            reasons.setdefault(estimate.support.reason, []).append(name)
-    notes = []
-    for reason, names in reasons.items():
-        covers_all = len(names) == len(estimates)
-        head = "experimental" if covers_all else f"experimental ({', '.join(names)})"
-        notes.append(f"{head}: {reason}")
-    return notes
+    return annotations_for.lines(dict(estimates))
 
 
 @dataclass(frozen=True)
@@ -5055,11 +5026,6 @@ class BootstrapSummary:
     withheld : bool, default=False
         Whether the estimate's own status supplies no inference. ``True`` comes with
         ``diagnostic``.
-    support : Support, default=UNCLASSIFIED
-        Whether a registered row measures the interval of the fit that produced it. A row
-        must list the interval's kind (``bootstrap`` or ``bootstrap_bca``). Two-sided
-        percentile support also requires a 95% interval and all 200 requested refits
-        to succeed and give finite estimates. One-sided limits are descriptive.
     interval : {"percentile", "bca"}, default="percentile"
         Which interval ``ci`` and the one-sided limits are: the ``np.quantile`` percentile
         limits, or the bias-corrected and accelerated limits of
@@ -5098,7 +5064,7 @@ class BootstrapSummary:
     below_floor: bool = False
     cluster_floor: int | None = None
     withheld: bool = False
-    support: Support = UNCLASSIFIED
+    support: Support = field(default=UNCLASSIFIED, repr=False)
     interval: BootstrapInterval = "percentile"
     z0: float | None = None
     acceleration: float | None = None
@@ -6320,9 +6286,6 @@ def make_estimate(
         Degrees of freedom of a Student t reference, which a derived estimate computes
         with :func:`minimum_reference_df`. ``None`` takes the normal reference. A fitted
         report's own estimates take theirs from :func:`stamp_inference`.
-    support : Support, default=UNCLASSIFIED
-        The support the estimate carries. A caller that builds an estimate inside a classified
-        fit passes the support of that fit.
     bounds : tuple of float or None, default=None
         The open interval the parameter lies in, from :func:`parameter_bounds`. An estimate
         on or outside it takes ``"out_of_range_plugin"`` (:func:`bounded_status`).

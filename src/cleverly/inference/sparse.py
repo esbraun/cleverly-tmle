@@ -406,16 +406,14 @@ def influence_report(
 _IN_SAMPLE_ADVICE = (
     "Refit with n_bootstrap=199, bootstrap_interval='bca' (Inference(n_bootstrap=199, "
     "bootstrap_interval='bca') on a method object) for an interval that reads the skew, and "
-    "see result.diagnostics.influence(). The BCa interval is experimental until a "
-    "registered study measures it."
+    "see result.diagnostics.influence()."
 )
 #: The advice of an in-sample fit whose percentile bootstrap already ran.
 _PERCENTILE_ADVICE = (
     "The percentile bootstrap interval keeps the skew shortfall. Refit with "
     "bootstrap_interval='bca' (Inference(bootstrap_interval='bca') on a method object) for an "
     "interval that reads the skew, and see "
-    "result.diagnostics.influence(). The BCa interval is experimental until a registered "
-    "study measures it."
+    "result.diagnostics.influence()."
 )
 #: The advice of a cross-fitted fit: its bootstrap is a diagnostic only (roadmap X20).
 _CROSS_FITTED_ADVICE = (
@@ -477,7 +475,7 @@ def warn_sparse_influence(
     bootstrap_measured : bool, default=True
         ``False`` for a hazard-model or isotonic-projected fit, whose bootstrap no study
         measures. The text then does not advise the bootstrap. Any other in-sample fit gets
-        the BCa advice, which says the interval is experimental.
+        the BCa advice.
     percentile_bootstrap : bool, default=False
         Whether the fit already ran a percentile bootstrap. The advice then names the BCa
         interval and not a new bootstrap.

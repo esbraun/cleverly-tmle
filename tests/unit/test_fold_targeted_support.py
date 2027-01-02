@@ -66,12 +66,10 @@ FOLD_REASON = (
     "behind the result's label did not score this report."
 )
 POOLED_NOTE = (
-    "The result reports the fold-averaged estimate. Its evidence label does not cover the "
-    "whole-sample estimate, which is experimental in this report."
+    "The result reports the fold-averaged estimate. Read the whole-sample estimate separately."
 )
 FOLD_NOTE = (
-    "The result reports the whole-sample estimate. Its evidence label does not cover the "
-    "fold-averaged estimate, which is experimental in this report."
+    "The result reports the whole-sample estimate. Read the fold-averaged estimate separately."
 )
 SPARSE = STATUS_RECORDS[SPARSE_ARM_STATUS].shown_reason
 assert SPARSE is not None
@@ -201,11 +199,11 @@ class TestTheMeasuredDifference:
     def test_every_surface_agrees(self, tmp_path: Any) -> None:
         result = _shared("fold")
         table = result.to_frame().set_index("estimand")
-        assert dict(table["support"]) == _labels(result.estimates)
-        for name in MEANS:
-            assert table.loc[name, "support_reason"] == result[name].support.reason
-        text = " ".join(str(result.summary()).split())
-        assert "marks ey[0], ey[1] experimental" in text and "measured other estimates" in text
+        import json
+
+        for name, e in result.estimates.items():
+            assert json.loads(table.loc[name, "caution_counts"]) == e.to_dict()["caution_counts"]
+        assert "experimental" not in str(result.summary())
         result.save(tmp_path / "fit.pkl")
         loaded = cleverly.load(tmp_path / "fit.pkl")
         assert _labels(loaded.estimates) == _labels(result.estimates)
@@ -293,8 +291,10 @@ class TestTheReportTheResultDoesNotCarry:
         assert detail.summary().note("cv_other_report").text == FOLD_NOTE
         # The label notes come from the report that the result carries.
         text = " ".join(str(detail.summary()).split())
-        assert "cleverly marks ey[0], ey[1] experimental" in text
-        assert "cleverly marks ate" not in text
+        assert "experimental" not in text
+        for e in detail.pooled.values():
+            for c in e.cautions:
+                assert "".join(c.advice().split()) in "".join(text.split())
 
     def test_a_restamp_keeps_the_report_experimental(self) -> None:
         result = _shared("fold")
@@ -331,12 +331,9 @@ class TestTheReportTheResultDoesNotCarry:
 
     def test_the_table_shows_both_labels(self) -> None:
         table = _shared("fold").cv_targeting.to_frame().set_index("estimand")
-        assert dict(table["fold_evaluated_support"]) == {
-            "ate": "supported",
-            "ey[0]": "experimental",
-            "ey[1]": "experimental",
-        }
-        assert set(table["pooled_support"]) == {"experimental"}
+        for prefix in ("fold_evaluated_", "pooled_"):
+            assert prefix + "support" not in table
+            assert prefix + "cautions" in table and prefix + "assumptions" in table
 
 
 #: Each row whose copies once stayed supported: its settings and the seed of its sample.

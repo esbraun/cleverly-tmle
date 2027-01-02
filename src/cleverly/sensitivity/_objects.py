@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from .. import _cautions as ca
 from .._inference_status import supplies_inference
 from ..utils.frames import emit_frame
 
@@ -471,6 +472,8 @@ class MissingnessTilt(_Rows):
     scales: tuple[tuple[str, str], ...] = ()
     readings: tuple[tuple[str, float, Resolution], ...] = field(default=(), compare=False)
     studied: tuple[tuple[str, StudiedTilts], ...] = field(default=(), compare=False)
+    cautions: tuple[ca.Caution, ...] = field(default=(), kw_only=True, compare=False, repr=False)
+    assumptions: tuple[str, ...] = field(default=(), kw_only=True, compare=False, repr=False)
 
     @classmethod
     def build(
@@ -489,6 +492,8 @@ class MissingnessTilt(_Rows):
         readings: tuple[tuple[str, float, Resolution], ...] = (),
         studied: tuple[tuple[str, StudiedTilts], ...] = (),
         withheld: tuple[bool, ...] = (),
+        cautions: tuple[ca.Caution, ...] = (),
+        assumptions: tuple[str, ...] = (),
     ) -> MissingnessTilt:
         """Build the tilt from its columns and the fit facts its summary prints.
 
@@ -554,6 +559,8 @@ class MissingnessTilt(_Rows):
             scales,
             readings,
             studied,
+            cautions=cautions,
+            assumptions=assumptions,
         )
 
     @property

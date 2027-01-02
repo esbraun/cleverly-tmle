@@ -67,7 +67,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import FunctionTransformer, SplineTransformer
 
 from cleverly.estimators import TMLE
-from cleverly.exceptions import CapabilityError, OutcomeTailWarning
+from cleverly.exceptions import CapabilityError
 from cleverly.inference.cluster import influence_variance
 from cleverly.sensitivity import omitted_variable as ov
 from cleverly.sensitivity._limits import bound_limits
@@ -512,7 +512,6 @@ def fit(cell: str, frame: pd.DataFrame, fold_seed: int, *, diagnosis: bool = Fal
     with warnings.catch_warnings():
         # The binary outcome is binary by its law, and the penalties of the cross-validated
         # logistic fits are the declared ones whatever scikit-learn's next defaults are.
-        warnings.simplefilter("ignore", OutcomeTailWarning)
         warnings.simplefilter("ignore", FutureWarning)
         return estimator.fit(frame, outcome="Y", treatment="A").single()
 

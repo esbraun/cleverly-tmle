@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
+from .. import _cautions as ca
 from ..exceptions import CapabilityError
 from . import _core, _truth
 
@@ -143,18 +144,7 @@ def _spread(values: Sequence[float], gap: float) -> list[float]:
 
 
 def _support_notes(estimates: Sequence[Any], what: str) -> list[str]:
-    """The standing conditions of the intervals drawn, then each reason they are experimental."""
-    from .._summary._estimates import plain_support_reason
-    from .._support import stated_support
-
-    conditions: dict[str, None] = {}
-    reasons: dict[str, None] = {}
-    for estimate in estimates:
-        stated, reason = stated_support(estimate.support)
-        conditions.update(dict.fromkeys(stated))
-        if estimate.support.label == "experimental":
-            reasons[plain_support_reason(reason)] = None
-    return [*conditions, *(f"The {what} is experimental. {reason}" for reason in reasons)]
+    return ca.lines({getattr(e, "name", f"{what} {i}"): e for i, e in enumerate(estimates)})
 
 
 def _withheld_notes(estimates: Sequence[Any]) -> list[str]:
@@ -169,14 +159,7 @@ def _withheld_notes(estimates: Sequence[Any]) -> list[str]:
 
 
 def _band_note(support: Any, what: str) -> list[str]:
-    """The standing conditions of a drawn band, then why it is experimental."""
-    from .._summary._estimates import plain_support_reason
-    from .._support import stated_support
-
-    if getattr(support, "label", "supported") != "experimental":
-        return []
-    conditions, reason = stated_support(support)
-    return [*conditions, f"The {what} is experimental. {plain_support_reason(reason)}".strip()]
+    return ca.lines({what: support})
 
 
 # ----------------------------------------------------------------------- dispatch
@@ -370,11 +353,9 @@ def curve(
 
     Notes
     -----
-    The figure carries no note text. It does not mark an experimental fit or band, one whose
-    interval has no checked coverage because no registered study covers it or a stated
-    condition applies, such as too few clusters: read :func:`~cleverly.plotting.notes` on
+    For cautions and assumptions, read :func:`~cleverly.plotting.notes` on
     the figure before you publish it. For this plot the notes say which estimates or bands
-    are experimental, why an interval is withheld, which band the fit also holds, the values
+    carry cautions, why an interval is withheld, which band the fit also holds, the values
     other modifiers are held at, which horizons a fit reports, and what a working model or
     projection means for the drawn curve.
 
@@ -1273,7 +1254,7 @@ def _over_time(
         )
     note_list += _support_notes([r.estimate for r in in_play], "curve")
     if band_obj is not None:
-        note_list += _band_note(band_obj.support, "simultaneous band")
+        note_list += _band_note(band_obj, "simultaneous band")
         supplemented = [
             r.parameter
             for r in in_play
@@ -1632,7 +1613,14 @@ def _restricted(
                 transform=shift,
             )
         _draw_points(
-            ax, xs, ys, has, color=color, marker=_MARKERS[style % 3], transform=shift, size=6.5
+            ax,
+            xs,
+            ys,
+            [h and not r.caution_codes for h, r in zip(has, intervals, strict=True)],
+            color=color,
+            marker=_MARKERS[style % 3],
+            transform=shift,
+            size=6.5,
         )
         spans[ax].extend(
             value
@@ -1792,7 +1780,8 @@ def _points_at(
             band=True,
             transform=_nudged(ax, shift, _BAND_SPLIT) if any(has) else shift,
         )
-    _draw_points(ax, xs, ys, has, color=color, marker=marker, transform=shift)
+    filled = [h and not getattr(e, "cautions", ()) for h, e in zip(has, estimates, strict=True)]
+    _draw_points(ax, xs, ys, filled, color=color, marker=marker, transform=shift)
     if spots is not None:
         named = list(names) if names is not None else [None] * len(xs)
         spots.extend(
@@ -1980,7 +1969,7 @@ def _dose(
     )
     ends = [(xs[-1], float(estimates[-1].psi), "Mean at each level", means_color)]
     if bands is not None:
-        notes += _band_note(bands.support, "simultaneous band")
+        notes += _band_note(bands, "simultaneous band")
     subtitle = "Mean outcome if everyone were given each level"
     if fitted is not None:
         model_color = _core.series_color(1)
@@ -2110,8 +2099,7 @@ def _dose_response(
     low = [c.name for c in result.pair_support if c.below_floor and c.stratum == by]
     if low:
         notes.append(
-            f"{len(low)} point(s) rest on few nearby rows; their intervals carry the "
-            "low-support label."
+            f"{len(low)} point(s) rest on few nearby rows. Their intervals can be too narrow."
         )
     drawn = {c.name for c in result.pair_support if c.stratum == by}
     few = [name for name in result.few_rows_pairs if name in drawn]
@@ -2139,15 +2127,12 @@ def _dose_response(
                 "The simultaneous band is built to cover every declared pair at once, so read it, "
                 "and not a pointwise interval, at a bandwidth chosen after looking at this figure."
             )
-        notes += _band_note(result.band.support, "simultaneous band")
+        notes += _band_note(result.band, "simultaneous band")
     else:
-        label = result.band.support.label
         notes.append(
             "No simultaneous band is drawn (band='none'), and a pointwise interval does not "
             "adjust for a bandwidth chosen after looking at this figure. The fit holds a band "
-            "over every declared pair"
-            + (f", which is {label}" if label == "experimental" else "")
-            + "; band='multiplier' draws it."
+            "over every declared pair" + "; band='multiplier' draws it."
         )
     _truth.draw(truth, spots, known=list(result.estimates))
     subtitle = "Mean outcome if everyone were given each dose, smoothed over nearby doses"
@@ -2345,7 +2330,7 @@ def _policies(
         low, high = axis.get_ylim()
         axis.set_ylim(min(low, anchor[1] - 0.12 * (high - low)), high)
     if bands is not None:
-        notes += _band_note(bands.support, "simultaneous band")
+        notes += _band_note(bands, "simultaneous band")
         notes.append(
             f"The {_core.level_text(1.0 - float(bands.alpha))} simultaneous band covers the "
             "policies of this one fit together; it is marked at those policies only."
@@ -2483,11 +2468,8 @@ def _effect_curve(
     from .._summary import vocabulary
     from .._summary._effect_curve import (
         band_coverage,
-        coefficient_count_notes,
-        configuration_reason,
         few_units_text,
     )
-    from .._summary._estimates import reason_kind
 
     mods = result.modifiers
     basis = getattr(result.model, "basis", None)
@@ -2689,19 +2671,10 @@ def _effect_curve(
         )
     if drawn_interval:
         few = _few_units_notes(result, grid, modifier, by, predictions, held, few_units_text)
-        reason = configuration_reason(result)
-        notes += [*([reason] if reason else []), *few]
+        notes += few
         if result.band_reason:
             notes.append(result.band_reason)
-        if result.status == "experimental" and not (reason or few or result.band_reason):
-            # The coefficients that few units decide have no weight at the values drawn.
-            notes += [item.text for item in coefficient_count_notes(result)]
-    elif result.status == "experimental":
-        notes.append(
-            vocabulary.EXPERIMENTAL_REASONS[reason_kind(result.status_reason)].format(
-                names="the curve"
-            )
-        )
+        notes += ca.lines(getattr(result.fit, "estimates", {}))
     notes.append(average_note)
     rug_note = _rug_note(rug_sizes, rug_limit, modifier)
     if rug_note:

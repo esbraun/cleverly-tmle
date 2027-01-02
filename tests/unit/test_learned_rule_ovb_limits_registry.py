@@ -532,7 +532,7 @@ def test_an_experimental_estimate_under_any_row_prints_unlicensed(row: VerdictEv
     capped = read_limits("ovb_limit", row.rule, _covered(row), LEVEL, supported=False)
     assert not capped.licensed
     assert capped.causes == interpretation.LimitCauses(estimate=True)
-    assert "the estimate that these limits adjust is experimental" in capped.sentence
+    assert "the study does not cover the estimate that these limits adjust" in capped.sentence
 
 
 #: The axis on which each reporting cell lies outside the row its features name.

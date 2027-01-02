@@ -785,7 +785,7 @@ class TestPropagation:
             assert alone[name].support.label == "experimental"
             assert alone[name].ci == reported.ci
             frame = result.diagnostics.truncation_curve(bounds=[0.01], estimands=[name])
-            assert set(frame["support"]) == {"experimental"}
+            assert frame["cautions"].str.contains("experimental").all()
 
     def test_a_model_for_each_arm(self) -> None:
         """``outcome_by_arm=True`` reads the effect of two models, refitted here by hand."""

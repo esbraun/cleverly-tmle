@@ -233,7 +233,7 @@ def test_named_inputs_and_transformation_losses_are_distinct(
     assert derived.to_dict()["bootstrap_n_failed"] == 0
     for text in [
         summary.support.reason,
-        derived.to_dict()["bootstrap_support_reason"],
+        " ".join(derived.to_dict()["bootstrap_assumptions"]),
         str(derived.summary()),
         str(summary.summary()),
     ]:

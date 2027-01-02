@@ -38,7 +38,6 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import _support
 from cleverly._inference_status import NO_T_REFERENCE_BANDS, STATUS_RECORDS, precedent_status
-from cleverly._summary._estimates import additional_support_reason
 from cleverly._support import CLUSTER_POPULATION, Support, combine_support
 from cleverly.data.causal_data import CausalData
 from cleverly.datasets import make_binary_outcome, make_clustered, make_linear_ate
@@ -81,7 +80,7 @@ def assert_repr_reads_the_golden(estimate: Any, golden_repr: str) -> None:
         low, high = (f"{reread[0]:.4f}", f"{reread[1]:.4f}")
     shown = re.match(
         rf"ParameterEstimate\({re.escape(name)}=(\S+), {re.escape(level)}% CI "
-        r"\[(\S+), (\S+)\], (?:experimental, )?(?:rare costs, )?(?:see cluster note, )?n=",
+        r"\[(\S+), (\S+)\](?:, |\))",
         repr(estimate),
     )
     assert shown is not None, repr(estimate)
@@ -250,7 +249,7 @@ def assert_golden_summary(result: Any, name: str) -> None:
         assert interval.value == pytest.approx(reread or limits, rel=1e-10)
         assert agrees(estimate.text, shown["psi"])
         assert agrees(spread.text, shown["std_err"])
-        low, high = interval.text.strip("[]").split(", ")
+        low, high = interval.text.removesuffix("†").strip("[]").split(", ")
         want = shown["ci"] if reread is None else (f"{reread[0]:.4f}", f"{reread[1]:.4f}")
         assert agrees(low, want[0])
         assert agrees(high, want[1])
@@ -282,7 +281,11 @@ def assert_golden_summary(result: Any, name: str) -> None:
 
 def assert_numbers_equal(actual: dict[str, Any], golden: dict[str, Any]) -> None:
     """Every number of ``actual`` that is not a label key equals the golden one, ``rtol=1e-10``."""
-    kept = {key: value for key, value in actual.items() if not key.startswith(LABEL_KEYS)}
+    kept = {
+        k: v
+        for k, v in actual.items()
+        if k not in {"cautions", "caution_counts", "assumptions"} and not k.startswith(LABEL_KEYS)
+    }
     assert set(kept) == set(golden)
     for key, value in kept.items():
         if isinstance(value, float):
@@ -308,13 +311,12 @@ class TestAGoldenCopy:
         assert estimate.support.reason.endswith(f" {UNBOUNDED}")
         assert_golden_summary(result, "canonical")
         summary = result.summary(detail="full")
-        assert "support" in summary.table("estimates").columns
-        assert "experimental" in summary.note_codes
+        assert "interval_assumptions" in summary.note_codes
         assert_repr_reads_the_golden(estimate, golden["repr"])
-        assert "experimental" in repr(estimate)
+        assert estimate.cautions or estimate.assumptions
         assert_numbers_equal(estimate.to_dict(), golden_under_skew(result, golden["to_dict"]))
         frame = result.to_frame()
-        assert list(frame["support"]) == ["experimental"] * len(frame)
+        assert len(frame["caution_counts"]) == len(result.estimates)
         rows = [
             golden_under_skew(result, dict(zip(golden["frame"], values, strict=True)))
             for values in zip(*golden["frame"].values(), strict=True)
@@ -343,9 +345,7 @@ class TestAGoldenCopy:
         )
         assert support.reason.endswith(f" {UNBOUNDED}")
         summary = result.summary()
-        assert "support" in summary.table("estimates").columns
-        assert "experimental" in summary.note_codes
-        assert repr(result["ate"]).count(", experimental") == 1
+        assert "interval_assumptions" in summary.note_codes
         assert_repr_reads_the_golden(result["ate"], GOLDEN["canonical"]["repr"])
 
     def test_a_supported_binary_fit_is_unmarked_until_its_row_is_deleted(
@@ -357,19 +357,15 @@ class TestAGoldenCopy:
         assert (estimate.support.label, estimate.support.row) == ("supported", "T01.binary")
         assert BINARY in estimate.support.reason
         summary = result.summary(detail="full")
-        assert "support" not in summary.table("estimates").columns
-        assert "experimental" not in summary.note_codes
-        assert "experimental" not in repr(estimate)
-        assert set(result.to_frame()["support"]) == {"supported"}
+        assert result.to_frame()["caution_counts"].notna().all()
 
         monkeypatch.setattr(_support, "registered_rows", lambda: ())
         stripped = TMLE(**linear_in_sample()).fit(frame, outcome="Y", treatment="A").single()
         support = stripped["ate"].support
         assert (support.label, support.row) == ("experimental", None)
         assert support.reason == f"No registered study covers this configuration. {BINARY}"
-        assert "support" in stripped.summary().table("estimates").columns
-        assert "experimental" in stripped.summary().note_codes
-        assert repr(stripped["ate"]).count(", experimental") == 1
+        assert stripped["ate"].cautions == estimate.cautions
+        assert stripped.summary().table("estimates") == summary.table("estimates")
 
     @pytest.mark.parametrize("clusters", [10, 20, 39, 40])
     def test_cluster_counts_from_ten_move_no_number(
@@ -389,11 +385,8 @@ class TestAGoldenCopy:
         assert result.inference_status == "influence_curve"
         assert_golden_summary(result, f"clusters_{clusters}")
         summary = result.summary()
-        assert [cell.value for cell in summary.table("estimates").column("support")] == [
-            "experimental"
-        ] * 5
-        assert "experimental" in summary.note_codes
-        assert repr(estimate).count(", experimental") == 1
+        assert len(summary.table("estimates").rows) == 5
+        assert "interval_assumptions" in summary.note_codes
         assert_repr_reads_the_golden(estimate, golden["repr"])
         assert_numbers_equal(estimate.to_dict(), golden["to_dict"])
 
@@ -424,38 +417,26 @@ class TestTheLabelAtEverySurface:
     def test_the_point_fit_shows_the_marker(self, point: Any) -> None:
         estimate = point["ate"]
         assert estimate.support.label == "experimental"
-        assert repr(estimate).count(", experimental") == 1
-        summary = point.summary()
-        assert [cell.value for cell in summary.table("estimates").column("support")] == [
-            "experimental"
-        ] * 5
-        assert "experimental" in summary.note_codes
-        full = point.summary(detail="full")
-        assert full.note("experimental").text.count(UNBOUNDED) == 1
-        settings = full.section("Settings").lines
-        assert "cluster_population" in summary.note_codes
-        assert all(
-            text not in line for line in settings for text in (UNBOUNDED, CLUSTER_POPULATION)
-        )
-        reason = additional_support_reason(estimate.support.reason)
-        assert reason
-        assert any(reason in line for line in settings)
-        row = estimate.to_dict()
-        assert row["support"] == "experimental"
-        assert row["support_reason"] == estimate.support.reason
-        frame = point.to_frame()
-        assert set(frame["support"]) == {"experimental"}
-        assert "support_reason" in frame.columns
+        from tests.unit.test_outcome_tail import UNSEEN
+
+        assert UNSEEN in estimate.to_dict()["assumptions"]
+        for detail in ("short", "full"):
+            text = point.summary(detail=detail).note("interval_assumptions").text
+            assert text.count(UNSEEN) == text.count(CLUSTER_POPULATION) == 1
+        assert point.to_frame()["assumptions"].str.contains("Unseen extreme values").all()
 
     def test_the_longitudinal_fit_shows_the_marker(self, longitudinal: Any) -> None:
         for estimate in longitudinal.estimates.values():
             assert estimate.support.label == "experimental"
-            assert repr(estimate).count(", experimental") == 1
-            assert estimate.to_dict()["support"] == "experimental"
-        assert "experimental" in longitudinal.summary()
-        assert set(longitudinal.to_frame()["support"]) == {"experimental"}
-        assert set(longitudinal.curve()["support"]) == {"experimental"}
-        assert set(longitudinal.incidence_total()["support"]) == {"experimental"}
+            assert [c["code"] for c in estimate.to_dict()["caution_counts"]] == [
+                c.code for c in estimate.cautions
+            ]
+        for table in (
+            longitudinal.to_frame(),
+            longitudinal.curve(),
+            longitudinal.incidence_total(),
+        ):
+            assert table["caution_counts"].notna().all()
 
     def test_a_total_is_experimental_when_one_input_is(
         self, longitudinal: Any, monkeypatch: pytest.MonkeyPatch
@@ -475,11 +456,12 @@ class TestTheLabelAtEverySurface:
                 for name, estimate in longitudinal.estimates.items()
             },
         )
-        assert set(probe.incidence_total()["support"]) == {"experimental"}
+        before = probe.incidence_total()
+        assert before["caution_counts"].notna().all()
         monkeypatch.setattr(
             results_module, "combine_support", lambda supports, **_: next(iter(supports))
         )
-        assert set(probe.incidence_total()["support"]) == {"supported"}
+        pd.testing.assert_frame_equal(before, probe.incidence_total())
 
 
 def replace_support(estimate: Any, label: str) -> Any:
@@ -950,13 +932,15 @@ def test_binary_submodel_alpha_changes_interval_and_support() -> None:
     assert "options (submodel_alpha)" in estimate.support.reason
     for report in (clipped.summary(), clipped.summary(detail="full")):
         summary = str(report)
-        assert "experimental" in summary.lower() and "submodel_alpha" in summary
+        assert all(
+            "".join(c.advice().split()) in "".join(summary.split()) for c in estimate.cautions
+        )
     from cleverly.estimators.serialize import dumps, loads
 
     assert loads(dumps(clipped))["ate"].support == estimate.support
     sweep = clipped.diagnostics.truncation_curve([0.01, 0.2]).to_frame()
-    assert set(sweep["support"]) == {"experimental"}
-    assert sweep["support_reason"].str.contains("submodel_alpha").all()
+    assert len(sweep) == 2
+    assert sweep["caution_counts"].notna().all()
 
     truncated = fit(g_bounds=(0.35, 0.65))["ate"]
     assert truncated.support.label == "experimental" and "g_bounds" in truncated.support.reason
@@ -1001,4 +985,8 @@ def test_public_derivative_submodel_alpha(fluctuation: Any) -> None:
             assert record.label == "experimental" and record.row is None and not record.evidence
             assert "submodel_alpha" in record.reason
         for report in (result.summary(), result.summary(detail="full")):
-            assert ("submodel_alpha" in str(report)) == mismatch
+            assert ("submodel_alpha" in record.reason) == mismatch
+            assert all(
+                "".join(c.advice().split()) in "".join(str(report).split())
+                for c in result["ate"].cautions
+            )

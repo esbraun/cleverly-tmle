@@ -382,7 +382,7 @@ def test_identification_is_inspectable_before_estimation() -> None:
     # held at the old truth too -- ``positivity: 0 < P(A = 1 | W) < 1`` contains both
     # digits -- so it could not tell the two apart.
     assert (
-        "- positivity: P(A = a | W) > 0 almost surely for every supported treatment "
+        "- positivity: P(A = a | W) > 0 almost surely for every declared treatment "
         "level a in [0, 1]" in lines
     )
     assert "0 < P(A = 1 | W) < 1" not in full
@@ -633,7 +633,7 @@ ARM_ESTIMAND_TABLE: tuple[tuple[str, Any, str, str | None], ...] = (
         "ate",
         ATE(),
         "E_W[E(Y | A=a, W)] - E_W[E(Y | A=0, W)] for a in [1]",
-        "positivity: P(A = a | W) > 0 almost surely for every supported treatment level a in [0, 1]",
+        "positivity: P(A = a | W) > 0 almost surely for every declared treatment level a in [0, 1]",
     ),
     (
         "att",
@@ -653,7 +653,7 @@ ARM_ESTIMAND_TABLE: tuple[tuple[str, Any, str, str | None], ...] = (
         "ey",
         CounterfactualMean(),
         "E_W[E(Y | A=a, W)] for a in [0, 1]",
-        "positivity: P(A = a | W) > 0 almost surely for every supported treatment level a in [0, 1]",
+        "positivity: P(A = a | W) > 0 almost surely for every declared treatment level a in [0, 1]",
     ),
     (
         "ey1",
@@ -689,14 +689,14 @@ ARM_ESTIMAND_TABLE: tuple[tuple[str, Any, str, str | None], ...] = (
         "rr",
         RiskRatio(),
         "E_W[E(Y | A=a, W)] / E_W[E(Y | A=0, W)] for a in [1]",
-        "positivity: P(A = a | W) > 0 almost surely for every supported treatment level a in [0, 1]",
+        "positivity: P(A = a | W) > 0 almost surely for every declared treatment level a in [0, 1]",
     ),
     (
         "or",
         OddsRatio(),
         "(E_W[E(Y | A=a, W)] / (1 - E_W[E(Y | A=a, W)])) / "
         "(E_W[E(Y | A=0, W)] / (1 - E_W[E(Y | A=0, W)])) for a in [1]",
-        "positivity: P(A = a | W) > 0 almost surely for every supported treatment level a in [0, 1]",
+        "positivity: P(A = a | W) > 0 almost surely for every declared treatment level a in [0, 1]",
     ),
 )
 
@@ -736,7 +736,7 @@ def test_conditional_effects_do_not_claim_support_at_every_arm() -> None:
     for estimand in (ATT(), ATC()):
         effect = study.identify(estimand)
         assert not any(
-            "every supported treatment level" in item for item in effect.identification.assumptions
+            "every declared treatment level" in item for item in effect.identification.assumptions
         )
 
 
@@ -813,7 +813,7 @@ def test_multi_arm_att_and_atc_name_their_distinct_target_populations() -> None:
     assert "for a in" not in selected.functional.expression
     assert "P(A = 'medium' | W) > 0" in " ".join(selected.identification.assumptions)
     assert not any(
-        "every supported treatment level" in item for item in selected.identification.assumptions
+        "every declared treatment level" in item for item in selected.identification.assumptions
     )
 
 

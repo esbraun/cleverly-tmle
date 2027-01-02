@@ -576,8 +576,8 @@ class _ArmDecision:
                 "Its interval requires a correct declaration and the usual inference conditions."
             )
         return prefix + (
-            f"Requested and effective guard={self.requested}. The guarded estimate is "
-            "experimental. Its interval, when shown, may be too short."
+            f"Requested and effective guard={self.requested}. "
+            "The guarded interval, when shown, may be too short."
         )
 
 
@@ -627,6 +627,10 @@ def _read_reduction(learner: Any, p: int) -> tuple[int | None, bool]:
 class DRTMLE(TMLE):
     r"""TMLE with the doubly-robust inference corrections, for a discrete point treatment.
 
+    The interval needs both the outcome model and the treatment, missingness or censoring
+    model to be close to right. With all mechanisms known, the outcome model can be wrong.
+    A known treatment probability alone leaves any missingness model to estimate.
+
     Reports treatment-specific means and reference-arm contrasts -- a different estimator behind
     the same parameters, exactly as :class:`~cleverly.CTMLE` is -- with an influence curve
     whose interval is valid under Theorem 1's conditions.  With one wrong nuisance it is valid
@@ -663,7 +667,7 @@ class DRTMLE(TMLE):
         Otherwise a fit dividing by declared probabilities warns and uses ordinary
         TMLE. Its interval needs a correct declaration and the usual inference
         conditions. With estimated probabilities the fit warns and keeps the guarded
-        estimate as experimental. Its interval may be too short. For example, a
+        estimate. Its interval may be too short. For example, a
         scalar cubic meets the width limit and a five-piece step function exceeds it.
         A two-arm fit needs explicit targets such as ``estimands=("ate",)``, since
         the default includes ATT and ATC.

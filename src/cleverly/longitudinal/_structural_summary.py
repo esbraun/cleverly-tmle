@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from .. import _cautions as ca
 from .._inference_status import (
     NO_CONSTANT_ARM_BANDS,
     NO_LOGIT_RANGE_BANDS,
@@ -32,7 +33,7 @@ from .._summary import (
     pvalue_text,
     vocabulary,
 )
-from .._summary._estimates import estimates_table, experimental_reason_lines, plain_support_reason
+from .._summary._estimates import estimates_table
 from .._summary._learners import is_parametric, learner_name
 from .._summary._render import decimals_for
 from ..estimators._point_summary import _bands, _decimals_of, _warning_notes
@@ -310,7 +311,6 @@ def _settings(result: StructuralNestedMeanResult) -> SummarySection:
                 stratum="",
             )
         )
-    lines.extend(experimental_reason_lines(estimates))
     return SummarySection(vocabulary.SECTION_SETTINGS, tuple(lines))
 
 
@@ -515,14 +515,7 @@ def check_summary(check: StructuralModelCheck, detail: Detail) -> Summary:
     else:
         reading = vocabulary.CHECK_NO_TEST.format(reason=check.reason)
     notes: list[Note] = []
-    if check.support.label == vocabulary.EXPERIMENTAL:
-        reason = plain_support_reason(check.support.reason or "")
-        notes.append(
-            note(
-                "experimental",
-                vocabulary.NOTE_TEXTS["check_experimental"].format(reason=reason).strip(),
-            )
-        )
+    notes.extend(ca.display_notes({"check": check}))
     if check.n_splits > 1:
         notes.append(
             note("check_splits", vocabulary.NOTE_TEXTS["check_splits"].format(k=check.n_splits))

@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy as np
 
+from .. import _cautions as ca
 from . import Cell, Summary, SummarySection, SummaryTable, check_detail, note, vocabulary
 from ._render import count_text, decimals_for, number_text, share_text
 
@@ -45,6 +46,15 @@ def _cell(value: Any, places: int) -> Cell:
     return Cell(number if math.isfinite(number) else None, number_text(number, places))
 
 
+def _interval_cell(row: dict[str, Any], key: str, places: int) -> Cell:
+    cell = _cell(row[key], places)
+    if cell.value is None:
+        return cell
+    if (key == "upper" and row["cautions"]) or (key == "band_upper" and row["band_cautions"]):
+        return Cell(cell.value, cell.text + "†")
+    return cell
+
+
 def _places(rows: Sequence[dict[str, Any]]) -> int:
     spreads = [float(row["std_error"]) for row in rows]
     return decimals_for(np.asarray([abs(v) for v in spreads if math.isfinite(v)] or [np.nan]))
@@ -57,7 +67,10 @@ def _area_table(curve: Any, level: str, places: int) -> SummaryTable:
         rows.append(
             (
                 Cell(quantity, _label(row, _AREAS[quantity])),
-                *(_cell(row[key], places) for key in ("estimate", "std_error", "lower", "upper")),
+                *(
+                    _interval_cell(row, key, places)
+                    for key in ("estimate", "std_error", "lower", "upper")
+                ),
             )
         )
     return SummaryTable(("area", *_INTERVAL), tuple(rows), title=f"Areas with {level} intervals")
@@ -72,7 +85,7 @@ def _toc_table(curve: Any, level: str, places: int) -> SummaryTable:
         rows.append(
             (
                 Cell(q, _label(row, f"{q:g}")),
-                *(_cell(row[key], places) for key in keys),
+                *(_interval_cell(row, key, places) for key in keys),
                 Cell(float(row["rows_in_top"]), count_text(float(row["rows_in_top"]))),
             )
         )
@@ -151,7 +164,7 @@ def _notes(curve: Any, level: str) -> list[Any]:
                 vocabulary.NOTE_TEXTS["targeting_external"].format(column=curve.score),
             )
         )
-    members = [row for row in curve.rows("toc") if row["band_support"] is not None]
+    members = [row for row in curve.rows("toc") if row["band_cautions"] is not None]
     if members:
         notes.append(
             note(
@@ -160,8 +173,6 @@ def _notes(curve: Any, level: str) -> list[Any]:
                     level=level,
                     points=count_text(len(members)),
                     score=curve.score,
-                    support=members[0]["band_support"],
-                    reason=members[0]["band_support_reason"],
                     critical=f"{curve.critical_value:.3g}",
                 ),
             )
@@ -178,16 +189,12 @@ def _notes(curve: Any, level: str) -> list[Any]:
                 ),
             )
         )
-    if curve.status == "experimental":
-        reason = " ".join(
-            part[:1].upper() + part[1:] + "." for part in curve.status_reason.split("; ") if part
+    notes.extend(
+        ca.display_notes(
+            {curve.score: curve},
+            mark=any(not _withheld(r) and (r["cautions"] or r["band_cautions"]) for r in shown),
         )
-        notes.append(
-            note(
-                "targeting_experimental",
-                vocabulary.NOTE_TEXTS["targeting_experimental"].format(reason=reason),
-            )
-        )
+    )
     return notes
 
 
@@ -222,7 +229,6 @@ def targeting_curve_summary(curve: Any, *, detail: str = "short") -> Summary:
             f"TMLE, half-sample bootstrap with {count_text(curve.n_half_samples)} draws",
         ),
         (vocabulary.TARGETING_ATE, number_text(curve.ate, 4)),
-        (vocabulary.CURVE_STATUS, curve.status),
     ]
     if curve.compare is not None:
         header.insert(1, (vocabulary.TARGETING_COMPARE, curve.compare))

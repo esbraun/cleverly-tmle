@@ -75,7 +75,7 @@ COMPLETE_OUTCOME_PREFIX = "the observed outcome is complete"
 
 _POSITIVITY = (
     "positivity: 0 < P(A = 1 | W) < 1 almost surely, so both counterfactual "
-    "means are supported by data at every covariate value",
+    "means have data at every covariate value",
 )
 _NO_INTERFERENCE = (
     "no interference: one unit's potential outcome does not depend on other units' "

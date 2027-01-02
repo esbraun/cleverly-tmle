@@ -804,7 +804,7 @@ def measured_schedule(n: int) -> int:
     """The one sieve schedule the registered EP studies measured: ``3 + floor(log2(n / 1000))``.
 
     ``ep-cate`` and ``ep-crr`` fit 3, 4 and 5 terms per component at 1,000, 2,000 and 4,000 rows
-    and gate the curve's growth across them (X159-F3).  A fit reads ``supported`` at a schedule
+    and gate the curve's growth across them (X159-F3). A schedule matches the study
     only when its schedule gives these sizes there and at its own ``n``.
 
     Parameters
@@ -862,11 +862,9 @@ def ep_status(
     measured_rule: bool,
     truncation: str | None = None,
 ) -> tuple[str, str]:
-    """The support label of an EP curve and its reason (P1 plan 2.6).
+    """Compare an EP curve to the configurations in the study.
 
-    A fit reads ``supported`` when its configuration is one of :data:`EP_MEASURED` on an outcome
-    type a study measured it on, and it departs from the measured composition in nothing.
-    Otherwise it reads ``experimental``, with every reason that applies.
+    The record lists differences from :data:`EP_MEASURED`, including the outcome type.
 
     Parameters
     ----------
@@ -890,7 +888,7 @@ def ep_status(
         Whether the outcome regression is fitted per arm (``outcome_by_arm=True``).
     n_folds : int
         The realized outer folds of the nuisance fit's split, ``1`` for an in-sample fit. Below
-        :data:`EP_MEASURED_FOLDS` the fit reads ``experimental``.
+        :data:`EP_MEASURED_FOLDS` the fit differs from the study.
     arms : int
         The number of treatment arms.
     known_mechanism : bool
@@ -905,7 +903,7 @@ def ep_status(
     Returns
     -------
     tuple of str
-        The label, ``"supported"`` or ``"experimental"``, and its reason.
+        The internal classification and its reason.
     """
     reasons = []
     if mode == "cv":

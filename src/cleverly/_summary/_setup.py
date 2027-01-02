@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from .. import _cautions as ca
 from ..data.known_mechanism import (
     divided_censoring_at,
     divided_treatment_at,
@@ -972,6 +973,9 @@ def methods_summary(
     split = len(header)
     header.append((vocabulary.METHODS_FIT, methods_fact(records)))
     notes = _setting_notes(records)
+    conditions = [f"{r.name} — {r.interval_note}" for r in records if r.interval_note]
+    if conditions:
+        notes.append(note("interval_assumptions", " ".join(conditions)))
     if not any(record.available for record in records):
         notes.append(note("no_method", vocabulary.NOTE_TEXTS["no_method"]))
     return Summary.build(
@@ -1217,14 +1221,7 @@ def _simulation_notes(result: StudyResult) -> list[Note]:
                 texts["spread_scale_simulation"].format(names=", ".join(ratios)),
             )
         )
-    experimental = [summary.estimand for summary in summaries if summary.support == "experimental"]
-    if experimental:
-        notes.append(
-            note(
-                "experimental",
-                vocabulary.SIMULATION_EXPERIMENTAL.format(names=", ".join(experimental)),
-            )
-        )
+    notes.extend(ca.display_notes({s.estimand: s for s in summaries}))
     return notes
 
 

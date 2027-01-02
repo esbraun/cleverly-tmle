@@ -131,8 +131,6 @@ def test_binary_ate_percentile_support_depends_on_refits(study: bool, tmp_path: 
         np.testing.assert_array_equal(saved.draws, draws)
         np.testing.assert_array_equal(restored.bootstrap.draws["ate"], draws)
         expected = {
-            "bootstrap_support": label,
-            "bootstrap_support_reason": summary.support.reason,
             "bootstrap_n_requested": requested,
             "bootstrap_n_usable": requested,
             "bootstrap_n_failed": 0,
@@ -148,6 +146,12 @@ def test_binary_ate_percentile_support_depends_on_refits(study: bool, tmp_path: 
             restored["ate"].to_dict(),
         ):
             assert {key: row[key] for key in expected} == expected
+            assert "bootstrap_support" not in row
+            for key in ("bootstrap_cautions", "bootstrap_assumptions"):
+                cell = row[key]
+                assert (json.loads(cell) if isinstance(cell, str) else cell) == estimate.to_dict()[
+                    key
+                ]
 
         for report in (
             fit.summary(),
@@ -160,12 +164,7 @@ def test_binary_ate_percentile_support_depends_on_refits(study: bool, tmp_path: 
         ):
             text = " ".join(report.split())
             assert "percentile" in text.lower()
-            if requested == 3:
-                assert "experimental" in text
-                assert "3 usable" in text and "3 requested" in text
-                assert "95%" in text and "200" in text
-            else:
-                assert "experimental" not in text
+            assert "experimental" not in text
 
 
 @pytest.mark.parametrize(
@@ -218,9 +217,8 @@ def test_point_percentile_support_by_target(estimands: tuple[str, ...], known: b
         if not excluded:
             assert _support.RATE_CONDITION_SENTENCE in record.reason
         for row in (estimate.to_dict(), table.loc[name]):
-            assert row["support"] == "supported"
-            assert row["bootstrap_support"] == record.label
-            assert row["bootstrap_support_reason"] == record.reason
+            assert "support" not in row and "bootstrap_support" not in row
+            assert {"cautions", "bootstrap_cautions"} <= set(row.keys())
             assert row["bootstrap_std_err"] == pytest.approx(raw.std_error)
             assert row["bootstrap_ci_lower"] == pytest.approx(raw.ci[0])
             assert row["bootstrap_ci_upper"] == pytest.approx(raw.ci[1])
@@ -233,7 +231,7 @@ def test_point_percentile_support_by_target(estimands: tuple[str, ...], known: b
             assert record.label == "supported" and record.evidence
         else:
             assert record.label == "experimental" and not record.evidence
-            assert "experimental" in repr(summary) and "study 200" not in repr(summary)
+            assert "experimental" not in repr(summary) and "study 200" not in repr(summary)
             if excluded:
                 assert "P1 only" in record.reason
             else:
@@ -241,7 +239,7 @@ def test_point_percentile_support_by_target(estimands: tuple[str, ...], known: b
                 reason = f"percentile interval for {name}."
                 assert reason in record.reason
                 for report in (fit.summary(), estimate.summary(), summary.summary()):
-                    assert reason in " ".join(str(report).split())
+                    assert reason not in " ".join(str(report).split())
 
     if {"ey0", "ey1"} <= expected:
         derived = fit.contrast(lambda p: p[0] - p[1], ["ey1", "ey0"], name="ate")
@@ -542,7 +540,7 @@ class TestSupport:
             assert "BCa bootstrap interval" in estimate.bootstrap.support.reason
         summary = bca.summary()
         assert "BCa 95% CI" in _bootstrap_table(summary).columns
-        assert "bootstrap_experimental" in summary.note_codes
+        assert "bootstrap_support" not in bca.to_frame()
 
     def test_a_row_that_lists_bca_supports_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The mutation control: the label follows the row, not a constant.
@@ -565,7 +563,7 @@ class TestSupport:
             assert estimate.bootstrap.support.label == "experimental"
         summary = result.summary()
         assert "BCa 95% CI" in _bootstrap_table(summary).columns
-        assert "bootstrap_experimental" in summary.note_codes
+        assert "bootstrap_support" not in result.to_frame()
 
     def test_a_cross_fitted_bca_fit_is_experimental(self) -> None:
         result = _fit(n_folds=2, n_bootstrap=3, bootstrap_interval="bca")
@@ -594,7 +592,9 @@ class TestTheBootstrapBand:
         assert summary.table("Bootstrap sup-t 95% bands").rows
         bands_note = summary.note("bootstrap_bands").text
         assert f"They come from {band.n_replicates} resamples." in bands_note
-        assert "cleverly marks them experimental" in bands_note
+        assert "cleverly marks them experimental" not in bands_note
+        for c in band.cautions:
+            assert "".join(c.advice().split()) in "".join(bands_note.split())
 
     def test_the_band_of_a_supported_fit_is_experimental(self) -> None:
         band = _canonical(n_bootstrap=3, simultaneous=True).bootstrap_band

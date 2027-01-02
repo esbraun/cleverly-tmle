@@ -20,7 +20,7 @@ The **theorem** tuning (the default, D22) penalizes every column alike with the 
 the rate theorems analyse. ``c1`` comes from :data:`GRID` by the held-out Riesz loss
 ``sum w [(bt' rho)^2 - 2 bt*' rho]`` over inner folds drawn inside the outer training fold over
 its cluster units (D12); each inner fit computes its own scales and ``r`` at its own size. The
-fits along the grid are warm started from the largest penalty (D23). The experimental
+fits along the grid are warm started from the largest penalty (D23). The
 **appendix** tuning adds the data-driven loadings of Appendix A.1.1: ``r_k = r (D_k + 0.2)``,
 ``D_k`` the root mean square of ``bt_k alpha - bt*_k`` at the current fit, the cell column's
 penalty times ``c3``, at most ``max_iter`` passes from the start ``b^low`` (D13), with

@@ -6,10 +6,11 @@ from typing import Any
 
 import numpy as np
 
+from .. import _cautions as ca
 from .._inference_status import FEW_CLUSTER_THRESHOLD, FEW_DECIDING_UNITS_STATUS, status_record
-from .._support import CLUSTER_POPULATION, combine_support
+from .._support import CLUSTER_POPULATION
 from . import Cell, Note, Summary, SummarySection, SummaryTable, check_detail, note, vocabulary
-from ._estimates import cluster_population_note, reason_kind
+from ._estimates import reason_kind
 from ._render import count_text, decimals_for, number_text, share_text
 
 __all__ = ["effect_curve_summary", "score_assessment_summary"]
@@ -51,10 +52,7 @@ def band_coverage(band: Any, *, unmeasured: str = vocabulary.CURVE_BAND_UNMEASUR
     str
         The measured or unmeasured sentence, filled with the band's multipliers and draws.
     """
-    support = band.support
-    measured = support is not None and support.label == "supported"
-    template = vocabulary.CURVE_BAND_MEASURED if measured else unmeasured
-    return template.format(kind=band.kind, draws=count_text(int(band.n_replicates)))
+    return f"The band uses {count_text(int(band.n_replicates))} {band.kind} draws."
 
 
 def few_units_text(names: str, *, clustered: bool) -> str:
@@ -98,38 +96,6 @@ def coefficients_by_count(curve: Any) -> tuple[list[str], list[str]]:
         [term for term, few in zip(curve.terms, thin, strict=True) if few],
         [term for term, gone in zip(curve.terms, read.withheld, strict=True) if gone],
     )
-
-
-def configuration_reason(result: Any) -> str:
-    """Why the curve is experimental, apart from coefficients that few units decide.
-
-    Parameters
-    ----------
-    result : EffectCurveResult
-        A projection curve.
-
-    Returns
-    -------
-    str
-        The sentence, or ``""`` when only the counts of its coefficients or grid points make the
-        curve experimental.
-    """
-    if result.status != "experimental":
-        return ""
-    curve = result.model
-    reason = result.status_reason
-    thin, withheld = coefficients_by_count(curve)
-    if thin or withheld or result.band_reason:
-        if len(thin) + len(withheld) == len(curve.terms) or not curve.supports:
-            if reason_kind(reason) != "no_row":
-                return ""
-            # No study covers the fit, so more rows alone would not make it supported.
-            return vocabulary.EXPERIMENTAL_REASONS["no_row"].format(names="the curve")
-        dense = combine_support(curve.supports)
-        if dense.label != "experimental":
-            return ""
-        reason = dense.reason
-    return vocabulary.EXPERIMENTAL_REASONS[reason_kind(reason)].format(names="the curve")
 
 
 def coefficient_count_notes(result: Any) -> list[Note]:
@@ -197,7 +163,6 @@ def effect_curve_summary(result: Any, *, detail: str = "short") -> Summary:
         (vocabulary.METHOD, "projection TMLE"),
         (vocabulary.BASIS, f"{count_text(len(curve.terms))} terms, fixed before the fit"),
         (vocabulary.ROWS, count_text(int(result.in_sample.size))),
-        (vocabulary.CURVE_STATUS, result.status),
     ]
     spread = np.quantile(result.in_sample, _QUANTILES)
     places = decimals_for(np.abs(spread))
@@ -233,13 +198,7 @@ def effect_curve_summary(result: Any, *, detail: str = "short") -> Summary:
     ]
     if CLUSTER_POPULATION in result.status_reason:
         notes.append(note("cluster_population", CLUSTER_POPULATION))
-    if reason := configuration_reason(result):
-        notes.append(
-            note(
-                "curve_experimental",
-                vocabulary.NOTE_TEXTS["curve_experimental"].format(reason=reason),
-            )
-        )
+    notes.extend(ca.display_notes(dict(getattr(result.fit, "estimates", {}))))
     notes.extend(coefficient_count_notes(result))
     if result.outside_share > 0:
         notes.append(
@@ -334,7 +293,6 @@ def _ep_summary(result: Any, *, detail: str) -> Summary:
             f"size {sieve.chosen} per component, {_SIEVE_MODES[sieve.mode]}",
         ),
         (vocabulary.ROWS, count_text(int(result.in_sample.size))),
-        (vocabulary.CURVE_STATUS, result.status),
     ]
     spread = np.quantile(result.in_sample, _QUANTILES)
     places = decimals_for(np.abs(spread))
@@ -367,17 +325,6 @@ def _ep_summary(result: Any, *, detail: str) -> Summary:
         note("ep_target", vocabulary.NOTE_TEXTS["ep_target"].format(target=result.target_sentence)),
         note("ep_no_interval", vocabulary.NOTE_TEXTS["ep_no_interval"]),
     ]
-    if result.status == "experimental":
-        notes.append(
-            note(
-                "ep_experimental",
-                vocabulary.NOTE_TEXTS["ep_experimental"].format(
-                    reason=vocabulary.EXPERIMENTAL_REASONS[_ep_reason_kind(result)].format(
-                        names="the curve"
-                    )
-                ),
-            )
-        )
     if result.clipped_share > 0:
         notes.append(
             note(
@@ -433,7 +380,6 @@ def score_assessment_summary(result: Any, *, detail: str = "short") -> Summary:
         (vocabulary.QUESTION, question),
         (vocabulary.CURVE_SCALE, scale),
         (vocabulary.METHOD, vocabulary.SCORE_ASSESSMENT_METHOD),
-        (vocabulary.CURVE_STATUS, result.status),
     ]
     shown = [e for e in estimates if e.supplies_inference]
     values = [abs(float(e.psi)) for e in estimates] + [
@@ -455,22 +401,13 @@ def score_assessment_summary(result: Any, *, detail: str = "short") -> Summary:
             cells += [
                 Cell(error, number_text(error, places)),
                 Cell(low, number_text(low, places)),
-                Cell(high, number_text(high, places)),
+                Cell(high, number_text(high, places) + ("†" if estimate.cautions else "")),
             ]
         else:
             cells += [Cell(None, vocabulary.NO_INFERENCE_MARK)] * 3
-        label = estimate.support.label
-        cells.append(Cell(label, label))
         rows.append(tuple(cells))
     columns = f"each of {result.column} and {result.compare}" if result.compare else result.column
-    measurements = dict.fromkeys(
-        text
-        for e in estimates
-        for text in (
-            *(m.sentence() for m in e.cautions if m.code == "limits_bind"),
-            *(n for n in e.assumptions if n.startswith("poor_overlap not checked")),
-        )
-    )
+    measurements: list[str] = []
     notes = [
         note(
             "score_external",
@@ -495,22 +432,12 @@ def score_assessment_summary(result: Any, *, detail: str = "short") -> Summary:
                 vocabulary.NOTE_TEXTS["score_withheld"].format(mark=vocabulary.NO_INFERENCE_MARK),
             )
         )
-    # The two scores share the names of their parameters, so the rows are keyed by score too.
-    population = cluster_population_note(
-        {name if result.compare is None else f"{score} {name}": e for score, name, e in rows_of}
+    notes.extend(
+        ca.display_notes(
+            {f"{score} {name}": e for score, name, e in rows_of},
+            mark=any(e.cautions for e in shown),
+        )
     )
-    if population is not None:
-        notes.append(population)
-    if result.status == "experimental":
-        reason = " ".join(
-            part[:1].upper() + part[1:] + "." for part in result.status_reason.split("; ") if part
-        )
-        notes.append(
-            note(
-                "score_experimental",
-                vocabulary.NOTE_TEXTS["score_experimental"].format(reason=reason),
-            )
-        )
     sections = []
     if detail == "full":
         sections.append(

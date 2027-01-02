@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from .._summary import Detail, Summary, SummarySection, count_text, vocabulary
-from .._summary._estimates import estimates_table, plain_support_reason
+from .._summary._estimates import estimates_table
 from .._summary._setup import _protocol_section
 from ._point_summary import _warning_notes
 
@@ -71,15 +71,6 @@ def _settings(result: MediationResult) -> SummarySection:
         else vocabulary.MEDIATION_SETTINGS_BOUND
     )
     lines = [template.format(bound=result.targeting.bound, tol=tol)]
-    reasons = dict.fromkeys(
-        estimate.support.reason
-        for estimate in result.estimates.values()
-        if estimate.support.label == vocabulary.EXPERIMENTAL and estimate.support.reason
-    )
-    for reason in reasons:
-        lines.append(
-            vocabulary.MEDIATION_SETTINGS_REASON.format(reason=plain_support_reason(reason))
-        )
     return SummarySection(vocabulary.SECTION_SETTINGS, tuple(lines))
 
 

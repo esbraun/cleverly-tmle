@@ -122,9 +122,13 @@ class TestEveryReportedName:
             support = estimate.support
             assert (support.row, support.limits) == (row, declared.limits)
             assert support.evidence == (declared.evidence if name in expected else ())
-            assert table.loc[name, "support"] == support.label
-            if name not in expected:
-                assert table.loc[name, "support_reason"] == support.reason
+            import json
+
+            assert (
+                json.loads(table.loc[name, "caution_counts"])
+                == estimate.to_dict()["caution_counts"]
+            )
+            assert json.loads(table.loc[name, "assumptions"]) == estimate.to_dict()["assumptions"]
             assert ("not this estimate" in support.reason) == (name not in expected)
             if name not in expected:
                 assert reason_kind(support.reason) == "target"

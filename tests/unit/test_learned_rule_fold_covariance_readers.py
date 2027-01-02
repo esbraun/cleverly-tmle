@@ -23,7 +23,6 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import PolynomialFeatures
 
 from cleverly import _support as support_module
-from cleverly._summary import vocabulary
 from cleverly._support import LEARNED_RULE_REASON, NO_FOLD_COVARIANCE_REASON, split_options
 from cleverly._support_rows import point_row
 from cleverly.bases import Modifiers
@@ -340,7 +339,13 @@ def test_the_subset_test_and_its_ladder_read_the_curve_s_error() -> None:
     ours, today = (_report(r, "subset", subset_fraction=(0.5, 0.8)) for r in _pair())
     names = [item.name for item in dataclasses.fields(ours)]
     assert ours.statistic is not None and "statistic_pvalue" in names
+    assert ours.assumptions == ()
+    assert today.assumptions == (
+        "Its standard error also leaves out the covariance between the folds that learned the rule.",
+    )
     for name in names:
+        if name == "assumptions":
+            continue
         assert repr(getattr(ours, name)) == repr(getattr(today, name)), name
 
 
@@ -571,8 +576,9 @@ def test_each_name_keeps_its_reason_when_it_is_retargeted_alone(beside: Any) -> 
 
 
 def test_the_summary_says_why_in_plain_words() -> None:
-    sentence = vocabulary.EXPERIMENTAL_REASONS["learned_rule"].split("{names}")[0]
-    assert sentence in " ".join(str(fit(effect_frame()).summary()).split())
+    result = fit(effect_frame())
+    gap = next(c for c in result[NAME].cautions if c.code == "experimental")
+    assert gap.sentence() in " ".join(str(result.summary()).split())
 
 
 def test_a_replay_on_other_folds_reads_experimental() -> None:

@@ -26,7 +26,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge
 from cleverly import ATE, CausalStudy, ConditionalContrast, PointTreatment
 from cleverly._inference_status import STATUS_RECORDS, status_record, supplies_inference
 from cleverly._summary.vocabulary import BOOTSTRAP_DIAGNOSTIC
-from cleverly._support import UNCLASSIFIED, Support
+from cleverly._support import Support
 from cleverly.bases import Linear, Modifiers
 from cleverly.datasets import make_linear_ate
 from cleverly.estimators import CTMLE
@@ -627,10 +627,16 @@ def test_v17_withheld_inference_draws_points_and_the_reason(result: Any) -> None
     assert "standard error" in _subtitle(shown)
 
 
-def test_v17_experimental_estimate_says_so(result: Any) -> None:
-    experimental = replace(result["ate"], support=UNCLASSIFIED)
-    fig = repeats(replace(result, estimates={"ate": experimental}))
-    assert "experimental" in _core.note_text(fig)
+def _thin() -> tuple[Any, ...]:
+    from cleverly._cautions import Caution
+
+    return (Caution("thin_data", "few_clusters", 10, 40, "effective clusters"),)
+
+
+def test_v17_caution(result: Any) -> None:
+    thin = replace(result["ate"], cautions=_thin())
+    fig = repeats(replace(result, estimates={"ate": thin}))
+    assert "few_clusters" in _core.note_text(fig)
 
 
 def test_v17_repeats_names_the_outcome_in_words(result: Any) -> None:
@@ -694,16 +700,11 @@ def test_v17_bootstrap_of_a_fit_reads_its_own_interval(result: Any) -> None:
     assert "95% BCa interval" in _core.key_labels(moved_fig)
 
 
-def test_v17_bootstrap_carries_its_experimental_label(result: Any) -> None:
-    """Rule 3: the fixture's bootstrap interval is experimental, and the plot says so.
-
-    Mutation control: a supported bootstrap drops the line.
-    """
+def test_v17_bootstrap_cautions(result: Any) -> None:
     assert result["ate"].bootstrap.support.label == "experimental"
-    note = _core.note_text(bootstrap(result))
-    assert "ate: the bootstrap interval is experimental" in note
-    supported = _core.note_text(bootstrap(_with_bootstrap(result, support=SUPPORTED)))
-    assert "experimental" not in supported
+    note = _core.note_text(bootstrap(_with_bootstrap(result, cautions=_thin())))
+    assert "ate bootstrap (thin_data, few_clusters)" in note
+    assert "few_clusters" not in _core.note_text(bootstrap(_with_bootstrap(result, cautions=())))
 
 
 # The in-sample fit's smaller arm is under the sparse-arm floor, whose label would hide this one.
@@ -720,11 +721,13 @@ def test_v17_percentile_evidence_changes_the_note_only_on_the_fit(requested: int
     attached = bootstrap(fit)
     bare = bootstrap(fit.bootstrap, name="ate")
     note = _core.note_text(attached)
+    assert "experimental" not in note
     if requested == 3:
-        assert "ate: the bootstrap interval is experimental" in note
-        assert "3 usable" in note and "200" in note and "95%" in note
-    else:
-        assert "experimental" not in note
+        assert (
+            "3 usable" in summary.support.reason
+            and "200" in summary.support.reason
+            and "95%" in summary.support.reason
+        )
     assert "experimental" not in _core.note_text(bare)
     for fig in (attached, bare):
         assert "Descriptive" in _core.note_text(fig)
@@ -1067,12 +1070,10 @@ def test_v19_withheld_inference_draws_nothing_and_says_why(single: Any) -> None:
     influence(single["ate"])  # mutation control: the ordinary estimate draws
 
 
-def test_v19_an_experimental_estimate_says_so(single: Any) -> None:
-    """Rule 3. Mutation control: a supported estimate carries no such line."""
-    experimental = replace(single["ate"], support=UNCLASSIFIED)
-    assert "ate: experimental" in _core.note_text(influence(experimental))
-    supported = replace(single["ate"], support=SUPPORTED)
-    assert "experimental" not in _core.note_text(influence(supported))
+def test_v19_caution(single: Any) -> None:
+    thin = replace(single["ate"], cautions=_thin())
+    assert "few_clusters" in _core.note_text(influence(thin))
+    assert "few_clusters" not in _core.note_text(influence(replace(thin, cautions=())))
 
 
 def test_v19_repeated_fit_names_the_curve_and_says_it_is_not_the_variance(

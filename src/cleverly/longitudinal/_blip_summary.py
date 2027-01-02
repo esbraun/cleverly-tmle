@@ -28,7 +28,7 @@ from .._summary import (
     note,
     vocabulary,
 )
-from .._summary._estimates import estimates_table, experimental_reason_lines
+from .._summary._estimates import estimates_table
 from .._summary._learners import is_parametric, learner_name
 from ..estimators._point_summary import _bands, _decimals_of, _warning_notes
 from ..inference.cluster import clusters_text
@@ -242,7 +242,6 @@ def _settings(result: BlipProjectionResult) -> SummarySection:
         )
     elif t_reference:
         lines.append(DECIDING_ROWS_NOTE)
-    lines.extend(experimental_reason_lines(estimates))
     return SummarySection(vocabulary.SECTION_SETTINGS, tuple(lines))
 
 

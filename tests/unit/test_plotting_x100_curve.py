@@ -172,7 +172,10 @@ def test_each_cause_draws_the_fits_risks_intervals_and_band(
     _check_target_times_only(fig)
     notes = plotting.notes(fig)
     assert any("nothing is drawn between them" in note for note in notes)
-    assert any(note.startswith("Support by time: 0.5 experimental") for note in notes)
+    assert all("Support by time" not in text for text in notes)
+    for e in competing.estimates.values():
+        for c in e.cautions:
+            assert any("".join(c.advice().split()) in "".join(text.split()) for text in notes)
     assert any("multiplier band" in note for note in notes)
 
 

@@ -3411,8 +3411,9 @@ class BlipProjectionResult(IntervalCheckMixin):
             and ``target``, what the interval is valid for; on a curve outcome also ``cause``
             and ``horizon``.
             A fit with a simultaneous band adds ``simultaneous_lower``, ``simultaneous_upper``
-            and the label of the band as a whole (``simultaneous_support`` and its ``_reason``,
-            ``_evidence`` and ``_limits``), null on a row the band leaves out.
+            and the band's ``simultaneous_cautions``,
+            ``simultaneous_caution_counts`` and ``simultaneous_assumptions``.
+            These are null on a row the band leaves out.
         """
         rows = [estimate.to_dict() for estimate in self.estimates.values()]
         payload = columns_of(rows)

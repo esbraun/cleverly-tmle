@@ -465,14 +465,6 @@ class SimultaneousBands:
         What may make the joint band misleading.
     assumptions : tuple of str, default=()
         What the joint band assumes.
-    support : Support, default=UNCLASSIFIED
-        What the package states about the evidence for the joint band. A direct call to
-        :func:`simultaneous_bands` or :func:`median_bands` leaves the study unclassified
-        but carries the hidden-variance flags of the included estimates. A fit sets it
-        from its row, the band options, the draws and the support of its estimates, and for a t
-        band also from its shape. Where the row requires a particular family and confidence
-        level, the set of estimands left after exclusions and the level given by ``1 - alpha``
-        must both match the study.
     band_scale : {"logit", "identity"}, default="identity"
         The scale the bands were requested on.
     scales : dict of str to str, default={}
@@ -508,7 +500,7 @@ class SimultaneousBands:
     assumptions: tuple[str, ...] = field(
         metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
     )
-    support: Support = UNCLASSIFIED
+    support: Support = field(default=UNCLASSIFIED, repr=False)
     band_scale: str = "identity"
     scales: dict[str, str] = field(default_factory=dict)
     reference: str = "normal"
@@ -536,8 +528,8 @@ class SimultaneousBands:
         -------
         dataframe
             The columns ``estimand``, ``lower``, ``upper``, ``scale`` (the scale each band
-            was built on), and the label of the whole band on every row: ``support``,
-            ``support_reason``, ``support_evidence`` and ``support_limits``, in ``backend``.
+            was built on), with ``cautions``,
+            ``caution_counts`` and ``assumptions`` for the band.
         """
         from ..utils.frames import frame_from_dict
 
@@ -599,18 +591,9 @@ def band_support_columns(
     Returns
     -------
     dict of str to list
-        ``<prefix>``, the label, then ``<prefix>_reason``, ``<prefix>_evidence`` and
-        ``<prefix>_limits``, the last two joined by ``;``. The reason is present for a supported
-        band too, so a table read without its fit still says what was measured. Every value is
-        ``None`` on a row the band leaves out.
+        The band's codes, exact readings and assumptions. Nonmembers have null cells.
     """
-    support = band.support
-    values = {
-        prefix: support.label,
-        f"{prefix}_reason": support.reason,
-        f"{prefix}_evidence": ";".join(support.evidence),
-        f"{prefix}_limits": ";".join(support.limits),
-    }
+    values = annotations_for.export(band, prefix.removesuffix("support"))
     return {
         column: [value if name in band.bands else None for name in names]
         for column, value in values.items()

@@ -312,7 +312,7 @@ class TestReporting:
             assert estimate.bootstrap.support.label == "experimental"
             assert estimate.bootstrap.support.row == "G01"
             assert estimate.bootstrap.n_replicates == 2
-        assert "bootstrap_experimental" in result.summary().note_codes
+        assert "bootstrap_support" not in result.to_frame()
 
     def test_a_registered_fit_has_a_supported_bootstrap(self) -> None:
         """The study scored the percentile interval of one level and one difference."""
@@ -338,10 +338,10 @@ class TestReporting:
         assert table.title == "Bootstrap (iid resampling, 200 usable replicates)"
         assert result.bootstrap.n_failed == 0
         assert "percentile 95% CI" in table.columns
-        assert "bootstrap_experimental" in summary.note_codes
+        assert "bootstrap_experimental" not in summary.note_codes
         row = estimate.to_dict()
         assert {"bootstrap_std_err", "bootstrap_ci_lower", "bootstrap_ci_upper"} <= set(row)
-        assert row["bootstrap_support"] == "experimental"
+        assert "bootstrap_cautions" in row and "bootstrap_support" not in row
 
     def test_a_supported_bootstrap_prints_no_marker(self, monkeypatch: pytest.MonkeyPatch) -> None:
         without_targets(monkeypatch)
@@ -351,7 +351,7 @@ class TestReporting:
         assert "bootstrap_experimental" not in summary.note_codes
         columns = set(result.to_frame().columns)
         assert {"bootstrap_std_err", "bootstrap_ci_lower", "bootstrap_ci_upper"} <= columns
-        assert next(iter(result.estimates.values())).to_dict()["bootstrap_support"] == "supported"
+        assert next(iter(result.estimates.values())).bootstrap.support.label == "supported"
 
     def test_a_cross_fitted_bootstrap_is_experimental(self, survival_frame: pd.DataFrame) -> None:
         """No row lists ``bootstrap`` for a cross-fitted fit, so the interval is experimental."""
@@ -360,7 +360,7 @@ class TestReporting:
             crossfit = _estimator(n_bootstrap=3, n_folds=2).fit(survival_frame, **COLUMNS)
         estimate = next(iter(crossfit.estimates.values()))
         assert estimate.bootstrap.support.label == "experimental"
-        assert "bootstrap_experimental" in crossfit.summary().note_codes
+        assert "experimental" in crossfit.summary().note("bootstrap_cautions").text
 
     def test_an_unmeasured_composition_is_experimental(self) -> None:
         """A competing-risk fit has no row listing ``bootstrap``, so its interval is experimental."""
@@ -389,7 +389,7 @@ class TestReporting:
         assert estimate.bootstrap.support.label == "experimental"
         summary = result.summary()
         assert "percentile 95% CI" in _bootstrap_table(summary).columns
-        assert "bootstrap_experimental" in summary.note_codes
+        assert "bootstrap_cautions" in estimate.to_dict()
 
     @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_the_point_row_decides_the_label(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -428,12 +428,12 @@ class TestReporting:
         assert cross_fitted["ate"].bootstrap.support.label == "experimental"
         assert cross_fitted["ate"].bootstrap.diagnostic is False
         assert _interval_column(cross_fitted) == "percentile 95% CI"
-        assert "bootstrap_experimental" in cross_fitted.summary().note_codes
+        assert "experimental" in cross_fitted.summary().note("bootstrap_cautions").text
         assert "bootstrap_ci_lower" in cross_fitted["ate"].to_dict()
         without_bootstrap_kind(monkeypatch)
         demoted = fit()
         assert demoted["ate"].bootstrap.support.label == "experimental"
-        assert "bootstrap_experimental" in demoted.summary().note_codes
+        assert "experimental" not in str(demoted.summary())
 
     @pytest.mark.parametrize(
         "configuration",
@@ -880,7 +880,7 @@ def test_each_cause_and_history_labels_its_own_copy() -> None:
                 level = report.estimates[part.name]
                 assert part.support == level.support
                 labels.add(part.support.label)
-                assert part.to_frame()["support"][0] == part.support.label
+                assert "support" not in part.to_frame() and "cautions" in part.to_frame()
             assert contrast.to_frame().equals(
                 replace(
                     contrast,

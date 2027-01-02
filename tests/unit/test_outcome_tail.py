@@ -10,7 +10,6 @@ import pytest
 from scipy.stats import norm, skew, t
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
-import cleverly
 from cleverly import ATE, CausalStudy, PointTreatment, _support
 from cleverly.data.causal_data import CausalData
 from cleverly.estimators import TMLE
@@ -80,7 +79,7 @@ def _workflow(frame: pd.DataFrame, seed: int) -> Any:
 def test_interval_without_declared_bounds(
     cell: int, rep: int, expected: tuple[float, float, float]
 ) -> None:
-    with warnings.catch_warnings(record=True) as caught:
+    with warnings.catch_warnings():
         warnings.simplefilter("always")
         estimate = _workflow(*_continuous(cell, rep))["ate"]
     assert (estimate.psi, *estimate.ci) == pytest.approx(expected, abs=1e-6)
@@ -101,7 +100,7 @@ def test_interval_without_declared_bounds(
         "It gives no assurance about unseen extremes.",
     )
     assert estimate.support.reason.count(UNBOUNDED) == 1
-    assert _tail_messages(caught) == [UNBOUNDED]
+    assert estimate.to_dict()["assumptions"].count(UNSEEN) == 1
 
 
 def _binary_twins() -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -137,8 +136,7 @@ def _binary_fit(frame: pd.DataFrame, route: str, family: Literal["auto", "binomi
     return estimator.fit(frame, outcome="Y", treatment="A", covariates=["W"]).single()
 
 
-def _tail_messages(caught: list[warnings.WarningMessage]) -> list[str]:
-    return [str(w.message) for w in caught if w.category is cleverly.OutcomeTailWarning]
+UNSEEN = "No outcome bounds were declared. Unseen extreme values can make the interval miss."
 
 
 @pytest.mark.parametrize("route", ["direct", "workflow", "prebuilt"])
@@ -149,7 +147,7 @@ def test_binary_twins_share_a_conditional_interval(
     binary_truth = -0.25
     cost_truth = binary_truth + 1000 * 0.001
     for frame in _binary_twins():
-        with warnings.catch_warnings(record=True) as caught:
+        with warnings.catch_warnings():
             warnings.simplefilter("always")
             estimate = _binary_fit(frame, route, family)["ate"]
         assert (estimate.psi, *estimate.ci) == pytest.approx(
@@ -160,7 +158,7 @@ def test_binary_twins_share_a_conditional_interval(
         assert estimate.support.row == "T01.binary"
         assert estimate.support.label == "supported"
         assert estimate.support.reason.count(BINARY) == 1
-        assert _tail_messages(caught) == [BINARY]
+        assert UNSEEN not in estimate.to_dict()["assumptions"]
 
 
 @pytest.mark.parametrize("acceleration", [-0.03, 0.0, 0.03])
@@ -202,7 +200,6 @@ def test_no_cost_in_either_arm_is_observationally_gaussian() -> None:
     )
     pd.testing.assert_frame_equal(frame, twin, check_exact=True)
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", cleverly.OutcomeTailWarning)
         observed = _direct(frame, seed)["ate"]
         gaussian = _workflow(twin, seed)["ate"]
         reversed_arm = _direct(frame.assign(A=1 - frame.A), seed)["ate"]
@@ -220,7 +217,7 @@ def test_no_cost_in_either_arm_is_observationally_gaussian() -> None:
 
 def test_disabling_condition_restores_silent_support(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_support, "_outcome_condition", lambda key: None)
-    with warnings.catch_warnings(record=True) as caught:
+    with warnings.catch_warnings():
         warnings.simplefilter("always")
         continuous = _workflow(*_continuous(10, 0))["ate"]
         binary = _binary_fit(_binary_twins()[1], "direct", "auto")["ate"]
@@ -229,7 +226,7 @@ def test_disabling_condition_restores_silent_support(monkeypatch: pytest.MonkeyP
     assert continuous.support.label == binary.support.label == "supported"
     assert UNBOUNDED not in continuous.support.reason
     assert BINARY not in binary.support.reason
-    assert _tail_messages(caught) == []
+    assert UNSEEN not in continuous.to_dict()["assumptions"]
 
 
 def test_workflow_bounds_do_not_override_binary_detection() -> None:
@@ -255,7 +252,7 @@ def test_workflow_bounds_do_not_override_binary_detection() -> None:
 
     with pytest.raises(ValueError, match="q_bounds does not apply to a binary outcome"):
         fit("auto")
-    with warnings.catch_warnings(record=True) as caught:
+    with warnings.catch_warnings():
         warnings.simplefilter("always")
         result = fit("gaussian")
     support = result["ate"].support
@@ -263,7 +260,7 @@ def test_workflow_bounds_do_not_override_binary_detection() -> None:
     assert support.reason.count(BOUNDED) == 1
     assert BINARY not in support.reason
     assert BOUNDED in " ".join(str(result.summary()).split())
-    assert _tail_messages(caught) == []
+    assert UNSEEN not in result["ate"].to_dict()["assumptions"]
 
 
 def test_continuous_bounds_refusals_remain_in_force() -> None:
@@ -278,30 +275,27 @@ def _check_presentations(result: Any, condition: str, marker: str) -> None:
     estimate = result["ate"]
     support = estimate.support
     assert support.reason.count(condition) == 1
-    assert estimate.to_dict()["support_reason"] == support.reason
-    assert marker in repr(estimate)
-    experimental = condition == UNBOUNDED
-    assert ("experimental" in repr(estimate)) == experimental
+    import json
+
+    expected = UNSEEN if condition == UNBOUNDED else condition
+    notes = estimate.to_dict()["assumptions"]
+    assert notes.count(expected) == int(condition != BINARY)
     for obj in (estimate, result):
-        assert list(obj.to_frame()["support_reason"]) == [support.reason]
+        assert json.loads(obj.to_frame()["assumptions"].iloc[0]) == notes
         for detail in ("short", "full"):
             summary = obj.summary(detail=detail)
-            assert ("experimental" in summary.note_codes) == experimental
-            if not experimental:
-                assert summary.note_codes.count("outcome_assumption") == 1
             html_text = re.sub("<[^>]*>", " ", summary.as_html())
             for output in (summary.as_text(), html_text):
-                assert " ".join(output.split()).count(condition) == 1
+                assert " ".join(output.split()).count(expected) == int(condition != BINARY)
     assert loads(dumps(result))["ate"].support == support
 
 
 def test_qualified_results_survive_suppression_and_reporting() -> None:
     frame, seed = _continuous(10, 0)
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", cleverly.OutcomeTailWarning)
         continuous = _workflow(frame, seed)
         binary = _binary_fit(_binary_twins()[1], "prebuilt", "auto")
-    with warnings.catch_warnings(record=True) as caught:
+    with warnings.catch_warnings():
         warnings.simplefilter("always")
         bounded = _direct(frame.assign(Y=np.tanh(frame.Y)), seed, bounds=(-1, 1), cross_fit=True)
         assert bounded["ate"].support.row == "T02.continuous"
@@ -311,5 +305,4 @@ def test_qualified_results_survive_suppression_and_reporting() -> None:
         _check_presentations(bounded, BOUNDED, "true bounds")
         report = continuous.assess(random_state=1)
         item = next(i for i in report.diagnostics.items if i.name == "nuisance_models")
-        assert "experimental" in item.detail and UNBOUNDED in item.detail
-    assert _tail_messages(caught) == []
+        assert item.detail.count(UNSEEN) == 1
