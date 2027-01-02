@@ -6247,7 +6247,9 @@ BLIP_PROJECTION_CONSTRUCTION: Final = (
     "difference between each level's cell and the reference cell. One outer split serves "
     "every node, so the coefficients of all nodes share one covariance."
 )
-BLIP_NODE_FITS: Final = "Each node's own fit is result.node_fit(t)."
+BLIP_NODE_FITS: Final = (
+    "result.node_fit(t) gives diagnostics only at two to four folds and the fit otherwise."
+)
 
 BLIP_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
     {

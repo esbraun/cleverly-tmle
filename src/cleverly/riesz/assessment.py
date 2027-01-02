@@ -94,7 +94,7 @@ def strategy(result: Any) -> str | None:
     declared = getattr(result, "strategy", None)
     if isinstance(declared, str):
         return declared
-    for repeat in getattr(result, "repeats", ()) or ():
+    for repeat in getattr(result, "_repeats", ()) or ():
         for fit in (getattr(repeat, "fits", None) or {}).values():
             found = getattr(fit, "strategy", None)
             if isinstance(found, str):

@@ -80,7 +80,7 @@ def split_spread(result: Any, name: str) -> float:
     taken on ``psi`` itself is not comparable with the standard error of an ``rr`` or an
     ``or``, and is wrong there by roughly the estimate's own magnitude.
     """
-    values = np.asarray([draw.psi[name] for draw in result.repeats], dtype=float)
+    values = np.asarray([draw.psi[name] for draw in result._repeats], dtype=float)
     if result.estimates[name].scale == "ratio":
         values = np.log(values)
     return float(np.std(values, ddof=1))
@@ -339,11 +339,11 @@ class TestTheMedianRule:
 
 class TestTheDrawsAreDistinctAndReproducible:
     def test_every_draw_gets_its_own_split(self, repeated: Any) -> None:
-        assignments = {tuple(repeat.nuisance.folds.assignment) for repeat in repeated.repeats}
+        assignments = {tuple(repeat.nuisance.folds.assignment) for repeat in repeated._repeats}
         assert len(assignments) == REPEATS
 
     def test_a_draw_carries_the_split_that_made_it(self, repeated: Any) -> None:
-        for repeat in repeated.repeats:
+        for repeat in repeated._repeats:
             assert repeat.folds is repeat.nuisance.folds
 
     def test_the_first_draw_is_exactly_its_one_repeat_fit(self, frame: Any, repeated: Any) -> None:
@@ -378,7 +378,7 @@ class TestTheDrawsAreDistinctAndReproducible:
 
     def test_the_same_seed_gives_the_same_draws(self, frame: Any, repeated: Any) -> None:
         again = fast_tmle(repeats=REPEATS).fit(frame, **COLUMNS).single()
-        for first, second in zip(repeated.repeats, again.repeats, strict=True):
+        for first, second in zip(repeated._repeats, again._repeats, strict=True):
             np.testing.assert_array_equal(
                 first.nuisance.folds.assignment, second.nuisance.folds.assignment
             )
@@ -394,7 +394,7 @@ class TestTheDrawsAreDistinctAndReproducible:
     def test_the_provenance_fingerprint_covers_every_draw(self, repeated: Any) -> None:
         # A repeated fit is reproducible only if *all* R splits are, so a digest of one
         # of them would state a guarantee the fit does not make.
-        assignments = [repeat.nuisance.folds.assignment for repeat in repeated.repeats]
+        assignments = [repeat.nuisance.folds.assignment for repeat in repeated._repeats]
         assert repeated.provenance.fold_fingerprint == fingerprint_array(*assignments)
         assert repeated.provenance.fold_fingerprint != fingerprint_array(assignments[0])
 
@@ -414,13 +414,13 @@ class TestTheMedianReportStaysCoherent:
                 g_bounds=repeated.config.g_bounds,
                 g_bounds_conditional=repeated.config.g_bounds_conditional,
             )[0]["ate"].psi
-            for repeat in repeated.repeats
+            for repeat in repeated._repeats
         ]
         assert repeated.psi("ate") == pytest.approx(float(np.median(per_draw)))
 
     def test_the_variance_uses_every_draw(self, repeated: Any) -> None:
         reports = []
-        for repeat in repeated.repeats:
+        for repeat in repeated._repeats:
             reports.append(
                 repeated.estimator.retarget(
                     repeated.data,
@@ -465,7 +465,7 @@ def _per_draw_detail(result: Any) -> list[Any]:
     """
     estimands = tuple(dict.fromkeys(parameter_stem(name) for name in result.estimates))
     details = []
-    for repeat in result.repeats:
+    for repeat in result._repeats:
         _, _, detail = result.estimator._retarget_detailed(
             result.data,
             repeat.nuisance,
@@ -674,7 +674,7 @@ class TestTheSpreadAcrossDraws:
             assert value == pytest.approx(split_spread(repeated, name))
         # And the draws it is the spread of are the ones the report takes the median of.
         assert repeated.psi("ate") == pytest.approx(
-            float(np.median([repeat.psi["ate"] for repeat in repeated.repeats]))
+            float(np.median([repeat.psi["ate"] for repeat in repeated._repeats]))
         )
 
     def test_a_ratio_takes_its_spread_on_the_scale_its_standard_error_lives_on(
@@ -692,13 +692,13 @@ class TestTheSpreadAcrossDraws:
         assert set(spread) == {"ate", "rr", "or"}
 
         for name in ("rr", "or"):
-            draws = [draw.psi[name] for draw in ratio_repeated.repeats]
+            draws = [draw.psi[name] for draw in ratio_repeated._repeats]
             assert ratio_repeated.estimates[name].scale == "ratio"
             assert spread[name] == pytest.approx(float(np.std(np.log(draws), ddof=1)))
             # And it is not the naive spread, which is what the correction replaced.
             assert spread[name] != pytest.approx(float(np.std(draws, ddof=1)), rel=1e-3)
 
-        ate_draws = [draw.psi["ate"] for draw in ratio_repeated.repeats]
+        ate_draws = [draw.psi["ate"] for draw in ratio_repeated._repeats]
         assert ratio_repeated.estimates["ate"].scale == "difference"
         assert spread["ate"] == pytest.approx(float(np.std(ate_draws, ddof=1)))
 
@@ -775,11 +775,11 @@ class TestTheSpreadAcrossDraws:
 
     def test_a_draw_specific_mutation_moves_the_retained_spread(self, repeated: Any) -> None:
         before = repeated.diagnostics.nuisance_models().repeat_spread[0]
-        draws = list(repeated.repeats)
+        draws = list(repeated._repeats)
         changed = dict(draws[-1].psi)
         changed[before.estimand] += 0.5
         draws[-1] = replace(draws[-1], psi=changed)
-        mutated = replace(repeated, repeats=tuple(draws))
+        mutated = replace(repeated, _repeats=tuple(draws))
 
         after = mutated.diagnostics.nuisance_models().repeat_spread[0]
         assert after.standard_deviation == pytest.approx(split_spread(mutated, before.estimand))
@@ -788,12 +788,12 @@ class TestTheSpreadAcrossDraws:
     def test_a_missing_draw_value_retains_the_parameter_and_an_omission(
         self, repeated: Any
     ) -> None:
-        draws = list(repeated.repeats)
+        draws = list(repeated._repeats)
         missing = next(iter(repeated.estimates))
         changed = dict(draws[-1].psi)
         del changed[missing]
         draws[-1] = replace(draws[-1], psi=changed)
-        mutated = replace(repeated, repeats=tuple(draws))
+        mutated = replace(repeated, _repeats=tuple(draws))
 
         report = mutated.diagnostics.nuisance_models()
         assert [row.estimand for row in report.repeat_spread] == list(repeated.estimates)
@@ -814,9 +814,9 @@ class TestTheSpreadAcrossDraws:
         reported and a reader still wants its standard error -- and the reason names the
         parameter rather than leaving the reader to find the ``nan`` cell.
         """
-        draws = list(ratio_repeated.repeats)
+        draws = list(ratio_repeated._repeats)
         draws[-1] = replace(draws[-1], psi={**draws[-1].psi, "rr": -0.5})
-        mutated = replace(ratio_repeated, repeats=tuple(draws))
+        mutated = replace(ratio_repeated, _repeats=tuple(draws))
 
         assert np.isnan(mutated.repeat_spread()["rr"])
         report = mutated.diagnostics.nuisance_models()
@@ -841,9 +841,9 @@ class TestTheSpreadAcrossDraws:
         on it, and this project turns a ``RuntimeWarning`` into an error, so a guard scoped
         to ratios raises here instead of reporting the ``nan`` the docstring promises.
         """
-        draws = list(repeated.repeats)
+        draws = list(repeated._repeats)
         draws[-1] = replace(draws[-1], psi={**draws[-1].psi, "ate": value})
-        mutated = replace(repeated, repeats=tuple(draws))
+        mutated = replace(repeated, _repeats=tuple(draws))
 
         assert mutated["ate"].scale != "ratio"
         assert np.isnan(mutated.repeat_spread()["ate"])
@@ -860,9 +860,9 @@ class TestTheSpreadAcrossDraws:
         ``RepeatSpreadRow.row`` prints ``-`` for a cell with no finite value.  This block
         printed ``nan (nan% of std_err)`` for the identical state, one call away.
         """
-        draws = list(ratio_repeated.repeats)
+        draws = list(ratio_repeated._repeats)
         draws[-1] = replace(draws[-1], psi={**draws[-1].psi, "rr": -0.5})
-        mutated = replace(ratio_repeated, repeats=tuple(draws))
+        mutated = replace(ratio_repeated, _repeats=tuple(draws))
 
         summary = mutated.summary(detail="full")
         assert "rr has no spread on that scale" in str(summary)
@@ -978,7 +978,7 @@ class TestWhatTheResultExposes:
     def test_nuisance_and_fluctuations_read_through_to_the_first_draw(self, repeated: Any) -> None:
         assert repeated.nuisance is repeated.repeats[0].nuisance
         assert repeated.fluctuations is repeated.repeats[0].fluctuations
-        assert repeated.nuisances == tuple(r.nuisance for r in repeated.repeats)
+        assert repeated.nuisances == tuple(r.nuisance for r in repeated._repeats)
         assert repeated.n_repeats == REPEATS
 
     def test_the_summary_says_the_fit_was_repeated(self, repeated: Any, once: Any) -> None:
@@ -1090,7 +1090,7 @@ class TestTheSensitivityLayerFollowsTheDraws:
         assert float(curve["psi"][0]) == pytest.approx(refit.psi("ate"), rel=1e-9)
         assert abs(refit.psi("ate") - repeated.psi("ate")) > 5e-4
         # The median of the draws is not the first draw's value, so a sweep of one draw fails.
-        assert abs(refit.repeats[0].estimates["ate"].psi - refit.psi("ate")) > 1e-3
+        assert abs(refit._repeats[0].estimates["ate"].psi - refit.psi("ate")) > 1e-3
 
     def test_the_positivity_report_says_which_draw_it_describes(
         self, repeated: Any, once: Any
@@ -1161,7 +1161,7 @@ class TestSerialization:
         reloaded = loads(dumps(repeated))
         assert reloaded.n_repeats == REPEATS
         assert reloaded.config.crossfit.repeats == REPEATS
-        for original, restored in zip(repeated.repeats, reloaded.repeats, strict=True):
+        for original, restored in zip(repeated._repeats, reloaded._repeats, strict=True):
             np.testing.assert_array_equal(
                 original.nuisance.propensity.values, restored.nuisance.propensity.values
             )
@@ -1208,7 +1208,7 @@ class TestVariantsInheritRepeats:
         kwargs = {**FAST_KWARGS, "repeats": 2, "estimands": ["ate"], "selection_folds": 2}
         result = CTMLE(**kwargs).fit(frame, **COLUMNS).single()
         assert result.n_repeats == 2
-        per_draw = [tuple(repeat.nuisance.treatment_covariates) for repeat in result.repeats]
+        per_draw = [tuple(repeat.nuisance.treatment_covariates) for repeat in result._repeats]
         assert len(set(per_draw)) == 2, "the draws must disagree for the attribution to bite"
         assert np.isfinite(result["ate"].plugin_std_error)
 
@@ -1257,7 +1257,7 @@ class TestJointOperationsReadTheDraws:
     """
 
     def test_every_draw_keeps_its_estimates(self, repeated: Any) -> None:
-        for repeat in repeated.repeats:
+        for repeat in repeated._repeats:
             assert repeat.estimates is not None
             assert set(repeated.estimates) <= set(repeat.estimates)
             assert repeat.estimates["ate"].psi == repeat.psi["ate"]
@@ -1266,7 +1266,7 @@ class TestJointOperationsReadTheDraws:
 
     def test_the_covariance_is_the_matrix_rule(self, repeated: Any) -> None:
         names = ["ey1", "ey0"]
-        draws = [repeat.estimates for repeat in repeated.repeats]
+        draws = [repeat.estimates for repeat in repeated._repeats]
         matrix = repeated.covariance(names)
         values = np.array([[draw[name].psi for name in names] for draw in draws])
         offsets = values - np.median(values, axis=0)
@@ -1295,7 +1295,7 @@ class TestJointOperationsReadTheDraws:
         assert np.max(np.abs(without - matrix)) > 1e-10
 
     def test_a_contrast_is_the_median_of_the_draws_contrasts(self, repeated: Any) -> None:
-        draws = [repeat.estimates for repeat in repeated.repeats]
+        draws = [repeat.estimates for repeat in repeated._repeats]
         derived = repeated.contrast(_difference, ["att", "atc"], gradient=_difference_gradient)
         per_draw = [draw["att"].psi - draw["atc"].psi for draw in draws]
         assert derived.psi == pytest.approx(float(np.median(per_draw)), abs=1e-14)
@@ -1319,7 +1319,7 @@ class TestJointOperationsReadTheDraws:
         assert abs(float(np.median(variances)) - expected) > 1e-12 * expected
 
     def test_a_ratio_is_the_median_of_the_draws_ratios(self, repeated: Any) -> None:
-        draws = [repeat.estimates for repeat in repeated.repeats]
+        draws = [repeat.estimates for repeat in repeated._repeats]
         ratio = repeated.ratio("ey1", "ey0")
         per_draw = [float(np.log(draw["ey1"].psi / draw["ey0"].psi)) for draw in draws]
         assert ratio.log_psi == pytest.approx(float(np.median(per_draw)), abs=1e-14)
@@ -1344,7 +1344,7 @@ def test_a_continuous_contrast_reads_the_central_draws_curve() -> None:
         .fit(data, outcome="Y", treatment="A", covariates=["W1", "W2"])
         .single()
     )
-    draws = [repeat.estimates for repeat in fit.repeats]
+    draws = [repeat.estimates for repeat in fit._repeats]
     derived = fit.contrast(_difference, ["ey1", "ey0"], gradient=_difference_gradient)
     per_draw = [draw["ey1"].psi - draw["ey0"].psi for draw in draws]
     central = draws[int(np.argsort(per_draw, kind="stable")[1])]

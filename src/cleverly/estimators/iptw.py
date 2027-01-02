@@ -2522,11 +2522,11 @@ class AdaptiveIPTW(TMLE):
     ) -> Any:
         """Fit, then move the record of the targeting to ``result.extra["adaptive_iptw"]``."""
         result = super()._fit_single(data, intermediate_value=intermediate_value, shared=shared)
-        fluctuation = next(iter(result.repeats[0].fluctuations.values()))
+        fluctuation = next(iter(result._repeats[0].fluctuations.values()))
         record = getattr(fluctuation, "record", None)
-        if record is not None and len(result.repeats) > 1:
+        if record is not None and len(result._repeats) > 1:
             # Draw 0's record, as DRTMLE's; each draw keeps its own on ``result.repeats``.
-            record = replace(record, draws=len(result.repeats))
+            record = replace(record, draws=len(result._repeats))
         reported = tuple(result.estimates)
         config = result.config
         if tuple(config.estimands) != reported and config.estimands:

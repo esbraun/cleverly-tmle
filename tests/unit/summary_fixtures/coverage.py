@@ -117,8 +117,8 @@ def learned_rule_that_copies() -> Any:
     values[:, :, 0] = values[:, :, 1]
     copied = dataclasses.replace(regimes, values=values, pair_rules=None)
     nuisance = dataclasses.replace(fit.nuisance, regimes=copied)
-    repeat = dataclasses.replace(fit.repeats[0], nuisance=nuisance)
-    return dataclasses.replace(fit, repeats=(repeat,))
+    repeat = dataclasses.replace(fit._repeats[0], nuisance=nuisance)
+    return dataclasses.replace(fit, _repeats=(repeat,))
 
 
 @functools.cache
@@ -306,11 +306,11 @@ def survival_projected() -> Any:
 
     result = longitudinal.survival()
     moved = dataclasses.replace(
-        result.repeats[0], isotonic_moves=(("always", None, 1, 0.31, 0.29),)
+        result._repeats[0], isotonic_moves=(("always", None, 1, 0.31, 0.29),)
     )
     return dataclasses.replace(
         result,
-        repeats=(moved, *result.repeats[1:]),
+        _repeats=(moved, *result._repeats[1:]),
         config=dataclasses.replace(result.config, isotonic=True),
     )
 

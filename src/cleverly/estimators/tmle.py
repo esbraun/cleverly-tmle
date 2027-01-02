@@ -1579,7 +1579,7 @@ def _score_equations(result: TMLEResult, check: Any) -> Any:
             rows.append(row)
             continue
         group = name.removesuffix(" (reduced)")
-        repeat = result.repeats[draw]
+        repeat = result._repeats[draw]
         fit = repeat.fluctuations.get(group)
         if fit is None:
             rows.append(row)
@@ -1685,7 +1685,7 @@ def score_verdict_support(
             repeat,
             estimates=stamp_inference(repeat.estimates, "influence_curve", None, updated),
         )
-        for repeat in result.repeats
+        for repeat in result._repeats
     )
     extra = dict(result.extra)
     detail = extra.get("cv_tmle")
@@ -1694,7 +1694,7 @@ def score_verdict_support(
     result = replace(
         result,
         estimates=stamp_inference(result.estimates, "influence_curve", None, updated),
-        repeats=repeats,
+        _repeats=repeats,
         extra=extra,
         config=replace(result.config, support_conditions=updated.conditions),
     )
@@ -1720,7 +1720,7 @@ def _separated_outside_constant_arms(result: TMLEResult) -> bool:
         ``True`` when some draw has such a row.
     """
     rows = np.zeros(result.data.n, dtype=bool)
-    for repeat in result.repeats:
+    for repeat in result._repeats:
         for fluctuation in repeat.fluctuations.values():
             if fluctuation.separation is not None:
                 rows |= fluctuation.separation.rows
@@ -1753,7 +1753,7 @@ def _carry_support(result: TMLEResult) -> TMLEResult:
         repeat
         if repeat.estimates is None
         else replace(repeat, estimates=carry_support(repeat.estimates, result.estimates))
-        for repeat in result.repeats
+        for repeat in result._repeats
     )
     extra = dict(result.extra)
     detail = extra.get("cv_tmle")
@@ -1763,7 +1763,7 @@ def _carry_support(result: TMLEResult) -> TMLEResult:
             pooled=carry_support(detail.pooled, result.estimates),
             fold_evaluated=carry_support(detail.fold_evaluated, result.estimates),
         )
-    return replace(result, repeats=repeats, extra=extra)
+    return replace(result, _repeats=repeats, extra=extra)
 
 
 def _incremental_pool_refusal(data: CausalData) -> Refusal | None:
@@ -5656,7 +5656,7 @@ class TMLE:
         )
         result = TMLEResult(
             estimates=estimates,
-            repeats=tuple(repeats),
+            _repeats=tuple(repeats),
             data=data,
             config=replace(config, fitted_columns=columns, uncounted_models=uncounted),
             estimator=self._kept_estimator(),
@@ -5684,7 +5684,7 @@ class TMLE:
         # members read the corrected variances (X151-F5).
         result = self._with_leverage(result, nuisances, classification, intermediate_value)
 
-        result = self._with_simultaneous(result, result.repeats, classification)
+        result = self._with_simultaneous(result, result._repeats, classification)
 
         if self.n_bootstrap:
             bootstrap = run_bootstrap(
@@ -5751,11 +5751,11 @@ class TMLE:
             classification,
             intermediate_value,
             fluctuations=(
-                [repeat.fluctuations for repeat in result.repeats]
-                if len(result.repeats) == len(nuisances)
+                [repeat.fluctuations for repeat in result._repeats]
+                if len(result._repeats) == len(nuisances)
                 else None
             ),
-            draw_reports=[repeat.estimates for repeat in result.repeats],
+            draw_reports=[repeat.estimates for repeat in result._repeats],
         )
         return _carry_support(replace(result, estimates=estimates))
 
@@ -5943,12 +5943,12 @@ class TMLE:
         treatment) or whose draws expose no arm count.
         """
         data, config = result.data, result.config
-        nuisances = [repeat.nuisance for repeat in result.repeats]
+        nuisances = [repeat.nuisance for repeat in result._repeats]
         if data.treatment_kind != "discrete" or self._composes(
             nuisances[0], result.intermediate_value
         ):
             return None
-        draws = [repeat.fluctuations for repeat in result.repeats]
+        draws = [repeat.fluctuations for repeat in result._repeats]
         variances = self._draw_mechanisms(data, config, nuisances, draws)
         if nuisances[0].regimes is None:
             arms = self._arm_draw_counts(data, config, nuisances, draws, variances)
@@ -6154,7 +6154,7 @@ class TMLE:
             g_bounds_conditional=g_bounds_conditional,
             nuisance_bound=nuisance_bound,
         )
-        nuisances = [repeat.nuisance for repeat in result.repeats]
+        nuisances = [repeat.nuisance for repeat in result._repeats]
         stems = tuple(estimates)
         if (
             self._assessment_method == "collaborative_tmle"

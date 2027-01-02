@@ -574,7 +574,7 @@ def _representer_balance(
         treatment=name,
         contrasts=tuple(item[0] for item in comparisons),
         n=int(recorded.sum()),
-        n_repeats=len(result.repeats),
+        n_repeats=len(result._repeats),
         limits=None,
         weighted_data=bool(np.ptp(base) > 0.0),
         estimand="ate",
@@ -902,7 +902,7 @@ def covariate_balance(
     if direct:
         # The engine refuses the ATT and the ATC, so the reported groups leave the ATE only.
         return _representer_balance(result, float(threshold), declared)
-    propensity = result.repeats[0].nuisance.propensity
+    propensity = result._repeats[0].nuisance.propensity
     config = result.config
     bounds = getattr(config, "g_bounds" if chosen == "ate" else "g_bounds_conditional", None)
     limits = None if bounds is None else (float(bounds[0]), float(bounds[1]))
@@ -1028,7 +1028,7 @@ def covariate_balance(
         treatment=name,
         contrasts=tuple(item[0] for item in comparisons),
         n=int(recorded.sum()),
-        n_repeats=len(result.repeats),
+        n_repeats=len(result._repeats),
         limits=limits,
         weighted_data=bool(np.ptp(base) > 0.0),
         estimand=chosen,
@@ -1106,7 +1106,7 @@ def _band_omission(
     if _collaborative_working(result):
         return f"{IW_SELECTED}, and {WORKING_MECHANISM}"
     declared = getattr(result.config, "treatment_mechanism", None) == "known"
-    if not declared and result.repeats[0].nuisance.folds.is_single:
+    if not declared and result._repeats[0].nuisance.folds.is_single:
         return IW_IN_SAMPLE
     if not bool(getattr(propensity, "simplex", True)) or not lay.on_simplex():
         return NOT_ON_SIMPLEX

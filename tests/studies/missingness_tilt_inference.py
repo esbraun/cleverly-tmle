@@ -336,7 +336,7 @@ def initial_estimates(
                 np.median(
                     [
                         _tilted_value(result, repeat, target, gamma, direction)
-                        for repeat in result.repeats
+                        for repeat in result._repeats
                     ]
                 )
             )

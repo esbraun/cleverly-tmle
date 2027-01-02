@@ -280,7 +280,7 @@ mechanism builds no band and runs.
 The treatment and missingness learners take each draw's seed, so their inner folds and any
 random fit vary with the draw. The reduced regression takes the estimator's `random_state`, as
 in `DRTMLE`, so that `retarget` and a refit reproduce each draw. `result.repeats` keeps each
-draw's result. `result.extra["adaptive_iptw"]` describes draw 0, and its `describe()` names the
+draw's points and descriptive spreads on repeated fits. `result.extra["adaptive_iptw"]` describes draw 0, and its `describe()` names the
 number of draws. `tests/unit/test_adaptive_iptw_repeats.py` pins each draw against its
 single-draw fit at the draw's seed, the median rule with nonzero displacement, the ratio scale,
 the refusals and the seeds. The [repeated-splits study](method-evidence/adaptive-iptw-repeats.md)

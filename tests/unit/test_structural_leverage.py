@@ -921,13 +921,13 @@ def test_the_first_order_curves_survive_a_save(tmp_path: Any) -> None:
 def test_a_repeated_fit_keeps_first_order_columns_from_the_central_split() -> None:
     result = _fit(_frame(8), repeats=3)
     for index, name in enumerate(BLIPS):
-        points = [part.estimates[name].psi for part in result.repeats]
-        central = result.repeats[int(np.argsort(points)[1])]
+        points = [part.estimates[name].psi for part in result._repeats]
+        central = result._repeats[int(np.argsort(points)[1])]
         assert np.array_equal(result.psi_curve[:, index], central.psi_curve[:, index])
         assert np.array_equal(result[name].influence_curve, central.estimates[name].influence_curve)
-    largest = np.max([p.structural_diagnostics.largest_share for p in result.repeats], axis=0)
+    largest = np.max([p.structural_diagnostics.largest_share for p in result._repeats], axis=0)
     assert np.allclose(result.structural_diagnostics.largest_share, largest)
-    drawn = [_limiting(part) for part in result.repeats]
+    drawn = [_limiting(part) for part in result._repeats]
     most = [max(cell.variance_shares.values()) for cell in drawn]
     assert np.argmax(most) != 0, "the first split must not hold the largest share"
     assert _limiting(result) == drawn[int(np.argmax(most))]

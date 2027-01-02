@@ -233,7 +233,7 @@ def test_a_band_over_coefficients_reads_their_own_references(repeats: int) -> No
     def band(estimates: dict[str, Any], reference: Any) -> Any:
         if repeats == 1:
             return simultaneous_bands(estimates, band_reference=reference, random_state=0)
-        draws = [draw.estimates for draw in result.repeats]
+        draws = [draw.estimates for draw in result._repeats]
         return median_bands(draws, estimates, band_reference=reference, random_state=0)
 
     alone = band({thin.name: thin}, "t")
