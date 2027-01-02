@@ -107,7 +107,13 @@ def test_counts(engine):
 
 @pytest.mark.parametrize("unequal", [False, True])
 def test_cluster(unequal):
-    a, b = (fit(k, cluster=True, mixed=True, q=0.85, unequal=unequal) for k in (0, 80))
+    # The expanded density design is rank deficient. Cholesky falls back to
+    # L-BFGS, which can stop before the two equivalent weighted fits agree.
+    density = LogisticRegression(C=np.inf, solver="newton-cg", tol=1e-11, max_iter=500)
+    a, b = (
+        fit(k, cluster=True, mixed=True, q=0.85, unequal=unequal, treatment_learner=density)
+        for k in (0, 80)
+    )
     for key, x in a.estimates.items():
         assert x.plugin_std_error == pytest.approx(b.estimates[key].plugin_std_error)
 

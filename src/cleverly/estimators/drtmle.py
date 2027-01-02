@@ -174,6 +174,7 @@ from ..exceptions import (
     MethodConfigurationError,
     Refusal,
     RefusalReason,
+    _WeightlessArmError,
 )
 from ..learners._fitting import Task, estimator_type
 from ..learners.crossfit import Folds
@@ -1309,6 +1310,77 @@ class DRTMLE(TMLE):
                 raise CapabilityError.from_refusal(drtmle_axis_refusal(keyword))
 
     # --------------------------------------------------------------- the hook
+
+    def _preflight_training_support(
+        self, data: CausalData, estimands: tuple[str, ...], folds: Sequence[Folds]
+    ) -> None:
+        """Check all guarded training sets after the requested-arm refusals."""
+        super()._preflight_training_support(data, estimands, folds)
+        if not self.guard or not np.any(data.weights == 0):
+            return
+        # On complete data a custom Q_r can define its own prediction for
+        # empty weighted cells, even with an estimated treatment model.
+        if not data.has_missing_outcome:
+            from sklearn.linear_model import LinearRegression
+
+            from ..learners import GLM, SuperLearner
+            from ..learners._fitting import _final_estimator
+
+            learner = self.reduced_outcome_learner
+            if learner is None:
+                learner = self.outcome_learner
+            learner, _ = _final_estimator(learner)
+            if learner is not None and not isinstance(
+                learner, (LinearRegression, GLM, SuperLearner, tuple)
+            ):
+                return
+
+        def refuse(arm: float, where: str, *, training: bool = False) -> None:
+            if not self.guard_in_force(data):
+                return
+            remedy = "Give that arm positive weight."
+            if (
+                data.strata is None
+                and data.n_arms > 2
+                and data.known_treatment is None
+                and not training
+                and self.effect_modification is not None
+            ):
+                remedy += " Delete the zero-weight rows of that arm if it is outside the contrast."
+            if data.strata is None or training:
+                remedy += " Or fit TMLE or DRTMLE with guard=()."
+            raise _WeightlessArmError(
+                f"Guarded DR-TMLE trains regressions for every arm. No positive-weight "
+                f"training row has treatment arm {data.arm_label(arm)!r} in {where}. {remedy}"
+            )
+
+        positive = data.weights > 0
+
+        def check(arm: float, rows: np.ndarray, where: str) -> None:
+            if not np.any(rows & ~positive):
+                return
+            active = rows & positive
+            if not np.any(active):
+                refuse(arm, where)
+            for repeat, draw in enumerate(folds):
+                if draw.is_single:
+                    continue
+                labels = np.unique(draw.assignment[active])
+                if labels.size == 1 and np.any(rows & (draw.assignment != labels[0])):
+                    refuse(arm, f"{where}, repeat {repeat}, outer fold {labels[0]}", training=True)
+
+        for arm in data.arm_codes:
+            held = (data.treatment == arm) & data.observed
+            if data.has_missing_treatment:
+                held &= data.treatment_recorded
+            check(arm, held, "the sample")
+            if data.strata is not None:
+                for code in range(data.n_strata):
+                    check(
+                        arm,
+                        held & (data.strata == code),
+                        f"baseline stratum {data.stratum_label(code)}",
+                    )
 
     def _nuisances(
         self,

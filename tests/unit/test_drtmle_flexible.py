@@ -907,3 +907,85 @@ def test_absent_arm_in_stratum():
     d = support_data(f.loc[(f.A == 0) | (f.site == 0)].reset_index(drop=True), True)
     with pytest.raises(DataError, match="arm 1 in stratum"):
         estimator(estimands=("ey0",)).fit(d)
+
+
+@pytest.mark.parametrize("case", ["sample", "stratum", "missing", "fold", "pair", "bootstrap"])
+def test_guard_training_weight(monkeypatch, case):
+    from cleverly import SplitPlan
+    from cleverly.bases import Linear, Modifiers
+    from cleverly.effect_modification import EffectModification
+    from cleverly.learners import random_partition
+
+    f = support_frame()
+    options = {"estimands": ("ey0",), "reduced_outcome_learner": LinearRegression()}
+    roles = {"treatment_probabilities": PROBS, "mechanism_law": "target"}
+    arm, where = "1", "the sample"
+    lost = f.A == 1
+    if case == "stratum":
+        roles["strata"] = ["site"]
+        lost &= f.site == 1
+        where = "site=1"
+    if case == "missing":
+        f["delta"] = (f.index % 5 != 0).astype(float)
+        f.loc[f.delta == 0, "Y"] = np.nan
+        roles["delta"] = "delta"
+        options.update(
+            missingness_learner=logit(), reduced_outcome_learner=estimator().reduced_outcome_learner
+        )
+    if case == "fold":
+        draws = [random_partition(len(f), 5, seed=j) for j in (0, 1)]
+        lost &= draws[1].assignment != 0
+        options.update(
+            cross_fit=True,
+            n_folds=5,
+            repeats=2,
+            split_plan=SplitPlan.from_folds(draws),
+            reduced_crossfit="pooled",
+        )
+        where = "repeat 1, outer fold 0"
+    if case == "pair":
+        roles = {}
+        arm = "C"
+        f["A"] = ["ABC"[i % 3] for i in f.index]
+        lost = arm == f.A
+        options.update(
+            estimands=None,
+            effect_modification=EffectModification(
+                Linear(["V"]), Modifiers(["V"]), "difference", treatment="B", reference="A"
+            ),
+        )
+    f.loc[lost, "weight"] = 0
+    d = CausalData.from_frame(
+        f, outcome="Y", treatment="A", covariates=["V", "W", "site"], weights="weight", **roles
+    )
+    s = estimator(**options)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("guarded fit started a learner")
+
+    monkeypatch.setattr(DRTMLE, "_fit_nuisances", unexpected)
+    with pytest.raises(DataError) as exc:
+        if case == "bootstrap":
+            s._bootstrap_point_estimates(d, None, ("ey0",))
+        else:
+            s.fit(d)
+    text = str(exc.value)
+    assert arm in text and where in text and "weight" in text
+    assert ("guard=()" in text) == (case != "stratum")
+    assert ("Delete" in text) == (case == "pair")
+
+
+@pytest.mark.parametrize("declared", [False, True])
+def test_empty_cell_prediction(declared):
+    f = support_frame()
+    f.loc[f.A == 1, "weight"] = 0.0
+    d = (
+        support_data(f, False)
+        if declared
+        else CausalData.from_frame(
+            f, outcome="Y", treatment="A", covariates=["V", "W", "site"], weights="weight"
+        )
+    )
+    # Means defines an empty-bin prediction. Its untouched arm still balances.
+    s = estimator(estimands=("ey0",), reduced_outcome_learner=Means(3), max_outer=2)
+    assert s.fit(d).single().estimates["ey0"].psi == pytest.approx(f.loc[f.A == 0, "Y"].mean())

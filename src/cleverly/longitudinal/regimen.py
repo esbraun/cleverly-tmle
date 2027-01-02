@@ -1336,7 +1336,8 @@ def _resolve_plan(
             [(p, v) for (p, _), v in zip(joint_branches(node), assigned_values, strict=True)],
             reachable,
             data.weights,
-            f"node {data.treatment_names[time - 1]!r} at time {time} of regimen {regimen.label!r}",
+            node.name,
+            where=f" at time {time} of regimen {regimen.label!r}",
             requests=requests,
         )
     return plan

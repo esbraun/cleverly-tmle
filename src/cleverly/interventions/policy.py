@@ -5724,8 +5724,9 @@ def check_required_cells(
     assigned: Sequence[tuple[float, FloatArray]],
     rows: BoolArray,
     weights: FloatArray,
-    where: str,
+    policies: str | Sequence[str],
     *,
+    where: str = "",
     requests: BoolArray | None = None,
 ) -> None:
     """Check policy demand against the node's entire eligible positive-weight sample."""
@@ -5736,15 +5737,36 @@ def check_required_cells(
     keep = rows & (weights > 0)
     ask = keep if requests is None else keep & requests
     held = np.unique(cell_codes(natural[keep], columns, sizes))
-    for probability, values in assigned:
+    missing: dict[int, str] = {}
+    for index, (probability, values) in enumerate(assigned):
         if probability <= 0:
             continue
         required = np.unique(cell_codes(values[ask], columns, sizes))
-        if np.setdiff1d(required, held, assume_unique=True).size:
-            raise DataError(
-                f"{where} requires a treatment combination that no eligible row "
-                "of positive weight holds"
+        for missing_code in np.setdiff1d(required, held, assume_unique=True):
+            missing.setdefault(
+                int(missing_code), policies if isinstance(policies, str) else policies[index]
             )
+    if not missing:
+        return
+
+    # Undo cell_codes in reverse order. A cell requested by several branches
+    # appears once, with the first policy that needs it.
+    examples = []
+    for code, policy in missing.items():
+        labels = []
+        for j in reversed(columns):
+            component = components[j]
+            code, level = divmod(code, len(component.levels))
+            labels.append(f"{component.name}={component.levels[level]}")
+        examples.append(f"({', '.join(reversed(labels))}) required by policy {policy!r}")
+        if len(examples) == 3:
+            break
+    more = len(missing) - len(examples)
+    suffix = f" and {more} more" if more else ""
+    raise DataError(
+        f"The sample lacks treatment combination {', '.join(examples)}{suffix}{where}. "
+        "No eligible row of positive weight holds the required combination."
+    )
 
 
 def _vector_setup(declared: tuple[object, ...], data: CausalData) -> _VectorSetup:
@@ -5793,7 +5815,7 @@ def _vector_setup(declared: tuple[object, ...], data: CausalData) -> _VectorSetu
         list(zip(probabilities, assigned, strict=True)),
         everyone,
         data.weights,
-        where,
+        [owner.name for _, owner, _ in owners],
     )
     return _VectorSetup(
         components, natural, frame_with, where, tuple(owners), tuple(probabilities), tuple(assigned)

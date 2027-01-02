@@ -121,3 +121,30 @@ def test_inactive_rows_and_branches():
     check(np.array([False, True, True, True]))
     with pytest.raises(DataError, match="combination"):
         check(mask)
+
+
+@pytest.mark.parametrize("panel", [False, True])
+def test_cell_labels(panel):
+    with pytest.raises(DataError) as exc:
+        evaluate(sample(-1), both(), panel, "density")
+    text = str(exc.value)
+    assert "A=1, B=1" in text and "both" in text
+    if panel:
+        assert "time 1" in text
+
+
+def test_several_cell_labels():
+    from cleverly.interventions.policy import JointComponent, check_required_cells
+
+    items = [
+        JointComponent("dose"),
+        JointComponent("group", ("low", "high")),
+        JointComponent("day", ("Mon", "Tue", "Wed", "Thu")),
+    ]
+    x = np.zeros((8, 3))
+    y = np.column_stack([np.arange(8), np.arange(8) // 4, np.arange(8) % 4])
+    with pytest.raises(DataError) as exc:
+        check_required_cells(items, x, [(1.0, y)], np.ones(8, bool), np.ones(8), "week")
+    text = str(exc.value)
+    assert "group=low, day=Tue" in text and "group=low, day=Thu" in text
+    assert "4 more" in text and "dose=" not in text

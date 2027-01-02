@@ -102,6 +102,11 @@ The fallback still requires both levels to occur. Retargeting a saved fit checks
 of the new request. A guarded fit still trains its reductions for every arm, even for a
 contrast between two of three levels.
 
+For example, a guarded fit with linear reduced regressions cannot train on an arm
+whose rows all have zero weight. It raises `DataError` before fitting a learner,
+even for an arm outside the contrast. The error identifies the sample, baseline
+stratum or training fold and suggests alternatives for that request.
+
 ## Supported, with conditions
 
 | keyword | status |
