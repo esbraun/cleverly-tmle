@@ -93,6 +93,14 @@ forward in the declared order within a node. The regimen then sets the treatment
 | a fixed dose at a continuous node | the dose |
 | a known rule at a continuous node | the dose that the rule sets on the simulated history. The rule draws nothing |
 
+A binary odds tilt can precede or follow a stochastic or modified treatment policy in the
+same regimen. The simulation evaluates each draw on its simulated history. For overlap
+diagnostics, the fit evaluates the tilted probability of the observed arm on the observed
+history, using that node's treatment mechanism. The cumulative numerator includes that
+probability and the denominator includes the natural probability of the arm. A continuous
+modified policy contributes its density ratio to the numerator. These diagnostic products
+do not weight the simulated outcomes.
+
 Robins (1986), equation (4.7) in Section 4E, p. 1423 (Corollary 4.1), gives the formula that this
 simulation evaluates. Section 4I, pp. 1426 to 1427, gives the Monte Carlo evaluation. That
 evaluation averages predicted survival products and draws no deaths. The outcome functional of a
