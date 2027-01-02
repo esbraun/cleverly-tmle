@@ -1,10 +1,15 @@
-"""Synthetic coverage counts only. No study keys."""
+"""Synthetic coverage counts and the committed results. No study keys."""
+
+import hashlib
+import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
 from tests.studies import x428
+from tests.studies.evidence.checkout import omitted
 
 
 @pytest.mark.parametrize("key", ["par", "paf"])
@@ -165,3 +170,43 @@ def test_refused_fit_preserves_denominator(monkeypatch):
     for row in rows:
         assert row[8] == 0 and row[-1] == "DataError: no respondents"
         assert np.isnan(row[3:7]).all()
+
+
+def test_committed_results():
+    """Score the committed rows again, against truths enumerated here."""
+    folder = Path(__file__).resolve().parents[1] / "canonical" / "x428"
+    if omitted(folder):
+        pytest.skip("this checkout leaves out the study's files")
+    record = json.loads((folder / "manifest.json").read_text())
+    for name, recorded in record["artifacts"].items():
+        assert hashlib.sha256((folder / name).read_bytes()).hexdigest() == recorded
+    criteria = Path(x428.__file__).with_suffix(".md").read_bytes()
+    assert hashlib.sha256(criteria).hexdigest() == record["criteria_sha256"]
+    assert record["cells"] == x428.cells and record["replicates"] == x428.SIZES
+    gates = {key: [x428.line(j, key) for j in range(len(x428.cells))] for key in ("par", "paf")}
+    assert record["gate"] == gates
+
+    rows = pd.read_parquet(folder / "rows.parquet")
+    assert np.array_equal(rows.j, np.repeat(np.arange(len(x428.SIZES)), 2 * np.array(x428.SIZES)))
+    assert np.array_equal(rows.target, np.tile(["paf", "par"], sum(x428.SIZES)))
+    means = {  # the reference and natural risks of each law
+        "ref_p2": (0.0925, 0.6 * 0.0925 + 0.4 * 0.1),
+        "extrap": (0.155, 0.5 * 0.155 + 0.5 * 0.03),
+        "small12": (0.05, 0.5 * 0.05 + 0.5 * (0.988 * 0.05 + 0.012 * 0.9)),
+    }
+    common = (0.05, 0.6 * 0.05 + 0.4 * 0.0925)
+    for j, name in enumerate(x428.cells):
+        if name == "cost":  # a smooth law, which the module integrates
+            continue
+        b, o = means.get(name, common)
+        found = rows.truth.to_numpy()[rows.j == j].reshape(-1, 2)
+        np.testing.assert_allclose(found, np.tile([1 - b / o, o - b], (len(found), 1)), rtol=1e-12)
+
+    rows["hit"] = (rows.lo <= rows.truth) & (rows.truth <= rows.hi)
+    found = []
+    for (j, key), group in rows.groupby(["j", "target"]):
+        found.append(x428.verdict(j, key, group))
+        if (j, key) == (6, "paf"):
+            found.append(x428.verdict(j, key, group, empty=True))
+    assert all(v["clear"] for v in found)
+    pd.testing.assert_frame_equal(pd.DataFrame(found), pd.read_csv(folder / "verdicts.csv"))
