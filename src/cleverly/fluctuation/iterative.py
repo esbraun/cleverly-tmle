@@ -1398,6 +1398,7 @@ def _solve_fluctuation_bounded(
         raise ValueError("no observed outcomes: the fluctuation has nothing to fit")
 
     current = initial.started(floor)
+    score_factor = stop.score_factor if declared and stop is not None else 1.0
     start = current
     basis: FreeBasis | None = None
     state: WalkState | None = None
@@ -1447,7 +1448,7 @@ def _solve_fluctuation_bounded(
             score,
             step_bound,
             step_search,
-            None if basis is None or state is None else basis.direction(state),
+            None if basis is None or state is None else basis.direction(state, score_factor),
         )
         iterations += 1
         epsilon = epsilon + step

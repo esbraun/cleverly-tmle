@@ -538,3 +538,51 @@ def test_zero_mass_hazard_units() -> None:
     ).fit(frame, weights="wt", **LAW.fit_columns())
     for record in _records(result).values():
         np.testing.assert_allclose(record.thresholds, 1 / frame.wt.sum())
+
+
+@pytest.mark.parametrize("rule", ["scaled_var", "sample_size"])
+@pytest.mark.parametrize("model", [False, True])
+@pytest.mark.parametrize("cap", [2, 100])
+def test_hazard_walk_with_zero_weight_rows(
+    monkeypatch: pytest.MonkeyPatch, rule: str, model: bool, cap: int
+) -> None:
+    import pandas as pd
+
+    from tests.unit.test_hazard_msm import Additive, _msm
+
+    def capped(*args: Any, **kwargs: Any) -> Any:
+        kwargs["max_steps"] = cap
+        return walk_curve(*args, **kwargs)
+
+    monkeypatch.setattr(hazard_module, "walk_curve", capped)
+    data = LAW.frame().assign(wt=1.0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        left, right = [
+            LTMLE(
+                REGIMENS,
+                n_folds=1,
+                survival_model="hazard",
+                targeting="one_step",
+                step_size=0.02,
+                stopping=rule,
+                msm=_msm() if model else None,
+                outcome_learner=Additive() if model else ArmOnly(),
+                treatment_learner=CellProbabilities(),
+                censoring_learner=CellMeans(),
+            ).fit(frame, weights="wt", **LAW.fit_columns())
+            for frame in (
+                data,
+                pd.concat([data, data.iloc[: len(data) // 4].assign(wt=-0.0)], ignore_index=True),
+            )
+        ]
+    a, b = (next(iter(_records(result).values())) for result in (left, right))
+    np.testing.assert_allclose(b.sigma, a.sigma, rtol=1e-7)
+    np.testing.assert_allclose(b.thresholds, a.thresholds, rtol=1e-7)
+    assert b.rule_ratio == pytest.approx(a.rule_ratio, rel=1e-6, abs=1e-9)
+    assert b.n_iter == a.n_iter
+    assert b.converged == a.converged == (cap == 100)
+    if cap == 2:
+        assert a.n_iter == cap
+    for name, expected in left.estimates.items():
+        assert abs(right.estimates[name].psi - expected.psi) <= 1e-6 * expected.std_error

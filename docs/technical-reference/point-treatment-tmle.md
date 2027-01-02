@@ -1100,13 +1100,16 @@ Both are `None` under `relative`. The columns of a working model or a conditiona
 rule over every combination of them ([columns the user codes](#columns-the-user-codes)).
 
 For a solve on $n$ rows with $k$ positive observation weights, the declared rules use those
-$k$ rows, including rows with missing outcomes. The observation weights are multiplied by the
-share of positive rows in the full sample, so that they have mean one over those rows. In the
-formulas for the per-unit curve, use $k$ for $n$ and take the arm mean over these $k$ rows. Equal
-positive weights then give the unit-weight case. The reported score keeps its original
-normalization. A fold targeted on its own can hold a different share of positive rows than the
-sample, so its threshold is divided by the full sample's share times $n/k$, which is one in a
-pooled solve.
+$k$ rows, including rows with missing outcomes. Let $p$ be the share of rows with positive
+weight in the full sample. Multiplying the observation weights by $p$ gives mean one over
+the positive rows of the full sample. Within a fold their mean can differ from one.
+In the per-unit curve, use $k$ for $n$ and take the arm mean over the $k$ positive rows
+of the solve. The unit-weight case applies when each rescaled positive weight is one.
+
+The reported score keeps its original normalization. To compare it with the threshold
+computed on the positive rows, divide that threshold by $p n/k$. For a joint walk,
+the information matrix scales by the same factor, so divide the unit direction by
+$\sqrt{p n/k}$. In a pooled solve $p n/k = 1$.
 
 This restriction also applies to joint rules and to collaborative TMLE candidates. The outer split,
 predictions and stored influence curves keep all rows. Reported uncertainty uses the original

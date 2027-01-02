@@ -994,6 +994,7 @@ def test_zero_mass_when_each_fold_is_targeted(
         .single()
         for frame in (data, pd.concat([data, data.iloc[:60].assign(wt=0.0)], ignore_index=True))
     ]
+    _check_fold_walk(left, right)
     assert left.estimates and left.estimates.keys() == right.estimates.keys()
     for name, expected in left.estimates.items():
         assert abs(right.estimates[name].psi - expected.psi) <= 1e-6 * expected.std_error
@@ -1025,3 +1026,70 @@ def test_zero_mass_in_a_fold_of_a_joint_rule(rule: Any) -> None:
     # The score of the padded fold is a mean over more rows of larger weight.
     factor = 0.3 * 200 / 150
     np.testing.assert_allclose(padded[0] * factor, alone[0], rtol=1e-10)
+
+
+def _check_fold_walk(left: Any, right: Any) -> None:
+    # The original 48 validation rows carry 300/240 times their weight after padding.
+    a, b = (next(iter(result.fluctuations.values())).folds for result in (left, right))
+    assert len(a) == len(b) == 5
+    for expected, actual, extra in zip(a, b, (50, 10, 0, 0, 0), strict=True):
+        factor = (240 / 300) * (48 + extra) / 48
+        np.testing.assert_allclose(actual.thresholds * factor, expected.thresholds, rtol=1e-7)
+        assert actual.rule_ratio == pytest.approx(expected.rule_ratio, rel=1e-7, abs=1e-9)
+        assert actual.n_iter == expected.n_iter
+        assert actual.converged == expected.converged
+
+
+@pytest.mark.parametrize("rule", ["scaled_var", "sample_size"])
+@pytest.mark.parametrize("algorithm", ["one_step", "iterative"])
+@pytest.mark.parametrize("cap", [2, 100])
+def test_joint_walk_with_zero_weight_rows(
+    monkeypatch: pytest.MonkeyPatch, rule: str, algorithm: str, cap: int
+) -> None:
+    from functools import partial
+
+    from sklearn.linear_model import LogisticRegression
+
+    from cleverly.estimators import targeting
+    from cleverly.learners.crossfit import Folds
+    from cleverly.msm import MSM
+
+    labels = np.r_[np.arange(240) % 5, np.repeat([0, 1], [50, 10])]
+    monkeypatch.setattr(TMLE, "_folds", lambda self, data, seed=None: Folds(labels[: data.n], 5))
+    monkeypatch.setattr(targeting, "solve_one_step", partial(solve_one_step, max_steps=cap))
+    rng = np.random.default_rng([77, 1])
+    w = rng.normal(size=240)
+    a = rng.binomial(1, 1 / (1 + np.exp(-1.2 * w)))
+    y = rng.binomial(1, 1 / (1 + np.exp(-0.5 + a * 0.6 + w + 0.8 * a * w * w)))
+    data = pd.DataFrame({"Y": y, "A": a, "W": w, "wt": 1.0})
+    learner = LogisticRegression(C=np.inf, max_iter=5000, tol=1e-10)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", ConvergenceWarning)
+        left, right = [
+            TMLE(
+                outcome_learner=learner,
+                treatment_learner=learner,
+                n_folds=5,
+                targeting_scheme="fold",
+                stopping=rule,
+                targeting=algorithm,
+                msm=MSM.linear(),
+                max_iter=cap,
+                step_size=0.01,
+                step_bound=0.01 if algorithm == "iterative" else None,
+                random_state=1,
+                simultaneous=False,
+            )
+            .fit(frame, outcome="Y", treatment="A", covariates=["W"], weights="wt")
+            .single()
+            for frame in (data, pd.concat([data, data.iloc[:60].assign(wt=0.0)], ignore_index=True))
+        ]
+    _check_fold_walk(left, right)
+    folds = next(iter(left.fluctuations.values())).folds
+    assert (
+        all(f.converged for f in folds)
+        if cap == 100
+        else any(f.n_iter == cap and not f.converged for f in folds)
+    )
+    for name, expected in left.estimates.items():
+        assert abs(right.estimates[name].psi - expected.psi) <= 1e-6 * expected.std_error

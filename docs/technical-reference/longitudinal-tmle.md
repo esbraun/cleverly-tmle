@@ -2098,8 +2098,12 @@ relative rule can take more steps or report an unsolved equation.
 | `step_bound=` | each iteration steps by a length in $(0, \delta]$ along $s / \lVert s \rVert_2$, with $s$ the score vector of the horizon. `step_search=True` takes the length that minimises the walk loss with $h$ held fixed (the root of its slope, to machine precision) | refused (R-c4, `api_redirection`): the walk takes its steps in `step_size` |
 
 A declared rule reads the threshold of [stopping rules](point-treatment-tmle.md#stopping-rules-step-bound-and-best-iterate).
-The units $n_u$ are the clusters of `id=` when the data declare it, and the rows otherwise. The
-span is one, because a hazard lies on $[0, 1]$. The contribution of a target is its influence
+For $n_u$, count each cluster with positive weight once when the data declare `id=` and each positive
+row otherwise. To check for unit weights and compute the initial metric of the one-step
+walk, use the positive rows with weights rescaled to mean one over those rows.
+This applies to both the diagonal second moments and the covariance for `msm=`.
+
+The span is one, because a hazard lies on $[0, 1]$. The contribution of a target is its influence
 curve with unit weights, and its score part with other weights, as the declared difference D4
 states. Under a declared rule the inner maximum-likelihood fit of a per-horizon step stops at
 `min(tol, 1e-12)`. The shipped bar is `tol * 1e-2`.
