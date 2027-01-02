@@ -628,3 +628,92 @@ class TestSettingsTheReplicateMustReproduce:
         identity = captured["replicate"](np.arange(result.data.n))
         for key, (value, _) in identity.items():
             assert value == pytest.approx(result.estimates[key].psi, abs=EXACT)
+
+
+def test_eight_distinct_rows_keep_every_bootstrap_draw(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Three binary columns give a valid panel too small to subset after deduplication."""
+    i = np.tile(np.arange(8), 30)
+    frame = pd.DataFrame({"W": i // 4, "A": i // 2 % 2, "Y": i % 2})
+
+    def fit() -> Any:
+        return LTMLE(
+            {"never": 0, "always": 1},
+            reference="never",
+            n_folds=1,
+            n_bootstrap=3,
+            outcome_learner=GLM(),
+            pseudo_learner=GLM(),
+            random_state=7,
+        ).fit(
+            frame,
+            outcome="Y",
+            treatment=["A"],
+            baseline=["W"],
+            treatment_probabilities=np.full((len(i), 1), 0.5),
+        )
+
+    def unexpected_refit(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("expected the frequency bootstrap")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(longitudinal_estimator, "run_bootstrap", unexpected_refit)
+        result = fit()
+    rows, inverse = distinct_rows(result.data)
+    assert rows is result.data
+    np.testing.assert_array_equal(inverse, np.arange(len(i)))
+    monkeypatch.setattr(
+        longitudinal_estimator._SequentialEstimator, "_frequency_replicate", lambda *a, **kw: None
+    )
+    fast, slow = result.bootstrap, fit().bootstrap
+    assert fast.n_failed == slow.n_failed == 0
+    assert set(fast.draws) == set(slow.draws) == set(result.estimates)
+    for name in fast.draws:
+        np.testing.assert_allclose(fast.draws[name], slow.draws[name], rtol=0, atol=EXACT)
+        np.testing.assert_allclose(fast.std_errors[name], slow.std_errors[name], rtol=0, atol=EXACT)
+
+
+@pytest.mark.parametrize("estimator", [LTMLE, SDR])
+def test_a_draw_of_few_distinct_rows_keeps_its_continuous_outcome_scale(
+    monkeypatch: pytest.MonkeyPatch, estimator: Any
+) -> None:
+    """Sixteen distinct rows, of which most resamples hold about ten and some hold fewer."""
+    i = np.arange(16)
+    frame = pd.DataFrame({"W": i // 2 % 2, "A": i % 2, "Y": np.sin(1.0 + i)})
+    draws = []
+
+    def fit() -> Any:
+        return estimator(
+            {"never": 0, "always": 1},
+            reference="never",
+            n_folds=1,
+            n_bootstrap=20,
+            outcome_learner=GLM(),
+            pseudo_learner=GLM(),
+            random_state=7,
+        ).fit(
+            frame,
+            outcome="Y",
+            treatment=["A"],
+            baseline=["W"],
+            treatment_probabilities=np.full((len(i), 1), 0.5),
+        )
+
+    counts = FrequencyReplicate.counts
+
+    def record(self: FrequencyReplicate, index: Any) -> Any:
+        drawn = counts(self, index)
+        draws.append(int(np.count_nonzero(drawn)))
+        return drawn
+
+    with monkeypatch.context() as patch:
+        patch.setattr(FrequencyReplicate, "counts", record)
+        fast = fit().bootstrap
+    assert min(draws) < 10 <= max(draws)
+    monkeypatch.setattr(
+        longitudinal_estimator._SequentialEstimator, "_frequency_replicate", lambda *a, **kw: None
+    )
+    slow = fit().bootstrap
+    assert fast.n_failed == slow.n_failed == 0
+    for name in slow.draws:
+        np.testing.assert_allclose(fast.draws[name], slow.draws[name], rtol=0, atol=EXACT)
+        np.testing.assert_allclose(fast.std_errors[name], slow.std_errors[name], rtol=0, atol=EXACT)

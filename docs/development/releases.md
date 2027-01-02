@@ -25,6 +25,12 @@ mediation effects also account for outcomes that few rows decide. A sensitivity
 analysis can keep a tilted point but withhold its limits at a shift where too few
 responders show both outcomes. See [inference](../technical-reference/inference.md#small-sample-scale).
 
+The fast longitudinal bootstrap now works when a panel has fewer than ten distinct
+rows, as can happen with a binary covariate, treatment and outcome. The panel still
+needs at least ten observations. With a continuous outcome it no longer drops a draw only
+because the draw has fewer than ten distinct rows, which could change the bootstrap
+interval of a small panel.
+
 Estimates that use a treatment arm with a single observed outcome now lose their interval
 for costs as well as yes/no outcomes. This includes a constant final outcome among a
 regimen's followers. The estimates stay the same. With three or more treatment arms,
