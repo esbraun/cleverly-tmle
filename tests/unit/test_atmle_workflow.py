@@ -727,16 +727,17 @@ def test_trial_contrast_interval_target(form: str) -> None:
                 plt.close(figure)
             assert row.estimand == (alias or derived.name)
             assert "experimental" in row.cautions
-            assert any("working model" in line for line in notes)
+            gap = "the theory does not establish the error rate of this interval for the working-model projection."
+            assert any(gap in line for line in notes)
             for reason in (derived.support.reason,):
                 assert "function of the working-model projection" in reason
                 assert "same function of the trial effect" in reason
                 assert "oracle-approximation" in reason
             plain = derived.summary().note("interval_assumptions").text
-            assert "experimental" in plain and "working model" in plain
+            assert gap in plain
             assert "valid for the trial effect itself" not in plain
     assert result.estimate.support.reason == base.support.reason
-    assert "working model" in base.summary().note("interval_assumptions").text
+    assert "the working-model projection" in base.summary().note("interval_assumptions").text
 
 
 def test_the_cv_form_reads_its_folds_centred(result: AdaptiveTMLEResult) -> None:

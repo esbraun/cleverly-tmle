@@ -785,7 +785,12 @@ class TestPropagation:
             assert alone[name].support.label == "experimental"
             assert alone[name].ci == reported.ci
             frame = result.diagnostics.truncation_curve(bounds=[0.01], estimands=[name])
-            assert frame["cautions"].str.contains("experimental").all()
+            assert alone[name].cautions == reported.cautions
+            assert alone[name].assumptions == reported.assumptions
+            # A fixed comparator and the natural course do not use the learned rule.
+            uses_rule = "optimal_rule" in stem
+            assert ("experimental" in {c.code for c in reported.cautions}) == uses_rule
+            assert frame["cautions"].str.contains("experimental").eq(uses_rule).all()
 
     def test_a_model_for_each_arm(self) -> None:
         """``outcome_by_arm=True`` reads the effect of two models, refitted here by hand."""

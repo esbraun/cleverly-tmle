@@ -51,7 +51,7 @@ SETUP_CODES = {
     "measures_diagnostic",
     "mixed_statuses",
     "spread_scale",
-    "experimental",
+    "interval_assumptions",
     "worker_time",
 }
 LITERAL_CODES = {"no_method"}
@@ -698,8 +698,20 @@ def test_methods_pickle_and_compare_as_a_tuple() -> None:
     assert tuple(methods) == methods
     assert all(isinstance(record, MethodAvailability) for record in methods)
     frame = methods.to_frame()
-    assert list(frame.columns) == ["method", "available", "only", "reason_code", "reason"]
+    assert list(frame.columns) == [
+        "method",
+        "available",
+        "only",
+        "interval_note",
+        "reason_code",
+        "reason",
+    ]
     assert list(frame["method"]) == [record.name for record in methods]
+    import pandas as pd
+
+    assert [None if pd.isna(v) else v for v in frame["interval_note"]] == [
+        record.interval_note for record in methods
+    ]
 
 
 @pytest.mark.parametrize(
@@ -791,11 +803,10 @@ def test_each_mixed_estimand_reads_its_own_statuses() -> None:
         }
     )
     text = " ".join(study.summary().note("mixed_statuses").text.split())
-    assert "ate took few_cluster_plugin in 2, influence_curve in 2, and each of its columns " in (
-        text
-    )
+    assert study["ate"].status_counts == (("few_cluster_plugin", 2), ("influence_curve", 2))
+    assert study["ate"].mixed_statuses == "influence_curve in 4"
     assert (
-        "ate took few_cluster_plugin in 2, influence_curve in 2, and each of its columns reads the interval each replicate reported"
+        "ate took influence_curve in 4, and each of its columns reads the interval each replicate reported"
         in text
     )
     assert (

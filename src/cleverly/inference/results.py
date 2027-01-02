@@ -1934,6 +1934,8 @@ def transform_estimate(
         mapped = replace(mapped, variance=estimate.variance * slope**2)
     return replace(
         mapped,
+        cautions=annotations_for.findings([mapped, estimate]),
+        assumptions=annotations_for.notes([mapped, estimate]),
         transform=transform,
         _contrast=None if estimate._contrast is None else estimate._contrast.mapped(slope),
         skew_interval=estimate._contrast is not None,

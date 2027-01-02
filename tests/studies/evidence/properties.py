@@ -997,7 +997,7 @@ def cell_summary(
     """:func:`~cleverly.validation.summarize_replications` of one cell's records, from columns.
 
     Each record of a cell has the estimand ``"cell"``, its estimate on the inference scale,
-    and the default status and support of
+    and the default status and empty findings of
     :class:`~cleverly.validation.ReplicationRecord`.  So the summary of the records is built
     here from the cell's columns, value for value, without a record per row, which dominated
     the summary of a study with a million rows.  ``tests/unit/test_evidence_framework.py``
@@ -1021,7 +1021,6 @@ def cell_summary(
         rejected=_flags(rejected),
         inference_estimates=None if np.array_equal(estimates, estimates) else estimates.copy(),
         inference="influence_curve",
-        support="experimental",
     )
 
 

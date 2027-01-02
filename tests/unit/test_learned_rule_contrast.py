@@ -785,14 +785,20 @@ class TestTheSummary:
         assert _flat(vocabulary.SENSITIVITY_POINTER_ONE_ROW) in _flat(full)
 
     def test_the_summary_says_why_a_fixed_rule_beside_a_learned_one_is_experimental(self) -> None:
-        """The fixed rule's note is its own, and not the note of a fit that no study covers."""
+        """Only the rule value and the contrast carry the learned-rule theory gap."""
         result = support.learned_tmle(interventions=[Static(1)]).fit(
             support.law_frame(400, 0), **FIT
         )
         result = result.single()
         support.assert_reads_experimental(result.estimates)
         text = _flat(result.summary())
-        assert "a fixed plan or current practice in a fit that also learns a rule" in text
+        assert (
+            f"{LEARNED}, {CONTRAST}: the theory does not establish the error rate of this interval for the value of a learned rule."
+            in text
+        )
+        assert KNOWN not in result.summary().note("interval_assumptions").text
+        for name in (LEARNED, KNOWN, CONTRAST):
+            assert ("experimental" in result[name].to_dict()["cautions"]) == (name != KNOWN)
         assert "No validation study covers this kind of fit" not in text
 
     def test_the_repeats_note_says_a_fixed_rule_s_target_is_fixed(self) -> None:

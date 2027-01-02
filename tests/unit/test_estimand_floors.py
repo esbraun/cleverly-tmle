@@ -2130,7 +2130,21 @@ class TestThePointModelScope:
             assert warned["a"] == f"{vocabulary.SPARSE_ARM_PROJECTION} {plain}"
         else:
             assert (warned["1"], warned["a"]) == (rows, plain)
-        assert vocabulary.SPARSE_ROWS in " ".join(str(result.summary()).split())
+        estimate = result["msm[1]"]
+        finding = next(c for c in estimate.cautions if c.code == "few_rows")
+        assert finding.count is not None and finding.line is not None
+        assert finding.count < finding.line
+        text = result.summary().note("interval_assumptions").text
+        worst = min(
+            c.count
+            for e in result.estimates.values()
+            for c in e.cautions
+            if c.code == "few_rows" and c.where == e.name and c.count is not None
+        )
+        assert any(
+            "msm[1]" in line and f"{worst:,.0f} effective rows" in line
+            for line in text.splitlines()
+        )
 
     def test_a_coefficient_below_its_entry_keeps_the_sparse_warning(
         self, monkeypatch: pytest.MonkeyPatch

@@ -120,7 +120,7 @@ def read_support_report(report: Any, text: str) -> None:
     assert _fact(text, "Regimes") == str(len(report.regimes))
     if report.regimes:
         least = min(report.regimes, key=lambda name: report.regimes[name].min_support_propensity)
-        assert _fact(text, "Least supported") == least
+        assert _fact(text, "Least overlap") == least
 
 
 def read_regime_support(item: Any, text: str) -> None:

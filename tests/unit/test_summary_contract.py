@@ -87,8 +87,6 @@ def _column_of(label: str) -> str | tuple[str, str] | None:
         return ("ci_lower", "ci_upper")
     if label == vocabulary.DF:
         return "reference_df"
-    if label == vocabulary.SUPPORT:
-        return "support"
     for name, spread in vocabulary.SPREAD_LABELS.items():
         if spread == label and "_" in name:
             return name
@@ -109,6 +107,7 @@ def _check_fidelity(result: Any, text: str) -> None:
             if shown == vocabulary.MISSING:
                 continue
             if isinstance(column, tuple):
+                assert shown.endswith("†") == bool(record["cautions"]), (name, shown)
                 low, high = (
                     part.strip() for part in shown.removesuffix("†").strip("[]").split(",")
                 )
@@ -133,8 +132,6 @@ def _check_fidelity(result: Any, text: str) -> None:
                     assert float(skewed) >= float(shown[:-1]), (name, shown)
                 else:
                     assert _close(shown, float(skewed)), (name, shown, skewed)
-            elif column == "support":
-                assert shown == record[column], (name, shown)
             else:
                 assert _close(shown, float(record[column])), (name, label, shown, record[column])
 
@@ -224,7 +221,12 @@ def _check_internals(result: Any, summary: Summary, key: str | None = None) -> N
     assert not _HEX.search(text), _HEX.search(text)
     assert not _VERSION.search(text), _VERSION.search(text)
     assert not _TIMESTAMP.search(text), _TIMESTAMP.search(text)
-    lowered = text.lower()
+    # These two public cautions name the step. Other uses still fail.
+    lowered = (
+        text.lower()
+        .replace("the targeting step had no finite solution.", "")
+        .replace("the targeting step did not finish.", "")
+    )
     for term in vocabulary.INTERNAL_TERMS:
         assert term.lower() not in lowered, term
 
@@ -248,50 +250,13 @@ def test_a_summary_has_a_heading_a_table_and_fits_the_width(key: str, detail: st
     assert not long, long
 
 
-#: The fixtures whose unbreakable cells pass :data:`WIDTH`: the all-experimental in-sample
-#: SNMM table, whose long coefficient names and df column cannot print narrower than 85, the
-#: all-experimental blip projection table, whose coefficient names and negative interval bound
-#: cannot print narrower than 79, the exposure rankings fitted in sample by a tree (X129,
-#: B2), whose support column joins the df and adjusted p-value columns and cannot print narrower
-#: than 88, the dose-response fits with experimental rows, whose bracketed pair names and df
-#: column join the support column and cannot print narrower than 81, and the continuous-time survival fit with the candidate t reference on (X6 (a2), not
-#: shipped), whose df column joins a negative difference interval and the support column and
-#: cannot print narrower than 83. Few rows decide the coefficients of the working model and of the
-#: survival blip projection, whose df and support columns cannot print narrower than 80 and 82.
-#: The all-experimental contrast of a learned rule, whose negative interval bound joins the support
-#: column, cannot print narrower than 79.
+#: Only the comparison and omitted-variable tables still need extra space.
 WIDER_THAN_WIDTH: frozenset[tuple[str, str]] = frozenset(
     {
         ("interval:omitted", "short"),
         ("interval:omitted", "full"),
         ("interval:comparison", "short"),
         ("interval:comparison", "full"),
-        ("longitudinal_records:snmm_in_sample", "short"),
-        ("longitudinal_records:snmm_in_sample", "full"),
-        ("longitudinal_records:blip_projection", "short"),
-        ("longitudinal_records:blip_projection", "full"),
-        ("longitudinal_records:blip_projection_survival", "short"),
-        ("longitudinal_records:blip_projection_survival", "full"),
-        ("longitudinal:working_model", "short"),
-        ("longitudinal:working_model", "full"),
-        ("coverage:learned_rule_that_copies", "short"),
-        ("coverage:learned_rule_that_copies", "full"),
-        *(
-            (f"point_methods:{case}", detail)
-            for case in (
-                "exposure ranking",
-                "exposure ranking under bh",
-                "exposure ranking without fits",
-            )
-            for detail in ("short", "full")
-        ),
-        *(
-            (f"dose_response:{case}", detail)
-            for case in ("direct", "study")
-            for detail in ("short", "full")
-        ),
-        ("survival_continuous:curve_t", "short"),
-        ("survival_continuous:curve_t", "full"),
     }
 )
 
@@ -300,8 +265,8 @@ def _narrowest(table: SummaryTable) -> int:
     """The narrowest a table can print: its unbreakable cells at the smallest gap.
 
     A row name breaks at its spaces and after each ``[``, a last column of words at its
-    spaces, and a number never. A table whose unbreakable cells pass the width, such as an
-    all-experimental table of long coefficient names with a df column, prints wider, and the
+    spaces, and a number never. A table whose unbreakable cells pass the width, such as a
+    table of long coefficient names with a df column, prints wider, and the
     summary's rules widen with it; any other table must fit.
     """
     texts = [[cell.text for cell in row] for row in table.rows]

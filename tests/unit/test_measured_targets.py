@@ -737,11 +737,18 @@ class TestLaterReaders:
         frame = result.to_frame().set_index(
             "estimand" if "estimand" in result.to_frame() else "name"
         )
-        column = next(c for c in frame.columns if c.startswith("support"))
-        assert frame.loc["risk_regimen[arm1 @ t=5]", column] == "experimental"
-        assert frame.loc["ate_regimen[arm1 vs arm0 @ t=5]", column] == "supported"
+        assert not any(c.startswith("support") for c in frame.columns)
+        for name, label in (
+            ("risk_regimen[arm1 @ t=5]", "experimental"),
+            ("ate_regimen[arm1 vs arm0 @ t=5]", "supported"),
+        ):
+            assert result[name].support.label == label
+            assert frame.loc[name, "cautions"] == "same_rows"
+            assert "same_rows" in frame.loc[name, "caution_counts"]
+            assert "the rate condition" in frame.loc[name, "assumptions"]
         text = " ".join(str(result.summary()).split())
-        assert "because the validation study of this kind of fit measured other estimates" in text
+        assert text.count("the rate condition") == 1
+        assert "measured other estimates" not in text
         assert "a feature the validation study" not in text
 
     def test_the_figure_notes_name_the_measured_targets(self) -> None:
@@ -749,8 +756,10 @@ class TestLaterReaders:
         result = _study("G15")
         for figure in (plotting.curve(result), plotting.forest(result)):
             notes = " ".join(plotting.notes(figure))
-            assert "The validation study measured only the difference" in notes
-            assert "not this estimate" in notes
+            assert notes.count("the models were fitted and evaluated on the same rows") == 1
+            assert notes.count("The interval assumes learner fits that converge fast enough") == 1
+            assert "the rate condition" in notes and "result.assess()" in notes
+            assert "The validation study measured" not in notes
             assert "G15" not in notes
 
     def test_save_and_load_keep_the_labels_and_the_ratio(self, tmp_path: Any) -> None:

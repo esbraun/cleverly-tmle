@@ -315,7 +315,16 @@ def targeting(
             lines.append("Pointwise intervals only; no band is computed for the difference.")
     axis.set_xlim(0.0, 1.03)
     axis.set_xlabel("Fraction treated, highest scores first")
-    if any(_withheld(row) for row in rows):
+    reasons = dict.fromkeys(
+        reason
+        for row in rows
+        if _withheld(row)
+        for reason in row["assumptions"]
+        if reason.startswith("no interval:")
+    )
+    for reason in reasons:
+        lines.append(f"Hollow points have {reason}.")
+    if not reasons and any(_withheld(row) for row in rows):
         lines.append("A hollow point without a bar has no interval.")
     from types import SimpleNamespace
 

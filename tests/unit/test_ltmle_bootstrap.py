@@ -360,7 +360,10 @@ class TestReporting:
             crossfit = _estimator(n_bootstrap=3, n_folds=2).fit(survival_frame, **COLUMNS)
         estimate = next(iter(crossfit.estimates.values()))
         assert estimate.bootstrap.support.label == "experimental"
-        assert "experimental" in crossfit.summary().note("bootstrap_cautions").text
+        assert (
+            "the theory does not establish the error rate of this interval for the cross-fitted bootstrap"
+            in crossfit.summary().note("bootstrap_cautions").text
+        )
 
     def test_an_unmeasured_composition_is_experimental(self) -> None:
         """A competing-risk fit has no row listing ``bootstrap``, so its interval is experimental."""
@@ -428,7 +431,10 @@ class TestReporting:
         assert cross_fitted["ate"].bootstrap.support.label == "experimental"
         assert cross_fitted["ate"].bootstrap.diagnostic is False
         assert _interval_column(cross_fitted) == "percentile 95% CI"
-        assert "experimental" in cross_fitted.summary().note("bootstrap_cautions").text
+        assert (
+            "the theory does not establish the error rate of this interval for the cross-fitted bootstrap"
+            in cross_fitted.summary().note("bootstrap_cautions").text
+        )
         assert "bootstrap_ci_lower" in cross_fitted["ate"].to_dict()
         without_bootstrap_kind(monkeypatch)
         demoted = fit()

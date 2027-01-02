@@ -490,11 +490,14 @@ class TestTheFloorHoldsForTheMeasuredContrast:
         assert {e.inference for e in result.estimates.values()} == {UNMEASURED_ESTIMAND_STATUS}
         text = " ".join(str(result.summary()).split())
         assert "enough clusters for its measured effect" not in text
-        plain = " ".join(STATUS_RECORDS[UNMEASURED_ESTIMAND_STATUS].plain_reason.split())
-        assert plain in text
-        reasons = set(result.estimand_floor_reasons.values())
-        assert len(reasons) == 1
-        assert f"(floor {FEW_CLUSTER_THRESHOLD} clusters; {reasons.pop()})" in text
+        assert len(set(result.estimand_floor_reasons.values())) == 1
+        for estimate in result.estimates.values():
+            (finding,) = [c for c in estimate.cautions if c.code == "few_clusters"]
+            assert (finding.count, finding.line) == (8, FEW_CLUSTER_THRESHOLD)
+        assert (
+            f"8 effective clusters decide these estimates (this note appears below {FEW_CLUSTER_THRESHOLD})"
+            in text
+        )
 
     def test_a_design_read_as_measured_fails(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The mutation that reads every panel as the measured design certifies the

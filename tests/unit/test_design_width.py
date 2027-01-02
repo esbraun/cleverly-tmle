@@ -1190,21 +1190,29 @@ class TestSurfaces:
         assert "wide_design" in summary.note_codes
         assert "in_sample_flexible" not in summary.note_codes
         text = flat(summary.as_text())
-        # The bootstrap note carries the neutral text; the full summary adds the interval's.
-        assert text.count("This label extends to 0.02 for this kind of interval.") == 1
-        assert text.count(NARROW) == (detail == "full")
-        assert text.count(OPENING) == 1 + (detail == "full")
+        assert text.count("The outcome model has too many columns") == 1
+        assert "This label extends" not in text
+        for code in ("interval_assumptions", "simultaneous_bands", "bootstrap_cautions"):
+            assert summary.note(code).text.count("fitted and evaluated on the same rows") == 1
 
     def test_the_band_keeps_distinct_gaps_around_the_width(self, wide: Any) -> None:
         band = wide.simultaneous
         reason = f"Unmeasured family. {band.support.reason} Unmeasured level."
-        changed = replace(band, support=replace(band.support, reason=reason))
+        gaps = ("The family is fixed in advance.", "The level is fixed in advance.")
+        changed = replace(
+            band,
+            support=replace(band.support, reason=reason),
+            assumptions=(*band.assumptions, *gaps),
+        )
         result = replace(wide, simultaneous=changed)
         for detail in ("short", "full"):
             text = result.summary(detail=detail).note("simultaneous_bands").text
-            assert "Unmeasured family." in text and "Unmeasured level." in text
-            assert OPENING not in text and NARROW not in text
-            assert OPENING in changed.summary(detail=detail).note("simultaneous_bands").text
+            alone = changed.summary(detail=detail).note("interval_assumptions").text
+            for shown in (text, alone):
+                assert all(shown.count(gap) == 1 for gap in gaps)
+                assert shown.count("fitted and evaluated on the same rows") == 1
+                assert OPENING not in shown and NARROW not in shown
+                assert "Unmeasured family" not in shown and "Unmeasured level" not in shown
         assert changed.support.reason == reason
 
     def test_a_flexible_mechanism_keeps_its_own_advice(self) -> None:
@@ -1233,7 +1241,7 @@ class TestSurfaces:
         report = wide.assess()
         items = [*report.validation.items, *report.diagnostics.items, *report.sensitivity.items]
         item = next(item for item in items if item.name == "nuisance_models")
-        assert "same_rows" in item.detail
+        assert "fitted and evaluated on the same rows" in item.detail
 
     def test_a_contrast_and_a_loaded_result_carry_it(self, wide: Any, tmp_path: Any) -> None:
         loaded = cleverly_load(wide.save(tmp_path / "fit.cleverly"))

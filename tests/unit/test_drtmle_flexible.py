@@ -429,7 +429,7 @@ def test_replay(declared, keep):
     notice = "Flexible reduced regressions (qr). " + (
         "Requested guard=('Q', 'g'), effective guard=(). Ordinary TMLE uses the declared treatment probabilities. Its interval requires a correct declaration and the usual inference conditions."
         if declared
-        else "Requested and effective guard=('Q', 'g'). The guarded estimate is experimental. Its interval, when shown, may be too short."
+        else "Requested and effective guard=('Q', 'g'). The guarded interval, when shown, may be too short."
     )
     assert [str(x.message) for x in w if "Flexible reduced" in str(x.message)] == [notice]
     import html

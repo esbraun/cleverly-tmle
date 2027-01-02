@@ -472,7 +472,9 @@ def render_html(parts: _Parts) -> str:
         out.append(f'<ol start="{number + 1}">')
         for item in chosen:
             number += 1
-            out.append("<li>" + "<br>".join(esc(t) for t in item.text.splitlines()) + "</li>")
+            lines = item.text.splitlines()
+            body = "".join(f"<p>{esc(t)}</p>" for t in lines) if len(lines) > 1 else esc(item.text)
+            out.append(f"<li>{body}</li>")
         out.append("</ol>")
     for section in parts.sections:
         out.append(f"<p><b>{esc(section.title)}</b></p><ul>")

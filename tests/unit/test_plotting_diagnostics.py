@@ -636,7 +636,10 @@ def _thin() -> tuple[Any, ...]:
 def test_v17_caution(result: Any) -> None:
     thin = replace(result["ate"], cautions=_thin())
     fig = repeats(replace(result, estimates={"ate": thin}))
-    assert "few_clusters" in _core.note_text(fig)
+    assert (
+        "about 10 effective clusters decide this estimate (this note appears below 40)"
+        in _core.note_text(fig)
+    )
 
 
 def test_v17_repeats_names_the_outcome_in_words(result: Any) -> None:
@@ -703,8 +706,14 @@ def test_v17_bootstrap_of_a_fit_reads_its_own_interval(result: Any) -> None:
 def test_v17_bootstrap_cautions(result: Any) -> None:
     assert result["ate"].bootstrap.support.label == "experimental"
     note = _core.note_text(bootstrap(_with_bootstrap(result, cautions=_thin())))
-    assert "ate bootstrap (thin_data, few_clusters)" in note
-    assert "few_clusters" not in _core.note_text(bootstrap(_with_bootstrap(result, cautions=())))
+    assert (
+        "ate bootstrap: about 10 effective clusters decide this estimate (this note appears below 40)"
+        in note
+    )
+    assert (
+        "about 10 effective clusters decide this estimate (this note appears below 40)"
+        not in _core.note_text(bootstrap(_with_bootstrap(result, cautions=())))
+    )
 
 
 # The in-sample fit's smaller arm is under the sparse-arm floor, whose label would hide this one.
@@ -1072,8 +1081,14 @@ def test_v19_withheld_inference_draws_nothing_and_says_why(single: Any) -> None:
 
 def test_v19_caution(single: Any) -> None:
     thin = replace(single["ate"], cautions=_thin())
-    assert "few_clusters" in _core.note_text(influence(thin))
-    assert "few_clusters" not in _core.note_text(influence(replace(thin, cautions=())))
+    assert (
+        "about 10 effective clusters decide this estimate (this note appears below 40)"
+        in _core.note_text(influence(thin))
+    )
+    assert (
+        "about 10 effective clusters decide this estimate (this note appears below 40)"
+        not in _core.note_text(influence(replace(thin, cautions=())))
+    )
 
 
 def test_v19_repeated_fit_names_the_curve_and_says_it_is_not_the_variance(

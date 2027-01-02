@@ -310,8 +310,13 @@ def variance_refit() -> Iterator[None]:
 
 
 def _public(text: str) -> str:
-    return text.replace("stored omission reach", "limits over follow-up").replace(
-        "hidden variance", "unseen outcomes"
+    return (
+        text.replace(
+            "an arm its clever covariate divides by, weighted by w / g",
+            "a treatment group after weighting",
+        )
+        .replace("stored omission reach", "limits over follow-up")
+        .replace("hidden variance", "unseen outcomes")
     )
 
 

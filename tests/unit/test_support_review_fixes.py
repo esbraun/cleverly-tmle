@@ -370,5 +370,8 @@ class TestTheSimulationDefaults:
             inference_estimate=0.1,
             alpha=0.05,
         )
-        assert record.support == "experimental"
-        assert EstimandSummary.__dataclass_fields__["support"].default == "experimental"
+        assert record.cautions == record.assumptions == ()
+        for cls in (type(record), EstimandSummary):
+            assert "support" not in cls.__dataclass_fields__
+            for key in ("cautions", "assumptions"):
+                assert cls.__dataclass_fields__[key].default == ()

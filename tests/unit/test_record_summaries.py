@@ -240,8 +240,16 @@ def test_every_row_replaces_the_list_only_when_it_names_every_row_of_a_long_tabl
         text = next(item.text for item in annotations if item.code == "interval_assumptions")
         for name, cells in zip(rows, table.rows, strict=True):
             assert ("†" in cells[3].text) == (name != last)
-            assert text.count(f"{name} (thin_data, few_clusters)") == int(name != last)
-        assert text.count("effective clusters measured 10.") == size - 1
+        names = list(rows)[:-1]
+        listed = ", ".join(names[:3])
+        if len(names) > 3:
+            listed += f" and {len(names) - 3} more"
+        assert (
+            f"{listed}: about 10 effective clusters decide these estimates (this note appears below 40)."
+            in text
+        )
+        assert text.count("effective clusters") == 1
+        assert last not in text
 
 
 def test_the_split_title_reads_the_draw_the_load_records() -> None:

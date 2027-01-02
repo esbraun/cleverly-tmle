@@ -312,9 +312,9 @@ def read_score_assessment(check: Any, text: str) -> None:
         Its short printed summary.
     """
     facts = header_values(text)
-    assert facts["Status"] == check.status
+    assert "Status" not in facts
     labels, rows = _table(text, "Estimates")
-    assert labels == ["score", "parameter", "estimate", "std err", "lower", "upper", "status"]
+    assert labels == ["score", "parameter", "estimate", "std err", "lower", "upper"]
     expected = check.rows()
     shown = [(s, "risk_difference" if n == check.paired_name else n) for s, n, _ in expected]
     assert [(cells[0], cells[1]) for cells in rows] == shown
@@ -323,10 +323,10 @@ def read_score_assessment(check: Any, text: str) -> None:
         if estimate.supplies_inference:
             low, high = estimate.ci
             for shown, value in zip(cells[3:6], (estimate.std_error, low, high), strict=True):
-                assert close(shown, float(value)), (cells, value)
+                assert close(shown.removesuffix("†"), float(value)), (cells, value)
         else:
             assert cells[3:6] == ["*", "*", "*"], cells
-        assert cells[6] == estimate.support.label
+        assert cells[5].endswith("†") == bool(estimate.supplies_inference and estimate.cautions)
 
 
 FIXTURES: dict[str, Case] = {

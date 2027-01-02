@@ -310,7 +310,11 @@ def test_forest_draws_each_estimate_and_its_interval(binary_fit: Any) -> None:
         nulls = [line.get_xdata()[0] for line in _lines(ax, "cleverly-reference")]
         assert nulls == ({"difference": [0.0], "ratio": [1.0], "level": []}[scale])
     assert _title(fig) == forest_module.TITLE
-    assert _key(fig.axes[0]) == ["95% confidence interval", "No effect"]
+    assert _key(fig.axes[0]) == [
+        "95% confidence interval",
+        "Read the interval caution",
+        "No effect",
+    ]
 
 
 def test_forest_numbers_match_the_printed_summary(binary_fit: Any) -> None:
@@ -1019,11 +1023,12 @@ def test_forest_note_names_known_mechanisms_in_words_not_column_ids(binary_fit: 
     assert "and and" not in note
     assert "in and" not in note
     assert "@1" not in note and "known_censoring" not in note
-    assert "differs in which treatment and censoring mechanisms are declared known." in note
-    # Control: the qualifiers of a point-treatment fit keep their own words.
+    assert "arm 0: about half of the uncertainty" in note
+    assert note == _core.note_text(forest(binary_fit["ate"]))
+    # A change to hidden qualifiers cannot change the public notes.
     support = _nearest_row_reason("known_mechanism and strata")
     note = _core.note_text(forest(dataclasses.replace(binary_fit["ate"], support=support)))
-    assert "differs in a known treatment mechanism and baseline strata." in note
+    assert note == _core.note_text(forest(binary_fit["ate"]))
 
 
 def test_forest_subtitle_keeps_a_column_name_as_written() -> None:
@@ -1185,7 +1190,8 @@ def test_the_key_takes_as_many_columns_as_fit_over_its_axes() -> None:
 def test_the_forest_key_keeps_clear_of_its_number_column(binary_fit: Any) -> None:
     fig = forest(binary_fit["ate"], truth=0.2)
     ax = fig.axes[0]
-    assert len(_key(ax)) == 3
+    assert len(_key(ax)) == 4
+    assert "Read the interval caution" in _key(ax)
     assert _key_column_count(fig, ax) == 2
 
 
@@ -1699,11 +1705,16 @@ def test_forest_method_prefixes_follow_the_estimates(binary_fit: Any) -> None:
             ]
             points = sorted(_points(ax), key=lambda pt: -pt[1])
             bars = sorted(_interval_segments(ax), key=lambda seg: -seg[0, 1])
-            for (label, e), (x, _), bar in zip(rows, points, bars, strict=True):
+            for (_label, e), (x, _), bar in zip(rows, points, bars, strict=True):
                 assert x == pytest.approx(e.psi)
                 assert bar[:, 0] == pytest.approx(e.ci)
-                if e.support.label == "experimental":
-                    assert label in _core.note_text(fig)
+        # The fourth owner is grouped, so inspect each method in isolation too.
+        for prefix, fit in zip(labels or names, fits, strict=True):
+            single = forest(fit, labels=[prefix])
+            for key, estimate in fit.estimates.items():
+                if estimate.cautions:
+                    assert f"{prefix}: {key}" in _core.note_text(single)
+        assert f"{(labels or names)[2]}: ey_regimen[never] and 1 more" in _core.note_text(fig)
     mixed = forest(binary_fit, fits[1])
     ticks = [t.get_text() for t in mixed.axes[0].get_yticklabels()]
     assert "TMLE: ate" in ticks and any(t.startswith("IPW:") for t in ticks)
@@ -1749,7 +1760,8 @@ def test_custom_forest_quantity_after_load(binary_fit: Any) -> None:
             assert _interval_segments(ax)[0][:, 0] == pytest.approx(estimate.ci)
             assert [line.get_xdata()[0] for line in _lines(ax, "cleverly-reference")] == refs
             point, lo, hi = _core.format_values([estimate.psi, *estimate.ci], [estimate.std_error])
-            assert f"{point} [{lo}, {hi}]" in [text.get_text() for text in ax.texts]
+            mark = "†" if estimate.cautions else ""
+            assert f"{point} [{lo}, {hi}]{mark}" in [text.get_text() for text in ax.texts]
         assert forest(logged, difference).axes[0].get_xlabel() == "Contrast"
         assert forest(logged, outcome_label="Risk ratio").axes[0].get_xlabel() == "Risk ratio"
         assert forest(logged, xlabel="Risk ratio").axes[0].get_xlabel() == "Risk ratio"

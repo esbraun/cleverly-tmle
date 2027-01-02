@@ -460,8 +460,6 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "adjusted_cautions": "note",
         "interval_omitted": "note",
         "no_inference": "warning",
-        "experimental": "note",
-        "outcome_assumption": "note",
         "cluster_population": "note",
         "policy_tie": "warning",
         "one_sided_rule": "warning",
@@ -485,7 +483,6 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "dose_few_rows": "note",
         "dose_past_band": "note",
         "bootstrap_diagnostic": "note",
-        "bootstrap_experimental": "note",
         "score_unsolved": "warning",
         "stopping_rule": "note",
         "survival_selection": "note",
@@ -744,10 +741,6 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "No confidence interval or p-value for {names}, marked *. {reason} Their "
             "{label}: {spreads}."
         ),
-        "experimental": (
-            "The numbers are computed as for a validated fit; read {what} with more caution. "
-            "The full summary gives the reason."
-        ),
         "cluster_population": (
             "{names}: this interval describes a population of clusters from {clusters}. A kind "
             "of cluster that makes up {share} of the clusters in the population is absent from "
@@ -933,9 +926,6 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "Under the declared stopping rule the estimating equation is solved up to a "
             "remainder worth {b} standard errors (on {name}). Each Wald interval and band "
             "adds the remainder of its own quantity to its half-width."
-        ),
-        "bootstrap_experimental": (
-            "No validation study covers the bootstrap interval of {names} for this kind of fit."
         ),
         "experimental_joint_coverage": (
             "These bands target {level} joint coverage across {count} rows. {reason}"
@@ -3009,7 +2999,7 @@ T5_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "and rejected describe the {noun} and not a confidence interval."
         ),
         "mixed_statuses": (
-            "The replicates took more than one inference status, named as in the inference "
+            "The counts below group replicates by the status shown in the inference "
             "column of to_frame(): {clauses}."
         ),
         "worker_time": (
@@ -5313,17 +5303,14 @@ EFFECT_CURVE_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "projection_target": "note",
         "curve_outside_range": "note",
         "curve_band": "note",
-        "curve_experimental": "note",
         "curve_few_units": "note",
         "curve_withheld": "warning",
         "curve_no_band": "note",
         "score_external": "note",
         "score_paired": "note",
-        "score_experimental": "note",
         "score_withheld": "note",
         "ep_target": "note",
         "ep_no_interval": "note",
-        "ep_experimental": "note",
         "ep_clipped": "note",
     }
 )
@@ -5345,10 +5332,6 @@ EFFECT_CURVE_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "The band holds jointly at {level} over the {points} declared grid points, with "
             "critical value {critical}. {coverage}"
         ),
-        "curve_experimental": (
-            "{reason} Its intervals are computed as for a validated fit; read them with more "
-            "caution."
-        ),
         "curve_few_units": (
             "Fewer than {threshold} {units} decide {names}. "
             "cleverly widens the interval there for the leverage of those {units}, reads it on a "
@@ -5363,7 +5346,6 @@ EFFECT_CURVE_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "This curve has no confidence interval: the EP learner's source proves rates, not "
             "a limit law for the curve. For intervals, declare model= and fit method='tmle'."
         ),
-        "ep_experimental": "{reason}",
         "ep_clipped": (
             "{share} of the in-sample predictions were clipped to [-{width}, {width}], the range "
             "a difference of two means of this outcome can take."
@@ -5379,10 +5361,6 @@ EFFECT_CURVE_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "risk of {compare}: negative when {column} predicts the conditional effect "
             "better. Its interval covers this one pair, named before the fit, and not the "
             "best of several pairs tried."
-        ),
-        "score_experimental": (
-            "{reason} The intervals are computed as for a validated fit; read them with more "
-            "caution."
         ),
         "score_withheld": (
             "Rows marked {mark} report the estimate with no interval: fewer than three "
@@ -5429,7 +5407,6 @@ TARGETING_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "targeting_split": "note",
         "targeting_band": "note",
         "targeting_withheld": "note",
-        "targeting_experimental": "note",
         "targeting_gain_interval": "note",
     }
 )
@@ -5453,12 +5430,8 @@ TARGETING_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "population, with critical value {critical}. It says nothing between grid points."
         ),
         "targeting_withheld": (
-            "Rows marked {mark} report the estimate with no interval. The status_reason column "
+            "Rows marked {mark} report the estimate with no interval. The assumptions column "
             "of to_frame() gives the reason."
-        ),
-        "targeting_experimental": (
-            "{reason} The intervals are computed as for a validated fit; read them with more "
-            "caution."
         ),
         "targeting_gain_interval": (
             "The gap of the gain to the line q times the average effect is q times the TOC, so "

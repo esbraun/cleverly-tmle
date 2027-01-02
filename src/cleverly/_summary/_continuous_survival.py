@@ -58,19 +58,24 @@ def _bootstrap_notes(result: Any) -> list[Any]:
         kept=count_text(requested - failed),
         requested=count_text(requested),
         band=band,
-        label=" ".join(_bootstrap_lines(result)),
+        label="\n" + "\n".join(_bootstrap_lines(result)),
     )
     return [note("continuous_bootstrap", text)]
 
 
 def _bootstrap_lines(result: Any) -> list[str]:
-    return ca.lines(
+    # Name the band before the individual intervals so grouping keeps it visible.
+    items = {}
+    if result.bootstrap_band is not None:
+        items["bootstrap band"] = result.bootstrap_band
+    items.update(
         {
             n + " bootstrap": e.bootstrap
             for n, e in result.estimates.items()
             if e.bootstrap is not None
         }
     )
+    return ca.lines(items, omit=ca.notes(result.estimates.values()))
 
 
 def continuous_survival_summary(result: Any, *, detail: str = "short") -> Summary:
@@ -176,7 +181,6 @@ def continuous_survival_summary(result: Any, *, detail: str = "short") -> Summar
                         draws=OFF_GRID_TIMES, off_grid=share_text(record.off_grid_share)
                     ),
                     *([vocabulary.CONTINUOUS_FIRST_FOLD] if record.cross_fitted else []),
-                    *_bootstrap_lines(result),
                 ),
             ),
         ]

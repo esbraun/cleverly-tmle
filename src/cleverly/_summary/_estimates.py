@@ -34,6 +34,8 @@ from .._inference_status import (
 )
 from .._support import (
     CLUSTER_POPULATION,
+    POLICY_TIE,
+    RULE_CONDITIONS,
     UNCLASSIFIED,
     Support,
     support_conditions,
@@ -554,8 +556,8 @@ def estimates_table(
     -------
     tuple
         The table (``kind="estimates"``) and the notes: ``no_inference``,
-        ``experimental``, ``spread_scale``, ``regret_allowance`` and ``t_reference``, each only
-        when it applies.
+        ``interval_assumptions``, ``spread_scale``, ``regret_allowance`` and ``t_reference``, each
+        only when it applies.
     """
     items = list(estimates.items())
     inferential = {
@@ -658,6 +660,13 @@ def estimates_table(
     table = SummaryTable(tuple(columns), tuple(rows), kind="estimates")
 
     notes: list[Note] = []
+    conditions = {POLICY_TIE: "policy_tie", **RULE_CONDITIONS}
+    for condition, code in conditions.items():
+        owners = [
+            name for name, e in items if condition in e.support.reason or condition in e.assumptions
+        ]
+        if owners:
+            notes.append(note(code, f"{_names(owners)}: {condition}"))
     withheld: dict[str, list[str]] = {}
     for name, estimate in items:
         if not inferential[name]:
@@ -700,7 +709,7 @@ def estimates_table(
         ca.display_notes(
             dict(items),
             result,
-            omit=(CLUSTER_POPULATION,) if population else (),
+            omit=(*conditions, CLUSTER_POPULATION) if population else tuple(conditions),
             mark=any(inferential[n] and e.cautions for n, e in items),
         )
     )

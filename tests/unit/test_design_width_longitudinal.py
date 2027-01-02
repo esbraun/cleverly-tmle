@@ -1132,7 +1132,7 @@ class TestSurfaces:
         assert exported["cautions"].str.contains("same_rows").sum() == 3
         report = wide.assess()
         items = [*report.validation.items, *report.diagnostics.items, *report.sensitivity.items]
-        assert sum("same_rows" in item.detail for item in items) >= 1
+        assert sum("fitted and evaluated on the same rows" in item.detail for item in items) >= 1
         curve = wide.curve()
         assert curve.loc[curve["time"] == 2, "cautions"].str.contains("same_rows").all()
         assert not curve.loc[curve["time"] == 1, "cautions"].str.contains("same_rows").any()
@@ -1201,7 +1201,7 @@ class TestSurfaces:
         totals = fit.incidence_total()
         for row in totals.itertuples():
             if (row.regimen, row.time) in wide_at:
-                assert row.support == "experimental"
+                assert "same_rows" in row.cautions.split(", ")
 
     def test_a_reader_that_fails_leaves_the_fit(
         self, narrow: LongitudinalResult, monkeypatch: pytest.MonkeyPatch

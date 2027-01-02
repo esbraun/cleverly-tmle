@@ -488,13 +488,17 @@ def test_every_drawing_plot_draws_the_labelled_ltmle_fit(ltmle: Any, plot: str) 
 def test_the_sensitivity_plots_draw_and_note_the_label(
     fixture: str, request: pytest.FixtureRequest
 ) -> None:
-    """The truncation plot names the experimental label of each fit; both plots draw."""
+    """The plot names the overlap problem and distinguishes in-sample from stacked fits."""
     result = request.getfixturevalue(fixture)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         truncation, contour = _sensitivity_plots(result)
-    noted = any("experimental" in line for line in plotting.notes(truncation))
-    assert noted
+    text = " ".join(plotting.notes(truncation))
+    expected = 5 if fixture == "in_sample" else 4
+    assert "ate: arm 0: about half of the uncertainty" in text
+    assert f"only about {expected} of them are expected to get it" in text
+    assert ("fitted and evaluated on the same rows" in text) == (fixture == "in_sample")
+    assert "experimental" not in text
     plt.close(truncation)
     plt.close(contour)
 

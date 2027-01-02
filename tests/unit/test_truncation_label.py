@@ -656,15 +656,12 @@ class TestLongitudinalFits:
             assert result[dense].stamped_df is None
             assert (support.label, support.row, TRUNCATION_OPENING in support.reason) == expected
             assert all(shown == expected[2] for _, _, shown in _labels(result))
-            # The summary says which rows a reason holds for.
-            why = [
-                w
-                for w in str(result.summary(detail="full")).split("Why ")[1:]
-                if " experimental: " in w
-            ]
-            assert why and all(not w.startswith("the rows are") for w in why)
-            named = [dense in w.split("experimental: ")[0] for w in why]
-            assert any(named) == expected[2]
+            # Clipping is judged by the mass cut, independently of the old label.
+            text = result.summary(detail="full").note("interval_assumptions").text
+            assert "Why experimental" not in text
+            for name, estimate in result.estimates.items():
+                assert (name in text) == bool(estimate.cautions)
+            assert "effective rows" in text
 
     def test_the_g_computation_baseline_is_exempt(self) -> None:
         # The baseline's bound moves diagnostics only, so on G01's row it adds no condition,

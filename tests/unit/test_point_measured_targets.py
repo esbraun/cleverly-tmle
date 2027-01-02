@@ -229,10 +229,12 @@ class TestTheMechanism:
         )
         assert "D10" not in plain
         plotting = pytest.importorskip("cleverly.plotting")
-        notes = " ".join(plotting.notes(plotting.forest(result)))
-        assert 'between arms "C3" and "A1"' in notes and "D10" not in notes
-        summary = " ".join(str(result.summary()).split())
-        assert "measured other estimates" in summary and "D10" not in summary
+        figure = plotting.forest(result)
+        labels = " ".join(t.get_text() for ax in figure.axes for t in ax.get_yticklabels())
+        for text in (labels, str(result.summary())):
+            assert all(arm in text for arm in ("A1", "B12", "C3"))
+            assert "D10" not in text
+        assert "D10" not in " ".join(plotting.notes(figure))
 
     @pytest.mark.parametrize("label", ['5" pipe', "a\\b", "low  dose", "x (A1) . y"])
     def test_a_label_survives_the_plain_reason_unchanged(self, label: str) -> None:

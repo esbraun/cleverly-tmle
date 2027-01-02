@@ -147,7 +147,11 @@ def test_binary_ate_percentile_support_depends_on_refits(study: bool, tmp_path: 
         ):
             assert {key: row[key] for key in expected} == expected
             assert "bootstrap_support" not in row
-            for key in ("bootstrap_cautions", "bootstrap_assumptions"):
+            codes = estimate.to_dict()["bootstrap_cautions"]
+            assert row["bootstrap_cautions"] == (
+                codes if isinstance(row, dict) else ", ".join(codes)
+            )
+            for key in ("bootstrap_caution_counts", "bootstrap_assumptions"):
                 cell = row[key]
                 assert (json.loads(cell) if isinstance(cell, str) else cell) == estimate.to_dict()[
                     key

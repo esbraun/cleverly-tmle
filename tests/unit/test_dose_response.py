@@ -1310,14 +1310,16 @@ def _stratified_curve_fit(strata: bool) -> object:
 
 @pytest.mark.parametrize("strata", [True, False])
 def test_the_short_summary_names_an_unlicensed_band(strata: bool) -> None:
-    """X158-F4: a stratified band reads experimental, and the short summary says so."""
+    """A short summary reports the band's own findings and assumptions."""
     result = _stratified_curve_fit(strata)
-    text = str(result.summary())  # type: ignore[attr-defined]
-    band = result.band.support  # type: ignore[attr-defined]
-    if band.label == "supported":
-        assert "The band is" not in text
-    else:
-        assert f"The band is {band.label}:" in text
+    summary = result.summary()  # type: ignore[attr-defined]
+    text = summary.note("simultaneous_bands").text
+    joint = result.band  # type: ignore[attr-defined]
+    band = joint.support
+    assert "The band is" not in text
+    assert "95% joint coverage" in text
+    assert ("band: " in text) == bool(joint.cautions)
+    assert ("Assumptions:" in text) == bool(joint.assumptions)
     if strata:
         assert band.label != "supported"
 

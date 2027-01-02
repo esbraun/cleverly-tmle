@@ -422,7 +422,14 @@ class TestTheLabelAtEverySurface:
         assert UNSEEN in estimate.to_dict()["assumptions"]
         for detail in ("short", "full"):
             text = point.summary(detail=detail).note("interval_assumptions").text
-            assert text.count(UNSEEN) == text.count(CLUSTER_POPULATION) == 1
+            assert text.count(UNSEEN) == 1
+            assert CLUSTER_POPULATION in estimate.to_dict()["assumptions"]
+            population = point.summary(detail=detail).note("cluster_population").text
+            assert (
+                population.count("ate, att, atc: this interval describes a population of clusters")
+                == 1
+            )
+            assert population.count("This is not a safe limit.") == 1
         assert point.to_frame()["assumptions"].str.contains("Unseen extreme values").all()
 
     def test_the_longitudinal_fit_shows_the_marker(self, longitudinal: Any) -> None:

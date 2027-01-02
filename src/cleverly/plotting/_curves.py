@@ -2468,6 +2468,7 @@ def _effect_curve(
     from .._summary import vocabulary
     from .._summary._effect_curve import (
         band_coverage,
+        coefficient_count_notes,
         few_units_text,
     )
 
@@ -2671,7 +2672,9 @@ def _effect_curve(
         )
     if drawn_interval:
         few = _few_units_notes(result, grid, modifier, by, predictions, held, few_units_text)
-        notes += few
+        notes += few or [
+            n.text for n in coefficient_count_notes(result) if n.code == "curve_few_units"
+        ]
         if result.band_reason:
             notes.append(result.band_reason)
         notes += ca.lines(getattr(result.fit, "estimates", {}))

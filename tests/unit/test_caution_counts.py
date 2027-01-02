@@ -64,3 +64,63 @@ def test_each_control_must_discriminate(monkeypatch):
         passing = {key: {**value, "covered": True} for key, value in cells.items()}
         with pytest.raises(RuntimeError, match=law):
             study.report({**rows, law: [{"estimates": passing}] * study.GOAL})
+
+
+def test_study_drivers_use_the_current_reporting_fields() -> None:
+    """Study constructors and table readers must use the simulation output schema."""
+    import ast
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    retired = {
+        prefix + key
+        for prefix in (
+            "",
+            "bootstrap_",
+            "band_",
+            "simultaneous_",
+            "adjusted_",
+            "pooled_",
+            "fold_evaluated_",
+        )
+        for key in (
+            "support",
+            "support_reason",
+            "support_evidence",
+            "support_limits",
+            "support_label",
+        )
+    }
+    paths = [root / "noxfile.py"]
+    for folder in ("tests/studies", "tests/diagnostics", "tests/r", "scripts"):
+        paths.extend((root / folder).rglob("*.py"))
+    for path in paths:
+        source = path.read_text(encoding="utf-8")
+        if not any(key in source for key in ("support", "OutcomeTailWarning", "Status")):
+            continue
+        tree = ast.parse(source)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                assert node.value not in retired - {"support"}, (path.name, node.lineno)
+                assert node.value not in {"OutcomeTailWarning", "Status"}, (path.name, node.lineno)
+            if isinstance(node, ast.Call) and ast.unparse(node.func).split(".")[-1] in {
+                "ReplicationRecord",
+                "EstimandSummary",
+            }:
+                assert not retired.intersection(k.arg for k in node.keywords), (
+                    path.name,
+                    node.lineno,
+                )
+            if (
+                isinstance(node, ast.Subscript)
+                and isinstance(node.slice, ast.Constant)
+                and node.slice.value in retired
+                and isinstance(node.value, ast.Call)
+            ):
+                assert ast.unparse(node.value.func).split(".")[-1] not in {
+                    "total",
+                    "to_frame",
+                    "to_dict",
+                }, (path.name, node.lineno)
+            if isinstance(node, ast.ImportFrom):
+                assert "OutcomeTailWarning" not in {a.name for a in node.names}, path.name

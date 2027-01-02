@@ -973,7 +973,7 @@ def methods_summary(
     split = len(header)
     header.append((vocabulary.METHODS_FIT, methods_fact(records)))
     notes = _setting_notes(records)
-    conditions = [f"{r.name} — {r.interval_note}" for r in records if r.interval_note]
+    conditions = [f"{r.name}: {r.interval_note}" for r in records if r.interval_note]
     if conditions:
         notes.append(note("interval_assumptions", " ".join(conditions)))
     if not any(record.available for record in records):
