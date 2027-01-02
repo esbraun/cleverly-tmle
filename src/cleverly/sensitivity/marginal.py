@@ -580,7 +580,7 @@ def _estimand_refusal(result: Any, target: _Target) -> Refusal | None:
     return Refusal(
         RefusalReason.INFERENCE_GAP,
         f"the bound's interval is built from the influence curve of {target.name}, and that "
-        f"estimate {reads} its interval ({withheld}): {record.reason}",
+        f"estimate {reads} its interval. {record.reason}",
         alternative=record.alternative or NO_ALTERNATIVE,
         roadmap=record.reopened_by,
     )

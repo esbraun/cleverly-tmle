@@ -23,6 +23,7 @@ from .._cautions import Caution
 from .._inference_status import (
     CONSTANT_ARM_CELL_STATUS,
     CONSTANT_NODE_STATUS,
+    DEFAULT_POINT_INTERVAL_CLUSTERS,
     ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_THRESHOLD,
     FEW_DECIDING_UNITS_STATUS,
@@ -1466,6 +1467,17 @@ def smooth_contrast(
         cautions=annotations_for.findings([estimate, *inputs]),
         assumptions=annotations_for.notes([estimate, *inputs]),
     )
+    if (
+        estimate.inference == CONSTANT_ARM_CELL_STATUS
+        and estimate._inherited_flag == _DROPPED_REASON
+        and any(item._adaptive_checked and item._restored for item in inputs)
+    ):
+        # This remains a refusal. Retain the explanation when the median
+        # rebuilds its support from the draw's ordinary record.
+        estimate = replace(
+            estimate,
+            support=_with_condition(estimate.support, _DROPPED_REASON),
+        )
 
     def level_difference(result: ParameterEstimate) -> ParameterEstimate:
         if (
@@ -2710,7 +2722,41 @@ def ratio_contrast(
             assumptions=(*estimate.assumptions, "few_events not checked for hidden variance."),
             support=experimental_for(estimate.support, reason),
         )
-    return policy_contrast(estimate, [top, bottom], slopes)
+    result = policy_contrast(estimate, [top, bottom], slopes)
+    if (
+        not complement
+        and cluster is None
+        and (top._level_hits or bottom._level_hits)
+        and result.inference in ("constant_node_plugin", "constant_arm_cell_plugin")
+        and all(not arm._level_hits or arm._before_level is not None for arm in (top, bottom))
+        and 0 < top.psi < 1
+        and 0 < bottom.psi < 1
+    ):
+        private = {
+            key: arm._before_level or arm for key, arm in ((numerator, top), (denominator, bottom))
+        }
+        if all(arm.supplies_inference and not arm._level_hits for arm in private.values()):
+            candidate = ratio_contrast(
+                private,
+                numerator,
+                denominator,
+                kind=kind,
+                n=n,
+                alpha=alpha,
+                name=name,
+                own_target=own_target,
+                arm_ratio=arm_ratio,
+            )
+            if candidate.supplies_inference and candidate._contrast is not None:
+                paid = replace(
+                    candidate,
+                    _ratio_pair=(top, bottom, kind),
+                    _level_loss=result.inference,
+                    _level_records=(top._record, bottom._record),
+                )
+                if paid.supplies_inference:
+                    return paid
+    return result
 
 
 # These cells scored the difference alone, even when a fit also reports arm means.
@@ -2984,7 +3030,11 @@ def derived_bootstrap(
         summary = replace(summary, support=wide)
     # A derived estimate below its floor of 40 (:func:`derived_floor`) labels its bootstrap
     # interval as its inputs' do below theirs.
-    unmeasured = derived is not None and derived.inference in ESTIMAND_FLOOR_STATUSES
+    unmeasured = (
+        derived is not None
+        and derived.inference in ESTIMAND_FLOOR_STATUSES
+        and not any(item._point_clusters for item in kept)
+    )
     withheld = (
         any(item.withheld for item in kept) if derived is None else not derived.supplies_inference
     )
@@ -3010,6 +3060,7 @@ def derived_bootstrap(
         or any(item.diagnostic and (item.boundary_node or not item.withheld) for item in kept),
         withheld=withheld,
         boundary_node=any(item.boundary_node for item in kept),
+        _point_clusters=any(item._point_clusters for item in kept),
         below_floor=any(item.below_floor for item in kept) or unmeasured,
         cluster_floor=(
             derived.estimand_floor
@@ -3295,8 +3346,22 @@ def attach_bootstrap(
             drawn = bootstrap.interval(name, alpha)
         # A row resample keeps a flagged node's one value, so the bootstrap spread leaves out
         # the variance the boundary-node supplement bounds; that interval is a diagnostic.
+        point_clusters = (
+            classification is not None
+            and classification.key.kind == "point"
+            and getattr(getattr(result, "data", None), "cluster", None) is not None
+        )
+        if point_clusters:
+            count = estimate.effective_clusters
+            below = (
+                estimate.n_clusters if count is None else count
+            ) < DEFAULT_POINT_INTERVAL_CLUSTERS
+            floor = DEFAULT_POINT_INTERVAL_CLUSTERS if below else None
+        else:
+            below, floor = below_floor, cluster_floor
         unmeasured = (
-            not below_floor
+            not point_clusters
+            and not below_floor
             and default_floor is not None
             and estimate.inference in ESTIMAND_FLOOR_STATUSES
         )
@@ -3343,10 +3408,9 @@ def attach_bootstrap(
             withheld=not estimate.supplies_inference,
             boundary_node=estimate.node is not None,
             hidden_variance=added,
-            below_floor=below_floor or unmeasured,
-            cluster_floor=(
-                (estimate.estimand_floor or default_floor) if unmeasured else cluster_floor
-            ),
+            _point_clusters=point_clusters,
+            below_floor=below or unmeasured,
+            cluster_floor=((estimate.estimand_floor or default_floor) if unmeasured else floor),
         )
 
     estimates = {

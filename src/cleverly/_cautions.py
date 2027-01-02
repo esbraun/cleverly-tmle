@@ -86,6 +86,8 @@ class Caution:
         Arm, level, visit, fold or calculation.
     share : float or None
         Fraction of the target in the one-follower group.
+    level_outcome : tuple of int and int or None
+        Constant outcome and number of units from the interval's level record.
     """
 
     name: Name
@@ -94,6 +96,8 @@ class Caution:
     line: float | None
     where: str
     share: float | None = None
+
+    level_outcome: tuple[int, int] | None = None
 
     def sentence(self) -> str:
         """Describe the measurement and its consequence.
@@ -105,6 +109,16 @@ class Caution:
         """
         if self.count is None and self.line is not None:
             return f"{self.where} could not be checked."
+        if self.level_outcome is not None:
+            value, units = self.level_outcome
+            who = "Everybody" if value else "Nobody"
+            group = {"visit 1, level 1": "treated", "visit 1, level 0": "untreated"}.get(
+                self.where, f"at {self.where}"
+            )
+            return (
+                f"{who} among the {units} {group} had the outcome. "
+                "The interval allows for that, and it can still be too narrow."
+            )
         detail = CODES[self.code][1]
         if self.code == "poor_overlap" and self.line == 1:
             group = "" if self.share is None else f" ({self.share:.1%} of the target)"
@@ -143,12 +157,19 @@ class _Reading:
         value = None if self.share is None else self.share * self.error
         object.__setattr__(self, "shift", value)
 
-    def evaluate(self, se: float) -> tuple[list[Caution], list[str]]:
+    def evaluate(
+        self, se: float, overlap_se: float | None = None
+    ) -> tuple[list[Caution], list[str]]:
         from .inference import _readings
 
         usable = se > 0 and math.isfinite(se)
         notes = []
-        shift = self.shift / se if self.shift is not None and usable else None
+        divisor = se if overlap_se is None else overlap_se
+        shift = (
+            self.shift / divisor
+            if self.shift is not None and divisor > 0 and math.isfinite(divisor)
+            else None
+        )
         items = list(_readings.overlap_cautions(self.where, self.followers, shift, self.share))
         if self.check_overlap and (self.followers is None or shift is None):
             notes.append(f"poor_overlap not checked in full for {self.where}.")

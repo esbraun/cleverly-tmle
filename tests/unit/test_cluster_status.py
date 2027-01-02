@@ -340,7 +340,7 @@ class TestFewClustersShowALabelledTInterval:
             adjustment="bh",
         )
         frame = entries.to_frame()
-        assert set(frame["inference"]) == {FEW}
+        assert set(frame["inference"]) == {"influence_curve"}
         assert {"std_err", "p_value", "p_value_adjusted"} <= set(frame.columns)
 
 

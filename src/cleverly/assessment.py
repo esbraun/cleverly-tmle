@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal
 
 import numpy as np
 
+from ._inference_status import display_status
+
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .sensitivity import (
         BenchmarkResult,
@@ -5414,7 +5416,7 @@ def _dose_support_item(report: Any) -> AssessmentItem:
     if not report.below_floor:
         return AssessmentItem("support", AssessmentStatus.COMPLETED, "; ".join(facts))
     facts.append(
-        f"{report.below_floor} pair(s) carry the experimental low_dose_support_plugin "
+        f"{report.below_floor} pair(s) carry an experimental "
         "interval (X95); the floor bounds a label, not a positivity test"
     )
     return AssessmentItem(
@@ -5510,14 +5512,14 @@ def _nuisance_item(
         # report publishes no spread and holds no status, so the note is read off the
         # result here. An interpreter called without a result adds none.
         status = "influence_curve" if _result is None else _result.inference_status
-        if is_labelled(status):
+        if is_labelled(display_status(status)):
             detail += f"; {status_record(status).assessment_note}"
         elif _result is not None:
             # A parameter status sits beside an inferential fit status, so it is read per
             # estimate: the note names how many parameters carry it.
             flagged: dict[str, int] = {}
             for estimate in _result.estimates.values():
-                if is_labelled(estimate.inference):
+                if is_labelled(display_status(estimate.inference)):
                     flagged[estimate.inference] = flagged.get(estimate.inference, 0) + 1
             for flagged_status, count in flagged.items():
                 detail += f"; {count} parameter(s): {status_record(flagged_status).assessment_note}"

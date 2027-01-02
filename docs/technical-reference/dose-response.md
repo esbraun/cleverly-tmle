@@ -328,9 +328,9 @@ columns.
 | `capped_rows` | rows whose score weight the cap clipped |
 | `below_floor` | whether `kish`, or `rows`, is below `DoseResponse.support_floor` (default 60) |
 
-A pair below the floor keeps its interval and its place in the band, and its estimate carries the
-inference status `low_dose_support_plugin`, and the fit warns with `DataWarning`. The label says
-that the approximation behind the interval rests on few effective rows.
+A pair below the floor keeps its interval and its place in the band. The fit issues a
+`DataWarning` and exports `influence_curve`. The internal status remains `low_dose_support_plugin`.
+The window count determines the `few_rows` caution.
 
 The node Kish size is the population Kish size $n (E\lvert H \rvert)^2 / E H^2$ written as
 integrals over the dose interval, so it reads the fitted density at the quadrature nodes. The
@@ -393,7 +393,8 @@ contains the Wald interval on every sample, so no pair loses coverage. Two limit
 
 | what the fit reports | when | where |
 | --- | --- | --- |
-| a limit on the support label that says few rows carry the interval, with the df | a supported pair with `effective_df` below 250 | `support.limits`, `summary()`, `result.few_rows_pairs`, the curve plot |
+| `few_rows` | the window count or Kish size is below 60 | `summary()`, `result.few_rows_pairs`, the curve plot |
+| degrees of freedom of the curve | the table gives the number below 250 and prints `250+` otherwise | `summary()` |
 | `past_band` | the pair's own interval reaches past the simultaneous band on at least one side | `to_frame()`, `result.band_shortfalls`, `summary()`, the curve plot |
 
 The band has no small-sample correction, so near the floor it can be narrower than a pair's own
@@ -488,7 +489,7 @@ refits, so a saved fit answers them too.
 - `support()` returns a `DoseResponseSupportReport`: the `pair_support` records, each pair's
   `effective_df`, the floor, the number of pairs below it and the quadrature shift. Its row reads `completed`, or `warning`
   when some pair is below the floor, naming the pairs that carry the experimental
-  `low_dose_support_plugin` interval. It never reads `passed`, because the floor bounds a label measured on
+  interval. It never reads `passed`, because the floor bounds a label measured on
   simulated laws, not a positivity test of the sample
   ([X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor)).
 - `score_equations()` returns a `DoseResponseScoreReport`: each pair's mean fluctuation score at

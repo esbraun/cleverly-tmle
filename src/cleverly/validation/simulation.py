@@ -42,6 +42,7 @@ import numpy as np
 from .._inference_status import (
     STATUS_RECORDS,
     InferenceStatus,
+    display_status,
     is_labelled,
     precedent_status,
     status_record,
@@ -369,7 +370,11 @@ class EstimandSummary:
     @property
     def mixed_statuses(self) -> str:
         """The replicates' statuses and counts as one phrase, or ``""`` when uniform."""
-        return ", ".join(f"{status} in {count}" for status, count in self.status_counts)
+        counts: dict[str, int] = {}
+        for raw, count in self.status_counts:
+            status = display_status(raw)
+            counts[status] = counts.get(status, 0) + count
+        return ", ".join(f"{status} in {count}" for status, count in counts.items())
 
     @property
     def mean_estimate(self) -> float:
@@ -469,7 +474,7 @@ class EstimandSummary:
         # ``inference`` and names its mean spread through ``spread_name``.
         row: dict[str, Any] = {"estimand": self.estimand}
         if is_labelled(self.inference):
-            row["inference"] = self.inference
+            row["inference"] = display_status(self.inference)
         if self.status_counts:
             row["mixed_statuses"] = self.mixed_statuses
         if self.support == "experimental":

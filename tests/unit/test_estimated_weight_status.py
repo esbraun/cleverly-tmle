@@ -202,7 +202,7 @@ class TestRankExposuresNamesTheStatus:
             adjustment="bh",
         )
         table = entries.to_frame()
-        assert set(table["inference"]) == {STATUS}
+        assert set(table["inference"]) == {"influence_curve"}
         assert {"std_err", "p_value", "p_value_adjusted"} <= set(table.columns)
 
 

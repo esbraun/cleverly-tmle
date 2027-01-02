@@ -117,6 +117,7 @@ def read_record(
     longitudinal: bool = False,
     clipped: FloatArray | None = None,
     retain: list[_Reading] | None = None,
+    overlap_se: float | None = None,
     bias_chances: FloatArray | None = None,
 ) -> tuple[list[Caution], list[str]]:
     """Read the two overlap counts at every decision using the mean's own error."""
@@ -180,7 +181,7 @@ def read_record(
         reading = _Reading(place, followers, share, error, bias, bias_place)
         if retain is not None:
             retain.append(reading)
-        fresh, unavailable = reading.evaluate(se)
+        fresh, unavailable = reading.evaluate(se, overlap_se)
         items.extend(fresh)
         notes.extend(unavailable)
         if stay is not None:
@@ -261,7 +262,14 @@ def fold_average(
         y = outcome[pop.rows]
         error = counts.unseen_error(y[np.isfinite(y)], binary=False) or 0.0
     items, notes = read_record(
-        record, first.where, estimate.plugin_std_error, error, binary, units, retain=retained
+        record,
+        first.where,
+        estimate.plugin_std_error,
+        error,
+        binary,
+        units,
+        retain=retained,
+        overlap_se=estimate._overlap_se,
     )
     return annotate(with_readings(result, tuple(retained)), items, notes)
 

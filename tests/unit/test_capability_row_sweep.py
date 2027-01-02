@@ -200,3 +200,25 @@ def test_a_floor_fit_bounds_the_ate_and_refuses_an_arm_mean() -> None:
         assert row.available is runs
         if not runs:
             assert row.refusal is not None and row.refusal.roadmap == "F28"
+
+
+@pytest.mark.parametrize("kind", list(KINDS))
+def test_shown_interval_has_reading(kind: str) -> None:
+    from cleverly._inference_status import STATUS_RECORDS
+    from tests.caution_homes import HOMES
+
+    result = KINDS[kind].build()
+    estimates = getattr(result, "estimates", {})
+    for e in estimates.values() if hasattr(estimates, "values") else ():
+        raw = getattr(e, "inference", None)
+        if raw not in STATUS_RECORDS or STATUS_RECORDS[raw].interval != "shown":
+            continue
+        code = HOMES[raw]
+        assert any(c.code == code for c in e.cautions) or any(
+            code in text and "not checked" in text for text in e.assumptions
+        ), (kind, e.name, raw)
+        if kind == "dose_response":
+            assert any(c.code == "heavy_tail" for c in e.cautions)
+        if kind == "riesz:direct-ate":
+            assert " ".join(str(result.summary()).split()).count("poor_overlap not checked") == 1
+            assert sum("poor_overlap not checked" in text for text in e.assumptions) == 1

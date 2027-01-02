@@ -215,7 +215,7 @@ def assert_reports_show(result: Any, kind: str) -> None:
         for curve in (result.curve(view) for view in views):
             assert set(curve.columns) >= INFERENTIAL_COLUMNS - {"p_value"}
             assert_no_diagnostic_name(curve.columns)
-            assert (curve["inference"] == FEW).all()
+            assert (curve["inference"] == "influence_curve").all()
             assert (curve["support"] == "experimental").all()
             for row in curve.itertuples():
                 estimate = result[row.parameter]
@@ -224,7 +224,7 @@ def assert_reports_show(result: Any, kind: str) -> None:
             total = result.incidence_total()
             assert "std_err" in total.columns
             assert_no_diagnostic_name(total.columns)
-            assert (total["inference"] == FEW).all()
+            assert (total["inference"] == "influence_curve").all()
             assert (total["support"] == "experimental").all()
             # The same spread through the joint covariance, a second path to the number.
             for row in total.itertuples():

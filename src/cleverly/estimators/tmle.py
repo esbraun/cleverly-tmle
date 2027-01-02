@@ -14522,8 +14522,16 @@ def _point_findings(
                     items.extend(
                         fold_findings(where, folds, ctx.weights, ctx.cluster, arm, update=True)
                     )
-                if record is not None and error is not None:
+                if (
+                    nuisance.riesz is not None
+                    and record is not None
+                    and record.representer is not None
+                ):
+                    # The fit-wide note already covers every direct representer.
+                    pass
+                elif record is not None and error is not None:
                     se = 0.0
+                    overlap_se = None
                     if conditioning is not None and code is not None:
                         where += f" among arm {conditioning:g}"
                         own = ctx.treatment == conditioning
@@ -14571,6 +14579,7 @@ def _point_findings(
                             )
                     elif code is not None and code in levels:
                         se = levels[code].plugin_std_error
+                        overlap_se = levels[code]._overlap_se
                     elif code is not None and code in ctx.__dict__.get("means", {}):
                         curve = ctx.scaler.unscale_influence(ctx.means[code].influence_curve)
                         se = float(
@@ -14578,6 +14587,7 @@ def _point_findings(
                         )
                     elif estimate.scale == "level":
                         se = estimate.plugin_std_error
+                        overlap_se = estimate._overlap_se
                     found, extra = read_record(
                         record,
                         where,
@@ -14586,10 +14596,11 @@ def _point_findings(
                         binary,
                         ctx.cluster,
                         retain=retained.setdefault(key, []),
+                        overlap_se=overlap_se,
                     )
                     items.extend(found)
                     notes.extend(extra)
-                elif code is not None:
+                elif code is not None and nuisance.riesz is None:
                     notes.append(f"poor_overlap not checked for {where}.")
                 cache[key] = (items, notes)
             part = annotate(part, *cache[key])

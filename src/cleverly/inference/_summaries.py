@@ -14,7 +14,7 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from .._inference_status import DEFAULT_POINT_INTERVAL_CLUSTERS
+from .._inference_status import DEFAULT_POINT_INTERVAL_CLUSTERS, display_status
 from .._summary import (
     Cell,
     Detail,
@@ -259,7 +259,7 @@ def estimate_repr(estimate: ParameterEstimate) -> str:
         For example ``ParameterEstimate(ate=1.513, 95% CI [1.422, 1.604], n=2000)``.
     """
     facts: list[tuple[str, Any]] = []
-    if estimate.supplies_inference:
+    if display_status(estimate.inference) == "influence_curve":
         decimals = decimals_for([estimate.std_error])
         low, high = estimate.ci
         facts.append((estimate.name, number_text(estimate.psi, decimals)))

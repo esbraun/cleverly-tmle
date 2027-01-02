@@ -135,7 +135,8 @@ def test_the_audited_pairs_keep_their_estimates_and_gain_the_interval_and_limit(
         z = float(norm.ppf(0.975))
         assert pair.ci[0] < pair.psi - z * pair.std_error
         assert pair.ci[1] > pair.psi + (z + acceleration) * pair.std_error
-        assert any(limit.startswith(FEW_ROWS) for limit in pair.support.limits)
+        assert not any(limit.startswith(FEW_ROWS) for limit in pair.support.limits)
+        assert pair.name not in result.few_rows_pairs
     labels = {name: result[name].support.label for name in GRID.names}
     assert {name for name, label in labels.items() if label == "experimental"} == set(BELOW)
 
@@ -216,16 +217,15 @@ def _with_df(result: Any, name: str, df: float) -> Any:
     return estimate
 
 
-def test_the_few_rows_limit_starts_just_below_its_df() -> None:
+def test_df_only_changes_precision_of_display() -> None:
+    from cleverly._summary._estimates import df_cell
+
     result = audited(60000)
     name = pair_name(1.0, 0.1)
-    assert engine._few_rows(_with_df(result, name, np.nextafter(DF_SHOWN_BELOW, 0.0)))
-    assert not engine._few_rows(_with_df(result, name, DF_SHOWN_BELOW))
-    text = engine._few_rows_limit(_with_df(result, name, 249.99))
-    # It names no side, no floor and no measured coverage.
-    assert "df 249.99)" in text
-    for word in ("above", "upper", "lower", "floor", "0.9", "%"):
-        assert word not in text
+    for df, text in ((249.9, "249.9"), (DF_SHOWN_BELOW, "250+")):
+        e = _with_df(result, name, df)
+        assert df_cell(e).text == text
+        assert not any(m.code == "few_rows" for m in e.cautions)
 
 
 def test_a_pair_below_the_floor_keeps_its_own_reason() -> None:
@@ -235,7 +235,7 @@ def test_a_pair_below_the_floor_keeps_its_own_reason() -> None:
         assert estimate.effective_df < DF_SHOWN_BELOW
         assert "below the declared floor" in estimate.support.reason
         assert not any(limit.startswith(FEW_ROWS) for limit in estimate.support.limits)
-    assert not set(BELOW) & set(result.few_rows_pairs)
+    assert set(BELOW) == set(result.few_rows_pairs)
 
 
 def _interior(rare: bool, *, doses: tuple[float, ...] = (2.0, 2.5, 3.0)) -> Any:
@@ -267,17 +267,17 @@ def rare_interior() -> Any:
     return _interior(True)
 
 
-def test_an_interior_pair_gets_the_limit_when_its_outcome_is_rare() -> None:
+def test_rare_outcomes_alone_do_not_make_a_window_sparse() -> None:
     common, rare = common_interior(), rare_interior()
     assert common.few_rows_pairs == ()
-    assert rare.few_rows_pairs == tuple(rare.curve.names)
+    assert rare.few_rows_pairs == ()
     assert min(cell.kish for cell in rare.pair_support) > 500
 
 
 def test_the_few_rows_limit_leaves_the_bands_label_alone() -> None:
     """The records are combined before the limit joins them; see ``_fit_prepared``."""
     rare = rare_interior()
-    assert rare.few_rows_pairs
+    assert not rare.few_rows_pairs
     band, plain = rare.band.support, common_interior().band.support
     assert (band.label, band.reason, band.evidence) == ("supported", plain.reason, plain.evidence)
     assert band.evidence == (engine.DOSE_RESPONSE_STUDY,)
@@ -333,15 +333,17 @@ def test_every_surface_names_the_same_pairs(copied: bool) -> None:
     source = audited(63999)
     result = loads(dumps(source)) if copied else source
     few, past = result.few_rows_pairs, result.band_shortfalls
-    assert few == source.few_rows_pairs and set(few) >= {pair_name(*p) for p in TARGETS}
+    assert few == source.few_rows_pairs and set(few) == set(BELOW)
     assert past and list(past) == _reaches_past(source)
     frame = result.to_frame()
     names = [cell.name for cell in result.pair_support]
     assert [n for n, flag in zip(names, frame["past_band"], strict=True) if flag] == list(past)
     limited = [
-        n for n, text in zip(names, frame["support_limits"], strict=True) if FEW_ROWS in text
+        n
+        for n, text in zip(names, frame.get("support_limits", [""] * len(names)), strict=True)
+        if FEW_ROWS in str(text)
     ]
-    assert limited == list(few)
+    assert not limited
     assert list(frame["effective_df"]) == [result[n].effective_df for n in names]
     report = result.diagnostics.support()
     assert list(report.effective_df) == [result[n].effective_df for n in names]
@@ -352,7 +354,7 @@ def test_every_surface_names_the_same_pairs(copied: bool) -> None:
         summary = result.summary(detail=detail)
         text = " ".join(str(summary).split())
         assert {"dose_few_rows", "dose_past_band", "skew_widened"} <= set(summary.note_codes)
-        assert f"the interval of {', '.join(few)}, because of a large dose weight" in text
+        assert f"the dose window for {', '.join(few)}" in text
         assert f"At {', '.join(past)} the row's own interval reaches past" in text
         assert "a large dose weight or an uncommon or extreme outcome makes misses" in text
         assert "a skewed outcome" not in text
@@ -379,7 +381,7 @@ def test_one_pair_prints_no_band_note() -> None:
     assert list(result.to_frame()["past_band"]) == [True]
     codes = set(result.summary().note_codes)
     assert not codes & {"simultaneous_bands", "dose_past_band"}
-    assert "dose_few_rows" in codes
+    assert "dose_few_rows" not in codes
 
 
 def test_a_stratified_plot_names_the_pairs_of_its_own_stratum() -> None:
@@ -389,7 +391,7 @@ def test_a_stratified_plot_names_the_pairs_of_its_own_stratum() -> None:
     n = 2_400
     v = rng.binomial(1, 0.5, n)
     a = rng.normal(2.5, 1.2, n)
-    # A rare outcome in one stratum only, so only its pairs rest on few rows.
+    # A rare outcome does not by itself make a window sparse.
     y = rng.binomial(1, np.where(v == 1, 0.02, 0.5))
     frame = pd.DataFrame({"Y": y, "A": a, "V": v})
     curve = DoseResponse(doses=(2.0, 3.0), bandwidths=(1.0,), support=(0.5, 4.5))
@@ -402,9 +404,8 @@ def test_a_stratified_plot_names_the_pairs_of_its_own_stratum() -> None:
             random_state=0,
             n_folds=5,
         ).fit(frame, outcome="Y", treatment="A", covariates=["V"], strata=["V"])
-    assert result.few_rows_pairs
-    assert all(name.endswith("[V=1]") for name in result.few_rows_pairs)
-    for name in result.few_rows_pairs:
+    assert not result.few_rows_pairs
+    for name in result.estimates:
         assert result[name].support.evidence == (engine.DOSE_RESPONSE_STUDY,)
     seen = {}
     for stratum in ("V=0", "V=1"):
@@ -414,7 +415,7 @@ def test_a_stratified_plot_names_the_pairs_of_its_own_stratum() -> None:
         past = [name for name in result.band_shortfalls if name.endswith(f"[{stratum}]")]
         assert ("take the further limit" in seen[stratum]) == bool(past)
     assert "A few rows carry" not in seen["V=0"]
-    assert ", ".join(result.few_rows_pairs) in seen["V=1"]
+    assert "A few rows carry" not in seen["V=1"]
 
 
 # ----------------------------------------------------------------------- the measured cells

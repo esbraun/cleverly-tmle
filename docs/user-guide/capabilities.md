@@ -153,7 +153,7 @@ same effects without a treatment or censoring model.
 
 With the default direct representer and a binary outcome, both arm means, the ATE,
 the risk ratio and the odds ratio read
-`experimental` (`sparse_arm_plugin`), whether outcomes are complete or missing at random.
+`experimental`, whether outcomes are complete or missing at random.
 Without treatment probabilities, the fit cannot [check the effective number of rows in each arm](inference.md#treatment-groups-with-few-effective-rows).
 If the fit converges and qualifies for inference, it reports intervals without adjusting
 for the influence of individual rows.

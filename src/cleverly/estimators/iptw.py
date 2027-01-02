@@ -2225,6 +2225,7 @@ class AdaptiveIPTW(TMLE):
                     binary,
                     ctx.cluster,
                     retain=retained.setdefault(owner, []),
+                    overlap_se=levels[owner]._overlap_se if owner in levels else se,
                     bias_chances=np.column_stack([part.mechanism_initial[idx] for part in pieces]),
                 )
             for name, part_estimate in items.items():
@@ -2236,11 +2237,7 @@ class AdaptiveIPTW(TMLE):
                             part_estimate, (*part_estimate._readings, *retained[owner])
                         )
                 items[name] = part_estimate
-            if (
-                data.family != "binomial"
-                or data.cluster is not None
-                or not any(parameter_stem(k) in ("par", "paf") for k in items)
-            ):
+            if data.family != "binomial" or data.cluster is not None:
                 return items
             index = np.arange(data.n) if rows is None else rows
             if regimes is not None:
@@ -2337,6 +2334,13 @@ class AdaptiveIPTW(TMLE):
                         assumptions=estimate.assumptions,
                         _contrast=estimate._contrast,
                         _record=estimate._record,
+                        _adaptive=estimate._adaptive,
+                        _adaptive_pair=estimate._adaptive_pair,
+                        _level_hits=estimate._level_hits,
+                        _before_level=estimate._before_level,
+                        _level_loss=estimate._level_loss,
+                        _level_records=estimate._level_records,
+                        _static_rr=data.cluster is None and estimate._static_rr,
                     )
                     stratum_of[name] = code
         return estimates, stratum_of

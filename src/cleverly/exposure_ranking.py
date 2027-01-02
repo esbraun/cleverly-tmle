@@ -22,7 +22,12 @@ from scipy import stats
 from ._assessment_cache import AssessmentCache
 from ._cautions import Caution, findings, notes
 from ._cost_check import cost_checked_call
-from ._inference_status import FEW_CLUSTER_THRESHOLD, is_labelled, supplies_inference
+from ._inference_status import (
+    FEW_CLUSTER_THRESHOLD,
+    display_status,
+    is_labelled,
+    supplies_inference,
+)
 from ._support import CLUSTER_POPULATION, Support, without_cluster_condition
 from ._warnings import muted
 from .data.causal_data import CausalData, _label_list
@@ -927,7 +932,7 @@ class ExposureRankingResult:
             "psi": [entry.estimate.psi for entry in self.entries],
         }
         if is_labelled(status):
-            payload["inference"] = [status] * len(self.entries)
+            payload["inference"] = [display_status(status)] * len(self.entries)
         labels = support_column({str(i): entry.estimate for i, entry in enumerate(self.entries)})
         if labels is not None:
             payload["support"] = labels

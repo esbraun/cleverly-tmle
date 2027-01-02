@@ -6502,7 +6502,7 @@ table gives what the summary adds.
 | output | a study whose replicates took more than one status |
 | --- | --- |
 | `EstimandSummary.status_counts` | each status with its replicate count. It is empty when every replicate took one status |
-| `to_dict()` and `to_frame()` | a `mixed_statuses` column, for example `few_cluster_plugin in 4, influence_curve in 4` |
+| `to_dict()` and `to_frame()` | a `mixed_statuses` column, for example `influence_curve in 8` |
 | `summary()` | the line above the table says that the estimator "supplies no interval on some replicates". One more line per mixed estimand names its statuses and counts |
 
 `tests/unit/test_simulation_summary.py` runs a study whose cluster count straddles 10. It holds

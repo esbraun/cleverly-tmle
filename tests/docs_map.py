@@ -359,7 +359,12 @@ AREAS: tuple[Area, ...] = (
             S + "longitudinal/_estimand_kinds.py",
         ),
         (TR + "inference.md",),
-        see=(UG + "inference.md", TR + "policy-ratio-interval.md"),
+        see=(
+            UG + "inference.md",
+            TR + "policy-ratio-interval.md",
+            TR + "method-evidence/correlated-contrast-interval.md",
+            TR + "scope-and-refusals.md",
+        ),
         guards=(
             "tests/unit/test_inference_status_registry.py",
             "tests/unit/test_thin_data.py",

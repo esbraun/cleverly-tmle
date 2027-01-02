@@ -89,6 +89,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 
 from .._continuous_survival_family import refuse_continuous_survival
+from .._inference_status import display_status
 from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
 from .._trial_family import refuse_augmented_trial
 from .._typing import FloatArray
@@ -634,7 +635,7 @@ def missingness_tilt(
         n=int(data.n),
         arm_gamma=declared,
         level=level,
-        statuses=tuple((name, str(result[name].inference)) for name in names),
+        statuses=tuple((name, str(display_status(result[name].inference))) for name in names),
         scales=tuple((name, str(result[name].scale)) for name in names),
         ratios=tuple(
             name

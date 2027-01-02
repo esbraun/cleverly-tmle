@@ -951,10 +951,8 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "splits."
         ),
         "dose_few_rows": (
-            "A few rows carry most of the uncertainty of the interval of {names}, because of a "
-            "large dose weight or an uncommon or extreme outcome, so its coverage can stay "
-            "below its level. More rows near the dose help; a wider bandwidth can also help, but "
-            "it estimates a more smoothed mean."
+            "Fewer than 60 effective rows contribute to the dose window for {names}. "
+            "More observations near the dose can help."
         ),
         "dose_past_band": (
             "At {names} the row's own interval reaches past the simultaneous band on at least "

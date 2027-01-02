@@ -498,7 +498,7 @@ formula and the evidence.
 When the model of who receives each treatment (the propensity model) puts a treatment group's
 weight on a few rows, a TMLE interval for that group's mean, or for an effect that reads it, is
 widened for the leverage of those rows and read from a t distribution. Below a floor of effective
-rows the estimate is labelled `experimental` (`sparse_arm_plugin`), and the note under the table
+rows the estimate is labelled `experimental`, and the note under the table
 says so.
 
 An estimate whose weight is not one treatment group's, such as a learned rule, a stochastic policy,

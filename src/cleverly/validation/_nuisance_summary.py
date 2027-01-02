@@ -13,7 +13,7 @@ import math
 import re
 from typing import TYPE_CHECKING, Any
 
-from .._inference_status import is_labelled, status_record, supplies_inference
+from .._inference_status import display_status, is_labelled, status_record, supplies_inference
 from .._summary import (
     Cell,
     Detail,
@@ -276,7 +276,7 @@ def _notes(check: NuisanceDiagnostics) -> list[Note]:
     notes.extend(representer_notes(check.representers))
     if check.weight_calibration is not None:
         notes.extend(_weight_notes(check.weight_calibration, findings=False))
-    if is_labelled(check.inference):
+    if is_labelled(display_status(check.inference)):
         sentences = status_record(check.inference).plain_reason
         if not supplies_inference(check.inference):
             sentences = f"{vocabulary.NO_INTERVAL} {sentences}"

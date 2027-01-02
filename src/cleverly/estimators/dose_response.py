@@ -32,7 +32,6 @@ from .._inference_status import STATUS_RECORDS
 from .._interval import IntervalCheckMixin
 from .._planned_fits import PlanBuilder, PlannedFits, point_shapes
 from .._summary import Detail, Summary, check_detail
-from .._summary._estimates import DF_SHOWN_BELOW
 from .._summary._learners import learner_name
 from .._support import FLOOR_ALTERNATIVE, Support, combine_support, few_event_reason
 from .._typing import FloatArray, IntArray, Learner
@@ -569,14 +568,11 @@ class DoseResponseResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
 
     @property
     def few_rows_pairs(self) -> tuple[str, ...]:
-        """The supported pairs whose interval rests on few rows, in report order.
-
-        A pair is listed when its ``effective_df`` is below 250, the value under which the
-        summary prints a df. A few rows then carry most of the interval's uncertainty, and its
-        coverage can stay below the nominal level. It is a display rule, not a support floor.
-        """
+        """Pairs with fewer than 60 effective rows in their dose window, in report order."""
         return tuple(
-            cell.name for cell in self.pair_support if _few_rows(self.estimates[cell.name])
+            cell.name
+            for cell in self.pair_support
+            if any(c.code == "few_rows" for c in self.estimates[cell.name].cautions)
         )
 
     @property
@@ -1267,25 +1263,6 @@ DOSE_RESPONSE_BAND_DRAWS: Final[int] = DEFAULT_N_REPLICATES
 #: ``dose-response-npcausal`` comparator fits the triweight kernel, but on a law whose curve is a
 #: line, where kernel bias is zero by construction, so it measures nothing kernel-specific.
 DOSE_RESPONSE_KERNEL: Final[str] = "epanechnikov"
-
-
-def _few_rows(estimate: ParameterEstimate) -> bool:
-    """Whether a supported pair's df is below the value under which the summary prints it."""
-    df = estimate.effective_df
-    return estimate.support.label == "supported" and df is not None and df < DF_SHOWN_BELOW
-
-
-def _few_rows_limit(estimate: ParameterEstimate) -> str:
-    """The limit a supported pair carries when a few rows set its interval's width."""
-    assert estimate.effective_df is not None
-    return (
-        "A few rows carry most of this interval's uncertainty (df "
-        f"{distinct_texts(estimate.effective_df, DF_SHOWN_BELOW, spec='.1f')[0]}), because of a "
-        "large dose weight or an uncommon or extreme outcome. Coverage can then stay below the "
-        "nominal level, and when the curve is skewed the misses fall mostly on one side. More "
-        "rows near this dose help. A wider bandwidth can also help, but it estimates a more "
-        "smoothed mean."
-    )
 
 
 def _past_band(
@@ -2025,19 +2002,6 @@ class DoseResponseTMLE:
                     band.support, limits=(*band.support.limits, _shortfall_limit(past))
                 ),
             )
-        # After the band's label: combine_support() reads records with different limits as two
-        # support rows, so these limits would turn a measured band experimental.
-        estimates = {
-            name: replace(
-                estimate,
-                support=replace(
-                    estimate.support, limits=(*estimate.support.limits, _few_rows_limit(estimate))
-                ),
-            )
-            if _few_rows(estimate)
-            else estimate
-            for name, estimate in estimates.items()
-        }
         notes: list[str] = []
         if shift > QUADRATURE_TOLERANCE:
             notes.append(
@@ -2051,7 +2015,7 @@ class DoseResponseTMLE:
             notes.append(
                 f"{len(low)} pair(s) have a node Kish effective size, or a window row count, below "
                 f"{curve.support_floor:g}; "
-                "their intervals are labelled low_dose_support_plugin"
+                "their intervals are experimental"
             )
             warn(notes[-1], DataWarning, stacklevel=3)
         return DoseResponseResult(
@@ -2337,7 +2301,8 @@ class DoseResponseTMLE:
                 from ..inference._readings import annotate, design
                 from ..inference._readings import rows as read_rows
 
-                measured = design(estimates[name], data.cluster, data.family == "binomial")
+                # The dose window can concentrate variance even for a binary outcome.
+                measured = design(estimates[name], data.cluster, binary=False)
                 measured = read_rows(measured, min(report.kish, report.rows), 60, name)
                 estimates[name] = annotate(
                     measured,

@@ -379,11 +379,10 @@ The intervals need both models to be good: the outcome model, and the model of w
 customer received given their characteristics. The dose range must lie inside the doses you
 observed, with a margin: the fit refuses a range that reaches past them.
 
-A row whose dose has few
-nearby observations is flagged in the `low_support` column, and its estimate's `inference` reads
-`low_dose_support_plugin`: its interval rests on few effective rows. A row above that threshold can
-still lean on a few heavily weighted customers. Its label then says so and gives the degrees of
-freedom, and the interval can miss the true value more often than 1 time in 20. More rows near that
+The `low_support` column flags a dose with few nearby observations. Its interval still appears
+with the exported status `influence_curve`. The `few_rows` caution marks windows with fewer
+than 60 effective observations. The table also gives the degrees of freedom, a measure of how
+many observations determine the width of the interval. More rows near that
 dose help. A wider bandwidth can help too, but it answers a more smoothed question: each row is an
 average over nearby doses, not the response at that exact dose.
 

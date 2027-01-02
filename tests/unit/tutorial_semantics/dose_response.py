@@ -207,19 +207,19 @@ def _check_support(namespace: dict[str, Any]) -> None:
     assert set(zip(low["bandwidth"], low["dose"], strict=True)) == {(2.5, 30.0), (5.0, 30.0)}
     # "with 34.2 and 27.8 effective rows out of 372 and 671"
     assert (low["kish"] < curve.support_floor).all() and (low["kish"] < low["rows"]).all()
-    assert set(low["status"]) == {"low_dose_support_plugin"}
+    assert set(low["status"]) == {"influence_curve"}
     assert set(low["label"]) == {"experimental"}
     rest = support[~support["low_support"]]
     assert len(rest) == 10 and (rest["kish"] >= curve.support_floor).all()
     assert set(rest["status"]) == {"influence_curve"}
     assert set(rest["label"]) == {"supported"}
-    # "Both pairs at 25% off are such pairs", and the band holds every pair's own interval here.
+    # The window count and the curve degrees of freedom describe different pairs.
     few = {
         pair
         for pair, name in zip(curve.pairs, curve.names, strict=True)
         if name in result.few_rows_pairs
     }
-    assert few == {(2.5, 25.0), (5.0, 25.0)}
+    assert few == {(2.5, 30.0), (5.0, 30.0)}
     lean = rest["dose"] == 25.0
     assert (rest.loc[lean, "effective_df"] < 35.0).all()
     assert (rest.loc[~lean, "effective_df"] > 250.0).all()

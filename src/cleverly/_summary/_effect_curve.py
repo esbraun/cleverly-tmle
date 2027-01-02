@@ -463,10 +463,20 @@ def score_assessment_summary(result: Any, *, detail: str = "short") -> Summary:
         cells.append(Cell(label, label))
         rows.append(tuple(cells))
     columns = f"each of {result.column} and {result.compare}" if result.compare else result.column
+    measurements = dict.fromkeys(
+        text
+        for e in estimates
+        for text in (
+            *(m.sentence() for m in e.cautions if m.code == "limits_bind"),
+            *(n for n in e.assumptions if n.startswith("poor_overlap not checked")),
+        )
+    )
     notes = [
         note(
             "score_external",
-            vocabulary.NOTE_TEXTS["score_external"].format(column=columns),
+            " ".join(
+                [vocabulary.NOTE_TEXTS["score_external"].format(column=columns), *measurements]
+            ),
         )
     ]
     if result.compare is not None:

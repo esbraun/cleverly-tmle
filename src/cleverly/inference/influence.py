@@ -62,6 +62,8 @@ from scipy.linalg import eigvalsh
 from scipy.linalg.lapack import dgetrf, dgetrs
 from scipy.special import expit
 
+from .._inference_status import display_status
+
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
     from ..data.causal_data import CausalData
@@ -2758,7 +2760,8 @@ class ParameterEstimate:
         same residuals give at the raw weights. It is 1 when the cumulative bound clips no row
         that the estimate reads, and 0 for a nonfinite restoration, including a scored raw zero.
         An estimate below :data:`BOUND_RATIO_CUT` whose :attr:`omission_reach` is
-        at least :data:`REACH_CUT` takes the ``"truncated_cumulative_plugin"`` status. Any
+        at least :data:`REACH_CUT` or cannot be computed takes the
+        ``"truncated_cumulative_plugin"`` status. Any
         other can still take that status, from a named input or, for plans alone, a few large
         weights under ``g_bounds="auto"``. A fit with ``repeats`` above 1 holds the ratio and
         the reach of one draw (:func:`deciding_draw`). ``None`` where the rule does not run.
@@ -2772,7 +2775,8 @@ class ParameterEstimate:
     omission_reach : float or None
         :attr:`omission_error` in standard errors of the estimate (:func:`omission_reach`). It
         is 0 when the bound clips no row at risk under a plan that the estimate reads, whether
-        or not the row followed it. ``None`` where the rule does not run.
+        or not the row followed it. Where reach cannot be computed, the ratio alone decides.
+        ``None`` where the rule does not run.
     unseen : UnseenShift or None
         How far an error of the outcome model in treatment histories that no unit has can move the
         estimate (:mod:`cleverly.inference.unseen_history`). ``None`` when no policy of the fit
@@ -2903,6 +2907,14 @@ class ParameterEstimate:
     _readings: tuple[annotations_for._Reading, ...] = field(
         metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
     )
+    _adaptive: AdaptiveRecord | None = field(default=None, compare=False, repr=False, kw_only=True)
+    _adaptive_pair: tuple[AdaptiveRecord, AdaptiveRecord] | None = field(
+        default=None, compare=False, repr=False, kw_only=True
+    )
+    _adaptive_checked: bool = field(init=False, default=False, compare=False, repr=False)
+    _split_implicit: bool = field(default=False, compare=False, repr=False, kw_only=True)
+    _split_adaptive: bool = field(default=False, compare=False, repr=False, kw_only=True)
+    _split_base: float | None = field(default=None, compare=False, repr=False, kw_only=True)
     _record: PolicyRecord | None = field(default=None, compare=False, repr=False, kw_only=True)
     _before_level: ParameterEstimate | None = field(
         default=None, compare=False, repr=False, kw_only=True
@@ -3118,7 +3130,8 @@ class ParameterEstimate:
         items = [
             item
             for item in self.cautions
-            if item.where
+            if item.level_outcome is None
+            and item.where
             not in {
                 "hidden variance",
                 "stored omission reach",
@@ -3151,7 +3164,7 @@ class ParameterEstimate:
                 if item.where not in places or item.code not in ("limits_bind", "poor_overlap")
             ]
             for reading in self._readings:
-                fresh, unavailable = reading.evaluate(self.plugin_std_error)
+                fresh, unavailable = reading.evaluate(self.plugin_std_error, self._overlap_se)
                 for prefix in ("poor_overlap not checked in full", "limits_bind not checked"):
                     place = reading.where if prefix.startswith("poor") else reading.bias_place
                     note = f"{prefix} for {place}."
@@ -3195,17 +3208,31 @@ class ParameterEstimate:
                 )
             if self.inference == "working_model_projection":
                 items.append(Caution("experimental", "experimental", None, None, "working model"))
-            if self._added or self._split_added or self._inherited_flag:
+            if self._restored:
+                arms = self._ratio_pair[:2] if self._ratio_pair else self.components or ()
+                hits = self._level_hits or tuple(hit for arm in arms for hit in arm._level_hits)
+                for hit in hits:
+                    place, _, detail = hit.rpartition(", value ")
+                    if not place:
+                        continue
+                    value, _, units = detail.partition(" (")
+                    items.append(
+                        Caution(
+                            "thin_data",
+                            "few_events",
+                            0,
+                            10,
+                            place,
+                            level_outcome=(int(value), int(units.split()[0])),
+                        )
+                    )
+            elif self._added or self._split_added or self._inherited_flag:
                 items.append(Caution("thin_data", "few_events", 0, 10, "hidden variance"))
                 notes.append(
                     "Variance for unseen outcomes was added."
                     if self._added or self._split_added
                     else "Variance for unseen outcomes was flagged."
                 )
-            if self._restored:
-                for arm in self.components or ():
-                    if arm._before_level:
-                        items.append(Caution("thin_data", "few_events", 0, 10, arm.name))
             if self.node is not None:
                 items.append(Caution("thin_data", "few_events", 0, 10, "boundary node"))
         object.__setattr__(self, "cautions", annotations_for.merge(items))
@@ -4102,6 +4129,11 @@ class ParameterEstimate:
             sign = -sign
         return sign * magnitude, float(pvalue)
 
+    @property
+    def _overlap_se(self) -> float:
+        """Use the current variance before additions for unseen outcomes."""
+        return _root(self.variance if self._split_base is None else self._split_base)
+
     def _bootstrap_std_error(self) -> float:
         """Curve-only spread for a resample, excluding both variance supplements."""
         if self.node is not None:
@@ -4753,7 +4785,7 @@ class ParameterEstimate:
         if self.support.limits:
             row["support_limits"] = ";".join(self.support.limits)
         if is_labelled(self.inference):
-            row["inference"] = self.inference
+            row["inference"] = display_status(self.inference)
         row.update(self.spread_columns())
         if self.reference_df is not None:
             row["reference_df"] = self.reference_df
@@ -4904,6 +4936,11 @@ cast(Any, ParameterEstimate).__signature__ = _estimate_signature.replace(
             "cautions",
             "assumptions",
             "_readings",
+            "_adaptive",
+            "_adaptive_pair",
+            "_split_implicit",
+            "_split_adaptive",
+            "_split_base",
             "_record",
             "_inherited_flag",
             "_contrast",
@@ -5057,6 +5094,7 @@ class BootstrapSummary:
     diagnostic: bool = False
     boundary_node: bool = False
     hidden_variance: bool = False
+    _point_clusters: bool = field(default=False, repr=False, compare=False, kw_only=True)
     below_floor: bool = False
     cluster_floor: int | None = None
     withheld: bool = False
@@ -6129,7 +6167,8 @@ def omission_reach(
     Returns
     -------
     float
-        The reach: 0 without an error, and ``inf`` for an error with no standard error.
+        The reach is 0 without an error. When reach cannot be computed, ``inf``
+        leaves the decision to the bound ratio alone.
     """
     if not error > 0.0:
         return 0.0

@@ -54,6 +54,7 @@ from .._inference_status import (
     SPARSE_ROWS_REASON,
     TRUNCATED_CUMULATIVE_STATUS,
     InferenceStatus,
+    display_status,
     precedent_status,
     status_record,
     supplies_inference,
@@ -5590,7 +5591,7 @@ class StructuralNestedMeanResult(IntervalCheckMixin):
         keys = list(dict.fromkeys(key for row in rows for key in row))
         for row, estimate in zip(rows, self.estimates.values(), strict=True):
             if "inference" in keys:
-                row.setdefault("inference", estimate.inference)
+                row.setdefault("inference", display_status(estimate.inference))
         payload = columns_of(rows)
         payload["kind"] = [self.kinds[name] for name in self.estimates]
         payload["model"] = [self.label for _ in self.estimates]

@@ -165,13 +165,14 @@ def assert_withholds(result: Any, status: str) -> None:
 def assert_assessment_note(result: Any, status: str) -> None:
     """The nuisance report and the assessment's nuisance-model item carry the status note."""
     note = STATUS_RECORDS[status].assessment_note
-    assert note in result.diagnostics.run_all()["nuisance_models"].detail
+    withheld = STATUS_RECORDS[status].interval == "withheld"
+    assert (note in result.diagnostics.run_all()["nuisance_models"].detail) == withheld
     # The assessment summary prints a warning row by name only, so the note is read off
     # the assessment's own nuisance-model item.
     (nuisance,) = (
         item for item in result.assess().validation.items if item.name == "nuisance_models"
     )
-    assert note in nuisance.detail
+    assert (note in nuisance.detail) == withheld
 
 
 def assert_evalue_unavailable(result: Any, status: str) -> None:
@@ -341,7 +342,7 @@ def assert_shows_interval(
     assert seen, "no estimate was checked"
     frame = result.to_frame()
     assert set(frame.columns) >= INFERENTIAL_COLUMNS
-    assert set(frame["inference"]) == {status}
+    assert set(frame["inference"]) == {"influence_curve"}
     assert set(frame["support"]) == {"experimental"}
 
 

@@ -273,7 +273,7 @@ class TestAShownStatusReachesEveryReport:
         assert any(reason in line for line in settings), settings
         frame = shown_result.to_frame()
         assert {"std_err", "ci_lower", "ci_upper", "p_value"} <= set(frame.columns)
-        assert list(frame["inference"]) == [shown]
+        assert list(frame["inference"]) == ["influence_curve"]
         assert list(frame["support"]) == ["experimental"]
 
     def test_the_fold_level_reports_carry_the_status_and_answer(
@@ -295,9 +295,9 @@ class TestAShownStatusReachesEveryReport:
         assert bound.inference == shown
         assert bound.ci_lower < bound.ci_upper
         row = bound.to_dict()
-        assert row["inference"] == shown
+        assert row["inference"] == "influence_curve"
         assert {"ci_lower", "ci_upper"} <= set(row)
-        assert robustness_value(shown_result, "ate")["inference"] == shown
+        assert robustness_value(shown_result, "ate")["inference"] == "influence_curve"
 
     def test_the_batteries_answer_and_the_evalue_is_available(
         self, shown_result: Any, shown: str, frame: Any
@@ -326,7 +326,7 @@ class TestAShownStatusReachesEveryReport:
             # reaches the Benjamini-Hochberg run.
             adjustment="bh",
         )
-        assert set(entries.to_frame()["inference"]) == {shown}
+        assert set(entries.to_frame()["inference"]) == {"influence_curve"}
 
     @pytest.mark.parametrize("route", ROUTES)
     def test_a_saved_result_loads_with_its_status_and_interval(

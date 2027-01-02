@@ -2831,6 +2831,7 @@ def score_assessment(
             SCORE_CLUSTER_LIMIT,
         ),
     }
+    # Preserve the internal support decision. A limit is reported only when it binds.
     single_codes, paired_codes = score_assessment_codes(**configuration)
     single_support, paired_support = score_assessment_support(**configuration)
     # The score's effect reads a pair of arms, which only a two-arm fit leaves in no doubt.
@@ -2853,6 +2854,24 @@ def score_assessment(
             # The score assessment solves its own projection; no stopping rule applies.
             rule_widened=False,
         )
+
+    from ._pooled_targeting import _arm_matrix
+    from .inference.thin_data import limit_bias, unseen_error
+
+    nuisance = fit.nuisance
+    propensity = nuisance.propensity
+    g = np.asarray(propensity.values, dtype=float)
+    gb = propensity.bounded(tuple(fit.config.g_bounds))
+    if nuisance.missingness is not None:
+        pi = _arm_matrix(nuisance.missingness, *g.shape)
+        limited_pi = _arm_matrix(
+            nuisance.bounded_missingness(fit.config.missingness_bound), *g.shape
+        )
+        assert pi is not None and limited_pi is not None
+        g = g * pi
+        gb = gb * limited_pi
+    binary = data.family == "binomial"
+    score_error = unseen_error(np.asarray(data.outcome)[observed], binary=binary)
 
     def built(
         name: str,
@@ -2958,12 +2977,48 @@ def score_assessment(
             "silent_outcome": any(part.silent or part.silent_label for part in read_rows),
             "constant_cell": CONSTANT_ARM_CELL_STATUS in held,
         }
-        codes = tuple(code for code in SCORE_REASONS if code in codes or flags.get(code, False))
-        from ._cautions import Caution
-        from .inference._readings import annotate, design
+        codes = tuple(
+            code
+            for code in SCORE_REASONS
+            if code != "truncation" and (code in codes or flags.get(code, False))
+        )
+        from ._cautions import Caution, _Reading
+        from .inference._readings import annotate, design, with_readings
 
-        for label, item in estimates.items():
+        loading = loadings[index]
+        # The reference uses centred loadings against the reported slope SE.
+        back = np.linalg.inv(loading.jacobian)
+        back[0] = axes[index].back[0] @ back
+        derivatives = [loading.risk]
+        for j in range(2):
+            derivatives.append(
+                (
+                    loading.sign * (loading.slopes[0] @ back[j]),
+                    loading.sign * (loading.slopes[1] @ back[j]),
+                )
+            )
+        if extra is not None:
+            assert pair_loading is not None
+            derivatives.append(pair_loading.risk)
+        for (label, item), derivative in zip(estimates.items(), derivatives, strict=True):
             found_items = []
+            notes = ["poor_overlap not checked for a score."]
+            readings = []
+            for a, h, q in zip(pair, derivative, (q_t, q_r), strict=True):
+                col = propensity.column_for(a)
+                place = f"{label}, arm {a:g}"
+                bias = (
+                    limit_bias(
+                        w * h, g[:, col], gb[:, col], q if binary else None, score_error, 1.0
+                    )
+                    if score_error is not None
+                    else None
+                )
+                reading = _Reading(place, None, None, 0, bias, place, check_overlap=False)
+                readings.append(reading)
+                marks, missing_notes = reading.evaluate(item.plugin_std_error)
+                found_items.extend(marks)
+                notes.extend(missing_notes)
             if "few_clusters" in codes and configuration["clusters"] < 40:
                 found_items.append(
                     Caution("thin_data", "few_clusters", configuration["clusters"], 40, label)
@@ -2981,7 +3036,9 @@ def score_assessment(
             if item.inference == CONSTANT_ARM_CELL_STATUS or any(p.silent for p in item.deciding):
                 found_items.append(Caution("thin_data", "few_events", 0, 10, label))
             estimates[label] = annotate(
-                design(item, data.cluster, data.family == "binomial"), found_items
+                design(with_readings(item, tuple(readings)), data.cluster, binary),
+                found_items,
+                notes,
             )
         return ScoreAssessment(
             column=name,

@@ -1272,10 +1272,12 @@ def test_hidden_variance_compatibility_and_median() -> None:
         assert any("few_events not checked" in note for note in item.assumptions) != available
     high, low = _two(1.347), _two(1.2175)
     single = replace(high, components=e.components)
+    assert _median(high, high)._split_added and _median(low, high)._split_added
+    assert _median(high, high)._inherited_flag and not _median(low, high)._inherited_flag
     for item, action in (
         (high, "added"),
-        (_median(high, high), "flagged"),
-        (_median(low, high), None),
+        (_median(high, high), "added"),
+        (_median(low, high), "added"),
         (_median(single, single), "added"),
     ):
         assert [note for note in item.assumptions if "Variance for unseen outcomes" in note] == (
@@ -1876,3 +1878,84 @@ def test_mapping_family():
         assert ("adjusts 13 rows" in fit.adjustment_support.reason) == (size == 13)
         assert any("0.08" in text for text in fit.adjusted_assumptions)
         assert not any(m.code == "experimental" for m in fit.adjusted_cautions)
+
+
+@pytest.mark.parametrize("bounds", [(0.2, 0.8), (0.3, 0.7)])
+def test_score_limit_readings(bounds: tuple[float, float]) -> None:
+    from cleverly.effect_curves import score_assessment
+    from tests.unit.test_score_assessment_tmle import six, six_scores
+
+    fit, data, frame = six(g_bounds=bounds)
+    report = score_assessment(fit, data, six_scores(frame, ("S", "SB")))
+    assert " ".join(str(report.summary()).split()).count("poor_overlap not checked") == 1
+    risk, _, slope, pair = report.estimates.values()
+    for e, expected in ((risk, [1.06, 1.29]), (pair, [1.39, 0.92]), (slope, [0.17, 0.18])):
+        actual = [r.bias / e.std_error for r in e._readings]
+        print(bounds, e.name, actual)
+        assert [round(v, 2) for v in actual] == (expected if bounds[0] == 0.3 else [0, 0])
+        if bounds[0] == 0.2:
+            assert actual == [0, 0]
+        assert sum(c.code == "limits_bind" for c in e.cautions) == sum(v >= 0.65 for v in actual)
+        assert any("poor_overlap not checked" in n for n in e.assumptions)
+
+
+def test_window_and_curve_df() -> None:
+    from tests.unit.test_dose_response import FIT_CURVE, _fit, _sample
+
+    result = _fit(_sample(1500, 0), FIT_CURVE)
+    first, _, thin, *_ = result.estimates.values()
+    assert round(first.effective_df) == 186 and not first.cautions
+    assert "186" in str(result.summary()) and first.name not in result.few_rows_pairs
+    assert thin.name in result.few_rows_pairs
+    assert any(c.code == "few_rows" and round(c.count) == 36 for c in thin.cautions)
+
+
+def test_unavailable_reach_explanation() -> None:
+    from cleverly.exceptions import CapabilityError
+    from tests.unit.test_cumulative_bound_omission_reach import ALWAYS, _upper_bound
+
+    fit = _upper_bound()
+    e = fit[ALWAYS]
+    assert np.isinf(e.omission_reach) and not e.supplies_inference
+    for summary in (e.summary(), fit.summary()):
+        assert "cannot be computed" in " ".join(str(summary).split())
+    with pytest.raises(CapabilityError, match="cannot be computed"):
+        _ = e.ci
+
+
+def test_interval_export_preserves_every_refusal():
+    from cleverly._inference_status import STATUS_RECORDS, display_status
+
+    for raw, record in STATUS_RECORDS.items():
+        e = replace(level(), inference=raw)
+        expected = "influence_curve" if record.interval == "shown" else raw
+        assert display_status(raw) == expected
+        assert e.inference == raw and e.to_dict()["inference"] == expected
+        if record.interval == "shown":
+            assert raw not in repr(e) and raw not in str(e.summary())
+
+
+@pytest.mark.parametrize("clusters", [8, 10, 14, 20, 39])
+def test_point_bootstrap_line(clusters):
+    from tests.unit.test_support_review_fixes import drtmle_estimated_weights
+
+    result = drtmle_estimated_weights(clusters)
+    for name, e in result.estimates.items():
+        count = e.effective_clusters if e.effective_clusters is not None else e.n_clusters
+        for b in (e.bootstrap, result.bootstrap.interval(name)):
+            assert b.below_floor == (count < 10)
+            assert b.cluster_floor == (10 if count < 10 else None)
+        assert e.to_dict()["inference"] == "influence_curve"
+    assert set(result.to_frame()["inference"]) == {"influence_curve"}
+
+
+def test_overlap_divisor_excludes_unseen_variance():
+    from cleverly._cautions import _Reading
+
+    reading = _Reading("arm", 30, 0.03, 1, 0.03, "arm")
+    e = replace(level(), _readings=(reading,))
+    assert e._overlap_se == pytest.approx(0.02)
+    # A variance supplement enters the limits comparison only.
+    marks, _ = reading.evaluate(0.1, e._overlap_se)
+    assert [(m.code, m.count) for m in marks] == [("poor_overlap", 1.5)]
+    assert not replace(e, variance=0.01).cautions

@@ -449,7 +449,7 @@ for home, keys in {
     "few_clusters": """few_cluster_plugin few_cluster_estimand_plugin unmeasured_estimand_plugin
     concentrated_psu_plugin DERIVED_FLOOR_REASON REPLICATE_BELOW_FLOOR_REASON few_clusters training_clusters""",
     "few_rows": """sparse_arm_plugin low_dose_support_plugin SPARSE_ROWS_REASON
-    UNCORRECTED_ARM_REASON few_deciding top_rows identical_policies sparse_history dose_window followers""",
+    UNCORRECTED_ARM_REASON _NO_GAP_REASON few_deciding top_rows identical_policies sparse_history dose_window followers""",
     "few_events": """CONSTANT_OUTCOME_REASON _HIDDEN_REASON _MEDIAN_REASON _DROPPED_REASON
     _DERIVED_REASON silent_outcome constant_cell boundary_node outcome_floor""",
     "not checked": "ARM_COUNT_UNAVAILABLE_REASON incompatible_policy missing_policy",

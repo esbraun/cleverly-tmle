@@ -149,7 +149,12 @@ import numpy as np
 from scipy import optimize
 
 from .._continuous_survival_family import refuse_continuous_survival
-from .._inference_status import UNREPORTED_INTERVAL_STATUSES, InferenceStatus, is_labelled
+from .._inference_status import (
+    UNREPORTED_INTERVAL_STATUSES,
+    InferenceStatus,
+    display_status,
+    is_labelled,
+)
 from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
 from .._support import record_refusal_site, rule_conditions
 from .._trial_family import refuse_augmented_trial
@@ -3501,7 +3506,7 @@ class SensitivityBounds:
         status = self.inference
         row: dict[str, Any] = {"estimand": self.estimand}
         if is_labelled(status):
-            row["inference"] = status
+            row["inference"] = display_status(status)
         if self.nu2_estimator != "doubly_robust":
             row["nu2_estimator"] = self.nu2_estimator
             row["nu2_correction"] = self.nu2_correction
@@ -5150,7 +5155,7 @@ def robustness_value(
         result, draws, float(estimate.psi), rho, level, null_hypothesis, estimate
     )
     status = estimate.inference
-    values: dict[str, Any] = {"inference": status} if is_labelled(status) else {}
+    values: dict[str, Any] = {"inference": display_status(status)} if is_labelled(status) else {}
     # On the bound of the value of the optimal rule (X11 (f3)) the value is solved on the side
     # that faces the null, and it records that side's scale and estimator of nu^2, which are
     # the ones contour_data(..., bound=side) reports.

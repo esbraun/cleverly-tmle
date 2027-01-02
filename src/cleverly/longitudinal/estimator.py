@@ -106,6 +106,7 @@ from .._inference_status import (
     UNSEEN_HISTORY_STATUS,
     InferenceStatus,
     cluster_interval_floor,
+    display_status,
     estimand_interval_floor,
     is_labelled,
     longitudinal_floor_family,
@@ -4016,7 +4017,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
             "total": [row[2] for row in totals],
             "support": [row[5] for row in totals],
             **(
-                {"inference": [row[4] for row in totals]}
+                {"inference": [display_status(row[4]) for row in totals]}
                 if mixed or any(is_labelled(row[4]) for row in totals)
                 else {}
             ),
@@ -4289,7 +4290,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
             rows["psi"].append(float(psi))
             rows["support"].append(estimate.support.label)
             if diagnostic:
-                rows["inference"].append(estimate.inference)
+                rows["inference"].append(display_status(estimate.inference))
             withheld = mixed and not estimate.supplies_inference
             spread = (estimate.plugin_std_error, float(low), float(high))
             for column, number in zip((std_name, low_name, high_name), spread, strict=True):
@@ -4494,7 +4495,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         keys = list(dict.fromkeys(key for row in rows for key in row))
         for row, estimate in zip(rows, self.estimates.values(), strict=True):
             if "inference" in keys:
-                row.setdefault("inference", estimate.inference)
+                row.setdefault("inference", display_status(estimate.inference))
         payload = columns_of(rows)
         if self.data.time_grid is not None and (self.parameter_index or self.restricted_index):
             # A fit with a time grid reports each horizon's grid time beside its name, which
@@ -17914,7 +17915,7 @@ def _ratio_trim_curve(
                     "fitted_psi": fitted,
                     "delta_from_fitted": estimate - fitted,
                     "trimmed_share": max(shares, default=0.0),
-                    "inference_status": str(estimates[name].inference),
+                    "inference_status": str(display_status(estimates[name].inference)),
                 }
             )
     return result.data.frame_like({name: [row[name] for row in rows] for name in rows[0]})
@@ -18517,6 +18518,7 @@ def _level_findings(
         longitudinal=True,
         clipped=clipped,
         retain=retained,
+        overlap_se=estimate._overlap_se,
     )
     estimate = replace(estimate, _readings=tuple(retained))
     if fit.folds is not None:

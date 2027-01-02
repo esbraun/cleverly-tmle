@@ -19,6 +19,7 @@ from .._assessment_cache import AssessmentCache, result_cache_token
 from .._inference_status import (
     FEW_DECIDING_UNITS_STATUS,
     InferenceStatus,
+    display_status,
     is_labelled,
     status_record,
     supplies_inference,
@@ -669,7 +670,7 @@ class CVTargeting:
         status = self.inference
         payload: dict[str, Any] = {"estimand": names}
         if is_labelled(status):
-            payload["inference"] = [status for _ in names]
+            payload["inference"] = [display_status(status) for _ in names]
         payload |= {
             "fold_evaluated_psi": [self.fold_evaluated[name].psi for name in names],
             "pooled_psi": [self.pooled[name].psi for name in names],

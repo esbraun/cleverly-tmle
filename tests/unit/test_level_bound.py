@@ -519,3 +519,29 @@ def test_early_group_and_last_level_overlap():
         amount = h.hidden_variance(one, zero, 0.05, level_counts=counts)
         # One zero gives a .975 limit for a common risk on all five people.
         assert 8 * reference_quantile(0.05) * np.sqrt(amount) >= 5 * 0.975
+
+
+def test_one_restored_level_reading():
+    from tests.unit.test_constant_level import _positive_pair, _transform_fit
+
+    def contrasts(hit):
+        fit = _transform_fit("long", hit)
+        names = _positive_pair(fit)
+        yield next(e for e in fit.estimates.values() if e.scale == "difference")
+        for kind in ("rr", "or"):
+            yield fit.ratio(*names, kind=kind)
+
+    records = []
+    for e in contrasts(True):
+        assert e._restored
+        [record] = [v for v in e.cautions if v.code == "few_events"]
+        assert record.count == 0 and "level 1" in record.where
+        assert "Nobody among the 300" in record.sentence()
+        assert not any("unseen outcomes" in note for note in e.assumptions)
+        records.append(record)
+        assert record not in replace(e, _level_loss=None).cautions
+    assert records[0] == records[1] == records[2]
+    for e in contrasts(False):
+        assert not e._restored and e._added
+        assert "Variance for unseen outcomes was added." in e.assumptions
+        assert records[0] not in e.cautions

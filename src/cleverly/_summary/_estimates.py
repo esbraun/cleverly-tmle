@@ -15,6 +15,8 @@ import re
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, cast
 
+from .._inference_status import display_status
+
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._inference_status import InferenceStatus
 
@@ -589,7 +591,9 @@ def estimates_table(
         when it applies.
     """
     items = list(estimates.items())
-    inferential = {name: bool(estimate.supplies_inference) for name, estimate in items}
+    inferential = {
+        name: display_status(estimate.inference) == "influence_curve" for name, estimate in items
+    }
     whole_diagnostic = not any(inferential.values())
     t_reference = any(estimate.stamped_df is not None for _, estimate in items)
     static_rr = [
@@ -749,6 +753,9 @@ def estimates_table(
                     )
                 )
         notes.append(note("no_inference", " ".join(sentences)))
+    overlap_note = "poor_overlap not checked. No expected count exists."
+    if any(overlap_note in getattr(e, "assumptions", ()) for _, e in items):
+        notes.append(note("interval_assumptions", overlap_note))
     qualifications: dict[str, list[str]] = {}
     for name, estimate in items:
         for text in outcome_conditions(estimate.support.reason):
@@ -761,6 +768,12 @@ def estimates_table(
         flags: dict[str, list[str]] = {}
         for name in experimental:
             item = estimates[name]
+            level_texts = [
+                m.sentence() for m in getattr(item, "cautions", ()) if m.level_outcome is not None
+            ]
+            if level_texts:
+                flags.setdefault(" ".join(level_texts), []).append(name)
+                continue
             if flag := getattr(item, "_flag", ""):
                 flags.setdefault(flag, []).append(name)
                 if item.support._ordinary.label != vocabulary.EXPERIMENTAL:
