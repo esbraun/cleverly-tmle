@@ -323,13 +323,6 @@ def test_flag():
         assert bool(q._added) == bool(q._flag) == (f > 1.3)
 
 
-def test_withholding():
-    from cleverly.inference._hidden import withhold_tilt
-
-    for f in (1.099999, 1.1, 1.100001):
-        assert withhold_tilt(0.5, 0.5, f * f - 0.5) == (f > 1.1)
-
-
 def pair(seed):
     rng = np.random.default_rng(seed)
     n = 60
@@ -519,19 +512,19 @@ def test_natural_credit():
             - (credit / n) ** 2
             + (0.2 * obs / norm.isf(0.025)) ** 2
         )
-        assert observed_variance(one, other, 0.05, slopes)[0] == pytest.approx(expected, rel=1e-12)
+        assert observed_variance(one, other, 0.05, slopes) == pytest.approx(expected, rel=1e-12)
     g = np.tile([0.98, 0.02], (n, 1))
     arm = _record(np.ones(n, int), y, 0.0, g=np.full(n, 0.05))
     natural = replace(arm, chances=(g,), response=np.ones_like(g), residuals=(np.full(n, 0.6),))
     expected = (
         (0.02 / norm.isf(0.025)) ** 2 + (0.975 * 0.02 / norm.isf(0.025)) ** 2 - (0.6 / n) ** 2
     )
-    assert observed_variance(arm, natural, 0.05, (-1.0, 1.0))[0] == pytest.approx(expected)
+    assert observed_variance(arm, natural, 0.05, (-1.0, 1.0)) == pytest.approx(expected)
 
 
 @pytest.mark.parametrize("gamma,value", [(2.0, 1.0), (-2.0, 0.0), (-1.0, 1.0)])
 def test_exact_change(gamma, value):
-    from cleverly.inference._hidden import observed_variance, withhold_tilt
+    from cleverly.inference._hidden import _reach, observed_variance
     from cleverly.sensitivity._tilt_targeting import tilt_slope, tilted_regression
 
     n = 100
@@ -550,7 +543,37 @@ def test_exact_change(gamma, value):
 
     np.testing.assert_allclose(k, (m(q + 1e-6) - m(q - 1e-6)) / 2e-6, rtol=1e-7)
     other = replace(arm, chances=(g,), response=pi, kappa=k, tilt=shifts)
-    linear, exact = observed_variance(arm, other, 0.05, (-1.0, 1.0))
+
+    # Check both previous reaches separately before adding the two-solve movement.
+    def reaches(outcomes, endpoint):
+        base = np.full(n, 0.4)
+        return _reach(
+            np.ones(n),
+            base * k[:, 0],
+            outcomes,
+            0.05,
+            exact=(base, pi[:, 0], gamma) if endpoint else None,
+        )
+
+    linear, exact = [
+        sum(
+            (max(reaches(rows, False), reaches(rows, flag)) / n / norm.isf(0.025)) ** 2
+            for rows in (np.full(n, np.nan), y)
+        )
+        for flag in (False, True)
+    ]
+    surface = m(q)[:, 0]
+    mean = surface.mean()
+    actual = observed_variance(
+        arm,
+        other,
+        0.05,
+        (-1.0, 1.0),
+        ratio=((n, mean, mean, surface, surface),),
+        response_pair=(pi[:, 0], pi[:, 1]),
+        fraction=False,
+    )
+    assert actual >= exact - 1e-12
     risk = 1 - np.sqrt(0.025)
     change = abs(m(np.full_like(q, value + (1 - 2 * value) * risk))[0, 0] - value)
     slope = k[0, 0]
@@ -558,7 +581,7 @@ def test_exact_change(gamma, value):
     assert exact == pytest.approx(
         (0.4 / norm.isf(0.025)) ** 2 * (max(1.0, slope) ** 2 + max(change, risk * slope) ** 2)
     )
-    assert withhold_tilt(0.0, linear, exact) == (abs(gamma) == 2.0)
+    assert (np.sqrt(exact) > 1.1 * np.sqrt(linear)) == (abs(gamma) == 2.0)
 
 
 @pytest.mark.parametrize("repeats", [1, 3])
@@ -722,8 +745,18 @@ def test_tilt_by_gamma():
         )
         natural, arm = solves
         ix = (np.arange(n), a)
-        for args, _ in add.call_args_list:
+        for args, kwargs in add.call_args_list:
             e, one, other, _, _ = args
+            pb, po = kwargs["response_pair"]
+            np.testing.assert_array_equal(pb, arm.mechanism[:, 0])
+            np.testing.assert_array_equal(po, natural.mechanism[ix])
+            for reported, surface in zip(args[3:], kwargs["surfaces"], strict=True):
+                np.testing.assert_allclose(
+                    reported,
+                    np.average(surface, weights=one.population.weights),
+                    atol=1e-10,
+                    rtol=1e-9,
+                )
             np.testing.assert_allclose(
                 other.kappa, tilt_slope(arm.outcome, arm.mechanism, np.full(2, 2.0)), rtol=1e-12
             )
@@ -737,11 +770,15 @@ def test_tilt_by_gamma():
     for key in fit.estimates:
         before = fit[key].ci
         tilt = missingness_tilt(fit, [-1.0, 0.0, 2.0], estimands=[key])
-        assert tilt.column("interval_status")[-1] == "few_responders"
+        assert tilt.column("interval_status")[-1] == (
+            "targeted" if key == "par" else "targeted_descriptive"
+        )
         assert np.isfinite(tilt.column("psi")).all()
-        assert np.isnan(tilt.column("ci_lower")[-1]) and np.isnan(tilt.column("ci_upper")[-1])
+        np.testing.assert_allclose(
+            [tilt.column(k)[-1] for k in ("ci_lower", "ci_upper")], estimates[key].ci
+        )
         assert np.isfinite(tilt.column("ci_lower")[0])
-        assert "Few responders" in " ".join(str(tilt.summary()).split())
+        assert "Few responders" not in " ".join(str(tilt.summary()).split())
         assert before == fit[key].ci
 
 
@@ -966,7 +1003,7 @@ def test_no_record_reaches_the_record_beneath_the_target_check():
 
 
 def test_two_values_are_shown():
-    from cleverly.inference._hidden import observed_variance, withhold_tilt
+    from cleverly.inference._hidden import observed_variance
 
     g = np.tile([0.6, 0.4], (100, 1))
     a = np.arange(100) % 2
@@ -980,9 +1017,19 @@ def test_two_values_are_shown():
         kappa=np.full_like(g, 0.2),
         tilt=np.full(2, 2.0),
     )
-    linear, exact = observed_variance(one, other, 0.05, (-1.0, 1.0))
-    assert linear == exact == 0
-    assert not withhold_tilt(0.0, linear, exact)
+    u = np.full(100, 0.5)
+    assert (
+        observed_variance(
+            one,
+            other,
+            0.05,
+            (-1.0, 1.0),
+            ratio=((100, 0.5, 0.5, u, u),),
+            response_pair=(u, u),
+            fraction=False,
+        )
+        == 0
+    )
 
 
 @pytest.mark.parametrize("route", ["stochastic", "tilt", "modified", "fold"])
@@ -1110,11 +1157,15 @@ def test_repeated_tilt_median():
                             e,
                             variance=v,
                             leverage=None,
-                            _contrast=replace(e._contrast, bound=a, exact=b),
+                            _contrast=replace(e._contrast, bound=b),
                         )
                     }
                 )
-            assert median_estimates(draws)[name]._withheld_tilt is hide
+            assert (np.median(factors) > 1.1) == hide
+            expected = np.median([d[name].variance + d[name]._added for d in draws])
+            combined = median_estimates(draws)[name]
+            assert combined.variance == pytest.approx(expected)
+            assert np.isfinite(combined.ci).all()
 
 
 def test_natural_raw_order():
@@ -1134,18 +1185,18 @@ def test_natural_raw_order():
     natural = replace(arm, chances=(g,), response=np.ones_like(g))
     reach = (1 - np.sqrt(0.025)) * 2 * 0.05
     expected = (reach / 6 / norm.isf(0.025)) ** 2
-    assert observed_variance(arm, natural, 0.05, (-1.0, 1.0))[0] == pytest.approx(expected)
+    assert observed_variance(arm, natural, 0.05, (-1.0, 1.0)) == pytest.approx(expected)
 
 
 def test_stratum_variance_weights():
     from cleverly.inference.influence import _PolicyInterval
 
     e = _ratio()
-    parts = [replace(e, _contrast=replace(e._contrast, bound=x, exact=2 * x)) for x in (0.1, 0.3)]
+    parts = [replace(e, _contrast=replace(e._contrast, bound=x)) for x in (0.1, 0.3)]
     mixed = _PolicyInterval.mixture(parts, [0.25, 0.75])
     expected = 0.25**2 * 0.1 + 0.75**2 * 0.3
     assert mixed.bound == pytest.approx(expected)
-    assert mixed.exact == pytest.approx(2 * expected)
+    assert _PolicyInterval.mixture(parts, [0.5, 0.5]).bound == pytest.approx(0.1)
 
 
 @pytest.mark.parametrize("empty", [False, True])
@@ -1429,7 +1480,7 @@ def test_fraction_weighted_credit(alpha):
         np.testing.assert_array_equal(f, F)
         np.testing.assert_array_equal(d, D)
     actual = observed_variance(arm, natural, alpha, (-1 / O, B / O**2), ratio=((8, B, O, F, D),))
-    assert actual == pytest.approx((expected, expected), abs=1e-10, rel=1e-9)
+    assert actual == pytest.approx(expected, abs=1e-10, rel=1e-9)
 
 
 def test_fraction_poles():
@@ -1609,9 +1660,12 @@ def test_fraction_cancellation():
     # The first arm has no net gradient. Its empty followers cannot move the bound.
     arm = _record(np.ones(2, int), np.array([1.0, 0.0]), 0.0, q=np.ones(2))
     natural = replace(arm, chances=(np.full((2, 2), 0.5),), response=np.ones((2, 2)))
-    assert observed_variance(
-        arm, natural, 0.05, (-4.0, 8.0), ratio=((2, 0.5, 0.25, np.ones(2), np.zeros(2)),)
-    ) == (0.0, 0.0)
+    assert (
+        observed_variance(
+            arm, natural, 0.05, (-4.0, 8.0), ratio=((2, 0.5, 0.25, np.ones(2), np.zeros(2)),)
+        )
+        == 0.0
+    )
 
 
 def test_fraction_unequal_folds():

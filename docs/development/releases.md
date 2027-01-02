@@ -13,9 +13,11 @@ keep another candidate and a bootstrap may retain more draws, changing the inter
 
 Ratios of policies that share rows can now have wider, asymmetric intervals.
 Attributable risks and fractions, indirect mediation effects and incremental
-mediation effects also account for outcomes that few rows decide. A sensitivity
-analysis can keep a tilted point but withhold its limits at a shift where too few
-responders show both outcomes. See [inference](../technical-reference/inference.md#small-sample-scale).
+mediation effects also account for outcomes that few rows decide.
+For binary outcomes, [missingness tilts](../technical-reference/validation-methods.md#targeted-missingness-tilt)
+now give limits for attributable risk and fraction where the table used to say
+“Missing limits”. Points stay fixed. Existing intervals can widen by more than
+10%. With weak overlap an interval can still miss even with both outcomes observed.
 
 Estimates that use a treatment arm with a single observed outcome now lose their interval
 for costs as well as yes/no outcomes. This includes a constant final outcome among a
