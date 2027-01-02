@@ -1350,22 +1350,34 @@ def smooth_contrast(
     inputs = [estimates[key] for key in chosen]
     slopes = _delta_gradient(function, [item.psi for item in inputs], gradient=gradient)
     # Decide the difference before changing its inference scale.
-    w = float(slopes[0])
-    level_pair = (
-        scale == "difference"
-        and cluster is None
-        and len(inputs) == 2
-        and any(p._before_level for p in inputs)
-        and all(p.scale == "level" and p.bounds == (0.0, 1.0) for p in inputs)
-        and w != 0
-        and abs(slopes[1] / w + 1) <= 1e-9
-        and abs(value / w - (inputs[0].psi - inputs[1].psi)) <= 1e-9
-    )
+    active = np.flatnonzero(slopes)
+    level_pair = False
+    if scale == "difference" and cluster is None and len(active) == 2:
+        i, j = active
+        arms = inputs[i], inputs[j]
+        if any(p._before_level for p in arms) and all(
+            p.scale == "level" and p.bounds == (0.0, 1.0) for p in arms
+        ):
+            w = float(slopes[i])
+            gap = arms[0].psi - arms[1].psi
+            slope_error = abs(slopes[j] / w + 1)
+            point_error = abs(value / w - gap)
+            # Both slopes can round outwards. Central differences can also
+            # lose precision on subtraction. Widen only the veto.
+            tol = 1e-6 if gradient is None else 2.01e-9
+            level_pair = slope_error <= tol and point_error <= 1e-9 + tol * abs(gap)
+            matched = len(inputs) == 2 and max(slope_error, point_error) <= 1e-9
     pair_transform = transform if level_pair else None
     if level_pair:
         transform = None
         # Numerical slopes can veto a pair but cannot certify a new spacing.
-        if _pair_weight is None and gradient is not None and w == -slopes[1] and abs(w) != 1:
+        if (
+            matched
+            and _pair_weight is None
+            and gradient is not None
+            and w == -slopes[1]
+            and abs(w) != 1
+        ):
             _pair_weight = w
             curve = w * (curves[0] - curves[1])
     if reference_of is not None and not stacked:
@@ -1564,7 +1576,7 @@ def smooth_contrast(
                 result = replace(
                     result, inference=CONSTANT_NODE_STATUS, support=support_at(CONSTANT_NODE_STATUS)
                 )
-            if not result.components or abs(abs(w) / result._unit - 1) > 1e-9:
+            if not matched or not result.components or abs(abs(w) / result._unit - 1) > 1e-9:
                 return result
             a, b = result.components
             constant = (CONSTANT_NODE_STATUS, CONSTANT_ARM_CELL_STATUS)
