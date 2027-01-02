@@ -53,7 +53,9 @@ Collaborative TMLE fits one treatment model for each candidate along its search.
 its reduced regressions on every round of its correction loop ([DR-TMLE](#dr-tmle)). The
 cross-fitting folds and the size of the learner library multiply each of those fits. With the
 default library the same data can take hours instead of seconds, so choose the learners for these
-two methods yourself. [Know what the default learners
+two methods yourself. A custom learner or splitter can prevent the automatic time warning,
+even when another model uses the default library. The fit skips an extra plan that could
+call your code. Collaborative TMLE still checks the plan it makes for its search. [Know what the default learners
 cost](run-time-and-memory.md#know-what-the-default-learners-cost) explains how to budget learner time.
 
 ### Collaborative TMLE
@@ -742,6 +744,8 @@ checks refit the model, so their cost is counted in refits; `plan_only=True` ret
 without fitting. Before any check runs, the plan also counts the fits of the default learner
 library that the refits make, against the learner fits of one fit of yours, and states their time
 where the [cost model](run-time-and-memory.md#know-what-the-default-learners-cost) prices them.
+That time covers the priced fits alone. The random forest can take longer than
+all the priced fits together.
 When that time passes an hour even with every core busy, `learners()` warns once, before the first
 check, and names the cheaper routes.
 

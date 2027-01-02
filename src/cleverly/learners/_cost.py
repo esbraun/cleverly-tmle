@@ -2,7 +2,7 @@
 
 :func:`cleverly.learners.library.default_library` is the only learner code whose cost the
 package states: a learner the user passes is the user's, and nothing here prices it.  Each
-member's single-thread CPU time has a form shaped by its algorithm (X138 plan A1 rev 6,
+member's single-thread CPU time has a form shaped by its algorithm (X138 plan A1 rev 7,
 cleverly-beta-plans ``rows/X138/``): gradient boosting a fixed cost plus a cost per column
 class, the forest a per-class tree cost with a width penalty, and the lasso its solver's
 work in rows times columns.  Each is fitted per (member, task) on the p02c calibration grid
@@ -14,7 +14,9 @@ the calibration fits on the calibration machine, on each untouched sealed design
 that misses ships unpriced: :data:`COSTS` has no entry for it, and the stated cost says
 the member is not priced and why.  The rev 5 gate (``p03b-results.txt``) failed for 5 of 6
 pairs; that failure stays on record.
-[p03c fills: the pairs that passed, and each lasso's priced domain.]
+Boosting passed for classification and regression at one and two threads. Lasso
+classification passed at one thread with at least four rarer-class events per column
+in an inner training fold (0.8 times training rows times minority share, divided by width).
 
 **Column classes.** A design column is binary (at most 2 distinct values), coded (3 to
 32), mid (33 to :data:`MAX_BINS`) or dense (more than :data:`MAX_BINS`, gradient boosting's
@@ -27,8 +29,8 @@ A stated cost is an estimate for planning, not a measurement: :data:`SPREAD` wid
 estimate by the calibration's tolerance (a factor of 1.5) times a declared factor of 2 for
 other hardware and machine state, which no run has measured; p02b saw a state factor of up
 to about 1.5 on the calibration machine itself.
-[p03c fills: the replication's between-session factor, and, if it times 1.5 passes 3.0,
-the sentence that the stated range does not cover it.]
+Calibration used one AMD EPYC 9B14 machine with one thread per core. No second session
+was measured, so the between-session factor is unknown.
 """
 
 from __future__ import annotations
@@ -543,8 +545,8 @@ class MemberCost:
         """The CPU and wall seconds of one fit at any thread count.
 
         Between modelled counts the log seconds are interpolated in ``log k``; above the
-        largest, CPU grows as ``k`` (an upper bound for threads that spin) and wall stays at
-        the largest's, and the price is flagged.
+        largest, CPU and wall both stay at the largest's and the price is flagged. Extra
+        threads can use more CPU time than this estimate allows.
 
         Parameters
         ----------
@@ -569,8 +571,7 @@ class MemberCost:
             return (*self.seconds(rows, shape, k, prevalence), False)
         top = counts[-1]
         if k > top:
-            cpu, wall = self.seconds(rows, shape, top, prevalence)
-            return cpu * k / top, wall, True
+            return (*self.seconds(rows, shape, top, prevalence), True)
         lo = max(c for c in counts if c < k)
         hi = min(c for c in counts if c > k)
         t = (math.log(k) - math.log(lo)) / (math.log(hi) - math.log(lo))
@@ -614,12 +615,67 @@ class MemberCost:
 
 #: (member, task) -> its model, fitted on the X138 p02c calibration grid by ``p03c_fit.py``
 #: and accepted on the sealed designs (the module docstring's gate).  A pair missing here is
-#: not priced, for the reason :data:`UNPRICED` gives.  [p03c fills: the emitted literals.]
-COSTS: dict[tuple[str, str], MemberCost] = {}
+#: not priced, for the reason :data:`UNPRICED` gives.
+COSTS: dict[tuple[str, str], MemberCost] = {
+    ("hist_gradient_boosting", "classification"): MemberCost(
+        cpu=Boosting(
+            f0=0.09688543,
+            f1=4.238306e-06,
+            a=(0.0009196025, 0.001650424, 0.001650424, 0.03193083),
+            b=(1.176312e-06, 6.2481e-07, 6.2481e-07, 3.221855e-06),
+        ),
+        cpu_delta={
+            2: Delta(
+                g0=0.138746,
+                u=(0.0001369446, 0.0001326676, 0.0001326676, 0.02426568),
+                t=(7.986434e-08, 3.995257e-08, 3.995257e-08, 6.125487e-08),
+            )
+        },
+        wall_delta={
+            2: Delta(
+                g0=4.248354e-18,
+                u=(4.248354e-18, 4.248354e-18, 4.248354e-18, 0.005169071),
+                t=(4.248354e-18, 4.248354e-18, 4.248354e-18, 4.248354e-18),
+            )
+        },
+    ),
+    ("lasso", "classification"): MemberCost(
+        cpu=LassoLogistic(
+            f0=0.05947593, f1=8.421326e-06, c=2.842969e-06, ch=0.0, v0=4.0, ceiling=None
+        )
+    ),
+    ("hist_gradient_boosting", "regression"): MemberCost(
+        cpu=Boosting(
+            f0=0.09697937,
+            f1=3.673683e-06,
+            a=(0.000814043, 0.001577646, 0.001577646, 0.03154356),
+            b=(1.302007e-06, 6.899201e-07, 6.899201e-07, 3.327173e-06),
+        ),
+        cpu_delta={
+            2: Delta(
+                g0=0.1396921,
+                u=(5.977545e-05, 0.0001343452, 0.0001343452, 0.02462613),
+                t=(1.059828e-07, 3.883874e-08, 3.883874e-08, 6.276597e-08),
+            )
+        },
+        wall_delta={
+            2: Delta(
+                g0=4.248354e-18,
+                u=(4.248354e-18, 4.248354e-18, 4.248354e-18, 0.005468449),
+                t=(4.248354e-18, 4.248354e-18, 4.248354e-18, 4.248354e-18),
+            )
+        },
+    ),
+}
 
 #: Why a (member, task) missing from :data:`COSTS` is not priced, as a clause after "not
-#: priced".  [p03c fills: one entry per pair that missed the gate.]
-UNPRICED: dict[tuple[str, str], str] = {}
+#: priced".
+_MISS = "the model predicted more than 1.5 times the measured CPU time on a test design"
+UNPRICED: dict[tuple[str, str], str] = {
+    ("random_forest", "classification"): _MISS,
+    ("random_forest", "regression"): _MISS,
+    ("lasso", "regression"): _MISS,
+}
 
 #: The reason of a missing pair :data:`UNPRICED` does not name.
 NO_MODEL = "no cost model for it passed the calibration gate"
@@ -718,7 +774,7 @@ def _figure(hours: float) -> str:
 
 
 def not_priced_notes(plan: Any) -> tuple[str, ...]:
-    """One sentence per default-library member and task whose fits are not priced, and why.
+    """What the price leaves out, why, and how to budget the missing work.
 
     Parameters
     ----------
@@ -741,6 +797,18 @@ def not_priced_notes(plan: Any) -> tuple[str, ...]:
         if item.ceiling is not None:
             text += f"; the solver can take up to {_figure(item.ceiling / 3600.0)} on them"
         notes.append(text + ".")
+    others = plan.unpriced_fits - sum(item.fits for item in plan.unpriced_members)
+    if others:
+        notes.append(f"{others:,} default-library candidate fits have no price and are left out.")
+    if any(item.member == "random_forest" for item in plan.unpriced_members):
+        notes.append(
+            "The missing forest can take most of the time. A smaller library without it can "
+            "save time but may change the estimate."
+        )
+    notes.append(
+        "Predictions and learners you supply outside the default library are excluded. "
+        "Time a representative fit before budgeting the full run."
+    )
     return tuple(notes)
 
 
@@ -757,10 +825,7 @@ def suppressed_text(plan: Any) -> str:
     str
         The sentence, with the priced members' share when there is one.
     """
-    text = (
-        "No total is stated: histogram gradient boosting, which dominates the default "
-        "library's time, is not priced."
-    )
+    text = "No total is stated because histogram gradient boosting is not priced."
     if plan.default_core_hours is not None:
         text += (
             f" The other members' {plan.priced_fits:,} priced fits alone are estimated at "
@@ -775,7 +840,7 @@ def core_hours_text(point: float, low: float, high: float) -> str:
     Parameters
     ----------
     point : float
-        The estimate, single-thread CPU hours.
+        The point estimate in CPU hours.
     low : float
         The low end of its range.
     high : float
@@ -820,8 +885,9 @@ def extrapolation_notes(plan: Any) -> tuple[str, ...]:
         )
     if plan.beyond_threads:
         notes.append(
-            "Some fits run on more threads than the cost model was measured at; their CPU time "
-            "is scaled from the largest measured count and their wall time held at it."
+            "Some fits use more threads than the model covers. Their CPU and elapsed times "
+            "stay at the estimates for two threads for boosting or one for lasso. Extra "
+            "threads can increase CPU time, so the estimate can be too low."
         )
     if plan.shape_unknown:
         notes.append(
@@ -876,16 +942,15 @@ def cost_lines(
             shortest = low / max(1, cores)
         if shortest is not None:
             wall = f"{duration_text(shortest)} to {duration_text(high)}"
-    notes += [
-        "On k busy cores the wall time is at best the CPU time divided by k, and at worst the "
-        "CPU time itself, on one thread.",
-        "The CPU time is an estimate for planning from a cost model of the default learner "
-        "library's own members, not a measurement. Its range allows for the model's error "
-        "and, as an assumption, for other hardware.",
-        "At threads_per_fit=None gradient boosting fits on its OpenMP threads and the random "
-        "forest and the lasso on one thread each. threads_per_fit and n_jobs use more cores "
-        "and change no number.",
-    ]
+    if hours is not None:
+        notes.extend(
+            (
+                "Only priced fits count. The full run can take longer than the high estimate.",
+                "The figures allow for model error and assumed differences between machines.",
+                "At threads_per_fit=None boosting uses OpenMP threads. The forest and the "
+                "lasso each use one thread.",
+            )
+        )
     members = plan.member_core_hours
     if members and hours is not None and hours[0] > 0.0 and not plan.total_suppressed:
         member, share = members[0]
@@ -895,13 +960,6 @@ def cost_lines(
         )
     notes.extend(extrapolation_notes(plan))
     notes.extend(not_priced_notes(plan))
-    others = plan.unpriced_fits - sum(item.fits for item in plan.unpriced_members)
-    if others:
-        notes.append(f"{others:,} default-library candidate fits have no price and are left out.")
-    notes.append(
-        "Prediction time is left out of the estimate, and so is any learner you pass other "
-        "than a SuperLearner on the default library."
-    )
     return cpu, wall, tuple(notes)
 
 
@@ -988,14 +1046,12 @@ def warning_text(
         priced it states no total, only the other members' share.
     """
     serial = _serial_sentences(plan) if plan.serial_work else ""
-    unpriced = " ".join(not_priced_notes(plan))
+    unpriced = " ".join(not_priced_notes(plan)) if plan.unpriced_fits or plan.priced_fits else ""
     unpriced = f" {unpriced}" if unpriced else ""
     options = (
-        "Cheaper options: "
-        "threads_per_fit= and n_jobs= use more cores and change no number; a SuperLearner "
-        "whose library leaves out the random forest; or one "
+        "Adjust threads_per_fit and n_jobs to use more cores. A cheaper option is one "
         "gradient-boosting learner of your choice (CatBoost, LightGBM, or scikit-learn's "
-        "HistGradientBoostingClassifier or Regressor). Price a choice with planned_fits() "
+        "HistGradientBoostingClassifier or Regressor). Count fits with planned_fits() "
         "before fitting. Fewer folds also cost less, but change the analysis."
     )
     if plan.total_suppressed:
@@ -1019,10 +1075,10 @@ def warning_text(
     if serial:
         both = f" {serial}"
         if together is not None:
-            both += f" Together the fit takes at least {duration_text(together)}."
+            both += f" The low estimate for both together is {duration_text(together)}."
     return (
-        f"The default learner library's {plan.priced_fits:,} planned candidate fits "
-        f"are estimated at {cpu}{extrapolated}: a wall time of "
+        f"The default learner library's {plan.priced_fits:,} priced candidate fits "
+        f"alone are estimated at {cpu}{extrapolated}, a wall time of "
         f"{wall} (from the CPU range's low end with every core its thread settings let each "
         f"learner use busy, out of {cores}, to its high end on one thread).{lead}{unpriced}"
         f"{both} {options}"

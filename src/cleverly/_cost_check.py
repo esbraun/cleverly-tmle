@@ -2,12 +2,13 @@
 
 An engine's ``fit`` that may resolve a learner to the default library is wrapped in
 :func:`cost_checked`.  Before its first learner, the outermost such fit counts its own fits
-with the engine's ``planned_fits`` step on the same arguments, and when the default library's
-priced fits would take over :data:`LINE_HOURS` of wall time even with every core the fit may
-use busy, it raises a :class:`~cleverly.exceptions.CostWarning` that states the cost and names
-cheaper options.  The warning is not recorded on the result, and the check changes no number:
-the plan step runs with warnings silenced, the global random states restored, and any error it
-raises left for the fit itself to raise.
+with the engine's ``planned_fits`` step on the same arguments if that needs no extra
+call into user code. When the default library's priced fits would take over :data:`LINE_HOURS`
+of wall time with all available cores busy, a :class:`~cleverly.exceptions.CostWarning`
+states the cost and names cheaper options.
+The warning is not recorded on the result, and the check changes no number:
+the plan step runs with warnings silenced and global random states restored. The fit
+itself reports data and configuration errors.
 
 A fit nested inside another (a bootstrap replicate, a subclass's ``super().fit``, a
 candidate of :func:`~cleverly.rank_exposures`) skips the check, because the outer plan already
@@ -28,6 +29,7 @@ import sys
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import numpy as np
@@ -280,12 +282,88 @@ def _openmp_threads(cores: int) -> int:
         return cores
 
 
+#: Packages whose learners a plan may read: it asks for their parameters and fits none of them.
+#: The warning itself names them as cheaper choices, so one of them in one slot must not
+#: silence the check of a slot left on the default library.
+_BOOSTERS = {
+    "catboost.core": ("CatBoost", "CatBoostClassifier", "CatBoostRegressor", "CatBoostRanker"),
+    "lightgbm.sklearn": ("LGBMModel", "LGBMClassifier", "LGBMRegressor", "LGBMRanker"),
+    "xgboost.sklearn": (
+        "XGBClassifier",
+        "XGBRegressor",
+        "XGBRanker",
+        "XGBRFClassifier",
+        "XGBRFRegressor",
+        "XGBModel",
+    ),
+}
+
+
+def _safe_inputs(*inputs: Any) -> bool:
+    """Can an extra preview read these settings without entering user code?
+
+    Inspect storage only, before even asking a learner for its parameters. A callback
+    can sit inside a policy, a splitter inside a pipeline, or a known mechanism inside
+    prepared data. Stop at an unknown object rather than trying its interface. Arrays
+    and frames hold observations, so the check need not walk the rows.
+    """
+    seen: set[int] = set()
+
+    def safe(value: Any) -> bool:
+        kind = type(value)
+        if kind in (str, bytes, float, int, bool, type(None), range, np.ndarray):
+            return True
+        if id(value) in seen:
+            return True
+        seen.add(id(value))
+        if kind in (list, tuple, set, frozenset):
+            return all(map(safe, value))
+        if kind in (dict, MappingProxyType):
+            return all(safe(k) and safe(v) for k, v in value.items())
+        module = kind.__module__
+        package = module.partition(".")[0]
+        if package in ("pandas", "polars", "pyarrow") or module == "numpy":
+            return True
+        if module in _BOOSTERS:
+            source = sys.modules.get(module)
+            if source is None or not any(vars(source).get(n) is kind for n in _BOOSTERS[module]):
+                return False
+            # CatBoost stores a native handle alongside its Python parameters.
+            native = sys.modules.get("catboost._catboost")
+            return all(
+                safe(k)
+                and (
+                    (
+                        module == "catboost.core"
+                        and k == "_object"
+                        and native is not None
+                        and type(v) is vars(native).get("_CatBoost")
+                    )
+                    or safe(v)
+                )
+                for k, v in vars(value).items()
+            )
+        if not module.startswith(("cleverly.", "sklearn.")):
+            return False
+        # DefaultLibrary is a list subclass. Its entries may include user learners. Read the
+        # stored entries: the levels of a vector treatment refuse every read of their own.
+        if isinstance(value, list):
+            return all(map(safe, list.__iter__(value)))
+        if isinstance(value, tuple):
+            return all(map(safe, tuple.__iter__(value)))
+        if dataclasses.is_dataclass(value):
+            return all(safe(getattr(value, f.name)) for f in dataclasses.fields(value))
+        return hasattr(value, "__dict__") and safe(vars(value))
+
+    return all(map(safe, inputs))
+
+
 def may_use_default(estimator: Any) -> bool:
     """Whether a learner slot of ``estimator`` is left to, or set to, the default library.
 
     A cheap screen that spares a fit its plan step when no learner slot can reach the default
     library; an engine with optional slots left at ``None`` (TMLE's missingness or sampling
-    learners) always runs it, at a few milliseconds.  It reads every
+    learners) can still need a plan.  It reads every
     attribute named ``*learner``, also inside a settings mapping or dataclass (EP keeps its
     nuisance learners in one, a method in its model spec), and looks inside wrappers such as a
     screened learner or a pipeline.  A slot that is
@@ -296,6 +374,8 @@ def may_use_default(estimator: Any) -> bool:
         value is None or _holds_default(value)
         for name, value in _walk(_parts(estimator))
         if name.endswith("learner")
+        # StructuralNestedMean falls back to outcome_learner for regression.
+        and not (name == "regression_learner" and value is None)
     )
 
 
@@ -321,6 +401,7 @@ def _plan_quietly(plan: Callable[[], PlannedFits]) -> PlannedFits | None:
     and raises its own error, so the check never refuses.  Any other error is a fault in the
     count or the price and propagates.
     """
+    from ._planned_fits import _preview_cv
     from ._support import records_off
     from ._warnings import suppressed
     from .exceptions import CleverlyError
@@ -328,17 +409,19 @@ def _plan_quietly(plan: Callable[[], PlannedFits]) -> PlannedFits | None:
     # The legacy global state, which a plan step without a seed could draw from.
     numpy_state = np.random.get_state()  # noqa: NPY002
     python_state = random.getstate()
+    token = _preview_cv.set({})
     try:
         with suppressed(Warning), marked(), records_off():
             return plan()
     except CleverlyError:
         return None
     finally:
+        _preview_cv.reset(token)
         np.random.set_state(numpy_state)  # noqa: NPY002
         random.setstate(python_state)
 
 
-def check(estimator: Any, plan: Callable[[], PlannedFits]) -> PlannedFits | None:
+def check(estimator: Any, plan: Callable[[], PlannedFits], *inputs: Any) -> PlannedFits | None:
     """Warn when the priced fits and serial work pass :data:`LINE_HOURS` at best.
 
     The record's default-library fits are priced over the cores their thread settings use,
@@ -355,12 +438,14 @@ def check(estimator: Any, plan: Callable[[], PlannedFits]) -> PlannedFits | None
         The engine about to fit.
     plan : callable
         Returns the engine's ``planned_fits`` record of the same call.
+    *inputs : object
+        Fit arguments to screen alongside the engine before adding a preview.
 
     Returns
     -------
     PlannedFits or None
         The record read, or ``None`` when no slot can use the default library (and the
-        engine prices no serial work) or the plan step raised.
+        engine prices no serial work), an extra plan could run user code, or the plan raised.
     """
     from .learners import _cost
 
@@ -373,12 +458,17 @@ def check(estimator: Any, plan: Callable[[], PlannedFits]) -> PlannedFits | None
         record = _plan_quietly(plan)
         search_text = None if record is None else statement(record)
     serial = bool(getattr(type(estimator), "_cost_serial_work", False))
-    # Serial work carries its own price, so it is planned while the library's prices are
-    # still empty (X171-F5).
-    if not (serial or (_cost.COSTS and may_use_default(estimator))):
+    # Search and serial plans already run with an empty table. Reuse those
+    # records without probing learner hooks. Screen only an additional plan.
+    if not serial and not _cost.COSTS:
         _warn_cost(search_text)
         return record
-    if record is None and not callable(statement):
+    if not callable(statement):
+        if not serial:
+            if not _safe_inputs(estimator if inputs else _parts(estimator), *inputs):
+                return None
+            if not may_use_default(estimator):
+                return None
         record = _plan_quietly(plan)
     if record is None or (record.default_core_hours is None and record.serial_core_hours is None):
         _warn_cost(search_text)
@@ -437,7 +527,7 @@ def cost_checked(plan_method: str = "_planned_fits") -> Callable[[F], F]:
             args = tuple(_replayable(value) for value in args)
             kwargs = {name: _replayable(value) for name, value in kwargs.items()}
             with marked():
-                check(self, lambda: getattr(self, plan_method)(*args, **kwargs))
+                check(self, lambda: getattr(self, plan_method)(*args, **kwargs), args, kwargs)
                 return fit(self, *args, **kwargs)
 
         return wrapper  # type: ignore[return-value]
@@ -517,7 +607,7 @@ def cost_checked_call(
                 bound.apply_defaults()
                 arguments = {k: v for k, v in bound.arguments.items() if k not in drop}
                 held = None if engine is None else arguments.get(engine)
-                check(_Defaults() if held is None else held, lambda: plan(**arguments))
+                check(_Defaults() if held is None else held, lambda: plan(**arguments), arguments)
                 return func(*args, **kwargs)
 
         return wrapper  # type: ignore[return-value]

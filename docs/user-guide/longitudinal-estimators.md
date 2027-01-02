@@ -36,9 +36,13 @@ censoring ensemble on each fold, and the history each model reads grows with the
 people, 100 covariates and 5 time points, a fit with the default learners on one thread had not
 finished after 5 hours. With CatBoost it took 22 minutes. These timings describe that run alone.
 
-Use `planned_fits` to count candidate fits. The shipped cost table has no prices for the
-default learners, so `plan.default_core_hours` returns `None`. Check `plan.unpriced_members`
-and budget time on your own machine. Even a long fit can start without a learner-time warning.
+Use `planned_fits` to count candidate fits before you start. When none has a price,
+`plan.default_core_hours` returns `None`. Otherwise, the figure covers the priced fits
+alone. It leaves out the random forest, which can take most of the time, and the lasso for
+regression. Read `plan.unpriced_members` for the missing work at each task. Time a smaller
+run even if you see no warning, or try a smaller library without the forest. For example,
+if a treatment rule at a later visit calls your function, LTMLE and SDR skip the automatic
+cost check. Asking for a plan yourself can run the rule.
 [Know what the default learners cost](run-time-and-memory.md#know-what-the-default-learners-cost)
 explains the separate warnings for the cost of collaborative survival selection and the
 number of treatment fits in point-treatment collaborative TMLE.

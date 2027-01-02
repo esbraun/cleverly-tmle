@@ -89,12 +89,39 @@ There, an LTMLE fit over 5 time points at 100,000 rows and 100 covariates had no
 Incremental treatment-policy (IPSI) and discrete-time survival fits of the same size behaved
 the same way: no result after 5 hours with the default learners, about an hour with CatBoost.
 
-With the empty price table shipped in 0.2.11, `planned_fits` counts the candidate fits but cannot estimate the default
-library's CPU time. The cost model failed its holdout check. Read `plan.unpriced_members`
-for the learners without a price and `plan.unpriced_fits` for their fit count.
-`plan.default_core_hours` returns `None`. A fit can take hours without triggering a
-`CostWarning` for learner time. To budget a run, time a representative fit on your
-machine with the same thread settings.
+The CPU time in `planned_fits` is an estimate for part of the work, so expect the full run to
+take longer. It covers boosting and, when the less common class has enough examples, lasso
+classification. It leaves out the random forest, which can take most of the time, and lasso
+regression. It also leaves out predictions and learners you supply outside the default library.
+Read `plan.unpriced_members` for the reasons and `plan.unpriced_fits` for the count of omitted
+default fits.
+
+`plan.default_core_hours` gives the estimate, a low figure at your thread settings and a
+high figure on one thread. It returns `None` when no default fit has a price. Above two
+threads for boosting or one for lasso, the estimate keeps both CPU and elapsed time per fit
+at those counts. Extra threads can use more CPU time, so the estimate can be too low.
+They can also leave room for fewer fits at once. With `threads_per_fit=None`, the estimate
+uses one thread for lasso. For boosting it uses the OpenMP limit or each parallel job's
+share of the available cores, whichever is smaller. See
+[the default library](../technical-reference/nuisance-learners.md#the-default-library) for the
+calibration limits.
+
+A fit can raise a `CostWarning` when the priced work alone would take over an hour even
+with all the cores it can use. A silent fit can still take hours. Time a representative
+fit on your machine with the same thread settings before you budget the run.
+
+If you supply a function, the fit skips the extra cost check so it can call your function
+in the usual order. This includes treatment rules, densities, weights, model designs and
+functions for later visits. You can also miss the warning with a custom learner or splitter,
+even inside a pipeline, or another object the check cannot inspect safely. Standard scikit-learn,
+CatBoost, LightGBM and XGBoost learners can pass the check. A stored callback, a random
+generator or an opaque fitted object can still prevent it. The skip applies to the
+whole fit, including a ranking of exposures or a trial with external data.
+
+Call `planned_fits()` yourself if you need the count. It can run your functions, so use
+a fresh instance for the fit if their answers depend on earlier calls. Collaborative TMLE
+and methods that already plan their own serial work still use that plan to check the cost.
+Those plans can also run your functions.
 
 A method can also price serial work of its own, outside any learner fit, such as a search whose
 steps each wait on the last. `plan.serial_work` lists it, `plan.serial_core_hours` gives its CPU

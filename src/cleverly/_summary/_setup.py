@@ -1436,11 +1436,16 @@ def planned_fits_summary(plan: PlannedFits, detail: Detail) -> Summary:
         (vocabulary.PLANNED_FOLDS, vocabulary.PLANNED_FOLDS_TEXT[plan.folds]),
     ]
     cost_notes: tuple[str, ...] = ()
-    if plan.default_core_hours is not None or plan.unpriced_members:
+    if plan.default_core_hours is not None or plan.unpriced_fits:
         from ..learners._cost import cost_lines
 
         cpu, _, cost_notes = cost_lines(plan, None)
+        if plan.default_core_hours is not None and plan.unpriced_fits:
+            cpu += ", priced fits alone"
         header.append((vocabulary.PLANNED_COST, cpu))
+    elif total:
+        # A header fact, because the short summary carries no section for it.
+        header.append((vocabulary.PLANNED_COST, vocabulary.PLANNED_COST_NONE))
     if plan.serial_core_hours is not None:
         from ..learners._cost import serial_lines
 

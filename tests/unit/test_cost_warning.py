@@ -363,6 +363,35 @@ class _Engine:
 
 
 @pytest.mark.usefixtures("expensive")
+@pytest.mark.parametrize("package", ["catboost.core", "xgboost", "lightgbm_custom"])
+def test_a_module_name_cannot_enable_the_check(package: str) -> None:
+    """The screen must refuse a user class even under a package name."""
+    from cleverly.estimators import TMLE
+
+    learner = type("Booster", (LogisticRegression,), {"__module__": package})()
+    learner._handle = object()  # a compiled model, which the screen cannot look into
+    engine = TMLE(treatment_learner=learner, random_state=0, q_bounds=(-20.0, 20.0))
+    kwargs: dict[str, Any] = {"outcome": "Y", "treatment": "A", "covariates": ["W1", "W2", "W3"]}
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        _cost_check.check(engine, lambda: engine._planned_fits(_point_frame(), **kwargs))
+    assert not any(item.category is cleverly.CostWarning for item in caught)
+
+
+@pytest.mark.parametrize(
+    ("package", "name"),
+    [("catboost", "CatBoostRegressor"), ("lightgbm", "LGBMRegressor"), ("xgboost", "XGBRegressor")],
+)
+def test_booster_storage(package: str, name: str) -> None:
+    cls = getattr(pytest.importorskip(package), name)
+    assert _cost_check._safe_inputs(cls())
+    assert not _cost_check._safe_inputs(cls(random_state=np.random.default_rng(1)))
+    learner = cls()
+    learner.hook = lambda: None
+    assert not _cost_check._safe_inputs(learner)
+
+
+@pytest.mark.usefixtures("expensive")
 def test_a_plan_step_refusal_leaves_the_fit_to_raise() -> None:
     def refused() -> Any:
         raise cleverly.DataError("plan only")
@@ -766,8 +795,15 @@ def test_unpriced_longitudinal_examples(monkeypatch: pytest.MonkeyPatch) -> None
         "censoring_learner": LogisticRegression(),
         "pseudo_learner": LinearRegression(),
     }
+    partial = study.planned_fits(target, random_state=0, threads_per_fit=4)
+    assert partial.default_core_hours is not None and partial.beyond_threads
+    assert 0 < partial.priced_fits < partial.total_candidate_fits
+    assert partial.priced_fits + partial.unpriced_fits == partial.total_candidate_fits
+    assert any(item.member == "random_forest" for item in partial.unpriced_members)
     for options in ({}, reduced):
-        plan = study.planned_fits(target, random_state=0, **options)
+        with monkeypatch.context() as patch:
+            patch.setattr(_cost, "COSTS", {})
+            plan = study.planned_fits(target, random_state=0, **options)
         assert plan.default_core_hours is None
         status = guide.split("`plan.default_core_hours`", 1)[-1].split(".", 1)[0]
         assert f"`{plan.default_core_hours}`" in status

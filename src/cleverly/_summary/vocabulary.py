@@ -6155,6 +6155,7 @@ PLANNED_NO_NOTES: Final = (
     "The correction step that follows the model fits fits no learner and is not counted."
 )
 PLANNED_COST: Final = "Default CPU"
+PLANNED_COST_NONE: Final = "no learner here is priced; time one fit first"
 SECTION_PLANNED_COST: Final = "What the time estimate covers"
 PLANNED_SERIAL: Final = "Serial CPU"
 # ----------------------------------------------------------------- planned refits (X106 G2)
