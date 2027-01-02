@@ -431,11 +431,20 @@ fit's confidence level. Take no residual credit for this group. Equal sets of
 rows with the same value count once. Exact cancellation costs nothing.
 
 For risks $a,b$ the multipliers are $1,-1$ for subtraction, $1/a,-1/b$ for log
-risk ratios and $1/[a(1-a)],-1/[b(1-b)]$ for log odds ratios. A restricted mean difference
-that equals one grid spacing $h$ times a risk difference uses $1,-1$ on the risks. Its added
-variance is then $h^2$ times that of the risk difference.
-A contrast built directly with `linear_functional` is withheld where the estimates it is given
-hold differences of the same two risks that disagree, or one withheld for another reason.
+risk ratios and $1/[a(1-a)],-1/[b(1-b)]$ for log odds ratios.
+
+For a direct difference $d(a-b)$ with a constant level, the fit checks the point
+and influence curve in risk units. The sign of $d$ determines which risk comes
+first. The added variance scales by $d^2$. For example, if the risk difference
+has limits $[L,U]$, twice that difference has limits $[2L,2U]$. On a grid
+with one contributing risk per plan and spacing $h>0$, the difference in time
+lost has limits $[hL,hU]$ and the difference in survival time has limits
+$[-hU,-hL]$. Unequal absolute weights do not give this identity.
+
+For a non-unit scale, supply the opposite slopes with `gradient=` in
+`result.contrast()` or give the weights to `linear_functional`. If stored differences that account for a constant level
+disagree on the variance in risk units or on the leverage correction, the fit
+withholds both orders. A separate reason to withhold a stored pair still applies.
 
 Assign each last-visit group or shared entry wholly inside a level to that
 level once. Use the smallest containing level, breaking ties by row order.

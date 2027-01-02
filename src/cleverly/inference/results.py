@@ -1349,6 +1349,26 @@ def smooth_contrast(
         curve = _pair_weight * (curves[0] - curves[1])
     inputs = [estimates[key] for key in chosen]
     slopes = _delta_gradient(function, [item.psi for item in inputs], gradient=gradient)
+    # Only declared slopes establish a non-unit scale. Finite differences
+    # can approximate opposite weights even for a different estimand.
+    if (
+        _pair_weight is None
+        and gradient is not None
+        and scale == "difference"
+        and transform is None
+        and cluster is None
+        and len(inputs) == 2
+        and any(p._before_level for p in inputs)
+        and all(p.scale == "level" and p.bounds == (0.0, 1.0) for p in inputs)
+    ):
+        w = float(slopes[0])
+        if (
+            w == -slopes[1] != 0
+            and abs(w) != 1
+            and abs(value / w - (inputs[0].psi - inputs[1].psi)) <= 1e-9
+        ):
+            _pair_weight = w
+            curve = w * (curves[0] - curves[1])
     if reference_of is not None and not stacked:
         # Rows that cancel between the inputs are 0 by algebra, so no count reads their rounding.
         curve = cleared_sum(curve, np.abs(np.column_stack(curves)) @ np.abs(slopes))
@@ -1489,10 +1509,29 @@ def smooth_contrast(
         )
 
     def level_difference(result: ParameterEstimate) -> ParameterEstimate:
+        def recompute(
+            private: dict[str, ParameterEstimate], *, adaptive: bool = False
+        ) -> ParameterEstimate:
+            return smooth_contrast(
+                private,
+                function,
+                chosen,
+                n=n,
+                alpha=alpha,
+                name=result.name,
+                scale=scale,
+                gradient=gradient,
+                own_target=own_target,
+                support_kind=support_kind,
+                reference_of=reference_of if adaptive else None,
+                _pair_weight=_pair_weight,
+                _unit_variance=_unit_variance,
+            )
+
         if (
-            result._adaptive_pair is not None
+            cluster is None
+            and result._adaptive_pair is not None
             and result.inference == CONSTANT_ARM_CELL_STATUS
-            and cluster is None
             and any(p._level_hits for p in inputs)
             and all(
                 p.supplies_inference
@@ -1510,21 +1549,7 @@ def smooth_contrast(
                         part, inference=before.inference, _before_level=None, _level_hits=()
                     )
                 )
-            candidate = smooth_contrast(
-                private,
-                function,
-                chosen,
-                n=n,
-                alpha=alpha,
-                name=result.name,
-                scale=scale,
-                gradient=gradient,
-                own_target=own_target,
-                support_kind=support_kind,
-                reference_of=reference_of,
-                _pair_weight=_pair_weight,
-                _unit_variance=_unit_variance,
-            )
+            candidate = recompute(private, adaptive=True)
             if candidate.supplies_inference and candidate._adaptive_pair == result._adaptive_pair:
                 return replace(
                     candidate,
@@ -1534,16 +1559,19 @@ def smooth_contrast(
                 )
             return result
         if (
-            result.components
+            cluster is None
+            and result.components
             and any(p._before_level for p in inputs)
-            and cluster is None
-            and np.allclose(np.asarray(slopes) / result._unit, [1.0, -1.0], atol=1e-9, rtol=0)
+            and np.allclose(
+                np.asarray(slopes) / result._unit,
+                [1.0, -1.0] if result.components[0] is inputs[0] else [-1.0, 1.0],
+                atol=1e-9,
+                rtol=0,
+            )
         ):
             from .influence import _level_difference, _matches_difference
 
-            a, b = inputs
-            if not _matches_difference(result, a, b):
-                return result
+            a, b = result.components
             # Hazard means can now both supply inference. The direct difference
             # still needs its own decision, including when the stored pair failed.
             if result.supplies_inference:
@@ -1559,46 +1587,48 @@ def smooth_contrast(
             found: list[tuple[bool, ParameterEstimate]] = []
             refused = False
             for stored in estimates.values():
-                if stored.components is None:
+                if stored.components is None or (
+                    stored._level_loss is None and stored.supplies_inference
+                ):
                     continue
                 if stored._level_loss is None:
                     # The components of a stored pair can have other names than its risks.
                     if {p.name for p in stored.components} == set(chosen) or {
                         id(p._record) for p in stored.components
                     } == {id(a._record), id(b._record)}:
-                        if not stored.supplies_inference and stored.inference not in constant:
+                        if stored.inference not in constant:
                             return result
                         refused = True
                     continue
-                for pair in ((a, b), (b, a)):
-                    if all(
-                        p._record is q._record for p, q in zip(pair, stored.components, strict=True)
-                    ):
-                        if (
-                            not stored._restored
-                            or not _matches_difference(stored, *pair)
-                            or any(
-                                p.folds is not q.folds
-                                or p.regret != q.regret
-                                or p.rule_widened != q.rule_widened
-                                or p.score_offset != q.score_offset
-                                for p, q in zip(pair, stored.components, strict=True)
-                            )
-                        ):
-                            return result
-                        same = pair[0] is a and stored._unit == result._unit
-                        found.append((same, stored))
-            exact = [stored for same, stored in found if same]
-            pairs = exact or [stored for _, stored in found]
-            if pairs:
-                stored = pairs[0]
+                left, right = stored.components
+                pair = (a, b) if left._record is a._record else (b, a)
+                if left._record is not pair[0]._record or right._record is not pair[1]._record:
+                    continue
+                if (
+                    not stored._restored
+                    or not _matches_difference(stored, *pair)
+                    or any(
+                        p.folds is not q.folds
+                        or p.regret != q.regret
+                        or p.rule_widened != q.rule_widened
+                        or p.score_offset != q.score_offset
+                        for p, q in zip(pair, stored.components, strict=True)
+                    )
+                ):
+                    return result
+                found.append((pair[0] is a and stored._unit == result._unit, stored))
+            if found:
+                # Use the fit's first pair as the source in both directions. Later
+                # derived copies can veto it but cannot supply a different bootstrap.
+                exact, stored = found[0]
                 rate = stored.variance / stored._unit**2
                 if any(
                     (other.leverage is None) != (stored.leverage is None)
                     or not np.isclose(other.variance / other._unit**2, rate, rtol=1e-9, atol=0)
-                    for other in pairs
+                    for _, other in found
                 ):
-                    return result
+                    variance = next((p.variance for same, p in found if same), result.variance)
+                    return replace(result, variance=variance)
                 if exact:
                     return replace(
                         stored,
@@ -1624,28 +1654,13 @@ def smooth_contrast(
             elif refused:
                 return result
             if (
-                a._record
-                and b._record
-                and a._record.population is b._record.population
+                a._record.population is b._record.population
                 and all(p._level_records == (p._record,) for p in inputs)
                 and a._record.fold_scale is None
                 and b._record.fold_scale is None
             ):
                 private = {key: p._before_level or p for key, p in zip(chosen, inputs, strict=True)}
-                candidate = smooth_contrast(
-                    private,
-                    function,
-                    chosen,
-                    gradient=gradient,
-                    n=n,
-                    alpha=alpha,
-                    name=result.name,
-                    scale=scale,
-                    own_target=own_target,
-                    support_kind=support_kind,
-                    _pair_weight=_pair_weight,
-                    _unit_variance=_unit_variance,
-                )
+                candidate = recompute(private)
                 if candidate.supplies_inference:
                     return _level_difference(candidate, (a, b), result.inference)
         return result
