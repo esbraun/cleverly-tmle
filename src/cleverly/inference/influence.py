@@ -2462,7 +2462,11 @@ class _EventHit(NamedTuple):
         where = f"Plan {self.plan!r}, horizon {self.horizon}, visit {self.visit}"
         if self.all_events:
             who = "all people at risk" if self.ipsi else "every follower"
-            fact = f"{where}, {who} with positive weight had the event{cause}."
+            # An earlier target of one carries a later certainty back. It counts no events there.
+            had = "had" if self.visit == self.horizon else "was predicted to have"
+            if self.ipsi and self.visit != self.horizon:
+                had = "were predicted to have"
+            fact = f"{where}, {who} with positive weight {had} the event{cause}."
         else:
             group = "people at risk" if self.ipsi else "followers"
             fact = f"{where} had no events{cause} among {group} with positive weight."

@@ -235,6 +235,23 @@ def test_weights_design():
     options = {"id": "g", "replicates": ReplicateDesign(columns=cols, type="JKn", strata="S")}
     r = fit(d, SDR, options=options)
     assert r.estimates[A]._event_hits and r.estimates[I].replicate is not None
+    # The replicate variance comes after the coefficients, so each route withholds again.
+    from cleverly.longitudinal.estimator import _refit_bound
+
+    for item in (r, r.repeats[0], _refit_bound(r, r.repeats[0], (0.1, 0.9))):
+        assert not item.estimates[A].supplies_inference
+        assert item.estimates[I].supplies_inference
+
+
+@pytest.mark.parametrize("engine", [SDR, IPSI])
+def test_late_certainty_counts_no_early_events(engine):
+    d = sample(6)
+    d.loc[d.A == 1, "Y2"] = 1.0
+    assert 0 < d.Y1[d.A == 1].mean() < 1
+    early, late = fit(d, engine).estimates[A]._event_hits
+    assert (early.visit, late.visit) == (1, 2) and early.all_events and late.all_events
+    assert "predicted to have the event" in early.sentence()
+    assert "had the event" in late.sentence()
 
 
 def test_recoding(monkeypatch):
