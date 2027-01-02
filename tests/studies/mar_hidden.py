@@ -148,6 +148,16 @@ def one(j, i, smoke):
                 mock = stack.enter_context(
                     patch.object(H, "_mar_floor", side_effect=lambda k: k == "rr" or original(k))
                 )
+            cuts = []
+            if mode in ("floor", "no_cross"):
+                find = H._qualifying_cuts
+
+                def watch(*args, **kw):
+                    found = find(*args, **kw)
+                    cuts.append(len(found[1]) > 0)
+                    return found
+
+                stack.enter_context(patch.object(H, "_qualifying_cuts", watch))
             warnings.simplefilter("always")
             f = (
                 TMLE(
@@ -172,7 +182,8 @@ def one(j, i, smoke):
             )
             es = [f.ratio("ey0", "ey_obs", kind="rr") if k == "natural" else f[k] for k in keys]
             if mock is not None:
-                assert mock.called
+                # These two act inside a qualifying cut. Without one the shipped rule is unchanged.
+                assert mock.called == (mode == "off" or any(cuts))
             return es, "|".join(sorted({v.category.__name__ for v in ws}))
 
     ref, _ = fit("off")

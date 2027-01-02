@@ -54,6 +54,13 @@ Report bias, both tails, mean and median widths, paired median relative widths,
 standard errors against spread, statuses, warnings and available caution subsets.
 Widths and spread for ratios use logs. No silent parity check applies.
 
+Cells 11 and 15 change a step that runs only when some group of rows qualifies.
+Require that step to run in exactly the draws with such a group. The first run
+of this declaration, at b97d6ed5, required it in every draw and stopped in cell 11,
+where 10 of 800 draws had no such group. It reached no verdict and no cell was
+read. Only this check changed. All cells run again with the same keys, and the
+1,764 blocks saved by the first run must equal the new ones byte for byte.
+
 Stop on any failure. Preserve all outputs, diagnose defects and use a fresh declaration
 after a repair. Confirm a shortfall on at least 3,000 independent draws before interpreting
 it. No tuning, optional stopping or conservative exception.
