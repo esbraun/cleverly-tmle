@@ -1529,7 +1529,7 @@ def smooth_contrast(
             and cluster is None
             and np.allclose(np.asarray(slopes) / result._unit, [1.0, -1.0], atol=1e-9, rtol=0)
         ):
-            from .influence import _level_difference, _matches_difference
+            from .influence import _level_difference, _matches_difference, _restored_at
 
             a, b = inputs
             if not _matches_difference(result, a, b):
@@ -1540,32 +1540,40 @@ def smooth_contrast(
                 result = replace(
                     result, inference=CONSTANT_NODE_STATUS, support=support_at(CONSTANT_NODE_STATUS)
                 )
+            # A restored pair of these two risks decides, whatever else is stored and in whatever
+            # order. One at the same spacing comes first. Without one, a stored pair that kept no
+            # interval keeps this one from getting it.
+            found: list[tuple[int, ParameterEstimate]] = []
+            refused = False
             for stored in estimates.values():
                 if stored.components is None:
                     continue
                 if stored._level_loss is None:
-                    if {p.name for p in stored.components} == set(chosen):
-                        return result
+                    refused |= {p.name for p in stored.components} == set(chosen)
                     continue
                 for sign, (left, right) in ((1, stored.components), (-1, stored.components[::-1])):
                     if a._record is left._record and b._record is right._record:
-                        if not stored._restored:
-                            return result
-                        if stored._unit != result._unit:
-                            # The same pair at another spacing is rebuilt below.
-                            continue
-                        return replace(
-                            stored,
-                            name=result.name,
-                            alpha=alpha,
-                            psi=sign * stored.psi,
-                            folds=stored.folds,
-                            regret=stored.regret,
-                            influence_curve=sign * stored.influence_curve,
-                            components=(a, b),
-                            _level_records=(a._record, b._record),
-                            _unspecified_contrast=implicit,
-                        )
+                        if stored._restored:
+                            found.append((sign, stored))
+                        refused = True
+            if found:
+                sign, stored = min(found, key=lambda item: item[1]._unit != result._unit)
+                if stored._unit != result._unit:
+                    return _restored_at(result, stored, (a, b))
+                return replace(
+                    stored,
+                    name=result.name,
+                    alpha=alpha,
+                    psi=sign * stored.psi,
+                    folds=stored.folds,
+                    regret=stored.regret,
+                    influence_curve=sign * stored.influence_curve,
+                    components=(a, b),
+                    _level_records=(a._record, b._record),
+                    _unspecified_contrast=implicit,
+                )
+            if refused:
+                return result
             if (
                 a._record
                 and b._record
@@ -1752,29 +1760,31 @@ def _difference_of_means(
         or any(part.scale != "level" for part in inputs)
     ):
         return estimate
+    unit = 1.0 if pair_weight is None else abs(pair_weight)
     for j in (0, 1):
         left, right = inputs[j], inputs[1 - j]
         if (
             left._adaptive is not None
             and right._adaptive is not None
             and left._adaptive.population is right._adaptive.population
-            and abs(slopes[j] - 1) <= 1e-9
-            and abs(slopes[1 - j] + 1) <= 1e-9
-            and abs(estimate.psi - (left.psi - right.psi)) <= 1e-9
+            and abs(slopes[j] / unit - 1) <= 1e-9
+            and abs(slopes[1 - j] / unit + 1) <= 1e-9
+            and abs(estimate.psi / unit - (left.psi - right.psi)) <= 1e-9
         ):
             a, b = left.influence_curve, right.influence_curve
-            curve = estimate.influence_curve
+            curve = estimate.influence_curve / unit
             if (
                 curve.shape == a.shape == b.shape
                 and curve.size
                 and np.max(abs(curve - (a - b)))
                 <= 1e-9 * max(1.0, float(np.max(abs(a))), float(np.max(abs(b))))
             ):
-                return replace(estimate, _adaptive_pair=(left._adaptive, right._adaptive))
+                return replace(
+                    estimate, _unit=unit, _adaptive_pair=(left._adaptive, right._adaptive)
+                )
     if any(part.bounds != (0.0, 1.0) for part in inputs):
         return estimate
     if pair_weight is not None:
-        unit = abs(pair_weight)
         first, second = inputs if pair_weight > 0 else reversed(inputs)
         bounded = replace(estimate, bounds=(-unit, unit), _unit=unit, _unit_variance=unit_variance)
         recorded = with_components(bounded, first, second)

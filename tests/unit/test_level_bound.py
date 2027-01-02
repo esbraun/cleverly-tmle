@@ -545,3 +545,207 @@ def test_early_group_and_last_level_overlap():
         amount = h.hidden_variance(one, zero, 0.05, level_counts=counts)
         # One zero gives a .975 limit for a common risk on all five people.
         assert 8 * reference_quantile(0.05) * np.sqrt(amount) >= 5 * 0.975
+
+
+def _gain(estimates, order, weight):
+    from cleverly.inference.results import linear_functional
+
+    return linear_functional(
+        estimates,
+        {order[0]: weight, order[1]: -weight},
+        n=estimates[order[0]].n,
+        name="gain",
+        scale="difference",
+        support_kind="restricted_mean_difference",
+        own_target=True,
+    )
+
+
+SPACINGS = (0.5, 1 / 3, 2.0, 30.0, 365.0, 1e-6)
+
+
+@pytest.fixture(scope="module")
+def spaced():
+    """One panel whose first decision leaves a constant level, at spacing 1 and at others."""
+    import pandas as pd
+    from sklearn.dummy import DummyClassifier, DummyRegressor
+
+    from cleverly.longitudinal import LTMLE, DynamicRegimen
+
+    i = np.arange(480)
+    a, b, s, z = i % 2, i // 2 % 2, i // 4 % 2, i // 8
+    event = (z % 7 < 1 + a + s) & ~((a == 1) & (s == 1))
+    frame = pd.DataFrame(
+        {
+            "A": a,
+            "B": np.where(event, np.nan, b),
+            "S": s,
+            "E": event.astype(int),
+            "Y": (event | (z % 11 == 2)).astype(int),
+        }
+    )
+    mix = DynamicRegimen("mix", (lambda h: np.asarray(h["S"]), 1), rule_kind="known")
+
+    def engine(horizon, bootstrap=0):
+        return LTMLE(
+            {"mix": mix, "fixed": (0, 1)},
+            reference="fixed",
+            n_folds=1,
+            random_state=6137,
+            treatment_learner=DummyClassifier(),
+            outcome_learner=DummyClassifier(),
+            pseudo_learner=DummyRegressor(),
+            simultaneous=False,
+            restricted_horizons=(horizon,),
+            n_bootstrap=bootstrap,
+        )
+
+    columns = {"treatment": ["A", "B"], "baseline": ["S"], "outcome": ["E", "Y"]}
+    unit = engine(2, 8).fit(frame, **columns)
+
+    def at(d, bootstrap=0):
+        return engine(2 * d, bootstrap).fit(replace(unit.data, time_grid=(d, 2 * d)))
+
+    return unit, at
+
+
+@pytest.mark.parametrize("d", SPACINGS)
+def test_spacing_of_a_stored_pair(spaced, d):
+    """Either order of the plans gives d times the interval at spacing 1."""
+    from tests.unit.test_restricted_mean_estimand import _same_units
+
+    unit, at = spaced
+    days = at(d)
+    for plans in (("mix", "fixed"), ("fixed", "mix")):
+        one = unit.rmtl(plans[0], 2, versus=plans[1])
+        other = days.rmtl(plans[0], 2 * d, versus=plans[1])
+        assert one._restored and one._added > 0 and other._restored
+        assert other.bounds == (-d, d)
+        _same_units(one, other, d)
+        assert other._hidden / d**2 == pytest.approx(one._hidden, rel=1e-11)
+        assert other.variance_source == one.variance_source
+
+
+def test_spacing_of_a_stored_pair_ignores_what_else_is_stored(spaced):
+    from tests.unit.test_restricted_mean_estimand import _same_units
+
+    unit, at = spaced
+    days = at(30.0)
+    risks = ["risk_regimen[fixed @ t=1]", "risk_regimen[mix @ t=1]"]
+    rates, kept = days.estimates, {}
+    kept["forward"], kept["backward"] = dict(rates), dict(reversed(rates.items()))
+    # Without the difference of the risks only the restricted means are left. One of them keeps
+    # no interval and comes first or last.
+    means = {n: e for n, e in rates.items() if not n.startswith("ate_")}
+    kept["means"], kept["means_backward"] = means, dict(reversed(means.items()))
+    for order in (risks, risks[::-1]):
+        one = _gain(unit.estimates, order, 1.0)
+        assert one._restored
+        for estimates in kept.values():
+            for weight in (1.0, 2.0, 30.0):
+                other = _gain(estimates, order, weight)
+                assert other._restored
+                _same_units(one, other, weight)
+
+
+def test_spacing_of_a_stored_pair_in_the_bootstrap(spaced):
+    unit, at = spaced
+    days = at(30.0, 8)
+    for plans in (("mix", "fixed"), ("fixed", "mix")):
+        one = unit.rmtl(plans[0], 2, versus=plans[1]).bootstrap
+        other = days.rmtl(plans[0], 60, versus=plans[1]).bootstrap
+        assert np.asarray(other.ci) == pytest.approx(30 * np.asarray(one.ci), rel=1e-11)
+
+
+@pytest.mark.parametrize("d", SPACINGS)
+def test_spacing_of_a_stratified_pair(d):
+    """The leverage the stored marginal pair has, or lacks, carries over to another spacing."""
+    from tests.unit.test_constant_level import _positive_pair, _transform_fit
+    from tests.unit.test_restricted_mean_estimand import _same_units
+
+    r = _transform_fit("rule", stratified=True)
+    names = [n for n in _positive_pair(r) if "[S=" not in n]
+    for order in (names, names[::-1]):
+        one, other = (_gain(r.estimates, order, w) for w in (1.0, d))
+        assert one._restored and one._added > 0
+        _same_units(one, other, d)
+
+
+@pytest.mark.parametrize("d", SPACINGS)
+@pytest.mark.parametrize("folds", [1, 5])
+def test_spacing_of_an_adaptive_pair(d, folds):
+    import pandas as pd
+    from sklearn.dummy import DummyClassifier
+
+    from cleverly.estimators import AdaptiveIPTW
+    from cleverly.interventions import Rule, Static
+    from tests.unit.test_restricted_mean_estimand import _same_units
+
+    i = np.arange(480)
+    a, s, z = i % 2, i // 4 % 2, i // 8
+    y = (z % 7 < 1 + a + s) & ~((a == 1) & (s == 1))
+    r = (
+        AdaptiveIPTW(
+            interventions=[Static(0), Rule(lambda h: h["S"], "mix", rule_kind="known")],
+            estimands=["ey_regime"],
+            reduced_outcome_learner=DummyClassifier(),
+            cross_fit=folds > 1,
+            n_folds=5,
+            random_state=6137,
+            simultaneous=False,
+        )
+        .fit(
+            pd.DataFrame({"A": a, "S": s, "Y": y.astype(int)}),
+            outcome="Y",
+            treatment="A",
+            covariates=["S"],
+            treatment_probabilities={0: np.full(480, 0.5), 1: np.full(480, 0.5)},
+        )
+        .single()
+    )
+    names = list(r.estimates)[:2]
+    for order in (names, names[::-1]):
+        one, other = (_gain(r.estimates, order, w) for w in (1.0, d))
+        assert one._adaptive_pair is not None and one._added > 0
+        _same_units(one, other, d)
+
+
+@pytest.mark.parametrize("d", (0.1, *SPACINGS))
+def test_a_covered_bound_adds_nothing_at_any_spacing(d):
+    """A bound that the node supplement covers exactly leaves no rounding error behind."""
+    from types import SimpleNamespace
+
+    from cleverly.inference.influence import ParameterEstimate
+
+    for bound in np.random.default_rng(719058629).uniform(1e-4, 1e-2, 50):
+
+        def reach(gradient, bound=bound):
+            return float(bound * gradient[0] ** 2)
+
+        x = SimpleNamespace(
+            node=SimpleNamespace(
+                loadings=SimpleNamespace(bound=reach),
+                gradient=np.array([d]),
+                node_variance=reach(np.array([d])),
+            ),
+            _unit=d,
+            _level_loss=None,
+            _several_decisions=True,
+            _hidden_factor=1.0,
+        )
+        ParameterEstimate._apply_bound(x, bound)
+        assert x._hidden <= 4e-16 * bound * d**2
+
+
+@pytest.mark.parametrize("d", (365.0, 1e-6))
+def test_a_pair_is_matched_in_risk_units(d):
+    """The tolerance is one on risks: a large spacing does not tighten it, a small one not widen."""
+    from cleverly.inference.influence import _matches_difference
+    from tests.unit.test_restricted_mean_estimand import _risk_pair
+
+    u = np.tile([1.0, -1.0, 1.0, -1.0], 10)
+    v = np.tile([1.0, 1.0, -1.0, -1.0], 10)
+    pair = _risk_pair(u, v, 0.4, 0.2, d)
+    for shift, same in ((0.0, True), (5e-10, True), (2e-9, False)):
+        moved = replace(pair, psi=pair.psi + shift * d, components=None)
+        assert _matches_difference(moved, *pair.components) is same

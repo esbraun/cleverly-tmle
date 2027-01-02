@@ -2914,9 +2914,10 @@ class ParameterEstimate:
     # A hint for forest labels when a custom function has no declared scale. A saved estimate
     # records it only when it is set. It has no effect on inference.
     _unspecified_contrast: bool = field(default=False, kw_only=True, compare=False, repr=False)
-    #: The difference is this many times ``components[0] - components[1]``.
+    #: Positive spacing: the difference is this many times ``components[0] - components[1]``.
     _unit: float = field(default=1.0, kw_only=True, repr=False)
-    #: The default variance of the difference before the multiplication by ``_unit``.
+    #: The default variance of the difference before the multiplication by ``_unit``, used while
+    #: it agrees with the current variance in risk units.
     _unit_variance: float | None = field(default=None, kw_only=True, compare=False, repr=False)
 
     def __getstate__(self) -> dict[str, Any]:
@@ -3390,7 +3391,6 @@ class ParameterEstimate:
                 if self._level_loss is not None
                 else hidden_variance(one, zero, self.alpha)
             )
-            bound *= self._unit**2
             if self._level_loss is not None and (not np.isfinite(bound) or bound < 0):
                 return None
             self._apply_bound(bound)
@@ -3398,8 +3398,12 @@ class ParameterEstimate:
         return self._hidden if skew and not reason else None
 
     def _apply_bound(self, bound: float) -> None:
-        existing = 0.0 if self.node is None else self.node.node_variance
-        object.__setattr__(self, "_hidden", max(0.0, bound - existing))
+        # ``bound`` is on the scale of the unscaled risks. Subtracting there keeps a bound that the
+        # node supplement covers exactly from leaving a rounding error at another spacing.
+        existing = 0.0
+        if self.node is not None:
+            existing = self.node.loadings.bound(self.node.gradient / self._unit)
+        object.__setattr__(self, "_hidden", max(0.0, bound - existing) * self._unit**2)
         if (
             (self._level_loss is not None and not self._fold_diagnostic)
             or not self._several_decisions
@@ -5503,6 +5507,31 @@ def _level_difference(
         _level_loss=loss,
         _fold_diagnostic=diagnostic,
         _level_records=tuple(p._record for p in public),
+    )
+
+
+def _restored_at(
+    result: ParameterEstimate,
+    stored: ParameterEstimate,
+    public: tuple[ParameterEstimate, ParameterEstimate],
+) -> ParameterEstimate:
+    """``result`` with the restored inference of ``stored``, the same two risks at another spacing.
+
+    The order of the risks can differ too. This is the one place that takes a stored pair to
+    another spacing: its variance rule, status, support and leverage carry
+    over, the variance times the squared ratio of the spacings. The point, curve, bounds and node
+    gradient are the ones of ``result``.
+    """
+    return _level_difference(
+        replace(
+            result,
+            inference=stored.inference,
+            support=stored.support,
+            variance=stored.variance * (result._unit / stored._unit) ** 2,
+            leverage=stored.leverage,
+        ),
+        public,
+        cast("InferenceStatus", stored._level_loss),
     )
 
 
