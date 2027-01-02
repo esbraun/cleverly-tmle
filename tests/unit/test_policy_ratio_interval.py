@@ -2258,6 +2258,38 @@ def test_missing_local_difference():
     assert e.ci[0] + e.ci[1] == pytest.approx(2 * e.psi)
 
 
+@pytest.mark.parametrize("key,top", [("ate", "ey1"), ("par", "ey_obs"), ("ey1", "ey1")])
+@pytest.mark.parametrize("shift,c", [(0.0, 1.0), (1.0, 0.01)])
+def test_missing_failed_probe_keeps_the_allowance(missing_fit, key, top, shift, c):
+    """A line that the check cannot follow loses the fitted range, never the variance."""
+    names = [top] if key == "ey1" else [top, "ey0"]
+
+    def line(p):
+        # Every draw's estimate lies inside this window, and every point of the check outside.
+        if any(abs(x - y) > 1e-3 for x, y in zip(p, here[0], strict=True)):
+            raise RuntimeError("no value here")
+        # Written term by term, the two slopes round apart.
+        return shift + c * p[0] - (c * p[1] if len(p) > 1 else 0.0)
+
+    draws = [r.estimates for r in missing_fit._repeats] or [missing_fit.estimates]
+    for estimates in draws:
+        here = [[estimates[name].psi for name in names]]
+        e = smooth_contrast(
+            estimates, line, names, n=missing_fit.n, cluster=missing_fit.data.cluster
+        )
+        full = smooth_contrast(
+            estimates,
+            lambda p: p[0] - p[1] if len(p) > 1 else p[0],
+            names,
+            n=missing_fit.n,
+            cluster=missing_fit.data.cluster,
+        )
+        assert full._added > 0
+        assert e.std_error == pytest.approx(c * full.std_error, rel=1e-6)
+        assert sum(e.ci) == pytest.approx(2 * e.psi)
+        assert not e._inherited_flag
+
+
 def test_missing_mixed_range():
     f = _mar_fit(_mar_data(), ("ey1",), repeats=3)
     e = f.contrast(
