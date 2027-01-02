@@ -489,7 +489,7 @@ from .hazard_backward import (
     plan_time_varying,
     target_time_varying,
 )
-from .ipsi import IPSICell, fit_cells_ipsi
+from .ipsi import IPSICell, fit_cells_ipsi, tilted_plans
 from .joint import (
     JointFit,
     StackSpec,
@@ -566,6 +566,7 @@ from .sequential import (
     SuppliedFactors,
     _filled_matrix,
     _level_rows,
+    _level_scale,
     at_risk_lower,
     at_risk_positivity,
     at_risk_threshold,
@@ -5376,6 +5377,13 @@ def _run_gformula(
     The models are fitted once and every plan reads the same uniforms, so a contrast is the
     difference of two cells that share their simulation error.
     """
+    # A policy makes the diagnostics read every node's observed density, including
+    # any tilt. Keep its factors for draws on simulated histories. Tilt-only plans
+    # have no policy numerator and need no attachment.
+    plans = tuple(
+        tilted_plans(data, (plan,), mechanism)[0] if plan.has_policy and plan.has_tilt else plan
+        for plan in plans
+    )
     fits, _ = run_gformula(
         data,
         plans,
@@ -8025,12 +8033,15 @@ def _observed_course(data: LongitudinalData, plan: Plan, horizon: int) -> bool:
 
 
 def _level_details(
-    data: LongitudinalData, fit: RegimenFit, support: BoolArray | None = None
+    data: LongitudinalData,
+    fit: RegimenFit,
+    support: BoolArray | None = None,
+    scale: float | None = None,
 ) -> tuple[str, ...]:
     return tuple(
         f"{fit.regimen.label} at horizon {fit.horizon}, visit {visit}, level {level}, "
         f"value {value:g} ({units} units)"
-        for visit, level, value, units in constant_levels(data, fit, support=support)
+        for visit, level, value, units in constant_levels(data, fit, support=support, scale=scale)
     )
 
 
@@ -8695,10 +8706,11 @@ def _msm_estimates(
                 else:
                     for cell, fit in checked:
                         rows = loaded[:, cell, column]
+                        scale = _level_scale(data, fit, rows)
                         blocks = groups[:, cell]
                         for block in [None, *np.unique(blocks[rows])]:
                             mask = rows if block is None else rows & (blocks == block)
-                            hits = _level_details(data, fit, mask)
+                            hits = _level_details(data, fit, mask, scale)
                             if hits:
                                 group = (
                                     "pooled" if block is None else "one separate part of the model"

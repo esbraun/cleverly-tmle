@@ -63,6 +63,11 @@ See [repeated splits](../user-guide/longitudinal-estimators.md#repeat-the-fold-d
 to one split. Its interval and support label can change. The point estimate stays the same.
 If you applied the correction yourself, remove that step.
 
+A [longitudinal working model](../technical-reference/msm-projections.md#the-longitudinal-projection)
+can now withhold an interval when a rounded interaction hid a constant outcome in one
+group. Each group uses the same rounding tolerance for outcomes the coefficient reads
+under that regimen at that horizon. The estimate and its diagnostic variance stay the same.
+
 [`ParametricMechanism`](../technical-reference/nuisance-learners.md#parametric-learners-with-a-stacked-score)
 can now fit tightly grouped predictions by centering and scaling their logits. Use `predict`
 or `predict_proba` to avoid cancellation in the expanded coefficients. A Super Learner may

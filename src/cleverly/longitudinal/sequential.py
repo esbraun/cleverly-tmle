@@ -5356,37 +5356,59 @@ def scored_rows(data: LongitudinalData, fit: RegimenFit) -> BoolArray:
     return rows & step.trained_on & (step.clever != 0)
 
 
+def _checks_levels(fit: RegimenFit) -> bool:
+    return not (
+        fit.at_risk_levels is not None
+        or fit.simulation is not None
+        or (not fit.steps and fit.hazard_clever is None)
+    )
+
+
+def _level_scale(data: LongitudinalData, fit: RegimenFit, support: BoolArray) -> float:
+    """Use the same outcome units for every part a coefficient reads in one cell."""
+    if not _checks_levels(fit):
+        return 0.0
+    h = fit.horizon
+    outcome = data.event_by(h, fit.cause) if data.is_survival else data.outcome_at(h)
+    rows = scored_rows(data, fit) & np.isfinite(outcome) & support
+    return float(np.max(np.abs(outcome[rows]), initial=0.0))
+
+
 def constant_levels(
-    data: LongitudinalData, fit: RegimenFit, *, support: BoolArray | None = None
+    data: LongitudinalData,
+    fit: RegimenFit,
+    *,
+    support: BoolArray | None = None,
+    scale: float | None = None,
 ) -> tuple[tuple[int, object, float, int], ...]:
     """Visit, received level, outcome and unit count on each flat part of a varying node."""
     return tuple(
         (time, label, value, int(mask.sum()))
-        for time, label, value, mask in _level_rows(data, fit, support)
+        for time, label, value, mask in _level_rows(data, fit, support, scale)
     )
 
 
 def _level_rows(
-    data: LongitudinalData, fit: RegimenFit, support: BoolArray | None = None
+    data: LongitudinalData,
+    fit: RegimenFit,
+    support: BoolArray | None = None,
+    scale: float | None = None,
 ) -> tuple[tuple[int, object, float, BoolArray], ...]:
     """Keep the exact final score rows, including for levels received earlier."""
     from ..inference.influence import one_value
 
-    if (
-        fit.at_risk_levels is not None
-        or fit.simulation is not None
-        or (not fit.steps and fit.hazard_clever is None)
-    ):
+    if not _checks_levels(fit):
         return ()
     h = fit.horizon
     outcome = data.event_by(h, fit.cause) if data.is_survival else data.outcome_at(h)
     rows = scored_rows(data, fit) & np.isfinite(outcome)
-    scale = float(np.max(np.abs(outcome[rows]), initial=0.0))
-    if one_value(outcome[rows], scale):
+    node_scale = float(np.max(np.abs(outcome[rows]), initial=0.0))
+    if one_value(outcome[rows], node_scale):
         return ()
     if support is not None:
         rows &= support
-        scale = float(np.max(np.abs(outcome[rows]), initial=0.0))
+    if scale is None:
+        scale = node_scale if support is None else float(np.max(np.abs(outcome[rows]), initial=0.0))
     hits = []
     for time in range(1, h + 1):
         if data.is_held_node(time) or data.node_kind(time) != "categorical":
