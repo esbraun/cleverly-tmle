@@ -1148,6 +1148,7 @@ def attributable(
     observed: float,
     *,
     fold: bool = False,
+    surfaces: tuple[FloatArray, FloatArray] | None = None,
 ) -> ParameterEstimate:
     """Read both solves at the reported means, including a tilt when present."""
     from ._hidden import observed_variance
@@ -1162,13 +1163,22 @@ def attributable(
     slopes = (
         (-1.0 / observed, reference / observed**2) if estimate.scale == "fraction" else (-1.0, 1.0)
     )
+    component = None
+    if estimate.scale == "fraction" and natural.tilt is None:
+        if surfaces is None:
+            raise RuntimeError("An untilted fraction needs both fitted surfaces")
+        component = (len(surfaces[0]), reference, observed, *surfaces)
     if fold:
         return replace(
             estimate,
             skew_interval=True,
-            _contrast=_PolicyInterval(0.0, 1, estimate.variance, fold=(arm, natural, slopes)),
+            _contrast=_PolicyInterval(
+                0.0, 1, estimate.variance, fold=(arm, natural, slopes, component)
+            ),
         )
-    bound, exact = observed_variance(arm, natural, estimate.alpha, slopes)
+    bound, exact = observed_variance(
+        arm, natural, estimate.alpha, slopes, ratio=(component,) if component else None
+    )
     return replace(
         estimate,
         skew_interval=True,
@@ -1547,32 +1557,79 @@ def smooth_contrast(
                 result = replace(
                     result, inference=CONSTANT_NODE_STATUS, support=support_at(CONSTANT_NODE_STATUS)
                 )
+            constant = (CONSTANT_NODE_STATUS, CONSTANT_ARM_CELL_STATUS)
+            if result.inference not in constant or a._record is None or b._record is None:
+                return result
+            # Every stored pair of these two risks is read, so their order does not matter. One that
+            # is withheld for a reason of its own, or that is not the difference of these risks as
+            # they are now, leaves this one withheld.
+            found: list[tuple[bool, ParameterEstimate]] = []
+            refused = False
             for stored in estimates.values():
                 if stored.components is None:
                     continue
                 if stored._level_loss is None:
-                    if {p.name for p in stored.components} == set(chosen):
-                        return result
-                    continue
-                for sign, (left, right) in ((1, stored.components), (-1, stored.components[::-1])):
-                    if a._record is left._record and b._record is right._record:
-                        if not stored._restored:
+                    # The components of a stored pair can have other names than its risks.
+                    if {p.name for p in stored.components} == set(chosen) or {
+                        id(p._record) for p in stored.components
+                    } == {id(a._record), id(b._record)}:
+                        if not stored.supplies_inference and stored.inference not in constant:
                             return result
-                        if stored._unit != result._unit:
-                            # The same pair at another spacing is rebuilt below.
-                            continue
-                        return replace(
-                            stored,
-                            name=result.name,
-                            alpha=alpha,
-                            psi=sign * stored.psi,
-                            folds=stored.folds,
-                            regret=stored.regret,
-                            influence_curve=sign * stored.influence_curve,
-                            components=(a, b),
-                            _level_records=(a._record, b._record),
-                            _unspecified_contrast=implicit,
-                        )
+                        refused = True
+                    continue
+                for pair in ((a, b), (b, a)):
+                    if all(
+                        p._record is q._record for p, q in zip(pair, stored.components, strict=True)
+                    ):
+                        if (
+                            not stored._restored
+                            or not _matches_difference(stored, *pair)
+                            or any(
+                                p.folds is not q.folds
+                                or p.regret != q.regret
+                                or p.rule_widened != q.rule_widened
+                                or p.score_offset != q.score_offset
+                                for p, q in zip(pair, stored.components, strict=True)
+                            )
+                        ):
+                            return result
+                        same = pair[0] is a and stored._unit == result._unit
+                        found.append((same, stored))
+            exact = [stored for same, stored in found if same]
+            pairs = exact or [stored for _, stored in found]
+            if pairs:
+                stored = pairs[0]
+                rate = stored.variance / stored._unit**2
+                if any(
+                    (other.leverage is None) != (stored.leverage is None)
+                    or not np.isclose(other.variance / other._unit**2, rate, rtol=1e-9, atol=0)
+                    for other in pairs
+                ):
+                    return result
+                if exact:
+                    return replace(
+                        stored,
+                        name=result.name,
+                        alpha=alpha,
+                        components=(a, b),
+                        _level_records=(a._record, b._record),
+                        _unspecified_contrast=implicit,
+                    )
+                if stored.leverage is None:
+                    # The other order or spacing. Everything is the contrast just computed but
+                    # the variance, which a fold average or a stratified fit has of its own.
+                    return _level_difference(
+                        replace(
+                            result,
+                            inference=stored.inference,
+                            support=stored.support,
+                            variance=rate * result._unit**2,
+                        ),
+                        (a, b),
+                        cast("InferenceStatus", stored._level_loss),
+                    )
+            elif refused:
+                return result
             if (
                 a._record
                 and b._record
@@ -1759,29 +1816,31 @@ def _difference_of_means(
         or any(part.scale != "level" for part in inputs)
     ):
         return estimate
+    unit = 1.0 if pair_weight is None else abs(pair_weight)
     for j in (0, 1):
         left, right = inputs[j], inputs[1 - j]
         if (
             left._adaptive is not None
             and right._adaptive is not None
             and left._adaptive.population is right._adaptive.population
-            and abs(slopes[j] - 1) <= 1e-9
-            and abs(slopes[1 - j] + 1) <= 1e-9
-            and abs(estimate.psi - (left.psi - right.psi)) <= 1e-9
+            and abs(slopes[j] / unit - 1) <= 1e-9
+            and abs(slopes[1 - j] / unit + 1) <= 1e-9
+            and abs(estimate.psi / unit - (left.psi - right.psi)) <= 1e-9
         ):
             a, b = left.influence_curve, right.influence_curve
-            curve = estimate.influence_curve
+            curve = estimate.influence_curve / unit
             if (
                 curve.shape == a.shape == b.shape
                 and curve.size
                 and np.max(abs(curve - (a - b)))
                 <= 1e-9 * max(1.0, float(np.max(abs(a))), float(np.max(abs(b))))
             ):
-                return replace(estimate, _adaptive_pair=(left._adaptive, right._adaptive))
+                return replace(
+                    estimate, _unit=unit, _adaptive_pair=(left._adaptive, right._adaptive)
+                )
     if any(part.bounds != (0.0, 1.0) for part in inputs):
         return estimate
     if pair_weight is not None:
-        unit = abs(pair_weight)
         first, second = inputs if pair_weight > 0 else reversed(inputs)
         bounded = replace(estimate, bounds=(-unit, unit), _unit=unit, _unit_variance=unit_variance)
         recorded = with_components(bounded, first, second)

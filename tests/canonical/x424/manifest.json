@@ -1,0 +1,26 @@
+{
+  "study": "x424",
+  "commit": "4a5594c1885f882a6dc4ad54f010a93c45fd0d3f",
+  "cells": [
+    "ordinary",
+    "few",
+    "reference",
+    "few_slope",
+    "extrap",
+    "extrap_slope",
+    "fold5",
+    "initial"
+  ],
+  "replicates": 4000,
+  "stream": 42481973,
+  "gate": 3724,
+  "study_module_sha256": {
+    "tests/studies/x424.py": "f1888e14af077e6c1d19b8bb68e2a68ef3453ab628d94fb4b3dab6f99fc4f4ae"
+  },
+  "criteria_sha256": "81521a0a4f762485396f90e8da090d5c6f8ea8a98ee85ae814894b210c926c5f",
+  "artifacts": {
+    "rows.parquet": "9d033416d674e6a26b421301b3449e8f8c1d4c66bf38986ad78356bfa6b91a98",
+    "agreement.csv": "3aac8e8badaa5c94b8624fcb31394cee7e17b9b64fc17f8ffa3228c9927fefdf",
+    "verdicts.csv": "86ba4e624e7582ffeef2298be6cfa94369925d45144a7c688eb98f4c5835cebe"
+  }
+}

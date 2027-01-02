@@ -9,6 +9,8 @@ the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 The run also predates the interval for attributable risk or fraction that accounts for shared observations. Point estimates stand. Wider limits preserve coverage floors on the same fits. Other interval checks describe the recorded run.
+This run also predates the [binary PAF correction](../policy-ratio-interval.md) in X424.
+This study measures points, which stay fixed.
 
 This study measures `CTMLE(strategy="oat")` with the default `oat_design="per_arm"` on fits
 with baseline strata (`strata=`), a missing outcome (`delta=`) or a missing treatment

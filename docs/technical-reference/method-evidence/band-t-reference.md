@@ -6,6 +6,8 @@ errors by factors of 0.981 to 1.016, and no passing verdict turns red when the c
 rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
+This run also predates the [binary PAF correction](../policy-ratio-interval.md) in X424.
+Only the PAF variance can affect these joint limits. No band failure is projected.
 
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
 that targeting resolves from the outcome (X337). 307 committed draws were fitted at both versions:

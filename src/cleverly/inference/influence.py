@@ -114,7 +114,13 @@ from ..msm import (
     solve_projection_tiles,
 )
 from ..utils.bounds import OutcomeScaler, bound
-from ._hidden import AdaptiveRecord, PolicyRecord, adaptive_variance, hidden_variance
+from ._hidden import (
+    AdaptiveRecord,
+    PolicyRecord,
+    _RatioComponent,
+    adaptive_variance,
+    hidden_variance,
+)
 from ._incidence import Leaf
 from ._projection_leverage import (
     DecidingCombination,
@@ -2440,7 +2446,9 @@ class _PolicyInterval:
     largest: float
     reason: str = ""
     exact: float = 0.0
-    fold: tuple[PolicyRecord, PolicyRecord, tuple[float, float]] | None = None
+    fold: tuple[PolicyRecord, PolicyRecord, tuple[float, float], _RatioComponent | None] | None = (
+        None
+    )
 
     @classmethod
     def pooled(
@@ -2453,11 +2461,15 @@ class _PolicyInterval:
         if not folds:
             return cls.mixture(parts, [1.0 / len(parts)] * len(parts))
         assert len(folds) == len(parts)
-        arm = fold_record([a for a, _, _ in folds])
-        natural = fold_record([b for _, b, _ in folds])
+        arm = fold_record([a for a, _, _, _ in folds])
+        natural = fold_record([b for _, b, _, _ in folds])
         assert arm is not None and natural is not None
-        gradients = np.vstack([np.tile(s, (len(a.population.rows), 1)) for a, _, s in folds])
-        bound, _ = observed_variance(arm, natural, alpha, (gradients[:, 0], gradients[:, 1]))
+        gradients = np.vstack([np.tile(s, (len(a.population.rows), 1)) for a, _, s, _ in folds])
+        ratio = tuple(r for *_, r in folds if r is not None)
+        assert not ratio or len(ratio) == len(folds)
+        bound, _ = observed_variance(
+            arm, natural, alpha, (gradients[:, 0], gradients[:, 1]), ratio=ratio or None
+        )
         return cls(bound, 1, variance)
 
     @classmethod
@@ -2955,9 +2967,10 @@ class ParameterEstimate:
     # A hint for forest labels when a custom function has no declared scale. A saved estimate
     # records it only when it is set. It has no effect on inference.
     _unspecified_contrast: bool = field(default=False, kw_only=True, compare=False, repr=False)
-    #: The difference is this many times ``components[0] - components[1]``.
+    #: Positive spacing: the difference is this many times ``components[0] - components[1]``.
     _unit: float = field(default=1.0, kw_only=True, repr=False)
-    #: The default variance of the difference before the multiplication by ``_unit``.
+    #: The default variance of the difference before the multiplication by ``_unit``, used while
+    #: it agrees with the current variance in risk units.
     _unit_variance: float | None = field(default=None, kw_only=True, compare=False, repr=False)
 
     def __getstate__(self) -> dict[str, Any]:
@@ -3239,8 +3252,9 @@ class ParameterEstimate:
             and not self.curve_t_reference
             and self.replicate is None
         ):
-            self._apply_bound(part.bound)
-            if self.variance <= 1e-12 * part.largest:
+            # The policy bound already holds the squared slopes, so it is on the reported scale.
+            self._apply_bound(part.bound / self._unit**2)
+            if self.variance / self._unit**2 <= 1e-12 * part.largest:
                 object.__setattr__(self, "small_sample_df", float(self.n - 1))
                 object.__setattr__(self, "acceleration", 0.0)
             self._explain(part.reason)
@@ -3546,7 +3560,6 @@ class ParameterEstimate:
                 if self._level_loss is not None
                 else hidden_variance(one, zero, self.alpha)
             )
-            bound *= self._unit**2
             if self._level_loss is not None and (not np.isfinite(bound) or bound < 0):
                 return None
             self._apply_bound(bound)
@@ -3554,8 +3567,12 @@ class ParameterEstimate:
         return self._hidden if skew and not reason else None
 
     def _apply_bound(self, bound: float) -> None:
-        existing = 0.0 if self.node is None else self.node.node_variance
-        object.__setattr__(self, "_hidden", max(0.0, bound - existing))
+        # ``bound`` is on the scale of the unscaled risks. Subtracting there keeps a bound that the
+        # node supplement covers exactly from leaving a rounding error at another spacing.
+        existing = 0.0
+        if self.node is not None:
+            existing = self.node.loadings.bound(self.node.gradient / self._unit)
+        object.__setattr__(self, "_hidden", max(0.0, bound - existing) * self._unit**2)
         if (
             (self._level_loss is not None and not self._fold_diagnostic)
             or not self._several_decisions
@@ -7155,6 +7172,8 @@ class ArmMean(NamedTuple):
     deciding: DecidingCombination | None = None
     #: The natural course uses the residual from its own outcome update.
     residual: FloatArray | None = None
+    #: Predictions at received treatment from the natural-course solve.
+    surface: FloatArray | None = None
 
 
 def natural_course_mean(
@@ -7180,7 +7199,10 @@ def natural_course_mean(
     psi = float(np.average(prediction, weights=w))
     residual = _residual(outcome, targeted, observed)
     return ArmMean(
-        psi, w * (submodel.observed[:, 0] * residual + prediction - psi), residual=residual
+        psi,
+        w * (submodel.observed[:, 0] * residual + prediction - psi),
+        residual=residual,
+        surface=prediction,
     )
 
 

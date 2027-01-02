@@ -161,6 +161,9 @@ PAR and PAF with missing outcomes, cross-fitted, and the controlled direct effec
 For attributable risk and fraction, a responder can contribute to both means.
 The [interval](inference.md) combines the two residual contributions before
 squaring them. With missing outcomes the two predictions may differ.
+For binary PAF at zero tilt, the same group can move both risks. The interval
+checks that change using the two targeted predictions, with the observed
+outcome in place of the natural prediction for complete data.
 
 With an observation indicator $\Delta$, let $X=(A,W)$,
 $m(X)=E(Y\mid\Delta=1,X)$, and $\pi(X)=P(\Delta=1\mid X)$. Under missingness at random given

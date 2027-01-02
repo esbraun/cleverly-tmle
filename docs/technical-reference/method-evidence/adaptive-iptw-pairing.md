@@ -5,6 +5,8 @@ The PD primary comparisons of d and s against never in both forms predate
 the shared-follower check. On the first 150 pairs per form, the curve
 comparison stayed within its bounds. Each stochastic comparison gained one
 coverage hit. The recorded verdict stands.
+This run also predates the [binary PAF correction](../policy-ratio-interval.md) in X424.
+The change leaves bias fixed. No evidence suggests a shift as large as the acceptance margin.
 
 This study pairs `AdaptiveIPTW` with R [`drtmle`](https://github.com/benkeser/drtmle) 1.1.2 at
 commit `538a3a2`, function `adaptive_iptw`, replicate by replicate. Both sides see the same rows,
