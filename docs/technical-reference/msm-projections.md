@@ -157,6 +157,8 @@ simulated fit with linear learners (n 4,000 and 6,000) it took 1.2 to 1.3 times 
 the iterative fluctuation, at the same peak memory. Its steps, `step_bound=` and the declared
 stopping rules are read in the scale of the design, so none of them depends on how the terms are
 coded ([columns the user codes](point-treatment-tmle.md#columns-the-user-codes)).
+With `step_bound=` and `iterate="best"`, the fit keeps the step that meets the stopping rule,
+or the first minimum of the information norm if no step passes.
 
 At the `K` nodes of both rules the fit holds two `(n, K)` arrays: the initial node predictions,
 kept per fold as the outcome regression returned them, and their targeted copy, formed once after

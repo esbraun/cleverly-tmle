@@ -369,3 +369,251 @@ def test_the_shards_split_every_setting() -> None:
     assert sorted(split) == sorted(every)
     for index in range(1, 5):
         assert {key[0] for key in properties.shard_payloads((index, 4), 12)} == set(law.CELLS)
+
+
+def _ends(h: int, n: int) -> tuple[float, float]:
+    from cleverly.utils.quantiles import beta_quantile
+
+    return (
+        float(beta_quantile(0.005, h, n - h + 1)) if h else 0.0,
+        float(beta_quantile(0.995, h + 1, n - h)) if h < n else 1.0,
+    )
+
+
+@pytest.mark.parametrize("route", ["summary", "accounting"])
+@pytest.mark.parametrize(
+    ("kind", "h", "m", "w", "lost"),
+    [
+        ("curve", 27400, 30000, 240, 0),
+        ("settled", 7801, 8000, 80, 0),
+        ("band", 7801, 8000, 80, 0),
+        ("without", 7268, 8000, 160, 0),
+        ("wrong", 7268, 8000, 160, 0),
+        ("without", 7281, 7992, 8, 8),
+        ("band", 7415, 7992, 8, 8),
+        ("without", 7281, 7992, 0, 8),
+        ("without", 0, 7992, 7992, 8),
+        ("settled", 0, 8000, 8000, 0),
+        ("without", 7297, 8000, 0, 0),
+        ("without", 7137, 8000, 160, 0),
+        ("band", 7807, 8000, 0, 0),
+        ("band", 7647, 8000, 160, 0),
+    ],
+)
+def test_withheld_endpoints(route: str, kind: str, h: int, m: int, w: int, lost: int) -> None:
+    from tests.studies import learned_rule_fold_covariance_properties as fold
+
+    mod: Any = fold if kind in ("curve", "settled") else properties
+    control = kind in ("curve", "without", "wrong")
+    family = (
+        mod.study.NECESSITY if control else (fold.study.SETTLED if mod is fold else study.COVERAGE)
+    )
+    cell = mod.study.PROPERTY_CELLS[family][int(kind == "wrong")]
+    s = m - w
+    lo, hi = _ends(h, m)
+    u, v = _ends(h, s) if s else (np.nan, np.nan)
+    row = pd.Series(
+        {
+            "property": family,
+            "cell": cell,
+            "role": "control" if control else "positive",
+            "replicates": m,
+            "failed_replicates": lost,
+            "coverage": h / m,
+            "coverage_ci_lower": lo,
+            "coverage_ci_upper": hi,
+            "withheld_count": w,
+            "shown_replicates": s,
+            "shown_coverage": h / s if s else np.nan,
+            "shown_ci_lower": u,
+            "shown_ci_upper": v,
+            "shown_se_ratio": np.nan,
+            "se_ratio_ci_lower": 1.0,
+            "se_ratio_ci_upper": 1.0,
+        }
+    )
+    args = (family, cell) if mod is fold else (family,)
+    ctx = mod.pf.Context(mod.STUDY, pd.DataFrame(), row.to_frame().T)
+    clause = next(rule.clauses[0] for rule in mod.PROPERTY_RULES if family in rule.families)
+
+    def check(low: float, high: float, actual: Any) -> None:
+        slack = (0.92 - high if control else min(low - 0.92, 0.98 - high)) if s else -1.0
+        assert actual.slack == pytest.approx(slack, abs=1e-12)
+        assert actual.passed == bool(slack > 0 if control else slack >= 0)
+
+    if route == "summary":
+        assert mod.row_passes(*args, row) == bool(
+            s and (v < 0.92 if control else lo >= 0.92 and v <= 0.98)
+        )
+        if w and s:
+            row["coverage_ci_lower"] = 0.92
+            row["shown_ci_upper"] = 0.92 if control else 0.98
+            assert mod.row_passes(*args, row) == (not control)
+        return
+    check(lo, v, clause.read(ctx, row))
+    found = clause.candidates(ctx, row)
+    assert len(found) == lost + 1
+    for j, (label, value) in enumerate(found):
+        assert label == f"j={j} covered"
+        check(_ends(h + j, m + lost)[0], _ends(h + j, s + lost)[1], value)
+
+
+def test_withheld_does_not_change_regret() -> None:
+    a = law.Reading(0.5, 0.48, 0.5, 0.01, 0.4, 0.6, True, True, True, True, 0.003, 0.2, 0.01)
+    b = replace(a, estimate=0.7, low=0.6, high=0.8, covered=False)
+    c = replace(
+        a,
+        low=np.nan,
+        high=np.nan,
+        withheld=True,
+        covered=False,
+        covered_without=False,
+        covered_wrong_side=False,
+        learned_covered=False,
+    )
+    rows = []
+    for i, item in enumerate((a, b, c)):
+        fit = law.Measured({"value": item}, 2000, i, 0.5)
+        rows.extend(properties.draw_rows(study.CONTROL_SETTING, fit, (i, 3)))
+    frame = pd.DataFrame(rows)
+    assert properties._validate(frame) is None
+    held = frame[frame.withheld == 1]
+    assert len(held) == 3 and held.ci_upper.isna().all()
+    assert not held[["covered", "rejected", "covered_without", "learned_covered"]].any().any()
+    assert properties._validate(frame.assign(ci_upper=0.6))
+    group = frame[frame.role == "positive"]
+    d = properties.describe(group)
+    assert group.covered.mean() == 1 / 3 and d["shown_coverage"] == 0.5
+    assert d["missed_below"] == 1 / 3 and d["missed_above"] == 0
+    assert d["settled_coverage"] == 1 / 3 and d["withheld_count"] == 1
+    for key in ("allowance_in_se", "regret_in_se", "mean_unsettled"):
+        assert d[key] == properties.describe(group.assign(withheld=0))[key]
+
+
+def test_withheld_errors_stay_in_calibration() -> None:
+    group = _synthetic({f"{study.COVERAGE}/covariates_2__value": 0.95})
+    error = np.r_[np.tile([-1.0, 1.0], 950), np.full(100, 8.0)]
+    group = group.assign(
+        estimate=error + 0.5, std_error=1.0, withheld=(error == 8).astype(int), rejected=0
+    )
+    group.loc[group.withheld == 1, ["covered_without", "learned_covered"]] = 0
+    group.loc[group.withheld == 1, "ci_upper"] = np.nan
+    row = properties.summarize_properties(group).iloc[0]
+    assert row.se_ratio == pytest.approx(0.500501, abs=1e-6)
+    assert row.shown_se_ratio == pytest.approx(0.999737, abs=1e-6)
+    assert row.bias_ci_upper / row.empirical_se == pytest.approx(0.257853, abs=1e-6)
+    kept = properties.summarize_properties(
+        group.iloc[:1900].assign(requested_replicates=1900)
+    ).iloc[0]
+    assert kept.bias_ci_upper / kept.empirical_se == pytest.approx(0.059153, abs=1e-6)
+
+
+@pytest.mark.parametrize("regret", [False, True])
+def test_withheld_checkpoints(regret: bool, monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
+    from tests.studies import learned_rule_fold_covariance_pilot as fp
+    from tests.studies import learned_rule_fold_covariance_properties as fold
+    from tests.studies.evidence import replication
+
+    mod: Any = properties if regret else fold
+    sizing: Any = pilot if regret else fp
+    if regret:
+        name = study.CONTROL_SETTING
+        item = law.Reading(
+            0.5, 0.48, 0.5, 0.01, np.nan, np.nan, False, False, False, False, 0.003, 0.2, 0.01, True
+        )
+        fitted: Any = law.Measured({"value": item}, 2000, 0, 0.5)
+    else:
+        name = "no_effect"
+        a = fold.law.Reading(0.5, 0.5, 0.01, np.nan, np.nan, False, 0.01, 0.02, False, True)
+        fitted = fold.law.Measured(
+            dict.fromkeys(("value", "none", "all"), a),
+            dict.fromkeys(("none", "all"), a),
+            2000,
+            0,
+            0.5,
+        )
+    key = (name, 0, 1, 870120, 870121)
+    monkeypatch.setattr(mod.law, "draw", lambda *_: pd.DataFrame())
+    monkeypatch.setattr(mod.law, "measured", lambda *_: fitted)
+    monkeypatch.setattr(mod, "shard_payloads", lambda *_: [key])
+    monkeypatch.setattr(sizing, "CHUNK", 1)
+    monkeypatch.setattr(sizing, "sample_seed", lambda *_: key[3])
+    monkeypatch.setattr(sizing, "fold_seed", lambda *_: key[4])
+    sizing.fit_part((tmp_path, name, 0))
+    part = pd.read_parquet(sizing.part_path(tmp_path, name, 0))
+    assert part.withheld.eq(1).all() and part.error.eq("").all()
+    monkeypatch.setattr(
+        replication,
+        "_pool",
+        lambda plan, tasks, jobs: ((task, replication._work(plan, task)) for task in tasks),
+    )
+    with replication.checkpoints(tmp_path / "scratch"):
+        rows = mod.generate_shard_rows((1, 1), n_jobs=1, budget=1)
+        assert set(rows.property + "/" + rows.cell) == set(mod.cells_of(name))
+        assert rows.withheld.eq(1).all() and not rows.covered.any()
+        primary = mod.study.draw_and_fit(replicates=1, n=2000, n_jobs=1)
+        assert primary.failures is None and primary.rows.withheld.eq(1).all()
+        assert primary.rows.ci_lower.isna().all() and not primary.rows.covered.any()
+    with replication.checkpoints(tmp_path / "scratch"):
+        monkeypatch.setattr(mod.law, "measured", lambda *_: pytest.fail("checkpoint not reused"))
+        pd.testing.assert_frame_equal(rows, mod._fit([key], 1))
+        pd.testing.assert_frame_equal(
+            primary.rows, mod.study.draw_and_fit(replicates=1, n=2000, n_jobs=1).rows
+        )
+
+
+@pytest.mark.parametrize(
+    ("family", "cell", "hits", "j"),
+    [
+        (study.NECESSITY, study.NECESSITY_CELLS[0], 7281, 8),
+        (study.COVERAGE, "covariates_2__value", 7415, 0),
+    ],
+)
+def test_withheld_loss_correction(family: str, cell: str, hits: int, j: int) -> None:
+    pf = properties.pf
+    name = f"{family}/{cell}"
+    rows = _synthetic({name: hits / 8000}, 8000).iloc[:7992].copy()
+    rows["covered"] = (rows.replicate < hits).astype(int)
+    rows["withheld"] = (rows.replicate >= 7984).astype(int)
+    rows.loc[rows.withheld == 1, ["covered_without", "learned_covered", "rejected"]] = 0
+    rows.loc[rows.withheld == 1, "ci_upper"] = np.nan
+    rows["failed_replicates"] = 8
+    records = pd.DataFrame({"scenarios": name, "group_id": "lost", "replicates": range(7992, 8000)})
+    summary = properties.summarize_properties(rows)
+    assert summary.passed.all()
+    legs = pf.property_accounting(rows, records, summary, record=study.STUDY, module=properties)
+    assert legs.allowed.eq(80).all() and legs.bound.eq(0.01).all()
+    assert legs.imputation.str.endswith(f"j={j} covered").sum() == 1
+    corrected = pf.correct_properties(summary, legs, module=properties)
+    assert not corrected[["passed", "property_passed"]].any().any()
+
+
+def test_regret_separation_never_reconstructs_a_limit() -> None:
+    from types import SimpleNamespace
+
+    from cleverly._inference_status import SEPARATED_SCORE_STATUS
+
+    est = SimpleNamespace(
+        psi=0.5,
+        plugin_std_error=0.01,
+        plugin_interval=(np.nan, np.nan),
+        inference=SEPARATED_SCORE_STATUS,
+        folds=SimpleNamespace(influence_variance=0.0001),
+        regret=law.RegretAllowance(0.0, 0.01, 0.2),
+    )
+    item = law.reading(est, 0.49, 0.48)
+    assert item.withheld and item.allowance == 0.01
+    assert not any(
+        (item.covered, item.covered_without, item.covered_wrong_side, item.learned_covered)
+    )
+    with pytest.raises(RuntimeError, match="L4"):
+        law.reading(est, 0.49, np.nan)
+
+
+def test_pilot_upper_end_leaves_withheld_draws_out() -> None:
+    """A necessity cell cannot pass on withheld draws: 190 of 200 shown intervals cover."""
+    row = pd.Series({"property": study.NECESSITY, "draws": 250, "covered": 190})
+    naive = pilot.chance_to_pass(row, 2_000)
+    held = pilot.chance_to_pass(pd.concat([row, pd.Series({"withheld_count": 50})]), 2_000)
+    assert naive > 0.99
+    assert held < 0.5

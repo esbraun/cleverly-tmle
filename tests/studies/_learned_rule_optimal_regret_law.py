@@ -30,7 +30,7 @@ from cleverly.estimators import TMLE
 from cleverly.inference import RegretAllowance
 from cleverly.interventions import Static
 from tests.studies import _learned_rule_fold_covariance_law as shared
-from tests.studies.evidence.schema import study_inference
+from tests.studies.evidence.schema import reported_inference
 
 base = shared.base
 
@@ -233,6 +233,9 @@ class Reading:
         The fit's share of unsettled rows.
     curve_std_error : float
         The standard error of the influence curve alone, without the covariance between folds.
+    withheld : bool
+        Whether the package withholds the interval. The limits are then missing and no interval
+        covers.
     """
 
     truth: float
@@ -248,15 +251,11 @@ class Reading:
     allowance: float
     unsettled: float
     curve_std_error: float
-
-    @property
-    def withheld(self) -> bool:
-        """Whether the strict reader returned absent limits."""
-        return bool(np.isnan(self.low))
+    withheld: bool = False
 
 
 def _holds(estimate: Any, truth: float) -> bool:
-    _, low, high = study_inference(estimate, separated=True)
+    _, low, high = reported_inference(estimate)
     return bool(low - shared.COPIED_TOLERANCE <= truth <= high + shared.COPIED_TOLERANCE)
 
 
@@ -272,22 +271,22 @@ def reading(estimate: Any, truth: float, learned_truth: float) -> Reading:
     regret = estimate.regret
     if regret is None or estimate.folds is None:
         raise RuntimeError(f"{estimate} carries no allowance or no covariance between folds")
-    std_error, low, high = study_inference(estimate, separated=True)
-    point = float(estimate.psi)
-
+    point, std_error, low, high, held = shared._reported(estimate, truth, learned_truth)
     swapped = RegretAllowance(regret.above, regret.below, regret.unsettled)
-    without = replace(estimate, regret=None)
+    without = None if held else replace(estimate, regret=None)
     return Reading(
         truth=truth,
         learned_truth=learned_truth,
         estimate=point,
-        std_error=std_error if np.isnan(low) else max(std_error, shared.COPIED_SE),
+        std_error=std_error if held else max(std_error, shared.COPIED_SE),
+        withheld=held,
         low=low,
         high=high,
-        covered=_holds(estimate, truth),
-        covered_without=_holds(without, truth),
-        learned_covered=_holds(without, learned_truth),
-        covered_wrong_side=_holds(replace(estimate, regret=swapped), truth),
+        covered=not held
+        and bool(low - shared.COPIED_TOLERANCE <= truth <= high + shared.COPIED_TOLERANCE),
+        covered_without=not held and _holds(without, truth),
+        learned_covered=not held and _holds(without, learned_truth),
+        covered_wrong_side=not held and _holds(replace(estimate, regret=swapped), truth),
         allowance=regret.total,
         unsettled=regret.unsettled,
         curve_std_error=max(float(np.sqrt(estimate.folds.influence_variance)), shared.COPIED_SE),

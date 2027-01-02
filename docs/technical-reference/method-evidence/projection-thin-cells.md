@@ -6,7 +6,16 @@ rounding size ([small-sample scale](../inference.md#small-sample-scale), X327). 
 phase on both versions moves the multiplier of an interval by at most 1e-5 relative, and ten
 replicates of the primary phase change no coverage flag. The second is the rule on [rows of one outcome
 value](../inference.md#rows-of-one-outcome-value) (X343). The kept samples of every other cell with a yes/no
-or event outcome were drawn again, and none has such a set of deciding rows, so the result stands. The
+or event outcome were drawn again, and none has such a set of deciding rows, so the result stands.
+The [check for a constant treatment
+level](../inference.md#a-difference-with-a-constant-treatment-level) (X385) came later too: the
+study draws a sample again when an interval is withheld, so the check changes which samples it
+keeps. Every sample with a regimen followed by at most two thin rows was fitted again: the check
+withholds the interval of a thin coefficient in 17 of 60,000 samples of `rows_ltmle` and in 3 of
+200,000 of `packed_ltmle`. Their gates hold with the worst 17 and 3 counted as misses or left out.
+Of the first 400 samples of each setting with no gate, it replaces 146 of `regimen_gap` and 2 of
+`rows_sdr`.
+The
 [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 

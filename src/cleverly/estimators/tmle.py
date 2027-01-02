@@ -676,6 +676,26 @@ def _reads_observed_law_only(data: CausalData, estimands: tuple[str, ...]) -> bo
 _CALIBRATED_GROUPS = frozenset({"mean", "att", "atc"})
 
 
+def _retarget_config(
+    config: TMLEConfig,
+    *,
+    g_bounds: tuple[float, float] | None,
+    g_bounds_conditional: tuple[float, float] | None,
+    nuisance_bound: float | None,
+    alpha_sig: float | None = None,
+) -> TMLEConfig:
+    """Read leverage at the bounds and confidence level used for targeting."""
+    return replace(
+        config,
+        g_bounds=config.g_bounds if g_bounds is None else g_bounds,
+        g_bounds_conditional=(
+            config.g_bounds_conditional if g_bounds_conditional is None else g_bounds_conditional
+        ),
+        missingness_bound=config.missingness_bound if nuisance_bound is None else nuisance_bound,
+        alpha_sig=config.alpha_sig if alpha_sig is None else alpha_sig,
+    )
+
+
 def _stored_variance(fluctuations: Mapping[str, Fluctuation]) -> VarianceMechanism | None:
     """The variance propensity one draw's curves read, as its arm counts take it (X151-F18).
 
@@ -2142,8 +2162,9 @@ class TMLE:
         ``step_search=False`` takes the whole bound. See :class:`cleverly.Targeting`.
     iterate:
         ``"last"`` (default) reports the iterate at which the targeting walk stopped.
-        ``"best"`` reports the iterate of smallest raw score norm, as ``tmle3``'s
-        ``use_best`` does; see :class:`cleverly.Targeting`.
+        ``"best"`` reports the first minimum of the score norm on an iterative walk.
+        A bounded working model or conditional contrast keeps a passing step if one
+        exists and otherwise uses the minimum information norm. See :class:`cleverly.Targeting`.
     run_id:
         An identifier of your own -- an experiment id, a ticket number -- recorded on
         :attr:`TMLEResult.provenance`.  The library records no git commit of its own:
@@ -2399,6 +2420,8 @@ class TMLE:
     #: (:mod:`cleverly.estimators.two_phase`), so the pass runs the ordinary fit and does
     #: not dispatch to the design again.
     _design_pass: bool = False
+    #: Only the reported pass reports zero treatment probabilities.
+    _first_sampling_pass: bool = False
     #: Whether this engine reads its influence curve at the calibrated variance propensity
     #: (``calibrate_propensity``). An engine that targets or selects its own mechanism sets it
     #: off: none has a derivation for calibrating that mechanism after the fact (X151-F18).
@@ -5473,6 +5496,7 @@ class TMLE:
         self._warn_on_positivity(
             data, nuisances[0], config, intermediate_value, estimands=estimands
         )
+        self._warn_on_zero_arm_probability(data, nuisances)
         self._warn_on_estimated_weights(data)
         self._warn_on_in_sample_learned_rule(data)
 
@@ -5776,6 +5800,17 @@ class TMLE:
                         and draws[0] is not None
                         and (mean := draws[0].get("mean")) is not None
                         and mean.targeted is not None
+                        and (
+                            getattr(self, "strategy", None) != "derivative"
+                            or (
+                                nuisances[0].treatment_partner is not None
+                                and nuisances[0].folds.n == data.n
+                                and (
+                                    not data.has_missing_outcome
+                                    or nuisances[0].missingness is not None
+                                )
+                            )
+                        )
                         and config.parameter_axis == "arm"
                         and config.reference_arm == reference
                         and config.alpha_sig == 0.05
@@ -6098,7 +6133,7 @@ class TMLE:
     ) -> dict[str, ParameterEstimate]:
         """Retargeted ``estimates`` of ``result`` under the fit's arm leverage correction.
 
-        A sweep retargets every draw of ``result`` (:meth:`retarget`) and combines the draws
+        A sweep retargets every draw of ``result`` (:meth:`_retarget_draw`) and combines the draws
         as the fit does. This applies the correction and the sparse-arm label the fit applies
         (X151-F5) to the combined estimates, at the counts of every draw read at the bounds of
         the sweep, so a retarget at the fit's own bounds reproduces the reported estimate. An
@@ -6106,17 +6141,11 @@ class TMLE:
         the counts the variance propensity the retargeted curves read (:meth:`_leveraged`), and
         ``draw_reports``, each draw's retargeted estimates, the curves of a clustered fit.
         """
-        config = replace(
+        config = _retarget_config(
             result.config,
-            g_bounds=result.config.g_bounds if g_bounds is None else g_bounds,
-            g_bounds_conditional=(
-                result.config.g_bounds_conditional
-                if g_bounds_conditional is None
-                else g_bounds_conditional
-            ),
-            missingness_bound=(
-                result.config.missingness_bound if nuisance_bound is None else nuisance_bound
-            ),
+            g_bounds=g_bounds,
+            g_bounds_conditional=g_bounds_conditional,
+            nuisance_bound=nuisance_bound,
         )
         nuisances = [repeat.nuisance for repeat in result.repeats]
         stems = tuple(estimates)
@@ -9881,6 +9910,68 @@ class TMLE:
             for pair, names in named.items()
         ]
 
+    def _warn_on_zero_arm_probability(
+        self, data: CausalData, nuisances: Sequence[NuisanceEstimates]
+    ) -> None:
+        """Report raw zero columns once, before targeting or any replay."""
+        if self._axis == "ipsi" or self._first_sampling_pass:
+            return
+        used = np.asarray(data.weights) > 0
+        if data.two_phase is not None:
+            used &= np.asarray(data.two_phase.phase_two, dtype=bool)
+        hits: list[tuple[float, int, str]] = []
+        counts: dict[float, int] = {}
+        cells = 0
+        for i, draw in enumerate(nuisances, 1):
+            if (
+                not draw.fits_treatment
+                or draw.treatment_mechanism == "known"
+                or draw.riesz is not None
+            ):
+                continue
+            split = not draw.folds.is_single and (self._updates_by_fold or self.cv_evaluation)
+            blocks = [test for _, test in draw.folds] if split else [np.arange(data.n)]
+            propensity = draw.propensity
+            for j, block in enumerate(blocks, 1):
+                selected = block[used[block]]
+                strata = data.strata
+                for code in range(data.n_strata if strata is not None else 1):
+                    rows = selected if strata is None else selected[strata[selected] == code]
+                    if not rows.size:
+                        continue
+                    cells += 1
+                    for k, arm in enumerate(propensity.arms):
+                        if not np.all(propensity.values[rows, k] == 0):
+                            continue
+                        place = f", repeat {i}" if len(nuisances) > 1 else ""
+                        if split:
+                            place += f", fold {j}"
+                        if strata is not None:
+                            place += f", stratum {data.stratum_label(code)}"
+                        hits.append((arm, rows.size, place))
+                        counts[arm] = counts.get(arm, 0) + 1
+
+        if not hits:
+            return
+        sentences = []
+        reported: set[float] = set()
+        for arm, n, place in hits:
+            if counts[arm] == cells:
+                if arm in reported:
+                    continue
+                reported.add(arm)
+                n, place = int(used.sum()), ""
+            sentences.append(
+                f"The fitted probability of arm {data.arm_label(arm)} is zero on all "
+                f"{n} positive-weight rows{place}."
+            )
+        sentences.append(
+            "For estimates that use this arm, truncation cannot recover how its probability "
+            "varies across people. The estimate can depend heavily on the outcome regression, "
+            "be biased and have an interval that misses. Check the treatment predictions and refit."
+        )
+        _warn(" ".join(sentences), PositivityWarning, stacklevel=3)
+
     def _warn_on_positivity(
         self,
         data: CausalData,
@@ -10020,26 +10111,20 @@ class TMLE:
     ) -> tuple[dict[str, ParameterEstimate], dict[str, Fluctuation]]:
         """Run the targeting step and build estimates from cached nuisance fits.
 
-        Separated from :meth:`fit` because every sensitivity analysis is exactly this
-        operation with one input perturbed -- a different truncation bound, a tilted
-        missingness mechanism -- and re-running it costs a fraction of a full refit.
+        The returned estimates include the arm leverage correction and sparse-arm
+        assessment for this split at the requested bounds. A sweep applies them
+        once after combining its draws. Replicate variances here use linearization,
+        even when the fit refitted each replicate. No bootstrap runs here.
 
-        ``nuisance_bound`` overrides the lower bound on the missingness and intermediate
-        mechanisms, which is the other denominator in the clever covariate and so the
-        other bound whose influence on the answer is worth sweeping.
+        Pass ``result.config.support_conditions`` as ``conditions`` to retain the
+        fit's preflight findings. By default the classification assumes none.
+        A replay that reaches the iteration limit before convergence reads
+        ``experimental`` and can be more cautious than the fit's score check.
+        Other solver failures appear in the returned fluctuations without
+        changing the label.
 
-        ``conditions`` are the group-A conditions the fit met, which the fit saves as
-        ``result.config.support_conditions``. A retarget preflights nothing, so a caller that
-        retargets a fitted result passes them and the estimates keep the experimental label
-        of the fit. The default, no condition, gives the plain classification.
-
-        On data with ``replicates`` every estimate reads its linearized replicate variance.
-        The estimates come before the arm leverage correction and the sparse-arm label
-        (X151-F5), which the fit applies once it has combined its draws; a sweep applies them
-        to its combined estimates at the bounds it sweeps.
-
-        ``nuisance`` must come from this estimator's own fit, because the estimates take its
-        support label. A fold count that this estimator does not realize on ``data`` raises
+        ``nuisance`` must come from this estimator's own fit, which supplies the design
+        used for classification. A fold count this estimator cannot realize on ``data`` raises
         :class:`~cleverly.exceptions.DataError`. Another split or learner at the same count is
         not detected.
 
@@ -10076,6 +10161,7 @@ class TMLE:
             nuisance_bound=nuisance_bound,
             alpha_sig=alpha_sig,
             conditions=conditions,
+            finish_split=True,
         )
 
     def _retarget_draw(
@@ -10091,8 +10177,9 @@ class TMLE:
         nuisance_bound: float | None = None,
         alpha_sig: float | None = None,
         conditions: Sequence[Refusal] = (),
+        finish_split: bool = False,
     ) -> tuple[dict[str, ParameterEstimate], dict[str, Fluctuation]]:
-        """:meth:`retarget` for one split of the fit, labelled as the combined fit it is part of."""
+        """Target one draw, deferring leverage to combination unless it stands alone."""
         model = nuisance.effect_modification or nuisance.msm
         if intermediate_value is not None and model is not None:
             # The fit checked the level it targeted, and this call can name the other one.
@@ -10135,6 +10222,34 @@ class TMLE:
                 ),
                 weights=np.asarray(data.weights, dtype=float),
             )
+        if finish_split:
+            config = _retarget_config(
+                self._config(data, tuple(estimands), nuisance.scaler, nuisance.folds),
+                g_bounds=g_bounds,
+                g_bounds_conditional=g_bounds_conditional,
+                nuisance_bound=nuisance_bound,
+                alpha_sig=alpha_sig,
+            )
+            counted = (
+                nuisance if missingness is None else replace(nuisance, missingness=missingness)
+            )
+            estimates = self._leveraged(
+                estimates,
+                data,
+                config,
+                [counted],
+                classification,
+                intermediate_value,
+                fluctuations=[fluctuations],
+                draw_reports=[estimates],
+            )
+            if any(step.failure == "max_iter_reached" for step in fluctuations.values()):
+                reason = "Retargeting reached the iteration limit before convergence."
+                for name, estimate in estimates.items():
+                    if estimate.support is not None and estimate.support.label == "supported":
+                        estimates[name] = replace(
+                            estimate, support=experimental_for(estimate.support, reason)
+                        )
         record_fit(classification, estimates=estimates, source="TMLE.retarget")
         _warn_outcome_tail(estimates.values(), stacklevel=4)
         return estimates, fluctuations
@@ -10197,7 +10312,7 @@ class TMLE:
         fold_report: bool = True,
         repeat: int | None = None,
     ) -> tuple[dict[str, ParameterEstimate], dict[str, Fluctuation], CVTargeting | None]:
-        """:meth:`retarget`, plus the fold-level report when targeting went fold by fold.
+        """Target one draw before leverage and optionally return its fold reports.
 
         ``classification`` is the fit's :class:`~cleverly._support.Classification`. Each
         estimate takes its support from it at the stamp. ``None`` leaves every estimate
@@ -10209,9 +10324,8 @@ class TMLE:
         replicate passes it, because it reads the headline alone.  ``repeat`` is the index of the
         draw among several, which a warning about one of its folds names.
 
-        The extra return value is what :meth:`fit` puts on ``result.cv_targeting``.  It
-        is kept out of :meth:`retarget` so that the sensitivity analyses, which call
-        that method on every perturbed input, keep their two-value signature.
+        The extra return value is what :meth:`fit` puts on ``result.cv_targeting``.
+        Neither :meth:`retarget` nor :meth:`_retarget_draw` returns that report.
 
         It runs :func:`~cleverly.msm.refuse_msm_functions` and
         :func:`~cleverly.interventions.base.refuse_regime_densities` first, through
@@ -13560,6 +13674,11 @@ def _with_arm_components(
         if natural is not None and parameter_stem(name) in ("par", "paf"):
             from ..inference.results import attributable
 
+            surfaces = None
+            if estimate.scale == "fraction":
+                own = context.scaled if np.all(context.observed) else context.observed_mean.surface
+                assert own is not None
+                surfaces = (context.targeted.arms[context.reference], own)
             out[name] = attributable(
                 estimate,
                 records[context.reference],
@@ -13567,6 +13686,7 @@ def _with_arm_components(
                 context.means[context.reference].psi,
                 context.observed_mean.psi,
                 fold=fold,
+                surfaces=surfaces,
             )
         if estimate.bounds == (0.0, 1.0) and read and len(read) == 1:
             code = next(iter(read))
