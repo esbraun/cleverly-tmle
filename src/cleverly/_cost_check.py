@@ -345,9 +345,12 @@ def _safe_inputs(*inputs: Any) -> bool:
             )
         if not module.startswith(("cleverly.", "sklearn.")):
             return False
-        # DefaultLibrary is a list subclass. Its entries may include user learners.
-        if isinstance(value, (list, tuple)):
-            return all(map(safe, value))
+        # DefaultLibrary is a list subclass. Its entries may include user learners. Read the
+        # stored entries: the levels of a vector treatment refuse every read of their own.
+        if isinstance(value, list):
+            return all(map(safe, list.__iter__(value)))
+        if isinstance(value, tuple):
+            return all(map(safe, tuple.__iter__(value)))
         if dataclasses.is_dataclass(value):
             return all(safe(getattr(value, f.name)) for f in dataclasses.fields(value))
         return hasattr(value, "__dict__") and safe(vars(value))

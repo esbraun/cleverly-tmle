@@ -1444,9 +1444,8 @@ def planned_fits_summary(plan: PlannedFits, detail: Detail) -> Summary:
             cpu += ", priced fits alone"
         header.append((vocabulary.PLANNED_COST, cpu))
     elif total:
-        cost_notes = (
-            "No learner time is priced. Time a representative fit before budgeting the run.",
-        )
+        # A header fact, because the short summary carries no section for it.
+        header.append((vocabulary.PLANNED_COST, vocabulary.PLANNED_COST_NONE))
     if plan.serial_core_hours is not None:
         from ..learners._cost import serial_lines
 
