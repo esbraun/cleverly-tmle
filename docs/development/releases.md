@@ -95,7 +95,13 @@ for the risk difference was 1.5.
 A further change keeps sampling noise from outside an empty group in the interval for a single arm
 or fixed regime. In five settings with a small high-risk group, the revised 95% interval covered the
 treated risk in 94.0% to 96.9% of samples. A wrong
-response model can still leave any of these intervals far too narrow. See the
+response model can still leave any of these intervals far too narrow.
+
+A difference computed with `contrast()` now keeps this extra width, as the fitted difference does.
+Before, it was lost with the default numeric gradient, and with clusters also for the population
+attributable risk. In the worst check the standard error was 0.013 in place of 0.257. A multiple of a
+risk or of a risk difference keeps it too. Any other combination of risks, such as a mean of two, says in its
+support reason that the extra width is missing. See the
 [coverage studies](../technical-reference/policy-ratio-interval.md#coverage-study).
 
 For binary outcomes, [missingness tilts](../technical-reference/validation-methods.md#targeted-missingness-tilt)
