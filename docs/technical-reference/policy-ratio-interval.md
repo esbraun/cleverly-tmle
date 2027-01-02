@@ -7,6 +7,67 @@ policies share observations and one group has few outcomes of one kind.
 Every check passes. The lower 99% confidence limit for coverage is at
 least 93.9% in each gated reading, against a floor of 92%.
 
+## Missing outcomes in point estimates
+
+The study on this page predates the [missing-outcome allowance](inference.md#binary-risks-with-missing-outcomes).
+In the independent review, each setting used 150 fits. Each pair gives
+the median and 95th percentile of interval width divided by width before
+the allowance. The last column leaves out the extra sampling noise for
+differences on empty prefixes.
+
+| People, event rate, overlap | Treated risk | Risk difference | Difference without extra noise |
+| --- | ---: | ---: | ---: |
+| 500, 10%, good | 1.00, 1.37 | 1.00, 1.34 | 1.00, 1.20 |
+| 2,000, 2%, good | 1.08, 1.64 | 1.08, 1.46 | 1.04, 1.31 |
+| 1,000, 10%, poor | 1.35, 2.26 | 1.30, 2.02 | 1.12, 1.75 |
+| 2,000, 2%, poor | 2.92, 6.41 | 2.14, 3.24 | 2.03, 3.14 |
+
+With rare events and poor overlap the median treated-risk interval
+was nearly three times as wide. These exploratory fits used the
+review trial, which omitted the repair for linear means.
+
+### Coverage study
+
+The [declared study](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/mar_hidden.md)
+draws 16,000 samples of 2,000 rows for each setting and compares the interval with the one
+before the allowance on the same samples. Every check passes. Coverage is in percent,
+with the earlier interval in brackets.
+
+| Setting | Risk ratio | Treated risk | Risk difference |
+| --- | ---: | ---: | ---: |
+| `ordinary`: 65% of the small group responds | 95.2 (95.2) | 95.1 (95.1) | 95.3 (95.3) |
+| `few`: about two treated responders | 99.7 (51.3) | 99.7 (35.7) | 99.5 (33.8) |
+| `extrap`: about one responder | 99.4 (62.2) | 99.5 (62.3) | 99.2 (62.0) |
+| `extrap` in clusters of four | 100.0 (62.8) | 100.0 (62.8) | 100.0 (62.8) |
+| `extrap` with five stacked folds | 99.8 (63.1) | 99.9 (63.2) | 99.7 (63.0) |
+| `small12`: 0.6% of people, 2% of them respond | 94.4 (87.4) | **89.6** (80.6) | 95.9 (86.2) |
+| smooth covariates, moderate overlap | 95.9 (95.5) | 95.5 (95.2) | 96.1 (95.4) |
+| smooth covariates, poor overlap | 98.8 (95.5) | 99.3 (95.6) | 99.5 (95.6) |
+| `few`, response model without the interaction | 81.7 (20.2) | 76.6 (6.4) | 78.6 (9.9) |
+
+Three results need care:
+
+- **The risk of one arm can still be too narrow.** In `small12` the small group has a risk of .9
+  and everyone else .05. The interval of the treated risk covers 89.6%, and 88.4% when nobody in the
+  group responds. Nearly every miss lies below the truth. The study reports this output
+  without a check, and a separate study is investigating the shortfall. Look at
+  the response count of each group before you rely on the risk of one arm.
+- **A wrong response model still leaves intervals too narrow.** Without the interaction between
+  treatment and the covariate, coverage is 76.6% to 83.3% for five outputs and 95.8% for the
+  untreated risk.
+- **Both outcomes in a tiny group give no extra width.** In `extrap` 104 samples showed one or more
+  responders of each kind in the small group, and the treated risk covered in 20 of them.
+
+In one more setting each row of `few` appears four times as one cluster. In 24 of its 16,000 samples
+the treated risk, the difference, the
+risk ratio and the odds ratio have no interval. Those samples count as misses, and coverage is 99.8%.
+
+The price is width. The median does not change in `ordinary` or with moderate overlap. With poor
+overlap the median is 1.5 times as wide for the difference and 1.6 times for the treated risk,
+and the 95th percentile 2.3 and 2.7 times. With about one responder the treated risk is some 20 times as wide.
+When only a few clusters decide the estimate, a widened interval can reach far beyond the possible range
+of a risk. It then says that the data do not settle the question.
+
 ## What changed for the population attributable fraction
 
 The five PAF rows below describe the earlier interval. At zero tilt the binary
@@ -15,7 +76,29 @@ responses in both fitted means. Single-fit limits can widen. That favors the
 coverage and tail checks here, which impose no PAF width ceiling. The points
 stay fixed. No evidence indicates a change of verdict for the repeated fits.
 
-A second study measures the revised interval. Its
+For clustered binary PAR and PAF, count responding clusters in each
+treatment and covariate group. When nobody in a group responds,
+both intervals allow for sampling error beyond the change in fitted risk.
+PAF intervals can widen severalfold because moving the risks can also
+increase the sampling error. The [cluster calculation](inference.md#clustered-attributable-intervals)
+uses the same two fitted risks. The [evidence](evidence.md#clustered-attributable-effects)
+separates samples with both outcomes from those with missing or unanimous responses.
+
+In the independent review's exploratory fits with 500 clusters of four,
+the median PAR interval was 1.31 times as wide as before the clustered
+allowance on `small12` (300 fits), 1.70 times on `small20` (250 fits)
+and 1.14 times on `small8` (300 fits). With 200 clusters of ten and 5%
+reference risk, the median ratio was 1.00 under good overlap and 1.30
+under poor overlap (100 fits each).
+
+A second study measured the interval before the
+[independent empty-group allowance](inference.md#independent-attributable-intervals).
+The wider limits preserve its five production coverage floors. With this
+extra width the `initial` control no longer reliably separates the wrong
+calculation. Its historical result applies to the earlier implementation.
+Direct enumeration now checks each of the four inputs separately.
+
+The study's
 [declaration](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x424.md)
 fixes the laws and checks before any draw. Each cell has 4,000 samples of 2,000 rows
 with missing outcomes. In one group 0.2% to 1% of the outcomes are seen, except in
@@ -46,7 +129,10 @@ depends on what the small group shows. These counts are descriptive and have no 
 | both | 0 of 15 | 8 of 29 |
 | both, exactly one of each | 0 of 9 | 1 of 20 |
 
-With no outcome at all, a fixed risk change counted as variance leaves too little room for
+These counts predate the allowance for empty groups. With it, every one of 1,712 and 1,819 new samples without an
+outcome in the group is covered (see the [later study](evidence.md#where-the-repeated-sampling-evidence-lives)).
+
+Before, with no outcome at all, a fixed risk change counted as variance left too little room for
 sampling error. In `fold5` the mean width of these intervals is
 2.31, and all 147 misses lie above the truth. With the linear bound alone (control `extrap_slope`) 52 of 1,432 such
 samples covered.
@@ -74,6 +160,7 @@ The laws vary the frequency of events and the chance of following a policy.
 They include an empty shared level, an event before policies diverge,
 stochastic interventions, a separable effect, mediation and attributable
 fractions with missing outcomes. Repeated splits use the same observations.
+
 The separate `tilt_few` case measured an earlier withholding rule. Its shown-only
 coverage and paired control are historical. Both now use the same set of fits.
 The [current tilt](validation-methods.md#targeted-missingness-tilt) can widen

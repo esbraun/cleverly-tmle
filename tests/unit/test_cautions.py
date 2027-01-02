@@ -2251,3 +2251,54 @@ def test_an_assumption_of_the_estimate_and_its_bootstrap_prints_once() -> None:
 
     kept = display_notes({"one bootstrap": draws}, omit=estimate.assumptions)
     assert [n.text for n in kept] == [f"Assumptions: {own}"]
+
+
+def test_allowance_for_missing_outcomes_is_no_caution_by_itself():
+    """A group without observed outcomes widens the interval and leaves overlap to speak."""
+    import pandas as pd
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import PolynomialFeatures
+
+    from cleverly.estimators import TMLE
+    from cleverly.learners._sklearn_logistic import logistic_regression
+
+    rng = np.random.default_rng(4)
+    w, a = rng.binomial(1, [[0.25], [0.4]], (2, 2000))
+    r = rng.binomial(1, np.where((w == 1) & (a == 1), 0.01, 0.9))
+    y = np.where(r, rng.binomial(1, 0.05 + 0.17 * w * a), np.nan)
+    frame = pd.DataFrame({"W": w, "A": a, "R": r, "Y": y})
+
+    def learner():
+        return make_pipeline(
+            PolynomialFeatures(2, interaction_only=True), logistic_regression(C=1e6)
+        )
+
+    for repeats in (1, 3):
+        fit = (
+            TMLE(
+                outcome_learner=learner(),
+                treatment_learner=logistic_regression(C=1e6),
+                missingness_learner=learner(),
+                cross_fit=repeats > 1,
+                n_folds=5,
+                repeats=repeats,
+                random_state=1,
+                simultaneous=False,
+                estimands=("ey0", "ey1", "ate", "rr", "par", "paf"),
+            )
+            .fit(frame, outcome="Y", treatment="A", delta="R", covariates=["W"])
+            .single()
+        )
+        wide = fit["ey1"]
+        assert wide.std_error > 1.2 * wide._overlap_se
+        for name in ("ey1", "ate", "rr"):
+            codes = {c.code for c in fit[name].cautions}
+            assert "poor_overlap" in codes and "few_events" not in codes
+        for estimate in fit.estimates.values():
+            assert "hidden variance" not in {c.where for c in estimate.cautions}
+            assert not any("unseen outcomes" in note for note in estimate.assumptions)
+        if repeats == 1:
+            # The limits are measured against the error shown, overlap against the one before.
+            (reading,) = wide._readings
+            assert reading.bias / wide._overlap_se > 0.65 > reading.bias / wide.std_error
+            assert "limits_bind" not in {c.code for c in wide.cautions}

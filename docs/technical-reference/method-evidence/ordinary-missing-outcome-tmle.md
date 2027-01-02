@@ -7,6 +7,9 @@ rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+X426 can widen binary mean, difference and ratio intervals with missing outcomes.
+The point and curve are unchanged. No evidence overturns the recorded verdict.
+
 This study validates ordinary, non-cross-fitted point-treatment TMLE when the outcome is missing
 at random. It compares `cleverly` with R [`tmle`](https://cran.r-project.org/package=tmle) 2.1.1
 on identical samples, using the same realized nuisance predictions and bounds. The observational

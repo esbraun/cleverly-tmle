@@ -293,6 +293,11 @@ def test_the_ratio_of_the_two_means_is_one_minus_the_paf(joint: Any) -> None:
     # The ratio carries the reference arm's leverage multiplier (X151-F5).
     assert ratio.leverage is not None and ratio.leverage.scales_variance
     se = np.sqrt(np.var(log_curve, ddof=1) / n * ratio.leverage.multiplier)
-    assert ratio.std_error == pytest.approx(se, rel=1e-10)
+    from tests.unit.test_policy_ratio_interval import _direct_mar
+
+    assert ratio._pre_mar_std_error() == pytest.approx(se, rel=1e-10)
+    gross = _direct_mar(joint, "nat", np.arange(n))
+    assert gross > 0
+    assert ratio.std_error == pytest.approx(np.sqrt(se**2 + gross), rel=1e-10)
     low, high = ratio.ci
     assert low < ratio.psi < high

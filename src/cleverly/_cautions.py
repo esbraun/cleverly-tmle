@@ -654,6 +654,8 @@ def _kind(c: Caution) -> tuple:
             detail = "early" if (c.count or 0) < (c.line or 0) else "late"
     elif c.code == "few_rows" and c.line is not None and c.line < 1:
         detail = next((s for s in ("fold split", "fold bias") if c.where.endswith(s)), "variance")
+    elif c.code == "poor_overlap" and c.where == _RECORDED:
+        detail = c.where
     elif c.code == "limits_bind":
         detail = (
             "share"

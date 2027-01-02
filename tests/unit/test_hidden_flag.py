@@ -203,7 +203,9 @@ def test_flag_median():
     m = _median(high, high)
     assert m._flag and m._flag != high._flag and m._flag in m.support.reason
     assert m._split_added and m.variance_source == "split_hidden_variance"
-    assert m._flag in " ".join(str(m.summary()).split())
+    text = " ".join(str(m.summary()).split())
+    assert "some groups had no variation in the outcome" in text
+    assert "Variance for unseen outcomes was added." in text
     assert m.ci == high.ci and m._added == 0
     assert m.variance == high.variance + high._added
     assert replace(m)._flag == m._flag

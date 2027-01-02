@@ -439,6 +439,9 @@ treatment.
 
 When few people respond, the interval for attributable risk or fraction can be
 very wide. The table now gives limits where you used to see “Missing limits”.
+With independent observations, the limits also allow for sampling error
+when nobody in a group responds. At a nonzero shift, clustered data and
+replicate weights receive no such allowance.
 The estimate stays the same. An interval can still be too narrow if some groups
 have little chance of receiving a treatment or responding.
 
@@ -600,6 +603,12 @@ working model across treatment levels (MSM, a trend line across the levels). Awa
 on an ordinary `TMLE` fit, the arm means, their contrasts and ratios, `ey_obs`, PAR and PAF are
 re-estimated at each $\gamma$, each with its own confidence interval, and
 `tipping_gamma(use_ci=True)` finds where an interval limit reaches the null.
+
+For a yes/no outcome, the fitted interval at zero can be wider than the intervals
+on either side of zero. At zero the fit checks what could happen if a group with
+few responses had a different risk. The estimates at other shifts use their own
+intervals. Check the limits at zero and at the shifts you consider plausible before
+interpreting a [crossing near zero](../technical-reference/validation-methods.md#targeted-missingness-tilt).
 
 The search uses the estimate's own null: 0 for a difference and 1 for a risk or odds ratio. A
 mean, such as `ey1` or `ey_obs`, has no natural null, so `tipping_gamma()` asks you for one with

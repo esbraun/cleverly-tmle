@@ -4,6 +4,10 @@
 This run also predates the [binary PAF correction](../policy-ratio-interval.md) in X424.
 The change leaves bias fixed. No evidence suggests a shift as large as the acceptance margin.
 
+This run predates X433. The [independent interval](../inference.md#independent-attributable-intervals)
+can widen for binary attributable effects when a group has no observed
+followers. Points and curves stay fixed, with no evidence of a change in verdict.
+
 This study validates `cleverly`'s default point-treatment TMLE when one split has five folds. The
 [ten-fold study](stacked-point-treatment-cv-tmle.md) measured the same construction at the default
 `n_folds=10`, and a support label covers only the fold counts a study measured and larger ones
