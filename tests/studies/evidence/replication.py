@@ -36,9 +36,10 @@ import os
 import pickle
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Hashable, Iterator, Mapping, Sequence
 from concurrent.futures.process import BrokenProcessPool
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -335,6 +336,22 @@ class _Task:
     ident: str
 
 
+_SCOPE = contextvars.ContextVar("study_scope", default=None)
+
+
+class Paused(Exception):
+    """The admitted prefix drained at the study deadline."""
+
+
+@contextlib.contextmanager
+def scoped(scope):
+    token = _SCOPE.set(scope)
+    try:
+        yield
+    finally:
+        _SCOPE.reset(token)
+
+
 @dataclass(frozen=True)
 class _Plan:
     fit_one: Callable[[Any, Any], Any]
@@ -347,6 +364,8 @@ class _Plan:
     #: A record's ``scenarios``, computed when the record is written: a study of millions of
     #: keys would otherwise hold every key's cell list for the run's length.
     scenarios_of: Callable[[Any], str] | None = None
+
+    binding: Any = None
 
     def scenarios(self, task: _Task) -> str:
         return task.cell if self.scenarios_of is None else str(self.scenarios_of(task.key))
@@ -393,6 +412,8 @@ def _load(plan: _Plan, task: _Task) -> _Outcome | None:
     path = _path(plan, task, ".pkl.gz")
     if not path.exists():
         return None
+    if plan.binding is not None:
+        return plan.binding.read(path, plan, task)
     with gzip.open(path, "rb") as handle:
         return pickle.load(handle)  # the run's own scratch
 
@@ -459,6 +480,10 @@ def _work(plan: _Plan, task: _Task) -> _Outcome:
     marker = _path(plan, task, ".started")
     marker.write_text(f"{os.getpid()}\n", encoding="utf-8")
     outcome = _fit(plan, task)
+    if plan.binding is not None:
+        plan.binding.save(_path(plan, task, ".pkl.gz"), plan, task, outcome)
+        marker.unlink(missing_ok=True)
+        return outcome
     temporary = _path(plan, task, ".tmp")
     with gzip.open(temporary, "wb", compresslevel=1) as handle:
         pickle.dump(outcome, handle, protocol=pickle.HIGHEST_PROTOCOL)
@@ -478,7 +503,14 @@ def _count_kills(plan: _Plan, tasks: Sequence[_Task]) -> None:
     for task in tasks:
         marker = _path(plan, task, ".started")
         if marker.exists() and not _path(plan, task, ".pkl.gz").exists():
-            _path(plan, task, ".kills").write_text(f"{_kills(plan, task) + 1}\n", encoding="utf-8")
+            if plan.binding is not None:
+                from .shards import write
+
+                write(_path(plan, task, ".kills"), _kills(plan, task) + 1)
+            else:
+                _path(plan, task, ".kills").write_text(
+                    f"{_kills(plan, task) + 1}\n", encoding="utf-8"
+                )
         marker.unlink(missing_ok=True)
         _path(plan, task, ".tmp").unlink(missing_ok=True)
 
@@ -490,6 +522,34 @@ def _pool(plan: _Plan, tasks: Sequence[_Task], jobs: int) -> Iterator[tuple[_Tas
     """
     # Two workers at least, so no fit runs in the driver process.  Results do not depend on
     # the worker count (``tests/unit/test_parallel_invariance.py``).
+    if plan.binding is not None:
+        deadline = plan.binding.deadline
+        if time.monotonic() >= deadline:
+            raise Paused
+        admitted = 0
+
+        def source():
+            nonlocal admitted
+            for task in tasks:
+                if time.monotonic() >= deadline:
+                    break
+                admitted += 1
+                yield delayed(_work)(plan, task)
+
+        runner = Parallel(
+            n_jobs=max(2, jobs), return_as="generator", pre_dispatch="n_jobs", batch_size=1
+        )
+        received = 0
+        for outcome in runner(source()):
+            if received >= admitted:
+                raise ValueError("Unexpected worker result")
+            yield tasks[received], outcome
+            received += 1
+        if received != admitted:
+            raise ValueError("Missing worker result")
+        if admitted < len(tasks):
+            raise Paused
+        return
     runner = Parallel(n_jobs=max(2, jobs), return_as="generator")
     outcomes = runner(delayed(_work)(plan, task) for task in tasks)
     yield from zip(tasks, outcomes, strict=True)
@@ -610,6 +670,12 @@ def fit_replicates(
     in ``keys`` (:class:`Collector`), and ``fitted`` then holds ``None`` in its place, so the
     driver never holds every value at once.
     """
+    if _SCOPE.get() is not None:
+        if isinstance(fit_one, _Spilling) or _prefix is not None:
+            raise ValueError("Invalid plan at loop.")
+        for key in keys:
+            if type(replicate_of(key)) is not int or type(cell_of(key)) is not str:
+                raise ValueError("Invalid plan at key.")
     prefix = _PREFIX if _prefix is None else _prefix
     if not keys:
         raise ValueError(f"{label}: no replicates to fit")
@@ -640,6 +706,8 @@ def fit_replicates(
     plan = _Plan(
         fit_one, draw, on_failure, validate, label, implementation, directory, scenarios_of
     )
+    if (scope := _SCOPE.get()) is not None:
+        plan = replace(plan, binding=scope.bind(plan, tasks, collector))
     keep = _as_is if collector is None else _Collecting(collector)
     reused = 0
     if directory is not None:
@@ -648,26 +716,31 @@ def fit_replicates(
         reused = sum(_path(plan, task, ".pkl.gz").exists() for task in tasks)
         if reused:
             print(f"{implementation}/{label}: reusing {reused} checkpointed replicates", flush=True)
-    by_cell: dict[str, list[_Task]] = {}
-    for task in tasks:
-        by_cell.setdefault(task.cell, []).append(task)
-    done = _run(plan, [task for cell in by_cell.values() for task in cell[:prefix]], n_jobs, keep)
-    for cell, members in by_cell.items():
-        head = members[:prefix]
-        leading = [done[task.ident][1] for task in head]
-        if len(head) == SYSTEMATIC_PREFIX and all(leading):
-            first = leading[0]
-            assert first is not None
-            raise SystematicFailure(
-                f"{label}: the first {SYSTEMATIC_PREFIX} replicates of {cell} failed; "
-                f"first: {first['message']}"
-            )
-    rest = [task for task in tasks if task.ident not in done]
-    if rest:
-        done.update(_run(plan, rest, n_jobs, keep))
+    if plan.binding is not None:
+        done = _run(plan, tasks, n_jobs, keep)
+    else:
+        by_cell: dict[str, list[_Task]] = {}
+        for task in tasks:
+            by_cell.setdefault(task.cell, []).append(task)
+        done = _run(
+            plan, [task for cell in by_cell.values() for task in cell[:prefix]], n_jobs, keep
+        )
+        for cell, members in by_cell.items():
+            head = members[:prefix]
+            leading = [done[task.ident][1] for task in head]
+            if len(head) == SYSTEMATIC_PREFIX and all(leading):
+                first = leading[0]
+                assert first is not None
+                raise SystematicFailure(
+                    f"{label}: the first {SYSTEMATIC_PREFIX} replicates of {cell} failed; "
+                    f"first: {first['message']}"
+                )
+        rest = [task for task in tasks if task.ident not in done]
+        if rest:
+            done.update(_run(plan, rest, n_jobs, keep))
     ordered = [done[task.ident] for task in tasks]
     records = [(index, record) for index, (_, record) in enumerate(ordered) if record]
-    if len(records) == len(ordered):
+    if plan.binding is None and len(records) == len(ordered):
         raise RuntimeError(f"every replicate of {label} failed; first: {records[0][1]['message']}")
     return Outcomes(
         keys=list(keys),
