@@ -18,6 +18,10 @@ every published verdict and negative control from committed study artifacts. In 
 run the suite. The fast tests do not refit committed study replications. The CI job
 `slow-tests` runs the slow tests on every pull request.
 
+The once tier exercises one property worker per registration on smoke seeds. Where the grid
+varies the fold or cluster count, it checks the minimum of each. A later cell can still refuse
+every draw. The deep stack runs separately in the torch job.
+
 Before every push, run the `static` tier. It takes about two minutes, and it works in a lean
 checkout except for two tests of the red-cell ledger that read one study's rows:
 
@@ -148,7 +152,11 @@ behavior. This includes these checks:
 - artifact hashes, schemas, provenance, generated claims, and verdict recomputation;
 - documentation parsing, links, and executable examples;
 - coverage of every estimator by the capability sweep (`tests/unit/test_sweep_coverage.py`)
-  and by the plot result matrix (`tests/unit/test_plotting_result_matrix.py`).
+  and by the plot result matrix (`tests/unit/test_plotting_result_matrix.py`);
+- invariance of every estimator (`tests/unit/test_estimator_invariances.py`): the same data in
+  other units, another row order, other arm names, or with added rows of weight 0 must give the
+  same result. A known exception is a strict expected failure that names the row that owns it, so
+  the repair of that row also deletes the exception.
 
 Use `tests.conftest.FAST_KWARGS` and explicit parametric learners for estimator tests. Use a
 flexible learner only when flexible learning is the subject.

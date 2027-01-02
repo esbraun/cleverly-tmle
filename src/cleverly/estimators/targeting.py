@@ -391,7 +391,7 @@ class TargetingSpec:
     #: ``[0, step_bound]`` and ``False`` takes the whole bound.
     step_search: bool = True
     #: Which iterate of the targeting walk is reported: ``"last"``, or ``"best"``, the iterate of
-    #: smallest raw score norm, whitened for the terms of a projection.
+    #: smallest score norm. A bounded projection prefers a passing step to the whitened minimum.
     iterate: IterateChoice = "last"
 
     def __post_init__(self) -> None:
@@ -725,7 +725,8 @@ def _solve_submodel(
 
     A ``spec.step_bound`` takes the bounded walk of
     :func:`~cleverly.fluctuation.iterative.solve_fluctuation` under either rule, and
-    ``spec.iterate="best"`` reports the iterate of smallest raw score norm
+    ``spec.iterate="best"`` keeps a passing step on a bounded projection. Otherwise it
+    uses the minimum score norm, whitened for projections
     (:class:`~cleverly.fluctuation._score.BestIterate`).  Without a bound, with
     ``stopping="relative"`` and ``iterate="last"`` the shipped solvers run untouched.
     """
