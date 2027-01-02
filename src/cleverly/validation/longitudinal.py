@@ -944,13 +944,16 @@ def _policy_shares(density: FloatArray, levels: Sequence[object], categorical: b
 def _share_trimmed(fit: Any, node: Any) -> float | None:
     """The share of the node's scored rows whose node ratio the trim moved, or ``None``.
 
-    ``node`` is one of :attr:`~cleverly.longitudinal.RegimenFit.scored_nodes`: the followers
-    of an iterated-mean step, or on a hazard fit the rows at risk with a nonzero clever weight.
+    Rows of observation weight zero are left out, as they are from the threshold.  ``node`` is
+    one of :attr:`~cleverly.longitudinal.RegimenFit.scored_nodes`: the followers of an
+    iterated-mean step, or on a hazard fit the rows at risk with a nonzero clever weight.
     """
     trim = fit.ratio_trim
     if trim is None:
         return None
     moved = trim.trimmed[node.trained_on, node.time - 1]
+    if trim.rows is not None:
+        moved = moved[trim.rows[node.trained_on]]
     return float(np.mean(moved)) if moved.size else float("nan")
 
 

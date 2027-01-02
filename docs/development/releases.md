@@ -11,6 +11,7 @@ dose range from training rows with positive observation weight. This can change 
 and intervals when a row with weight zero extends the range. The point fit also uses
 positive weights for its warning about doses outside the range. A declared point mass
 now needs a row with positive weight in every training set, including for vector treatments.
+The `ratio_trim` threshold and its reported shares leave out rows with weight zero.
 
 The comparison used four samples of 600 with logistic learners and no cross-fitting.
 The lowest and highest 2% of first doses received zero weight.

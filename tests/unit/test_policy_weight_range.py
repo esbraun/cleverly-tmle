@@ -138,6 +138,69 @@ def test_excluded_doses_reach_no_decision_of_a_density_route(route: str, ratio: 
         assert actual.inference == expected.inference
 
 
+@pytest.mark.parametrize("engine", ["LTMLE", "SDR", "hazard"])
+def test_excluded_rows_do_not_set_the_ratio_trim(engine: str) -> None:
+    """The threshold, the estimates, the status and the shares of a trimmed fit."""
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+
+    from cleverly.longitudinal import LTMLE, SDR
+
+    rng = np.random.default_rng(432)
+    n = 400
+    frame = pd.DataFrame({"W": rng.normal(size=n), "wt": 1.05 + 0.3 * (np.arange(n) % 3)})
+    frame["A"] = rng.binomial(1, expit(frame.W)).astype(float)
+    frame["Y1"] = rng.binomial(1, expit(-1.5 + 0.3 * frame.W))
+    frame["B"] = rng.binomial(1, expit(frame.W + frame.A - 0.5)).astype(float)
+    frame["Y2"] = np.maximum(frame.Y1, rng.binomial(1, expit(-1.0 + 0.4 * frame.W)))
+    # Excluded rows whose own histories make the received treatments unlikely.
+    padding = frame.iloc[:80].assign(wt=0.0, W=3.0, A=0.0, B=0.0)
+    learner = LogisticRegression(C=np.inf, max_iter=5000, tol=1e-10)
+    options: dict[str, Any] = (
+        {"survival_model": "hazard"}
+        if engine == "hazard"
+        else {"pseudo_learner": LinearRegression()}
+    )
+    outcome: Any = "Y2"
+    if engine == "hazard":
+        frame.loc[frame.Y1 == 1, "B"] = np.nan
+        padding.loc[padding.Y1 == 1, "B"] = np.nan
+        outcome = ["Y1", "Y2"]
+
+    def fit(data: pd.DataFrame) -> Any:
+        return (SDR if engine == "SDR" else LTMLE)(
+            {"always": 1, "never": 0},
+            reference="never",
+            outcome_learner=learner,
+            treatment_learner=learner,
+            n_folds=1,
+            random_state=1,
+            simultaneous=False,
+            ratio_trim=0.9,
+            **options,
+        ).fit(
+            data,
+            outcome=outcome,
+            treatment=["A", "B"],
+            baseline=["W"],
+            time_varying=[[], []],
+            weights="wt",
+        )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        alone, padded = fit(frame), fit(pd.concat([frame, padding], ignore_index=True))
+    assert alone.fits and alone.estimates.keys() == padded.estimates.keys()
+    for left, right in zip(alone.fits.values(), padded.fits.values(), strict=True):
+        assert left.trimmed_share > 0.0
+        assert right.trim_threshold == pytest.approx(left.trim_threshold, rel=1e-7)
+        assert right.trimmed_share == pytest.approx(left.trimmed_share, rel=1e-12)
+    for name, expected in alone.estimates.items():
+        assert padded.estimates[name].psi == pytest.approx(expected.psi, abs=1e-7)
+        assert padded.estimates[name].inference == expected.inference
+    shares = [r.diagnostics.support().to_frame()["share_trimmed"] for r in (alone, padded)]
+    np.testing.assert_allclose(shares[1], shares[0], rtol=1e-12)
+
+
 def test_excluded_extremes_do_not_hide_excursions() -> None:
     def excursions(frame: pd.DataFrame) -> set[str]:
         with warnings.catch_warnings(record=True) as caught:
