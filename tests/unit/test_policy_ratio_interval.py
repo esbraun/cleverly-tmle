@@ -1531,6 +1531,78 @@ def test_fraction_running_totals():
     assert abs(np.cumsum(x[:, 0])[-1] - fsum(x[:, 0])) > 8 * np.spacing(run[-1, 0])
 
 
+def test_fraction_rounding():
+    from cleverly.inference import _hidden as h
+
+    x = np.nextafter(np.array([0.5]), 1.0)
+    removed, added = np.array([2.0**-110]), np.array([2.0**-54])
+    b, o, _ = h._moved_means(x, x, removed, removed, added, added)
+    np.testing.assert_array_equal([b, o], [x, x])
+
+
+def test_fraction_signed_sum():
+    from cleverly.inference import _hidden as h
+
+    one = np.ones(4)
+    cuts = h._qualifying_cuts(one, np.array([np.nan, np.nan, np.nan, 1.0]), 0.05, None)
+    q = 1 - cuts[3][0]
+    b = q + np.array([1 / 64, 0.375, -1 / 64, 0.0])
+    o = np.array([2.0**-60, 0.5, 2.0**-60, q])
+    k = np.array([0.0, 0.0, 0.0, 1.0])
+    # The signed changes are 2**54, 0.75, -2**54 and zero.
+    assert (
+        h._ratio_reach(cuts, np.arange(4), one, one, k, b, o, one, one, 0.0, b, o, 0.05) == 0.1875
+    )
+
+
+def test_fraction_nonfinite_change(monkeypatch):
+    from cleverly.inference import _hidden as h
+
+    original = h._running_totals
+
+    def checked(x, carry=None):
+        assert np.isfinite(x).all()
+        return original(x, carry)
+
+    monkeypatch.setattr(h, "_running_totals", checked)
+    one = np.ones(2)
+    cuts = h._qualifying_cuts(one, np.zeros(2), 0.05, None)
+    o = np.array([0.0, 0.5])
+    # A finite contribution in the other fold must not rescue this candidate.
+    assert (
+        h._ratio_reach(cuts, np.arange(2), one, 0 * one, one, o, o, one, one, 0.0, one, o, 0.05)
+        == 0
+    )
+
+
+def test_fraction_blocks(monkeypatch):
+    from cleverly.inference import _hidden as h
+
+    one = np.ones(3)
+    cuts = h._qualifying_cuts(np.arange(3.0, 0, -1), np.array([np.nan, 0, 0]), 0.05, None)
+    w = np.array([0.5, 0.25, 0.25])
+    f = np.array([0.5, 0.5, 1.0])
+    args = (
+        cuts,
+        np.array([0, 1, 0]),
+        w,
+        one,
+        0 * one,
+        f,
+        f,
+        one,
+        one,
+        0.0,
+        one[:2] / 2,
+        one[:2],
+        0.05,
+    )
+    # The middle cut wins and needs the first cut's contribution from the other fold.
+    expected = h._ratio_reach(*args)
+    monkeypatch.setattr(h, "_CUT_BLOCK", 1)
+    assert h._ratio_reach(*args) == expected
+
+
 def test_fraction_cancellation():
     from cleverly.inference._hidden import observed_variance
 

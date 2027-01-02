@@ -241,11 +241,19 @@ def _two_sum(a: FloatArray, b: FloatArray) -> tuple[FloatArray, FloatArray]:
     return s, np.where(abs(a) >= abs(b), (a - s) + b, (b - s) + a)
 
 
-def _running_totals(x: FloatArray) -> FloatArray:
+def _running_totals(x: FloatArray, carry: FloatArray | None = None) -> FloatArray:
     """Neumaier sums of every prefix, by column. Plain sums would blur the pole guard."""
+    if carry is not None:
+        x = np.vstack((carry[0], x))
     s = np.cumsum(x, axis=0)
     _, error = _two_sum(np.vstack([np.zeros_like(x[:1]), s[:-1]]), x)
-    return s + np.cumsum(error, axis=0)
+    if carry is not None:
+        # Keep the rounded sum and its correction separate across block boundaries.
+        error[0] = carry[1]
+    correction = np.cumsum(error, axis=0)
+    if carry is not None:
+        carry[0], carry[1] = s[-1], correction[-1]
+    return s + correction
 
 
 def _risk_moves(
@@ -259,30 +267,39 @@ def _risk_moves(
     PB: FloatArray,
     PO: FloatArray,
     t: float,
+    block: slice = slice(None),
+    carry: FloatArray | None = None,
 ) -> tuple[IntArray, FloatArray, FloatArray, FloatArray, FloatArray, FloatArray]:
     """Return one candidate per row: inclusive end, risk, and removed and added amounts.
 
     The amounts have one column per fold, up to the last fold with a row here. A cut
-    without responders gives two candidates, risk 0 and then risk 1.
+    without responders gives two candidates, risk 0 and then risk 1. Pass the same
+    carry through consecutive blocks to avoid recomputing earlier prefixes.
     """
     from scipy.special import expit, logit
 
     idx, ends, values, qs = cuts
-    x, y = u * J, u * K
-    columns = np.column_stack((x, y, x * PB, y * PO, x * F, y * D))
-    totals = np.zeros((ends.size, int(group.max(initial=-1)) + 1, 6))
-    if ends.size:
-        use = idx[: ends[-1] + 1]
-        for f in range(totals.shape[1]):
-            at = np.flatnonzero(group[use] == f)
-            if at.size:
-                run = np.vstack([np.zeros(6), _running_totals(columns[use[at]])])
-                totals[:, f] = run[np.searchsorted(at, ends, side="right")]
+    start = ends[block.start - 1] + 1 if carry is not None and block.start else 0
+    ends, values, qs = ends[block], values[block], qs[block]
     empty = np.isnan(values)
     both = np.repeat(np.arange(ends.size), np.where(empty, 2, 1))
+    ends = ends[both]
+    if carry is None:
+        carry = np.zeros((int(group.max(initial=-1)) + 1, 2, 6))
+    totals = np.empty((ends.size, len(carry), 6))
+    if ends.size:
+        use = idx[start : ends[-1] + 1]
+        folds = group[use]
+        for f, state in enumerate(carry):
+            at = np.flatnonzero(folds == f)
+            i = use[at]
+            x, y = u[i] * J[i], u[i] * K[i]
+            columns = np.column_stack((x, y, x * PB[i], y * PO[i], x * F[i], y * D[i]))
+            run = _running_totals(columns, state)
+            totals[:, f] = run[np.searchsorted(at, ends - start, side="right")]
     risk = np.where(empty, 0.0, np.where(values == 0, qs, 1 - qs))[both]
     risk[1:][both[1:] == both[:-1]] = 1.0
-    mb, mo, rb, ro, cb, co = np.moveaxis(totals[both], 2, 0)
+    mb, mo, rb, ro, cb, co = np.moveaxis(totals, 2, 0)
     target = risk[:, None]
     ab, ao = target * mb, target * mo
     if t:
@@ -291,7 +308,7 @@ def _risk_moves(
             missing = expit(logit(target) + t)
         ab = np.where(inner, target * rb + missing * (mb - rb), ab)
         ao = np.where(inner, target * ro + missing * (mo - ro), ao)
-    return ends[both], risk, cb, co, ab, ao
+    return ends, risk, cb, co, ab, ao
 
 
 def _moved_means(
@@ -305,11 +322,21 @@ def _moved_means(
     def moved(mean: FloatArray, removed: FloatArray, added: FloatArray) -> FloatArray:
         s, first = _two_sum(mean, -removed)
         s, second = _two_sum(s, added)
-        return s + (first + second)
+        error, lost = _two_sum(first, second)
+        result = s + error
+        # Rounding the correction can turn a near tie into a tie.
+        redo = (lost != 0) & np.isfinite(lost)
+        if redo.any():
+            x = np.broadcast_to(mean, result.shape)[redo]
+            result[redo] = [fsum(row) for row in zip(x, -removed[redo], added[redo], strict=True)]
+        return result
 
     o = moved(O, C_O, A_O)
     guard = 8 * np.spacing(np.maximum(np.maximum(O, C_O), A_O))
     return np.clip(moved(B, C_B, A_B), 0.0, 1.0), o, o > guard
+
+
+_CUT_BLOCK = 8192
 
 
 def _ratio_reach(
@@ -328,17 +355,24 @@ def _ratio_reach(
     alpha: float,
 ) -> float:
     """Average signed changes across all folds before taking the absolute value."""
-    _, _, cb, co, ab, ao = _risk_moves(cuts, group, u, J, K, F, D, PB, PO, t)
+    carry = np.zeros((int(group.max(initial=-1)) + 1, 2, 6))
     # The mask can exclude every row of the last folds.
-    B0, O0 = B[: cb.shape[1]], O[: cb.shape[1]]
-    touched = (cb != 0) | (co != 0) | (ab != 0) | (ao != 0)
-    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
-        b, o, valid = _moved_means(B0, O0, cb, co, ab, ao)
-        change = np.where(touched, B0 / O0 - b / o, 0.0)
-        reach = abs(change.sum(axis=1)) / len(B)
-        finite = np.isfinite((reach / reference_quantile(alpha)) ** 2)
-    keep = (valid | ~touched).all(axis=1) & finite
-    return float(reach[keep].max(initial=0.0))
+    B0, O0 = B[: len(carry)], O[: len(carry)]
+    best = 0.0
+    z = reference_quantile(alpha)
+    for lo in range(0, len(cuts[1]), _CUT_BLOCK):
+        block = slice(lo, lo + _CUT_BLOCK)
+        _, _, cb, co, ab, ao = _risk_moves(cuts, group, u, J, K, F, D, PB, PO, t, block, carry)
+        touched = (cb != 0) | (co != 0) | (ab != 0) | (ao != 0)
+        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+            b, o, valid = _moved_means(B0, O0, cb, co, ab, ao)
+            change = np.where(touched, B0 / O0 - b / o, 0.0)
+            finite = np.isfinite(change)
+            change[~finite] = 0.0
+            reach = abs(_running_totals(change.T)[-1]) / len(B)
+            keep = ((valid | ~touched) & finite).all(axis=1) & np.isfinite((reach / z) ** 2)
+        best = max(best, float(reach[keep].max(initial=0.0)))
+    return best
 
 
 def _qualifying_cuts(
