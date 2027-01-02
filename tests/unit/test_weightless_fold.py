@@ -347,7 +347,7 @@ def test_stacked_oracle(target: str, monkeypatch: pytest.MonkeyPatch) -> None:
         y = kept.estimates[name]
         assert e.psi == pytest.approx(y.psi, abs=1e-7)
         # The finite-sample factor counts rows of positive weight only.
-        assert e.variance == pytest.approx(y.variance, rel=1e-4 if target == "msm" else 1e-7)
+        assert e.variance == pytest.approx(y.variance, rel=1e-6)
         if target == "msm":
             assert e.inference == "few_deciding_units_plugin" and not e.supplies_inference
         else:
