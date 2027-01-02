@@ -1663,7 +1663,7 @@ def tilt_summary(tilt: MissingnessTilt, detail: Detail) -> Summary:
             ),
             SummarySection(V.SECTION_SETTINGS, tuple(settings)),
         ]
-    notes.extend(ca.display_notes({", ".join(tilt.estimands): tilt}))
+    notes.extend(ca.display_notes(dict.fromkeys(tilt.estimands, tilt)))
     return Summary.build(
         title="Sensitivity to outcomes missing not at random",
         header=header,

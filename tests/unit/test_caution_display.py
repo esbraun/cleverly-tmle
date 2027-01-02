@@ -140,6 +140,9 @@ def test_places_read_as_sentences():
     assert "unlikely to follow plan never up to visit 2 that" in line(
         "ey_regimen[never]", "poor_overlap", 5, 12, "plan never up to visit 2"
     )
+    recorded = line("paf", "poor_overlap", 1, 12, "observed outcome")
+    assert "so unlikely to have a recorded outcome that" in recorded
+    assert "expected to have one" in recorded and "treatment" not in recorded
     name = "cate_projection[W1]"
     assert line(name + "[V=0]", "few_rows", 25, 40, name).startswith(
         name + "[V=0]: about 25 effective rows decide this estimate"

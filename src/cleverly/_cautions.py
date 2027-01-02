@@ -321,6 +321,9 @@ def arm_name(label: object) -> str:
     return f"arm {label}"
 
 
+_RECORDED: Final = "observed outcome"
+
+
 def _public(text: str) -> str:
     if text.startswith(("arm ", "plan ", "exposure ", "trial arm ")):
         return text
@@ -363,6 +366,8 @@ def _advice(c: Caution) -> str:
             "plan": "Compare with a plan that more people follow.",
             "estimate": "Compare with an estimate that more rows decide.",
         }[_rows_place(c.where)]
+    if c.code == "poor_overlap" and c.where == _RECORDED:
+        return "Compare with an estimate for the people whose outcome is often recorded."
     if c.where == "Benjamini-Hochberg":
         return "Treat them as exploratory."
     return CODES[c.code][2]
@@ -433,6 +438,8 @@ def _description(c: Caution, place: str) -> str:
         action = f"follow {place}" if plan else f"get {place or 'the treatment'}"
         whose = f"people of {group}" if group else "people"
         repeat = "follow it" if plan else "get it"
+        if place == _RECORDED:
+            action, repeat = "have a recorded outcome", "have one"
         if line == 1:
             target = f"the people of {group}" if group else "the target population"
             people = "a group of people" if c.share is None else f"{c.share:.1%} of {target}"
@@ -462,6 +469,8 @@ def _description(c: Caution, place: str) -> str:
             or where in ("always", "never")
         ) or where.startswith("plan "):
             subject = "the limits over follow-up"
+        elif place == _RECORDED:
+            subject = "the limits on the chances of a recorded outcome"
         elif place:
             subject += f" for {place}"
         return f"{subject} could shift this estimate by up to about {count:.2g} standard errors."
