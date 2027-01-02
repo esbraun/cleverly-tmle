@@ -7,12 +7,13 @@ coverage-gated verdict red. A MOVER contrast interval is built from those level 
 asymptotically the Wald interval, and the skew-t interval uses a t quantile and a skew term of
 order 1/n, so the result stands.
 The [check for a constant treatment
-level](../inference.md#a-difference-with-a-constant-treatment-level) (X385) came later too.
-Every sample of the calibration cells was screened for it, and it withholds the interval of a
+level](../inference.md#a-difference-with-a-constant-treatment-level) (X385) came later too: all
+samples of its calibration cells that it can reach were fitted. It withholds the interval of a
 stratum in up to 1.8% of the samples of a cell: 261 of 14,800 in `binary_steep_weighted_s1`, 169,
 198 and 181 in `binary_steep_s1`, `weighted_s2` and `unweighted_s2`, and at most 11 in the others.
-Every gate holds with them counted as misses or left out. The weak-margin cells, which have no gate,
-lose up to 33 of their first 400.
+Every gate holds with them counted as misses or left out. In the weak-margin cells, which have no
+gate, up to 33 of the first 400 samples of a law lose the interval of some stratum, at most 24 in
+any one stratum.
 The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.

@@ -281,7 +281,7 @@ def _delivery(row: Any, shown: dict[str, float], lost: int) -> str:
 
 def _primary_delivery(record: StudyRecord, data: dict[str, pd.DataFrame], row: Any) -> str:
     if record.slug not in _RULE_STUDIES or "withheld" not in data.get("harness", {}):
-        return render(float(row.coverage))
+        return render(float(row.coverage)) + _withheld_count(row)
     from tests.studies._learned_rule_fold_covariance_law import shown_statistics
 
     keys = ["scenario", "replicate", "estimand"]
@@ -305,7 +305,7 @@ def accuracy_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
             _tested(record, data, row),
             descriptions.implementation(str(row.implementation)),
             _interval(row.bias_ci_lower, row.bias_ci_upper),
-            _primary_delivery(record, data, row) + _withheld_count(row),
+            _primary_delivery(record, data, row),
             render(float(row.se_ratio)),
             _accuracy_verdict(record, row),
         )
@@ -420,10 +420,11 @@ def property_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
                     if record.slug in _IWC_SLUGS
                     else measured(row)
                     + _ladder_sides(row, data)
-                    + (_withheld_count(row) if row.property != "shared_target" else "")
                     + (
                         ", " + _delivery(row, row._asdict(), int(row.failed_replicates))
                         if record.slug in _RULE_STUDIES and hasattr(row, "withheld_count")
+                        else _withheld_count(row)
+                        if row.property != "shared_target"
                         else ""
                     )
                 ),

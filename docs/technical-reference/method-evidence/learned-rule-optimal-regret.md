@@ -7,9 +7,10 @@ settings. Those cells are diagnostics with no verdict, and no label rests on the
 withheld interval as a miss, where the reader of the recorded run would have stopped, so the result
 stands.
 The [check for a constant treatment
-level](../inference.md#a-difference-with-a-constant-treatment-level) (X385) came later too: it flags
-12 draws of the screens, 400 of each setting, all in settings with no gate. The older check already
-withheld 8 of them.
+level](../inference.md#a-difference-with-a-constant-treatment-level) (X385) came later too: in the
+first 400 samples of each setting it withholds the interval of the difference between the learned
+value and the value of treating everyone in 12, all in cells with a small effect and no gate. An
+older check already withheld 4 of them.
 The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.

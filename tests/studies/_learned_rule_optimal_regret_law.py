@@ -275,7 +275,7 @@ def reading(estimate: Any, truth: float, learned_truth: float) -> Reading:
         truth=truth,
         learned_truth=learned_truth,
         estimate=point,
-        std_error=max(std_error, shared.COPIED_SE),
+        std_error=std_error if held else max(std_error, shared.COPIED_SE),
         withheld=held,
         low=low,
         high=high,

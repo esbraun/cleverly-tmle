@@ -10,7 +10,7 @@ The [check for a constant treatment
 level](../inference.md#a-difference-with-a-constant-treatment-level) (X385) came later too: in
 `non_exceptional` it withholds the interval of the interpolating tree, a control that must fail, in
 7,162 of 7,200 samples. The interval of the studied fit is shown in all 7,200, so its gate reads
-what it read.
+what it read. Every sample of the cell was refitted with the check.
 The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.

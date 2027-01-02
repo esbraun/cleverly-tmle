@@ -582,15 +582,17 @@ class Reading:
 def _reported(estimate: Any, *truths: float) -> tuple[float, float, float, float, bool]:
     """Read the original estimate once.
 
-    Score separation withholds the interval here, as the statuses of every study do. Missing
-    limits under any other status, such as out_of_range_plugin, stop the reading.
+    Score separation withholds the interval here, as the statuses of every study do, and leaves
+    no limits behind. Any other status that refuses inference, such as out_of_range_plugin,
+    stops the reading, even when it keeps finite diagnostic limits.
     """
-    se, low, high = reported_inference(estimate, withheld_statuses=STUDY_WITHHELD)
+    statuses = (*STUDY_WITHHELD, SEPARATED_SCORE_STATUS)
+    se, low, high = reported_inference(estimate, strict=True, withheld_statuses=statuses)
     point = float(estimate.psi)
-    held = estimate.inference in (*STUDY_WITHHELD, SEPARATED_SCORE_STATUS)
-    valid = (
-        np.isnan(low) and np.isnan(high) if held else np.isfinite([low, high]).all() and low <= high
-    )
+    held = estimate.inference in statuses
+    if estimate.inference == SEPARATED_SCORE_STATUS:
+        low, high = estimate.plugin_interval
+    valid = np.isnan([low, high]).all() if held else low <= high
     if not valid or not np.isfinite([point, se, *truths]).all() or se < 0:
         raise RuntimeError(f"invalid estimate, truth or interval (rule L4): {estimate}")
     return point, se, low, high, held
@@ -615,7 +617,7 @@ def reading(estimate: Any, truth: float) -> Reading:
     return Reading(
         truth=truth,
         estimate=point,
-        std_error=max(std_error, COPIED_SE),
+        std_error=std_error if held else max(std_error, COPIED_SE),
         withheld=held,
         low=low,
         high=high,
