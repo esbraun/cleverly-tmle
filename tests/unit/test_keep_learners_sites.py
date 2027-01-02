@@ -13,6 +13,8 @@ import ast
 from collections.abc import Iterator
 from pathlib import Path
 
+import pytest
+
 import cleverly
 
 ROOT = Path(cleverly.__file__).resolve().parent
@@ -251,7 +253,7 @@ def _imports(tree: ast.Module) -> Iterator[str]:
             yield from (f"{node.module}.{alias.name}" for alias in node.names)
 
 
-def _attribute_calls(tree: ast.Module) -> Iterator[str]:
+def _attribute_calls(tree: ast.AST) -> Iterator[str]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
             parts = []
@@ -264,6 +266,31 @@ def _attribute_calls(tree: ast.Module) -> Iterator[str]:
             yield ".".join(reversed(parts))
 
 
+def _plain_threads(tree: ast.Module) -> list[str]:
+    """The top-level definition of each thread a module makes, one entry per construction.
+
+    A module alias is resolved. An imported class is reported where it is imported, because a
+    later name for it could hide the construction.
+    """
+    modules = {
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+        if alias.name == "threading"
+    }
+    made = {f"{name}.{kind}" for name in modules for kind in ("Thread", "Timer")}
+    found = [
+        "import"
+        for name in _imports(tree)
+        if name in ("threading.Thread", "threading.Timer", "threading.*")
+    ]
+    for node in tree.body:
+        owner = getattr(node, "name", "module")
+        found += [owner for call in _attribute_calls(node) if call in made]
+    return found
+
+
 def test_no_task_leaves_the_parent_except_through_map_parallel() -> None:
     offenders = []
     for module, tree in _modules():
@@ -274,13 +301,31 @@ def test_no_task_leaves_the_parent_except_through_map_parallel() -> None:
             or any(name.split(".")[0] in {"multiprocessing", "concurrent"} for name in imported)
         ):
             offenders.append((module, "worker pool"))
-        if "threading.Thread" in called or "threading.Thread" in imported:
+        # One plain thread, in `_torch_default`: it reads and writes torch's count, fits nothing.
+        allowed = ["_torch_default"] if module == WORKER_ROUTE else []
+        if _plain_threads(tree) != allowed:
             offenders.append((module, "thread"))
         if ("contextvars.copy_context" in called or "copy_context" in called) and (
             module not in CONTEXT_COPIES
         ):
             offenders.append((module, "context copy"))
     assert not offenders, offenders
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ("import threading\ndef f():\n    threading.Thread()\n", ["f"]),
+        ("import threading\ndef f():\n    threading.Thread()\n    threading.Thread()\n", ["f"] * 2),
+        ("import threading as t\nt.Thread()\n", ["module"]),
+        ("import threading\nthreading.Timer(1, f)\n", ["module"]),
+        ("from threading import Thread as T\nT()\n", ["import"]),
+        ("def f():\n    from threading import *\n", ["import"]),
+        ("import threading\nx: threading.Thread\nthreading.Lock()\n", []),
+    ],
+)
+def test_the_gate_counts_each_plain_thread(source: str, found: list[str]) -> None:
+    assert _plain_threads(ast.parse(source)) == found
 
 
 def _not_kept_calls() -> Iterator[tuple[str, int, ast.Call]]:
