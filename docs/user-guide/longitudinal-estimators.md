@@ -27,7 +27,9 @@ In the pooled case, each node's fluctuation solves its score over every follower
 `res.diagnostics.score_equations()` reports one `solver` row per node. If you choose
 [`stopping="sample_size"`](../technical-reference/longitudinal-tmle.md#targeting-options-at-each-node),
 the threshold counts people with positive weight even if they no longer follow the plan.
-With clusters it counts each cluster with positive weight once.
+With clusters it counts each cluster with positive weight once. The
+[interval](longitudinal.md#clustered-units-and-survey-weights) can use a smaller count when
+only a few clusters follow the plan.
 
 The default learners are expensive over time. Every node fits an outcome, a treatment and a
 censoring ensemble on each fold, and the history each model reads grows with the node. At 100,000
