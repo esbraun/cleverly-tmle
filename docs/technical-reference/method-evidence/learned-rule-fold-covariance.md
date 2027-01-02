@@ -17,7 +17,9 @@ learned-rule value reads `experimental`, so the result stands. The
 coverage gates. It withholds 0.3% to 2.5% of their intervals, some
 of which X337 already withheld (22 of the 65 flagged samples of the first screen). Over the shown intervals all 16 hold.
 With the withheld ones as misses six fail: two of the 500-row setting, two of `strata`, one of
-`levels` and `five_splits`. The [recorded-before
+`levels` and `five_splits`. The study's gate for a floor is the reading with misses, so a new run
+with the check would show these six red. The coverage over the shown intervals is a diagnostic without
+a gate. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
