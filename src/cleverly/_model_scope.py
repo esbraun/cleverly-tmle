@@ -180,10 +180,12 @@ def cluster_shares(
 def _row_support(
     design: np.ndarray, weights: np.ndarray, mass: np.ndarray, slope: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Independent predictor blocks, term loadings and indeterminate terms.
+    """Level-check parts, term loadings and indeterminate terms.
 
-    Only the live design decides the partition. Within a block the inverse
-    score derivative decides which rows contribute to a given coefficient.
+    A rounded interaction can connect otherwise separate predictor lines.
+    Ignore links at single-precision scale when checking levels, but keep
+    the finer cutoff for the solve and its loadings. Even a small loading
+    can matter when a row carries a large outcome.
     """
     from scipy.linalg.lapack import dgeqp3
 
@@ -207,6 +209,9 @@ def _row_support(
             coords = a @ inverse
             tol = max(1e-9, 100 * np.finfo(float).eps * np.linalg.cond(a))
             del a, pivots
+            size = np.abs(coords)
+            links = size > max(1e-6, tol) * size.max(axis=1, keepdims=True)
+            del size
             for matrix in (coords, inverse):
                 if not np.isfinite(matrix).all() or not np.isfinite(tol):
                     raise np.linalg.LinAlgError
@@ -216,12 +221,16 @@ def _row_support(
     except (ValueError, ArithmeticError, np.linalg.LinAlgError):
         return groups, support, ~unresolved
 
-    labels = np.arange(terms)
-    for joined in np.unique(coords != 0, axis=0):
-        members = labels[joined]
-        labels[np.isin(labels, members)] = members.min()
-    block = labels[np.argmax(coords != 0, axis=1)]
-    groups[live] = block
+    def partition(edges: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        labels = np.arange(terms)
+        for joined in np.unique(edges, axis=0):
+            members = labels[joined]
+            labels[np.isin(labels, members)] = members.min()
+        return labels, labels[edges.argmax(axis=1)]
+
+    groups[live] = partition(links)[1]
+    del links
+    labels, block = partition(coords != 0)
     loaded = np.zeros_like(coords, dtype=bool)
     for group in np.unique(labels):
         columns = labels == group
