@@ -66,11 +66,15 @@ needs at least ten observations. With a continuous outcome it no longer drops a 
 because the draw has fewer than ten distinct rows, which could change the bootstrap
 interval of a small panel.
 
-[Clustered attributable intervals](../technical-reference/inference.md#clustered-attributable-intervals)
-can widen severalfold when few clusters respond. Refit saved analyses for
-the new limits. Check response counts by treatment and covariate group even
-when the interval is marked supported. A group with both outcomes can still
-lead to a narrow interval.
+For clustered data, [intervals of binary attributable risks and
+fractions](../technical-reference/inference.md#clustered-attributable-intervals) now widen when few
+clusters in a treatment and covariate group have an observed outcome. When no cluster does, they also
+allow for the sampling error of the other rows. Point estimates stay the same. With poor overlap a typical interval is about 1.3 times as wide, and with few responding
+clusters it can be several times as wide. Refit saved analyses for the new limits. A small group that
+shows both outcomes rarely gets extra width. In one setting the intervals of such samples covered only
+67.7% for the risk and 68.0% for the fraction. Check response counts by treatment and covariate
+group even when the interval is marked supported. See the
+[results](../technical-reference/evidence.md#clustered-attributable-effects).
 
 Estimates that use a treatment arm with a single observed outcome now lose their interval
 for costs as well as yes/no outcomes. This includes a constant final outcome among a
