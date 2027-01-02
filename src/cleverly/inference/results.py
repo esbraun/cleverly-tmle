@@ -1389,6 +1389,37 @@ def smooth_contrast(
         curve = _pair_weight * (curves[0] - curves[1])
     inputs = [estimates[key] for key in chosen]
     slopes = _delta_gradient(function, [item.psi for item in inputs], gradient=gradient)
+    # Decide the difference before changing its inference scale.
+    active = np.flatnonzero(slopes)
+    level_pair = False
+    if scale == "difference" and cluster is None and len(active) == 2:
+        i, j = active
+        arms = inputs[i], inputs[j]
+        if any(p._before_level for p in arms) and all(
+            p.scale == "level" and p.bounds == (0.0, 1.0) for p in arms
+        ):
+            w = float(slopes[i])
+            gap = arms[0].psi - arms[1].psi
+            slope_error = abs(slopes[j] / w + 1)
+            point_error = abs(value / w - gap)
+            # Both slopes can round outwards. Central differences can also
+            # lose precision on subtraction. Widen only the veto.
+            tol = 1e-6 if gradient is None else 2.01e-9
+            level_pair = slope_error <= tol and point_error <= 1e-9 + tol * abs(gap)
+            matched = len(inputs) == 2 and max(slope_error, point_error) <= 1e-9
+    pair_transform = transform if level_pair else None
+    if level_pair:
+        transform = None
+        # Numerical slopes can veto a pair but cannot certify a new spacing.
+        if (
+            matched
+            and _pair_weight is None
+            and gradient is not None
+            and w == -slopes[1]
+            and abs(w) != 1
+        ):
+            _pair_weight = w
+            curve = w * (curves[0] - curves[1])
     if reference_of is not None and not stacked:
         # Rows that cancel between the inputs are 0 by algebra, so no count reads their rounding.
         curve = cleared_sum(curve, np.abs(np.column_stack(curves)) @ np.abs(slopes))
@@ -1529,10 +1560,29 @@ def smooth_contrast(
         )
 
     def level_difference(result: ParameterEstimate) -> ParameterEstimate:
+        def recompute(
+            private: dict[str, ParameterEstimate], *, adaptive: bool = False
+        ) -> ParameterEstimate:
+            return smooth_contrast(
+                private,
+                function,
+                chosen,
+                n=n,
+                alpha=alpha,
+                name=result.name,
+                scale=scale,
+                gradient=gradient,
+                own_target=own_target,
+                support_kind=support_kind,
+                reference_of=reference_of if adaptive else None,
+                _pair_weight=_pair_weight,
+                _unit_variance=_unit_variance,
+            )
+
         if (
-            result._adaptive_pair is not None
+            cluster is None
+            and result._adaptive_pair is not None
             and result.inference == CONSTANT_ARM_CELL_STATUS
-            and cluster is None
             and any(p._level_hits for p in inputs)
             and all(
                 p.supplies_inference
@@ -1550,21 +1600,7 @@ def smooth_contrast(
                         part, inference=before.inference, _before_level=None, _level_hits=()
                     )
                 )
-            candidate = smooth_contrast(
-                private,
-                function,
-                chosen,
-                n=n,
-                alpha=alpha,
-                name=result.name,
-                scale=scale,
-                gradient=gradient,
-                own_target=own_target,
-                support_kind=support_kind,
-                reference_of=reference_of,
-                _pair_weight=_pair_weight,
-                _unit_variance=_unit_variance,
-            )
+            candidate = recompute(private, adaptive=True)
             if candidate.supplies_inference and candidate._adaptive_pair == result._adaptive_pair:
                 return replace(
                     candidate,
@@ -1573,23 +1609,16 @@ def smooth_contrast(
                     _level_hits=tuple(h for p in inputs for h in p._level_hits),
                 )
             return result
-        if (
-            result.components
-            and any(p._before_level for p in inputs)
-            and cluster is None
-            and np.allclose(np.asarray(slopes) / result._unit, [1.0, -1.0], atol=1e-9, rtol=0)
-        ):
+        if level_pair:
             from .influence import _level_difference, _matches_difference
 
-            a, b = inputs
-            if not _matches_difference(result, a, b):
-                return result
-            # Hazard means can now both supply inference. The direct difference
-            # still needs its own decision, including when the stored pair failed.
             if result.supplies_inference:
                 result = replace(
                     result, inference=CONSTANT_NODE_STATUS, support=support_at(CONSTANT_NODE_STATUS)
                 )
+            if not matched or not result.components or abs(abs(w) / result._unit - 1) > 1e-9:
+                return result
+            a, b = result.components
             constant = (CONSTANT_NODE_STATUS, CONSTANT_ARM_CELL_STATUS)
             if result.inference not in constant or a._record is None or b._record is None:
                 return result
@@ -1599,46 +1628,48 @@ def smooth_contrast(
             found: list[tuple[bool, ParameterEstimate]] = []
             refused = False
             for stored in estimates.values():
-                if stored.components is None:
+                if stored.components is None or (
+                    stored._level_loss is None and stored.supplies_inference
+                ):
                     continue
                 if stored._level_loss is None:
                     # The components of a stored pair can have other names than its risks.
                     if {p.name for p in stored.components} == set(chosen) or {
                         id(p._record) for p in stored.components
                     } == {id(a._record), id(b._record)}:
-                        if not stored.supplies_inference and stored.inference not in constant:
+                        if stored.inference not in constant:
                             return result
                         refused = True
                     continue
-                for pair in ((a, b), (b, a)):
-                    if all(
-                        p._record is q._record for p, q in zip(pair, stored.components, strict=True)
-                    ):
-                        if (
-                            not stored._restored
-                            or not _matches_difference(stored, *pair)
-                            or any(
-                                p.folds is not q.folds
-                                or p.regret != q.regret
-                                or p.rule_widened != q.rule_widened
-                                or p.score_offset != q.score_offset
-                                for p, q in zip(pair, stored.components, strict=True)
-                            )
-                        ):
-                            return result
-                        same = pair[0] is a and stored._unit == result._unit
-                        found.append((same, stored))
-            exact = [stored for same, stored in found if same]
-            pairs = exact or [stored for _, stored in found]
-            if pairs:
-                stored = pairs[0]
+                left, right = stored.components
+                pair = (a, b) if left._record is a._record else (b, a)
+                if left._record is not pair[0]._record or right._record is not pair[1]._record:
+                    continue
+                if (
+                    not stored._restored
+                    or not _matches_difference(stored, *pair)
+                    or any(
+                        p.folds is not q.folds
+                        or p.regret != q.regret
+                        or p.rule_widened != q.rule_widened
+                        or p.score_offset != q.score_offset
+                        for p, q in zip(pair, stored.components, strict=True)
+                    )
+                ):
+                    return result
+                found.append((pair[0] is a and stored._unit == result._unit, stored))
+            if found:
+                # Use the fit's first pair as the source in both directions. Later
+                # derived copies can veto it but cannot supply a different bootstrap.
+                exact, stored = found[0]
                 rate = stored.variance / stored._unit**2
                 if any(
                     (other.leverage is None) != (stored.leverage is None)
                     or not np.isclose(other.variance / other._unit**2, rate, rtol=1e-9, atol=0)
-                    for other in pairs
+                    for _, other in found
                 ):
-                    return result
+                    variance = next((p.variance for same, p in found if same), result.variance)
+                    return replace(result, variance=variance)
                 if exact:
                     return replace(
                         stored,
@@ -1664,28 +1695,13 @@ def smooth_contrast(
             elif refused:
                 return result
             if (
-                a._record
-                and b._record
-                and a._record.population is b._record.population
+                a._record.population is b._record.population
                 and all(p._level_records == (p._record,) for p in inputs)
                 and a._record.fold_scale is None
                 and b._record.fold_scale is None
             ):
                 private = {key: p._before_level or p for key, p in zip(chosen, inputs, strict=True)}
-                candidate = smooth_contrast(
-                    private,
-                    function,
-                    chosen,
-                    gradient=gradient,
-                    n=n,
-                    alpha=alpha,
-                    name=result.name,
-                    scale=scale,
-                    own_target=own_target,
-                    support_kind=support_kind,
-                    _pair_weight=_pair_weight,
-                    _unit_variance=_unit_variance,
-                )
+                candidate = recompute(private)
                 if candidate.supplies_inference:
                     return _level_difference(candidate, (a, b), result.inference)
         return result
@@ -1703,6 +1719,8 @@ def smooth_contrast(
             return replace(
                 estimate, inference=CONSTANT_NODE_STATUS, support=support_at(CONSTANT_NODE_STATUS)
             )
+    if pair_transform is not None:
+        return transform_estimate(estimate, pair_transform, cluster=cluster)
     return estimate
 
 
@@ -1954,8 +1972,9 @@ def transform_estimate(
 ) -> ParameterEstimate:
     """``estimate`` carried to the inference scale of ``transform``.
 
-    Transform each split before combining to retain its added variance. A median
-    transformed later uses the delta rule on its single variance.
+    Apply the transform once to each split before combining the estimates with
+    ``median_estimates``. A pooled median lacks the individual slopes and displacements
+    needed to compute the variance on the new scale.
 
     The arithmetic of :func:`smooth_contrast` with ``transform=``: the curve is multiplied
     by the transform's slope at the value, and the variance is read off that curve under the
@@ -1983,9 +2002,19 @@ def transform_estimate(
     Raises
     ------
     ValueError
-        When the value has no finite value or slope under ``transform``, or when an estimate
-        that records fewer clusters than rows or carries cluster terms gets no ``cluster``.
+        If the estimate is a pooled median or already has a transform, if the transform
+        has no finite value or slope at the estimate, or if an estimate that records
+        fewer clusters than rows or carries cluster terms gets no ``cluster``.
     """
+    if estimate._pooled:
+        raise ValueError(
+            "For a pooled median, call transform_estimate on each split before median_estimates."
+        )
+    if estimate.transform is not None:
+        raise ValueError(
+            "This estimate already has a transform, so call transform_estimate on the original "
+            "untransformed estimate."
+        )
     if estimate.cluster_terms is not None and cluster is None:
         raise ValueError(
             f"{estimate.name} carries its variance by cluster, so transform_estimate needs the "
@@ -2065,9 +2094,6 @@ def transform_estimate(
     mapped = with_leverage(
         mapped, scaled_leverage(estimate.leverage, slope, float(mapped.variance))
     )
-    if estimate._split_added is not None:
-        # The median's diagnostic curve need not have its reported variance.
-        mapped = replace(mapped, variance=estimate.variance * slope**2)
     return replace(
         mapped,
         transform=transform,
