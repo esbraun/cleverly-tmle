@@ -286,8 +286,14 @@ def test_pooled_refusal_reads_all_followers(cls: Any, folds: int) -> None:
     if folds == 1:
         assert next(iter(r.estimates.values())).supplies_inference
         assert list(r.estimates.values())[1].inference == (
-            "separated_score_plugin" if cls is LTMLE else "influence_curve"
+            "separated_score_plugin" if cls is LTMLE else "constant_node_plugin"
         )
+        if cls is SDR:
+            # Only zero-weight rows supplied second events under a.
+            slope = r.estimates["msm_regimen[a]"]
+            assert [hit[:4] for hit in slope._event_hits] == [("a", None, 2, 2)]
+            live = d.assign(wt=1.0)
+            assert est.fit(live, **PANEL).estimates["msm_regimen[a]"].inference == "influence_curve"
 
 
 @pytest.mark.parametrize("cls", [LTMLE, SDR])

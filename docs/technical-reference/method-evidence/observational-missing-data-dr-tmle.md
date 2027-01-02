@@ -6,6 +6,9 @@ verdict turns red when the committed rows are rescaled by them, so the result st
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+X426 can widen binary mean, difference and ratio intervals with missing outcomes.
+These reporting cells set no coverage floor.
+
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
 that targeting resolves from the outcome (X337). 305 committed draws were fitted at both versions:
 300 ordinary ones, 300 of each cell read, and 5 chosen because they may come near the floor. The

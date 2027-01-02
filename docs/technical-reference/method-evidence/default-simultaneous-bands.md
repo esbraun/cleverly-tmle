@@ -14,6 +14,9 @@ identifies the recorded run.
 This run also predates the [binary PAF correction](../policy-ratio-interval.md) in X424.
 Only the PAF variance can affect these joint limits. No band failure is projected.
 
+X426 can widen binary mean, difference and ratio intervals with missing outcomes.
+These reporting cells set no coverage floor.
+
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
 that targeting resolves from the outcome (X337). A paired screen of the first five draws of each
 cell at both versions moves an estimate by at most 0.0004 standard errors and a cell's average

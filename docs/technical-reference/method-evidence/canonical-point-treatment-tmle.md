@@ -10,6 +10,10 @@ The run also predates the interval for attributable risk or fraction that accoun
 This run also predates the [binary PAF correction](../policy-ratio-interval.md) in X424.
 The change leaves bias fixed. No evidence suggests a shift as large as the acceptance margin.
 
+This run predates X433. The [independent interval](../inference.md#independent-attributable-intervals)
+can widen for binary attributable effects when a group has no observed
+followers. Points and curves stay fixed, with no evidence of a change in verdict.
+
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
 that targeting resolves from the outcome (X337). A paired screen of the first nine draws of each
 cell at both versions moves each estimate by less than 0.0001 standard errors and a cell's average

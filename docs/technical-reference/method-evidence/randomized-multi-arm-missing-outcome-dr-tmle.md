@@ -6,6 +6,9 @@ verdict turns red when the committed rows are rescaled by them, so the result st
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
+X426 can widen binary mean, difference and ratio intervals with missing outcomes.
+These reporting cells set no coverage floor.
+
 This study validates missing-outcome DR-TMLE at three arms. The law is L3 of
 `tests/studies/mar_arm_indexed_laws.py`: three arms named `low`, `mid` and `high`, a binary
 outcome, and a response mechanism that depends on treatment and a baseline covariate. The fit

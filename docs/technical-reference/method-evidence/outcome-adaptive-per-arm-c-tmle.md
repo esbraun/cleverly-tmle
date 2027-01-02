@@ -11,6 +11,10 @@ The run also predates the interval for attributable risk or fraction that accoun
 This run also predates the [binary PAF correction](../policy-ratio-interval.md) in X424.
 The change leaves bias fixed. No evidence suggests a shift as large as the acceptance margin.
 
+This run predates X433. The [independent interval](../inference.md#independent-attributable-intervals)
+can widen for binary attributable effects when a group has no observed
+followers. Points and curves stay fixed, with no evidence of a change in verdict.
+
 This study measures `CTMLE(strategy="oat")` with the default `oat_design="per_arm"`. For each arm
 $a$, the fit regresses $1\{A = a\}$ on the one column $\bar Q_n(a, W)$. The section
 [the per-arm outcome-adaptive design](../collaborative-tmle.md#the-per-arm-outcome-adaptive-design)
