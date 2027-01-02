@@ -869,10 +869,31 @@ def test_complete_transform():
     assert [x._added for x in mapped] == pytest.approx([0.01] * 3)
     before = median_estimates([{"r": x} for x in mapped])["r"]
     median = median_estimates([{"r": x} for x in draws])["r"]
-    after = transform_estimate(median, Transform.log())
-    assert after.variance == pytest.approx(median.variance / median.psi**2)
-    assert before.variance != pytest.approx(after.variance)
-    assert after._contrast is None
+    late_variance = median.variance / median.psi**2
+    assert before.variance != pytest.approx(late_variance)
+    assert before._contrast is None
+    assert before.variance_source == "split_hidden_variance"
+    with pytest.raises(ValueError):
+        transform_estimate(median, Transform.log())
+
+
+def test_transform_refuses_a_plain_median():
+    from cleverly.inference.influence import median_estimates
+
+    arm = _pair().components[0]
+    median = median_estimates([{"x": replace(arm, psi=p)} for p in (0.3, 0.4, 0.7)])["x"]
+    assert median.variance > arm.variance
+    with pytest.raises(ValueError):
+        transform_estimate(median, Transform.log())
+
+
+def test_transform_refuses_log_then_logit():
+    arm = replace(_pair().components[0], psi=0.435)
+    direct = transform_estimate(arm, Transform.logit())
+    assert direct.variance == pytest.approx(arm.variance / (arm.psi * (1 - arm.psi)) ** 2)
+    logged = transform_estimate(arm, Transform.log())
+    with pytest.raises(ValueError):
+        transform_estimate(logged, Transform.logit())
 
 
 @pytest.mark.parametrize("role", ["plain", "weights", "cluster", "strata"])
