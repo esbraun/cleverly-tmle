@@ -6,11 +6,6 @@ standards behind this process.
 
 ## Next release
 
-For a binary outcome with missing values, the interval for a treatment arm or
-fixed regime can widen when a group has no observed outcome in that arm.
-The [risk calculation](../technical-reference/inference.md#binary-risks-with-missing-outcomes)
-keeps the point estimate and the rules for withholding an interval.
-
 A weighted point-treatment fit now stops before training if a requested treatment group
 has only rows of weight zero. Previously it could report a mean and interval based on
 extrapolation alone. The error names the group and, where relevant, its stratum or training
@@ -94,11 +89,10 @@ With `delta=`, TMLE now widens the interval of a binary risk, risk difference, r
 ratio when a group has few or no observed outcomes. Point estimates stay the same. With about
 two responders in a group the old 95% interval covered 34% to 51% and the new one more than 99%.
 With poor overlap a typical interval of a risk difference is 1.5 times as wide. The interval of the risk of one arm
-can still be too narrow: in a setting where a small group had a high risk, the 95% interval of the
-treated risk covered only 89.6%, and 88.4% when nobody in that group responded. Most misses lay
-below the truth. A separate study is investigating this shortfall. A wrong response model can
-still leave any of these intervals far too narrow. See the
-[coverage study](../technical-reference/policy-ratio-interval.md#coverage-study).
+or fixed regime also keeps the sampling error of everyone else when nobody in a group responds. In five
+settings where a small group had a high risk, it covered the treated risk in 94.0% to 96.9% of samples. A wrong
+response model can still leave any of these intervals far too narrow. See the
+[coverage studies](../technical-reference/policy-ratio-interval.md#coverage-study).
 
 For binary outcomes, [missingness tilts](../technical-reference/validation-methods.md#targeted-missingness-tilt)
 now give limits for attributable risk and fraction where the table used to say

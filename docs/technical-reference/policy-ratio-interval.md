@@ -27,11 +27,34 @@ review trial, which omitted the repair for linear means.
 ### Risk of one arm with no responses in a group
 
 A risk interval can now widen when a group has no observed outcome in that arm.
-The calculation keeps the sampling noise from the rest of the sample. In an
-exploratory screen with smooth covariates and moderate overlap, the ratio of
-new to previous treated-risk width had median 1.02 and 95th percentile 1.23.
-The [confirmation design](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x441.md)
-compares both risks on the same fits in two overlap settings. Confirmation is pending.
+The calculation keeps the sampling noise from the rest of the sample. The
+[declared study](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x441.md)
+draws 16,000 samples of 2,000 rows in each of five settings. In `small12` and `small8` the covariate marks
+1.2% and 0.8% of people. The treated half of them has a risk of .9, 2% of that half respond, and
+everyone else has a risk of .05. All six checks pass: each setting needs 14,809 hits, and the previous
+interval must fail in the first. No interval is missing. Coverage of the treated risk is in percent, with its
+99% interval.
+
+| Setting | Coverage | Nobody in the small group responds | All who respond have the same outcome | Both outcomes seen |
+| --- | ---: | ---: | ---: | ---: |
+| `small12`, in sample | 95.5 (95.0 to 95.9) | 96.0 of 12,653 | 93.3 of 3,269 | 76 of 78 |
+| the same, previous interval | 89.4 (88.7 to 90.0) | 88.3 of 12,653 | 93.3 of 3,269 | 76 of 78 |
+| `small8`, in sample | 95.4 (94.9 to 95.8) | 95.6 of 13,571 | 93.7 of 2,392 | 36 of 37 |
+| `small12`, rows grouped in fours | 94.0 (93.5 to 94.5) | 94.3 of 12,594 | 93.0 of 3,340 | 65 of 66 |
+| `small12`, five stacked folds | 96.9 (96.5 to 97.2) | 96.1 of 12,607 | 99.8 of 3,309 | 84 of 84 |
+| `small8`, five stacked folds | 96.3 (95.9 to 96.7) | 95.8 of 13,667 | 99.7 of 2,291 | 42 of 42 |
+
+Most misses still lie below the truth: 599 of 723 in `small12` in sample. Without a check, the lowest coverage
+of another output is 93.3%, for the ratio of the untreated to the natural risk with grouped rows. The run did not
+record cautions.
+
+In `small12` in sample the median interval is 1.19 times as wide as before. Smooth covariates show the
+price in ordinary data, on 4,000 samples each:
+
+| Overlap | Untreated risk, median and 95th percentile | Treated risk, median and 95th percentile |
+| --- | ---: | ---: |
+| moderate | 1.01, 1.12 | 1.02, 1.22 |
+| poor | 1.01, 1.21 | 1.00, 1.16 |
 
 ### Coverage study
 
@@ -54,10 +77,10 @@ with the earlier interval in brackets.
 
 Three results need care:
 
-- **The risk of one arm can still be too narrow.** In `small12` the small group has a risk of .9
-  and everyone else .05. The interval of the treated risk covers 89.6%, and 88.4% when nobody in the
-  group responds. Nearly every miss lies below the truth. The study reports this output
-  without a check. The new study tests this risk in five settings. Look at
+- **The risk of one arm was too narrow.** In `small12` the small group has a risk of .9
+  and everyone else .05. The interval of the treated risk covered 89.6%, and 88.4% when nobody in the
+  group responded. Nearly every miss lay below the truth. The study reported this output
+  without a check. The [revised interval](#risk-of-one-arm-with-no-responses-in-a-group) covers 95.5% there. Still look at
   the response count of each group before you rely on the risk of one arm.
 - **A wrong response model still leaves intervals too narrow.** Without the interaction between
   treatment and the covariate, coverage is 76.6% to 83.3% for five outputs and 95.8% for the
