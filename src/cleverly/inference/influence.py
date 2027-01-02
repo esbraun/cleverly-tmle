@@ -4879,6 +4879,15 @@ cast(Any, ParameterEstimate).__signature__ = _estimate_signature.replace(
             "_contrast",
             "_split_added",
             "_split_withheld",
+            "_before_level",
+            "_level_hits",
+            "_ratio_pair",
+            "_level_loss",
+            "_level_records",
+            "_fold_diagnostic",
+            "_level_source",
+            "_level_leverage",
+            "_level_prefix",
         }
     ]
 )
