@@ -434,6 +434,8 @@ For risks $a,b$ the multipliers are $1,-1$ for subtraction, $1/a,-1/b$ for log
 risk ratios and $1/[a(1-a)],-1/[b(1-b)]$ for log odds ratios. A restricted mean difference
 that equals one grid spacing $h$ times a risk difference uses $1,-1$ on the risks. Its added
 variance is then $h^2$ times that of the risk difference.
+A contrast built directly with `linear_functional` is withheld where the estimates it is given
+hold differences of the same two risks that disagree, or one withheld for another reason.
 
 Assign each last-visit group or shared entry wholly inside a level to that
 level once. Use the smallest containing level, breaking ties by row order.

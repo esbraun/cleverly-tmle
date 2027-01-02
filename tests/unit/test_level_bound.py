@@ -648,6 +648,93 @@ def test_spacing_of_a_stored_pair_ignores_what_else_is_stored(spaced):
                 _same_units(one, other, weight)
 
 
+@pytest.mark.parametrize("change", ["separated", "records", "diagnostic"])
+def test_a_stored_pair_refused_for_its_own_reason_withholds(spaced, change):
+    unit, _ = spaced
+    names = ["risk_regimen[mix @ t=1]", "risk_regimen[fixed @ t=1]"]
+    pair = {n: unit[n] for n in names}
+    good = _gain(unit.estimates, names, 1.0)
+    bad = {
+        "separated": {"inference": "separated_score_plugin", "_level_loss": None},
+        "records": {"_level_records": ()},
+        "diagnostic": {"_fold_diagnostic": True},
+    }[change]
+    stored = {"good": good, "bad": replace(good, **bad)}
+    for estimates in (stored, dict(reversed(stored.items()))):
+        for order in (names, names[::-1]):
+            for d in (1.0, 2.0):
+                assert _gain({**pair, "good": good}, order, d).supplies_inference
+                assert not _gain({**pair, **estimates}, order, d).supplies_inference
+
+
+def test_a_stored_pair_of_older_risks_is_not_read(spaced):
+    """The fixed risk has another curve now, so the stored variance is not the one of this pair."""
+    unit, _ = spaced
+    names = ["risk_regimen[mix @ t=1]", "risk_regimen[fixed @ t=1]"]
+    old = unit[names[1]]
+    risks = {
+        names[0]: unit[names[0]],
+        names[1]: replace(
+            old, influence_curve=2 * old.influence_curve, variance=4 * old.variance, node=None
+        ),
+    }
+    stored = _gain(unit.estimates, names, 1.0)
+    for d in (1.0, 2.0):
+        for order in (names, names[::-1]):
+            assert not _gain({**risks, "old": stored}, order, d).supplies_inference
+
+
+def test_stored_pairs_that_disagree_withhold_in_either_order():
+    from tests.unit.test_constant_level import _positive_pair, _transform_fit
+
+    r = _transform_fit("rule", stratified=True)
+    names = [n for n in _positive_pair(r) if "[S=" not in n]
+    risks = {n: r[n] for n in names}
+    corrected, plain = _gain(risks, names, 2.0), _gain(r.estimates, names, 3.0)
+    assert corrected.leverage is not None and plain.leverage is None
+    for stored in ((corrected, plain), (plain, corrected)):
+        estimates = {**risks, **{str(j): e for j, e in enumerate(stored)}}
+        for order in (names, names[::-1]):
+            for d in (1.0, 30.0):
+                assert not _gain(estimates, order, d).supplies_inference
+        assert _gain(estimates, names, 2.0).variance == corrected.variance
+        assert _gain(estimates, names, 3.0).variance == plain.variance
+    # The corrected pair alone is computed again from the risks, with its correction.
+    for order in (names, names[::-1]):
+        again = _gain({**risks, "pair": corrected}, order, 5.0)
+        assert again.leverage is not None
+        assert again.variance / 25 == pytest.approx(corrected.variance / 4, rel=1e-12)
+        assert again.leverage.total_variance / 25 == pytest.approx(
+            corrected.leverage.total_variance / 4, rel=1e-12
+        )
+
+
+def test_a_reversed_pair_shows_no_bootstrap_of_the_other_order(spaced):
+    unit, _ = spaced
+    names = ["risk_regimen[mix @ t=1]", "risk_regimen[fixed @ t=1]"]
+    forward = _gain(unit.estimates, names, 1.0).bootstrap
+    assert forward is not None and forward.ci[1] < 0
+    assert _gain(unit.estimates, names[::-1], 1.0).bootstrap is None
+    assert _gain(unit.estimates, names, 2.0).bootstrap is None
+
+
+@pytest.mark.parametrize("d", SPACINGS)
+def test_spacing_of_a_policy_contrast_with_a_skew_interval(d):
+    """The policy bound already holds the squared spacing, so it is added once."""
+    from tests.unit.test_correlated_contrast_interval import _pair
+    from tests.unit.test_restricted_mean_estimand import _same_units
+
+    risks = {
+        key: replace(part, skew_interval=True)
+        for key, part in zip("ab", _pair().components, strict=True)
+    }
+    for order in ("ab", "ba"):
+        one, other = (_gain(risks, list(order), w) for w in (1.0, d))
+        assert one._added > 0
+        _same_units(one, other, d)
+        assert other.small_sample_df == pytest.approx(one.small_sample_df, rel=1e-9)
+
+
 def test_spacing_of_a_stored_pair_in_the_bootstrap(spaced):
     unit, at = spaced
     days = at(30.0, 8)

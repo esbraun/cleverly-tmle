@@ -1539,7 +1539,7 @@ def smooth_contrast(
             and cluster is None
             and np.allclose(np.asarray(slopes) / result._unit, [1.0, -1.0], atol=1e-9, rtol=0)
         ):
-            from .influence import _level_difference, _matches_difference, _restored_at
+            from .influence import _level_difference, _matches_difference
 
             a, b = inputs
             if not _matches_difference(result, a, b):
@@ -1550,39 +1550,65 @@ def smooth_contrast(
                 result = replace(
                     result, inference=CONSTANT_NODE_STATUS, support=support_at(CONSTANT_NODE_STATUS)
                 )
-            # A restored pair of these two risks decides, whatever else is stored and in whatever
-            # order. One at the same spacing comes first. Without one, a stored pair that kept no
-            # interval keeps this one from getting it.
-            found: list[tuple[int, ParameterEstimate]] = []
+            constant = (CONSTANT_NODE_STATUS, CONSTANT_ARM_CELL_STATUS)
+            if result.inference not in constant or a._record is None or b._record is None:
+                return result
+            # Every stored pair of these two risks is read, so their order does not matter. One that
+            # is withheld for a reason of its own, or that is not the difference of these risks as
+            # they are now, leaves this one withheld.
+            found: list[tuple[bool, ParameterEstimate]] = []
             refused = False
             for stored in estimates.values():
                 if stored.components is None:
                     continue
                 if stored._level_loss is None:
-                    refused |= {p.name for p in stored.components} == set(chosen)
-                    continue
-                for sign, (left, right) in ((1, stored.components), (-1, stored.components[::-1])):
-                    if a._record is left._record and b._record is right._record:
-                        if stored._restored:
-                            found.append((sign, stored))
+                    if {p.name for p in stored.components} == set(chosen):
+                        if not stored.supplies_inference and stored.inference not in constant:
+                            return result
                         refused = True
-            if found:
-                sign, stored = min(found, key=lambda item: item[1]._unit != result._unit)
-                if stored._unit != result._unit:
-                    return _restored_at(result, stored, (a, b))
-                return replace(
-                    stored,
-                    name=result.name,
-                    alpha=alpha,
-                    psi=sign * stored.psi,
-                    folds=stored.folds,
-                    regret=stored.regret,
-                    influence_curve=sign * stored.influence_curve,
-                    components=(a, b),
-                    _level_records=(a._record, b._record),
-                    _unspecified_contrast=implicit,
-                )
-            if refused:
+                    continue
+                for pair in ((a, b), (b, a)):
+                    if all(
+                        p._record is q._record for p, q in zip(pair, stored.components, strict=True)
+                    ):
+                        if not stored._restored or not _matches_difference(stored, *pair):
+                            return result
+                        same = pair[0] is a and stored._unit == result._unit
+                        found.append((same, stored))
+            exact = [stored for same, stored in found if same]
+            pairs = exact or [stored for _, stored in found]
+            if pairs:
+                stored = pairs[0]
+                rate = stored.variance / stored._unit**2
+                if any(
+                    (other.leverage is None) != (stored.leverage is None)
+                    or not np.isclose(other.variance / other._unit**2, rate, rtol=1e-9, atol=0)
+                    for other in pairs
+                ):
+                    return result
+                if exact:
+                    return replace(
+                        stored,
+                        name=result.name,
+                        alpha=alpha,
+                        components=(a, b),
+                        _level_records=(a._record, b._record),
+                        _unspecified_contrast=implicit,
+                    )
+                if stored.leverage is None:
+                    # The other order or spacing. Everything is the contrast just computed but
+                    # the variance, which a fold average or a stratified fit has of its own.
+                    return _level_difference(
+                        replace(
+                            result,
+                            inference=stored.inference,
+                            support=stored.support,
+                            variance=rate * result._unit**2,
+                        ),
+                        (a, b),
+                        cast("InferenceStatus", stored._level_loss),
+                    )
+            elif refused:
                 return result
             if (
                 a._record

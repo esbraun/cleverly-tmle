@@ -3096,8 +3096,9 @@ class ParameterEstimate:
             and not self.curve_t_reference
             and self.replicate is None
         ):
-            self._apply_bound(part.bound)
-            if self.variance <= 1e-12 * part.largest:
+            # The policy bound already holds the squared slopes, so it is on the reported scale.
+            self._apply_bound(part.bound / self._unit**2)
+            if self.variance / self._unit**2 <= 1e-12 * part.largest:
                 object.__setattr__(self, "small_sample_df", float(self.n - 1))
                 object.__setattr__(self, "acceleration", 0.0)
             self._explain(part.reason)
@@ -5519,31 +5520,6 @@ def _level_difference(
         _level_loss=loss,
         _fold_diagnostic=diagnostic,
         _level_records=tuple(p._record for p in public),
-    )
-
-
-def _restored_at(
-    result: ParameterEstimate,
-    stored: ParameterEstimate,
-    public: tuple[ParameterEstimate, ParameterEstimate],
-) -> ParameterEstimate:
-    """``result`` with the restored inference of ``stored``, the same two risks at another spacing.
-
-    The order of the risks can differ too. This is the one place that takes a stored pair to
-    another spacing: its variance rule, status, support and leverage carry
-    over, the variance times the squared ratio of the spacings. The point, curve, bounds and node
-    gradient are the ones of ``result``.
-    """
-    return _level_difference(
-        replace(
-            result,
-            inference=stored.inference,
-            support=stored.support,
-            variance=stored.variance * (result._unit / stored._unit) ** 2,
-            leverage=stored.leverage,
-        ),
-        public,
-        cast("InferenceStatus", stored._level_loss),
     )
 
 
