@@ -6,6 +6,12 @@ standards behind this process.
 
 ## Next release
 
+A weighted point-treatment fit now stops before training if a requested treatment group
+has only rows of weight zero. Previously it could report a mean and interval based on
+extrapolation alone. The error names the group and, where relevant, its stratum or training
+fold. [Check your sampling weights](../user-guide/data-design.md#observation-weights-are-not-estimand-weights)
+before fitting again.
+
 For a [shift policy](../user-guide/policies.md), the default classifier now learns the
 dose range from training rows with positive observation weight. This can change estimates
 and intervals when a row with weight zero extends the range. The point fit also uses

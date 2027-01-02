@@ -136,6 +136,10 @@ that target instead, and the fit warns with `DataWarning`.
 
 ## Contract
 
+Before fitting the propensity or reduced regression, both forms check the
+[observation weights](point-treatment-tmle.md#weights-strata-and-clusters) of each
+requested arm. A group with only zero weights raises `DataError` before averaging.
+
 | item | contract |
 | --- | --- |
 | base result | van der Laan (2012), WP302, Theorem 1, Section 2, pp. 5-6, with Lemma 1, p. 27, and Lemma 2, p. 28. The treatment-specific mean is $\psi_0 = E_0 E_0(Y \mid A = 1, W)$. The IPTW functional is $\Psi(g) = P_n D(g)$ with $D(g) = Y I(A = 1) / g(1 \mid W)$ |

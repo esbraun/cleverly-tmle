@@ -1393,6 +1393,10 @@ design the check cannot draw, [run a coverage study](../user-guide/inference.md#
 
 ## Where a multi-valued treatment is supported
 
+For a weighted point treatment, `DataError` names a requested arm held only by rows
+of weight zero, including a reference arm. See
+[weights, strata, and clusters](point-treatment-tmle.md#weights-strata-and-clusters).
+
 A multinomial treatment mechanism is the default construction here rather than a variant of a
 binary one. `CausalData` carries `treatment_levels`, `Propensity` holds an `(n, K)` simplex, and
 `learners._fitting.predict_probabilities` produces it. Two arms are the `K = 2` case of that

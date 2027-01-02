@@ -642,6 +642,17 @@ gives the stacked update and the whole-sample plug-in. The
 
 ### Weights, strata, and clusters
 
+For a discrete point treatment, an arm held only by rows of weight zero cannot identify
+its counterfactual mean. The fit raises `DataError` before fitting a learner. The check
+uses the original arm labels and covers references, requested strata, training sets in
+every repeat, and the selection and inner splits of collaborative TMLE. A single-arm
+mean or a known regime needs only the arms it uses. The natural-course mean alone
+does not request any counterfactual arm.
+
+A bootstrap or subset refutation discards a draw that loses the last positive weight
+on a required arm. A survey refit records a failed replicate and withholds the interval
+under the [replicate-weight rules](replicate-weights.md).
+
 Fixed observation weights define the tilted target law $dP_w=w\,dP/E_P(w)$. They are used in the
 nuisance losses, in targeting, in the plug-in average, and in the influence-curve covariance.
 The registered [weighted point-treatment study](method-evidence/weighted-point-treatment-tmle.md)

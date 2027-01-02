@@ -24,6 +24,10 @@ quick = TMLEMethod(
 
 ## Modified treatment policies
 
+For treatments with fixed levels, check where the policy sends people. If it moves
+people from A to B, the data need someone who received B with
+[positive weight](data-design.md#observation-weights-are-not-estimand-weights).
+
 For a continuous dose, `Shift` maps each observed dose to a policy dose. `cap=` is part of the
 policy and its support argument; it is not estimated from the sample maximum. `q_bounds` follows
 the same rule for the outcome. Declare it from known support, and never from the observed range.

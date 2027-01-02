@@ -3192,6 +3192,27 @@ def recorded_dose_rows(data: CausalData) -> BoolArray:
     return np.asarray(record.phase_two, dtype=bool)
 
 
+def discrete_policy_reads(
+    policies: Sequence[object], data: CausalData, rows: BoolArray, arm: float
+) -> bool:
+    """Whether a policy can send a supported source level to this arm."""
+    levels = tuple(data.arm_label(code) for code in data.arm_codes)
+    frame = lazy_frame(lambda: _covariate_frame(data))
+    sources = np.unique(data.treatment[rows]).astype(int)
+    for policy in policies:
+        for mass, codes in _point_discrete_assignments(
+            policy,
+            data,
+            levels,
+            frame,
+            recorded_dose_rows(data),
+            where=f"treatment {data.treatment_name!r}",
+        ):
+            if mass > 0 and np.any(codes[rows][:, sources] == arm):
+                return True
+    return False
+
+
 def preflight_discrete_policies(policies: Sequence[object], data: CausalData) -> None:
     """Check that each policy maps levels to levels on a categorical treatment, before any learner.
 

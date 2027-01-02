@@ -1749,6 +1749,7 @@ class AdaptiveIPTW(TMLE):
         """
         del g_bounds_conditional, intermediate_value, fold_report, repeat
         self._refuse_undeclared_functions()
+        self._check_arm_weights(data, estimands)
         requested = tuple(estimands)
         off_axis = [
             name
