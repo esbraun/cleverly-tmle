@@ -565,6 +565,9 @@ class Reading:
         covariance.
     copied : bool
         Whether the reported standard error is 0: the rule gives every row the comparator's arm.
+    withheld : bool
+        Whether the package withholds the interval. The limits are then missing and ``covered``
+        is false.
     """
 
     truth: float

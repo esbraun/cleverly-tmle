@@ -233,6 +233,9 @@ class Reading:
         The fit's share of unsettled rows.
     curve_std_error : float
         The standard error of the influence curve alone, without the covariance between folds.
+    withheld : bool
+        Whether the package withholds the interval. The limits are then missing and no interval
+        covers.
     """
 
     truth: float
