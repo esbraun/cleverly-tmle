@@ -214,7 +214,7 @@ def _blip_design_refusal(result: Any, what: str) -> Refusal | None:
     found = _design_refusal(what, getattr(result, "data", None))
     if found is not None:
         return found
-    for fit in getattr(result, "node_fits", None) or ():
+    for fit in getattr(result, "_node_fits", None) or ():
         found = _design_refusal(what, getattr(fit, "data", None))
         if found is not None:
             return found

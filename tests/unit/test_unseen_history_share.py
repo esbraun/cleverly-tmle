@@ -1061,7 +1061,7 @@ def test_one_withheld_draw_withholds_the_combined_estimate() -> None:
         )
     )
     name = "risk_regimen[late @ t=3]"
-    drawn_apart = [draw.estimates[name].inference == UNSEEN for draw in result.repeats]
+    drawn_apart = [draw.estimates[name].inference == UNSEEN for draw in result._repeats]
     assert not drawn_apart[0]
     assert any(drawn_apart)
     assert result[name].inference == UNSEEN

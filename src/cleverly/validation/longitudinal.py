@@ -987,7 +987,7 @@ def _longitudinal_stagewise(result: Any) -> LongitudinalDiagnostics:
         at_risk_lower(result.config.g_bounds, result.config.g_bounds_spec),
         result.data.effective_n,
     )
-    repeats = tuple(getattr(result, "repeats", ()))
+    repeats = tuple(getattr(result, "_repeats", ()))
     at_risk = _at_risk_mechanism(repeats[0] if repeats else result)
     memo: dict[Any, Any] = {}
     # Read off the fit's own fields rather than the key it is filed under: on a curve fit
@@ -1245,7 +1245,7 @@ def _longitudinal_msm_scores(result: Any, *, tolerance: float) -> LongitudinalSc
 
 def _draw_artifacts(result: Any, field: str) -> list[tuple[int | None, Any]]:
     """``(draw, artifact)`` per draw of the split: ``draw`` is ``None`` on a one-draw fit."""
-    repeats = tuple(getattr(result, "repeats", ()))
+    repeats = tuple(getattr(result, "_repeats", ()))
     if len(repeats) <= 1:
         return [(None, getattr(result, field))]
     return [(index, getattr(repeat, field)) for index, repeat in enumerate(repeats, start=1)]
@@ -1451,15 +1451,15 @@ class _FittedDraws:
     data: Any
     scaler: Any
     msm: Any
-    repeats: tuple[Any, ...]
+    _repeats: tuple[Any, ...]
 
     @property
     def fits(self) -> Any:
-        return self.repeats[0].fits
+        return self._repeats[0].fits
 
     @property
     def msm_fits(self) -> Any:
-        return self.repeats[0].msm_fits
+        return self._repeats[0].msm_fits
 
 
 def _fitted_scores(
@@ -1913,7 +1913,7 @@ def _longitudinal_nuisances(result: Any) -> LongitudinalNuisanceDiagnostics:
 
 def _reported_joint(result: Any) -> Any:
     """The reported draw's joint-path record, ``None`` off a joint fit."""
-    repeats = getattr(result, "repeats", ())
+    repeats = getattr(result, "_repeats", ())
     return getattr(repeats[REPORTED_DRAW - 1], "joint", None) if repeats else None
 
 

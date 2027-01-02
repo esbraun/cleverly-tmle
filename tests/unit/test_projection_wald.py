@@ -56,7 +56,7 @@ def test_wald_selected_covariance(projection: Any) -> None:
     curves = np.column_stack([fit.estimates[k].influence_curve for k in KEYS])
     central = np.cov(curves, rowvar=False) / len(curves)
     repeated = len(fit.repeats) > 1
-    expected = matrix_rule([draw.estimates for draw in fit.repeats], KEYS) if repeated else central
+    expected = matrix_rule([draw.estimates for draw in fit._repeats], KEYS) if repeated else central
     assert abs(expected[0, 1]) > 1e-10
     statistic = beta @ np.linalg.solve(expected, beta)
     if repeated:
@@ -97,7 +97,7 @@ def test_wald_selected_covariance(projection: Any) -> None:
     assert test.residual_margin == 0
     assert test.statistic == pytest.approx(statistic, rel=1e-10)
     # The covariance is estimated, so the p-value reads the law of the statistic under it.
-    slopes = [[draw.estimates[key].deciding[0] for key in KEYS] for draw in fit.repeats]
+    slopes = [[draw.estimates[key].deciding[0] for key in KEYS] for draw in fit._repeats]
     read = max(
         joint_p_value(statistic, parts[0].design, np.stack([p.coefficients for p in parts])).value
         for parts in slopes
@@ -111,9 +111,9 @@ def with_design(fit: Any, terms: tuple[str, ...], design: np.ndarray) -> Any:
     model = replace(fit.nuisance.effect_modification, terms=terms, design=design)
     draws = tuple(
         replace(draw, nuisance=replace(draw.nuisance, effect_modification=model))
-        for draw in fit.repeats
+        for draw in fit._repeats
     )
-    return replace(fit, repeats=draws)
+    return replace(fit, _repeats=draws)
 
 
 def test_named_and_numeric_intercepts(projection: Any) -> None:

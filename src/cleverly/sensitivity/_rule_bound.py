@@ -125,7 +125,7 @@ def fold_weights(result: Any, split: int) -> tuple[float, ...]:
     splits = getattr(record, "splits", None)
     if splits:
         return tuple(splits[split].fold_weights)
-    n_folds = int(result.repeats[split].nuisance.folds.n_folds)
+    n_folds = int(result._repeats[split].nuisance.folds.n_folds)
     return tuple(1.0 / n_folds for _ in range(n_folds))
 
 

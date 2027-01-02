@@ -496,9 +496,9 @@ def test_mixed_adaptive_median(tmp_path):
     # Pool before fit-level support is attached. Read the stored median for
     # the ratio and the original splits for the transformed interval.
     for first, second in ((ordinary, restored), (restored, ordinary)):
-        draws = (first.repeats[0], second.repeats[0])
+        draws = (first._repeats[0], second._repeats[0])
         pooled = median_estimates([draw.estimates for draw in draws])
-        result = replace(first, estimates=pooled, repeats=draws)
+        result = replace(first, estimates=pooled, _repeats=draws)
         path = tmp_path / "median.pkl"
         result.save(path)
         for fit in (result, cleverly.load(path)):
@@ -507,7 +507,7 @@ def test_mixed_adaptive_median(tmp_path):
             with pytest.raises(ValueError):
                 transform_estimate(e, Transform.log())
             mapped = median_derived(
-                [draw.estimates for draw in fit.repeats],
+                [draw.estimates for draw in fit._repeats],
                 lambda estimates: estimates[name],
                 transform=Transform.log(),
             )

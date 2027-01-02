@@ -636,7 +636,7 @@ def _mechanism_unfitted(result: Any) -> bool:
 
     return any(
         isinstance(repeat.nuisance.propensity, UnfittedPropensity)
-        for repeat in getattr(result, "repeats", ())
+        for repeat in getattr(result, "_repeats", ())
     )
 
 
@@ -1687,7 +1687,7 @@ def _limit_readings(
         features.append("missing_outcome")
     if _refits_mechanism(result):
         features.append("refit_mechanism")
-    if len(getattr(result, "repeats", ())) > 1:
+    if len(getattr(result, "_repeats", ())) > 1:
         # Study SH measured one cross-fitting draw; the median rule over draws is unmeasured.
         features.append("repeats")
     if data.cluster is not None:
@@ -1832,7 +1832,7 @@ def marginal_sensitivity_bounds(
     for value, reading in zip(grid, readings, strict=True):
         lowers, uppers, lower_vars, upper_vars = [], [], [], []
         lower_curves, upper_curves = [], []
-        for repeat in result.repeats:
+        for repeat in result._repeats:
             sides = _draw_sides(
                 result, repeat, value, _wanted(target), quantile_learner, pseudo_outcome_learner
             )

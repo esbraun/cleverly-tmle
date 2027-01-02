@@ -830,7 +830,7 @@ def test_repeated_restrictions_keep_their_parents_splitting_reason() -> None:
         )
     )
     assert result.n_repeats == 2
-    for fit in (result, *result.repeats):
+    for fit in (result, *result._repeats):
         risk = fit.estimates["risk_regimen[always @ t=1]"].support
         assert risk.label == "experimental" and "differing on splitting" in risk.reason
         for name in result.restricted_index:
@@ -1633,7 +1633,7 @@ def test_spacing_stored_computed_and_replayed(repeats: int, tmp_path: Any) -> No
                 getattr(days, method)(first, 14, versus=second),
                 7.0,
             )
-    for left, right in zip(unit.repeats, days.repeats, strict=True):
+    for left, right in zip(unit._repeats, days._repeats, strict=True):
         _same_units(left.estimates[key], right.estimates[key], 7.0)
         for bounds in (unit.config.g_bounds, (0.3, 0.7)):
             a = estimator_module._refit_bound(unit, left, bounds)

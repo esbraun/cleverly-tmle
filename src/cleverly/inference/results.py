@@ -9,7 +9,7 @@ method-specific reporting and diagnostics separate.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from itertools import chain
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, Protocol, TypeVar, cast
 
@@ -2179,7 +2179,10 @@ def median_derived(
                     reason=RefusalReason.INVALID_DECLARATION,
                     alternative=(
                         "Use a transform defined there, drop transform= for the natural "
-                        "scale, or read each draw in result.repeats."
+                        "scale, or fit separately. For inference on a drawn split with at least "
+                        "five realized folds, fit separately with repeats=1 and "
+                        "random_state=result.repeats[r].seed, subject to the fit's own checks. "
+                        "Supply matching folds for supplied or frozen splits."
                     ),
                 ) from error
         results = mapped
@@ -2403,6 +2406,34 @@ class RepeatSpread(dict[str, float]):
 
     def _repr_html_(self) -> str:
         return self.summary().as_html()
+
+
+@dataclass(frozen=True, slots=True)
+class SplitPoint:
+    """A reported point and its descriptive spread within one split."""
+
+    psi: float
+    scale: str
+    plugin_spread: float
+    spread_scale: str
+    context: str = field(default="one split", init=False)
+
+
+def split_points(estimates: Mapping[str, ParameterEstimate]) -> dict[str, SplitPoint]:
+    """Keep points in reported units and spreads in inference units."""
+    return {
+        name: SplitPoint(
+            float(e.psi),
+            e.scale,
+            e.plugin_std_error,
+            "transform:" + e.transform.name
+            if e.transform is not None
+            else "log ratio"
+            if e.scale == "ratio"
+            else e.scale,
+        )
+        for name, e in estimates.items()
+    }
 
 
 def repeat_spread(

@@ -189,7 +189,7 @@ def representer_rows(result: Any) -> tuple[RepresenterRow, ...]:
     stacks = getattr(result, "stacks", None)
     if stacks:
         return tuple(_row(stage, None) for stage in stacks[0])
-    repeats = getattr(result, "repeats", ()) or ()
+    repeats = getattr(result, "_repeats", ()) or ()
     if not repeats:
         return ()
     return tuple(

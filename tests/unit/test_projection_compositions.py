@@ -907,11 +907,11 @@ class TestRepeatedSplits:
         np.testing.assert_array_equal(
             fit.covariance(keys), estimate_covariance(fit.estimates, keys)
         )
-        assert fit.repeats[0].estimates == dict(fit.estimates)
+        assert fit._repeats[0].estimates == dict(fit.estimates)
         assert not fit.effect_curve().model.repeated
 
     def test_rp2_the_matrix_rule(self, repeated: Any) -> None:
-        draws = [repeat.estimates for repeat in repeated.repeats]
+        draws = [repeat.estimates for repeat in repeated._repeats]
         keys = w1_names("difference")
         assert len({round(draw[keys[1]].psi, 12) for draw in draws}) == 3
         np.testing.assert_allclose(repeated.covariance(keys), matrix_rule(draws, keys), rtol=1e-10)
@@ -919,7 +919,7 @@ class TestRepeatedSplits:
         assert one[0, 0] == repeated.estimates[keys[1]].variance
 
     def test_rp3_the_displacement_has_teeth(self, repeated: Any) -> None:
-        draws = [repeat.estimates for repeat in repeated.repeats]
+        draws = [repeat.estimates for repeat in repeated._repeats]
         keys = w1_names("difference")
         with_d, without_d = matrix_rule(draws, keys), matrix_rule(draws, keys, displacement=False)
         assert np.max(np.abs(with_d - without_d)) / np.max(np.abs(with_d)) >= 1e-8
@@ -943,7 +943,7 @@ class TestRepeatedSplits:
         assert abs(central - expected) / expected > 1e-6
 
     def test_rp5_the_curve_is_the_median_rule_per_point(self, repeated: Any) -> None:
-        draws = [repeat.estimates for repeat in repeated.repeats]
+        draws = [repeat.estimates for repeat in repeated._repeats]
         keys = w1_names("difference")
         grid = {"W1": [-0.8, 0.1, 0.9]}
         phi = np.column_stack([np.ones(3), np.array(grid["W1"])])
@@ -961,7 +961,7 @@ class TestRepeatedSplits:
         assert np.max(np.abs(at_median - median)) > 1e-8
 
     def test_rp6_the_band_takes_the_median_critical_value(self, repeated: Any) -> None:
-        draws = [repeat.estimates for repeat in repeated.repeats]
+        draws = [repeat.estimates for repeat in repeated._repeats]
         keys = w1_names("difference")
         grid = {"W1": [-0.8, 0.1, 0.9]}
         phi = np.column_stack([np.ones(3), np.array(grid["W1"])])
@@ -1009,16 +1009,16 @@ class TestRepeatedSplits:
 
         keys = w1_names("difference")
         # The reported coefficients supply inference; only draw 1's slope withholds it.
-        withheld = dict(repeated.repeats[1].estimates)
+        withheld = dict(repeated._repeats[1].estimates)
         withheld[keys[1]] = replace(withheld[keys[1]], inference=STACK_FAILURE_STATUS)
-        repeats = list(repeated.repeats)
+        repeats = list(repeated._repeats)
         repeats[1] = replace(repeats[1], estimates=withheld)
-        mutated = replace(repeated, repeats=tuple(repeats))
+        mutated = replace(repeated, _repeats=tuple(repeats))
         assert all(mutated.estimates[key].inference == "influence_curve" for key in keys)
         self._assert_every_inference_refuses(mutated, keys)
         # The diagnostic is the matrix rule over the draws' plug-in matrices (X148-F7), with the
         # displacement; the rule without it is another matrix.
-        draws = [repeat.estimates for repeat in mutated.repeats]
+        draws = [repeat.estimates for repeat in mutated._repeats]
         np.testing.assert_allclose(mutated.covariance(keys), matrix_rule(draws, keys), rtol=1e-10)
         bare = matrix_rule(draws, keys, displacement=False)
         assert np.max(np.abs(mutated.covariance(keys) - bare)) > 1e-12
@@ -1051,7 +1051,7 @@ class TestRepeatedSplits:
         fit = fit_repeated()
         assert len(calls) == 3
         assert fit.estimates[keys[1]].inference == CONSTANT_ARM_CELL_STATUS
-        assert fit.repeats[1].estimates[keys[1]].inference == CONSTANT_ARM_CELL_STATUS
+        assert fit._repeats[1].estimates[keys[1]].inference == CONSTANT_ARM_CELL_STATUS
         self._assert_every_inference_refuses(fit, keys)
 
     def test_rp10_the_summary_prints_the_se_without_displacement(self, repeated: Any) -> None:
@@ -1101,7 +1101,7 @@ class TestRepeatedSplits:
         )
         # The draws are stored on every repeated point fit (X148-F7), and the projection-only
         # readings stay gated on the projection.
-        assert fit.repeats[0].estimates is not None
+        assert fit._repeats[0].estimates is not None
         assert fit.se_without_displacement == {}
         # The leverage scaling (X151-F5) rounds the diagonal by the last bits.
         assert fit.covariance(["ate"])[0, 0] == pytest.approx(fit["ate"].variance, rel=1e-14)

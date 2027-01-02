@@ -784,7 +784,7 @@ def tilt_pair(
         results.append(result)
     assert categories[0] == categories[1]
     check_reports(*results)
-    for a, b in zip(*(r.repeats for r in results), strict=True):
+    for a, b in zip(*(r._repeats for r in results), strict=True):
         np.testing.assert_array_equal(a.folds.assignment, b.folds.assignment)
         check_reports(a, b)
         check_plans(results[0].data, a, b)
@@ -802,7 +802,7 @@ def test_tilt_with_fitted_policy(reverse: bool, variance: Any) -> None:
     estimate = next(iter(result.estimates.values()))
     assert estimate.supplies_inference and estimate.support.label == "experimental"
 
-    plan = result.repeats[0].replay_recipe.plans[0]
+    plan = result._repeats[0].replay_recipe.plans[0]
     for child, arm in zip(plan.fold_plans, ARMS, strict=True):
         np.testing.assert_array_equal(child.policy_at(1 if reverse else 2)[:, arm], 1)
     if variance == "jackknife":
@@ -823,7 +823,7 @@ def test_tilt_with_fitted_policy(reverse: bool, variance: Any) -> None:
 def check_replay(result: Any, oracle: Any) -> None:
     saved = loads(dumps(result))
     check_reports(saved, result)
-    for a, b in zip(saved.repeats, oracle.repeats, strict=True):
+    for a, b in zip(saved._repeats, oracle._repeats, strict=True):
         for bounds in (saved.config.g_bounds, (0.025, 1.0)):
             left = estimator_module._refit_bound(saved, a, bounds)
             right = estimator_module._refit_bound(oracle, b, bounds)

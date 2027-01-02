@@ -492,7 +492,7 @@ def test_three_draws_of_an_unsolved_score_report_one_label_of_few_rows() -> None
         censoring=["C1", "C2"],
     )
     thin = fitted.estimates["msm_regimen[V]"]
-    counts = [draw.estimates[thin.name].deciding[0].deciding_df for draw in fitted.repeats]
+    counts = [draw.estimates[thin.name].deciding[0].deciding_df for draw in fitted._repeats]
     assert len({round(count, 1) for count in counts}) == 3
     assert thin.stamped_df == pytest.approx(min(counts))
     assert thin.inference == "sparse_arm_plugin"

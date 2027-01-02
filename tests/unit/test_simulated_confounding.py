@@ -2541,7 +2541,7 @@ def test_repeat_provenance_checks_each_count_before_the_latent_draw(
     # declared q_bounds (the fold and outcome-scale rules); the binary law is exempt.
     result = _fit(family="binomial", repeats=3)
     if layer == "stored":
-        result = replace(result, repeats=result.repeats[:1])
+        result = replace(result, _repeats=result._repeats[:1])
     elif layer == "config":
         result = replace(
             result,
@@ -4428,8 +4428,8 @@ def test_policy_mean_checks_every_policy_state_layer_before_the_latent_draw(
         shifts = replace(
             shifts, descriptions=(shifts.descriptions[0], "Shift(delta=0.75, cap=5.0)")
         )
-        repeat = replace(result.repeats[0], nuisance=replace(result.nuisance, policies=shifts))
-        result = replace(result, repeats=(repeat,))
+        repeat = replace(result._repeats[0], nuisance=replace(result.nuisance, policies=shifts))
+        result = replace(result, _repeats=(repeat,))
 
     forbid_draw_and_refit(monkeypatch, result.estimator)
     with pytest.raises(CapabilityError, match="structured policy metadata"):
@@ -4717,8 +4717,8 @@ def test_continuous_alias_metadata_and_provenance_are_refused_before_refit(
             moved = shifts.moved.copy()
             moved[:, 1] = ~moved[:, 1]
             shifts = replace(shifts, moved=moved)
-        repeat = replace(result.repeats[0], nuisance=replace(result.nuisance, policies=shifts))
-        result = replace(result, repeats=(repeat,))
+        repeat = replace(result._repeats[0], nuisance=replace(result.nuisance, policies=shifts))
+        result = replace(result, _repeats=(repeat,))
     elif change in {"functional-name", "functional-delta", "functional-cap"}:
         interventions = list(result.identified_effect.functional.interventions)
         if change == "functional-name":
