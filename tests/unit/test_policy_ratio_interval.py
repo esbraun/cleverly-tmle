@@ -19,7 +19,7 @@ from cleverly.inference.results import (
     smooth_contrast,
     transform_estimate,
 )
-from cleverly.learners.library import logistic_regression
+from cleverly.learners._sklearn_logistic import logistic_regression
 from tests.unit.test_correlated_contrast_interval import _pair, _record
 from tests.unit.test_hidden_flag import _two
 
@@ -1316,13 +1316,13 @@ def _sparse_fraction(law, **options):
 
     def learner(c=1e6):
         return make_pipeline(
-            PolynomialFeatures(2, interaction_only=True), LogisticRegression(C=c, max_iter=500)
+            PolynomialFeatures(2, interaction_only=True), logistic_regression(C=c, max_iter=500)
         )
 
     return (
         TMLE(
             outcome_learner=learner(0.015 if law == "shrink" else 1e6),
-            treatment_learner=LogisticRegression(C=1e6, max_iter=500),
+            treatment_learner=logistic_regression(C=1e6, max_iter=500),
             missingness_learner=learner(),
             cross_fit=law == "extrap5",
             n_folds=5,

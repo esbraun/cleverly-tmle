@@ -2494,6 +2494,46 @@ class _PolicyInterval:
         )
 
 
+class _EventHit(NamedTuple):
+    """A projection cell and the endpoint of its regression at one visit."""
+
+    plan: str
+    cause: str | None
+    horizon: int
+    visit: int
+    unresolved: bool
+    all_events: bool
+
+    def sentence(self) -> str:
+        cause = "" if self.cause is None else f" of cause {self.cause!r}"
+        where = f"Plan {self.plan!r}, horizon {self.horizon}, visit {self.visit}"
+        # At an incremental visit every treatment follows the plan, so one wording fits
+        # SDR and IPSI.
+        who = "with positive weight, still observed and following the plan"
+        if self.all_events:
+            # An earlier target of one carries a later certainty back. It counts no events there.
+            had = "had" if self.visit == self.horizon else "was predicted to have"
+            fact = f"{where}: everyone {who}, {had} the event{cause}."
+        else:
+            fact = f"{where} had no events{cause} among people {who}."
+        if self.unresolved:
+            fact += " Could not determine which rows this coefficient reads."
+        return (
+            fact + " The standard error can miss variation at that visit. Read the estimate only."
+        )
+
+
+def _event_union(parts: Sequence[ParameterEstimate]) -> tuple[_EventHit, ...]:
+    """Keep selection order, including uncertainty from any split."""
+    found: dict[tuple[str, str | None, int, int], _EventHit] = {}
+    for part in parts:
+        for hit in part._event_hits:
+            key = (hit.plan, hit.cause, hit.horizon, hit.visit)
+            if key not in found or hit.unresolved:
+                found[key] = hit
+    return tuple(found.values())
+
+
 @dataclass(frozen=True)
 class ParameterEstimate:
     """A point estimate with everything needed to do inference on it.
@@ -2914,6 +2954,9 @@ class ParameterEstimate:
     _before_level: ParameterEstimate | None = field(
         default=None, compare=False, repr=False, kw_only=True
     )
+    # The diagnostic keeps the original critical value even after inferential df go.
+    _event_df: float | None = field(default=None, repr=False, compare=False, kw_only=True)
+    _event_hits: tuple[_EventHit, ...] = field(default=(), repr=False, compare=False, kw_only=True)
     _level_hits: tuple[str, ...] = field(default=(), repr=False, kw_only=True)
     _ratio_pair: tuple[ParameterEstimate, ParameterEstimate, str] | None = field(
         default=None, compare=False, repr=False, kw_only=True
@@ -4149,7 +4192,7 @@ class ParameterEstimate:
         if self.inference in UNREPORTED_INTERVAL_STATUSES:
             return (float("nan"), float("nan"))
         center = self.inference_value
-        df = self._test_df()
+        df = self._event_df if self._event_df is not None else self._test_df()
         asymmetric = self._asymmetric_interval(alpha, margin)
         if asymmetric is not None:
             low, high = asymmetric
@@ -4679,6 +4722,8 @@ class ParameterEstimate:
             A JSON-compatible mapping of every reported field.
         """
         row: dict[str, Any] = {"estimand": self.name, "psi": self.psi}
+        if self._event_hits:
+            row["event_free_visits"] = " ".join(hit.sentence() for hit in self._event_hits)
         row["support"] = self.support.label
         if self.support.label == "experimental" or support_conditions(self.support.reason):
             row["support_reason"] = self.support.reason
@@ -6948,6 +6993,10 @@ def median_estimates(
             _split_base=base,
             _split_implicit=checked and not any(p._contrast for p in parts),
             _split_adaptive=all(p._adaptive_checked for p in parts),
+            _event_hits=_event_union(parts),
+            _event_df=min(
+                (part._event_df for part in parts if part._event_df is not None), default=None
+            ),
             _level_hits=tuple(hit for part in restored for hit in part._level_hits),
             _level_loss=restored[0]._level_loss if restored else None,
             _inherited_flag=_MEDIAN_REASON

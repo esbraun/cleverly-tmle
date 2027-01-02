@@ -90,6 +90,7 @@ from .influence import (
     OutcomeFamily,
     ParameterEstimate,
     Scale,
+    _event_union,
     _median_adjusted_variance,
     _PolicyInterval,
     bound_hides,
@@ -1081,6 +1082,28 @@ def _decided(
         return status, None, {}, support, ()
     lowered = [item.deciding_df for item in inputs if item.deciding_df is not None]
     fields: dict[str, Any] = {"deciding_df": min(lowered)} if lowered else {}
+    if any(item._event_hits for item in inputs):
+        # Recompute the diagnostic reference on the combination's own units.
+        # No gradient, including a zero one, clears a selected visit.
+        own = derived_deciding(inputs, slopes)
+        status = precedent_status((status, CONSTANT_NODE_STATUS))
+        if own is None:
+            dfs = [item._event_df or item.stamped_df for item in inputs]
+            return (
+                status,
+                None,
+                {"_event_df": min((d for d in dfs if d is not None), default=None)},
+                support,
+                (),
+            )
+        if own.withheld is not None:
+            status = precedent_status((status, own.withheld))
+        fields = {
+            **own.fields,
+            "_event_df": own.reference_df or own.fields.get("deciding_df"),
+            "deciding_df": None,
+        }
+        return status, None, fields, support, own.parts
     own = derived_deciding(inputs, slopes) if supplies_inference(status) else None
     if own is None:
         return status, minimum_reference_df(inputs), fields, support, ()
@@ -1107,7 +1130,10 @@ def _status_before_deciding(
     inputs = [estimates[key] for key in chosen]
     if status != FEW_DECIDING_UNITS_STATUS or not (own or all(item.deciding for item in inputs)):
         return status
-    return precedent_status(item.design_status or item.inference for item in inputs)
+    prior = precedent_status(item.design_status or item.inference for item in inputs)
+    if any(item._event_hits for item in inputs):
+        return precedent_status((prior, CONSTANT_NODE_STATUS))
+    return prior
 
 
 class _DefaultDifference(str):
@@ -1522,6 +1548,7 @@ def smooth_contrast(
             estimate,
             **floors,
             **decided,
+            _event_hits=_event_union(inputs),
             _unspecified_contrast=implicit,
             _inherited_flag=_input_reason([inputs[j] for j in active]),
             sampled_clusters=fewest_sampled_clusters(inputs),
@@ -1711,7 +1738,7 @@ def smooth_contrast(
 
     if transform is not None:
         estimate = replace(estimate, transform=transform)
-    else:
+    elif not estimate._event_hits:
         estimate = level_difference(
             _difference_of_means(
                 estimate,
@@ -2231,6 +2258,8 @@ def transform_estimate(
         if estimate._mar is None
         else replace(estimate._mar, gross=estimate._mar.gross * slope**2),
         skew_interval=estimate._contrast is not None,
+        _event_hits=estimate._event_hits,
+        _event_df=estimate._event_df,
         _incidence=estimate._incidence,
         _inherited_flag=_input_reason([estimate], mapped=True)
         if estimate._contrast is None
@@ -2269,6 +2298,8 @@ def as_reported(draw: ParameterEstimate, reported: ParameterEstimate) -> Paramet
     and :func:`median_derived` can combine them. Each draw keeps its own hidden-variance
     flag. The median's flag belongs to the report alone.
     """
+    if reported._event_hits:
+        draw = replace(draw, _event_hits=_event_union([reported, draw]))
     before = status_before(draw, reported.inference)
     if reported.inference == FEW_DECIDING_UNITS_STATUS and before and reported.design_status:
         # The sparse-arm label reaches the report after the median, and not the draws.
@@ -3011,6 +3042,7 @@ def ratio_contrast(
             estimate,
             **floors,
             **decided,
+            _event_hits=_event_union([top, bottom]),
             score_offset=curve_slopes[0] * top.score_offset + curve_slopes[1] * bottom.score_offset,
             sampled_clusters=fewest_sampled_clusters([top, bottom]),
         ),
@@ -3056,7 +3088,8 @@ def ratio_contrast(
         estimate = replace(estimate, _mar=mar)
     result = policy_contrast(estimate, [top, bottom], slopes)
     if (
-        not complement
+        not result._event_hits
+        and not complement
         and cluster is None
         and (top._level_hits or bottom._level_hits)
         and result.inference in ("constant_node_plugin", "constant_arm_cell_plugin")

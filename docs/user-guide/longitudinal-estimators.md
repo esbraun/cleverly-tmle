@@ -114,6 +114,28 @@ In 60 samples of 600 people, an indicator for a group of 8 lost its interval 19 
 For groups of 12, 20 and 40 the counts were 15, 3 and 0. With effect coding the intercept
 also depends on that group and loses its interval too.
 
+### When one visit costs a coefficient its interval
+
+For a survival working model fitted with SDR or IPSI, read the estimate alone if the
+note names a visit. At that visit the values used to fit the regression were all zero
+or all one among people with positive weight, still observed and following the plan. At a
+visit where IPSI shifts the odds of treatment, either treatment follows the plan. Consider combining visits if that still answers your question.
+
+In one example with 600 people, 60 of the 303 people following plan a had the event
+at the first visit. None of the remaining 243 had it at the second. The SDR estimate
+for a minus b was −0.193. Only the intercept, the risk under b, kept its interval.
+The [visit check](../technical-reference/longitudinal-tmle.md#a-node-with-no-event)
+can remove intervals that would have covered the true difference.
+
+:::{dropdown} Details
+
+In 200 two-visit examples, 17 SDR and 16 IPSI intervals for the difference disappeared.
+All had covered. With five visits, hazards of 1% and 3% and a model for plan and time,
+92 of 400 samples (23%) had such a visit. In the first 60 of those samples, 151 of 180
+coefficient intervals disappeared. Of these, 145 had covered. These counts describe
+the examples, not the chance of losing an interval in another study.
+:::
+
 ### Check the total across causes
 
 When you add risks such as readmission and death, check the
@@ -627,6 +649,16 @@ everyone a 50% chance of treatment at the first visit and double the odds of tre
 second with `Incremental(2.0)`. You can also reverse the order. At the visit where you double
 the odds, the treatment must have two levels. The fit uses the treatment probabilities you
 supply or estimates them from the history up to that visit.
+
+If you change the odds at every visit, call `result.diagnostics.support().to_frame()`
+to check overlap. At each visit, `share_assigned_1` averages the treatment probabilities
+under your plan over the people still at risk. It uses their observed histories.
+The estimate uses simulated histories.
+
+When you compare two plans, the interval uses the probabilities under each plan.
+Two different odds changes can give different probabilities even when you observe
+the same treatment. Accounting for this can narrow the interval for the difference
+without changing either mean.
 
 The interval includes the simulation error. `result.simulation.summary()` lists the models the
 simulation draws from and the share of each variance that the simulation contributes, and the fit

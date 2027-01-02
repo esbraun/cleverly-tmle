@@ -1089,7 +1089,17 @@ def _fit_notes(result: LongitudinalResult, spread: str) -> list[Note]:
     if result.learned_regimen is not None:
         notes.extend(_fold_covariance_note(result, spread))
     notes.extend(_score_notes(result, spread))
+    from .estimator import _event_warning
+
     kept = list(result.fit_warnings)
+    # estimates_table gives every visit, including those beyond the warning cap.
+    visits = _event_warning(result.estimates)
+    if visits:
+        kept = [
+            replace(record, message=record.message.removesuffix(" " + visits))
+            for record in kept
+            if record.message != visits
+        ]
     if capped is not None and method_key(result) not in _PATH_BOUNDED:
         # The capped note says what the truncation warning said, with the numbers. On SDR
         # and IPSI the note reads the share of paths, another number, so the warning stays.
