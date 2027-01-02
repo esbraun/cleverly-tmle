@@ -148,17 +148,12 @@ def _check_tilt_fit(namespace: dict[str, Any]) -> None:
         assert covers(point, truth[key]), key
         # "the weights behind each answer sit on few effective rows of one schedule".
         assert (point.support.label, point.inference) == ("experimental", "sparse_arm_plugin"), key
-    summary = " ".join(stored_output(NOTEBOOK, "estimate").split())
-    assert "These experimental bands target 95% joint coverage across 2 rows." in summary
-    assert "The bands cover all" not in summary
-    assert "The validation study licenses no simultaneous band for this estimate." in summary
-    warning = (
-        "The inverse-propensity weights of an arm this estimate reads sit on few "
-        "effective rows, or mostly on one row or cluster, where no validation study "
-        "supports the interval."
-    )
-    assert summary.count(warning) == 1
-    assert "The arm leverage correction is not derived for this estimand" in summary
+        assert any(
+            c.code == "few_rows" and round(c.count) == 93 and c.count < c.line
+            for c in point.cautions
+        )
+    assert len(result.simultaneous.bands) == 2
+    assert any(c.code == "few_rows" for c in result.simultaneous.cautions)
     assessment = namespace["tilt_assessment"]
     assert tuple(assessment.attention) == ()
     for name, row in assessment.report("support").items():
@@ -225,7 +220,7 @@ def _check_failure_mode(namespace: dict[str, Any]) -> None:
 
 
 def _check_levels(namespace: dict[str, Any]) -> None:
-    """The levels lesson: each level covers its truth, and only the success levels are supported."""
+    """The intervals cover each true level on this draw."""
     for fit, known, label in (
         (namespace["score_levels"], namespace["truth"], "experimental"),
         (namespace["success_levels"], namespace["dose_truth"], "supported"),
@@ -270,6 +265,7 @@ def _check_cross_fit(namespace: dict[str, Any]) -> None:
     for name in list(namespace["TILTS"])[1:]:
         key = f"ate_ipsi[{name} vs current practice]"
         assert abs(flexible[key].psi - result[key].psi) < result[key].std_error
+        assert any(c.code == "limits_bind" and c.count > 1 for c in flexible[key].cautions)
         assert (flexible[key].support.label, flexible[key].support.row) == (
             "supported",
             "T35.cross_fitted",

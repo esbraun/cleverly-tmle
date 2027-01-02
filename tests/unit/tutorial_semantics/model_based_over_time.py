@@ -152,7 +152,7 @@ def _check_failure_mode(namespace: dict[str, Any]) -> None:
     # "Simple symptom models moved the answer by 1.66 points".
     assert round(gain.psi - result[CONTRAST].psi, 2) == 1.66
     assert not covers(gain, truth[CONTRAST])
-    # "The fit still reads `supported`."
+    # Changing the symptom models does not change the internal record.
     assert _support([gain]) == {("supported", "G29.g2_g5")}
 
 
@@ -182,7 +182,7 @@ def _check_blips(namespace: dict[str, Any]) -> None:
         3.00,
         4.69,
     ]
-    # "The effects read `experimental`": the row's study used ten folds and the page uses five.
+    # The study used ten folds and this page uses five.
     assert _support(blips.estimates.values()) == {("experimental", None)}
     assert all("G42.three_nodes" in e.support.reason for e in blips.estimates.values())
     assert all("has 5 folds" in e.support.reason for e in blips.estimates.values())
@@ -217,7 +217,7 @@ def _check_compare(namespace: dict[str, Any]) -> None:
     assert round(wrong[CONTRAST].psi - blips[CONTRAST].psi, 2) == 1.50
     assert round(blips[CONTRAST].psi, 2) == 10.82
     # LTMLE: in sample, GLM models, the score's known range; "10.42 (9.08 to 11.73), holds the
-    # true value" and reads `experimental` beside the G08 row, which differs on outcome.
+    # true value". The G08 row differs on outcome.
     ltmle = namespace["ltmle"]
     assert ltmle.cross_fitting.enabled is False
     assert tuple(ltmle.targeting.q_bounds) == (0.0, 100.0)
@@ -243,7 +243,7 @@ def _check_compare(namespace: dict[str, Any]) -> None:
     assert round(float(check.structural[0]), 2) == 10.80
     assert round(float(check.nonparametric[0]), 2) == 10.41
     assert round(float(check.pvalue), 2) == 0.29
-    # "The check reads `experimental`", printed by the cell; its LTMLE half is off the rows.
+    # The comparison inherits the LTMLE record.
     assert check.support.label == "experimental"
     assert "G08" in check.support.reason
 
@@ -283,10 +283,10 @@ def _check_targeted(namespace: dict[str, Any]) -> None:
     assert table["covers"].all()
     assert round(float(table.loc[("g-formula", "gain over never"), "truth"]), 2) == 6.08
     fits = namespace["targeted_fits"]
-    # "Both gains read `experimental`": the Gaussian row's rule cells (G2 and G5) scored the level.
+    # The Gaussian rule cells G2 and G5 scored the level.
     assert fits["g-formula"][TARGETED].support.label == "experimental"
     assert fits["g-formula"][TARGETED].support.row == "G29.g2_g5"
-    # "LTMLE's read `experimental`": no LTMLE study has a continuous score.
+    # No LTMLE study has a continuous score.
     assert fits["LTMLE"][TARGETED].support.label == "experimental"
     # A nonzero witness: the targeted plan is neither fixed plan, so its gain is not always's.
     assert fits["g-formula"][TARGETED].psi < 0.6 * fits["g-formula"][CONTRAST].psi
@@ -314,7 +314,7 @@ def _check_bootstrap(namespace: dict[str, Any]) -> None:
     assert round(boot.std_error, 2) == 0.58
     assert round(derived.std_error, 2) == 0.59
     assert [round(float(value), 2) for value in boot.ci] == [9.50, 11.86]
-    # "The bootstrap interval reads `experimental`".
+    # Check the internal bootstrap record.
     assert boot.support.label == "experimental"
 
 

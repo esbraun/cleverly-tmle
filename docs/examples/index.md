@@ -5,10 +5,12 @@
 Each example is a complete analysis that you can run and adapt. It loads a dataset, estimates what
 a treatment, offer, or policy did, tests whether the result holds up, and says what you can tell a
 manager. Every example but one uses simulated data, so each page can compare its estimate with the
-true answer. The [TWINS example](twins-causal-inference.ipynb) uses real birth records. If you
+true answer. The [TWINS example](twins-causal-inference.ipynb) uses real birth records.
+
+If you
 are new to causal inference, read [one treatment, one outcome](point-treatment-tmle.ipynb) first. It explains each step that the
-other pages reuse, and [Read cleverly's output](../user-guide/reading-output.md) explains the labels,
-tables and row names that every page prints.
+other pages reuse. See [Read cleverly's output](../user-guide/reading-output.md) for the row names
+and [cautions](../user-guide/reading-output.md#cautions) for what to check before reporting an interval.
 
 Most examples use targeted maximum likelihood estimation (TMLE). It fits two models: an outcome
 model, which predicts the outcome from the treatment and the patient's characteristics, and a

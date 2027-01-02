@@ -49,10 +49,9 @@ def check(namespace: dict[str, Any]) -> None:
     assert_protocol_recorded(NOTEBOOK, "protocol", namespace["protocol"])
     assert "learned" in namespace["protocol"].treatment_strategies[0]
 
-    # The estimate: its interval covers the true value of the ten learned pairs, it reads
-    # experimental, as every learned regimen does, and the true value sits near the best pair's and above the best fixed plan's.
+    # The interval covers the true value of the ten learned pairs.
     value = learned["ey_regimen[learned regimen]"]
-    assert value.support.label == "experimental"
+    assert any(c.code == "experimental" for c in value.cautions)
     true_target = namespace["true_target"]
     assert covers(value, true_target)
     assert true_target < truth["ey_best_rules"]

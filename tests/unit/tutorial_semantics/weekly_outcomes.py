@@ -144,14 +144,13 @@ def _check_fits(namespace: dict[str, Any]) -> None:
     held = {key: covers(estimate, truth[key]) for key, estimate in result.estimates.items()}
     assert [key for key, value in held.items() if not value] == [_key("win_back", 3)]
     assert [round(value, 3) for value in result[_key("win_back", 3)].ci] == [0.011, 0.080]
-    # "Note [1] marks win-back's week-1 row experimental": G27's rule gives everyone level 1 at the
-    # first time point, so no cell scored a rule that reads the record there.
+    # G27 gives everyone level 1 at the first decision.
     assert _experimental(result) == {_key("win_back", 1)}
-    # The simultaneous bands hold the truth that the pointwise interval misses, marked experimental.
+    # The band holds the truth the pointwise interval misses.
     printed = stored_output(NOTEBOOK, "ltmle")
     assert "ate_regimen[win_back vs never @ t=3]   [0.0004, 0.0910]" in printed
     assert truth[_key("win_back", 3)] <= 0.0910
-    assert "cleverly marks them experimental" in " ".join(printed.split())
+    assert result.simultaneous is not None
     # The plan table: followers through week 3 and their weights.
     assert "never     1,623 of 12,000        45.1" in printed
     assert "win_back  3,128 of 12,000         6.0" in printed
@@ -223,8 +222,7 @@ def _check_ipsi(namespace: dict[str, Any]) -> None:
     result = namespace["result"]
     for week in WEEKS:
         assert nudge_result[_tilt_key(week)].psi < result[_key("always", week)].psi
-    # "The TMLE route to a softer policy is a risk-ratio tilt ... on this fit its rows read
-    # experimental".
+    # The TMLE route uses a risk-ratio tilt.
     tilts = {
         name: DynamicRegimen(name, (RiskRatioTilt(delta),) * len(WEEKS))
         for name, delta in (("natural course", 1.0), ("rr 1.5", 1.5))
@@ -242,7 +240,7 @@ def _check_ipsi(namespace: dict[str, Any]) -> None:
         "`IPSIMethod` is not a TMLE",
         "`RiskRatioTilt`",
         "some chance of a code",
-        "its rows read `experimental`",
+        "[incremental interventions over time]",
     ):
         assert phrase in ipsi_reading
 
@@ -347,7 +345,7 @@ def _check_refutation_limits(namespace: dict[str, Any]) -> None:
 
 def _check_sdr(namespace: dict[str, Any]) -> None:
     result, sdr_result, truth = namespace["result"], namespace["sdr_result"], namespace["truth"]
-    # "SDR's win-back row for week 1 reads experimental, as LTMLE's does."
+    # The internal record for SDR agrees with LTMLE in week 1.
     assert _experimental(sdr_result) == {_key("win_back", 1)}
     # "SDR's estimates match LTMLE's to within a few thousandths in every row".
     gaps = [abs(sdr_result[key].psi - result[key].psi) for key in result.estimates]
@@ -366,7 +364,7 @@ def _check_means(namespace: dict[str, Any]) -> None:
     means, result, truth = namespace["means_result"], namespace["result"], namespace["truth"]
     plans = ("never", *PLANS)
     assert set(means.estimates) == {_ey(plan, week) for plan in plans for week in WEEKS}
-    # "Only win-back's week-1 share reads experimental".
+    # Check the same internal record for the mean.
     assert _experimental(means) == {_ey("win_back", 1)}
     assert figure_title(namespace["means_fig"]) == "What share orders each week under each plan?"
     notes = " ".join(plotting.notes(namespace["means_fig"]))
@@ -447,7 +445,7 @@ def _check_probe_logs(namespace: dict[str, Any]) -> None:
     assert log.startswith(f"draws: {DRAWS} (seeds 3000 to 3399)")
     assert len(frame) == DRAWS and frame["seed"].tolist() == list(range(3000, 3000 + DRAWS))
     truth = weekly_orders_truth()
-    # LTMLE: biases within 0.0006 of zero, and every row supported.
+    # The biases are within 0.0006 of zero.
     biases = [
         frame[f"ltmle_{plan}_{week}_psi"].mean() - truth[_key(plan, week)]
         for plan in PLANS

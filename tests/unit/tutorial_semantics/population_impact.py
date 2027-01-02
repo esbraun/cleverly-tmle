@@ -196,8 +196,9 @@ def _check_estimates(namespace: dict[str, Any]) -> None:
     direct = namespace["direct_fit"]["ate"]
     for estimate in (gain, current, achieved, gain_share, achieved_share, ate, rr, odds):
         assert (estimate.support.label, estimate.support.row) == ("supported", POPULATION_ROW)
-    # "It prints experimental because ... few effective rows": the in-sample arm floor.
+    # Few effective rows contribute in one arm.
     assert (direct.support.label, direct.inference) == ("experimental", "sparse_arm_plugin")
+    assert [(c.code, round(c.count)) for c in direct.cautions] == [("few_rows", 12)]
     # "Each interval contains its true value."  The gain and its share are minus the PAR and PAF
     # at reference 1.
     assert covers(current, truth["ey_obs"])
@@ -341,7 +342,7 @@ def _check_lessons(namespace: dict[str, Any]) -> None:
     truth = namespace["truth"]
     gain = namespace["gain_fit"]["par"]
     achieved = namespace["achieved_fit"]["par"]
-    # The ATT and ATC: experimental, each product close to its own fit in this sample.
+    # The ATT and ATC products are close to their own fits on this draw.
     att = namespace["att_fit"]["att"]
     atc = namespace["atc_fit"]["atc"]
     for estimate in (att, atc):

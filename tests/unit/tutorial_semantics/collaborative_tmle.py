@@ -160,13 +160,15 @@ def check(namespace: dict[str, Any]) -> None:
     tmle, collaborative = namespace["tmle"], namespace["collaborative"]
     assert_protocol_recorded(NOTEBOOK, "protocol", protocol, tmle, collaborative)
 
-    # Both fits read one design, so one estimand.  The standard fit's weights sit below the
-    # X151-F5 arm floor, so its interval is leverage-corrected and experimental ("an interval it
-    # labels experimental"); the collaborative fit keeps its influence-curve interval.
+    # The two fits use the same design. Check the cells that carry the weight.
     assert tmle.identified_effect is collaborative.identified_effect
     ordinary, oat = tmle["ate"], collaborative["ate"]
     assert ordinary.inference == "sparse_arm_plugin"
-    assert ordinary.support.label == "experimental"
+    assert {(c.code, c.where, round(c.count, 1)) for c in ordinary.cautions} == {
+        ("few_rows", "ate arm", 46.0),
+        ("poor_overlap", "arm 0", 1.0),
+    }
+    assert not oat.cautions
     assert oat.inference == "influence_curve"
     stacked = collaborative.summary().note("stacked_interval").text
     assert "one stacked estimating equation" in stacked
@@ -279,9 +281,12 @@ def _check_other_strategies(namespace: dict[str, Any]) -> None:
 
     derivative = namespace["derivative"]
     point = derivative["ate"]
-    # "reads `experimental`: its weights, like standard TMLE's, rest on few patients" (X151-F5).
+    # The derivative fit also depends on few patients.
     assert point.inference == "sparse_arm_plugin"
-    assert point.support.label == "experimental"
+    assert {(c.code, c.where, round(c.count, 1)) for c in point.cautions} == {
+        ("few_rows", "ate arm", 36.4),
+        ("poor_overlap", "arm 0", 1.2),
+    }
     assert covers(point, namespace["truth"]["ate"])
     # "between the standard 0.1629 and the collaborative 0.1483 on this draw".
     low, high = sorted((namespace["tmle"]["ate"].psi, namespace["collaborative"]["ate"].psi))

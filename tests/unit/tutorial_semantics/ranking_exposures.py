@@ -93,7 +93,7 @@ def _check_ranking(namespace: dict[str, Any]) -> None:
     adjusted = list(frame["p_value_adjusted"])
     assert adjusted == sorted(adjusted)
     assert list(frame["candidate"][:2]) == ["followup_booked", "medication_review"]
-    # "Every estimate ... read `supported`": the row's study measured the page's five folds.
+    # The study measured five folds.
     assert {entry.estimate.support.label for entry in ranking} == {"supported"}
     assert {entry.estimate.support.row for entry in ranking} == {"T02.binary"}
     for entry in ranking:
@@ -154,7 +154,7 @@ def _check_assessment(namespace: dict[str, Any]) -> None:
 
 def _check_multiplicity(namespace: dict[str, Any]) -> None:
     # The default adjustment is the step-down max-T.  The run is the configuration the
-    # `variable-importance` study measures, and every row is supported, so its claim is too.
+    # variable-importance study measures.
     ranking = namespace["ranking"]
     assert (ranking.method, ranking.error_rate) == ("step-down max-T", "fwer")
     support = ranking.adjustment_support

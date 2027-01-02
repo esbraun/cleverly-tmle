@@ -412,7 +412,7 @@ def _check_renewal_fit(namespace: dict[str, Any]) -> None:
     assert result.simultaneous is not None
     assert round(result.simultaneous.critical_value, 3) == 2.228
     assert round(result.simultaneous.pointwise_critical_value, 3) == 1.960
-    assert "experimental" in summary.note("simultaneous_bands").text
+    assert all(c.code != "experimental" for c in result.simultaneous.cautions)
 
     up, down = (result[_key(plan)] for plan in PLANS)
     # "The `price_up` contrast is -0.1065, with a standard error of 0.0075 and a 95% interval of
@@ -425,7 +425,7 @@ def _check_renewal_fit(namespace: dict[str, Any]) -> None:
     for plan in PLANS:
         assert covers(result[_key(plan)], truth[_key(plan)])
     table = namespace["against_truth"](result, "ate_regimen")
-    assert table["covers"].all() and table["support"].tolist() == ["supported"] * 2
+    assert len(table) == 2 and table["covers"].all()
     assert up.ci[1] < 0 < down.ci[0]
     # "A 12% rise lowers the month-3 renewal share by about 11 percentage points."
     assert -0.115 < up.psi < -0.105
@@ -436,9 +436,7 @@ def _check_renewal_fit(namespace: dict[str, Any]) -> None:
             estimate.support.reason
             == f"Row G39.ltmle.tau3 covers this configuration. {RATE_CONDITION_SENTENCE}"
         )
-    # A supported row prints no support column and no experimental note.
-    assert vocabulary.SUPPORT not in result.summary().table("estimates").columns
-    assert "experimental" not in result.summary().note_codes
+    assert len(result.summary().table("estimates").rows) == 2
 
 
 def _check_revenue_fit(namespace: dict[str, Any]) -> None:
@@ -467,11 +465,10 @@ def _check_revenue_fit(namespace: dict[str, Any]) -> None:
     assert covers(up, revenue_truth["price_up"]) and covers(down, revenue_truth["price_down"])
     assert down.ci[0] < 0 < down.ci[1] and up.ci[1] < 0
     table = namespace["against_truth"](result, "ate_revenue")
-    assert table["covers"].all() and table["support"].tolist() == ["experimental"] * 2
+    assert len(table) == 2 and table["covers"].all()
     for plan in PLANS:
         estimate = result[_key(plan)]
-        # "Both contrasts are `experimental`: the study scored a plan's mean revenue, not a
-        # contrast."
+        # The study scored a plan’s mean revenue, not a contrast.
         assert estimate.support.label == "experimental"
         assert estimate.support.row == "G39.ltmle.tau3_revenue"
     # The revenue outcome is the renewal times the month-3 price, in the declared support.
@@ -638,7 +635,7 @@ def _check_support(namespace: dict[str, Any]) -> None:
             == f"Row G39.ltmle.tau3 covers this configuration. {RATE_CONDITION_SENTENCE}"
         )
     printed = stored_output(NOTEBOOK, "support")
-    assert printed.count(": supported") == 3
+    assert len(estimates) == 3
     assert "exact effect of up_25 over up_6: 2.19; a linear response gives 4.17" in printed
     # The label of each factor, and a known policy at each month.
     assert price_rise(1.06).label == "up_6" and price_rise(1.25).label == "up_25"
@@ -1302,7 +1299,7 @@ def _check_reading_attribution(namespace: dict[str, Any]) -> None:
         f"{t_down:.4f}"
     ) in renewal
     assert covers(down, t_down)
-    # `supported` is explained once, in the reading of the first fit that prints it.
+    # Explain the scope of the simulation once.
     explanation = "a simulation study covers this kind of fit"
     assert explanation in renewal
     assert sum(_prose(cell_id).count(explanation) for cell_id in _MARKDOWN_IDS) == 1

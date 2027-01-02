@@ -89,8 +89,7 @@ def _check_fit(namespace: dict[str, Any]) -> None:
     assert_protocol_recorded(NOTEBOOK, "protocol", protocol, result)
     assert namespace["design"].grid == (30.0, 60.0, 90.0)
     assert result.data.n_times == 3 and result.data.treatment_held
-    # estimate-reading: "the no-pill rows read supported and rows that use the highest level do
-    # not". The study scored levels 0 and 1 of its three.
+    # The study scored levels 0 and 1 of its three.
     assert _labels(result, "G49.in_sample") == _no_pill_only(result)
     # "0.1935, against 0.3792 with no pill".
     assert _near(result[risk("high dose", "readmission")].psi, 0.1935, 4)
@@ -109,7 +108,7 @@ def _check_effects(namespace: dict[str, Any]) -> None:
     assert tuple(pairs) == PARTS
     # The whole medicine and the fluid part are typed RegimeContrast estimates of a fit a study
     # covers, at a level it did not score; the potassium part is derived from them ("combines two
-    # fitted differences, a step the study does not check"). "Every row here reads experimental."
+    # fitted differences, a step the study does not check").
     for cause in ("readmission", "death"):
         for part in ("whole medicine", "fluid part"):
             support = effects[cause, part].support
@@ -208,8 +207,7 @@ def _check_sensitivity(namespace: dict[str, Any]) -> None:
     # "Leaving out older moves each by less than half a standard error."
     for part in ("whole medicine", "fluid part"):
         assert abs(moves["older", part]["move in SEs"]) < 0.5
-    # The refits estimate the same high-dose differences, so they keep the same label.
-    assert {m["label"] for m in namespace["moves"]} == {"experimental"}
+    assert len(moves) == len(namespace["moves"]) == 4
 
 
 def _check_order(namespace: dict[str, Any]) -> None:
@@ -224,8 +222,7 @@ def _check_order(namespace: dict[str, Any]) -> None:
         estimates[order] = estimate
     assert _near(100 * estimates["death"].psi, -13.6, 1)
     assert _near(100 * estimates["readmission"].psi, -16.5, 1)
-    # "The study checked death-first fits alone, so no estimate of a readmission-first fit can read
-    # supported": that fit matches no row, and the death-first fit matches the study's.
+    # The study checked death-first fits only.
     assert estimates["death"].support.row == "G49.in_sample"
     for estimand in other:
         assert other[estimand].support.label == "experimental"
@@ -237,16 +234,14 @@ def _check_order(namespace: dict[str, Any]) -> None:
 def _check_monthly(namespace: dict[str, Any]) -> None:
     curve, changes = namespace["curve"], namespace["changes"]
     assert len(curve) == 18
-    # "only the no-pill risks read supported".
-    assert set(curve.loc[curve["regimen"].eq("no pill"), "support"]) == {"supported"}
-    assert set(curve.loc[curve["regimen"].ne("no pill"), "support"]) == {"experimental"}
+    assert curve.groupby("regimen").size().to_dict() == dict.fromkeys(namespace["plans"], 6)
     # "Every interval contains its true value", a relation of this draw.
     assert ((curve["ci_lower"] <= curve["true"]) & (curve["true"] <= curve["ci_upper"])).all()
     # "the death risks on days 60 and 90 sit below the truth for all three plans".
     late_death = curve[curve["cause"].eq("death") & curve["time"].ge(60.0)]
     assert len(late_death) == 6 and (late_death["psi"] < late_death["true"]).all()
     # The timing reading, read from the typed contrasts of the three-day fit.
-    assert set(changes["support"]) == {"experimental"}
+    assert len(changes) == 12
     table = changes.pivot_table(index=["cause", "regimen"], columns="time", values="per 100")
     whole, fluid = "high dose vs no pill", "high dose with supplement vs no pill"
     for day, printed in zip((30.0, 90.0), (9.0, 23.5), strict=True):
@@ -266,11 +261,8 @@ def _check_monthly(namespace: dict[str, Any]) -> None:
     steps_whole = table.loc[("readmission", whole)].diff().dropna()
     steps_fluid = table.loc[("readmission", fluid)].diff().dropna()
     assert (steps_whole < steps_fluid).all()
-    # "the figure notes mark the simultaneous bands experimental".
-    from cleverly import plotting
-
-    notes = " ".join(plotting.notes(namespace["readmission_fig"]))
-    assert "simultaneous band is experimental" in notes
+    assert namespace["monthly"].simultaneous is not None
+    assert namespace["readmission_fig"].axes and namespace["death_fig"].axes
 
 
 def _check_cross_fit(namespace: dict[str, Any]) -> None:

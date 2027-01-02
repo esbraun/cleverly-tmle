@@ -142,7 +142,7 @@ def _check_protocol(namespace: dict[str, Any]) -> None:
     assert_protocol_recorded(
         NOTEBOOK, "protocol", protocol, namespace["learned"], namespace["options"]
     )
-    # "Note [1] points to seven more conditions".
+    # The full report names seven further conditions.
     assert "states 7 further conditions" in stored_output(NOTEBOOK, "identify")
 
 
@@ -273,8 +273,8 @@ def _check_optimal(namespace: dict[str, Any]) -> None:
     assert best.ci[1] == pytest.approx(value.ci[1] + best.regret.above, abs=1e-12)
     # "it contains the true 0.7197"; the estimate "tends to sit below the best value".
     assert covers(best, truth["ey_best_rule"]) and best.psi < truth["ey_best_rule"]
-    # "`cleverly` always marks the value of the best rule experimental".
-    assert best.support.label == "experimental"
+    # The value of the best rule has a gap in theory.
+    assert any(c.code == "experimental" for c in best.cautions)
 
 
 def _check_effect_curve(namespace: dict[str, Any]) -> None:
@@ -288,14 +288,21 @@ def _check_effect_curve(namespace: dict[str, Any]) -> None:
     # "crosses zero between 0 and 0.1, not at -0.1": the true effect is zero at -0.1.
     assert estimated.loc[0.0] < 0.0 < estimated.loc[0.1]
     assert true.loc[-0.1] == pytest.approx(0.0, abs=1e-12)
-    # "The curve has no interval, and `cleverly` marks it experimental".
+    # Keep the curve classifier check separate from the learned value.
     assert curve.status == "experimental"
 
 
 def _check_rule_options(namespace: dict[str, Any]) -> None:
     rows = namespace["rows"]
-    # "Every row reads experimental".
-    assert [row["label"] for row in rows] == ["experimental"] * 5
+    # All five learned values carry the theory caution.
+    values = namespace["rule_values"]
+    assert len(rows) == len(values) == 5
+    for row in rows:
+        estimate = values[row["rule"]]
+        assert (row["low"], row["high"]) == estimate.ci
+        assert any(
+            c.code == "experimental" and c.where == "learned rule" for c in estimate.cautions
+        )
     need_alone = next(row for row in rows if row["rule"].startswith("need alone"))
     assert round(need_alone["value"], 4) == 0.7097
     by_group = namespace["by_group"]
@@ -303,7 +310,7 @@ def _check_rule_options(namespace: dict[str, Any]) -> None:
     assert round(by_group["ey_learned_rule[learned rule][lives_alone=1.0]"].psi, 4) == 0.6834
     # "The overall row, 0.7168, mixes the two groups by their shares".
     for name in by_group.to_frame()["estimand"]:
-        assert by_group[name].support.label == "experimental"
+        assert any(c.code == "experimental" for c in by_group[name].cautions)
     overall = by_group["ey_learned_rule[learned rule]"]
     assert round(overall.psi, 4) == 0.7168 and overall.psi != namespace["value"].psi
     # "The default `CrossFitting()` ... with ten folds of 200 it gives the same value".

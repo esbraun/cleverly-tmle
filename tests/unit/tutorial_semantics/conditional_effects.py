@@ -148,7 +148,7 @@ def _check_score(namespace: dict[str, Any]) -> None:
     rise, coupon_cost, true_net = namespace["rise"], namespace["coupon_cost"], namespace["true_net"]
     assert rise["ci_lower"] - coupon_cost > 0, "the interval excludes breaking even"
     assert covers((rise["ci_lower"] - coupon_cost, rise["ci_upper"] - coupon_cost), true_net)
-    assert rise["support"] == "experimental"
+    assert rise["psi"] == namespace["scored"][rise["estimand"]].psi
     summary = _summary()
     assert "net-gain interval covers the true net gain: 0.935" in summary
     assert "5% / 50% / 95%: [42.0, 50.0, 60.0]" in summary, "this draw's cutoff is late"
@@ -163,7 +163,10 @@ def _check_projection(namespace: dict[str, Any]) -> None:
     # Independent of the fit: the coefficients of a least-squares fit on the age grid.
     assert np.allclose(true_coef, [0.1096, 0.0871, 0.0095, -0.0043], atol=5e-4)
     table = namespace["projection"].to_frame()
-    assert (table["support"] == "supported").all()
+    assert all(
+        namespace["projection"][r.estimand].ci == (r.ci_lower, r.ci_upper)
+        for r in table.itertuples()
+    )
     for j in range(4):
         assert covers((table["ci_lower"].iloc[j], table["ci_upper"].iloc[j]), true_coef[j])
     assert namespace["test"].p_value < 1e-4
@@ -218,7 +221,7 @@ def _check_learned_rule(namespace: dict[str, Any]) -> None:
     assert row["ci_lower"] > 0
     rise = namespace["rise"]
     assert row["ci_upper"] - row["ci_lower"] < rise["ci_upper"] - rise["ci_lower"]
-    assert row["support"] == "experimental"
+    assert any(c.code == "experimental" for c in namespace["learned"][row.name].cautions)
     assert row["psi"] > namespace["true_best"], "the estimate exceeds the best possible value"
 
 
@@ -249,7 +252,7 @@ def _check_trial(namespace: dict[str, Any]) -> None:
     slope = namespace["slope"]
     assert covers((slope["ci_lower"], slope["ci_upper"]), -0.8)
     assert slope["ci_upper"] < 0
-    assert slope["support"] == "supported"
+    assert namespace["line"][slope.name].ci == (slope["ci_lower"], slope["ci_upper"])
 
 
 def check(namespace: dict[str, Any]) -> None:

@@ -158,7 +158,7 @@ analysis, so it has no `plan`, `association`, `protocol` or `identify` landmark 
 `StudyProtocol`: `point-treatment-tmle` shows those steps for the same design. Its
 `method-evidence` lesson sits under "Go deeper".
 
-The current learned regimen reads experimental and refits each pair of folds for its interval.
+For a learned regimen, explain why the interval is exploratory. Each pair of folds is fitted again.
 `two-decision-rules` keeps the outline, but no result on it carries the protocol it prints. A
 learned two-node regimen is fitted with `LTMLE` directly, because `CausalStudy` cannot declare it
 ([X11](../roadmap.md#x11-learned-policy-follow-ups) part (b2)). The page prints the record and
@@ -169,7 +169,7 @@ A tutorial notebook is an end-to-end example that works. Do not show a refusal a
 
 | step | what to do |
 | --- | --- |
-| a step that would print a `CapabilityError`, a `DataError`, or a refusal message | change it to an analysis that `cleverly` supports, or remove it |
+| a step that would print a `CapabilityError`, a `DataError`, or a refusal message | change it to a working analysis, or remove it |
 | a step that prints a capability list with unavailable rows | print only the rows that run |
 | a statistical failure mode that runs and prints numbers, such as an interval that misses | keep it, as the failure-mode lesson |
 | a limit that the reading must name | write the requirement in one sentence, such as "Declare `q_bounds` for a cross-fitted continuous outcome" |
@@ -301,7 +301,7 @@ keep each reading accurate.
 | Before you call an interval that misses the true value sampling variation, run a seed sweep of the shown configuration with at least 60 draws. Use that explanation only when the sweep covers near the nominal level. Otherwise name the measured bias or under-coverage and the cause that a probe shows | a 95% interval misses on about one draw in 20 only when the configuration covers at the nominal level. A configuration with a bias can miss on most draws |
 | Name the source of each repeated-draw number that a reading quotes: a committed probe script or a registered study. List the number in the callback's `UNPRINTED_DECIMALS` with that source. In `check`, assert the number against the committed file that holds it, such as the probe log or the study summary | no stored output prints a sweep number, so the narration test needs the entry. The narration test checks only that a reason exists. The assertion keeps the number equal to its source |
 | An overlap or calibration reading names the fitted model that it comes from. It also says what that model cannot see | an overlap check of a wrong treatment model describes that model, not the population. An in-sample calibration slope near 1 does not show that a model is correct |
-| Report a difference the fit can estimate directly from the quantity that targets it, such as `RegimeContrast` for two plans of a longitudinal fit, and read its interval. Combine reported estimates with `result.contrast(...)` only for a quantity that no target reports, and give the support label its row prints. Never compare a difference with the larger standard error | the estimates share rows, and both routes account for their correlation. A `result.contrast(...)` row reads `supported` only when the fit's support row covers derived contrasts. The competing-risk fit of `longitudinal-survival.ipynb` does not, so its event-free rows print `experimental`, while its `RegimeContrast` differences print `supported` |
+| Fit a difference directly when you can, for example with `RegimeContrast` for two plans. Use `result.contrast(...)` for a difference no target reports. Read its own interval and [cautions](../user-guide/reading-output.md#cautions) | The estimates share rows. Both routes account for their correlation. Comparing the difference with the larger standard error misses that dependence. See the event-free differences in [longitudinal survival](../examples/longitudinal-survival.ipynb) |
 | Read a sensitivity output as robustness only when the technical reference derives it for the fitted estimator. Run the analysis that [the sensitivity table](#sensitivity-analysis-for-each-kind-of-fit) names for the fit | an underived bound can be too narrow |
 | In a plain reading of an omitted-variable bound, name the side each strength measures (the outcome's remaining variation, or the change in the weights), and quote the strength at which the conclusion tips, computed by the cell, rather than "stronger than" a covariate. Read the robustness value as a floor: a confounder weaker than it on both sides cannot erase the effect. Do not read it as the strength a confounder needs, since one strong on a single side can erase the effect with the other side below it | a covariate that is the strongest confounder on one side can be weak on the other, and "stronger than" can understate the margin many times over |
 | Say that a quantity does not exist only when a source shows it | "not implemented" and "not defined" are two claims |
@@ -343,7 +343,7 @@ of the technical reference describes each one and says which of them is a bound.
 | a conditional effect: the EP curve, a log-ratio projection, or a difference-scale projection coefficient | on the EP curve, none: every sensitivity entry and `refute` refuse. On a log-CRR projection coefficient, every sensitivity entry refuses and `refute()` runs. On a difference-scale `cate_projection` coefficient, `robustness_value(estimand=...)` and `omitted_confounding(estimand=...)`; `contour` and `refute()` also run, and `evalue()` and `simulated_confounding()` refuse. For a decision taken from the curve, run the regime row on that decision's contrast, as `conditional-effects` does | the projection bound reads one coefficient of the projection, not the curve. State in one sentence that the EP curve has no bound |
 | an incremental intervention | `simulated_confounding()` only, on a point-treatment fit | the bound refuses the `ipsi` axis, because the tilt reads the treatment mechanism. On a longitudinal `IPSI` fit the surface refuses too ([F13](../roadmap.md#f13-longitudinal-simulated-confounding-replay)). State each limit in one sentence |
 | adaptive TMLE (`TrialWithExternalData`, `AdaptiveTMLEMethod`) | no sensitivity or `refute()` call. Every `cleverly.sensitivity` entry point and the refutation and truncation curve of `cleverly.validation` refuse. Run `result.diagnostics.support()`, `score_equations()`, `nuisance_models()`, and `corrections()` | no bound is derived for an adaptive working-model fit, and a refit selects its own working model, so the refits do not estimate the same thing. State that limit in one sentence and read the diagnostics that run |
-| a learned two-node regimen (`LTMLE(regimens=LearnedRegimen())`) | none runs: every `cleverly.sensitivity` entry point, `refute()` and the truncation curve refuse ([F16](../roadmap.md#f16-longitudinal-sensitivity-bound-estimation), [F13](../roadmap.md#f13-longitudinal-simulated-confounding-replay), [F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions)), and a refit without a covariate relearns the rules, so its move is not a benchmark of confounding. Run `result.assess()` and read the score, support and model rows, and the rule record `result.learned_regimen` | state the limit in one sentence in the conclusion. The weights-and-balance lesson runs without its truncation-curve half |
+| a learned two-node regimen (`LTMLE(regimens=LearnedRegimen())`) | none runs: every `cleverly.sensitivity` entry point, `refute()` and the truncation curve refuse ([F16](../roadmap.md#f16-longitudinal-sensitivity-bound-estimation), [F13](../roadmap.md#f13-longitudinal-simulated-confounding-replay), [F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions)), and a refit without a covariate relearns the rules, so its move is not a benchmark of confounding. Run `result.assess()` and read the score, overlap and model rows, and the rule record `result.learned_regimen` | state the limit in one sentence in the conclusion. The weights-and-balance lesson runs without its truncation-curve half |
 | continuous-time survival (`grid="continuous"`, `ContinuousSurvivalTMLE`) | `evalue((numerator, denominator))` on the risk ratio of the two arms' risks of one event at one target time | the E-value of that risk ratio; its confidence-limit value is descriptive, and it assumes the missing confounder does not change leaving follow-up. `simulated_confounding()` runs on this fit and is descriptive; add it only under [the checks rule](#which-checks-a-page-runs), which excludes it where the E-value reads the page's fit. The omitted-variable bound, the marginal bounds and the missingness tilt refuse, because none is derived for a continuous-time risk. State that limit in one sentence |
 
 Run the checks below on the fit of the page as well, under the rule that follows the table.
@@ -353,7 +353,7 @@ Run the checks below on the fit of the page as well, under the rule that follows
 | refutation | `refute()`: `placebo`, `subset`, and `random_common_cause` at the default `R`. Add `negative_control_outcome` where the data hold a pre-treatment measure | a verdict prints only where a `VERDICT_EVIDENCE` row covers the fit. Otherwise the numbers print with `passed=None`. Say in plain words whether a simulation study backs a pass or fail for this fit |
 | generated outcomes | `dummy_outcome`, `simulated_outcome`, and `plasmode` at a small `R` | a level-1 reading. The level-2 bands need `R` = 400, so run that version once as a review probe outside the notebook |
 | tilt | `missingness()` and `tipping_gamma()` | the tilt at which the estimate reaches its null |
-| weights and balance over time (longitudinal fits) | under "Go deeper", a lesson of two cells. The first prints `sensitivity.covariate_balance(result).average(over="history")`, before and after weighting, and draws `plotting.weights(result, regimens=...)` for at most three regimens, with the plotted weights printed in the same cell. The second prints `result.diagnostics.truncation_curve(bounds=...)` with each move divided by the fit's standard error, and the `kish` column of `result.diagnostics.influence()` for the final estimates | read the averaged balance, not the largest stratum, which can grow while the average falls. The feedback rows (an earlier treatment against a later covariate) need not shrink: after weighting they show the treatment's own effect on later covariates, which weighting is not meant to remove. Balance covers only the recorded covariates, so it is no evidence against a missing confounder. The cap curve shows how much an estimate leans on its largest weights, and is not a validity check. `kish` counts the equally weighted rows that an estimate's standard error rests on (`n` over the kurtosis of the influence curve), which differs from the support report's effective sample size. A continuous treatment has no balance groups, so `covariate_balance` refuses it |
+| weights and balance over time (longitudinal fits) | under "Go deeper", a lesson of two cells. The first prints `sensitivity.covariate_balance(result).average(over="history")`, before and after weighting, and draws `plotting.weights(result, regimens=...)` for at most three regimens, with the plotted weights printed in the same cell. The second prints `result.diagnostics.truncation_curve(bounds=...)` with each move divided by the fit's standard error, and the `kish` column of `result.diagnostics.influence()` for the final estimates | read the averaged balance, not the largest stratum, which can grow while the average falls. The feedback rows (an earlier treatment against a later covariate) need not shrink: after weighting they show the treatment's own effect on later covariates, which weighting is not meant to remove. Balance covers only the recorded covariates, so it is no evidence against a missing confounder. The cap curve shows how much an estimate leans on its largest weights, and is not a validity check. `kish` counts the equally weighted rows that an estimate's standard error rests on (`n` over the kurtosis of the influence curve), which differs from the overlap check's effective sample size. A continuous treatment has no balance groups, so `covariate_balance` refuses it |
 
 ### Which checks a page runs
 
@@ -365,7 +365,7 @@ its benchmarks, and draws `evalue()`, `marginal_bounds()`, `simulated_confoundin
 capstone, runs the same set on an effect among the treated and adds the combined assessment
 report, covariate balance, the calibration and learner figures, and `dummy_outcome`. Every other
 tutorial runs
-the refutation checks and the sensitivity analysis that its fit supports and the table above names,
+the refutation checks and the sensitivity analysis listed for that fit above,
 each with a short reading, because its conclusion needs them.
 
 A page adds a further check only when the check's reading changes or adds to the page's conclusion
@@ -406,7 +406,7 @@ change.
 | family | tutorials that show it |
 | --- | --- |
 | Counterfactual means; ATE; risk and odds ratios; multi-arm contrasts | point-treatment-tmle (ATE and both counterfactual means), cross-fitting, collaborative-tmle, survey-nonresponse (ATE); sampling-weights (ATE with sampling weights, and strata); msm-projections (arm means and contrasts); population-impact (`RiskRatio`, `OddsRatio`); randomized-pilot (`RiskRatio`) |
-| ATT and ATC | point-treatment-tmle (ATT, ATC), twins-causal-inference (ATT); randomized-pilot (`ATT`, `ATC`); population-impact (`ATT` and `ATC`, both experimental with missing outcomes) |
+| ATT and ATC | point-treatment-tmle (ATT, ATC), twins-causal-inference (ATT); randomized-pilot (`ATT`, `ATC`); population-impact (`ATT` and `ATC`, both with missing outcomes) |
 | Known treatment mechanism | randomized-pilot (point treatment); sequential-offers (logged node probabilities) |
 | Natural-course mean, PAR, and PAF | population-impact, which also runs the refutation, generated-outcome and missing-outcome tilt checks on the PAR |
 | Missing outcomes and controlled direct effects | survey-nonresponse; population-impact (`ControlledDirectEffect`); sampling-weights (a missing treatment, `treatment_missingness=`); subgroup-effects (a `ControlledDirectEffect` projection on group indicators, under Go deeper) |
@@ -420,10 +420,10 @@ change.
 | Incremental interventions over time | weekly-outcomes |
 | Categorical incremental interventions | schedules-and-intensity |
 | Smoothed dose-response curve | dose-response |
-| Point and longitudinal MSM projections | msm-projections (point, with an effect modifier and a logit link in Go deeper, and a longitudinal projection on `make_longitudinal`, the two-decision binary law with dropout that its supported rows need) |
+| Point and longitudinal MSM projections | msm-projections (point, with an effect modifier and a logit link in Go deeper, and a longitudinal projection on `make_longitudinal`, the two-decision binary law with dropout) |
 | Longitudinal end-of-study TMLE | sequential-offers, sequential-pricing, discharge-to-readmission, two-decision-rules |
 | Sequentially doubly robust longitudinal estimation | weekly-outcomes (on a repeated outcome; no tutorial fits end-of-study SDR) |
-| Sequential g-computation and IPW over time | sequential-offers (g-computation, and `IPWMethod` with a `GLM` censoring model; its support reads experimental on that fit) |
+| Sequential g-computation and IPW over time | sequential-offers (g-computation, and `IPWMethod` with a `GLM` censoring model) |
 | Structural nested mean model | model-based-over-time |
 | Parametric g-formula over time | model-based-over-time |
 | Longitudinal survival and competing risks | longitudinal-survival; separable-effects (separable effects of a treatment's two parts, `Separable`) |
@@ -445,9 +445,33 @@ change.
 | Collaborative TMLE of a risk curve | No tutorial fits it: collaborative-tmle fits a point treatment |
 | Drift-corrected survival TMLE | No tutorial fits it |
 | Continuous-time survival and competing risks | exact-event-times (risks of two competing events, their differences and ratio, the restricted mean time free of both events, the band, refutation, the E-value, the in-sample bootstrap interval, and a one-event fit that counts deaths as dropouts); plots (risks, their difference, and the restricted mean time lost, with the overlap, weights and model figures) |
-| Targeting and fitting options | randomized-pilot (`Targeting(step_bound=..., iterate="best")`). `stopping=`, `outcome_by_arm=`, `treatment_adjustment=` and greedy `patience=` are supported on their option-study rows, and `patience=` on a pre-ordered path carries the experimental label. All four stay on their reference sections |
+| Targeting and fitting options | randomized-pilot (`Targeting(step_bound=..., iterate="best")`). The reference sections cover `stopping=`, `outcome_by_arm=`, `treatment_adjustment=` and `patience=`. The option studies checked the first three and greedy `patience=`. A pre-ordered path differs from that study |
 | Inference, diagnostics, and sensitivity | every tutorial |
 | Cluster-robust longitudinal variance (`cluster=` on `LongitudinalTreatment`) | discharge-to-readmission |
+
+## How to show a caution
+
+Use the fit's summary when readers need the cautions. A dagger beside an interval directs them
+to the sentence below the table. Name the estimate, then put a colon before the finding. Keep
+all the places affected by one caution on the same line for that estimate.
+
+Give each number a subject and a unit. Round counts to whole numbers in the sentence. Say how the interval could
+miss and what to check. Keep codes out of the reading. Point readers to the
+[cautions guide](../user-guide/reading-output.md#cautions).
+
+When the lesson needs a filter, use the exported fields. On the estimate itself, `cautions`
+holds records. In the export, `cautions` holds codes and `caution_counts` holds the records.
+
+| Field | `to_dict()` | `to_frame()` |
+| --- | --- | --- |
+| `cautions` | List of codes | One string in a fixed order, separated by a comma and a space. An empty string means no caution |
+| `caution_counts` | List of records with `code`, `count`, `line`, `where` and `share` | JSON string containing the records with exact counts, `[]` for none |
+| `assumptions` | List of sentences | JSON string containing the sentences |
+
+Keep each finding with its own column. For example, read `bootstrap_cautions` for the
+bootstrap interval. The same three fields take the prefix `bootstrap_`, `band_`,
+`simultaneous_`, `adjusted_`, `fold_evaluated_` or `pooled_` where applicable. A band
+exported on its own uses the plain field names. A row outside a band has null band fields.
 
 ## Write the callback
 
@@ -467,7 +491,7 @@ Use the shared helpers in `tests/unit/tutorial_semantics/__init__.py`. Do not de
 | `assert_protocol_recorded(NOTEBOOK, "<cell id>", protocol, *results)` | the cell prints the protocol's fingerprint or every one of its fields, and each result carries the fingerprint |
 | `changed_fields(protocol, base)` | the set of fields in which `protocol` differs from the protocol it was derived from. Assert the exact set the reading names |
 
-Do not loosen a tolerance to make a relation pass. A relation that moves under a supported change is
+Do not loosen a tolerance to make a relation pass. A relation that moves under a change of platform is
 a sampling claim, and it belongs in a registered study.
 
 ## Convert a tutorial

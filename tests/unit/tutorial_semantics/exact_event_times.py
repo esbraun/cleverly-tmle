@@ -104,13 +104,13 @@ def _check_fit(namespace: dict[str, Any]) -> None:
     }
     assert_protocol_recorded(NOTEBOOK, "protocol", protocol, result)
     table = result.to_frame().set_index("estimand")
-    # "Each label reads supported" and "each interval contains its value", for every printed row.
+    # Each printed row contains its true value.
     printed = [name for name in table.index if name.startswith(("cif_regimen", "ate_regimen"))]
     assert len(printed) == 12
     for name in printed:
-        assert table.loc[name, "support"] == "supported"
+        assert result[name].ci == (table.loc[name, "ci_lower"], table.loc[name, "ci_upper"])
         assert covers(result[name].ci, truth[name])
-    # The band "reads experimental".
+    # Keep the internal band classification separate from the estimates.
     assert result.simultaneous.support.label == "experimental"
     # "The data cannot tell whether it changes death by month 3": the interval holds 0 and the
     # true fall alike.
@@ -162,8 +162,7 @@ def _check_deaths(namespace: dict[str, Any]) -> None:
 
 
 def _check_hook() -> None:
-    # "It still reads experimental": the in-sample study ran, and the label waits on the theorem
-    # it rests on.  When a label changes, this fails and the lesson's reading changes with it.
+    # Both bootstrap variants have a gap in theory.
     for cross_fitted in (False, True):
         support = continuous_bootstrap_support(kind="bootstrap", cross_fitted=cross_fitted)
         assert support.label == "experimental"
@@ -201,9 +200,9 @@ def _check_bootstrap(namespace: dict[str, Any]) -> None:
     ]
     table = in_sample.to_frame().set_index("estimand")
     for estimate in differences:
-        # The usual intervals read supported; "It still reads experimental".
+        # The theory gap concerns the bootstrap interval alone.
         assert estimate.support.label == "supported"
-        assert estimate.bootstrap.support.label == "experimental"
+        assert any(c.code == "experimental" for c in estimate.bootstrap.cautions)
         assert estimate.bootstrap.interval == "percentile"
         assert len(in_sample.bootstrap.draws[estimate.name]) == 500
         # "The two intervals nearly agree": each bootstrap limit within 0.015 of the usual one,

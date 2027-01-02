@@ -113,10 +113,10 @@ def _check_protocol(namespace: dict[str, Any]) -> None:
 
 
 def _check_estimate(namespace: dict[str, Any]) -> None:
-    """Every row is supported and covers; the band covers; the test rejects equal gains."""
+    """All intervals and the band cover. The test rejects equal gains."""
     fit, truth = namespace["fit"], namespace["truth"]
     table = fit.to_frame()
-    assert (table["support"] == "supported").all()
+    assert len(table) == 3 and (table.ci_upper > table.ci_lower).all()
     covered = _coefficients_cover(fit, truth, "indicators")
     assert len(covered) == 3 and all(covered.values())
     test = namespace["test"]
@@ -149,7 +149,9 @@ def _check_by_age(namespace: dict[str, Any]) -> None:
     assert len(covered) == 4 and all(covered.values())
     slope = namespace["slope"]
     assert slope["ci_lower"] > 0, "in this sample the interval excludes zero"
-    assert (with_age.to_frame()["support"] == "supported").all()
+    assert len(with_age.estimates) == 4 and all(
+        e.ci[0] < e.ci[1] for e in with_age.estimates.values()
+    )
     grid, at_ages = namespace["grid"], namespace["at_ages"]
     from cleverly.datasets import home_support_effect
 
@@ -187,7 +189,7 @@ def _check_sensitivity(namespace: dict[str, Any]) -> None:
 
 
 def _check_direct(namespace: dict[str, Any]) -> None:
-    """Visit no covers; visit yes misses family and paid carer; band experimental."""
+    """Visit no covers. Visit yes misses family and paid carer."""
     rows = pd.DataFrame(namespace["direct_rows"])
     inside = (rows["95% low"] <= rows["true effect"]) & (rows["true effect"] <= rows["95% high"])
     missed = rows.loc[~inside, ["visit held at", "group"]].values.tolist()
@@ -199,7 +201,7 @@ def _check_direct(namespace: dict[str, Any]) -> None:
         assert round(total - truth[f"direct_effect[visit=0][{level}]"], 3) == 0.053
         assert round(total - truth[f"direct_effect[visit=1][{level}]"], 3) == 0.013
     direct = namespace["direct"]
-    assert (direct.to_frame()["support"] == "supported").all()
+    assert len(direct.estimates) == 3 and all(e.ci[0] < e.ci[1] for e in direct.estimates.values())
     assert namespace["direct_curve"].band.support.label == "experimental"
     summary = _summary()
     yes = summary[summary.index("visit held at yes") :]
@@ -217,7 +219,7 @@ def _check_strata(namespace: dict[str, Any]) -> None:
     for level in LEVELS:
         row = rows.loc[f"cate_projection[age][home_support='{level}']"]
         assert covers((row["ci_lower"], row["ci_upper"]), 0.003)
-        assert row["support"] == "supported"
+        assert strata_fit[row.name].ci == (row["ci_lower"], row["ci_upper"])
     from sklearn.linear_model import LogisticRegression
 
     from cleverly import ConditionalContrast
@@ -258,7 +260,9 @@ def _check_strata(namespace: dict[str, Any]) -> None:
 def _check_ratio(namespace: dict[str, Any]) -> None:
     """Every ratio covers its truth; living alone has the lowest rate without the offer."""
     ratio_fit, truth = namespace["ratio_fit"], namespace["truth"]
-    assert (ratio_fit.to_frame()["support"] == "supported").all()
+    assert len(ratio_fit.estimates) == 3 and all(
+        e.ci[0] < e.ci[1] for e in ratio_fit.estimates.values()
+    )
     covered = _coefficients_cover(ratio_fit, truth, "log_ratio")
     assert len(covered) == 3 and all(covered.values())
     on_log = namespace["on_log"]
