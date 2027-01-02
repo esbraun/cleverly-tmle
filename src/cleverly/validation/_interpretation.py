@@ -511,7 +511,7 @@ def fit_configuration(result: TMLEResult, estimand: str) -> FitConfiguration:
         cross_fitting = "off"
     else:
         folds = int(getattr(estimator, "n_folds", 0))
-        cross_fitting = _cross_fitting_axis(folds, len(result.repeats))
+        cross_fitting = _cross_fitting_axis(folds, len(result._repeats))
     arm_codes = tuple(getattr(data, "arm_codes", ()) or ())
     family = str(data.family)
     min_events = event_count(data)

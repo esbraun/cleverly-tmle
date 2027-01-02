@@ -332,7 +332,7 @@ def test_warnings_preserve_score_and_support_measurements() -> None:
     assert "minimum effective-sample-size ratio 16.0%" in support_row.detail
     score = SimpleNamespace(rows=(SimpleNamespace(ratio=0.25),), passed=True)
     fitted = SimpleNamespace(
-        repeats=(
+        _repeats=(
             SimpleNamespace(
                 fluctuations={
                     "mean": SimpleNamespace(reduction=SimpleNamespace(ill_conditioned=1, rounds=4))

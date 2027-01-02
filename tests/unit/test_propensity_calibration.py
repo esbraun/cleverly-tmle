@@ -660,7 +660,7 @@ def test_a_stratum_estimate_records_its_own_calibration_shift() -> None:
 def test_a_repeated_fit_records_the_median_shift_and_the_largest_weight() -> None:
     result = _result(_frame(), cross_fit=True, n_folds=3, repeats=3, random_state=1)
     for name in ("ate", "att", "ey1"):
-        parts = [_record(draw[name]) for draw in [r.estimates for r in result.repeats]]
+        parts = [_record(draw[name]) for draw in [r.estimates for r in result._repeats]]
         assert len({part.shift for part in parts}) == 3
         assert _record(result[name]).shift == np.median([part.shift for part in parts])
         largest = max(part.max_weight_ratio for part in parts)

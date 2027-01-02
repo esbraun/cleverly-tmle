@@ -1609,7 +1609,7 @@ def given_splits(result: Any) -> _FitSplits | None:
     """
     if not getattr(getattr(result, "estimator", None), "_ran_given_folds", False):
         return None
-    return _FitSplits(draw.folds for draw in result.repeats)
+    return _FitSplits(draw.folds for draw in result._repeats)
 
 
 def refuse_repeated_seeds(seeds: Sequence[int | None]) -> None:

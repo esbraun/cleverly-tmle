@@ -1681,7 +1681,7 @@ def test_t17_the_median_rule_keeps_the_replicate_record() -> None:
         assert estimate.variance_source == "replicate"
     # The joint readers apply the matrix rule over the draws, each draw's matrix read from
     # its own replicate records, never the cluster variance of the PSU groups (X148-F7).
-    draws = [repeat.estimates for repeat in result.repeats]
+    draws = [repeat.estimates for repeat in result._repeats]
     np.testing.assert_allclose(
         result.covariance(["ey1", "ey0"]),
         leverage_scaled(
@@ -1791,7 +1791,7 @@ def test_t17_median_bands_draw_each_split_from_its_replicate_covariance() -> Non
         cross_fit=True, n_folds=2, repeats=2, simultaneous=False, effect_modification=projection
     )
     result = _fit(estimator, data)
-    per_draw = [repeat.estimates for repeat in result.repeats]
+    per_draw = [repeat.estimates for repeat in result._repeats]
     names = list(per_draw[0])
     combined = {name: result.estimates[name] for name in names}
     bands = median_bands(per_draw, combined, random_state=0, band_reference="t")

@@ -954,7 +954,7 @@ def test_a_repeated_fit_reports_the_draw_that_withholds_it() -> None:
 def test_a_repeated_fit_holds_the_largest_error_of_its_draws() -> None:
     frame = _groups(4, 4_000)
     result = _one_node(frame, 0.1, folds=3, q_bounds=(-11.0, 11.0), repeats=3)
-    errors = [draw.estimates[ALWAYS].omission_error for draw in result.repeats]
+    errors = [draw.estimates[ALWAYS].omission_error for draw in result._repeats]
     assert min(errors) < max(errors) == result[ALWAYS].omission_error
 
 

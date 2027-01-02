@@ -62,7 +62,7 @@ def test_composite_initial_clipping_survives_the_product(factor: str) -> None:
         nuisance = replace(nuisance, **{factor: values})
     result = replace(
         result,
-        repeats=(replace(result.repeats[0], nuisance=nuisance),),
+        _repeats=(replace(result._repeats[0], nuisance=nuisance),),
     )
     state = composite_state(
         result.data,
@@ -143,7 +143,7 @@ def _nonzero_returned_state(result: Any) -> Any:
         reduction=replace(reduction, reduced=reduced),
         mechanism=replace(mechanism, score=recorded),
     )
-    return replace(result, repeats=(replace(repeat, fluctuations={"mean": fluctuation}),))
+    return replace(result, _repeats=(replace(repeat, fluctuations={"mean": fluctuation}),))
 
 
 @pytest.mark.parametrize("route", ("complete", "missing_randomized"))
@@ -152,13 +152,13 @@ def test_binary_initial_clipping_uses_the_complement_rule(
     stratum_frame: Any, route: str, upper_arm: float, clipped: bool
 ) -> None:
     result = fit(stratum_frame, route)
-    repeat = result.repeats[0]
+    repeat = result._repeats[0]
     values = np.tile([1.0 - upper_arm + 1e-12, upper_arm], (result.data.n, 1))
     nuisance = replace(repeat.nuisance, propensity=Propensity(values, (0.0, 1.0)))
     fluctuation = repeat.fluctuations["mean"]
     fluctuation = replace(fluctuation, reduction=replace(fluctuation.reduction, bounds=(0.05, 0.8)))
     result = replace(
-        result, repeats=(replace(repeat, nuisance=nuisance, fluctuations={"mean": fluctuation}),)
+        result, _repeats=(replace(repeat, nuisance=nuisance, fluctuations={"mean": fluctuation}),)
     )
     check = correction_check(result, tolerance=1e-6)
     assert {row.initial_clipped for row in check.rows} == {2 * result.data.n if clipped else 0}

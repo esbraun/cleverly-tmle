@@ -23,7 +23,7 @@ import inspect
 import math
 import warnings
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -715,6 +715,7 @@ _DECLARED_DIFFERENTLY = {
     "result.provenance": "digests the vector's components and counts F as a covariate",
     "result.nuisance": "the vector's shifted values are (n, C, d)",
     "result.nuisances": "the vector's shifted values are (n, C, d)",
+    "result.repeats": "each split holds its nuisances, whose shifted values are (n, C, d)",
     "result.fit_warnings": (
         "each reading records the warnings its own fit raised, and F is a treatment "
         "component on one and a covariate on the other"
@@ -853,6 +854,22 @@ def test_h1_every_reader_of_a_vector_result_equals_its_scalar_reading(
                 compared += 1
     assert compared >= 30
     # The members declared differently, on what the two readings share.
+    assert len(vector.repeats) == len(scalar.repeats) == 1
+    for ours_split, their_split in zip(vector.repeats, scalar.repeats, strict=True):
+        split_fields = {field.name for field in fields(ours_split)}
+        assert {"psi", "inference", "estimates", "fluctuations", "seed", "nuisance"} <= split_fields
+        for name in sorted(split_fields - {"nuisance"}):
+            _same(getattr(ours_split, name), getattr(their_split, name), f"result.{name}")
+        np.testing.assert_array_equal(
+            ours_split.nuisance.folds.assignment, their_split.nuisance.folds.assignment
+        )
+        assert list(ours_split.estimates) == list(their_split.estimates)
+        for name, estimate in ours_split.estimates.items():
+            other = their_split.estimates[name]
+            assert estimate.std_error == pytest.approx(other.std_error, abs=1e-12)
+            np.testing.assert_allclose(
+                estimate.influence_curve, other.influence_curve, rtol=0, atol=1e-12
+            )
     ours_models = {m.name: m for m in vector.diagnostics.nuisance_models().models}
     their_models = {m.name: m for m in scalar.diagnostics.nuisance_models().models}
     shared = sorted(set(ours_models) & set(their_models))

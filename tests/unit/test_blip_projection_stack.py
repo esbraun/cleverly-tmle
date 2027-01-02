@@ -167,8 +167,8 @@ def test_b13_a_fold_first_fit_does_not_read_its_own_fold(weighted: bool) -> None
         for declared in base.config.nodes:
             rows = module._rows_at(base.data, declared.time)
             training = ~held[rows]
-            before = base.node_fit(declared.time).msm_fits[0].fold_first
-            after = moved.node_fit(declared.time).msm_fits[0].fold_first
+            before = base._node_fits[base._node(declared.time)].msm_fits[0].fold_first
+            after = moved._node_fits[moved._node(declared.time)].msm_fits[0].fold_first
             assert before is not None and after is not None
             np.testing.assert_allclose(after[k][training], before[k][training], rtol=0, atol=1e-12)
         # The witness that the change reached the fit at all.
@@ -231,8 +231,8 @@ def _purity_breaks(table: Any, base: BlipProjectionResult) -> float:
             rows = module._rows_at(base.data, declared.time)
             shifted = module._rows_at(moved.data, declared.time)
             kept = training & rows & shifted
-            before = base.node_fit(declared.time).msm_fits[0].fold_first
-            after = moved.node_fit(declared.time).msm_fits[0].fold_first
+            before = base._node_fits[base._node(declared.time)].msm_fits[0].fold_first
+            after = moved._node_fits[moved._node(declared.time)].msm_fits[0].fold_first
             assert before is not None and after is not None
             # Sub-panel positions of the training rows both fits hold.
             first = np.cumsum(rows)[kept] - 1

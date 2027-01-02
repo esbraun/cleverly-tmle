@@ -122,12 +122,12 @@ def test_attributable(missing, repeats):
         if name.startswith(("par", "paf")):
             assert e.interval_scale == "skew_t"
             if repeats > 1:
-                parts = [d.estimates[name] for d in fit.repeats]
+                parts = [d.estimates[name] for d in fit._repeats]
                 v = np.median([p.variance + p._added + (p.psi - e.psi) ** 2 for p in parts])
                 assert e.variance == pytest.approx(
                     v * (e.leverage.multiplier if e.leverage else 1.0)
                 )
-                assert median_covariance([d.estimates for d in fit.repeats], [name])[
+                assert median_covariance([d.estimates for d in fit._repeats], [name])[
                     0, 0
                 ] == pytest.approx(v)
             else:

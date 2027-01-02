@@ -496,3 +496,260 @@ def test_every_listed_module_exists() -> None:
     """And the helper that reads the list lowers the floor for no other module than its readers."""
     assert all((few_folds.ROOT / name).is_file() for name in few_folds.modules())
     assert not few_folds.allowed(Path(__file__).resolve())
+
+
+def _check_split(view: Any, raw: Any) -> None:
+    from dataclasses import fields
+
+    assert view.context == "one split"
+    assert not hasattr(view, "inference")
+    assert list(view.estimates) == list(raw.estimates)
+    for name, point in view.estimates.items():
+        estimate = raw.estimates[name]
+        assert {f.name for f in fields(point)} == {
+            "context",
+            "psi",
+            "scale",
+            "plugin_spread",
+            "spread_scale",
+        }
+        assert np.float64(point.psi).tobytes() == np.float64(estimate.psi).tobytes()
+        assert (
+            np.float64(point.plugin_spread).tobytes()
+            == np.float64(estimate.plugin_std_error).tobytes()
+        )
+        assert point.scale == estimate.scale
+        for text in str(point), repr(point):
+            assert "one split" in text and point.spread_scale in text
+        for attr in (
+            "ci",
+            "plugin_interval",
+            "pvalue",
+            "support",
+            "std_error",
+            "summary",
+            "test",
+            "inference",
+            "components",
+            "label",
+            "cautions",
+            "assumptions",
+        ):
+            with pytest.raises(AttributeError):
+                getattr(point, attr)
+
+
+@pytest.mark.parametrize("kind", ESTIMATORS)
+@pytest.mark.parametrize("k", [2, 3, 4, 5, 10])
+def test_split_points(kind: Any, k: int) -> None:
+    fit = _fit(kind, n_folds=k, repeats=3)
+    for view, raw in zip(fit.repeats, fit._repeats, strict=True):
+        _check_split(view, raw)
+        assert view.folds is raw.folds
+        view.estimates.clear()
+    assert fit.repeats[0].estimates
+
+
+@pytest.mark.parametrize("kind", ESTIMATORS)
+def test_split_points_of_two_draws(kind: Any) -> None:
+    fit = _fit(kind, n_folds=2, repeats=2)
+    assert len(fit.repeats) == 2
+    for view, raw in zip(fit.repeats, fit._repeats, strict=True):
+        _check_split(view, raw)
+
+
+def test_split_ratio_units() -> None:
+    fit = (
+        TMLE(
+            estimands=("ate", "rr", "or"),
+            outcome_learner=GLM(),
+            treatment_learner=GLM(),
+            random_state=0,
+            simultaneous=False,
+            n_folds=2,
+            repeats=3,
+        )
+        .fit(_frame(), **_columns(TMLE))
+        .single()
+    )
+    draw = fit.repeats[0]
+    for name, spread in (("or", 0.2624374196550519), ("rr", 0.11814454672442563)):
+        point = draw.estimates[name]
+        assert point.scale == "ratio" and point.spread_scale == "log ratio"
+        assert point.plugin_spread == pytest.approx(spread)
+        assert draw.diagnostics[name].spread_scale == point.spread_scale
+    assert draw.estimates["or"].psi == pytest.approx(1.2916362898022973)
+
+
+@pytest.mark.parametrize("k", [1, 2, 4, 5])
+def test_split_nodes(k: int) -> None:
+    from cleverly.estimators.serialize import dumps, loads
+
+    fit = BlipProjection(
+        outcome_learner=GLM(), treatment_learner=GLM(), n_folds=k, random_state=0
+    ).fit(_frame(), **_columns(LTMLE))
+    for parent in fit, loads(dumps(fit)):
+        assert not hasattr(parent.node_fits, "slim")
+        node = parent.node_fit(1)
+        assert node.data is parent.node_fits[:1][0].data
+        assert node.data is parent.node_fit("A1").data
+        assert tuple(parent.node_fits)[-1].folds is parent.node_fits[-1].folds
+        if 2 <= k <= 4:
+            _check_split(node, parent._node_fits[0])
+            assert not hasattr(node, "estimator")
+        else:
+            assert node is parent._node_fits[0]
+
+
+def test_split_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+
+    from cleverly.sensitivity.omitted_variable import _bound_rows, _fold_norm_limit, axis_parameters
+    from tests.unit.test_learned_rule_arms import arms_frame, fit
+
+    result = fit(
+        arms_frame().assign(wt=np.arange(1, 601)),
+        fit_options={"weights": "wt"},
+        cv_evaluation=False,
+        repeats=3,
+    )
+    monkeypatch.setattr(type(result), "repeats", property(lambda _: pytest.fail("public read")))
+    (parameter,) = axis_parameters(result).values()
+
+    def read(draw: Any) -> tuple[float, float | None]:
+        rows = _bound_rows(result, draw, parameter, False)
+        return float(np.mean(rows.representer**2)), _fold_norm_limit(result, draw, parameter)[0]
+
+    draw = result._repeats[2]
+    pair = read(draw)
+    assert pair == pytest.approx((2.119307559, 1.677363881))
+    for other in result._repeats[0], replace(draw):
+        values = read(other)
+        assert pair[0] != values[0] and pair[1] != values[1]
+
+
+def test_split_maps_and_transforms() -> None:
+    from dataclasses import replace
+
+    from cleverly.inference import Transform
+    from cleverly.inference.results import split_points
+
+    fit = _fit(TMLE, n_folds=5, repeats=2)
+    raw = fit._repeats[0]
+    for records in (), (raw,):
+        assert replace(fit, _repeats=records).repeats is records
+    empty = replace(raw, estimates=None)
+    missing = replace(fit, _repeats=(empty, empty)).repeats[0]
+    assert missing.estimates is None
+    assert missing.diagnostics["ate"].spread_scale == "unknown"
+    view = fit.repeats[0]
+    view.psi.clear()
+    view.diagnostics.clear()
+    assert raw.psi and raw.inference
+    for transform in (Transform.log(), Transform("double", lambda x: 2 * x, lambda x: x / 2)):
+        estimate = replace(fit["ate"], transform=transform)
+        object.__setattr__(transform, "forward", lambda _: pytest.fail("forward map called"))
+        point = split_points({"a": estimate})["a"]
+        assert point.spread_scale == "transform:" + transform.name
+    for value in (-0.0, np.nan):
+        estimate = replace(fit["ate"], psi=value)
+        assert (
+            np.float64(split_points({"a": estimate})["a"].psi).tobytes()
+            == np.float64(value).tobytes()
+        )
+
+
+@pytest.mark.parametrize("kind", [AdaptiveIPTW, DRTMLE])
+def test_split_other_corrections(kind: Any) -> None:
+    fit = (
+        kind(
+            estimands=("ate",),
+            outcome_learner=GLM(),
+            treatment_learner=GLM(),
+            n_folds=3,
+            repeats=3,
+            random_state=0,
+            simultaneous=False,
+        )
+        .fit(_frame(), **_columns(TMLE))
+        .single()
+    )
+    for view, raw in zip(fit.repeats, fit._repeats, strict=True):
+        _check_split(view, raw)
+
+
+def test_split_stacks() -> None:
+    from tests.unit import test_oat_repeated_stack as oat
+
+    fit = oat._fit(oat.laws.BINARY_ACTIVE.sample(1500, 71)[0], repeats=3)
+    for view, raw in zip(fit.repeats, fit._repeats, strict=True):
+        _check_split(view, raw)
+        for name, item in raw.inference.items():
+            diagnostic = view.diagnostics[name]
+            assert diagnostic.source_status == item.status
+            assert diagnostic.spread == item.se
+            assert diagnostic.curve is item.curve
+            assert diagnostic.uncorrected_spread == item.shipped_se
+
+
+def test_split_structural() -> None:
+    rng = np.random.default_rng(0)
+    n = 2000
+    w = rng.normal(size=n)
+    a = rng.binomial(1, 0.5, n)
+    l2 = w + a + rng.normal(size=n)
+    b = rng.binomial(1, 0.5, n)
+    frame = pd.DataFrame({"W": w, "A1": a, "L2": l2, "A2": b, "Y": l2 + b + rng.normal(size=n)})
+    fit = StructuralNestedMean(
+        {"always": 1, "never": 0},
+        reference="never",
+        outcome_learner=GLM(),
+        treatment_learner=GLM(),
+        random_state=0,
+        n_folds=2,
+        repeats=11,
+    ).fit(frame, **_columns(LTMLE))
+    for view, raw in zip(fit.repeats, fit._repeats, strict=True):
+        _check_split(view, raw)
+        assert view.redraws == raw.redraws
+        assert not hasattr(view, "reference_design")
+
+
+def test_split_plots() -> None:
+    import matplotlib.pyplot as plt
+    from sklearn.linear_model import LogisticRegression
+
+    from cleverly import plotting
+    from cleverly.learners import SuperLearner
+
+    library = SuperLearner(
+        library=[("first", LogisticRegression()), ("second", LogisticRegression(C=0.05))],
+        task="classification",
+        n_folds=3,
+    )
+    for learner in (library, GLM()):
+        node = (
+            BlipProjection(
+                outcome_learner=GLM(), treatment_learner=learner, n_folds=2, random_state=0
+            )
+            .fit(_frame(), **_columns(LTMLE))
+            .node_fit(2)
+        )
+        for plot in plotting.overlap, plotting.weights, plotting.calibration:
+            plt.close(plot(node))
+        if learner is library:
+            plt.close(plotting.learners(node))
+        else:
+            with pytest.raises(ValueError, match="Super Learner"):
+                plotting.learners(node)
+
+
+@pytest.mark.parametrize("k", [2, 5])
+def test_split_retarget(k: int) -> None:
+    fit = _fit(TMLE, n_folds=k, repeats=3)
+    if k == 2:
+        with pytest.raises(MethodConfigurationError, match="one split"):
+            fit.estimator.retarget(fit.data, fit.nuisance, estimands=["ate"])
+    else:
+        estimates, _ = fit.estimator.retarget(fit.data, fit.nuisance, estimands=["ate"])
+        assert estimates["ate"].psi == fit.repeats[0].estimates["ate"].psi

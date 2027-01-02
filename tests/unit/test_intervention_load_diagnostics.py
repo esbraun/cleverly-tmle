@@ -296,12 +296,12 @@ def _without_load(item: Any) -> dict[str, Any]:
 
 
 def _with_artifact(result: Any, group: str, artifact: Any) -> Any:
-    repeat = result.repeats[0]
+    repeat = result._repeats[0]
     fluctuations = dict(repeat.fluctuations)
     fluctuations[group] = dataclasses.replace(fluctuations[group], absolute_score_weights=artifact)
     return dataclasses.replace(
         result,
-        repeats=(dataclasses.replace(repeat, fluctuations=fluctuations),),
+        _repeats=(dataclasses.replace(repeat, fluctuations=fluctuations),),
     )
 
 
@@ -947,8 +947,8 @@ def test_a_repeated_fit_reports_the_first_draws_matching_support_artifact(
     original = intervention_results["ipsi"]
     second = _artifact(original, "ipsi").copy()
     second[:, 0] *= np.linspace(0.25, 3.0, second.shape[0])
-    changed_second = _with_artifact(original, "ipsi", second).repeats[0]
-    repeated = dataclasses.replace(original, repeats=(original.repeats[0], changed_second))
+    changed_second = _with_artifact(original, "ipsi", second)._repeats[0]
+    repeated = dataclasses.replace(original, _repeats=(original._repeats[0], changed_second))
     reported = {name: row.score_load for name, row in repeated.diagnostics.support().items()}
     first = {name: row.score_load for name, row in original.diagnostics.support().items()}
     second_rows = {

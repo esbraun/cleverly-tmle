@@ -378,7 +378,7 @@ def _calibration_rows(
     fit_set: str, scenario: str, result: Any, replicate: int, n: int, requested: int
 ) -> list[dict[str, Any]]:
     truth = study.I_TRUTH if scenario == "law_i" else study.TRUTHS[scenario]
-    first = result.repeats[0].estimates
+    first = result._repeats[0].estimates
 
     def row(family: str, cell: str, role: str, estimate: Any, name: str) -> dict[str, Any]:
         return replicate_row(
@@ -404,7 +404,7 @@ def _calibration_rows(
         rows.append(
             row("single_draw_reading", f"{label}__draw_0", DIAGNOSTIC_ROLE, first[name], name)
         )
-        draws = np.array([float(draw.estimates[name].psi) for draw in result.repeats])
+        draws = np.array([float(draw.estimates[name].psi) for draw in result._repeats])
         share = float(np.median((draws - median.psi) ** 2) / median.plugin_std_error**2)
         rows.append(
             {
@@ -453,7 +453,7 @@ def _increment_rows(
     scenario: str, result: Any, replicate: int, n: int, requested: int
 ) -> list[dict[str, Any]]:
     """The median and the first draw of each horizon's risk difference on law S."""
-    first = result.repeats[0].estimates
+    first = result._repeats[0].estimates
     truth = study.TRUTHS[scenario]
     rows: list[dict[str, Any]] = []
     for horizon in study.HORIZONS:
@@ -573,7 +573,7 @@ def stability_rows(key: tuple[str, int, int], frame: pd.DataFrame) -> list[dict[
     for scenario in dict.fromkeys(s for (lw, s, _) in STABILITY.values() if lw == law):
         repeated = study.fit_scenario(scenario, frame.copy(), random_state=base)
         single = study.fit_scenario(scenario, frame.copy(), repeats=1, random_state=first)
-        draws = repeated.repeats
+        draws = repeated._repeats
         if np.array_equal(draws[0].folds.assignment, draws[1].folds.assignment):
             raise RuntimeError(
                 f"{scenario}: draws 0 and 1 share one fold assignment, so the second-draw "

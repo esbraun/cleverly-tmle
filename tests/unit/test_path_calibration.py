@@ -270,8 +270,8 @@ def test_a_cross_fitted_hazard_fit_reads_both_clocks(hazard_fit: Any) -> None:
 
 
 def _replace_first(result: Any, **changes: Any) -> Any:
-    repeat = dataclasses.replace(result.repeats[0], **changes)
-    return dataclasses.replace(result, repeats=(repeat, *result.repeats[1:]))
+    repeat = dataclasses.replace(result._repeats[0], **changes)
+    return dataclasses.replace(result, _repeats=(repeat, *result._repeats[1:]))
 
 
 def test_the_readings_read_the_stored_out_of_fold_hazards(hazard_fit: Any) -> None:
@@ -331,7 +331,7 @@ def test_no_censored_unit_withholds_the_censoring_clock(hazard_fit: Any) -> None
 
 
 def test_several_draws_read_the_first_with_a_note(hazard_fit: Any) -> None:
-    twice = dataclasses.replace(hazard_fit, repeats=(hazard_fit.repeats[0],) * 2)
+    twice = dataclasses.replace(hazard_fit, _repeats=(hazard_fit._repeats[0],) * 2)
     for clock in longitudinal_clocks(twice).values():
         assert FIRST_DRAW_TEXT in clock.notes
 
